@@ -11782,6 +11782,8 @@ struct BossStep {
     int arm = -1;                // Uroboros: his arm's motion (kUroArmAtk) played with it, -1 none
     int form = 0;                // Uroboros: 1 his body put on as it begins, -1 his own back
     float lands = 0.0f;          // Uroboros: the share of the motion at which its hit lands (0: none)
+    int fx = -1;                 // Uroboros: the boss's own effect for the action (effect\efl\em\em82\em82NN) as it begins
+    int fx2 = -1;                // ... and a second one
 };
 // Uroboros Wesker's own parts (uEm82.arc, uEm8c.arc; research/re5-engine-map.md "Uroboros Wesker on the player"): his
 // body (em8200: Wesker's rig without the right arm, its bone 237 at that shoulder), his arm (em8c00, the mass the boss
@@ -11826,14 +11828,17 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     // GroundHitEnd) and the javelin (JavelinThrow, the mass speared far ahead at 55 percent). Without his body's archives in memory the first version plays: the kneel (0x72 down, 0x73 the
     // kneeling loop, 0x75 up), his stagger (cEm80ActShrink's 0x77) and recovery at its end, and his first kick (0xC8)
     // as the strike, his facing held (0xCA turned him round: "spins him 180 degrees").
+    // Each with the effects the boss's own action starts (their starts, static 2026-11-24: cEm8cAtkArmUp em820E,
+    // cEm8cAtkShield em820A (0x00950810 (10)), cEm8cAtkArmAttack em8212 (0x00950810 (0x12) in mode 1), cEm8cAtkArmReturn
+    // em8233, cEm8cAtkGroundHitEnd em821F, cEm82AtkJavelinThrow em8226 (0x00924750 (0x26)) and em823D).
     static const std::vector<BossStep> transform = {{0x72, 2.0f},
-                                                    {0x01, 1.8f, kUroBodyAtk, 0x01, 1},
-                                                    {0x03, 3.0f, kUroBodyAtk, 0x05},
-                                                    {0x07, 1.8f, kUroBodyAtk, 0x0B, 0, 0.45f}};
-    static const std::vector<BossStep> revert = {{0x01, 1.8f, kUroBodyAtk, 0x01}, {0x75, 1.4f, nullptr, -1, -1}};
-    static const std::vector<BossStep> lash = {{0x04, 2.2f, kUroBodyAtk, 0x08, 0, 0.42f}};
-    static const std::vector<BossStep> slam = {{0x08, 2.4f, kUroBodyAtk, 0x28, 0, 0.93f}, {0x0A, 2.6f, kUroBodyAtk, 0x2A}};
-    static const std::vector<BossStep> javelin = {{0x00, 2.2f, kUroBodyAtk, 0x00, 0, 0.55f}};
+                                                    {0x01, 1.8f, kUroBodyAtk, 0x01, 1, 0.0f, 0x0A},
+                                                    {0x03, 3.0f, kUroBodyAtk, 0x05, 0, 0.0f, 0x0E},
+                                                    {0x07, 1.8f, kUroBodyAtk, 0x0B, 0, 0.45f, 0x33}};
+    static const std::vector<BossStep> revert = {{0x01, 1.8f, kUroBodyAtk, 0x01, 0, 0.0f, 0x0A}, {0x75, 1.4f, nullptr, -1, -1}};
+    static const std::vector<BossStep> lash = {{0x04, 2.2f, kUroBodyAtk, 0x08, 0, 0.42f, 0x12}};
+    static const std::vector<BossStep> slam = {{0x08, 2.4f, kUroBodyAtk, 0x28, 0, 0.93f}, {0x0A, 2.6f, kUroBodyAtk, 0x2A, 0, 0.0f, 0x1F}};
+    static const std::vector<BossStep> javelin = {{0x00, 2.2f, kUroBodyAtk, 0x00, 0, 0.55f, 0x26, 0x3D}};
     static const std::vector<BossStep> transformPlain = {{0x72, 1.4f}, {0x73, 1.5f}, {0x75, 1.3f}};
     static const std::vector<BossStep> revertPlain = {{0x77, 1.6f}, {0x75, 1.4f}};
     static const std::vector<BossStep> strike = {{0xC8, 1.8f}};
@@ -12334,6 +12339,84 @@ constexpr int kUroStrikeMost = 8;
 constexpr float kUroJavelinReach = 1500.0f;  // the javelin: a line far ahead (within kUroJavelinCos)
 constexpr float kUroJavelinCos = 0.9f;       // 26 degrees either side
 constexpr double kUroSlamWeight = 1.2, kUroJavelinWeight = 1.5;  // of the strike's power
+// Weight when a hit lands (the user, 2026-11-24: "some attacks feel like it lacks oomph"): every enemy it reaches held
+// in its pose a moment (HoldStill) and his own motion and the arm's nearly stopped a shorter one (a hit-stop), the hand
+// grenade's blast look on the first ones a slam, javelin or blast reaches, and the pad's rumble.
+constexpr double kUroEnemyStop = 0.14, kUroSelfStop = 0.08;
+constexpr float kUroSelfStopSpeed = 0.05f;
+constexpr const char* kUroBlastLook = "effect\\efl\\wp\\wp0a\\wp0a01|effect\\efl\\wp\\wp0a\\wp0a00|effect\\efl\\core\\cr0012";
+
+// The pad's rumble (XInputSetState from the game's own xinput1_3.dll), `strength` 0..1 for `seconds`.
+using XInputSetStateFn = DWORD(WINAPI*)(DWORD user, void* vibration);
+double g_rumbleUntil = 0.0;
+int g_rumblePad = -1;
+void Rumble(int pad, float strength, double seconds, double now) {
+    static XInputSetStateFn set = [] {
+        HMODULE xinput = GetModuleHandleW(L"xinput1_3.dll");
+        return xinput ? reinterpret_cast<XInputSetStateFn>(GetProcAddress(xinput, "XInputSetState")) : nullptr;
+    }();
+    if (!set || pad < 0 || pad > 3) return;
+    const auto level = static_cast<WORD>(std::clamp(strength, 0.0f, 1.0f) * 65535.0f);
+    WORD motors[2] = {level, static_cast<WORD>(level * 3 / 4)};
+    set(static_cast<DWORD>(pad), motors);
+    g_rumblePad = pad;
+    g_rumbleUntil = std::max(g_rumbleUntil, now + seconds);
+}
+void StepRumble(double now) {
+    if (g_rumblePad < 0 || now < g_rumbleUntil) return;
+    static XInputSetStateFn set = [] {
+        HMODULE xinput = GetModuleHandleW(L"xinput1_3.dll");
+        return xinput ? reinterpret_cast<XInputSetStateFn>(GetProcAddress(xinput, "XInputSetState")) : nullptr;
+    }();
+    WORD off[2] = {0, 0};
+    if (set) set(static_cast<DWORD>(g_rumblePad), off);
+    g_rumblePad = -1;
+}
+
+// The hit-stop on his own motion and the arm's: layer 0 nearly stopped until g_uro.stopUntil, its speed put back after.
+struct SelfStop {
+    double until = 0.0;
+    float body = 1.0f, arm = 1.0f;
+    bool on = false;
+};
+SelfStop g_uroStop;
+void StepSelfStop(double now) {
+    const auto speedAt = [](std::uintptr_t unit) { return unit + re5::off::kMotionLayer0Speed; };
+    if (g_uroStop.on && now >= g_uroStop.until) {
+        if (g_uro.player && ReadOr<float>(speedAt(g_uro.player), 1.0f) == kUroSelfStopSpeed) SafeStore<float>(speedAt(g_uro.player), g_uroStop.body);
+        if (g_uro.arm && engine::PropAttachedTo(g_uro.arm, g_uro.player) && ReadOr<float>(speedAt(g_uro.arm), 1.0f) == kUroSelfStopSpeed) {
+            SafeStore<float>(speedAt(g_uro.arm), g_uroStop.arm);
+        }
+        g_uroStop.on = false;
+        return;
+    }
+    if (!g_uroStop.on && now < g_uroStop.until && g_uro.player) {
+        const float body = ReadOr<float>(speedAt(g_uro.player), 1.0f);
+        g_uroStop.body = body > kUroSelfStopSpeed && body < 10.0f ? body : 1.0f;
+        SafeStore<float>(speedAt(g_uro.player), kUroSelfStopSpeed);
+        if (g_uro.arm && engine::PropAttachedTo(g_uro.arm, g_uro.player)) {
+            const float arm = ReadOr<float>(speedAt(g_uro.arm), 1.0f);
+            g_uroStop.arm = arm > kUroSelfStopSpeed && arm < 10.0f ? arm : 1.0f;
+            SafeStore<float>(speedAt(g_uro.arm), kUroSelfStopSpeed);
+        }
+        g_uroStop.on = true;
+    }
+}
+
+// A hit landing on `struck`: they hold a moment, he stops a shorter one, the pad rumbles; a big one (`blast`) shows the
+// hand grenade's blast on the first two it reached.
+void UroborosImpact(const std::vector<std::uintptr_t>& struck, bool blast, double now) {
+    for (const std::uintptr_t enemy : struck) HoldStill(enemy, now + kUroEnemyStop, "Uroboros's hit");
+    if (!struck.empty()) g_uroStop.until = std::max(g_uroStop.until, now + kUroSelfStop);
+    if (blast) {
+        for (std::size_t k = 0; k < struck.size() && k < 2; ++k) {
+            for (const std::string& path : Alternatives(kUroBlastLook)) {
+                if (engine::PlayEffect(path.c_str(), struck[k])) break;
+            }
+        }
+    }
+    Rumble(PadUserOfSeat(g->run->ActiveSeat()), blast ? 1.0f : (struck.empty() ? 0.35f : 0.7f), blast ? 0.35 : 0.2, now);
+}
 constexpr float kUroCameraDistance = 380.0f, kUroCameraHeight = 150.0f, kUroCameraTurn = 1.8f;
 
 // The run may become Uroboros: its Midnight Wesker carries the virus (the boss's archives load with its stages).
@@ -12485,10 +12568,24 @@ void StepUroborosArm(double now) {
     }
 }
 
+// The boss's own effect `index` (effect\efl\em\em82\em82NN, in uEm82.arc) on the arm's root (his), as his actions start
+// theirs on the arm (0x007723E0 with the arm, joint -1, no offset).
+void UroborosEffect(int index) {
+    if (index < 0 || !g_uro.worn) return;
+    char path[64];
+    std::snprintf(path, sizeof(path), "effect\\efl\\em\\em82\\em82%02x", index);
+    const std::uintptr_t on = g_uro.arm && engine::PropAttachedTo(g_uro.arm, g_uro.player) ? g_uro.arm : g_uro.player;
+    const std::uint32_t id = engine::StartEffect(path, on, -1, 1.0f);
+    static int logged = 0;
+    if (logged++ < 12) RM_LOGI("uroboros: the boss's effect %s %s", path, id ? "started" : "NOT started (not in memory?)");
+}
+
 void BossStepBegins(std::uintptr_t local, const BossStep& s, double now) {
     if (local == 0 || local != g_uro.player) return;
     if (s.form > 0) WearUroboros(local, now);
     if (s.form < 0) ShedUroboros(local, "its end");
+    UroborosEffect(s.fx);
+    UroborosEffect(s.fx2);
     if (s.arm >= 0 && g_uro.worn && g_uro.armAtk >= 0 && engine::PropAttachedTo(g_uro.arm, local)) {
         static int refused = 0;
         if (!engine::PlayLayerMotion(g_uro.arm, g_uro.armAtk, s.arm, kUroArmBlend, s.speed, false) && refused++ < 3) {
@@ -12502,11 +12599,14 @@ void UroborosBlast(std::uintptr_t local, double now) {
     float at[3];
     UnitPosition(local, at);
     std::string results;
+    std::vector<std::uintptr_t> struck;
     for (const auto& [enemy, d] : EnemiesAround(local, kUroBlastRadius, -1.0f, 0.0f, 1.0f)) {
         (void)d;
         if (std::fabs(ReadOr<float>(enemy + re5::off::kUnitPosition + 4, 0.0f) - at[1]) > kMaxStep) continue;
         results += " " + StrikeEnemy(enemy, g_uro.power, re5::off::kEm10DmgFlyoff, now);
+        struck.push_back(enemy);
     }
+    UroborosImpact(struck, true, now);
     RM_LOGI("uroboros: the blast (%d):%s", g_uro.power, results.empty() ? " nobody in reach" : results.c_str());
 }
 
@@ -12524,6 +12624,7 @@ void UroborosStrikeLands(std::uintptr_t local, const std::string& what, double n
     const float reach = around ? kUroSlamRadius : javelin ? kUroJavelinReach : kUroStrikeReach;
     const float cone = javelin ? kUroJavelinCos : kUroStrikeCos;
     std::string results;
+    std::vector<std::uintptr_t> hit;
     int struck = 0;
     for (const auto& [enemy, d] : EnemiesAround(local, reach, -1.0f, 0.0f, 1.0f)) {
         float e[3];
@@ -12532,8 +12633,10 @@ void UroborosStrikeLands(std::uintptr_t local, const std::string& what, double n
         const float dx = e[0] - at[0], dz = e[2] - at[2];
         if (!around && d > kUroStrikeAround && (d < 1.0f || (dx * fx + dz * fz) / d < cone)) continue;
         results += " " + StrikeEnemy(enemy, damage, re5::off::kEm10DmgFlyoff, now);
+        hit.push_back(enemy);
         if (++struck >= kUroStrikeMost) break;
     }
+    UroborosImpact(hit, around || javelin, now);
     RM_LOGI("uroboros: the %s lands (%d):%s", what.c_str(), damage, results.empty() ? " nobody in reach" : results.c_str());
 }
 
@@ -12628,6 +12731,7 @@ void StepTransformation(double now) {
         HideHeldGuns(local, now);
         StepUroborosArm(now);
     }
+    StepSelfStop(now);
     // Its end, still untouchable: the mass folds in and he is himself again as he rises.
     if (g_uro.revertAt <= 0.0 && !g_uro.scene && run.TransformedLeft(now) <= kUroRevertSeconds) {
         g_uro.revertAt = now;
@@ -12709,6 +12813,49 @@ void StartUroborosStrike(double now, const rm::SkinSpecial& sp, std::uintptr_t l
     g_uro.strike = moved ? "uroboros_strike" : "";
     g_uro.strikeUntil = now + kUroStrikeHold;
     RM_LOGI("uroboros: strike, the kick (%d%s) [%s]", g_uro.strikePower, moved ? "" : ", no boss move", source);
+}
+
+// ---- U-8's grab and the grenade (2026-11-24, the user: "characters that are not chris or sheva can't throw grenades into
+// U-8 that's a bug") ------------------------------------------------------------------------------------------------
+// What the game does is known in part (static): U-8 holding a player (cEm43ActCatch, then CatchKill) asks the held
+// player's side whether a grenade goes into its mouth (its vtable +0x230, 0x008CC050: a third argument of 0 starts
+// cEm43ActGrenadDamageStart on it and cEm43GrenadDamageStart_Pl on the player, which plays U-8's own em43pm list
+// on Chris and em43pf on anyone else). Where the player's side decides is not found yet, so every change of U-8's
+// action and of the local player's, with what is in the player's hands, is logged while a U-8 lives (up to 120 lines
+// a match): the next run with Jill or Wesker shows where it stops.
+struct U8Watch {
+    int generation = -1;
+    std::string boss, player;
+    int lines = 0;
+};
+U8Watch g_u8;
+std::uint32_t HeldItemId(std::uintptr_t player) {
+    if (!player || !engine::Caps().inventory) return 0;
+    const auto inv = player + re5::off::kPlayerInventory;
+    for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+        const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
+        if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) != 1 || ReadOr<std::int32_t>(slot + re5::off::kSlotEquipped, 0) != 1) continue;
+        return ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0);
+    }
+    return 0;
+}
+void WatchU8() {
+    if (g_u8.generation != g->matchGeneration) g_u8 = {g->matchGeneration};
+    if (!g->match.inMatch || g_u8.lines >= 120) return;
+    std::uintptr_t u8 = 0;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (e.hp > 0 && engine::ClassName(e.object) == "uEm43") u8 = e.object;
+    }
+    if (!u8) return;
+    const auto local = engine::LocalPlayer();
+    const std::string boss = engine::CurrentActionName(u8);
+    const std::string player = local ? engine::CurrentActionName(local) : std::string();
+    if (boss == g_u8.boss && player == g_u8.player) return;
+    g_u8.boss = boss;
+    g_u8.player = player;
+    ++g_u8.lines;
+    RM_LOGI("u8 watch: U-8 in %s; %s in %s holding %04X", boss.c_str(), local ? engine::ClassName(local).c_str() : "nobody",
+            player.c_str(), static_cast<unsigned>(HeldItemId(local)));
 }
 
 // ---- Jump downs (2026-11-24, the user of the Drilling Facilities' boat: "it is why people get stuck sometime by
@@ -13236,6 +13383,8 @@ void DriveSpecial(double now) {
     WatchDodge(now);
     StepBossMove(now);
     StepTransformation(now);
+    StepRumble(now);
+    WatchU8();
     if (!arena) {
         EndBossMove(engine::LocalPlayer(), "arena over");
         EndSpecialMove("arena over");

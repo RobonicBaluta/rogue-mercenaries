@@ -455,18 +455,19 @@ TEST_CASE("a guest always_from_level joins every arena from that level, whatever
     CHECK(std::any_of(errors2.begin(), errors2.end(), [](const std::string& e) { return e.find("must be a level") != std::string::npos; }));
 }
 
-TEST_CASE("the shipped dogs: a guest from the Bridge, from level 2, in every arena from level 3, likelier as it grows", "[rosters]") {
+TEST_CASE("the shipped dogs: a guest from the Bridge, from level 2, in every arena from level 4, likelier as it grows", "[rosters]") {
     const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(r.ok());
     const EconomyConfig& eco = r.content->economy();
     CHECK(eco.enemy_threat.table.Class("uEm30") == 2);
     CHECK(eco.enemy_threat.table.ClassWeight("uEm30", 4) > eco.enemy_threat.table.ClassWeight("uEm30", 2));
     CHECK(eco.run_rosters.guests.at("uEm30") == 104);
-    CHECK(eco.run_rosters.always_from_level.at("uEm30") == 3);
+    CHECK(eco.run_rosters.always_from_level.at("uEm30") == 4);  // the user, 2026-11-24: "dogs too agressive"
     const std::optional<MapEnemy> dog = GuestEntry(*r.content, "uEm30");
     REQUIRE(dog);
     CHECK_FALSE(dog->special);
-    CHECK(dog->max_alive == 3);  // a pack, not a crowd (the playtest: "too many dogs at the same time")
+    CHECK(dog->max_alive == 2);  // a pair, not a crowd (the playtests: "too many dogs at the same time", "less dogs at one time")
+    CHECK(eco.enemy_threat.table.ClassWeight("uEm30", 2) < 1.0);  // rarer than an equal weight below the top level
     for (const int stage : {104, 500}) {
         const MapDef* m = r.content->FindMapByStage(stage);
         REQUIRE(m != nullptr);

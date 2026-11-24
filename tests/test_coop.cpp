@@ -339,7 +339,7 @@ TEST_CASE("co-op: more enemies at once", "[run]") {
     src.maps = R"({"schema_version": 1, "maps": [
       {"id": "alive_map", "name": "Alive Map", "stage": 4, "max_alive": 8, "min_player_distance": 500,
        "points": [[0, 0, 0], [1000, 0, 0], [0, 0, 1000], [2000, 0, 2000]],
-       "roster": [{"class": "uEm10", "weight": 1}]}]})";
+       "roster": [{"class": "uEm10", "weight": 1}, {"class": "uEm30", "weight": 1, "max_alive": 2}]}]})";
     const auto content = test::Load(src);
 
     test::Harness solo(content);
@@ -358,4 +358,8 @@ TEST_CASE("co-op: more enemies at once", "[run]") {
     const double mult = duo.rc.content().economy().coop.alive_mult;
     CHECK(duo.rc.director()->map().max_alive == std::clamp(static_cast<int>(std::lround(8 * mult)), 1, 40));
     CHECK(duo.rc.director()->map().max_alive > 8);
+    // A roster entry's own cap (the dogs') stays as it is with two players.
+    for (const MapEnemy& e : duo.rc.director()->map().roster) {
+        if (e.unit_class == "uEm30") CHECK(e.max_alive == 2);
+    }
 }

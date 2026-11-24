@@ -190,12 +190,17 @@ PLAY
     - New in 0.3.0d: Midnight Wesker's Uroboros kneels, stays down and rises (no dash),
       the virus covers him in a dark crimson crust, his strike no longer turns him
       round, and as it ends the virus leaves him with a stagger.
-    - New: Uroboros Wesker is less tanky (8000 health, body hits count for 60 percent),
-      and his arm dance, which could throw you off the platform, is gone.
-    - New: Midnight Wesker's Uroboros is the real thing: he becomes Uroboros Wesker (the
-      boss's own body and tentacle mass on his shoulder), his strikes are the boss's lash,
-      ground slam and javelin, and the crust and the red lines over the screen are gone.
-      It lasts 25 seconds and comes back 30 seconds after it ends.
+    - New in 0.3.0e: Uroboros Wesker is less tanky (8000 health, body hits count for 60
+      percent), and his arm dance, which could throw you off the platform, is gone.
+    - New in 0.3.0e: Midnight Wesker's Uroboros is the real thing: he becomes Uroboros
+      Wesker (the boss's own body and tentacle mass on his shoulder), his strikes are the
+      boss's lash, ground slam and javelin with the boss's own effects, and the crust and
+      the red lines over the screen are gone. It hits about twice as hard (blast 1500,
+      lash 1400, slam 1680, javelin 2100), every hit lands with a jolt (the enemies and
+      his swing stop for a split second, the controller rumbles, slams and javelins
+      explode), lasts 25 seconds and comes back 30 seconds after it ends.
+    - New in 0.3.0e: fewer dogs: 2 at once at most, with two players too, rarer, and in
+      every arena only from the highest threat level.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.

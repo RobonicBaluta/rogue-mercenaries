@@ -263,10 +263,10 @@
     },
     "class_weight_by_level": {
       "uEm30": [
-        1.0,
-        1.0,
-        1.5,
-        2.5
+        0.6,
+        0.6,
+        0.9,
+        1.4
       ]
     }
   },
@@ -279,7 +279,7 @@
     "uEm30": 800
   },
   "run_rosters": {
-    "_comment": "Run-planned rosters (ROADMAP M3.3, rm::PlanRunRosters). When a run starts, every arena of its map from from_arena on (boss arenas aside) adds enemy classes of other maps to its map's own: up to normal_guests normal ones and, once the arena's threat level lets specials in, special_guests specials, within max_classes classes in all, at or under the arena's threat level, preferring classes the run has not fielded yet. A guest is its home map's roster entry (guests: class -> home map key; only listed classes travel). Guests take normal_share of the normal picks and special_share of the special ones. The first arena keeps its map's own enemies: its stage loads before the run exists. The adapter loads each arena's classes with its stage, with their weapons and plagas. always_from_level: guests that join every arena from that threat level on, ahead of the others and whatever max_classes (the dogs from level 3; the user, 2026-11-24: \"specially for the later stages get them to appear more\").",
+    "_comment": "Run-planned rosters (ROADMAP M3.3, rm::PlanRunRosters). When a run starts, every arena of its map from from_arena on (boss arenas aside) adds enemy classes of other maps to its map's own: up to normal_guests normal ones and, once the arena's threat level lets specials in, special_guests specials, within max_classes classes in all, at or under the arena's threat level, preferring classes the run has not fielded yet. A guest is its home map's roster entry (guests: class -> home map key; only listed classes travel). Guests take normal_share of the normal picks and special_share of the special ones. The first arena keeps its map's own enemies: its stage loads before the run exists. The adapter loads each arena's classes with its stage, with their weapons and plagas. always_from_level: guests that join every arena from that threat level on, ahead of the others and whatever max_classes (the dogs from level 4; the user, 2026-11-24: \"specially for the later stages get them to appear more\", then \"dogs too agressive\").",
     "enabled": true,
     "from_arena": 2,
     "normal_guests": 1,
@@ -305,7 +305,7 @@
       "uEm30": 104
     },
     "always_from_level": {
-      "uEm30": 3
+      "uEm30": 4
     }
   },
   "ladder": {

@@ -155,14 +155,14 @@
                 "icon": "syringe",
                 "cooldown_seconds": 30,
                 "duration_seconds": 25,
-                "power": 600
+                "power": 1500
               },
               "attack": {
                 "kind": "uroboros_strike",
                 "name": "Uroboros Strike",
                 "icon": "fist",
                 "cooldown_seconds": 1.2,
-                "power": 700,
+                "power": 1400,
                 "duration_seconds": 0.6
               }
             }

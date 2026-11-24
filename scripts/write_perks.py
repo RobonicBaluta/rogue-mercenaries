@@ -29,9 +29,9 @@ UROBOROS_VIRUS = {
     'transform': {
         'skin': 'wesker_midnight', 'slot': 1, 'cinematic_seconds': 4.0,
         'special': {'kind': 'transform', 'name': 'Uroboros', 'icon': 'syringe', 'cooldown_seconds': 30,
-                    'duration_seconds': 25, 'power': 600},
+                    'duration_seconds': 25, 'power': 1500},
         'attack': {'kind': 'uroboros_strike', 'name': 'Uroboros Strike', 'icon': 'fist', 'cooldown_seconds': 1.2,
-                   'power': 700, 'duration_seconds': 0.6},
+                   'power': 1400, 'duration_seconds': 0.6},
     },
 }
 # Classic Jill's Reloading Tool (the user's pick for her rework, 2026-11-24: RE3's gunpowder): the grenade launcher's
