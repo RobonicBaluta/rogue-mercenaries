@@ -308,13 +308,15 @@ TEST_CASE("the shipped picks: the charms, the pouches, Scavenger's rounds and th
     CHECK(virus->kill_stack_max == 30);
     CHECK(virus->stacks_end_on_hit);
     CHECK(perfection->rarity == Rarity::Epic);  // not common, though it is his own trait
-    // At 30, Midnight Wesker's burst button transforms: 12 s, a long cooldown, the other button's strike.
+    // At 30, Midnight Wesker's burst button transforms: 25 s (the user, 2026-11-24: "it should have more time, is too little
+    // for him"), back 30 s after it ends ("it should be like idk 30 seconds"), the other button's strike.
     CHECK(virus->transform.skin == "wesker_midnight");
     CHECK(virus->transform.slot == 1);
     CHECK(virus->TransformStacks() == 30);
     CHECK(virus->transform.special.kind == "transform");
-    CHECK(virus->transform.special.duration_seconds == Catch::Approx(12.0));
-    CHECK(virus->transform.special.cooldown_seconds >= 60.0);
+    CHECK(virus->transform.special.duration_seconds == Catch::Approx(25.0));
+    CHECK(virus->transform.special.cooldown_seconds == Catch::Approx(30.0));
+    CHECK(virus->transform.cinematic_seconds < virus->transform.special.duration_seconds);
     CHECK(virus->transform.cinematic_seconds > 0.0);
     CHECK(virus->transform.attack.kind == "uroboros_strike");
     const SkinDef* midnight = FindSkin(*r.content->FindCharacter("wesker"), "wesker_midnight");

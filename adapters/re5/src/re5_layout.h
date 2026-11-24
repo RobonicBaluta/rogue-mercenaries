@@ -198,6 +198,11 @@ constexpr std::uintptr_t kFnModelSetLayers = 0x005CCE40;
 constexpr std::uintptr_t kFnPropNew = 0x00AEE110;         // uOmPlCopy_Wep's DTI new
 constexpr std::uintptr_t kVtableProp = 0x00FFA4F0;        // uOmPlCopy_Wep
 constexpr int kPropUnitGroup = 0xD;
+// A joint's link to another model's joint (ConstraintJointToJoint, its vtable; DTI name at 0x0120C018): uEm8c's start
+// (0x0094FED0) puts one on each of the arm's joints 1, 2, 5, 6, 10, 11, 12 (its table 0x0111C3A0), to his 1, 2, 5, 237,
+// 10, 11, 12, which is what keeps the arm on Uroboros Wesker's shoulder: the arm's motions animate only its own bones.
+constexpr std::uintptr_t kVtableJointLink = 0x00F71918;
+constexpr std::uintptr_t kFnJointLinkApply = 0x00CEAD30;  // its +0x14: thiscall (joint, unit); +4 its parent model
 // Starting an effect list on a unit, the game's way (static analysis 2026-11-11): the starters
 // (0x007723E0 and its kin, called by every enemy and weapon) build the list's path, get it with a
 // get that loads a missing file (the game's fatal error), then call the creator on the effect
@@ -1266,6 +1271,8 @@ inline constexpr Signature kSignatures[] = {
     {"model_set_keep", addr::kFnModelSetKeep, "8B 44 24 04 56 57 8B F1 8B BE 20 01 00 00 50"},
     {"model_set_motion", addr::kFnModelSetMotion, "8B 54 24 04 53 8B D9 3B 93 74 03 00 00 72 06 32 C0 5B C2 18 00"},
     {"model_set_layers", addr::kFnModelSetLayers, "51 57 8B F9 83 BF 80 0A 00 00 00 75 0F 8B 44 24 0C 89 87 74 03 00 00 5F 59 C2 04 00"},
+    // The joint-to-joint link's apply (`mov esi, ecx`, `mov ebx, [esi+4]` its parent model, `test ebx, ebx`).
+    {"joint_link_apply", addr::kFnJointLinkApply, "55 8B EC 83 E4 F0 81 EC 64 01 00 00 53 56 8B F1 8B 5E 04 85 DB 57 0F 84"},
     {"prop_new", addr::kFnPropNew, "8B 0D 94 F2 1A 01 8B 01 8B 50 14 6A 10 68 20 1A 00 00 FF D2 85 C0 74 07 8B C8"},
     {"material_set_colour_map", addr::kFnMaterialSetColourMap, "53 8B 5C 24 08 56 8B F1 57 8B 7E 24 3B DF"},
     {"material_set_normal_map", addr::kFnMaterialSetNormalMap, "53 8B 5C 24 08 56 8B F1 57 8B BE D0 00 00 00 3B DF"},

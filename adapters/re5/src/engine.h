@@ -190,6 +190,17 @@ bool SetModel(std::uintptr_t unit, std::uintptr_t model);
 /// motion layer, attached to `parent`'s `joint` (-1: its root) at no offset, registered as the game registers its
 /// copies' guns; 0 when refused or faulted. DeleteUnit takes it away.
 std::uintptr_t CreateProp(std::uintptr_t model, std::uintptr_t parent, int joint);
+/// Links joints of `unit` to joints of `parent`, the way Uroboros Wesker's arm takes his body's every frame (uEm8c's
+/// start, 0x0094FED0): a ConstraintJointToJoint (vtable 0x00F71918, 0x30 bytes: +4 the parent model, +8 its bone id,
+/// +0x10 an offset, +0x20 a turn) on each joint's +0xC, which the matrix update applies (0x0058B340). `links` (count x
+/// 0x30 bytes, 16-aligned) is the caller's and must outlive the links; pairs are (own bone id, parent bone id). The
+/// joints linked; UnlinkJoints takes them off (before the unit goes).
+struct JointLink {
+    int own;
+    int parent;
+};
+int LinkJoints(std::uintptr_t unit, std::uintptr_t parent, const JointLink* pairs, int count, void* links);
+void UnlinkJoints(std::uintptr_t unit, const void* links, int count);
 /// True while `prop` still looks like a bare model unit attached to `parent` (before deleting it).
 bool PropAttachedTo(std::uintptr_t prop, std::uintptr_t parent);
 /// Plays motion (slot, index) on layer 0 of any model unit through the base call (re5_layout.h kFnModelSetMotion;

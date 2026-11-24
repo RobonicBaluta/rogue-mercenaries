@@ -23,13 +23,13 @@ UROBOROS_VIRUS = {
     'id': 'uroboros_virus', 'name': 'Uroboros Virus', 'game_item': '0x0422', 'picture': 'uroboros_virus.png',
     'description': 'While it is in his grid, every kill adds a stack, up to 30: 1 percent more damage, 0.7 percent less '
                    'damage taken, 0.3 percent more critical chance and 0.5 percent more speed each. A hit he takes clears '
-                   'them. Midnight Wesker at 30: the burst button turns him into Uroboros for 12 seconds.',
+                   'them. Midnight Wesker at 30: the burst button turns him into Uroboros for 25 seconds.',
     'kill_stack_stats': {'damage': 0.01, 'defense': 0.007, 'crit': 0.003, 'move_speed': 0.005},
     'kill_stack_max': 30, 'stacks_end_on_hit': True,
     'transform': {
         'skin': 'wesker_midnight', 'slot': 1, 'cinematic_seconds': 4.0,
-        'special': {'kind': 'transform', 'name': 'Uroboros', 'icon': 'syringe', 'cooldown_seconds': 120,
-                    'duration_seconds': 12, 'power': 600},
+        'special': {'kind': 'transform', 'name': 'Uroboros', 'icon': 'syringe', 'cooldown_seconds': 30,
+                    'duration_seconds': 25, 'power': 600},
         'attack': {'kind': 'uroboros_strike', 'name': 'Uroboros Strike', 'icon': 'fist', 'cooldown_seconds': 1.2,
                    'power': 700, 'duration_seconds': 0.6},
     },

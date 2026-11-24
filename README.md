@@ -153,14 +153,16 @@ line does where the panel does not show (co-op, the panel off).
 transforms him into Uroboros Wesker. Everyone else holds still for 4 s while the camera turns around him: he drops
 to a knee (the boss Wesker's kneel), then he is the boss himself: his model becomes Uroboros Wesker's body (the boss's
 own, `em8200`), the boss's tentacle mass (`em8c00`) grows from his shoulder, wraps him, rises and comes down, and where
-it lands a blast throws everyone within 6 m (600 each). For 12 s he takes no damage, does not even flinch, and breaks
+it lands a blast throws everyone within 6 m (600 each). For 25 s he takes no damage, does not even flinch, and breaks
 out of every grab; his guns are out of sight. His other button is the **Uroboros Strike**, the boss's own attacks by
-turns: the lash (the mass thrown ahead: everyone within 7.5 m ahead of him, and anyone close, for 700) and the slam
-(the mass down on the floor: everyone within 6.5 m). The burst button still bursts. In its last 2.2 s the mass folds
+turns: the lash (the mass thrown ahead: everyone within 7.5 m ahead of him, and anyone close, for 700), the slam
+(the mass down on the floor: everyone within 6.5 m, 840) and the javelin (the mass speared 15 m ahead in a narrow
+line, 1050). The arm stays on his shoulder the way the boss's does: seven of its joints follow his. The burst button
+still bursts. In its last 2.2 s the mass folds
 in and he rises as himself, still untouchable. The body and arm are the boss's files from the player's own game, loaded
 with the stages of a run whose Midnight Wesker carries the Virus; the body and arm play the boss's paired motions (each
 attack's pair read from the boss's code). Without them in memory (the Virus picked up during the arena) he keeps his
-own body and kicks. The transformation comes back 120 s after it ends; the burst works all the while. The stacks stay
+own body and kicks. The transformation comes back 30 s after it ends; the burst works all the while. The stacks stay
 (nothing hits him), so he can transform again once it is back. Its numbers are the charm's `transform` in
 `configs/perks.json`.
 

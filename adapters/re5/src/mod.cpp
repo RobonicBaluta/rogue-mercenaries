@@ -11798,6 +11798,12 @@ constexpr const char* kUroBodyAtk = "pawn\\em\\em82\\motion\\em82atk";
 constexpr const char* kUroArmAtk = "pawn\\em\\em8c\\motion\\em8c_atk";
 constexpr const char* kUroArmNml = "pawn\\em\\em8c\\motion\\em8c_nml";
 constexpr int kUroArmWait = 0x00;
+// The arm's joints his body moves (uEm8c's start, 0x0094FED0, its table 0x0111C3A0: the arm's own bone id, his): its
+// motions animate only the arm itself, so without them it stood at his feet (the user's run 2026-11-24 18:03: "uroboros
+// limb is not attached").
+constexpr engine::JointLink kUroArmLinks[] = {{1, 1}, {2, 2}, {5, 5}, {6, 237}, {10, 10}, {11, 11}, {12, 12}};
+constexpr int kUroArmLinkCount = static_cast<int>(sizeof(kUroArmLinks) / sizeof(kUroArmLinks[0]));
+alignas(16) unsigned char g_uroArmLinks[kUroArmLinkCount * 0x30] = {};
 // The moves (the bosses' own motion ids, all in their first list: cEm84ActWideFire 0x0A ready,
 // 0x0D the sweep). The boss Wesker's, from his actions' starts (0x00917D60.. 0x0091BC30): a shift
 // (his high-speed move) begins with 0x1C and moves in 0x1B (cEm80ActAtkSH_F, _NeeSt,
@@ -11816,8 +11822,8 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     // (cEm80ActHiza's 0x72), then his Uroboros body on (form 1) as the mass wraps him (Shield), the mass raised (ArmLoop)
     // and brought down (ArmReturn), where its blast lands: about 4 s at 60 frames a second. Its end: the mass folds in
     // (Shield) and his own body is back as he rises (cEm80ActHiza's 0x75). The strikes take turns: the lash (ArmAttack,
-    // the mass thrown ahead; it lands at 42 percent) and the slam (GroundHitStart, down on the floor at its end, then
-    // GroundHitEnd). Without his body's archives in memory the first version plays: the kneel (0x72 down, 0x73 the
+    // the mass thrown ahead; it lands at 42 percent), the slam (GroundHitStart, down on the floor at its end, then
+    // GroundHitEnd) and the javelin (JavelinThrow, the mass speared far ahead at 55 percent). Without his body's archives in memory the first version plays: the kneel (0x72 down, 0x73 the
     // kneeling loop, 0x75 up), his stagger (cEm80ActShrink's 0x77) and recovery at its end, and his first kick (0xC8)
     // as the strike, his facing held (0xCA turned him round: "spins him 180 degrees").
     static const std::vector<BossStep> transform = {{0x72, 2.0f},
@@ -11827,6 +11833,7 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     static const std::vector<BossStep> revert = {{0x01, 1.8f, kUroBodyAtk, 0x01}, {0x75, 1.4f, nullptr, -1, -1}};
     static const std::vector<BossStep> lash = {{0x04, 2.2f, kUroBodyAtk, 0x08, 0, 0.42f}};
     static const std::vector<BossStep> slam = {{0x08, 2.4f, kUroBodyAtk, 0x28, 0, 0.93f}, {0x0A, 2.6f, kUroBodyAtk, 0x2A}};
+    static const std::vector<BossStep> javelin = {{0x00, 2.2f, kUroBodyAtk, 0x00, 0, 0.55f}};
     static const std::vector<BossStep> transformPlain = {{0x72, 1.4f}, {0x73, 1.5f}, {0x75, 1.3f}};
     static const std::vector<BossStep> revertPlain = {{0x77, 1.6f}, {0x75, 1.4f}};
     static const std::vector<BossStep> strike = {{0xC8, 1.8f}};
@@ -11834,6 +11841,7 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     if (move == "uroboros_revert") return &revert;
     if (move == "uroboros_lash") return &lash;
     if (move == "uroboros_slam") return &slam;
+    if (move == "uroboros_javelin") return &javelin;
     if (move == "transform_plain") return &transformPlain;
     if (move == "uroboros_revert_plain") return &revertPlain;
     if (move == "uroboros_strike") return &strike;
@@ -11954,7 +11962,11 @@ bool StartBossMove(std::uintptr_t local, const std::string& move, double now) {
                     path, s.index, fit->bodyMapped, fit->bodyTracks, fit->mapped, fit->tracks,
                     engine::ClassName(local).c_str(), fit->frames, slot);
         }
-        if (share < kBossMotionMinFit && !formChanges) return refuse("motion " + std::to_string(s.index) + " does not fit the model");
+        // Uroboros Wesker's own motions (s.list) also animate his arm's bones (7..9, 24..39), which his body leaves to the
+        // arm unit (41 of 60 on em8200, the user's run 2026-11-24 18:03: every strike and his end were refused).
+        if (share < kBossMotionMinFit && !formChanges && s.list == nullptr) {
+            return refuse("motion " + std::to_string(s.index) + " does not fit the model");
+        }
     }
     engine::EnsureHoldStartClearsDone(local);
     const std::string from = engine::CurrentActionName(local);
@@ -12319,6 +12331,9 @@ constexpr float kUroStrikeReach = 750.0f;   // the lash: ahead of him this far (
 constexpr float kUroStrikeAround = 250.0f;  // ... and anyone this close
 constexpr float kUroStrikeCos = 0.5f;       // 60 degrees either side
 constexpr int kUroStrikeMost = 8;
+constexpr float kUroJavelinReach = 1500.0f;  // the javelin: a line far ahead (within kUroJavelinCos)
+constexpr float kUroJavelinCos = 0.9f;       // 26 degrees either side
+constexpr double kUroSlamWeight = 1.2, kUroJavelinWeight = 1.5;  // of the strike's power
 constexpr float kUroCameraDistance = 380.0f, kUroCameraHeight = 150.0f, kUroCameraTurn = 1.8f;
 
 // The run may become Uroboros: its Midnight Wesker carries the virus (the boss's archives load with its stages).
@@ -12413,10 +12428,11 @@ bool WearUroboros(std::uintptr_t player, double now) {
         if (g_uro.arm) {
             g_uro.armAtk = BindArmList(kUroArmAtk);
             g_uro.armNml = BindArmList(kUroArmNml);
+            const int linked = engine::LinkJoints(g_uro.arm, player, kUroArmLinks, kUroArmLinkCount, g_uroArmLinks);
             const bool waits = g_uro.armNml >= 0 && engine::PlayLayerMotion(g_uro.arm, g_uro.armNml, kUroArmWait, 0.0f, 1.0f, true);
-            char text[128];
-            std::snprintf(text, sizeof(text), "the arm %08X on his root (lists in slots %d and %d, its wait %s)", static_cast<unsigned>(g_uro.arm),
-                          g_uro.armAtk, g_uro.armNml, waits ? "playing" : "REFUSED");
+            char text[160];
+            std::snprintf(text, sizeof(text), "the arm %08X on his root, %d of %d joints linked to his (lists in slots %d and %d, its wait %s)",
+                          static_cast<unsigned>(g_uro.arm), linked, kUroArmLinkCount, g_uro.armAtk, g_uro.armNml, waits ? "playing" : "REFUSED");
             arm = text;
         } else {
             arm = "the arm not made";
@@ -12436,7 +12452,9 @@ void ShedUroboros(std::uintptr_t player, const char* why) {
         if (player != 0 && player == g_uro.player) {
             const bool back = g_uro.ownModel && engine::SetModel(player, g_uro.ownModel);
             ShowHeldGuns(player);
-            const bool armGone = g_uro.arm && engine::PropAttachedTo(g_uro.arm, player) && engine::DeleteUnit(g_uro.arm);
+            const bool armThere = g_uro.arm && engine::PropAttachedTo(g_uro.arm, player);
+            if (armThere) engine::UnlinkJoints(g_uro.arm, g_uroArmLinks, kUroArmLinkCount);
+            const bool armGone = armThere && engine::DeleteUnit(g_uro.arm);
             RM_LOGI("uroboros: his own body back (%s): %s, joints %d; the arm %s", why, back ? "yes" : "NO",
                     ReadOr<std::int32_t>(player + re5::off::kModelJointCount, 0), armGone ? "taken away" : "not there");
         } else {
@@ -12493,22 +12511,26 @@ void UroborosBlast(std::uintptr_t local, double now) {
 }
 
 // A strike landing: the lash and the kick throw everyone ahead of him within kUroStrikeReach (and anyone close), the
-// slam everyone around within kUroSlamRadius.
+// slam everyone around within kUroSlamRadius (x1.2), the javelin everyone in a narrow line kUroJavelinReach ahead (x1.5).
 void UroborosStrikeLands(std::uintptr_t local, const std::string& what, double now) {
     float at[3];
     UnitPosition(local, at);
     float fx = 0.0f, fz = 1.0f;
     PlayerFacing(local, fx, fz);
     const bool around = what == "slam";
-    const int damage = g_uro.strikePower > 0 ? g_uro.strikePower : 700;
+    const bool javelin = what == "javelin";
+    const double weight = around ? kUroSlamWeight : javelin ? kUroJavelinWeight : 1.0;
+    const int damage = static_cast<int>((g_uro.strikePower > 0 ? g_uro.strikePower : 700) * weight);
+    const float reach = around ? kUroSlamRadius : javelin ? kUroJavelinReach : kUroStrikeReach;
+    const float cone = javelin ? kUroJavelinCos : kUroStrikeCos;
     std::string results;
     int struck = 0;
-    for (const auto& [enemy, d] : EnemiesAround(local, around ? kUroSlamRadius : kUroStrikeReach, -1.0f, 0.0f, 1.0f)) {
+    for (const auto& [enemy, d] : EnemiesAround(local, reach, -1.0f, 0.0f, 1.0f)) {
         float e[3];
         UnitPosition(enemy, e);
         if (std::fabs(e[1] - at[1]) > kMaxStep) continue;
         const float dx = e[0] - at[0], dz = e[2] - at[2];
-        if (!around && d > kUroStrikeAround && (d < 1.0f || (dx * fx + dz * fz) / d < kUroStrikeCos)) continue;
+        if (!around && d > kUroStrikeAround && (d < 1.0f || (dx * fx + dz * fz) / d < cone)) continue;
         results += " " + StrikeEnemy(enemy, damage, re5::off::kEm10DmgFlyoff, now);
         if (++struck >= kUroStrikeMost) break;
     }
@@ -12649,8 +12671,8 @@ void StepTransformation(double now) {
     ClearPendingHit(local);
 }
 
-// The strike (the other button while transformed): in his body the lash and the slam by turns, each landing with its
-// motion; without it the boss Wesker's kick, landing at once. Not while the scene, its end or another strike plays (no
+// The strike (the other button while transformed): in his body the lash, the slam and the javelin by turns, each
+// landing with its motion; without it the boss Wesker's kick, landing at once. Not while the scene, its end or another strike plays (no
 // use spent).
 void StartUroborosStrike(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
     rm::RunController& run = *g->run;
@@ -12670,11 +12692,13 @@ void StartUroborosStrike(double now, const rm::SkinSpecial& sp, std::uintptr_t l
     g->notice = Upper(Plain(sp.name));
     g->noticeUntil = now + 0.8;
     if (g_uro.worn && local == g_uro.player) {
-        const std::string move = g_uro.strikes % 2 == 0 ? "uroboros_lash" : "uroboros_slam";
+        static const char* const kTurns[] = {"lash", "slam", "javelin"};
+        const std::string what = kTurns[g_uro.strikes % 3];
+        const std::string move = "uroboros_" + what;
         if (StartBossMove(local, move, now)) {
             ++g_uro.strikes;
             g_uro.strike = move;
-            g_uro.landing = move == "uroboros_lash" ? "lash" : "slam";
+            g_uro.landing = what;
             g_uro.strikeUntil = now + kUroStrikeLongest;
             RM_LOGI("uroboros: strike %d, the %s (%d) [%s]", g_uro.strikes, g_uro.landing.c_str(), g_uro.strikePower, source);
             return;

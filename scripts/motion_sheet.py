@@ -5,7 +5,8 @@ Usage: python motion_sheet.py ARC MODEL LIST BODY[:ARM][,BODY[:ARM]...] OUT.png 
        sheet.png 6 "pawn\\em\\em8c\\model\\em8c00" "pawn\\em\\em8c\\motion\\em8c_atk"
 Indices are the list's own (hex, the motion id's low byte); the arm's come from uEm8c.arc and are drawn in red over the
 body. Reads the player's own game archives (G below), writes a picture; needs numpy and matplotlib. A developer's tool
-(research/re5-engine-map.md "Uroboros Wesker on the player"): the arm's root is drawn at the origin, not at his shoulder.
+(research/re5-engine-map.md "Uroboros Wesker on the player"): the arm's joints 1, 2, 5, 6, 10, 11, 12 take the body's
+1, 2, 5, 237, 10, 11, 12 (ARM_LINKS), as the game links them.
 """
 import math
 import os
@@ -124,7 +125,14 @@ def motion(b, index):
     return frames, out
 
 
-def pose(skel, tracks, fr):
+# Uroboros Wesker's arm (uEm8c) takes these joints from his body each frame (its start, 0x0094FED0: a
+# ConstraintJointToJoint on each, arm bone id -> body bone id; table 0x0111C3A0).
+ARM_LINKS = {1: 1, 2: 2, 5: 5, 6: 237, 10: 10, 11: 11, 12: 12}
+
+
+def pose(skel, tracks, fr, linked=None):
+    """World positions by bone index; `linked` (bone id -> (rotation, position)) replaces those bones' world transforms.
+    With `rots`, also returns the world rotation and position by bone id."""
     ids, parents, locs = skel
     n = len(ids)
     world_r = [None] * n
@@ -141,17 +149,20 @@ def pose(skel, tracks, fr):
         lr = quat_mat(tracks[(bid, 0)][fr]) if (bid, 0) in tracks else np.eye(3)
         lp = np.array(tracks[(bid, 1)][fr][:3]) if (bid, 1) in tracks else locs[i]
         par = parents[i]
-        if par == 255 or par >= n or world_r[par] is None:
+        if linked is not None and bid in linked:
+            world_r[i], world_p[i] = linked[bid]
+        elif par == 255 or par >= n or world_r[par] is None:
             world_r[i] = root_r @ lr
             world_p[i] = root_p + root_r @ lp
         else:
             world_r[i] = world_r[par] @ lr
             world_p[i] = world_p[par] + world_r[par] @ lp
+    pose.last = {ids[i]: (world_r[i], world_p[i]) for i in range(n)}
     return world_p
 
 
-def draw(ax, skel, tracks, fr, colour, view):
-    pts = pose(skel, tracks, fr)
+def draw(ax, skel, tracks, fr, colour, view, linked=None):
+    pts = pose(skel, tracks, fr, linked)
     ids, parents, _ = skel
     for i, p in enumerate(pts):
         par = parents[i]
@@ -189,9 +200,11 @@ def main():
                 frames, tracks = m
                 fr = min(frames - 1, round(c * (frames - 1) / max(1, per - 1)))
                 draw(ax, skel, tracks, fr, 'tab:blue', view)
+                body = pose.last
                 if am is not None:
                     af, at = am
-                    draw(ax, askel, at, min(af - 1, fr), 'tab:red', view)
+                    links = {a: body[b] for a, b in ARM_LINKS.items() if b in body}
+                    draw(ax, askel, at, min(af - 1, fr), 'tab:red', view, links)
                 ax.set_xlim(-320, 420); ax.set_ylim(-40, 420)
                 ax.set_aspect('equal')
                 ax.set_title(f'{view} {mi:#05x}' + (f'+{ai:#05x}' if ai is not None else '') + f' f{fr}/{frames}', fontsize=7)

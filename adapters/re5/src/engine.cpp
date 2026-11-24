@@ -173,7 +173,8 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.materialMaps = SignatureOk("material_set_colour_map") && SignatureOk("material_set_normal_map");
     g_caps.models = SignatureOk("model_set") && SignatureOk("model_set_keep") && SignatureOk("model_set_motion") &&
                     SignatureOk("model_set_layers") && SignatureOk("prop_new") && SignatureOk("unit_register") &&
-                    SignatureOk("unit_attach") && SignatureOk("motion_list_set") && SignatureOk("resource_get");
+                    SignatureOk("unit_attach") && SignatureOk("motion_list_set") && SignatureOk("resource_get") &&
+                    SignatureOk("joint_link_apply");
     g_caps.fatalHandler = SignatureOk("game_fatal_error");
     g_caps.stageLayouts = SignatureOk("stage_layouts") && SignatureOk("register_layout");
     g_caps.itemBox = SignatureOk("itembox_create") && SignatureOk("unit_register");
@@ -1109,6 +1110,10 @@ using UnitFlagFn = void(__thiscall*)(std::uintptr_t unit, int flag);
 constexpr std::size_t kVtableModelSetKeep = 0x48;
 constexpr std::size_t kVtableModelSet = 0x4C;
 constexpr std::size_t kUnitParent = 0x18;  // an attached unit's parent (kFnUnitAttach), +0x1C its joint
+constexpr std::size_t kModelJoints = 0x318;  // the joints, kJointSize each (count re5::off::kModelJointCount)
+constexpr std::size_t kJointSize = 0x90;
+constexpr std::size_t kJointLink = 0xC;      // a joint's constraint (applied by the matrix update 0x0058B340)
+constexpr std::size_t kJointLinkSize = 0x30;  // a ConstraintJointToJoint
 
 bool CallModelSet(std::uintptr_t unit, std::uintptr_t model) {
     __try {
@@ -1209,6 +1214,47 @@ std::uintptr_t CreateProp(std::uintptr_t model, std::uintptr_t parent, int joint
         return 0;
     }
     return obj;
+}
+
+int LinkJoints(std::uintptr_t unit, std::uintptr_t parent, const JointLink* pairs, int count, void* links) {
+    if (!g_caps.models || !unit || !parent || !pairs || !links || count <= 0) return 0;
+    if (ReadOr<std::uintptr_t>(re5::addr::kVtableJointLink + 0x14, 0) != re5::addr::kFnJointLinkApply) return 0;
+    const auto joints = ReadOr<std::uintptr_t>(unit + kModelJoints, 0);
+    const auto map = ReadOr<std::uintptr_t>(unit + re5::off::kModelBoneToJoint, 0);
+    const auto jointCount = ReadOr<std::uint32_t>(unit + re5::off::kModelJointCount, 0);
+    if (!joints || !map) return 0;
+    int linked = 0;
+    for (int i = 0; i < count; ++i) {
+        const auto index = ReadOr<std::uint8_t>(map + static_cast<std::uint8_t>(pairs[i].own), 0xFF);
+        if (index == 0xFF || index >= jointCount) continue;
+        auto* link = reinterpret_cast<std::uint32_t*>(static_cast<unsigned char*>(links) + static_cast<std::size_t>(i) * kJointLinkSize);
+        std::memset(link, 0, kJointLinkSize);
+        link[0] = static_cast<std::uint32_t>(re5::addr::kVtableJointLink);
+        link[1] = static_cast<std::uint32_t>(parent);
+        link[2] = static_cast<std::uint32_t>(pairs[i].parent);
+        const std::uintptr_t joint = joints + static_cast<std::size_t>(index) * kJointSize;
+        // As uEm8c's start sets each: its position zero, its turn none (x, y, z, w), the link.
+        static const float kRest[8] = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+        if (!SafeWrite(joint + 0x20, kRest, 16) || !SafeWrite(joint + 0x40, kRest + 4, 12) ||
+            !SafeStore<std::uintptr_t>(joint + kJointLink, reinterpret_cast<std::uintptr_t>(link))) {
+            continue;
+        }
+        ++linked;
+    }
+    return linked;
+}
+
+void UnlinkJoints(std::uintptr_t unit, const void* links, int count) {
+    const auto joints = unit ? ReadOr<std::uintptr_t>(unit + kModelJoints, 0) : 0;
+    const auto jointCount = unit ? ReadOr<std::uint32_t>(unit + re5::off::kModelJointCount, 0) : 0;
+    if (!joints || !links || jointCount > 1024) return;
+    const auto lo = reinterpret_cast<std::uintptr_t>(links);
+    const auto hi = lo + static_cast<std::size_t>(count) * kJointLinkSize;
+    for (std::uint32_t j = 0; j < jointCount; ++j) {
+        const std::uintptr_t joint = joints + static_cast<std::size_t>(j) * kJointSize;
+        const auto link = ReadOr<std::uintptr_t>(joint + kJointLink, 0);
+        if (link >= lo && link < hi) SafeStore<std::uintptr_t>(joint + kJointLink, 0);
+    }
 }
 
 bool PropAttachedTo(std::uintptr_t prop, std::uintptr_t parent) {

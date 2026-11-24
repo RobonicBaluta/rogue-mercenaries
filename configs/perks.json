@@ -136,7 +136,7 @@
             "name": "Uroboros Virus",
             "game_item": "0x0422",
             "picture": "uroboros_virus.png",
-            "description": "While it is in his grid, every kill adds a stack, up to 30: 1 percent more damage, 0.7 percent less damage taken, 0.3 percent more critical chance and 0.5 percent more speed each. A hit he takes clears them. Midnight Wesker at 30: the burst button turns him into Uroboros for 12 seconds.",
+            "description": "While it is in his grid, every kill adds a stack, up to 30: 1 percent more damage, 0.7 percent less damage taken, 0.3 percent more critical chance and 0.5 percent more speed each. A hit he takes clears them. Midnight Wesker at 30: the burst button turns him into Uroboros for 25 seconds.",
             "kill_stack_stats": {
               "damage": 0.01,
               "defense": 0.007,
@@ -153,8 +153,8 @@
                 "kind": "transform",
                 "name": "Uroboros",
                 "icon": "syringe",
-                "cooldown_seconds": 120,
-                "duration_seconds": 12,
+                "cooldown_seconds": 30,
+                "duration_seconds": 25,
                 "power": 600
               },
               "attack": {
