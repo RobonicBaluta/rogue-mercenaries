@@ -177,6 +177,27 @@ constexpr std::size_t kModelMaterialSize = 0xA0;
 constexpr std::size_t kModelMaterialColourMap = 0x18;
 constexpr std::size_t kModelMaterialNormalMap = 0x1C;
 constexpr std::uint32_t kTextureTypeHash = 0x241F5DEB;  // its +0x20, the archives' type of a .tex
+// Models (static 2026-11-24, for Uroboros Wesker on the player). A unit's model set is its vtable +0x4C, the base
+// 0x00585F60 (thiscall (rModel), every uModel class's, the player's too): it lets the old model go (+0xA80), frees and
+// rebuilds the joints (+0x318, 0x90 each, count +0x314 from the model's +0x64), the bone map (+0x31C = model + 0x120),
+// each motion layer's buffer (count +0x374), then (0x005867E0) the materials (+0xAC8 from the model's table +0x78) and
+// its shadow parts; it holds its own reference to the new model. Its +0x48 (0x008301B0) is the same set keeping the
+// unit's +0x120, the way the game's player copy (uOmPlCopy, 0x00AEE250) puts a player's model on itself at run time.
+// What else reads joints looks them up by bone id every frame and skips a missing one (uChain 0x0060FDC0, uCloth
+// 0x0061DF90 rebuilds itself on a new model, joint-ex 0x00C4EC80, attached units by joint number 0x00489860).
+// A motion on any model's layer: 0x0059E880 (thiscall (layer, slot << 8 | index, blend, start, speed, flags), ret
+// 0x18; flags 4 as the enemies' attacks, 0 as their waits); kFnCharSetMotion is uCharacter's wrapper of it. The layer
+// count: 0x005CCE40 (thiscall (count)), before the model is set. A bare model unit: uOmPlCopy_Wep (the player copy's
+// guns), made by its DTI's new (0x00AEE110, cdecl, allocates 0x1A20 and constructs), registered in group 0xD
+// (kFnUnitRegister), its +0x88 (flag 0x800 of +4, the boss sets 1 on its arm) and attached with vtable +0x34.
+constexpr std::uintptr_t kDtiModel = 0x0124B598;          // rModel
+constexpr std::uintptr_t kFnModelSet = 0x00585F60;        // vtable +0x4C
+constexpr std::uintptr_t kFnModelSetKeep = 0x008301B0;    // vtable +0x48
+constexpr std::uintptr_t kFnModelSetMotion = 0x0059E880;
+constexpr std::uintptr_t kFnModelSetLayers = 0x005CCE40;
+constexpr std::uintptr_t kFnPropNew = 0x00AEE110;         // uOmPlCopy_Wep's DTI new
+constexpr std::uintptr_t kVtableProp = 0x00FFA4F0;        // uOmPlCopy_Wep
+constexpr int kPropUnitGroup = 0xD;
 // Starting an effect list on a unit, the game's way (static analysis 2026-11-11): the starters
 // (0x007723E0 and its kin, called by every enemy and weapon) build the list's path, get it with a
 // get that loads a missing file (the game's fatal error), then call the creator on the effect
@@ -1239,6 +1260,13 @@ inline constexpr Signature kSignatures[] = {
     {"rahcamera_get_dti", 0x007F71C0, "B8 4C 89 1E 01 C3"},
     // The camera's view: `and esp, -16`, `lea eax, [ecx+0x40]`, `lea edx, [ecx+0x50]`, `add ecx, 0x30`, then its call.
     // A material's maps: `mov ebx, [esp+8]`, `mov esi, ecx`, `mov edi, [esi+0x24]` (colour) / `[esi+0xD0]` (normal).
+    // Models: the set (`mov ebx, ecx`, `mov edi, [ebx+0xA80]`, `cmp edi, [ebp+8]`), its +0x48 keeping +0x120, a layer's
+    // motion (`cmp edx, [ebx+0x374]`, ret 0x18), the layer count, uOmPlCopy_Wep's new (0x1A20 bytes) and its vtable.
+    {"model_set", addr::kFnModelSet, "55 8B EC 83 E4 F0 83 EC 34 53 56 8B D9 57 8B BB 80 0A 00 00 3B 7D 08 0F 84"},
+    {"model_set_keep", addr::kFnModelSetKeep, "8B 44 24 04 56 57 8B F1 8B BE 20 01 00 00 50"},
+    {"model_set_motion", addr::kFnModelSetMotion, "8B 54 24 04 53 8B D9 3B 93 74 03 00 00 72 06 32 C0 5B C2 18 00"},
+    {"model_set_layers", addr::kFnModelSetLayers, "51 57 8B F9 83 BF 80 0A 00 00 00 75 0F 8B 44 24 0C 89 87 74 03 00 00 5F 59 C2 04 00"},
+    {"prop_new", addr::kFnPropNew, "8B 0D 94 F2 1A 01 8B 01 8B 50 14 6A 10 68 20 1A 00 00 FF D2 85 C0 74 07 8B C8"},
     {"material_set_colour_map", addr::kFnMaterialSetColourMap, "53 8B 5C 24 08 56 8B F1 57 8B 7E 24 3B DF"},
     {"material_set_normal_map", addr::kFnMaterialSetNormalMap, "53 8B 5C 24 08 56 8B F1 57 8B BE D0 00 00 00 3B DF"},
     {"camera_view", addr::kFnCameraView, "55 8B EC 83 E4 F0 83 EC 0C 56 8B 75 08 8D 41 40 8D 51 50 50 83 C1 30 52 51 8B CE E8"},

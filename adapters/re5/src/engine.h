@@ -85,6 +85,7 @@ struct Verified {
     bool enemySpawn = false;    // sEnemy::Create, the set spawn, class lookup (director)
     bool sceneCamera = false;   // a camera's view function (areacams::SetSceneCamera)
     bool materialMaps = false;  // a material's colour and normal map setters (TextureResource, SetMaterialMaps)
+    bool models = false;        // a unit's model set, bare model units and their motions (LoadedModel, SetModel, CreateProp)
     bool areaCameras = false;   // the player camera's zone cameras (a run's campaign areas keep its own)
     bool hitCheckProbe = false; // developer: the enemy hit check, logged (dev "hitprobe")
     bool bossGunfire = false;   // Uroboros Wesker as a run's boss takes gunfire anywhere (his own check: only his open core)
@@ -176,6 +177,24 @@ std::uintptr_t TextureResource(const char* path);
 /// A material's colour and normal maps through its own setters (re5::addr::kFnMaterialSetColourMap and ..NormalMap);
 /// false when one faulted.
 bool SetMaterialMaps(std::uintptr_t material, std::uintptr_t colour, std::uintptr_t normal);
+/// Models (re5_layout.h "Models"; Uroboros Wesker on the player, 2026-11-24). The model (rModel) at `path`
+/// ("pawn\em\em82\model\em8200") with a reference held for the caller (ReleaseResource); 0 when it is not in memory
+/// (looked up, never loaded).
+std::uintptr_t LoadedModel(const char* path);
+/// The unit's own model (+0xA80) with a reference of the caller's (looked up again by its path); 0: none.
+std::uintptr_t HoldModel(std::uintptr_t unit);
+/// Puts `model` on the unit through its own set (vtable +0x48: the base set, the unit's +0x120 kept; the set holds its
+/// own reference and lets the old model's go): true when the unit wears it after.
+bool SetModel(std::uintptr_t unit, std::uintptr_t model);
+/// A bare model unit (uOmPlCopy_Wep, the game's player copies' guns: no stage data, no AI) wearing `model` with one
+/// motion layer, attached to `parent`'s `joint` (-1: its root) at no offset, registered as the game registers its
+/// copies' guns; 0 when refused or faulted. DeleteUnit takes it away.
+std::uintptr_t CreateProp(std::uintptr_t model, std::uintptr_t parent, int joint);
+/// True while `prop` still looks like a bare model unit attached to `parent` (before deleting it).
+bool PropAttachedTo(std::uintptr_t prop, std::uintptr_t parent);
+/// Plays motion (slot, index) on layer 0 of any model unit through the base call (re5_layout.h kFnModelSetMotion;
+/// `loop`: flags 0 as the game's waits, else 4 as its attacks). False when refused.
+bool PlayLayerMotion(std::uintptr_t unit, int slot, int index, float blend, float speed, bool loop);
 /// True when the effect list at `path` is in memory (looked up, never loaded).
 bool EffectInMemory(const char* path);
 /// Every effect list in memory now (the resource manager's table), sorted.

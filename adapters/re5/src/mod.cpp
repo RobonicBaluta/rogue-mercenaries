@@ -7032,6 +7032,7 @@ void DriveArena(double now) {
 }
 
 const char* BossArchiveForRun();   // the specials' borrowed boss moves, below
+bool UroborosFormPossible();       // Midnight Wesker with the virus: Uroboros Wesker's archives, below
 const char* PartnerClassForRun();  // Josh's backup partner, below
 
 // The plaga a Majini of this type (descriptor mPlagaType) bursts into. The game's set-record
@@ -7058,7 +7059,9 @@ void UpdatePreloads() {
     const std::vector<std::string> guests = planned ? g->run->PlannedGuests() : std::vector<std::string>{};
     const char* bossArchive = runLoads ? BossArchiveForRun() : nullptr;
     const char* partnerClass = runLoads ? PartnerClassForRun() : nullptr;
+    const bool uroboros = runLoads && UroborosFormPossible();
     static int lastStage = -2;
+    static bool lastUroboros = false;
     static bool lastRun = false;
     static std::vector<std::string> lastGuests;
     static const char* lastBoss = nullptr;
@@ -7068,9 +7071,10 @@ void UpdatePreloads() {
     // The mod's own effects with a run's loads, once built and redirected (UpdateModRedirects).
     const bool effects = runLoads && !effectspack::Ready().empty();
     if (runLoads == lastRun && CurrentMapKey() == lastStage && guests == lastGuests && bossArchive == lastBoss &&
-        partnerClass == lastPartner && effects == lastEffects && mapeditor::Serial() == lastEdits) {
+        partnerClass == lastPartner && effects == lastEffects && mapeditor::Serial() == lastEdits && uroboros == lastUroboros) {
         return;
     }
+    lastUroboros = uroboros;
     lastEdits = mapeditor::Serial();
     lastEffects = effects;
     lastRun = runLoads;
@@ -7127,6 +7131,14 @@ void UpdatePreloads() {
         // The boss whose moves the build's specials borrow (M8: its motion lists; nothing of it is
         // created). As a class, so its own weapons come along.
         if (bossArchive != nullptr) extras.enemyClasses.push_back(bossArchive);
+        // Midnight Wesker with the Uroboros Virus: Uroboros Wesker's body (uEm82) and arm (uEm8c) for his transformation.
+        if (uroboros) {
+            for (const char* name : {"uEm82", "uEm8c"}) {
+                if (std::find(extras.enemyClasses.begin(), extras.enemyClasses.end(), name) == extras.enemyClasses.end()) {
+                    extras.enemyClasses.push_back(name);
+                }
+            }
+        }
         // The boss Jill's SMG (uWp76, arm 0x70176) for the twin guns spike (E16, dev "twinguns").
         if (bossArchive != nullptr && std::string_view(bossArchive) == "uEm84") addWeapon(0x70176);
         // The partner the build's backup calls in (E22): her class with its effects (0x007D5820
@@ -9362,7 +9374,6 @@ struct ElementArc {
     float a[3] = {}, b[3] = {};
     double born = 0.0, until = 0.0;
     std::uint32_t seed = 0;
-    bool tentacle = false;  // a transformation's lash (AddTentacle): dark red, bending, not jagged
 };
 std::vector<ElementArc> g_arcs;
 constexpr float kArcHeight = 120.0f;  // an arc's ends: chest high
@@ -9382,17 +9393,6 @@ void AddArc(std::uintptr_t from, std::uintptr_t to, double now, double seconds) 
     seeds = seeds * 1664525u + 1013904223u;
     arc.seed = seeds;
     g_arcs.push_back(arc);
-}
-
-// A transformation's lash from `from` to `to` (Midnight Wesker's Uroboros: the game has no player tentacles, so the
-// overlay draws them where the camera shows the two, as Shock's lightning).
-void AddTentacle(std::uintptr_t from, std::uintptr_t to, double now, double seconds) {
-    if (g_arcs.size() >= kMaxArcs || to == 0 || from == 0) return;
-    const bool on = g->settings.elementArcs;
-    g->settings.elementArcs = true;
-    AddArc(from, to, now, seconds);
-    g->settings.elementArcs = on;
-    if (!g_arcs.empty() && g_arcs.back().to == to) g_arcs.back().tentacle = true;
 }
 
 // ---- Held still (2026-11-24) ---------------------------------------------------------------------------------
@@ -10771,7 +10771,6 @@ std::array<float, 3> TintRgb(const std::string& kind) {
     if (kind == "elite_cryo") return {0.78f, 0.95f, 1.25f};
     if (kind == "elite_toxic") return {0.82f, 1.18f, 0.76f};
     if (kind == "elite_explosive") return {1.25f, 0.72f, 0.72f};
-    if (kind == "uroboros") return {0.55f, 0.08f, 0.1f};  // Midnight Wesker transformed: dark crimson over the crust
     return {1.0f, 1.0f, 1.0f};
 }
 
@@ -11777,9 +11776,28 @@ constexpr int kBossBlipLimit = 3;            // no-reaction hits a boss move pla
 constexpr double kBossMoveLimit = 8.0;       // seconds: a sequence never holds the player longer
 
 struct BossStep {
-    int index;    // into the boss's list
+    int index;    // into its list
     float speed;  // the motion's play rate
+    const char* list = nullptr;  // its list (nullptr: the character's boss list, kBossMotions)
+    int arm = -1;                // Uroboros: his arm's motion (kUroArmAtk) played with it, -1 none
+    int form = 0;                // Uroboros: 1 his body put on as it begins, -1 his own back
+    float lands = 0.0f;          // Uroboros: the share of the motion at which its hit lands (0: none)
 };
+// Uroboros Wesker's own parts (uEm82.arc, uEm8c.arc; research/re5-engine-map.md "Uroboros Wesker on the player"): his
+// body (em8200: Wesker's rig without the right arm, its bone 237 at that shoulder), his arm (em8c00, the mass the boss
+// attaches to his root as a unit of its own, uEm8c) and their motion lists. The boss's actions play them in pairs (their
+// starts, static 2026-11-24): cEm82AtkArmAttack 0x204 on his body with cEm8cAtkArmAttack 0x208 on the arm, both 319
+// frames; GroundHitStart 0x208 / 0x228 and GroundHitEnd 0x20A / 0x22A; Shield 0x201 / 0x201; ArmLoop 0x203 / 0x205;
+// ArmReturn 0x207 / 0x20B; the arm's wait em8c_nml 0x00. What each looks like was checked on their skeletons offline
+// (stick-figure sheets: the lash throws the mass ahead, the slam brings it down on the floor at its end).
+constexpr const char* kUroArchiveBody = "uEm82";
+constexpr const char* kUroArchiveArm = "uEm8c";
+constexpr const char* kUroBodyModel = "pawn\\em\\em82\\model\\em8200";
+constexpr const char* kUroArmModel = "pawn\\em\\em8c\\model\\em8c00";
+constexpr const char* kUroBodyAtk = "pawn\\em\\em82\\motion\\em82atk";
+constexpr const char* kUroArmAtk = "pawn\\em\\em8c\\motion\\em8c_atk";
+constexpr const char* kUroArmNml = "pawn\\em\\em8c\\motion\\em8c_nml";
+constexpr int kUroArmWait = 0x00;
 // The moves (the bosses' own motion ids, all in their first list: cEm84ActWideFire 0x0A ready,
 // 0x0D the sweep). The boss Wesker's, from his actions' starts (0x00917D60.. 0x0091BC30): a shift
 // (his high-speed move) begins with 0x1C and moves in 0x1B (cEm80ActAtkSH_F, _NeeSt,
@@ -11793,16 +11811,31 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     static const std::vector<BossStep> dash = {{0x20, 1.5f}};
     static const std::vector<BossStep> knee = {{0x24, 1.6f}};
     static const std::vector<BossStep> kick = {{0xC9, 1.6f}};
-    // The transformation (the Uroboros Virus): his kneel as cEm80ActHiza plays it (0x00911C30: 0x72 down, 0x73 the
-    // kneeling loop, 0x75 up) as it takes him; its end his weakened stagger (cEm80ActShrink's 0x77) and his recovery
-    // (ShrinkEnd's 0x75). The first try (2026-11-24) came up out of a shift's stop (0x20), which carried him 3.9 m (the
-    // user: "a weird dash"), and struck with 0xCA, which turned him round ("spins him 180 degrees and lets the camera on
-    // the other side"); the strike is his first kick (0xC8) now, his facing held while it plays.
-    static const std::vector<BossStep> transform = {{0x72, 1.4f}, {0x73, 1.5f}, {0x75, 1.3f}};
-    static const std::vector<BossStep> revert = {{0x77, 1.6f}, {0x75, 1.4f}};
+    // The transformation (the Uroboros Virus). Its second version (2026-11-24, the user: "I want him to transform into
+    // uroboros wesker, have animations, actually work instead we have a crust"): the boss Wesker's kneel as himself
+    // (cEm80ActHiza's 0x72), then his Uroboros body on (form 1) as the mass wraps him (Shield), the mass raised (ArmLoop)
+    // and brought down (ArmReturn), where its blast lands: about 4 s at 60 frames a second. Its end: the mass folds in
+    // (Shield) and his own body is back as he rises (cEm80ActHiza's 0x75). The strikes take turns: the lash (ArmAttack,
+    // the mass thrown ahead; it lands at 42 percent) and the slam (GroundHitStart, down on the floor at its end, then
+    // GroundHitEnd). Without his body's archives in memory the first version plays: the kneel (0x72 down, 0x73 the
+    // kneeling loop, 0x75 up), his stagger (cEm80ActShrink's 0x77) and recovery at its end, and his first kick (0xC8)
+    // as the strike, his facing held (0xCA turned him round: "spins him 180 degrees").
+    static const std::vector<BossStep> transform = {{0x72, 2.0f},
+                                                    {0x01, 1.8f, kUroBodyAtk, 0x01, 1},
+                                                    {0x03, 3.0f, kUroBodyAtk, 0x05},
+                                                    {0x07, 1.8f, kUroBodyAtk, 0x0B, 0, 0.45f}};
+    static const std::vector<BossStep> revert = {{0x01, 1.8f, kUroBodyAtk, 0x01}, {0x75, 1.4f, nullptr, -1, -1}};
+    static const std::vector<BossStep> lash = {{0x04, 2.2f, kUroBodyAtk, 0x08, 0, 0.42f}};
+    static const std::vector<BossStep> slam = {{0x08, 2.4f, kUroBodyAtk, 0x28, 0, 0.93f}, {0x0A, 2.6f, kUroBodyAtk, 0x2A}};
+    static const std::vector<BossStep> transformPlain = {{0x72, 1.4f}, {0x73, 1.5f}, {0x75, 1.3f}};
+    static const std::vector<BossStep> revertPlain = {{0x77, 1.6f}, {0x75, 1.4f}};
     static const std::vector<BossStep> strike = {{0xC8, 1.8f}};
     if (move == "transform") return &transform;
     if (move == "uroboros_revert") return &revert;
+    if (move == "uroboros_lash") return &lash;
+    if (move == "uroboros_slam") return &slam;
+    if (move == "transform_plain") return &transformPlain;
+    if (move == "uroboros_revert_plain") return &revertPlain;
     if (move == "uroboros_strike") return &strike;
     if (move == "dual_smg") return &sweep;
     if (move == "dash") return &dash;
@@ -11817,8 +11850,9 @@ struct BossMove {
     std::string move;  // empty: none
     std::vector<BossStep> steps;
     std::size_t step = 0;
-    int slot = -1;
-    std::uintptr_t list = 0;  // what the slot must still hold (the game may give it another list)
+    std::vector<int> slots;             // each step's motion list slot
+    std::vector<std::uintptr_t> lists;  // what each step's slot must still hold (the game may give it another list)
+    bool landed = false;                // the step's hit has landed (BossStep::lands)
     bool playing = false;  // the hold is on and a step plays
     std::string from;      // the player's action when the hold was asked for
     int requests = 0;      // the hold's requests until it ran
@@ -11895,23 +11929,32 @@ bool StartBossMove(std::uintptr_t local, const std::string& move, double now) {
         return false;
     };
     if (!engine::Caps().motions) return refuse("motion signatures missing");
-    if (resources::Available() && !resources::ArchiveLoaded(source->archive)) return refuse(std::string(source->archive) + " not loaded");
-    const std::uintptr_t list = engine::LoadedMotionList(source->list);
-    if (!list) return refuse(std::string(source->list) + " not in memory");
-    const int slot = engine::BindMotionList(local, list);
-    engine::ReleaseResource(list);  // the slot holds its own reference now
-    if (slot < 0) return refuse("no free motion list slot");
+    std::vector<int> slots;
+    std::vector<std::uintptr_t> lists;
+    bool formChanges = false;  // a step changes his model (Uroboros): the steps from it on play on the other one
     for (const BossStep& s : *steps) {
+        formChanges = formChanges || s.form != 0;
+        // Each step's list (the boss's, or Uroboros Wesker's body's), bound once.
+        const char* path = s.list != nullptr ? s.list : source->list;
+        const char* archive = s.list != nullptr ? kUroArchiveBody : source->archive;
+        if (resources::Available() && !resources::ArchiveLoaded(archive)) return refuse(std::string(archive) + " not loaded");
+        const std::uintptr_t list = engine::LoadedMotionList(path);
+        if (!list) return refuse(std::string(path) + " not in memory");
+        const int slot = engine::BindMotionList(local, list);
+        engine::ReleaseResource(list);  // the slot holds its own reference now
+        if (slot < 0) return refuse("no free motion list slot");
+        slots.push_back(slot);
+        lists.push_back(list);
         const auto fit = engine::CheckMotion(local, slot, s.index);
         if (!fit || fit->bodyTracks == 0) return refuse("motion " + std::to_string(s.index) + " missing");
         const float share = static_cast<float>(fit->bodyMapped) / static_cast<float>(fit->bodyTracks);
         static std::set<std::string> logged;
         if (logged.insert(move + std::to_string(s.index)).second) {
             RM_LOGI("special: boss motion %s %02X: %d of %d body tracks and %d of %d in all reach %s's joints, %.0f frames (slot %d)",
-                    source->list, s.index, fit->bodyMapped, fit->bodyTracks, fit->mapped, fit->tracks,
+                    path, s.index, fit->bodyMapped, fit->bodyTracks, fit->mapped, fit->tracks,
                     engine::ClassName(local).c_str(), fit->frames, slot);
         }
-        if (share < kBossMotionMinFit) return refuse("motion " + std::to_string(s.index) + " does not fit the model");
+        if (share < kBossMotionMinFit && !formChanges) return refuse("motion " + std::to_string(s.index) + " does not fit the model");
     }
     engine::EnsureHoldStartClearsDone(local);
     const std::string from = engine::CurrentActionName(local);
@@ -11933,8 +11976,8 @@ bool StartBossMove(std::uintptr_t local, const std::string& move, double now) {
     EndBossMove(0, "replaced");
     g_boss.move = move;
     g_boss.steps = *steps;
-    g_boss.slot = slot;
-    g_boss.list = list;
+    g_boss.slots = slots;
+    g_boss.lists = lists;
     g_boss.from = from;
     g_boss.requests = 1;
     g_boss.requestedAt = now;
@@ -11943,6 +11986,10 @@ bool StartBossMove(std::uintptr_t local, const std::string& move, double now) {
     for (int k = 0; k < 3; ++k) g_boss.origin[k] = ReadOr<float>(local + re5::off::kUnitPosition + k * 4, 0.0f);
     return true;
 }
+
+// Uroboros Wesker's part of a step (below): its form and arm as it begins, its hit as it lands.
+void BossStepBegins(std::uintptr_t local, const BossStep& s, double now);
+void BossStepLands(std::uintptr_t local, const BossStep& s, double now);
 
 // Each tick: the hold starts the first step; a step that has ended starts the next; the player
 // is back to relax after the last. A hit, a grab or a death (another action) ends it.
@@ -12024,13 +12071,15 @@ void StepBossMove(double now) {
     // stick end it.
     ClearActionDone(local);
     const BossStep& s = g_boss.steps[g_boss.step];
-    const unsigned id = static_cast<unsigned>(g_boss.slot) << 8 | static_cast<unsigned>(s.index);
-    if (ReadOr<std::uintptr_t>(local + re5::off::kMotionLists + static_cast<std::size_t>(g_boss.slot) * 4, 0) != g_boss.list) {
+    const int slot = g_boss.slots[g_boss.step];
+    const unsigned id = static_cast<unsigned>(slot) << 8 | static_cast<unsigned>(s.index);
+    if (ReadOr<std::uintptr_t>(local + re5::off::kMotionLists + static_cast<std::size_t>(slot) * 4, 0) != g_boss.lists[g_boss.step]) {
         EndBossMove(local, "its motion list slot was given another list");
         return;
     }
     if (!g_boss.playing) {
-        if (!engine::PlayMotion(local, g_boss.slot, s.index, kBossMotionBlend, s.speed)) {
+        BossStepBegins(local, s, now);
+        if (!engine::PlayMotion(local, slot, s.index, kBossMotionBlend, s.speed)) {
             EndBossMove(local, "the motion was refused");
             return;
         }
@@ -12047,10 +12096,19 @@ void StepBossMove(double now) {
         EndBossMove(local, "another motion took over");
         return;
     }
+    // Its hit lands at its share of the motion (or as it ends).
+    if (s.lands > 0.0f && !g_boss.landed && body->frames > 0.0f && body->frame >= s.lands * body->frames) {
+        g_boss.landed = true;
+        BossStepLands(local, s, now);
+    }
     // Played once it holds its last frame; a frame going back means it started over: also done.
     const bool wrapped = body->frame + 1.0f < g_boss.lastFrame;
     g_boss.lastFrame = body->frame;
     if (!wrapped && body->frames > 0.0f && body->frame < body->frames - 1.0f) return;
+    if (s.lands > 0.0f && !g_boss.landed) {
+        g_boss.landed = true;
+        BossStepLands(local, s, now);
+    }
     static int timed = 0;
     if (timed++ < 12) {
         RM_LOGI("special: boss motion %02X done: %.0f frames in %.2f s at speed %.1f", s.index, body->frames, now - g_boss.stepAt, s.speed);
@@ -12060,12 +12118,14 @@ void StepBossMove(double now) {
         return;
     }
     const BossStep& next = g_boss.steps[g_boss.step];
-    if (!engine::PlayMotion(local, g_boss.slot, next.index, kBossMotionBlend, next.speed)) {
+    BossStepBegins(local, next, now);
+    if (!engine::PlayMotion(local, g_boss.slots[g_boss.step], next.index, kBossMotionBlend, next.speed)) {
         EndBossMove(local, "the next motion was refused");
         return;
     }
     g_boss.stepAt = now;
     g_boss.lastFrame = 0.0f;
+    g_boss.landed = false;
 }
 
 void DeniedNotice(double now, const std::string& what, const rm::SpecialState& state) {
@@ -12212,9 +12272,15 @@ void StartFlip(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int 
 // invulnerable (don't even flinch) and the other button combo lets you do some uroboros wesker attacks, with a high
 // cooldown on the transformation (but lets you do burst in the meantime)". The core says when the burst button
 // transforms (RunController::ActiveSpecial), keeps him untouchable, breaks his grabs and gives the other button the
-// strike. Here: its scene (every enemy held still, HoldStill; the camera turning around him, areacams::SetSceneCamera;
-// the boss Wesker's kneel and rise, his colours going dark and red), its blast as the scene ends (tentacle lashes
-// throwing everyone near), no hit's reaction while it lasts (the hit record cleared), his colours back after.
+// strike. Here: its scene (every enemy held still, HoldStill; the camera turning around him, areacams::SetSceneCamera)
+// and Uroboros Wesker himself: as the boss Wesker's kneel ends his model becomes the boss's body (em8200, through the
+// model set the game's own player copy uses) and the boss's arm (em8c00) goes on his root as a bare model unit whose
+// motions play with his body's (BossStep::arm, the pairs the boss's actions play); the blast lands as the mass comes
+// down; his guns are out of sight while it lasts; a hit has no reaction (the hit record cleared); his own model is back
+// as it ends. The first version (the morning of 2026-11-24) laid the ice crust and a crimson tint on his own model and
+// drew lashes over the picture; the user: "instead we have a crust, bad "lightning" effects over the screen and no
+// transformation". Both are gone. Without the boss's archives in memory (the run had no virus when the stage loaded)
+// the transformation keeps the first version's moves on his own model.
 struct UroborosForm {
     std::uintptr_t player = 0;  // 0: none
     int seat = -1;
@@ -12224,87 +12290,48 @@ struct UroborosForm {
     float yaw = 0.0f;  // his facing at the start: the camera begins on his front
     std::uintptr_t camera = 0;
     int power = 0;
-    EnemyTint tint;
-    bool tinted = false;
-    // The Uroboros skin (WearUroborosSkin): each material's own maps, to put back; the crust's textures held.
-    std::vector<std::array<std::uintptr_t, 3>> skin;  // material, its colour map, its normal map
-    std::uintptr_t crust = 0, crustNormal = 0;
-    double revertAt = 0.0;  // its end's stagger began (0: not yet)
+    // His Uroboros (WearUroboros): his own model and the parts' models (references held), the arm and its lists' slots.
+    bool tried = false, worn = false;
+    double wornAt = 0.0;
+    std::uintptr_t ownModel = 0, bodyModel = 0, armModel = 0;
+    std::uintptr_t arm = 0;
+    int armAtk = -1, armNml = -1;
+    bool armLogged = false;
+    std::vector<std::pair<std::uintptr_t, float>> hidden;  // his guns out of sight: each unit and its own scale
+    double lastGunScan = -10.0;
+    double revertAt = 0.0;  // its end began (0: not yet)
+    // The strikes: the one playing (its boss move, "" none), what lands with its step, whose turn is next.
+    std::string strike, landing;
+    int strikes = 0, strikePower = 0;
     double strikeUntil = 0.0;
     float strikeYaw = 0.0f;  // his facing when the strike began, held while it plays
 };
 UroborosForm g_uro;
-constexpr double kUroRevertSeconds = 1.8;    // the end's stagger begins this long before it is over (still untouchable)
-constexpr double kUroRevertLongest = 2.6;    // ... and never holds him longer
-constexpr double kUroStrikeHold = 0.9;       // seconds his facing is held through a strike
-constexpr const char* kUroCrust = "effect\\tex\\0033\\tx0033_BM";  // the game's ice crust (coreEff.arc, nativePC_MT)
-constexpr const char* kUroCrustNormal = "effect\\tex\\0033\\tx0033_NM";
-
-// The user (2026-11-24): "his model doesn't swap". There is no player model of Uroboros Wesker, and the boss's
-// (uEm82) has a skeleton of its own; what the game does to a frozen enemy is done to him instead: every material of
-// his (+0xAC8) wears the ice look's crust (its colour and normal maps; uEnemy 0x009DAE90), under his dark crimson
-// tint. Only a material whose maps are its model's own (the model's table holds them, so they stay alive while it
-// wears the crust) is changed, and those maps go back after.
-int WearUroborosSkin(std::uintptr_t player) {
-    if (!engine::Caps().materialMaps || !g_uro.skin.empty()) return 0;
-    const auto list = ReadOr<std::uintptr_t>(player + kUnitMaterials, 0);
-    const int count = ReadOr<std::int32_t>(player + kUnitMaterialCount, 0);
-    const auto model = ReadOr<std::uintptr_t>(player + re5::addr::kUnitModel, 0);
-    const auto table = model ? ReadOr<std::uintptr_t>(model + re5::addr::kModelMaterialTable, 0) : 0;
-    if (!list || !table || count <= 0 || count > 128) return 0;
-    g_uro.crust = engine::TextureResource(kUroCrust);
-    g_uro.crustNormal = engine::TextureResource(kUroCrustNormal);
-    if (!g_uro.crust || !g_uro.crustNormal) {
-        RM_LOGI("uroboros: the crust textures are not in memory (%08X %08X); his own stay", static_cast<unsigned>(g_uro.crust),
-                static_cast<unsigned>(g_uro.crustNormal));
-        engine::ReleaseResource(g_uro.crust);
-        engine::ReleaseResource(g_uro.crustNormal);
-        g_uro.crust = g_uro.crustNormal = 0;
-        return 0;
-    }
-    int skipped = 0;
-    for (int i = 0; i < count; ++i) {
-        const auto material = ReadOr<std::uintptr_t>(list + static_cast<std::size_t>(i) * 4, 0);
-        if (material < 0x10000 || !engine::IsKindOf(material, kDtiMaterialStandard)) continue;
-        const auto colour = ReadOr<std::uintptr_t>(material + re5::addr::kMaterialColourMap, 0);
-        const auto normal = ReadOr<std::uintptr_t>(material + re5::addr::kMaterialNormalMap, 0);
-        const std::uintptr_t entry = table + static_cast<std::size_t>(i) * re5::addr::kModelMaterialSize;
-        if (!colour || colour != ReadOr<std::uintptr_t>(entry + re5::addr::kModelMaterialColourMap, 1) ||
-            normal != ReadOr<std::uintptr_t>(entry + re5::addr::kModelMaterialNormalMap, 1)) {
-            ++skipped;
-            continue;
-        }
-        if (!engine::SetMaterialMaps(material, g_uro.crust, g_uro.crustNormal)) break;
-        g_uro.skin.push_back({material, colour, normal});
-    }
-    RM_LOGI("uroboros: %zu of his %d materials wear the crust (%d not their model's own)", g_uro.skin.size(), count, skipped);
-    return static_cast<int>(g_uro.skin.size());
-}
-
-// His own maps back (while `player` still is the unit that wore them), the crust's references let go.
-void ShedUroborosSkin(std::uintptr_t player) {
-    if (!g_uro.skin.empty() && player == g_uro.player) {
-        const auto list = ReadOr<std::uintptr_t>(player + kUnitMaterials, 0);
-        const int count = ReadOr<std::int32_t>(player + kUnitMaterialCount, 0);
-        int back = 0;
-        for (const auto& [material, colour, normal] : g_uro.skin) {
-            bool still = false;
-            for (int i = 0; list && i < count && i < 128 && !still; ++i) still = ReadOr<std::uintptr_t>(list + static_cast<std::size_t>(i) * 4, 0) == material;
-            if (still && engine::SetMaterialMaps(material, colour, normal)) ++back;
-        }
-        RM_LOGI("uroboros: %d of %zu materials have their own maps again", back, g_uro.skin.size());
-    }
-    g_uro.skin.clear();
-    engine::ReleaseResource(g_uro.crust);
-    engine::ReleaseResource(g_uro.crustNormal);
-    g_uro.crust = g_uro.crustNormal = 0;
-}
+constexpr double kUroRevertSeconds = 2.2;   // the end begins this long before it is over (still untouchable)
+constexpr double kUroRevertLongest = 3.2;   // ... and never holds him longer
+constexpr double kUroWearFallback = 0.4;    // share of the scene: his body is on by then even when the kneel did not run
+constexpr double kUroStrikeHold = 0.9;      // seconds his facing is held through the kick (the first version's strike)
+constexpr double kUroStrikeLongest = 4.5;   // ... and through a lash or a slam
+constexpr float kUroArmBlend = 10.0f;
 constexpr float kUroBlastRadius = 600.0f;
-constexpr float kUroStrikeReach = 750.0f;   // the strike: ahead of him this far (within kUroStrikeCos)...
+constexpr float kUroSlamRadius = 650.0f;
+constexpr float kUroStrikeReach = 750.0f;   // the lash: ahead of him this far (within kUroStrikeCos)...
 constexpr float kUroStrikeAround = 250.0f;  // ... and anyone this close
 constexpr float kUroStrikeCos = 0.5f;       // 60 degrees either side
 constexpr int kUroStrikeMost = 8;
 constexpr float kUroCameraDistance = 380.0f, kUroCameraHeight = 150.0f, kUroCameraTurn = 1.8f;
+
+// The run may become Uroboros: its Midnight Wesker carries the virus (the boss's archives load with its stages).
+bool UroborosFormPossible() {
+    rm::RunController& run = *g->run;
+    return run.HasActiveRun() && run.TransformCharm() != nullptr;
+}
+
+// His Uroboros can be worn: the model calls verified and both archives in memory.
+bool UroborosPartsReady() {
+    return engine::Caps().models &&
+           (!resources::Available() || (resources::ArchiveLoaded(kUroArchiveBody) && resources::ArchiveLoaded(kUroArchiveArm)));
+}
 
 // While he is transformed: the hit he takes has nothing to react to (its damage is none already, the core's).
 void ClearPendingHit(std::uintptr_t player) {
@@ -12312,6 +12339,195 @@ void ClearPendingHit(std::uintptr_t player) {
         ReadOr<std::uint8_t>(record + re5::off::kHitRecordPending, 0) != 0) {
         SafeStore<std::uint8_t>(record + re5::off::kHitRecordPending, 0);
     }
+}
+
+// His guns out of sight while he wears the body: every weapon unit attached to him (its parent +0x18 him, its class a
+// uWp) scaled to nothing (re5::off::kUnitScale, as the holstered flamethrower), its own scale kept to put back. Looked
+// for again twice a second (a gun he takes out later). The flamethrower's own hiding keeps its tank (uWp21).
+void HideHeldGuns(std::uintptr_t player, double now) {
+    if (now - g_uro.lastGunScan < 0.5) return;
+    g_uro.lastGunScan = now;
+    for (std::size_t off = 0; off < 0x4000; off += 4) {
+        const auto unit = ReadOr<std::uintptr_t>(player + off, 0);
+        if (unit < 0x00400000 || unit > 0x7FFF0000 || (unit & 3) || ReadOr<std::uintptr_t>(unit + 0x18, 0) != player) continue;
+        if (std::any_of(g_uro.hidden.begin(), g_uro.hidden.end(), [&](const auto& h) { return h.first == unit; })) continue;
+        const std::string cls = engine::ClassName(unit);
+        if (cls.rfind("uWp", 0) != 0 || cls.rfind("uWp21", 0) == 0) continue;
+        const float own = ReadOr<float>(unit + re5::off::kUnitScale, 0.0f);
+        if (!(own >= kOwnScaleMin && own <= kOwnScaleMax)) continue;
+        for (int k = 0; k < 3; ++k) SafeStore<float>(unit + re5::off::kUnitScale + k * 4, kHiddenScale);
+        g_uro.hidden.emplace_back(unit, own);
+        RM_LOGI("uroboros: his %s out of sight (player +%zX)", cls.c_str(), off);
+    }
+}
+
+void ShowHeldGuns(std::uintptr_t player) {
+    for (const auto& [unit, own] : g_uro.hidden) {
+        if (ReadOr<std::uintptr_t>(unit + 0x18, 0) != player || ReadOr<float>(unit + re5::off::kUnitScale, 1.0f) != kHiddenScale) continue;
+        for (int k = 0; k < 3; ++k) SafeStore<float>(unit + re5::off::kUnitScale + k * 4, own);
+    }
+    g_uro.hidden.clear();
+}
+
+void ReleaseUroborosModels() {
+    engine::ReleaseResource(g_uro.ownModel);
+    engine::ReleaseResource(g_uro.bodyModel);
+    engine::ReleaseResource(g_uro.armModel);
+    g_uro.ownModel = g_uro.bodyModel = g_uro.armModel = 0;
+}
+
+// The arm's own list in its slot (-1: not bound).
+int BindArmList(const char* path) {
+    const std::uintptr_t list = engine::LoadedMotionList(path);
+    if (!list) return -1;
+    const int slot = engine::BindMotionList(g_uro.arm, list);
+    engine::ReleaseResource(list);  // the slot holds its own reference
+    return slot;
+}
+
+// Puts Uroboros Wesker on him once a transformation: his model becomes the boss's body, the boss's arm goes on his root
+// playing its wait, his guns go out of sight. False when it could not (logged; he stays himself).
+bool WearUroboros(std::uintptr_t player, double now) {
+    if (g_uro.tried) return g_uro.worn;
+    g_uro.tried = true;
+    if (!UroborosPartsReady()) {
+        RM_LOGI("uroboros: he stays himself (%s)", !engine::Caps().models ? "the model calls are not verified" : "uEm82 or uEm8c not loaded");
+        return false;
+    }
+    g_uro.bodyModel = engine::LoadedModel(kUroBodyModel);
+    g_uro.armModel = engine::LoadedModel(kUroArmModel);
+    g_uro.ownModel = engine::HoldModel(player);
+    const int jointsBefore = ReadOr<std::int32_t>(player + re5::off::kModelJointCount, 0);
+    const int materialsBefore = ReadOr<std::int32_t>(player + kUnitMaterialCount, 0);
+    if (!g_uro.bodyModel || !g_uro.ownModel || !engine::SetModel(player, g_uro.bodyModel)) {
+        RM_LOGW("uroboros: his body is not put on (em8200 %08X, his own model %08X); he stays himself", static_cast<unsigned>(g_uro.bodyModel),
+                static_cast<unsigned>(g_uro.ownModel));
+        ReleaseUroborosModels();
+        return false;
+    }
+    g_uro.worn = true;
+    g_uro.wornAt = now;
+    std::string arm = "no arm (em8c00 not in memory)";
+    if (g_uro.armModel) {
+        g_uro.arm = engine::CreateProp(g_uro.armModel, player, -1);
+        if (g_uro.arm) {
+            g_uro.armAtk = BindArmList(kUroArmAtk);
+            g_uro.armNml = BindArmList(kUroArmNml);
+            const bool waits = g_uro.armNml >= 0 && engine::PlayLayerMotion(g_uro.arm, g_uro.armNml, kUroArmWait, 0.0f, 1.0f, true);
+            char text[128];
+            std::snprintf(text, sizeof(text), "the arm %08X on his root (lists in slots %d and %d, its wait %s)", static_cast<unsigned>(g_uro.arm),
+                          g_uro.armAtk, g_uro.armNml, waits ? "playing" : "REFUSED");
+            arm = text;
+        } else {
+            arm = "the arm not made";
+        }
+    }
+    HideHeldGuns(player, now);
+    RM_LOGI("uroboros: his body on (em8200): joints %d -> %d, materials %d -> %d; %s; %zu guns out of sight", jointsBefore,
+            ReadOr<std::int32_t>(player + re5::off::kModelJointCount, 0), materialsBefore, ReadOr<std::int32_t>(player + kUnitMaterialCount, 0),
+            arm.c_str(), g_uro.hidden.size());
+    return true;
+}
+
+// His own model back (`player` still him; 0 when he is gone, his body and arm going with the stage), the arm taken
+// away, his guns back, the references let go.
+void ShedUroboros(std::uintptr_t player, const char* why) {
+    if (g_uro.worn) {
+        if (player != 0 && player == g_uro.player) {
+            const bool back = g_uro.ownModel && engine::SetModel(player, g_uro.ownModel);
+            ShowHeldGuns(player);
+            const bool armGone = g_uro.arm && engine::PropAttachedTo(g_uro.arm, player) && engine::DeleteUnit(g_uro.arm);
+            RM_LOGI("uroboros: his own body back (%s): %s, joints %d; the arm %s", why, back ? "yes" : "NO",
+                    ReadOr<std::int32_t>(player + re5::off::kModelJointCount, 0), armGone ? "taken away" : "not there");
+        } else {
+            RM_LOGI("uroboros: he is gone (%s); his Uroboros body and arm go with the stage", why);
+        }
+    }
+    g_uro.worn = false;
+    g_uro.arm = 0;
+    g_uro.armAtk = g_uro.armNml = -1;
+    g_uro.hidden.clear();
+    ReleaseUroborosModels();
+}
+
+// The arm's wait while no step of his plays one of its motions (started again as it ends), its first second logged.
+void StepUroborosArm(double now) {
+    if (!g_uro.arm || g_uro.armNml < 0 || !engine::PropAttachedTo(g_uro.arm, g_uro.player)) return;
+    const auto m = engine::ReadBodyMotion(g_uro.arm);
+    if (!g_uro.armLogged && now - g_uro.wornAt >= 1.0) {
+        g_uro.armLogged = true;
+        RM_LOGI("uroboros: the arm after 1 s: motion %04X, frame %.0f of %.0f, joints %d", m ? m->id : 0xFFFF, m ? m->frame : 0.0f,
+                m ? m->frames : 0.0f, ReadOr<std::int32_t>(g_uro.arm + re5::off::kModelJointCount, 0));
+    }
+    const bool stepPlaysArm = !g_boss.move.empty() && g_boss.step < g_boss.steps.size() && g_boss.steps[g_boss.step].arm >= 0;
+    if (stepPlaysArm) return;
+    const int wait = g_uro.armNml << 8 | kUroArmWait;
+    if (!m || m->id != wait || (m->frames > 0.0f && m->frame >= m->frames - 1.0f)) {
+        engine::PlayLayerMotion(g_uro.arm, g_uro.armNml, kUroArmWait, kUroArmBlend, 1.0f, true);
+    }
+}
+
+void BossStepBegins(std::uintptr_t local, const BossStep& s, double now) {
+    if (local == 0 || local != g_uro.player) return;
+    if (s.form > 0) WearUroboros(local, now);
+    if (s.form < 0) ShedUroboros(local, "its end");
+    if (s.arm >= 0 && g_uro.worn && g_uro.armAtk >= 0 && engine::PropAttachedTo(g_uro.arm, local)) {
+        static int refused = 0;
+        if (!engine::PlayLayerMotion(g_uro.arm, g_uro.armAtk, s.arm, kUroArmBlend, s.speed, false) && refused++ < 3) {
+            RM_LOGW("uroboros: the arm's motion %02X was refused", s.arm);
+        }
+    }
+}
+
+// Its blast: everyone within kUroBlastRadius on his floor is thrown.
+void UroborosBlast(std::uintptr_t local, double now) {
+    float at[3];
+    UnitPosition(local, at);
+    std::string results;
+    for (const auto& [enemy, d] : EnemiesAround(local, kUroBlastRadius, -1.0f, 0.0f, 1.0f)) {
+        (void)d;
+        if (std::fabs(ReadOr<float>(enemy + re5::off::kUnitPosition + 4, 0.0f) - at[1]) > kMaxStep) continue;
+        results += " " + StrikeEnemy(enemy, g_uro.power, re5::off::kEm10DmgFlyoff, now);
+    }
+    RM_LOGI("uroboros: the blast (%d):%s", g_uro.power, results.empty() ? " nobody in reach" : results.c_str());
+}
+
+// A strike landing: the lash and the kick throw everyone ahead of him within kUroStrikeReach (and anyone close), the
+// slam everyone around within kUroSlamRadius.
+void UroborosStrikeLands(std::uintptr_t local, const std::string& what, double now) {
+    float at[3];
+    UnitPosition(local, at);
+    float fx = 0.0f, fz = 1.0f;
+    PlayerFacing(local, fx, fz);
+    const bool around = what == "slam";
+    const int damage = g_uro.strikePower > 0 ? g_uro.strikePower : 700;
+    std::string results;
+    int struck = 0;
+    for (const auto& [enemy, d] : EnemiesAround(local, around ? kUroSlamRadius : kUroStrikeReach, -1.0f, 0.0f, 1.0f)) {
+        float e[3];
+        UnitPosition(enemy, e);
+        if (std::fabs(e[1] - at[1]) > kMaxStep) continue;
+        const float dx = e[0] - at[0], dz = e[2] - at[2];
+        if (!around && d > kUroStrikeAround && (d < 1.0f || (dx * fx + dz * fz) / d < kUroStrikeCos)) continue;
+        results += " " + StrikeEnemy(enemy, damage, re5::off::kEm10DmgFlyoff, now);
+        if (++struck >= kUroStrikeMost) break;
+    }
+    RM_LOGI("uroboros: the %s lands (%d):%s", what.c_str(), damage, results.empty() ? " nobody in reach" : results.c_str());
+}
+
+void BossStepLands(std::uintptr_t local, const BossStep& s, double now) {
+    (void)s;
+    if (local == 0 || local != g_uro.player || g_uro.landing.empty()) return;
+    const std::string what = g_uro.landing;
+    g_uro.landing.clear();
+    if (what == "blast") {
+        if (!g_uro.blasted) {
+            g_uro.blasted = true;
+            UroborosBlast(local, now);
+        }
+        return;
+    }
+    UroborosStrikeLands(local, what, now);
 }
 
 void StartTransformation(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
@@ -12325,8 +12541,7 @@ void StartTransformation(double now, const rm::SkinSpecial& sp, std::uintptr_t l
     const rm::CharmDef* charm = run.TransformCharm();
     const double scene = charm ? charm->transform.cinematic_seconds : 0.0;
     EndSpecialMove("transformed");
-    if (g_uro.tinted && g_uro.player == local) PutTint(g_uro.player, g_uro.tint, "");
-    ShedUroborosSkin(local);
+    ShedUroboros(local, "a new transformation");
     g_uro = {};
     g_uro.player = local;
     g_uro.seat = run.ActiveSeat();
@@ -12345,26 +12560,15 @@ void StartTransformation(double now, const rm::SkinSpecial& sp, std::uintptr_t l
             ++held;
         }
     }
-    const bool moved = StartBossMove(local, "transform", now);
+    const bool parts = UroborosPartsReady();
+    g_uro.landing = parts ? "blast" : "";
+    const bool moved = StartBossMove(local, parts ? "transform" : "transform_plain", now);
     g->notice = "UROBOROS";
     g->noticeUntil = now + 2.5;
-    RM_LOGI("uroboros: %s transforms at %d stacks for %.1f s [%s]: its scene %.1f s, %d enemies held, %s, the camera %s",
+    RM_LOGI("uroboros: %s transforms at %d stacks for %.1f s [%s]: its scene %.1f s, %d enemies held, %s, %s, the camera %s",
             engine::ClassName(local).c_str(), stacks, run.TransformedLeft(now), source, scene, held,
-            moved ? "the boss Wesker's kneel" : "no boss move", engine::Caps().sceneCamera ? "turns around him" : "the game's (no view hook)");
-}
-
-// Its blast as the scene ends: everyone within kUroBlastRadius on his floor is thrown, a lash to each.
-void UroborosBlast(std::uintptr_t local, double now) {
-    float at[3];
-    UnitPosition(local, at);
-    std::string results;
-    for (const auto& [enemy, d] : EnemiesAround(local, kUroBlastRadius, -1.0f, 0.0f, 1.0f)) {
-        (void)d;
-        if (std::fabs(ReadOr<float>(enemy + re5::off::kUnitPosition + 4, 0.0f) - at[1]) > kMaxStep) continue;
-        results += " " + StrikeEnemy(enemy, g_uro.power, re5::off::kEm10DmgFlyoff, now);
-        AddTentacle(local, enemy, now, 0.5);
-    }
-    RM_LOGI("uroboros: the blast (%d):%s", g_uro.power, results.empty() ? " nobody in reach" : results.c_str());
+            parts ? "his Uroboros body and arm ready" : "no Uroboros parts in memory", moved ? "the kneel" : "no boss move",
+            engine::Caps().sceneCamera ? "turns around him" : "the game's (no view hook)");
 }
 
 void StepTransformation(double now) {
@@ -12379,12 +12583,12 @@ void StepTransformation(double now) {
         RM_LOGI("uroboros: the scene over after %.1f s (the camera's view built %d times)", now - g_uro.start, areacams::SceneCameraViews());
         if (on && !g_uro.blasted) {
             g_uro.blasted = true;
+            g_uro.landing.clear();
             UroborosBlast(local, now);
         }
     }
     if (!on) {
-        if (g_uro.tinted && local == g_uro.player) PutTint(g_uro.player, g_uro.tint, "");
-        ShedUroborosSkin(local);
+        ShedUroboros(local == g_uro.player ? local : 0, "it is over");
         RM_LOGI("uroboros: over after %.1f s", now - g_uro.start);
         if (local == g_uro.player && g->match.inMatch && g_uro.revertAt <= 0.0) {
             g->notice = "UROBOROS ENDS";
@@ -12393,29 +12597,38 @@ void StepTransformation(double now) {
         g_uro = {};
         return;
     }
-    // His look goes as he kneels: the crust, then his colours dark crimson over it.
-    if (!g_uro.tinted && g_uro.revertAt <= 0.0 && now >= g_uro.start + (g_uro.sceneUntil - g_uro.start) * 0.45) {
-        WearUroborosSkin(local);
-        PutTint(local, g_uro.tint, "uroboros");
-        g_uro.tinted = true;
-        RM_LOGI("uroboros: %zu of his materials dark", g_uro.tint.original.size());
+    // His body on by now, even when the kneel's step did not put it on (the hold refused, the move cut short).
+    if (!g_uro.tried && g_uro.revertAt <= 0.0 && g_boss.move != "transform" &&
+        now >= g_uro.start + (g_uro.sceneUntil - g_uro.start) * kUroWearFallback) {
+        WearUroboros(local, now);
     }
-    // Its end, still untouchable: the virus leaves him (his look back) as he staggers and recovers.
+    if (g_uro.worn) {
+        HideHeldGuns(local, now);
+        StepUroborosArm(now);
+    }
+    // Its end, still untouchable: the mass folds in and he is himself again as he rises.
     if (g_uro.revertAt <= 0.0 && !g_uro.scene && run.TransformedLeft(now) <= kUroRevertSeconds) {
         g_uro.revertAt = now;
-        if (g_uro.tinted) PutTint(local, g_uro.tint, "");
-        g_uro.tinted = true;  // not again
-        ShedUroborosSkin(local);
-        const bool moved = StartBossMove(local, "uroboros_revert", now);
+        g_uro.strike.clear();
+        g_uro.landing.clear();
+        const bool worn = g_uro.worn;
+        const bool moved = StartBossMove(local, worn ? "uroboros_revert" : "uroboros_revert_plain", now);
+        if (!moved && worn) ShedUroboros(local, "its end, no boss move");
         g->notice = "UROBOROS ENDS";
         g->noticeUntil = now + 1.5;
-        RM_LOGI("uroboros: the virus leaves him (%s)", moved ? "his stagger and recovery" : "no boss move");
+        RM_LOGI("uroboros: the virus leaves him (%s)", moved ? (worn ? "the mass folds in, he rises" : "his stagger and recovery") : "no boss move");
     }
-    if (g_uro.revertAt > 0.0 && now - g_uro.revertAt > kUroRevertLongest && g_boss.move == "uroboros_revert") {
+    if (g_uro.revertAt > 0.0 && now - g_uro.revertAt > kUroRevertLongest && g_boss.move.rfind("uroboros_revert", 0) == 0) {
         EndBossMove(local, "its time");
     }
-    // A strike's kick keeps him facing the way he struck (its motion turned him round).
-    if (now < g_uro.strikeUntil && g_boss.move == "uroboros_strike") engine::TurnTo(local, g_uro.strikeYaw, 0);
+    // A strike keeps him facing the way he struck (the boss's motions turn their own way).
+    if (!g_uro.strike.empty()) {
+        if (g_boss.move != g_uro.strike || now >= g_uro.strikeUntil) {
+            g_uro.strike.clear();
+        } else {
+            engine::TurnTo(local, g_uro.strikeYaw, 0);
+        }
+    }
     if (g_uro.scene && engine::Caps().sceneCamera) {
         if (!g_uro.camera) {
             engine::CameraView view;
@@ -12436,38 +12649,42 @@ void StepTransformation(double now) {
     ClearPendingHit(local);
 }
 
-// The strike (the other button while transformed): everyone ahead of him within kUroStrikeReach (and anyone close)
-// is thrown, a lash to each; the boss Wesker's kick plays it.
+// The strike (the other button while transformed): in his body the lash and the slam by turns, each landing with its
+// motion; without it the boss Wesker's kick, landing at once. Not while the scene, its end or another strike plays (no
+// use spent).
 void StartUroborosStrike(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
     rm::RunController& run = *g->run;
+    if (local == g_uro.player && (g_uro.scene || g_uro.revertAt > 0.0 || g_boss.move == "transform" || g_boss.move == "transform_plain" ||
+                                  (!g_uro.strike.empty() && g_boss.move == g_uro.strike))) {
+        return;
+    }
     const rm::Status used = run.UseSpecial(now, 1.0, slot);
     if (!used.ok()) {
         DeniedNotice(now, Upper(Plain(sp.name)), run.Special(now, slot));
         return;
     }
-    float at[3];
-    UnitPosition(local, at);
     float fx = 0.0f, fz = 1.0f;
     PlayerFacing(local, fx, fz);
-    const int damage = static_cast<int>(sp.power > 0.0 ? sp.power : 700.0);
-    std::string results;
-    int struck = 0;
-    for (const auto& [enemy, d] : EnemiesAround(local, kUroStrikeReach, -1.0f, 0.0f, 1.0f)) {
-        float e[3];
-        UnitPosition(enemy, e);
-        if (std::fabs(e[1] - at[1]) > kMaxStep) continue;
-        const float dx = e[0] - at[0], dz = e[2] - at[2];
-        if (d > kUroStrikeAround && (d < 1.0f || (dx * fx + dz * fz) / d < kUroStrikeCos)) continue;
-        results += " " + StrikeEnemy(enemy, damage, re5::off::kEm10DmgFlyoff, now);
-        AddTentacle(local, enemy, now, 0.4);
-        if (++struck >= kUroStrikeMost) break;
-    }
-    const bool moved = StartBossMove(local, "uroboros_strike", now);
+    g_uro.strikePower = static_cast<int>(sp.power > 0.0 ? sp.power : 700.0);
     g_uro.strikeYaw = std::atan2(fx, fz);
-    g_uro.strikeUntil = now + kUroStrikeHold;
-    RM_LOGI("uroboros: strike (%d%s):%s [%s]", damage, moved ? ", his kick" : "", results.empty() ? " nobody in reach" : results.c_str(), source);
     g->notice = Upper(Plain(sp.name));
     g->noticeUntil = now + 0.8;
+    if (g_uro.worn && local == g_uro.player) {
+        const std::string move = g_uro.strikes % 2 == 0 ? "uroboros_lash" : "uroboros_slam";
+        if (StartBossMove(local, move, now)) {
+            ++g_uro.strikes;
+            g_uro.strike = move;
+            g_uro.landing = move == "uroboros_lash" ? "lash" : "slam";
+            g_uro.strikeUntil = now + kUroStrikeLongest;
+            RM_LOGI("uroboros: strike %d, the %s (%d) [%s]", g_uro.strikes, g_uro.landing.c_str(), g_uro.strikePower, source);
+            return;
+        }
+    }
+    UroborosStrikeLands(local, "kick", now);
+    const bool moved = StartBossMove(local, "uroboros_strike", now);
+    g_uro.strike = moved ? "uroboros_strike" : "";
+    g_uro.strikeUntil = now + kUroStrikeHold;
+    RM_LOGI("uroboros: strike, the kick (%d%s) [%s]", g_uro.strikePower, moved ? "" : ", no boss move", source);
 }
 
 // ---- Jump downs (2026-11-24, the user of the Drilling Facilities' boat: "it is why people get stuck sometime by
@@ -17254,18 +17471,6 @@ void DrawElementArcsIn(const engine::CameraView& cam, float x0, float y0, float 
         const float length = std::hypot(pb->x - pa->x, pb->y - pa->y);
         const int segments = std::clamp(static_cast<int>(length / 18.0f), 4, 24);
         const float closest = std::min(pa->depth, pb->depth), thick = std::clamp(900.0f / std::max(closest, 1.0f), 1.5f, 6.0f);
-        if (arc.tentacle) {
-            // A lash: one bend that sways (a new shape every 120 ms), thick and dark red with a black core.
-            const std::uint32_t sway = static_cast<std::uint32_t>(now * 8.0);
-            const auto bend = rm::screenfx::BoltPath(pa->x, pa->y, pb->x, pb->y, std::clamp(segments / 3, 3, 8), 0.06f, arc.seed ^ (sway * 2654435761u));
-            std::vector<ImVec2> lash;
-            lash.reserve(bend.size());
-            for (const auto& [x, y] : bend) lash.emplace_back(x, y);
-            list->AddPolyline(lash.data(), static_cast<int>(lash.size()), IM_COL32(150, 10, 25, alpha(80.0f)), 0, thick * 6.0f);
-            list->AddPolyline(lash.data(), static_cast<int>(lash.size()), IM_COL32(70, 0, 12, alpha(230.0f)), 0, thick * 2.6f);
-            list->AddPolyline(lash.data(), static_cast<int>(lash.size()), IM_COL32(220, 40, 50, alpha(200.0f)), 0, thick * 0.7f);
-            continue;
-        }
         const auto path = rm::screenfx::BoltPath(pa->x, pa->y, pb->x, pb->y, segments, 0.12f, arc.seed ^ (flicker * 2654435761u));
         std::vector<ImVec2> points;
         points.reserve(path.size());

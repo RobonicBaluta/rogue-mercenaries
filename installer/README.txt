@@ -192,6 +192,9 @@ PLAY
       round, and as it ends the virus leaves him with a stagger.
     - New: Uroboros Wesker is less tanky (8000 health, body hits count for 60 percent),
       and his arm dance, which could throw you off the platform, is gone.
+    - New: Midnight Wesker's Uroboros is the real thing: he becomes Uroboros Wesker (the
+      boss's own body and tentacle mass), his strikes are the boss's lash and ground slam,
+      and the crust and the red lines over the screen are gone.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.

@@ -171,6 +171,9 @@ bool VerifySignatures(unsigned timeoutMs) {
                          SignatureOk("area_camera_set") && SignatureOk("rahcamera_get_dti");
     g_caps.sceneCamera = SignatureOk("camera_view");
     g_caps.materialMaps = SignatureOk("material_set_colour_map") && SignatureOk("material_set_normal_map");
+    g_caps.models = SignatureOk("model_set") && SignatureOk("model_set_keep") && SignatureOk("model_set_motion") &&
+                    SignatureOk("model_set_layers") && SignatureOk("prop_new") && SignatureOk("unit_register") &&
+                    SignatureOk("unit_attach") && SignatureOk("motion_list_set") && SignatureOk("resource_get");
     g_caps.fatalHandler = SignatureOk("game_fatal_error");
     g_caps.stageLayouts = SignatureOk("stage_layouts") && SignatureOk("register_layout");
     g_caps.itemBox = SignatureOk("itembox_create") && SignatureOk("unit_register");
@@ -1093,6 +1096,137 @@ bool DeleteUnit(std::uintptr_t unit) {
         return false;
     }
     return true;
+}
+
+namespace {
+using ModelSetFn = void(__thiscall*)(std::uintptr_t unit, std::uintptr_t model);
+using ModelSetLayersFn = void(__thiscall*)(std::uintptr_t unit, int count);
+using ModelSetMotionFn = bool(__thiscall*)(std::uintptr_t unit, unsigned layer, unsigned id, float blend, float start, float speed,
+                                            unsigned flags);
+using PropNewFn = std::uintptr_t(__cdecl*)();
+using UnitRegisterFn = bool(__thiscall*)(std::uintptr_t manager, int group, std::uintptr_t unit);
+using UnitFlagFn = void(__thiscall*)(std::uintptr_t unit, int flag);
+constexpr std::size_t kVtableModelSetKeep = 0x48;
+constexpr std::size_t kVtableModelSet = 0x4C;
+constexpr std::size_t kUnitParent = 0x18;  // an attached unit's parent (kFnUnitAttach), +0x1C its joint
+
+bool CallModelSet(std::uintptr_t unit, std::uintptr_t model) {
+    __try {
+        reinterpret_cast<ModelSetFn>(re5::addr::kFnModelSetKeep)(unit, model);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+bool CallModelSetMotion(std::uintptr_t unit, unsigned id, float blend, float speed, unsigned flags) {
+    __try {
+        reinterpret_cast<ModelSetMotionFn>(re5::addr::kFnModelSetMotion)(unit, 0, id, blend, 0.0f, speed, flags);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+// The prop's making (CreateProp), faults caught: 0 and `made` the object if it got that far.
+std::uintptr_t MakeProp(std::uintptr_t model, std::uintptr_t parent, int joint, std::uintptr_t& made) {
+    __try {
+        const std::uintptr_t obj = reinterpret_cast<PropNewFn>(re5::addr::kFnPropNew)();
+        made = obj;
+        if (!obj || *reinterpret_cast<std::uintptr_t*>(obj) != re5::addr::kVtableProp) return 0;
+        reinterpret_cast<ModelSetLayersFn>(re5::addr::kFnModelSetLayers)(obj, 1);
+        const auto manager = *reinterpret_cast<std::uintptr_t*>(re5::addr::kUnitManager);
+        if (!manager || !reinterpret_cast<UnitRegisterFn>(re5::addr::kFnUnitRegister)(manager, re5::addr::kPropUnitGroup, obj)) return 0;
+        reinterpret_cast<UnitFlagFn>(VtableSlot(obj, kVtableUnitEnable))(obj, 1);
+        reinterpret_cast<ModelSetFn>(re5::addr::kFnModelSetKeep)(obj, model);
+        for (int k = 0; k < 3; ++k) *reinterpret_cast<float*>(obj + re5::off::kUnitPosition + k * 4) = 0.0f;
+        static const float kNoTurn[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        reinterpret_cast<UnitSetEulerFn>(re5::addr::kFnUnitSetEuler)(obj, kNoTurn);
+        for (int k = 0; k < 3; ++k) {
+            float& scale = *reinterpret_cast<float*>(obj + re5::off::kUnitScale + k * 4);
+            if (!(scale > 0.01f)) scale = 1.0f;
+        }
+        reinterpret_cast<UnitAttachFn>(re5::addr::kFnUnitAttach)(obj, parent, joint);
+        return obj;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+}  // namespace
+
+std::uintptr_t LoadedModel(const char* path) {
+    if (!g_caps.models || !g_caps.motions || !path) return 0;
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kResourceManager, 0);
+    if (!manager) return 0;
+    std::uintptr_t model = 0;
+    if (!CallResourceGetTyped(manager, re5::addr::kDtiModel, path, kLookupOnly, model)) {
+        RM_LOGW("models: the lookup of %s faulted", path);
+        return 0;
+    }
+    if (model && !IsKindOf(model, re5::addr::kDtiModel)) {
+        RM_LOGW("models: %s is a %s, not a model; not used", path, ClassName(model).c_str());
+        ReleaseResource(model);
+        return 0;
+    }
+    return model;
+}
+
+std::uintptr_t HoldModel(std::uintptr_t unit) {
+    const auto model = unit ? ReadOr<std::uintptr_t>(unit + re5::addr::kUnitModel, 0) : 0;
+    if (!model) return 0;
+    const std::string path = ReadCString(model + re5::addr::kResourcePath, 64);
+    const std::uintptr_t held = path.empty() ? 0 : LoadedModel(path.c_str());
+    if (held != model) {
+        RM_LOGW("models: the unit's model %08X (%s) not found again by its path (%08X)", static_cast<unsigned>(model), path.c_str(),
+                static_cast<unsigned>(held));
+        ReleaseResource(held);
+        return 0;
+    }
+    return held;
+}
+
+bool SetModel(std::uintptr_t unit, std::uintptr_t model) {
+    if (!g_caps.models || !unit || !model || VtableSlot(unit, kVtableModelSetKeep) != re5::addr::kFnModelSetKeep ||
+        VtableSlot(unit, kVtableModelSet) != re5::addr::kFnModelSet) {
+        return false;
+    }
+    if (!CallModelSet(unit, model)) {
+        RM_LOGW("models: the model set faulted; model swaps off");
+        g_caps.models = false;
+        return false;
+    }
+    return ReadOr<std::uintptr_t>(unit + re5::addr::kUnitModel, 0) == model;
+}
+
+std::uintptr_t CreateProp(std::uintptr_t model, std::uintptr_t parent, int joint) {
+    if (!g_caps.models || !model || !parent) return 0;
+    std::uintptr_t made = 0;
+    const std::uintptr_t obj = MakeProp(model, parent, joint, made);
+    if (!obj) {
+        RM_LOGW("models: a bare model unit was not made (%08X, vtable %08X); bare model units off", static_cast<unsigned>(made),
+                made ? static_cast<unsigned>(ReadOr<std::uintptr_t>(made, 0)) : 0u);
+        g_caps.models = false;
+        return 0;
+    }
+    return obj;
+}
+
+bool PropAttachedTo(std::uintptr_t prop, std::uintptr_t parent) {
+    return prop && parent && ReadOr<std::uintptr_t>(prop, 0) == re5::addr::kVtableProp &&
+           ReadOr<std::uintptr_t>(prop + kUnitParent, 0) == parent;
+}
+
+bool PlayLayerMotion(std::uintptr_t unit, int slot, int index, float blend, float speed, bool loop) {
+    if (!g_caps.models || !MotionRecord(unit, slot, index) || ReadOr<std::uint32_t>(unit + re5::off::kMotionLayerCount, 0) == 0) {
+        return false;
+    }
+    const unsigned id = static_cast<unsigned>(slot) << 8 | static_cast<unsigned>(index);
+    if (!CallModelSetMotion(unit, id, blend, speed, loop ? 0u : kPlayOnce)) {
+        RM_LOGW("models: a layer's motion call faulted; model swaps off");
+        g_caps.models = false;
+        return false;
+    }
+    return ReadOr<std::uint16_t>(unit + re5::off::kMotionLayer0Id, 0xFFFF) == id;
 }
 
 std::uintptr_t AddPlayer(int slot, int character, int costume) {

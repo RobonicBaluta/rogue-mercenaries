@@ -150,16 +150,19 @@ counts the Virus's stacks like ammo (`VIRUS 17 / 30`, its bar filling; `ready` w
 line does where the panel does not show (co-op, the panel off).
 
 **Uroboros.** Midnight Wesker with the Virus at 30 stacks: the burst button's ring turns into UROBOROS, and pressing it
-transforms him. Everyone else holds still for 3 s while the camera turns around him; he drops to a knee, stays down
-a moment and rises (the boss Wesker's kneel), the virus covering him (his materials wear the crust of the game's own
-freeze, dark crimson), and a blast throws everyone within 6 m (600 each, tentacle lashes). For 12 s he takes no damage,
-does not even flinch, and breaks out of every grab; his other button is the **Uroboros Strike** (lashes everyone ahead
-of him within 7.5 m, and anyone close, for 700, every 1.2 s; his kick, facing the way he struck), and the burst button
-still bursts. In its last 1.8 s the virus leaves him: his own look back, the boss Wesker's weakened stagger and his
-recovery, still untouchable. There is no player model of Uroboros Wesker, and the boss's has a skeleton of its own, so
-he keeps his body. The transformation comes back 120 s after it ends; the burst works all the while. The stacks stay
+transforms him into Uroboros Wesker. Everyone else holds still for 4 s while the camera turns around him: he drops
+to a knee (the boss Wesker's kneel), then he is the boss himself: his model becomes Uroboros Wesker's body (the boss's
+own, `em8200`), the boss's tentacle mass (`em8c00`) grows from his shoulder, wraps him, rises and comes down, and where
+it lands a blast throws everyone within 6 m (600 each). For 12 s he takes no damage, does not even flinch, and breaks
+out of every grab; his guns are out of sight. His other button is the **Uroboros Strike**, the boss's own attacks by
+turns: the lash (the mass thrown ahead: everyone within 7.5 m ahead of him, and anyone close, for 700) and the slam
+(the mass down on the floor: everyone within 6.5 m). The burst button still bursts. In its last 2.2 s the mass folds
+in and he rises as himself, still untouchable. The body and arm are the boss's files from the player's own game, loaded
+with the stages of a run whose Midnight Wesker carries the Virus; the body and arm play the boss's paired motions (each
+attack's pair read from the boss's code). Without them in memory (the Virus picked up during the arena) he keeps his
+own body and kicks. The transformation comes back 120 s after it ends; the burst works all the while. The stacks stay
 (nothing hits him), so he can transform again once it is back. Its numbers are the charm's `transform` in
-`configs/perks.json`; the game has no player tentacles, so the lashes are drawn over the picture as Shock's lightning is.
+`configs/perks.json`.
 
 ### The pouches
 
