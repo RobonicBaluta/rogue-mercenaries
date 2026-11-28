@@ -513,6 +513,65 @@ Static transport trace, addresses, diagnostic command, and the volunteer-session
 [`research/online-coop.md`](research/online-coop.md). The O0 kind-15 diagnostic ping has been
 observed in both directions; online gameplay sync is still unverified.
 
+### M11b — Online: the road to a stable release (plan of 2026-11-28)
+
+The user, 2026-11-28: "we got a stable online version that can be accessed from friends and also from online without region
+limit"; "make a todo about the online, make a plan and start executing it"; "making sure the online mode works the same way
+as the offline one". A survey of the code that day (50 gaps, file and line each) found one root cause behind most of them:
+an online match never starts the run's own RunController on either machine; the run lives in the host's `HostSession`
+(online_run_session.h) on an empty profile, and every in-match system that asks `HasActiveRun()` (perks and affixes on hits,
+incoming damage, builds, specials, elements, elites, gun levels, enemy health, kill effects) does nothing online. Today an
+online run is BSAA Chris and BSAA Sheva, the town Majini (uEm10) only, five maps, items and Naira as rewards, a consumables
+shop, moving cells, chests and keys, the route vote and travel; it ends at the fourth arena's boss ("ONLINE TEST COMPLETE").
+
+Each step is done when its check passes; the ones marked (2) need two machines (the PC and the Deck, or a friend).
+
+**A. Stability: a run that does not end on small faults**
+- [ ] A1 A refused spawn or a failed announcement skips that enemy and goes on (offline's way), not the run's end
+  (online_stage_engine_combat.inc 296-311). Check: unit test of the combat state; a forced refusal in a dev run.
+- [ ] A2 Deliveries (shop 30 s, reward, chest 5 s) retry and roll back instead of ending the stage; a stage that must stop
+  says why and banks the run. Check: unit tests of the delivery state machines with a dropped acknowledgement.
+- [ ] A3 Stuck enemies rescued and the last ones marked online, as offline. Check (2): an unreachable Majini is moved.
+- [ ] A4 The compatibility tag carries the DLL's own hash, not only the version string (test builds keep "0.3.2l"), and the
+  per-machine damage multipliers stay off online. Check: unit test of the tag; two different DLLs refuse each other.
+- [ ] A5 The slowdown after two rounds ("both characters stop working like you can barely move"): read the `online hold:`
+  and `online sample:` lines of the next run and fix its cause. Check (2): five arenas without it.
+- [ ] A6 Disconnects and quits: the run banks for both, the survivor gets a clear screen and the way back. Check (2).
+
+**B. The same run as offline**
+- [ ] B1 The run's length chosen online (Short, Long, Marathon, Endless), banked by its own length. Check: unit tests.
+- [ ] B2 The host's real profile for the run (its unlocks: elites, Exotic refines, hard bosses, the finale); the guest's own
+  profile for its own banking. Check: unit test of the session's profile.
+- [ ] B3 The run's RunController active on both machines for their own player: the guest runs its player's perks, build,
+  outgoing and incoming multipliers locally, the host stays the authority for the run's state (seeded from the host's
+  messages). Check (2): a perk's damage seen in both logs, no double application (the damage authority question, research
+  online-coop.md, answered first).
+- [ ] B4 Every character and skin online (not only BSAA Chris and Sheva): the startup grid and the actor binding per costume.
+  Check (2): Jill, Wesker, a mod skin.
+- [ ] B5 The full shop online: weapon upgrades and refines (the inventory writes allow the level bytes), guns, selling,
+  storage, combining, the gun in the hands; weapon rewards and starting guns. Check: unit tests of the messages; (2) a gun
+  bought, upgraded and sold.
+- [ ] B6 Specials, elements and procs, elites and mini-bosses online (their effects played on both, damage on the host).
+  Check (2).
+- [ ] B7 More enemies than uEm10: each class replicated and checked on both machines, the enemy_health table applied.
+  Check (2): every class of the five maps.
+- [ ] B8 Bosses and the finale online: the boss arena every 4 arenas, its phases and adds, the run completed and banked with
+  its bonus and the bosses beaten. Check (2): a Short run completed online.
+- [ ] B9 Resume: an online run's save point on the host, CONTINUE for both. Check (2).
+
+**C. Sessions: friends and the whole world**
+- [x] C1 Worldwide search: Rogue's searches use Steam's worldwide distance (online_sessions.cpp). Check (2): a host in
+  another region found.
+- [ ] C2 Private party: the invite's capability check (-2 on the Deck, 0.3.2k) fixed, the invite wait clear. Check (2).
+- [ ] C3 Quick Join ranks by the game's QoS result; Browse Hosts shows the host's map, character and ping. Check (2).
+- [ ] C4 The online menu has the same rows as the solo one (continue, character, perks, length). Check: menu tests.
+
+**D. Ship**
+- [ ] D1 The "test" wording gone; README and Nexus text for online; both packages.
+- [ ] D2 A soak run: a Long run online on two machines, then one with a friend abroad.
+
+Order: A first (a stable run), B1 and B2, then B3 (it unlocks B5 and B6), then B7 and B8; C alongside; D last.
+
 ### Shared interface for solo, couch and online
 
 **Design proposal, 2026-11-26.** Enter through RE5's Play menu and give every Rogue screen a recognizable place in the run. A player who learned to buy, equip and vote on the couch should know how to do those things on the Deck. The first playable milestone is one whole intermission in each mode.
