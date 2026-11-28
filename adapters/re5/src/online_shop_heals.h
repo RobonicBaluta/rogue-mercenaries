@@ -1,0 +1,60 @@
+#pragma once
+
+#include "online_intermission_messages.h"
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+
+namespace rmre5::online_intermission {
+
+// Owned by the local run across map changes. RE5 can refill the new actor on
+// load, so a purchased heal waits for the first injured, living owner just
+// like the couch adapter's queued shop heals.
+class OwnerHeals {
+public:
+    bool Observe(const View& view, const std::optional<Action>& pending, double catalogFraction) {
+        const bool requested = pending && pending->kind == Kind::BuyHeal && pending->epoch == view.epoch &&
+                               pending->request == view.acknowledged;
+        if (!view.healFraction) return !requested || view.receipt != Receipt::Accepted;
+        if (view.receipt != Receipt::Accepted || !view.epoch || !view.acknowledged ||
+            !std::isfinite(catalogFraction) || catalogFraction <= 0 || catalogFraction > 1 ||
+            view.healFraction != catalogFraction) return false;
+        if (view.epoch == epoch_ && view.acknowledged == request_) return true;
+        if (view.epoch < epoch_ || (view.epoch == epoch_ && view.acknowledged < request_) ||
+            !requested || count_ == UINT32_MAX) return false;
+        epoch_ = view.epoch;
+        request_ = view.acknowledged;
+        ++count_;
+        fraction_ = catalogFraction;
+        return true;
+    }
+    // Reliable by accumulation. The final Cleared frame contains every earned
+    // HP through the last kill and is observed before the owner's results ACK.
+    bool ObserveCombat(std::uint64_t epoch, std::uint32_t earned) {
+        if (!epoch || (combatEpoch_ && epoch != combatEpoch_ &&
+                       (combatEpoch_ == UINT64_MAX || epoch != combatEpoch_ + 1))) return false;
+        const auto previous = epoch == combatEpoch_ ? combatTotal_ : 0u;
+        if (earned < previous) return false;
+        combatPending_ = static_cast<int>(std::min<std::uint64_t>(INT16_MAX,
+            static_cast<std::uint64_t>(combatPending_) + earned - previous));
+        combatEpoch_ = epoch;
+        combatTotal_ = earned;
+        return true;
+    }
+    bool Pending() const { return count_ || combatPending_; }
+    std::optional<int> Target(int hp, int maximum) const {
+        if (!Pending() || hp <= 0 || hp >= maximum || maximum > INT16_MAX) return std::nullopt;
+        const auto amount = static_cast<std::int64_t>(std::lround(fraction_ * maximum));
+        return static_cast<int>(std::min<std::int64_t>(maximum, hp + combatPending_ + count_ * amount));
+    }
+    void Applied() { count_ = 0; combatPending_ = 0; }
+private:
+    std::uint64_t combatEpoch_ = 0;
+    std::uint32_t combatTotal_ = 0;
+    int combatPending_ = 0;
+    std::uint64_t epoch_ = 0;
+    std::uint32_t request_ = 0, count_ = 0;
+    double fraction_ = 0;
+};
+}

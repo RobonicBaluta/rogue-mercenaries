@@ -2,7 +2,6 @@
   "log_level": "info",
   "developer_mode": false,
   "overlay_key_vk": 118,
-  "timer_policy": "hold",
   "timer_hold_seconds": 90.0,
   "end_match_on_clear": false,
   "dev": {

@@ -49,6 +49,21 @@ struct ActiveRunCheckpoint {
     std::string resume_adapter;
 };
 
+struct OnlineArenaEarnings {
+    int target = 0;
+    int kills = 0;
+    std::int64_t credits = 0;
+    std::optional<Rating> rating;  // absent for a verified team wipe during this arena
+    bool no_damage = false;
+    bool operator==(const OnlineArenaEarnings&) const = default;
+};
+
+struct OnlineRunCheckpoint {
+    std::uint64_t first_epoch = 0;
+    std::string character_id;
+    std::vector<OnlineArenaEarnings> arenas;
+};
+
 /// Persistent meta-progression; the only state that survives a run. Mod-owned file, never
 /// the game's save.
 struct Profile {
@@ -67,6 +82,7 @@ struct Profile {
     ProfileStats stats;
     std::int64_t next_run_number = 1;
     std::optional<ActiveRunCheckpoint> active_run;
+    std::optional<OnlineRunCheckpoint> online_run;
 
     [[nodiscard]] bool IsRunBanked(std::string_view run_id) const;
     [[nodiscard]] std::vector<std::string> BankedRunIds() const;

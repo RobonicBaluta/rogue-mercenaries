@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -37,7 +38,12 @@
 #include "stage_fixes.h"
 #include "imgui.h"
 #include "icons.h"
+#include "intermission_item_icons.h"
+#include "intermission_screens.h"
+#include "organize_rows.h"
 #include "hud_names.h"
+#include "combat_hud.h"
+#include "online_combat_stats.h"
 #include "gun_looks.h"
 #include "portraits.h"
 #include "imgui_internal.h"
@@ -47,9 +53,31 @@
 #include "music.h"
 #include "menu_mouse.h"
 #include "menu_probe.h"
+#include "net_probe.h"
+#include "online_sessions.h"
+#include "online_identity.h"
+#include "online_inventory_journal.h"
+#include "online_inventory_plan.h"
+#include "online_stage_startup.h"
+#include "online_stage_netprobe.h"
+#include "online_enemy_list.h"
+#include "online_inventory_native.h"
+#include "online_intermission_run.h"
+#include "online_shop_heals.h"
+#include "online_stage_combat_tracker.h"
+#include "online_stage_results_runtime.h"
+#include "online_stage_reward_inventory.h"
+#include "online_starting_layout.h"
+#include "online_maps.h"
+#include "online_survivors.h"
+#include "online_map_rematch.h"
+#include "online_lobby_screen.h"
+#include "online_stage_ui_host.h"
 #include "autopilot.h"
 #include "native_menu.h"
 #include "match_ui.h"
+#include "intermission_panel.h"
+#include "intermission_view.h"
 #include "itembox_guard.h"
 #include "director.h"
 #include "resources.h"
@@ -159,6 +187,7 @@ private:
 struct MatchState {
     bool inMatch = false;
     int mode = -1;
+    int mercMode = -1;
     int stage = -1;
     float timer = 0.0f;
     std::string localClass;
@@ -250,10 +279,49 @@ struct ModState {
     struct RouteVote {
         std::string run_id;
         int arena = -1;
+        std::array<bool, 4> read_results{};
         std::array<int, 4> picks{-1, -1, -1, -1};
     } routeVote;
     rm::PerkCategory perkCategory = rm::PerkCategory::Style;  // slot opened from the PERKS screen
     std::string diagnosticsResult;
+    bool onlineSpawnProbePending = false;
+    std::string onlineSpawnProbeResult;
+    online::Identity onlineIdentity;
+    bool onlineHandshakeRunning = false;
+    int onlineHandshakeGeneration = 0;
+    double onlineHandshakeNextSend = 0.0;
+    int onlineHandshakeShown = -1;
+    struct OnlineArenaState {
+        bool exchangeArmed = false;
+        bool ownsMatch = false;
+        bool isHost = false;
+        int generation = -1;
+        double nextReady = 0.0;
+        double nextResourceCheck = 0.0;
+        double armedAt = 0.0;
+        bool disabled = false;
+        bool resourceReady = false;
+        int displayRemaining = -1;
+        std::uint8_t fallenSeats = 0;
+        int arenaNumber = 1;
+        int displayPhase = 0;
+        std::optional<netprobe::ArenaHud> combatHud;
+        std::uint32_t hudSequence = 0;
+        double hudReceivedAt = 0;
+        std::string pickupNotice;
+        double pickupNoticeUntil = 0;
+        std::string message;
+    } onlineWave;
+    bool onlineTestAutoPending = false;
+    bool onlineTestAutoSent = false;
+    bool onlineTestAutoExported = false;
+    bool onlineTestAutoExportRequested = false;
+    bool onlineTestAutoExportExhausted = false;
+    int onlineTestAutoExportAttempts = 0;
+    double onlineTestAutoDeadline = 0.0;
+    double onlineTestAutoRetryAt = 0.0;
+    int onlineMenuMode = 0;  // 1 quick join, 2 browse, 3 public host, 4 private host, 6 invite
+    std::string onlineMenuMessage;
     // Set when any mod code threw; the game keeps running with vanilla rules.
     std::atomic<bool> disabled{false};
     std::string disabledReason;
@@ -266,6 +334,22 @@ struct ModState {
 };
 
 ModState* g = nullptr;
+
+// `mode` at gameWork+0x58 is the runtime Mercenaries mode (2 on these online
+// Duo logs); the selected Solo/Duo/Split-screen mode lives separately at +0x5CC.
+bool IsOnlineMercenaries() {
+    return g && (g->match.mercMode == 1 || g->match.mode == 1);
+}
+
+bool InRogueOnlineMatch() {
+    return g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6 && g->match.inMatch && IsOnlineMercenaries();
+}
+
+bool OnlineTestProtectsPlayer(std::uintptr_t player) {
+    return g->settings.devOnlineLocalInvulnerable && InRogueOnlineMatch() && engine::HumanPlayerSlot(player) >= 0;
+}
+
+std::string ExportDiagnosticBundle();
 
 void DisableMod(const char* where, const char* what) {
     if (!g->disabled.exchange(true)) {
@@ -337,6 +421,7 @@ void ObserveMatch(double now) {
     const auto work = engine::ReadGameWork();
     const auto players = engine::ReadPlayers();
     m.mode = work ? work->mode : -1;
+    m.mercMode = work ? work->mercMode : -1;
     m.stage = work ? work->stage : -1;
     m.timer = work ? work->mercTimer : 0.0f;
     const auto* local = players.localSlot >= 0 ? &players.players[players.localSlot] : nullptr;
@@ -365,12 +450,15 @@ void ObserveMatch(double now) {
     // A running Mercenaries countdown (state 0) with a local player is a match.
     m.inMatch = local != nullptr && m.timer > 0.0f && std::isfinite(m.timer) && (!merc.recent || merc.state == 0);
     if (m.inMatch != wasInMatch) {
-        RM_LOGI("match %s (mode=%d stage=%d timer=%.1f local=%s)", m.inMatch ? "detected" : "ended", m.mode,
-                m.stage, m.timer, m.localClass.c_str());
+        RM_LOGI("match %s (mode=%d merc_mode=%d stage=%d timer=%.1f local=%s)",
+                m.inMatch ? "detected" : "ended", m.mode, m.mercMode, m.stage, m.timer, m.localClass.c_str());
         if (m.inMatch) {
             ++g->matchGeneration;
             ClearMercMatchEnd();  // never inherit an end request from a previous match
             g->arenaEndRequested = false;
+        } else {
+            host::CancelEarlyOnlineGate();
+            host::ResetRogueOnlineHostMatch();
         }
     }
 }
@@ -746,7 +834,16 @@ const rm::WeaponBaseDef* WeaponForItem(std::uint32_t id) {
 }
 
 // Name of an inventory item for the game font: the run's weapons and catalog first.
+const rm::CharmDef* GridCharm(std::uint32_t id) {
+    if ((id >> 8) != 4) return nullptr;
+    for (const auto& charm : g->run->state().character.build.charms) {
+        if (charm.game_item == id) return &charm;
+    }
+    return nullptr;
+}
+
 std::string GridItemName(std::uint32_t id) {
+    if (const auto* charm = GridCharm(id)) return charm->name;
     if (const rm::WeaponBaseDef* w = WeaponForItem(id)) return w->name;
     for (const rm::EquipmentDef& e : g->content->loadouts().equipment) {
         if (e.game_item == static_cast<std::int64_t>(id)) return e.name;
@@ -847,27 +944,41 @@ int PickMap(int avoid, int level = 0) {
 }
 
 int PlayerTwoCostume();
+std::atomic<int> g_startRunPad{-1};
+std::atomic<bool> g_startRunInputSeen{false};
+std::atomic<bool> g_startRunWasKeyboard{false};
+std::array<double, 4> g_padActivityAt{-10.0, -10.0, -10.0, -10.0};
 
 // M10: the split-screen lobby's fields for pads chosen without it (the user, 2026-11-21: "take out
 // the "ready" part of the game when playing splitscreen and directly start the game, people think is
-// confusing"): player 2 the last connected XInput pad, player 1 the first other one (none: the
-// keyboard, with the other pad index, as the lobby itself gives it). +0x490/+0x494 and
+// confusing"): player 1 keeps the controller that confirmed START RUN, when known; player 2 gets
+// the other pad. Without that input, fall back to XInput order. +0x490/+0x494 and
 // +0x654/+0x658 are the players' pad indexes and +0x620/+0x624 their lobby states (2: ready); the
 // other four are what every lobby left (three lobbies, both pad pairs, 2026-11-21). False with no
 // pad connected: the game's lobby shows, where player 2 joins with START.
 bool AutoCoopLobby() {
+    std::vector<int> pads;
+    for (int user = 0; user < 4; ++user) if (XInputConnected(user)) pads.push_back(user);
+    const bool startInputSeen = g_startRunInputSeen.load();
+    const bool keyboardIsOne = startInputSeen && g_startRunWasKeyboard.load();
+    const int startPad = g_startRunPad.load();
+    int one = -1;
     int two = -1;
-    for (int user = 3; user >= 0 && two < 0; --user) {
-        if (XInputConnected(user)) two = user;
+    if (keyboardIsOne && !pads.empty()) {
+        two = pads.front();
+    } else if (pads.size() >= 2 && startInputSeen && startPad >= 0 && XInputConnected(startPad)) {
+        one = startPad;
+        for (const int user : pads) if (user != one) { two = user; break; }
+    } else if (pads.size() >= 2) {
+        one = pads[0];
+        two = pads[1];
     }
     if (two < 0) return false;
-    int one = -1;
-    for (int user = 0; user < 4 && one < 0; ++user) {
-        if (user != two && XInputConnected(user)) one = user;
-    }
     g->p2Pad = two;
     g->p1Pad = one;
-    const auto oneIndex = static_cast<std::uint32_t>(one >= 0 ? one : (two == 0 ? 1 : 0));
+    int keyboardPadIndex = 0;
+    while (keyboardPadIndex == two && keyboardPadIndex < 3) ++keyboardPadIndex;
+    const auto oneIndex = static_cast<std::uint32_t>(one >= 0 ? one : keyboardPadIndex);
     const auto twoIndex = static_cast<std::uint32_t>(two);
     autopilot::SetLobby({{0x490, oneIndex}, {0x494, twoIndex}, {0x610, 6}, {0x614, 2}, {0x618, 6}, {0x61C, 6},
                          {0x620, 2}, {0x624, 2}, {0x654, oneIndex}, {0x658, twoIndex}});
@@ -923,14 +1034,17 @@ void SyncHandCell() {
 }
 
 // Moves the item in cell `from` to cell `to`, swapping with whatever is there.
-bool SwapGridCells(int from, int to) {
+bool SwapGridCells(int from, int to, std::uintptr_t expectedSource = 0, std::uintptr_t expectedDestination = 0) {
     if (from < 0 || from >= kGridCells || to < 0 || to >= kGridCells || from == to) return false;
     const auto grid = ReadGrid();
     const GridCell& a = grid[static_cast<std::size_t>(from)];
     const GridCell& b = grid[static_cast<std::size_t>(to)];
-    if (!a.record) return false;
-    SafeStore<std::int32_t>(a.record + kSlotCell, to);
-    if (b.record) SafeStore<std::int32_t>(b.record + kSlotCell, from);
+    if (!a.record || (expectedSource && (a.record != expectedSource || b.record != expectedDestination))) return false;
+    if (!SafeStore<std::int32_t>(a.record + kSlotCell, to)) return false;
+    if (b.record && !SafeStore<std::int32_t>(b.record + kSlotCell, from)) {
+        SafeStore<std::int32_t>(a.record + kSlotCell, from);
+        return false;
+    }
     RM_LOGI("organize: %04X cell %d -> %d%s", a.id, from + 1, to + 1, b.record ? " (swapped)" : "");
     SyncHandCell();
     return true;
@@ -956,15 +1070,7 @@ std::uint32_t ElementColour(rm::Element e) {
     return 0;
 }
 
-// Rarity colours (0 = common: the game's own colour).
-std::uint32_t RarityColour(std::string_view rarity) {
-    if (rarity == "uncommon") return 0xFF7CDC7Cu;
-    if (rarity == "rare") return 0xFF5CA8FFu;
-    if (rarity == "epic") return 0xFFC884FFu;
-    if (rarity == "legendary") return 0xFFFFB040u;
-    if (rarity == "exotic") return 0xFF4CF0E6u;
-    return 0;
-}
+using intermission::RarityColour;
 
 // ---- Supported third-party mods (2026-11-08) ---------------------------------------------------
 // A mod skin (rm::SkinDef::mod) wears a mod the player got from its creator's page and unzipped
@@ -1458,16 +1564,10 @@ int UiSeat(rm::RunController& run) {
 int SettleRouteVote(rm::RunController& run) {
     const ModState::RouteVote& vote = RouteVotes(run);
     const int count = std::min(run.SeatCount(), 4);
-    std::vector<int> picks;
-    for (int seat = 0; seat < count; ++seat) {
-        const int pick = vote.picks[static_cast<std::size_t>(seat)];
-        if (pick < 0) return -1;
-        picks.push_back(pick);
-    }
-    if (picks.empty()) return -1;
+    const auto picks = std::span(vote.picks).first(static_cast<std::size_t>(count));
+    const int chosen = rm::ResolveRouteVote(picks);
+    if (chosen < 0) return -1;
     const bool same = std::all_of(picks.begin(), picks.end(), [&](int p) { return p == picks.front(); });
-    std::random_device device;
-    const int chosen = same ? picks.front() : picks[device() % picks.size()];
     const auto offers = run.Snapshot(Now()).route_offers;
     auto title = [&](int i) {
         return i >= 0 && static_cast<std::size_t>(i) < offers.size() ? Plain(offers[static_cast<std::size_t>(i)].title) : std::string("?");
@@ -1488,8 +1588,17 @@ void ReviveSeat(int seat) {
     const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
     if (!hp || hp->max <= 0) return;
     const int wanted = std::max(1, static_cast<int>(std::lround(hp->max * g->content->economy().coop.revive_health)));
-    if (wanted < hp->hp) engine::WriteHp(unit, wanted);
-    RM_LOGI("co-op: player %d is back with %d/%d health", seat + 1, std::min(wanted, hp->hp), hp->max);
+    if (!engine::WriteHp(unit, wanted)) {
+        RM_LOGW("co-op: could not restore player %d to %d/%d health", seat + 1, wanted, hp->max);
+        return;
+    }
+    const auto flags = ReadOr<std::uint32_t>(unit + re5::off::kPlayerActionFlags, 0);
+    const bool deathMarkCleared = (flags & re5::off::kPlayerDeathMark) == 0 ||
+                                  SafeStore<std::uint32_t>(unit + re5::off::kPlayerActionFlags, flags & ~re5::off::kPlayerDeathMark);
+    const auto restored = engine::ReadHp(unit);
+    RM_LOGI("co-op: player %d is back with %d/%d health (action %s, death mark %s)", seat + 1,
+            restored ? restored->hp : -1, restored ? restored->max : hp->max, engine::CurrentActionName(unit).c_str(),
+            deathMarkCleared ? "clear" : "still set");
     g->notice = "PLAYER " + std::to_string(seat + 1) + " IS BACK";
     g->noticeUntil = Now() + 4.0;
 }
@@ -1964,19 +2073,19 @@ bool FindLook(const std::vector<rm::CharacterAvailability>& characters, const st
     return false;
 }
 
-const char* WeaponIcon(rm::WeaponCategory c) {
-    switch (c) {
-        case rm::WeaponCategory::Shotgun: return "shotgun";
-        case rm::WeaponCategory::Smg:
-        case rm::WeaponCategory::MachineGun: return "smg";
-        case rm::WeaponCategory::Rifle: return "rifle";
-        case rm::WeaponCategory::Magnum: return "magnum";
-        case rm::WeaponCategory::Bow: return "bow";
-        case rm::WeaponCategory::Launcher: return "explosion";
-        case rm::WeaponCategory::Melee: return "shockwave";
-        case rm::WeaponCategory::Flamethrower: return "fire";
-        default: return "handgun";
+using intermission::WeaponIcon;
+
+std::string GridItemIcon(std::uint32_t id) {
+    if (const auto* charm = GridCharm(id); charm && !charm->picture.empty()) {
+        return "charm/" + std::filesystem::path(charm->picture).stem().string();
     }
+    if (const auto* weapon = WeaponForItem(id)) return WeaponIcon(weapon->category);
+    return EquipmentIcon(id);
+}
+
+std::string InventoryOwner(const rm::RunController& run) {
+    const auto name = Upper(Plain(run.state().character.name));
+    return run.SeatCount() > 1 ? "P" + std::to_string(run.ActiveSeat() + 1) + "  " + name : name;
 }
 
 // "12 min 5 sec", or "40 sec" under a minute.
@@ -2222,13 +2331,10 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
 // ---- The mod's ORGANIZE screen (the grid; with two players the run's storage and selling too) ----
 // Its rows: the nine cells, the storage's records, then with an item picked TO THE STORAGE (a cell's)
 // and SELL. The storage is the run's (both players'). Defined with the storage, below.
-struct OrganizeRow {
-    enum Kind { Cell, Stash, ToStorage, Sell } kind = Cell;
-    int index = 0;
-};
-constexpr int kStashPick = 100;  // g->organizePick for a storage record: kStashPick + its index
 std::vector<std::pair<std::uint32_t, int>> StashRecords();
-std::vector<OrganizeRow> OrganizeRows(int pick, int stashCount);
+std::vector<OrganizeRow> LocalOrganizeRows(int pick, int stashCount) {
+    return OrganizeRows(pick, stashCount, g->run->SeatCount() == 1 && NativeItemBoxReady());
+}
 bool TakeFromStash(int index, std::string& why);
 bool PutCellInStash(int cell, std::string& why);
 std::int64_t SellCell(int cell);
@@ -2243,7 +2349,33 @@ std::vector<const rm::MapDef*> EditorMaps() {
     return out;
 }
 
-enum class MainRow { Continue, Start, Players, PlayerOne, PlayerTwo, Characters, Perks, MapEditor, Credits };
+void CaptureStartRunInput() {
+    const bool keyboard = RawKeyDown(0x1C) || RawKeyDown(0x9C);
+    int pad = -1;
+    // A is the game's normal pad confirm button. If another configured button starts the run,
+    // any live button still identifies its controller; a recent pad activity covers mouse clicks.
+    for (int user = 0; user < 4; ++user) {
+        if (XInputConnected(user) && (RawXInputButtonsOf(user) & 0x1000) != 0) { pad = user; break; }
+    }
+    if (pad < 0) {
+        for (int user = 0; user < 4; ++user) {
+            if (XInputConnected(user) && RawXInputButtonsOf(user) != 0) { pad = user; break; }
+        }
+    }
+    if (pad < 0 && !keyboard) {
+        const double now = Now();
+        for (int user = 0; user < 4; ++user) {
+            if (XInputConnected(user) && now - g_padActivityAt[static_cast<std::size_t>(user)] <= 3.0 &&
+                (pad < 0 || g_padActivityAt[static_cast<std::size_t>(user)] > g_padActivityAt[static_cast<std::size_t>(pad)])) pad = user;
+        }
+    }
+    g_startRunWasKeyboard = keyboard;
+    g_startRunPad = pad;
+    g_startRunInputSeen = keyboard || pad >= 0;
+    RM_LOGI("co-op: START RUN input was %s", keyboard ? "the keyboard" : pad >= 0 ? ("XInput user " + std::to_string(pad)).c_str() : "not identified");
+}
+
+enum class MainRow { Continue, Start, Players, PlayerOne, PlayerTwo, Characters, Perks, MapEditor, OnlineCoop, Settings, Credits };
 std::vector<MainRow> MainRows(rm::RunController& run) {
     std::vector<MainRow> rows;
     if (run.CanResumeRun()) rows.push_back(MainRow::Continue);
@@ -2258,6 +2390,8 @@ std::vector<MainRow> MainRows(rm::RunController& run) {
     }
     rows.push_back(MainRow::Perks);
     if (g->settings.mapEditor) rows.push_back(MainRow::MapEditor);
+    rows.push_back(MainRow::OnlineCoop);
+    rows.push_back(MainRow::Settings);
     rows.push_back(MainRow::Credits);
     return rows;
 }
@@ -2333,21 +2467,14 @@ private:
         rm::RunController& run = *g->run;
         if (!run.HasActiveRun() || seat < 0 || seat >= run.SeatCount()) return current;
         SeatTurn turn(seat);
-        if (!run.PendingElementChoices().empty()) return ScreenId::MatchElement;
-        switch (run.phase()) {
-            case rm::Phase::ArenaResults: return ScreenId::MatchResults;
-            case rm::Phase::RewardSelection: return run.state().reward_chosen ? ScreenId::MatchWait : ScreenId::MatchRewards;
-            case rm::Phase::Shop: {
-                const auto& status = run.state().seat_status;
-                const bool done = static_cast<std::size_t>(seat) < status.size() && status[static_cast<std::size_t>(seat)].shop_done;
-                return done ? ScreenId::MatchWait : ScreenId::MatchShop;
-            }
-            case rm::Phase::RouteSelection:
-                if (run.state().route_chosen) return current;
-                return RouteVotes(run).picks[static_cast<std::size_t>(std::min(seat, 3))] >= 0 ? ScreenId::MatchWait : ScreenId::MatchRoute;
-            case rm::Phase::RunComplete: return ScreenId::MatchRunOver;
-            default: return current;
-        }
+        const auto& state = run.state();
+        const auto& progress = RouteVotes(run);
+        const auto index = static_cast<std::size_t>(seat);
+        const bool left_shop = index < state.seat_status.size() && state.seat_status[index].shop_done;
+        return intermission::CouchScreen(current, run.phase(), {
+            .read_results = progress.read_results[index], .choose_element = !run.PendingElementChoices().empty(),
+            .can_shop = run.CanShop(), .reward_chosen = state.reward_chosen, .shop_done = left_shop,
+            .has_routes = !run.RouteChoices().empty(), .voted = progress.picks[index] >= 0, .route_chosen = state.route_chosen});
     }
 
     // M10: the between-arena screens show and act for the player whose turn it is (UiSeat), or for
@@ -2360,10 +2487,9 @@ private:
         if (g->coopPlayers == 2 && (id == ScreenId::Characters || id == ScreenId::Skins || id == ScreenId::Perks || id == ScreenId::PerkList)) {
             screen.header = "PLAYER " + std::to_string(g->menuPlayer + 1) + "   " + screen.header;
         }
-        if (turn.seat() > 0 && (id == ScreenId::MatchRewards || id == ScreenId::MatchShop || id == ScreenId::MatchOrganize ||
-                                id == ScreenId::MatchElement || id == ScreenId::MatchRoute)) {
-            screen.header = "PLAYER " + std::to_string(turn.seat() + 1) + "   " + screen.header;
-        }
+        if (id == ScreenId::MatchRewards || id == ScreenId::MatchResults || id == ScreenId::MatchRoute ||
+            id == ScreenId::MatchElement || id == ScreenId::MatchWait || id == ScreenId::MatchRunOver)
+            screen.owner = InventoryOwner(*g->run);
         return screen;
     }
 
@@ -2412,7 +2538,7 @@ private:
                         case MainRow::Start:
                             screen.items.push_back(Item{"START RUN",
                                                         run.CanResumeRun() ? "A new run. The one you can continue\nis banked as interrupted."
-                                                        : two ? "Two players, the screen split in two. Player 2 plays\non the last controller connected."
+                                                        : two ? "The controller that confirms START RUN\nbecomes player 1; the other is player 2."
                                                               : "Solo Mercenaries on any stage. Pick your character,\nthe run starts with the match.",
                                                         false, 0, "crosshair"});
                             break;
@@ -2442,11 +2568,81 @@ private:
                             screen.items.push_back(Item{"MAP EDITOR", "Start a run on any map, then F8 in the arena:\nadd or take out spawn points where you stand.",
                                                         false, 0, "flag"});
                             break;
+                        case MainRow::Settings:
+                            screen.items.push_back(Item{"MOD SETTINGS", "Change sniper scope behavior and the size\nof Rogue menus and combat HUDs.", false, 0, "badge"});
+                            break;
+                        case MainRow::OnlineCoop: {
+                            const bool available = engine::Caps().onlineSessions && engine::Caps().onlineSessionActions &&
+                                                   online_sessions::GetStatus().hookInstalled && autopilot::OnlineFlowAvailable();
+                            screen.items.push_back(Item{"ONLINE CO-OP", "Host or join a two-player Rogue run.",
+                                                        !available, 0, "radio"});
+                            break;
+                        }
                         case MainRow::Credits:
                             screen.items.push_back(Item{"CREDITS", "Your credits, lifetime records and weapon unlocks.", false, 0, "credits"});
                             break;
                     }
                 }
+                break;
+            }
+            case ScreenId::ModSettings: {
+                screen.header = "MOD SETTINGS";
+                screen.items.push_back(Item{
+                    std::string("SNIPER AIM   ") + (g->settings.sniperNormalAim ? "SHOULDER" : "VANILLA SCOPE"),
+                    g->settings.sniperNormalAim ? "Snipers aim over the shoulder. Press Z (P1) or\nclick RS while aiming to scope."
+                                                : "Use the game's normal sniper scope behavior.\nPress to switch to shoulder aim.",
+                    false, 0, "crosshair"});
+                static constexpr const char* kTextSizes[] = {"STANDARD", "LARGE", "EXTRA LARGE"};
+                const int textSize = std::clamp(g->settings.splitMenuTextSize, 0, 2);
+                screen.items.push_back(Item{"MENU TEXT   " + std::string(kTextSizes[textSize]),
+                                            "Choose the text size for all Rogue menus on this device.", false, 0, "badge"});
+                screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
+                break;
+            }
+            case ScreenId::OnlineCoop: {
+                screen.header = "ONLINE CO-OP";
+                const bool available = engine::Caps().onlineSessions && engine::Caps().onlineSessionActions &&
+                                       online_sessions::GetStatus().hookInstalled && autopilot::OnlineFlowAvailable();
+                const bool publicAvailable = available && online_sessions::RogueDiscoveryAvailable();
+                screen.items.push_back(Item{"QUICK JOIN", "Join the first compatible Rogue lobby.\nThe arena starts when both players connect.", !publicAvailable, 0, "radio"});
+                screen.items.push_back(Item{"BROWSE HOSTS", "Choose a compatible Rogue host on Steam.", !publicAvailable, 0, "radio"});
+                screen.items.push_back(Item{"HOST PUBLIC", "Open a Rogue lobby for two players. Your\nfriend can find it in Browse Hosts or Quick Join.", !publicAvailable, 0, "radio"});
+                screen.items.push_back(Item{"PRIVATE PARTY", "Host an invite-only lobby or join a friend.\nSteam handles the invitation.", !available, 0, "person"});
+                screen.items.push_back(Item{std::string("HOST ARENA   ") + Upper(online_maps::Name(autopilot::OnlineHostStage())),
+                                            "Choose the starting arena for your public or private lobby.", !available, 0, "flag"});
+                screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
+                break;
+            }
+            case ScreenId::OnlineHostArena: {
+                screen.header = "CHOOSE THE STARTING ARENA";
+                for (const int stage : online_maps::ArenaPool(*g->content)) {
+                    Item row{Upper(online_maps::Name(stage)), "Start your next online run here.", false, 0, "flag"};
+                    row.key = "host-arena/" + std::to_string(stage);
+                    if (autopilot::OnlineHostStage() == stage) row.detail = "SELECTED";
+                    screen.items.push_back(std::move(row));
+                }
+                screen.items.push_back(Item{"BACK", "Return to Online Co-op.", false, 0, ""});
+                break;
+            }
+            case ScreenId::OnlinePrivate: {
+                screen.header = "PRIVATE PARTY";
+                screen.items.push_back(Item{"HOST PRIVATE PARTY", "Create an invite-only RE5 lobby for two\nplayers. Invite your friend through Steam.", false, 0, "radio"});
+                screen.items.push_back(Item{"JOIN FRIEND'S INVITE", "Open this screen, then accept your friend's\nRE5 invitation in Steam.", false, 0, "person"});
+                screen.items.push_back(Item{"BACK", "Return to Online Co-op.", false, 0, ""});
+                break;
+            }
+            case ScreenId::OnlineStatus: {
+                screen.header = "ONLINE CO-OP";
+                const std::string message = g->onlineMenuMessage.empty() ? "ONLINE REQUEST" : g->onlineMenuMessage;
+                if (g->onlineMenuMode == 6) {
+                    screen.items.push_back(Item{"ACCEPT STEAM INVITE", "Open Steam's overlay and accept the RE5 lobby\ninvite. Return here after the game joins it.", true, 0, "person"});
+                } else {
+                    const bool failed = message.find("UNAVAILABLE") != std::string::npos || message.find("FAILED") != std::string::npos;
+                    screen.items.push_back(Item{Upper(message), failed ? "RE5 could not queue this session request.\nReturn and try again after Steam connects."
+                                                                      : "The native Steam request was queued. Waiting\nfor RE5's session flow to continue.",
+                                                true, 0, "radio"});
+                }
+                screen.items.push_back(Item{"BACK", "Return to Online Co-op.", false, 0, ""});
                 break;
             }
             case ScreenId::MapEditor: {
@@ -2613,22 +2809,17 @@ private:
             }
             case ScreenId::MatchResults: {
                 const rm::RunSnapshot s = run.Snapshot(Now());
-                screen.header = "ARENA " + std::to_string(s.arena) + " CLEARED";
-                Item item;
-                item.label = "CONTINUE";
+                std::string summary = "Continue to see your rewards.";
                 if (s.last_result) {
                     const auto& r = *s.last_result;
-                    item.help = "Rating " + std::string(rm::RatingName(r.rating)) + ", " +
-                                std::to_string(static_cast<int>(r.time_seconds)) + " seconds, " + Plural(r.kills, "kill") +
-                                (r.no_damage ? ", no damage taken." : ".") + "\nSupplies " + std::to_string(r.supplies_awarded) +
-                                ", credits " + std::to_string(r.credits_accrued) + ".";
-                } else {
-                    item.help = "Press to see your rewards.";
+                    summary = intermission::ClearSummary(r.rating, static_cast<std::uint32_t>(r.time_seconds), r.kills,
+                        static_cast<std::uint32_t>(std::ceil(r.damage_taken)), r.supplies_awarded, r.credits_accrued);
                 }
-                screen.items.push_back(std::move(item));
+                screen = intermission::ArenaResults(s.arena, std::move(summary), InventoryOwner(run));
                 break;
             }
             case ScreenId::MatchElement: {
+                screen.panel = nativemenu::Panel::Reward;
                 // A gun refined to Epic: two elements and a random one (the user, 2026-11-11).
                 const auto pending = run.PendingElementChoices();
                 screen.empty_help = "Nothing to choose. Press to continue.";
@@ -2663,45 +2854,45 @@ private:
             }
             case ScreenId::MatchRewards: {
                 const rm::RunSnapshot s = run.Snapshot(Now());
+                screen.panel = nativemenu::Panel::Reward;
                 screen.header = "CHOOSE A REWARD" + StashNote();
                 screen.empty_help = "Nothing to choose. Press to continue.";
                 LogOffersOnce("rewards", s.reward_offers);
                 const bool gridFull = GridFull();
                 for (const auto& o : s.reward_offers) {
-                    Item item;
-                    item.label = Upper(Plain(o.title));
-                    item.help = OfferDetail(o);
-                    item.color = RarityColour(o.rarity);
+                    Item item = intermission::Reward(g->content.get(), o.kind, o.id, o.title, o.detail, o.rarity, screen.items.size());
                     if (o.kind == "weapon" && gridFull) {
                         // No grid cell: the gun goes to the storage (KeepInRunStash).
-                        item.label += "   TO STORAGE";
-                        item.help += "\nYour grid is full: it goes to the storage (ORGANIZE).";
+                        item.detail = "TO STORAGE";
+                        item.help += "\nYour inventory is full. Collect this weapon from storage in the shop.";
                     }
                     screen.items.push_back(std::move(item));
                 }
                 if (s.reroll_tokens > 0) {
-                    Item item;
-                    item.label = "REROLL";
-                    item.help = "Draw three other rewards. " + Plural(s.reroll_tokens, "token") + " left.";
-                    screen.items.push_back(std::move(item));
+                    screen.items.push_back(intermission::RewardReroll(s.reroll_tokens));
                 }
                 break;
             }
             case ScreenId::MatchShop: {
                 const rm::RunSnapshot s = run.Snapshot(Now());
-                screen.header = "SHOP   " + std::to_string(s.supplies) + " SUPPLIES" + StashNote();
+                screen.panel = nativemenu::Panel::Shop;
+                screen.owner = InventoryOwner(run);
+                screen.header = "SHOP   " + std::to_string(s.supplies) + (run.SeatCount() > 1 ? " SHARED SUPPLIES" : " SUPPLIES");
                 LogOffersOnce("shop", s.shop_offers);
                 const bool gridFull = GridFull();
                 for (const auto& o : s.shop_offers) {
                     Item item;
-                    item.label = Upper(Plain(o.title)) + (o.purchased ? "   BOUGHT" : "");
-                    item.help = OfferDetail(o) + "\nPrice " + std::to_string(o.price) + " supplies.";
+                    item.key = "offer/" + o.kind + "/" + o.id;
+                    item.icon = intermission::OfferIcon(g->content.get(), o.kind, o.id);
+                    item.label = Upper(Plain(o.title));
+                    item.detail = o.purchased ? "BOUGHT" : std::to_string(o.price);
+                    item.help = OfferDetail(o);
                     item.color = RarityColour(o.rarity);
+                    item.locked = o.purchased || o.price > s.supplies;
                     if (o.kind == "weapon" && !o.purchased && gridFull) {
-                        item.label += "   TO STORAGE";
-                        item.help += " Grid full: it goes to the storage.";
+                        item.help += "\nYour grid is full. This weapon goes to storage.";
                     }
-                    if (!o.purchased && o.price > s.supplies) item.locked = true;
+                    if (!o.purchased && o.price > s.supplies) item.help += "\nShort by " + std::to_string(o.price - s.supplies) + " supplies.";
                     if (o.restricted) {  // M8: the skin's build cannot use this gun
                         item.locked = true;
                         item.help = OfferDetail(o) + "\n" + Plain(run.state().character.name) + " cannot use this weapon.";
@@ -2712,12 +2903,13 @@ private:
                     // NEW STOCK: every offer drawn again (a weapon upgrade among them); the skin
                     // build's free ones first, then for supplies, dearer each time.
                     Item reroll;
+                    reroll.key = "restock";
+                    reroll.label = "NEW STOCK";
+                    reroll.detail = s.restock_price ? std::to_string(s.restock_price) : "FREE";
                     if (s.restock_price == 0) {
-                        reroll.label = "NEW STOCK   FREE";
                         reroll.help = "Replaces the offers above, a weapon upgrade among them.\n" +
                                       Plural(s.free_shop_rerolls, "free restock") + " left at this shop.";
                     } else {
-                        reroll.label = "NEW STOCK   " + std::to_string(s.restock_price) + " SUPPLIES";
                         reroll.help = "Replaces the offers above, a weapon upgrade among them.\nDearer each time at this shop.";
                         reroll.locked = s.restock_price > s.supplies;
                     }
@@ -2725,24 +2917,25 @@ private:
                     screen.items.push_back(std::move(reroll));
                 }
                 Item organize;
+                organize.key = "organize";
                 organize.label = "ORGANIZE INVENTORY";
-                const bool native = NativeItemBoxReady() && run.SeatCount() < 2;  // co-op: the mod's grid (MatchOrganize)
-                organize.help = native ? "Arrange, combine and sell items in the game screen.\nA sale pays half the SHOP price. Buy and upgrade here."
-                                       : "Swap the cells of your item grid, use the run's storage,\nor sell an item for half its SHOP price.";
+                organize.help = "Move items in your grid, access storage or sell for supplies.";
                 if (const auto& guns = StashGuns(); !guns.empty()) {
-                    organize.label += "   " + guns.back() + (guns.size() > 1 ? " +" + std::to_string(guns.size() - 1) : std::string()) +
-                                      " IN STORAGE";
+                    organize.detail = "IN STORAGE";
                     organize.color = 0xFFFFD27Fu;
-                    organize.help = "Your storage holds a gun your grid had no room for.\nSwap it into the grid here.";
+                    organize.help = guns.back() + " is waiting in storage.";
                 }
                 screen.items.push_back(std::move(organize));
                 Item leave;
+                leave.key = "leave";
                 leave.label = "LEAVE SHOP";
                 leave.help = "On to the next route.";
                 screen.items.push_back(std::move(leave));
                 break;
             }
             case ScreenId::MatchOrganize: {
+                screen.panel = nativemenu::Panel::Inventory;
+                screen.owner = InventoryOwner(run);
                 const auto grid = ReadGrid();
                 const auto stash = StashRecords();
                 const int pick = g->organizePick;
@@ -2754,48 +2947,75 @@ private:
                                                : pickedStash ? stash[static_cast<std::size_t>(pick - kStashPick)].second : 0;
                 screen.header = picked        ? "MOVE " + Upper(Plain(GridItemName(pickedId))) + " TO"
                                 : pickedStash ? "TAKE " + Upper(Plain(GridItemName(pickedId))) + " OUT"
-                                              : "ORGANIZE   PICK AN ITEM";
-                // M10: on the split screen the nine cells are drawn as the grid they are, three to a
-                // row (the user, 2026-11-21: "at least make it a bit more readable than the list").
-                const bool asGrid = run.SeatCount() > 1;
-                if (asGrid) screen.grid = kGridCells;
-                for (const OrganizeRow& row : OrganizeRows(pick, static_cast<int>(stash.size()))) {
+                                              : "ORGANIZE INVENTORY";
+                screen.grid = kGridCells;
+                const bool equippedPick = picked && ReadOr<int>(grid[static_cast<std::size_t>(pick)].record + re5::off::kSlotEquipped, 0) == 1;
+                for (const OrganizeRow& row : LocalOrganizeRows(pick, static_cast<int>(stash.size()))) {
                     Item item;
                     if (row.kind == OrganizeRow::Cell) {
                         const GridCell& c = grid[static_cast<std::size_t>(row.index)];
-                        item.label = (asGrid ? std::string() : std::to_string(row.index + 1) + "   ") +
-                                     (c.record ? Upper(Plain(GridItemName(c.id))) + (c.count > 1 ? "  " + std::to_string(c.count) : "")
-                                               : std::string(asGrid ? "-" : "EMPTY"));
+                        item.key = "cell/" + std::to_string(row.index);
+                        item.label = c.record ? Upper(Plain(GridItemName(c.id))) : "EMPTY";
+                        if (c.record) {
+                            item.icon = GridItemIcon(c.id);
+                            if (ReadOr<int>(c.record + re5::off::kSlotEquipped, 0) == 1) item.detail = "EQUIPPED";
+                            if (c.count != 1 || WeaponForItem(c.id)) item.detail += (item.detail.empty() ? "x" : "  x") + std::to_string(c.count);
+                        }
                         if (picked && row.index == pick) {
-                            if (!asGrid) item.label += "   PICKED";
+                            item.detail = "PICKED" + (item.detail.empty() ? std::string() : "  " + item.detail);
                             item.color = 0xFFFFD27Fu;
                             item.help = "Press again to put it back.";
                         } else if (picked) {
                             item.help = c.record ? "Press to swap the two items." : "Press to move it here.";
                         } else if (pickedStash) {
-                            item.help = "Press to take it out of the storage\ninto your grid.";
+                            item.help = "Use TAKE FROM STORAGE to add this item to your inventory.";
+                            item.locked = true;
                         } else {
+                            item.locked = !c.record;
                             item.help = c.record ? "Press to pick it up." : "An empty cell.";
                         }
                     } else if (row.kind == OrganizeRow::Stash) {
                         const auto& [stashId, stashCount] = stash[static_cast<std::size_t>(row.index)];
-                        item.label = "STORAGE   " + Upper(Plain(GridItemName(stashId))) + (stashCount > 1 ? "  " + std::to_string(stashCount) : "");
+                        item.label = Upper(Plain(GridItemName(stashId)));
+                        item.key = "storage/" + std::to_string(row.index) + "/" + std::to_string(stashId);
+                        item.icon = GridItemIcon(stashId);
+                        item.detail = "STORED" + (stashCount > 1 ? "  x" + std::to_string(stashCount) : std::string());
                         if (pickedStash && kStashPick + row.index == pick) {
-                            item.label += "   PICKED";
+                            item.detail = "PICKED";
                             item.color = 0xFFFFD27Fu;
                             item.help = "Press again to leave it there.";
                         } else if (picked) {
-                            item.help = "Press to put the picked item in the storage.";
+                            item.locked = equippedPick;
+                            item.help = equippedPick ? "Equip a different weapon before storing this one." : "Press to put the picked item in storage.";
                         } else {
-                            item.help = "In the run's storage (both players').\nPress to pick it.";
+                            item.help = "Select this stored item to take it out or sell it.";
                         }
                     } else if (row.kind == OrganizeRow::ToStorage) {
-                        item.label = "TO THE STORAGE";
-                        item.help = "The run's storage keeps it for a later shop\n(both players can take it out).";
-                    } else {
+                        item.key = "store";
+                        item.label = "MOVE TO STORAGE";
+                        item.locked = equippedPick;
+                        item.help = equippedPick ? "Equip a different weapon before storing this one." : "Keep this item in the run's storage for a later shop.";
+                    } else if (row.kind == OrganizeRow::Take) {
+                        item.key = "take";
+                        item.label = "TAKE FROM STORAGE";
+                        item.help = "Add this item to your inventory. Matching stacks fill first.";
+                    } else if (row.kind == OrganizeRow::Sell) {
                         const std::int64_t value = g->run->SaleValue(MakeItemId(RecordItemId(pickedId)), std::max(0, pickedCount));
-                        item.label = "SELL   " + std::to_string(value) + (value == 1 ? " SUPPLY" : " SUPPLIES");
-                        item.help = "Half its shop price, paid in supplies.\nA sold gun leaves the run.";
+                        item.key = "sell";
+                        item.label = "SELL";
+                        item.detail = "+" + std::to_string(value);
+                        item.locked = equippedPick || value <= 0;
+                        item.help = equippedPick ? "Equip a different weapon before selling this one."
+                                  : value <= 0 ? "This item has no sale value."
+                                               : "Sell the picked item for supplies. A sold weapon leaves the run.";
+                    } else if (row.kind == OrganizeRow::ItemBox) {
+                        item.key = "item-box";
+                        item.label = "ITEM BOX";
+                        item.help = "Open the RE5 item box to combine, arrange or sell items.";
+                    } else {
+                        item.key = "back";
+                        item.label = "BACK TO SHOP";
+                        item.help = "Return to the shop.";
                     }
                     screen.items.push_back(std::move(item));
                 }
@@ -2926,6 +3146,7 @@ private:
                 break;
             }
             case ScreenId::MatchWait: {
+                screen.panel = nativemenu::Panel::Waiting;
                 // M10: this player is done; the other still chooses.
                 const int other = run.ActiveSeat() == 0 ? 2 : 1;
                 screen.header = "WAITING FOR PLAYER " + std::to_string(other);
@@ -2933,21 +3154,20 @@ private:
                 switch (run.phase()) {
                     case rm::Phase::RewardSelection: screen.empty_help = who + " is choosing a reward."; break;
                     case rm::Phase::Shop: screen.empty_help = who + " is still in the shop."; break;
-                    case rm::Phase::RouteSelection: {
-                        const int pick = RouteVotes(run).picks[static_cast<std::size_t>(std::min(run.ActiveSeat(), 3))];
-                        const auto offers = run.Snapshot(Now()).route_offers;
-                        screen.empty_help = (pick >= 0 && static_cast<std::size_t>(pick) < offers.size()
-                                                 ? "You voted for " + Plain(offers[static_cast<std::size_t>(pick)].title) + ".\n"
-                                                 : std::string()) +
-                                            who + " is voting for the next route.";
-                        break;
-                    }
+                    case rm::Phase::RouteSelection: screen.empty_help = who + " is voting for the next arena."; break;
                     default: screen.empty_help = who + " is still choosing."; break;
+                }
+                const int pick = RouteVotes(run).picks[run.ActiveSeat()];
+                if (pick >= 0) {
+                    const auto offers = run.Snapshot(Now()).route_offers;
+                    if (static_cast<std::size_t>(pick) < offers.size())
+                        screen.empty_help = "You voted for " + Plain(offers[pick].title) + ".\n" + screen.empty_help;
                 }
                 break;
             }
             case ScreenId::MatchRunOver: {
                 const rm::RunSnapshot s = run.Snapshot(Now());
+                screen.panel = nativemenu::Panel::Results;
                 screen.header = "RUN COMPLETE";
                 Item item;
                 item.label = "FINISH";
@@ -2958,30 +3178,26 @@ private:
             }
             case ScreenId::MatchRoute: {
                 const rm::RunSnapshot s = run.Snapshot(Now());
-                screen.header = "NEXT ROUTE";
-                screen.empty_help = "No route to choose.";
-                // M10: in split screen each player votes in turn; a pick already made is marked.
                 const bool voting = run.SeatCount() > 1;
-                if (voting) screen.header = "NEXT ROUTE   VOTE";
+                screen = intermission::ArenaVote(voting, InventoryOwner(run));
+                screen.empty_help = "No route to choose.";
                 // The run map's next arenas (M5.3): the arena and its tier, warmer for harder
                 // tiers; the help names the route, its rewards and where it leads.
                 int row = 0;
                 for (const auto& o : s.route_offers) {
-                    Item item;
-                    item.label = Upper(Plain(o.title)) + (o.boss ? std::string("   BOSS")
-                                                                 : o.tier > 0 ? "   TIER " + std::to_string(o.tier) : "");
+                    Item item = intermission::ArenaOption(o.title, o.detail, row);
+                    item.detail = o.boss ? "BOSS" : (o.tier > 0 ? "TIER " + std::to_string(o.tier) : std::string());
                     if (voting) {
                         const ModState::RouteVote& vote = RouteVotes(run);
                         for (int seat = 0; seat < std::min(run.SeatCount(), 4); ++seat) {
                             if (seat != run.ActiveSeat() && vote.picks[static_cast<std::size_t>(seat)] == row) {
-                                item.label += "   P" + std::to_string(seat + 1);
+                                item.detail += "   P" + std::to_string(seat + 1);
                             }
                         }
                     }
                     ++row;
                     if (o.tier == 2) item.color = 0xFFFFD27Fu;
                     if (o.tier >= 3 || o.boss) item.color = 0xFFFF7A5Cu;
-                    item.help = Plain(o.detail);
                     screen.items.push_back(std::move(item));
                 }
                 break;
@@ -3104,6 +3320,7 @@ private:
                 if (index < 0 || index >= static_cast<int>(rows.size())) break;
                 const MainRow row = rows[static_cast<std::size_t>(index)];
                 if (row == MainRow::Continue) {
+                    CaptureStartRunInput();
                     if (!ContinueRun()) {
                         d.outcome = Outcome::Denied;
                         break;
@@ -3131,6 +3348,16 @@ private:
                     d.next = g->coopPlayers == 2 && engine::Caps().splitScreen ? ScreenId::WhichPlayer : ScreenId::Perks;
                     break;
                 }
+                if (row == MainRow::Settings) {
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::ModSettings;
+                    break;
+                }
+                if (row == MainRow::OnlineCoop) {
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::OnlineCoop;
+                    break;
+                }
                 if (row == MainRow::Start && g->coopPlayers == 2 && PlayerTwoChoice(run.Characters()).skin.empty()) {
                     d.outcome = Outcome::Denied;  // no outfit player 2 can wear
                     break;
@@ -3141,6 +3368,7 @@ private:
                     break;
                 }
                 if (row == MainRow::Start) {
+                    CaptureStartRunInput();
                     // The ladder: with more than one length open, RUN LENGTH picks it.
                     const auto lengths = run.LadderLengths();
                     const auto open = std::count_if(lengths.begin(), lengths.end(), [](const auto& l) { return l.open; });
@@ -3159,10 +3387,113 @@ private:
                 }
                 break;
             }
+            case ScreenId::OnlineHostArena: {
+                const auto stages = online_maps::ArenaPool(*g->content);
+                if (index >= 0 && static_cast<std::size_t>(index) < stages.size()) autopilot::SetOnlineHostStage(stages[index]);
+                d.outcome = Outcome::Back;
+                break;
+            }
+            case ScreenId::OnlineCoop: {
+                if (index == 4) {
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::OnlineHostArena;
+                    break;
+                }
+                if (index == 5) {
+                    host::CancelEarlyOnlineGate();
+                    d.outcome = Outcome::Back;
+                    break;
+                }
+                if (index == 0 || index == 1) {
+                    host::CancelEarlyOnlineGate();
+                    if (!autopilot::OnlineFlowAvailable() || !online_sessions::RogueWorldwideSearchAvailable()) {
+                        g->onlineMenuMessage = "PUBLIC SEARCH UNAVAILABLE";
+                        d.outcome = Outcome::Push;
+                        d.next = ScreenId::OnlineStatus;
+                        break;
+                    }
+                    const bool quick = index == 0;
+                    g->onlineMenuMode = quick ? 1 : 2;
+                    g->onlineMenuMessage.clear();
+                    online_sessions::ResetSearchStatus();
+                    online_sessions::ClearPrivateHostIntent();
+                    autopilot::SetOnlineMercenariesRole(1);
+                    autopilot::SetOnlineGuestMode(quick, false);
+                    RM_LOGI("online lobby: %s requested", quick ? "Quick Join" : "Browse");
+                    d.outcome = Outcome::StartNativeMercenaries;
+                    break;
+                }
+                if (index == 2) {
+                    g->onlineMenuMode = 3;
+                    if (!autopilot::OnlineFlowAvailable() || !online_sessions::RogueDiscoveryAvailable()) {
+                        g->onlineMenuMessage = "PUBLIC LOBBY UNAVAILABLE";
+                        d.outcome = Outcome::Push;
+                        d.next = ScreenId::OnlineStatus;
+                    } else {
+                        online_sessions::ClearPrivateHostIntent();
+                        host::ArmEarlyOnlineGate(autopilot::OnlineHostStage());
+                        autopilot::SetOnlineMercenariesRole(0);
+                        RM_LOGI("online menu: public host handed into RE5's Duo lobby flow");
+                        d.outcome = Outcome::StartNativeMercenaries;
+                    }
+                    break;
+                }
+                if (index == 3) {
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::OnlinePrivate;
+                    break;
+                }
+                d.outcome = Outcome::Denied;
+                break;
+            }
+            case ScreenId::OnlinePrivate: {
+                if (index == 0) {
+                    g->onlineMenuMode = 4;
+                    if (!autopilot::OnlineFlowAvailable() || !online_sessions::ArmPrivateHost()) {
+                        g->onlineMenuMessage = "PRIVATE PARTY UNAVAILABLE";
+                        d.outcome = Outcome::Push;
+                        d.next = ScreenId::OnlineStatus;
+                    } else {
+                        host::ArmEarlyOnlineGate(autopilot::OnlineHostStage());
+                        autopilot::SetOnlineMercenariesRole(0);
+                        RM_LOGI("online menu: invite-only Host intent handed into RE5's Duo lobby flow");
+                        d.outcome = Outcome::StartNativeMercenaries;
+                    }
+                } else if (index == 1) {
+                    host::CancelEarlyOnlineGate();
+                    if (!autopilot::OnlineInviteFlowAvailable()) {
+                        g->onlineMenuMode = 0;
+                        g->onlineMenuMessage = "STEAM INVITES UNAVAILABLE";
+                        d.outcome = Outcome::Push;
+                        d.next = ScreenId::OnlineStatus;
+                        break;
+                    }
+                    g->onlineMenuMode = 6;
+                    g->onlineMenuMessage = "STEAM INVITE";
+                    online_sessions::ClearPrivateHostIntent();
+                    autopilot::SetOnlineMercenariesRole(1);
+                    autopilot::SetOnlineGuestMode(false, true);
+                    RM_LOGI("online menu: friend invite handed to RE5's native Steam join flow");
+                    d.outcome = Outcome::StartNativeMercenaries;
+                } else if (index == 2) {
+                    d.outcome = Outcome::Back;
+                }
+                break;
+            }
+            case ScreenId::OnlineStatus: {
+                if (index == 1) {
+                    host::CancelEarlyOnlineGate();
+                    d.outcome = Outcome::Back;
+                } else {
+                    d.outcome = Outcome::Stay;
+                }
+                break;
+            }
             case ScreenId::MapEditor: {
                 // A run whose first arena is the chosen map (its shortest open length).
                 const auto maps = EditorMaps();
                 if (index < 0 || index >= static_cast<int>(maps.size())) break;
+                CaptureStartRunInput();
                 const auto lengths = run.LadderLengths();
                 const auto first = std::find_if(lengths.begin(), lengths.end(), [](const auto& l) { return l.open && !l.endless; });
                 g->selectedLength = first == lengths.end() ? std::string() : first->id;
@@ -3171,6 +3502,25 @@ private:
                 RM_LOGI("map editor: a run on map %d (%s)", g_forcedNextMap, maps[static_cast<std::size_t>(index)]->name.c_str());
                 ArmFirstArena(run);
                 d.outcome = Outcome::StartRun;
+                break;
+            }
+            case ScreenId::ModSettings: {
+                if (index < 0 || index == 2) {
+                    d.outcome = Outcome::Back;
+                    break;
+                }
+                if (index == 0) {
+                    g->settings.sniperNormalAim = !g->settings.sniperNormalAim;
+                } else if (index == 1) {
+                    g->settings.splitMenuTextSize = (g->settings.splitMenuTextSize + 1) % 3;
+                    matchui::SetSplitTextSize(g->settings.splitMenuTextSize);
+                } else {
+                    break;
+                }
+                if (!SaveMenuSettings(g->paths, g->settings.sniperNormalAim, g->settings.splitMenuTextSize)) {
+                    RM_LOGW("menu settings: could not save %s", rm::PathText(g->paths.dataDir / L"menu_settings.json").c_str());
+                }
+                d.outcome = Outcome::Refresh;
                 break;
             }
             case ScreenId::WhichPlayer: {
@@ -3188,6 +3538,7 @@ private:
                     break;
                 }
                 g->selectedLength = lengths[static_cast<std::size_t>(index)].id;
+                CaptureStartRunInput();
                 ArmFirstArena(run);
                 d.outcome = Outcome::StartRun;
                 break;
@@ -3264,9 +3615,16 @@ private:
             }
             case ScreenId::MatchResults: {
                 if (index < 0) break;  // cancel does nothing here
-                const rm::Status s = run.ContinueToRewards();
-                Report(s, "continue");
-                if (!s.ok()) { d.outcome = Outcome::Denied; break; }
+                if (run.phase() == rm::Phase::ArenaResults) {
+                    const rm::Status s = run.ContinueToRewards();
+                    Report(s, "continue");
+                    if (!s.ok()) { d.outcome = Outcome::Denied; break; }
+                }
+                if (splitDecide_) {
+                    RouteVotes(run).read_results[run.ActiveSeat()] = true;
+                    d.outcome = Outcome::Refresh;
+                    break;
+                }
                 d.outcome = Outcome::Push;
                 d.next = run.phase() == rm::Phase::RewardSelection ? ScreenId::MatchRewards : ScreenId::MatchRunOver;
                 if (!run.PendingElementChoices().empty()) {  // a chest refined a gun to Epic in the arena
@@ -3373,24 +3731,23 @@ private:
                     break;
                 }
                 if (index == offers + rerollRow) {  // ORGANIZE INVENTORY
-                    // The game's own Organize/Buy screen when it can open here (M7.1); the mod's
-                    // grid screen otherwise (it lists the storage too). The storage's guns are seen there.
                     StashGunsSeen();
-                    if (NativeItemBoxReady() && run.SeatCount() < 2) {
-                        g->itemBoxRequested = true;
-                        g->itemBoxSeat = g->run->ActiveSeat();  // M10: this player's grid in the screen
-                        d.outcome = Outcome::Close;
-                        break;
-                    }
                     g->organizePick = -1;
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::MatchOrganize;
                     break;
                 }
-                // "Leave shop" row or cancel.
+                // Leaving makes this seat ready for a vote. Require the explicit row so a
+                // second Back while exiting inventory cannot finish the player's shop.
+                if (index != offers + rerollRow + 1) { d.outcome = Outcome::Denied; break; }
                 const rm::Status st = run.LeaveShop();
                 Report(st, "leave shop");
                 if (!st.ok()) { d.outcome = Outcome::Denied; break; }
+                if (run.phase() == rm::Phase::RewardSelection) {
+                    d.outcome = splitDecide_ ? Outcome::Refresh : Outcome::Push;
+                    d.next = ScreenId::MatchRewards;
+                    break;
+                }
                 if (run.phase() == rm::Phase::Shop) {
                     d.outcome = Outcome::Refresh;  // M10: the other player's shop
                     break;
@@ -3412,7 +3769,7 @@ private:
                     }
                     break;
                 }
-                const auto rows = OrganizeRows(pick, static_cast<int>(stash.size()));
+                const auto rows = LocalOrganizeRows(pick, static_cast<int>(stash.size()));
                 if (index >= static_cast<int>(rows.size())) break;
                 const OrganizeRow row = rows[static_cast<std::size_t>(index)];
                 const bool pickedCell = pick >= 0 && pick < kGridCells;
@@ -3421,11 +3778,7 @@ private:
                 d.outcome = Outcome::Refresh;
                 if (row.kind == OrganizeRow::Cell) {
                     if (pickedStash) {
-                        if (!TakeFromStash(pick - kStashPick, why)) {
-                            d.outcome = Outcome::Denied;
-                            if (!why.empty()) g->toasts.Push(why);
-                        }
-                        pick = -1;
+                        d.outcome = Outcome::Denied;
                     } else if (!pickedCell) {
                         if (!grid[static_cast<std::size_t>(row.index)].record) {
                             d.outcome = Outcome::Denied;
@@ -3435,8 +3788,8 @@ private:
                     } else if (pick == row.index) {
                         pick = -1;
                     } else {
-                        SwapGridCells(pick, row.index);
-                        pick = -1;
+                        if (SwapGridCells(pick, row.index)) pick = -1;
+                        else d.outcome = Outcome::Denied;
                     }
                 } else if (row.kind == OrganizeRow::Stash) {
                     if (pickedCell) {
@@ -3450,16 +3803,29 @@ private:
                     if (!PutCellInStash(pick, why)) d.outcome = Outcome::Denied;
                     if (!why.empty()) g->toasts.Push(why);
                     pick = -1;
-                } else {
+                } else if (row.kind == OrganizeRow::Take) {
+                    if (TakeFromStash(pick - kStashPick, why)) pick = -1;
+                    else {
+                        d.outcome = Outcome::Denied;
+                        if (!why.empty()) g->toasts.Push(why);
+                    }
+                } else if (row.kind == OrganizeRow::Sell) {
                     const std::int64_t paid = pickedCell ? SellCell(pick) : SellStash(pick - kStashPick);
                     if (paid <= 0) d.outcome = Outcome::Denied;
                     else g->toasts.Push("Sold for " + std::to_string(paid) + (paid == 1 ? " supply" : " supplies"));
                     pick = -1;
+                } else if (row.kind == OrganizeRow::ItemBox) {
+                    g->itemBoxRequested = true;
+                    g->itemBoxSeat = run.ActiveSeat();
+                    d.outcome = Outcome::Close;
+                } else {
+                    pick = -1;
+                    d.outcome = Outcome::Back;
                 }
                 break;
             }
             case ScreenId::MatchRoute: {
-                if (index < 0) break;
+                if (index < 0 || static_cast<std::size_t>(index) >= run.RouteChoices().size()) break;
                 int pick = index;
                 if (run.SeatCount() > 1) {
                     // M10: this player's vote; the next player's turn until everyone voted.
@@ -3646,6 +4012,8 @@ private:
 
 MenuModel g_menuModel;
 
+#include "online_stage_ui_host.inc"
+
 // Native menu flow: the run starts with the match, using the character the
 // player picked in the game's own character select.
 // The run's map (M5.3), one line per layer: "stage route" per node, "->" its links.
@@ -3732,14 +4100,16 @@ void JoinPlayerTwo(rm::RunController& run) {
 
 void HandleNativeMenu(double now) {
     nativemenu::SetModel(&g_menuModel);
-    matchui::SetModel(&g_menuModel);
+    if (!g_onlineStageUiHost.SuppressNormalUi()) matchui::SetModel(&g_menuModel);
     if (nativemenu::TakeChosen()) {
         g->rogueModePending = true;
         const bool two = (g->coopPlayers == 2 || g->coopLobbyNeeded) && engine::Caps().splitScreen;
         bool pad = false;
         for (int user = 0; user < 4 && !pad; ++user) pad = XInputConnected(user);
         g->toasts.Push(!two ? "Rogue Mercenaries: choose Solo, a stage and Chris or Sheva"
-                       : pad ? "Rogue Mercenaries: two players. Player 2 plays on the last controller connected"
+                       : pad ? (g_startRunWasKeyboard.load() ? "Rogue Mercenaries: player 1 uses the keyboard; player 2 uses a controller"
+                                : g_startRunPad.load() >= 0 ? "Rogue Mercenaries: START RUN controller is player 1; the other is player 2"
+                                                           : "Rogue Mercenaries: the START RUN controller becomes player 1")
                              : "Rogue Mercenaries: two players, no controller found. Player 2 presses START to join, then both ready");
     }
     if (!g->rogueModePending) return;
@@ -3762,6 +4132,11 @@ void HandleNativeMenu(double now) {
     }
     if (!g->match.inMatch) return;
     g->rogueModePending = false;
+    if (IsOnlineMercenaries()) {
+        g->toasts.Push("The Rogue arena starts when both players connect.");
+        RM_LOGW("online test: native network match entered without starting a local Rogue run");
+        return;
+    }
     if (run.HasActiveRun()) return;  // continue the run already in progress
     if (g->match.localCharacter.empty()) {
         g->toasts.Push("Rogue Mercenaries: this character is not supported");
@@ -3813,6 +4188,21 @@ std::optional<std::string> EquippedWeaponBaseId() {
     return std::nullopt;
 }
 
+// Shared native kill facts. The dispatch path adds director identity and
+// verifies credit before submitting the event to its run controller.
+rm::KillEvent NativeKillEvent(const EnemyHitResult& hit, double now) {
+    rm::KillEvent kill;
+    kill.now = now;
+    kill.enemy_class = engine::ClassName(hit.enemy);
+    kill.target_hp_max = hit.maxHp;
+    kill.overkill = std::max(0, hit.appliedDamage - hit.hpBefore);
+    if (hit.attackerIsLocal && hit.attacker == engine::LocalPlayer()) {
+        kill.weapon_id = EquippedWeaponBaseId();
+        kill.was_melee = engine::InMeleeAction(hit.attacker);
+    }
+    return kill;
+}
+
 // Enemies seen alive this arena, for deaths that never pass the damage hook (a plaga burnt by
 // a flash grenade, a fall): health going to zero, or vanishing after being alive a while.
 struct EnemyTrack {
@@ -3822,6 +4212,9 @@ struct EnemyTrack {
     double lastSeen = 0.0;
 };
 std::unordered_map<std::uintptr_t, EnemyTrack> g_enemyTracks;
+// A director spawn that never appeared in sEnemy (or never had valid HP) cannot enter
+// g_enemyTracks, so it needs a short registration grace before being reconciled as vanished.
+std::unordered_map<std::uintptr_t, double> g_directorMissingSince;
 // A boss's adds alive this match (MapBoss phases): their own falls and holds (with the boss code).
 std::set<std::uintptr_t> g_bossAddUnits;
 bool QuietAdd(std::uintptr_t unit);  // a boss's add that is a boss itself (its end is the mod's)
@@ -3908,15 +4301,25 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
 void DetectEnemyDeaths(double now) {
     if (!g->match.inMatch || g->run->phase() != rm::Phase::ArenaActive) {
         g_enemyTracks.clear();
+        g_directorMissingSince.clear();
         return;
     }
     const auto states = engine::ReadEnemyStates();
+    std::set<std::uintptr_t> listed;
     for (const engine::EnemyState& e : states) {
+        listed.insert(e.object);
         auto it = g_enemyTracks.find(e.object);
         if (it == g_enemyTracks.end()) {
             if (e.hp > 0) g_enemyTracks[e.object] = EnemyTrack{e.hp, e.max, now, now};
+            else if (g->directorUnits.count(e.object) > 0) {
+                const int floor = e.object == g->boss.unit || QuietAdd(e.object) ? 1 : 0;
+                if (e.hp <= floor && !BossGoesDown(e.object, now)) {
+                    ReportEnemyDeath(e.object, e.max, now, "director spawn reached zero before first HP sample");
+                }
+            }
             continue;
         }
+        g_directorMissingSince.erase(e.object);
         EnemyTrack& t = it->second;
         // A boss with a phase left goes down instead of dying (MapBoss phases): no death to report. The
         // boss counts dead at 1 health: Wesker's own damage stops there (a rocket took him from 8500 to 1
@@ -3932,11 +4335,45 @@ void DetectEnemyDeaths(double now) {
         if (it->second.lastSeen < now) {
             if (it->second.hp > 0 && now - it->second.firstSeen > 1.0) {
                 ReportEnemyDeath(it->first, it->second.max, now, "removed from the enemy list");
+                it = g_enemyTracks.erase(it);
+            } else if (it->second.hp > 0) {
+                // Keep a just-spawned unit's record through its first second. If it dies before
+                // ever appearing in a snapshot, the next pass can still count that death.
+                ++it;
+            } else {
+                it = g_enemyTracks.erase(it);
             }
-            it = g_enemyTracks.erase(it);
         } else {
             ++it;
         }
+    }
+
+    // A spawned director unit can be removed before it ever has valid HP or appears in the
+    // engine's enemy list. In that case there is no EnemyTrack to report its disappearance and
+    // the Director keeps one live ticket forever. Only reconcile units returned by our own spawn
+    // path; sPlayer/uPlayer objects are not enemies and never enter this set.
+    for (auto it = g_directorMissingSince.begin(); it != g_directorMissingSince.end();) {
+        if (g->directorUnits.count(it->first) == 0 || listed.count(it->first) > 0 || g_enemyTracks.count(it->first) > 0) {
+            it = g_directorMissingSince.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    constexpr double kMissingDirectorSpawnGrace = 2.0;
+    std::vector<std::uintptr_t> vanished;
+    for (const auto& [unit, id] : g->directorUnits) {
+        (void)id;
+        if (listed.count(unit) > 0 || g_enemyTracks.count(unit) > 0) continue;
+        const auto [it, fresh] = g_directorMissingSince.try_emplace(unit, now);
+        if (!fresh && now - it->second >= kMissingDirectorSpawnGrace) vanished.push_back(unit);
+    }
+    for (const std::uintptr_t unit : vanished) {
+        if (g->directorUnits.count(unit) == 0) continue;
+        const int maxHp = engine::ReadHp(unit).value_or(engine::CharacterHp{}).max;
+        RM_LOGW("director: %s %08X never appeared in the enemy list; resolving its missing spawn after %.1f s",
+                engine::ClassName(unit).c_str(), static_cast<unsigned>(unit), now - g_directorMissingSince[unit]);
+        ReportEnemyDeath(unit, maxHp, now, "missing before first enemy snapshot");
+        g_directorMissingSince.erase(unit);
     }
 }
 
@@ -4166,6 +4603,10 @@ void ClearSlot(std::uintptr_t slot) {
 
 bool TakeOutOfHand(std::uintptr_t player, std::uintptr_t slot, int cell);
 
+bool KeepStartingInventoryItem(std::uint32_t item, bool equipped, std::uint32_t weapon, std::uint32_t ammo) {
+    return equipped || item == re5::addr::kItemUnarmed || IsKnifeItem(item) || item == ammo || item == weapon;
+}
+
 // Every run starts with the pistol only: the character's own Mercenaries loadout is cut down
 // to the pistol, its ammo and the knife (records invalidated, which frees their grid slots).
 void StripToPistol() {
@@ -4275,9 +4716,7 @@ void StripToPistol() {
         const auto id = ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0);
         const bool isEquipped = ReadOr<std::int32_t>(slot + re5::off::kSlotEquipped, 0) == 1;
         if (id == static_cast<std::uint32_t>(pistol)) havePistol = true;
-        const bool keep = isEquipped || id == re5::addr::kItemUnarmed || IsKnifeItem(id) || id == ammo ||
-                          id == static_cast<std::uint32_t>(pistol);
-        if (keep) continue;
+        if (KeepStartingInventoryItem(id, isEquipped, static_cast<std::uint32_t>(pistol), ammo)) continue;
         ClearSlot(slot);
         ++removed;
     }
@@ -4611,6 +5050,12 @@ std::uintptr_t FindRecord(std::uintptr_t player, std::uint32_t id) {
     return 0;
 }
 
+#include "online_inventory_game.inc"
+#include "online_stage_engine_selection.inc"
+#include "online_startup_grid_callbacks.inc"
+#include "online_stage_reward_grid_callbacks.inc"
+#include "online_intermission_inventory.inc"
+
 // The inventory becomes the snapshot's layout, cell by cell (rm::PlanGrid, tests/test_inventory_plan.cpp):
 // after the Organize screen, and in a new match, where the game has recreated the character's own
 // loadout. Item totals could not say which record a change was about: a sold or stored gun that was
@@ -4757,6 +5202,7 @@ void StartStageTransition(double now) {
     RM_LOGI("stage change: stage %d -> %d (costume slot %d, %s), ending the match", g->currentStage, stage, costume,
             stage == planned ? "run map" : "random pick");
     ArmMap(stage, costume);
+    autopilot::SetQueuedCoopStage(g->run->SeatCount() > 1 && engine::Caps().splitScreen);
     g->arenaEndRequested = true;
     RequestMercMatchEnd();
 }
@@ -4789,7 +5235,7 @@ bool ChangeWeaponTo(std::uintptr_t player, int cell) {
     if (!player || cell < 0 || cell >= kGridCells) return false;
     const auto ids = engine::ActionIdsOf(player, "cPlAction_pl_act_weapon_change");
     if (ids.empty()) return false;
-    SafeStore<std::int32_t>(player + re5::off::kPlayerWeaponCell, cell);
+    if (!SafeStore<std::int32_t>(player + re5::off::kPlayerWeaponCell, cell)) return false;
     return engine::StartAction(player, ids.front(), "cPlAction_pl_act_weapon_change");
 }
 
@@ -5184,6 +5630,7 @@ void WatchArenaMatch(double now) {
         g->transition = {};
         g->matchUiOpenRequested = false;
         g_enemyTracks.clear();
+        g_directorMissingSince.clear();
         autopilot::Disarm("run suspended");
         RestoreBuildStacks();
         RestoreFireCurves();
@@ -5267,6 +5714,7 @@ void TryBeginArena(double now) {
                     now - g->transition.startedAt);
             g->toasts.Push("Stage change failed; the run continues here");
             g->transition.pending = false;
+            autopilot::SetQueuedCoopStage(false);
         } else {
             // Waiting for the match on the next stage.
             if (g->matchGeneration == g->transition.generation || !matchRunning) return;
@@ -5303,6 +5751,7 @@ void TryBeginArena(double now) {
                 });
                 for (const int seat : run.ConsumeRevivedSeats()) ReviveSeat(seat);
                 g->transition.pending = false;
+                autopilot::SetQueuedCoopStage(false);
                 RM_LOGI("stage change: arena %d started on stage %d", run.state().arena_index, g->currentStage);
             }
             return;
@@ -5335,6 +5784,8 @@ void TryBeginArena(double now) {
 // sitll plays and you can't skip it yet").
 constexpr double kInventoryHoldSeconds = 10.0;
 std::atomic<bool> g_holdButtons{false};
+// Online startup owns a separate hold so the solo inventory timer cannot release it.
+std::atomic<ULONGLONG> g_onlineStartupHoldDeadline{0};
 
 // TryBeginArena's wait: a run's match whose inventory is not laid out yet.
 bool InventoryPending() {
@@ -5952,7 +6403,7 @@ void TameBossKills() {
                     nearest = p;
                 }
             }
-            if (const auto hp = nearest ? engine::ReadHp(nearest) : std::nullopt) {
+            if (const auto hp = nearest ? engine::ReadHp(nearest) : std::nullopt; hp && !OnlineTestProtectsPlayer(nearest)) {
                 const int left = std::max(1, hp->hp - static_cast<int>(std::lround(hp->max * k.hurt)));
                 SafeStore<std::int16_t>(nearest + re5::off::kHp, static_cast<std::int16_t>(left));
                 RM_LOGI("boss: the held player takes %d (%d -> %d)", hp->hp - left, hp->hp, left);
@@ -6665,6 +7116,74 @@ void WakeUroboros() {
     RM_LOGI("boss: uEm40's own brain released; arms %d, head %d", kEm40ArmLife, kEm40HeadLife);
 }
 
+// Experimental online arena. The guest receives progress; this is deliberately
+// independent of the persisted, multi-stage RunController.
+bool OnlineWaveConditions(double now, bool& localHost, std::vector<rm::PlayerSpot>& spots,
+                          bool requireAlive = true, bool requireCountdown = true) {
+    if (!g->match.inMatch || !IsOnlineMercenaries() || !g->onlineHandshakeRunning ||
+        netprobe::GetHandshakeStatus().compatibility != netprobe::Compatibility::Compatible) return false;
+    // Do not claim control if the spawn gate or authoritative timer hook is absent.
+    if (!director::Available() || !engine::Caps().mercCountdown || !engine::Caps().enemies ||
+        (requireCountdown && !ReadMercTimer().recent)) return false;
+    const auto work = engine::ReadGameWork();
+    if (!work || !work->object || ReadOr<std::uint8_t>(work->object + 0x56C, 0) == 0) return false;
+    const auto host = ReadOr<std::int32_t>(work->object + 0x574, -1);
+    const auto local = ReadOr<std::int32_t>(work->object + 0x578, -1);
+    if (host < 0 || host >= 4 || local < 0 || local >= 4) return false;
+    localHost = host == local;
+    const int stage = host::OnlineStageKey();
+    if (!online_maps::Supported(stage) || (localHost &&
+        ReadOr<std::int32_t>(work->object + re5::off::kGameWorkStage, -1) != stage)) return false;
+    if (now >= g->onlineWave.nextResourceCheck) {
+        g->onlineWave.nextResourceCheck = now + 1.0;
+        g->onlineWave.resourceReady = resources::Available() && resources::ArchiveLoaded("uEm10");
+    }
+    if (!g->onlineWave.resourceReady) return false;
+    const auto players = engine::ReadPlayers();
+    bool localSeen = false, remoteSeen = false;
+    for (const auto& p : players.players) {
+        if (!p.object || (p.control != 0 && p.control != 2) || p.hp.max <= 0 || (requireAlive && p.hp.hp <= 0)) continue;
+        std::array<double, 3> position{};
+        bool valid = true;
+        for (int i = 0; i < 3; ++i) {
+            float value = 0.0f;
+            if (!SafeRead(p.object + re5::off::kUnitPosition + static_cast<std::size_t>(i) * 4, value) || !std::isfinite(value)) {
+                valid = false;
+                break;
+            }
+            position[static_cast<std::size_t>(i)] = value;
+        }
+        if (!valid) continue;
+        localSeen |= p.control == 0;
+        remoteSeen |= p.control == 2;
+        if (p.hp.hp > 0) spots.push_back(rm::PlayerSpot{p.slot, position});
+    }
+    return localSeen && remoteSeen;
+}
+
+constexpr double kDirectorGraceSeconds = 3.0;
+
+director::SpawnSpec NativeDirectorSpawn(const rm::SpawnRequest& request, std::span<const rm::PlayerSpot> players,
+                                       std::optional<std::array<double, 3>> towards = std::nullopt) {
+    director::SpawnSpec spec;
+    spec.unitClass = request.unit_class;
+    for (std::size_t i = 0; i < request.pos.size(); ++i) spec.pos[i] = static_cast<float>(request.pos[i]);
+    for (const auto& player : players) {
+        if (player.seat == request.seat) towards = player.pos;
+    }
+    if (towards) spec.facing = static_cast<float>(std::atan2((*towards)[0] - request.pos[0], (*towards)[2] - request.pos[2]));
+    if (request.facing) spec.facing = static_cast<float>(*request.facing);
+    spec.weapon = static_cast<int>(request.arm);
+    spec.fields = request.fields;
+    return spec;
+}
+
+#include "online_arena_runtime.inc"
+#include "online_stage_engine_startup.inc"
+#include "online_stage_engine_combat.inc"
+#include "online_stage_intermission.inc"
+#include "online_stage_engine_runtime.inc"
+
 // ROADMAP M1: on a stage listed in maps.json the run owns the arena. The game's own spawns
 // stay off for the whole match (also between arenas), and the core's director decides what
 // to spawn where; the adapter spawns it and reports which unit became which ticket.
@@ -6701,10 +7220,11 @@ void DriveDirector(double now) {
     rm::RunController& run = *g->run;
     const bool directorStage = g->match.inMatch && run.HasActiveRun() && run.capabilities().Has(rm::cap::kDirector) &&
                                CurrentMap() != nullptr;
-    director::BlockNativeSpawns(directorStage || g->devQuiet || mapeditor::HoldWaves());
+    director::BlockNativeSpawns(directorStage || host::EarlyOnlineGateActive() || OnlineArenaOwnsMatch() || g->devQuiet || mapeditor::HoldWaves());
     run.SetMapStage(g->match.inMatch ? CurrentMapKey() : -1);
     if (!g->match.inMatch) {
         g->directorUnits.clear();
+        g_directorMissingSince.clear();
         g->boss = {};
         g_bossAddUnits.clear();
         g_addFalls.clear();
@@ -6737,7 +7257,6 @@ void DriveDirector(double now) {
     // A moment before the first enemies: the arena's inventory, chests and carried state are
     // set up first, and the player gets their bearings.
     // A boss waits longer, counted down on screen (it came too soon, user playtest 2026-11-03).
-    constexpr double kDirectorGraceSeconds = 3.0;
     constexpr double kBossGraceSeconds = 8.0;
     const rm::MapDef* arenaMap = CurrentMap();
     const bool bossArena = arenaMap != nullptr && arenaMap->boss.has_value();
@@ -6787,19 +7306,7 @@ void DriveDirector(double now) {
     }
     if (players.empty() && player) players.push_back(rm::PlayerSpot{0, *player});
     for (const rm::SpawnRequest& r : run.DirectorTick(now, players, prefer)) {
-        director::SpawnSpec spec;
-        spec.unitClass = r.unit_class;
-        for (int i = 0; i < 3; ++i) spec.pos[i] = static_cast<float>(r.pos[i]);
-        // It faces the player it came for.
-        std::optional<std::array<double, 3>> towards = player;
-        for (const rm::PlayerSpot& p : players) {
-            if (p.seat == r.seat) towards = p.pos;
-        }
-        if (towards) spec.facing = static_cast<float>(std::atan2((*towards)[0] - r.pos[0], (*towards)[2] - r.pos[2]));
-        // A boss at its story spot turns the way the story turns it (its set's angle).
-        if (r.facing) spec.facing = static_cast<float>(*r.facing);
-        spec.weapon = static_cast<int>(r.arm);
-        spec.fields = r.fields;
+        auto spec = NativeDirectorSpawn(r, players, player);
         // A boss senses the player across its arena: the widest search the game's own spawns use
         // (search type 1 and a circle of 8000 units, seen once in the survey; most use 1000). It
         // walked off into a wall with its descriptor's own (user playtest 2026-11-03, the Uroboros).
@@ -6825,6 +7332,11 @@ void DriveDirector(double now) {
         }
         std::string id = "dir_" + std::to_string(r.ticket);
         g->directorUnits[unit] = id;
+        // A fast kill can remove the unit from the game's enemy list before DetectEnemyDeaths
+        // gets its first live snapshot. Seed its record while the successful spawn is still here.
+        if (const auto hp = engine::ReadHp(unit); hp && hp->hp > 0) {
+            g_enemyTracks[unit] = EnemyTrack{hp->hp, hp->max, now, now};
+        }
         run.DirectorSpawned(r.ticket, id);
         if (!r.elite.empty()) RegisterElite(unit, r.elite, now);
         // Co-op: it starts out after the player it came for (uEnemy +0x1BA4, the target the Majini's own
@@ -7054,7 +7566,10 @@ const char* PlagaClass(int type) {
 // node's. Outside runs nothing extra loads.
 void UpdatePreloads() {
     if (!resources::Available()) return;
-    const bool runLoads = g->run->HasActiveRun() || g->rogueModePending || autopilot::Armed();
+    // Online loadouts are decided after both clients have joined, but their
+    // weapon models must be requested before the match loads on each machine.
+    const bool onlineLoads = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
+    const bool runLoads = g->run->HasActiveRun() || g->rogueModePending || autopilot::Armed() || onlineLoads;
     const bool planned = g->run->HasActiveRun() && CurrentMapKey() == g->run->PlannedMapKey();
     const std::vector<std::string> guests = planned ? g->run->PlannedGuests() : std::vector<std::string>{};
     const char* bossArchive = runLoads ? BossArchiveForRun() : nullptr;
@@ -7063,6 +7578,7 @@ void UpdatePreloads() {
     static int lastStage = -2;
     static bool lastUroboros = false;
     static bool lastRun = false;
+    static bool lastOnline = false;
     static std::vector<std::string> lastGuests;
     static const char* lastBoss = nullptr;
     static const char* lastPartner = nullptr;
@@ -7070,7 +7586,7 @@ void UpdatePreloads() {
     static int lastEdits = -1;
     // The mod's own effects with a run's loads, once built and redirected (UpdateModRedirects).
     const bool effects = runLoads && !effectspack::Ready().empty();
-    if (runLoads == lastRun && CurrentMapKey() == lastStage && guests == lastGuests && bossArchive == lastBoss &&
+    if (runLoads == lastRun && onlineLoads == lastOnline && CurrentMapKey() == lastStage && guests == lastGuests && bossArchive == lastBoss &&
         partnerClass == lastPartner && effects == lastEffects && mapeditor::Serial() == lastEdits && uroboros == lastUroboros) {
         return;
     }
@@ -7078,6 +7594,7 @@ void UpdatePreloads() {
     lastEdits = mapeditor::Serial();
     lastEffects = effects;
     lastRun = runLoads;
+    lastOnline = onlineLoads;
     lastStage = CurrentMapKey();
     lastGuests = guests;
     lastBoss = bossArchive;
@@ -7146,7 +7663,24 @@ void UpdatePreloads() {
         if (partnerClass != nullptr) extras.enemyClasses.push_back(partnerClass);
         // The game's Organize/Buy screen (M7.1).
         if (g->settings.nativeItemBox && engine::Caps().itemBox) extras.uiArchives.push_back("ShopResource");
-        const rm::MapDef* own = CurrentMap();
+        // Matchmaking guests do not know the host's stage before this load.
+        // Queue the native Majini arms used on either selectable stage on both devices.
+        if (onlineLoads) {
+            extras.enemyClasses.push_back("uEm10");
+            for (const int stage : {0, 1}) {
+                const auto* candidate = g->content->FindMapByStage(stage);
+                if (!candidate) continue;
+                for (const auto& enemy : candidate->roster) {
+                    if (enemy.unit_class != "uEm10") continue;
+                    for (auto arm : enemy.arms) addWeapon(arm);
+                    for (const auto& profile : enemy.profiles) {
+                        for (const auto& [name, value] : profile.fields)
+                            if (name == "arm") addWeapon(static_cast<std::int64_t>(value));
+                    }
+                }
+            }
+        }
+        const rm::MapDef* own = onlineLoads ? nullptr : CurrentMap();
         const std::optional<rm::MapDef> map =
             own == nullptr ? std::nullopt : planned ? g->run->ArenaMap(CurrentMapKey()) : std::optional<rm::MapDef>(*own);
         if (map) {
@@ -7205,7 +7739,7 @@ void UpdatePreloads() {
     world::SetStageLayouts(layouts);
     // The map's objects a run does not build (maps.json "hide_models" and the map editor's).
     std::vector<std::string> hidden;
-    if (runLoads) {
+    if (runLoads && !onlineLoads) {
         if (const std::optional<rm::MapDef> arena = g->run->ArenaMap(CurrentMapKey())) hidden = arena->hide_models;
     }
     world::SetHiddenModels(g_devHiddenModels ? *g_devHiddenModels : hidden);
@@ -7223,7 +7757,12 @@ void PlaceArenaChests() {
     rm::RunController& run = *g->run;
     const bool runLoads = run.HasActiveRun() || g->rogueModePending || autopilot::Armed();
     const rm::MapDef* map = CurrentMap();
-    world::BlockNativeChests(runLoads && map != nullptr && !map->chests.empty() && run.capabilities().Has(rm::cap::kDirector));
+    // Managed online loading starts before a guest knows the host's stage. Both
+    // create precisely the director-selected statues once the host publishes its mask.
+    const bool onlineLoads = OnlineArenaOwnsMatch() ||
+        (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6 &&
+         (autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::Idle || IsOnlineMercenaries()));
+    world::BlockNativeChests(onlineLoads || (runLoads && map && !map->chests.empty() && run.capabilities().Has(rm::cap::kDirector)));
     const rm::Director* director = run.director();
     if (!director || !run.DirectorActive() || run.phase() != rm::Phase::ArenaActive || !g->match.inMatch) return;
     const std::uint64_t key = (static_cast<std::uint64_t>(g->matchGeneration) << 8) | static_cast<std::uint64_t>(run.state().arena_index);
@@ -7237,17 +7776,20 @@ void PlaceArenaChests() {
     RM_LOGI("chests: %d of %zu placed for arena %d", placed, director->chests().size(), run.state().arena_index);
 }
 
-// The countdown floor only applies while an arena is being fought.
 void UpdateTimerPolicy() {
-    // The whole run (arenas, rewards, shop, route choice) happens inside one match, so the
-    // countdown is held for as long as the run is alive; it is released when the run ends.
+    // Keep the native countdown held through combat and between-arena menus.
+    // Rogue drives its own clock and releases the native timer for stage travel or run end.
     const rm::Phase phase = g->run->phase();
     const bool alive = g->run->HasActiveRun() && phase != rm::Phase::RunComplete && phase != rm::Phase::RunFailed;
-    const bool hold = g->settings.timerPolicy == "hold" && alive && !g->transition.pending;
-    SetMercTimerFloor(hold ? g->settings.timerHoldSeconds : -1.0f);
+    const bool hold = alive && !g->transition.pending;
+    const bool endingForTravel = g_onlineMapRematch && g_onlineMapRematch->ending &&
+        g->matchGeneration == g_onlineMapRematch->replay.previousGeneration;
+    const bool endingOnline = endingForTravel || (g_onlineStageReturn && g_onlineStageReturn->ending);
+    const bool online = OnlineArenaOwnsMatch();
+    SetMercTimerFloor(endingOnline ? -1.0f : online ? 60.0f : hold ? g->settings.timerHoldSeconds : -1.0f);
     // A run has no clock and no score on screen, from the first arena to the stage changes
     // and the run's last screens; the floor keeps the countdown from ending the match.
-    SetMercHudHidden(g->run->HasActiveRun() && !g->settings.mercHud);
+    SetMercHudHidden((g->run->HasActiveRun() && !g->settings.mercHud) || online);
 }
 
 // Developer probe: the scene request fields of the scene manager (what the game's own
@@ -7328,7 +7870,8 @@ int NearestSeat(const float pos[3]) {
 
 void OpenChests(double now) {
     rm::RunController& run = *g->run;
-    SuppressMercAddTime(run.HasActiveRun() && g->match.inMatch);
+    SuppressMercAddTime((run.HasActiveRun() && g->match.inMatch) || OnlineArenaOwnsMatch());
+    if (OnlineArenaOwnsMatch()) return; // the online chest coordinator consumes its bound statue events
     // Keys (M8): a chest opened without a key stands again at its spot a moment later.
     for (auto it = g->relockChests.begin(); it != g->relockChests.end();) {
         if (now < it->at) {
@@ -7528,13 +8071,15 @@ bool ScopeButtonDown(int seat) {
     return right && !left;
 }
 
-// The active player's turn (SeatTurn): their gun, aim and button; the records are written once
-// every player had their turn (ApplyScopes).
-void DriveScope(double now) {
-    if (!engine::Caps().weaponScope || !g->settings.sniperNormalAim) return;
-    const int seat = std::clamp(g->run->ActiveSeat(), 0, 1);
+// A seat here means a local screen/input device. An online guest uses this machine's
+// primary keyboard/controller and camera just like an online host.
+void DriveScope(double now, int seat, std::uintptr_t local) {
+    if (!engine::Caps().weaponScope) return;
+    if (!g->settings.sniperNormalAim) {
+        if (seat == 0 && !g_scope.originals.empty()) RestoreScopes();
+        return;
+    }
     ScopeSeat& me = g_scopeSeats[static_cast<std::size_t>(seat)];
-    const auto local = g->match.inMatch && g->run->HasActiveRun() ? engine::LocalPlayer() : 0;
     if (!local) {
         if (seat == 0 && !g_scope.originals.empty()) RestoreScopes();
         me = {};
@@ -7587,6 +8132,25 @@ void ApplyScopes() {
         const std::int32_t wanted = open ? value : 0;
         if (ReadOr<std::int32_t>(address, wanted) != wanted) SafeStore<std::int32_t>(address, wanted);
     }
+}
+
+void DriveRunScopes(double now) {
+    if (OnlineArenaOwnsMatch()) {
+        // Combat HUD exists only after the current epoch/stage and readiness are verified.
+        const auto* startup = g_onlineStageStartup.get();
+        const auto owner = engine::LocalPlayer();
+        const bool ready = startup && startup->generation == g->matchGeneration && owner && owner == startup->owner &&
+            g->onlineWave.combatHud && g->onlineWave.displayPhase == 1 && !g_onlineMapRematch &&
+            ReadOr<int>(owner + re5::off::kPlayerControl, -1) == 0;
+        g_scopeSeats[1] = {};
+        DriveScope(now, 0, ready ? owner : 0);
+    } else {
+        ForEachSeatTurn([&] {
+            const auto owner = g->match.inMatch && g->run->HasActiveRun() ? engine::LocalPlayer() : 0;
+            DriveScope(now, std::clamp(g->run->ActiveSeat(), 0, 1), owner);
+        });
+    }
+    ApplyScopes();
 }
 
 // The game's own screens and pause: its pause menu, a paused world, the item screen.
@@ -8013,28 +8577,63 @@ void DriveBossTuning(double now) {
 // not show: the arena's time against its par and the rating it would get now, kills and the kill chain,
 // damage dealt and per second, damage taken, the run's credits, and a boss's health and phases.
 struct PanelStats {
-    std::string runId;
-    int arena = -1;
     double dealt = 0.0;
     std::deque<std::pair<double, int>> recent;  // (time, damage) of the last few seconds
     int chain = 0;  // kills each within kChainSeconds of the one before
     int bestChain = 0;
     double lastKillAt = -1.0e9;
-    int bossPhases = 0;  // the boss's phases begun this arena
+};
+struct ArenaPanelStats {
+    int generation = -1;
+    int arena = -1;
+    std::uint64_t epoch = 0;
+    std::string runId;
+    std::array<PanelStats, 2> seats;
 } g_panel;
-constexpr double kChainSeconds = 3.5;
-constexpr double kDpsWindow = 5.0;
+constexpr double kChainSeconds = combathud::ChainSeconds;
+constexpr double kDpsWindow = combathud::DpsWindow;
 
-void PanelHit(int damage, bool killed, double now) {
+bool PreparePanelStats() {
+    if (!g || !g->run) return false;
+    const bool online = OnlineArenaOwnsMatch();
+    if (!g->settings.infoPanel || !g->match.inMatch ||
+        (online ? (g->onlineWave.displayPhase != 1 || !g_onlineStageStartup) :
+        (!g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive))) return false;
+    const auto& state = g->run->state();
+    const int arena = online ? g->onlineWave.arenaNumber : state.arena_index;
+    const auto epoch = online ? g_onlineStageStartup->epoch : 0;
+    if (g_panel.generation != g->matchGeneration || g_panel.arena != arena || g_panel.epoch != epoch ||
+        (!online && g_panel.runId != state.run_id)) {
+        g_panel = {};
+        g_panel.generation = g->matchGeneration;
+        g_panel.arena = arena;
+        g_panel.epoch = epoch;
+        if (!online) g_panel.runId = state.run_id;
+    }
+    return true;
+}
+
+void PanelHit(int damage, bool killed, double now, int seat = -1) {
+    if (!PreparePanelStats()) return;
+    if (seat < 0) seat = g->run->ActiveSeat();
+    if (seat < 0 || seat >= static_cast<int>(g_panel.seats.size())) return;
+    auto& panel = g_panel.seats[seat];
+    while (!panel.recent.empty() && now - panel.recent.front().first > kDpsWindow) panel.recent.pop_front();
     if (damage > 0) {
-        g_panel.dealt += damage;
-        g_panel.recent.emplace_back(now, damage);
+        panel.dealt += damage;
+        panel.recent.emplace_back(now, damage);
     }
     if (killed) {
-        g_panel.chain = now - g_panel.lastKillAt <= kChainSeconds ? g_panel.chain + 1 : 1;
-        g_panel.bestChain = std::max(g_panel.bestChain, g_panel.chain);
-        g_panel.lastKillAt = now;
+        panel.chain = now - panel.lastKillAt <= kChainSeconds ? panel.chain + 1 : 1;
+        panel.bestChain = std::max(panel.bestChain, panel.chain);
+        panel.lastKillAt = now;
     }
+}
+
+void PanelNativeHit(const EnemyHitResult& hit, double now) {
+    if (!hit.attackerIsLocal || OnlineArenaOwnsMatch()) return;
+    const int damage = combathud::HealthRemoved(hit.hpBefore, hit.hpAfter, hit.appliedDamage);
+    PanelHit(damage, hit.killed, now, SeatTurn::OfUnit(hit.attacker));
 }
 
 const char* RatingLetter(rm::Rating r) {
@@ -8086,110 +8685,239 @@ StackCounter CharmCounter(double now) {
     return c;
 }
 
-void DrawInfoPanel(const rm::RunSnapshot& s, double now) {
-    if (!g->settings.infoPanel || !s.run_active || s.phase != rm::Phase::ArenaActive || !g->match.inMatch || s.seat_count > 1 ||
-        matchui::IsOpen() || overlay::IsFocused() || mapeditor::Open()) {
-        return;
-    }
-    if (g_panel.runId != s.run_id || g_panel.arena != s.arena) {
-        g_panel = {};
-        g_panel.runId = s.run_id;
-        g_panel.arena = s.arena;
-    }
-    while (!g_panel.recent.empty() && now - g_panel.recent.front().first > kDpsWindow) g_panel.recent.pop_front();
-    double windowDamage = 0.0;
-    for (const auto& [at, damage] : g_panel.recent) windowDamage += damage;
-    const double dps = windowDamage / kDpsWindow;
-    if (now - g_panel.lastKillAt > kChainSeconds) g_panel.chain = 0;
+struct InfoCell {
+    const char* icon;
+    const char* label;
+    std::string value;
+    ImU32 colour;
+    std::string note;
+    float bar = -1.f;
+    ImU32 barColour = 0;
+    bool wide = false;
+};
 
-    IDirect3DDevice9* device = overlay::FrameDevice();
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
-    const float ox = (display.x - 1280.0f * k) * 0.5f;
-    const float oy = (display.y - 720.0f * k) * 0.5f;
-    const auto at = [&](float x, float y) { return ImVec2(ox + x * k, oy + y * k); };
-    ImDrawList* list = ImGui::GetBackgroundDrawList();
-    ImFont* serif = overlay::MenuFont();
-    ImFont* body = ImGui::GetFont();
-    ImFont* valueFont = serif ? serif : body;
-    const ImU32 gold = IM_COL32(255, 210, 127, 255), white = IM_COL32(236, 236, 236, 255), dim = IM_COL32(160, 160, 160, 230);
-    const ImU32 good = IM_COL32(120, 220, 120, 255), warn = IM_COL32(255, 140, 90, 255);
+struct PanelSeatReading {
+    int kills = 0;
+    double taken = 0;
+    bool needsKeys = false;
+    StackCounter charm;
+    bool down = false;
+    std::optional<netprobe::ArenaOffense> offense;
+};
 
-    // One cell of the grid: two to a row, a wide one alone (the boss).
-    struct Cell {
-        const char* icon;
-        const char* label;
-        std::string value;
-        ImU32 colour;
-        std::string note;   // small, after the value
-        float bar = -1.0f;  // 0..1: a thin bar under the cell
-        ImU32 barColour = 0;
-        bool wide = false;
-    };
-    std::vector<Cell> cells;
-    char text[64];
-    const float timeShare = s.par_seconds > 0.0 ? static_cast<float>(std::min(1.0, s.arena_seconds / s.par_seconds)) : -1.0f;
-    cells.push_back({"clock", "TIME", Clock(s.arena_seconds), s.par_seconds > 0.0 && s.arena_seconds > s.par_seconds ? warn : white,
-                     s.par_seconds > 0.0 ? "/ " + Clock(s.par_seconds) : std::string(), timeShare,
-                     timeShare >= 1.0f ? warn : IM_COL32(255, 210, 127, 200)});
-    const rm::MapDef* arenaMap = CurrentMap();
-    const bool bossArena = arenaMap != nullptr && arenaMap->boss.has_value();
-    std::snprintf(text, sizeof(text), "%d", s.kills);
-    cells.push_back({"skull", "KILLS", text, white, s.remaining > 0 && !bossArena ? std::to_string(s.remaining) + " left" : std::string()});
-    std::snprintf(text, sizeof(text), "%.0f", g_panel.dealt);
-    char note[32];
-    std::snprintf(note, sizeof(note), "%.0f/s", dps);
-    cells.push_back({"crosshair", "DAMAGE", text, white, note});
-    if (s.damage_taken <= 0.0) {
-        cells.push_back({"shield", "TAKEN", "NO HIT", good, std::string()});
+struct PanelReading {
+    std::int64_t supplies = 0, credits = 0;
+    int keys = 0;
+    double elapsed = 0, par = 0;
+    std::optional<rm::Rating> rating;
+    std::array<PanelSeatReading, 2> seats;
+    bool split = false;
+    bool online = false;
+    int owner = 0;
+};
+
+bool CombatIntelEnabled() { return g->settings.infoPanel && overlay::MenuSurfaceReady(); }
+
+bool TeamNeedsKeys(rm::RunController& run) {
+    if (!g->content->economy().keys.enabled) return false;
+    for (int seat = 0; seat < run.SeatCount(); ++seat) {
+        rm::SeatScope scope(run, seat);
+        if (!run.state().character.build.chest_keys_exempt) return true;
+    }
+    return false;
+}
+
+std::optional<PanelReading> ReadPanel(double now) {
+    PanelReading data;
+    data.online = OnlineArenaOwnsMatch();
+    if (data.online) {
+        const auto state = OnlineCombatHud();
+        if (!state) return std::nullopt;
+        data.supplies = state->supplies;
+        data.credits = state->creditsPending;
+        data.keys = state->keys;
+        data.elapsed = state->elapsedSeconds;
+        data.par = state->parSeconds;
+        data.rating = state->rating;
+        data.owner = g->onlineWave.isHost ? 0 : 1;
+        for (int i = 0; i < 2; ++i) {
+            data.seats[i].kills = static_cast<int>(state->seats[i].creditedKills);
+            data.seats[i].taken = state->seats[i].damageTaken;
+            data.seats[i].needsKeys = state->seats[i].keysNeeded;
+            data.seats[i].offense = state->seats[i].offense;
+            auto& offense = *data.seats[i].offense;
+            const double ageMs = std::max(0., now - g->onlineWave.hudReceivedAt) * 1000.;
+            offense.chainLeftMs = static_cast<std::uint16_t>(std::max(0., offense.chainLeftMs - ageMs));
+            if (!offense.chainLeftMs) offense.chain = 0;
+        }
     } else {
-        std::snprintf(text, sizeof(text), "%.0f", s.damage_taken);
-        cells.push_back({"shield", "TAKEN", text, warn, std::string()});
-    }
-    // The run's supplies and keys (out of the mod's top line while the panel shows them).
-    std::snprintf(text, sizeof(text), "%lld", static_cast<long long>(s.supplies));
-    cells.push_back({"supplies", "SUPPLIES", text, gold, std::string()});
-    if (s.keys_needed) {
-        std::snprintf(text, sizeof(text), "%d", s.keys);
-        cells.push_back({"key", "KEYS", text, s.keys > 0 ? gold : dim, std::string()});
-    }
-    std::snprintf(text, sizeof(text), "%lld", static_cast<long long>(s.credits_pending));
-    cells.push_back({"credits", "CREDITS", text, gold, std::string()});
-    // The Uroboros Virus's stacks, as an ammo count: n / most, its bar filling; at the most gold, and red while he is
-    // transformed (its seconds left).
-    if (const StackCounter c = CharmCounter(now); c.charm != nullptr) {
-        const ImU32 red = IM_COL32(230, 60, 70, 255);
-        if (c.transformed > 0.0) {
-            std::snprintf(text, sizeof(text), "%.0f s", std::ceil(c.transformed));
-            const rm::CharmDef* t = g->run->TransformCharm();
-            const double whole = t != nullptr && t->transform.special.duration_seconds > 0.0 ? t->transform.special.duration_seconds : 12.0;
-            cells.push_back({"syringe", "UROBOROS", text, red, std::string(), static_cast<float>(std::clamp(c.transformed / whole, 0.0, 1.0)), red});
-        } else {
-            std::snprintf(text, sizeof(text), "%d", c.stacks);
-            const bool full = c.stacks >= c.most;
-            cells.push_back({"syringe", "VIRUS", text, full ? gold : white, "/ " + std::to_string(c.most) + (c.ready ? "  ready" : ""),
-                             static_cast<float>(c.stacks) / static_cast<float>(std::max(1, c.most)), full ? gold : IM_COL32(200, 60, 70, 220)});
+        auto& run = *g->run;
+        const auto s = run.Snapshot(now);
+        data.supplies = s.supplies;
+        data.credits = s.credits_pending;
+        data.keys = s.keys;
+        data.elapsed = s.arena_seconds;
+        data.par = s.par_seconds;
+        data.rating = s.rating_now;
+        data.split = run.SeatCount() > 1;
+        if (run.state().arenas.empty()) return std::nullopt;
+        const auto& arena = run.state().arenas.back();
+        for (int i = 0; i < (data.split ? 2 : 1); ++i) {
+            rm::SeatScope own(run, i);
+            const auto& status = run.state().seat_status;
+            const bool down = static_cast<std::size_t>(i) < status.size() && status[i].down;
+            data.seats[i] = {data.split ? arena.seat_kills[i] : s.kills,
+                             data.split ? arena.seat_damage_taken[i] : s.damage_taken,
+                             s.keys_enabled && !down && !run.state().character.build.chest_keys_exempt, CharmCounter(now), down};
         }
     }
-    if (g_panel.chain >= 2) {
-        std::snprintf(text, sizeof(text), "x%d", g_panel.chain);
-        const float left = static_cast<float>(std::clamp(1.0 - (now - g_panel.lastKillAt) / kChainSeconds, 0.0, 1.0));
-        cells.push_back({"chain", "CHAIN", text, gold, "best x" + std::to_string(g_panel.bestChain), left, gold});
-    } else {
-        cells.push_back({"chain", "CHAIN", g_panel.bestChain >= 2 ? "best x" + std::to_string(g_panel.bestChain) : std::string("-"), dim, std::string()});
+    return data;
+}
+
+void DrawCompactIntel(const std::vector<InfoCell>& cells, combathud::Strip strip, int textSize) {
+    if (cells.empty()) return;
+    const auto display = ImGui::GetIO().DisplaySize;
+    const float k = std::min(display.x / 1280.f, display.y / 720.f);
+    if (k <= 0) return;
+    const float fontSize = combathud::CompactFont(textSize) * k;
+    auto* font = overlay::MenuFont(fontSize);
+    if (!font) font = ImGui::GetFont();
+    const float iconSize = fontSize, gap = 12.f * k, pad = 7.f * k;
+    std::vector<ImTextureID> textures;
+    textures.reserve(cells.size());
+    auto measure = [&](const char* value) { return font->CalcTextSizeA(fontSize, FLT_MAX, 0, value).x; };
+    const auto device = overlay::FrameDevice();
+    float width = 2 * pad;
+    for (const auto& cell : cells) {
+        const auto tex = device ? icons::Texture(device, cell.icon) : 0;
+        textures.push_back(static_cast<ImTextureID>(tex));
+        width += (tex ? iconSize : measure(cell.label)) + 4.f*k + measure(cell.value.c_str()) + gap;
     }
-    if (bossArena && g->boss.unit) {
+    const auto box = combathud::Place(strip, display.x, display.y, (width-gap)/k, fontSize/k + 8.f);
+    const ImVec2 start(box.x, box.y), end(box.x + box.width, box.y + box.height);
+    auto* list = ImGui::GetBackgroundDrawList();
+    list->PushClipRect(start, end, true);
+    list->AddRectFilled(start, end, IM_COL32(8, 9, 11, 185), 4.f*k);
+    float x = start.x + pad;
+    const float y = start.y + 4.f*k;
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        const auto& cell = cells[i];
+        if (textures[i]) {
+            list->AddImage(textures[i], {x,y}, {x+iconSize,y+iconSize});
+            x += iconSize;
+        } else {
+            list->AddText(font, fontSize, {x,y}, IM_COL32(208,204,187,255), cell.label);
+            x += measure(cell.label);
+        }
+        x += 4.f*k;
+        list->AddText(font, fontSize, {x,y}, cell.colour, cell.value.c_str());
+        x += measure(cell.value.c_str()) + gap;
+    }
+    list->PopClipRect();
+}
+
+void DrawInfoPanel(double now) {
+    if (matchui::IsOpen() || matchui::PauseMenuOpen() || overlay::IsFocused() || mapeditor::Open() || !PreparePanelStats()) return;
+    const auto reading = ReadPanel(now);
+    if (!reading) return;
+    const auto& s = *reading;
+    const int textSize = g->settings.splitMenuTextSize;
+    const ImU32 gold = IM_COL32(255, 210, 127, 255), white = IM_COL32(236, 236, 236, 255), dim = IM_COL32(160, 160, 160, 230);
+    const ImU32 good = IM_COL32(120, 220, 120, 255), warn = IM_COL32(255, 140, 90, 255);
+    const bool overPar = s.par > 0 && s.elapsed > s.par;
+    const float timeShare = s.par > 0 ? static_cast<float>(std::min(1., s.elapsed / s.par)) : -1.f;
+    std::vector<InfoCell> cells;
+    const auto* arenaMap = s.online ? nullptr : CurrentMap();
+    if (s.split) {
+        cells.push_back({"flag", "ARENA", std::to_string(g->run->state().arena_index), white});
+        if (!arenaMap || !arenaMap->boss)
+            cells.push_back({"skull", "ENEMIES", std::to_string(g->run->RemainingEnemies()) + " left", white});
+    }
+    cells.push_back({"clock", "TIME", Clock(s.elapsed), overPar ? warn : white,
+                     s.par > 0 ? "/ " + Clock(s.par) : "", timeShare, overPar ? warn : gold});
+    cells.push_back({"supplies", "SUPPLIES", std::to_string(s.supplies), gold});
+    const InfoCell keys{"key", "KEYS", std::to_string(s.keys), s.keys > 0 ? gold : dim};
+    const auto keyLocation = combathud::Keys(s.seats[0].needsKeys, s.seats[1].needsKeys);
+    if (s.split ? keyLocation == combathud::KeyLocation::Team : s.seats[s.owner].needsKeys) cells.push_back(keys);
+    if (!s.split || s.credits > 0) cells.push_back({"credits", "CREDITS", std::to_string(s.credits), gold});
+
+    if (arenaMap && arenaMap->boss && g->boss.unit) {
         if (const auto hp = engine::ReadHp(g->boss.unit); hp && hp->max > 0) {
             const int phases = static_cast<int>(arenaMap->boss->phases.size()) + 1;
             const int phase = std::min(phases, 1 + (g_bossDown.unit == g->boss.unit ? g_bossDown.index + (g_bossDown.down ? 0 : 1) : 0));
             const float share = static_cast<float>(std::clamp(static_cast<double>(hp->hp) / hp->max, 0.0, 1.0));
-            std::snprintf(text, sizeof(text), "%d%%", static_cast<int>(std::lround(share * 100.0f)));
             const bool down = BossIsDown(g->boss.unit);
-            cells.push_back({"star", "BOSS", down ? std::string("DOWN") : std::string(text), down ? warn : white,
-                             phases > 1 ? "phase " + std::to_string(phase) + "/" + std::to_string(phases) : std::string(), share,
-                             IM_COL32(220, 70, 60, 230), true});
+            std::string value = down ? "DOWN" : std::to_string(std::lround(share * 100)) + "%";
+            if (s.split && phases > 1) value += "  " + std::to_string(phase) + "/" + std::to_string(phases);
+            cells.push_back({"star", "BOSS", value,
+                down ? warn : white, phases > 1 ? "phase " + std::to_string(phase) + "/" + std::to_string(phases) : "",
+                share, IM_COL32(220,70,60,230), true});
         }
     }
+    if (s.split) {
+        if (s.rating) cells.push_back({"medal", "RANK", RatingLetter(*s.rating), RatingColour(*s.rating)});
+        DrawCompactIntel(cells, combathud::Strip::Team, textSize);
+        cells.clear();
+    }
+    for (int seat = s.split ? 0 : s.owner; seat <= (s.split ? 1 : s.owner); ++seat) {
+        const auto& own = s.seats[seat];
+        const auto strip = seat == 0 ? combathud::Strip::First : combathud::Strip::Second;
+        if (s.split && own.down) {
+            DrawCompactIntel({{"last_stand", "PLAYER", "DOWN", warn}}, strip, textSize);
+            continue;
+        }
+        auto& stats = g_panel.seats[seat];
+        while (!stats.recent.empty() && now - stats.recent.front().first > kDpsWindow) stats.recent.pop_front();
+        double windowDamage = 0;
+        for (const auto& hit : stats.recent) windowDamage += hit.second;
+        if (now - stats.lastKillAt > kChainSeconds) stats.chain = 0;
+        const auto dealt = own.offense ? own.offense->damageDealt : std::llround(stats.dealt);
+        if (own.offense) windowDamage = own.offense->recentDamage;
+        const int chain = own.offense ? own.offense->chain : stats.chain;
+        const int best = own.offense ? own.offense->bestChain : stats.bestChain;
+        cells.push_back({s.split ? "trophy" : "skull", s.online ? "MY KILLS" : "KILLS", std::to_string(own.kills), white});
+        if (!s.split || dealt > 0) cells.push_back({"crosshair", "DAMAGE", std::to_string(dealt), white,
+            std::to_string(std::llround(windowDamage / kDpsWindow)) + "/s"});
+        if (!s.split || own.taken > 0) cells.push_back({"shield", "TAKEN", own.taken > 0 ?
+            std::to_string(std::llround(own.taken)) : "NO HIT", own.taken > 0 ? warn : good});
+        if (own.charm.charm) {
+            const auto& c = own.charm;
+            const float share = static_cast<float>(c.stacks) / std::max(1, c.most);
+            if (c.transformed > 0) {
+                const double duration = c.charm->transform.special.duration_seconds;
+                cells.push_back({"syringe", "UROBOROS", std::to_string(static_cast<int>(std::ceil(c.transformed))) + "s", warn, "",
+                    static_cast<float>(std::clamp(c.transformed / (duration > 0 ? duration : 12.), 0., 1.)), warn});
+            }
+            else cells.push_back({"syringe", "VIRUS", s.split ? std::to_string(c.stacks) + "/" + std::to_string(c.most) :
+                std::to_string(c.stacks), c.ready ? gold : white, "/ " + std::to_string(c.most) + (c.ready ? "  ready" : ""),
+                share, c.ready ? gold : warn});
+        }
+        if (chain >= 2) {
+            const auto left = own.offense ? static_cast<float>(own.offense->chainLeftMs / (1000. * kChainSeconds)) :
+                static_cast<float>(std::clamp(1. - (now - stats.lastKillAt)/kChainSeconds, 0., 1.));
+            cells.push_back({"chain", "CHAIN", "x" + std::to_string(chain), gold, "best x" + std::to_string(best), left, gold});
+        } else if (!s.split) {
+            cells.push_back({"chain", "CHAIN", best >= 2 ? "best x" + std::to_string(best) : "-", dim});
+        }
+        if (s.split) {
+            if (keyLocation == (seat == 0 ? combathud::KeyLocation::First : combathud::KeyLocation::Second)) cells.push_back(keys);
+            DrawCompactIntel(cells, strip, textSize);
+            cells.clear();
+        }
+    }
+    if (s.split) return;
+    IDirect3DDevice9* device = overlay::FrameDevice();
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const float base = std::min(display.x / 1280.f, display.y / 720.f);
+    if (base <= 0) return;
+    const float k = base * (1.f + .12f * std::clamp(textSize, 0, 2));
+    const float ox = (display.x - 1280.f * base) * .5f + 1252.f * (base - k);
+    const float oy = (display.y - 720.f * base) * .5f + 28.f * (base - k);
+    const auto at = [&](float x, float y) { return ImVec2(ox + x*k, oy + y*k); };
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    ImFont* body = ImGui::GetFont();
+    ImFont* serif = overlay::MenuFont(15.5f * k);
+    ImFont* valueFont = serif ? serif : body;
 
     // The card: the top right corner, where the mod's top line had the supplies and keys.
     const float width = 330.0f, rowH = 23.0f, pad = 9.0f, head = 20.0f, colGap = 14.0f;
@@ -8214,16 +8942,16 @@ void DrawInfoPanel(const rm::RunSnapshot& s, double now) {
     list->AddRect(a, b, IM_COL32(255, 255, 255, 28), 7.0f * k, 0, 1.0f);
     list->AddLine(at(right - width + 10.0f, top + 1.0f), at(right - 10.0f, top + 1.0f), IM_COL32(255, 210, 127, 170), 2.0f * k);
     list->AddText(body, 11.5f * k, at(right - width + pad + 2.0f, top + 5.0f), dim, "ARENA INTEL");
-    if (s.rating_now) {
+    if (s.rating) {
         const ImVec2 c = at(right - pad - 8.0f, top + 11.0f);
-        const ImU32 rc = RatingColour(*s.rating_now);
+        const ImU32 rc = RatingColour(*s.rating);
         list->AddCircleFilled(c, 8.5f * k, IM_COL32(0, 0, 0, 160), 20);
         list->AddCircle(c, 8.5f * k, rc, 20, 1.5f * k);
-        const ImVec2 size = valueFont->CalcTextSizeA(13.0f * k, FLT_MAX, 0.0f, RatingLetter(*s.rating_now));
-        list->AddText(valueFont, 13.0f * k, ImVec2(c.x - size.x * 0.5f, c.y - size.y * 0.5f), rc, RatingLetter(*s.rating_now));
+        const ImVec2 size = valueFont->CalcTextSizeA(13.0f * k, FLT_MAX, 0.0f, RatingLetter(*s.rating));
+        list->AddText(valueFont, 13.0f * k, ImVec2(c.x - size.x * 0.5f, c.y - size.y * 0.5f), rc, RatingLetter(*s.rating));
         list->AddText(body, 11.0f * k, at(right - pad - 62.0f, top + 5.0f), dim, "RATING");
     }
-    auto drawCell = [&](const Cell& c, float x0, float x1, float y) {
+    auto drawCell = [&](const InfoCell& c, float x0, float x1, float y) {
         const float iconSize = 15.0f;
         const ImVec2 i0 = at(x0, y + (rowH - iconSize) * 0.5f - 2.0f), i1 = at(x0 + iconSize, y + (rowH - iconSize) * 0.5f + iconSize - 2.0f);
         if (const auto tex = device ? icons::Texture(device, c.icon) : 0) {
@@ -8251,7 +8979,7 @@ void DrawInfoPanel(const rm::RunSnapshot& s, double now) {
     const float left = right - width + pad;
     float y = top + head;
     int col = 0;
-    for (const Cell& c : cells) {
+    for (const InfoCell& c : cells) {
         if (c.wide) {
             if (col != 0) {
                 y += rowH;
@@ -10906,7 +11634,7 @@ void PlayEliteLook(const std::string& element, std::uintptr_t unit) {
 // The elites' threats take this much of a player's health (never their last point: they wear you down, they do not
 // end a run on their own), as the developer's invulnerability allows.
 void HurtPlayerBy(std::uintptr_t player, int seat, double fraction, const char* why) {
-    if (!player || fraction <= 0.0) return;
+    if (!player || fraction <= 0.0 || OnlineTestProtectsPlayer(player)) return;
     const bool invulnerable = (g->settings.devInvulnerable || mapeditor::Invulnerable()) && (g_devMortalSeats & (1u << seat)) == 0;
     if (invulnerable) return;
     const auto hp = engine::ReadHp(player);
@@ -13737,14 +14465,17 @@ void SwapLateSeat(int index) {
 
 // M10: whose pad is whose, read in the split-screen lobby: player 2 joins with START on their pad,
 // player 1 readies with A (or Enter on the keyboard). A run's pads are those of its first match.
+std::array<unsigned short, 4> g_lastPadButtons{};
 std::array<double, 4> g_padStartAt{-10.0, -10.0, -10.0, -10.0};
 std::array<double, 4> g_padReadyAt{-10.0, -10.0, -10.0, -10.0};
 
 void WatchLobbyPads(double now) {
     for (int user = 0; user < 4; ++user) {
         const unsigned short b = RawXInputButtonsOf(user);
+        if (b != g_lastPadButtons[static_cast<std::size_t>(user)]) g_padActivityAt[static_cast<std::size_t>(user)] = now;
         if (b & 0x0010) g_padStartAt[static_cast<std::size_t>(user)] = now;
         if (b & 0x1010) g_padReadyAt[static_cast<std::size_t>(user)] = now;  // A or START
+        g_lastPadButtons[static_cast<std::size_t>(user)] = b;
     }
     static int lastJoin = -1, lastReady = -1;
     const bool lobby = (g->coopPlayers == 2 && !g->run->HasActiveRun()) || g->coopLobbyNeeded;
@@ -13986,52 +14717,20 @@ void DrawLabImgui() {
 // M10: a player's own between-arena screen on their half of the split screen, where the game's text
 // routine cannot draw (player 2's) or draws rows only (a grid): in the game screens' layout and
 // colours, over a dark band so it reads over the paused world. Takes no mod lock (match_ui's own).
-void DrawSplitMenus() {
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
-    const float ox = (display.x - 1280.0f * k) * 0.5f;
-    const float oy = (display.y - 720.0f * k) * 0.5f;
-    ImDrawList* list = ImGui::GetBackgroundDrawList();
-    ImFont* serif = overlay::MenuFont();
-    ImFont* font = serif ? serif : ImGui::GetFont();
-    // The game font's scale as an overlay text size: the width of the game's own lines (Georgia; the
-    // HUD label's 15 lines for scale 0.36 with the overlay's own font).
-    const float kTextPerScale = serif ? 32.0f : 15.0f / 0.36f;
-    const auto colour = [](std::uint32_t argb) {
-        return IM_COL32((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, (argb >> 24) & 0xFF);
-    };
+bool DrawRogueMenus() {
+    matchui::View view;
+    if (nativemenu::TitleView(view)) {
+        matchui::DrawIntermissionPanel(view, 0);
+        return true;
+    }
+    bool visible = false;
     for (int seat = 0; seat < 2; ++seat) {
-        matchui::View v;
-        if (!matchui::SplitView(seat, v)) continue;
-        const float top = seat == 0 ? 0.0f : kSplitHalfLines;
-        const auto at = [&](float x, float y) { return ImVec2(ox + x * k, oy + (top + y) * k); };
-        const auto text = [&](const std::string& s, float x, float y, float scale, ImU32 c) {
-            if (s.empty()) return;
-            const float size = scale * kTextPerScale * k;
-            const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.0f, s.c_str());
-            const ImVec2 p(at(x, y).x - sz.x * 0.5f, at(x, y).y - sz.y * 0.5f);
-            list->AddText(font, size, ImVec2(p.x + 1.0f, p.y + 1.0f), IM_COL32(0, 0, 0, 220), s.c_str());
-            list->AddText(font, size, p, c, s.c_str());
-        };
-        list->AddRectFilled(at(0.0f, 0.0f), at(1280.0f, kSplitHalfLines), IM_COL32(0, 0, 0, 110));
-        text(v.header, 640.0f, static_cast<float>(v.headerY), v.headerScale, IM_COL32(255, 255, 255, 255));
-        for (const matchui::ViewRow& row : v.rows) {
-            if (row.cell) {
-                // A cell of the item grid: a box, brighter on the cursor.
-                const ImVec2 a = at(static_cast<float>(row.x) - 190.0f, static_cast<float>(row.y) - 17.0f);
-                const ImVec2 b = at(static_cast<float>(row.x) + 190.0f, static_cast<float>(row.y) + 17.0f);
-                list->AddRectFilled(a, b, row.selected ? IM_COL32(60, 50, 20, 200) : IM_COL32(20, 20, 20, 170), 3.0f * k);
-                list->AddRect(a, b, row.selected ? IM_COL32(255, 210, 127, 255) : IM_COL32(255, 255, 255, 70), 3.0f * k, 0,
-                              row.selected ? 2.0f : 1.0f);
-            }
-            text(row.label, static_cast<float>(row.x), static_cast<float>(row.y), row.scale, colour(row.argb));
-        }
-        std::istringstream lines(v.help);
-        float y = static_cast<float>(v.helpY);
-        for (std::string line; std::getline(lines, line); y += v.helpScale * kTextPerScale * 1.15f) {
-            text(line, 640.0f, y, v.helpScale, IM_COL32(255, 255, 255, 255));
+        if (matchui::SplitView(seat, view)) {
+            matchui::DrawIntermissionPanel(view, seat);
+            visible = true;
         }
     }
+    return visible;
 }
 
 void DrawSpecialWidgets() {
@@ -14063,7 +14762,8 @@ void UpdateMatchStatus() {
     // closes itself": this rule closed it the next frame).
     if (!matchui::IsOpen()) g->elementPickOpen = false;
     const bool elementPick = g->elementPickOpen && phase == rm::Phase::ArenaActive;
-    if (matchui::IsOpen() && (!run.HasActiveRun() || (!between && !elementPick) || !g->match.inMatch)) matchui::Close();
+    if (!g_onlineStageUiHost.SuppressNormalUi() && matchui::IsOpen() &&
+        (!run.HasActiveRun() || (!between && !elementPick) || !g->match.inMatch)) matchui::Close();
     matchui::Hud hud;
     int counter = -1;
     if (g->settings.nativeMatchUi && run.HasActiveRun() && g->match.inMatch) {
@@ -14071,10 +14771,8 @@ void UpdateMatchStatus() {
         struct {
             int remaining, arena, arena_count, keys;
             std::int64_t supplies;
-            bool keys_needed;
         } s{run.RemainingEnemies(), run.state().arena_index, run.state().arena_count, run.state().keys,
-            run.state().supplies.balance(),
-            g->content->economy().keys.enabled && !run.state().character.build.chest_keys_exempt};
+            run.state().supplies.balance()};
         if (phase == rm::Phase::ArenaActive) {
             // With the game's clock hidden its big digits count the enemies left; otherwise
             // the number goes into the label.
@@ -14095,13 +14793,18 @@ void UpdateMatchStatus() {
             }
             // The info panel shows the supplies and keys itself (the user, 2026-11-22: "make supplies and keys
             // appear inside the hud"); the top line keeps them where it does not show (co-op, turned off).
-            if (!g->settings.infoPanel || run.SeatCount() > 1) {
+            if (!CombatIntelEnabled()) {
                 hud.right = std::to_string(s.supplies) + " SUPPLIES";
-                if (s.keys_needed) hud.right += "   " + Upper(Plural(s.keys, "key"));
-                if (const StackCounter c = CharmCounter(Now()); c.charm != nullptr) {
+                if (TeamNeedsKeys(run)) hud.right += "   " + Upper(Plural(s.keys, "key"));
+                if (const StackCounter c = CharmCounter(Now()); c.charm && run.SeatCount() == 1) {
                     hud.right += c.transformed > 0.0 ? "   UROBOROS " + std::to_string(static_cast<int>(std::ceil(c.transformed))) + " SEC"
                                                      : "   VIRUS " + std::to_string(c.stacks) + " OF " + std::to_string(c.most);
                 }
+            }
+            if (run.SeatCount() > 1 && CombatIntelEnabled()) {
+                hud.left.clear();
+                hud.center.clear();
+                counter = -1; // the divider already has one team objective
             }
             if (!g->noticeNext.empty() && Now() >= g->noticeUntil) {
                 g->notice = std::move(g->noticeNext);
@@ -14113,9 +14816,28 @@ void UpdateMatchStatus() {
             hud.notice = "NEXT STAGE LOADING";
         }
     }
+    if (g->settings.nativeMatchUi && OnlineArenaOwnsMatch()) {
+        const auto& wave = g->onlineWave;
+        hud.left = "ARENA " + std::to_string(wave.arenaNumber);
+        if (wave.displayPhase == 1) {
+            const bool digits = engine::Caps().mercHud && !g->settings.mercHud;
+            hud.center = (digits ? std::string() : std::to_string(wave.displayRemaining) + " ") +
+                         (wave.displayRemaining == 1 ? "ENEMY LEFT" : "ENEMIES LEFT");
+            if (wave.fallenSeats) hud.notice = (wave.fallenSeats & (wave.isHost ? 1 : 2))
+                ? "YOU ARE DOWN   BACK NEXT ARENA" : "PARTNER DOWN   CLEAR THE ARENA TO REVIVE";
+            if (Now() < wave.pickupNoticeUntil) hud.notice = wave.pickupNotice;
+            if (!CombatIntelEnabled()) {
+                if (const auto intel = OnlineCombatHud()) {
+                    hud.right = std::to_string(intel->supplies) + " SUPPLIES";
+                    if (intel->seats[wave.isHost ? 0 : 1].keysNeeded)
+                        hud.right += "   " + Upper(Plural(intel->keys, "key"));
+                }
+            }
+        } else hud.notice = wave.displayPhase == 2 ? "ARENA CLEARED" : "PREPARING ARENA";
+    }
     hud.split = run.HasActiveRun() && run.SeatCount() > 1 && g->match.inMatch;
     matchui::SetPlayerPads(g->p1Pad, g->p2Pad);
-    SetMercHudCounter(counter);
+    SetMercHudCounter(OnlineArenaOwnsMatch() ? g->onlineWave.displayRemaining : counter);
     g_splitHud = hud;
     matchui::SetHud(hud);
 }
@@ -14138,6 +14860,7 @@ void SettleFinishedRun() {
             g->transition = {};
             g->matchUiOpenRequested = false;
             g_enemyTracks.clear();
+            g_directorMissingSince.clear();
             autopilot::Disarm("run over");
             RestoreBuildStacks();
             RestoreFireCurves();
@@ -14151,7 +14874,7 @@ void SettleFinishedRun() {
             if (phase == rm::Phase::RunFailed) ClearMercMatchEnd();
             SetStatus("run ended (" + summary->end_reason + "): +" + std::to_string(summary->credits_banked) +
                       " credits banked");
-            if (!g->settings.nativeMatchUi) overlay::SetFocused(true);
+            if (!matchui::Available()) overlay::SetFocused(true);
         } else {
             Report(summary.status(), "end run");
         }
@@ -14383,14 +15106,20 @@ bool RunInItemBox() { return g_itemBox != 0 && g_runInBox.active; }
 constexpr std::size_t kStashRecords = (kSaveStorageTo - kSaveStorageFrom) / 12;
 
 int KeepInRunStash(std::uint32_t id, int count, const char* why) {
-    if (id == 0 || count <= 0) return 0;
+    if (id == 0 || count < 0) return 0;
+    const bool weapon = IsWeaponItem(id);
+    const int rounds = count;
+    if (count == 0) {
+        if (!weapon) return 0;
+        count = 1;  // one unloaded weapon still occupies a record
+    }
     if (g_runInBox.runId != g->run->state().run_id) {
         g_runInBox.runId = g->run->state().run_id;
         g_runInBox.remainder = 0;
         g_runInBox.stash.clear();
     }
     const int total = count;
-    if (!IsWeaponItem(id)) {
+    if (!weapon) {
         const int stackMax = std::max(1, ItemStackMax(id));
         for (auto& record : g_runInBox.stash) {
             if (count <= 0) break;
@@ -14408,12 +15137,13 @@ int KeepInRunStash(std::uint32_t id, int count, const char* why) {
             RM_LOGW("inventory: %04X x%d %s; the run's storage is full", id, count, why);
             break;
         }
-        const int put = IsWeaponItem(id) ? count : std::min(count, std::max(1, ItemStackMax(id)));
+        const int put = weapon ? count : std::min(count, std::max(1, ItemStackMax(id)));
+        const int storedCount = weapon ? rounds : put;
         std::array<std::uint8_t, 12> record{};
         record[0] = static_cast<std::uint8_t>(id & 0xFF);
         record[1] = static_cast<std::uint8_t>(id >> 8);
-        record[2] = static_cast<std::uint8_t>(put & 0xFF);
-        record[3] = static_cast<std::uint8_t>((put >> 8) & 0xFF);
+        record[2] = static_cast<std::uint8_t>(storedCount & 0xFF);
+        record[3] = static_cast<std::uint8_t>((storedCount >> 8) & 0xFF);
         g_runInBox.stash.push_back(record);
         count -= put;
     }
@@ -14440,13 +15170,13 @@ std::vector<std::pair<std::uint32_t, int>> StashRecords() {
     return out;
 }
 
-std::vector<OrganizeRow> OrganizeRows(int pick, int stashCount) {
-    std::vector<OrganizeRow> rows;
-    for (int cell = 0; cell < kGridCells; ++cell) rows.push_back({OrganizeRow::Cell, cell});
-    for (int i = 0; i < stashCount; ++i) rows.push_back({OrganizeRow::Stash, i});
-    if (pick >= 0 && pick < kGridCells) rows.push_back({OrganizeRow::ToStorage, 0});
-    if (pick >= 0) rows.push_back({OrganizeRow::Sell, 0});
-    return rows;
+// A couch partner may still be holding a selection in this shared storage.
+void EraseStashRecord(int index) {
+    g_runInBox.stash.erase(g_runInBox.stash.begin() + index);
+    for (int seat = 0; seat < static_cast<int>(g_adapterSeats.size()); ++seat) {
+        int& selection = seat == g_adapterSeat ? g->organizePick : g_adapterSeats[seat].organizePick;
+        selection = AfterStashRemoval(selection, index);
+    }
 }
 
 // A storage record into the active player's grid (wherever there is room).
@@ -14471,7 +15201,7 @@ bool TakeFromStash(int index, std::string& why) {
         if (const auto made = FindRecord(local, id)) SafeStore<std::int32_t>(made + re5::off::kSlotCount, std::max(0, count));
     }
     if (IsWeaponItem(id) || placed >= count) {
-        g_runInBox.stash.erase(g_runInBox.stash.begin() + index);
+        EraseStashRecord(index);
     } else {
         record[2] = static_cast<std::uint8_t>((count - placed) & 0xFF);
         record[3] = static_cast<std::uint8_t>(((count - placed) >> 8) & 0xFF);
@@ -14486,7 +15216,11 @@ bool PutCellInStash(int cell, std::string& why) {
     if (cell < 0 || cell >= kGridCells || !grid[static_cast<std::size_t>(cell)].record) return false;
     const GridCell& c = grid[static_cast<std::size_t>(cell)];
     if (c.id == re5::addr::kItemKnife || c.id == re5::addr::kItemUnarmed) return false;
-    const int kept = KeepInRunStash(c.id, std::max(1, c.count), "moved to the storage");
+    if (ReadOr<int>(c.record + re5::off::kSlotEquipped, 0) == 1) {
+        why = "Equip another weapon before storing this one";
+        return false;
+    }
+    const int kept = KeepInRunStash(c.id, c.count, "moved to the storage");
     if (kept <= 0) {
         why = "The storage is full";
         return false;
@@ -14517,15 +15251,20 @@ std::int64_t SellCell(int cell) {
     if (cell < 0 || cell >= kGridCells || !grid[static_cast<std::size_t>(cell)].record) return 0;
     const GridCell c = grid[static_cast<std::size_t>(cell)];
     if (c.id == re5::addr::kItemKnife || c.id == re5::addr::kItemUnarmed) return 0;
+    if (ReadOr<int>(c.record + re5::off::kSlotEquipped, 0) == 1 ||
+        g->run->SaleValue(MakeItemId(RecordItemId(c.id)), std::max(0, c.count)) <= 0) return 0;
     ClearSlot(c.record);
-    return std::max<std::int64_t>(1, PaySale(c.id, c.count));
+    return PaySale(c.id, c.count);
 }
 
 std::int64_t SellStash(int index) {
     if (g_runInBox.runId != g->run->state().run_id || index < 0 || index >= static_cast<int>(g_runInBox.stash.size())) return 0;
     const auto record = g_runInBox.stash[static_cast<std::size_t>(index)];
-    g_runInBox.stash.erase(g_runInBox.stash.begin() + index);
-    return std::max<std::int64_t>(1, PaySale(static_cast<std::uint32_t>(record[0] | (record[1] << 8)), record[2] | (record[3] << 8)));
+    const auto id = static_cast<std::uint32_t>(record[0] | (record[1] << 8));
+    const int count = record[2] | (record[3] << 8);
+    if (g->run->SaleValue(MakeItemId(RecordItemId(id)), count) <= 0) return 0;
+    EraseStashRecord(index);
+    return PaySale(id, count);
 }
 
 // The adapter's part of a run's resume point (rm::RunController::SaveResumePoint), taken at a
@@ -15173,13 +15912,36 @@ void PollDevCommand(double now) {
     lastCheck = now;
     const auto file = g->paths.dataDir / L"dev.command";
     std::error_code ec;
-    if (!std::filesystem::exists(file, ec)) return;
     std::string command;
-    {
-        std::ifstream in(file);
-        std::getline(in, command);
+    const bool onlineSpawnProbe = g->onlineSpawnProbePending;
+    if (onlineSpawnProbe) {
+        g->onlineSpawnProbePending = false;
+        if (!g->match.inMatch || !IsOnlineMercenaries() ||
+            (g->onlineMenuMode != 3 && g->onlineMenuMode != 4)) {
+            g->onlineSpawnProbeResult = "Start an online match using HOST PUBLIC or HOST PRIVATE PARTY first.";
+            RM_LOGW("online test: director spawn rejected (host match not active)");
+            return;
+        }
+        if (!engine::LocalPlayer()) {
+            g->onlineSpawnProbeResult = "No local player found yet; wait for the match to start.";
+            return;
+        }
+        if (!resources::Available() || !resources::ArchiveLoaded("uEm10")) {
+            g->onlineSpawnProbeResult = "This stage has not loaded the Majini archive; try a normal Mercenaries stage.";
+            RM_LOGW("online test: director spawn rejected (uEm10 archive unavailable)");
+            return;
+        }
+        command = "spawn uEm10 70100 1 150";
+        g->onlineSpawnProbeResult = "Spawning one experimental network Majini in front of the host...";
+        RM_LOGI("online test: host requested one dynamic-network director Majini");
+    } else {
+        if (!std::filesystem::exists(file, ec)) return;
+        {
+            std::ifstream in(file);
+            std::getline(in, command);
+        }
+        std::filesystem::remove(file, ec);
     }
-    std::filesystem::remove(file, ec);
     rm::RunController& run = *g->run;
     // "seat <n> <command>": the command as seat n's player (M10: their run seat, unit and the
     // adapter's state for them, as in their SeatTurn).
@@ -15190,7 +15952,9 @@ void PollDevCommand(double now) {
         seatTurn.emplace(seat);
         RM_LOGW("dev: as seat %d: %s", seat, command.c_str());
     }
-    if (command == "force_complete" && run.phase() == rm::Phase::ArenaActive) {
+    if (command == "netprobe ping") {
+        netprobe::SendPing();
+    } else if (command == "force_complete" && run.phase() == rm::Phase::ArenaActive) {
         const int remaining = run.RemainingEnemies();
         for (int i = 0; i < remaining; ++i) {
             rm::KillEvent kill;
@@ -15519,9 +16283,22 @@ void PollDevCommand(double now) {
             spec.facing = std::atan2(-fx, -fz);  // facing the player
             spec.weapon = weapon;
             spec.fields = fields;
+            spec.dynamicNetworkPlacement = onlineSpawnProbe;
+            director::DynamicAnnouncementResult announcement = director::DynamicAnnouncementResult::NotAttempted;
+            if (onlineSpawnProbe) spec.dynamicAnnouncementResult = &announcement;
             const std::uintptr_t unit = player ? director::Spawn(spec) : 0;
             RM_LOGW("dev spawn %s (weapon %X) at %.0f %.0f %.0f -> %08X %s", cls.c_str(), weapon, spawnAt[0], spawnAt[1], spawnAt[2],
                     static_cast<unsigned>(unit), unit ? engine::ClassName(unit).c_str() : "failed");
+            if (onlineSpawnProbe) {
+                if (!unit && announcement == director::DynamicAnnouncementResult::Refused)
+                    g->onlineSpawnProbeResult = "Network setup was not ready. No enemy was spawned; check the host log.";
+                else if (!unit) g->onlineSpawnProbeResult = "Spawn failed. Check the host log for the director result.";
+                else if (announcement == director::DynamicAnnouncementResult::Sent)
+                    g->onlineSpawnProbeResult = "Host spawned a Majini and requested a test announcement. Check the guest screen; kill it if needed.";
+                else g->onlineSpawnProbeResult = "Host spawned a Majini, but the announcement was not sent. Kill it and check the host log.";
+                RM_LOGI("online test: director spawn %s; announcement=%d, guest delivery unconfirmed", unit ? "created" : "failed",
+                        static_cast<int>(announcement));
+            }
         }
     } else if (command == "special" || command.rfind("special ", 0) == 0) {
         // "special [slot]": the build's special without any key or button (input ruled out).
@@ -16514,10 +17291,31 @@ void PollDevCommand(double now) {
     }
 }
 
+matchui::Presentation MatchScreenPresentation() {
+    if (!g || !g->run || !g->match.inMatch || !IsOnlineMercenaries()) return matchui::Presentation::PauseWorld;
+    switch (g->run->phase()) {
+        case rm::Phase::ArenaResults:
+        case rm::Phase::RewardSelection:
+        case rm::Phase::Shop:
+        case rm::Phase::RouteSelection:
+        case rm::Phase::RunComplete:
+            return matchui::Presentation::LiveWorld;
+        default:
+            return matchui::Presentation::PauseWorld;
+    }
+}
+
 class RogueSink final : public HookSink {
 public:
     float OutgoingMultiplier(const OutgoingHit& hit) override {
         return Guarded("OutgoingMultiplier", 1.0f, [&] { return Outgoing(hit); });
+    }
+    OnlineEnemyHitBinding BindOnlineEnemyHit(std::uintptr_t unit) override {
+        if (!g_onlineCombatBindsHits.load(std::memory_order_relaxed)) return {};
+        return Guarded("BindOnlineEnemyHit", OnlineEnemyHitBinding{}, [&] {
+            std::lock_guard lock(g->mutex);
+            return g_onlineStageCombat.BindHit(unit);
+        });
     }
     void EnemyHitDone(const EnemyHitResult& r) override {
         Guarded("EnemyHitDone", 0, [&] { EnemyHit(r); return 0; });
@@ -16532,7 +17330,11 @@ public:
         Guarded("GameTick", 0, [&] { Tick(); return 0; });
     }
     bool BlockGameInput() override { return overlay::IsFocused(); }
-    bool HoldGameButtons() override { return g_holdButtons.load(std::memory_order_relaxed); }
+    bool HoldGameButtons() override {
+        const auto deadline = g_onlineStartupHoldDeadline.load(std::memory_order_relaxed);
+        return g_holdButtons.load(std::memory_order_relaxed) ||
+               (g && !g->disabled.load(std::memory_order_relaxed) && deadline && GetTickCount64() < deadline);
+    }
 
 private:
     float Outgoing(const OutgoingHit& hit) {
@@ -16623,6 +17425,19 @@ private:
     }
 
     void EnemyHit(const EnemyHitResult& r) {
+        // Correlate the same enemy and attacker on both devices before deciding
+        // where online damage modifiers can safely be applied. This is passive:
+        // the native hit and damage are unchanged. Bound log volume per process.
+        static std::atomic<unsigned> onlineHitLines{0};
+        if (r.enemy && r.attackerIsPlayer) {
+            const auto work = engine::ReadGameWork();
+            if (work && work->mercMode == 1 && onlineHitLines.fetch_add(1) < 300) {
+                const auto id = ReadOr<std::uint32_t>(r.enemy + 0xD80, 0) & 0xFFFFu;
+                RM_LOGI("online hit trace: enemy id=%u actor=%s local=%d hp=%d->%d raw=%d applied=%d killed=%d",
+                        id, engine::ClassName(r.attacker).c_str(), r.attackerIsLocal ? 1 : 0,
+                        r.hpBefore, r.hpAfter, r.rawDamage, r.appliedDamage, r.killed ? 1 : 0);
+            }
+        }
         if (g->settings.probeHits || r.killed) {
             // The attacker's class when it is not the player: grenades, mines and barrels are
             // the player's too in a solo run, and these lines tell which classes they are.
@@ -16631,17 +17446,20 @@ private:
                     static_cast<unsigned>(r.enemy), engine::ClassName(r.enemy).c_str(), r.attackerIsPlayer,
                     r.attackerIsLocal, r.hpBefore, r.hpAfter, r.maxHp, r.rawDamage, r.appliedDamage, r.killed, by.c_str());
         }
-        if (!r.killed) {
-            if (r.attackerIsLocal) {
-                std::lock_guard lock(g->mutex);
-                if (g_hitSamples.size() < 64) g_hitSamples.push_back({r.enemy, Now() + 0.25});
-                g_specialVictims[r.enemy] = Now();  // its death soon after is the player's (fire, a fall)
-                PanelHit(r.appliedDamage, false, Now());
-            }
+        if (!r.killed && !r.attackerIsLocal && !r.onlineBinding.epoch) return;
+        std::lock_guard lock(g->mutex);
+        const bool online = OnlineArenaOwnsMatch();
+        if (r.onlineBinding.epoch || online) {
+            if (r.onlineBinding.epoch && online) OnlineStageHit(r, Now());
             return;
         }
-        std::lock_guard lock(g->mutex);
-        if (r.attackerIsLocal) PanelHit(r.appliedDamage, true, Now());
+        const double at = Now();
+        PanelNativeHit(r, at);
+        if (!r.killed) {
+            if (g_hitSamples.size() < 64) g_hitSamples.push_back({r.enemy, at + 0.25});
+            g_specialVictims[r.enemy] = at;  // its death soon after is the player's (fire, a fall)
+            return;
+        }
         // A boss with a phase left goes down instead of dying (MapBoss phases), whatever took its last
         // health: a hit to 0 reported its death here and Uroboros Wesker never took his second form
         // (the user's fight, 2026-11-22: 438 -> 0, killed).
@@ -16658,21 +17476,13 @@ private:
             });
         }
         SeatTurn turn(r.attackerIsLocal ? SeatTurn::OfUnit(r.attacker) : std::max(0, bombSeat));
-        rm::KillEvent kill;
-        kill.now = Now();
+        auto kill = NativeKillEvent(r, Now());
         kill.by_player = r.attackerIsLocal || bombSeat >= 0;
-        if (r.attackerIsLocal) {
-            kill.weapon_id = EquippedWeaponBaseId();
-            kill.was_melee = engine::InMeleeAction(r.attacker);
-        }
         kill.target_is_boss = r.enemy == g->boss.unit;  // before EnemyKillId forgets the boss
         kill.elite = g_elites.count(r.enemy) != 0;
-        kill.target_hp_max = r.maxHp;
-        kill.overkill = std::max(0, r.appliedDamage - r.hpBefore);
         kill.target_frozen = StatusActive(r.enemy, kill.now, &ElementStatus::frozenUntil);
         PlagueOnDeath(r.enemy, r.maxHp, kill.now);
         kill.enemy_id = EnemyKillId(r.enemy, r.maxHp);
-        kill.enemy_class = engine::ClassName(r.enemy);
         const auto outcome = g->run->OnEnemyKilled(kill);
         if (!outcome.procs.empty()) QueueProcs(r.enemy, outcome.procs);
         RefillHeldGun(outcome.refill_fraction);
@@ -16713,6 +17523,16 @@ private:
 
     IncomingDecision IncomingImpl(const IncomingHit& hit) {
         std::lock_guard lock(g->mutex);
+        if (OnlineTestProtectsPlayer(hit.player)) {
+            static int loggedGeneration = -1;
+            if (loggedGeneration != g->matchGeneration) {
+                loggedGeneration = g->matchGeneration;
+                RM_LOGI("online test: local player absorbed %d damage at %d/%d HP", hit.damage, hit.hp, hit.maxHp);
+            }
+            IncomingDecision protectedHit;
+            protectedHit.multiplier = 0.0f;
+            return protectedHit;
+        }
         SeatTurn turn(SeatTurn::OfUnit(hit.player));
         rm::IncomingContext ctx;
         ctx.now = Now();
@@ -16769,23 +17589,49 @@ private:
         probe::OnGameTick();
         if (g->settings.devMenuProbe) menuprobe::OnGameTick();
         TickLocked();
+        if (ServiceOnlineStageUi() == online_stage_ui::HostStatus::LostOwnership) {
+            g_onlineStageUiLost = true;
+            RM_LOGW("online stage UI: screen ownership was lost; coordinator must stop the session");
+        }
+        if (g->onlineTestAutoExportRequested) {
+            g->onlineTestAutoExportRequested = false;
+            ++g->onlineTestAutoExportAttempts;
+            g->diagnosticsResult = ExportDiagnosticBundle();
+            if (g->diagnosticsResult.rfind("Report ready:", 0) == 0) {
+                g->onlineTestAutoExported = true;
+                g->onlineTestAutoExportExhausted = false;
+                // Opening Explorer from the game's thread immediately after export was followed
+                // by repeated C++ exceptions and termination on the user's PC. Keep the report
+                // path in the Online test panel and let the player open it outside the game.
+                g->toasts.Push("Online test complete: diagnostic ZIP saved. See F7 for its path.");
+            } else if (g->onlineTestAutoExportAttempts < 3) {
+                g->onlineTestAutoExported = false;
+                g->onlineTestAutoRetryAt = Now() + 5.0;
+                RM_LOGW("online test: automatic diagnostic export attempt %d failed; retrying in 5 seconds",
+                        g->onlineTestAutoExportAttempts);
+            } else {
+                g->onlineTestAutoExported = false;
+                g->onlineTestAutoExportExhausted = true;
+                g->toasts.Push("Online test finished, but log export failed. Press F7 to retry.");
+            }
+        }
         if (g->matchUiOpenRequested) {
             g->matchUiOpenRequested = false;
-            matchui::Open(nativemenu::ScreenId::MatchResults);  // builds the screen under the mutex itself
+            matchui::Open(nativemenu::ScreenId::MatchResults, MatchScreenPresentation());  // built under its lock
         }
         if (g->shopUiRequested) {
             g->shopUiRequested = false;
-            matchui::Open(nativemenu::ScreenId::MatchShop);
+            matchui::Open(nativemenu::ScreenId::MatchShop, MatchScreenPresentation());
         }
         if (g->organizeUiRequested) {
             g->organizeUiRequested = false;
-            matchui::Open(nativemenu::ScreenId::MatchOrganize);
+            matchui::Open(nativemenu::ScreenId::MatchOrganize, MatchScreenPresentation());
         }
         if (g->elementPickRequested) {
             g->elementPickRequested = false;
             if (!matchui::IsOpen()) {
                 g->elementPickOpen = true;
-                matchui::Open(nativemenu::ScreenId::MatchTester);
+                matchui::Open(nativemenu::ScreenId::MatchTester, MatchScreenPresentation());
             }
         }
     }
@@ -16794,9 +17640,104 @@ private:
         std::lock_guard lock(g->mutex);
         const double now = Now();
         { ProfileScope p("tick:ObserveMatch"); ObserveMatch(now); }
+        const auto entryPhase = autopilot::OnlineEntryStatus();
+        if (!g_onlineMapRematch && !autopilot::ReturningFromOnlineMatch() && (entryPhase == autopilot::OnlineEntryPhase::Returning ||
+            (entryPhase == autopilot::OnlineEntryPhase::Idle && !g->match.inMatch))) {
+            g->onlineMenuMode = 0;
+        }
+        // Diagnostic compatibility exchange for matches entered through Rogue's online menu.
+        // It establishes no run state and never enables the director. Start a fresh challenge
+        // for each match, continue retransmitting while active, and clear it on exit.
+        if (!InRogueOnlineMatch()) {
+            if (g->onlineHandshakeRunning) {
+                if (!g->match.inMatch && g_onlineStageStartup && !g_onlineStageStartup->host) {
+                    if (const auto wipe = netprobe::GuestWipeAtTeardown()) CheckpointOnlineArena(*g_onlineStageStartup, *wipe);
+                }
+                netprobe::ResetHandshake();
+                g->onlineHandshakeRunning = false;
+                g->onlineHandshakeShown = -1;
+                RM_LOGI("online compatibility: match ended; exchange cleared");
+            }
+        } else {
+            if (!g->onlineHandshakeRunning || g->onlineHandshakeGeneration != g->matchGeneration) {
+                netprobe::ResetHandshake();
+                g->onlineHandshakeRunning = true;
+                g->onlineHandshakeGeneration = g->matchGeneration;
+                g->onlineHandshakeNextSend = now;
+                g->onlineHandshakeShown = -1;
+                if (netprobe::BeginHandshake(g->onlineIdentity)) {
+                    g->toasts.Push("Online test: checking mod compatibility");
+                } else {
+                    RM_LOGW("online compatibility: could not begin the diagnostic exchange");
+                }
+            }
+            if (now >= g->onlineHandshakeNextSend) {
+                g->onlineHandshakeNextSend = now + 2.0;
+                netprobe::SendHandshake();
+            }
+            const auto handshake = netprobe::GetHandshakeStatus();
+            const int current = static_cast<int>(handshake.compatibility);
+            if (current != g->onlineHandshakeShown) {
+                g->onlineHandshakeShown = current;
+                switch (handshake.compatibility) {
+                    case netprobe::Compatibility::Compatible:
+                        g->toasts.Push("Online test: mod versions and gameplay configs match");
+                        break;
+                    case netprobe::Compatibility::VersionMismatch:
+                        g->toasts.Push("Online test: mod versions differ on the two devices");
+                        break;
+                    case netprobe::Compatibility::ContentMismatch:
+                        g->toasts.Push("Online test: gameplay configs differ on the two devices");
+                        break;
+                    case netprobe::Compatibility::InvalidIdentity:
+                        g->toasts.Push("Online test: compatibility check unavailable");
+                        break;
+                    case netprobe::Compatibility::TimedOut:
+                        g->toasts.Push("Online test: no compatibility reply from the other player");
+                        break;
+                    case netprobe::Compatibility::SessionChanged:
+                        g->toasts.Push("Online test: connection changed; return to the lobby to retry");
+                        break;
+                    default: break;
+                }
+                RM_LOGI("online compatibility: diagnostic status %d", current);
+            }
+        }
+        DriveOnlineStage(now);
+        if (g->onlineTestAutoPending) {
+            if (now >= g->onlineTestAutoDeadline) {
+                g->onlineTestAutoPending = false;
+                g->toasts.Push("Online test: no network match started; return to Rogue Mercenaries to try again");
+                RM_LOGW("online test: automatic ping expired before a network match started");
+            } else if (g->match.inMatch && IsOnlineMercenaries() && now >= g->onlineTestAutoRetryAt) {
+                const netprobe::Status probe = netprobe::GetStatus();
+                if (probe.sent) {
+                    g->onlineTestAutoPending = false;
+                    g->onlineTestAutoSent = true;
+                } else if (netprobe::SendPing()) {
+                    g->onlineTestAutoPending = false;
+                    g->onlineTestAutoSent = true;
+                    g->toasts.Push("Online test: ping sent; logs will export when the reply arrives");
+                } else {
+                    g->onlineTestAutoRetryAt = now + 5.0;
+                }
+            }
+        }
+        // Export follows the confirmed exchange itself, even if the user sent a ping manually
+        // or the automatic-send state was missed during a match transition.
+        const netprobe::Status probe = netprobe::GetStatus();
+        if (probe.sent) g->onlineTestAutoSent = true;
+        if (probe.sent && probe.received && !g->onlineTestAutoExported && !g->onlineTestAutoExportRequested &&
+            !g->onlineTestAutoExportExhausted && now >= g->onlineTestAutoRetryAt) {
+            g->onlineTestAutoExportRequested = true;
+        }
         if (g->match.inMatch && g->run->HasActiveRun() && g_startMovedGeneration != g->matchGeneration &&
             MoveToMapStart("match start")) {
             g_startMovedGeneration = g->matchGeneration;
+        }
+        if (!g_onlineMapRematch && !autopilot::ReturningFromOnlineMatch() && autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::Idle &&
+            g->match.inMatch && IsOnlineMercenaries()) {
+            autopilot::FinishOnlineEntry();
         }
         nativemenu::OnGameTick();
         autopilot::OnGameTick();
@@ -16863,11 +17804,18 @@ private:
         {
             music::Context mc;
             mc.enabled = g->settings.musicRotation;
-            mc.inRun = g->run->HasActiveRun();
+            mc.inRun = g->run->HasActiveRun() || OnlineArenaOwnsMatch() || g_onlineMapRematch.has_value();
             mc.inMatch = g->match.inMatch;
             mc.dataDir = g->paths.dataDir;
             mc.now = now;
             music::Tick(mc);
+            // The first native Duo launch begins after the partner is ready. A map
+            // replay queues its own track while the previous match is still playing.
+            static bool launching = false;
+            const bool firstLaunch = !mc.inMatch && !g_onlineMapRematch && g->onlineMenuMode != 0 &&
+                                     entryPhase == autopilot::OnlineEntryPhase::Starting;
+            if (firstLaunch && !launching) music::NextArena(mc.enabled, now);
+            launching = firstLaunch;
         }
         { ProfileScope p("tick:UpdateModRedirects"); UpdateModRedirects(); }
         { ProfileScope p("tick:TraceTwinShots"); TraceTwinShots(now); }
@@ -16918,8 +17866,13 @@ private:
         if (runMatch) runMatchSeenAt = now;
         autopilot::SetSaveGuard(g_devSaveGuard || now - runMatchSeenAt < kSaveGuardAfterMatch);
         LogProfile(now);
-        SetCoopDeathHold(g->run->HasActiveRun() && g->run->SeatCount() > 1);
-        SetCoopMatchEndWanted(g->arenaEndRequested || g->transition.pending || g->run->phase() != rm::Phase::ArenaActive);
+        const bool onlineHold = BindOnlineDeathPair();
+        SetCoopDeathHold(onlineHold || (g->run->HasActiveRun() && g->run->SeatCount() > 1));
+        if (!onlineHold) SetOnlineDeathPair(0, -1, 0, -1, false);
+        // A fallen player must remain hidden through results, rewards, the shop and route voting.
+        // Release the game's death flow only when we actually ask it to end this match; otherwise
+        // its game-over check can divert the next-stage load after the surviving player chose a route.
+        SetCoopMatchEndWanted(!onlineHold && (g->arenaEndRequested || g->transition.pending));
         {
             // M10: who stands, for the game's own death checks (hooks_combat HiddenFall).
             std::uintptr_t standing[2] = {0, 0};
@@ -16928,7 +17881,8 @@ private:
                     const auto unit = engine::HumanPlayerInSlot(seat);
                     const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
                     // Alive and without the game's death mark (bit 1 of the action flags).
-                    if (hp && hp->hp > 0 && (ReadOr<std::uint32_t>(unit + re5::off::kPlayerActionFlags, 0) & 0x2u) == 0) standing[seat] = unit;
+                    if (hp && hp->hp > 0 &&
+                        (ReadOr<std::uint32_t>(unit + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) == 0) standing[seat] = unit;
                 }
             }
             SetCoopStanding(standing[0], standing[1]);
@@ -16948,7 +17902,7 @@ private:
                 KeepInfiniteGuns();
             }
         });
-        { ProfileScope p("tick:DriveScope"); ForEachSeatTurn([&] { DriveScope(now); }); ApplyScopes(); }
+        { ProfileScope p("tick:DriveScope"); DriveRunScopes(now); }
         if (g->settings.developerMode) ProbeScene();
         PollDevCommand(now);
         mapeditor::Tick({g->run.get(), CurrentMapKey(), g->match.inMatch});
@@ -16978,9 +17932,9 @@ private:
             RM_LOGI("phase %s -> %s", std::string(rm::PhaseName(g->lastPhase)).c_str(),
                     std::string(rm::PhaseName(phase)).c_str());
             if (phase == rm::Phase::ArenaResults) {
-                if (g->settings.nativeMatchUi && g->match.inMatch && matchui::IsOpen() == false) {
+                if (matchui::Available() && g->match.inMatch && !matchui::IsOpen()) {
                     g->matchUiOpenRequested = true;  // opened after the tick releases the mutex
-                } else if (!g->settings.nativeMatchUi) {
+                } else if (!matchui::Available()) {
                     overlay::SetFocused(true);
                 }
             }
@@ -17035,12 +17989,26 @@ int OfferCards(const std::vector<rm::OfferView>& offers, const char* buttonLabel
 }
 
 void DrawHud(const rm::RunSnapshot& s) {
+    const bool online = OnlineArenaOwnsMatch() && g->onlineWave.displayPhase == 1;
+    const bool intel = g->match.inMatch && CombatIntelEnabled() &&
+                       (online || (s.run_active && s.phase == rm::Phase::ArenaActive));
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(ImVec2(vp->Size.x - 12.0f, 12.0f), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    if (intel && s.seat_count > 1 && g->toasts.Active().empty()) return;
+    if (intel) ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f), ImGuiCond_Always);
+    else ImGui::SetNextWindowPos(ImVec2(vp->Size.x - 12.0f, 12.0f), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
     ImGui::SetNextWindowBgAlpha(0.55f);
     ImGui::Begin("##rm_hud", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+    if (intel) {
+        if (s.seat_count == 1) {
+            ImGui::Text("Arena %d   %d enemies left", online ? g->onlineWave.arenaNumber : s.arena,
+                        online ? g->onlineWave.displayRemaining : s.remaining);
+        }
+        for (const auto& toast : g->toasts.Active()) ImGui::TextWrapped("%s", toast.text.c_str());
+        ImGui::End();
+        return;
+    }
     if (s.run_active) {
         ImGui::Text("ROGUE MERCENARIES  %s", s.character_id.c_str());
         ImGui::Text("Arena %d/%d  %s", s.arena, s.arena_count, s.phase_name.c_str());
@@ -17049,6 +18017,7 @@ void DrawHud(const rm::RunSnapshot& s) {
         }
         ImGui::Text("Supplies: %lld   Credits: +%lld", static_cast<long long>(s.supplies),
                     static_cast<long long>(s.credits_pending));
+        if (TeamNeedsKeys(*g->run)) ImGui::Text("Keys: %d", s.keys);
         if (s.kill_streak_bonus > 0.0) {
             ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "Streak +%.0f%% (%d)", s.kill_streak_bonus * 100.0,
                                s.kill_streak_kills);
@@ -17069,8 +18038,25 @@ void DrawHud(const rm::RunSnapshot& s) {
         ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.4f, 1.0f), "ROGUE MERCENARIES");
         ImGui::TextDisabled(autopilot::Armed() ? "Starting: Solo, random stage, your character"
                                                : "Solo, any stage, your character - the run starts with the match");
-    } else if (!(g->settings.developerMode && g->settings.devHideLabel)) {
+    } else if (!g->onlineWave.ownsMatch && !g->onlineWave.disabled && !(g->settings.developerMode && g->settings.devHideLabel)) {
         ImGui::TextDisabled(g->settings.everythingUnlocked ? "Rogue Mercenaries (everything unlocked) - Play menu or F7" : "Rogue Mercenaries - Play menu or F7");
+    }
+    if (g->onlineWave.displayPhase == 1) {
+        ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.30f, 1.0f), "ROGUE ARENA %d   /   %d ENEMIES LEFT",
+                           g->onlineWave.arenaNumber, g->onlineWave.displayRemaining);
+        if (const auto resources = OnlineCombatHud()) {
+            ImGui::Text("Supplies: %lld   Credits: +%lld", static_cast<long long>(resources->supplies),
+                        static_cast<long long>(resources->creditsPending));
+            if (resources->seats[g->onlineWave.isHost ? 0 : 1].keysNeeded) ImGui::Text("Keys: %d", resources->keys);
+        }
+    } else if (g->onlineWave.displayPhase == 2) {
+        ImGui::TextColored(ImVec4(0.45f, 0.95f, 0.55f, 1.0f), "ROGUE ARENA %d CLEARED", g->onlineWave.arenaNumber);
+    } else if (g->onlineWave.displayPhase == 3) {
+        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.35f, 1.0f), "ONLINE ARENA STOPPED");
+        ImGui::TextWrapped("%s", g->onlineWave.message.c_str());
+    } else if (OnlineArenaOwnsMatch()) {
+        ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.30f, 1.0f), "PREPARING ONLINE ARENA");
+        if (!g->onlineWave.message.empty()) ImGui::TextWrapped("%s", g->onlineWave.message.c_str());
     }
     for (const auto& toast : g->toasts.Active()) {
         ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.4f, 1.0f), "%s", toast.text.c_str());
@@ -17160,15 +18146,23 @@ void DrawIdle(const rm::RunSnapshot& s) {
     }
     DrawUnlocks();
     ImGui::SeparatorText("Run");
-    ImGui::TextWrapped(
-        "Easiest: choose ROGUE MERCENARIES in the game's Play menu - the run starts with your first match. "
-        "Or start a run here, then pick the same character in The Mercenaries. Each match is one arena: defeat "
-        "the required enemies, pick a reward, shop and choose the next route.");
+    const bool onlineMode = IsOnlineMercenaries();
+    if (onlineMode) {
+        ImGui::TextWrapped("Choose your starting map under HOST ARENA. Clear up to three Majini arenas, shop with shared supplies and vote for the next map with both inventories.");
+    } else {
+        ImGui::TextWrapped(
+            "Easiest: choose ROGUE MERCENARIES in the game's Play menu - the run starts with your first match. "
+            "Or start a run here, then pick the same character in The Mercenaries. Each match is one arena: defeat "
+            "the required enemies, pick a reward, shop and choose the next route.");
+    }
     static char seedText[24] = "";
     ImGui::SetNextItemWidth(200.0f);
     ImGui::InputTextWithHint("Seed (optional)", "random", seedText, sizeof(seedText),
                              ImGuiInputTextFlags_CharsDecimal);
-    if ((ImGui::Button("[Enter] Start run") || EnterPressed()) &&
+    ImGui::BeginDisabled(onlineMode);
+    const bool startRunPressed = ImGui::Button("[Enter] Start run");
+    ImGui::EndDisabled();
+    if (!onlineMode && (startRunPressed || EnterPressed()) &&
         g->selectedCharacter < static_cast<int>(characters.size())) {
         std::uint64_t seed = std::strtoull(seedText, nullptr, 10);
         if (seed == 0) {
@@ -17291,6 +18285,133 @@ void DrawRunPanel(const rm::RunSnapshot& s) {
     }
 }
 
+std::string ExportDiagnosticBundle() {
+    const auto zip = g->paths.dataDir / L"rogue-mercenaries-diagnostics.zip";
+    const std::string zipText = rm::PathText(zip);
+    RM_LOGI("diagnostics: export starting (%s)", zipText.c_str());
+    std::string summary = std::string("mod ") + kModVersion + " adapter " + kAdapterVersion +
+                          "\ncapabilities " + g->run->capabilities().ToString() + "\n";
+    if (g->onlineIdentity.valid()) {
+        summary += "online identity mod=" + g->onlineIdentity.modVersion + " adapter=" +
+                   g->onlineIdentity.adapterVersion + " config_sha256=" + g->onlineIdentity.configSha256 + "\n";
+    } else {
+        summary += "online identity unavailable: " + g->onlineIdentity.error + "\n";
+    }
+    const netprobe::Status probe = netprobe::GetStatus();
+    summary += "online test hook=" + std::string(probe.hookInstalled ? "ready" : "unavailable") +
+               " sent=" + (probe.sent ? std::to_string(probe.sentNonce) : "none") +
+               " received=" + (probe.received ? std::to_string(probe.receivedNonce) : "none") + "\n";
+    try {
+        const auto report = rm::ExportDiagnostics(zip, g->paths.logDir, g->paths.configDir, {}, summary);
+        if (report.status.ok()) {
+            RM_LOGI("diagnostics: export finished (%zu files)", report.included.size());
+            return "Report ready: " + zipText;
+        }
+        RM_LOGE("diagnostics: export failed: %s", report.status.message.c_str());
+        return report.status.message;
+    } catch (const std::exception& e) {
+        RM_LOGE("diagnostics: export threw: %s", e.what());
+        return std::string("diagnostic export failed: ") + e.what();
+    } catch (...) {
+        RM_LOGE("diagnostics: export threw an unknown exception");
+        return "diagnostic export failed with an unknown exception";
+    }
+}
+
+void DrawOnlineTest() {
+    if (!g->settings.developerMode || !ImGui::CollapsingHeader("Online test", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    ImGui::TextWrapped("Open ONLINE CO-OP in the Rogue menu. Choose HOST ARENA and HOST PUBLIC on one device and QUICK JOIN or BROWSE HOSTS on the other. Rogue readies both players.");
+    const online_sessions::Status sessions = online_sessions::GetStatus();
+    const char* sessionOperation = "none";
+    switch (sessions.operation) {
+        case online_sessions::Operation::Create: sessionOperation = "create"; break;
+        case online_sessions::Operation::Join: sessionOperation = "join"; break;
+        case online_sessions::Operation::Search: sessionOperation = "start search"; break;
+        case online_sessions::Operation::Results: sessionOperation = "search results"; break;
+        case online_sessions::Operation::Ping: sessionOperation = "QoS ping"; break;
+        default: break;
+    }
+    ImGui::Text("Native lobby observer: %s%s", sessions.hookInstalled ? "ready" : "unavailable",
+                sessions.managerSeen ? " (manager captured)" : "");
+    if (sessions.operation != online_sessions::Operation::None) {
+        ImGui::Text("Last native operation: %s, request state %u, %u args (%08X, %08X)", sessionOperation,
+                    sessions.requestState, sessions.argumentCount, sessions.argument0, sessions.argument1);
+        ImGui::Text("Observed coroutine calls: %u", sessions.observedCalls);
+    }
+    ImGui::Text("Lobby search: %s | candidates: %u", sessions.searchComplete ? "complete" : "waiting",
+                static_cast<unsigned>(sessions.candidates.size()));
+    for (const online_sessions::Candidate& candidate : sessions.candidates) {
+        ImGui::Text("  candidate %u | metadata %u bytes", candidate.index,
+                    static_cast<unsigned>(candidate.payload.size()));
+    }
+    const netprobe::Status status = netprobe::GetStatus();
+    const auto compatibility = netprobe::GetHandshakeStatus();
+    const char* compatibilityText = "waiting for the other player";
+    switch (compatibility.compatibility) {
+        case netprobe::Compatibility::Compatible: compatibilityText = "matching versions and gameplay configs"; break;
+        case netprobe::Compatibility::VersionMismatch: compatibilityText = "mod or adapter version mismatch"; break;
+        case netprobe::Compatibility::ContentMismatch: compatibilityText = "gameplay config mismatch"; break;
+        case netprobe::Compatibility::InvalidIdentity: compatibilityText = "local identity unavailable"; break;
+        case netprobe::Compatibility::TimedOut: compatibilityText = "no reply; return to the lobby to retry"; break;
+        case netprobe::Compatibility::SessionChanged: compatibilityText = "connection changed; return to the lobby to retry"; break;
+        default: break;
+    }
+    ImGui::TextWrapped("Compatibility check: %s", g->onlineHandshakeRunning ? compatibilityText : "starts in a Rogue online match");
+    if (status.sent && status.received) {
+        if (g->onlineTestAutoExported) ImGui::TextWrapped("Ping exchange complete; diagnostic ZIP exported automatically.");
+        else if (g->onlineTestAutoExportExhausted) ImGui::TextWrapped("Ping exchange complete, but automatic export failed. Leave the match and use Export test logs.");
+        else ImGui::TextWrapped("Ping exchange complete; saving the diagnostic ZIP.");
+    } else if (g->onlineTestAutoPending) ImGui::TextWrapped("Automatic ping armed; waiting for a Duo network match.");
+    else if (g->onlineTestAutoSent || status.sent) ImGui::TextWrapped("Automatic ping sent; waiting for the other player's reply. Logs export when it arrives.");
+    ImGui::Text("Build: mod %s | adapter %s", kModVersion, kAdapterVersion);
+    if (g->onlineIdentity.valid()) {
+        ImGui::TextWrapped("Gameplay config SHA-256: %s", g->onlineIdentity.configSha256.c_str());
+        if (ImGui::Button("Copy compatibility info")) {
+            const std::string compatibilityInfo = "mod=" + g->onlineIdentity.modVersion +
+                " adapter=" + g->onlineIdentity.adapterVersion +
+                " gameplay_config_sha256=" + g->onlineIdentity.configSha256;
+            ImGui::SetClipboardText(compatibilityInfo.c_str());
+        }
+    } else {
+        ImGui::TextWrapped("Config compatibility check unavailable: %s", g->onlineIdentity.error.c_str());
+    }
+
+    if (!status.message.empty()) ImGui::TextWrapped("%s", status.message.c_str());
+    if (status.sent) ImGui::Text("Your ping: slot %u, code %08X", status.sentSlot, status.sentNonce);
+    if (status.received) ImGui::Text("Other player's ping: slot %u, code %08X", status.receivedSlot, status.receivedNonce);
+    if (!status.sent && !status.received) ImGui::TextDisabled("No ping sent or received yet.");
+
+    ImGui::Separator();
+    ImGui::TextWrapped("Choose a reward, shop and vote for the next arena. A map change takes both players and their equipment to the selected destination. The online test ends at the fourth arena's boss route.");
+    const auto waveExchange = netprobe::GetArenaExchangeStatus();
+    ImGui::Text("Wave readiness: this device %s | other player %s",
+                waveExchange.localReady ? "ready" : "waiting", waveExchange.peerReady ? "ready" : "waiting");
+    if (g->onlineWave.isHost && g->onlineWave.ownsMatch && !g->onlineWave.disabled) {
+        if (ImGui::Button("Stop online arena")) g_onlineStageStopRequested = true;
+    }
+    if (!g->onlineWave.message.empty()) ImGui::TextWrapped("%s", g->onlineWave.message.c_str());
+    ImGui::Separator();
+    ImGui::TextWrapped("Director replication check: in a normal online match, the HOST uses this once. Stand together and be ready: the Majini can attack even if the guest cannot see it. Check whether both players see and can kill it.");
+    if (ImGui::Button("Host: spawn dynamic test Majini")) {
+        g->onlineSpawnProbePending = true;
+        g->onlineSpawnProbeResult = "Queued for the game thread.";
+    }
+    if (!g->onlineSpawnProbeResult.empty()) ImGui::TextWrapped("%s", g->onlineSpawnProbeResult.c_str());
+    ImGui::Separator();
+    if (ImGui::Button("Send test ping")) netprobe::SendPing();
+    ImGui::SameLine();
+    if (ImGui::Button("Export test logs")) {
+        g->diagnosticsResult = ExportDiagnosticBundle();
+    }
+    if (!g->diagnosticsResult.empty()) {
+        ImGui::TextWrapped("%s", g->diagnosticsResult.c_str());
+        constexpr const char* kReportPrefix = "Report ready: ";
+        if (g->diagnosticsResult.rfind(kReportPrefix, 0) == 0 && ImGui::Button("Copy report path##online")) {
+            ImGui::SetClipboardText(g->diagnosticsResult.c_str() + std::strlen(kReportPrefix));
+        }
+    }
+}
+
 void DrawDeveloper(const rm::RunSnapshot& s) {
     if (!ImGui::CollapsingHeader("Developer")) return;
     probe::DrawDeveloperPanel();
@@ -17308,13 +18429,15 @@ void DrawDeveloper(const rm::RunSnapshot& s) {
         }
     }
     if (ImGui::Button("Export diagnostics")) {
-        const auto zip = g->paths.dataDir / L"rogue-mercenaries-diagnostics.zip";
-        std::string summary = std::string("mod ") + kModVersion + " adapter " + kAdapterVersion +
-                              "\ncapabilities " + g->run->capabilities().ToString() + "\n";
-        const auto report = rm::ExportDiagnostics(zip, g->paths.logDir, g->paths.configDir, {}, summary);
-        g->diagnosticsResult = report.status.ok() ? ("written " + rm::PathText(zip)) : report.status.message;
+        g->diagnosticsResult = ExportDiagnosticBundle();
     }
-    if (!g->diagnosticsResult.empty()) ImGui::TextWrapped("%s", g->diagnosticsResult.c_str());
+    if (!g->diagnosticsResult.empty()) {
+        ImGui::TextWrapped("%s", g->diagnosticsResult.c_str());
+        constexpr const char* kReportPrefix = "Report ready: ";
+        if (g->diagnosticsResult.rfind(kReportPrefix, 0) == 0 && ImGui::Button("Copy report path##developer")) {
+            ImGui::SetClipboardText(g->diagnosticsResult.c_str() + std::strlen(kReportPrefix));
+        }
+    }
 }
 
 }  // namespace
@@ -17324,7 +18447,16 @@ std::vector<std::pair<std::string, std::string>> RunEnvironment(const Paths& pat
 void ModInit(const Paths& paths, const Settings& settings) {
     g = new ModState();
     g->paths = paths;
+    g->onlineIdentity = online::ComputeIdentity(paths.configDir, kModVersion, kAdapterVersion);
+    online_sessions::SetDiscoveryIdentity(g->onlineIdentity);
+    if (g->onlineIdentity.valid()) {
+        RM_LOGI("online identity: mod=%s adapter=%s config_sha256=%s", g->onlineIdentity.modVersion.c_str(),
+                g->onlineIdentity.adapterVersion.c_str(), g->onlineIdentity.configSha256.c_str());
+    } else {
+        RM_LOGW("online identity unavailable: %s", g->onlineIdentity.error.c_str());
+    }
     g->settings = settings;
+    matchui::SetSplitTextSize(settings.splitMenuTextSize);
     if (settings.customEffects) effectspack::Start(paths);
 
     auto loaded = rm::Content::LoadFromDirectory(paths.configDir);
@@ -17380,6 +18512,10 @@ void ModInit(const Paths& paths, const Settings& settings) {
     g->run = std::make_unique<rm::RunController>(g->content, std::move(profile.profile), options);
     g->run->SetTesterCharacters(settings.testCharacter);
     g->run->SetEnvironment(RunEnvironment(paths, settings));
+    if (const auto& pending = g->run->profile().online_run) {
+        g_onlineProfileWrites.push_back({pending->first_epoch, {}, 0, {}, false});
+        ServiceOnlineProfileWrites(Now());
+    }
     if (settings.testCharacter) RM_LOGI("the tester's characters are listed (adapter.json test_character)");
     if (g->run->CanResumeRun()) {
         // A run with a point to go on from waits for CONTINUE RUN (START RUN settles it instead).
@@ -17463,7 +18599,7 @@ void DrawDisabled() {
 // their x and y.
 using nativemenu::kGlyphSpacing;
 using nativemenu::kGlyphUnit;
-constexpr float kIconSize = 34.0f;  // layout units at scale 1
+constexpr float kIconSize = 28.0f;
 constexpr float kIconGap = 10.0f;
 
 void DrawMenuIcons() {
@@ -17478,12 +18614,11 @@ void DrawMenuIcons() {
     for (const nativemenu::RowIcon& r : rows) {
         const auto texture = icons::Texture(device, r.icon);
         if (!texture) continue;
-        const float half = (static_cast<float>(r.textWidth) * kGlyphUnit + static_cast<float>(r.glyphs) * kGlyphSpacing) * r.scale * 0.5f;
-        const float size = kIconSize * r.scale;
-        const float right = static_cast<float>(r.x) - half - kIconGap * r.scale;
-        const float top = static_cast<float>(r.y) - size * 0.5f;
+        const float half = (static_cast<float>(r.textWidth) * kGlyphUnit + static_cast<float>(r.glyphs) * kGlyphSpacing) * 0.5f;
+        const float right = static_cast<float>(r.x) - half - kIconGap;
+        const float top = static_cast<float>(r.y) - kIconSize * 0.5f;
         const std::uint32_t a = r.argb >> 24, red = (r.argb >> 16) & 0xFF, green = (r.argb >> 8) & 0xFF, blue = r.argb & 0xFF;
-        list->AddImage(static_cast<ImTextureID>(texture), ImVec2(ox + (right - size) * k, oy + top * k), ImVec2(ox + right * k, oy + (top + size) * k),
+        list->AddImage(static_cast<ImTextureID>(texture), ImVec2(ox + (right - kIconSize) * k, oy + top * k), ImVec2(ox + right * k, oy + (top + kIconSize) * k),
                        ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), IM_COL32(red, green, blue, a));
     }
 }
@@ -17500,28 +18635,28 @@ void DrawMenuPortrait() {
     const int costume = nativemenu::CursorPortrait();
     if (!device || costume < 0) return;
     const portraits::Portrait p = portraits::Get(device, costume);
-    if (!p.texture || p.height <= 0) return;
+    if (!p.texture || p.width <= 0 || p.height <= 0) return;
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
     const float ox = (display.x - 1280.0f * k) * 0.5f;
     const float oy = (display.y - 720.0f * k) * 0.5f;
-    const float w = kPortraitHeight * static_cast<float>(p.width) / static_cast<float>(p.height);
-    const float x0 = ox + kPortraitLeft * k, x1 = ox + (kPortraitLeft + w) * k;
+    const auto uv = intermissionlayout::SquarePortraitUV(static_cast<float>(p.width), static_cast<float>(p.height));
+    const float x0 = ox + kPortraitLeft * k, x1 = ox + (kPortraitLeft + kPortraitHeight) * k;
     const float y0 = oy + kPortraitTop * k, y2 = oy + (kPortraitTop + kPortraitHeight) * k;
     const float y1 = y0 + (y2 - y0) * (1.0f - kPortraitFade);
-    const float v1 = 1.0f - kPortraitFade;
+    const float v1 = uv.bottom - uv.Height() * kPortraitFade;
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     list->PushTextureID(static_cast<ImTextureID>(p.texture));
     list->PrimReserve(12, 8);
     const ImU32 solid = IM_COL32(255, 255, 255, 255), clear = IM_COL32(255, 255, 255, 0);
     // Two quads: the upper part opaque, the lower part from opaque to clear.
-    const struct { float ya, yb, va, vb; ImU32 ca, cb; } parts[] = {{y0, y1, 0.0f, v1, solid, solid}, {y1, y2, v1, 1.0f, solid, clear}};
+    const struct { float ya, yb, va, vb; ImU32 ca, cb; } parts[] = {{y0, y1, uv.top, v1, solid, solid}, {y1, y2, v1, uv.bottom, solid, clear}};
     for (const auto& q : parts) {
         const auto base = static_cast<ImDrawIdx>(list->_VtxCurrentIdx);
-        list->PrimWriteVtx(ImVec2(x0, q.ya), ImVec2(0.0f, q.va), q.ca);
-        list->PrimWriteVtx(ImVec2(x1, q.ya), ImVec2(1.0f, q.va), q.ca);
-        list->PrimWriteVtx(ImVec2(x1, q.yb), ImVec2(1.0f, q.vb), q.cb);
-        list->PrimWriteVtx(ImVec2(x0, q.yb), ImVec2(0.0f, q.vb), q.cb);
+        list->PrimWriteVtx(ImVec2(x0, q.ya), ImVec2(uv.left, q.va), q.ca);
+        list->PrimWriteVtx(ImVec2(x1, q.ya), ImVec2(uv.right, q.va), q.ca);
+        list->PrimWriteVtx(ImVec2(x1, q.yb), ImVec2(uv.right, q.vb), q.cb);
+        list->PrimWriteVtx(ImVec2(x0, q.yb), ImVec2(uv.left, q.vb), q.cb);
         for (const int i : {0, 1, 2, 0, 2, 3}) list->PrimWriteIdx(static_cast<ImDrawIdx>(base + i));
     }
     list->PopTextureID();
@@ -17665,6 +18800,69 @@ void DrawElementArcsIn(const engine::CameraView& cam, float x0, float y0, float 
     }
 }
 
+bool DrawOnlineLobby() {
+    using autopilot::OnlineEntryPhase;
+    if (autopilot::ShowingNativeOnlineDefeat()) return false;
+    const auto phase = autopilot::OnlineEntryStatus();
+    static std::optional<matchui::View> displayed;
+    static OnlineEntryPhase lastPhase = OnlineEntryPhase::Idle;
+    static std::uint64_t listRevision = 0;
+    static int offset = 0;
+    if (phase == OnlineEntryPhase::Idle) {
+        displayed.reset();
+        offset = 0;
+        return false;
+    }
+    if (!overlay::MenuSurfaceReady()) {
+        displayed.reset();
+        return true;
+    }
+    int mode;
+    {
+        std::lock_guard lock(g->mutex);
+        mode = g->onlineMenuMode;
+    }
+    const auto browser = autopilot::GetOnlineBrowser();
+    const auto screen = online_lobby::LobbyScreen(phase, mode, autopilot::OnlineEntryIsHost(), autopilot::OnlineHostStage(),
+                                                  autopilot::OnlineRematchStage(), browser, online_sessions::InviteProgress());
+    const bool hosts = screen.panel == nativemenu::Panel::Menu;
+    const bool browsing = phase == OnlineEntryPhase::Connecting && (mode == 1 || mode == 2) &&
+                          browser.state == online_lobby::State::Browsing;
+    if (lastPhase != phase || listRevision != browser.revision) offset = 0;
+    menumouse::OnDraw();
+    const auto mouse = menumouse::Take(menumouse::Host::OnlineLobby, true);
+    if (mouse.moved || mouse.leftPresses || mouse.rightPresses)
+        matchui::ObserveMenuInput(-2, true, true, false, false);
+    if (mouse.rightPresses && phase != OnlineEntryPhase::Starting && phase != OnlineEntryPhase::Returning) {
+        if (browsing) autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Back});
+        else autopilot::CancelOnlineEntry();
+    } else if (mouse.valid && mouse.wheelSteps && hosts && browser.count > 0) {
+        const int row = std::clamp(browser.cursor - mouse.wheelSteps, 0, browser.count - 1);
+        autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Focus, row});
+    } else if (mouse.valid && displayed && phase == lastPhase && (!browsing || listRevision == browser.revision)) {
+        const int row = matchui::MenuHit(*displayed, screen, mouse.x, mouse.y);
+        if (row >= 0 && (mouse.leftPresses || mouse.moved)) {
+            const auto& key = screen.items[row].key;
+            if (hosts) autopilot::SubmitBrowserPointer({browser.revision, mouse.leftPresses ? online_lobby::PointerAction::Choose :
+                                                                                             online_lobby::PointerAction::Focus, row});
+            else if (mouse.leftPresses) {
+                if (key == "refresh") autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Refresh});
+                else if (key == "friends" || key == "invite") autopilot::RequestPartyOverlay();
+                else if (key == "back") autopilot::CancelOnlineEntry();
+            }
+        }
+    }
+    const auto* viewport = ImGui::GetMainViewport();
+    ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->Pos, ImVec2(viewport->Pos.x + viewport->Size.x,
+                                                 viewport->Pos.y + viewport->Size.y), IM_COL32(8, 10, 9, 255));
+    displayed = matchui::MenuView(screen, hosts ? browser.cursor : 0, offset, false, matchui::MenuTextSize());
+    if (phase != OnlineEntryPhase::Starting && phase != OnlineEntryPhase::Returning) displayed->backAction = "Cancel";
+    matchui::DrawIntermissionPanel(*displayed, 0);
+    lastPhase = phase;
+    listRevision = browser.revision;
+    return true;
+}
+
 void DrawUnguarded() {
     if (!g->run) {
         ImGui::Begin("Rogue Mercenaries - disabled");
@@ -17673,19 +18871,21 @@ void DrawUnguarded() {
         ImGui::End();
         return;
     }
+    if (DrawOnlineLobby()) return;
     menumouse::OnDraw();  // the mouse on the mod's screens: this frame's pointer
     DrawMenuPortrait();
     DrawMenuIcons();
-    DrawSplitMenus();  // M10: match_ui's own lock, not the mod's
+    const bool menuVisible = DrawRogueMenus();
     DrawLabImgui();    // developer: the UI lab's overlay showcase
     hudnames::OnDraw(overlay::FrameDevice());  // the HUD's names (its own lock)
     gunlooks::OnDraw(overlay::FrameDevice());  // the element guns' pictures and models (its own lock)
+    if (menuVisible && !overlay::IsFocused()) return;
     std::lock_guard lock(g->mutex);
     { ProfileScope p("draw:DrawElementArcs"); DrawElementArcs(); }
     mapeditor::Draw({g->run.get(), CurrentMapKey(), g->match.inMatch});
     { ProfileScope p("draw:DrawSplitHud"); DrawSplitHud(); }
     { ProfileScope p("draw:DrawSpecialWidgets"); DrawSpecialWidgets(); }
-    { ProfileScope p("draw:DrawInfoPanel"); DrawInfoPanel(g->run->Snapshot(Now()), Now()); }
+    { ProfileScope p("draw:DrawInfoPanel"); DrawInfoPanel(Now()); }
     if (g->run->SeatCount() > 1) {
         ForEachSeatTurn([] {  // M10: each player's card on their half
             g_drawShiftY = g->run->ActiveSeat() == 0 ? -kSplitHalfLines : 0.0f;
@@ -17697,7 +18897,8 @@ void DrawUnguarded() {
     }
     ProfileScope snapScope("draw:snapshot");
     // The run's snapshot only when the overlay draws with it: its own HUD (no native one) or its window.
-    const bool overlayHud = !(g->settings.nativeMatchUi && g->match.inMatch && g->run->HasActiveRun());
+    const bool overlayHud = !menuVisible && !(g->settings.nativeMatchUi && g->match.inMatch &&
+                                              (g->run->HasActiveRun() || OnlineArenaOwnsMatch()));
     if (!overlayHud && !overlay::IsFocused()) return;
     const rm::RunSnapshot snapshot = g->run->Snapshot(Now());
     if (overlayHud) DrawHud(snapshot);
@@ -17720,7 +18921,10 @@ void DrawUnguarded() {
         ImGui::Separator();
         ImGui::TextDisabled("%s", g->lastStatus.c_str());
     }
-    if (g->settings.developerMode) DrawDeveloper(snapshot);
+    if (g->settings.developerMode) {
+        DrawOnlineTest();
+        DrawDeveloper(snapshot);
+    }
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     ImGui::TextWrapped("Keys: 1-9 pick, Enter confirms, arrows/Space navigate, F7 closes. The game gets no input "
                        "while this menu is open.");

@@ -23,6 +23,8 @@ bool Available();
 /// bonus), sObjModel::Create (group 12, mode 1), the descriptor applied, the unit linked.
 /// Returns the object or 0.
 std::uintptr_t PlaceChest(const float pos[3], int seconds);
+/// Retire this placed statue only while its native class and original position still match.
+bool RetireChest(std::uintptr_t unit, const float pos[3]);
 
 /// While blocked, the stage's own time-bonus statues (uOm0100 set records) are not created:
 /// a run places its chests itself.

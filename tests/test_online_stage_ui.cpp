@@ -1,0 +1,543 @@
+#include <catch_amalgamated.hpp>
+
+#include "../adapters/re5/src/online_stage_ui.h"
+#include "../adapters/re5/src/online_lobby_browser.h"
+#include "../adapters/re5/src/online_lobby_screen.h"
+#include "../adapters/re5/src/intermission_view.h"
+#include "../adapters/re5/src/online_shop_heals.h"
+#include "test_support.h"
+
+using namespace rmre5;
+using namespace rmre5::online_stage_ui;
+
+namespace {
+std::array<online_reward::Offer, 3> Offers() {
+    return {{{"item", "ammo", "AMMO X30", "Handgun ammunition", "Common"},
+             {"perk", "speed", "SPEED", "Move faster", "Rare"},
+             {"supplies", "supplies", "50 SUPPLIES", "", ""}}};
+}
+}
+
+TEST_CASE("Quick Join waits for a late host without repeating an in-flight search", "[online][online_lobby]") {
+    online_lobby::SearchRetry retry;
+    CHECK_FALSE(retry.Due(true, true, false, false, 100));
+    CHECK_FALSE(retry.Due(true, true, false, false, 5099));
+    CHECK(retry.Due(true, true, false, false, 5100));
+    CHECK_FALSE(retry.Due(true, true, false, false, 5101));
+    CHECK_FALSE(retry.Due(false, true, false, false, 5200));
+    CHECK_FALSE(retry.Due(false, true, false, false, 12000));
+    CHECK_FALSE(retry.Due(true, true, false, false, 12100));
+    CHECK(retry.Due(true, true, false, false, 17100));
+}
+
+TEST_CASE("Browse refresh ignores held buttons and repeated clicks after a new search", "[online][online_lobby]") {
+    online_lobby::SearchRetry retry;
+    CHECK(retry.Due(true, false, true, false, 100));
+    CHECK_FALSE(retry.Due(false, false, true, false, 120));
+    CHECK_FALSE(retry.Due(true, false, true, false, 400));
+    CHECK_FALSE(retry.Due(true, false, true, true, 500));
+    CHECK_FALSE(retry.Due(true, false, true, false, 6000));
+    CHECK_FALSE(retry.Due(true, false, false, false, 6100));
+    CHECK(retry.Due(true, false, false, true, 6200));
+    CHECK_FALSE(retry.Due(true, false, false, false, 20000));
+}
+
+TEST_CASE("Couch players can reach their vote while their partner is reading results", "[intermission][couch]") {
+    using nativemenu::ScreenId;
+    const auto current = ScreenId::MatchResults;
+    const auto phase = rm::Phase::RewardSelection;
+    intermission::CouchProgress first, second;
+    second.read_results = true;
+    CHECK(intermission::CouchScreen(current, phase, second) == ScreenId::MatchRewards);
+    second.reward_chosen = second.can_shop = true;
+    CHECK(intermission::CouchScreen(current, phase, second) == ScreenId::MatchShop);
+    second.shop_done = second.has_routes = true;
+    second.can_shop = false;
+    CHECK(intermission::CouchScreen(current, phase, second) == ScreenId::MatchRoute);
+    second.voted = true;
+    CHECK(intermission::CouchScreen(current, phase, second) == ScreenId::MatchWait);
+    CHECK(intermission::CouchScreen(current, phase, first) == ScreenId::MatchResults);
+    first.read_results = true;
+    CHECK(intermission::CouchScreen(current, phase, first) == ScreenId::MatchRewards);
+}
+
+TEST_CASE("A guest sees the same reward and arena layout as a local player at every menu size", "[online][online_stage_ui]") {
+    auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(loaded.ok());
+    Model ui;
+    const std::string owner = "P2  Sheva";
+    ui.SetArenaContext(loaded.content, owner, 2, "The Mines   30 enemies defeated.");
+    REQUIRE(ui.BeginResults(70, 5, 70, "Choose a reward."));
+    auto result = ui.Build(nativemenu::ScreenId::MatchResults);
+    CHECK(result.header == "ARENA 2 CLEARED");
+    CHECK(result.owner == owner);
+    REQUIRE(result.items.size() == 1);
+    CHECK(result.items.front().help.find("The Mines") != std::string::npos);
+    const netprobe::ArenaClear clear{rm::Rating::A, 46, 30, 18, 50, 4};
+    CHECK_FALSE(ui.ShowClear(69, clear));
+    REQUIRE(ui.ShowClear(70, clear));
+    CHECK_FALSE(ui.ShowClear(70, clear));
+    CHECK(ui.Build(nativemenu::ScreenId::MatchResults).items[0].help.find(
+        intermission::ClearSummary(rm::Rating::A, 46, 30, 18, 50, 4)) != std::string::npos);
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.ConfirmResultsReady(70, 5, 70));
+    auto choices = Offers();
+    choices[0] = {"item", "green_herb", "Green Herb", "Goes straight into your inventory", "common"};
+    REQUIRE(ui.SetOffers(70, 5, 71, choices, 3));
+    const auto online = ui.Build(nativemenu::ScreenId::MatchResults);
+    const auto local = intermission::Reward(loaded.content.get(), "item", "green_herb", "Green Herb",
+                                            "Goes straight into your inventory", "common", 0);
+    REQUIRE(online.panel == nativemenu::Panel::Reward);
+    REQUIRE(online.items.size() == 3);
+    CHECK(online.items.front().key == local.key);
+    CHECK(online.items.front().icon == "herb");
+    for (int size : {0, 1, 2}) {
+        for (bool compact : {true, false}) {
+            int offset = 0;
+            const auto view = matchui::MenuView(online, 0, offset, compact, size);
+            REQUIRE(view.rows.size() >= 1);
+            CHECK(view.owner == owner);
+            CHECK(view.rows.front().icon == local.icon);
+            CHECK(view.help == local.help);
+            CHECK(view.textSize == size);
+        }
+    }
+}
+
+TEST_CASE("The lobby uses the same scaled rows for selection, retry and the voted arena", "[online][online_lobby]") {
+    using Phase = autopilot::OnlineEntryPhase;
+    online_lobby::Browser browser;
+    browser.state = online_lobby::State::Browsing;
+    auto empty = online_lobby::LobbyScreen(Phase::Connecting, 2, false, 0, -1, browser);
+    REQUIRE(empty.items.size() == 1);
+    CHECK(empty.items[0].key == "refresh");
+    browser.count = 10;
+    browser.cursor = 9;
+    const auto list = online_lobby::LobbyScreen(Phase::Connecting, 2, false, 0, -1, browser);
+    int offset = 0;
+    const auto view = matchui::MenuView(list, browser.cursor, offset, false, 2);
+    REQUIRE(view.rows.back().selected);
+    const auto rect = intermissionlayout::Make(false, 2, false).Row(browser.cursor - offset, false);
+    CHECK(matchui::MenuHit(view, list, rect.left + 1, rect.top + 1) == 9);
+    const auto reload = online_lobby::LobbyScreen(Phase::WaitingForPartner, 4, true, 0, 1, browser);
+    CHECK(reload.items.empty());
+    CHECK(reload.panel == nativemenu::Panel::Waiting);
+    CHECK(reload.empty_help.find("The Mines") != std::string::npos);
+}
+
+TEST_CASE("Rogue Quick Join waits for a filtered selectable native row", "[online][online_lobby]") {
+    using namespace online_lobby;
+    CHECK_FALSE(CanSelect(2, true, 1, 0));   // Steam replied before the native list became interactive
+    CHECK_FALSE(CanSelect(3, false, 1, 0));  // a failed filter cannot join an ordinary RE5 host
+    CHECK_FALSE(CanSelect(3, true, -1, 0));
+    CHECK_FALSE(CanSelect(3, true, 0, 0));
+    CHECK_FALSE(CanSelect(3, true, 1, 1));   // callback and sorted native indices can differ
+    CHECK(CanSelect(3, true, 1, 0));
+    CHECK(CanSelect(3, true, kMaxRows, kMaxRows - 1));
+    CHECK_FALSE(CanSelect(3, true, kMaxRows + 1, 0));
+    CHECK_FALSE(CanSelect(4, true, 1, 0));   // already joining
+    CHECK(ErrorDialog(5, 0));
+    CHECK(ErrorDialog(10, 10));
+    CHECK(ErrorDialog(10, 20));
+    CHECK_FALSE(ErrorDialog(10, 1));          // native join still pending
+    CHECK_FALSE(ErrorDialog(10, 2));          // native join acknowledged
+}
+
+TEST_CASE("Private parties offer the Steam invite action until the native join starts", "[online][online_lobby]") {
+    using Phase = autopilot::OnlineEntryPhase;
+    online_lobby::Browser browser;
+    const auto waiting = online_lobby::LobbyScreen(Phase::Connecting, 6, false, 0, -1, browser);
+    REQUIRE(waiting.items.size() == 1);
+    CHECK(waiting.items.front().key == "friends");
+    browser.state = online_lobby::State::Joining;
+    const auto joining = online_lobby::LobbyScreen(Phase::Connecting, 6, false, 0, -1, browser);
+    CHECK(joining.header == "JOINING PRIVATE PARTY");
+    CHECK(joining.items.empty());
+    const auto failed = online_lobby::LobbyScreen(Phase::Failed, 6, false, 0, -1, browser);
+    REQUIRE(failed.items.size() == 1);
+    CHECK(failed.items.front().key == "back");
+    using online_sessions::InviteStatus;
+    CHECK(online_lobby::LobbyScreen(Phase::Failed, 6, false, 0, -1, browser, InviteStatus::Incompatible).header == "ROGUE BUILD MISMATCH");
+    CHECK(online_lobby::LobbyScreen(Phase::Failed, 6, false, 0, -1, browser, InviteStatus::Unavailable).header == "INVITED LOBBY UNAVAILABLE");
+    browser.timedOut = true;
+    CHECK(online_lobby::LobbyScreen(Phase::Failed, 2, false, 0, -1, browser).header == "HOST SEARCH TIMED OUT");
+}
+
+TEST_CASE("The menu reserves portrait space while focus or the visible rows change", "[menu_art]") {
+    nativemenu::Screen screen;
+    screen.items.resize(14, nativemenu::Item{"A MENU ITEM", "Short help."});
+    screen.items[12].portrait = 3;
+    int offset = 0;
+    auto view = matchui::MenuView(screen, 0, offset, false, 2);
+    CHECK(view.portraitSlot);
+    CHECK(view.portrait == -1);
+    view = matchui::MenuView(screen, 12, offset, false, 2);
+    CHECK(view.portraitSlot);
+    CHECK(view.portrait == 3);
+    screen.items[12].portrait = -1;
+    CHECK_FALSE(matchui::MenuView(screen, 12, offset, false, 2).portraitSlot);
+}
+
+TEST_CASE("Rogue browser reads bounded native host names", "[online][online_lobby]") {
+    online_lobby::Row row;
+    CHECK(row.DisplayName(2) == "Rogue lobby 3");
+    row.name.fill('X');
+    CHECK(row.DisplayName(0) == std::string(32, 'X'));
+    row.name[1] = '\n';
+    row.name[3] = 0;
+    CHECK(row.DisplayName(0) == "X X");
+}
+
+TEST_CASE("A browser click only selects the row the player saw", "[online][online_lobby]") {
+    using namespace online_lobby;
+    Browser view;
+    view.state = State::Browsing;
+    view.count = 2;
+    view.revision = 7;
+    PointerRequest click{7, PointerAction::Choose, 1};
+    REQUIRE(click.Matches(view));
+    ++view.revision; // the list refreshed and another host now occupies that row
+    CHECK_FALSE(click.Matches(view));
+    click.revision = view.revision;
+    view.state = State::Joining;
+    CHECK_FALSE(click.Matches(view));
+    view.state = State::Browsing;
+    view.count = 0;
+    CHECK_FALSE(click.Matches(view));
+    click = {view.revision, PointerAction::Refresh};
+    CHECK(click.Matches(view));
+    view.count = 1;
+    CHECK_FALSE(click.Matches(view));
+}
+
+TEST_CASE("Online stage screen exposes results and one acknowledged reward choice", "[online][online_stage_ui]") {
+    Model ui;
+    REQUIRE(ui.BeginResults(10, 1, 20, "20 ENEMIES DEFEATED"));
+    CHECK_FALSE(ui.BeginResults(10, 1, 20, "duplicate"));
+    auto screen = ui.Build(nativemenu::ScreenId::MatchResults);
+    REQUIRE(screen.items.size() == 1);
+    CHECK(screen.panel == nativemenu::Panel::Results);
+    CHECK(screen.header == "ARENA CLEARED");
+    CHECK(screen.items[0].help == "20 ENEMIES DEFEATED");
+    CHECK_FALSE(ui.PendingAction());
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, -1).outcome == nativemenu::Outcome::Stay);
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.PendingAction());
+    CHECK(ui.PendingAction()->kind == ActionKind::ResultsReady);
+    CHECK(ui.PendingAction()->ownerSlot == 1);
+    CHECK(ui.CurrentPhase() == Phase::WaitingForResultsAck);
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Denied);
+    CHECK_FALSE(ui.ConfirmResultsReady(10, 0, 20));
+    CHECK_FALSE(ui.ConfirmResultsReady(11, 1, 20));
+    REQUIRE(ui.ConfirmResultsReady(10, 1, 20));
+    CHECK_FALSE(ui.PendingAction());
+    REQUIRE(ui.SetOffers(10, 1, 30, Offers(), 3));
+    CHECK(ui.CurrentPhase() == Phase::Rewards);
+    screen = ui.Build(nativemenu::ScreenId::MatchResults); // phase drives content, even on the same native screen
+    REQUIRE(screen.items.size() == 3);
+    CHECK(screen.panel == nativemenu::Panel::Reward);
+    CHECK(screen.items[1].label == "SPEED");
+    CHECK(screen.items[1].help == "Move faster");
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchRewards, 9).outcome == nativemenu::Outcome::Denied);
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchRewards, 1).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.PendingAction());
+    CHECK(ui.PendingAction()->kind == ActionKind::ChooseReward);
+    CHECK(ui.PendingAction()->offerId == 30);
+    CHECK(ui.PendingAction()->choice == 1);
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchRewards, 2).outcome == nativemenu::Outcome::Denied);
+    CHECK_FALSE(ui.ResolveReward(10, 1, 30, 2, true));
+    CHECK_FALSE(ui.ResolveReward(10, 1, 31, 1, true));
+    REQUIRE(ui.ResolveReward(10, 1, 30, 1, true));
+    CHECK(ui.CurrentPhase() == Phase::Done);
+    CHECK_FALSE(ui.PendingAction());
+    CHECK_FALSE(ui.ResolveReward(10, 1, 30, 1, true));
+    CHECK(ui.Build(nativemenu::ScreenId::MatchResults).items[0].label == "WAITING FOR OTHER PLAYER");
+    CHECK_FALSE(ui.AllowFinish(10, 0));
+    REQUIRE(ui.AllowFinish(10, 1));
+    CHECK(ui.AtSessionEnd());
+    CHECK(ui.Build(nativemenu::ScreenId::MatchResults).items[0].label == "RETURN TO ONLINE CO-OP");
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+    CHECK(ui.PendingAction()->kind == ActionKind::Leave);
+}
+
+TEST_CASE("Online stage screen holds reordered offers until results ACK", "[online][online_stage_ui]") {
+    Model ui;
+    REQUIRE(ui.BeginResults(1, 0, 2, "VICTORY"));
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+    CHECK_FALSE(ui.SetOffers(2, 0, 3, Offers(), 3));
+    CHECK_FALSE(ui.SetOffers(1, 1, 3, Offers(), 3));
+    CHECK_FALSE(ui.SetOffers(1, 0, 0, Offers(), 3));
+    CHECK_FALSE(ui.SetOffers(1, 0, 3, Offers(), 4));
+    REQUIRE(ui.SetOffers(1, 0, 3, Offers(), 3));
+    CHECK(ui.SetOffers(1, 0, 3, Offers(), 3));
+    auto changed = Offers();
+    changed[0].title += "X";
+    CHECK_FALSE(ui.SetOffers(1, 0, 3, changed, 3));
+    CHECK(ui.CurrentPhase() == Phase::WaitingForResultsAck);
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchRewards, 0).outcome == nativemenu::Outcome::Denied);
+    REQUIRE(ui.ConfirmResultsReady(1, 0, 2));
+    CHECK(ui.CurrentPhase() == Phase::Rewards);
+}
+
+TEST_CASE("Online reward reroll has the same control as couch and waits for its new hand", "[online][online_stage_ui]") {
+    Model ui;
+    const auto id = nativemenu::ScreenId::MatchResults;
+    REQUIRE(ui.BeginResults(1, 1, 2, "Clear"));
+    ui.Decide(id, 0);
+    REQUIRE(ui.ConfirmResultsReady(1, 1, 2));
+    REQUIRE(ui.SetOffers(1, 1, 9, Offers(), 3, 1));
+    const auto menu = ui.Build(id);
+    REQUIRE(menu.items.size() == 4);
+    CHECK(menu.items.back().key == intermission::RewardReroll(1).key);
+    ui.Decide(id, 3);
+    REQUIRE(ui.PendingAction());
+    CHECK(ui.PendingAction()->choice == online_reward::kReroll);
+    REQUIRE(ui.SetOffers(1, 1, 9, Offers(), 3, 1)); // repeated old announcement
+    CHECK(ui.Build(id).header == "REROLLING REWARDS");
+    REQUIRE_FALSE(ui.SetOffers(1, 1, 11, Offers(), 3, 0)); // cannot skip a hand
+    REQUIRE(ui.SetOffers(1, 1, 10, Offers(), 3, 0));
+    REQUIRE_FALSE(ui.PendingAction());
+    REQUIRE(ui.Build(id).items.size() == 3);
+    ui.Decide(id, 1);
+    REQUIRE(ui.ResolveReward(1, 1, 10, 1, true));
+}
+
+TEST_CASE("A purchased shop heal follows its owner through travel and retransmission", "[online][online_shop_heals]") {
+    namespace im = online_intermission;
+    im::OwnerHeals heals;
+    im::View receipt;
+    receipt.epoch = 42; receipt.revision = 5; receipt.acknowledged = 2;
+    receipt.receipt = im::Receipt::Accepted;
+    receipt.healFraction = 0.5;
+    im::wire::Body bytes{};
+    REQUIRE(im::wire::EncodeBody(receipt, bytes));
+    im::View arrived;
+    REQUIRE(im::wire::DecodeBody(bytes, 42, 5, arrived));
+    CHECK(arrived == receipt);
+    im::Action action{42, 4, 2, im::Kind::BuyHeal};
+    REQUIRE(im::wire::ValidAction(action));
+    REQUIRE_FALSE(heals.Observe(arrived, std::nullopt, 0.5));
+    REQUIRE_FALSE(heals.Observe(arrived, action, 0.25));
+    REQUIRE(heals.Observe(arrived, action, 0.5));
+    REQUIRE(heals.Observe(arrived, std::nullopt, 0.5)); // receipt repeated after closing the shop
+    CHECK_FALSE(heals.Target(1000, 1000)); // held at full health
+    CHECK_FALSE(heals.Target(0, 1000)); // a downed player waits until alive
+    CHECK(heals.Target(120, 1000) == 620);
+    // A map change can give this character a new actor with a different maximum.
+    REQUIRE(heals.Target(120, 1200) == 720);
+    heals.Applied();
+    REQUIRE(heals.Observe(arrived, std::nullopt, 0.5));
+    CHECK_FALSE(heals.Pending());
+    receipt.receipt = im::Receipt::Refused;
+    CHECK_FALSE(im::wire::ValidView(receipt));
+    CHECK_FALSE(heals.Observe(receipt, action, 0.5));
+}
+
+TEST_CASE("Online stage screen reports failure without applying or retrying choice", "[online][online_stage_ui]") {
+    Model ui;
+    REQUIRE(ui.BeginResults(1, 1, 2, "VICTORY"));
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.ConfirmResultsReady(1, 1, 2));
+    REQUIRE(ui.SetOffers(1, 1, 3, Offers(), 3));
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchRewards, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.ResolveReward(1, 1, 3, 0, false));
+    CHECK(ui.CurrentPhase() == Phase::Failed);
+    CHECK_FALSE(ui.PendingAction());
+    CHECK(ui.AtSessionEnd());
+    CHECK(ui.Build(nativemenu::ScreenId::MatchResults).items[0].label == "RETURN TO ONLINE CO-OP");
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.PendingAction());
+    CHECK(ui.PendingAction()->kind == ActionKind::Leave);
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Denied);
+    ui.Reset();
+    CHECK(ui.CurrentPhase() == Phase::Hidden);
+    CHECK_FALSE(ui.PendingAction());
+}
+
+TEST_CASE("Online stage screen discards pending action on disconnect", "[online][online_stage_ui]") {
+    Model ui;
+    CHECK_FALSE(ui.BeginResults(0, 0, 1, "OK"));
+    CHECK_FALSE(ui.BeginResults(1, 16, 1, "OK"));
+    CHECK_FALSE(ui.BeginResults(1, 0, 1, ""));
+    REQUIRE(ui.BeginResults(1, 0, 1, "CLEAR"));
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+    ui.ConnectionLost();
+    CHECK(ui.CurrentPhase() == Phase::Failed);
+    CHECK_FALSE(ui.PendingAction());
+    CHECK_FALSE(ui.ConfirmResultsReady(1, 0, 1));
+    CHECK(ui.AtSessionEnd());
+    CHECK(ui.Build(nativemenu::ScreenId::MatchResults).items[0].help == "CONNECTION LOST");
+}
+
+TEST_CASE("Online intermission preserves a choice through retransmissions and shows receipts", "[online][online_stage_ui]") {
+    namespace oi = rmre5::online_intermission;
+    Model ui;
+    REQUIRE(ui.BeginResults(10, 1, 20, "CLEAR"));
+    REQUIRE(ui.EnableIntermission(10, 1));
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.ConfirmResultsReady(10, 1, 20));
+    REQUIRE(ui.SetOffers(10, 1, 30, Offers(), 3));
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchRewards, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.ResolveReward(10, 1, 30, 0, true));
+    const auto opening = ui.Build(nativemenu::ScreenId::MatchResults);
+    CHECK(opening.panel == nativemenu::Panel::Waiting);
+    CHECK(opening.items.empty());
+    CHECK_FALSE(opening.empty_help.empty());
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Denied);
+
+    oi::View view;
+    view.epoch = 10; view.revision = 1; view.phase = oi::Phase::Shop; view.supplies = 125;
+    view.count = 3; view.owner = "P2 - Sheva";
+    view.rows[0] = {oi::Kind::Purchase, 7, true, "AMMO", "Goes straight into your inventory", "handgun_ammo", 40, 0x0201, 30};
+    view.rows[1] = {oi::Kind::Reroll, 0, false, "NEW STOCK", "Replaces your current offers.", "", 100};
+    view.rows[2] = {oi::Kind::LeaveShop, 0, true, "LEAVE SHOP", "Continue"};
+    CHECK_FALSE(ui.ShowIntermission(10, 0, view));
+    REQUIRE(ui.ShowIntermission(10, 1, view));
+    auto screen = ui.Build(nativemenu::ScreenId::MatchResults);
+    CHECK(screen.header == "SHOP   125 SHARED SUPPLIES");
+    CHECK(screen.owner == view.owner);
+    CHECK(screen.panel == nativemenu::Panel::Shop);
+    CHECK(screen.items[0].icon == "ammo");
+    CHECK(screen.items[0].key == "offer/item/handgun_ammo");
+    CHECK(screen.items[0].detail == "40");
+    REQUIRE(screen.items.size() == 4);
+    CHECK(screen.items[2].label == "ORGANIZE INVENTORY");
+    CHECK(screen.items.back().label == "LEAVE SHOP");
+    SECTION("an unseen stock revision cannot take the click meant for the previous item") {
+        ++view.revision;
+        view.rows[0].choice = 8;
+        REQUIRE(ui.ShowIntermission(10, 1, view));
+        CHECK(ui.Decide(nativemenu::ScreenId::MatchShop, 0).outcome == nativemenu::Outcome::Refresh);
+        CHECK_FALSE(ui.PendingIntermissionAction());
+        ui.Build(nativemenu::ScreenId::MatchShop);
+        REQUIRE(ui.Decide(nativemenu::ScreenId::MatchShop, 0).outcome == nativemenu::Outcome::Refresh);
+        REQUIRE(ui.PendingIntermissionAction());
+        CHECK(ui.PendingIntermissionAction()->choice == 8);
+        return;
+    }
+    SECTION("the owner can inspect and rearrange their grid without sending a shop purchase") {
+        const auto id = nativemenu::ScreenId::MatchResults;
+        REQUIRE(ui.Decide(id, 2).outcome == nativemenu::Outcome::Refresh);
+        rmre5::online_inventory::Inventory grid{};
+        grid[0] = {0x0102, 4, 0, 0, true};
+        grid[3] = {0x0201, 30, 0, 0, false};
+        std::array<std::string, rmre5::online_inventory::kCells> names{};
+        names[0] = "M92F"; names[3] = "Handgun Ammo";
+        REQUIRE(ui.UpdateOrganizer(grid, names, false, false));
+        auto inventory = ui.Build(id);
+        CHECK(inventory.panel == nativemenu::Panel::Inventory);
+        CHECK(inventory.owner == view.owner);
+        CHECK(inventory.grid == 9);
+        REQUIRE(inventory.items.size() == 10);
+        CHECK(inventory.items[0].detail == "EQUIPPED  x4");
+        CHECK(inventory.items[3].detail == "x30");
+        CHECK(inventory.items[1].locked);
+        REQUIRE(ui.Decide(id, 3).outcome == nativemenu::Outcome::Refresh);
+        CHECK_FALSE(ui.Build(id).items[1].locked);
+        CHECK(ui.Build(id).items[3].detail.find("SELECTED") != std::string::npos);
+        REQUIRE(ui.Decide(id, 0).outcome == nativemenu::Outcome::Refresh);
+        std::optional<GridMove> move;
+        REQUIRE(ui.ReadOrganizerRequest(move));
+        REQUIRE(move);
+        CHECK(move->before == grid);
+        CHECK(move->from == 3);
+        CHECK(move->to == 0);
+        inventory = ui.Build(id);
+        CHECK(inventory.grid == 9);
+        CHECK(inventory.items[3].key == "cell:3");
+        CHECK(inventory.items[3].locked);
+        CHECK_FALSE(ui.PendingIntermissionAction());
+        std::swap(grid[0], grid[3]);
+        std::swap(names[0], names[3]);
+        REQUIRE(ui.UpdateOrganizer(grid, names, true, false));
+        CHECK(ui.Build(id).items.front().label.find("Handgun Ammo") != std::string::npos);
+        CHECK(ui.Build(id).items.front().help == "Select an item to move.");
+        REQUIRE(ui.Decide(id, 0).outcome == nativemenu::Outcome::Refresh);
+        grid[0].count--;
+        REQUIRE(ui.UpdateOrganizer(grid, names, false, false));
+        CHECK(ui.Build(id).header == "ORGANIZE INVENTORY");
+        CHECK(ui.Build(id).items.front().help == "Your inventory changed. Select the item again.");
+        CHECK(ui.Decide(id, -1).outcome == nativemenu::Outcome::Refresh);
+        CHECK(ui.Build(id).header == "SHOP   125 SHARED SUPPLIES");
+        return;
+    }
+    CHECK(screen.items[0].label == "AMMO x30");
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 1).outcome == nativemenu::Outcome::Denied);
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.PendingIntermissionAction());
+    auto confirming = ui.Build(nativemenu::ScreenId::MatchShop);
+    CHECK(confirming.items[0].key == screen.items[0].key);
+    CHECK(confirming.items[0].detail == "CONFIRMING");
+    CHECK(confirming.items[0].locked);
+    CHECK(confirming.items.size() == screen.items.size());
+    const auto first = *ui.PendingIntermissionAction();
+    CHECK(first.epoch == 10);
+    CHECK(first.viewRevision == 1);
+    CHECK(first.request == 1);
+    CHECK(first.kind == oi::Kind::Purchase);
+    CHECK(first.choice == 7);
+    CHECK(first.inventoryRevision == 0);
+    SECTION("an unreadable owner grid only declines that attempt") {
+        CHECK_FALSE(ui.DeclineUnsentPurchase(2));
+        REQUIRE(ui.DeclineUnsentPurchase(1));
+        REQUIRE_FALSE(ui.PendingIntermissionAction());
+        const auto declined = ui.Build(nativemenu::ScreenId::MatchShop);
+        CHECK(declined.items[0].help.find("inventory could not be read") != std::string::npos);
+        REQUIRE(ui.Decide(nativemenu::ScreenId::MatchShop, 0).outcome == nativemenu::Outcome::Refresh);
+        REQUIRE(ui.PendingIntermissionAction()->request == 2);
+        REQUIRE(ui.DeclineUnsentPurchase(2, true));
+        CHECK(ui.Build(nativemenu::ScreenId::MatchShop).items[0].help.find("does not fit") != std::string::npos);
+        REQUIRE(ui.Decide(nativemenu::ScreenId::MatchShop, 3).outcome == nativemenu::Outcome::Refresh);
+        REQUIRE(ui.PendingIntermissionAction()->kind == oi::Kind::LeaveShop);
+        return;
+    }
+    CHECK(ui.ShowIntermission(10, 1, view));
+    CHECK(ui.PendingIntermissionAction() == first);
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 2).outcome == nativemenu::Outcome::Denied);
+    auto conflict = view; conflict.supplies = 10;
+    CHECK_FALSE(ui.ShowIntermission(10, 1, conflict));
+    auto unrelated = view; unrelated.revision = 2; unrelated.status = "Other player is shopping";
+    REQUIRE(ui.ShowIntermission(10, 1, unrelated));
+    CHECK(ui.PendingIntermissionAction() == first);
+    CHECK_FALSE(ui.ShowIntermission(10, 1, view));
+    auto refusal = unrelated; refusal.revision = 3; refusal.acknowledged = 1; refusal.receipt = oi::Receipt::Refused;
+    refusal.status = "The item could not fit in your current inventory.";
+    REQUIRE(ui.ShowIntermission(10, 1, refusal));
+    CHECK_FALSE(ui.PendingIntermissionAction());
+    screen = ui.Build(nativemenu::ScreenId::MatchResults);
+    CHECK(screen.items[0].help == refusal.status);
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 3).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.PendingIntermissionAction());
+    CHECK(ui.PendingIntermissionAction()->request == 2);
+    CHECK(ui.PendingIntermissionAction()->viewRevision == 3);
+    auto route = refusal; route.revision = 4; route.acknowledged = 2; route.receipt = oi::Receipt::Accepted;
+    route.phase = oi::Phase::Route; route.count = 1; route.rows = {};
+    route.rows[0] = {oi::Kind::VoteRoute, 3, true, "ANCIENT RUINS", "Choose this arena"};
+    REQUIRE(ui.ShowIntermission(10, 1, route));
+    CHECK_FALSE(ui.PendingIntermissionAction());
+    screen = ui.Build(nativemenu::ScreenId::MatchResults);
+    CHECK(screen.header == intermission::ArenaVote(true, view.owner).header);
+    CHECK(screen.panel == nativemenu::Panel::Route);
+    CHECK(screen.items[0].label == "ANCIENT RUINS");
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+    CHECK(ui.PendingIntermissionAction()->kind == oi::Kind::VoteRoute);
+    auto chosen = route; chosen.revision = 5; chosen.acknowledged = 3; chosen.phase = oi::Phase::Chosen;
+    chosen.count = 0; chosen.rows = {}; chosen.status = "ANCIENT RUINS";
+    REQUIRE(ui.ShowIntermission(10, 1, chosen));
+    CHECK_FALSE(ui.PendingIntermissionAction());
+    screen = ui.Build(nativemenu::ScreenId::MatchResults);
+    CHECK(screen.header == "NEXT ARENA SELECTED");
+    CHECK(screen.items[0].help == "ANCIENT RUINS");
+    CHECK(screen.items[0].label == "STARTING NEXT ARENA");
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Denied);
+    CHECK_FALSE(ui.PendingAction());
+    auto finished = chosen;
+    finished.phase = oi::Phase::Finished;
+    ++finished.revision;
+    REQUIRE(ui.ShowIntermission(10, 1, finished));
+    CHECK(ui.Build(nativemenu::ScreenId::MatchResults).header == "RUN COMPLETE");
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.PendingAction());
+    CHECK(ui.PendingAction()->kind == ActionKind::Leave);
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Denied);
+}

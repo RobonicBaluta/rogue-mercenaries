@@ -1,0 +1,226 @@
+// The native session remains live after clear. Each device owns its inventory;
+// the existing Rogue HostSession owns the commands, supplies and route result.
+class OnlineStageIntermission {
+public:
+    OnlineStageIntermission(std::uint64_t epoch, int generation, std::uint8_t local, std::uint8_t peer,
+                            online_run::HostSession* session, int loadedStage, online_intermission::OwnerHeals& heals)
+        : epoch_(epoch), local_(local), session_(session), loadedStage_(loadedStage),
+          inventory_(epoch, generation, local, peer, session != nullptr), heals_(heals) {}
+
+    bool Tick(double now, const std::array<bool, 2>& ready) {
+        if (!armed_) {
+            if (!netprobe::ArmIntermissionExchange(epoch_)) return false;
+            armed_ = true;
+        }
+        if (ready != ready_) { ready_ = ready; dirty_ = true; }
+        if (!inventory_.Tick(now, ready_[1]) || !inventory_.ServiceOrganizer(now)) return false;
+        return session_ ? TickHost(now) : TickGuest(now);
+    }
+
+    void RepeatTerminal(double now) {
+        if (session_ && online_intermission::EndsSession(views_[1].phase) && now >= nextSend_) {
+            nextSend_ = now + 1.0;
+            netprobe::SendIntermissionView(views_[1]);
+        }
+    }
+
+    // The guest captures its own equipment and arms native Duo replay before
+    // acknowledging the destination. The host may then close the old match.
+    bool MapReady(int stage, double now) {
+        if (session_) return guestMapReady_;
+        const auto view = netprobe::LatestIntermissionView();
+        if (!view || view->epoch != epoch_ || view->phase != online_intermission::Phase::Chosen ||
+            view->destination != stage) return false;
+        if (mapRequest_ && view->acknowledged == mapRequest_ &&
+            view->receipt == online_intermission::Receipt::Accepted) return true;
+        if (view->acknowledged == UINT32_MAX || now < nextMapSend_) return false;
+        mapRequest_ = view->acknowledged + 1;
+        nextMapSend_ = now + 0.35;
+        netprobe::SendIntermissionAction({epoch_, view->revision, mapRequest_, online_intermission::Kind::ReadyForMap,
+                                         static_cast<std::uint8_t>(stage)});
+        return false;
+    }
+
+private:
+    struct Receipt {
+        std::uint32_t request = 0;
+        online_intermission::Receipt status = online_intermission::Receipt::None;
+        std::string message;
+        double healFraction = 0;
+    };
+    struct Purchase {
+        std::uint32_t request = 0;
+        std::uint32_t grant = 0;
+    };
+
+    bool TickHost(double now) {
+        for (int seat = 0; seat < 2; ++seat) {
+            auto& purchase = purchases_[seat];
+            if (!purchase) continue;
+            const auto state = inventory_.Poll(seat);
+            if (state == online_stage::Delivery::Failed) return false;
+            if (state == online_stage::Delivery::Confirmed) {
+                if (!session_->AcknowledgeGrants(seat, purchase->grant)) return false;
+                Finish(seat, purchase->request, true, {});
+                purchase.reset();
+            }
+        }
+        if (dirty_ && !BuildViews(now)) return false;
+        const auto local = g_onlineStageUiHost.ViewModel().PendingIntermissionAction();
+        const auto guest = netprobe::LatestIntermissionAction();
+        if (ready_[0] && !purchases_[0] && local && local->request > receipts_[0].request) {
+            if (!Apply(0, *local)) return false;
+        }
+        if (ready_[1] && !purchases_[1] && guest && guest->request > receipts_[1].request) {
+            if (!Apply(1, *guest)) return false;
+        }
+        if (dirty_ && !BuildViews(now)) return false;
+        if (ready_[1] && now >= nextSend_) {
+            nextSend_ = now + 1.0;
+            netprobe::SendIntermissionView(views_[1]);
+        }
+        return true;
+    }
+
+    bool TickGuest(double now) {
+        const auto incoming = netprobe::LatestIntermissionView();
+        if (incoming && incoming->revision > guestView_) {
+            if (!ShowOwnerView(*incoming)) return false;
+            guestView_ = incoming->revision;
+            g_onlineStageUiHost.RequestRefresh();
+        }
+        auto action = g_onlineStageUiHost.ViewModel().PendingIntermissionAction();
+        if (!action || !incoming || now < nextSend_) return true;
+        if (action->kind == online_intermission::Kind::Purchase) {
+            const auto end = incoming->rows.begin() + incoming->count;
+            const auto row = std::find_if(incoming->rows.begin(), end, [&](const auto& entry) {
+                return entry.kind == action->kind && entry.choice == action->choice;
+            });
+            bool doesNotFit = false;
+            const auto grid = row == end ? std::nullopt : inventory_.GuestPurchaseGrid(action->request, *row, doesNotFit);
+            if (!grid) {
+                if (g_onlineStageUiHost.ViewModel().DeclineUnsentPurchase(action->request, doesNotFit)) {
+                    RM_LOGW("online shop: guest request %u not sent (%s); funds unchanged", action->request,
+                            doesNotFit ? "item does not fit" : "inventory or offer unavailable");
+                    g_onlineStageUiHost.RequestRefresh();
+                }
+                return true;
+            }
+            action->inventoryRevision = action->request;
+            action->buyerGrid = *grid;
+        }
+        nextSend_ = now + 1.0;
+        netprobe::SendIntermissionAction(*action);
+        return true;
+    }
+
+    bool ShowOwnerView(const online_intermission::View& view) {
+        auto& model = g_onlineStageUiHost.ViewModel();
+        // Capture the pending request before ShowIntermission clears its receipt.
+        const auto pending = model.PendingIntermissionAction();
+        if (!model.ShowIntermission(epoch_, local_, view)) return false;
+        return heals_.Observe(view, pending, g->content->economy().shop.heal_fraction);
+    }
+
+    bool BuildViews(double now) {
+        using namespace online_intermission;
+        for (int seat = 0; seat < 2; ++seat) {
+            if (!ready_[seat]) continue;
+            auto next = RunView(*session_, seat, now, loadedStage_);
+            if (!next) return false;
+            auto& current = views_[seat];
+            const auto& receipt = receipts_[seat];
+            next->epoch = epoch_;
+            next->revision = current.revision;
+            next->acknowledged = receipt.request;
+            next->receipt = receipt.status;
+            next->healFraction = receipt.healFraction;
+            if (!receipt.message.empty() && next->phase != Phase::Chosen && !online_intermission::EndsSession(next->phase))
+                next->status = MenuText(receipt.message, kStatusLimit);
+            if (*next == current) continue;
+            if (next->revision == UINT32_MAX) return false;
+            ++next->revision;
+            if (!SameShopStock(current, *next)) stockSince_[seat] = next->revision;
+            if (seat == 0) {
+                if (!ShowOwnerView(*next)) return false;
+                g_onlineStageUiHost.RequestRefresh();
+            }
+            current = std::move(*next);
+            nextSend_ = 0.0;
+        }
+        dirty_ = false;
+        return true;
+    }
+
+    bool Apply(int seat, const online_intermission::Action& action) {
+        using namespace online_intermission;
+        if (action.kind == Kind::ReadyForMap) {
+            const auto& view = views_[seat];
+            const auto arena = netprobe::GetArenaExchangeStatus();
+            const bool replay = view.destination != loadedStage_ || (arena.hasSnapshot && !arena.snapshotStale &&
+                                arena.snapshot.epoch == epoch_ && arena.snapshot.fallenSeats);
+            const bool accepted = seat == 1 && action.epoch == epoch_ && action.viewRevision == view.revision &&
+                view.phase == Phase::Chosen && view.destination == action.choice && replay &&
+                online_maps::Supported(view.destination) && session_->ResolvedRouteVote().has_value();
+            guestMapReady_ |= accepted;
+            Finish(seat, action.request, accepted, {});
+            return true;
+        }
+        if (!AllowsAction(views_[seat], action, stockSince_[seat])) {
+            Finish(seat, action.request, false, "That choice changed. Select it again.");
+            return true;
+        }
+        if (action.kind == Kind::Purchase) {
+            const auto grant = session_->PreviewShopItem(seat, action.choice);
+            if (!grant || !inventory_.CanPurchase(seat, action, *grant)) {
+                Finish(seat, action.request, false, "The item could not fit in your current inventory.");
+                return true;
+            }
+        }
+        const auto revision = session_->NextCommandRevision(seat);
+        if (!revision) return false;
+        const auto result = session_->ApplyCommand({seat, *revision, CommandFor(action.kind), action.choice});
+        if (!result.status.ok()) {
+            Finish(seat, action.request, false, result.status.message);
+            return true;
+        }
+        if (action.kind == Kind::Purchase) {
+            const auto batch = session_->PendingGrantsForSeat(seat);
+            if (!batch || !inventory_.Begin(seat, action.inventoryRevision, *batch)) return false;
+            purchases_[seat] = Purchase{action.request, batch->revision};
+            dirty_ = true; // publish the shared debit even while the buyer confirms delivery
+        } else {
+            Finish(seat, action.request, true, {}, result.healFraction);
+            if (action.kind == Kind::VoteRoute && session_->ResolvedRouteVote()) {
+                RM_LOGI("online intermission: both route votes resolved, stage=%d", session_->controller()->PlannedMapKey());
+            }
+        }
+        return true;
+    }
+
+    void Finish(int seat, std::uint32_t request, bool accepted, std::string message, double healFraction = 0) {
+        receipts_[seat] = {request, accepted ? online_intermission::Receipt::Accepted : online_intermission::Receipt::Refused,
+                           std::move(message), healFraction};
+        dirty_ = true;
+        RM_LOGI("online intermission: seat=%d request=%u %s", seat, request, accepted ? "accepted" : "refused");
+    }
+
+    const std::uint64_t epoch_;
+    const std::uint8_t local_;
+    online_run::HostSession* const session_;
+    const int loadedStage_;
+    OnlineIntermissionInventory inventory_;
+    online_intermission::OwnerHeals& heals_;
+    std::array<online_intermission::View, 2> views_{};
+    std::array<std::uint32_t, 2> stockSince_{};
+    std::array<Receipt, 2> receipts_{};
+    std::array<std::optional<Purchase>, 2> purchases_{};
+    std::array<bool, 2> ready_{};
+    std::uint32_t guestView_ = 0;
+    double nextSend_ = 0.0;
+    bool armed_ = false;
+    bool dirty_ = true;
+    bool guestMapReady_ = false;
+    std::uint32_t mapRequest_ = 0;
+    double nextMapSend_ = 0;
+};

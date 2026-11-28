@@ -1,0 +1,209 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+
+#include "online_identity.h"
+#include "online_arena_codec.h"
+#include "online_inventory_codec.h"
+#include "online_chest_codec.h"
+#include "online_reward_codec.h"
+#include "online_selection_codec.h"
+#include "online_intermission_messages.h"
+
+namespace rmre5::netprobe {
+
+struct Status {
+    bool hookInstalled = false;
+    bool sent = false;
+    bool received = false;
+    std::uint8_t sentSlot = 0xFF;
+    std::uint8_t receivedSlot = 0xFF;
+    std::uint32_t sentNonce = 0;
+    std::uint32_t receivedNonce = 0;
+    std::string message;
+};
+
+enum class Compatibility { Waiting, Compatible, VersionMismatch, ContentMismatch, InvalidIdentity, TimedOut, SessionChanged };
+
+struct HandshakeStatus {
+    Compatibility compatibility = Compatibility::Waiting;
+    bool sent = false;
+    std::uint8_t peerSlot = 0xFF;
+};
+
+/// Begin once per online match and call SendHandshake on the game thread every two
+/// seconds, including after Compatible, until ResetHandshake at match exit. The peer
+/// must echo a fresh local challenge before Compatible is reported. This diagnostic
+/// does not authenticate the peer or start a run.
+bool BeginHandshake(const online::Identity& identity);
+bool SendHandshake();
+HandshakeStatus GetHandshakeStatus();
+// Treat this native transport instance as an opaque identity across a Duo rematch.
+std::uintptr_t LiveSessionHandle();
+void ResetHandshake();
+
+// Scoped diagnostic single-arena exchange. The role is independently checked against
+// the game's current host/local fields and both peers' fresh handshake challenges.
+// Caller sends readiness every second and rechecks the actual local enemy resource each
+// time. The peer slot in a native custom message is self-reported, not authenticated.
+struct ArenaExchangeStatus {
+    bool armed = false;
+    bool localIsHost = false;
+    std::uint8_t localSlot = 0xFF;
+    std::uint8_t peerSlot = 0xFF;
+    bool localReady = false; // local resource claim sent recently
+    bool peerReady = false;  // peer resource claim received recently
+    bool hasSnapshot = false;
+    bool snapshotStale = false;
+    ArenaSnapshot snapshot{};
+    std::uint64_t peerReturnEpoch = 0;
+};
+inline std::optional<ArenaHud> ActiveHud(const ArenaExchangeStatus& status, std::uint64_t epoch, int stage) {
+    if (!status.armed || !status.localReady || !status.peerReady || !status.hasSnapshot || status.snapshotStale ||
+        !epoch || status.snapshot.epoch != epoch || status.snapshot.stage != stage ||
+        status.snapshot.phase != ArenaPhase::Active) return std::nullopt;
+    return status.snapshot.hud;
+}
+// A verified terminal frame remains meaningful even if the host immediately
+// withdraws readiness. Never use a stale or differently bound frame as a stop.
+inline bool FreshGuestHostAbort(const ArenaExchangeStatus& status, std::uint64_t epoch) {
+    return epoch && status.armed && !status.localIsHost && status.hasSnapshot && !status.snapshotStale &&
+           status.snapshot.epoch == epoch && status.snapshot.phase == ArenaPhase::Aborted;
+}
+bool ArmArenaExchange(bool localIsHost);
+bool PublishArenaReadiness(bool resourcesReady, std::uint64_t returnEpoch = 0);
+// Host sends monotonically sequenced snapshots every second within an arena.
+bool PublishArenaSnapshot(const ArenaSnapshot& snapshot);
+// Host has resolved both votes in its run. The guest only stages this packet
+// after sending its own route vote and adopts it on the game thread.
+bool PublishNextArena(const ArenaSnapshot& preparing);
+std::optional<ArenaSnapshot> AdoptNextArena(std::uint64_t clearedEpoch);
+ArenaExchangeStatus GetArenaExchangeStatus();
+// At native match teardown ReadLiveSession may already fail. Copy only a
+// fresh team-wipe frame accepted for the existing handshake before resetting it.
+std::optional<ArenaExchangeStatus> GuestWipeAtTeardown();
+void ResetArenaExchange();
+
+bool SendChestState(const online_chest::State& state);
+bool SendChestRequest(const online_chest::Request& request);
+std::optional<online_chest::State> LatestChestState(std::uint64_t epoch);
+std::optional<online_chest::Request> LatestChestRequest(std::uint64_t epoch);
+
+// Host-authored intermission display and guest requests for the current
+// Cleared arena. Reads peek only; callers validate and apply on the game thread.
+bool ArmIntermissionExchange(std::uint64_t epoch);
+bool SendIntermissionView(const online_intermission::View& view);
+std::optional<online_intermission::View> LatestIntermissionView();
+bool SendIntermissionAction(const online_intermission::Action& action);
+std::optional<online_intermission::Action> LatestIntermissionAction();
+
+// One owner-applied command stream bound to the current arena epoch and
+// handshake. The host may issue a guest inventory only after announcing the
+// arena snapshot; the guest must validate and apply it on its own game thread.
+inline bool InventoryAllowedInPhase(ArenaPhase phase) {
+    return phase == ArenaPhase::Preparing || phase == ArenaPhase::Active || phase == ArenaPhase::Cleared;
+}
+inline bool SelectionAllowedInPhase(ArenaPhase phase) {
+    return phase == ArenaPhase::Preparing || phase == ArenaPhase::Active;
+}
+struct InventoryExchangeStatus {
+    bool armed = false;
+    bool localIsHost = false;
+    bool commandPending = false;
+    bool rejected = false;
+    bool snapshotPending = false;
+    bool snapshotRejected = false;
+    std::uint64_t epoch = 0;
+    std::uint32_t acknowledged = 0;
+    std::uint32_t snapshotAcknowledged = 0;
+};
+bool ArmInventoryExchange(std::uint64_t epoch);
+// First the guest sends its own observed inventory. The host validates it on
+// its game thread before resolving; ACKs and payloads are retransmittable.
+bool BeginInventorySnapshot(const online_inventory::Inventory& inventory); // guest
+bool SendInventorySnapshot(); // guest retries until snapshot acknowledged
+std::optional<online_inventory::Message> PendingInventorySnapshot(); // host peek
+bool ResolveInventorySnapshot(std::uint32_t revision, bool accepted); // host
+bool SendInventorySnapshotAcknowledgement(); // host retries the last ACK
+bool BeginInventoryCommand(const online_inventory::Inventory& inventory);
+bool SendInventoryCommand();  // host retries once per second until acknowledged
+std::optional<online_inventory::Message> PendingInventoryCommand();  // guest, no memory writes
+bool ResolveInventoryCommand(std::uint32_t revision, bool accepted); // guest, after local apply or rejection
+bool SendInventoryAcknowledgement(); // guest retries the last ACK; duplicates never reapply
+InventoryExchangeStatus GetInventoryExchangeStatus();
+
+// One host-authored offer to the guest in this arena epoch. Network reception
+// only queues a choice; the host commits its real reward on the game thread.
+struct RewardExchangeStatus {
+    bool armed = false;
+    bool localIsHost = false;
+    bool hasOffer = false;
+    bool choicePending = false;
+    bool accepted = false;
+    bool rejected = false;
+    bool resultsPending = false;
+    bool resultsConfirmed = false;
+    std::uint64_t epoch = 0;
+};
+inline bool RewardAllowedInPhase(ArenaPhase phase) { return phase == ArenaPhase::Cleared; }
+bool ArmRewardExchange(std::uint64_t epoch);
+// Guest confirms the results screen, host applies its real results barrier on
+// the game thread, then acknowledges; duplicates receive the same ACK.
+bool BeginResultsReady(std::uint64_t intentId); // guest
+bool SendResultsReady(); // guest retries until confirmed
+std::optional<online_reward::Message> PendingResultsReady(); // host
+bool ResolveResultsReady(std::uint64_t intentId); // host, after core barrier commits
+bool SendResultsReadyAcknowledgement(); // host retries the last ACK
+bool BeginRewardOffer(std::uint64_t offerId, const std::array<online_reward::Offer, online_reward::kMaxChoices>& offers,
+                      std::uint8_t count, std::uint32_t tokens); // host
+bool SendRewardOffer(); // host retries until a choice is resolved
+std::optional<online_reward::Message> PendingRewardOffer(); // guest presentation only
+bool ChooseReward(std::uint8_t index, std::uint64_t intentId); // guest; immutable after choice
+bool SendRewardChoice(); // guest retries until response
+std::optional<online_reward::Message> PendingRewardChoice(); // host game-thread peek
+// ACK accepted only after the core decision AND durable owner inventory delivery
+// succeed. A partial application must abort the stage rather than claim rollback.
+bool ResolveRewardChoice(std::uint64_t offerId, std::uint64_t intentId, bool accepted);
+bool SendRewardResponse(); // host retries the last response
+RewardExchangeStatus GetRewardExchangeStatus();
+
+// Both peers send one immutable local selection during the announced Preparing
+// or Active epoch. Native member slots are not necessarily player-seat numbers.
+struct SelectionExchangeStatus {
+    bool armed = false;
+    bool ownPending = false;
+    bool ownAccepted = false;
+    bool ownRejected = false;
+    bool peerPending = false;
+    bool peerAccepted = false;
+    bool peerRejected = false;
+    std::uint64_t epoch = 0;
+    std::uint8_t localSlot = 0xFF;
+    std::uint8_t peerSlot = 0xFF;
+};
+bool ArmSelectionExchange(std::uint64_t epoch);
+bool BeginSelection(const online_selection::Selection& selection);
+bool SendSelection(); // retry until the peer accepts or rejects
+std::optional<online_selection::Message> PendingPeerSelection(); // no game writes
+// Caller validates content/catalog, unlocked bits, categories, and actual
+// player/class/costume on its game thread before accepting.
+bool ResolvePeerSelection(bool accepted);
+bool SendSelectionAcknowledgement(); // retries the last acknowledgement
+SelectionExchangeStatus GetSelectionExchangeStatus();
+
+/// Installs a passive hook; only explicitly armed exchanges send data.
+bool Install();
+
+/// Broadcasts one versioned diagnostic ping through the game's custom-message path.
+/// Call from the game's update thread (the developer command does this).
+bool SendPing();
+
+/// Clears the previous run's manager and ping status before starting a fresh menu-driven test.
+void BeginTest();
+
+/// A thread-safe snapshot for the in-game Online Test panel.
+Status GetStatus();
+
+}  // namespace rmre5::netprobe

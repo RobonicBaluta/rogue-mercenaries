@@ -36,6 +36,8 @@ struct Settings {
     bool uiDemo = false;
     // Test aids for automated play: no damage taken, extra outgoing damage.
     bool devInvulnerable = false;
+    bool devOnlineLocalInvulnerable = false;  // test only the human on this machine in Rogue online
+    bool devOnlineTestHydra = false; // local owner's online starting weapon, on either seat
     bool devHideLabel = false;  // dev "hide_label": no status line at the top right (screenshots for the mod page)
     float devOutgoingMultiplier = 1.0f;
     float devIncomingMultiplier = 1.0f;
@@ -53,10 +55,7 @@ struct Settings {
     // among the first stageCount, and the selected character's costume slot.
     bool directStart = true;
     int stageCount = 8;
-    // Mercenaries timer handling while an arena is active:
-    //   "hold"  keeps the countdown at or above timerHoldSeconds
-    //   "game"  leaves the game's own countdown alone
-    std::string timerPolicy = "hold";
+    // Minimum native countdown during a solo or split-screen Rogue run.
     float timerHoldSeconds = 90.0f;
     // The game's Mercenaries clock and score panels during a run (off: only the mod's HUD).
     bool mercHud = false;
@@ -72,8 +71,7 @@ struct Settings {
     // The SHOP's organize row opens the game's own Organize/Buy screen with the run in it (the
     // campaign save data is copied before and restored after). false: the mod's grid screen.
     bool nativeItemBox = true;
-    // Results, rewards, shop and route as native in-match screens (world paused); false keeps
-    // the overlay windows for them.
+    // Use the game's HUD in combat. Between-arena decisions always use the Rogue menus.
     bool nativeMatchUi = true;
     // Arenas on stages listed in maps.json are run by the mod's director: the game's own
     // spawns stay off for the whole match and the run spawns exactly the enemies it counts.
@@ -89,6 +87,8 @@ struct Settings {
     // Sniper rifles aim over the shoulder like any gun in a run; the scope is one button away while
     // aiming: this key (DirectInput scancode, default Z) or the right stick's click.
     bool sniperNormalAim = true;
+    // Split-screen menu text: 0 standard, 1 large, 2 extra large.
+    int splitMenuTextSize = 1;
     // The everything-unlocked package: everything open, on a profile file of its own; the normal
     // progress is not read or written (rm::ProfileFileName, scripts/package_release.ps1 -Unlocked).
     bool everythingUnlocked = false;
@@ -173,5 +173,7 @@ Settings LoadSettings(const Paths& paths, std::string* error);
 /// `streamElement` is not empty); false when the file could not be written.
 bool SaveElementLook(const Paths& paths, const std::vector<std::string>& kinds, const std::string& streamElement,
                      const std::string& path);
+/// Save player-facing mod menu settings in <data>\menu_settings.json.
+bool SaveMenuSettings(const Paths& paths, bool sniperNormalAim, int splitMenuTextSize);
 
 }  // namespace rmre5

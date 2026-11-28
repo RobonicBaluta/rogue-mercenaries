@@ -1,0 +1,824 @@
+// Game-thread lifecycle for the experimental Rogue online stage. Native spawn
+// ownership is retained throughout preparation, combat and intermission.
+std::unique_ptr<OnlineExperimentalStartup> g_onlineStageStartup;
+OnlineStageCombat g_onlineStageCombat;
+std::unique_ptr<online_stage::ResultsRuntime> g_onlineStageResults;
+std::unique_ptr<OnlineRewardGridGuardContext> g_onlineStageRewardGuard;
+std::unique_ptr<online_stage::RewardGridDelivery> g_onlineStageRewardGrid;
+std::unique_ptr<OnlineStageIntermission> g_onlineStageIntermission;
+std::atomic<bool> g_onlineStageUiLost{false};
+std::atomic<bool> g_onlineStageStopRequested{false};
+double g_onlineStageNextTerminalSnapshot = 0.0;
+bool g_onlineStageResultsFailureLogged = false;
+
+#include "online_map_carry.inc"
+
+void OnlinePickupNotice(std::string message, double now) {
+    if (g->settings.nativeMatchUi) {
+        g->onlineWave.pickupNotice = Upper(Plain(message));
+        g->onlineWave.pickupNoticeUntil = now + 4.0;
+    } else g->toasts.Push(std::move(message));
+}
+
+#include "online_arena_chests.inc"
+
+struct OnlineRematch {
+    online_maps::Replay replay;
+    OnlineMapGear gear;
+    std::uint64_t epoch;
+    std::uint8_t localSlot, peerSlot;
+    double startedAt, readyAt = -1, nextReady = 0;
+    bool ending = false, freshExchange = false;
+};
+std::optional<OnlineRematch> g_onlineMapRematch;
+struct OnlineStageReturn {
+    double startedAt = 0, nextSend = 0;
+    std::optional<double> peerReadyAt;
+    bool ending = false;
+};
+std::optional<OnlineStageReturn> g_onlineStageReturn;
+
+bool BindOnlineDeathPair() {
+    if (!OnlineArenaOwnsMatch() || !g_onlineStageStartup || g->onlineWave.displayPhase < 1) return false;
+    auto& startup = *g_onlineStageStartup;
+    const auto ex = netprobe::GetArenaExchangeStatus();
+    if (startup.generation != g->matchGeneration || !startup.owner || engine::LocalPlayer() != startup.owner ||
+        !ex.armed || !ex.hasSnapshot || ex.snapshotStale || !ex.localReady || !ex.peerReady ||
+        ex.localIsHost != startup.host || ex.snapshot.epoch != startup.epoch || ex.snapshot.stage != startup.stage ||
+        (ex.snapshot.phase != netprobe::ArenaPhase::Active && ex.snapshot.phase != netprobe::ArenaPhase::Cleared) ||
+        netprobe::GetHandshakeStatus().compatibility != netprobe::Compatibility::Compatible) return false;
+    int owners = 0, peers = 0;
+    int ownerSlot = -1, peerSlot = -1;
+    std::uintptr_t peer = 0;
+    for (const auto& actor : engine::ReadPlayers().players) {
+        if (!actor.object) continue;
+        if (actor.control == 0) { if (actor.object != startup.owner) return false; ownerSlot = actor.slot; ++owners; }
+        if (actor.control == 2) { peer = actor.object; peerSlot = actor.slot; ++peers; }
+    }
+    if (owners != 1 || peers != 1 || !peer || peer == startup.owner) return false;
+    if (startup.deathGeneration != startup.generation) {
+        startup.deathGeneration = startup.generation;
+        startup.deathPeer = peer;
+    }
+    if (startup.deathPeer != peer) return false;
+    SetOnlineDeathPair(startup.owner, ownerSlot, peer, peerSlot, g_onlineMapRematch && g_onlineMapRematch->ending);
+    return true;
+}
+
+std::optional<netprobe::ArenaHud> OnlineCombatHud() {
+    const auto& wave = g->onlineWave;
+    if (!wave.ownsMatch || wave.disabled || wave.displayPhase != 1 || !g->match.inMatch ||
+        wave.generation != g->matchGeneration || g_onlineMapRematch) return std::nullopt;
+    return wave.combatHud;
+}
+
+// The personal profile is separate from the throwaway host simulation. Keep
+// unsaved work across native map changes and retry in order on disk failures.
+struct OnlineProfileWrite {
+    std::uint64_t firstEpoch;
+    std::string character;
+    int arena;
+    std::optional<rm::OnlineArenaEarnings> award;
+    bool complete;
+};
+std::deque<OnlineProfileWrite> g_onlineProfileWrites;
+double g_onlineProfileRetryAt = 0;
+
+void ServiceOnlineProfileWrites(double now) {
+    if (!g->run || g_onlineProfileWrites.empty() || now < g_onlineProfileRetryAt) return;
+    while (!g_onlineProfileWrites.empty()) {
+        const auto& write = g_onlineProfileWrites.front();
+        rm::Status status;
+        if (write.award) {
+            status = g->run->RecordOnlineEarnings(write.firstEpoch, write.character, write.arena, *write.award);
+        } else {
+            const auto receipt = g->run->BankOnlineEarnings(write.firstEpoch, write.complete);
+            status = receipt.status();
+            if (receipt.ok() && !receipt->already_banked)
+                g->toasts.Push("Banked " + std::to_string(receipt->credits_banked) + " Rogue credits.");
+        }
+        if (!status.ok()) {
+            RM_LOGW("online profile: %s", status.message.c_str());
+            if (status.code == rm::ErrorCode::PersistenceFailed || status.code == rm::ErrorCode::IoError) {
+                if (g_onlineProfileRetryAt == 0) g->toasts.Push("Could not save Rogue credits. Retrying.");
+                g_onlineProfileRetryAt = now + 5;
+                return;
+            }
+        }
+        g_onlineProfileWrites.pop_front();
+        g_onlineProfileRetryAt = 0;
+    }
+}
+
+void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::ArenaExchangeStatus& exchange) {
+    const int arena = g->onlineWave.arenaNumber;
+    if (!startup.bridge || !startup.firstEpoch || startup.settlementQueued || arena <= startup.checkpointArena ||
+        startup.generation != g->matchGeneration) return;
+    std::optional<rm::OnlineArenaEarnings> award;
+    if (startup.host && g_onlineStageCombat.playerDied && g_onlineStageCombat.wipe) {
+        // The local core verified this wipe even if the final Steam send failed.
+        const auto& wipe = *g_onlineStageCombat.wipe;
+        award = rm::OnlineArenaEarnings{static_cast<int>(startup.budget), static_cast<int>(wipe.kills), wipe.credits, {}, false};
+    } else if (startup.host && g_onlineStageCombat.cleared) {
+        const auto* session = startup.bridge->Session();
+        const auto* run = session ? session->controller() : nullptr;
+        if (run && !run->state().results.empty() && run->state().results.back().arena == arena) {
+            const auto& result = run->state().results.back();
+            award = rm::OnlineArenaEarnings{static_cast<int>(startup.budget), result.kills, result.credits_accrued,
+                                            result.rating, result.no_damage};
+        }
+    } else if (!startup.host) award = startup.bridge->GuestEarnings(exchange);
+    if (!award) return;
+    g_onlineProfileWrites.push_back({startup.firstEpoch, startup.bridge->LocalCharacter(), arena, award, false});
+    startup.checkpointArena = arena;
+    ServiceOnlineProfileWrites(Now());
+    // A clear always has a rating. Only the core's two-seat failure or its
+    // verified, owner-bound wire receipt can generate an unrated award.
+    if (!award->rating) {
+        startup.confirmedWipe = true;
+        if (autopilot::BeginOnlineMatchReturn(startup.host, true))
+            RM_LOGI("online return: verified team wipe, awaiting native defeat sequence");
+    }
+}
+
+void SettleOnlineProfile() {
+    if (!g_onlineStageStartup) return;
+    auto& startup = *g_onlineStageStartup;
+    CheckpointOnlineArena(startup, netprobe::GetArenaExchangeStatus());
+    if (startup.checkpointArena == 0 || startup.settlementQueued) return;
+    const bool complete = startup.checkpointArena == g->onlineWave.arenaNumber &&
+                          g_onlineStageResults && g_onlineStageResults->finished();
+    g_onlineProfileWrites.push_back({startup.firstEpoch, {}, 0, {}, complete});
+    startup.settlementQueued = true;
+    ServiceOnlineProfileWrites(Now());
+}
+
+void StopOnlineStage(const char* reason) {
+    auto& wave = g->onlineWave;
+    if (g_onlineStageStartup && !g_onlineStageStartup->host)
+        CheckpointOnlineArena(*g_onlineStageStartup, netprobe::GetArenaExchangeStatus());
+    g_onlineChests.Clear(true);
+    if (g_onlineMapRematch) {
+        autopilot::EndOnlineRematch();
+        ClearMercMatchEnd();
+        g_onlineMapRematch.reset();
+        host::CancelEarlyOnlineGate();
+        host::ResetRogueOnlineHostMatch();
+        g->onlineMenuMode = 0;
+    }
+    g_onlineStartupHoldDeadline = 0;
+    g_onlineCombatBindsHits.store(false, std::memory_order_relaxed);
+    if (g_onlineStageStartup) {
+        if (g_onlineStageCombat.started && !g_onlineStageCombat.cleared)
+            g_onlineStageCombat.Stop(*g_onlineStageStartup, reason);
+        else if (!g_onlineStageCombat.cleared)
+            g_onlineStageStartup->AnnounceAbort(reason);
+    }
+    SettleOnlineProfile();
+    // Keep the last valid readiness until the guest receives the wipe. Withdrawing
+    // it here could overtake the partial-credit receipt on the other machine.
+    if (wave.exchangeArmed && !(wave.isHost && g_onlineStageStartup && g_onlineStageStartup->confirmedWipe))
+        netprobe::PublishArenaReadiness(false);
+    if (g_onlineStageUiHost.SuppressNormalUi()) g_onlineStageUiHost.RequestClose();
+    wave.message = reason ? reason : "Online stage stopped.";
+    wave.displayPhase = 3;
+    wave.ownsMatch = false;
+    wave.disabled = true;
+    g->toasts.Push("Online Rogue stage stopped: " + wave.message);
+    RM_LOGW("online stage: stopped: %s", wave.message.c_str());
+}
+
+void OnlineStageHit(const EnemyHitResult& hit, double now) {
+    if (g_onlineStageStartup) g_onlineStageCombat.Hit(*g_onlineStageStartup, hit, now);
+}
+
+bool ServiceOnlineHeals(OnlineExperimentalStartup& startup, const netprobe::ArenaExchangeStatus& arena) {
+    if (!startup.bridge || !startup.bridge->MatchesArena(arena) || startup.generation != g->matchGeneration ||
+        (arena.snapshot.phase != netprobe::ArenaPhase::Active && arena.snapshot.phase != netprobe::ArenaPhase::Cleared))
+        return true;
+    if (!startup.heals.ObserveCombat(startup.epoch, arena.snapshot.earnedHealHp[startup.host ? 0 : 1])) return false;
+    if (!startup.heals.Pending()) return true;
+    const auto owner = engine::LocalPlayer();
+    if (!owner || owner != startup.owner || g->matchGeneration != startup.generation ||
+        !g->match.inMatch || !IsOnlineMercenaries() || !arena.localReady || !arena.peerReady ||
+        engine::HumanPlayerSlot(owner) < 0 || ReadOr<int>(owner + re5::off::kPlayerControl, -1) != 0 ||
+        (ReadOr<std::uint32_t>(owner + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark)) return true;
+    const auto hp = engine::ReadHp(owner);
+    if (!hp) return true;
+    const auto target = startup.heals.Target(hp->hp, hp->max);
+    if (!target) return true;
+    if (engine::LocalPlayer() != owner || !engine::WriteHp(owner, *target)) return true;
+    // An uncertain readback after a successful write must never heal twice.
+    startup.heals.Applied();
+    const auto after = engine::ReadHp(owner);
+    if (!after || after->hp != *target || after->max != hp->max) return false;
+    RM_LOGI("online: owner healed %d -> %d/%d", hp->hp, after->hp, after->max);
+    return true;
+}
+
+bool OnlineGuestActiveGridMatches(OnlineExperimentalStartup& startup) {
+    const auto player = engine::LocalPlayer();
+    const auto valid = [&] {
+        const auto arena = netprobe::GetArenaExchangeStatus();
+        return g && startup.bridge && !startup.host && g->match.inMatch && IsOnlineMercenaries() &&
+            g->matchGeneration == startup.generation && player && player == startup.owner && engine::LocalPlayer() == player &&
+            engine::HumanPlayerSlot(player) >= 0 && director::NativeSpawnsBlocked() && ReadMercTimer().recent &&
+            arena.armed && !arena.localIsHost && arena.localReady && arena.peerReady && arena.hasSnapshot &&
+            !arena.snapshotStale && arena.snapshot.epoch == startup.epoch &&
+            arena.snapshot.phase == netprobe::ArenaPhase::Active && arena.snapshot.target == startup.budget &&
+            arena.snapshot.stage == startup.stage && host::OnlineStageKey() == startup.stage &&
+            netprobe::GetHandshakeStatus().compatibility == netprobe::Compatibility::Compatible;
+    };
+    OnlineInventoryLocalView view;
+    return valid() && OnlineRemoteCachesDisjoint(player) && ReadOnlineInventoryLocal(player, view) &&
+           valid() && startup.bridge->MatchesGuestInventoryAtActivation(view.cells);
+}
+
+void ContinueOnlineArena(OnlineExperimentalStartup& startup, const netprobe::ArenaSnapshot& preparing, double now,
+                         std::function<online_startup::Prepare()> restoreOwner = {}) {
+    auto& wave = g->onlineWave;
+    g_onlineStageUiHost.RequestClose();
+    g_onlineStageIntermission.reset();
+    g_onlineStageResults.reset();
+    g_onlineStageRewardGrid.reset();
+    g_onlineStageRewardGuard.reset();
+    g_onlineStageCombat = {};
+    g_onlineStageResultsFailureLogged = false;
+    g_onlineStageNextTerminalSnapshot = 0;
+    g_onlineStartupHoldDeadline = GetTickCount64() + 100000;
+    startup.epoch = preparing.epoch;
+    startup.budget = preparing.target;
+    startup.sequence = preparing.sequence;
+    startup.nextHeartbeat = now + 1.0;
+    startup.routeChosenAt.reset();
+    online_startup::Callbacks callbacks;
+    SetOnlineStartingGridCallbacks(callbacks, startup.epoch, startup.generation, &OnlineExperimentalStartup::Guard, &startup, false);
+    if (!startup.bridge->Continue(preparing.epoch, preparing.target, now, std::move(callbacks.readOwnGrid),
+                                  preparing.stage, std::move(restoreOwner))) {
+        StopOnlineStage("The next arena could not bind to both players' inventories.");
+        return;
+    }
+    wave.armedAt = now;
+    wave.displayPhase = 0;
+    wave.displayRemaining = static_cast<int>(preparing.target);
+    wave.combatHud.reset();
+    wave.hudSequence = 0;
+    wave.pickupNoticeUntil = 0;
+    ++wave.arenaNumber;
+    wave.message = "Preparing Rogue arena " + std::to_string(wave.arenaNumber) + ".";
+    g->toasts.Push(wave.message);
+    RM_LOGI("online continuation: %s entered epoch=%llu budget=%u on %s",
+            startup.host ? "host" : "guest", static_cast<unsigned long long>(startup.epoch), startup.budget,
+            online_maps::Name(startup.stage));
+}
+
+void BeginOnlineMapRematch(OnlineExperimentalStartup& startup, int stage, double now) {
+    if (!online_maps::Supported(stage)) return;
+    const auto a = netprobe::GetArenaExchangeStatus();
+    const auto live = netprobe::LiveSessionHandle();
+    if (!startup.routeChosenAt) startup.routeChosenAt = now;
+    OnlineMapGear gear;
+    bool hostRole = false;
+    std::vector<rm::PlayerSpot> players;
+    if (!live || !a.armed || !a.localReady || !a.peerReady || a.snapshotStale || !a.hasSnapshot ||
+        a.snapshot.epoch != startup.epoch || a.snapshot.phase != netprobe::ArenaPhase::Cleared ||
+        engine::LocalPlayer() != startup.owner || !OnlineWaveConditions(now, hostRole, players, false) || hostRole != startup.host ||
+        !gear.Capture(startup.owner, (a.snapshot.fallenSeats & (1u << (startup.host ? 0 : 1))) != 0)) {
+        if (now - *startup.routeChosenAt > 15) StopOnlineStage("Could not capture both players for the selected map.");
+        return;
+    }
+    if (startup.epoch == UINT64_MAX || !autopilot::ArmOnlineRematch(startup.host, stage, live)) {
+        StopOnlineStage("The selected arena could not open in this Duo session."); return;
+    }
+    g_onlineMapRematch.emplace(OnlineRematch{{live, startup.generation, stage, now + 95},
+        std::move(gear), startup.epoch, a.localSlot, a.peerSlot, now});
+    g->onlineWave.message = std::string("Traveling to ") + online_maps::Name(stage) + ".";
+    RM_LOGI("online map: %s captured equipment and armed native replay %u -> %d", startup.host ? "host" : "guest", startup.stage, stage);
+}
+
+void TickOnlineMapRematch(double now) {
+    auto& transfer = *g_onlineMapRematch;
+    auto& startup = *g_onlineStageStartup;
+    auto& wave = g->onlineWave;
+    using online_maps::Transfer;
+    const int destination = transfer.replay.destination;
+    const auto state = transfer.replay.Observe(netprobe::LiveSessionHandle(), g->match.inMatch, g->matchGeneration,
+                                               host::OnlineStageKey(), now);
+    if (state == Transfer::WrongSession || state == Transfer::WrongStage || state == Transfer::TimedOut ||
+        autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::Failed ||
+        autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::Returning) {
+        StopOnlineStage(state == Transfer::TimedOut ? "Duo timed out loading the selected arena." :
+            state == Transfer::WrongStage ? "Duo loaded a different arena than the route vote." :
+            "Duo left the original party while loading the next arena."); return;
+    }
+    if (state == Transfer::OldMatch) {
+        if (transfer.ending) return;
+        if (!g_onlineStageIntermission || !g_onlineStageIntermission->Tick(now, {true, true})) {
+            StopOnlineStage("The destination could not be confirmed by both players."); return;
+        }
+        if (now >= transfer.nextReady) {
+            transfer.nextReady = now + 0.8;
+            netprobe::PublishArenaReadiness(true);
+            if (startup.host) g_onlineStageCombat.Publish(startup, netprobe::ArenaPhase::Cleared, 0);
+        }
+        if (!g_onlineStageIntermission->MapReady(destination, now)) {
+            if (now - transfer.startedAt > 18) StopOnlineStage("The other player did not confirm travel.");
+            return;
+        }
+        if (transfer.readyAt < 0) transfer.readyAt = now;
+        // Give the host's receipt time to arrive, then let its native time-up
+        // lead. The guest can close a locally owned countdown on the fallback.
+        if (now - transfer.readyAt < (startup.host ? 0.8 : 2.0)) return;
+        transfer.ending = true;
+        g_onlineStageUiHost.RequestClose();
+        music::NextArena(g->settings.musicRotation, now);
+        SetMercTimerFloor(-1.0f);
+        RequestMercMatchEnd();
+        RM_LOGI("online map: native Duo replay requested for %s", online_maps::Name(destination));
+        return;
+    }
+    if (state == Transfer::Loading) {
+        // A native time-up from the host can arrive before our receipt does.
+        // The guest's local equipment and destination were captured before it
+        // sent ReadyForMap. Only the host requires the acknowledged barrier.
+        if (startup.host && !transfer.ending) { StopOnlineStage("The host left the arena before both players were ready."); return; }
+        if (g_onlineStageUiHost.SuppressNormalUi()) g_onlineStageUiHost.RequestClose();
+        return;
+    }
+    if (!g->onlineHandshakeRunning || netprobe::GetHandshakeStatus().compatibility != netprobe::Compatibility::Compatible) return;
+    bool hostRole = false;
+    std::vector<rm::PlayerSpot> players;
+    if (!OnlineWaveConditions(now, hostRole, players)) return;
+    if (hostRole != startup.host) { StopOnlineStage("The Duo host changed during replay."); return; }
+    if (!transfer.freshExchange) {
+        if (!netprobe::ArmArenaExchange(hostRole)) return;
+        transfer.freshExchange = true;
+        transfer.nextReady = 0;
+        wave.exchangeArmed = wave.ownsMatch = true;
+        wave.generation = g->matchGeneration;
+        director::BlockNativeSpawns(true);
+        SetMercTimerFloor(60);
+        host::CancelEarlyOnlineGate();
+    }
+    if (now >= transfer.nextReady) {
+        transfer.nextReady = now + 0.7;
+        netprobe::PublishArenaReadiness(!hostRole || startup.ExistingOpponentsCleared());
+    }
+    const auto a = netprobe::GetArenaExchangeStatus();
+    if (!a.armed || !a.localReady || !a.peerReady) return;
+    if (a.localSlot != transfer.localSlot || a.peerSlot != transfer.peerSlot || a.localIsHost != startup.host) {
+        StopOnlineStage("The two party members changed during replay."); return;
+    }
+    netprobe::ArenaSnapshot next{};
+    if (hostRole) {
+        auto* session = startup.bridge->Session();
+        if (!session || !session->BeginNextArena(destination, now).ok()) {
+            StopOnlineStage("The Rogue run could not advance to the selected arena."); return;
+        }
+        const auto budget = static_cast<std::uint32_t>(session->remaining());
+        next = {transfer.epoch + 1, 1, budget, budget, netprobe::ArenaPhase::Preparing, static_cast<std::uint8_t>(destination)};
+        if (!netprobe::PublishArenaSnapshot(next)) { StopOnlineStage("Could not announce the new arena."); return; }
+    } else {
+        if (!a.hasSnapshot || a.snapshotStale) return;
+        next = a.snapshot;
+        if (next.epoch != transfer.epoch + 1 || next.stage != destination || next.phase != netprobe::ArenaPhase::Preparing) {
+            StopOnlineStage("The host's new arena did not match the party's vote."); return;
+        }
+    }
+    auto gear = std::make_shared<OnlineMapGear>(std::move(transfer.gear));
+    startup.owner = engine::LocalPlayer();
+    startup.generation = g->matchGeneration;
+    startup.stage = next.stage;
+    g_onlineStageUiLost = false;
+    autopilot::EndOnlineRematch();
+    g_onlineMapRematch.reset();
+    ContinueOnlineArena(startup, next, now, [&startup, gear] { return gear->Restore(startup); });
+}
+
+// Both owners first arm the normal Duo results/lobby flow. Keep the last result
+// and return notices live until the other owner echoes the same cleared epoch.
+bool ServiceOnlineStageReturn(double now) {
+    if (!g_onlineStageResults || !g_onlineStageStartup) return false;
+    auto& startup = *g_onlineStageStartup;
+    if (startup.generation != g->matchGeneration || !g->match.inMatch || g->onlineWave.displayPhase != 2) return false;
+    const auto arena = netprobe::GetArenaExchangeStatus();
+    const bool peerReturning = arena.peerReturnEpoch == startup.epoch && startup.epoch != 0;
+    if (!g_onlineStageReturn) {
+        if (!g_onlineStageResults->leaveRequested() && !(peerReturning && g_onlineStageUiHost.ViewModel().AtSessionEnd())) return false;
+        auto& transfer = g_onlineStageReturn.emplace();
+        transfer.startedAt = now;
+        SettleOnlineProfile();
+        if (!autopilot::BeginOnlineMatchReturn(startup.host))
+            RM_LOGW("online return: automatic Duo menu navigation unavailable on this game build");
+        g_onlineStageUiHost.RequestClose();
+        g->onlineWave.message = "Returning to Rogue Mercenaries.";
+        RM_LOGI("online return: %s armed%s", startup.host ? "host" : "guest", peerReturning ? " after partner request" : "");
+    }
+    auto& transfer = *g_onlineStageReturn;
+    if (peerReturning && !transfer.peerReadyAt) transfer.peerReadyAt = now;
+    if (now >= transfer.nextSend) {
+        transfer.nextSend = now + 0.35;
+        netprobe::PublishArenaReadiness(!g_onlineStageResults->failed(), startup.epoch);
+        if (startup.host) {
+            g_onlineStageCombat.Publish(startup, netprobe::ArenaPhase::Cleared, 0);
+            if (g_onlineStageIntermission) g_onlineStageIntermission->RepeatTerminal(now);
+        }
+    }
+    // A disconnected peer cannot echo. Each machine still exits its own
+    // native match, and only touches the countdown for this captured generation.
+    if (!transfer.ending && ((transfer.peerReadyAt && now - *transfer.peerReadyAt >= (startup.host ? 1.0 : 2.0)) ||
+                             now - transfer.startedAt >= 12.0 || !arena.armed)) {
+        transfer.ending = true;
+        SetMercTimerFloor(-1.0f);
+        RequestMercMatchEnd();
+        RM_LOGI("online return: native match end requested");
+    }
+    return true;
+}
+
+void DriveOnlineStage(double now) {
+    auto& wave = g->onlineWave;
+    ServiceOnlineProfileWrites(now);
+    if (g_onlineMapRematch) {
+        if (g_onlineStageStopRequested.exchange(false)) StopOnlineStage("Travel cancelled.");
+        else TickOnlineMapRematch(now);
+        return;
+    }
+    if (!g->match.inMatch || (wave.generation != -1 && wave.generation != g->matchGeneration)) {
+        if (g_onlineStageReturn) {
+            ClearMercMatchEnd();
+            g_onlineStageReturn.reset();
+            g->onlineMenuMode = 0;
+            host::ResetRogueOnlineHostMatch();
+        }
+        SettleOnlineProfile();
+        if (g_onlineChests.state.epoch) g_onlineChests.Clear(false);
+        g_onlineStartupHoldDeadline = 0;
+        g_onlineCombatBindsHits.store(false, std::memory_order_relaxed);
+        if (g_onlineStageUiHost.SuppressNormalUi()) g_onlineStageUiHost.RequestClose();
+        g_onlineStageIntermission.reset();
+        g_onlineStageResults.reset();
+        g_onlineStageRewardGrid.reset();
+        g_onlineStageRewardGuard.reset();
+        g_onlineStageCombat = {};
+        g_onlineStageStartup.reset();
+        g_onlineStageUiLost = false;
+        g_onlineStageStopRequested = false;
+        g_onlineStageNextTerminalSnapshot = 0;
+        g_onlineStageResultsFailureLogged = false;
+        if (wave.exchangeArmed) netprobe::ResetArenaExchange();
+        wave = ModState::OnlineArenaState{};
+        return;
+    }
+    if (g_onlineStageReturn) {
+        // Keep the actual final-run view/ready response available to a late peer.
+        if (g_onlineStageResults->leaveRequested()) g_onlineStageResults->Tick(now);
+        ServiceOnlineStageReturn(now);
+        return;
+    }
+    if (g_onlineStageStopRequested.exchange(false) && OnlineArenaOwnsMatch()) {
+        StopOnlineStage("Stopped by host.");
+        return;
+    }
+    if (wave.disabled) {
+        // Remain latched for this match, but retry a failed terminal packet so
+        // a single send failure does not leave the other peer waiting forever.
+        if (wave.isHost && wave.exchangeArmed && g_onlineStageStartup &&
+            g_onlineStageStartup->epoch && (!g_onlineStageStartup->abortAnnounced || g_onlineStageStartup->confirmedWipe) &&
+            g_onlineStageStartup->abortAttempts < 3 && now >= g_onlineStageNextTerminalSnapshot) {
+            g_onlineStageNextTerminalSnapshot = now + 1.0;
+            if (g_onlineStageCombat.started) {
+                ++g_onlineStageStartup->abortAttempts;
+                g_onlineStageStartup->abortAnnounced = g_onlineStageCombat.Publish(
+                    *g_onlineStageStartup, netprobe::ArenaPhase::Aborted, std::max(0, wave.displayRemaining));
+            } else g_onlineStageStartup->AnnounceAbort(wave.message.c_str());
+        }
+        return;
+    }
+    if (g_onlineStageResults && g_onlineStageResults->failed()) {
+        // Keep the failure screen and its return action alive. Readiness false
+        // tells the peer to leave its results flow without pretending that a
+        // reward or the stage completed successfully.
+        if (!g_onlineStageResultsFailureLogged) {
+            RM_LOGW("online results: %s", g_onlineStageResults->failure().c_str());
+            g_onlineStageResultsFailureLogged = true;
+        }
+        if (now >= wave.nextReady) {
+            wave.nextReady = now + 1.0;
+            netprobe::PublishArenaReadiness(false);
+        }
+        if (wave.isHost && g_onlineStageStartup && now >= g_onlineStageNextTerminalSnapshot) {
+            g_onlineStageNextTerminalSnapshot = now + 1.0;
+            g_onlineStageCombat.Publish(*g_onlineStageStartup, netprobe::ArenaPhase::Cleared, 0);
+        }
+        g_onlineStageResults->Tick(now);
+        ServiceOnlineStageReturn(now);
+        return;
+    }
+    const bool compatible = g->onlineHandshakeRunning &&
+        netprobe::GetHandshakeStatus().compatibility == netprobe::Compatibility::Compatible;
+    if (!compatible) {
+        if (g_onlineStageResults) {
+            g_onlineStageResults->Tick(now);
+            ServiceOnlineStageReturn(now);
+            return;
+        }
+        if (wave.ownsMatch) StopOnlineStage("Connection or mod compatibility was lost.");
+        else if (wave.exchangeArmed) wave = {};
+        return;
+    }
+    bool localHost = false;
+    std::vector<rm::PlayerSpot> spots;
+    const bool active = g_onlineStageCombat.started ||
+        (g_onlineStageStartup && !g_onlineStageStartup->host && wave.displayPhase == 1);
+    const bool preparing = !active && wave.displayPhase != 2;
+    const bool ready = OnlineWaveConditions(now, localHost, spots, preparing, preparing);
+    if (!wave.exchangeArmed) {
+        if (!ready || (localHost && !host::RogueOnlineHostMatch()) || !netprobe::ArmArenaExchange(localHost)) return;
+        wave.exchangeArmed = true;
+        wave.isHost = localHost;
+        wave.generation = g->matchGeneration;
+        wave.armedAt = now;
+        wave.ownsMatch = localHost;
+        if (localHost) {
+            director::BlockNativeSpawns(true);
+            SetMercTimerFloor(60.0f);
+            host::CancelEarlyOnlineGate();
+            wave.message = "Preparing online Rogue stage: clear any remaining enemies.";
+            g->toasts.Push(wave.message);
+        }
+    }
+    if (ready && localHost != wave.isHost) {
+        if (wave.ownsMatch) StopOnlineStage("Online host changed.");
+        else wave = {};
+        return;
+    }
+    auto exchange = netprobe::GetArenaExchangeStatus();
+    if (!exchange.armed) {
+        if (wave.ownsMatch) StopOnlineStage("Online exchange ended.");
+        else wave = {};
+        return;
+    }
+    if (!wave.isHost && !wave.ownsMatch && exchange.peerReady) {
+        wave.ownsMatch = true;
+        wave.message = "Preparing online Rogue stage: clear any remaining enemies.";
+        director::BlockNativeSpawns(true);
+        SetMercTimerFloor(60.0f);
+        wave.nextReady = 0;
+    }
+    // A guest may be in an ordinary Duo match with another installed mod.
+    // Listen for an explicitly armed host without changing gameplay or showing
+    // a startup timeout if that host never asks for a Rogue arena.
+    if (!wave.ownsMatch) return;
+    if (!wave.isHost && exchange.hasSnapshot && !exchange.snapshotStale &&
+        host::OnlineStageKey() != exchange.snapshot.stage) {
+        StopOnlineStage("The host and guest loaded different stages.");
+        return;
+    }
+    if (now >= wave.nextReady) {
+        wave.nextReady = now + 1.0;
+        netprobe::PublishArenaReadiness(ready && OnlineArenaOwnsMatch());
+        // The Active snapshot can overtake the final preparation ACK. Keep
+        // retransmitting it until the guest can advance its snapshot stream.
+        if (wave.displayPhase == 1 || wave.displayPhase == 2) {
+            const auto inventory = netprobe::GetInventoryExchangeStatus();
+            if (inventory.armed && inventory.snapshotAcknowledged < 2) {
+                if (!wave.isHost && inventory.snapshotPending) netprobe::SendInventorySnapshot();
+            } else if (inventory.armed && wave.isHost) netprobe::SendInventorySnapshotAcknowledgement();
+        }
+    }
+    exchange = netprobe::GetArenaExchangeStatus();
+    if (!g_onlineStageStartup) g_onlineStageStartup = std::make_unique<OnlineExperimentalStartup>();
+    auto& startup = *g_onlineStageStartup;
+    if (!startup.bridge && !startup.epoch) {
+        if (now - wave.armedAt > 120.0) { StopOnlineStage("Preparation timed out; enemy list or both players were not ready."); return; }
+        if (!ready || !exchange.localReady || !exchange.peerReady) return;
+        if (!wave.isHost && (!exchange.hasSnapshot || exchange.snapshotStale ||
+                            exchange.snapshot.phase != netprobe::ArenaPhase::Preparing)) return;
+        LARGE_INTEGER counter{};
+        QueryPerformanceCounter(&counter);
+        auto epoch = static_cast<std::uint64_t>(counter.QuadPart) ^ (static_cast<std::uint64_t>(GetCurrentProcessId()) << 32);
+        if (!epoch) epoch = 1;
+        if (startup.Begin(now, epoch)) {
+            // A deadline in the input hook also releases controls if game ticks stop.
+            g_onlineStartupHoldDeadline = GetTickCount64() + 100000;
+            wave.message = "Preparing both players' inventories. Please wait.";
+            RM_LOGI("online stage: preparing epoch=%llu", static_cast<unsigned long long>(startup.epoch));
+        } else if (startup.epoch) {
+            StopOnlineStage(startup.message.c_str());
+            return;
+        } else if (startup.message == "Local character, outfit or capabilities are unsupported.") {
+            StopOnlineStage(startup.message.c_str());
+            return;
+        } else if (!startup.message.empty()) wave.message = startup.message;
+    }
+    if (!startup.bridge) return;
+    if (g_onlineStageUiLost.exchange(false)) { StopOnlineStage("The online results screen was closed unexpectedly."); return; }
+    if (!wave.isHost && wave.displayPhase == 2 && g_onlineStageIntermission) {
+        if (const auto next = netprobe::AdoptNextArena(startup.epoch)) {
+            ContinueOnlineArena(startup, *next, now);
+            return;
+        }
+    }
+    if (!g_onlineStageCombat.started && wave.displayPhase != 1 && wave.displayPhase != 2) {
+        const auto deadline = g_onlineStartupHoldDeadline.load(std::memory_order_relaxed);
+        if (!deadline || GetTickCount64() >= deadline) { StopOnlineStage("Inventory preparation timed out."); return; }
+        if (!wave.isHost && exchange.hasSnapshot && !exchange.snapshotStale &&
+            exchange.snapshot.phase == netprobe::ArenaPhase::Active) {
+            if (startup.bridge->phase() != online_startup::Phase::GuestWaiting) {
+                StopOnlineStage("The host started before the guest inventory was ready."); return;
+            }
+            if (!OnlineGuestActiveGridMatches(startup)) {
+                StopOnlineStage("The guest inventory changed before the arena started."); return;
+            }
+            g_onlineStartupHoldDeadline = 0;
+            wave.displayPhase = 1;
+            wave.message = "Online Rogue arena in progress.";
+        } else {
+            startup.Tick(now);
+            if (startup.bridge->phase() == online_startup::Phase::Aborted) { StopOnlineStage(startup.message.c_str()); return; }
+            if (wave.isHost && startup.bridge->phase() == online_startup::Phase::HostPrepared) {
+                if (!startup.bridge->VerifyPreparedInventory() || !g_onlineStageCombat.Begin(startup, now)) {
+                    StopOnlineStage("The prepared inventory or arena could not be verified."); return;
+                }
+                g_onlineStartupHoldDeadline = 0;
+                g->toasts.Push("Online Rogue arena started.");
+            }
+        }
+    }
+    if (wave.isHost && g_onlineStageCombat.started && !g_onlineStageCombat.cleared) {
+        g_onlineStageCombat.Tick(startup, now);
+        if (g_onlineStageCombat.aborted) { StopOnlineStage(g_onlineStageCombat.error.c_str()); return; }
+    }
+    exchange = netprobe::GetArenaExchangeStatus();
+    if (!wave.isHost && wave.displayPhase == 1) {
+        // The host publishes Aborted and withdraws readiness in the same tick.
+        // Preserve the fresh terminal frame before interpreting readiness=false
+        // as a lost connection; stale or wrong-epoch frames remain invalid.
+        if (netprobe::FreshGuestHostAbort(exchange, startup.epoch)) {
+            wave.displayRemaining = static_cast<int>(exchange.snapshot.remaining);
+            const std::string reason = exchange.snapshot.playerDied ? "Both players fell. The Rogue run is over." :
+                "The host ended the Rogue arena (" + std::to_string(wave.displayRemaining) + " enemies remaining).";
+            StopOnlineStage(reason.c_str());
+            return;
+        }
+        if (!exchange.hasSnapshot || exchange.snapshotStale || exchange.snapshot.epoch != startup.epoch || !exchange.peerReady) {
+            StopOnlineStage("Online arena connection was lost."); return;
+        }
+        wave.displayRemaining = static_cast<int>(exchange.snapshot.remaining);
+        if (exchange.snapshot.phase == netprobe::ArenaPhase::Cleared) {
+            wave.displayPhase = 2;
+            wave.message = "Online Rogue arena cleared.";
+        } else if (exchange.snapshot.phase != netprobe::ArenaPhase::Active) {
+            StopOnlineStage("The host stopped the online arena."); return;
+        }
+    }
+    const auto currentHud = netprobe::ActiveHud(exchange, startup.epoch, startup.stage);
+    if (wave.combatHud && currentHud && currentHud->keys > wave.combatHud->keys &&
+        currentHud->seats[wave.isHost ? 0 : 1].keysNeeded)
+        OnlinePickupNotice("Key found   " + Plural(currentHud->keys, "key"), now);
+    wave.combatHud = currentHud;
+    if (!currentHud) wave.hudSequence = 0;
+    else if (wave.hudSequence != exchange.snapshot.sequence) {
+        wave.hudSequence = exchange.snapshot.sequence;
+        wave.hudReceivedAt = now;
+    }
+    wave.fallenSeats = wave.combatHud ? exchange.snapshot.fallenSeats : 0;
+    if ((wave.displayPhase == 1 || wave.displayPhase == 2) &&
+        !g_onlineChests.Tick(startup, wave.displayPhase == 1, now)) {
+        StopOnlineStage("A chest inventory receipt could not be verified.");
+        return;
+    }
+    if (!ServiceOnlineHeals(startup, exchange)) {
+        StopOnlineStage("Healing could not be verified on its owner.");
+        return;
+    }
+    if (wave.isHost && g_onlineStageCombat.cleared && now >= g_onlineStageNextTerminalSnapshot) {
+        g_onlineStageNextTerminalSnapshot = now + 1.0;
+        if (!g_onlineStageCombat.Publish(startup, netprobe::ArenaPhase::Cleared, 0)) {
+            StopOnlineStage("The arena result could not be sent."); return;
+        }
+    }
+    if (wave.displayPhase == 2) {
+        exchange = netprobe::GetArenaExchangeStatus();
+        if (!exchange.armed || !exchange.localReady || !exchange.peerReady || !exchange.hasSnapshot ||
+            exchange.snapshotStale || exchange.snapshot.epoch != startup.epoch ||
+            exchange.snapshot.phase != netprobe::ArenaPhase::Cleared) {
+            if (g_onlineStageResults) {
+                g_onlineStageResults->Tick(now);
+                ServiceOnlineStageReturn(now);
+                return;
+            }
+            StopOnlineStage("The other player disconnected during the arena results."); return;
+        }
+        // Both votes prove both owners settled their final chest before travel.
+        if (g_onlineChests.AwaitingDelivery()) return;
+        // Only the first host clear heartbeat can precede FinishArena. Guests
+        // wait for its verified result before acknowledging a reward or travel.
+        if (!wave.isHost && startup.checkpointArena != wave.arenaNumber) {
+            if (!exchange.snapshot.result) return;
+            if (!ServiceOnlineHeals(startup, exchange)) {
+                StopOnlineStage("The final healing receipt could not be verified.");
+                return;
+            }
+            CheckpointOnlineArena(startup, exchange);
+            if (startup.checkpointArena != wave.arenaNumber) {
+                StopOnlineStage("The arena result did not match this party.");
+                return;
+            }
+        }
+        if (!g_onlineStageResults) {
+            g_onlineStageRewardGuard = std::make_unique<OnlineRewardGridGuardContext>(
+                OnlineRewardGridGuardContext{startup.epoch, startup.generation, exchange.localSlot, exchange.peerSlot, wave.isHost});
+            g_onlineStageRewardGrid = std::make_unique<online_stage::RewardGridDelivery>(
+                startup.epoch, wave.isHost, MakeOnlineRewardGridCallbacks(g_onlineStageRewardGuard.get()));
+            g_onlineStageResults = std::make_unique<online_stage::ResultsRuntime>(g_onlineStageUiHost, g_onlineStageRewardGrid->Bind());
+            const auto* character = g->content->FindCharacter(startup.bridge->LocalCharacter());
+            const std::string role = wave.isHost ? "P1" : "P2";
+            const std::string objective = online_maps::Name(exchange.snapshot.stage);
+            g_onlineStageUiHost.ViewModel().SetArenaContext(g->content, character ? role + "  " + character->name : role,
+                                                          wave.arenaNumber, objective);
+            bool begun = false;
+            if (wave.isHost) {
+                auto* session = startup.bridge->Session();
+                auto* coordinator = startup.bridge->Coordinator();
+                begun = session && coordinator && g_onlineStageResults->BeginHost(
+                    startup.epoch, exchange.localSlot, exchange.peerSlot, *session, *coordinator, g_onlineStageCombat.clearedAt);
+            } else begun = g_onlineStageResults->BeginGuest(startup.epoch, exchange.localSlot, exchange.peerSlot);
+            if (!begun) { StopOnlineStage("The arena results could not be opened."); return; }
+            if (wave.isHost && g_onlineStageCombat.Publish(startup, netprobe::ArenaPhase::Cleared, 0))
+                exchange = netprobe::GetArenaExchangeStatus();
+        }
+        CheckpointOnlineArena(startup, exchange);
+        if (exchange.snapshot.result && g_onlineStageUiHost.ViewModel().ShowClear(startup.epoch, *exchange.snapshot.result))
+            g_onlineStageUiHost.RequestRefresh();
+        // Only the guest's grid uses the network inventory stream. Its reward owns revisions
+        // 2/3 until delivered. The host's local shop can be serviced in parallel.
+        if (!g_onlineStageResults->ShopReady(1) && !g_onlineStageResults->finished() && !g_onlineStageRewardGrid->Tick(now)) {
+            g_onlineStageResults->Stop("REWARD INVENTORY COULD NOT BE VERIFIED");
+            netprobe::PublishArenaReadiness(false);
+            return;
+        }
+        g_onlineStageResults->Tick(now);
+        if (g_onlineStageResults->finished() || g_onlineStageResults->leaveRequested()) SettleOnlineProfile();
+        if (ServiceOnlineStageReturn(now)) return;
+        const std::array<bool, 2> shopReady{g_onlineStageResults->ShopReady(0), g_onlineStageResults->ShopReady(1)};
+        if (shopReady[0] || shopReady[1]) {
+            if (!g_onlineStageIntermission) {
+                auto* session = wave.isHost ? startup.bridge->Session() : nullptr;
+                if (wave.isHost && !session) { StopOnlineStage("The Rogue run is unavailable."); return; }
+                g_onlineStageIntermission = std::make_unique<OnlineStageIntermission>(
+                    startup.epoch, startup.generation, exchange.localSlot, exchange.peerSlot, session, startup.stage,
+                    startup.heals);
+                RM_LOGI("online intermission: first shop owner ready (host=%d guest=%d)", shopReady[0], shopReady[1]);
+            }
+            if (!g_onlineStageIntermission->Tick(now, shopReady)) {
+                g_onlineStageResults->Stop("THE ONLINE SHOP OR ROUTE VOTE COULD NOT CONTINUE");
+                netprobe::PublishArenaReadiness(false);
+                return;
+            }
+            auto* session = wave.isHost ? startup.bridge->Session() : nullptr;
+            if (!wave.isHost) {
+                const auto view = netprobe::LatestIntermissionView();
+                if (!g_onlineChests.AwaitingDelivery() && view && view->epoch == startup.epoch && view->phase == online_intermission::Phase::Chosen &&
+                    (view->destination != startup.stage || exchange.snapshot.fallenSeats))
+                    BeginOnlineMapRematch(startup, view->destination, now);
+            }
+            if (session && session->ResolvedRouteVote() && !g_onlineChests.AwaitingDelivery()) {
+                const int stage = session->controller()->PlannedMapKey();
+                // Keep the loaded arena, actors, HP, equipment and native Steam session.
+                // The core advances its route, RNG, quota and director normally.
+                bool hostRole = false;
+                std::vector<rm::PlayerSpot> players;
+                if (stage != startup.stage || exchange.snapshot.fallenSeats) { BeginOnlineMapRematch(startup, stage, now); return; }
+                if (startup.epoch == UINT64_MAX) {
+                    StopOnlineStage("The next arena could not be identified.");
+                    return;
+                }
+                if (!startup.routeChosenAt) startup.routeChosenAt = now;
+                auto actors = g_onlineStageCombat.context;
+                if (!OnlineWaveConditions(now, hostRole, players) || !hostRole ||
+                    !g_onlineStageCombat.Actors(exchange, actors) ||
+                    actors.actors[0].object != g_onlineStageCombat.context.actors[0].object ||
+                    actors.actors[1].object != g_onlineStageCombat.context.actors[1].object ||
+                    engine::LocalPlayer() != startup.owner || !startup.ExistingOpponentsCleared()) {
+                    if (now - *startup.routeChosenAt > 20.0)
+                        StopOnlineStage("The previous arena or its living players did not settle after the vote.");
+                    return;
+                }
+                const auto advanced = session->BeginNextArena(stage, now);
+                if (!advanced.ok()) {
+                    StopOnlineStage(advanced.message.c_str());
+                    return;
+                }
+                const auto budget = static_cast<std::uint32_t>(session->remaining());
+                const netprobe::ArenaSnapshot next{startup.epoch + 1, 1, budget, budget, netprobe::ArenaPhase::Preparing, startup.stage};
+                if (!netprobe::PublishNextArena(next)) {
+                    StopOnlineStage("The next arena could not be announced to the other player.");
+                    return;
+                }
+                ContinueOnlineArena(startup, next, now);
+            }
+        }
+    }
+}

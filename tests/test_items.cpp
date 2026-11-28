@@ -101,7 +101,12 @@ TEST_CASE("rewards and the shop hand out inventory items instead of perks", "[it
     REQUIRE(grants.size() == 1);
     CHECK(grants[0].count == content->loadouts().FindEquipment(shop[item_index].item_id)->bundle);
     CHECK(grants[0].source == "shop");
-    CHECK(h.rc.Purchase(item_index).code == ErrorCode::AlreadyBought);
+    REQUIRE(h.rc.AdjustSupplies(price, "test").ok());
+    REQUIRE(h.rc.Purchase(item_index).ok());
+    CHECK(h.rc.state().supplies.balance() == balance - price);
+    grants = h.rc.ConsumeItemGrants();
+    REQUIRE(grants.size() == 1);
+    CHECK(grants[0].count == content->loadouts().FindEquipment(shop[item_index].item_id)->bundle);
 }
 
 namespace {

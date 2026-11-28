@@ -19,6 +19,11 @@ struct OutgoingHit {
     int targetMaxHp = 0;
 };
 
+struct OnlineEnemyHitBinding {
+    std::uint64_t epoch = 0;
+    std::uint64_t ticket = 0;
+};
+
 struct EnemyHitResult {
     std::uintptr_t enemy = 0;
     std::uintptr_t attacker = 0;
@@ -30,6 +35,7 @@ struct EnemyHitResult {
     int rawDamage = 0;     // damage before our multiplier (0 if SubHp not reached)
     int appliedDamage = 0; // damage passed to the game
     bool killed = false;
+    OnlineEnemyHitBinding onlineBinding{};
 };
 
 struct IncomingHit {
@@ -61,6 +67,8 @@ public:
     virtual ~HookSink() = default;
     // Game thread. Return the multiplier for a pending enemy HP subtraction.
     virtual float OutgoingMultiplier(const OutgoingHit& hit) = 0;
+    // Capture the live spawn before the native hit can run, including on worker threads.
+    virtual OnlineEnemyHitBinding BindOnlineEnemyHit(std::uintptr_t) { return {}; }
     virtual void EnemyHitDone(const EnemyHitResult& result) = 0;
     virtual IncomingDecision Incoming(const IncomingHit& hit) = 0;
     virtual void PlayerHitDone(const PlayerHitResult& result) = 0;
@@ -120,6 +128,8 @@ unsigned long XInputPolls(int user);
 /// M10 local co-op: while on, a human player's death (the death camera that ends the match) is held
 /// back as long as another human player has health left.
 void SetCoopDeathHold(bool on);
+// The exact owner and peer bound to a managed online arena. Zero clears it.
+void SetOnlineDeathPair(std::uintptr_t owner, int ownerSlot, std::uintptr_t peer, int peerSlot, bool replayEnding);
 /// Developer: let the execution event through even while a co-op player stands (M10 fall tests).
 void SetDeathEventPass(bool pass);
 /// M10: the human players standing (hp above 0) as the game tick last saw them; a co-op player who
@@ -167,7 +177,7 @@ void SkipMercIntro(bool skip);  // the match's intro (its camera shots, controls
 bool MercStartRunning();        // the Mercenaries start (main state 6) ran in the last 300 ms
 bool MercIntroShotsPlaying();   // ... at one of its intro's shots (the run's skip did not end it)
 int TakeTimeBonusPickups();               // time-bonus pickups collected since the last call
-bool TakeTimeBonusPosition(float pos[3]);  // where an opened statue stood, oldest first (false: none left)
+bool TakeTimeBonusPosition(float pos[3], std::uintptr_t* openedUnit = nullptr);
 void SimulateTimeBonusPickup();           // developer: count one pickup
 MercTimerView ReadMercTimer();
 /// Developer: the in-match cockpit HUD objects the timer draw has seen (0 and 1 in a split screen).

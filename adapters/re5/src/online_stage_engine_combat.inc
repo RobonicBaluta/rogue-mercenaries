@@ -1,0 +1,410 @@
+// Include after the startup engine binding. The caller owns native spawn/timer
+// gating and must retain startup (and its bridge) for this object's lifetime.
+// Only the host runs this director; no damage hook is modified here.
+std::atomic<bool> g_onlineCombatBindsHits{false};
+
+struct OnlineStageCombat {
+    struct Watch {
+        online_stage_combat::EnemyWatch recovery;
+        online_combat::DamageCoverage accountedHealth;
+        online_stage_combat::Presence previous = online_stage_combat::Presence::Alive;
+        int lastHp = -1;
+    };
+
+    bool started = false;
+    bool aborted = false;
+    bool playerDied = false;
+    online_survivors::Falls falls;
+    std::uint8_t clearRecovery = 0;
+    bool cleared = false;
+    double clearedAt = 0.0;
+    std::optional<netprobe::ArenaWipe> wipe;
+    std::unique_ptr<online_stage_combat::Tracker> tracker;
+    online_combat::Context context{};
+    online_stage_combat::CountdownWatch countdown;
+    std::unordered_map<std::uint64_t, Watch> watches;
+    std::array<online_combat::PersonalCombatStats, 2> personal;
+    bool waitingForEnemies = false;
+    double nextScan = 0.0, nextSpawn = 0.0, nextSnapshot = 0.0, lastActivity = 0.0;
+    std::string error;
+
+    bool Actors(const netprobe::ArenaExchangeStatus& exchange, online_combat::Context& out) const {
+        if (!exchange.armed || !exchange.localIsHost || exchange.localSlot >= 16 || exchange.peerSlot >= 16 ||
+            exchange.localSlot == exchange.peerSlot) return false;
+        const auto players = engine::ReadPlayers();
+        int local = 0, peer = 0;
+        for (const auto& p : players.players) {
+            if (!p.object) continue;
+            if (p.control == 0) { ++local; out.actors[0] = {p.object, exchange.localSlot, 0}; }
+            else if (p.control == 2) { ++peer; out.actors[1] = {p.object, exchange.peerSlot, 2}; }
+        }
+        if (local != 1 || peer != 1 || engine::LocalPlayer() != out.actors[0].object) return false;
+        out.hostSlot = out.localSlot = exchange.localSlot;
+        out.guestSlot = exchange.peerSlot;
+        out.sessionVerified = out.actorMappingVerified = true;
+        return online_combat::Valid(out);
+    }
+
+    const char* LiveProblem(const OnlineExperimentalStartup& startup, double now, std::vector<rm::PlayerSpot>& spots) const {
+        if (!g || !startup.bridge || !std::isfinite(now) || g->matchGeneration != context.generation ||
+            !g->match.inMatch || !director::NativeSpawnsBlocked()) return "The native arena ended.";
+        bool host = false;
+        if (!OnlineWaveConditions(now, host, spots, false, false) || !host || rmre5::host::OnlineStageKey() != startup.stage)
+            return "The native arena, players or host became unavailable.";
+        const auto ex = netprobe::GetArenaExchangeStatus();
+        if (!ex.localReady || !ex.peerReady || !ex.hasSnapshot || ex.snapshotStale ||
+            ex.snapshot.epoch != context.epoch || ex.snapshot.target != startup.budget ||
+            ex.snapshot.phase != netprobe::ArenaPhase::Active) return "The online arena exchange is no longer ready.";
+        online_combat::Context current{};
+        current.epoch = context.epoch;
+        current.generation = context.generation;
+        if (!Actors(ex, current) || current.hostSlot != context.hostSlot || current.guestSlot != context.guestSlot ||
+            current.actors[0].object != context.actors[0].object || current.actors[1].object != context.actors[1].object)
+            return "The native player binding changed.";
+        return nullptr;
+    }
+
+    void ObserveFalls(online_run::HostSession& session, double now) {
+        for (int seat = 0; seat < 2; ++seat) {
+            const auto unit = context.actors[seat].object;
+            const auto hp = engine::ReadHp(unit);
+            if (!hp || hp->max <= 0) continue;
+            session.ObserveHealth(seat, std::max(0, hp->hp), hp->max, now);
+            const bool dead = (ReadOr<std::uint32_t>(unit + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) ||
+                (hp->hp <= 0 && engine::CurrentActionName(unit).rfind("cPlAction_pl_act_die", 0) == 0);
+            if (falls.Observe(seat, std::max(0, hp->hp), dead, now)) {
+                session.PlayerFell(seat, now);
+                RM_LOGI("online combat: confirmed player %d fell, arena=%llu", seat + 1, static_cast<unsigned long long>(context.epoch));
+            }
+        }
+    }
+
+    bool Publish(OnlineExperimentalStartup& startup, netprobe::ArenaPhase phase, int remaining) {
+        if (!startup.epoch || startup.sequence == UINT32_MAX || remaining < 0 ||
+            static_cast<std::uint32_t>(remaining) > startup.budget) return false;
+        netprobe::ArenaSnapshot snapshot{startup.epoch, ++startup.sequence, startup.budget,
+                                        static_cast<std::uint32_t>(remaining), phase, startup.stage, playerDied};
+        if (phase == netprobe::ArenaPhase::Aborted) snapshot.wipe = wipe;
+        if ((phase == netprobe::ArenaPhase::Active || phase == netprobe::ArenaPhase::Cleared) && startup.bridge) {
+            if (const auto* session = startup.bridge->Session()) snapshot.earnedHealHp = session->EarnedHealHp();
+        }
+        snapshot.fallenSeats = static_cast<std::uint8_t>(falls.mask | (phase == netprobe::ArenaPhase::Cleared ? clearRecovery : 0));
+        if (phase == netprobe::ArenaPhase::Active && startup.bridge) {
+            const double now = Now();
+            if (auto* session = startup.bridge->Session()) snapshot.hud = session->CombatHud(now);
+            if (snapshot.hud)
+                for (std::size_t i = 0; i < personal.size(); ++i) snapshot.hud->seats[i].offense = personal[i].Snapshot(now);
+        }
+        if (phase == netprobe::ArenaPhase::Cleared && startup.bridge) {
+            const auto* session = startup.bridge->Session();
+            const auto* run = session ? session->controller() : nullptr;
+            if (run && !run->state().results.empty() && run->state().results.back().arena == run->state().arena_index) {
+                const auto& r = run->state().results.back();
+                snapshot.result = netprobe::ArenaClear{r.rating, static_cast<std::uint32_t>(r.time_seconds),
+                    static_cast<std::uint32_t>(r.kills), static_cast<std::uint32_t>(std::ceil(r.damage_taken)),
+                    r.supplies_awarded, r.credits_accrued};
+            }
+        }
+        return netprobe::PublishArenaSnapshot(snapshot);
+    }
+
+    void Stop(OnlineExperimentalStartup& startup, const char* reason) {
+        if (aborted || cleared) return;
+        aborted = true;
+        g_onlineCombatBindsHits.store(false, std::memory_order_relaxed);
+        error = reason ? reason : "Online arena stopped.";
+        const auto* session = startup.bridge ? startup.bridge->Session() : nullptr;
+        const auto* run = session ? session->controller() : nullptr;
+        if (playerDied && falls.mask == 3 && run && run->phase() == rm::Phase::RunFailed && !run->state().arenas.empty()) {
+            const auto& a = run->state().arenas.back();
+            wipe = netprobe::ArenaWipe{static_cast<std::uint32_t>(a.player_kills), a.credits_accrued};
+        }
+        const int remaining = session ? session->remaining() :
+            (g->onlineWave.displayRemaining >= 0 ? g->onlineWave.displayRemaining : static_cast<int>(startup.budget));
+        if (startup.bridge) startup.bridge->Stop(error.c_str());
+        ++startup.abortAttempts;
+        startup.abortAnnounced = Publish(startup, netprobe::ArenaPhase::Aborted, remaining);
+        if (!startup.abortAnnounced)
+            RM_LOGW("online combat: could not publish abort");
+        g->onlineWave.displayPhase = 3;
+        g->onlineWave.displayRemaining = remaining;
+        g->onlineWave.message = error;
+        if (tracker && tracker->size()) g->onlineWave.message += " Arena enemies may remain.";
+        g->toasts.Push("Online arena stopped: " + g->onlineWave.message);
+        RM_LOGW("online combat: stopped: %s", error.c_str());
+    }
+
+    bool Begin(OnlineExperimentalStartup& startup, double now) {
+        if (started || aborted || !startup.host || !startup.bridge ||
+            startup.bridge->phase() != online_startup::Phase::HostPrepared || !startup.epoch ||
+            startup.generation != g->matchGeneration || !director::NativeSpawnsBlocked()) return false;
+        const auto exchange = netprobe::GetArenaExchangeStatus();
+        bool host = false;
+        std::vector<rm::PlayerSpot> spots;
+        context.epoch = startup.epoch;
+        context.generation = startup.generation;
+        if (!OnlineWaveConditions(now, host, spots) || !host || !exchange.localReady || !exchange.peerReady ||
+            !exchange.hasSnapshot || exchange.snapshotStale || exchange.snapshot.epoch != startup.epoch ||
+            exchange.snapshot.phase != netprobe::ArenaPhase::Preparing || !Actors(exchange, context)) return false;
+        tracker = std::make_unique<online_stage_combat::Tracker>(context, true);
+        if (!tracker->valid() || !Publish(startup, netprobe::ArenaPhase::Active, static_cast<int>(startup.budget))) {
+            Stop(startup, "Combat could not be activated."); return false;
+        }
+        startup.bridge->Tick(now);
+        auto* session = startup.bridge->Session();
+        if (!session || !session->active() || session->remaining() != static_cast<int>(startup.budget)) {
+            Stop(startup, "The online run could not start."); return false;
+        }
+        for (int seat = 0; seat < 2; ++seat) {
+            const auto hp = engine::ReadHp(context.actors[seat].object);
+            if (!hp || hp->max <= 0 || hp->hp < 0 || hp->hp > hp->max) {
+                Stop(startup, "Could not verify the players' starting health."); return false;
+            }
+            session->ObserveHealth(seat, hp->hp, hp->max, now);
+        }
+        started = true;
+        g_onlineCombatBindsHits.store(true, std::memory_order_relaxed);
+        nextSpawn = now + kDirectorGraceSeconds;
+        nextSnapshot = now; // publish the newly activated run, including its HUD
+        lastActivity = now;
+        g->onlineWave.displayPhase = 1;
+        g->onlineWave.displayRemaining = session->remaining();
+        g->onlineWave.message = "Online Rogue arena in progress.";
+        RM_LOGI("online combat: started epoch=%llu enemies=%d", static_cast<unsigned long long>(context.epoch), session->remaining());
+        return true;
+    }
+
+    online_stage_combat::Presence ObserveEnemy(const online_combat::Enemy& enemy,
+                                               const std::optional<std::vector<std::uintptr_t>>& units, Watch& watch) const {
+        using online_stage_combat::Presence;
+        const auto registered = director::RegisteredDynamicEnemy(enemy.networkId);
+        if (!registered) return Presence::Unknown;
+        if (*registered != enemy.object) {
+            return units && std::find(units->begin(), units->end(), enemy.object) == units->end()
+                ? Presence::Missing : Presence::Unknown;
+        }
+        const auto hp = engine::ReadHp(enemy.object);
+        if (!hp || (ReadOr<std::uint32_t>(enemy.object + 0xD80, 0) & 0xFFFFu) != enemy.networkId ||
+            director::RegisteredDynamicEnemy(enemy.networkId) != registered) return Presence::Unknown;
+        watch.lastHp = hp->hp;
+        return hp->hp > 0 ? Presence::Alive : Presence::Dead;
+    }
+
+    void Scan(OnlineExperimentalStartup& startup, online_run::HostSession& session, double now) {
+        using online_stage_combat::Presence;
+        using online_stage_combat::Recovery;
+        const auto units = ReadOnlineArenaUnits();
+        std::vector<std::pair<online_combat::Enemy, Recovery>> resolved;
+        waitingForEnemies = false;
+        for (const auto& [unit, enemy] : tracker->live()) {
+            auto& watch = watches[enemy.ticket];
+            const auto observed = ObserveEnemy(enemy, units, watch);
+            if (observed != watch.previous && observed != Presence::Alive) {
+                RM_LOGI("online combat: checking ticket=%llu unit=%08X id=%u state=%d last_hp=%d list_read=%d",
+                        static_cast<unsigned long long>(enemy.ticket), static_cast<unsigned>(unit),
+                        static_cast<unsigned>(enemy.networkId), static_cast<int>(observed), watch.lastHp, units.has_value());
+            }
+            watch.previous = observed;
+            const auto recovery = watch.recovery.Observe(observed, now);
+            if (recovery == Recovery::Continue) continue;
+            if (recovery == Recovery::Wait) waitingForEnemies = true;
+            else resolved.emplace_back(enemy, recovery);
+        }
+        for (const auto& [enemy, recovery] : resolved) {
+            if (recovery == Recovery::CountDeath) {
+                rm::KillEvent event;
+                event.now = now;
+                event.enemy_class = "uEm10";
+                CountDeath(startup, session, enemy, std::move(event), "native health", 0, false);
+                if (aborted || cleared) return;
+            } else if (recovery == Recovery::Replace && session.RetireMissing(enemy.ticket) && tracker->RetireMissing(enemy)) {
+                watches.erase(enemy.ticket);
+                lastActivity = now;
+                RM_LOGI("online combat: replacing removed enemy ticket=%llu id=%u remaining=%d",
+                        static_cast<unsigned long long>(enemy.ticket), static_cast<unsigned>(enemy.networkId), session.remaining());
+            } else {
+                RM_LOGW("online combat: could not reconcile ticket=%llu unit=%08X id=%u state=%d",
+                        static_cast<unsigned long long>(enemy.ticket), static_cast<unsigned>(enemy.object),
+                        static_cast<unsigned>(enemy.networkId), static_cast<int>(recovery));
+                Stop(startup, "The game could not verify an arena enemy's status.");
+                return;
+            }
+        }
+    }
+
+    void Tick(OnlineExperimentalStartup& startup, double now) {
+        if (!started || aborted || cleared) return;
+        std::vector<rm::PlayerSpot> spots;
+        auto* session = startup.bridge ? startup.bridge->Session() : nullptr;
+        if (!session || !session->active()) {
+            Stop(startup, "The Rogue run is no longer active."); return;
+        }
+        const auto timer = ReadMercTimer();
+        if (const char* problem = LiveProblem(startup, now, spots)) {
+            Stop(startup, problem); return;
+        }
+        ObserveFalls(*session, now);
+        if (falls.mask == 3) {
+            playerDied = true;
+            Stop(startup, "Both players fell. The Rogue run is over."); return;
+        }
+        if (spots.empty()) {
+            // Both actors are still bound. Give RE5 its normal dying/rescue interval.
+            lastActivity = now;
+            RefreshActiveSnapshot(startup, *session, now);
+            return;
+        }
+        switch (countdown.Observe(timer.recent, now)) {
+            case online_stage_combat::ClockState::Stopped:
+                Stop(startup, "The native countdown stopped updating."); return;
+            case online_stage_combat::ClockState::Waiting:
+                // The match is still bound. Hold the current progress while the engine resumes.
+                RefreshActiveSnapshot(startup, *session, now);
+                return;
+            case online_stage_combat::ClockState::Running: break;
+        }
+        if (now >= nextScan) {
+            nextScan = now + 0.25;
+            Scan(startup, *session, now);
+            if (aborted || cleared) return;
+        }
+        if (!tracker->size() && now - lastActivity > 30.0) { Stop(startup, "The director could not spawn an enemy."); return; }
+        if (now >= nextSpawn && !waitingForEnemies) {
+            for (const auto& request : session->Tick(now, spots)) {
+                if (request.unit_class != "uEm10" || request.boss || request.add || request.hp > 0 || !request.elite.empty()) {
+                    session->SpawnFailed(request.ticket);
+                    Stop(startup, "The director requested an unverified enemy variant."); return;
+                }
+                auto spec = NativeDirectorSpawn(request, spots);
+                if (!std::all_of(std::begin(spec.pos), std::end(spec.pos), [](float v) { return std::isfinite(v); }) ||
+                    (spec.facing && !std::isfinite(*spec.facing))) {
+                    session->SpawnFailed(request.ticket);
+                    Stop(startup, "The director gave an invalid spawn position or facing."); return;
+                }
+                // Native event 6 sends the low 16 bits of the initialized arm
+                // and the receiver restores the 0x70000 item category.
+                if (request.arm != -1 && (request.arm < 0x70000 || request.arm > 0x7FFFF)) {
+                    session->SpawnFailed(request.ticket);
+                    Stop(startup, "The director requested an arm the game cannot replicate."); return;
+                }
+                // The native message does not carry the whole placement descriptor.
+                spec.fields.clear();
+                if (spec.weapon < 0) spec.weapon = 0x70100;
+                spec.dynamicNetworkPlacement = true;
+                director::DynamicAnnouncementResult announcement = director::DynamicAnnouncementResult::NotAttempted;
+                spec.dynamicAnnouncementResult = &announcement;
+                const auto unit = director::Spawn(spec);
+                const auto id = unit ? static_cast<std::uint16_t>(ReadOr<std::uint32_t>(unit + 0xD80, 0) & 0xFFFFu) : std::uint16_t{0};
+                const char* failure = nullptr;
+                if (!unit) failure = "Enemy spawn was refused.";
+                else if (!id || announcement != director::DynamicAnnouncementResult::Sent)
+                    failure = "The enemy could not be announced to the other player.";
+                else if (!tracker->Add({unit, id, request.ticket}))
+                    failure = "The enemy conflicts with a live arena registration.";
+                else if (!session->Spawned(request.ticket))
+                    failure = "The director refused the spawn ticket.";
+                if (failure) {
+                    session->SpawnFailed(request.ticket);
+                    RM_LOGW("online combat: spawn failed ticket=%llu unit=%08X id=%u announcement=%d: %s",
+                            static_cast<unsigned long long>(request.ticket), static_cast<unsigned>(unit),
+                            static_cast<unsigned>(id), static_cast<int>(announcement), failure);
+                    Stop(startup, failure); return;
+                }
+                lastActivity = now;
+                RM_LOGI("online combat: spawned ticket=%llu unit=%08X id=%u", static_cast<unsigned long long>(request.ticket),
+                        static_cast<unsigned>(unit), static_cast<unsigned>(id));
+            }
+        }
+        RefreshActiveSnapshot(startup, *session, now);
+    }
+
+    void RefreshActiveSnapshot(OnlineExperimentalStartup& startup, const online_run::HostSession& session, double now) {
+        if (now < nextSnapshot) return;
+        if (!Publish(startup, netprobe::ArenaPhase::Active, session.remaining())) {
+            Stop(startup, "Arena state could not be sent."); return;
+        }
+        nextSnapshot = now + 1.0;
+    }
+
+    OnlineEnemyHitBinding BindHit(std::uintptr_t unit) const {
+        if (!started || aborted || cleared || !tracker || g->matchGeneration != context.generation) return {};
+        const auto* enemy = tracker->Find(unit);
+        if (!enemy || (ReadOr<std::uint32_t>(unit + 0xD80, 0) & 0xFFFFu) != enemy->networkId) return {};
+        return {context.epoch, enemy->ticket};
+    }
+
+    void Hit(OnlineExperimentalStartup& startup, const EnemyHitResult& hit, double now) {
+        if (!started || aborted || cleared || !tracker ||
+            hit.onlineBinding.epoch != context.epoch) return;
+        const auto* found = tracker->FindForHit(hit.enemy, hit.onlineBinding.ticket);
+        if (!found) return; // delayed completion from a previous spawn
+        const auto enemy = *found;
+        std::vector<rm::PlayerSpot> spots;
+        auto* session = startup.bridge->Session();
+        if (!session || !ReadMercTimer().recent || LiveProblem(startup, now, spots) ||
+            (ReadOr<std::uint32_t>(hit.enemy + 0xD80, 0) & 0xFFFFu) != enemy.networkId) return;
+        const int removed = watches[enemy.ticket].accountedHealth.Observe(hit.hpBefore, hit.hpAfter, hit.appliedDamage);
+        if (removed && hit.attackerIsPlayer) {
+            for (std::size_t i = 0; i < personal.size(); ++i)
+                if (hit.attacker == context.actors[i].object) personal[i].Damage(removed, now);
+        }
+        if (hit.killed)
+            CountDeath(startup, *session, enemy, NativeKillEvent(hit, now), "native hit", hit.attacker, hit.attackerIsPlayer);
+    }
+
+    void CountDeath(OnlineExperimentalStartup& startup, online_run::HostSession& session,
+                    const online_combat::Enemy& enemy, rm::KillEvent event, const char* evidence,
+                    std::uintptr_t attacker, bool attackerIsPlayer) {
+        online_combat::Observation observation{};
+        observation.epoch = context.epoch;
+        observation.generation = context.generation;
+        observation.enemy = enemy;
+        observation.source = attackerIsPlayer ? online_combat::Source::DirectPlayer : online_combat::Source::Unknown;
+        observation.attacker = attacker;
+        observation.attackerSlot = attacker == context.actors[0].object ? context.hostSlot :
+                                   attacker == context.actors[1].object ? context.guestSlot : 0xFF;
+        observation.killed = observation.spawnProvenanceVerified = observation.liveMappingVerified = true;
+        const auto decision = tracker->Inspect(observation);
+        if (decision.decision != online_combat::KillDecision::Eligible || !tracker->Reserve(observation)) {
+            Stop(startup, "The tracked death could not be verified."); return;
+        }
+        event.by_player = decision.seat >= 0;
+        event.grant_seat_effects = event.by_player;
+        const auto result = session.Killed(enemy.ticket, decision.seat, event);
+        if (!result.counted || !tracker->Complete(observation)) {
+            Stop(startup, "The director could not confirm a kill."); return;
+        }
+        if (decision.seat >= 0) personal[decision.seat].Kill(event.now);
+        watches.erase(enemy.ticket);
+        lastActivity = event.now;
+        nextSpawn = event.now + 1.5; // allow the native network manager to retire the dead ID
+        nextSnapshot = 0.0;
+        g->onlineWave.displayRemaining = session.remaining();
+        RM_LOGI("online combat: kill ticket=%llu seat=%d remaining=%d (%s)", static_cast<unsigned long long>(enemy.ticket),
+                decision.seat, session.remaining(), evidence);
+        if (result.arena_complete) {
+            ObserveFalls(session, event.now);
+            if (falls.mask == 3) {
+                playerDied = true;
+                Stop(startup, "Both players fell. The Rogue run is over."); return;
+            }
+            // A confirmed kill can arrive in the frame a partner starts dying.
+            // Carry a zero-HP owner into the replay without charging a death
+            // to someone whose rescue window hadn't expired when combat ended.
+            std::uint8_t incapacitated = 0;
+            for (int seat = 0; seat < 2; ++seat) {
+                const auto hp = engine::ReadHp(context.actors[seat].object);
+                if (hp && hp->max > 0 && hp->hp <= 0) incapacitated |= static_cast<std::uint8_t>(1u << seat);
+            }
+            clearRecovery = incapacitated;
+            if (tracker->size() || !Publish(startup, netprobe::ArenaPhase::Cleared, 0)) {
+                Stop(startup, "Arena completion could not be confirmed."); return;
+            }
+            cleared = true;
+            clearedAt = event.now;
+            g_onlineCombatBindsHits.store(false, std::memory_order_relaxed);
+            g->onlineWave.displayPhase = 2;
+            g->onlineWave.message = "Online Rogue arena cleared.";
+        }
+    }
+};

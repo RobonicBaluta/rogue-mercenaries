@@ -21,8 +21,10 @@
 
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "autopilot.h"
 #include "log.h"
 #include "overlay.h"
+#include "screen_coordinates.h"
 
 namespace rmre5::menumouse {
 namespace {
@@ -70,7 +72,7 @@ struct HostState {
     unsigned presses[2] = {};
     long wheel = 0;
 };
-HostState g_hosts[2];
+HostState g_hosts[3];
 std::atomic<DWORD> g_lastModScreen{0};  // a host's Take with a mod screen up
 std::atomic<DWORD> g_lastMatchScreen{0};
 
@@ -87,7 +89,10 @@ bool ModScreenUp(DWORD now) {
     return t != 0 && now - t < kScreenUpMs;
 }
 
-const char* HostName(Host host) { return host == Host::Match ? "in-match screen" : "Play menu"; }
+const char* HostName(Host host) {
+    if (host == Host::OnlineLobby) return "Rogue lobby";
+    return host == Host::Match ? "in-match screen" : "Play menu";
+}
 
 }  // namespace
 
@@ -150,7 +155,7 @@ Input Take(Host host, bool modScreen) {
             }
         }
         g_lastModScreen = now;
-        if (host == Host::Match) g_lastMatchScreen = now;
+        if (host != Host::PlayMenu) g_lastMatchScreen = now;
     }
     Input in;
     if (fresh || overlay::IsFocused()) {
@@ -184,6 +189,7 @@ void KeyNavigated() {
 }
 
 bool CaptureGameMouse() {
+    if (autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::Idle) return true;
     const DWORD t = g_lastMatchScreen.load();
     return t != 0 && GetTickCount() - t < kScreenUpMs;
 }
@@ -198,6 +204,12 @@ void OnDraw() {
     const bool foreground = window != nullptr && GetForegroundWindow() == window;
     POINT os{};
     const bool osOk = foreground && GetCursorPos(&os) && ScreenToClient(window, &os);
+    // Win32 client coordinates may differ from the D3D back buffer (Windows DPI
+    // virtualization and render-resolution settings can both cause this).
+    RECT client{};
+    const bool clientOk = window && GetClientRect(window, &client) && client.right > client.left && client.bottom > client.top;
+    const float clientWidth = clientOk ? static_cast<float>(client.right - client.left) : width;
+    const float clientHeight = clientOk ? static_cast<float>(client.bottom - client.top) : height;
     CURSORINFO info{};
     info.cbSize = sizeof(info);
     const bool osShowing = GetCursorInfo(&info) && (info.flags & CURSOR_SHOWING) != 0 && info.hCursor != nullptr;
@@ -205,6 +217,15 @@ void OnDraw() {
     const bool recentred = lastSet != 0 && now - lastSet < kRecentreMs;
 
     std::lock_guard lock(g_mutex);
+    static float previousWidth = 0.0f;
+    static float previousHeight = 0.0f;
+    if ((previousWidth != width || previousHeight != height) && g_px >= 0.0f) {
+        const auto mapped = screencoordinates::ResizeCursor({g_px, g_py}, {previousWidth, previousHeight}, {width, height});
+        g_px = mapped.x;
+        g_py = mapped.y;
+    }
+    previousWidth = width;
+    previousHeight = height;
     if (foreground && now - g_lastFeed > kScreenUpMs) {
         // The game is not reading the mouse through DirectInput now: its buttons from Windows.
         SetButtons((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0, (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0, 0, now);
@@ -216,7 +237,7 @@ void OnDraw() {
     const bool osMoved = osOk && g_lastOsValid && (os.x != g_lastOs.x || os.y != g_lastOs.y);
     // The mouse moved but the Windows cursor did not (and it is not held at the window's edge): the
     // game holds it still, as it does during play.
-    const bool atEdge = os.x <= 0 || os.y <= 0 || os.x >= static_cast<LONG>(width) - 1 || os.y >= static_cast<LONG>(height) - 1;
+    const bool atEdge = os.x <= 0 || os.y <= 0 || os.x >= static_cast<LONG>(clientWidth) - 1 || os.y >= static_cast<LONG>(clientHeight) - 1;
     if (std::labs(dx) + std::labs(dy) >= 2 && osOk && !atEdge) {
         g_frozen = osMoved ? 0 : std::min(g_frozen + 1, 1000);
     } else if (osMoved) {
@@ -243,8 +264,10 @@ void OnDraw() {
     float py = 0.0f;
     bool inside = false;
     if (useWindows) {
-        px = static_cast<float>(os.x);
-        py = static_cast<float>(os.y);
+        const auto mapped = screencoordinates::Map({static_cast<float>(os.x), static_cast<float>(os.y)},
+                                                   {clientWidth, clientHeight}, {width, height});
+        px = mapped.x;
+        py = mapped.y;
         inside = px >= 0.0f && py >= 0.0f && px < width && py < height;
         // The mod's pointer carries on from here if the game takes the Windows cursor.
         g_px = std::clamp(px, 0.0f, width - 1.0f);

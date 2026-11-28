@@ -479,6 +479,21 @@ void Director::SpawnFailed(std::uint64_t ticket) {
     next_spawn_time_ = std::max(next_spawn_time_, last_now_ + kSpawnInterval);
 }
 
+bool Director::RetireMissing(const std::string& unit_id) {
+    if (map_.boss || requested_ <= 0) return false;
+    const auto it = alive_.find(unit_id);
+    if (it == alive_.end()) return false;
+    const auto ticket = it->second;
+    ticket_seat_.erase(ticket);
+    ticket_enemy_.erase(ticket);
+    ticket_point_.erase(ticket);
+    alive_.erase(it);
+    --requested_;
+    // Like a failed spawn, do not replace it in the same director tick.
+    next_spawn_time_ = std::max(next_spawn_time_, last_now_ + kSpawnInterval);
+    return true;
+}
+
 void Director::Unavailable(const std::string& unit_class) { unavailable_.insert(unit_class); }
 
 bool Director::Died(const std::string& unit_id) {

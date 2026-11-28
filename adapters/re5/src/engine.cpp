@@ -128,6 +128,9 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.setupScreens = g_caps.gameWork && SignatureOk("menu_input") && SignatureOk("startup20_move") &&
                           SignatureOk("startup21_move") && SignatureOk("startup22_move") &&
                           SignatureOk("startup21_stage_write") && SignatureOk("startup22_character_write");
+    g_caps.onlineSetupScreen = g_caps.gameWork && SignatureOk("startup25_move") && SignatureOk("online_host_slots_move") &&
+                               SignatureOk("online_ready_move") && SignatureOk("online_search_type_move");
+    g_caps.onlineBrowserScreen = g_caps.gameWork && SignatureOk("startup26_move");
     g_caps.fader = SignatureOk("startup22_fade_out");
     g_caps.inventory = g_caps.players && SignatureOk("inventory_add_to_stacks") && SignatureOk("inventory_add_ammo") &&
                        SignatureOk("inventory_create") && SignatureOk("player_pickup_inventory") &&
@@ -153,7 +156,10 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.wpSlotUiVisible = g_caps.playerDeathChecks && SignatureOk("wpslot_ui_visible");
     g_caps.gameoverScreen = g_caps.resultsScreen && SignatureOk("gameover_move") && SignatureOk("gameover_move_slot") &&
                             SignatureOk("gameover_decide") && SignatureOk("gameover_decide_block");
+    g_caps.gameoverDraw = g_caps.gameoverScreen && SignatureOk("gameover_draw") && SignatureOk("gameover_draw_slot");
     g_caps.pauseScreen = g_caps.playMenu && SignatureOk("pause_move");
+    g_caps.actionPrompts = SignatureOk("action_prompt_draw") && SignatureOk("action_prompt_draw_calls") &&
+                           SignatureOk("action_prompt_check") && SignatureOk("action_prompt_check_call");
     g_caps.slotClear = g_caps.inventory && SignatureOk("inventory_slot_clear");
     g_caps.gameShop = SignatureOk("shop_create") && SignatureOk("unit_register");
     g_caps.enemySpawn = g_caps.enemies && SignatureOk("enemy_create") && SignatureOk("enemy_set_spawn") &&
@@ -167,6 +173,12 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.faderState = SignatureOk("fader_ctor");
     g_caps.stage308Setup = SignatureOk("s308_setup") && SignatureOk("s308_fuel_read") && SignatureOk("find_model") &&
                            SignatureOk("scene_base_setup") && SignatureOk("as308_get_dti");
+    g_caps.onlineProbe = SignatureOk("network_custom_message");
+    g_caps.onlineSessions = SignatureOk("network_create_session") && SignatureOk("network_join_session") &&
+                            SignatureOk("network_search_sessions") && SignatureOk("network_inquire_sessions") &&
+                            SignatureOk("network_ping_sessions");
+    g_caps.onlineSessionActions = SignatureOk("network_request_host") && SignatureOk("network_request_search") &&
+                                  SignatureOk("network_request_join");
     g_caps.areaCameras = SignatureOk("area_camera_check") && SignatureOk("area_camera_none") && SignatureOk("area_camera_force") &&
                          SignatureOk("area_camera_set") && SignatureOk("rahcamera_get_dti");
     g_caps.sceneCamera = SignatureOk("camera_view");
@@ -1506,6 +1518,7 @@ std::optional<GameWork> ReadGameWork() {
         return std::nullopt;
     }
     work.mode = ReadOr<std::int32_t>(work.object + re5::off::kGameMode, -1);
+    work.mercMode = ReadOr<std::int32_t>(work.object + re5::off::kGameWorkMercMode, -1);
     work.stage = ReadOr<std::int32_t>(work.object + re5::off::kGameStage, -1);
     work.mercTimer = ReadOr<float>(work.object + re5::off::kMercTimer, 0.0f);
     work.mercScore = ReadOr<std::int32_t>(work.object + re5::off::kMercScore, 0);

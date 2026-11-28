@@ -74,11 +74,13 @@ struct ArenaMetrics {
     double start_time = 0.0;
     double end_time = 0.0;
     int player_kills = 0;
+    std::array<int, 4> seat_kills{};
     int budget_kills = 0;  // kills that reduced the budget (player kills, plus others if configured)
     int non_player_kills = 0;
     int duplicate_kills = 0;
     int damage_events = 0;
     double damage_taken = 0.0;
+    std::array<double, 4> seat_damage_taken{};
     double hp_max_seen = 0.0;
     int deaths = 0;
     std::int64_t supplies_awarded = 0;
@@ -389,6 +391,8 @@ struct OfferView {
     int tier = 0;       // routes: difficulty tier
     bool boss = false;  // routes: a boss arena (titled with the boss)
     bool restricted = false;  // shop weapon the skin's build cannot use (not for sale)
+    std::int64_t game_item = -1;  // resolved catalog item for an equipment offer
+    int quantity = 0;
 };
 
 struct RunMapNodeView {
@@ -411,6 +415,7 @@ struct RunSnapshot {
     std::string phase_name;
     std::string run_id;
     std::string character_id;
+    std::string character_name;
     std::string skin_id;
     std::string loadout;  // "M92F, Hand Grenade x2, Green Herb"
     std::string route_id;

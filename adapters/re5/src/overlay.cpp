@@ -17,6 +17,7 @@
 #include "mod.h"
 #include "dev_capture.h"
 #include "log.h"
+#include "screen_coordinates.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -24,7 +25,7 @@ namespace rmre5::overlay {
 namespace {
 
 std::mutex g_mutex;  // ImGui state is shared by the render, input and window threads
-DrawCallback g_draw = nullptr;
+std::atomic<DrawCallback> g_draw{nullptr};
 std::atomic<int> g_toggleKey{VK_F7};
 std::atomic<int> g_editorKey{0};
 std::atomic<unsigned> g_editorPresses{0};
@@ -32,9 +33,11 @@ std::atomic<DWORD> g_lastEditorPress{0};
 std::atomic<bool> g_focused{false};
 std::atomic<DWORD> g_lastToggle{0};
 std::atomic<DWORD> g_lastDirectInputKeys{0};
-bool g_initialized = false;
+std::atomic<bool> g_initialized{false};  // read by game/UI and input threads, set by Present
 ImFont* g_menuFont = nullptr;
-bool g_deviceObjectsLost = false;
+ImFont* g_largeMenuFont = nullptr;
+bool g_resetting = false;
+std::atomic<bool> g_surfaceReady{false};
 IDirect3DDevice9* g_frameDevice = nullptr;  // during the draw callback
 HWND g_window = nullptr;
 WNDPROC g_originalWndProc = nullptr;
@@ -45,11 +48,23 @@ std::atomic<bool> g_directInputMouseSeen{false};
 
 // Without DirectInput mouse data (e.g. the game reads the mouse another way)
 // the overlay follows the Windows cursor inside the game window.
-void FeedOsCursor() {
+void FeedOsMousePosition() {
     POINT point;
     if (!g_window || !GetCursorPos(&point) || !ScreenToClient(g_window, &point)) return;
     ImGuiIO& io = ImGui::GetIO();
-    io.AddMousePosEvent(static_cast<float>(point.x), static_cast<float>(point.y));
+    RECT client{};
+    if (GetClientRect(g_window, &client) && client.right > client.left && client.bottom > client.top) {
+        const auto mapped = screencoordinates::Map(
+            {static_cast<float>(point.x), static_cast<float>(point.y)},
+            {static_cast<float>(client.right - client.left), static_cast<float>(client.bottom - client.top)},
+            {io.DisplaySize.x, io.DisplaySize.y});
+        io.AddMousePosEvent(mapped.x, mapped.y);
+    }
+}
+
+void FeedOsCursor() {
+    FeedOsMousePosition();
+    ImGuiIO& io = ImGui::GetIO();
     io.AddMouseButtonEvent(0, (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0);
     io.AddMouseButtonEvent(1, (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0);
 }
@@ -94,7 +109,15 @@ LRESULT CALLBACK WndProc(HWND window, UINT msg, WPARAM wParam, LPARAM lParam) {
     }
     if (g_initialized && g_focused.load() && !DirectInputDrivesKeys()) {
         std::lock_guard lock(g_mutex);
-        ImGui_ImplWin32_WndProcHandler(window, msg, wParam, lParam);
+        // Do not queue unscaled Win32 positions: ImGui may process a click
+        // before a corrected position queued at the next render frame.
+        if (msg == WM_MOUSEMOVE || msg == WM_NCMOUSEMOVE) {
+            if (!g_directInputMouseSeen.load()) FeedOsMousePosition();
+        } else {
+            if (msg >= WM_LBUTTONDOWN && msg <= WM_MBUTTONDBLCLK && !g_directInputMouseSeen.load())
+                FeedOsMousePosition();
+            ImGui_ImplWin32_WndProcHandler(window, msg, wParam, lParam);
+        }
     }
     if (g_focused.load() && IsInputMessage(msg)) {
         return 0;
@@ -157,11 +180,21 @@ bool Initialize(IDirect3DDevice9* device) {
     io.Fonts->AddFontDefault();
     char windows[MAX_PATH] = {};
     const UINT length = GetWindowsDirectoryA(windows, MAX_PATH);
+    const char* menuTypeface = "ImGui default";
     if (length > 0 && length < MAX_PATH) {
-        const std::string path = std::string(windows) + "\\Fonts\\georgia.ttf";
-        if (GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES) g_menuFont = io.Fonts->AddFontFromFileTTF(path.c_str(), 32.0f);
+        for (const char* face : {"georgia.ttf", "times.ttf", "tahoma.ttf"}) {
+            const std::string path = std::string(windows) + "\\Fonts\\" + face;
+            if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+            g_menuFont = io.Fonts->AddFontFromFileTTF(path.c_str(), 32.0f);
+            if (g_menuFont) {
+                // Large backbuffers can draw the same text at 60-100 physical pixels.
+                g_largeMenuFont = io.Fonts->AddFontFromFileTTF(path.c_str(), 80.0f);
+                menuTypeface = face;
+                break;
+            }
+        }
     }
-    RM_LOGI("overlay: menu font %s", g_menuFont ? "Georgia" : "missing (the overlay's own)");
+    RM_LOGI("overlay: menu font %s", menuTypeface);
     ImGui::StyleColorsDark();
     ImGuiStyle& style = ImGui::GetStyle();
     style.WindowRounding = 4.0f;
@@ -186,7 +219,11 @@ unsigned TakeEditorPresses() { return g_editorPresses.exchange(0); }
 void PressEditorKey() { EditorPress(); }
 bool IsFocused() { return g_focused.load(); }
 bool IsInitialized() { return g_initialized; }
-ImFont* MenuFont() { return g_menuFont; }
+bool MenuRendererReady() { return g_initialized.load() && g_draw.load() != nullptr; }
+bool MenuSurfaceReady() { return g_surfaceReady.load(); }
+ImFont* MenuFont(float physicalSize) {
+    return physicalSize >= 48.0f && g_largeMenuFont ? g_largeMenuFont : g_menuFont;
+}
 void* WindowHandle() { return g_window; }
 IDirect3DDevice9* FrameDevice() { return g_frameDevice; }
 
@@ -243,8 +280,9 @@ void FeedMouse(long dx, long dy, long wheel, const unsigned char* buttons) {
         g_cursorX = io.DisplaySize.x * 0.5f;
         g_cursorY = io.DisplaySize.y * 0.5f;
     }
-    g_cursorX = std::clamp(g_cursorX + static_cast<float>(dx), 0.0f, io.DisplaySize.x - 1.0f);
-    g_cursorY = std::clamp(g_cursorY + static_cast<float>(dy), 0.0f, io.DisplaySize.y - 1.0f);
+    const float mouseSpeed = std::max(1.0f, io.DisplaySize.y / 1080.0f);
+    g_cursorX = std::clamp(g_cursorX + static_cast<float>(dx) * mouseSpeed, 0.0f, std::max(0.0f, io.DisplaySize.x - 1.0f));
+    g_cursorY = std::clamp(g_cursorY + static_cast<float>(dy) * mouseSpeed, 0.0f, std::max(0.0f, io.DisplaySize.y - 1.0f));
     static DWORD lastLog = 0;
     if ((dx || dy) && GetTickCount() - lastLog > 2000) {
         lastLog = GetTickCount();
@@ -275,9 +313,15 @@ void OnPresent(IDirect3DDevice9* device) {
         }
         g_initialized = true;
     }
-    if (g_deviceObjectsLost || device->TestCooperativeLevel() != D3D_OK) {
+    if (g_resetting || device->TestCooperativeLevel() != D3D_OK) {
+        g_surfaceReady = false;
         return;
     }
+    if (!g_surfaceReady && !ImGui::GetIO().Fonts->TexID && !ImGui_ImplDX9_CreateDeviceObjects()) {
+        ImGui_ImplDX9_InvalidateDeviceObjects();
+        return;
+    }
+    g_surfaceReady = true;
 
     // Draw into the back buffer regardless of what the game left bound.
     IDirect3DSurface9* previousTarget = nullptr;
@@ -289,7 +333,31 @@ void OnPresent(IDirect3DDevice9* device) {
 
     ImGui_ImplDX9_NewFrame();
     ImGui_ImplWin32_NewFrame();
-    ImGui::GetIO().MouseDrawCursor = g_focused.load();
+    ImGuiIO& frameIo = ImGui::GetIO();
+    // Win32 reports client coordinates, which can differ from the actual render
+    // target under DPI virtualization or when the game uses a different render
+    // resolution. The DX9 renderer uses DisplaySize for its physical viewport,
+    // so lay out the overlay in back-buffer pixels and translate mouse input.
+    D3DSURFACE_DESC backDesc{};
+    if (backBuffer && SUCCEEDED(backBuffer->GetDesc(&backDesc)) && backDesc.Width && backDesc.Height) {
+        const ImVec2 target(static_cast<float>(backDesc.Width), static_cast<float>(backDesc.Height));
+        static ImVec2 lastTarget(0.0f, 0.0f);
+        static ImVec2 lastClient(0.0f, 0.0f);
+        if (target.x != lastTarget.x || target.y != lastTarget.y ||
+            frameIo.DisplaySize.x != lastClient.x || frameIo.DisplaySize.y != lastClient.y) {
+            RM_LOGI("overlay: client %.0fx%.0f, back buffer %.0fx%.0f", frameIo.DisplaySize.x, frameIo.DisplaySize.y, target.x, target.y);
+            if (lastTarget.x > 0.0f && lastTarget.y > 0.0f && g_cursorX >= 0.0f) {
+                const auto mapped = screencoordinates::ResizeCursor({g_cursorX, g_cursorY},
+                                                                    {lastTarget.x, lastTarget.y}, {target.x, target.y});
+                g_cursorX = mapped.x;
+                g_cursorY = mapped.y;
+            }
+            lastTarget = target;
+            lastClient = frameIo.DisplaySize;
+        }
+        frameIo.DisplaySize = target;
+    }
+    frameIo.MouseDrawCursor = g_focused.load();
     if (g_focused.load()) {
         if (g_directInputMouseSeen.load()) {
             // The Win32 backend queues the OS cursor position, which this game
@@ -307,8 +375,8 @@ void OnPresent(IDirect3DDevice9* device) {
     }
     ImGui::NewFrame();
     g_frameDevice = device;
-    if (g_draw) {
-        g_draw();
+    if (const auto draw = g_draw.load()) {
+        draw();
     }
     g_frameDevice = nullptr;
     ImGui::EndFrame();
@@ -331,16 +399,16 @@ void OnPresent(IDirect3DDevice9* device) {
 void OnBeforeReset() {
     std::lock_guard lock(g_mutex);
     if (g_initialized) {
+        g_surfaceReady = false;
+        g_resetting = true;
         ImGui_ImplDX9_InvalidateDeviceObjects();
-        g_deviceObjectsLost = true;
     }
 }
 
 void OnAfterReset() {
     std::lock_guard lock(g_mutex);
     if (g_initialized) {
-        ImGui_ImplDX9_CreateDeviceObjects();
-        g_deviceObjectsLost = false;
+        g_resetting = false;
     }
 }
 

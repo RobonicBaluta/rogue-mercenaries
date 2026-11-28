@@ -1,0 +1,133 @@
+#include "rm/run_controller.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace rm {
+namespace {
+std::string OnlineBankId(std::uint64_t first_epoch) { return "online_" + std::to_string(first_epoch); }
+
+bool Fits(std::int64_t balance, std::int64_t increase) {
+    return increase >= 0 && balance >= 0 && increase <= INT64_MAX - balance;
+}
+
+// The owner has the same economy and routes as the host. A packet can never
+// mint an arbitrary amount: one of those routes must pay exactly these credits
+// for these credited kills and this grade, using EndArena / FailRun's rounding.
+bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
+    if (a.target <= 0 || a.kills < 0 || a.kills > a.target || a.credits < 0 ||
+        (a.rating ? RatingIndex(*a.rating) >= kRatingCount : a.no_damage)) return false;
+    const auto& credits = content.economy().credits;
+    const double base = static_cast<double>(credits.per_kill) * a.kills +
+        (a.rating ? static_cast<double>(credits.per_arena_clear) * credits.rating_mult[RatingIndex(*a.rating)] : 0);
+    for (const auto& route : content.routes()) {
+        const double amount = base * route.credit_mult;
+        if (std::isfinite(amount) && amount >= 0 && amount < std::ldexp(1.0, 63) &&
+            std::llround(amount) == a.credits) return true;
+    }
+    return false;
+}
+}
+
+Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view character, int arena,
+                                          const OnlineArenaEarnings& award) {
+    if (!epoch || arena < 1 || !content_->FindCharacter(character) || !MatchesEconomy(*content_, award))
+        return Status::Error(ErrorCode::InvalidArgument, "online award does not match the run economy");
+    if (profile_.IsRunBanked(OnlineBankId(epoch))) return Status::Success();
+    auto& cp = profile_.online_run;
+    if (cp && (cp->first_epoch != epoch || cp->character_id != character))
+        return Status::Error(ErrorCode::RunInProgress, "another online run owns the checkpoint");
+    const auto index = static_cast<std::size_t>(arena - 1);
+    const auto count = cp ? cp->arenas.size() : 0;
+    if (index < count) {
+        return cp->arenas[index] == award ? Status::Success() :
+            Status::Error(ErrorCode::InvalidArgument, "online arena award changed on retry");
+    }
+    if (index != count || (count && !cp->arenas.back().rating))
+        return Status::Error(ErrorCode::WrongPhase, "online arena earnings are out of order");
+    if (!cp) cp.emplace(OnlineRunCheckpoint{epoch, std::string(character), {}});
+    cp->arenas.push_back(award);
+    const Status saved = store_ ? store_->Save(profile_) : Status::Success();
+    if (!saved.ok()) {
+        cp->arenas.pop_back();
+        if (cp->arenas.empty()) cp.reset();
+    }
+    return saved;
+}
+
+Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool completed) {
+    RunSummary s;
+    s.run_id = OnlineBankId(epoch);
+    if (profile_.IsRunBanked(s.run_id)) { s.already_banked = true; return s; }
+    const auto& cp = profile_.online_run;
+    if (!cp || cp->first_epoch != epoch || cp->arenas.empty())
+        return Status::Error(ErrorCode::NoActiveRun, "no matching online earnings checkpoint");
+    const bool wiped = !cp->arenas.back().rating.has_value();
+    // HostSession starts the default run length. A terminal view alone cannot
+    // turn an unfinished route (including the unsupported boss exit) into a win.
+    const auto& economy = content_->economy();
+    const int length = economy.ladder.enabled && !economy.ladder.lengths.empty()
+        ? economy.ladder.lengths.front().arenas : economy.run.arena_count;
+    if (completed && (wiped || cp->arenas.size() < static_cast<std::size_t>(length)))
+        return Status::Error(ErrorCode::WrongPhase, "the online run has not reached its final clear");
+    s.character_id = cp->character_id;
+    s.completed = completed;
+    s.end_reason = completed ? "complete" : wiped ? "died" : "interrupted";
+    std::int64_t clean = 0, ranks = 0;
+    for (const auto& a : cp->arenas) {
+        if (!Fits(s.credits_pending, a.credits) || !Fits(s.total_kills, a.kills))
+            return Status::Error(ErrorCode::InvalidAmount, "online earnings exceed the profile limits");
+        s.credits_pending += a.credits;
+        s.total_kills += a.kills;
+        if (a.rating) {
+            ++s.arenas_cleared;
+            clean += a.no_damage;
+            ranks += *a.rating == Rating::S;
+        }
+    }
+    const auto& eco = content_->economy().credits;
+    if (completed && !Fits(s.credits_pending, eco.run_complete_bonus))
+        return Status::Error(ErrorCode::InvalidAmount, "online completion bonus exceeds the profile limits");
+    const double partial = std::floor(static_cast<double>(s.credits_pending) * eco.death_rate);
+    s.credits_banked = completed ? s.credits_pending + eco.run_complete_bonus :
+        eco.death_rate == 1.0 ? s.credits_pending : static_cast<std::int64_t>(partial);
+    const auto& stats = profile_.stats;
+    if (!Fits(stats.credits_earned, s.credits_banked) || !Fits(stats.total_kills, s.total_kills) ||
+        !Fits(stats.no_damage_arenas, clean) || !Fits(stats.s_rank_arenas, ranks) ||
+        !Fits(stats.runs_started, 1) || !Fits(completed ? stats.runs_completed : stats.runs_failed, 1) ||
+        (completed && stats.runs_completed_as.contains(s.character_id) && !Fits(stats.runs_completed_as.at(s.character_id), 1)))
+        return Status::Error(ErrorCode::InvalidAmount, "online run exceeds the profile counters");
+
+    Profile previous = profile_;
+    if (BankRunCredits(profile_, s.run_id, s.credits_banked) != TxResult::Applied)
+        return Status::Error(ErrorCode::InvalidAmount, "online earnings exceed the credit balance");
+    ++profile_.stats.runs_started;
+    if (completed) {
+        ++profile_.stats.runs_completed;
+        ++profile_.stats.runs_completed_as[s.character_id];
+    } else ++profile_.stats.runs_failed;
+    profile_.stats.total_kills += s.total_kills;
+    profile_.stats.credits_earned += s.credits_banked;
+    profile_.stats.best_arena = std::max<std::int64_t>(profile_.stats.best_arena, s.arenas_cleared);
+    profile_.stats.no_damage_arenas += clean;
+    profile_.stats.s_rank_arenas += ranks;
+    profile_.online_run.reset();
+    std::vector<Event> unlocks;
+    s.unlocked = ApplyCharacterUnlocks(unlocks);
+    const auto saved = store_ ? store_->Save(profile_) : Status::Success();
+    if (!saved.ok()) { profile_ = std::move(previous); return saved; }
+    for (auto& event : unlocks) {
+        event.run_id = s.run_id;
+        Emit(std::move(event));
+    }
+    Event ended;
+    ended.type = EventType::RunEnded;
+    ended.run_id = s.run_id;
+    ended.Add("mode", "online").Add("completed", completed).Add("reason", s.end_reason)
+        .Add("arenas_cleared", s.arenas_cleared).Add("kills", s.total_kills)
+        .Add("credits_pending", s.credits_pending).Add("credits_banked", s.credits_banked)
+        .Add("credits_balance", profile_.credits.balance());
+    Emit(std::move(ended));
+    return s;
+}
+}  // namespace rm

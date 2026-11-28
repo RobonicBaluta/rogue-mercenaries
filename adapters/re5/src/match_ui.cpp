@@ -1,18 +1,7 @@
-// In-match native screens. See match_ui.h.
-//
-// The pause screen (uIdPause00) exists for the whole match and its move() runs every frame,
-// paused or not; the detour calls the original and then draws the mod's screen with the
-// game's menu text routine (the same one the Play menu rows use, through the message slots
-// borrowed by native_menu). The world is frozen with the request bit the pause menu itself
-// sets on the application object; input comes from the game's menu input query and its
-// list navigation helper, exactly like the title menus.
-//
-// M10: in a split-screen run each player has a host of their own (a stack of screens, its cursor
-// and its input): host 0 is player 1's (the game's text in the top half), host 1 player 2's (the
-// overlay draws it in the bottom half from the View published here). Each follows the run through
-// Model::SeatScreen: a player who chose their reward waits for the other, and so on. Their input is
-// their own pad's bits in the game's pad object (the menu input query reads only its main pad and
-// the keyboard), moved through the game's own list step.
+// The pause screen's move() runs throughout a match. The hook handles menu input, publishes each
+// seat's view to the shared renderer and freezes the world for local intermissions. Online
+// intermissions keep the game ticking. Each couch player has an independent stack, cursor and
+// controller. The game's text routine remains available as a fallback and for the fight HUD.
 
 #include "match_ui.h"
 
@@ -21,15 +10,20 @@
 #include <MinHook.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "engine.h"
+#include "hooks.h"
+#include "intermission_view.h"
+#include "menu_control_hints.h"
 #include "log.h"
 #include "memory.h"
 #include "menu_mouse.h"
+#include "overlay.h"
 #include "re5_layout.h"
 
 namespace rmre5::matchui {
@@ -37,9 +31,19 @@ namespace {
 
 using namespace nativemenu;
 using MoveFn = void(__fastcall*)(std::uintptr_t self, void*);
+using ActionPromptDrawFn = void(__thiscall*)(std::uintptr_t self);
+using ActionPromptCheckFn = bool(__thiscall*)(std::uintptr_t self, std::uintptr_t controls, int seat);
 using LockFn = void(__stdcall*)(void* cs);
 using KeyboardBitsFn = std::uint32_t(__thiscall*)(std::uintptr_t pads, int mode);
 using ListStepFn = int(__thiscall*)(std::uintptr_t self, std::uint32_t trigger, std::uint32_t repeat, int cursor, int count);
+std::atomic<int> g_splitTextSize{1};
+std::mutex g_hintsMutex;
+std::array<menucontrols::Hints, 5> g_controlHints;
+
+int PadIndex(int pad) {
+    const int user = pad == -2 ? PrimaryPadUser() : pad;
+    return user < 0 || user > 3 ? 4 : user;
+}
 
 constexpr int kMaxRows = 8;
 constexpr int kRowChars = 34;
@@ -64,39 +68,49 @@ constexpr float kHelpScale = 0.42f;
 constexpr float kNoticeScale = 0.38f;
 constexpr float kSideScale = 0.46f;
 constexpr float kCenterScale = 0.36f;
-// M10: on the game's split screen its text routine draws in the top view only (clipped at the
-// middle), so the screens are laid out in the top half: closer rows, fewer at once, the help above
-// the middle (1280x720 canvas; the top view is 0..360). Player 2's, drawn by the overlay, use the
-// same layout in the bottom half.
+// Text-only fallback layouts for the game's native draw routine.
 struct Layout {
     int headerY, firstRowY, rowPitch, helpY, maxRows;
     float headerScale, rowScale, helpScale;
 };
-constexpr Layout kFullLayout{kHeaderY, kFirstRowY, kRowPitch, kHelpY, kMaxRows, kHeaderScale, kRowScale, kHelpScale};
-constexpr Layout kSplitLayout{22, 64, 32, 290, 7, 0.46f, 0.40f, 0.34f};
-// M10: a grid screen (the item grid, Screen::grid) on a split half: three cells to a row, the rest
-// of the screen's rows listed under them, a few at once.
-constexpr int kCellPitchX = 400;
-constexpr int kCellPitchY = 40;
-constexpr int kCellHalfWidth = 190;
-constexpr int kGridListGap = 10;
-constexpr int kGridListPitch = 28;
-constexpr int kGridListRows = 3;
+constexpr Layout kFullLayouts[] = {
+    {kHeaderY, kFirstRowY, kRowPitch, kHelpY, kMaxRows, kHeaderScale, kRowScale, kHelpScale},
+    {118, 193, 49, 605, 8, 0.68f, 0.62f, 0.50f},
+    {98, 180, 58, 613, 7, 0.80f, 0.75f, 0.59f},
+};
+constexpr Layout kSplitLayouts[] = {
+    {22, 64, 32, 290, 7, 0.46f, 0.40f, 0.34f},
+    {26, 70, 34, 308, 7, 0.58f, 0.52f, 0.42f},
+    {22, 62, 35, 312, 7, 0.64f, 0.59f, 0.47f},
+};
 constexpr std::uint32_t kWhite = 0xFFFFFFFFu;
 constexpr std::uint32_t kSelected = 0xFFFFD27Fu;
 constexpr std::uint32_t kLocked = 0xFFFF5050u;
 constexpr std::uint32_t kDim = 0xB0FFFFFFu;
 
 MoveFn g_origMove = nullptr;
+ActionPromptDrawFn g_origActionPromptDraw = nullptr;
+ActionPromptCheckFn g_origActionPromptCheck = nullptr;
+bool g_actionPromptHooksReady = false;  // set at installation, before queued hooks become active
 std::atomic<bool> g_enabled{false};
 std::atomic<Model*> g_model{nullptr};
+std::atomic<Model*> g_ownedModel{nullptr};
+Model* g_modelBeforeOwned = nullptr; // under g_mutex
 std::atomic<bool> g_open{false};
+std::atomic<bool> g_refreshRequested{false};
 std::atomic<bool> g_pausedByUs{false};
+
+struct Focus {
+    int cursor = 0;
+    int offset = 0;
+    std::string selectedKey;
+};
 
 struct Level {
     ScreenId id = ScreenId::Main;
-    int cursor = 0;
-    int offset = 0;
+    // Online store and organizer share a native screen ID. Keep their cursors independently,
+    // just as a local model pushed on the stack keeps the underlying shop selection.
+    std::array<Focus, static_cast<std::size_t>(Panel::Count)> panels{};
 };
 
 // One player's screens: their stack, the top screen's content, and their one-action-per-press latch.
@@ -105,10 +119,13 @@ struct Host {
     Screen screen;
     bool dirty = false;
     bool latch = false;
+    bool focusReplaced = false;
+
+    Focus& CurrentFocus() { return stack.back().panels[static_cast<std::size_t>(screen.panel)]; }
 };
 
 std::mutex g_mutex;  // the game thread (move) and the mod tick
-Host g_hosts[2];     // [0] the game's text (solo; player 1 in split screen), [1] player 2's (split screen)
+Host g_hosts[2];      // solo or player 1, then the second couch player's stack
 bool g_dual = false;  // M10: a host per player
 int g_pads[2] = {-2, -2};
 Hud g_hud;
@@ -150,9 +167,11 @@ void Rebuild(int h) {
     Model* model = g_model.load();
     const ScreenId id = host.stack.back().id;
     host.screen = !model ? Screen{} : g_dual ? model->BuildFor(id, h) : model->Build(id);
-    Level& level = host.stack.back();
-    const int n = static_cast<int>(host.screen.items.size());
-    level.cursor = std::clamp(level.cursor, 0, std::max(n - 1, 0));
+    Focus& level = host.CurrentFocus();
+    level.cursor = intermissionnav::RestoreCursor(host.screen, level.cursor, level.selectedKey);
+    host.focusReplaced |= intermissionnav::FocusReplaced(host.screen, level.cursor, level.selectedKey);
+    if (!host.screen.items.empty() && !host.screen.items[level.cursor].key.empty())
+        level.selectedKey = host.screen.items[level.cursor].key;
     host.dirty = true;
 }
 
@@ -162,6 +181,10 @@ void CloseLocked() {
     HideView(0);
     HideView(1);
     g_open = false;
+    if (g_ownedModel.exchange(nullptr)) {
+        g_model = g_modelBeforeOwned;
+        g_modelBeforeOwned = nullptr;
+    }
     if (g_pausedByUs.exchange(false)) {
         WriteAppFlags(0, re5::off::kAppPauseRequest | re5::off::kAppPaused);
     }
@@ -191,22 +214,17 @@ int RowUnderPointer(const menumouse::Input& mouse, const Layout& layout, int vis
     return -1;
 }
 
-// The grid screen's item under the pointer (an index into the screen's items), from the rows the
-// overlay drew last frame; -1 for none.
-int ItemUnderPointer(const menumouse::Input& mouse, int h) {
+int PanelItemUnderPointer(const menumouse::Input& mouse, int h, const Screen& screen) {
+    if (!mouse.valid) return -1;
     std::lock_guard lock(g_viewMutex);
-    if (!g_viewShown[h]) return -1;
-    for (const ViewRow& row : g_views[h].rows) {
-        const float half = row.cell ? static_cast<float>(kCellHalfWidth) : kMinRowHalfWidth * 2.0f;
-        const float tall = row.cell ? kCellPitchY * 0.5f : kGridListPitch * 0.5f;
-        if (mouse.Over(static_cast<float>(row.x), static_cast<float>(row.y), half, tall)) return row.index;
-    }
-    return -1;
+    if (!g_viewShown[h] || g_views[h].compact != g_hud.split) return -1;
+    return MenuHit(g_views[h], screen, mouse.x, mouse.y);
 }
 
-void MoveCursorTo(std::uintptr_t self, Host& host, Level& level, int index) {
+void MoveCursorTo(std::uintptr_t self, Host& host, Focus& level, int index) {
     if (index == level.cursor) return;
     level.cursor = index;
+    level.selectedKey = host.screen.items[index].key;
     host.dirty = true;
     nativemenu::Sound(nativemenu::SoundKind::Move, self);
 }
@@ -260,29 +278,22 @@ int ListStep(std::uintptr_t self, const Buttons& b, int cursor, int count) {
 
 // A grid screen's cursor: the cells three to a row (left and right along a row, up and down a row),
 // the listed rows under them one by one.
-int GridStep(int cursor, int count, int grid, std::uint32_t bits) {
+int GridStep(int cursor, int count, int grid, std::uint32_t bits, const intermissionlayout::Layout& panel,
+             int offset) {
     const auto mask = [](std::uintptr_t at) { return ReadOr<std::uint32_t>(at, 0); };
     const bool up = (bits & mask(re5::addr::kMenuMaskUp)) != 0;
     const bool down = (bits & mask(re5::addr::kMenuMaskDown)) != 0;
     const bool left = (bits & mask(re5::addr::kMenuMaskLeft)) != 0;
     const bool right = (bits & mask(re5::addr::kMenuMaskRight)) != 0;
-    const int rows = (grid + 2) / 3;
-    if (cursor < grid) {
-        const int column = cursor % 3, row = cursor / 3;
-        if (left && column > 0) return cursor - 1;
-        if (right && column < 2 && cursor + 1 < grid) return cursor + 1;
-        if (up && row > 0) return cursor - 3;
-        if (down) return row + 1 < rows ? std::min(cursor + 3, grid - 1) : (grid < count ? grid : cursor);
-        return cursor;
-    }
-    if (up) return cursor == grid ? (rows - 1) * 3 : cursor - 1;
-    if (down && cursor + 1 < count) return cursor + 1;
-    return cursor;
+    using intermissionnav::Direction;
+    if (!left && !right && !up && !down) return cursor;
+    const auto direction = left ? Direction::Left : right ? Direction::Right : up ? Direction::Up : Direction::Down;
+    return intermissionnav::Step(cursor, count, grid, offset, panel, direction);
 }
 
 // ---- texts -----------------------------------------------------------------------------------
 
-std::string HelpOf(const Host& host, const Level& level, bool more) {
+std::string HelpOf(const Host& host, const Focus& level, bool more) {
     const int n = static_cast<int>(host.screen.items.size());
     std::string help = n > 0 ? host.screen.items[static_cast<std::size_t>(level.cursor)].help : host.screen.empty_help;
     if (more) help += "\nMore below.";
@@ -297,7 +308,7 @@ std::uint32_t RowColour(const Item& item, bool selected) {
 
 // Host 0's rows in the game's font.
 void DrawGameTexts(std::uintptr_t self, Host& host, const Layout& layout) {
-    Level& level = host.stack.back();
+    Focus& level = host.CurrentFocus();
     const int n = static_cast<int>(host.screen.items.size());
     const int visible = std::min(n, layout.maxRows);
     if (level.cursor < level.offset) level.offset = level.cursor;
@@ -308,6 +319,11 @@ void DrawGameTexts(std::uintptr_t self, Host& host, const Layout& layout) {
         for (int r = 0; r < kMaxRows; ++r) {
             const int index = level.offset + r;
             std::string label = index < n ? host.screen.items[static_cast<std::size_t>(index)].label : std::string();
+            if (index < n && !host.screen.items[index].detail.empty()) {
+                const auto suffix = "  " + host.screen.items[index].detail;
+                label.resize(std::min(label.size(), kRowChars - std::min<std::size_t>(kRowChars, suffix.size())));
+                label += suffix;
+            }
             if (label.size() > kRowChars) label.resize(kRowChars);
             nativemenu::SetSlotText(r, label);
         }
@@ -325,71 +341,27 @@ void DrawGameTexts(std::uintptr_t self, Host& host, const Layout& layout) {
     Draw(self, nativemenu::kHelpSlot, 640, layout.helpY, layout.helpScale, kWhite);
 }
 
-// A host's screen for the overlay (player 2's, or a grid screen), in its half's layout.
-void PublishView(int h, Host& host, const Layout& layout) {
-    Level& level = host.stack.back();
-    const int n = static_cast<int>(host.screen.items.size());
-    const int grid = std::clamp(host.screen.grid, 0, n);
-    View v;
-    v.header = host.screen.header;
-    v.grid = grid;
-    v.headerY = layout.headerY;
-    v.helpY = layout.helpY;
-    v.headerScale = layout.headerScale;
-    v.rowScale = layout.rowScale;
-    v.helpScale = layout.helpScale;
-    const auto add = [&](int index, int x, int y, bool cell) {
-        const Item& item = host.screen.items[static_cast<std::size_t>(index)];
-        const bool selected = index == level.cursor;
-        ViewRow row;
-        row.label = item.label;
-        row.argb = RowColour(item, selected);
-        row.selected = selected;
-        row.locked = item.locked;
-        row.cell = cell;
-        row.index = index;
-        row.x = x;
-        row.y = y;
-        row.scale = selected && !cell ? layout.rowScale * 1.12f : layout.rowScale;
-        v.rows.push_back(std::move(row));
-    };
-    bool more = false;
-    if (grid > 0) {
-        const int rows = (grid + 2) / 3;
-        for (int i = 0; i < grid; ++i) add(i, 640 + (i % 3 - 1) * kCellPitchX, layout.firstRowY + (i / 3) * kCellPitchY, true);
-        // The listed rows: `offset` is the first one shown (an item index past the cells).
-        const int listed = n - grid;
-        const int shown = std::min(listed, kGridListRows);
-        if (level.offset < grid) level.offset = grid;
-        if (level.cursor >= grid) {
-            if (level.cursor < level.offset) level.offset = level.cursor;
-            if (level.cursor >= level.offset + shown) level.offset = level.cursor - shown + 1;
-        }
-        level.offset = std::clamp(level.offset, grid, std::max(grid, n - shown));
-        const int listY = layout.firstRowY + rows * kCellPitchY + kGridListGap;
-        for (int r = 0; r < shown; ++r) add(level.offset + r, 640, listY + r * kGridListPitch, false);
-        more = level.offset + shown < n;
-    } else {
-        const int visible = std::min(n, layout.maxRows);
-        if (level.cursor < level.offset) level.offset = level.cursor;
-        if (level.cursor >= level.offset + visible) level.offset = level.cursor - visible + 1;
-        level.offset = std::clamp(level.offset, 0, std::max(n - visible, 0));
-        for (int r = 0; r < visible; ++r) add(level.offset + r, 640, layout.firstRowY + r * layout.rowPitch, false);
-        more = n > visible && level.offset + visible < n;
+void PublishView(int h, Host& host, int keyboardSeat) {
+    Focus& level = host.CurrentFocus();
+    View view = MenuView(host.screen, level.cursor, level.offset, g_hud.split, MenuTextSize());
+    if (g_dual) {
+        view.pad = g_pads[h];
+        view.keyboard = h == keyboardSeat;
     }
-    v.help = nativemenu::WrapText(HelpOf(host, level, more), kHelpChars);
+    if (view.panel == Panel::Inventory) view.backAction = "Back";
+    else if (view.panel == Panel::Shop && !g_ownedModel.load()) view.backAction = "Leave shop";
     host.dirty = false;
     std::lock_guard lock(g_viewMutex);
-    g_views[h] = std::move(v);
+    g_views[h] = std::move(view);
     g_viewShown[h] = true;
 }
 
 // ---- one frame -------------------------------------------------------------------------------
 
 // M10: a host per player while the run splits the screen, each player's pad known.
-void UpdateDual() {
+void UpdateDual(bool overlayReady) {
     Model* model = g_model.load();
-    const bool dual = g_hud.split && g_pads[1] >= 0 && model && model->SplitSeats() >= 2;
+    const bool dual = overlayReady && g_hud.split && g_pads[1] >= 0 && model && model->SplitSeats() >= 2;
     if (dual == g_dual) return;
     g_dual = dual;
     if (dual) {
@@ -409,7 +381,7 @@ void UpdateDual() {
 }
 
 // One frame of host `h`: where it belongs, input, then its texts. False when the screens closed.
-bool FrameHost(std::uintptr_t self, int h) {
+bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
     Host& host = g_hosts[h];
     if (host.stack.empty()) return true;
     Model* model = g_model.load();
@@ -422,18 +394,20 @@ bool FrameHost(std::uintptr_t self, int h) {
             Rebuild(h);
         }
     }
-    Level* level = &host.stack.back();
+    const ScreenId id = host.stack.back().id;
+    Focus* level = &host.CurrentFocus();
     int n = static_cast<int>(host.screen.items.size());
-    const Layout& layout = g_hud.split ? kSplitLayout : kFullLayout;
-    const bool grid = g_hud.split && host.screen.grid > 0;
-    // The mouse (player 1's): the row under a moving pointer takes the cursor, the wheel steps
+    const Layout& layout = g_hud.split ? kSplitLayouts[MenuTextSize()] : kFullLayouts[MenuTextSize()];
+    const bool grid = overlayReady && host.screen.grid > 0;
+    // The mouse follows the keyboard seat: the row under a moving pointer takes the cursor, the wheel steps
     // through the list, a click on a row chooses it and the right button goes back.
     menumouse::Input mouse{};
     int over = -1;
-    if (h == 0) {
+    if (h == mouseSeat) {
         mouse = menumouse::Take(menumouse::Host::Match, true);
-        if (grid) {
-            over = ItemUnderPointer(mouse, h);
+        if (h == 1) mouse.y -= 360.0f;
+        if (overlayReady) {
+            over = PanelItemUnderPointer(mouse, h, host.screen);
         } else {
             const int row = RowUnderPointer(mouse, layout, std::min(n, layout.maxRows));
             over = row >= 0 ? level->offset + row : -1;
@@ -448,7 +422,7 @@ bool FrameHost(std::uintptr_t self, int h) {
         static int logs = 0;
         if (logs < 60) {
             ++logs;
-            RM_LOGI("match ui: mouse click on row %d of screen %d", level->cursor, static_cast<int>(level->id));
+            RM_LOGI("match ui: mouse click on row %d of screen %d", level->cursor, static_cast<int>(id));
         }
     }
     Buttons buttons;
@@ -459,14 +433,19 @@ bool FrameHost(std::uintptr_t self, int h) {
     }
     const bool keyDecide = (buttons.trigger & nativemenu::PadBits(re5::off::kPadDecideMask)) != 0;
     const bool keyCancel = (buttons.trigger & nativemenu::PadBits(re5::off::kPadCancelMask)) != 0;
+    ObserveMenuInput(g_dual ? g_pads[h] : -2, h == mouseSeat, click || mouse.rightPresses || (mouse.moved && over >= 0),
+                     keyDecide, keyCancel);
     const bool decide = keyDecide || click;
     const bool cancel = keyCancel || mouse.rightPresses > 0;
     // One action per press, whichever device: the latch opens once nothing is held.
     if (!decide && !cancel && !mouse.leftHeld && !mouse.rightHeld) host.latch = false;
+    // The other player can take this storage entry in the same frame. Display the replacement
+    // before accepting a new controller press. A click already matched its visible row identity.
+    if (host.focusReplaced && keyDecide && !click) host.latch = true;
     if ((decide || cancel) && !host.latch && model) {
         host.latch = true;
         const int index = decide ? level->cursor : -1;
-        const Decision d = g_dual ? model->DecideFor(level->id, index, h) : model->Decide(level->id, index);
+        const Decision d = g_dual ? model->DecideFor(id, index, h) : model->Decide(id, index);
         switch (d.outcome) {
             case Outcome::Stay: break;
             case Outcome::Denied: nativemenu::Sound(nativemenu::SoundKind::Deny, self); break;
@@ -486,7 +465,7 @@ bool FrameHost(std::uintptr_t self, int h) {
                     Rebuild(h);
                 } else if (g_dual) {
                     // M10: a player's first screen is where the run has them; it stays.
-                    host.stack.assign(1, Level{model->SeatScreen(h, level->id)});
+                    host.stack.assign(1, Level{model->SeatScreen(h, id)});
                     Rebuild(h);
                 } else {
                     CloseLocked();
@@ -495,20 +474,21 @@ bool FrameHost(std::uintptr_t self, int h) {
                 break;
             case Outcome::Close:
             case Outcome::StartRun:
+            case Outcome::StartNativeMercenaries:
                 nativemenu::Sound(nativemenu::SoundKind::Decide, self);
                 CloseLocked();
                 return false;
         }
         // The other player's screen shows what this one changed (a vote, the storage).
         if (g_dual && d.outcome != Outcome::Stay && d.outcome != Outcome::Denied) Rebuild(1 - h);
-        // A push or pop may have moved the stack's storage.
-        level = &host.stack.back();
-        n = static_cast<int>(host.screen.items.size());
     } else if (n > 1) {
         const int before = level->cursor;
         int after = before;
-        if (grid) {
-            after = GridStep(before, n, host.screen.grid, buttons.trigger | buttons.repeat);
+        if (grid && engine::Caps().seatMenuInput) {
+            const int cells = std::min(n, host.screen.grid);
+            const auto geometry = intermissionlayout::Make(g_hud.split, g_splitTextSize.load(), true);
+            const int firstListed = intermissionnav::FirstListed(level->offset, before, cells, n, geometry.listRows);
+            after = GridStep(before, n, cells, buttons.trigger | buttons.repeat, geometry, firstListed);
         } else if (g_dual) {
             after = ListStep(self, buttons, before, n);
         } else {
@@ -516,28 +496,62 @@ bool FrameHost(std::uintptr_t self, int h) {
         }
         if (after != before && after >= 0 && after < n) {
             MoveCursorTo(self, host, *level, after);
-            if (h == 0) menumouse::KeyNavigated();
+            if (h == mouseSeat) menumouse::KeyNavigated();
         }
     }
-    const bool grid2 = g_hud.split && host.screen.grid > 0;  // the screen may have changed above
-    if (h == 0 && !grid2) {
+    // The game's menu text renderer clips to its top viewport and its inventory grid has no
+    // matching row renderer. Draw both split-screen players through the overlay so each screen
+    // stays visible in its own half, including player 1's ordinary lists.
+    if (!overlayReady) {
         HideView(0);
-        DrawGameTexts(self, host, layout);
+        // A panel can return to a native-font screen on this press.
+        nativemenu::HoldTexts(true);
+        if (nativemenu::TextsReady()) {
+            DrawGameTexts(self, host, layout);
+            host.focusReplaced = false;
+        }
     } else {
-        PublishView(h, host, layout);
+        PublishView(h, host, mouseSeat);
+        host.focusReplaced = false;
     }
     return true;
 }
 
 // One frame of the open screens.
-void Frame(std::uintptr_t self) {
-    if (g_pausedByUs.load()) HoldWorldPause("the mod's screen");  // the world stays still under it
-    UpdateDual();
-    if (!FrameHost(self, 0)) return;
-    if (g_dual) FrameHost(self, 1);
+void Frame(std::uintptr_t self, bool overlayReady) {
+    if (g_pausedByUs.load()) HoldWorldPause("the mod's screen");  // local screens keep the world still
+    UpdateDual(overlayReady);
+    if (g_refreshRequested.exchange(false)) {
+        for (int h = 0; h < 2; ++h) if (!g_hosts[h].stack.empty()) Rebuild(h);
+    }
+    int mouseSeat = 0;
+    if (g_dual && g_pads[0] >= 0) {
+        const auto pads = ReadOr<std::uintptr_t>(re5::addr::kPadInstance, 0);
+        if (pads && ReadOr<std::int32_t>(pads + re5::off::kPadsKeyboardPlayer, 0) == 1) mouseSeat = 1;
+    }
+    if (!FrameHost(self, 0, mouseSeat, overlayReady)) return;
+    if (g_dual) FrameHost(self, 1, mouseSeat, overlayReady);
 }
 
 std::atomic<bool> g_pauseMenuOpen{false};
+
+bool SuppressContextualActions() {
+    return g_actionPromptHooksReady && g_open.load() && g_ownedModel.load() && !g_pausedByUs.load();
+}
+
+void __fastcall ActionPromptDrawDetour(std::uintptr_t self, void*) {
+    // The native update just cleared the old prompt sprites. Leave them hidden while
+    // a live intermission owns the menu. Combat resumes using the original draw.
+    if (SuppressContextualActions()) return;
+    g_origActionPromptDraw(self);
+}
+
+bool __fastcall ActionPromptCheckDetour(std::uintptr_t self, void*, std::uintptr_t controls, int seat) {
+    // sActionButton dispatches the jump, give, etc. only when this check succeeds.
+    // The menu can still read the same input via the ordinary menu query.
+    if (SuppressContextualActions()) return false;
+    return g_origActionPromptCheck(self, controls, seat);
+}
 
 void __fastcall PauseMoveDetour(std::uintptr_t self, void*) {
     g_pauseMenuOpen = ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0) != 0;
@@ -549,12 +563,18 @@ void __fastcall PauseMoveDetour(std::uintptr_t self, void*) {
     std::lock_guard lock(g_mutex);
     const bool hud = !g_hud.notice.empty() || !g_hud.left.empty() || !g_hud.center.empty() || !g_hud.right.empty();
     const bool open = g_open.load() && !g_hosts[0].stack.empty();
-    const bool wantsTexts = open || hud || !g_lab.empty();
+    const bool overlayReady = overlay::MenuRendererReady();
+    const bool wantsTexts = open ? !overlayReady : hud || !g_lab.empty();
     nativemenu::HoldTexts(wantsTexts);
-    if (!wantsTexts || !nativemenu::TextsReady()) return;
     if (open) {
-        Frame(self);
+        if (overlayReady && !overlay::MenuSurfaceReady()) {
+            for (auto& host : g_hosts) host.latch = true;
+            return;
+        }
+        if (wantsTexts && !nativemenu::TextsReady()) return;
+        Frame(self, overlayReady);
     } else {
+        if (!wantsTexts || !nativemenu::TextsReady()) return;
         // Row slots 0..2 and the help slot; an opening screen rewrites them all (Rebuild).
         const struct {
             const std::string& text;
@@ -585,30 +605,54 @@ void __fastcall PauseMoveDetour(std::uintptr_t self, void*) {
     }
 }
 
+MH_STATUS QueueHook(std::uintptr_t address, void* detour, void** original) {
+    auto* target = reinterpret_cast<void*>(address);
+    const MH_STATUS status = MH_CreateHook(target, detour, original);
+    return status == MH_OK ? MH_QueueEnableHook(target) : status;
+}
+
 }  // namespace
 
 bool PauseMenuOpen() { return g_pauseMenuOpen.load(); }
+bool Available() { return g_enabled.load(); }
 
 bool Install() {
     if (!engine::Caps().pauseScreen) {
         RM_LOGW("match ui: pause screen signature or menu helpers missing; in-match screens stay on the overlay");
         return false;
     }
-    auto* target = reinterpret_cast<void*>(re5::addr::kFnPauseMove);
-    MH_STATUS status = MH_CreateHook(target, reinterpret_cast<void*>(&PauseMoveDetour), reinterpret_cast<void**>(&g_origMove));
-    if (status == MH_OK) status = MH_QueueEnableHook(target);
+    MH_STATUS status = QueueHook(re5::addr::kFnPauseMove, reinterpret_cast<void*>(&PauseMoveDetour),
+                                 reinterpret_cast<void**>(&g_origMove));
     if (status != MH_OK) {
         RM_LOGE("match ui: hook failed: %s", MH_StatusToString(status));
         return false;
     }
     g_enabled = true;
     RM_LOGI("match ui: hook on uIdPause00::move queued");
+    if (engine::Caps().actionPrompts) {
+        status = QueueHook(re5::addr::kFnActionPromptCheck, reinterpret_cast<void*>(&ActionPromptCheckDetour),
+                           reinterpret_cast<void**>(&g_origActionPromptCheck));
+        if (status == MH_OK) {
+            status = QueueHook(re5::addr::kFnActionPromptDraw, reinterpret_cast<void*>(&ActionPromptDrawDetour),
+                               reinterpret_cast<void**>(&g_origActionPromptDraw));
+        }
+        g_actionPromptHooksReady = status == MH_OK;
+        if (g_actionPromptHooksReady) RM_LOGI("match ui: contextual action checks and draw hooks queued");
+        else RM_LOGW("match ui: contextual action hooks unavailable: %s", MH_StatusToString(status));
+    }
     return true;
 }
 
-void SetModel(Model* model) { g_model = model; }
+void SetModel(Model* model) {
+    // A coordinator owning an in-match screen supplies its own model until it
+    // closes; the ordinary per-tick model assignment must not replace it.
+    if (Model* owner = g_ownedModel.load()) {
+        if (model != owner) return;
+    }
+    g_model = model;
+}
 
-void Open(ScreenId first) {
+void Open(ScreenId first, Presentation presentation) {
     if (!g_enabled.load()) return;
     std::lock_guard lock(g_mutex);
     if (g_open.load()) return;
@@ -618,9 +662,10 @@ void Open(ScreenId first) {
     g_hosts[0].latch = true;  // the press that led here must be released first
     Rebuild(0);
     g_open = true;
-    WriteAppFlags(re5::off::kAppPauseRequest, 0);
-    g_pausedByUs = true;
-    RM_LOGI("match ui: opened screen %d, world pause requested", static_cast<int>(first));
+    const bool pauseWorld = presentation == Presentation::PauseWorld;
+    if (pauseWorld) WriteAppFlags(re5::off::kAppPauseRequest, 0);
+    g_pausedByUs = pauseWorld;
+    RM_LOGI("match ui: opened screen %d, world %s", static_cast<int>(first), pauseWorld ? "paused" : "live");
 }
 
 void Close() {
@@ -629,6 +674,34 @@ void Close() {
 }
 
 bool IsOpen() { return g_open.load(); }
+bool OpenOwned(Model* owner, ScreenId first, Presentation presentation) {
+    if (!owner || !g_enabled.load()) return false;
+    std::lock_guard lock(g_mutex);
+    if (g_open.load() || g_ownedModel.load()) return false;
+    g_modelBeforeOwned = g_model.load();
+    g_ownedModel = owner;
+    g_model = owner;
+    for (Host& host : g_hosts) host = Host{};
+    g_dual = false;
+    g_hosts[0].stack.assign(1, Level{first});
+    g_hosts[0].latch = true;
+    Rebuild(0);
+    const bool pauseWorld = presentation == Presentation::PauseWorld;
+    if (pauseWorld) WriteAppFlags(re5::off::kAppPauseRequest, 0);
+    g_pausedByUs = pauseWorld;
+    g_open = true;
+    RM_LOGI("match ui: opened owned screen %d, world %s", static_cast<int>(first), pauseWorld ? "paused" : "live");
+    return true;
+}
+bool CloseOwned(Model* owner) {
+    if (!owner) return false;
+    std::lock_guard lock(g_mutex);
+    if (g_ownedModel.load() != owner) return false;
+    CloseLocked();
+    return true;
+}
+bool IsOwnedBy(const Model* owner) { return owner && g_ownedModel.load() == owner; }
+void RequestRefresh() { g_refreshRequested = true; }
 
 void SetHud(const Hud& hud) {
     std::lock_guard lock(g_mutex);
@@ -640,6 +713,57 @@ void SetPlayerPads(int one, int two) {
     // Player 2's own screens need the game's seat-input helpers; without them, one screen in turns.
     g_pads[0] = one;
     g_pads[1] = engine::Caps().seatMenuInput ? two : -2;
+}
+
+void SetSplitTextSize(int size) { g_splitTextSize = std::clamp(size, 0, 2); }
+int MenuTextSize() { return g_splitTextSize.load(); }
+
+void ObserveMenuInput(int pad, bool keyboard, bool pointerUsed, bool confirm, bool back) {
+    const int user = PadIndex(pad);
+    std::lock_guard lock(g_hintsMutex);
+    auto& state = g_controlHints[user];
+    state.UpdateMasks(nativemenu::PadBits(re5::off::kPadDecideMask), nativemenu::PadBits(re5::off::kPadCancelMask));
+    if (confirm == back) {
+        if (pointerUsed) state.device = menucontrols::Device::Mouse;
+        return;
+    }
+    const unsigned buttons = RawXInputButtonsOf(user) & 0xF3F0u;
+    const char* padButton = nullptr;
+    switch (buttons) {
+        case 0x1000: padButton = "A"; break;
+        case 0x2000: padButton = "B"; break;
+        case 0x4000: padButton = "X"; break;
+        case 0x8000: padButton = "Y"; break;
+        case 0x0100: padButton = "LB"; break;
+        case 0x0200: padButton = "RB"; break;
+        case 0x0010: padButton = "Start"; break;
+        case 0x0020: padButton = "View"; break;
+        case 0x0040: padButton = "LS"; break;
+        case 0x0080: padButton = "RS"; break;
+    }
+    const char* key = nullptr;
+    if (keyboard && GetForegroundWindow() == overlay::WindowHandle()) {
+        if (GetAsyncKeyState(VK_RETURN) & 0x8000) key = "Enter";
+        else if (GetAsyncKeyState(VK_SPACE) & 0x8000) key = "Space";
+        else if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) key = "Esc";
+    }
+    if (padButton && !key) state.Press(menucontrols::Device::Pad, confirm, padButton);
+    else if (key && !buttons) state.Press(menucontrols::Device::Keyboard, confirm, key);
+    else if (pointerUsed) state.device = menucontrols::Device::Mouse;
+    else state.device = menucontrols::Device::Unknown;
+}
+
+std::string MenuControlHint(int pad, bool select, const std::string& backAction) {
+    std::lock_guard lock(g_hintsMutex);
+    return g_controlHints[PadIndex(pad)].Legend(select, backAction);
+}
+
+unsigned DetailButtons(int pad, bool keyboard) {
+    if (GetForegroundWindow() != overlay::WindowHandle()) return 0;
+    const unsigned buttons = RawXInputButtonsOf(pad == -2 ? PrimaryPadUser() : pad);
+    const bool prev = (buttons & 0x0100) || (keyboard && (GetAsyncKeyState(VK_PRIOR) & 0x8000));
+    const bool next = (buttons & 0x0200) || (keyboard && (GetAsyncKeyState(VK_NEXT) & 0x8000));
+    return (prev ? 1u : 0u) | (next ? 2u : 0u);
 }
 
 void SetLabTexts(std::vector<LabText> texts) {

@@ -64,6 +64,27 @@ RunController::RunController(std::shared_ptr<const Content> content, Profile pro
 
 void RunController::SetCapabilities(Capabilities caps) { caps_ = std::move(caps); }
 
+const OnlineSeatContext* RunController::OnlineContext(int seat) const {
+    if (seat < 0 || static_cast<std::size_t>(seat) >= online_seats_.size()) return nullptr;
+    const auto& context = online_seats_[static_cast<std::size_t>(seat)];
+    return context ? &*context : nullptr;
+}
+
+Status RunController::SetOnlineSeatContext(int seat, OnlineSeatContext context) {
+    if (store_ != nullptr || run_.active)
+        return Status::Error(ErrorCode::NotEligible, "online seat context requires an inactive in-memory controller");
+    if (seat < 0 || static_cast<std::size_t>(seat) >= online_seats_.size() || seat >= content_->economy().coop.max_players)
+        return Status::Error(ErrorCode::InvalidIndex, "invalid online seat");
+    for (const auto& id : context.unlocked_perks)
+        if (!content_->FindPerk(id)) return Status::Error(ErrorCode::UnknownId, "unknown unlocked perk '" + id + "'");
+    for (const auto& id : context.unlocked_weapons)
+        if (!content_->FindWeapon(id)) return Status::Error(ErrorCode::UnknownId, "unknown unlocked weapon '" + id + "'");
+    for (const auto& id : context.placeable_weapons)
+        if (!content_->FindWeapon(id)) return Status::Error(ErrorCode::UnknownId, "unknown placeable weapon '" + id + "'");
+    online_seats_[static_cast<std::size_t>(seat)] = std::move(context);
+    return Status::Success();
+}
+
 // ---- events / helpers ---------------------------------------------------------------------
 
 Event RunController::MakeEvent(EventType type, EventLevel level) const {
@@ -139,12 +160,13 @@ std::int64_t ItemAsGameItem(const SkinBuild& build, std::int64_t item) {
 
 OfferContext RunController::MakeOfferContext(double rarity_shift) const {
     OfferContext ctx;
+    const OnlineSeatContext* online = OnlineContext(run_.active_seat);
     ctx.content = content_.get();
     ctx.character = Character();
     ctx.capabilities = &caps_;
-    ctx.unlocked_perks = &profile_.unlocked_perks;
-    ctx.unlocked_weapons = &profile_.unlocked_weapons;
-    ctx.placeable_weapons = placeable_weapons_ ? &*placeable_weapons_ : nullptr;
+    ctx.unlocked_perks = online ? &online->unlocked_perks : &profile_.unlocked_perks;
+    ctx.unlocked_weapons = online ? &online->unlocked_weapons : &profile_.unlocked_weapons;
+    ctx.placeable_weapons = online ? &online->placeable_weapons : placeable_weapons_ ? &*placeable_weapons_ : nullptr;
     ctx.owned_weapons = &run_.weapons;
     ctx.owned_perks = &run_.perks;
     ctx.rarity_shift = rarity_shift + run_.character.build.rarity_shift;
@@ -174,9 +196,10 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
 
 PerkGateInput RunController::MakeGateInput(CursePolicy curses) const {
     PerkGateInput in;
+    const OnlineSeatContext* online = OnlineContext(run_.active_seat);
     in.character = Character();
     in.capabilities = &caps_;
-    in.unlocked_perks = &profile_.unlocked_perks;
+    in.unlocked_perks = online ? &online->unlocked_perks : &profile_.unlocked_perks;
     in.owned = &run_.perks;
     in.curses = curses;
     return in;
@@ -785,6 +808,13 @@ std::vector<CharacterAvailability> RunController::Characters() const {
 }
 
 std::vector<std::string> RunController::EvaluateCharacterUnlocks() {
+    std::vector<Event> events;
+    auto unlocked = ApplyCharacterUnlocks(events);
+    for (auto& e : events) Emit(std::move(e));
+    return unlocked;
+}
+
+std::vector<std::string> RunController::ApplyCharacterUnlocks(std::vector<Event>& events) {
     std::vector<std::string> unlocked;
     auto consider = [&](const std::string& id, const Challenge& challenge, const char* kind) {
         if (challenge.kind == ChallengeKind::None || profile_.unlocked_characters.count(id)) return;
@@ -794,7 +824,7 @@ std::vector<std::string> RunController::EvaluateCharacterUnlocks() {
         unlocked.push_back(id);
         Event e = MakeEvent(EventType::CharacterUnlocked);
         e.Add(kind, id).Add("challenge", std::string(ChallengeKindName(challenge.kind))).Add("target", progress.target);
-        Emit(std::move(e));
+        events.push_back(std::move(e));
     };
     for (const CharacterDef& c : content_->characters()) {
         if (!c.enabled) continue;
@@ -992,7 +1022,7 @@ Status RunController::StartRun(std::string_view character_id, std::uint64_t seed
     if (run_.active) return Fail(op, ErrorCode::RunInProgress, "run " + run_.run_id + " has not ended");
     const CharacterDef* ch = nullptr;
     const SkinDef* skin = nullptr;
-    if (Status s = CheckPlayable(op, character_id, skin_id, ch, skin); !s.ok()) return s;
+    if (Status s = CheckPlayable(op, character_id, skin_id, ch, skin, 0); !s.ok()) return s;
     const EconomyConfig& eco = content_->economy();
     // The ladder's length (EconomyConfig::Ladder): the first one unless named.
     const EconomyConfig::Ladder::Length* length = nullptr;
@@ -1073,9 +1103,10 @@ Status RunController::StartRun(std::string_view character_id, std::uint64_t seed
 }
 
 Status RunController::CheckPlayable(std::string_view op, std::string_view character_id, std::string_view skin_id,
-                                    const CharacterDef*& ch, const SkinDef*& skin) const {
+                                    const CharacterDef*& ch, const SkinDef*& skin, int seat) const {
+    const OnlineSeatContext* online = OnlineContext(seat);
     ch = content_->FindCharacter(character_id);
-    CharacterGate gate = CheckCharacter(ch, profile_.unlocked_characters);
+    CharacterGate gate = CheckCharacter(ch, online ? online->unlocked_characters : profile_.unlocked_characters);
     if (ch != nullptr && ch->tester_only && !tester_characters_) gate = CharacterGate::Disabled;  // not on this install
     switch (gate) {
         case CharacterGate::Unknown:
@@ -1091,11 +1122,48 @@ Status RunController::CheckPlayable(std::string_view op, std::string_view charac
     if (skin == nullptr) {
         return Fail(op, ErrorCode::UnknownId, "unknown skin '" + std::string(skin_id) + "' for " + ch->id);
     }
-    switch (SkinGate(*skin)) {
+    CharacterGate skinGate = online ? CheckSkin(*skin, online->unlocked_characters) : SkinGate(*skin);
+    if (online && skinGate == CharacterGate::Selectable && skin->mod && !online->installed_mod_skins.count(skin->id))
+        skinGate = CharacterGate::NotInstalled;
+    switch (skinGate) {
         case CharacterGate::Locked: return Fail(op, ErrorCode::Locked, "skin '" + skin->id + "' is locked");
         case CharacterGate::NotInstalled:
             return Fail(op, ErrorCode::NotEligible, "skin '" + skin->id + "' needs its mod (" + skin->mod->name + ")");
         default: break;
+    }
+    if (online) {
+        // Validate exactly what EquipSeat will grant. Silent fallback to the
+        // host's profile or silently skipped invalid selections is not safe.
+        const CharacterDef effective = ApplySkin(*ch, *skin);
+        const std::array<PerkCategory, 3> categories{PerkCategory::Style, PerkCategory::Supply, PerkCategory::Support};
+        StringMap<int> owned;
+        auto validate = [&](const std::string& id, PerkCategory category, bool isDefault) -> Status {
+            if (id.empty()) return Status::Success();
+            const PerkDef* def = content_->FindPerk(id);
+            if (!def || def->category != category)
+                return Status::Error(ErrorCode::NotEligible, "invalid online equipped perk '" + id + "'");
+            PerkGateInput input;
+            input.character = &effective;
+            input.capabilities = &caps_;
+            input.unlocked_perks = &online->unlocked_perks;
+            input.owned = &owned;
+            input.curses = CursePolicy::Exclude;
+            input.ignore_unlock = isDefault;
+            if (CheckPerk(*def, input) != PerkGate::Eligible)
+                return Status::Error(ErrorCode::NotEligible, "online equipped perk '" + id + "' is not eligible");
+            owned[id] = 1;
+            return Status::Success();
+        };
+        for (std::size_t i = 0; i < categories.size(); ++i) {
+            const bool defaultStyle = i == 0 && online->equipped[i].empty();
+            const std::string& id = defaultStyle ? ch->starting_passive : online->equipped[i];
+            if (Status s = validate(id, categories[i], defaultStyle); !s.ok()) return s;
+        }
+        if (!effective.starting_passive.empty() && !owned.count(effective.starting_passive)) {
+            const PerkDef* passive = content_->FindPerk(effective.starting_passive);
+            if (!passive) return Status::Error(ErrorCode::UnknownId, "online skin passive is unavailable");
+            if (Status s = validate(passive->id, passive->category, true); !s.ok()) return s;
+        }
     }
     return Status::Success();
 }
@@ -1154,7 +1222,16 @@ void RunController::EquipSeat(const CharacterDef& character) {
     }
     // The menu's choice, one perk per category (the style slot falls back to the character's
     // own trait); the skin's trait is granted separately below.
-    for (const std::string& id : EquippedPerks(ch->id)) {
+    std::vector<std::string> equipped;
+    if (const OnlineSeatContext* online = OnlineContext(run_.active_seat)) {
+        for (std::size_t i = 0; i < online->equipped.size(); ++i) {
+            const std::string& id = i == 0 && online->equipped[i].empty() ? ch->starting_passive : online->equipped[i];
+            if (!id.empty()) equipped.push_back(id);
+        }
+    } else {
+        equipped = EquippedPerks(ch->id);
+    }
+    for (const std::string& id : equipped) {
         if (id == run_.character.starting_passive) continue;  // granted as the starting passive below
         (void)GrantPerk(id, "equipped", CursePolicy::Exclude, true);
     }
@@ -1210,7 +1287,7 @@ Status RunController::AddSeat(std::string_view character_id, std::string_view sk
     }
     const CharacterDef* ch = nullptr;
     const SkinDef* skin = nullptr;
-    if (Status s = CheckPlayable(op, character_id, skin_id, ch, skin); !s.ok()) return s;
+    if (Status s = CheckPlayable(op, character_id, skin_id, ch, skin, count); !s.ok()) return s;
     // Two outfits in one game costume slot: the slot is one file, and a mod skin replaces it.
     for (int i = 0; i < count; ++i) {
         const bool active = i == run_.active_seat;
@@ -1439,7 +1516,7 @@ Status RunController::BeginArena(double now) {
     return Status::Success();
 }
 
-KillOutcome RunController::OnEnemyKilled(const KillEvent& kill) {
+KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<HealRequest>* owner_heals) {
     KillOutcome out;
     if (!run_.active || run_.phase != Phase::ArenaActive) {
         out.ignored = true;
@@ -1477,17 +1554,19 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill) {
         Emit(std::move(e));
         return out;
     }
-    if (!kill.by_player) ++a.non_player_kills;
-    const bool counts = kill.by_player || eco.run.non_player_kills_count_toward_budget || director_.has_value();
+    const bool playerKill = kill.by_player && kill.grant_seat_effects;
+    if (!playerKill) ++a.non_player_kills;
+    const bool counts = playerKill || eco.run.non_player_kills_count_toward_budget || director_.has_value();
     if (counts) {
         const bool within_budget = add || a.budget_kills < a.budget;
         const int kill_index = add ? ++boss_add_kills_ : ++a.budget_kills;
         out.counted = true;
         // Every player kill feeds combat state (kill streaks, after-melee); only kills inside
         // the budget pay out supplies/heals so stragglers cannot be farmed.
-        const WeaponInstance* weapon = kill.by_player ? ApplicableWeapon(kill.weapon_id, kill.was_melee) : nullptr;
-        if (kill.by_player) {
+        const WeaponInstance* weapon = playerKill ? ApplicableWeapon(kill.weapon_id, kill.was_melee) : nullptr;
+        if (playerKill) {
             ++a.player_kills;
+            ++a.seat_kills[static_cast<std::size_t>(ActiveSeat())];
             if (kill.was_melee.value_or(false)) run_.last_melee_time = kill.now;
             ApplyBuildKill(kill, out);
             // A carried charm's crafting (the Reloading Tool): every n-th kill while carried makes the next of its items.
@@ -1557,39 +1636,44 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill) {
         if (within_budget) {  // counted kills pay out (non-player ones only when the economy says so)
             const std::string kill_tx = (add ? "add" : "kill") + std::to_string(kill_index);
             // Every per-kill amount is exact (KillShare), the build's multiplier in it.
-            const double build_mult = run_.character.build.supplies_mult * (1.0 + run_.stats.supplies);
+            const double build_mult = kill.grant_seat_effects
+                                          ? run_.character.build.supplies_mult * (1.0 + run_.stats.supplies)
+                                          : 1.0;
             const double elite_mult = kill.elite ? eco.elites.supplies_mult : 1.0;  // an elite pays more
             const std::int64_t base = KillShare(eco.supplies.per_kill * reward_mult * build_mult * elite_mult, kill_index);
             if (CreditSupplies(ArenaTx(a.arena, kill_tx + ":base"), base, "kill", false)) out.supplies_awarded += base;
 
-            for (const auto& [id, stacks] : run_.perks) {
-                const PerkDef* def = content_->FindPerk(id);
-                if (def == nullptr) continue;
-                for (const EffectDef& ef : def->effects) {
-                    const EffectParams p = ef.AtStacks(stacks);
-                    if (ef.kind == EffectKind::HealOnKill && caps_.Has(cap::kHeal)) {
-                        run_.heal_requests.push_back(HealRequest{p.amount_fraction_of_max, id});
-                        out.heal_fraction_queued += p.amount_fraction_of_max;
-                        out.triggered.push_back(id);
-                    } else if (ef.kind == EffectKind::SuppliesOnKill) {
-                        if (ef.melee_only && !kill.was_melee.value_or(false)) continue;
-                        const bool hit = p.chance >= 1.0 || streams_->loot.NextDouble() < p.chance;
-                        if (!hit) continue;
-                        const std::int64_t amount = KillShare(p.amount * build_mult, kill_index);
-                        if (CreditSupplies(ArenaTx(a.arena, kill_tx + ":perk:" + id), amount, id, false)) {
-                            out.supplies_awarded += amount;
+            if (kill.grant_seat_effects) {
+                for (const auto& [id, stacks] : run_.perks) {
+                    const PerkDef* def = content_->FindPerk(id);
+                    if (def == nullptr) continue;
+                    for (const EffectDef& ef : def->effects) {
+                        const EffectParams p = ef.AtStacks(stacks);
+                        if (ef.kind == EffectKind::HealOnKill && caps_.Has(cap::kHeal)) {
+                            auto& heals = owner_heals ? *owner_heals : run_.heal_requests;
+                            heals.push_back(HealRequest{p.amount_fraction_of_max, id});
+                            out.heal_fraction_queued += p.amount_fraction_of_max;
+                            out.triggered.push_back(id);
+                        } else if (ef.kind == EffectKind::SuppliesOnKill) {
+                            if (ef.melee_only && !kill.was_melee.value_or(false)) continue;
+                            const bool hit = p.chance >= 1.0 || streams_->loot.NextDouble() < p.chance;
+                            if (!hit) continue;
+                            const std::int64_t amount = KillShare(p.amount * build_mult, kill_index);
+                            if (CreditSupplies(ArenaTx(a.arena, kill_tx + ":perk:" + id), amount, id, false)) {
+                                out.supplies_awarded += amount;
+                                out.triggered.push_back(id);
+                            }
+                        } else if (ef.kind == EffectKind::ItemOnKill && caps_.Has(cap::kInventory)) {
+                            if (ef.melee_only && !kill.was_melee.value_or(false)) continue;
+                            const int every = std::max(1, static_cast<int>(std::lround(p.every_kills)));
+                            int& kills = run_.perk_kill_counts[id];
+                            if (++kills % every != 0) continue;
+                            if (p.chance > 0.0 && p.chance < 1.0 && streams_->loot.NextDouble() >= p.chance) continue;
+                            run_.item_grants.push_back(
+                                ItemGrant{ItemAsGameItem(run_.character.build, static_cast<std::int64_t>(std::lround(p.game_item))),
+                                          std::max(1, static_cast<int>(std::lround(p.amount))), id});
                             out.triggered.push_back(id);
                         }
-                    } else if (ef.kind == EffectKind::ItemOnKill && caps_.Has(cap::kInventory)) {
-                        if (ef.melee_only && !kill.was_melee.value_or(false)) continue;
-                        const int every = std::max(1, static_cast<int>(std::lround(p.every_kills)));
-                        int& kills = run_.perk_kill_counts[id];
-                        if (++kills % every != 0) continue;
-                        if (p.chance > 0.0 && p.chance < 1.0 && streams_->loot.NextDouble() >= p.chance) continue;
-                        run_.item_grants.push_back(
-                            ItemGrant{ItemAsGameItem(run_.character.build, static_cast<std::int64_t>(std::lround(p.game_item))),
-                                      std::max(1, static_cast<int>(std::lround(p.amount))), id});
-                        out.triggered.push_back(id);
                     }
                 }
             }
@@ -1617,7 +1701,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill) {
     out.remaining = RemainingEnemies();
     out.arena_complete = IsArenaComplete();
     Event e = MakeEvent(EventType::EnemyKilled);
-    e.Add("by_player", kill.by_player).Add("counted", out.counted).Add("remaining", out.remaining)
+    e.Add("by_player", playerKill).Add("counted", out.counted).Add("remaining", out.remaining)
         .Add("supplies", out.supplies_awarded).Add("now", kill.now);
     if (kill.weapon_id) e.Add("weapon_id", *kill.weapon_id);
     if (kill.was_melee) e.Add("melee", *kill.was_melee);
@@ -1640,7 +1724,10 @@ void RunController::OnPlayerDamaged(const DamageEvent& damage) {
     }
     ArenaMetrics& a = *CurrentArena();
     ++a.damage_events;
-    if (damage.amount > 0.0) a.damage_taken += damage.amount;
+    if (damage.amount > 0.0) {
+        a.damage_taken += damage.amount;
+        a.seat_damage_taken[static_cast<std::size_t>(ActiveSeat())] += damage.amount;
+    }
     a.hp_max_seen = std::max(a.hp_max_seen, damage.hp_max);
     if (damage.amount > 0.0 && run_.charm_stacks > 0) {
         const auto charms = CarriedCharmDefs();
@@ -2088,9 +2175,8 @@ Status RunController::ChooseReward(std::size_t index) {
     if (choice.kind == RewardKind::Refine) e.Add("weapon_instance", choice.target_instance_id);
     Emit(std::move(e));
 
-    if (!EverySeatChoseReward()) return Status::Success();  // the other players still choose
     if (run_.arena_index >= run_.arena_count) {
-        CompleteRun();
+        if (EverySeatChoseReward()) CompleteRun();
     } else {
         EnterShop();
     }
@@ -2099,17 +2185,14 @@ Status RunController::ChooseReward(std::size_t index) {
 
 void RunController::EnterShop() {
     const RouteDef* route = Route();
-    ForEachSeat([&](int) {
-        PruneLostWeapons();
-        run_.shop_offers = GenerateShopOffers(streams_->shop, MakeOfferContext(route != nullptr ? route->rarity_bonus : 0.0),
-                                              run_.weapons, run_.reroll_tokens, [this] { return NextInstanceId(); });
-        AddRefineOffer();
-        run_.free_shop_rerolls = run_.character.build.free_shop_rerolls;
-        run_.shop_restocks = 0;
-        run_.shop_generation = 0;
-    });
-    for (RunState::SeatStatus& s : run_.seat_status) s.shop_done = false;
-    run_.phase = Phase::Shop;
+    PruneLostWeapons();
+    run_.shop_offers = GenerateShopOffers(streams_->shop, MakeOfferContext(route != nullptr ? route->rarity_bonus : 0.0),
+                                          run_.weapons, run_.reroll_tokens, [this] { return NextInstanceId(); });
+    AddRefineOffer();
+    run_.free_shop_rerolls = run_.character.build.free_shop_rerolls;
+    run_.shop_restocks = 0;
+    run_.shop_generation = 0;
+    if (EverySeatChoseReward()) run_.phase = Phase::Shop;
     Event e = MakeEvent(EventType::ShopEntered);
     e.Add("offers", run_.shop_offers.size()).Add("supplies", run_.supplies.balance());
     Emit(std::move(e));
@@ -2296,8 +2379,13 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot) {
     return Status::Success();
 }
 
+bool RunController::CanShop() const {
+    if (!run_.active || !run_.reward_chosen || (run_.phase != Phase::Shop && run_.phase != Phase::RewardSelection)) return false;
+    return run_.seat_status.empty() || !run_.seat_status.at(static_cast<std::size_t>(run_.active_seat)).shop_done;
+}
+
 std::int64_t RunController::ShopRestockPrice() const {
-    if (!run_.active || run_.phase != Phase::Shop) return -1;
+    if (!CanShop()) return -1;
     if (run_.free_shop_rerolls > 0) return 0;
     const auto& shop = content_->economy().shop;
     if (shop.restock_price <= 0) return -1;
@@ -2307,10 +2395,7 @@ std::int64_t RunController::ShopRestockPrice() const {
 Status RunController::RerollShop() {
     constexpr std::string_view op = "reroll_shop";
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
-    if (run_.phase != Phase::Shop) return Fail(op, ErrorCode::WrongPhase, "phase is " + std::string(PhaseName(run_.phase)));
-    if (const RunState::SeatStatus* st = ActiveSeatStatus(); st != nullptr && st->shop_done) {
-        return Fail(op, ErrorCode::WrongPhase, "this player left the shop");
-    }
+    if (!CanShop()) return Fail(op, ErrorCode::WrongPhase, "this player is not shopping");
     const std::int64_t price = ShopRestockPrice();
     if (price < 0) return Fail(op, ErrorCode::NotEligible, "no new stock at this shop");
     if (price > 0) {
@@ -2338,13 +2423,11 @@ Status RunController::RerollShop() {
     return Status::Success();
 }
 
-Status RunController::Purchase(std::size_t index) {
+Status RunController::Purchase(std::size_t index, std::optional<HealRequest>* owner_heal) {
+    if (owner_heal) owner_heal->reset();
     constexpr std::string_view op = "purchase";
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
-    if (run_.phase != Phase::Shop) return Fail(op, ErrorCode::WrongPhase, "phase is " + std::string(PhaseName(run_.phase)));
-    if (const RunState::SeatStatus* st = ActiveSeatStatus(); st != nullptr && st->shop_done) {
-        return Fail(op, ErrorCode::WrongPhase, "this player left the shop");
-    }
+    if (!CanShop()) return Fail(op, ErrorCode::WrongPhase, "this player is not shopping");
     if (index >= run_.shop_offers.size()) return Fail(op, ErrorCode::InvalidIndex, "no offer at index " + std::to_string(index));
     ShopOffer& offer = run_.shop_offers[index];
     if (offer.purchased) return Fail(op, ErrorCode::AlreadyBought, "offer already bought");
@@ -2354,7 +2437,7 @@ Status RunController::Purchase(std::size_t index) {
                     "price " + std::to_string(offer.price) + ", balance " + std::to_string(run_.supplies.balance()));
     }
     const std::string tx = ArenaTx(run_.arena_index, (run_.shop_generation > 0 ? "shop" + std::to_string(run_.shop_generation) : std::string("shop")) +
-                                                         ":" + std::to_string(index));
+                                                         ":" + std::to_string(index) + ":" + std::to_string(offer.purchases));
     const TxResult debit = DebitSupplies(tx, offer.price, "shop");
     if (debit != TxResult::Applied) {
         return Fail(op, debit == TxResult::InsufficientFunds ? ErrorCode::InsufficientFunds : ErrorCode::AlreadyBought,
@@ -2367,6 +2450,8 @@ Status RunController::Purchase(std::size_t index) {
         case ShopOfferKind::Heal:
             if (!caps_.Has(cap::kHeal)) {
                 grant = Status::Error(ErrorCode::NotEligible, "heal capability is not available");
+            } else if (owner_heal) {
+                *owner_heal = HealRequest{offer.heal_fraction, "shop"};
             } else {
                 run_.heal_requests.push_back(HealRequest{offer.heal_fraction, "shop"});
             }
@@ -2405,7 +2490,7 @@ Status RunController::Purchase(std::size_t index) {
     }
     if (!grant.ok()) {
         // All-or-nothing: undo the debit so a failed grant never costs supplies.
-        run_.supplies.Rollback(tx);
+        run_.supplies.Rollback(SeatTx(run_, tx));
         run_.supplies_spent -= offer.price;
         Event r = MakeEvent(EventType::CurrencyChanged);
         r.Add("currency", "supplies").Add("delta", offer.price).Add("balance", run_.supplies.balance()).Add("tx", tx)
@@ -2413,7 +2498,8 @@ Status RunController::Purchase(std::size_t index) {
         Emit(std::move(r));
         return Fail(op, ErrorCode::GrantFailed, grant.message);
     }
-    offer.purchased = true;
+    ++offer.purchases;
+    offer.purchased = offer.kind != ShopOfferKind::Item;
     Event e = MakeEvent(EventType::Purchase);
     e.Add("index", index).Add("kind", ShopOfferKindName(offer.kind)).Add("price", offer.price)
         .Add("balance", run_.supplies.balance());
@@ -2427,18 +2513,19 @@ Status RunController::Purchase(std::size_t index) {
 
 Status RunController::LeaveShop() {
     if (!run_.active) return Fail("leave_shop", ErrorCode::NoActiveRun, "no active run");
-    if (run_.phase != Phase::Shop) {
+    if (!CanShop()) {
         return Fail("leave_shop", ErrorCode::WrongPhase, "phase is " + std::string(PhaseName(run_.phase)));
     }
     if (RunState::SeatStatus* status = ActiveSeatStatus()) status->shop_done = true;
-    if (!EverySeatLeftShop()) return Status::Success();  // the other players are still shopping
-    EnterRouteSelection();
+    const bool all_done = EverySeatLeftShop();
+    if (run_.route_choices.empty()) PrepareRouteChoices(all_done);
+    if (all_done) run_.phase = Phase::RouteSelection;
     return Status::Success();
 }
 
-void RunController::EnterRouteSelection() {
+void RunController::PrepareRouteChoices(bool all_shoppers_done) {
     // The choices are the nodes the current one leads to in the run map.
-    run_.route_choices.clear();
+    std::vector<RouteChoice> choices;
     const auto& layers = run_.run_map.layers;
     const auto layer = static_cast<std::size_t>(run_.map_layer);
     if (layer + 1 < layers.size() && static_cast<std::size_t>(run_.map_node) < layers[layer].size()) {
@@ -2448,14 +2535,17 @@ void RunController::EnterRouteSelection() {
             choice.route_id = node.route_id;
             choice.map_key = node.map_key;
             choice.node = n;
-            run_.route_choices.push_back(std::move(choice));
+            // A custom route's curse eligibility may change during shopping.
+            // Keep the original roll at the final departure for those routes.
+            const auto* route = content_->FindRoute(node.route_id);
+            if (!all_shoppers_done && route && route->curse_chance > 0.0) return;
+            choices.push_back(std::move(choice));
         }
     }
-    RollRouteCurses(*content_, streams_->route, run_.route_choices, [this](const PerkDef& p) {
+    RollRouteCurses(*content_, streams_->route, choices, [this](const PerkDef& p) {
         return CheckPerk(p, MakeGateInput(CursePolicy::Only)) == PerkGate::Eligible;
     });
-    run_.route_chosen = false;
-    run_.phase = Phase::RouteSelection;
+    run_.route_choices = std::move(choices);
 }
 
 int RunController::PlannedMapKey() const {
@@ -2556,6 +2646,10 @@ void RunController::DirectorSpawned(std::uint64_t ticket, const std::string& uni
 
 void RunController::DirectorSpawnFailed(std::uint64_t ticket) {
     if (director_) director_->SpawnFailed(ticket);
+}
+
+bool RunController::DirectorRetireMissing(const std::string& unit_id) {
+    return run_.active && run_.phase == Phase::ArenaActive && director_ && director_->RetireMissing(unit_id);
 }
 
 void RunController::DirectorClassUnavailable(const std::string& unit_class) {
@@ -2680,6 +2774,12 @@ Result<ChestReward> RunController::OpenChest(double now, std::optional<std::stri
     if (!out.charm.empty()) e.Add("charm", out.charm);
     Emit(std::move(e));
     return out;
+}
+
+bool RunController::CreditChestOverflow(int chestNumber, std::int64_t amount) {
+    if (!run_.active || chestNumber <= 0 || chestNumber > run_.chests_opened || amount <= 0 ||
+        amount > INT64_MAX - run_.supplies.balance() || amount > INT64_MAX - run_.supplies_earned) return false;
+    return CreditSupplies("chest_overflow:" + std::to_string(chestNumber), amount, "chest", false);
 }
 
 Status RunController::SwapStartingWeapon(std::string_view base_id) {
@@ -2937,7 +3037,7 @@ Status RunController::DevSetWeaponLevel(std::string_view base_id, int level) {
 }
 
 std::int64_t RunController::SaleValue(std::int64_t game_item, std::int64_t count) const {
-    if (game_item < 0 || count <= 0) return 0;
+    if (game_item < 0 || count < 0) return 0;
     const EconomyConfig& eco = content_->economy();
     for (const WeaponBaseDef& base : content_->weapons()) {
         if (base.game_item != game_item) continue;

@@ -1,0 +1,137 @@
+#pragma once
+
+// Side-effect-free conservative preflight for applying a host inventory command
+// to this machine's OWN player. This does not authorize or perform game writes.
+// The caller must obtain an authoritative local-player identity and a complete,
+// settled grid, validate its real capabilities and re-check every operation
+// immediately before performing it. Before the first mutation the caller must
+// journal (epoch, revision) as in-flight and never apply that operation again,
+// including when transport acknowledgement or session resolution fails. Recheck
+// session, generation and local-player identity before every operation. Engine
+// failures may leave a partial update: abort the transaction and do not retry or
+// acknowledge success. Read back and compare all nine cells before completing it.
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+#include "online_inventory_codec.h"
+
+namespace rmre5::online_inventory {
+
+struct ItemRule {
+    std::uint16_t id = 0;
+    std::uint16_t maxCount = 0;
+    // The item is in the local content allowlist AND its game definition exists.
+    bool allowed = false;
+    // For weapons, the actual model/archive must already be loaded locally.
+    bool modelAvailable = false;
+    bool allowEmptyCount = false;
+    bool allowInfinite = false; // high bit of the fourth upgrade byte
+    std::array<std::uint8_t, 8> maxLevels{};
+};
+using FindItemRule = std::optional<ItemRule> (*)(void* context, std::uint16_t id);
+
+enum class PlanError {
+    None,
+    LocalPlayerNotVerified,
+    InventoryNotSettled,
+    InvalidInventory,
+    ItemUnavailable,
+    CountOutOfRange,
+    UpgradeOutOfRange,
+    EquippedWeaponChange,
+    AmbiguousStack,
+};
+
+enum class OperationKind { Clear, Update, Create };
+struct Operation {
+    OperationKind kind = OperationKind::Clear;
+    std::uint8_t cell = 0;
+    Cell expected{}; // exact value which must still be present before this step
+    Cell desired{};
+};
+struct InventoryPlan {
+    PlanError error = PlanError::None;
+    // At most nine clears, nine updates/creates. Clears precede creations.
+    std::array<Operation, kCells * 2> operations{};
+    std::size_t count = 0;
+    bool ok() const { return error == PlanError::None; }
+};
+
+inline bool ValidateInventoryShape(const Inventory& inventory) {
+    Message sample;
+    sample.senderSlot = 0;
+    sample.ownerSlot = 0;
+    sample.senderChallenge = 1;
+    sample.recipientChallenge = 2;
+    sample.epoch = 1;
+    sample.revision = 1;
+    sample.inventory = inventory;
+    return Valid(sample);
+}
+
+inline PlanError ValidateTargetItem(const Cell& c, FindItemRule lookup, void* context) {
+    if (Empty(c)) return PlanError::None;
+    if (!lookup) return PlanError::ItemUnavailable;
+    const auto rule = lookup(context, c.item);
+    if (!rule || !rule->allowed || rule->id != c.item ||
+        ((c.item >> 8) == 1 && !rule->modelAvailable)) return PlanError::ItemUnavailable;
+    if (c.count > rule->maxCount || (!rule->allowEmptyCount && c.count == 0)) return PlanError::CountOutOfRange;
+    // Eight packed per-weapon upgrade bytes. Non-weapons do not accept them.
+    if ((c.item >> 8) != 1 && (c.levels0 || c.levels1)) return PlanError::UpgradeOutOfRange;
+    for (std::size_t i = 0; i < 8; ++i) {
+        std::uint8_t value = static_cast<std::uint8_t>((i < 4 ? c.levels0 : c.levels1) >> (8 * (i % 4)));
+        if (i == 3 && (value & 0x80u)) {
+            if (!rule->allowInfinite) return PlanError::UpgradeOutOfRange;
+            value &= 0x7Fu;
+        }
+        if (value > rule->maxLevels[i]) return PlanError::UpgradeOutOfRange;
+    }
+    return PlanError::None;
+}
+
+inline InventoryPlan PlanInventory(const Inventory& current, const Inventory& target,
+                                   bool localPlayerVerified, bool inventorySettled,
+                                   FindItemRule lookup, void* context = nullptr) {
+    InventoryPlan plan;
+    auto fail = [&](PlanError error) {
+        InventoryPlan result;
+        result.error = error;
+        return result;
+    };
+    if (!localPlayerVerified) return fail(PlanError::LocalPlayerNotVerified);
+    if (!inventorySettled) return fail(PlanError::InventoryNotSettled);
+    if (!ValidateInventoryShape(current) || !ValidateInventoryShape(target)) return fail(PlanError::InvalidInventory);
+    for (const auto& cell : target) {
+        const auto error = ValidateTargetItem(cell, lookup, context);
+        if (error != PlanError::None) return fail(error);
+    }
+    // Never clear an equipped record or assume an engine weapon-switch succeeds.
+    // A future live-proven switch routine can handle different equipped weapons.
+    for (std::size_t i = 0; i < kCells; ++i) {
+        if (current[i].equipped != target[i].equipped ||
+            (current[i].equipped && current[i].item != target[i].item)) return fail(PlanError::EquippedWeaponChange);
+    }
+    // The game's creation helper may merge an item into another stack instead
+    // of creating the requested cell. Do not promise an exact grid in that case.
+    for (std::size_t i = 0; i < kCells; ++i) {
+        if (!target[i].item || target[i].item == current[i].item) continue;
+        for (std::size_t j = 0; j < kCells; ++j) {
+            if (i != j && target[j].item == target[i].item) return fail(PlanError::AmbiguousStack);
+        }
+    }
+    for (std::size_t i = 0; i < kCells; ++i) {
+        if (current[i].item && current[i].item != target[i].item)
+            plan.operations[plan.count++] = {OperationKind::Clear, static_cast<std::uint8_t>(i), current[i], {}};
+    }
+    for (std::size_t i = 0; i < kCells; ++i) {
+        if (!target[i].item || target[i] == current[i]) continue;
+        const bool update = target[i].item == current[i].item;
+        plan.operations[plan.count++] = {update ? OperationKind::Update : OperationKind::Create,
+                                         static_cast<std::uint8_t>(i), update ? current[i] : Cell{}, target[i]};
+    }
+    return plan;
+}
+
+}  // namespace rmre5::online_inventory

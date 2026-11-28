@@ -1,6 +1,7 @@
 #include "rm/routes.h"
 
 #include <algorithm>
+#include <random>
 #include <set>
 
 #include "rm/content.h"
@@ -21,6 +22,14 @@ int DrawArena(Rng& rng, const std::vector<int>& pool, const std::set<int>& avoid
 }
 
 }  // namespace
+
+int ResolveRouteVote(std::span<const int> picks) {
+    if (picks.empty() || std::any_of(picks.begin(), picks.end(), [](int pick) { return pick < 0; })) return -1;
+    if (std::all_of(picks.begin(), picks.end(), [&](int pick) { return pick == picks.front(); })) return picks.front();
+    std::random_device device;
+    std::uniform_int_distribution<std::size_t> index(0, picks.size() - 1);
+    return picks[index(device)];
+}
 
 RunMap GenerateRunMap(const Content& content, Rng& rng, const std::vector<int>& arenas, int first) {
     return GenerateRunMap(content, rng, arenas, first, RunMapPlan{std::max(1, content.economy().run.arena_count), {}, -1});
@@ -135,7 +144,14 @@ RunMap GenerateRunMap(const Content& content, Rng& rng, const std::vector<int>& 
             for (const RunMapNode& p : prev) {
                 if (std::find(p.next.begin(), p.next.end(), static_cast<int>(k)) != p.next.end()) avoid.insert(p.map_key);
             }
-            layer[k].map_key = DrawArena(rng, fitting(d + 1, layer[k].route_id), avoid);
+            const auto eligible = fitting(d + 1, layer[k].route_id);
+            // Neighbouring nodes form the two destinations offered from a
+            // fork. With just two surveyed maps, forbidding both the parent
+            // and the previous node can otherwise roll identical destinations.
+            if (k > 0 && normal.size() == 2 && eligible.size() == 2)
+                layer[k].map_key = DrawArena(rng, eligible, {layer[k - 1].map_key});
+            else
+                layer[k].map_key = DrawArena(rng, eligible, avoid);
             arenas_used.insert(layer[k].map_key);
         }
         map.layers.push_back(std::move(layer));

@@ -30,6 +30,24 @@ int Tier(const Content& c, const RunMapNode& n) { return c.FindRoute(n.route_id)
 
 }  // namespace
 
+TEST_CASE("each regular online fork offers both surveyed arenas when eligible", "[routes][online_continuation]") {
+    const auto content = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(content.ok());
+    for (int start : {0, 1}) {
+        for (std::uint64_t seed = 0; seed < 32; ++seed) {
+            auto rng = Rng::Derive(seed, streams::kRoute);
+            const auto map = GenerateRunMap(*content.content, rng, {0, 1}, start, {3, {}, -1});
+            for (std::size_t layer = 0; layer + 1 < map.layers.size(); ++layer) {
+                for (const auto& node : map.layers[layer]) {
+                    std::set<int> offered;
+                    for (int next : node.next) offered.insert(map.layers[layer + 1][next].map_key);
+                    REQUIRE(offered == std::set<int>{0, 1});
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("the run map has one layer per arena, a single start and two links per later node", "[routes]") {
     const auto content = test::LoadFixture();
     for (std::uint64_t seed = 0; seed < 200; ++seed) {

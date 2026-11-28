@@ -241,6 +241,10 @@ public:
     /// The adapter could not create it; the slot goes back to the budget (the point is
     /// avoided after repeated failures).
     void SpawnFailed(std::uint64_t ticket);
+    /// An already spawned main-arena unit was authoritatively removed without
+    /// a confirmed death. Return its spawn quota without counting a kill or
+    /// awarding effects. Boss arenas and boss adds require separate handling.
+    bool RetireMissing(const std::string& unit_id);
     /// The adapter cannot create this class at all here (its archive is not loaded): it is not
     /// picked again this arena. Call SpawnFailed for the request as well.
     void Unavailable(const std::string& unit_class);

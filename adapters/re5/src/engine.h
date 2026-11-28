@@ -49,6 +49,8 @@ struct Verified {
     bool playMenu = false;  // native "Rogue Mercenaries" entry in the Play menu
     bool menuMoveSound = false;  // the menus' cursor-move tick (the mod's lists, mouse or keys)
     bool setupScreens = false;  // Mercenaries setup screens (direct start)
+    bool onlineSetupScreen = false;  // native Mercenaries Host/Join picker (O0 menu handoff)
+    bool onlineBrowserScreen = false; // native Steam host list, wrapped by Rogue's lobby browser
     bool fader = false;         // the game's screen fader (black-out while the autopilot runs)
     bool flowScript = false;    // title-flow script steps (direct start without screens)
     bool splitScreen = false;   // M10: the split-screen setup script (a co-op run's matches)
@@ -70,8 +72,10 @@ struct Verified {
     bool wpSlotUiVisible = false;  // M10: the inventory grid's visibility (a co-op fall keeps the other's)
     bool inventory = false;     // uPlayer inventory layout and add helpers
     bool resultsScreen = false; // Mercenaries results screen move (auto-accept between stages)
-    bool gameoverScreen = false; // game-over screen move and its decide (a run's death answers "no")
+    bool gameoverScreen = false; // game-over screen move and decide (a run's death answers "no")
+    bool gameoverDraw = false;   // game-over overlay draw (a queued co-op stage hides it)
     bool pauseScreen = false;   // pause screen move (host of the in-match screens)
+    bool actionPrompts = false;
     bool timeBonus = false;     // time-bonus pickups and the countdown add (chests)
     bool fatalHandler = false;  // the engine's fatal error handler (its message is logged)
     bool itemBox = false;       // the campaign Organize/Buy screen can be created (M7, research)
@@ -93,6 +97,9 @@ struct Verified {
     bool bossBrain = false;     // the Uroboros' own brain can be released from the story's waiting mode
     bool faderState = false;    // developer: the fader's state, logged (dev "screenwatch")
     bool stage308Setup = false; // s308's setup can be kept from its null read (stage_fixes.cpp)
+    bool onlineProbe = false;   // developer: native online custom-message ping hook
+    bool onlineSessions = false; // Steam lobby create/join/search/QoS entry points
+    bool onlineSessionActions = false; // native high-level host/search/join request helpers
 };
 const Verified& Caps();
 
@@ -343,6 +350,7 @@ std::vector<EnemyState> ReadEnemyStates();
 struct GameWork {
     std::uintptr_t object = 0;
     int mode = -1;
+    int mercMode = -1;  // setup selection: 0 Solo, 1 online Duo, 2 split screen
     int stage = -1;
     float mercTimer = 0.0f;
     int mercScore = 0;

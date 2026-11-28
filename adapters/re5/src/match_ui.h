@@ -6,28 +6,36 @@
 
 #include "native_menu.h"
 
-// Native in-match screens (arena results, rewards, shop, route) drawn with the game's own
-// menu text routine while the world is paused the way the pause menu pauses it, plus a
-// one-line status drawn with the same font during the fight. Hosted by a hook on the
-// pause screen's per-frame update, which runs for the whole match.
-//
-// M10: on the game's split screen each player has screens of their own (the user, 2026-11-21:
-// "both players should have their own menu in split scren"): player 1's in the top half in the
-// game's font, player 2's in the bottom half, which the game's text routine cannot reach (it draws
-// in the top view only), so the overlay draws it from SplitView. Each answers its player's own pad
-// (and the keyboard, for the player the game gives it to).
+// In-match host for the Rogue menus. Each couch seat has an independent stack, cursor and
+// viewport. Local runs pause the world during intermission; online sessions keep it running.
 namespace rmre5::matchui {
 
 bool Install();
+bool Available();
 void SetModel(nativemenu::Model* model);
 /// The game's own pause menu is showing (uIdPause00 out of its closed state).
 bool PauseMenuOpen();
 
-/// Opens the screen stack at `first` and pauses the world; no-op when already open.
-void Open(nativemenu::ScreenId first);
+enum class Presentation {
+    PauseWorld,  // local and single-player runs: freeze the arena under the screen
+    LiveWorld,   // online intermission: show the screen while the game keeps ticking
+};
+
+/// Opens the screen stack at `first` with the requested world behavior; no-op when already open.
+void Open(nativemenu::ScreenId first, Presentation presentation = Presentation::PauseWorld);
 /// Closes every screen and resumes the world.
 void Close();
 bool IsOpen();
+/// Atomically install an exclusive model and open a screen if no screen is up.
+/// Restores the previous model whenever the owned screen closes. The owner must
+/// outlive the screen. False leaves the existing model/screen untouched.
+bool OpenOwned(nativemenu::Model* owner, nativemenu::ScreenId first, Presentation presentation);
+/// Close only if this model owns the screen, restoring the previous model.
+bool CloseOwned(nativemenu::Model* owner);
+bool IsOwnedBy(const nativemenu::Model* owner);
+/// Ask the next in-match frame to rebuild the active screen from its model.
+/// Safe to call from the coordinator without acquiring the match UI lock.
+void RequestRefresh();
 
 /// The fight's HUD texts in the game's font, laid out like the Mercenaries HUD: the arena on
 /// the left (where the score was), a label under the counter in the clock's place, supplies
@@ -46,10 +54,15 @@ void SetHud(const Hud& hud);
 /// M10: the players' pads, as the game numbers them (its XInput user; -1 the keyboard, -2 not
 /// known). Player 2's own screens need theirs.
 void SetPlayerPads(int one, int two);
+/// User's saved Rogue menu text size: 0 standard, 1 large, 2 extra large.
+void SetSplitTextSize(int size);
+int MenuTextSize();
+unsigned DetailButtons(int pad, bool keyboard);
+void ObserveMenuInput(int pad, bool keyboard, bool pointerUsed, bool confirm, bool back);
+std::string MenuControlHint(int pad, bool select, const std::string& backAction);
 
-/// M10: a player's screen for the overlay to draw, in the 1280x720 layout of its half (y from the
-/// half's top): player 2's always, player 1's while it shows a grid (the game's text routine draws
-/// rows only).
+/// Logical coordinates use the game's centred 1280x720 canvas. Split halves have 360 units of
+/// height, with y measured from each half's top.
 struct ViewRow {
     std::string label;
     std::uint32_t argb = 0;  // 0xAARRGGBB
@@ -57,18 +70,28 @@ struct ViewRow {
     bool locked = false;
     bool cell = false;  // a grid cell (a box), not a listed row
     int index = 0;      // the screen's item
-    int x = 0, y = 0;   // its centre
-    float scale = 0;    // the game font's scale it stands for
+    std::string key;
+    std::string icon;
+    std::string detail;
 };
 struct View {
     std::string header;
-    std::string help;  // wrapped, lines split by '\n'
+    std::string help;  // wrapped by the renderer for the selected text size
     std::vector<ViewRow> rows;  // the visible rows (a grid's cells first)
     int grid = 0;               // the screen's first `grid` items are cells, three to a row
-    int headerY = 0, helpY = 0;
-    float headerScale = 0, rowScale = 0, helpScale = 0;  // the game font's scales
+    nativemenu::Panel panel = nativemenu::Panel::Menu;
+    bool compact = false;
+    int textSize = 0;
+    int totalItems = 0;
+    int firstListed = 0;  // absolute item index of the first visible non-cell row
+    std::string owner;
+    int portrait = -1;
+    bool portraitSlot = false;
+    int pad = -2;            // -2 uses the primary controller; -1 is keyboard only
+    bool keyboard = true;
+    std::string backAction;
 };
-/// False when seat `seat`'s screen is not the overlay's to draw.
+/// Reads the latest published Rogue menu for this seat.
 bool SplitView(int seat, View& out);
 
 /// Developer (the UI lab): texts drawn with the game's text routine while no screen is open, each

@@ -1,0 +1,213 @@
+#pragma once
+
+// All methods run on the game thread, under the
+// same serialization as HostSession and Coordinator. Network callbacks only
+// enqueue messages. The concrete transport must bind every call to the live
+// peer/challenges/epoch and retry its own packets. It must deliver rewards on
+// the owning machine; receiving an ACK is not itself proof of delivery.
+#include "online_run_session.h"
+#include "online_stage_coordinator.h"
+#include "online_stage_ui_host.h"
+
+namespace rmre5::online_stage {
+
+enum class Delivery { Pending, Confirmed, Failed };
+struct ResultsTransport {
+    virtual ~ResultsTransport() = default;
+    virtual bool Live(std::uint64_t epoch, std::uint8_t host, std::uint8_t guest) = 0;
+    virtual bool Arm(std::uint64_t epoch) = 0; // only after the Cleared snapshot is published
+    virtual bool Supports(const online_reward::Offer& offer) = 0;
+    virtual bool AckResults(std::uint64_t intent) = 0;
+    virtual bool Offer(std::uint64_t offerId,
+                       const std::array<online_reward::Offer, online_reward::kMaxChoices>& offers,
+                       std::uint8_t count, std::uint32_t tokens) = 0;
+    // Must include all selected reward effects, not just ItemGrant. For seat 1
+    // this must use a validated owner-only command and its confirmed ACK.
+    // Revision is the actual nonzero delivery command revision for this seat.
+    virtual bool BeginDelivery(int seat, const online_reward::Offer& offer, const rm::RunSnapshot& selected,
+                               const std::optional<online_run::GrantBatch>& items,
+                               std::uint32_t& revision) = 0;
+    virtual Delivery PollDelivery(int seat, std::uint32_t revision) = 0;
+    virtual std::vector<int> Overflow(int, std::uint32_t) const { return {}; }
+    virtual bool AckChoice(std::uint64_t offer, std::uint64_t intent) = 0;
+};
+
+class ResultsBridge {
+public:
+    ResultsBridge(std::uint64_t epoch, std::uint8_t host, std::uint8_t guest,
+                  std::uint64_t offerId, online_run::HostSession& run, Coordinator& gate,
+                  online_stage_ui::HostCoordinator& ui, ResultsTransport& transport)
+        : epoch_(epoch), offerId_{offerId, offerId}, slots_{host, guest}, run_(run), gate_(gate), ui_(ui), net_(transport) {}
+
+    // The native arena must already have cleared and published its Cleared
+    // snapshot; failure after FinishArena is terminal, never a rollback.
+    bool Begin(double now, const std::string& summary) {
+        if (begun_ || !epoch_ || !offerId_[0] || gate_.phase() != Phase::Arena || !Live()) return false;
+        if (!run_.FinishArena(now).ok()) return false;
+        begun_ = true;
+        if (gate_.Control({epoch_, 4, ControlKind::ArenaCleared, -1, 0}, slots_[0]) != Result::Applied ||
+            !net_.Arm(epoch_) || !ui_.ViewModel().BeginResults(epoch_, slots_[0], epoch_, summary) ||
+            !ui_.RequestOpen()) return Fail();
+        return true;
+    }
+
+    // Call only with the host UI's currently pending action, or with the
+    // already session-validated guest results message and its nonzero intent.
+    bool Ready(int seat, std::uint64_t intent = 0) {
+        if (!Usable() || !Seat(seat) || (seat == 1 && !intent)) return false;
+        if (ready_[seat]) return seat == 0 || (intent == readyIntent_ && net_.AckResults(intent));
+        if (seat == 0) {
+            const auto a = ui_.ViewModel().PendingAction();
+            if (!a || a->kind != online_stage_ui::ActionKind::ResultsReady || a->epoch != epoch_ ||
+                a->ownerSlot != slots_[0] || a->resultsId != epoch_) return false;
+        }
+        const auto revision = run_.NextCommandRevision(seat);
+        if (!revision || !run_.ApplyCommand({seat, *revision, online_run::CommandKind::ResultsReady, 0}).status.ok() ||
+            gate_.Peer({epoch_, 3, PeerKind::ResultsReady, seat, 0, true}, slots_[seat]) != Result::Applied)
+            return Fail();
+        ready_[seat] = true;
+        if (seat == 0) {
+            if (!ui_.ViewModel().ConfirmResultsReady(epoch_, slots_[0], epoch_)) return Fail();
+            ui_.RequestRefresh();
+        } else {
+            readyIntent_ = intent;
+            if (!net_.AckResults(intent)) return Fail();
+        }
+        return true;
+    }
+
+    // Snapshot-derived presentation preserves the core's exact offer order.
+    // Reject unsupported or oversized text instead of displaying a different
+    // option or truncating its identity.
+    bool PublishOffers(double now) {
+        if (!Usable()) return false;
+        if (run_.phase() == rm::Phase::ArenaResults) return true; // last arena has no shop or rewards
+        for (int seat = 0; seat < 2; ++seat) {
+            if (!ready_[seat] || offered_[seat]) continue;
+            auto s = run_.SnapshotForSeat(seat, now);
+            if (!s || s->reward_offers.empty() || s->reward_offers.size() > online_reward::kMaxChoices || s->reroll_tokens < 0) return Fail();
+            count_[seat] = 0;
+            offers_[seat] = {};
+            for (std::size_t i = 0; i < s->reward_offers.size(); ++i) {
+                const auto& v = s->reward_offers[i];
+                online_reward::Offer o{v.kind, v.id.empty() ? v.kind : v.id, v.title, v.detail, v.rarity};
+                if (!net_.Supports(o)) continue;
+                if (!online_reward::Text(o.kind, 16, true) || !online_reward::Text(o.id, 32, true) ||
+                    !online_reward::Text(o.title, 64, true) || !online_reward::Text(o.detail, 128, false) ||
+                    !online_reward::Text(o.rarity, 16, false)) return Fail();
+                sourceIndex_[seat][count_[seat]] = i;
+                offers_[seat][count_[seat]++] = std::move(o);
+            }
+            if (!count_[seat]) return Fail("NO ITEM OR SUPPLIES REWARDS AVAILABLE IN THIS TEST");
+            if (seat == 0) {
+                if (!ui_.ViewModel().SetOffers(epoch_, slots_[0], offerId_[0], offers_[0], count_[0], s->reroll_tokens)) return Fail();
+                ui_.RequestRefresh();
+            } else if (!net_.Offer(offerId_[1], offers_[1], count_[1], s->reroll_tokens)) return Fail();
+            offered_[seat] = true;
+        }
+        return true;
+    }
+
+    // Guest input must come from PendingRewardChoice after transport binding.
+    // Duplicate guest packets do not apply the core choice twice.
+    bool Choose(int seat, std::uint8_t choice, std::uint64_t intent, double now) {
+        if (!Usable() || !Seat(seat) || !offered_[seat] || (choice != online_reward::kReroll && choice >= count_[seat]) ||
+            (seat == 1 && !intent)) return false;
+        if (seat == 1 && choice == online_reward::kReroll && intent == lastGuestReroll_) return true;
+        if (chosen_[seat]) return choice_[seat] == choice && (seat == 0 || choiceIntent_ == intent);
+        if (seat == 0) {
+            const auto a = ui_.ViewModel().PendingAction();
+            if (!a || a->kind != online_stage_ui::ActionKind::ChooseReward || a->epoch != epoch_ ||
+                a->ownerSlot != slots_[0] || a->offerId != offerId_[0] || a->choice != choice) return false;
+        }
+        const auto revision = run_.NextCommandRevision(seat);
+        if (!revision) return Fail("REWARD CHOICE REVISION IS UNAVAILABLE");
+        if (choice == online_reward::kReroll) {
+            const auto outcome = run_.ApplyCommand({seat, *revision, online_run::CommandKind::RerollReward, 0});
+            if (!outcome.status.ok()) return Fail("THE RUN REFUSED THE REROLL: " + outcome.status.message);
+            if (seat == 1) lastGuestReroll_ = intent;
+            offerId_[seat] = online_reward::NextOffer(offerId_[seat]);
+            offered_[seat] = false;
+            return PublishOffers(now);
+        }
+        const auto outcome = run_.ApplyCommand({seat, *revision, online_run::CommandKind::ChooseReward, sourceIndex_[seat][choice]});
+        if (!outcome.status.ok()) return Fail("THE RUN REFUSED THE REWARD: " + outcome.status.message);
+        if (gate_.Peer({epoch_, 4, PeerKind::RewardChosen, seat, choice, true}, slots_[seat]) != Result::Applied)
+            return Fail("THE REWARD CHOICE DID NOT MATCH THE RESULTS PHASE");
+        chosen_[seat] = true; choice_[seat] = choice;
+        if (seat == 1) choiceIntent_ = intent;
+        selected_[seat] = run_.SnapshotForSeat(seat, now);
+        if (!selected_[seat]) return Fail();
+        return true;
+    }
+
+    // A partial core commit followed by delivery failure is terminal. No
+    // accepted response is emitted and no rollback is implied.
+    bool ServiceDelivery() {
+        if (!Usable()) return false;
+        for (int seat = 0; seat < 2; ++seat) {
+            if (!chosen_[seat] || delivered_[seat]) continue;
+            if (!issued_[seat]) {
+                items_[seat] = run_.PendingGrantsForSeat(seat);
+                if (!net_.BeginDelivery(seat, offers_[seat][choice_[seat]], *selected_[seat], items_[seat], revision_[seat]) || !revision_[seat] ||
+                    gate_.Control({epoch_, 5u + static_cast<std::uint64_t>(issued_[1 - seat]), ControlKind::RewardGrantIssued,
+                                   seat, revision_[seat]}, slots_[0]) != Result::Applied)
+                    return Fail(seat == 0 ? "THE HOST REWARD COULD NOT START" : "THE GUEST REWARD COULD NOT START");
+                issued_[seat] = true;
+            }
+            const auto state = net_.PollDelivery(seat, revision_[seat]);
+            if (state == Delivery::Failed)
+                return Fail(seat == 0 ? "THE HOST REWARD INVENTORY COULD NOT BE VERIFIED" : "THE GUEST REWARD INVENTORY COULD NOT BE VERIFIED");
+            if (state == Delivery::Pending) continue;
+            const auto overflow = net_.Overflow(seat, revision_[seat]);
+            const bool converted = std::any_of(overflow.begin(), overflow.end(), [](int count) { return count != 0; });
+            if (converted && (!items_[seat] || !run_.SettleRewardGrants(seat, items_[seat]->revision, overflow)))
+                return Fail("THE REWARD SUPPLIES COULD NOT BE CREDITED");
+            if (!converted && items_[seat] && !run_.AcknowledgeGrants(seat, items_[seat]->revision))
+                return Fail("THE RUN COULD NOT ACKNOWLEDGE THE REWARD ITEMS");
+            if (gate_.Peer({epoch_, 5, PeerKind::RewardGrantResult, seat, revision_[seat], true}, slots_[seat]) != Result::Applied)
+                return Fail();
+            delivered_[seat] = true;
+            if (seat == 0) {
+                if (!ui_.ViewModel().ResolveReward(epoch_, slots_[0], offerId_[0], choice_[0], true) ||
+                    !ui_.ViewModel().AllowFinish(epoch_, slots_[0])) return Fail();
+                ui_.RequestRefresh();
+            } else if (!net_.AckChoice(offerId_[1], choiceIntent_)) return Fail();
+        }
+        return true;
+    }
+    bool failed() const { return failed_; }
+    bool Delivered(int seat) const { return Seat(seat) && delivered_[seat]; }
+    bool runFinished() const { return begun_ && !failed_ && run_.phase() == rm::Phase::RunComplete; }
+    const std::string& failure() const { return failure_; }
+private:
+    bool Seat(int seat) const { return seat == 0 || seat == 1; }
+    bool Live() { return net_.Live(epoch_, slots_[0], slots_[1]); }
+    bool Usable() { if (!begun_ || failed_) return false; return Live() ? true : Fail(); }
+    bool Fail(std::string reason = "REWARD DELIVERY FAILED") {
+        failed_ = true;
+        gate_.Disconnect(epoch_, slots_[0]);
+        failure_ = std::move(reason);
+        ui_.ViewModel().Failure(failure_);
+        ui_.RequestRefresh();
+        return false;
+    }
+    std::uint64_t epoch_;
+    std::array<std::uint64_t, 2> offerId_;
+    std::uint64_t readyIntent_ = 0, choiceIntent_ = 0, lastGuestReroll_ = 0;
+    std::array<std::uint8_t, 2> slots_{};
+    online_run::HostSession& run_;
+    Coordinator& gate_;
+    online_stage_ui::HostCoordinator& ui_;
+    ResultsTransport& net_;
+    bool begun_ = false, failed_ = false;
+    std::string failure_;
+    std::array<bool, 2> ready_{}, offered_{}, chosen_{}, issued_{}, delivered_{};
+    std::array<std::uint8_t, 2> choice_{}, count_{};
+    std::array<std::array<std::size_t, online_reward::kMaxChoices>, 2> sourceIndex_{};
+    std::array<std::uint32_t, 2> revision_{};
+    std::array<std::optional<rm::RunSnapshot>, 2> selected_{};
+    std::array<std::optional<online_run::GrantBatch>, 2> items_{};
+    std::array<std::array<online_reward::Offer, online_reward::kMaxChoices>, 2> offers_{};
+};
+}  // namespace rmre5::online_stage

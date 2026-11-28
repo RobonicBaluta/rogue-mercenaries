@@ -1,0 +1,1757 @@
+#include "net_probe.h"
+
+#include <windows.h>
+#include <bcrypt.h>
+
+#include <array>
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+#include <mutex>
+#include <optional>
+
+#include "MinHook.h"
+#include "engine.h"
+#include "log.h"
+#include "memory.h"
+#include "online_handshake_codec.h"
+#include "online_intermission_codec.h"
+#include "re5_layout.h"
+
+extern "C" void* g_RmNetProbeOriginal = nullptr;
+extern "C" void __cdecl RmNetProbeCaptureManager(std::uintptr_t manager);
+extern "C" void __cdecl RmNetProbeReceivePing(std::uintptr_t manager, const std::uint8_t* bytes,
+                                                std::uint32_t size);
+
+namespace rmre5::netprobe {
+namespace {
+
+constexpr std::uintptr_t kManagerSession = 0x0C;
+constexpr std::uintptr_t kManagerLocalMember = 0x13190;
+constexpr std::uintptr_t kSessionSendCustomMessage = 0x4C;
+constexpr std::uint8_t kProbeMessageKind = 15;  // currently unknown to the native parser
+constexpr std::uint16_t kProbeProtocol = 1;
+constexpr std::size_t kPingSize = 8;
+// Protocol 3 uses fresh challenges and echoes. Kind 15/protocol 1 remains the legacy ping.
+constexpr std::uint16_t kHandshakeProtocol = 3;
+constexpr std::uint16_t kArenaProtocol = 4;
+constexpr std::uint16_t kInventoryProtocol = 5;
+constexpr std::uint16_t kRewardProtocol = 6;
+constexpr std::uint16_t kSelectionProtocol = 7;
+constexpr std::uint16_t kIntermissionProtocol = 8;
+constexpr std::uint16_t kChestProtocol = 9;
+static_assert(online_chest::Packet{}.size() == 88, "Update the native chest packet check as well");
+static_assert(arena_wire::kPacketSize == 132, "Update the native arena packet check as well");
+static_assert(online_reward::kPacketSize == 832, "Update the native reward packet check as well");
+static_assert(online_selection::kPacketSize == 464, "Update the native selection packet check as well");
+static_assert(online_intermission::wire::kPacketSize == 576, "Update the native intermission packet check as well");
+constexpr DWORD kHandshakeTimeoutMs = 30000;
+constexpr DWORD kHeartbeatTimeoutMs = 12000;
+constexpr DWORD kArenaHeartbeatMs = 5000;
+constexpr std::uintptr_t kGameFacadeVtable = 0x00F5F8B8;
+constexpr std::uintptr_t kSteamTransportVtable = 0x010A5B88;
+
+std::atomic<std::uintptr_t> g_manager{0};
+std::atomic<std::uint32_t> g_nonce{1};
+std::mutex g_statusMutex;
+Status g_status;
+online::Identity g_identity;
+HandshakeStatus g_handshake;
+std::uintptr_t g_handshakeManager = 0;
+std::uintptr_t g_handshakeSession = 0;
+std::uint64_t g_localChallenge = 0;
+std::uint64_t g_peerChallenge = 0;
+DWORD g_handshakeStarted = 0;
+DWORD g_handshakeLastReceived = 0;
+bool g_handshakeArmed = false;
+
+struct ArenaExchange {
+    bool armed = false;
+    bool host = false;
+    std::uintptr_t manager = 0;
+    std::uintptr_t session = 0;
+    std::uint8_t localSlot = 0xFF;
+    std::uint8_t peerSlot = 0xFF;
+    std::uint64_t localChallenge = 0;
+    std::uint64_t peerChallenge = 0;
+    std::uint32_t localReadySequence = 0;
+    std::uint64_t peerReturnEpoch = 0;
+    bool localReady = false;
+    bool peerReady = false;
+    DWORD localReadyAt = 0;
+    DWORD peerReadyAt = 0;
+    DWORD snapshotAt = 0;
+    arena_wire::ReplayWindow sent;
+    arena_wire::ReplayWindow received;
+    std::optional<arena_wire::Message> nextArena;
+    DWORD nextArenaAt = 0;
+};
+ArenaExchange g_arena;
+
+struct InventoryExchange {
+    bool armed = false;
+    bool host = false;
+    std::uint64_t epoch = 0;
+    std::optional<online_inventory::Sender> sender;
+    std::optional<online_inventory::Receiver> receiver;
+    std::optional<online_inventory::Message> pendingCommand;
+    std::optional<online_inventory::Message> lastAck;
+    std::optional<online_inventory::Sender> snapshotSender;
+    std::optional<online_inventory::Receiver> snapshotReceiver;
+    std::optional<online_inventory::Message> pendingSnapshot;
+    std::optional<online_inventory::Message> snapshotAck;
+};
+InventoryExchange g_inventory;
+
+struct RewardExchange {
+    bool armed = false;
+    bool host = false;
+    std::uint64_t epoch = 0;
+    std::optional<online_reward::Host> hostState;
+    std::optional<online_reward::Guest> guestState;
+    std::optional<online_reward::Message> offer;
+    std::optional<online_reward::Message> pendingChoice;
+    std::optional<online_reward::Message> response;
+    std::optional<online_reward::ResultsHost> resultsHost;
+    std::optional<online_reward::ResultsGuest> resultsGuest;
+    std::optional<online_reward::Message> pendingResultsReady;
+    std::optional<online_reward::Message> resultsAck;
+};
+RewardExchange g_reward;
+
+struct SelectionExchange {
+    bool armed = false;
+    bool host = false;
+    std::uint64_t epoch = 0;
+    std::optional<online_selection::Sender> sender;
+    std::optional<online_selection::Receiver> receiver;
+    std::optional<online_selection::Message> pending;
+    std::optional<online_selection::Message> ack;
+};
+SelectionExchange g_selection;
+
+struct IntermissionExchange {
+    bool armed = false;
+    bool host = false;
+    std::uint64_t epoch = 0;
+    online_intermission::wire::ViewInbox views;
+    online_intermission::wire::ActionInbox actions;
+    std::optional<online_intermission::View> sentView;
+    std::optional<online_intermission::Action> sentAction;
+};
+IntermissionExchange g_intermission;
+online_chest::Exchange g_chests;
+
+void ResetArenaStreamsLocked() { g_inventory = {}; g_reward = {}; g_selection = {}; g_intermission = {}; g_chests = {}; }
+void ResetArenaLocked() { g_arena = {}; ResetArenaStreamsLocked(); }
+
+bool IsGameCode(std::uintptr_t address) {
+    return address >= re5::kImageBase && address < re5::kImageBase + re5::kExpectedSizeOfImage;
+}
+
+struct LiveSession {
+    std::uintptr_t manager = 0;
+    std::uintptr_t session = 0;
+    std::uintptr_t sendAddress = 0;
+    std::uint8_t localMember = 0xFF;
+};
+
+bool ReadLiveSession(LiveSession& live) {
+    const auto facade = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
+    if (!facade || ReadOr<std::uintptr_t>(facade, 0) != kGameFacadeVtable) return false;
+    const auto manager = ReadOr<std::uintptr_t>(facade + 0x38, 0);
+    if (!manager || ReadOr<std::uintptr_t>(manager, 0) != kSteamTransportVtable) return false;
+    std::uintptr_t session = 0, table = 0, send = 0;
+    std::uint8_t local = 0xFF;
+    if (!SafeRead(manager + kManagerSession, session) || session < 0x10000 ||
+        !SafeRead(session, table) || table < 0x10000 ||
+        !SafeRead(table + kSessionSendCustomMessage, send) || !IsGameCode(send) ||
+        !SafeRead(manager + kManagerLocalMember, local) || local >= 16) return false;
+    live = {manager, session, send, local};
+    return true;
+}
+
+// These are the same native host/local fields used by RE5's enemy sender. The
+// network member number in a custom message is self-reported, not authenticated.
+bool ReadArenaRole(bool& localIsHost) {
+    const auto root = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+    const auto gw = root ? ReadOr<std::uintptr_t>(root + re5::off::kGameWork, 0) : 0;
+    if (!gw || ReadOr<std::uint8_t>(gw + 0x56C, 0) == 0 ||
+        ReadOr<std::int32_t>(gw + re5::off::kGameWorkMercMode, -1) != 1) return false;
+    const auto host = ReadOr<std::int32_t>(gw + 0x574, -1);
+    const auto local = ReadOr<std::int32_t>(gw + 0x578, -1);
+    if (host < 0 || host >= 4 || local < 0 || local >= 4) return false;
+    localIsHost = host == local;
+    return true;
+}
+
+bool ArenaBoundLocked(const LiveSession& live, bool localIsHost, DWORD now) {
+    return g_arena.armed && g_handshakeArmed && g_handshake.compatibility == Compatibility::Compatible &&
+           g_handshakeLastReceived && now - g_handshakeLastReceived <= kHeartbeatTimeoutMs &&
+           g_arena.host == localIsHost && g_arena.manager == live.manager && g_arena.session == live.session &&
+           g_arena.localSlot == live.localMember && g_arena.peerSlot == g_handshake.peerSlot &&
+           g_arena.peerSlot < 16 && g_arena.peerSlot != live.localMember &&
+           g_arena.localChallenge == g_localChallenge && g_arena.peerChallenge == g_peerChallenge &&
+           g_localChallenge && g_peerChallenge &&
+           g_handshakeManager == live.manager && g_handshakeSession == live.session;
+}
+
+bool Recent(bool value, DWORD at, DWORD now) { return arena_wire::Fresh(value, at, now, kArenaHeartbeatMs); }
+
+bool InventoryBoundLocked(const LiveSession& live, bool localHost, DWORD now) {
+    if (!g_inventory.armed || g_inventory.host != localHost || !ArenaBoundLocked(live, localHost, now)) return false;
+    const auto& window = localHost ? g_arena.sent : g_arena.received;
+    return window.hasSnapshot && window.lastSnapshot.epoch == g_inventory.epoch &&
+           InventoryAllowedInPhase(window.lastSnapshot.phase) &&
+           (localHost || now - g_arena.snapshotAt <= kArenaHeartbeatMs);
+}
+
+bool RewardBoundLocked(const LiveSession& live, bool localHost, DWORD now) {
+    if (!g_reward.armed || g_reward.host != localHost || !ArenaBoundLocked(live, localHost, now)) return false;
+    const auto& window = localHost ? g_arena.sent : g_arena.received;
+    return window.hasSnapshot && window.lastSnapshot.epoch == g_reward.epoch &&
+           RewardAllowedInPhase(window.lastSnapshot.phase) &&
+           (localHost || now - g_arena.snapshotAt <= kArenaHeartbeatMs);
+}
+
+bool SelectionBoundLocked(const LiveSession& live, bool localHost, DWORD now) {
+    if (!g_selection.armed || g_selection.host != localHost || !ArenaBoundLocked(live, localHost, now)) return false;
+    const auto& window = localHost ? g_arena.sent : g_arena.received;
+    return window.hasSnapshot && window.lastSnapshot.epoch == g_selection.epoch &&
+           SelectionAllowedInPhase(window.lastSnapshot.phase) &&
+           (localHost || now - g_arena.snapshotAt <= kArenaHeartbeatMs);
+}
+
+bool IntermissionBoundLocked(const LiveSession& live, bool localHost, DWORD now) {
+    if (!g_intermission.armed || g_intermission.host != localHost || !ArenaBoundLocked(live, localHost, now)) return false;
+    const auto& window = localHost ? g_arena.sent : g_arena.received;
+    return window.hasSnapshot && window.lastSnapshot.epoch == g_intermission.epoch &&
+           window.lastSnapshot.phase == ArenaPhase::Cleared &&
+           (localHost || now - g_arena.snapshotAt <= kArenaHeartbeatMs);
+}
+
+std::optional<online_inventory::Binding> ChestBindingLocked(const LiveSession& live, bool host, DWORD now) {
+    if (!ArenaBoundLocked(live, host, now) || !Recent(g_arena.peerReady, g_arena.peerReadyAt, now) ||
+        !Recent(g_arena.localReady, g_arena.localReadyAt, now)) return std::nullopt;
+    const auto& window = host ? g_arena.sent : g_arena.received;
+    if (!window.hasSnapshot || (!host && now - g_arena.snapshotAt > kArenaHeartbeatMs) ||
+        (window.lastSnapshot.phase != ArenaPhase::Active && window.lastSnapshot.phase != ArenaPhase::Cleared)) return std::nullopt;
+    return online_inventory::Binding{g_arena.localSlot, g_arena.peerSlot, g_arena.localChallenge,
+                                     g_arena.peerChallenge, window.lastSnapshot.epoch};
+}
+
+void ReceiveChest(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    online_chest::Packet packet{};
+    LiveSession live;
+    bool host = false;
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), size) ||
+        !ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(host)) return;
+    std::lock_guard lock(g_statusMutex);
+    const auto binding = ChestBindingLocked(live, host, GetTickCount());
+    if (!binding) return;
+    if (host) {
+        online_chest::Request request;
+        if (online_chest::Decode(*binding, packet, request) &&
+            (request.kind != online_chest::Kind::Finished || g_arena.sent.lastSnapshot.phase == ArenaPhase::Cleared))
+            g_chests.Accept(request);
+    } else {
+        online_chest::State state;
+        if (online_chest::Decode(*binding, packet, state)) g_chests.Accept(state);
+    }
+}
+
+void ReceiveIntermission(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    online_intermission::wire::Packet packet{};
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), packet.size())) return;
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(host)) return;
+    std::lock_guard lock(g_statusMutex);
+    if (!IntermissionBoundLocked(live, host, GetTickCount())) return;
+    const online_inventory::Binding b{g_arena.localSlot, g_arena.peerSlot, g_arena.localChallenge,
+                                       g_arena.peerChallenge, g_intermission.epoch};
+    if (host) {
+        online_intermission::Action incoming;
+        if (!online_intermission::wire::DecodeAction(b, packet, incoming)) return;
+        const auto& previous = g_intermission.actions.Latest();
+        if (previous && incoming.request > previous->request &&
+            (!g_intermission.sentView || g_intermission.sentView->acknowledged < previous->request)) return;
+        (void)g_intermission.actions.Accept(b, packet);
+    } else (void)g_intermission.views.Accept(b, packet);
+}
+
+void ReceiveSelection(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    online_selection::Packet packet{};
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), packet.size())) return;
+    online_selection::Message message;
+    if (!online_selection::Decode(packet.data(), packet.size(), message)) return;
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(localHost)) return;
+    std::lock_guard lock(g_statusMutex);
+    if (!SelectionBoundLocked(live, localHost, GetTickCount())) return;
+    if (message.type != online_selection::Type::Selection) {
+        if (g_selection.sender && g_selection.sender->OnAck(message))
+            RM_LOGI("online selection: peer %s local selection", message.type == online_selection::Type::Accepted ? "accepted" : "rejected");
+        return;
+    }
+    if (!g_selection.receiver) return;
+    const auto decision = g_selection.receiver->Inspect(message);
+    if (decision == online_inventory::Decision::New) {
+        if (!g_selection.pending) {
+            g_selection.pending = std::move(message);
+            RM_LOGI("online selection: peer selection queued for validation");
+        }
+    } else if (decision == online_inventory::Decision::Duplicate || decision == online_inventory::Decision::Refused) {
+        online_selection::Message ack;
+        if (g_selection.receiver->Acknowledge(message, ack)) g_selection.ack = std::move(ack);
+    }
+}
+
+void ReceiveReward(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    online_reward::Packet packet{};
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), packet.size())) return;
+    online_reward::Message message;
+    if (!online_reward::Decode(packet.data(), packet.size(), message)) return;
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(localHost)) return;
+    std::lock_guard lock(g_statusMutex);
+    if (!RewardBoundLocked(live, localHost, GetTickCount())) return;
+    if (localHost) {
+        if (message.type == online_reward::Type::ResultsReady) {
+            if (!g_reward.resultsHost) return;
+            const auto decision = g_reward.resultsHost->Inspect(message);
+            if (decision == online_inventory::Decision::New) {
+                if (!g_reward.pendingResultsReady) g_reward.pendingResultsReady = message;
+            } else if (decision == online_inventory::Decision::Duplicate) {
+                online_reward::Message ack;
+                if (g_reward.resultsHost->Acknowledge(message, ack)) g_reward.resultsAck = std::move(ack);
+            }
+            return;
+        }
+        if (!g_reward.hostState) return;
+        const auto decision = g_reward.hostState->Inspect(message);
+        if (decision == online_inventory::Decision::New) {
+            if (!g_reward.pendingChoice) {
+                g_reward.pendingChoice = message;
+                RM_LOGI("online reward: guest choice queued for host validation (offer=%llu)",
+                        static_cast<unsigned long long>(message.offerId));
+            }
+        } else if (decision == online_inventory::Decision::Duplicate || decision == online_inventory::Decision::Refused) {
+            online_reward::Message response;
+            if (g_reward.hostState->Acknowledge(message, response)) g_reward.response = std::move(response);
+        }
+        return;
+    }
+    if (message.type == online_reward::Type::ResultsReadyAck) {
+        if (g_reward.resultsGuest && g_reward.resultsGuest->OnAck(message))
+            RM_LOGI("online reward: results-ready acknowledged by host");
+        return;
+    }
+    if (!g_reward.guestState) return;
+    if (message.type == online_reward::Type::Offers) {
+        if (g_reward.guestState->Observe(message) == online_inventory::Decision::New) {
+            g_reward.offer = message;
+            RM_LOGI("online reward: host offer received (offer=%llu)", static_cast<unsigned long long>(message.offerId));
+        }
+    } else if (g_reward.guestState->OnResponse(message)) {
+        RM_LOGI("online reward: host %s choice (offer=%llu)",
+                message.type == online_reward::Type::Accepted ? "accepted" : "rejected",
+                static_cast<unsigned long long>(message.offerId));
+    }
+}
+
+void ReceiveInventory(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    online_inventory::Packet packet{};
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), packet.size())) return;
+    online_inventory::Message message;
+    if (!online_inventory::Decode(packet.data(), packet.size(), message)) return;
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(localHost)) return;
+    std::lock_guard lock(g_statusMutex);
+    if (!InventoryBoundLocked(live, localHost, GetTickCount())) return;
+    if (localHost) {
+        if (message.type == online_inventory::Type::Snapshot) {
+            if (!g_inventory.snapshotReceiver) return;
+            const auto decision = g_inventory.snapshotReceiver->Inspect(message);
+            if (decision == online_inventory::Decision::New) {
+                if (!g_inventory.pendingSnapshot) {
+                    g_inventory.pendingSnapshot = message;
+                    RM_LOGI("online inventory: guest snapshot revision %u queued for validation", message.revision);
+                }
+            } else if (decision == online_inventory::Decision::Duplicate || decision == online_inventory::Decision::Refused) {
+                online_inventory::Message ack;
+                if (g_inventory.snapshotReceiver->Acknowledge(message, ack)) g_inventory.snapshotAck = ack;
+            }
+            return;
+        }
+        if (!g_inventory.sender || !g_inventory.sender->OnAck(message)) return;
+        RM_LOGI("online inventory: guest %s command revision %u",
+                message.type == online_inventory::Type::Accepted ? "accepted" : "rejected", message.revision);
+        return;
+    }
+    if ((message.type == online_inventory::Type::Accepted || message.type == online_inventory::Type::Rejected) && !message.commandAck) {
+        if (g_inventory.snapshotSender && g_inventory.snapshotSender->OnAck(message))
+            RM_LOGI("online inventory: host %s snapshot revision %u",
+                    message.type == online_inventory::Type::Accepted ? "accepted" : "rejected", message.revision);
+        return;
+    }
+    if (!g_inventory.receiver) return;
+    const auto decision = g_inventory.receiver->Inspect(message);
+    if (decision == online_inventory::Decision::New) {
+        // A duplicate received while the game thread has not applied the first
+        // copy must not enqueue another application or replace its payload.
+        if (!g_inventory.pendingCommand) {
+            g_inventory.pendingCommand = message;
+            RM_LOGI("online inventory: command revision %u queued for local validation", message.revision);
+        }
+    } else if (decision == online_inventory::Decision::Duplicate || decision == online_inventory::Decision::Refused) {
+        online_inventory::Message ack;
+        if (g_inventory.receiver->Acknowledge(message, ack)) g_inventory.lastAck = ack;
+    }
+}
+
+void ReceiveArena(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    arena_wire::Packet packet{};
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), packet.size())) return;
+    arena_wire::Message message;
+    if (!arena_wire::Decode(packet.data(), packet.size(), message)) return;
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(localHost)) return;
+    std::lock_guard lock(g_statusMutex);
+    const DWORD now = GetTickCount();
+    if (!ArenaBoundLocked(live, localHost, now)) {
+        if (g_arena.armed) ResetArenaLocked();
+        return;
+    }
+    if (!arena_wire::MatchesPeer(message, localHost, live.localMember, g_arena.peerSlot,
+                                 g_arena.localChallenge, g_arena.peerChallenge)) return;
+    const auto phase = message.snapshot.phase;
+    if (phase != ArenaPhase::Ready && (localHost || !message.senderIsHost)) return;
+    if ((phase == ArenaPhase::Preparing || phase == ArenaPhase::Active) &&
+        (!Recent(g_arena.localReady, g_arena.localReadyAt, now) ||
+         !Recent(g_arena.peerReady, g_arena.peerReadyAt, now))) return;
+    if (!localHost && phase == ArenaPhase::Preparing && g_intermission.sentAction &&
+        g_intermission.sentAction->kind == online_intermission::Kind::VoteRoute &&
+        g_intermission.sentAction->epoch == g_arena.received.lastSnapshot.epoch) {
+        auto next = g_arena.received;
+        if (next.BeginContinuation(message)) {
+            if (!g_arena.nextArena || (g_arena.nextArena->snapshot.target == message.snapshot.target &&
+                                       g_arena.nextArena->snapshot.sequence < message.snapshot.sequence)) {
+                g_arena.nextArena = message;
+                g_arena.nextArenaAt = now;
+            }
+            return; // keep the old exchange live until its game-thread users have finished their tick
+        }
+    }
+    const auto& snapshot = localHost ? g_arena.sent : g_arena.received;
+    if (message.returning && !snapshot.CanReturn(message.snapshot.epoch)) return;
+    if (!g_arena.received.Accept(message)) return;
+    if (phase == ArenaPhase::Ready) {
+        if (message.returning) g_arena.peerReturnEpoch = message.snapshot.epoch;
+        const bool changed = g_arena.peerReady != message.resourcesReady;
+        g_arena.peerReady = message.resourcesReady;
+        g_arena.peerReadyAt = now;
+        if (changed) RM_LOGI("online arena: peer resource readiness %s", message.resourcesReady ? "ready" : "not ready");
+    } else {
+        g_arena.snapshotAt = now;
+        // Log only the first received snapshot and terminal transitions, not refreshes.
+        if (message.snapshot.sequence == 1 || phase != ArenaPhase::Active)
+            RM_LOGI("online arena: guest received phase=%u epoch=%llu sequence=%u remaining=%u/%u",
+                    static_cast<unsigned>(phase), static_cast<unsigned long long>(message.snapshot.epoch),
+                    message.snapshot.sequence, message.snapshot.remaining, message.snapshot.target);
+    }
+}
+
+void ReceiveHandshake(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    wire::Packet packet{};
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), packet.size())) return;
+    wire::Hello hello;
+    if (!wire::Decode(packet.data(), packet.size(), hello)) {
+        RM_LOGW("online handshake: malformed identity discarded");
+        return;
+    }
+    LiveSession live;
+    if (!ReadLiveSession(live) || live.manager != manager || hello.slot == live.localMember) return;
+    std::lock_guard lock(g_statusMutex);
+    if (!g_handshakeArmed || !g_identity.valid() || !g_handshakeManager ||
+        g_handshakeManager != live.manager || g_handshakeSession != live.session ||
+        g_handshake.compatibility == Compatibility::SessionChanged ||
+        g_handshake.compatibility == Compatibility::TimedOut) return;
+    const DWORD now = GetTickCount();
+    if (now - g_handshakeStarted > kHandshakeTimeoutMs && !g_handshakeLastReceived) {
+        g_handshake.compatibility = Compatibility::TimedOut;
+        return;
+    }
+    const auto previousCompatibility = g_handshake.compatibility;
+    const auto previousSlot = g_handshake.peerSlot;
+    const auto previousPeerChallenge = g_peerChallenge;
+    if (wire::ChangedPeer(previousSlot, previousPeerChallenge, hello)) {
+        g_handshake.compatibility = Compatibility::SessionChanged;
+        ResetArenaLocked();
+        RM_LOGW("online handshake: peer slot or session challenge changed; exchange stopped");
+        return;
+    }
+    g_handshake.peerSlot = hello.slot;
+    g_peerChallenge = hello.nonce;
+    g_handshakeLastReceived = now;
+    if (hello.identity.modVersion != g_identity.modVersion || hello.identity.adapterVersion != g_identity.adapterVersion)
+        g_handshake.compatibility = Compatibility::VersionMismatch;
+    else if (hello.identity.configSha256 != g_identity.configSha256)
+        g_handshake.compatibility = Compatibility::ContentMismatch;
+    else if (wire::Acknowledged(previousCompatibility == Compatibility::Compatible, g_localChallenge, hello.echo))
+        g_handshake.compatibility = Compatibility::Compatible;
+    else
+        g_handshake.compatibility = Compatibility::Waiting;
+    if (g_handshake.compatibility != Compatibility::Compatible && g_arena.armed) ResetArenaLocked();
+    if (previousCompatibility != g_handshake.compatibility || previousSlot != hello.slot ||
+        previousPeerChallenge != hello.nonce) {
+        RM_LOGI("online handshake: peer slot %u identity received, result %d, challenge acknowledged=%d",
+                hello.slot, static_cast<int>(g_handshake.compatibility), hello.echo == g_localChallenge ? 1 : 0);
+    }
+}
+
+void SetMessage(const char* message) {
+    std::lock_guard lock(g_statusMutex);
+    g_status.message = message;
+}
+
+bool Fail(const char* message) {
+    SetMessage(message);
+    return false;
+}
+
+void CaptureManager(std::uintptr_t manager) {
+    if (manager >= 0x10000) g_manager.store(manager, std::memory_order_release);
+}
+
+void ReceivePing(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    CaptureManager(manager);
+    if (bytes == nullptr || size < kPingSize || bytes[0] != kProbeMessageKind) {
+        RM_LOGW("online probe: malformed ping discarded (size=%u)", size);
+        SetMessage("A test message was malformed and ignored.");
+        return;
+    }
+
+    const std::uint16_t protocol = static_cast<std::uint16_t>(bytes[2]) |
+                                   (static_cast<std::uint16_t>(bytes[3]) << 8);
+    if (protocol == kHandshakeProtocol) {
+        ReceiveHandshake(manager, bytes, size);
+        return;
+    }
+    if (protocol == kArenaProtocol) {
+        ReceiveArena(manager, bytes, size);
+        return;
+    }
+    if (protocol == kInventoryProtocol) {
+        ReceiveInventory(manager, bytes, size);
+        return;
+    }
+    if (protocol == kRewardProtocol) {
+        ReceiveReward(manager, bytes, size);
+        return;
+    }
+    if (protocol == kSelectionProtocol) {
+        ReceiveSelection(manager, bytes, size);
+        return;
+    }
+    if (protocol == kIntermissionProtocol) {
+        ReceiveIntermission(manager, bytes, size);
+        return;
+    }
+    if (protocol == kChestProtocol) {
+        ReceiveChest(manager, bytes, size);
+        return;
+    }
+    if (size != kPingSize) {
+        RM_LOGW("online probe: malformed ping discarded (size=%u)", size);
+        return;
+    }
+    const std::uint32_t nonce = static_cast<std::uint32_t>(bytes[4]) |
+                                (static_cast<std::uint32_t>(bytes[5]) << 8) |
+                                (static_cast<std::uint32_t>(bytes[6]) << 16) |
+                                (static_cast<std::uint32_t>(bytes[7]) << 24);
+    if (protocol != kProbeProtocol) {
+        RM_LOGW("online probe: unsupported protocol %u from slot %u", protocol, bytes[1]);
+        SetMessage("The other player has a different online test version.");
+        return;
+    }
+    {
+        std::lock_guard lock(g_statusMutex);
+        g_status.received = true;
+        g_status.receivedSlot = bytes[1];
+        g_status.receivedNonce = nonce;
+        g_status.message = "Received a ping from the other player.";
+    }
+    RM_LOGI("online probe: received ping from slot %u protocol=%u nonce=%08X", bytes[1], protocol, nonce);
+}
+
+}  // namespace
+
+void CaptureManagerFromDetour(std::uintptr_t manager) {
+    CaptureManager(manager);
+}
+
+void ReceivePingFromDetour(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    ReceivePing(manager, bytes, size);
+}
+
+}  // namespace rmre5::netprobe
+
+extern "C" void __cdecl RmNetProbeCaptureManager(std::uintptr_t manager) {
+    rmre5::netprobe::CaptureManagerFromDetour(manager);
+}
+
+extern "C" void __cdecl RmNetProbeReceivePing(std::uintptr_t manager, const std::uint8_t* bytes,
+                                                std::uint32_t size) {
+    try {
+        rmre5::netprobe::ReceivePingFromDetour(manager, bytes, size);
+    } catch (...) {
+        // Never unwind an allocation or other C++ failure through the game's native callback.
+    }
+}
+
+extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
+    __asm {
+        // Native ABI: manager in EAX, packet in EDI, packet length at [ESP+4].
+        // Preserve the full register set around the helper before either forwarding or consuming.
+        pushad
+        push eax
+        call RmNetProbeCaptureManager
+        add esp, 4
+        popad
+
+        test edi, edi
+        jz forward_to_game
+        cmp dword ptr [esp + 4], 8
+        jl forward_to_game
+        cmp byte ptr [edi], 0Fh
+        jne forward_to_game
+        cmp word ptr [edi + 2], 1
+        je check_ping_size
+        cmp word ptr [edi + 2], 4
+        je check_arena_size
+        cmp word ptr [edi + 2], 5
+        je check_inventory_size
+        cmp word ptr [edi + 2], 6
+        je check_reward_size
+        cmp word ptr [edi + 2], 7
+        je check_selection_size
+        cmp word ptr [edi + 2], 8
+        je check_intermission_size
+        cmp word ptr [edi + 2], 9
+        je check_chest_size
+        cmp word ptr [edi + 2], 3
+        jne forward_to_game
+        cmp dword ptr [esp + 4], 152
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 32484D52h  // "RMH2" identifies our handshake
+        jne forward_to_game
+        jmp consume_probe
+    check_arena_size:
+        cmp dword ptr [esp + 4], 132
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 32414D52h  // "RMA2": arena readiness/snapshot
+        jne forward_to_game
+        jmp consume_probe
+    check_inventory_size:
+        cmp dword ptr [esp + 4], 192
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 31494D52h  // "RMI1": owner-applied inventory command
+        jne forward_to_game
+        jmp consume_probe
+    check_reward_size:
+        cmp dword ptr [esp + 4], 832
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 31524D52h  // "RMR1": online reward offer/choice
+        jne forward_to_game
+        jmp consume_probe
+    check_selection_size:
+        cmp dword ptr [esp + 4], 464
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 31534D52h  // "RMS1": online selection
+        jne forward_to_game
+        jmp consume_probe
+    check_chest_size:
+        cmp dword ptr [esp + 4], 88
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 31434D52h  // "RMC1": Rogue chest sites and receipts
+        jne forward_to_game
+        jmp consume_probe
+    check_intermission_size:
+        cmp dword ptr [esp + 4], 576
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 31544D52h  // "RMT1": intermission
+        jne forward_to_game
+        jmp consume_probe
+    check_ping_size:
+        cmp dword ptr [esp + 4], 8
+        jne forward_to_game
+
+    consume_probe:
+        pushad
+        mov eax, dword ptr [esp + 28]  // saved manager (entry EAX)
+        mov edi, dword ptr [esp]       // saved packet (entry EDI)
+        mov ecx, dword ptr [esp + 36]  // entry stack length
+        push ecx
+        push edi
+        push eax
+        call RmNetProbeReceivePing
+        add esp, 0Ch
+        popad
+        ret 4                          // consume reserved diagnostic kind 15
+
+    forward_to_game:
+        jmp dword ptr [g_RmNetProbeOriginal]
+    }
+}
+
+namespace rmre5::netprobe {
+
+bool Install() {
+    if (!engine::Caps().onlineProbe) {
+        RM_LOGW("online probe: native custom-message signature is unavailable");
+        SetMessage("This game version does not support the online test hook.");
+        return false;
+    }
+
+    void* const target = reinterpret_cast<void*>(re5::addr::kFnNetworkProcessCustomMessage);
+    MH_STATUS status = MH_CreateHook(target, reinterpret_cast<void*>(&RmNetProbeCustomMessageDetour),
+                                     &g_RmNetProbeOriginal);
+    if (status == MH_OK) status = MH_QueueEnableHook(target);
+    if (status != MH_OK) {
+        RM_LOGW("online probe: hook setup failed (%s)", MH_StatusToString(status));
+        g_RmNetProbeOriginal = nullptr;
+        SetMessage("The online test hook could not start.");
+        return false;
+    }
+    {
+        std::lock_guard lock(g_statusMutex);
+        g_status.hookInstalled = true;
+        g_status.message = "Ready. Join the same online lobby as your tester.";
+    }
+    RM_LOGI("online probe: passive native custom-message hook queued");
+    return true;
+}
+
+bool SendPing() {
+    if (g_RmNetProbeOriginal == nullptr) {
+        RM_LOGW("online probe: hook is not installed");
+        return Fail("The online test hook is unavailable. Restart with the online-test package.");
+    }
+
+    const std::uintptr_t manager = g_manager.load(std::memory_order_acquire);
+    if (manager < 0x10000) {
+        RM_LOGW("online probe: no active network manager observed yet; wait for online session traffic");
+        return Fail("No online session found yet. Join a NETWORK lobby, then try again.");
+    }
+
+    std::uintptr_t session = 0;
+    std::uintptr_t vtable = 0;
+    std::uintptr_t sendAddress = 0;
+    std::uint8_t localMember = 0xFF;
+    if (!SafeRead(manager + kManagerSession, session) || session < 0x10000 ||
+        !SafeRead(session, vtable) || vtable < 0x10000 ||
+        !SafeRead(vtable + kSessionSendCustomMessage, sendAddress) || !IsGameCode(sendAddress) ||
+        !SafeRead(manager + kManagerLocalMember, localMember) || localMember >= 16) {
+        RM_LOGW("online probe: active session state is unavailable; ping skipped");
+        return Fail("The online session is not ready yet. Wait in the lobby, then try again.");
+    }
+
+    std::array<std::uint8_t, kPingSize> bytes{};
+    bytes[0] = kProbeMessageKind;
+    bytes[1] = localMember;
+    bytes[2] = static_cast<std::uint8_t>(kProbeProtocol & 0xFF);
+    bytes[3] = static_cast<std::uint8_t>(kProbeProtocol >> 8);
+    const std::uint32_t nonce = g_nonce.fetch_add(1, std::memory_order_relaxed);
+    bytes[4] = static_cast<std::uint8_t>(nonce & 0xFF);
+    bytes[5] = static_cast<std::uint8_t>((nonce >> 8) & 0xFF);
+    bytes[6] = static_cast<std::uint8_t>((nonce >> 16) & 0xFF);
+    bytes[7] = static_cast<std::uint8_t>((nonce >> 24) & 0xFF);
+
+    // Mirrors the game's MatchSession sender: session->vtable[0x4C](bytes, size, -2 broadcast).
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t session, const void* data,
+                                                   unsigned size, int destination);
+    const auto send = reinterpret_cast<SendCustomMessageFn>(sendAddress);
+    send(session, bytes.data(), static_cast<unsigned>(bytes.size()), -2);
+    {
+        std::lock_guard lock(g_statusMutex);
+        g_status.sent = true;
+        g_status.sentSlot = localMember;
+        g_status.sentNonce = nonce;
+        g_status.message = "Ping sent. Waiting for a ping from the other player.";
+    }
+    RM_LOGI("online probe: sent ping from slot %u protocol=%u nonce=%08X", localMember, kProbeProtocol, nonce);
+    return true;
+}
+
+void BeginTest() {
+    g_manager.store(0, std::memory_order_release);
+    std::lock_guard lock(g_statusMutex);
+    const bool hookInstalled = g_status.hookInstalled;
+    g_status = {};
+    ResetArenaLocked();
+    g_identity = {};
+    g_handshake = {};
+    g_handshakeArmed = false;
+    g_handshakeManager = g_handshakeSession = 0;
+    g_localChallenge = g_peerChallenge = 0;
+    g_handshakeStarted = g_handshakeLastReceived = 0;
+    g_status.hookInstalled = hookInstalled;
+    g_status.message = hookInstalled ? "Test armed. Start a Duo NETWORK match." : "The online test hook is unavailable.";
+    RM_LOGI("online probe: a new menu-driven test was armed");
+}
+
+Status GetStatus() {
+    std::lock_guard lock(g_statusMutex);
+    return g_status;
+}
+
+bool BeginHandshake(const online::Identity& identity) {
+    std::uint64_t challenge = 0;
+    const bool valid = wire::ValidIdentity(identity);
+    const bool randomOk = valid && BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(&challenge),
+                                                   sizeof(challenge), BCRYPT_USE_SYSTEM_PREFERRED_RNG) >= 0 && challenge != 0;
+    std::lock_guard lock(g_statusMutex);
+    ResetArenaLocked();
+    g_handshake = {};
+    g_identity = {};
+    g_handshakeManager = g_handshakeSession = 0;
+    g_localChallenge = g_peerChallenge = 0;
+    g_handshakeStarted = g_handshakeLastReceived = 0;
+    g_handshakeArmed = false;
+    if (!valid || !randomOk || !g_RmNetProbeOriginal) {
+        g_handshake.compatibility = Compatibility::InvalidIdentity;
+        RM_LOGW("online handshake: identity, random generator or receiver unavailable");
+        return false;
+    }
+    g_identity = identity;
+    g_localChallenge = challenge;
+    g_handshakeStarted = GetTickCount();
+    g_handshakeArmed = true;
+    RM_LOGI("online handshake: fresh session exchange armed");
+    return true;
+}
+
+void ResetHandshake() {
+    std::lock_guard lock(g_statusMutex);
+    ResetArenaLocked();
+    g_handshake = {};
+    g_identity = {};
+    g_handshakeManager = g_handshakeSession = 0;
+    g_localChallenge = g_peerChallenge = 0;
+    g_handshakeStarted = g_handshakeLastReceived = 0;
+    g_handshakeArmed = false;
+}
+
+bool SendHandshake() {
+    if (!g_RmNetProbeOriginal) return false;
+    LiveSession live;
+    if (!ReadLiveSession(live)) return false;
+    wire::Hello hello;
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (!g_handshakeArmed || !g_localChallenge || g_handshake.compatibility == Compatibility::TimedOut ||
+            g_handshake.compatibility == Compatibility::SessionChanged) return false;
+        const DWORD now = GetTickCount();
+        if ((!g_handshakeLastReceived && now - g_handshakeStarted > kHandshakeTimeoutMs) ||
+            (g_handshakeLastReceived && now - g_handshakeLastReceived > kHeartbeatTimeoutMs)) {
+            g_handshake.compatibility = Compatibility::TimedOut;
+            ResetArenaLocked();
+            return false;
+        }
+        if (!g_handshakeManager) {
+            g_handshakeManager = live.manager;
+            g_handshakeSession = live.session;
+        } else if (g_handshakeManager != live.manager || g_handshakeSession != live.session) {
+            g_handshake.compatibility = Compatibility::SessionChanged;
+            ResetArenaLocked();
+            RM_LOGW("online handshake: live session changed; exchange stopped");
+            return false;
+        }
+        hello.slot = live.localMember;
+        hello.nonce = g_localChallenge;
+        hello.echo = g_peerChallenge;
+        hello.identity = g_identity;
+    }
+    wire::Packet packet{};
+    if (!wire::Encode(hello, packet)) return false;
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (g_handshakeArmed && g_localChallenge == hello.nonce && g_handshakeSession == live.session)
+            g_handshake.sent = true;
+    }
+    return true;
+}
+
+HandshakeStatus GetHandshakeStatus() {
+    LiveSession live;
+    const bool liveNow = ReadLiveSession(live);
+    std::lock_guard lock(g_statusMutex);
+    if (g_handshakeArmed && g_handshake.compatibility != Compatibility::SessionChanged &&
+        g_handshake.compatibility != Compatibility::TimedOut) {
+        if (g_handshakeManager && (!liveNow || live.manager != g_handshakeManager || live.session != g_handshakeSession)) {
+            g_handshake.compatibility = Compatibility::SessionChanged;
+            ResetArenaLocked();
+            return g_handshake;
+        }
+        const DWORD now = GetTickCount();
+        if ((!g_handshakeLastReceived && now - g_handshakeStarted > kHandshakeTimeoutMs) ||
+            (g_handshakeLastReceived && now - g_handshakeLastReceived > kHeartbeatTimeoutMs)) {
+            g_handshake.compatibility = Compatibility::TimedOut;
+            ResetArenaLocked();
+        }
+    }
+    return g_handshake;
+}
+
+bool ArmArenaExchange(bool localIsHost) {
+    if (GetHandshakeStatus().compatibility != Compatibility::Compatible) return false;
+    LiveSession live;
+    bool actualHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(actualHost) || actualHost != localIsHost) return false;
+    std::lock_guard lock(g_statusMutex);
+    const DWORD now = GetTickCount();
+    if (g_arena.armed) {
+        if (ArenaBoundLocked(live, actualHost, now)) return true;
+        ResetArenaLocked();
+    }
+    if (!g_handshakeArmed || g_handshake.compatibility != Compatibility::Compatible ||
+        !g_handshakeLastReceived || now - g_handshakeLastReceived > kHeartbeatTimeoutMs ||
+        g_handshakeManager != live.manager || g_handshakeSession != live.session ||
+        !g_localChallenge || !g_peerChallenge || g_handshake.peerSlot >= 16 ||
+        g_handshake.peerSlot == live.localMember) return false;
+    g_arena.armed = true;
+    g_arena.host = actualHost;
+    g_arena.manager = live.manager;
+    g_arena.session = live.session;
+    g_arena.localSlot = live.localMember;
+    g_arena.peerSlot = g_handshake.peerSlot;
+    g_arena.localChallenge = g_localChallenge;
+    g_arena.peerChallenge = g_peerChallenge;
+    RM_LOGI("online arena: exchange armed as %s, peer slot %u", actualHost ? "host" : "guest", g_arena.peerSlot);
+    return true;
+}
+
+void ResetArenaExchange() {
+    std::lock_guard lock(g_statusMutex);
+    ResetArenaLocked();
+}
+
+bool ArmIntermissionExchange(std::uint64_t epoch) {
+    if (!epoch || GetHandshakeStatus().compatibility != Compatibility::Compatible) return false;
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host)) return false;
+    std::lock_guard lock(g_statusMutex);
+    const DWORD now = GetTickCount();
+    if (!ArenaBoundLocked(live, host, now)) return false;
+    const auto& window = host ? g_arena.sent : g_arena.received;
+    if (!window.hasSnapshot || window.lastSnapshot.epoch != epoch || window.lastSnapshot.phase != ArenaPhase::Cleared ||
+        (!host && now - g_arena.snapshotAt > kArenaHeartbeatMs)) return false;
+    if (g_intermission.armed) return g_intermission.epoch == epoch && IntermissionBoundLocked(live, host, now);
+    g_intermission = {};
+    g_intermission.armed = true;
+    g_intermission.host = host;
+    g_intermission.epoch = epoch;
+    return true;
+}
+
+bool SendIntermissionView(const online_intermission::View& view) {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host) || !host) return false;
+    online_intermission::wire::ViewPackets packets{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (!IntermissionBoundLocked(live, host, GetTickCount())) return false;
+        const auto& old = g_intermission.sentView;
+        if (old && (view.revision < old->revision || view.acknowledged < old->acknowledged ||
+                    (view.revision == old->revision && !(view == *old)))) return false;
+        const online_inventory::Binding b{g_arena.localSlot, g_arena.peerSlot, g_arena.localChallenge,
+                                           g_arena.peerChallenge, g_intermission.epoch};
+        if (!online_intermission::wire::EncodeView(b, view, packets)) return false;
+        g_intermission.sentView = view;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    const auto send = reinterpret_cast<SendCustomMessageFn>(live.sendAddress);
+    for (const auto& packet : packets) send(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+std::optional<online_intermission::View> LatestIntermissionView() {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host) || host) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    return IntermissionBoundLocked(live, host, GetTickCount()) ? g_intermission.views.Latest() : std::nullopt;
+}
+
+bool SendIntermissionAction(const online_intermission::Action& action) {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host) || host) return false;
+    online_intermission::wire::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (!IntermissionBoundLocked(live, host, GetTickCount())) return false;
+        const auto& old = g_intermission.sentAction;
+        if (old && (action.request < old->request || (action.request == old->request && !(action == *old)))) return false;
+        if (old && action.request > old->request &&
+            (!g_intermission.views.Latest() || g_intermission.views.Latest()->acknowledged < old->request)) return false;
+        const online_inventory::Binding b{g_arena.localSlot, g_arena.peerSlot, g_arena.localChallenge,
+                                           g_arena.peerChallenge, g_intermission.epoch};
+        if (!online_intermission::wire::EncodeAction(b, action, packet)) return false;
+        g_intermission.sentAction = action;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+std::optional<online_intermission::Action> LatestIntermissionAction() {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host) || !host) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    return IntermissionBoundLocked(live, host, GetTickCount()) ? g_intermission.actions.Latest() : std::nullopt;
+}
+
+template<class Message> static bool SendChest(const Message& message, bool senderIsHost) {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host) || host != senderIsHost) return false;
+    online_chest::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        const auto binding = ChestBindingLocked(live, host, GetTickCount());
+        if (!binding || !online_chest::Encode(*binding, message, packet) || !g_chests.Accept(message)) return false;
+    }
+    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+bool SendChestState(const online_chest::State& state) { return SendChest(state, true); }
+bool SendChestRequest(const online_chest::Request& request) { return SendChest(request, false); }
+
+template<class Message> static std::optional<Message> LatestChest(std::uint64_t epoch, bool hostExpected,
+        std::optional<Message> online_chest::Exchange::*member) {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host) || host != hostExpected) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    const auto binding = ChestBindingLocked(live, host, GetTickCount());
+    if (!binding || binding->epoch != epoch) return std::nullopt;
+    return g_chests.*member;
+}
+
+std::optional<online_chest::State> LatestChestState(std::uint64_t epoch) {
+    return LatestChest(epoch, false, &online_chest::Exchange::state);
+}
+std::optional<online_chest::Request> LatestChestRequest(std::uint64_t epoch) {
+    return LatestChest(epoch, true, &online_chest::Exchange::request);
+}
+
+bool ArmInventoryExchange(std::uint64_t epoch) {
+    if (!epoch || GetHandshakeStatus().compatibility != Compatibility::Compatible) return false;
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost)) return false;
+    std::lock_guard lock(g_statusMutex);
+    const DWORD now = GetTickCount();
+    if (!ArenaBoundLocked(live, localHost, now)) return false;
+    const auto& window = localHost ? g_arena.sent : g_arena.received;
+    if (!window.hasSnapshot || !InventoryAllowedInPhase(window.lastSnapshot.phase) || window.lastSnapshot.epoch != epoch ||
+        (!localHost && now - g_arena.snapshotAt > kArenaHeartbeatMs)) return false;
+    if (g_inventory.armed) return g_inventory.epoch == epoch && InventoryBoundLocked(live, localHost, now);
+    online_inventory::Binding binding{g_arena.localSlot, g_arena.peerSlot, g_arena.localChallenge, g_arena.peerChallenge, epoch};
+    if (!online_inventory::Valid(binding)) return false;
+    g_inventory = {};
+    g_inventory.armed = true;
+    g_inventory.host = localHost;
+    g_inventory.epoch = epoch;
+    if (localHost) {
+        g_inventory.sender.emplace(binding, online_inventory::Type::Command, binding.localSlot);
+        g_inventory.snapshotReceiver.emplace(binding, online_inventory::Type::Snapshot);
+    } else {
+        g_inventory.receiver.emplace(binding, online_inventory::Type::Command, binding.peerSlot);
+        g_inventory.snapshotSender.emplace(binding, online_inventory::Type::Snapshot);
+    }
+    RM_LOGI("online inventory: exchange armed as %s epoch=%llu", localHost ? "host" : "guest",
+            static_cast<unsigned long long>(epoch));
+    return true;
+}
+
+bool ArmSelectionExchange(std::uint64_t epoch) {
+    if (!epoch || GetHandshakeStatus().compatibility != Compatibility::Compatible) return false;
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost)) return false;
+    std::lock_guard lock(g_statusMutex);
+    const DWORD now = GetTickCount();
+    if (!ArenaBoundLocked(live, localHost, now)) return false;
+    const auto& window = localHost ? g_arena.sent : g_arena.received;
+    if (!window.hasSnapshot || !SelectionAllowedInPhase(window.lastSnapshot.phase) || window.lastSnapshot.epoch != epoch ||
+        (!localHost && now - g_arena.snapshotAt > kArenaHeartbeatMs)) return false;
+    if (g_selection.armed) return g_selection.epoch == epoch && SelectionBoundLocked(live, localHost, now);
+    online_inventory::Binding binding{g_arena.localSlot, g_arena.peerSlot, g_arena.localChallenge, g_arena.peerChallenge, epoch};
+    if (!online_inventory::Valid(binding)) return false;
+    g_selection = {};
+    g_selection.armed = true;
+    g_selection.host = localHost;
+    g_selection.epoch = epoch;
+    g_selection.sender.emplace(binding);
+    g_selection.receiver.emplace(binding);
+    RM_LOGI("online selection: exchange armed as %s epoch=%llu", localHost ? "host" : "guest",
+            static_cast<unsigned long long>(epoch));
+    return true;
+}
+
+bool BeginSelection(const online_selection::Selection& selection) {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost)) return false;
+    std::lock_guard lock(g_statusMutex);
+    return SelectionBoundLocked(live, localHost, GetTickCount()) && g_selection.sender && g_selection.sender->Begin(selection);
+}
+
+bool SendSelection() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost)) return false;
+    online_selection::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (!SelectionBoundLocked(live, localHost, GetTickCount()) || !g_selection.sender) return false;
+        const auto* pending = g_selection.sender->Pending();
+        if (!pending || !online_selection::Encode(*pending, packet)) return false;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+std::optional<online_selection::Message> PendingPeerSelection() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost)) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    if (!SelectionBoundLocked(live, localHost, GetTickCount())) return std::nullopt;
+    return g_selection.pending;
+}
+
+bool ResolvePeerSelection(bool accepted) {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost)) return false;
+    std::lock_guard lock(g_statusMutex);
+    if (!SelectionBoundLocked(live, localHost, GetTickCount()) || !g_selection.receiver || !g_selection.pending) return false;
+    const auto selection = *g_selection.pending;
+    online_selection::Message ack;
+    if (!g_selection.receiver->Commit(selection, accepted) || !g_selection.receiver->Acknowledge(selection, ack)) return false;
+    g_selection.pending.reset();
+    g_selection.ack = std::move(ack);
+    RM_LOGI("online selection: peer selection %s", accepted ? "accepted" : "rejected");
+    return true;
+}
+
+bool SendSelectionAcknowledgement() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost)) return false;
+    online_selection::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (!SelectionBoundLocked(live, localHost, GetTickCount()) || !g_selection.ack ||
+            !online_selection::Encode(*g_selection.ack, packet)) return false;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+SelectionExchangeStatus GetSelectionExchangeStatus() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost)) return {};
+    std::lock_guard lock(g_statusMutex);
+    if (!SelectionBoundLocked(live, localHost, GetTickCount())) return {};
+    SelectionExchangeStatus result;
+    result.armed = true;
+    result.epoch = g_selection.epoch;
+    result.localSlot = g_arena.localSlot;
+    result.peerSlot = g_arena.peerSlot;
+    if (g_selection.sender) {
+        result.ownPending = g_selection.sender->Pending() != nullptr;
+        result.ownAccepted = g_selection.sender->Accepted();
+        result.ownRejected = g_selection.sender->Rejected();
+    }
+    result.peerPending = g_selection.pending.has_value();
+    if (g_selection.ack) {
+        result.peerAccepted = g_selection.ack->type == online_selection::Type::Accepted;
+        result.peerRejected = g_selection.ack->type == online_selection::Type::Rejected;
+    }
+    return result;
+}
+
+bool BeginInventorySnapshot(const online_inventory::Inventory& inventory) {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || localHost) return false;
+    std::lock_guard lock(g_statusMutex);
+    return InventoryBoundLocked(live, localHost, GetTickCount()) && g_inventory.snapshotSender &&
+           g_inventory.snapshotSender->Begin(inventory);
+}
+
+bool SendInventorySnapshot() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || localHost) return false;
+    online_inventory::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (!InventoryBoundLocked(live, localHost, GetTickCount()) || !g_inventory.snapshotSender) return false;
+        const auto* pending = g_inventory.snapshotSender->Pending();
+        if (!pending || !online_inventory::Encode(*pending, packet)) return false;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+std::optional<online_inventory::Message> PendingInventorySnapshot() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || !localHost) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    if (!InventoryBoundLocked(live, localHost, GetTickCount())) return std::nullopt;
+    return g_inventory.pendingSnapshot;
+}
+
+bool ResolveInventorySnapshot(std::uint32_t revision, bool accepted) {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || !localHost) return false;
+    std::lock_guard lock(g_statusMutex);
+    if (!InventoryBoundLocked(live, localHost, GetTickCount()) || !g_inventory.snapshotReceiver ||
+        !g_inventory.pendingSnapshot || g_inventory.pendingSnapshot->revision != revision) return false;
+    const auto snapshot = *g_inventory.pendingSnapshot;
+    online_inventory::Message ack;
+    if (accepted) {
+        if (!g_inventory.snapshotReceiver->Commit(snapshot) || !g_inventory.snapshotReceiver->Acknowledge(snapshot, ack)) return false;
+    } else if (!g_inventory.snapshotReceiver->Reject(snapshot, ack)) {
+        return false;
+    }
+    g_inventory.pendingSnapshot.reset();
+    g_inventory.snapshotAck = ack;
+    RM_LOGI("online inventory: guest snapshot revision %u %s", revision, accepted ? "accepted" : "rejected");
+    return true;
+}
+
+bool SendInventorySnapshotAcknowledgement() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || !localHost) return false;
+    online_inventory::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (!InventoryBoundLocked(live, localHost, GetTickCount()) || !g_inventory.snapshotAck ||
+            !online_inventory::Encode(*g_inventory.snapshotAck, packet)) return false;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+bool BeginInventoryCommand(const online_inventory::Inventory& inventory) {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || !localHost) return false;
+    std::lock_guard lock(g_statusMutex);
+    return InventoryBoundLocked(live, localHost, GetTickCount()) && g_inventory.sender &&
+           g_inventory.sender->Begin(inventory);
+}
+
+bool SendInventoryCommand() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || !localHost) return false;
+    online_inventory::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (!InventoryBoundLocked(live, localHost, GetTickCount()) || !g_inventory.sender) return false;
+        const auto* pending = g_inventory.sender->Pending();
+        if (!pending || !online_inventory::Encode(*pending, packet)) return false;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+std::optional<online_inventory::Message> PendingInventoryCommand() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || localHost) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    if (!InventoryBoundLocked(live, localHost, GetTickCount())) return std::nullopt;
+    return g_inventory.pendingCommand;
+}
+
+bool ResolveInventoryCommand(std::uint32_t revision, bool accepted) {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || localHost) return false;
+    std::lock_guard lock(g_statusMutex);
+    if (!InventoryBoundLocked(live, localHost, GetTickCount()) || !g_inventory.receiver ||
+        !g_inventory.pendingCommand || g_inventory.pendingCommand->revision != revision) return false;
+    const auto command = *g_inventory.pendingCommand;
+    online_inventory::Message ack;
+    if (accepted) {
+        if (!g_inventory.receiver->Commit(command) || !g_inventory.receiver->Acknowledge(command, ack)) return false;
+    } else if (!g_inventory.receiver->Reject(command, ack)) {
+        return false;
+    }
+    g_inventory.pendingCommand.reset();
+    g_inventory.lastAck = ack;
+    RM_LOGI("online inventory: local command revision %u %s", revision, accepted ? "applied" : "rejected");
+    return true;
+}
+
+bool SendInventoryAcknowledgement() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || localHost) return false;
+    online_inventory::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (!InventoryBoundLocked(live, localHost, GetTickCount()) || !g_inventory.lastAck ||
+            !online_inventory::Encode(*g_inventory.lastAck, packet)) return false;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+InventoryExchangeStatus GetInventoryExchangeStatus() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost)) return {};
+    std::lock_guard lock(g_statusMutex);
+    if (!InventoryBoundLocked(live, localHost, GetTickCount())) return {};
+    InventoryExchangeStatus result;
+    result.armed = true;
+    result.localIsHost = localHost;
+    result.epoch = g_inventory.epoch;
+    if (g_inventory.sender) {
+        result.commandPending = g_inventory.sender->Pending() != nullptr;
+        result.acknowledged = g_inventory.sender->Acknowledged();
+        result.rejected = g_inventory.sender->Rejected();
+    } else {
+        result.commandPending = g_inventory.pendingCommand.has_value();
+        if (g_inventory.lastAck) {
+            result.acknowledged = g_inventory.lastAck->type == online_inventory::Type::Accepted ? g_inventory.lastAck->revision : 0;
+            result.rejected = g_inventory.lastAck->type == online_inventory::Type::Rejected;
+        }
+    }
+    if (g_inventory.snapshotSender) {
+        result.snapshotPending = g_inventory.snapshotSender->Pending() != nullptr;
+        result.snapshotAcknowledged = g_inventory.snapshotSender->Acknowledged();
+        result.snapshotRejected = g_inventory.snapshotSender->Rejected();
+    } else {
+        result.snapshotPending = g_inventory.pendingSnapshot.has_value();
+        if (g_inventory.snapshotAck) {
+            result.snapshotAcknowledged = g_inventory.snapshotAck->type == online_inventory::Type::Accepted ? g_inventory.snapshotAck->revision : 0;
+            result.snapshotRejected = g_inventory.snapshotAck->type == online_inventory::Type::Rejected;
+        }
+    }
+    return result;
+}
+
+bool ArmRewardExchange(std::uint64_t epoch) {
+    if (!epoch || GetHandshakeStatus().compatibility != Compatibility::Compatible) return false;
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost)) return false;
+    std::lock_guard lock(g_statusMutex);
+    const DWORD now = GetTickCount();
+    if (!ArenaBoundLocked(live, localHost, now)) return false;
+    const auto& window = localHost ? g_arena.sent : g_arena.received;
+    if (!window.hasSnapshot || !RewardAllowedInPhase(window.lastSnapshot.phase) || window.lastSnapshot.epoch != epoch ||
+        (!localHost && now - g_arena.snapshotAt > kArenaHeartbeatMs)) return false;
+    if (g_reward.armed) return g_reward.epoch == epoch && RewardBoundLocked(live, localHost, now);
+    online_inventory::Binding binding{g_arena.localSlot, g_arena.peerSlot, g_arena.localChallenge, g_arena.peerChallenge, epoch};
+    if (!online_inventory::Valid(binding)) return false;
+    g_reward = {};
+    g_reward.armed = true;
+    g_reward.host = localHost;
+    g_reward.epoch = epoch;
+    if (localHost) {
+        g_reward.hostState.emplace(binding, binding.localSlot);
+        g_reward.resultsHost.emplace(binding, binding.localSlot, epoch);
+    } else {
+        g_reward.guestState.emplace(binding, binding.peerSlot);
+        g_reward.resultsGuest.emplace(binding, binding.peerSlot);
+    }
+    RM_LOGI("online reward: exchange armed as %s epoch=%llu", localHost ? "host" : "guest",
+            static_cast<unsigned long long>(epoch));
+    return true;
+}
+
+bool BeginResultsReady(std::uint64_t intentId) {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || localHost) return false;
+    std::lock_guard lock(g_statusMutex);
+    return RewardBoundLocked(live, localHost, GetTickCount()) && g_reward.resultsGuest &&
+           g_reward.resultsGuest->Begin(g_reward.epoch, intentId);
+}
+
+bool SendResultsReady() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || localHost) return false;
+    online_reward::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (!RewardBoundLocked(live, localHost, GetTickCount()) || !g_reward.resultsGuest) return false;
+        const auto* pending = g_reward.resultsGuest->Pending();
+        if (!pending || !online_reward::Encode(*pending, packet)) return false;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+std::optional<online_reward::Message> PendingResultsReady() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || !localHost) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    if (!RewardBoundLocked(live, localHost, GetTickCount())) return std::nullopt;
+    return g_reward.pendingResultsReady;
+}
+
+bool ResolveResultsReady(std::uint64_t intentId) {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || !localHost) return false;
+    std::lock_guard lock(g_statusMutex);
+    if (!RewardBoundLocked(live, localHost, GetTickCount()) || !g_reward.resultsHost || !g_reward.pendingResultsReady ||
+        g_reward.pendingResultsReady->intentId != intentId) return false;
+    const auto ready = *g_reward.pendingResultsReady;
+    online_reward::Message ack;
+    if (!g_reward.resultsHost->Commit(ready) || !g_reward.resultsHost->Acknowledge(ready, ack)) return false;
+    g_reward.pendingResultsReady.reset();
+    g_reward.resultsAck = std::move(ack);
+    RM_LOGI("online reward: guest results-ready committed");
+    return true;
+}
+
+bool SendResultsReadyAcknowledgement() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || !localHost) return false;
+    online_reward::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (!RewardBoundLocked(live, localHost, GetTickCount()) || !g_reward.resultsAck ||
+            !online_reward::Encode(*g_reward.resultsAck, packet)) return false;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+bool BeginRewardOffer(std::uint64_t offerId, const std::array<online_reward::Offer, online_reward::kMaxChoices>& offers,
+                      std::uint8_t count, std::uint32_t tokens) {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || !localHost) return false;
+    std::lock_guard lock(g_statusMutex);
+    if (!RewardBoundLocked(live, localHost, GetTickCount()) || !g_reward.hostState) return false;
+    const auto* previous = g_reward.pendingChoice ? &*g_reward.pendingChoice : nullptr;
+    if (!g_reward.hostState->Begin(offerId, offers, count, tokens, previous)) return false;
+    g_reward.pendingChoice.reset();
+    return true;
+}
+
+bool SendRewardOffer() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || !localHost) return false;
+    online_reward::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (!RewardBoundLocked(live, localHost, GetTickCount()) || !g_reward.hostState) return false;
+        const auto* pending = g_reward.hostState->PendingOffer();
+        if (!pending || !online_reward::Encode(*pending, packet)) return false;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+std::optional<online_reward::Message> PendingRewardOffer() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || localHost) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    if (!RewardBoundLocked(live, localHost, GetTickCount())) return std::nullopt;
+    return g_reward.offer;
+}
+
+bool ChooseReward(std::uint8_t index, std::uint64_t intentId) {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || localHost) return false;
+    std::lock_guard lock(g_statusMutex);
+    return RewardBoundLocked(live, localHost, GetTickCount()) && g_reward.guestState &&
+           g_reward.guestState->Choose(index, intentId);
+}
+
+bool SendRewardChoice() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || localHost) return false;
+    online_reward::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (!RewardBoundLocked(live, localHost, GetTickCount()) || !g_reward.guestState) return false;
+        const auto* pending = g_reward.guestState->PendingChoice();
+        if (!pending || !online_reward::Encode(*pending, packet)) return false;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+std::optional<online_reward::Message> PendingRewardChoice() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || !localHost) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    if (!RewardBoundLocked(live, localHost, GetTickCount())) return std::nullopt;
+    return g_reward.pendingChoice;
+}
+
+bool ResolveRewardChoice(std::uint64_t offerId, std::uint64_t intentId, bool accepted) {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || !localHost) return false;
+    std::lock_guard lock(g_statusMutex);
+    if (!RewardBoundLocked(live, localHost, GetTickCount()) || !g_reward.hostState || !g_reward.pendingChoice ||
+        g_reward.pendingChoice->offerId != offerId || g_reward.pendingChoice->intentId != intentId) return false;
+    const auto choice = *g_reward.pendingChoice;
+    online_reward::Message response;
+    if (!g_reward.hostState->Commit(choice, accepted) || !g_reward.hostState->Acknowledge(choice, response)) return false;
+    g_reward.pendingChoice.reset();
+    g_reward.response = std::move(response);
+    RM_LOGI("online reward: guest choice %s (offer=%llu)", accepted ? "committed" : "rejected",
+            static_cast<unsigned long long>(offerId));
+    return true;
+}
+
+bool SendRewardResponse() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || !localHost) return false;
+    online_reward::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        if (!RewardBoundLocked(live, localHost, GetTickCount()) || !g_reward.response ||
+            !online_reward::Encode(*g_reward.response, packet)) return false;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+RewardExchangeStatus GetRewardExchangeStatus() {
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost)) return {};
+    std::lock_guard lock(g_statusMutex);
+    if (!RewardBoundLocked(live, localHost, GetTickCount())) return {};
+    RewardExchangeStatus result;
+    result.armed = true;
+    result.localIsHost = localHost;
+    result.epoch = g_reward.epoch;
+    if (localHost) {
+        result.hasOffer = g_reward.hostState && g_reward.hostState->PendingOffer();
+        result.choicePending = g_reward.pendingChoice.has_value();
+        if (g_reward.response) {
+            result.accepted = g_reward.response->type == online_reward::Type::Accepted;
+            result.rejected = g_reward.response->type == online_reward::Type::Rejected;
+        }
+        result.resultsPending = g_reward.pendingResultsReady.has_value();
+        result.resultsConfirmed = g_reward.resultsAck.has_value();
+    } else {
+        result.hasOffer = g_reward.offer.has_value();
+        if (g_reward.guestState) {
+            result.choicePending = g_reward.guestState->PendingChoice() != nullptr;
+            result.accepted = g_reward.guestState->Accepted();
+            result.rejected = g_reward.guestState->Rejected();
+        }
+        if (g_reward.resultsGuest) {
+            result.resultsPending = g_reward.resultsGuest->Pending() != nullptr;
+            result.resultsConfirmed = g_reward.resultsGuest->Confirmed();
+        }
+    }
+    return result;
+}
+
+bool PublishArenaReadiness(bool resourcesReady, std::uint64_t returnEpoch) {
+    if (GetHandshakeStatus().compatibility != Compatibility::Compatible) return false;
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost)) return false;
+    arena_wire::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        const DWORD now = GetTickCount();
+        if (!ArenaBoundLocked(live, localHost, now)) {
+            if (g_arena.armed) ResetArenaLocked();
+            return false;
+        }
+        if (g_arena.localReadySequence == 0xFFFFFFFFu) {
+            ResetArenaLocked();
+            return false;
+        }
+        arena_wire::Message message;
+        message.slot = live.localMember;
+        message.senderIsHost = localHost;
+        message.resourcesReady = resourcesReady;
+        message.senderChallenge = g_arena.localChallenge;
+        message.recipientChallenge = g_arena.peerChallenge;
+        message.snapshot.phase = ArenaPhase::Ready;
+        if (returnEpoch) {
+            const auto& snapshot = localHost ? g_arena.sent : g_arena.received;
+            if (!snapshot.CanReturn(returnEpoch)) return false;
+            message.returning = true;
+            message.snapshot.epoch = returnEpoch;
+        }
+        message.snapshot.sequence = ++g_arena.localReadySequence;
+        if (!arena_wire::Encode(message, packet)) return false;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    {
+        std::lock_guard lock(g_statusMutex);
+        const DWORD now = GetTickCount();
+        if (!ArenaBoundLocked(live, localHost, now)) return false;
+        g_arena.localReady = resourcesReady;
+        g_arena.localReadyAt = now;
+    }
+    return true;
+}
+
+std::uintptr_t LiveSessionHandle() {
+    LiveSession live;
+    return ReadLiveSession(live) ? live.session : 0;
+}
+
+static bool SendArenaSnapshot(const ArenaSnapshot& snapshot, bool nextArena) {
+    if (GetHandshakeStatus().compatibility != Compatibility::Compatible) return false;
+    LiveSession live;
+    bool localHost = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || !localHost) return false;
+    arena_wire::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        const DWORD now = GetTickCount();
+        if (!ArenaBoundLocked(live, localHost, now)) {
+            if (g_arena.armed) ResetArenaLocked();
+            return false;
+        }
+        const bool localReady = Recent(g_arena.localReady, g_arena.localReadyAt, now);
+        if (snapshot.phase == ArenaPhase::Ready ||
+            ((snapshot.phase == ArenaPhase::Preparing || snapshot.phase == ArenaPhase::Active) &&
+             (!localReady || !Recent(g_arena.peerReady, g_arena.peerReadyAt, now)))) return false;
+        arena_wire::Message message;
+        message.slot = live.localMember;
+        message.senderIsHost = true;
+        message.resourcesReady = localReady;
+        message.senderChallenge = g_arena.localChallenge;
+        message.recipientChallenge = g_arena.peerChallenge;
+        message.snapshot = snapshot;
+        if (!arena_wire::Encode(message, packet)) return false;
+        if (nextArena) {
+            if (!g_intermission.armed || !g_intermission.host || g_intermission.epoch != g_arena.sent.lastSnapshot.epoch ||
+                !g_intermission.actions.Latest() || g_intermission.actions.Latest()->kind != online_intermission::Kind::VoteRoute ||
+                !g_arena.sent.BeginContinuation(message)) return false;
+            ResetArenaStreamsLocked();
+        } else if (!g_arena.sent.Accept(message)) return false;
+    }
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+bool PublishArenaSnapshot(const ArenaSnapshot& snapshot) { return SendArenaSnapshot(snapshot, false); }
+bool PublishNextArena(const ArenaSnapshot& preparing) { return SendArenaSnapshot(preparing, true); }
+
+std::optional<ArenaExchangeStatus> GuestWipeAtTeardown() {
+    std::lock_guard lock(g_statusMutex);
+    const auto& window = g_arena.received;
+    if (!g_arena.armed || g_arena.host || !window.HasFreshWipe(g_arena.snapshotAt, GetTickCount(), kArenaHeartbeatMs))
+        return std::nullopt;
+    ArenaExchangeStatus receipt;
+    receipt.armed = receipt.hasSnapshot = true;
+    receipt.localSlot = g_arena.localSlot;
+    receipt.peerSlot = g_arena.peerSlot;
+    receipt.snapshot = window.lastSnapshot;
+    return receipt;
+}
+
+std::optional<ArenaSnapshot> AdoptNextArena(std::uint64_t clearedEpoch) {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host) || host) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    const DWORD now = GetTickCount();
+    if (!ArenaBoundLocked(live, false, now) || !g_arena.nextArena ||
+        !Recent(true, g_arena.nextArenaAt, now) || !Recent(g_arena.localReady, g_arena.localReadyAt, now) ||
+        !Recent(g_arena.peerReady, g_arena.peerReadyAt, now) || !g_intermission.armed ||
+        g_intermission.epoch != clearedEpoch || g_arena.received.lastSnapshot.epoch != clearedEpoch ||
+        !g_arena.received.BeginContinuation(*g_arena.nextArena)) return std::nullopt;
+    g_arena.snapshotAt = g_arena.nextArenaAt;
+    g_arena.nextArena.reset();
+    ResetArenaStreamsLocked();
+    return g_arena.received.lastSnapshot;
+}
+
+ArenaExchangeStatus GetArenaExchangeStatus() {
+    const auto handshake = GetHandshakeStatus();
+    LiveSession live;
+    bool localHost = false;
+    const bool available = handshake.compatibility == Compatibility::Compatible &&
+                           ReadLiveSession(live) && ReadArenaRole(localHost);
+    std::lock_guard lock(g_statusMutex);
+    const DWORD now = GetTickCount();
+    if (!available || !ArenaBoundLocked(live, localHost, now)) {
+        if (g_arena.armed) ResetArenaLocked();
+        return {};
+    }
+    ArenaExchangeStatus result;
+    result.armed = true;
+    result.localIsHost = g_arena.host;
+    result.localSlot = g_arena.localSlot;
+    result.peerSlot = g_arena.peerSlot;
+    result.localReady = Recent(g_arena.localReady, g_arena.localReadyAt, now);
+    result.peerReady = Recent(g_arena.peerReady, g_arena.peerReadyAt, now);
+    const auto& window = localHost ? g_arena.sent : g_arena.received;
+    result.hasSnapshot = window.hasSnapshot;
+    result.snapshot = window.lastSnapshot;
+    if (window.CanReturn(g_arena.peerReturnEpoch)) result.peerReturnEpoch = g_arena.peerReturnEpoch;
+    result.snapshotStale = !localHost && result.hasSnapshot && now - g_arena.snapshotAt > kArenaHeartbeatMs;
+    return result;
+}
+
+}  // namespace rmre5::netprobe

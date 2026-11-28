@@ -12,6 +12,7 @@
 #include <map>
 #include <set>
 #include <cstring>
+#include <limits>
 #include <string>
 
 #include "engine.h"
@@ -20,6 +21,38 @@
 #include "re5_layout.h"
 
 namespace rmre5::director {
+
+std::optional<std::uintptr_t> RegisteredDynamicEnemy(std::uint16_t id) {
+    if (!engine::Caps().buildIdentity) return std::nullopt;
+    std::uintptr_t manager = 0, records = 0;
+    std::uint32_t count = 0;
+    if (!SafeRead(re5::addr::kSEnemyInstance, manager) || !manager ||
+        manager > std::numeric_limits<std::uintptr_t>::max() - 0x84 ||
+        !SafeRead(manager + 0x80, records) || !SafeRead(manager + 0x84, count) ||
+        count > 65536u || (records && records < 0x10000) || (count && !records)) return std::nullopt;
+
+    constexpr std::uintptr_t stride = 12;
+    constexpr std::uintptr_t unitOffset = 8;
+    if (count) {
+        const auto endOffset = static_cast<std::uintptr_t>(count - 1) * stride + unitOffset + sizeof(std::uintptr_t) - 1;
+        if (records > std::numeric_limits<std::uintptr_t>::max() - endOffset) return std::nullopt;
+    }
+    std::uintptr_t unit = 0;
+    const bool inRange = static_cast<std::uint32_t>(id) < count;
+    const auto entry = inRange ? records + static_cast<std::uintptr_t>(id) * stride + unitOffset : 0;
+    if (inRange && !SafeRead(entry, unit)) return std::nullopt;
+
+    // A concurrent stage change may replace the manager or its table. Double
+    // check the metadata and value; this is still only a point-in-time read.
+    std::uintptr_t managerAfter = 0, recordsAfter = 0, unitAfter = 0;
+    std::uint32_t countAfter = 0;
+    if (!SafeRead(re5::addr::kSEnemyInstance, managerAfter) || managerAfter != manager ||
+        !SafeRead(manager + 0x80, recordsAfter) || recordsAfter != records ||
+        !SafeRead(manager + 0x84, countAfter) || countAfter != count ||
+        (inRange && (!SafeRead(entry, unitAfter) || unitAfter != unit))) return std::nullopt;
+    return unit;
+}
+
 namespace {
 
 using SetSpawnFn = std::uintptr_t(__thiscall*)(std::uintptr_t self, int group, int id, int flag);
@@ -37,6 +70,10 @@ std::atomic<int> g_blockedAttempts{0};
 std::atomic<int> g_createLogged{0};
 std::atomic<bool> g_survey{false};
 ApplyFn g_origApplyEm10 = nullptr;
+using EnemyCreateReceiveFn = void(__thiscall*)(std::uintptr_t self, int sender, const std::uint8_t* packet);
+EnemyCreateReceiveFn g_origEnemyCreateReceive = nullptr;
+std::atomic<bool> g_enemyCreateReceiveHook{false};
+std::atomic<unsigned> g_enemyCreateReceiveLogged{0};
 thread_local bool t_ownSpawn = false;
 
 // The game's set spawn: refused while the mod owns the arena.
@@ -108,9 +145,176 @@ struct SpawnPlan {
     float facing = 0.0f;
     bool enemyLayout = false;  // descriptor derives from cSetInfoEnemy
     bool em10Layout = false;   // descriptor derives from cSetInfoEm10
+    bool dynamicNetworkPlacement = false;  // scoped diagnostic, not the run director
     int count = 0;
     DescriptorWrite writes[40];
 };
+
+// Event 6 is an experimental native enemy-creation announcement. These addresses and
+// layouts are build-specific and must be checked on every diagnostic use. They are not
+// part of normal offline spawning or proof that the guest can construct this enemy.
+constexpr std::uintptr_t kEnemyAnnounceDispatcher = 0x00791130;
+constexpr std::uintptr_t kEnemyAnnounceSender = 0x007880A0;
+constexpr std::uintptr_t kEnemyAnnounceReceiver = 0x0078FD40;
+constexpr std::uintptr_t kEnemyNetworkResolver = 0x007F28B0;
+constexpr std::size_t kEnemyNetworkArm = 0x1BE4;
+// The native spawn wrapper initializes uEm10 appearance before announcing it.
+constexpr std::uintptr_t kEm10InitAppearance = 0x0085DAE0;
+// Game-level network facade, not the separate Steam session manager's vtable.
+constexpr std::uintptr_t kGameNetworkFacadeVtable = 0x00F5F8B8;
+
+// Observe only dynamic event-6 packets. Native code still handles every packet.
+void __fastcall EnemyCreateReceiveDetour(std::uintptr_t self, void*, int sender, const std::uint8_t* packet) {
+    std::uint16_t id = 0;
+    std::uint8_t group = 0, appearance = 0;
+    const auto address = reinterpret_cast<std::uintptr_t>(packet);
+    const bool readable = packet && SafeRead(address + 4, id) && SafeRead(address + 9, group) &&
+                          SafeRead(address + 0x16, appearance);
+    bool log = false;
+    std::uintptr_t before = 0;
+    if (readable && group == 0xFF && g_enemyCreateReceiveLogged.fetch_add(1) < 16) {
+        log = true;
+        before = RegisteredDynamicEnemy(id).value_or(0);
+    }
+    g_origEnemyCreateReceive(self, sender, packet);
+    if (log) {
+        const auto after = RegisteredDynamicEnemy(id).value_or(0);
+        RM_LOGI("online test: native event 6 dynamic receive sender=%d id=%u appearance=%u record_before=%08X record_after=%08X arm=%X",
+                sender, static_cast<unsigned>(id), static_cast<unsigned>(appearance),
+                static_cast<unsigned>(before), static_cast<unsigned>(after),
+                after ? ReadOr<std::uint32_t>(after + kEnemyNetworkArm, 0) : 0u);
+    }
+}
+
+// No C++ objects in the SEH frame: a game fault must not unwind into mod code.
+bool InvokeEnemyAnnouncement(std::uintptr_t manager, std::uint32_t id) {
+    __try {
+        using DispatchFn = void(__thiscall*)(std::uintptr_t, int, int);
+        reinterpret_cast<DispatchFn>(kEnemyAnnounceDispatcher)(manager, 6, static_cast<int>(id));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool InvokeEm10InitAppearance(std::uintptr_t unit) {
+    __try {
+        using InitFn = void(__thiscall*)(std::uintptr_t);
+        reinterpret_cast<InitFn>(kEm10InitAppearance)(unit);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool PreflightDynamicAnnouncement(std::uintptr_t& manager, int& host) {
+    auto refuse = [](const char* reason) {
+        RM_LOGW("online test: dynamic enemy preflight refused: %s", reason);
+        return false;
+    };
+    if (!engine::Caps().buildIdentity) return refuse("unsupported executable");
+    if (!BytesMatch(kEnemyAnnounceDispatcher, "A1 A4 40 23 01 8B 90 2C 04 01 00 80 BA 6C 05 00 00 00"))
+        return refuse("dispatcher signature mismatch");
+    if (!BytesMatch(kEnemyAnnounceSender, "55 8B EC 83 E4 F0 8B 15 A4 40 23 01 8B 82 2C 04 01 00"))
+        return refuse("sender signature mismatch");
+    // The receiver prologue is checked before its passive observer is queued; its entry
+    // bytes are patched by MinHook after that, so a later raw comparison is invalid.
+    if (!g_enemyCreateReceiveHook.load() || !g_origEnemyCreateReceive)
+        return refuse("receiver observer unavailable or signature mismatch");
+    if (!BytesMatch(kEnemyNetworkResolver, "8B 44 24 04 3B 81 84 00 00 00 72 05 33 C0 C2 04 00"))
+        return refuse("enemy network resolver signature mismatch");
+    if (!BytesMatch(kEm10InitAppearance, "56 8B F1 D9 46 50 D9 9E D0 1B 00 00 D9 46 54 D9 9E D4 1B 00"))
+        return refuse("uEm10 appearance initializer signature mismatch");
+
+    const auto root = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+    const auto gw = root ? ReadOr<std::uintptr_t>(root + re5::off::kGameWork, 0) : 0;
+    if (!gw || ReadOr<std::uint8_t>(gw + 0x56C, 0) == 0 ||
+        ReadOr<std::int32_t>(gw + re5::off::kGameWorkMercMode, -1) != 1)
+        return refuse("online Mercenaries game work unavailable");
+    host = ReadOr<std::int32_t>(gw + 0x574, -1);
+    const auto local = ReadOr<std::int32_t>(gw + 0x578, -1);
+    if (host < 0 || host >= 4 || local != host) return refuse("local player is not the active host");
+
+    manager = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
+    if (!manager || ReadOr<std::uintptr_t>(manager, 0) != kGameNetworkFacadeVtable)
+        return refuse("active game network facade unavailable");
+    const auto transport = ReadOr<std::uintptr_t>(manager + 0x38, 0);
+    const auto vtable = transport ? ReadOr<std::uintptr_t>(transport, 0) : 0;
+    const auto send = vtable ? ReadOr<std::uintptr_t>(vtable + 0x110, 0) : 0;
+    // The native Steam facade constructs this transport at 0x00798F2F. Its send method
+    // uses the session at +0x0C; a dispatcher return with no session is not a send.
+    if (!transport || vtable != 0x010A5B88 || send != 0x00417030 ||
+        ReadOr<std::uintptr_t>(transport + 0x0C, 0) == 0)
+        return refuse("Steam transport or its active session unavailable");
+    return true;
+}
+
+bool PrepareDynamicEm10Appearance(std::uintptr_t unit) {
+    const auto table = ReadOr<std::uintptr_t>(unit, 0);
+    const auto slot = table ? ReadOr<std::uintptr_t>(table + 0x1BC, 0) : 0;
+    if (slot != kEm10InitAppearance) {
+        RM_LOGW("online test: appearance initialization refused: unit %08X vtable slot 1BC=%08X, expected %08X",
+                static_cast<unsigned>(unit), static_cast<unsigned>(slot), static_cast<unsigned>(kEm10InitAppearance));
+        return false;
+    }
+    std::int32_t before = 0;
+    if (!SafeRead(unit + 0x1930, before)) {
+        RM_LOGW("online test: appearance initialization refused: unit %08X appearance before state unreadable", static_cast<unsigned>(unit));
+        return false;
+    }
+    if (!InvokeEm10InitAppearance(unit)) {
+        RM_LOGE("online test: appearance initialization faulted for unit %08X (appearance before=%d)", static_cast<unsigned>(unit), before);
+        return false;
+    }
+    std::int32_t after = 0;
+    if (!SafeRead(unit + 0x1930, after)) {
+        RM_LOGW("online test: appearance initialization refused: unit %08X appearance after state unreadable (before=%d)",
+                static_cast<unsigned>(unit), before);
+        return false;
+    }
+    RM_LOGI("online test: initialized uEm10 appearance unit %08X field +1930 before=%d after=%d",
+            static_cast<unsigned>(unit), before, after);
+    // Event 6 sends this value as a byte. 255 is the truncated unset sentinel, so
+    // accepting it would give the guest an unusable appearance.
+    if (after < 0 || after > 254) {
+        RM_LOGW("online test: appearance initialization refused: unit %08X appearance out of valid wire range 0..254 (%d)",
+                static_cast<unsigned>(unit), after);
+        return false;
+    }
+    return true;
+}
+
+DynamicAnnouncementResult AnnounceDynamicEnemy(std::uintptr_t unit) {
+    auto refuse = [](const char* reason) {
+        RM_LOGW("online test: dynamic enemy announcement refused after spawn: %s", reason);
+        return DynamicAnnouncementResult::Refused;
+    };
+    std::uintptr_t manager = 0;
+    int host = -1;
+    // Recheck as a match may have ended since preflight. A failure here occurs after the
+    // local enemy was created, so it is reported rather than described as a safe refusal.
+    if (!PreflightDynamicAnnouncement(manager, host)) return refuse("session changed after preflight");
+    if (ReadOr<std::uint8_t>(unit + re5::off::kEnemySetGroup, 0) != 0xFF)
+        return refuse("enemy is not marked as dynamically placed");
+    std::uint32_t rawId = 0;
+    if (!SafeRead(unit + 0xD80, rawId)) return refuse("enemy network id unreadable");
+    // The native sender serializes the low 16 bits. Keep the full value in the trace;
+    // upper bits have no verified meaning and are not passed as the record index.
+    const std::uint32_t id = rawId & 0xFFFFu;
+    if (id == 0) return refuse("enemy network id is zero");
+    const auto registered = RegisteredDynamicEnemy(static_cast<std::uint16_t>(id));
+    if (!registered) return refuse("enemy network record table is unavailable or changed");
+    if (*registered != unit)
+        return refuse("enemy network record does not point to the spawned unit");
+
+    RM_LOGI("online test: dispatching experimental event 6 for unit %08X id=%u host=%d", static_cast<unsigned>(unit), id, host);
+    if (!InvokeEnemyAnnouncement(manager, id)) {
+        RM_LOGE("online test: experimental event 6 dispatch faulted for unit %08X id=%u", static_cast<unsigned>(unit), id);
+        return DynamicAnnouncementResult::Fault;
+    }
+    RM_LOGI("online test: experimental event 6 dispatch returned for unit %08X id=%u; peer delivery unconfirmed", static_cast<unsigned>(unit), id);
+    return DynamicAnnouncementResult::Sent;
+}
 
 // A new descriptor only has what its constructor sets; the rest is leftover heap memory
 // (seen: mIsScrHitOff = 3, pointers in the placement fields). These ranges are zero in every
@@ -162,7 +366,7 @@ std::uintptr_t SpawnNative(const SpawnPlan& plan) {
         const auto create = *reinterpret_cast<std::uintptr_t*>(*reinterpret_cast<std::uintptr_t*>(sEnemy) + re5::off::kSEnemyVtableCreate);
         const std::uintptr_t unit = reinterpret_cast<CreateFn>(create)(sEnemy, unitDti, re5::addr::kEnemyUnitGroup, 1, 1);
         if (!unit) return 0;
-        *reinterpret_cast<std::int32_t*>(unit + re5::off::kEnemySetGroup) = 0;
+        *reinterpret_cast<std::int32_t*>(unit + re5::off::kEnemySetGroup) = plan.dynamicNetworkPlacement ? -1 : 0;
         *reinterpret_cast<std::int32_t*>(unit + re5::off::kEnemySetId) = -1;
         const auto apply = *reinterpret_cast<std::uintptr_t*>(*reinterpret_cast<std::uintptr_t*>(info) + re5::off::kSetInfoVtableApply);
         t_ownSpawn = true;
@@ -255,6 +459,16 @@ bool Install() {
                             reinterpret_cast<void**>(&g_origSetSpawn), "set spawn");
     Queue(re5::addr::kFnEnemyCreate, reinterpret_cast<void*>(&CreateDetour), reinterpret_cast<void**>(&g_origCreate),
           "sEnemy::Create");
+    // The event observer is passive and bounded; check this exact prologue before the hook
+    // patches it. Normal spawning stays available even if diagnostics cannot be installed.
+    if (BytesMatch(kEnemyAnnounceReceiver, "55 8B EC 83 E4 F0 A1 A4 40 23 01 8B 88 2C 04 01 00 8B 55 08") &&
+        Queue(kEnemyAnnounceReceiver, reinterpret_cast<void*>(&EnemyCreateReceiveDetour),
+              reinterpret_cast<void**>(&g_origEnemyCreateReceive), "enemy event 6 observer")) {
+        g_enemyCreateReceiveHook = true;
+        RM_LOGI("online test: passive dynamic enemy event observer queued");
+    } else {
+        RM_LOGW("online test: dynamic enemy event observer unavailable");
+    }
     // The descriptor probe only where the vtable holds the expected function (no signature).
     if (ReadOr<std::uintptr_t>(re5::addr::kSetInfoEm10Vtable + re5::off::kSetInfoVtableApply, 0) == re5::addr::kFnSetInfoEm10Apply) {
         Queue(re5::addr::kFnSetInfoEm10Apply, reinterpret_cast<void*>(&ApplyEm10Detour), reinterpret_cast<void**>(&g_origApplyEm10),
@@ -303,7 +517,16 @@ bool Damage(std::uintptr_t unit, int amount) {
 }
 
 std::uintptr_t Spawn(const SpawnSpec& spec) {
+    if (spec.dynamicAnnouncementResult) *spec.dynamicAnnouncementResult = DynamicAnnouncementResult::NotAttempted;
     if (!engine::Caps().enemySpawn || spec.unitClass.size() < 2 || spec.unitClass[0] != 'u') return 0;
+    if (spec.dynamicNetworkPlacement) {
+        std::uintptr_t manager = 0;
+        int host = -1;
+        if (!PreflightDynamicAnnouncement(manager, host)) {
+            if (spec.dynamicAnnouncementResult) *spec.dynamicAnnouncementResult = DynamicAnnouncementResult::Refused;
+            return 0;  // Refusal before creating a host-only enemy.
+        }
+    }
     const ResolvedInfo& info = ResolveInfo(spec.unitClass);
     if (info.infoClass.empty()) return 0;
     SpawnPlan plan;
@@ -314,6 +537,7 @@ std::uintptr_t Spawn(const SpawnSpec& spec) {
     plan.facing = spec.facing.value_or(0.0f);
     plan.enemyLayout = info.enemyLayout;
     plan.em10Layout = info.em10Layout;
+    plan.dynamicNetworkPlacement = spec.dynamicNetworkPlacement;
     auto add = [&](const SpawnFieldDef& def, double value) {
         if (plan.count >= static_cast<int>(std::size(plan.writes))) return;
         DescriptorWrite& w = plan.writes[plan.count++];
@@ -341,7 +565,21 @@ std::uintptr_t Spawn(const SpawnSpec& spec) {
     }
     // The weapon field (+0xF0 mArmId) is verified for cSetInfoEm10 (and what derives from it).
     if (spec.weapon >= 0 && info.em10Layout) add(kSpawnFields[kArmField], spec.weapon);
-    return SpawnNative(plan);
+    const auto unit = SpawnNative(plan);
+    if (spec.dynamicNetworkPlacement && unit) {
+        // Raw field captured for the network identity investigation; its meaning is unverified.
+        const auto rawD80 = ReadOr<std::uint32_t>(unit + 0xD80, 0);
+        RM_LOGI("director: experimental dynamic network spawn %08X group=%d set_id=%d raw_D80=%08X arm=%X",
+                static_cast<unsigned>(unit), ReadOr<std::int32_t>(unit + re5::off::kEnemySetGroup, -2),
+                ReadOr<std::int32_t>(unit + re5::off::kEnemySetId, -2), rawD80,
+                ReadOr<std::uint32_t>(unit + kEnemyNetworkArm, 0));
+        // The initializer resolves the randomly selected look before it is serialized.
+        // If the call or value is invalid, keep the failure visible and never announce it.
+        const auto result = PrepareDynamicEm10Appearance(unit) ? AnnounceDynamicEnemy(unit)
+                                                                : DynamicAnnouncementResult::Refused;
+        if (spec.dynamicAnnouncementResult) *spec.dynamicAnnouncementResult = result;
+    }
+    return unit;
 }
 
 std::uintptr_t Spawn(const char* unitClass, const float pos[3], int weapon) {

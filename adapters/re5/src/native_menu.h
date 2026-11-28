@@ -19,24 +19,35 @@ enum class ScreenId {
     MatchTester,       // the tester's special: its gun, its level, its element (2026-11-22)
     MatchTestWeapon,   // ...the gun it holds
     MatchTestLevel,    // ...that gun's level
-    ModSetup           // a mod skin or character without its mod: its page, the mods folder, check again (2026-11-23)
+    ModSetup,          // a mod skin or character without its mod: its page, the mods folder, check again (2026-11-23)
+    ModSettings,
+    OnlineCoop,  // Rogue-owned Steam lobby front end
+    OnlineSearch,
+    OnlinePrivate,
+    OnlineStatus, OnlineHostArena
 };
 
 struct Item {
-    std::string label;  // one row; rendered in capitals by the game font
-    std::string help;   // up to two lines under the list
-    bool locked = false;  // drawn in the game's "disabled" red
+    std::string label;
+    std::string help;   // full description shown when focused
+    bool locked = false;
     std::uint32_t color = 0;  // 0xAARRGGBB rarity colour (0 = the game's own)
     std::string icon;   // icons\<icon>.png drawn left of the label by the overlay (empty = none)
     int portrait = -1;  // costume slot whose bust the overlay shows while the cursor is here
+    std::string key;     // stable selection identity across purchases, refreshes and submenu visits
+    std::string detail;  // short value shown alongside the panel row, such as its price
 };
+
+enum class Panel { Menu, Results, Reward, Shop, Inventory, Route, Waiting, Count };
 
 struct Screen {
     std::string header;  // small line above the list
     std::vector<Item> items;
     std::string empty_help;  // help line when there are no items
     int portrait = -1;       // bust shown when the cursor row has none (-1 = none)
-    int grid = 0;            // M10: the first `grid` items are cells, three to a row (split screen)
+    int grid = 0;            // the first `grid` items are cells, three per row
+    Panel panel = Panel::Menu;
+    std::string owner;       // player or character using this screen
 };
 
 enum class Outcome {
@@ -45,6 +56,7 @@ enum class Outcome {
     Push,      // open `next`
     Back,      // close this screen
     StartRun,  // leave the mod menu into the game's Mercenaries flow
+    StartNativeMercenaries,  // same native handoff, without marking a mod run as started
     Denied,    // play the game's error sound
     Close,     // close every screen of this host
 };
@@ -76,6 +88,11 @@ void OnGameTick();
 // True while the Play menu is on screen and waiting for input (not while it
 // fades out after a choice).
 bool MenuAtInput();
+bool IsShowing(ScreenId id);
+/// Ask the next Play-menu frame to rebuild its current Rogue screen from the model.
+void RequestRefresh();
+/// Queue the game's Mercenaries flow handoff from the next Play-menu frame.
+void RequestStartNativeMercenaries();
 /// Developer: log every distinct label/help draw call of other screens (message id, position,
 /// scale) to learn a screen's layout before hosting mod screens in it.
 void EnableDrawProbe();
@@ -105,13 +122,11 @@ constexpr float kGlyphUnit = 0.1907f;
 constexpr float kGlyphSpacing = 5.64f;
 /// Half the drawn width of a slot's first line at `scale` (canvas units); labels are centred on x.
 float SlotHalfWidth(int slot, float scale);
-/// A visible mod-menu row with an icon, as its label was drawn last frame: the label's centre in
-/// the game's 1280x720 layout, its scale (1 on the cursor row, 0.8 on the others), the sum of its
-/// glyph widths (font units, unscaled), its glyph count and colour.
+/// A visible mod-menu row with an icon. Its unscaled label metrics give the
+/// icon a fixed position even when the game's cursor enlarges the label.
 struct RowIcon {
     std::string icon;
     int x = 0, y = 0;
-    float scale = 1.0f;
     int textWidth = 0;
     int glyphs = 0;
     std::uint32_t argb = 0;

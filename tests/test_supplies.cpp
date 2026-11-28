@@ -84,6 +84,7 @@ TEST_CASE("a sale is worth half the shop price", "[economy]") {
     const auto& price = content->economy().shop.weapon_price;  // the fixture's: 10 common .. 50 legendary
     CHECK(h.rc.SaleValue(0x011C, 1) == price[RarityIndex(Rarity::Legendary)] / 2);  // the run's legendary rifle
     CHECK(h.rc.SaleValue(0x0102, 30) == price[RarityIndex(Rarity::Common)] / 2);    // its rounds do not count
+    CHECK(h.rc.SaleValue(0x0102, 0) == price[RarityIndex(Rarity::Common)] / 2);
     CHECK(h.rc.SaleValue(0x0104, 1) == price[RarityIndex(Rarity::Common)] / 2);     // not the run's: as a common one
     CHECK(h.rc.SaleValue(262, 2) == 5);   // grenades: 10 for a bundle of 2
     CHECK(h.rc.SaleValue(262, 3) == 7);   // 7.5, the whole part

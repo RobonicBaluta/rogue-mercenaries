@@ -1,0 +1,139 @@
+// Inactive engine-specific selection helpers for online_startup::Bridge.
+// Include after mod state, engine helpers, online inventory game helpers, and
+// the online_stage_startup.h / online_identity.h headers. Call on game thread
+// under g->mutex. This first version intentionally supports only the two
+// independently verified BSAA actor classes, not other outfits or mod skins.
+
+struct OnlineStartupCatalog {
+    std::vector<std::string> perks;
+    std::vector<std::string> weapons;
+    online_selection::Digest digest{};
+};
+
+std::optional<OnlineStartupCatalog> OnlineBuildStartupCatalog() {
+    if (!g || !g->content) return std::nullopt;
+    OnlineStartupCatalog catalog;
+    for (const auto& perk : g->content->perks()) if (perk.unlock_cost_credits > 0) catalog.perks.push_back(perk.id);
+    for (const auto& weapon : g->content->weapons()) if (weapon.unlock_cost_credits > 0) catalog.weapons.push_back(weapon.id);
+    std::sort(catalog.perks.begin(), catalog.perks.end());
+    std::sort(catalog.weapons.begin(), catalog.weapons.end());
+    std::vector<std::uint8_t> bytes;
+    if (!online_selection::CatalogBytes(catalog.perks, catalog.weapons, bytes)) return std::nullopt;
+    const auto digest = online::HashCatalog(bytes);
+    if (!digest) return std::nullopt;
+    catalog.digest = *digest;
+    return catalog;
+}
+
+// A complete, unambiguous scan, rather than ReadPlayers' fallback/partial
+// snapshot. Network slot numbers are deliberately not treated as player slots.
+std::optional<std::uintptr_t> OnlineStartupActor(bool peer) {
+    std::uintptr_t manager = 0, local = 0, remote = 0;
+    if (!engine::Caps().players || !SafeRead(re5::addr::kSPlayerInstance, manager) || !manager) return std::nullopt;
+    for (int i = 0; i < 4; ++i) {
+        std::uintptr_t object = 0;
+        if (!SafeRead(manager + re5::off::kSPlayerList + static_cast<std::size_t>(i) * 4, object)) return std::nullopt;
+        if (!object) continue;
+        if (!engine::IsKindOf(object, re5::addr::kDtiUPlayer)) return std::nullopt;
+        std::int32_t control = -1;
+        if (!SafeRead(object + re5::off::kPlayerControl, control)) return std::nullopt;
+        if (control == 0) { if (local) return std::nullopt; local = object; }
+        else if (control == 2) { if (remote) return std::nullopt; remote = object; }
+        else return std::nullopt;
+    }
+    if (!local || !remote || engine::LocalPlayer() != local) return std::nullopt;
+    return peer ? remote : local;
+}
+
+bool OnlineStartupActorMatches(const online_selection::Selection& selection, bool peer) {
+    const auto actor = OnlineStartupActor(peer);
+    if (!actor) return false;
+    const auto cls = engine::ClassName(*actor);
+    return (selection.character == "chris" && selection.skin == "chris_bsaa" && cls == "uPl00ChrisNormal") ||
+           (selection.character == "sheva" && selection.skin == "sheva_bsaa" && cls == "uPl01ShebaNormal");
+}
+
+std::optional<rm::OnlineSeatContext> OnlineStartupSeatContext(const online_selection::Selection& selection,
+                                                              const OnlineStartupCatalog& catalog) {
+    if (!online_selection::MatchesCatalog(selection, catalog.digest, catalog.perks.size(), catalog.weapons.size())) return std::nullopt;
+    rm::OnlineSeatContext context;
+    context.equipped = selection.equipped;
+    for (std::size_t i = 0; i < catalog.perks.size(); ++i)
+        if (online_selection::Unlocked(selection.unlockedPerks, selection.perkCount, i)) context.unlocked_perks.insert(catalog.perks[i]);
+    for (std::size_t i = 0; i < catalog.weapons.size(); ++i)
+        if (online_selection::Unlocked(selection.unlockedWeapons, selection.weaponCount, i)) context.unlocked_weapons.insert(catalog.weapons[i]);
+    // No remote model availability is yet negotiated, so reward weapons and
+    // mod skins are intentionally unavailable until a verified inventory phase.
+    return context;
+}
+
+bool OnlineValidateStartupSelection(const online_selection::Selection& selection, bool peer,
+                                    const OnlineStartupCatalog& catalog, const rm::Capabilities& sharedCaps,
+                                    bool* prepareSidearm = nullptr) {
+    if (!g || !g->content || !OnlineStartupActorMatches(selection, peer)) return false;
+    const auto context = OnlineStartupSeatContext(selection, catalog);
+    if (!context) return false;
+    // RunController performs character/skin, perk category, capability and
+    // claimed unlock checks with no store and no effect on either profile.
+    rm::RunControllerOptions options;
+    options.capabilities = sharedCaps;
+    rm::RunController sandbox(g->content, {}, options);
+    if (!sandbox.SetOnlineSeatContext(0, *context).ok() || !sandbox.StartRun(selection.character, 1, selection.skin).ok()) return false;
+    if (prepareSidearm) {
+        *prepareSidearm = sandbox.state().character.build.pistol_in_hand && g->content->loadouts().budget == 0 &&
+                          sandbox.state().loadout.weapon_id == "m92f";
+    }
+    return true;
+}
+
+std::optional<online_selection::Selection> OnlineCaptureStartupSelection(const OnlineStartupCatalog& catalog,
+                                                                        const rm::Capabilities& localCaps,
+                                                                        bool* prepareSidearm = nullptr) {
+    if (!g || !g->run) return std::nullopt;
+    const auto actor = OnlineStartupActor(false);
+    if (!actor) return std::nullopt;
+    const auto cls = engine::ClassName(*actor);
+    online_selection::Selection selection;
+    if (cls == "uPl00ChrisNormal") { selection.character = "chris"; selection.skin = "chris_bsaa"; }
+    else if (cls == "uPl01ShebaNormal") { selection.character = "sheva"; selection.skin = "sheva_bsaa"; }
+    else return std::nullopt;
+    selection.catalogDigest = catalog.digest;
+    for (std::size_t i = 0; i < rm::cap::kAll.size(); ++i)
+        if (localCaps.Has(rm::cap::kAll[i])) selection.capabilities |= static_cast<std::uint16_t>(1u << i);
+    selection.perkCount = static_cast<std::uint16_t>(catalog.perks.size());
+    selection.weaponCount = static_cast<std::uint16_t>(catalog.weapons.size());
+    const auto& profile = g->run->profile();
+    const std::vector<std::string> unlockedPerks(profile.unlocked_perks.begin(), profile.unlocked_perks.end());
+    const std::vector<std::string> unlockedWeapons(profile.unlocked_weapons.begin(), profile.unlocked_weapons.end());
+    if (!online_selection::BuildBits(catalog.perks, unlockedPerks, selection.unlockedPerks) ||
+        !online_selection::BuildBits(catalog.weapons, unlockedWeapons, selection.unlockedWeapons)) return std::nullopt;
+    if (const auto found = profile.equipped_perks.find(selection.character); found != profile.equipped_perks.end()) {
+        for (const auto& id : found->second) {
+            const auto* perk = g->content->FindPerk(id);
+            if (!perk) return std::nullopt;
+            int slot = perk->category == rm::PerkCategory::Style ? 0 : perk->category == rm::PerkCategory::Supply ? 1 :
+                       perk->category == rm::PerkCategory::Support ? 2 : -1;
+            if (slot < 0 || !selection.equipped[static_cast<std::size_t>(slot)].empty()) return std::nullopt;
+            selection.equipped[static_cast<std::size_t>(slot)] = id;
+        }
+    }
+    if (!OnlineValidateStartupSelection(selection, false, catalog, localCaps, prepareSidearm)) return std::nullopt;
+    return selection;
+}
+
+// Bind these to online_startup::Callbacks on the game thread. Pass only the
+// intersection of both peers' runtime-verified capability masks.
+std::optional<online_startup::SandboxSetup> OnlineMakeStartupSandbox(const online_selection::Selection& host,
+                                                                     const online_selection::Selection& guest,
+                                                                     const OnlineStartupCatalog& catalog,
+                                                                     const rm::Capabilities& sharedCaps) {
+    if (!OnlineValidateStartupSelection(host, false, catalog, sharedCaps) ||
+        !OnlineValidateStartupSelection(guest, true, catalog, sharedCaps)) return std::nullopt;
+    const auto one = OnlineStartupSeatContext(host, catalog);
+    const auto two = OnlineStartupSeatContext(guest, catalog);
+    if (!one || !two) return std::nullopt;
+    online_startup::SandboxSetup setup;
+    setup.host = *one;
+    setup.guest = *two;
+    return setup;
+}

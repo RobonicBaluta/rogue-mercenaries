@@ -1,0 +1,45 @@
+#pragma once
+
+namespace rmre5::autopilot {
+
+enum class OnlineEntryPhase { Idle, Connecting, ChoosingStage, WaitingForPartner, Starting, Failed, Returning };
+
+namespace entry {
+
+enum class Screen { Role, Stage, Create, SearchType, Lobby };
+enum class Button { None, Confirm, Back };
+
+struct ScreenState {
+    Screen screen;
+    int state;
+    int substate;
+    int role;
+    int localSeat = -1;
+    int partnerState = -1;
+};
+
+inline bool ErrorPrompt(const ScreenState& s) {
+    if (s.screen == Screen::Lobby) return s.state == 0x46 || (s.state == 12 && s.substate == 10);
+    if (s.screen == Screen::Create && s.state == 10 && s.substate == 10) return true;
+    return s.screen != Screen::Stage && s.state == 0x1E;
+}
+
+// The ready lobby reads its locally owned seat at +0x188. On the host only
+// +0x670 == 2 enables Start. RE5 sends and acknowledges each ready message.
+inline Button Input(const ScreenState& s, OnlineEntryPhase phase) {
+    if (phase == OnlineEntryPhase::Idle || phase == OnlineEntryPhase::Failed) return Button::None;
+    if (phase == OnlineEntryPhase::Returning) {
+        if (ErrorPrompt(s)) return Button::Confirm;
+        if (s.screen != Screen::Lobby) return s.state == 2 ? Button::Back : Button::None;
+        if (s.state == 20) return Button::Confirm; // native Leave lobby confirmation
+        return s.state == 3 || s.state == 10 || s.state == 30 ? Button::Back : Button::None;
+    }
+    if (s.screen != Screen::Lobby) return s.state == 2 ? Button::Confirm : Button::None;
+    if (s.localSeat != s.role || (s.role != 0 && s.role != 1)) return Button::None;
+    if (s.role == 0 && s.partnerState == 2 && (s.state == 3 || s.state == 10)) return Button::Confirm;
+    if (s.role == 1 && s.state == 3) return Button::Confirm;
+    return Button::None;
+}
+
+} // namespace entry
+} // namespace rmre5::autopilot

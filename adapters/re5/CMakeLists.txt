@@ -65,10 +65,13 @@ set(RM_RE5_SOURCES
     src/file_redirect.cpp
     src/area_cameras.cpp
     src/stage_fixes.cpp
+    src/online_sessions.cpp
+    src/online_identity.cpp
+    src/net_probe.cpp
     dinput8.def)
 
 if(TARGET rm_core AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/mod.cpp)
-    list(APPEND RM_RE5_SOURCES src/mod.cpp src/effects_pack.cpp src/music.cpp src/gun_looks.cpp)
+    list(APPEND RM_RE5_SOURCES src/mod.cpp src/effects_pack.cpp src/music.cpp src/gun_looks.cpp src/intermission_panel.cpp)
     set(RM_RE5_WITH_CORE ON)
 else()
     list(APPEND RM_RE5_SOURCES src/mod_diag.cpp)
@@ -82,7 +85,7 @@ target_compile_features(rm_re5 PRIVATE cxx_std_20)
 target_compile_definitions(rm_re5 PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(rm_re5 PRIVATE /W4 /permissive- /utf-8 /EHsc)
 target_include_directories(rm_re5 PRIVATE src ${RM_THIRD_PARTY}/nlohmann/include)
-target_link_libraries(rm_re5 PRIVATE rm_minhook rm_imgui d3d9 dxguid ole32 shell32 user32 windowscodecs)
+target_link_libraries(rm_re5 PRIVATE rm_minhook rm_imgui bcrypt d3d9 dxguid ole32 shell32 user32 windowscodecs)
 if(RM_RE5_WITH_CORE)
     target_link_libraries(rm_re5 PRIVATE rm_core)
 endif()

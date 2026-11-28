@@ -16,6 +16,8 @@
 #include "log.h"
 #include "menu_mouse.h"
 #include "menu_probe.h"
+#include "net_probe.h"
+#include "online_sessions.h"
 #include "autopilot.h"
 #include "native_menu.h"
 #include "match_ui.h"
@@ -135,11 +137,15 @@ DWORD StartMod() {
         InstallMercHooks();
         if (settings.developerMode) InstallAttachProbe();
     }
+    // The identity exchange is opt-in from Rogue's online flow, but both players need
+    // the passive receiver, including a Deck using the player configuration.
+    if (engine::Caps().buildIdentity && (settings.nativeMenu || settings.developerMode)) netprobe::Install();
     if (settings.nativeMenu && engine::Caps().buildIdentity) {
         nativemenu::Install();
         menumouse::Install();
+        online_sessions::Install();
         if (settings.developerMode) nativemenu::EnableDrawProbe();
-        if (settings.nativeMatchUi) matchui::Install();
+        matchui::Install();
         itemboxguard::Install();
         director::Install();
         resources::Install();
@@ -148,7 +154,7 @@ DWORD StartMod() {
         areacams::Install();
         areacams::InstallSceneCamera();
         stagefix::Install();
-        if (settings.directStart) autopilot::Install();
+        if (settings.directStart || engine::Caps().onlineSessionActions) autopilot::Install();
     }
     if (settings.developerMode && settings.devMenuProbe && engine::Caps().buildIdentity) {
         menuprobe::Install();

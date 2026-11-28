@@ -47,7 +47,6 @@ public static class GameCtl {
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] inputs, int size);
-    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
 
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
 
@@ -71,11 +70,7 @@ public static class GameCtl {
     }
 
     public static void Focus(IntPtr h) {
-        // Already foreground: an Alt tap here would put the window into menu
-        // mode and swallow (or redirect) the next key.
         if (GetForegroundWindow() == h) return;
-        // Alt tap lets SetForegroundWindow succeed from a background process.
-        keybd_event(0x12, 0, 0, IntPtr.Zero); keybd_event(0x12, 0, 2, IntPtr.Zero);
         ShowWindow(h, 9); SetForegroundWindow(h);
     }
 
@@ -167,6 +162,7 @@ switch ($Action) {
             if ($token -match '\+(\d+)$') { $wait = [int]$Matches[1]; $token = $token -replace '\+\d+$', '' }
             if ($token -match ':(\d+)$') { $hold = [int]$Matches[1]; $token = $token -replace ':\d+$', '' }
             if ($token -eq 'wait') { Start-Sleep -Milliseconds $wait; continue }
+            if ([GameCtl]::GetForegroundWindow() -ne $h) { throw 'RE5 is not the foreground window. Input stopped.' }
             if ($token -match '^move=(-?\d+)/(-?\d+)$') {
                 [GameCtl]::Mouse(1, [int]$Matches[1], [int]$Matches[2])
             } elseif ($buttons.ContainsKey($token)) {

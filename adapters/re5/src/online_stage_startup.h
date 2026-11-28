@@ -1,0 +1,476 @@
+#pragma once
+
+// Unwired startup bridge for an experimental online stage. The caller owns
+// network/game-thread scheduling, fresh pre-combat epoch/snapshot, native spawn
+// and clock gates, bounded retry/cleanup, and the callback implementations.
+// It cannot authenticate a peer or make unsupported game writes safe.
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "net_probe.h"
+#include "online_arena_pool.h"
+#include "online_inventory_plan.h"
+#include "online_run_session.h"
+#include "online_stage_coordinator.h"
+
+namespace rmre5::online_startup {
+enum class Phase { Idle, Selection, PreparingInventory, Inventory, HostPrepared, HostReady, GuestWaiting, Aborted };
+enum class Apply { Applied, AlreadyApplied, Refused, Partial };
+enum class Prepare { Pending, Ready, Failed };
+
+inline std::optional<std::uint32_t> FirstCoopBudget(const rm::Content& content) {
+    const auto& economy = content.economy();
+    const auto* route = content.FindRoute(economy.run.starting_route);
+    if (!route || !route->enabled || route->enemy_budget <= 0 || economy.coop.max_players < 2 ||
+        !std::isfinite(economy.coop.enemy_mult) || economy.coop.enemy_mult <= 0.0) return std::nullopt;
+    const double base = static_cast<double>(route->enemy_budget) +
+                        static_cast<double>(economy.ladder.budget_per_arena) * economy.ladder.Steps(1);
+    const double scaled = base * economy.coop.enemy_mult;
+    if (!std::isfinite(scaled) || scaled <= 0.0 || scaled > 1000.0) return std::nullopt;
+    return static_cast<std::uint32_t>(std::max(1L, std::lround(scaled)));
+}
+
+struct PreparationBindResult {
+    bool bound = false;
+    bool preparingPublished = false;
+    bool abortPublished = false;
+    std::uint32_t lastSequence = 0;
+};
+
+// Run only after local actor/selection preflight. Once Preparing binds the
+// wire epoch, a failed bridge bind must attempt to terminate that same epoch.
+template<class Publish, class Bind>
+PreparationBindResult PublishPreparingAndBind(std::uint64_t epoch, std::uint32_t budget, Publish publish, Bind bind, int stage = 0) {
+    PreparationBindResult result;
+    if (!epoch || !budget || budget > 1000 || !online_maps::Supported(stage)) return result;
+    const auto key = static_cast<std::uint8_t>(stage);
+    const netprobe::ArenaSnapshot preparing{epoch, 1, budget, budget, netprobe::ArenaPhase::Preparing, key};
+    result.lastSequence = 1;
+    if (!publish(preparing)) return result;
+    result.preparingPublished = true;
+    if (bind()) { result.bound = true; return result; }
+    const netprobe::ArenaSnapshot stopped{epoch, 2, budget, budget, netprobe::ArenaPhase::Aborted, key};
+    result.lastSequence = 2;
+    result.abortPublished = publish(stopped);
+    return result;
+}
+
+struct Targets {
+    online_inventory::Inventory host{};
+    online_inventory::Inventory guest{};
+};
+
+struct SandboxSetup {
+    rm::Profile profile; // private in-memory copy, never saved
+    rm::OnlineSeatContext host;
+    rm::OnlineSeatContext guest;
+};
+
+// Implementations must validate the actual local/remote actor and costume,
+// catalogs, unlock ownership, and same-character profile representability.
+// `makeTargets` validates the host grid and proposes a guest target from its
+// reported snapshot and local definitions, including both starting batches;
+// it has no engine side effects. Only the guest can definitively check its
+// current inventory, capacities and loaded models. `applyOwn` must use a
+// session-guarded owner-only journal and readback.
+struct Callbacks {
+    std::function<bool(const online_selection::Selection&, bool peer, const rm::Capabilities& shared)> validateSelection;
+    std::function<std::optional<SandboxSetup>(const online_selection::Selection& host,
+                                              const online_selection::Selection& guest,
+                                              const rm::Capabilities& shared)> makeSandboxProfile;
+    // Optional owner-only equip/settle operation. Called once per tick only
+    // after inventory exchange is armed, until Ready, and never after the
+    // first grid snapshot. The engine callback must itself recheck match,
+    // ownership, epoch, phase, input hold and any in-flight native operation.
+    std::function<Prepare()> prepareOwnInventory;
+    std::function<std::optional<online_inventory::Inventory>()> readOwnGrid;
+    std::function<std::optional<Targets>(online_run::HostSession&, const online_inventory::Inventory& host,
+                                         const online_inventory::Inventory& guest,
+                                         const std::optional<online_run::GrantBatch>& hostGrants,
+                                         const std::optional<online_run::GrantBatch>& guestGrants)> makeTargets;
+    std::function<Apply(const online_inventory::Inventory&, std::uint64_t epoch, std::uint32_t revision)> applyOwn;
+};
+
+// Transport supplies the identically named methods used below. Tests can use
+// a fake; a separate adapter binds these calls to netprobe on the game thread.
+template<class Transport>
+class Bridge {
+public:
+    Bridge(Transport& transport, Callbacks callbacks) : wire_(transport), callbacks_(std::move(callbacks)) {}
+
+    bool Begin(std::shared_ptr<const rm::Content> content, rm::Capabilities caps,
+               online_selection::Selection local, std::uint64_t epoch, std::uint32_t expectedBudget,
+               double now, int loadedStage = 0, bool nativeRematch = false) {
+        if (phase_ != Phase::Idle || !content || !epoch || !expectedBudget || expectedBudget > 1000 ||
+            !std::isfinite(now) || now < 0 || !online_selection::Valid(local) || !callbacks_.validateSelection ||
+            !callbacks_.readOwnGrid || !callbacks_.applyOwn || local.capabilities != CapabilityMask(caps) ||
+            !callbacks_.validateSelection(local, false, caps)) return false;
+        const auto budget = FirstCoopBudget(*content);
+        if (!budget || *budget != expectedBudget || !online_maps::Supported(loadedStage)) return false;
+        const auto arena = wire_.Arena();
+        if (!arena.armed || !arena.hasSnapshot || arena.snapshotStale || arena.snapshot.epoch != epoch ||
+            arena.snapshot.stage != loadedStage || arena.snapshot.phase != netprobe::ArenaPhase::Preparing || arena.snapshot.target != expectedBudget ||
+            arena.snapshot.remaining != expectedBudget || arena.localSlot >= 16 || arena.peerSlot >= 16 ||
+            arena.localSlot == arena.peerSlot || !arena.localReady || !arena.peerReady ||
+            (arena.localIsHost && (!callbacks_.makeSandboxProfile || !callbacks_.makeTargets))) return false;
+        content_ = std::move(content);
+        caps_ = std::move(caps);
+        local_ = std::move(local);
+        epoch_ = epoch;
+        loadedStage_ = loadedStage;
+        nativeRematch_ = nativeRematch;
+        budget_ = expectedBudget;
+        host_ = arena.localIsHost;
+        localSlot_ = arena.localSlot;
+        peerSlot_ = arena.peerSlot;
+        startedAt_ = now;
+        phase_ = Phase::Selection;
+        return true;
+    }
+
+    Phase phase() const { return phase_; }
+    const std::string& LocalCharacter() const { return local_.character; }
+    bool MatchesArena(const netprobe::ArenaExchangeStatus& arena) const {
+        const auto& snap = arena.snapshot;
+        return epoch_ && arena.armed && arena.hasSnapshot && !arena.snapshotStale && arena.localIsHost == host_ &&
+               arena.localSlot == localSlot_ && arena.peerSlot == peerSlot_ && snap.epoch == epoch_ &&
+               snap.stage == loadedStage_ && snap.target == budget_;
+    }
+    std::optional<rm::OnlineArenaEarnings> GuestEarnings(const netprobe::ArenaExchangeStatus& arena) const {
+        const auto& snap = arena.snapshot;
+        if (host_ || phase_ != Phase::GuestWaiting || !MatchesArena(arena)) return std::nullopt;
+        if (snap.phase == netprobe::ArenaPhase::Cleared && snap.remaining == 0 && snap.result) {
+            const auto& result = *snap.result;
+            return rm::OnlineArenaEarnings{static_cast<int>(budget_), static_cast<int>(result.kills), result.credits,
+                                          result.rating, result.damage == 0};
+        }
+        if (snap.phase == netprobe::ArenaPhase::Aborted && snap.playerDied && snap.fallenSeats == 3 && snap.wipe)
+            return rm::OnlineArenaEarnings{static_cast<int>(budget_), static_cast<int>(snap.wipe->kills),
+                                          snap.wipe->credits, {}, false};
+        return std::nullopt;
+    }
+    const std::string& error() const { return error_; }
+    void Stop(const char* reason) { if (phase_ != Phase::Aborted) Abort(reason ? reason : "Online startup stopped."); }
+    bool CanSpawn() const { return phase_ == Phase::HostReady && coordinator_ && coordinator_->CanSpawn() && session_; }
+    online_run::HostSession* Session() { return phase_ == Phase::HostReady ? session_.get() : nullptr; }
+    online_stage::Coordinator* Coordinator() { return CanSpawn() ? coordinator_.get() : nullptr; }
+
+    // A same-map route reuses live inventories. After native replay the new
+    // actors restore their owners' captured kits before the same readback and
+    // acknowledgement barrier. Both paths retain the original run controller.
+    bool Continue(std::uint64_t nextEpoch, std::uint32_t budget, double now,
+                  std::function<std::optional<online_inventory::Inventory>()> readOwner,
+                  int destination = -1, std::function<Prepare()> restoreOwner = {}) {
+        if (destination == -1) destination = loadedStage_;
+        if (!online_maps::Supported(destination) || (destination != loadedStage_ && (!nativeRematch_ || !restoreOwner))) return false;
+        if (!readOwner || !std::isfinite(now) || now < startedAt_ || !nextEpoch || nextEpoch != epoch_ + 1 ||
+            !budget || budget > netprobe::arena_wire::kMaxEnemies ||
+            (host_ ? phase_ != Phase::HostReady || !session_ || !session_->active() ||
+                     session_->remaining() != static_cast<int>(budget) || !coordinator_ ||
+                     coordinator_->phase() != online_stage::Phase::Complete
+                   : phase_ != Phase::GuestWaiting)) return false;
+        const auto a = wire_.Arena();
+        if (!a.armed || !a.localReady || !a.peerReady || a.localIsHost != host_ || a.localSlot != localSlot_ ||
+            a.peerSlot != peerSlot_ || !a.hasSnapshot || a.snapshotStale || a.snapshot.epoch != nextEpoch ||
+            a.snapshot.stage != destination || a.snapshot.phase != netprobe::ArenaPhase::Preparing || a.snapshot.target != budget ||
+            a.snapshot.remaining != budget || !wire_.ArmInventory(nextEpoch)) return false;
+        callbacks_.readOwnGrid = std::move(readOwner);
+        callbacks_.prepareOwnInventory = std::move(restoreOwner);
+        loadedStage_ = destination;
+        epoch_ = nextEpoch;
+        budget_ = budget;
+        startedAt_ = now;
+        nextSend_ = 0;
+        targets_.reset();
+        expectedOwn_.reset();
+        grants0_.reset();
+        grants1_.reset();
+        commandStarted_ = postApplySnapshotStarted_ = peerGridVerified_ = false;
+        carrying_ = true;
+        phase_ = Phase::PreparingInventory;
+        return true;
+    }
+
+    // Check again immediately before the host publishes Active. A successful
+    // remote acknowledgement is not a live remote-grid check; the guest also
+    // checks its own acknowledged grid on each Preparing tick below.
+    bool VerifyPreparedInventory() {
+        if ((phase_ != Phase::HostPrepared && phase_ != Phase::GuestWaiting) || !expectedOwn_) return false;
+        const auto current = callbacks_.readOwnGrid();
+        if (!current || *current != *expectedOwn_) {
+            Abort("Acknowledged starting inventory changed or could not be verified.");
+            return false;
+        }
+        return true;
+    }
+
+    // Read-only final check for the guest after it observes Active, when the
+    // Preparing-only mutation guard is no longer valid. The engine adapter must
+    // independently guard the live actor, epoch and ownership around its read.
+    bool MatchesGuestInventoryAtActivation(const online_inventory::Inventory& actual) const {
+        return !host_ && phase_ == Phase::GuestWaiting && postApplySnapshotStarted_ &&
+               expectedOwn_ && *expectedOwn_ == actual;
+    }
+
+    void Tick(double now) {
+        if (phase_ == Phase::Idle || phase_ == Phase::Aborted) return;
+        const auto arena = wire_.Arena();
+        const bool waiting = phase_ == Phase::Selection || phase_ == Phase::PreparingInventory ||
+                             phase_ == Phase::Inventory || phase_ == Phase::HostPrepared;
+        const bool wirePreparing = arena.snapshot.phase == netprobe::ArenaPhase::Preparing;
+        const bool wireActive = arena.snapshot.phase == netprobe::ArenaPhase::Active;
+        if (!std::isfinite(now) || now < startedAt_ || (waiting && now - startedAt_ > 90.0) || !arena.armed ||
+            arena.localIsHost != host_ || arena.localSlot != localSlot_ || arena.peerSlot != peerSlot_ ||
+            !arena.localReady || !arena.peerReady || !arena.hasSnapshot || arena.snapshotStale ||
+            arena.snapshot.epoch != epoch_ ||
+            ((phase_ == Phase::Selection || phase_ == Phase::PreparingInventory || phase_ == Phase::Inventory) && !wirePreparing) ||
+            (phase_ == Phase::HostReady && !wireActive) ||
+            ((phase_ == Phase::HostPrepared || phase_ == Phase::GuestWaiting) && !wirePreparing && !wireActive) ||
+            arena.snapshot.stage != loadedStage_ || arena.snapshot.target != budget_ || (waiting && arena.snapshot.remaining != budget_)) {
+            Abort("Online startup timed out or the session changed.");
+            return;
+        }
+        // Host applies its grid before the guest acknowledges. Guard it during
+        // that interval as well as after both peers reach their ready phases.
+        if (wirePreparing && phase_ == Phase::Inventory && expectedOwn_) {
+            const auto current = callbacks_.readOwnGrid();
+            if (!current || *current != *expectedOwn_) {
+                Abort("Acknowledged starting inventory changed or could not be verified.");
+                return;
+            }
+        }
+        if (wirePreparing && (phase_ == Phase::HostPrepared || phase_ == Phase::GuestWaiting) &&
+            !VerifyPreparedInventory()) return;
+        if (phase_ == Phase::HostPrepared) {
+            if (wireActive) {
+                if (!session_ || !session_->CompensateStartup(now)) { Abort("Arena clock could not be started."); return; }
+                phase_ = Phase::HostReady;
+            }
+            return;
+        }
+        if (phase_ == Phase::HostReady) return;
+        if (phase_ == Phase::GuestWaiting) {
+            const auto inventory = wire_.Inventory();
+            if (!inventory.armed || inventory.epoch != epoch_ || inventory.rejected || inventory.snapshotRejected) {
+                Abort("Inventory verification exchange was rejected or disconnected."); return;
+            }
+            // A second, fresh owner readback confirms that the guest's applied
+            // grid still matched after its original command ACK. Wait for the
+            // initial snapshot ACK before beginning the next revision.
+            if (wirePreparing && !postApplySnapshotStarted_ && inventory.snapshotAcknowledged == 1) {
+                if (!expectedOwn_ || !wire_.BeginSnapshot(*expectedOwn_)) {
+                    Abort("Guest inventory verification could not be sent."); return;
+                }
+                postApplySnapshotStarted_ = true;
+                nextSend_ = 0.0;
+            }
+            if (now >= nextSend_) {
+                nextSend_ = now + 1.0;
+                wire_.SendCommandAck();
+                wire_.SendSelectionAck();
+                if (inventory.snapshotPending || postApplySnapshotStarted_) wire_.SendSnapshot();
+            }
+            return;
+        }
+        if (phase_ == Phase::Selection) {
+            if (!selectionStarted_) {
+                if (!wire_.ArmSelection(epoch_) || !wire_.BeginSelection(local_)) { Abort("Selection exchange unavailable."); return; }
+                selectionStarted_ = true;
+            }
+            if (const auto pending = wire_.PendingSelection()) {
+                const auto& peer = pending->selection;
+                sharedCaps_ = CapabilitiesFromMask(static_cast<std::uint16_t>(local_.capabilities & peer.capabilities));
+                const bool representable = online_selection::Valid(peer) && peer.catalogDigest == local_.catalogDigest &&
+                    peer.perkCount == local_.perkCount && peer.weaponCount == local_.weaponCount &&
+                    sharedCaps_.Has(rm::cap::kDirector) && sharedCaps_.Has(rm::cap::kKillEvents) &&
+                    sharedCaps_.Has(rm::cap::kInventory) && callbacks_.validateSelection(local_, false, sharedCaps_) &&
+                    callbacks_.validateSelection(peer, true, sharedCaps_);
+                if (!wire_.ResolveSelection(representable)) { Abort("Selection response could not be recorded."); return; }
+                if (!representable) { wire_.SendSelectionAck(); Abort("Peer selection or per-player profile is unsupported."); return; }
+                peer_ = peer;
+            }
+            const auto status = wire_.Selection();
+            if (!status.armed || status.epoch != epoch_ || status.ownRejected || status.peerRejected) { Abort("Selection was rejected or disconnected."); return; }
+            if (now >= nextSend_) {
+                nextSend_ = now + 1.0;
+                if (status.ownPending) wire_.SendSelection();
+                if (status.peerAccepted) wire_.SendSelectionAck();
+            }
+            if (!status.ownAccepted || !status.peerAccepted || !peer_) return;
+            if (!wire_.ArmInventory(epoch_)) { Abort("Inventory exchange unavailable."); return; }
+            phase_ = Phase::PreparingInventory;
+        }
+        if (phase_ == Phase::PreparingInventory) {
+            const auto inventory = wire_.Inventory();
+            if (!inventory.armed || inventory.epoch != epoch_ || inventory.rejected || inventory.snapshotRejected) {
+                Abort("Inventory preparation exchange was rejected or disconnected."); return;
+            }
+            // Keep the selection ACK alive: the peer may not have received it
+            // before this owner began waiting for the native weapon switch.
+            if (now >= nextSend_) { nextSend_ = now + 1.0; wire_.SendSelectionAck(); }
+            const auto prepared = callbacks_.prepareOwnInventory ? callbacks_.prepareOwnInventory() : Prepare::Ready;
+            if (prepared == Prepare::Pending) return;
+            if (prepared != Prepare::Ready) { Abort("Local starting weapon could not be prepared."); return; }
+            if (host_) {
+                if (!carrying_ && !CreateSession(now)) return;
+                coordinator_ = std::make_unique<online_stage::Coordinator>(epoch_, localSlot_, peerSlot_);
+                using namespace online_stage;
+                if (coordinator_->Peer({epoch_, 1, PeerKind::Ready, 0}, localSlot_) != Result::Applied ||
+                    coordinator_->Peer({epoch_, 1, PeerKind::Ready, 1}, peerSlot_) != Result::Applied ||
+                    coordinator_->Control({epoch_, 1, ControlKind::RunCreated, -1, 0}, localSlot_) != Result::Applied) {
+                    Abort("Stage readiness could not be established."); return;
+                }
+            } else {
+                const auto grid = callbacks_.readOwnGrid();
+                if (!grid || !wire_.BeginSnapshot(*grid)) { Abort("Guest inventory is unavailable."); return; }
+            }
+            phase_ = Phase::Inventory;
+            nextSend_ = 0.0;
+        }
+        if (phase_ != Phase::Inventory) return;
+        auto inventory = wire_.Inventory();
+        if (!inventory.armed || inventory.epoch != epoch_ || inventory.rejected || inventory.snapshotRejected) {
+            Abort("Inventory was rejected or the session changed."); return;
+        }
+        if (host_) {
+            if (const auto snapshot = wire_.PendingSnapshot()) {
+                if (!targets_) {
+                    const auto localGrid = callbacks_.readOwnGrid();
+                    std::optional<Targets> targets;
+                    if (snapshot->revision == 1 && localGrid) {
+                        if (!carrying_)
+                            targets = callbacks_.makeTargets(*session_, *localGrid, snapshot->inventory, grants0_, grants1_);
+                        else if (online_inventory::ValidateInventoryShape(*localGrid) &&
+                                 online_inventory::ValidateInventoryShape(snapshot->inventory))
+                            targets = Targets{*localGrid, snapshot->inventory};
+                    }
+                    if (!targets || !wire_.ResolveSnapshot(snapshot->revision, true)) {
+                        wire_.ResolveSnapshot(snapshot->revision, false);
+                        wire_.SendSnapshotAck();
+                        Abort("Starting inventories cannot be represented safely."); return;
+                    }
+                    targets_ = *targets;
+                } else {
+                    const bool matches = commandStarted_ && snapshot->revision == 2 &&
+                                         snapshot->inventory == targets_->guest;
+                    if (!wire_.ResolveSnapshot(snapshot->revision, matches)) {
+                        Abort("Guest inventory verification response failed."); return;
+                    }
+                    wire_.SendSnapshotAck();
+                    if (!matches) { Abort("Guest starting inventory changed after it was applied."); return; }
+                    peerGridVerified_ = true;
+                }
+            }
+            if (targets_ && !commandStarted_) {
+                using namespace online_stage;
+                if (coordinator_->Control({epoch_, 2, ControlKind::LoadoutIssued, 0, 1}, localSlot_) != Result::Applied ||
+                    coordinator_->Control({epoch_, 3, ControlKind::LoadoutIssued, 1, 1}, localSlot_) != Result::Applied) {
+                    Abort("Loadout barrier could not be established."); return;
+                }
+                const auto applied = ApplyOrVerify(targets_->host, 1);
+                if (applied != Apply::Applied && applied != Apply::AlreadyApplied) { Abort("Host inventory could not be applied; the match may be partial."); return; }
+                expectedOwn_ = targets_->host;
+                if (coordinator_->Peer({epoch_, 2, PeerKind::LoadoutResult, 0, 1, true}, localSlot_) != Result::Applied ||
+                    !wire_.BeginCommand(targets_->guest)) { Abort("Guest inventory command could not be sent."); return; }
+                if (grants0_ && !session_->AcknowledgeGrants(0, grants0_->revision)) { Abort("Host starting grants could not be acknowledged."); return; }
+                commandStarted_ = true;
+            }
+            inventory = wire_.Inventory();
+            if (commandStarted_ && inventory.acknowledged == 1 && peerGridVerified_) {
+                using namespace online_stage;
+                if (coordinator_->Peer({epoch_, 2, PeerKind::LoadoutResult, 1, 1, true}, peerSlot_) != Result::Applied ||
+                    (grants1_ && !session_->AcknowledgeGrants(1, grants1_->revision))) {
+                    Abort("Guest starting grants could not be acknowledged."); return;
+                }
+                phase_ = Phase::HostPrepared; // caller must publish Active before spawning
+                return;
+            }
+        } else if (const auto command = wire_.PendingCommand()) {
+            const auto applied = ApplyOrVerify(command->inventory, command->revision);
+            const bool ok = applied == Apply::Applied || applied == Apply::AlreadyApplied;
+            if (ok) expectedOwn_ = command->inventory;
+            if (!wire_.ResolveCommand(command->revision, ok)) { Abort("Inventory response could not be recorded."); return; }
+            wire_.SendCommandAck();
+            if (!ok) { Abort("Guest inventory refused or partially applied."); return; }
+            phase_ = Phase::GuestWaiting;
+            return;
+        }
+        if (now >= nextSend_) {
+            nextSend_ = now + 1.0;
+            // A peer may not have received the last selection ACK even after
+            // we entered the inventory phase. Keep responding until startup ends.
+            wire_.SendSelectionAck();
+            if (host_) {
+                if (inventory.snapshotAcknowledged) wire_.SendSnapshotAck();
+                if (commandStarted_) wire_.SendCommand();
+            } else {
+                if (inventory.snapshotPending) wire_.SendSnapshot();
+                if (inventory.acknowledged) wire_.SendCommandAck();
+            }
+        }
+    }
+
+private:
+    bool CreateSession(double now) {
+        const auto profile = callbacks_.makeSandboxProfile(local_, *peer_, sharedCaps_);
+        if (!profile) { Abort("The two player profiles cannot be represented safely."); return false; }
+        session_ = std::make_unique<online_run::HostSession>(content_, profile->profile, sharedCaps_);
+        if (nativeRematch_ && !session_->SetArenaPool(online_maps::ArenaPool(*content_)).ok()) {
+            Abort("The online arena map pool could not be prepared."); return false;
+        }
+        if (!session_->SetSeatContext(0, profile->host).ok() || !session_->SetSeatContext(1, profile->guest).ok() ||
+            !session_->AllowOnlyClasses({"uEm10"}).ok() ||
+            !session_->Start({local_.character, local_.skin}, {peer_->character, peer_->skin}, epoch_, loadedStage_, now).ok() ||
+            session_->remaining() != static_cast<int>(budget_)) {
+            Abort("Rogue run or advertised enemy budget is unsupported."); return false;
+        }
+        grants0_ = session_->PendingGrantsForSeat(0);
+        grants1_ = session_->PendingGrantsForSeat(1);
+        return true;
+    }
+    Apply ApplyOrVerify(const online_inventory::Inventory& target, std::uint32_t revision) {
+        if (!carrying_) return callbacks_.applyOwn(target, epoch_, revision);
+        const auto actual = callbacks_.readOwnGrid();
+        return revision == 1 && actual && *actual == target ? Apply::AlreadyApplied : Apply::Refused;
+    }
+    static std::uint16_t CapabilityMask(const rm::Capabilities& caps) {
+        std::uint16_t mask = 0;
+        for (std::size_t i = 0; i < rm::cap::kAll.size(); ++i)
+            if (caps.Has(rm::cap::kAll[i])) mask |= static_cast<std::uint16_t>(1u << i);
+        return mask;
+    }
+    static rm::Capabilities CapabilitiesFromMask(std::uint16_t mask) {
+        rm::Capabilities result;
+        for (std::size_t i = 0; i < rm::cap::kAll.size(); ++i)
+            if (mask & static_cast<std::uint16_t>(1u << i)) result.Add(rm::cap::kAll[i]);
+        return result;
+    }
+    void Abort(const char* reason) { phase_ = Phase::Aborted; error_ = reason; }
+    Transport& wire_;
+    Callbacks callbacks_;
+    Phase phase_ = Phase::Idle;
+    std::string error_;
+    std::shared_ptr<const rm::Content> content_;
+    rm::Capabilities caps_;
+    rm::Capabilities sharedCaps_;
+    online_selection::Selection local_;
+    std::optional<online_selection::Selection> peer_;
+    std::optional<Targets> targets_;
+    std::optional<online_inventory::Inventory> expectedOwn_;
+    std::optional<online_run::GrantBatch> grants0_, grants1_;
+    std::unique_ptr<online_run::HostSession> session_;
+    std::unique_ptr<online_stage::Coordinator> coordinator_;
+    std::uint64_t epoch_ = 0;
+    std::uint32_t budget_ = 0;
+    std::uint8_t localSlot_ = 0xff, peerSlot_ = 0xff;
+    double startedAt_ = 0.0, nextSend_ = 0.0;
+    int loadedStage_ = -1;
+    bool host_ = false, carrying_ = false, selectionStarted_ = false, commandStarted_ = false, nativeRematch_ = false;
+    bool postApplySnapshotStarted_ = false, peerGridVerified_ = false;
+};
+} // namespace rmre5::online_startup

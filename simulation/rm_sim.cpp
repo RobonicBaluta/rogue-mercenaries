@@ -1402,6 +1402,8 @@ int Simulator::WriteReports(const SimSink& sink, double seconds) {
     for (const BuildRef& b : builds_) played.insert(b.character);
     std::vector<std::string> unreachable;
     std::vector<std::string> disabled;
+    const bool routes_offer_curses = std::any_of(content_->routes().begin(), content_->routes().end(),
+                                                [](const RouteDef& r) { return r.enabled && r.curse_chance > 0.0; });
     for (const PerkDef& p : content_->perks()) {
         const bool unplayed = !p.characters.empty() && std::none_of(p.characters.begin(), p.characters.end(),
                                                                    [&](const std::string& c) { return played.count(c) > 0; });
@@ -1410,7 +1412,8 @@ int Simulator::WriteReports(const SimSink& sink, double seconds) {
             continue;
         }
         if (p.IsCurse()) {
-            if (!s_.curse_offers.count(p.id)) unreachable.push_back("curse:" + p.id);
+            if (!routes_offer_curses) disabled.push_back("curse:" + p.id);
+            else if (!s_.curse_offers.count(p.id)) unreachable.push_back("curse:" + p.id);
             continue;
         }
         bool is_passive = false;

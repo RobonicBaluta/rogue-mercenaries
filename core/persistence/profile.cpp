@@ -99,6 +99,15 @@ json Body(const Profile& p) {
     } else {
         j["active_run"] = nullptr;
     }
+    if (p.online_run) {
+        const auto& cp = *p.online_run;
+        json rows = json::array();
+        for (const auto& arena : cp.arenas)
+            rows.push_back({{"target", arena.target}, {"kills", arena.kills}, {"credits", arena.credits},
+                            {"rating", arena.rating ? std::string(RatingName(*arena.rating)) : ""},
+                            {"no_damage", arena.no_damage}});
+        j["online_run"] = {{"first_epoch", cp.first_epoch}, {"character", cp.character_id}, {"arenas", std::move(rows)}};
+    }
     return j;
 }
 
@@ -268,6 +277,41 @@ Result<ParsedProfile> ParseV1(const json& doc) {
             if (it != active->end() && it->is_object()) *text = it->dump();
         }
         p.active_run = std::move(a);
+    }
+    if (const auto online = doc.find("online_run"); online != doc.end()) {
+        OnlineRunCheckpoint cp;
+        const auto epoch = online->find("first_epoch"), character = online->find("character"), rows = online->find("arenas");
+        if (!online->is_object() || epoch == online->end() || !epoch->is_number_unsigned() ||
+            epoch->get<std::uint64_t>() == 0 || character == online->end() ||
+            !character->is_string() || character->get_ref<const std::string&>().empty() ||
+            rows == online->end() || !rows->is_array() || rows->empty()) {
+            err = "invalid online run checkpoint";
+            return fail();
+        }
+        cp.first_epoch = epoch->get<std::uint64_t>();
+        cp.character_id = character->get<std::string>();
+        for (const auto& row : *rows) {
+            OnlineArenaEarnings a;
+            std::int64_t target = 0, kills = 0;
+            const auto rating = row.find("rating"), clean = row.find("no_damage");
+            if (!row.is_object() || !NonNegInt(row, "target", target, err) || target == 0 || target > INT32_MAX ||
+                !NonNegInt(row, "kills", kills, err) || kills > target || !NonNegInt(row, "credits", a.credits, err) ||
+                rating == row.end() || !rating->is_string() || clean == row.end() || !clean->is_boolean() ||
+                (!cp.arenas.empty() && !cp.arenas.back().rating)) {
+                err = "invalid online arena earnings";
+                return fail();
+            }
+            a.target = static_cast<int>(target);
+            a.kills = static_cast<int>(kills);
+            a.no_damage = clean->get<bool>();
+            const auto& label = rating->get_ref<const std::string&>();
+            a.rating = ParseRating(label);
+            if ((!label.empty() && !a.rating) || (!a.rating && a.no_damage)) {
+                err = "invalid online arena rating"; return fail();
+            }
+            cp.arenas.push_back(a);
+        }
+        p.online_run = std::move(cp);
     }
     return out;
 }

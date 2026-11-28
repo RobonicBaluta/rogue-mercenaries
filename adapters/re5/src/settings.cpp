@@ -5,6 +5,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 
 #include "nlohmann/json.hpp"
@@ -32,6 +33,18 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error);
 
 Settings LoadSettings(const Paths& paths, std::string* error) {
     Settings settings = LoadAdapterSettings(paths, error);
+    {
+        std::ifstream in(paths.dataDir / L"menu_settings.json");
+        if (in) {
+            try {
+                const auto json = nlohmann::json::parse(in);
+                settings.sniperNormalAim = json.value("sniper_normal_aim", settings.sniperNormalAim);
+                settings.splitMenuTextSize = std::clamp(json.value("split_menu_text_size", settings.splitMenuTextSize), 0, 2);
+            } catch (const std::exception&) {
+                // A broken per-user file leaves adapter.json's values and defaults in place.
+            }
+        }
+    }
     std::ifstream in(paths.dataDir / L"element_looks.json");
     if (in) {
         try {
@@ -66,6 +79,20 @@ bool SaveElementLook(const Paths& paths, const std::vector<std::string>& kinds, 
     std::filesystem::create_directories(paths.dataDir, ec);
     std::ofstream out(file, std::ios::trunc);
     if (!out) return false;
+    out << json.dump(2) << "\n";
+    return static_cast<bool>(out);
+}
+
+bool SaveMenuSettings(const Paths& paths, bool sniperNormalAim, int splitMenuTextSize) {
+    std::error_code ec;
+    std::filesystem::create_directories(paths.dataDir, ec);
+    if (ec) return false;
+    std::ofstream out(paths.dataDir / L"menu_settings.json", std::ios::trunc);
+    if (!out) return false;
+    const nlohmann::json json = {
+        {"sniper_normal_aim", sniperNormalAim},
+        {"split_menu_text_size", std::clamp(splitMenuTextSize, 0, 2)},
+    };
     out << json.dump(2) << "\n";
     return static_cast<bool>(out);
 }
@@ -110,8 +137,8 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
         settings.logLevel = json.value("log_level", settings.logLevel);
         settings.overlayKey = json.value("overlay_key_vk", settings.overlayKey);
         settings.developerMode = json.value("developer_mode", settings.developerMode);
-        settings.timerPolicy = json.value("timer_policy", settings.timerPolicy);
-        settings.timerHoldSeconds = json.value("timer_hold_seconds", settings.timerHoldSeconds);
+        const float holdSeconds = json.value("timer_hold_seconds", settings.timerHoldSeconds);
+        if (std::isfinite(holdSeconds) && holdSeconds >= 1.0f) settings.timerHoldSeconds = holdSeconds;
         settings.mercHud = json.value("merc_hud", settings.mercHud);
         settings.endMatchOnClear = json.value("end_match_on_clear", settings.endMatchOnClear);
         settings.stagePerArena = json.value("stage_per_arena", settings.stagePerArena);
@@ -174,6 +201,8 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
             settings.disableOverlayDraw = dev.value("disable_overlay_draw", settings.disableOverlayDraw);
             settings.uiDemo = dev.value("ui_demo", settings.uiDemo);
             settings.devInvulnerable = dev.value("invulnerable", settings.devInvulnerable);
+            settings.devOnlineLocalInvulnerable = dev.value("online_local_invulnerable", settings.devOnlineLocalInvulnerable);
+            settings.devOnlineTestHydra = dev.value("online_test_hydra", settings.devOnlineTestHydra);
             settings.devHideLabel = dev.value("hide_label", settings.devHideLabel);
             settings.devOutgoingMultiplier = dev.value("outgoing_multiplier", settings.devOutgoingMultiplier);
             settings.devIncomingMultiplier = dev.value("incoming_multiplier", settings.devIncomingMultiplier);

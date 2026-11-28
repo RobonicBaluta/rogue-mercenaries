@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <map>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,10 @@ struct RouteChoice {
     int map_key = -1;  // the arena (maps.json "stage" key); -1: the adapter picks one
     int node = -1;     // the node's index in its layer
 };
+
+/// Shared co-op rule. Wait for every vote, then draw among the players' picks
+/// if they disagree. Returns -1 for an incomplete vote.
+int ResolveRouteVote(std::span<const int> picks);
 
 /// One arena of the run map: where (map key) and how it is fought (route: tier, budget, rewards).
 struct RunMapNode {

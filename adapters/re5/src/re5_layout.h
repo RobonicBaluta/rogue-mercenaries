@@ -22,6 +22,17 @@ namespace addr {
 constexpr std::uintptr_t kSPlayerInstance = 0x011B27DC;  // sPlayer*
 constexpr std::uintptr_t kSEnemyInstance = 0x011B1FCC;   // sEnemy*
 constexpr std::uintptr_t kGameRoot = 0x012340A4;         // app object; +0x1042C -> game work
+constexpr std::uintptr_t kFnNetworkProcessCustomMessage = 0x00411450;  // NetworkSessionManagerSteam parser
+constexpr std::uintptr_t kFnNetworkCreateSession = 0x0040E580;  // async Steam lobby creation
+constexpr std::uintptr_t kFnNetworkJoinSession = 0x0040EDE0;    // async Steam lobby join
+constexpr std::uintptr_t kFnNetworkSearchSessions = 0x0040EB80;  // Steam RequestLobbyList and filters
+constexpr std::uintptr_t kFnNetworkInquireSessions = 0x0040FB50;  // Steam lobby search results
+constexpr std::uintptr_t kFnNetworkPingSessions = 0x0040FD40;     // Steam lobby QoS checks
+constexpr std::uintptr_t kNetworkManagerGlobal = 0x01249C1C;       // active NetworkSessionManagerSteam*
+constexpr std::uintptr_t kNetworkManagerVtable = 0x010A5CC0;       // vtable checked before native requests
+constexpr std::uintptr_t kFnNetworkRequestHost = 0x00797050;      // total slots, then private slots
+constexpr std::uintptr_t kFnNetworkRequestSearch = 0x00797130;    // starts a lobby-list search
+constexpr std::uintptr_t kFnNetworkRequestJoin = 0x00797200;      // selected zero-based search result
 
 // DTI (runtime type info) objects.
 constexpr std::uintptr_t kDtiUCharacter = 0x011EA088;
@@ -526,6 +537,15 @@ constexpr std::uintptr_t kFnMenuSetBallIndex = 0x00A58170;
 constexpr std::uintptr_t kFnStartUp20Move = 0x00A47CE0;
 constexpr std::uintptr_t kFnStartUp21Move = 0x00A49C40;
 constexpr std::uintptr_t kFnStartUp22Move = 0x00A48260;
+constexpr std::uintptr_t kFnOnlineHostSlotsMove = 0x00A487E0; // uIdStartUp23, creates the native session
+constexpr std::uintptr_t kFnOnlineReadyMove = 0x00A4A3B0; // uIdStartUp24, also used by split screen
+constexpr std::uintptr_t kFnOnlineSearchTypeMove = 0x00A473A0; // uIdStartUp26, Quick / Custom search
+// uIdStartUp25 NETWORK: Host and Join are cursor rows 2 and 3; the native decide writes
+// gameWork+0x5D0 = cursor - 2, then opens the corresponding session path.
+constexpr std::uintptr_t kFnStartUp25Move = 0x00A48C50;
+// uIdStartUp28 is RE5's public Steam lobby list (legacy signature name); its result rows use +0x48
+// as the selected row and the session manager's result count at +0x190.
+constexpr std::uintptr_t kFnStartUp26Move = 0x00A49170;
 // Screen fader singleton (uIdStartUp22 fades to black with vtable slot 12
 // `(float alpha, int frames)` after the character decide and polls slot 14).
 constexpr std::uintptr_t kFadeInstance = 0x011E8804;
@@ -543,6 +563,11 @@ constexpr std::uintptr_t kFnFlowStep20 = 0x00BF2BD0;
 constexpr std::uintptr_t kFnMerceResultsMove = 0x00A20890;
 // Pause screen uIdPause00 (vtable 0x00FA821C): move() = slot 6, runs every frame of a match.
 constexpr std::uintptr_t kFnPauseMove = 0x00A308C0;
+// sActionButton updates and clears each player's contextual prompt layouts, then draws them.
+constexpr std::uintptr_t kFnActionPromptDraw = 0x00766A60;
+constexpr std::uintptr_t kActionPromptUpdateDrawCalls = 0x007677E0;
+constexpr std::uintptr_t kFnActionPromptCheck = 0x00766F00;
+constexpr std::uintptr_t kActionPromptCheckCall = 0x0076756C;
 // The pause menu pauses the world by setting kAppPauseRequest in the application flags
 // (under the application's critical section when it runs threaded) and clears kAppPaused
 // when it closes. Import thunks of Enter/LeaveCriticalSection as the game calls them.
@@ -627,6 +652,8 @@ constexpr std::uintptr_t kFnFlowToMercMenu = 0x00794F30;
 // title flow re-enters the Mercenaries menu. Offline, the game-flow requests of these screens
 // (kFnFlowToMercMenu, FUN_00794EC0) only record a result: [kGameFlow]+0x38 is null.
 constexpr std::uintptr_t kFnGameoverMove = 0x00A00B40;
+// The same screen's draw() (vtable slot 15) renders the "you are dead" overlay and its options.
+constexpr std::uintptr_t kFnGameoverDraw = 0x00A01120;
 // The Organize/Buy screen's per-player panel update (thiscall: the screen, the panel; the panel
 // at screen+0x1B0 + player*0xA64): mode byte +0 (0 top menu: Organize, Buy, Exit with the cursor
 // at +0x19; 1 the organize grid; 7 Buy; 8 Sell; 10 Upgrade), step +1, player +2. Its tab setter
@@ -740,6 +767,7 @@ constexpr std::size_t kActionPlayer = 0x18;  // an action's player
 // when an action is done; hundreds of input checks test it, the action's step loop 0x00C71490
 // runs until it is set).
 constexpr std::size_t kPlayerActionFlags = 0x2D7C;
+constexpr std::uint32_t kPlayerDeathMark = 0x00000002;  // read by uPlayer's dead-or-frozen check
 constexpr std::uint32_t kActionDone = 0x10000000;
 // Motions (addr::kFnCharSetMotion): the model's motion list slots and layer count, and layer 0's
 // motion id (u16), current frame and length.
@@ -817,7 +845,7 @@ constexpr std::size_t kSlotItemId = 0x4;   // int32
 constexpr std::size_t kSlotCount = 0x8;    // int32
 constexpr std::size_t kSlotMax = 0xC;      // int32 stack capacity
 constexpr std::size_t kSlotValid = 0x29;   // uint8 == 1 for a used slot
-constexpr std::size_t kSlotEquipped = 0x1C;  // int32 == 1 for the weapon in the player's hands
+constexpr std::size_t kSlotEquipped = 0x1C;  // int32: 1 in the hands, 2 for the previous weapon
 // A weapon's upgrade levels, one byte per stat over two uint32 (M92F: byte 0 firepower, 2 reload,
 // 3 capacity, 5 critical); read live (a reload fills to the capacity level). Mercenaries guns come
 // with levels set (M92F 0A000005 00000200: capacity 10 = 50 rounds).
@@ -1165,6 +1193,11 @@ inline constexpr Signature kSignatures[] = {
     {"startup20_move", addr::kFnStartUp20Move, "53 56 57 6A FF 6A FF 8B F1 E8 32 B7 F9 FF 33 DB"},
     {"startup21_move", addr::kFnStartUp21Move, "53 55 56 57 6A FF 6A FF 8B F1 E8 D1 97 F9 FF 6A"},
     {"startup22_move", addr::kFnStartUp22Move, "53 55 56 8B F1 8B 86 88 01 00 00 8B 8E 8C 01 00"},
+    {"startup25_move", addr::kFnStartUp25Move, "51 56 57 6A FF 6A FF 8B F1 E8 C2 A7 F9 FF 6A FF"},
+    {"online_host_slots_move", addr::kFnOnlineHostSlotsMove, "53 55 56 57 6A FF 6A FF 8B F1 E8 31 AC F9 FF 8B"},
+    {"online_ready_move", addr::kFnOnlineReadyMove, "51 A1 A4 40 23 01 53 55 56 57 8B F1 8B 88 2C 04"},
+    {"online_search_type_move", addr::kFnOnlineSearchTypeMove, "56 57 6A FF 6A FF 8B F1 E8 73 C0 F9 FF 8B F8 8B"},
+    {"startup26_move", addr::kFnStartUp26Move, "55 56 57 6A FF 6A FF 8B F1 E8 A2 A2 F9 FF 6A FF"},
     // uIdStartUp21 decide: `mov edx,[esi+0x48]; mov [ecx+0x5D4], edx` (stage).
     {"startup21_stage_write", 0x00A49F01, "8B 56 48 89 91 D4 05 00 00"},
     // uIdStartUp22 decide: `mov [eax+ecx*4+0x600], edx` (costume slot).
@@ -1175,6 +1208,8 @@ inline constexpr Signature kSignatures[] = {
     {"merce_results_move", addr::kFnMerceResultsMove, "53 56 57 6A FF 6A FF 8B F1 E8 82 2B FC FF 8B 0D"},
     {"gameover_move", addr::kFnGameoverMove, "53 55 56 8B F1 8B 0D 78 45 23 01 57 E8 BF 80 D6 FF"},
     {"gameover_move_slot", 0x00FA54C0, "40 0B A0 00"},
+    {"gameover_draw", addr::kFnGameoverDraw, "51 53 55 56 8B F1 BB 01 00 00 00 38 9E 95 01 00 00 57 0F 84 4A 03 00 00"},
+    {"gameover_draw_slot", 0x00FA54E4, "20 11 A0 00"},
     {"gameover_decide", addr::kFnGameoverDecide, "83 B9 90 01 00 00 00 56 57 8B 3D A4 40 23 01 8D 77 1C 75 4C"},
     // The move's decide: `movss xmm0, [delay]; mov ecx, esi; mov [esi+0x196], bl;
     // movss [esi+0x198], xmm0; call Decide`.
@@ -1187,6 +1222,10 @@ inline constexpr Signature kSignatures[] = {
     {"save_file_write", addr::kFnSaveFileWrite, "81 EC 04 02 00 00 53 55 56 8B F1 0F B6 46 21 32 DB BD 08 00 00 00 3B C5"},
     {"app_request", addr::kFnAppRequest, "56 8B F1 80 7E 1C 00 75 09 80 3D 2E 9C 24 01 00 74 0A 8D 46 04 50 FF 15 F8 A0 F4 00"},
     {"pause_move", addr::kFnPauseMove, "A1 A4 40 23 01 F7 80 34 04 01 00 00 05 00 00 56"},
+    {"action_prompt_draw", addr::kFnActionPromptDraw, "A1 A4 40 23 01 83 EC 18 F7 80 3C 04 01 00 00 00 00 02 56 8B F1"},
+    {"action_prompt_draw_calls", addr::kActionPromptUpdateDrawCalls, "8B CE E8 A9 FB FF FF 8B CE E8 72 F2 FF FF"},
+    {"action_prompt_check", addr::kFnActionPromptCheck, "53 56 8B F1 8B 46 0C 32 DB 33 C9 3B C1 88 5E 05 74 52"},
+    {"action_prompt_check_call", addr::kActionPromptCheckCall, "8B 53 08 52 8D 43 10 50 8B CE E8 85 F9 FF FF 3C 01 75 07"},
     {"inventory_slot_clear", addr::kFnInventorySlotClear, "8B 44 24 04 53 56 57 50 8B F1 E8 B1 EE FF FF 6A 2C 33 DB 8D"},
     {"enemy_create", addr::kFnEnemyCreate, "8B 15 50 4F 1F 01 56 8B F1 8B 4C 24 08 39 51 04 74 20 8B 41"},
     {"enemy_set_spawn", addr::kFnEnemySetSpawn, "56 8B F1 8B 06 8B 50 40 FF D2 3C 01 75 06 33 C0 5E C2 0C 00"},
@@ -1298,6 +1337,29 @@ inline constexpr Signature kSignatures[] = {
     {"find_model", addr::kFnFindModel, "51 53 55 56 8B D9 8B 6B 24 57 33 FF 85 ED 76 5F 8B 43 30 83 3C B8 00"},
     {"scene_base_setup", addr::kFnSceneBaseSetup, "83 EC 08 53 55 89 4C 24 0C 8B 0D 64 9C 24 01 56"},
     {"as308_get_dti", 0x0074DC70, "B8 F4 0D 1B 01 C3"},
+    // Native online custom-message parser. Developer probe reserves currently-unhandled kind 15.
+    {"network_custom_message", addr::kFnNetworkProcessCustomMessage,
+     "55 8B EC 83 E4 F8 83 EC 08 53 8B 5D 08 83 FB 01 56 8B F0 72 37 83 C3 FF 8A 07 88 44 24 0B 74 0E"},
+    // Lobby/session coroutines, observed by online_sessions. UI actions use the high-level manager
+    // helpers below to queue them; do not call a coroutine with a fabricated request object.
+    {"network_create_session", addr::kFnNetworkCreateSession,
+     "55 8B EC 83 E4 F8 83 EC 64 53 56 8B 75 08 8B D9 8B 4E 28 85 C9 57 77 1C"},
+    {"network_join_session", addr::kFnNetworkJoinSession,
+     "55 8B EC 83 E4 F8 81 EC A4 00 00 00 53 8B 5D 08 56 33 F6 80 7D 10 00"},
+    {"network_search_sessions", addr::kFnNetworkSearchSessions,
+     "55 8B EC 83 E4 F8 83 EC 34 53 56 57 8B 7D 08 8B D9 8B 4F 28 85 C9 77 1C"},
+    {"network_inquire_sessions", addr::kFnNetworkInquireSessions,
+     "55 8B EC 83 E4 F8 83 EC 1C 53 56 8B 75 08 57 8B F9 8B 4E 28 33 DB 3B CB"},
+    {"network_ping_sessions", addr::kFnNetworkPingSessions,
+     "55 8B EC 83 E4 F8 81 EC B4 00 00 00 53 56 8B 75 08 57 8B F9 8B 4E 28 33 DB"},
+    // High-level request helpers used by RE5's own online setup screens. These queue the
+    // manager's existing coroutines; do not invoke the coroutine entries with fabricated requests.
+    {"network_request_host", addr::kFnNetworkRequestHost,
+     "80 B9 18 13 00 00 00 B8 01 00 00 00 74 33 83 B9 E4 12 00 00 00 0F 85 BD 00 00 00"},
+    {"network_request_search", addr::kFnNetworkRequestSearch,
+     "53 33 DB 38 99 18 13 00 00 B8 01 00 00 00 74 30 39 99 E4 12 00 00 0F 85 A3 00 00 00"},
+    {"network_request_join", addr::kFnNetworkRequestJoin,
+     "33 C0 39 81 E4 12 00 00 75 2F 39 81 E0 12 00 00 75 27 39 81 F0 12 00 00 75 1F 39 41 38 75 1D C7"},
     {"enemy_hit_check", addr::kFnEnemyHitCheck, "55 8B 6C 24 08 56 85 ED 8B F1 8B C5 0F 44 C6 57 8B B8 9C 12 00 00 85 FF"},
     // The fader's constructor: `mov [esi], 0x00F67828; mov [0x011E8804], esi; [esi+0x20..0x2C] = 0`.
     {"fader_ctor", 0x007F1B78, "33 C0 C7 06 28 78 F6 00 89 35 04 88 1E 01 89 46 20 89 46 24 89 46 28 89 46 2C"},

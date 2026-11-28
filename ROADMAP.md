@@ -400,9 +400,32 @@ times the bosses' health (tuned with `rm_sim`); two mod skins on the same base s
 9. F8, ship: README co-op section, tests, version and both packages; the user's two-controller
    playtest.
 
-### M11 — Online co-op (plan, not started)
-2026-11-24, the user's item 14: "Online co-op: Check and make a plan". Checked from the game's code
-(the memory dump) and the archives only; nothing run.
+### M11 — Online co-op (O0 in progress)
+2026-11-24, the user's item 14: "Online co-op: Check and make a plan". On 2026-11-25, O0 static
+tracing located the native custom-message path and added a developer-only ping probe; it compiles,
+and the user/tester ran it in a network session. Their reports show bidirectional delivery (PC sent
+17/received 2; tester sent 2/received 17). Both clients had independent Rogue runs active with
+different maps, so the gameplay portion did not test synchronized runs. The tester's latest log
+ends at 10:00:50 without a crash stack; two earlier access violations are from a separate process.
+Partner distance changed in both captures, so a continuous movement lock is not shown. The tester
+had `RE5EnhancedMovement.dll`, which the PC did not. No enemy replication result was recorded. Both
+logs report a `gameover_draw` signature mismatch at `0x00A01120`, so that game-over hook needs
+investigation. A compatibility identity now hashes the shared gameplay
+JSON (excluding per-machine adapter settings and presentation files); the tester panel and exported
+diagnostics expose mod version, adapter version, and that hash. The peer handshake and mismatch
+handling remain unimplemented. In developer mode, Rogue Mercenaries **ONLINE CO-OP TEST** now has
+**HOST** and **JOIN** choices. They open native Duo and select the matching native Host/Join row
+before handing session setup and the lobby to RE5. Once a network match starts, the diagnostic ping
+sends automatically. ZIP export now triggers from both confirmed ping directions and retries export
+errors up to three times. The refreshed `0.3.1c-online-test` package is installed on the PC only; its
+menu handoff and export retry still need a fresh in-game check.
+This test exposed that the code had used runtime `gameWork+0x58` as the online selection; online
+guards now read the actual Solo/Duo/Split selection at `gameWork+0x5CC` and log both values.
+`mode=2` alone does not identify split-screen.
+The between-arena menu flow is specified in
+`research/online-menu-flow.md`; `match_ui` now keeps the world live for results/reward/shop/route
+screens when the game reports Mercenaries online mode. This changes presentation only; O1 still
+needs a working host/session handshake and menu-choice synchronization.
 
 **What the game has.** Mercenaries MODE SELECT row 1, DUO, is the online mode: uIdStartUp25 "NETWORK"
 (Online, Host game / Join game), then the lobby screens uIdStartUp26..28 (research/re5-engine-map.md,
@@ -412,9 +435,19 @@ lobbies, lobby data, members, the host connecting each member, custom messages: 
 SessionChat, TerminateSession, JoinAns, MemberInfo, `processCustomMessage`), `NetworkPeerSteam` (the P2P
 session to each peer), `NetworkMultipleUdpSteam` (`send`, `receive`), on `sNetwork` and
 `sNetworkLibraryWindows`. Replicated units: `cNetPlayer`, `cNetEnemy`, `cNetEm`, `cNetEmc`. Every
-native enemy's set data has `mIsForNet` 1, and the mod's director spawns set it too. There is no
-steam_api.dll in the game's folder and no Steam call by name in the dump: how the game reaches
-Steam is the first thing to find.
+native enemy's set data has `mIsForNet` 1, and the mod's director spawns set it too. The game calls
+Steam matchmaking through its own resolved interfaces. Ghidra tracing found lobby creation with
+public/private slot metadata, lobby inquiry and QoS callbacks, joining, invite callbacks, and lobby
+entry. The remaining session-front-end task is to reach these flows without showing the vanilla
+Mercenaries setup menus.
+
+**New front-end requirement (2026-11-25).** The user wants Rogue Mercenaries to own the entire
+process until the ready lobby: quick join, a host list, public hosting, and private parties. The
+first pass may start ordinary Mercenaries after the lobby; a Rogue run is not required yet. The Play
+menu now has an initial Rogue-owned front end and guarded calls into RE5's host/search/join helpers.
+Search results are generic rows; invite handling and the title-flow/ready-lobby handoff remain
+unfinished and unverified. Do not package this slice as ready to test. Implementation details and
+traced entry points are in [`research/online-menu-flow.md`](research/online-menu-flow.md).
 
 **What a run needs online.** One run on two machines, each with its own mod and profile:
 1. The host's RunController is the run: seed, run map, arenas, the director, supplies, chests, the
@@ -434,11 +467,36 @@ Steam is the first thing to find.
    configs); a mismatch is refused with a message.
 7. Each player keeps their own profile (credits, unlocks) on their own machine.
 
+**Shared gameplay path.** Online Co-op is a way to enter the same Rogue run. The
+Rogue menu supplies the explicit host intent and RE5 supplies the Steam session
+and actors. The host creates one `RunController` with seats for both players.
+Rules, content rolls, equipment and intermission state come from that controller.
+The network adapter binds peer slots to those seats and applies each player's
+inventory and health changes on their own device. The host never treats a remote
+replica as a locally controlled split-screen player.
+
+- Starting equipment uses the native weapon in hand and `SwapStartingWeapon`,
+  as in local Rogue. The same keep rule handles the weapon, its ammo and the
+  knife. Only a build that calls for a pistol requests a switch.
+- The host reports tracked kills once to the same controller. Damage modifiers
+  need a verified native hit authority and deduplication before they can consume
+  perk or weapon state. Owner effects need a command and readback, including
+  items earned before the reward screen.
+- The controller can run its normal rewards, shop and route choice and continue
+  into the selected next map without re-rolling either player. The native
+  transition still needs both clients to carry their inventory and health, load
+  that map and acknowledge a new arena inside the same run. Keep the run ID
+  across matches and refresh the native actor binding for every arena.
+
 **Steps, each with its check:**
 - O0, research (Ghidra, then two machines): find the send and receive calls and the peer's id; a plain
   DUO match with the mod passive (no run), logging what replicates; one director spawn on the host.
   Check: a mod message goes from the PC to the Deck and back, and a Majini spawned by the host is
   seen and killed on both.
+- O0.5, Rogue session front end: replace the normal Mercenaries setup route with Rogue-owned quick
+  join, browse, public host, and private party screens; use the game's Steam lobby backend and hand
+  off only at the ready lobby. Check on two Steam accounts that each route reaches the same lobby
+  and that private sessions are invite-only.
 - O1, joining: the mod's run starts from the game's lobby; versions and content compared.
 - O2, one arena: the host's director, the guest mirroring kills, health and supplies; no rewards yet.
 - O3, between arenas: rewards and the shop per player without the pause, the route vote.
@@ -447,8 +505,47 @@ Steam is the first thing to find.
 - O6, ship: README, a two-machine soak run, both packages.
 
 **Needs:** two machines (the PC and the Deck) and two Steam accounts that own RE5. **Size:** large,
-and O0 decides it (point 2 above). The user decides after O0 whether to go on. Until then M10's
-rule stands: no flow waits on a network.
+  and O0 decides it (point 2 above). The user has directed us to proceed with O0.5, the
+  Rogue-managed lobby front end, while keeping Rogue run synchronization gated on the later O1/O2
+  checks. Until those checks pass, no Rogue run flow waits on a network.
+
+Static transport trace, addresses, diagnostic command, and the volunteer-session checklist are in
+[`research/online-coop.md`](research/online-coop.md). The O0 kind-15 diagnostic ping has been
+observed in both directions; online gameplay sync is still unverified.
+
+### Shared interface for solo, couch and online
+
+**Design proposal, 2026-11-26.** Enter through RE5's Play menu and give every Rogue screen a recognizable place in the run. A player who learned to buy, equip and vote on the couch should know how to do those things on the Deck. The first playable milestone is one whole intermission in each mode.
+
+| Player task | Solo | Couch co-op | Online co-op |
+| --- | --- | --- | --- |
+| Start or continue | Start with the last valid setup. Show Continue when there is a resumable run. | Show each character and their pad. The initiating controller owns P1 and the second player joins on their own pad. | Offer Host, Browse, Quick Join and Private Party. Show the selected arena beside Host. Show the partner joining and the game starting. Keep native ready-up automatic and use Steam for invitations. |
+| Fight | Keep the native health, ammo and sightline clear. Show the arena and remaining enemies in the Rogue HUD. | Anchor combat prompts and actor-specific HUD elements inside each player's viewport. | Use the same HUD on each device. Only show connection status when it explains a delay or interruption. |
+| Collect and spend | Show the clear summary, choose a reward, then open Shop with Inventory one action away. | Both players can make choices independently. Label each inventory with character and seat. Show the shared supplies balance in both views. | Give each player a full view of their character. Show a purchase as pending until the host accepts it and the owner confirms delivery. Keep other players' stock changes from moving the local cursor unexpectedly. |
+| Choose the route and finish | Choosing a route advances the run. A resumable exit and a completed run have distinct outcomes. | Each player votes once. Show votes, explain how a split vote is resolved, then show the chosen route. | Present the same vote and wait for the host's result. Distinguish partner shopping, next arena loading, player death, disconnect and the current online boss limit. Offer the appropriate exit or retry. |
+
+**Visual direction.** Keep RE5's title wheel, character busts, equipment art, ivory lettering, dark textured panels and amber selection. Use a character portrait in setup and a larger item image where someone is comparing gear. Keep combat decoration sparse. Give selected, equipped, unaffordable and pending states distinct outlines, symbols or words. Use a readable mixed-case face for descriptions and a display face for headings, with fonts available on Windows and Proton and the glyphs needed for localized names. Use the game's existing navigation sounds and a separate purchase confirmation after delivery. Keep navigation responsive during transitions.
+
+**The shop is the reference screen.** The header identifies the character and labels shared Supplies. Stock shows icon, name and price. The focused item's detail shows its effect or quantity and the resulting balance. Inventory opens the same spatial 3×3 grid in all modes. Mark the equipped weapon and the item being moved. Confirm picks up or places, Back cancels the move before leaving, and returning to Shop restores focus. Preserve the actions each mode supports, including solo item-box features. For a rejected purchase, keep the item selected and explain what changed. The full-width layout can show stock and details beside the grid. A couch half or large-text layout switches between Shop and Inventory and reserves space for the focused detail. Each controller keeps its own selection.
+
+**0.3.2f playtest status.** Rogue uses the same menu renderer for setup, connecting, results, rewards, the shop, inventory and arena voting. Each player can read results, buy consumables repeatedly and vote on their own time. The host settles purchases against the shared balance and waits for both votes before travel. The online route pool includes Public Assembly and The Mines. The next PC and Deck playtest should keep one player on results while the other buys two bundles, rearranges inventory and votes. Then agree on a different map and check both inventories after travel. The fourth arena's boss remains outside the online test.
+
+**0.3.2g playtest status.** Online host and guest read the same run wallet, keyring, clock, grade and clear report. Personal combat totals belong to the player on each device. Couch co-op uses compact icons in each viewport and shows team resources once at the divider. A key count needed by just one character moves to that player's strip. The menu text size setting applies to both HUD layouts.
+
+The online director draws its chest sites from the loaded arena. Both players can open them, spend shared keys and receive their own loot. The shop offers personal healing and reward reroll tokens alongside repeat purchases. Heal-on-kill effects use the confirmed attacker's perk and maximum health. Both devices honor their owner's scope and music settings. The host offers Public Assembly, The Mines, Missile Area, Ship Deck and Prison. Each device checkpoints cleared arenas and confirmed team wipes on its owner's profile. The boss boundary banks the interrupted-run payout and returns the party to Rogue's Online Co-op menu.
+
+The next hardware check is one continuous run from Rogue's Online Co-op menu, including a guest chest pickup, shopping independently and travelling with both inventories. A separate survivor check needs a player who can take damage. Online inventory supports moving and swapping cells. Shared storage, selling equipment, weapon rewards, offensive perk effects and native replication for bosses and the wider enemy roster are still open.
+
+**Implementation order**
+
+1. Capture the same intermission on solo, both couch seats and an online guest. Lay out the shop at Deck size and in a single couch viewport first. Build shared rendering for the header, offer rows, selected-item detail, nine-slot grid, focus and button prompts. Calculate drawing, clipping, mouse targets and directional navigation from the same viewport and measured text. Extend the existing Standard, Large and Extra Large setting to Rogue screens and preserve the user's current split-screen preference.
+2. Deliver one playable sequence across all three modes. Show the clear summary and reward, support buying and organizing, then leave the shop, resolve the route and open the next arena. Retain independent seat focus, local pause behavior, the online live world and suppression of gameplay actions under a menu. Give items and actions stable identifiers. Extend the versioned online shop data with catalog identifiers, price and quantity so both machines can draw matching art and localized descriptions while keeping the existing purchase and inventory acknowledgements.
+3. Apply those components to Play, character/loadout selection, settings and the online lobby. Keep Start or Continue easy to reach. Show controller ownership in couch setup and host/guest status online. Match button hints to the player's actual input and respect remapped confirm/back. Returning from a character, shop detail or failed search should restore the previous selection.
+4. Finish combat HUD, results and exceptional states. Show which player is still choosing and what the local player can do. Preserve selection across a stock refresh, a delayed acknowledgement and a resize. Verify every return path after a death, disconnect, unsupported next stage and completed run. Leave developer diagnostics in their own panel.
+
+**Acceptance for the first playable build.** Buy an item, identify its owner and remaining supplies, move it, leave the shop, choose a route and find the item in the same slot next arena. Repeat solo, with two different couch controllers and across PC and Deck. Include P1 dying, P2 continuing to use their own menu, simultaneous purchases against the last shared supplies, a full inventory, a delayed online acknowledgement and a split vote. A confirm press must never also fire, give an item or jump over cover. Check 1280×800 Deck, 1080p split-screen at couch distance, 4K with differing client/back-buffer sizes and ultrawide. At the largest text setting, long localized labels must wrap or reflow inside each viewport, the active control and price must remain visible, and a mouse click must select the row or slot it points at. Compare both players' screenshots and frame times on a bright arena as well as a dark one.
+
+Current implementation references are the [menu and seat model](adapters/re5/src/native_menu.h), [world pause and viewport ownership](adapters/re5/src/match_ui.h), [online intermission rows](adapters/re5/src/online_intermission_messages.h), [online organizer](adapters/re5/src/online_shop_organizer.h) and [screen-coordinate tests](tests/test_screen_coordinates.cpp).
 
 ## 6. Risks and how they are handled
 

@@ -119,8 +119,14 @@ std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
         out.push_back(std::move(o));
     }
 
-    std::vector<const EquipmentDef*> items = WithoutAvoided(ctx, OfferableItems(ctx), "item", [](const EquipmentDef* e) { return e->id; });
-    for (int i = 0; i < eco.shop.item_offers && !items.empty(); ++i) {
+    std::vector<const EquipmentDef*> items;
+    std::vector<const EquipmentDef*> shared;
+    for (const EquipmentDef* item : OfferableItems(ctx)) {
+        (OfferAvoided(ctx, "item", item->id) ? shared : items).push_back(item);
+    }
+    for (int i = 0; i < eco.shop.item_offers; ++i) {
+        if (items.empty()) items.swap(shared);
+        if (items.empty()) break;
         const std::size_t pick = rng.Index(items.size());
         const EquipmentDef* e = items[pick];
         items.erase(items.begin() + static_cast<std::ptrdiff_t>(pick));

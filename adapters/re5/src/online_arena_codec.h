@@ -1,0 +1,346 @@
+#pragma once
+
+// Fixed-width messages for one diagnostic arena. Fresh session challenges provide
+// replay isolation for cooperating peers; the sender slot is not authentication.
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include "rm/economy.h"
+#include "online_maps.h"
+
+namespace rmre5::netprobe {
+
+// Existing wire values remain stable; Preparing is an explicit pre-combat
+// epoch for selection and inventory synchronization.
+enum class ArenaPhase : std::uint8_t { Ready = 0, Active = 1, Cleared = 2, Aborted = 3, Preparing = 4 };
+
+struct ArenaOffense {
+    std::uint32_t damageDealt = 0, recentDamage = 0;
+    std::uint16_t chain = 0, bestChain = 0, chainLeftMs = 0;
+    bool operator==(const ArenaOffense&) const = default;
+};
+struct ArenaSeatHud {
+    bool keysNeeded = false;
+    std::uint32_t creditedKills = 0;
+    std::uint32_t damageTaken = 0;
+    ArenaOffense offense;
+    bool operator==(const ArenaSeatHud&) const = default;
+};
+struct ArenaHud {
+    std::int64_t supplies = 0, creditsPending = 0;
+    std::int32_t keys = 0;
+    std::uint32_t elapsedSeconds = 0, parSeconds = 0;
+    std::optional<rm::Rating> rating;
+    std::array<ArenaSeatHud, 2> seats{};
+    bool operator==(const ArenaHud&) const = default;
+};
+
+struct ArenaClear {
+    rm::Rating rating = rm::Rating::C;
+    std::uint32_t seconds = 0, kills = 0, damage = 0;
+    std::int64_t supplies = 0, credits = 0;
+    bool operator==(const ArenaClear&) const = default;
+};
+
+struct ArenaWipe {
+    std::uint32_t kills = 0;
+    std::int64_t credits = 0;
+    bool operator==(const ArenaWipe&) const = default;
+};
+
+struct ArenaSnapshot {
+    std::uint64_t epoch = 0;    // nonzero arena ID, advanced only after both route votes
+    std::uint32_t sequence = 0; // strictly increasing, including refreshes
+    std::uint32_t target = 0;
+    std::uint32_t remaining = 0;
+    ArenaPhase phase = ArenaPhase::Active;
+    std::uint8_t stage = 0; // native Mercenaries menu index of the loaded map
+    bool playerDied = false; // Aborted with a native player death
+    std::optional<ArenaHud> hud; // populated by the host while combat is active
+    // Active: confirmed deaths. Cleared: owners needing revival on replay,
+    // including anyone still in the rescue window when the last enemy died.
+    std::uint8_t fallenSeats = 0;
+    std::optional<ArenaClear> result;
+    std::optional<ArenaWipe> wipe; // unbanked partial earnings from this arena only
+    std::array<std::uint32_t, 2> earnedHealHp{}; // cumulative owner HP earned on counted kills
+};
+
+namespace arena_wire {
+constexpr std::size_t kPacketSize = 132;
+constexpr std::uint32_t kMaxEnemies = 1000;
+using Packet = std::array<std::uint8_t, kPacketSize>;
+
+struct Message {
+    std::uint8_t slot = 0xFF;
+    bool senderIsHost = false;
+    bool resourcesReady = false;
+    std::uint64_t senderChallenge = 0;
+    std::uint64_t recipientChallenge = 0;
+    ArenaSnapshot snapshot{};
+    bool returning = false; // Ready carrying the cleared epoch whose party is leaving
+};
+
+inline std::uint64_t Read64(const std::uint8_t* p) {
+    std::uint64_t v = 0;
+    for (int i = 0; i < 8; ++i) v |= static_cast<std::uint64_t>(p[i]) << (8 * i);
+    return v;
+}
+inline std::uint32_t Read32(const std::uint8_t* p) {
+    std::uint32_t v = 0;
+    for (int i = 0; i < 4; ++i) v |= static_cast<std::uint32_t>(p[i]) << (8 * i);
+    return v;
+}
+inline void Write64(std::uint8_t* p, std::uint64_t v) {
+    for (int i = 0; i < 8; ++i) p[i] = static_cast<std::uint8_t>(v >> (8 * i));
+}
+inline void Write32(std::uint8_t* p, std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) p[i] = static_cast<std::uint8_t>(v >> (8 * i));
+}
+inline std::uint16_t Read16(const std::uint8_t* p) {
+    return static_cast<std::uint16_t>(p[0] | (static_cast<unsigned>(p[1]) << 8));
+}
+inline void Write16(std::uint8_t* p, std::uint16_t value) {
+    p[0] = static_cast<std::uint8_t>(value);
+    p[1] = static_cast<std::uint8_t>(value >> 8);
+}
+
+inline bool Valid(const Message& m) {
+    const auto& s = m.snapshot;
+    if (m.slot >= 16 || !m.senderChallenge || !m.recipientChallenge || !s.sequence) return false;
+    if (s.playerDied && s.phase != ArenaPhase::Aborted) return false;
+    const auto hp = static_cast<std::uint64_t>(s.earnedHealHp[0]) + s.earnedHealHp[1];
+    if (hp && ((s.phase != ArenaPhase::Active && s.phase != ArenaPhase::Cleared) ||
+               s.remaining > s.target || hp > static_cast<std::uint64_t>(s.target - s.remaining) * INT16_MAX)) return false;
+    if (s.wipe && (s.phase != ArenaPhase::Aborted || !s.playerDied || s.fallenSeats != 3 ||
+                   s.wipe->kills > s.target || s.wipe->credits < 0)) return false;
+    if (s.result && (s.phase != ArenaPhase::Cleared || s.result->rating < rm::Rating::S ||
+        s.result->rating > rm::Rating::C || s.result->kills > s.target ||
+        s.result->credits < 0 || s.result->supplies < 0)) return false;
+    if (s.fallenSeats > 3 || (s.fallenSeats && (s.phase == ArenaPhase::Ready || s.phase == ArenaPhase::Preparing)) ||
+        (s.fallenSeats == 3 && s.phase != ArenaPhase::Cleared && (!s.playerDied || s.phase != ArenaPhase::Aborted))) return false;
+    if (s.hud) {
+        const auto& h = *s.hud;
+        for (const auto& seat : h.seats) {
+            const auto& stats = seat.offense;
+            if (stats.recentDamage > stats.damageDealt || stats.chain > stats.bestChain ||
+                stats.bestChain > seat.creditedKills || stats.chainLeftMs > 3500 ||
+                (stats.chain == 0) != (stats.chainLeftMs == 0)) return false;
+        }
+        if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
+            (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
+            static_cast<std::uint64_t>(h.seats[0].creditedKills) + h.seats[1].creditedKills >
+                static_cast<std::uint64_t>(s.target) - s.remaining) return false;
+    }
+    if (s.phase == ArenaPhase::Ready)
+        return (m.returning == (s.epoch != 0)) && !s.target && !s.remaining && !s.stage;
+    if (m.returning) return false;
+    if (!online_maps::Supported(s.stage)) return false;
+    if (!m.senderIsHost || !s.epoch || !s.target || s.target > kMaxEnemies || s.remaining > s.target) return false;
+    if (s.phase == ArenaPhase::Preparing) return m.resourcesReady && s.remaining == s.target;
+    if (s.phase == ArenaPhase::Active) return m.resourcesReady && s.remaining > 0;
+    if (s.phase == ArenaPhase::Cleared) return s.remaining == 0;
+    return s.phase == ArenaPhase::Aborted;
+}
+
+// This binds a packet to the peer and challenge pair established by the current
+// cooperative handshake. The packet's slot is self-reported, not authenticated.
+inline bool MatchesPeer(const Message& m, bool localIsHost, std::uint8_t localSlot,
+                        std::uint8_t peerSlot, std::uint64_t localChallenge, std::uint64_t peerChallenge) {
+    return Valid(m) && localSlot < 16 && peerSlot < 16 && localSlot != peerSlot &&
+           m.slot == peerSlot && m.senderIsHost != localIsHost &&
+           m.senderChallenge == peerChallenge && m.recipientChallenge == localChallenge;
+}
+
+// Unsigned subtraction preserves a short timeout across the Win32 tick rollover.
+inline bool Fresh(bool value, std::uint32_t at, std::uint32_t now, std::uint32_t timeout) {
+    return value && now - at <= timeout;
+}
+
+inline bool Encode(const Message& m, Packet& out) {
+    if (!Valid(m)) return false;
+    out.fill(0);
+    out[0] = 15; out[1] = m.slot; out[2] = 4;
+    out[4] = 'R'; out[5] = 'M'; out[6] = 'A'; out[7] = '2';
+    Write64(out.data() + 8, m.senderChallenge);
+    Write64(out.data() + 16, m.recipientChallenge);
+    Write64(out.data() + 24, m.snapshot.epoch);
+    Write32(out.data() + 32, m.snapshot.sequence);
+    Write32(out.data() + 36, m.snapshot.target);
+    Write32(out.data() + 40, m.snapshot.remaining);
+    out[44] = static_cast<std::uint8_t>(m.snapshot.phase);
+    out[45] = static_cast<std::uint8_t>((m.senderIsHost ? 1 : 0) | (m.resourcesReady ? 2 : 0) | (m.returning ? 4 : 0));
+    out[46] = m.snapshot.stage;
+    out[47] = m.snapshot.playerDied ? 1 : 0;
+    out[94] = m.snapshot.fallenSeats;
+    Write32(out.data() + 124, m.snapshot.earnedHealHp[0]);
+    Write32(out.data() + 128, m.snapshot.earnedHealHp[1]);
+    if (m.snapshot.hud) {
+        const auto& h = *m.snapshot.hud;
+        Write64(out.data() + 48, h.supplies);
+        Write64(out.data() + 56, h.creditsPending);
+        Write32(out.data() + 64, h.keys);
+        Write32(out.data() + 68, h.elapsedSeconds);
+        Write32(out.data() + 72, h.parSeconds);
+        out[92] = 1;
+        for (std::size_t i = 0; i < h.seats.size(); ++i) {
+            Write32(out.data() + 76 + i * 8, h.seats[i].creditedKills);
+            Write32(out.data() + 80 + i * 8, h.seats[i].damageTaken);
+            auto* p = out.data() + 96 + i * 14;
+            const auto& stats = h.seats[i].offense;
+            Write32(p, stats.damageDealt);
+            Write32(p + 4, stats.recentDamage);
+            Write16(p + 8, stats.chain);
+            Write16(p + 10, stats.bestChain);
+            Write16(p + 12, stats.chainLeftMs);
+            if (h.seats[i].keysNeeded) out[92] |= static_cast<std::uint8_t>(2u << i);
+        }
+        if (h.rating) out[93] = static_cast<std::uint8_t>(1 + static_cast<int>(*h.rating));
+    } else if (m.snapshot.result) {
+        const auto& r = *m.snapshot.result;
+        Write64(out.data() + 48, r.supplies);
+        Write64(out.data() + 56, r.credits);
+        Write32(out.data() + 64, r.seconds);
+        Write32(out.data() + 68, r.kills);
+        Write32(out.data() + 72, r.damage);
+        out[92] = 8;
+        out[93] = static_cast<std::uint8_t>(1 + static_cast<int>(r.rating));
+    } else if (m.snapshot.wipe) {
+        Write64(out.data() + 48, m.snapshot.wipe->credits);
+        Write32(out.data() + 56, m.snapshot.wipe->kills);
+        out[92] = 16;
+    }
+    return true;
+}
+
+inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
+    if (!bytes || size != kPacketSize || bytes[0] != 15 || bytes[2] != 4 || bytes[3] != 0 ||
+        bytes[4] != 'R' || bytes[5] != 'M' || bytes[6] != 'A' || bytes[7] != '2' ||
+        (bytes[45] & 0xF8) != 0 || bytes[47] > 1 ||
+        ((bytes[92] & ~7u) && bytes[92] != 8 && bytes[92] != 16) || bytes[93] > 4 ||
+        bytes[94] > 3 || bytes[95]) return false;
+    Message value;
+    value.slot = bytes[1];
+    value.senderIsHost = (bytes[45] & 1) != 0;
+    value.resourcesReady = (bytes[45] & 2) != 0;
+    value.returning = (bytes[45] & 4) != 0;
+    value.senderChallenge = Read64(bytes + 8);
+    value.recipientChallenge = Read64(bytes + 16);
+    value.snapshot.epoch = Read64(bytes + 24);
+    value.snapshot.sequence = Read32(bytes + 32);
+    value.snapshot.target = Read32(bytes + 36);
+    value.snapshot.remaining = Read32(bytes + 40);
+    value.snapshot.phase = static_cast<ArenaPhase>(bytes[44]);
+    value.snapshot.stage = bytes[46];
+    value.snapshot.playerDied = bytes[47] != 0;
+    value.snapshot.fallenSeats = bytes[94];
+    value.snapshot.earnedHealHp = {Read32(bytes + 124), Read32(bytes + 128)};
+    if (!(bytes[92] & 1u)) {
+        for (std::size_t i = 96; i < 124; ++i) if (bytes[i]) return false;
+    }
+    if (bytes[92] & 1u) {
+        auto& h = value.snapshot.hud.emplace();
+        const auto supplies = Read64(bytes + 48), credits = Read64(bytes + 56);
+        const auto keys = Read32(bytes + 64);
+        if (supplies > INT64_MAX || credits > INT64_MAX || keys > INT32_MAX) return false;
+        h.supplies = static_cast<std::int64_t>(supplies);
+        h.creditsPending = static_cast<std::int64_t>(credits);
+        h.keys = static_cast<std::int32_t>(keys);
+        h.elapsedSeconds = Read32(bytes + 68);
+        h.parSeconds = Read32(bytes + 72);
+        for (std::size_t i = 0; i < h.seats.size(); ++i) {
+            h.seats[i].keysNeeded = (bytes[92] & (2u << i)) != 0;
+            h.seats[i].creditedKills = Read32(bytes + 76 + i * 8);
+            h.seats[i].damageTaken = Read32(bytes + 80 + i * 8);
+            const auto* p = bytes + 96 + i * 14;
+            h.seats[i].offense = {Read32(p), Read32(p + 4), Read16(p + 8), Read16(p + 10), Read16(p + 12)};
+        }
+        if (bytes[93]) h.rating = static_cast<rm::Rating>(bytes[93] - 1);
+    } else if (bytes[92] == 8) {
+        const auto supplies = Read64(bytes + 48), credits = Read64(bytes + 56);
+        if (!bytes[93] || supplies > INT64_MAX || credits > INT64_MAX) return false;
+        for (std::size_t i = 76; i < 92; ++i) if (bytes[i]) return false;
+        value.snapshot.result = ArenaClear{static_cast<rm::Rating>(bytes[93] - 1), Read32(bytes + 64),
+            Read32(bytes + 68), Read32(bytes + 72), static_cast<std::int64_t>(supplies), static_cast<std::int64_t>(credits)};
+    } else if (bytes[92] == 16) {
+        const auto credits = Read64(bytes + 48);
+        if (credits > INT64_MAX || bytes[93]) return false;
+        for (std::size_t i = 60; i < 92; ++i) if (bytes[i]) return false;
+        value.snapshot.wipe = ArenaWipe{Read32(bytes + 56), static_cast<std::int64_t>(credits)};
+    } else {
+        for (std::size_t i = 48; i < 94; ++i) if (bytes[i]) return false;
+    }
+    if (!Valid(value)) return false;
+    out = value;
+    return true;
+}
+
+// An ordinary heartbeat cannot switch epochs. Only the explicit post-vote
+// transition takes Cleared to the next Preparing epoch in this same session.
+struct ReplayWindow {
+    std::uint32_t readinessSequence = 0;
+    bool hasSnapshot = false;
+    ArenaSnapshot lastSnapshot{};
+    bool HasFreshWipe(std::uint32_t at, std::uint32_t now, std::uint32_t timeout) const {
+        return Fresh(hasSnapshot, at, now, timeout) && lastSnapshot.phase == ArenaPhase::Aborted &&
+               lastSnapshot.playerDied && lastSnapshot.fallenSeats == 3 && lastSnapshot.wipe.has_value();
+    }
+    bool CanReturn(std::uint64_t epoch) const {
+        return epoch && hasSnapshot && lastSnapshot.epoch == epoch && lastSnapshot.phase == ArenaPhase::Cleared;
+    }
+    bool BeginContinuation(const Message& m) {
+        const auto& s = m.snapshot;
+        if (!hasSnapshot || lastSnapshot.phase != ArenaPhase::Cleared || !Valid(m) ||
+            s.phase != ArenaPhase::Preparing || lastSnapshot.epoch == UINT64_MAX ||
+            s.epoch != lastSnapshot.epoch + 1 || s.stage != lastSnapshot.stage) return false;
+        lastSnapshot = s;
+        return true;
+    }
+    bool Accept(const Message& m) {
+        if (!Valid(m)) return false;
+        const auto& s = m.snapshot;
+        if (s.phase == ArenaPhase::Ready) {
+            if (s.sequence <= readinessSequence) return false;
+            readinessSequence = s.sequence;
+            return true;
+        }
+        if (!hasSnapshot) {
+            // The older opt-in wave sends Active first. The full-stage startup
+            // requires Preparing at its own boundary; do not break legacy runs.
+            if (s.phase != ArenaPhase::Preparing && s.phase != ArenaPhase::Active) return false;
+        } else {
+            const auto& prev = lastSnapshot;
+            if (s.phase == ArenaPhase::Active || s.phase == ArenaPhase::Cleared) {
+                for (int seat = 0; seat < 2; ++seat)
+                    if (s.earnedHealHp[seat] < prev.earnedHealHp[seat] ||
+                        (prev.phase == ArenaPhase::Cleared && s.earnedHealHp[seat] != prev.earnedHealHp[seat]))
+                        return false;
+            }
+            if (prev.result && s.result != prev.result) return false;
+            if (prev.wipe && s.wipe != prev.wipe) return false;
+            if (prev.hud && s.phase == ArenaPhase::Active) {
+                if (!s.hud) return false;
+                for (std::size_t i = 0; i < 2; ++i) {
+                    const auto& before = prev.hud->seats[i];
+                    const auto& after = s.hud->seats[i];
+                    if (after.creditedKills < before.creditedKills || after.offense.damageDealt < before.offense.damageDealt ||
+                        after.offense.bestChain < before.offense.bestChain) return false;
+                }
+            }
+            if (s.epoch != prev.epoch || s.stage != prev.stage || s.sequence <= prev.sequence || s.target != prev.target ||
+                s.remaining > prev.remaining || (s.fallenSeats & prev.fallenSeats) != prev.fallenSeats) return false;
+            if (prev.phase == ArenaPhase::Preparing) {
+                if (s.phase != ArenaPhase::Preparing && s.phase != ArenaPhase::Active && s.phase != ArenaPhase::Aborted) return false;
+            } else if (prev.phase == ArenaPhase::Active) {
+                if (s.phase != ArenaPhase::Active && s.phase != ArenaPhase::Cleared && s.phase != ArenaPhase::Aborted) return false;
+            } else if (s.phase != prev.phase) {
+                return false;
+            }
+        }
+        lastSnapshot = s;
+        hasSnapshot = true;
+        return true;
+    }
+};
+}  // namespace arena_wire
+}  // namespace rmre5::netprobe

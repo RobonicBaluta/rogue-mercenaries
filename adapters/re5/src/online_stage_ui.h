@@ -1,0 +1,443 @@
+#pragma once
+
+// A single local player's online intermission model. The host/transport supplies
+// session-validated results and offers; this model never mutates the run, touches
+// another player's inventory, sends packets, pauses the world, or invokes callbacks
+// while the native match UI holds its lock. The coordinator polls PendingAction()
+// and is responsible for reliable delivery and for verifying each acknowledgement.
+//
+// Wire-up: keep the model alive until matchui::Close(), temporarily install it with
+// matchui::SetModel(), open MatchResults using Presentation::LiveWorld, and call
+// matchui::RequestRefresh() after coordinator-driven state changes. Suppress the
+// normal model's per-tick SetModel while it is active, restore it after close, and
+// prevent the normal run's idle-screen cleanup from closing this online screen.
+// Native matchui supplies keyboard, controller and mouse navigation and latches.
+#include <array>
+#include <cstdint>
+#include <limits>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "native_menu.h"
+#include "online_arena_codec.h"
+#include "intermission_item_icons.h"
+#include "intermission_screens.h"
+#include "online_intermission_codec.h"
+#include "online_shop_organizer.h"
+#include "online_reward_codec.h"
+
+namespace rmre5::online_stage_ui {
+
+enum class Phase { Hidden, Results, WaitingForResultsAck, Rewards, WaitingForChoiceAck, Done, Failed };
+enum class ActionKind { ResultsReady, ChooseReward, Leave };
+struct Action {
+    ActionKind kind = ActionKind::ResultsReady;
+    std::uint64_t epoch = 0;
+    std::uint64_t resultsId = 0;
+    std::uint64_t offerId = 0;
+    std::uint8_t ownerSlot = 0xFF;
+    std::uint8_t choice = 0xFF;
+};
+
+class Model final : public nativemenu::Model {
+public:
+    // Both devices receive the cleared arena's objective and retain their own
+    // chosen character. Resolve reward art against their matching local catalog.
+    void SetArenaContext(std::shared_ptr<const rm::Content> content, std::string owner, int arena, std::string objective) {
+        std::lock_guard lock(mutex_);
+        content_ = std::move(content);
+        owner_ = std::move(owner);
+        arena_ = arena;
+        objective_ = std::move(objective);
+    }
+    bool ShowClear(std::uint64_t epoch, const netprobe::ArenaClear& result) {
+        std::lock_guard lock(mutex_);
+        if (epoch_ != epoch || phase_ != Phase::Results || clear_) return false;
+        clear_ = result;
+        summary_ = intermission::ClearSummary(result.rating, result.seconds, result.kills, result.damage,
+                                               result.supplies, result.credits);
+        return true;
+    }
+    // The coordinator supplies host-authored, locally validated result text.
+    bool BeginResults(std::uint64_t epoch, std::uint8_t ownerSlot, std::uint64_t resultsId,
+                      const std::string& summary) {
+        if (!epoch || ownerSlot >= 16 || !resultsId || !online_reward::Text(summary, 128, true)) return false;
+        std::lock_guard lock(mutex_);
+        if (phase_ != Phase::Hidden) return false;
+        epoch_ = epoch; ownerSlot_ = ownerSlot; resultsId_ = resultsId;
+        summary_ = summary; phase_ = Phase::Results;
+        return true;
+    }
+    void Reset() {
+        std::lock_guard lock(mutex_);
+        phase_ = Phase::Hidden; epoch_ = resultsId_ = offerId_ = 0; ownerSlot_ = 0xFF;
+        offerCount_ = 0; rerollTokens_ = 0; offers_ = {}; pending_.reset(); resultsAcked_ = false; finishAllowed_ = false; summary_.clear(); error_.clear();
+        intermissionEnabled_ = false; intermissionView_.reset(); intermissionPending_.reset();
+        intermissionRequest_ = 0; intermissionRefused_ = false;
+        declinedPurchase_.reset();
+        displayedIntermissionRevision_ = 0;
+        content_.reset(); clear_.reset(); owner_.clear(); objective_.clear(); arena_ = 0;
+        organizer_ = {};
+    }
+    Phase CurrentPhase() const { std::lock_guard lock(mutex_); return phase_; }
+    bool AtSessionEnd() const {
+        std::lock_guard lock(mutex_);
+        return phase_ == Phase::Failed || (phase_ == Phase::Done &&
+            (intermissionEnabled_ ? intermissionView_ && online_intermission::EndsSession(intermissionView_->phase) : finishAllowed_));
+    }
+    std::optional<Action> PendingAction() const { std::lock_guard lock(mutex_); return pending_; }
+
+    // Enable before the reward completes, so the old one-stage exit never
+    // appears while the host is preparing the first continuation view.
+    bool EnableIntermission(std::uint64_t epoch, std::uint8_t ownerSlot) {
+        std::lock_guard lock(mutex_);
+        if (phase_ == Phase::Hidden || phase_ == Phase::Failed || epoch != epoch_ || ownerSlot != ownerSlot_)
+            return false;
+        intermissionEnabled_ = true;
+        return true;
+    }
+    std::optional<online_intermission::Action> PendingIntermissionAction() const {
+        std::lock_guard lock(mutex_);
+        return intermissionPending_;
+    }
+    bool DeclineUnsentPurchase(std::uint32_t request, bool doesNotFit = false) {
+        std::lock_guard lock(mutex_);
+        if (!intermissionPending_ || intermissionPending_->kind != online_intermission::Kind::Purchase ||
+            intermissionPending_->request != request) return false;
+        declinedPurchase_ = {intermissionPending_->choice, doesNotFit
+            ? "The bundle does not fit in your inventory. You kept your supplies."
+            : "Your inventory could not be read. Try again or choose another action. You kept your supplies."};
+        intermissionPending_.reset();
+        return true;
+    }
+    bool ReadOrganizerRequest(std::optional<GridMove>& move) const {
+        std::lock_guard lock(mutex_);
+        if (!organizer_.open || phase_ != Phase::Done) return false;
+        move = organizer_.move;
+        return true;
+    }
+    void CancelOrganizerMove() {
+        std::lock_guard lock(mutex_);
+        if (!organizer_.open) return;
+        organizer_ = {};
+        organizer_.open = true;
+    }
+    bool UpdateOrganizer(const online_inventory::Inventory& grid, std::array<std::string, online_inventory::kCells> labels,
+                         bool resolved, bool changed, std::array<std::string, online_inventory::kCells> icons = {}) {
+        std::lock_guard lock(mutex_);
+        return organizer_.Update(grid, std::move(labels), resolved, changed, std::move(icons));
+    }
+    bool ShowIntermission(std::uint64_t epoch, std::uint8_t ownerSlot, const online_intermission::View& view) {
+        using namespace online_intermission;
+        if (view.epoch != epoch || !online_intermission::wire::ValidView(view)) return false;
+        std::lock_guard lock(mutex_);
+        if (!intermissionEnabled_ || epoch != epoch_ || ownerSlot != ownerSlot_) return false;
+        if (view.phase == online_intermission::Phase::Finished && phase_ == Phase::WaitingForResultsAck &&
+            resultsAcked_ && !offerId_ && !pending_ && view.count == 0) phase_ = Phase::Done;
+        if (phase_ != Phase::Done) return false;
+        if (intermissionView_) {
+            if (view.revision < intermissionView_->revision) return false;
+            if (view.revision == intermissionView_->revision) return view == *intermissionView_;
+        }
+        intermissionView_ = view;
+        if (view.phase != online_intermission::Phase::Shop) organizer_ = {};
+        if (intermissionPending_ && view.acknowledged == intermissionPending_->request && view.receipt != Receipt::None) {
+            intermissionRefused_ = view.receipt == Receipt::Refused;
+            intermissionPending_.reset();
+        }
+        return true;
+    }
+
+    // An offer can arrive before the results ACK. It is retained but cannot be
+    // selected until that ACK arrives. Exact duplicate retransmissions are fine.
+    bool SetOffers(std::uint64_t epoch, std::uint8_t ownerSlot, std::uint64_t offerId,
+                   const std::array<online_reward::Offer, online_reward::kMaxChoices>& offers, std::uint8_t count,
+                   std::uint32_t tokens = 0) {
+        if (!offerId || count == 0 || count > online_reward::kMaxChoices) return false;
+        for (std::size_t i = 0; i < offers.size(); ++i) {
+            const auto& o = offers[i];
+            if (i >= count) { if (!online_reward::Empty(o)) return false; continue; }
+            if (!online_reward::Text(o.kind, 16, true) || !online_reward::Text(o.id, 32, true) ||
+                !online_reward::Text(o.title, 64, true) || !online_reward::Text(o.detail, 128, false) ||
+                !online_reward::Text(o.rarity, 16, false)) return false;
+        }
+        std::lock_guard lock(mutex_);
+        if (epoch != epoch_ || ownerSlot != ownerSlot_ || (phase_ != Phase::WaitingForResultsAck &&
+            phase_ != Phase::Rewards && phase_ != Phase::WaitingForChoiceAck)) return false;
+        if (offerId_ == offerId && offerCount_ == count && offers_ == offers && tokens == rerollTokens_) return true;
+        if (offerId_) {
+            if (phase_ != Phase::WaitingForChoiceAck || !pending_ || pending_->choice != online_reward::kReroll ||
+                offerId != online_reward::NextOffer(offerId_) || !rerollTokens_ || tokens != rerollTokens_ - 1) return false;
+            pending_.reset();
+        } else if (phase_ != Phase::WaitingForResultsAck && phase_ != Phase::Rewards) return false;
+        rerollTokens_ = tokens;
+        offerId_ = offerId; offers_ = offers; offerCount_ = count;
+        if (resultsAcked_) phase_ = Phase::Rewards;
+        return true;
+    }
+    bool ConfirmResultsReady(std::uint64_t epoch, std::uint8_t ownerSlot, std::uint64_t resultsId) {
+        std::lock_guard lock(mutex_);
+        if (epoch != epoch_ || ownerSlot != ownerSlot_ || resultsId != resultsId_ ||
+            phase_ != Phase::WaitingForResultsAck || !pending_ || pending_->kind != ActionKind::ResultsReady) return false;
+        pending_.reset(); resultsAcked_ = true;
+        if (offerId_) phase_ = Phase::Rewards;
+        return true;
+    }
+    bool ResolveReward(std::uint64_t epoch, std::uint8_t ownerSlot, std::uint64_t offerId,
+                       std::uint8_t choice, bool accepted) {
+        std::lock_guard lock(mutex_);
+        if (epoch != epoch_ || ownerSlot != ownerSlot_ || offerId != offerId_ ||
+            phase_ != Phase::WaitingForChoiceAck || !pending_ || pending_->kind != ActionKind::ChooseReward ||
+            choice == online_reward::kReroll ||
+            pending_->choice != choice) return false;
+        pending_.reset();
+        phase_ = accepted ? Phase::Done : Phase::Failed;
+        if (!accepted) error_ = "THE REWARD COULD NOT BE APPLIED";
+        return true;
+    }
+    // The coordinator may open the exit only after the host confirms that both
+    // players have finished the one-stage test.
+    bool AllowFinish(std::uint64_t epoch, std::uint8_t ownerSlot) {
+        std::lock_guard lock(mutex_);
+        if (phase_ != Phase::Done || epoch != epoch_ || ownerSlot != ownerSlot_) return false;
+        finishAllowed_ = true;
+        return true;
+    }
+    void ConnectionLost() {
+        Failure("CONNECTION LOST");
+    }
+    void Failure(const std::string& reason) {
+        std::lock_guard lock(mutex_);
+        if (phase_ == Phase::Hidden) return;
+        pending_.reset(); intermissionPending_.reset(); phase_ = Phase::Failed; error_ = reason;
+    }
+
+    nativemenu::Screen Build(nativemenu::ScreenId) override {
+        std::lock_guard lock(mutex_);
+        displayedIntermissionRevision_ = intermissionView_ ? intermissionView_->revision : 0;
+        using nativemenu::Item;
+        using nativemenu::Panel;
+        nativemenu::Screen screen;
+        screen.owner = owner_;
+        switch (phase_) {
+            case Phase::Results:
+                screen = intermission::ArenaResults(arena_, objective_.empty() ? summary_ : objective_ + "\n" + summary_, owner_);
+                break;
+            case Phase::WaitingForResultsAck:
+                screen.panel = Panel::Waiting;
+                screen.header = "ARENA CLEARED";
+                screen.empty_help = "Preparing your reward choices.";
+                break;
+            case Phase::Rewards:
+                screen.panel = Panel::Reward;
+                screen.header = "CHOOSE A REWARD";
+                for (std::size_t i = 0; i < offerCount_; ++i) {
+                    const auto& offer = offers_[i];
+                    screen.items.push_back(intermission::Reward(content_.get(), offer.kind, offer.id, offer.title,
+                                                               offer.detail, offer.rarity, i));
+                }
+                if (rerollTokens_) screen.items.push_back(intermission::RewardReroll(rerollTokens_));
+                break;
+            case Phase::WaitingForChoiceAck:
+                screen.panel = Panel::Waiting;
+                screen.header = "CONFIRMING REWARD";
+                screen.empty_help = "Your shop opens when your reward is delivered.";
+                if (pending_ && pending_->choice == online_reward::kReroll) {
+                    screen.header = "REROLLING REWARDS";
+                    screen.empty_help = "Drawing your new reward choices.";
+                }
+                break;
+            case Phase::Done:
+                if (intermissionEnabled_) {
+                    BuildIntermission(screen);
+                    break;
+                }
+                screen.panel = Panel::Results;
+                screen.header = "ARENA COMPLETE";
+                screen.items.push_back(finishAllowed_ ? Item{"RETURN TO ONLINE CO-OP", "Both players return to Rogue Mercenaries.", false}
+                                                     : Item{"WAITING FOR OTHER PLAYER", "Waiting for both players to finish.", true});
+                break;
+            case Phase::Failed:
+                screen.panel = Panel::Results;
+                screen.header = "ONLINE SESSION";
+                screen.items.push_back(Item{"RETURN TO ONLINE CO-OP", error_, false});
+                break;
+            default:
+                screen.panel = Panel::Waiting;
+                screen.header = "ONLINE SESSION";
+                screen.empty_help = "Waiting for the arena result.";
+                break;
+        }
+        return screen;
+    }
+    nativemenu::Decision Decide(nativemenu::ScreenId, int index) override {
+        std::lock_guard lock(mutex_);
+        using nativemenu::Outcome;
+        if (phase_ == Phase::Done && organizer_.open) return organizer_.Decide(index);
+        if (index < 0) return {Outcome::Stay};  // no unconfirmed reward cancellation
+        if (phase_ == Phase::Results && index == 0) {
+            pending_ = Action{ActionKind::ResultsReady, epoch_, resultsId_, 0, ownerSlot_, 0xFF};
+            phase_ = Phase::WaitingForResultsAck;
+            return {Outcome::Refresh};
+        }
+        if (phase_ == Phase::Rewards && (index < offerCount_ || (index == offerCount_ && rerollTokens_))) {
+            const auto choice = index == offerCount_ ? online_reward::kReroll : static_cast<std::uint8_t>(index);
+            pending_ = Action{ActionKind::ChooseReward, epoch_, resultsId_, offerId_, ownerSlot_, choice};
+            phase_ = Phase::WaitingForChoiceAck;
+            return {Outcome::Refresh};
+        }
+        if (phase_ == Phase::Done && intermissionEnabled_) {
+            if (!intermissionView_ || intermissionPending_) return {Outcome::Denied};
+            const auto& view = *intermissionView_;
+            // A network update can land between drawing the menu and confirming a row.
+            if (view.revision != displayedIntermissionRevision_) return {Outcome::Refresh};
+            if (view.phase == online_intermission::Phase::Shop) {
+                const int organize = OrganizeIndex(view);
+                if (index == organize) {
+                    organizer_.open = true;
+                    return {Outcome::Refresh};
+                }
+                if (index > organize) --index;
+            }
+            if (online_intermission::EndsSession(view.phase)) {
+                if (index == 0 && !pending_) {
+                    pending_ = Action{ActionKind::Leave, epoch_, resultsId_, offerId_, ownerSlot_, 0xFF};
+                    return {Outcome::Refresh};
+                }
+                return {Outcome::Denied};
+            }
+            if (view.phase == online_intermission::Phase::Waiting || view.phase == online_intermission::Phase::Chosen) return {Outcome::Denied};
+            if (index >= view.count || !view.rows[index].enabled ||
+                intermissionRequest_ == std::numeric_limits<std::uint32_t>::max()) return {Outcome::Denied};
+            const auto& row = view.rows[index];
+            intermissionPending_ = online_intermission::Action{epoch_, view.revision, ++intermissionRequest_, row.kind, row.choice, 0};
+            intermissionRefused_ = false;
+            declinedPurchase_.reset();
+            return {Outcome::Refresh};
+        }
+        if ((phase_ == Phase::Failed || (phase_ == Phase::Done && finishAllowed_)) && index == 0 && !pending_) {
+            pending_ = Action{ActionKind::Leave, epoch_, resultsId_, offerId_, ownerSlot_, 0xFF};
+            return {Outcome::Refresh};
+        }
+        return {Outcome::Denied};
+    }
+private:
+    static int OrganizeIndex(const online_intermission::View& view) {
+        for (int i = 0; i < view.count; ++i)
+            if (view.rows[i].kind == online_intermission::Kind::LeaveShop) return i;
+        return view.count;
+    }
+
+    void BuildShop(nativemenu::Screen& screen, const online_intermission::View& view) const {
+        using online_intermission::Kind;
+        screen.panel = nativemenu::Panel::Shop;
+        screen.owner = view.owner;
+        screen.header = "SHOP   " + std::to_string(view.supplies) + " SHARED SUPPLIES";
+        const int organize = OrganizeIndex(view);
+        for (int i = 0; i <= view.count; ++i) {
+            if (i == organize) {
+                nativemenu::Item item{"ORGANIZE INVENTORY", "View and rearrange your nine inventory slots.", intermissionPending_.has_value()};
+                item.key = "shop:organize";
+                screen.items.push_back(std::move(item));
+            }
+            if (i == view.count) break;
+            const auto& row = view.rows[i];
+            nativemenu::Item item{row.title, row.detail, !row.enabled || intermissionPending_.has_value()};
+            if (row.kind == Kind::Purchase || row.kind == Kind::BuyRewardToken || row.kind == Kind::BuyHeal) {
+                if (row.kind != Kind::Purchase) {
+                    item.key = row.kind == Kind::BuyHeal ? "offer/heal/heal" : "offer/reroll/reroll";
+                    item.icon = row.kind == Kind::BuyHeal ? "heal" : "badge";
+                } else {
+                    item.key = "offer/item/" + (row.catalogId.empty() ? std::to_string(row.gameItem) + "/" +
+                        std::to_string(row.choice) : row.catalogId);
+                    item.icon = EquipmentIcon(row.gameItem);
+                    if (row.quantity > 1) item.label += " x" + std::to_string(row.quantity);
+                }
+                item.detail = row.purchased ? "BOUGHT" : std::to_string(row.price);
+                if (!row.purchased && row.price > view.supplies)
+                    item.help += "\nShort by " + std::to_string(row.price - view.supplies) + " supplies.";
+            } else if (row.kind == Kind::Reroll) {
+                item.key = "shop:restock";
+                item.icon = "supplies";
+                item.detail = row.price ? std::to_string(row.price) : "FREE";
+            } else if (row.kind == Kind::LeaveShop) {
+                item.key = "shop:leave";
+            }
+            if (intermissionPending_ && intermissionPending_->kind == row.kind && intermissionPending_->choice == row.choice) {
+                item.detail = "CONFIRMING";
+                item.help = "Waiting for the host to confirm your choice.";
+            } else if (row.kind == Kind::Purchase && declinedPurchase_ && declinedPurchase_->first == row.choice) {
+                item.help = declinedPurchase_->second;
+            } else if (intermissionRefused_ && !view.status.empty()) item.help = view.status;
+            screen.items.push_back(std::move(item));
+        }
+        screen.empty_help = view.status;
+    }
+
+    void BuildIntermission(nativemenu::Screen& screen) {
+        using nativemenu::Item;
+        if (!intermissionView_) {
+            screen.panel = nativemenu::Panel::Waiting;
+            screen.header = "OPENING SHOP";
+            screen.empty_help = "Getting your stock and balance.";
+            return;
+        }
+        const auto& view = *intermissionView_;
+        if (!view.owner.empty()) screen.owner = view.owner;
+        if (organizer_.open) {
+            screen = organizer_.Build(view.owner);
+            return;
+        }
+        switch (view.phase) {
+            case online_intermission::Phase::Shop: BuildShop(screen, view); return;
+            case online_intermission::Phase::Route: screen = intermission::ArenaVote(true, screen.owner); break;
+            case online_intermission::Phase::Waiting: screen.panel = nativemenu::Panel::Waiting; screen.header = "WAITING FOR PARTNER"; break;
+            case online_intermission::Phase::Chosen: screen.panel = nativemenu::Panel::Waiting; screen.header = "NEXT ARENA SELECTED"; break;
+            case online_intermission::Phase::Finished: screen.panel = nativemenu::Panel::Results; screen.header = "RUN COMPLETE"; break;
+            case online_intermission::Phase::BossLimit: screen.panel = nativemenu::Panel::Results; screen.header = "ONLINE TEST COMPLETE"; break;
+            case online_intermission::Phase::Unavailable: screen.panel = nativemenu::Panel::Results; screen.header = "ARENA UNAVAILABLE"; break;
+        }
+        if (view.phase == online_intermission::Phase::Chosen) {
+            screen.items.push_back(Item{"STARTING NEXT ARENA", view.status, true});
+        } else if (online_intermission::EndsSession(view.phase)) {
+            screen.items.push_back(Item{"RETURN TO ONLINE CO-OP", view.status, false});
+        } else {
+            for (std::size_t i = 0; i < view.count; ++i) {
+                const auto& offer = view.rows[i];
+                auto row = intermission::ArenaOption(offer.title, offer.detail, offer.choice);
+                row.locked = intermissionPending_.has_value() || !offer.enabled;
+                if (intermissionPending_ && intermissionPending_->choice == offer.choice) row.detail = "VOTE SENT";
+                if (intermissionRefused_ && !view.status.empty()) row.help = view.status;
+                screen.items.push_back(std::move(row));
+            }
+            if (screen.items.empty())
+                screen.items.push_back(Item{"WAITING", intermissionRefused_ ? "The host could not accept that choice." : view.status, true});
+        }
+        if (intermissionRefused_) screen.empty_help = "The host could not accept that choice. Please try again.";
+        else if (!view.status.empty()) screen.empty_help = view.status;
+    }
+    mutable std::mutex mutex_;
+    std::shared_ptr<const rm::Content> content_;
+    std::string owner_, objective_;
+    std::optional<netprobe::ArenaClear> clear_;
+    int arena_ = 0;
+    Phase phase_ = Phase::Hidden;
+    std::uint64_t epoch_ = 0, resultsId_ = 0, offerId_ = 0;
+    std::uint8_t ownerSlot_ = 0xFF, offerCount_ = 0;
+    std::uint32_t rerollTokens_ = 0;
+    std::string summary_, error_;
+    std::array<online_reward::Offer, online_reward::kMaxChoices> offers_{};
+    std::optional<Action> pending_;
+    bool resultsAcked_ = false;
+    bool finishAllowed_ = false;
+    bool intermissionEnabled_ = false, intermissionRefused_ = false;
+    std::uint32_t intermissionRequest_ = 0;
+    std::optional<std::pair<std::uint8_t, std::string>> declinedPurchase_;
+    std::uint32_t displayedIntermissionRevision_ = 0;
+    std::optional<online_intermission::View> intermissionView_;
+    std::optional<online_intermission::Action> intermissionPending_;
+    ShopOrganizer organizer_;
+};
+}  // namespace rmre5::online_stage_ui

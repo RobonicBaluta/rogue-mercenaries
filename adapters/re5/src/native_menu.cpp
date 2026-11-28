@@ -3,13 +3,10 @@
 //
 // Vanilla Play menu: the item count is raised by one (8 to 9; 7 to 8 for a player without the
 // Extra Content DLC, whose menu has no eighth row), so the game draws, highlights and navigates one
-// more row itself. Choosing it opens the mod menu
-// *inside the same screen object*: from then on this module does the screen's
-// per-frame work (input through the game's own menu helpers, then the game's
-// own row/help draw), so the list shows the mod's screens with the game's
-// font, highlight bar, sounds, planet node and help line. START RUN hands the
-// frame back to the game as a decide on its "Los Mercenarios" row; Esc on the
-// mod's main screen returns to the vanilla list.
+// more row itself. Choosing it opens the Rogue menu inside the same screen object. This module
+// reads the game's input, plays its menu sounds and publishes the focused screen to the same
+// renderer used during a run. START RUN hands the frame back to the game's Mercenaries row.
+// Back on the Rogue main screen returns to the vanilla list.
 //
 // Text: every row, the help line and the header are borrowed mes_system
 // messages (PS3/Xbox-only texts a PC build never shows). Their pointers are
@@ -36,9 +33,11 @@
 
 #include "autopilot.h"
 #include "engine.h"
+#include "intermission_view.h"
 #include "log.h"
 #include "memory.h"
 #include "menu_mouse.h"
+#include "overlay.h"
 #include "re5_layout.h"
 
 namespace rmre5::nativemenu {
@@ -95,6 +94,7 @@ std::atomic<DWORD> g_lastMenuFrame{0};
 std::atomic<bool> g_atInput{false};  // menu state was "input" after the last move()
 std::atomic<Model*> g_model{nullptr};
 std::atomic<bool> g_modMenu{false};      // the mod's screens are showing
+std::atomic<int> g_visibleScreen{static_cast<int>(ScreenId::Main)};
 std::atomic<bool> g_resetRequested{false};
 std::atomic<int> g_openOnMenu{-1};       // screen to open by itself at the next Play menu (-1 = none)
 std::atomic<bool> g_devDecideMercenaries{false};  // DecideMercenariesOnPlayMenu
@@ -108,7 +108,6 @@ thread_local std::uint32_t t_rowColors[8] = {};  // rarity colour per visible ro
 struct RowDraw {
     std::string icon;
     int x = 0, y = 0;
-    float scale = 1.0f;
     int textWidth = 0;  // the label's glyph widths, unscaled
     int glyphs = 0;
     std::uint32_t argb = 0;
@@ -384,8 +383,15 @@ void MoveWithMercenariesOpen(std::uintptr_t self) {
         SafeStore<std::uint32_t>(address, mask | row);
         RM_LOGI("native menu: this save has not opened The Mercenaries; a run does not need it");
     }
-    g_origMove(self);
-    if (closed) SafeStore<std::uint32_t>(address, mask);
+    // A click or an asynchronous Rogue selection reaches this call after the stock
+    // mouse input has been consumed. Give RE5 one native decide on the selected row.
+    const unsigned previousBits = autopilot::InjectMenuBits(autopilot::DecideBits());
+    __try {
+        g_origMove(self);
+    } __finally {
+        autopilot::InjectMenuBits(previousBits);
+        if (closed) SafeStore<std::uint32_t>(address, mask);
+    }
 }
 
 // ---- mod menu ------------------------------------------------------------------------
@@ -394,6 +400,7 @@ struct Level {
     ScreenId id = ScreenId::Main;
     int cursor = 0;
     int offset = 0;  // first visible item
+    std::string selectedKey;
 };
 
 // Touched only from the Play menu's move() (one call per frame).
@@ -401,6 +408,11 @@ std::mutex g_menuMutex;
 std::vector<Level> g_stack;
 Screen g_screen;
 bool g_dirty = false;
+std::mutex g_titleViewMutex;
+matchui::View g_titleView;
+std::atomic<bool> g_titleViewReady{false};
+std::atomic<bool> g_refreshRequested{false};
+std::atomic<bool> g_startNativeRequested{false};
 bool g_buttonLatch = false;  // decide/cancel acted on; wait for a release
 // The mod menu was just left by a press (back, a BACK or CLOSE row): the Play menu is drawn but
 // not moved until that press is over, so the game does not take it as its own (a second back,
@@ -410,13 +422,14 @@ bool g_holdVanilla = false;
 void Rebuild() {
     Model* model = g_model.load();
     g_screen = model ? model->Build(g_stack.back().id) : Screen{};
+    g_visibleScreen.store(static_cast<int>(g_stack.back().id));
     Level& level = g_stack.back();
-    const int n = static_cast<int>(g_screen.items.size());
-    level.cursor = std::clamp(level.cursor, 0, std::max(n - 1, 0));
+    level.cursor = intermissionnav::RestoreCursor(g_screen, level.cursor, level.selectedKey);
     g_dirty = true;
 }
 
 void EnterModMenu(std::uintptr_t self, bool sound = true) {
+    g_startNativeRequested = false;
     g_stack.assign(1, Level{});
     Rebuild();
     g_modMenu = true;
@@ -428,7 +441,10 @@ void EnterModMenu(std::uintptr_t self, bool sound = true) {
 
 void LeaveModMenu(std::uintptr_t self, int cursor) {
     g_stack.clear();
+    g_titleViewReady = false;
     g_modMenu = false;
+    g_refreshRequested = false;
+    g_startNativeRequested = false;
     SafeStore<std::int32_t>(self + re5::off::kMenuItemCount, GameRows(self) + 1);
     SafeStore<std::int32_t>(self + re5::off::kMenuCursor, cursor);
     SafeStore<std::uint8_t>(self + re5::off::kMenuBlink, 0);
@@ -522,6 +538,7 @@ int ModRowUnderPointer(const menumouse::Input& mouse, int visible) {
 void MoveCursor(std::uintptr_t self, Level& level, int index) {
     if (index == level.cursor) return;
     level.cursor = index;
+    level.selectedKey = g_screen.items[index].key;
     g_dirty = true;
     SetBallIndex(self, std::min(index, kMaxRows - 1));
     PlayMoveSound(self);
@@ -553,23 +570,43 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         LeaveModMenu(self, RogueItem(self));
         return false;
     }
+    if (g_startNativeRequested.exchange(false)) {
+        LeaveModMenu(self, kMercenariesItem);
+        RM_LOGI("native menu: asynchronous online flow handoff requested");
+        MoveWithMercenariesOpen(self);
+        return true;
+    }
+    if (g_refreshRequested.exchange(false) && !g_stack.empty()) Rebuild();
     Level* level = &g_stack.back();
     const int n = static_cast<int>(g_screen.items.size());
+    const bool showPanel = g_model.load() && overlay::MenuRendererReady();
+    if (showPanel && !overlay::MenuSurfaceReady()) {
+        readInput = false;
+        g_buttonLatch = true;
+    }
     if (readInput) {
         // The mouse: the row under a moving pointer takes the cursor, the wheel steps through the
         // list, a click on a row chooses it and the right button goes back.
         const menumouse::Input mouse = menumouse::Take(menumouse::Host::PlayMenu, true);
-        const int over = ModRowUnderPointer(mouse, std::min(n, kMaxRows));
-        if (mouse.moved && over >= 0) MoveCursor(self, *level, level->offset + over);
+        int over = -1;
+        if (showPanel) {
+            std::lock_guard lock(g_titleViewMutex);
+            if (g_titleViewReady && mouse.valid) over = matchui::MenuHit(g_titleView, g_screen, mouse.x, mouse.y);
+        } else {
+            const int row = ModRowUnderPointer(mouse, std::min(n, kMaxRows));
+            if (row >= 0) over = level->offset + row;
+        }
+        if (mouse.moved && over >= 0) MoveCursor(self, *level, over);
         if (mouse.wheelSteps != 0 && n > 0) MoveCursor(self, *level, std::clamp(level->cursor - mouse.wheelSteps, 0, n - 1));
         const bool click = mouse.leftPresses > 0 && over >= 0;
         if (click) {
-            MoveCursor(self, *level, level->offset + over);
+            MoveCursor(self, *level, over);
             LogClick("click", level->cursor);
         }
         const std::uint32_t input = MenuInputBits();
         const bool keyDecide = (input & PadMask(re5::off::kPadDecideMask)) != 0;
         const bool keyCancel = (input & PadMask(re5::off::kPadCancelMask)) != 0;
+        matchui::ObserveMenuInput(-2, true, click || mouse.rightPresses || (mouse.moved && over >= 0), keyDecide, keyCancel);
         const bool decide = keyDecide || click;
         const bool cancel = keyCancel || mouse.rightPresses > 0;
         // One action per press, whichever device: the latch opens once nothing is held.
@@ -602,11 +639,16 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                     }
                     break;
                 case Outcome::StartRun:
-                    // The game's own decide on "Los Mercenarios" (this frame's
-                    // decide press is still visible to the original move).
+                    // Drive the same Mercenaries decide for pad, keyboard and mouse.
                     LeaveModMenu(self, kMercenariesItem);
                     g_chosen = true;
                     RM_LOGI("native menu: START RUN chosen");
+                    MoveWithMercenariesOpen(self);
+                    return true;
+                case Outcome::StartNativeMercenaries:
+                    // Enter the game's flow without telling the adapter that a Rogue run started.
+                    LeaveModMenu(self, kMercenariesItem);
+                    RM_LOGI("native menu: native Mercenaries flow chosen");
                     MoveWithMercenariesOpen(self);
                     return true;
                 case Outcome::Denied: PlaySound(re5::addr::kFnMenuSoundDeny, self); break;
@@ -635,7 +677,16 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             }
         }
     }
-    SyncRows(self);
+    if (showPanel) {
+        auto view = matchui::MenuView(g_screen, level->cursor, level->offset, false, matchui::MenuTextSize());
+        view.backAction = "Back";
+        std::lock_guard lock(g_titleViewMutex);
+        g_titleView = std::move(view);
+        g_titleViewReady = true;
+    } else {
+        g_titleViewReady = false;
+        SyncRows(self);
+    }
     PlayMenuDrawDetour(self, nullptr);
     return true;
 }
@@ -714,9 +765,7 @@ void __fastcall PlayMenuMoveDetour(std::uintptr_t self, void*) {
         SafeStore<std::int32_t>(self + re5::off::kMenuCursor, kMercenariesItem);
         SetBallIndex(self, kMercenariesItem);
         RM_LOGW("native menu: dev: the game's decide on The Mercenaries (no run)");
-        autopilot::InjectMenuBits(autopilot::DecideBits());
         MoveWithMercenariesOpen(self);
-        autopilot::InjectMenuBits(0);
         return;
     }
     // The game's own menu mouse has areas for its rows only. The Windows cursor (the one the game's
@@ -730,6 +779,7 @@ void __fastcall PlayMenuMoveDetour(std::uintptr_t self, void*) {
             PlayMoveSound(self);
         }
         if (over && mouse.leftPresses > 0) {
+            matchui::ObserveMenuInput(-2, true, true, false, false);
             LogClick("click", RogueItem(self));
             EnterModMenu(self);
             g_buttonLatch = true;  // this click opened the menu
@@ -743,6 +793,7 @@ void __fastcall PlayMenuMoveDetour(std::uintptr_t self, void*) {
     if (state == kStateInput && (MenuInputBits() & PadMask(re5::off::kPadDecideMask)) != 0) {
         RM_LOGI("native menu: decide on row %d of %d", cursor, ReadOr<std::int32_t>(self + re5::off::kMenuItemCount, 0));
         if (cursor == RogueItem(self) && Extended(self)) {
+            matchui::ObserveMenuInput(-2, true, false, true, false);
             EnterModMenu(self);
             g_buttonLatch = true;  // this press opened the menu
             ModMenuFrame(self, false);
@@ -807,6 +858,7 @@ void OurRowGlow(std::uintptr_t menu, bool selected) {
 
 void __fastcall PlayMenuDrawDetour(std::uintptr_t self, void*) {
     const bool mod = g_enabled.load() && g_modMenu.load();
+    if (mod && g_titleViewReady.load()) return;
     const bool extended = !mod && g_enabled.load() && Extended(self);
     if (extended) {
         // move() refreshes the enabled mask from game work every frame and
@@ -856,7 +908,6 @@ void RecordRowDraw(int row, int x, int y, float scale, std::uint32_t argb) {
     }
     d.x = x;
     d.y = y;
-    d.scale = scale;
     d.textWidth = width;
     d.glyphs = glyphs;
     d.argb = argb;
@@ -969,17 +1020,24 @@ float SlotHalfWidth(int slot, float scale) { return slot >= 0 && slot < kSlots ?
 
 std::vector<RowIcon> VisibleRowIcons() {
     std::vector<RowIcon> out;
-    if (!g_modMenu.load() || !MenuAtInput()) return out;
+    if (!g_modMenu.load() || g_titleViewReady.load() || !MenuAtInput()) return out;
     const DWORD now = GetTickCount();
     std::lock_guard lock(g_rowMutex);
     for (const RowDraw& d : g_rowDraws) {
         if (d.icon.empty() || now - d.drawnAt > 150) continue;
-        out.push_back({d.icon, d.x, d.y, d.scale, d.textWidth, d.glyphs, d.argb});
+        out.push_back({d.icon, d.x, d.y, d.textWidth, d.glyphs, d.argb});
     }
     return out;
 }
 
-int CursorPortrait() { return g_modMenu.load() && MenuAtInput() ? g_cursorPortrait.load() : -1; }
+int CursorPortrait() { return g_modMenu.load() && !g_titleViewReady.load() && MenuAtInput() ? g_cursorPortrait.load() : -1; }
+
+bool TitleView(matchui::View& view) {
+    if (!g_titleViewReady.load() || !g_modMenu.load() || !MenuAtInput()) return false;
+    std::lock_guard lock(g_titleViewMutex);
+    view = g_titleView;
+    return true;
+}
 
 bool SetItemBoxLabels(const std::string& first, const std::string& second) {
     std::lock_guard lock(g_textMutex);
@@ -1160,6 +1218,13 @@ void OnGameTick() {
 }
 
 bool MenuAtInput() { return g_atInput.load() && GetTickCount() - g_lastMenuFrame.load() < 500; }
+
+bool IsShowing(ScreenId id) {
+    return g_modMenu.load() && g_visibleScreen.load() == static_cast<int>(id);
+}
+
+void RequestRefresh() { g_refreshRequested.store(true); }
+void RequestStartNativeMercenaries() { g_startNativeRequested.store(true); }
 void OpenOnPlayMenu(ScreenId screen) { g_openOnMenu = static_cast<int>(screen); }
 void CancelOpenOnPlayMenu() { g_openOnMenu = -1; }
 void DecideMercenariesOnPlayMenu() { g_devDecideMercenaries = true; }

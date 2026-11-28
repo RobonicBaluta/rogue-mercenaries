@@ -1,0 +1,126 @@
+#pragma once
+
+#include "intermission_item_icons.h"
+#include "native_menu.h"
+#include "rm/content.h"
+#include "rm/run_state.h"
+
+namespace rmre5::intermission {
+
+struct CouchProgress {
+    bool read_results = false;
+    bool choose_element = false;
+    bool can_shop = false;
+    bool reward_chosen = false;
+    bool shop_done = false;
+    bool has_routes = false;
+    bool voted = false;
+    bool route_chosen = false;
+};
+
+inline nativemenu::ScreenId CouchScreen(nativemenu::ScreenId current, rm::Phase phase, const CouchProgress& seat) {
+    using nativemenu::ScreenId;
+    if (phase == rm::Phase::ArenaResults || (phase == rm::Phase::RewardSelection && !seat.read_results))
+        return ScreenId::MatchResults;
+    if (seat.choose_element) return ScreenId::MatchElement;
+    if (seat.can_shop) return ScreenId::MatchShop;
+    if (seat.shop_done && seat.has_routes && !seat.route_chosen)
+        return seat.voted ? ScreenId::MatchWait : ScreenId::MatchRoute;
+    if (phase == rm::Phase::RewardSelection && !seat.reward_chosen) return ScreenId::MatchRewards;
+    if (phase == rm::Phase::RewardSelection || phase == rm::Phase::Shop) return ScreenId::MatchWait;
+    if (phase == rm::Phase::RunComplete) return ScreenId::MatchRunOver;
+    return current;
+}
+
+inline std::uint32_t RarityColour(std::string_view rarity) {
+    if (rarity == "uncommon") return 0xFF7CDC7Cu;
+    if (rarity == "rare") return 0xFF5CA8FFu;
+    if (rarity == "epic") return 0xFFC884FFu;
+    if (rarity == "legendary") return 0xFFFFB040u;
+    if (rarity == "exotic") return 0xFF4CF0E6u;
+    return 0;
+}
+
+inline const char* WeaponIcon(rm::WeaponCategory c) {
+    switch (c) {
+        case rm::WeaponCategory::Shotgun: return "shotgun";
+        case rm::WeaponCategory::Smg:
+        case rm::WeaponCategory::MachineGun: return "smg";
+        case rm::WeaponCategory::Rifle: return "rifle";
+        case rm::WeaponCategory::Magnum: return "magnum";
+        case rm::WeaponCategory::Bow: return "bow";
+        case rm::WeaponCategory::Launcher: return "explosion";
+        case rm::WeaponCategory::Melee: return "shockwave";
+        case rm::WeaponCategory::Flamethrower: return "fire";
+        default: return "handgun";
+    }
+}
+
+inline const char* OfferIcon(const rm::Content* content, const std::string& kind, const std::string& id) {
+    if (kind == "item" && content) {
+        if (const auto* equipment = content->loadouts().FindEquipment(id); equipment && equipment->game_item >= 0)
+            return EquipmentIcon(static_cast<std::uint32_t>(equipment->game_item));
+    }
+    if (kind == "weapon" && content) {
+        if (const auto* weapon = content->FindWeapon(id)) return WeaponIcon(weapon->category);
+    }
+    if (kind == "supplies") return "supplies";
+    if (kind == "heal") return "heal";
+    if (kind == "perk") return "medal";
+    if (kind == "upgrade" || kind == "refine") return "star";
+    if (kind == "reroll") return "badge";
+    return "";
+}
+
+inline std::string ClearSummary(rm::Rating rating, std::uint32_t seconds, std::uint32_t kills,
+                                std::uint32_t damage, std::int64_t supplies, std::int64_t credits) {
+    return "Rating " + std::string(rm::RatingName(rating)) + ", " + std::to_string(seconds) +
+           (seconds == 1 ? " second, " : " seconds, ") + std::to_string(kills) + (kills == 1 ? " kill. " : " kills. ") +
+           (damage ? std::to_string(damage) + " damage taken." : "No damage taken.") +
+           "\nSupplies +" + std::to_string(supplies) + ", credits +" + std::to_string(credits) + ".";
+}
+
+inline nativemenu::Screen ArenaResults(int arena, std::string summary, const std::string& owner) {
+    nativemenu::Screen screen;
+    screen.panel = nativemenu::Panel::Results;
+    screen.header = arena > 0 ? "ARENA " + std::to_string(arena) + " CLEARED" : "ARENA CLEARED";
+    screen.owner = owner;
+    nativemenu::Item next{"CONTINUE", std::move(summary), false, 0, "flag"};
+    next.key = "results/continue";
+    screen.items.push_back(std::move(next));
+    return screen;
+}
+
+inline nativemenu::Item Reward(const rm::Content* content, const std::string& kind, const std::string& id,
+                               const std::string& title, const std::string& detail, const std::string& rarity,
+                               std::size_t choice) {
+    nativemenu::Item row{title, detail, false, RarityColour(rarity), OfferIcon(content, kind, id)};
+    row.key = "reward/" + kind + "/" + id + "/" + std::to_string(choice);
+    if (kind == "perk" || kind == "weapon" || kind == "refine") row.detail = rarity;
+    if (row.help.empty() && kind == "supplies") row.help = "Add supplies to the run's shop balance.";
+    if (row.help.empty() && kind == "weapon") row.help = "Add this weapon to your run.";
+    return row;
+}
+
+inline nativemenu::Item RewardReroll(std::uint32_t tokens) {
+    nativemenu::Item row{"REROLL", "Draw new reward choices. " + std::to_string(tokens) +
+        (tokens == 1 ? " token left." : " tokens left."), false, 0, "badge"};
+    row.key = "reward/reroll";
+    return row;
+}
+
+inline nativemenu::Screen ArenaVote(bool voting, const std::string& owner) {
+    nativemenu::Screen screen;
+    screen.panel = nativemenu::Panel::Route;
+    screen.header = voting ? "VOTE FOR THE NEXT ARENA" : "CHOOSE THE NEXT ARENA";
+    screen.owner = owner;
+    return screen;
+}
+
+inline nativemenu::Item ArenaOption(const std::string& name, const std::string& description, int choice) {
+    nativemenu::Item row{name, description, false, 0, "flag"};
+    row.key = "arena/" + std::to_string(choice);
+    return row;
+}
+
+}  // namespace rmre5::intermission

@@ -60,6 +60,7 @@ add_library(rm_core STATIC
     core/encounters/rosters.cpp
     core/rewards/rewards.cpp
     core/runs/run_controller.cpp
+    core/runs/online_progress.cpp
     core/runs/run_resume.cpp
     core/director/director.cpp
     core/director/map_edits.cpp
@@ -104,6 +105,7 @@ if(RM_BUILD_TESTS)
         tests/test_director.cpp
         tests/test_map_edits.cpp
         tests/test_inventory_plan.cpp
+        tests/test_intermission_storage.cpp
         tests/test_gun_levels.cpp
         tests/test_unlock_all.cpp
         tests/test_held_weapons.cpp
@@ -121,8 +123,36 @@ if(RM_BUILD_TESTS)
         tests/test_coop.cpp
         tests/test_dxt.cpp
         tests/test_charms.cpp
+        tests/test_online_handshake_codec.cpp
+        tests/test_online_arena_codec.cpp
+        tests/test_online_chest_wire.cpp
+        tests/test_online_wave.cpp
+        tests/test_online_arena_tracker.cpp
+        tests/test_online_combat_authority.cpp
+        tests/test_online_inventory_codec.cpp
+        tests/test_inventory_phase.cpp
+        tests/test_online_selection_codec.cpp
+        tests/test_online_seat_context.cpp
+        tests/test_online_inventory_plan.cpp
+        tests/test_online_inventory_journal.cpp
+        tests/test_online_reward_codec.cpp
+        tests/test_online_stage_ui.cpp
+        tests/test_online_stage_ui_host.cpp
+        tests/test_host_early_gate.cpp
+        tests/test_online_lobby_input.cpp
+        tests/test_intermission_navigation.cpp
+        tests/test_screen_coordinates.cpp
+        tests/test_online_run_session.cpp
+        tests/test_online_starting_layout.cpp
+        tests/test_online_stage_coordinator.cpp
+        tests/test_online_stage_startup.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
+    if(WIN32)
+        target_sources(rm_tests PRIVATE adapters/re5/src/online_identity.cpp tests/test_online_catalog_hash.cpp)
+        target_link_libraries(rm_tests PRIVATE bcrypt)
+        target_compile_definitions(rm_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    endif()
     target_compile_definitions(rm_tests PRIVATE RM_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     rm_project_warnings(rm_tests)
 

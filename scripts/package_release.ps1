@@ -3,7 +3,8 @@ param(
     [string]$Dll = 'build\win32\adapters\re5\Release\dinput8.dll',
     [switch]$Unlocked,  # the everything-unlocked package: its own progress file, the normal one untouched
     [switch]$Manual,    # no installer: the files as they go in the game folder, copied by hand (Nexus Mods)
-    [switch]$Plugin     # by hand, as another dinput8.dll loader's plugin: plugins\RogueMercenaries.dll
+    [switch]$Plugin,    # by hand, as another dinput8.dll loader's plugin: plugins\RogueMercenaries.dll
+    [switch]$OnlineTest # manual package for the two-player online Rogue test with diagnostics enabled
 )
 
 # Builds dist\RogueMercenaries-<version>-installer.zip (not released; the user's own installs): Install.bat / Uninstall.bat (the
@@ -25,12 +26,17 @@ param(
 # will stop calling the other one manual, just release and the plugin version and the unlocked ones around";
 # a player keeping the QoL fix's dinput8.dll: "I would much rather all other mods be loaded as plugins").
 #
+# -OnlineTest builds RogueMercenaries-<version>-online-test.zip using configs\adapter.online-diag.json.
+# It includes two-player lobby, combat and intermission instructions for testers.
+#
 # -Plugin builds RogueMercenaries-<version>[-unlocked]-plugin.zip: the -Manual
 # layout with the DLL as plugins\RogueMercenaries.dll, for another loader's plugins folder (2026-11-18,
 # a player: "Rick and Maluc's fix depends on that very file"). The mod finds the game folder from the
 # executable and runs once whichever way it loads.
 
 $ErrorActionPreference = 'Stop'
+if ($OnlineTest -and ($Plugin -or $Unlocked)) { throw '-OnlineTest cannot be combined with -Plugin or -Unlocked' }
+if ($OnlineTest) { $Manual = $true }
 if ($Plugin) { $Manual = $true }
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $dllPath = Join-Path $repoRoot $Dll
@@ -48,8 +54,12 @@ $player = Get-Content -LiteralPath (Join-Path $repoRoot 'configs\adapter.json') 
 if ($player.developer_mode) { throw 'configs\adapter.json has developer_mode on; testers get the player config' }
 
 $name = "RogueMercenaries-$Version"
-if ($Unlocked) { $name += '-unlocked' }
-if ($Plugin) { $name += '-plugin' } elseif (-not $Manual) { $name += '-installer' }
+if ($OnlineTest) {
+    $name += '-online-test'
+} else {
+    if ($Unlocked) { $name += '-unlocked' }
+    if ($Plugin) { $name += '-plugin' } elseif (-not $Manual) { $name += '-installer' }
+}
 $stage = Join-Path $repoRoot "build\package\$name"
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 if ($Manual) {
@@ -99,7 +109,11 @@ if ($Plugin) {
         'one was not.',
         '') -join "`n"
 }
-Copy-Item -LiteralPath (Join-Path $repoRoot 'configs\adapter.json') -Destination (Join-Path $modFiles 'adapter.json')
+if ($OnlineTest) {
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'configs\adapter.online-diag.json') -Destination (Join-Path $modFiles 'adapter.json')
+} else {
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'configs\adapter.json') -Destination (Join-Path $modFiles 'adapter.json')
+}
 if ($Unlocked) {
     $adapterFile = Join-Path $modFiles 'adapter.json'
     $adapterText = Get-Content -LiteralPath $adapterFile -Raw
@@ -245,6 +259,57 @@ if ($Manual) {
     if ($left.Count -gt 0) { throw "the manual README still names the installer: $(($left | ForEach-Object { $_.Value.Trim() }) -join ' | ')" }
 }
 Write-Text $readmeText (Join-Path $docs 'README.txt') $Version
+
+if ($OnlineTest) {
+    $onlineTestText = @(
+        "ROGUE MERCENARIES $Version - ONLINE CO-OP TEST",
+        '',
+        'BOTH PLAYERS MUST',
+        '  - Use this exact online-test package and the same current Steam game build.',
+        '  - Play on separate machines with separate Steam accounts that own Resident Evil 5.',
+        '  - Back up any existing Rogue Mercenaries install and close the game before installing.',
+        '',
+        'PLAY TOGETHER',
+        '  1. Install this ZIP by following INSTALL (BY HAND) in README.txt.',
+        '  2. On both devices, open PLAY GAME > ROGUE MERCENARIES > ONLINE CO-OP.',
+        '     The host uses HOST ARENA to choose a starting map (Public Assembly is the default), then',
+        '     chooses HOST PUBLIC. The guest selects the host in BROWSE HOSTS or uses QUICK',
+        '     JOIN to keep searching until a compatible public lobby opens.',
+        '     For an invite-only session, select HOST ARENA, then PRIVATE PARTY > HOST',
+        '     PRIVATE PARTY. On the guest, open PRIVATE PARTY > JOIN FRIEND''S INVITE',
+        '     before accepting the host''s RE5 invitation in Steam. Rogue checks the',
+        '     lobby and readies both players. Public searches use worldwide matchmaking.',
+        '  3. Fight the Rogue Majini as BSAA Chris and Sheva. Watch the shared supplies and',
+        '     keys on both HUDs. Once you earn a key, have the guest open a chest and check',
+        '     that it disappears on both screens. Either player can choose a reward and shop',
+        '     while the other stays on results.',
+        '  4. Buy a consumable twice if supplies and space allow. Each purchase uses shared',
+        '     supplies and goes to the buyer. In ORGANIZE INVENTORY, select an item and',
+        '     its new slot. Use LEAVE SHOP to vote while your partner is still shopping.',
+        '     Both vote for a different map from the starting arena to test travel. Check',
+        '     the map on both devices and look for your item in the slot you chose.',
+        '     Buy a reward reroll token to redraw your own choices after the next clear.',
+        '     MOD SETTINGS > MENU TEXT changes the text size throughout the Rogue menus.',
+        '',
+        'LIMITS',
+        '  The online routes include Public Assembly, The Mines, Missile Area, Ship Deck',
+        '  and Prison. At the fourth arena''s boss route, return to Online Co-op from',
+        '  the Rogue menu. Earned Credits bank separately on both profiles at the',
+        '  interrupted-run rate. If one player falls, the survivor can clear the arena',
+        '  and travel to bring their partner back with their inventory. The shop supports',
+        '  consumables, healing and rerolls. Heal-on-kill perks apply to their owner.',
+        '  Bosses, other enemy types, weapon upgrades and offensive perk effects',
+        '  are still in development.',
+        '',
+        '  Both players can use the default loadout. An optional personal testing loadout',
+        '  applies only on the installation where its owner enables it.',
+        '',
+        'IF SOMETHING STOPS',
+        '  Record the last screen each player saw. After closing RE5, send each device''s',
+        '  %LOCALAPPDATA%\RogueMercenaries\logs\adapter.log and label it host or guest.',
+        '', '') -join "`n"
+    Write-Text $onlineTestText (Join-Path $docs 'ONLINE-TEST.txt') $Version
+}
 
 $licenses = @{
     'MinHook-LICENSE.txt' = 'third_party\minhook\LICENSE.txt'

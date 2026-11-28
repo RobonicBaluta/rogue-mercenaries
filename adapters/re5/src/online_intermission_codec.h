@@ -1,0 +1,238 @@
+#pragma once
+
+// View format 4. Three original-size packets carry a complete
+// seat-specific catalog. Each purchase carries the owner's inventory in the
+// original single action packet.
+#include "online_intermission_messages.h"
+#include "online_inventory_codec.h"
+#include "online_maps.h"
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <optional>
+#include <utility>
+
+namespace rmre5::online_intermission::wire {
+using online_inventory::Binding;
+using online_inventory::Read16;
+using online_inventory::Read32;
+using online_inventory::Read64;
+using online_inventory::Write32;
+using online_inventory::Write16;
+using online_inventory::Write64;
+constexpr std::size_t kHeader = 48, kChunk = 528, kPacketSize = kHeader + kChunk;
+constexpr std::size_t kViewChunks = 3;
+constexpr std::size_t kBodySize = kChunk * kViewChunks;
+constexpr std::size_t kRowsOffset = 16 + 1 + kStatusLimit + 1 + kOwnerLimit;
+constexpr std::size_t kRowSize = 143;
+constexpr std::size_t kHealOffset = kRowsOffset + kMaxRows * kRowSize;
+static_assert(kHealOffset + sizeof(double) < kBodySize);
+static_assert(10 + online_inventory::kPacketSize <= kChunk);
+using Packet = std::array<std::uint8_t, kPacketSize>;
+using Body = std::array<std::uint8_t, kBodySize>;
+using ViewPackets = std::array<Packet, kViewChunks>;
+enum class Type : std::uint8_t { View = 1, Action = 2 };
+
+inline bool Printable(const std::string& s, std::size_t max) {
+    return s.size() <= max && std::all_of(s.begin(), s.end(), [](unsigned char c) { return c >= 0x20 && c <= 0x7e; });
+}
+inline bool ValidKind(Kind k) { return k == Kind::Purchase || k == Kind::Reroll || k == Kind::LeaveShop || k == Kind::VoteRoute || k == Kind::ReadyForMap || k == Kind::BuyRewardToken || k == Kind::BuyHeal; }
+inline bool ValidPhase(Phase p) {
+    return p == Phase::Shop || p == Phase::Route || p == Phase::Waiting || p == Phase::Chosen ||
+           EndsSession(p);
+}
+inline bool ValidView(const View& v) {
+    if (!std::isfinite(v.healFraction) || std::signbit(v.healFraction) || v.healFraction > 1 ||
+        (v.healFraction > 0 && v.receipt != Receipt::Accepted)) return false;
+    if (v.destination != -1 && (v.phase != Phase::Chosen || !online_maps::Supported(v.destination))) return false;
+    if (!v.epoch || !v.revision || v.count > kMaxRows || !ValidPhase(v.phase) || !Printable(v.status, kStatusLimit) ||
+        !Printable(v.owner, kOwnerLimit) ||
+        (v.acknowledged == 0) != (v.receipt == Receipt::None) ||
+        (v.receipt != Receipt::None && v.receipt != Receipt::Accepted && v.receipt != Receipt::Refused)) return false;
+    for (std::size_t i = 0; i < kMaxRows; ++i) {
+        const auto& row = v.rows[i];
+        if (i >= v.count) { if (!(row == Row{})) return false; continue; }
+        if (!ValidKind(row.kind) || row.kind == Kind::ReadyForMap || row.title.empty() || !Printable(row.title, kTitleLimit) || !Printable(row.detail, kDetailLimit)) return false;
+        if (row.kind == Kind::Purchase) {
+            if (!row.gameItem || !row.quantity || row.quantity > online_inventory::kMaxCount ||
+                (row.purchased && row.enabled) || !Printable(row.catalogId, kCatalogLimit)) return false;
+        } else if (row.kind == Kind::BuyRewardToken || row.kind == Kind::BuyHeal) {
+            if (v.phase != Phase::Shop || row.gameItem || row.quantity || !row.catalogId.empty() || (row.purchased && row.enabled)) return false;
+        } else if (row.gameItem || row.quantity || row.purchased || !row.catalogId.empty() ||
+                   (row.kind != Kind::Reroll && row.price)) return false;
+    }
+    return true;
+}
+inline bool ValidAction(const Action& a) {
+    return a.epoch && a.request && a.viewRevision && ValidKind(a.kind) &&
+           (a.kind != Kind::ReadyForMap || online_maps::Supported(a.choice)) &&
+           ((a.kind == Kind::Purchase) == (a.inventoryRevision != 0)) &&
+           (a.kind == Kind::Purchase || a.buyerGrid == online_inventory::Inventory{});
+}
+inline bool PutText(std::uint8_t* p, const std::string& s, std::size_t limit) {
+    if (!Printable(s, limit)) return false;
+    *p = static_cast<std::uint8_t>(s.size());
+    std::memcpy(p + 1, s.data(), s.size());
+    return true;
+}
+inline bool GetText(const std::uint8_t* p, std::size_t limit, std::string& out) {
+    const auto size = static_cast<std::size_t>(*p);
+    if (size > limit || std::any_of(p + 1 + size, p + 1 + limit, [](auto b) { return b != 0; })) return false;
+    out.assign(reinterpret_cast<const char*>(p + 1), size);
+    return Printable(out, limit);
+}
+inline bool EncodeBody(const View& v, Body& body) {
+    if (!ValidView(v)) return false;
+    body.fill(0);
+    body[0] = static_cast<std::uint8_t>(v.phase); body[1] = static_cast<std::uint8_t>(v.receipt); body[2] = v.count;
+    body[3] = 4;
+    Write64(body.data() + kHealOffset, std::bit_cast<std::uint64_t>(v.healFraction));
+    body.back() = static_cast<std::uint8_t>(v.destination + 1);
+    Write64(body.data() + 4, v.supplies); Write32(body.data() + 12, v.acknowledged);
+    PutText(body.data() + 16, v.status, kStatusLimit);
+    PutText(body.data() + 17 + kStatusLimit, v.owner, kOwnerLimit);
+    for (std::size_t i = 0; i < v.count; ++i) {
+        auto* q = body.data() + kRowsOffset + i * kRowSize;
+        q[0] = static_cast<std::uint8_t>(v.rows[i].kind); q[1] = v.rows[i].choice; q[2] = v.rows[i].enabled ? 1 : 0;
+        PutText(q + 3, v.rows[i].title, kTitleLimit);
+        PutText(q + 40, v.rows[i].detail, kDetailLimit);
+        PutText(q + 97, v.rows[i].catalogId, kCatalogLimit);
+        Write64(q + 130, v.rows[i].price);
+        Write16(q + 138, v.rows[i].gameItem);
+        Write16(q + 140, v.rows[i].quantity);
+        q[142] = v.rows[i].purchased ? 1 : 0;
+    }
+    return true;
+}
+inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revision, View& out) {
+    View v; v.epoch = epoch; v.revision = revision; v.phase = static_cast<Phase>(body[0]);
+    v.receipt = static_cast<Receipt>(body[1]); v.count = body[2];
+    v.destination = static_cast<int>(body.back()) - 1;
+    v.healFraction = std::bit_cast<double>(Read64(body.data() + kHealOffset));
+    if (body[3] != 4 || v.count > kMaxRows || !GetText(body.data() + 16, kStatusLimit, v.status) ||
+        !GetText(body.data() + 17 + kStatusLimit, kOwnerLimit, v.owner)) return false;
+    v.supplies = Read64(body.data() + 4); v.acknowledged = Read32(body.data() + 12);
+    for (std::size_t i = 0; i < kMaxRows; ++i) {
+        const auto* q = body.data() + kRowsOffset + i * kRowSize;
+        if (i >= v.count) {
+            if (std::any_of(q, q + kRowSize, [](auto b) { return b != 0; })) return false;
+            continue;
+        }
+        auto& row = v.rows[i];
+        row.kind = static_cast<Kind>(q[0]); row.choice = q[1];
+        if (q[2] > 1 || q[142] > 1 || !GetText(q + 3, kTitleLimit, row.title) ||
+            !GetText(q + 40, kDetailLimit, row.detail) || !GetText(q + 97, kCatalogLimit, row.catalogId)) return false;
+        row.enabled = q[2] != 0;
+        row.price = Read64(q + 130);
+        row.gameItem = Read16(q + 138);
+        row.quantity = Read16(q + 140);
+        row.purchased = q[142] != 0;
+    }
+    if (std::any_of(body.begin() + kHealOffset + sizeof(double), body.end() - 1, [](auto b) { return b != 0; }) ||
+        !ValidView(v)) return false;
+    out = std::move(v); return true;
+}
+inline bool Header(Packet& p, const Binding& b, Type type, std::uint32_t revision, std::uint8_t chunk) {
+    if (!online_inventory::Valid(b) || !revision || (type == Type::View && chunk >= kViewChunks) || (type == Type::Action && chunk)) return false;
+    p.fill(0); p[0] = 15; p[1] = b.localSlot; p[2] = 8;
+    p[4] = 'R'; p[5] = 'M'; p[6] = 'T'; p[7] = '1';
+    Write64(p.data() + 8, b.localChallenge); Write64(p.data() + 16, b.peerChallenge); Write64(p.data() + 24, b.epoch);
+    Write32(p.data() + 32, revision); p[36] = static_cast<std::uint8_t>(type); p[37] = chunk;
+    p[38] = type == Type::View ? kViewChunks : 1;
+    return true;
+}
+inline bool EncodeView(const Binding& b, const View& v, ViewPackets& packets) {
+    Body body{};
+    if (b.epoch != v.epoch || !EncodeBody(v, body)) return false;
+    for (std::uint8_t i = 0; i < packets.size(); ++i) {
+        if (!Header(packets[i], b, Type::View, v.revision, i)) return false;
+        std::copy_n(body.data() + static_cast<std::size_t>(i) * kChunk, kChunk, packets[i].data() + kHeader);
+    }
+    return true;
+}
+inline bool EncodeAction(const Binding& b, const Action& a, Packet& packet) {
+    if (b.epoch != a.epoch || !ValidAction(a) || !Header(packet, b, Type::Action, a.request, 0)) return false;
+    Write32(packet.data() + kHeader, a.viewRevision); Write32(packet.data() + kHeader + 4, a.inventoryRevision);
+    packet[kHeader + 8] = static_cast<std::uint8_t>(a.kind); packet[kHeader + 9] = a.choice;
+    if (a.kind == Kind::Purchase) {
+        online_inventory::Packet grid{};
+        const online_inventory::Message snapshot{b.localSlot, b.localSlot, online_inventory::Type::Snapshot,
+            b.localChallenge, b.peerChallenge, b.epoch, a.inventoryRevision, a.buyerGrid};
+        if (!online_inventory::Encode(snapshot, grid)) return false;
+        std::copy(grid.begin(), grid.end(), packet.begin() + kHeader + 10);
+    }
+    return true;
+}
+struct Envelope { Type type{}; std::uint32_t revision = 0; std::uint8_t chunk = 0; };
+inline bool DecodeEnvelope(const Binding& b, const Packet& p, Envelope& out) {
+    if (!online_inventory::Valid(b) || p[0] != 15 || p[1] != b.peerSlot || p[2] != 8 || p[3] ||
+        p[4] != 'R' || p[5] != 'M' || p[6] != 'T' || p[7] != '1' || Read64(p.data()+8) != b.peerChallenge ||
+        Read64(p.data()+16) != b.localChallenge || Read64(p.data()+24) != b.epoch ||
+        std::any_of(p.begin()+39, p.begin()+48, [](auto c){return c != 0;})) return false;
+    Envelope e{static_cast<Type>(p[36]), Read32(p.data()+32), p[37]};
+    if (!e.revision || (e.type == Type::View ? p[38] != kViewChunks || e.chunk >= kViewChunks :
+        e.type == Type::Action ? p[38] != 1 || e.chunk != 0 : true)) return false;
+    out = e; return true;
+}
+inline bool DecodeAction(const Binding& b, const Packet& p, Action& out) {
+    Envelope e;
+    if (!DecodeEnvelope(b, p, e) || e.type != Type::Action) return false;
+    Action a{b.epoch, Read32(p.data()+kHeader), e.revision, static_cast<Kind>(p[kHeader+8]),
+             p[kHeader+9], Read32(p.data()+kHeader+4)};
+    std::size_t used = kHeader + 10;
+    if (a.kind == Kind::Purchase) {
+        online_inventory::Message snapshot;
+        if (!online_inventory::Decode(p.data() + used, online_inventory::kPacketSize, snapshot) ||
+            snapshot.type != online_inventory::Type::Snapshot || !online_inventory::FromPeer(b, snapshot) ||
+            snapshot.revision != a.inventoryRevision) return false;
+        a.buyerGrid = snapshot.inventory;
+        used += online_inventory::kPacketSize;
+    }
+    if (!ValidAction(a) || std::any_of(p.begin() + used, p.end(), [](auto c){return c != 0;})) return false;
+    out = a; return true;
+}
+
+// Newer chunks replace an incomplete older view, but never expose partial
+// state. A changed retry for the same revision is rejected.
+class ViewInbox {
+public:
+    bool Accept(const Binding& b, const Packet& p) {
+        Envelope e;
+        if (!DecodeEnvelope(b, p, e) || e.type != Type::View) return false;
+        if (complete_ && e.revision < complete_->revision) return false;
+        if (complete_ && e.revision == complete_->revision) return p == completePackets_[e.chunk];
+        if (e.revision < pendingRevision_) return false;
+        if (e.revision > pendingRevision_) { pendingRevision_ = e.revision; have_ = {}; pending_ = {}; }
+        if (have_[e.chunk]) return pending_[e.chunk] == p;
+        pending_[e.chunk] = p; have_[e.chunk] = true;
+        if (std::find(have_.begin(), have_.end(), false) != have_.end()) return true;
+        Body body{};
+        for (std::size_t i = 0; i < pending_.size(); ++i) std::copy_n(pending_[i].data()+kHeader, kChunk, body.data()+i*kChunk);
+        View v;
+        if (!DecodeBody(body, b.epoch, pendingRevision_, v)) return false;
+        if (complete_ && v.acknowledged < complete_->acknowledged) return false;
+        complete_ = std::move(v); completePackets_ = pending_; return true;
+    }
+    const std::optional<View>& Latest() const { return complete_; }
+private:
+    std::uint32_t pendingRevision_ = 0;
+    std::array<bool, kViewChunks> have_{};
+    ViewPackets pending_{}, completePackets_{};
+    std::optional<View> complete_;
+};
+class ActionInbox {
+public:
+    bool Accept(const Binding& b, const Packet& p) {
+        Action a;
+        if (!DecodeAction(b, p, a)) return false;
+        if (latest_ && a.request < latest_->request) return false;
+        if (latest_ && a.request == latest_->request) return a == *latest_;
+        latest_ = a; return true;
+    }
+    const std::optional<Action>& Latest() const { return latest_; }
+private:
+    std::optional<Action> latest_;
+};
+} // namespace rmre5::online_intermission::wire

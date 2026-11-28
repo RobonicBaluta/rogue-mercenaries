@@ -25,6 +25,8 @@ bool IsFocused();
 void SetFocused(bool focused);
 
 bool IsInitialized();
+bool MenuRendererReady();
+bool MenuSurfaceReady();
 
 // The game window (an HWND) the overlay draws over; null until the first frame.
 void* WindowHandle();
@@ -32,9 +34,9 @@ void* WindowHandle();
 // The device being drawn on, inside the draw callback only (else nullptr).
 IDirect3DDevice9* FrameDevice();
 
-// M10: a proportional serif (Windows' Georgia) for the mod's screens the overlay draws in the game's
-// place (player 2's half of the split screen); null when Windows has none (the overlay's own font then).
-ImFont* MenuFont();
+// The installed menu typeface at a raster size suited to the physical text height.
+// Null when no suitable system font is installed.
+ImFont* MenuFont(float physicalSize = 32.0f);
 
 // Menu hotkeys pressed while focused since the last call: bit n (1..9) for the
 // digit keys, kHotkeyEnter for Enter. Read by the draw callback.

@@ -11,6 +11,42 @@ WHAT IT IS
   weapons in the mod's menu. You start with Chris and Sheva; every other character and
   skin is earned, and its locked row says how (some are secret).
 
+ONLINE CO-OP TEST
+  Both players need separate Steam accounts with RE5, the same mod build and the same
+  gameplay files. Open PLAY GAME > ROGUE MERCENARIES > ONLINE CO-OP on each device.
+  The host picks a starting map with HOST ARENA (Public Assembly is the default), then opens
+  HOST PUBLIC. The guest picks the host in BROWSE HOSTS, or chooses QUICK JOIN to
+  keep searching until a compatible public lobby opens. For a private session, select
+  the map with HOST ARENA, then choose PRIVATE PARTY > HOST PRIVATE PARTY. The guest
+  opens PRIVATE PARTY > JOIN FRIEND'S INVITE before accepting the RE5 invite in Steam.
+  Rogue checks the invited lobby and readies both players. Public searches run worldwide
+  and keep the same build and gameplay compatibility checks.
+
+  Play as BSAA Chris and Sheva. After clearing the Majini, confirm your own results
+  and choose a reward to enter SHOP. Buy as many consumable bundles as your shared
+  supplies and inventory space allow. Each purchase goes to the buyer. Use ORGANIZE
+  INVENTORY to move or swap items within your own grid. Shared storage and item sales
+  are currently available in couch co-op. Choose LEAVE SHOP to cast your
+  arena vote, even while your partner is shopping. Travel starts after both votes.
+  Public Assembly, The Mines, Missile Area, Ship Deck and Prison are available over
+  three regular arenas. At the fourth arena's boss route, choose RETURN TO ONLINE
+  CO-OP to leave the session. Each player banks earned Credits on their own profile
+  at the interrupted-run rate. A solo or couch run you saved can still be continued.
+  The optional testing loadout applies only to its owner's personal installation.
+
+  Your HUD shows shared supplies and keys. Open a chest with a key to collect its loot.
+  Both screens show the same keyring, wallet and arena grade. Chest items go to the
+  opener. Items that cannot fit pay their sale value in supplies. If one player falls,
+  their partner can finish the arena. Travel restores the fallen player at the run's
+  configured revive health and carries both inventories to the next arena.
+  Online rewards include supported items and supplies. The shop sells consumables,
+  healing and personal reward rerolls. Use a token on your own reward screen.
+  A heal-on-kill perk such as Sheva's Field Training heals its owner on a confirmed
+  personal kill. Offensive perk effects, weapon upgrades, other enemy types and
+  individual credit for every projectile kill remain outside this test. Online supplies
+  last for this run. If the run stalls, send adapter.log from each device and say
+  which player hosted.
+
 THE LADDER
   Your first runs are 4 arenas long and end on a boss. Beating bosses opens harder
   alternate bosses and longer runs (8 and 12 arenas, with a boss on every fourth arena).
@@ -110,9 +146,10 @@ PLAY
   In a run:
     - The big orange number at the top is how many enemies are left in the arena (in a
       boss arena: the boss's health).
-    - New in 0.2.6, solo: the ARENA INTEL panel at the top right shows the time, kills,
-      damage dealt and taken, supplies, keys, credits, your kill chain, the boss's health
-      and the rating so far. "info_panel": false in adapter.json turns it off.
+    - Solo and online players see ARENA INTEL on their own screen, with shared supplies
+      and keys, arena rating and personal combat stats. In split-screen, shared counters
+      sit at the divider. Each player's half has compact icons for their own stats.
+      MOD SETTINGS > MENU TEXT also changes the size of the HUD strips.
     - Chests (clock statues) give supplies and items. Most need a key; Majini
       sometimes drop keys.
     - Keys 1 to 4 pick the first four inventory cells.
@@ -120,8 +157,10 @@ PLAY
       stick's click on a controller) to look through the scope, and again to leave it.
     - Skins with a special: Q on the keyboard, or LB+RB together on a controller. A
       second special: X, or both sticks pressed together.
-    - Between arenas: ARENA CLEARED, then CHOOSE A REWARD, then SHOP (ORGANIZE INVENTORY
-      opens the game's own inventory screen), then NEXT ROUTE.
+    - Between arenas, choose a reward, visit the SHOP and vote for the NEXT ROUTE.
+      ORGANIZE INVENTORY opens your nine-slot grid in solo, couch and online play.
+      In solo, ITEM BOX opens RE5's own screen for combining items when available.
+      MOD SETTINGS > MENU TEXT changes the Rogue menu text in all three modes.
     - A weapon upgrade adds damage, and more rounds and a faster reload as far as that gun
       has levels left (a few guns, like the Px4 and the launchers, have none). Upgrades are
       only offered for guns you still have.
@@ -204,8 +243,8 @@ PLAY
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
-      A gun that went there stays named at the top of the SHOP until you open ORGANIZE,
-      and a gun offered while your grid is full says TO STORAGE.
+      ORGANIZE INVENTORY marks a weapon waiting in storage. Select that row for its
+      name. The shop also shows where a weapon will go when your grid is full.
     - New in 0.2.7: every arena plays another of the game's battle tracks; the Mercenaries
       theme comes round now and then. "music_rotation": false in adapter.json keeps the
       theme in every arena. The arena's time no longer runs while the game is paused.
@@ -251,17 +290,19 @@ TWO PLAYERS (SPLIT SCREEN) - NEW IN ALPHA.28, MADE PLAYABLE IN ALPHA.29 AND ALPH
   In the mod's menu set PLAYERS to 2. PLAYER 1 and PLAYER 2 each open the CHARACTERS
   and SKINS screens for that player (an outfit in red is the other player's costume
   slot, which a mod outfit cannot share), and PERKS asks whose perks first. Then
-  START RUN. With two controllers connected the match starts right away (new in 0.2.6):
-  player 2 is the controller connected last. Otherwise the game's split-screen lobby
-  appears: player 2 presses START on their controller to join, then both press Ready.
+  START RUN. With two controllers connected, the controller that confirms START RUN
+  takes player 1. The other controller takes player 2. Starting on the keyboard
+  assigns the connected controller to player 2. If the game opens its split-screen
+  lobby, player 2 presses START to join and both players press Ready.
   Player 1 plays on the top half, player 2 on the bottom half.
     - Each player has their own character, skin build, perks, weapons, inventory and
       health. The supplies are shared.
     - An arena has half again as many enemies, more of them at once, and a boss has more
       health.
-    - Each player's skin special is on their own controller (LB+RB, both sticks), with
-      its rings on their half. The arena, supplies and keys show once, at the top as in
-      solo; each half shows how many enemies are left.
+    - Each player's skin special uses their own controller (LB+RB, both sticks).
+      Their half shows their own combat stats and active effects. The divider shows
+      the arena, enemies left, time, grade and shared supplies. Keys appear once
+      there, or on the individual half when just one player needs them.
     - A player who is dying (crawling) can still be helped up by the other, the game's
       way. A player who dies stays down until the next arena, which they start with half
       their health; the other plays on (moving, aiming, weapon rings and inventory). The
@@ -276,10 +317,10 @@ TWO PLAYERS (SPLIT SCREEN) - NEW IN ALPHA.28, MADE PLAYABLE IN ALPHA.29 AND ALPH
       keyboard works player 1's). Without a controller for player 2 the screens take turns
       in the top half. NEXT ROUTE is a vote: the same pick goes, different picks one of
       the two at random.
-    - ORGANIZE INVENTORY shows your nine cells as a grid: pick one, then another, to swap
-      them. A picked item can also go TO THE STORAGE or be SOLD
-      (half its SHOP price, in supplies). The storage is the run's, both players': pick
-      an item there, then a cell, to take it into your grid. A gun keeps its rounds.
+    - In ORGANIZE INVENTORY, pick a cell and then its destination to move or swap.
+      Use MOVE TO STORAGE to keep an item for later or SELL to receive supplies.
+      Both couch players can use the run's storage. Choose a stored item and then
+      TAKE FROM STORAGE to return it to your inventory. A stored gun keeps its rounds.
     - Each player's flamethrower shows its element's colours, and each player's sniper
       rifle has its scope on their own controller (right stick click while aiming).
     - The lobby, when it appears, only does so before the first arena. After the run the
@@ -316,6 +357,19 @@ KNOWN ISSUES (ALPHA)
     starts), and use the mod's skins instead of a character swap.
 
 WHEN SOMETHING BREAKS
+  If a console window says "res = 1, err = 0x0000007e" when starting the game,
+  RE5's original Steam launcher can print this even after successfully starting the game.
+  On Windows, you can bypass that launcher:
+    1. In Steam, right-click Resident Evil 5 > Manage > Browse local files. Copy the
+       full path to re5dx9.exe from that folder.
+    2. Right-click Resident Evil 5 > Properties > General > Launch Options. Put the
+       path in double quotes, then a space and %COMMAND%, for example:
+       "C:\Games\SteamLibrary\steamapps\common\Resident Evil 5\re5dx9.exe" %COMMAND%
+       Use your actual path. If you already use launch options, save them before changing
+       anything; other launch commands may need to be combined with this one.
+    3. Close Properties and launch through Steam. To undo this, remove the line or
+       restore your previous launch options. Leave the game executables named as they are.
+  This addresses the console message; if the game itself still fails to start, send logs.
   If "Rogue Mercenaries" never shows at the top right of the game, check that dinput8.dll
   is still in the game folder: an antivirus may have removed it (it hooks the game, which
   looks suspicious). If it is gone, allow it and run Install.bat again.

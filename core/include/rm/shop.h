@@ -27,6 +27,7 @@ struct ShopOffer {
     int target_level = 0;            // WeaponUpgrade: level before the upgrade
     WeaponInstance weapon;           // Weapon; Refine: the target one tier up (rm::RefineWeapon)
     bool restricted = false;         // Weapon: the skin's build cannot use it (not for sale)
+    std::uint64_t purchases = 0;     // consumable bundles stay in stock until restocked
 };
 
 /// Shop stock drawn from the "shop" stream: heal (only with the "heal" capability), a reroll

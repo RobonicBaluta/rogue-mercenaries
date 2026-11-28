@@ -19,10 +19,16 @@
 #include <cstdio>
 #include <mutex>
 #include <string>
+#include <utility>
 
 #include "engine.h"
+#include "host.h"
+#include "net_probe.h"
 #include "log.h"
 #include "memory.h"
+#include "native_menu.h"
+#include "online_maps.h"
+#include "online_sessions.h"
 #include "re5_layout.h"
 
 namespace rmre5::autopilot {
@@ -51,6 +57,11 @@ std::atomic<bool> g_flowHooks{false};
 MoveFn g_origMove20 = nullptr;
 MoveFn g_origMove21 = nullptr;
 MoveFn g_origMove22 = nullptr;
+MoveFn g_origMove25 = nullptr;
+MoveFn g_origMove26 = nullptr;
+MoveFn g_origHostSlots = nullptr;
+MoveFn g_origSearchType = nullptr;
+MoveFn g_origReadyLobby = nullptr;
 std::atomic<bool> g_enabled{false};
 std::atomic<bool> g_armed{false};
 std::atomic<int> g_stage{0};
@@ -68,6 +79,38 @@ thread_local std::uint32_t t_injectBits = 0;  // menu input bits added for this 
 std::atomic<bool> g_resultsHook{false};
 std::atomic<bool> g_toTitle{false};  // a run is over: skip its results screen, then back to the title
 std::atomic<int> g_devMercMode{-1};  // SetDevMercenariesMode
+std::atomic<bool> g_onlineSetupHook{false};
+std::atomic<int> g_entryRole{-1};
+std::atomic<OnlineEntryPhase> g_entryPhase{OnlineEntryPhase::Idle};
+std::atomic<DWORD> g_entryPhaseAt{0};
+std::atomic<int> g_onlineHostStage{0};
+std::atomic<std::uintptr_t> g_rematchSession{0};
+std::atomic<int> g_rematchStage{-1};
+enum class OnlineReturnScreen { Idle, NativeDefeat, Menus };
+std::atomic<OnlineReturnScreen> g_onlineMatchReturn{OnlineReturnScreen::Idle};
+void ReachedOnlineReturnMenu() {
+    auto defeat = OnlineReturnScreen::NativeDefeat;
+    g_onlineMatchReturn.compare_exchange_strong(defeat, OnlineReturnScreen::Menus);
+}
+std::atomic<bool> g_stageMaskVerified{false};
+thread_local const entry::ScreenState* t_entryScreen = nullptr;
+std::atomic<bool> g_onlineBrowserWanted{false};
+std::atomic<bool> g_onlineQuick{false};
+std::atomic<bool> g_onlineInvite{false};
+std::atomic<bool> g_partyOverlayRequested{false};
+std::atomic<bool> g_waitingOnInvite{false};
+std::atomic<bool> g_inviteJoinHook{false};
+thread_local bool t_queueInviteJoin = false;
+using RequestJoinFn = void(__thiscall*)(std::uintptr_t, int);
+RequestJoinFn g_origRequestJoin = nullptr;
+std::mutex g_browserMutex;
+online_lobby::Browser g_browser;
+online_lobby::PointerRequest g_browserPointer;
+online_lobby::SearchRetry g_searchRetry; // protected by g_browserMutex
+thread_local std::uint32_t t_blockBrowserButtons = 0;
+std::uint64_t g_browserRevision = 0;
+DWORD g_browserProgressAt = 0; // protected by g_browserMutex
+std::uint64_t g_shownInviteLobby = 0; // game menu thread only
 // M10 local co-op (Plan::mode, costume2, skip_lobby; SetLobby).
 std::atomic<int> g_mode{0};
 std::atomic<int> g_costume2{-1};
@@ -83,6 +126,23 @@ constexpr DWORD kToTitleTimeoutMs = 180000;  // never left set into plain Mercen
 std::uint32_t DecideMask() {
     const auto pad = ReadOr<std::uintptr_t>(re5::addr::kPadInstance, 0);
     return pad ? ReadOr<std::uint32_t>(pad + re5::off::kPadDecideMask, 0) : 0;
+}
+
+void SetEntryPhase(OnlineEntryPhase phase) {
+    const auto old = g_entryPhase.exchange(phase);
+    if (old == phase) return;
+    g_entryPhaseAt = GetTickCount();
+    RM_LOGI("online entry: phase %d -> %d, role=%d", static_cast<int>(old), static_cast<int>(phase), g_entryRole.load());
+}
+
+void AdvanceEntry(OnlineEntryPhase phase) {
+    auto current = g_entryPhase.load();
+    if (current == phase || current == OnlineEntryPhase::Idle || current == OnlineEntryPhase::Failed ||
+        current == OnlineEntryPhase::Returning) return;
+    if (g_entryPhase.compare_exchange_strong(current, phase)) {
+        g_entryPhaseAt = GetTickCount();
+        RM_LOGI("online entry: phase %d -> %d, role=%d", static_cast<int>(current), static_cast<int>(phase), g_entryRole.load());
+    }
 }
 
 // The game's own fade to black (what the character screen does after its
@@ -105,6 +165,22 @@ std::uintptr_t GameWork() {
 // answer "back" (the screen's cancel result): the script then requests the title scene and
 // the game shows its Play menu again.
 int __fastcall FlowStep20Detour(std::uintptr_t ctx, void*) {
+    // The native parent returned to the mode menu without reaching the match.
+    // Retain the failure in Rogue and let the user exit with its own Back.
+    if (g_entryRole.load() >= 0 && g_devMercMode.load() < 0 && OnlineEntryStatus() != OnlineEntryPhase::Returning &&
+        ReadOr<std::uint8_t>(ctx + re5::off::kFlowStepState, 1) == 0) {
+        FailOnlineEntry();
+        const auto controller = ReadOr<std::uintptr_t>(re5::addr::kPadInstance, 0);
+        const auto back = controller ? ReadOr<std::uint32_t>(controller + re5::off::kPadCancelMask, 0) : 0;
+        if ((g_origMenuInput(-1, -1) & (DecideMask() | back)) == 0) return 0;
+        CancelOnlineEntry();
+    }
+    if (g_entryPhase.load() == OnlineEntryPhase::Returning &&
+        ReadOr<std::uint8_t>(ctx + re5::off::kFlowStepState, 1) == 0) {
+        // Back from the Duo script returns here. Let its parent do the usual title cleanup.
+        nativemenu::OpenOnPlayMenu(nativemenu::ScreenId::OnlineCoop);
+        return -1;
+    }
     if (g_toTitle.load() && !g_armed.load() && ReadOr<std::uint8_t>(ctx + re5::off::kFlowStepState, 1) == 0) {
         g_toTitle = false;
         RM_LOGI("autopilot: flow Iniciar answered with back, to the title");
@@ -125,7 +201,8 @@ int __fastcall FlowStep20Detour(std::uintptr_t ctx, void*) {
             SafeStore<std::int32_t>(gw + re5::off::kGameWorkMercItem, 0);
             SafeStore<std::int32_t>(gw + re5::off::kGameWorkMercMode, mode);
             SafeStore<std::uint8_t>(gw + re5::off::kGameWorkMercFlag, 0);
-            RM_LOGW("autopilot: dev: flow Iniciar answered with mode %d; the next screens are the game's", mode);
+            RM_LOGI("autopilot: accepted Mercenaries mode %d for %s", mode,
+                    g_entryRole.load() >= 0 ? "Rogue online entry" : "the developer menu");
             return 1;
         }
     }
@@ -234,7 +311,39 @@ void __fastcall SplitSetupDetour(std::uintptr_t ctx, void* edx) {
 
 std::uint32_t __stdcall MenuInputDetour(int pad, int mode) {
     const std::uint32_t bits = g_origMenuInput(pad, mode);
-    return bits | t_injectBits;
+    if (t_entryScreen) {
+        const auto controller = ReadOr<std::uintptr_t>(re5::addr::kPadInstance, 0);
+        const auto back = controller ? ReadOr<std::uint32_t>(controller + re5::off::kPadCancelMask, 0) : 0;
+        const auto confirm = DecideMask();
+        auto phase = g_entryPhase.load();
+        if ((phase != OnlineEntryPhase::Starting && (bits & back)) ||
+            (phase == OnlineEntryPhase::Failed && (bits & confirm))) {
+            CancelOnlineEntry();
+            phase = g_entryPhase.load();
+        }
+        if (phase == OnlineEntryPhase::WaitingForPartner && t_entryScreen->screen == entry::Screen::Lobby &&
+            t_entryScreen->state == 3 && t_entryScreen->localSeat == 0 && t_entryScreen->role == 0 &&
+            t_entryScreen->partnerState >= 0 && t_entryScreen->partnerState != 2) {
+            if (const auto lobby = online_sessions::RoguePrivateLobbyId();
+                lobby && (g_partyOverlayRequested.exchange(false) || lobby != g_shownInviteLobby || (bits & confirm))) {
+                g_shownInviteLobby = lobby;
+                OpenSteamPartyOverlay(lobby);
+            }
+        }
+        if (g_onlineInvite.load() && t_entryScreen->screen == entry::Screen::SearchType &&
+            t_entryScreen->state == 2 && phase == OnlineEntryPhase::Connecting) {
+            using online_sessions::InviteStatus;
+            const auto invite = online_sessions::PollInvite();
+            if (invite == InviteStatus::Ready) return confirm; // continue to the native browser's join step
+            if (invite == InviteStatus::Unavailable || invite == InviteStatus::Incompatible) FailOnlineEntry();
+            if (invite == InviteStatus::Waiting && (g_partyOverlayRequested.exchange(false) || (bits & confirm)))
+                OpenSteamPartyOverlay(0);
+            return 0;
+        }
+        const auto press = entry::Input(*t_entryScreen, phase);
+        return press == entry::Button::Confirm ? confirm : press == entry::Button::Back ? back : 0;
+    }
+    return (bits & ~t_blockBrowserButtons) | t_injectBits;
 }
 
 void Drive(std::uintptr_t self, MoveFn orig, int screen) {
@@ -306,6 +415,19 @@ std::atomic<int> g_resultsState{-1};
 bool SkipResults() { return g_enabled.load() && (g_armed.load() || g_toTitle.load()); }
 
 void __fastcall ResultsMoveDetour(std::uintptr_t self, void*) {
+    if (ReturningFromOnlineMatch() || OnlineRematchStage() >= 0) {
+        // Let Duo exchange its native result and ready messages. Accept the
+        // default replay choice only on the screen's input states.
+        const auto state = ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0);
+        const auto previous = t_injectBits;
+        if (state == 0x1E || state == 10) {
+            ReachedOnlineReturnMenu();
+            t_injectBits |= DecideMask();
+        }
+        g_origResultsMove(self);
+        t_injectBits = previous;
+        return;
+    }
     std::uint32_t inject = 0;
     if (SkipResults()) {
         const auto state = ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0);
@@ -337,12 +459,10 @@ void __fastcall ResultsMoveDetour(std::uintptr_t self, void*) {
     }
 }
 
-// Mercenaries game-over screen (uIdGameover00) after a run's death: "Yes" would restart the
-// stage as plain Mercenaries, so the screen answers "No" itself as soon as it asks, the way its
-// own decide does, with the Mercenaries phase cleared first: the match's quit state then skips
-// its save screen (nothing is written to the game's save) and changes to the title scene, from
-// where the title flow re-enters the Mercenaries menu and the flow hooks above take the game
-// back to its Play menu.
+// Mercenaries game-over screen (uIdGameover00): answer "No" after a run ends, or after a player
+// falls while the next stage is queued. "Yes" would restart the stage as plain Mercenaries. Clearing
+// the Mercenaries phase first makes the quit state skip its save screen; the title flow then either
+// returns to the Play menu or starts the queued stage.
 // The match's quit state, entered by the game over's "No" and by the pause menu's quit: its
 // first step shows the save screen (and writes the game's save) while the Mercenaries phase is
 // set. During a run's match the phase is cleared first, as the game over above does.
@@ -396,10 +516,14 @@ std::uint8_t __fastcall SaveWriteDetour(std::uintptr_t self, void* edx, std::uin
 
 using GameoverDecideFn = void(__fastcall*)(std::uintptr_t self, void*);
 MoveFn g_origGameoverMove = nullptr;
+MoveFn g_origGameoverDraw = nullptr;
 std::atomic<bool> g_gameoverHook{false};
+std::atomic<bool> g_queuedCoopStage{false};
 
 void __fastcall GameoverMoveDetour(std::uintptr_t self, void*) {
-    if (g_enabled.load() && g_toTitle.load() && !g_armed.load() &&
+    const bool queuedStage = g_armed.load();
+    const bool endingRun = g_toTitle.load() && !queuedStage;
+    if (g_enabled.load() && (queuedStage || endingRun) &&
         ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0) == re5::off::kGameoverInputState) {
         const auto gw = GameWork();
         const auto phase = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkMercPhase, -1) : -1;
@@ -409,14 +533,284 @@ void __fastcall GameoverMoveDetour(std::uintptr_t self, void*) {
         SafeStore<float>(self + re5::off::kGameoverDelay, ReadOr<float>(re5::addr::kGameoverDecideDelay, 30.0f));
         reinterpret_cast<GameoverDecideFn>(re5::addr::kFnGameoverDecide)(self, nullptr);
         SafeStore<std::uint8_t>(self + re5::off::kMenuState, re5::off::kGameoverDecidedState);
-        RM_LOGI("autopilot: game over answered with no (Mercenaries phase %d cleared, no save screen)", phase);
+        RM_LOGI("autopilot: game over answered with no (Mercenaries phase %d cleared, %s)", phase,
+                queuedStage ? "the queued stage continues" : "no save screen");
     }
     g_origGameoverMove(self);
 }
 
+void __fastcall GameoverDrawDetour(std::uintptr_t self, void*) {
+    if (g_enabled.load() && g_armed.load() && g_mode.load() == 2 && g_queuedCoopStage.load()) {
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true)) RM_LOGI("autopilot: queued co-op stage hides the game-over overlay");
+        return;
+    }
+    g_origGameoverDraw(self);
+}
+
 void __fastcall Move20Detour(std::uintptr_t self, void*) { Drive(self, g_origMove20, 20); }
-void __fastcall Move21Detour(std::uintptr_t self, void*) { Drive(self, g_origMove21, 21); }
 void __fastcall Move22Detour(std::uintptr_t self, void*) { Drive(self, g_origMove22, 22); }
+
+bool InManagedDuoSetup() {
+    if (g_entryPhase.load() == OnlineEntryPhase::Idle) return false;
+    const auto work = GameWork();
+    return work && ReadOr<int>(work + re5::off::kGameWorkMercMode, -1) == 1;
+}
+
+void DriveEntry(std::uintptr_t self, MoveFn original, entry::Screen screen) {
+    ReachedOnlineReturnMenu();
+    if (g_rematchSession.load() && (OnlineRematchStage() < 0 ||
+        (screen != entry::Screen::Lobby && screen != entry::Screen::Stage))) {
+        FailOnlineEntry();
+        original(self);
+        return;
+    }
+    const int role = g_entryRole.load();
+    const entry::ScreenState current{
+        screen, ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0xff),
+        ReadOr<std::uint8_t>(self + re5::off::kMenuState + 1, 0xff), role,
+        screen == entry::Screen::Lobby ? ReadOr<int>(self + 0x188, -1) : -1,
+        screen == entry::Screen::Lobby ? ReadOr<int>(self + 0x670, -1) : -1};
+    g_waitingOnInvite = g_onlineInvite.load() && screen == entry::Screen::SearchType && current.state == 2;
+    if (entry::ErrorPrompt(current)) {
+        if (OnlineEntryRole() >= 0) {
+            RM_LOGW("online entry: RE5 reported error on screen %d state=%d substate=%d", static_cast<int>(screen),
+                    current.state, current.substate);
+        }
+        FailOnlineEntry();
+    } else if (screen == entry::Screen::Stage) {
+        AdvanceEntry(OnlineEntryPhase::ChoosingStage);
+    } else if (screen == entry::Screen::Create || screen == entry::Screen::SearchType) {
+        AdvanceEntry(OnlineEntryPhase::Connecting);
+    } else if (screen == entry::Screen::Lobby) {
+        if (current.state == 3 && current.localSeat != role) {
+            FailOnlineEntry();
+        } else if ((current.state >= 11 && current.state <= 14) ||
+                   (current.state >= 0x50 && current.state <= 0x52)) {
+            AdvanceEntry(OnlineEntryPhase::Starting);
+        } else if (current.state <= 10 || current.state == 30 || current.state == 31) {
+            AdvanceEntry(OnlineEntryPhase::WaitingForPartner);
+        }
+    }
+    const auto phase = g_entryPhase.load();
+    const int rematchStage = OnlineRematchStage();
+    const int hostStage = rematchStage >= 0 ? rematchStage : g_onlineHostStage.load();
+    constexpr std::uintptr_t stageMaskOffset = 0x194;
+    std::uint32_t savedStageMask = 0;
+    bool restoreStageMask = false;
+    if (current.state == kStateInput && phase != OnlineEntryPhase::Returning && phase != OnlineEntryPhase::Failed) {
+        if (screen == entry::Screen::Role) SafeStore<int>(self + re5::off::kMenuCursor, role + 2);
+        if (screen == entry::Screen::SearchType) SafeStore<int>(self + re5::off::kMenuCursor, 0);
+        if (screen == entry::Screen::Stage && role == 0) {
+            // RE5 checks this screen-local mask before committing the cursor to
+            // game work. A Rogue stage may be locked in the player's stock mode.
+            if (!g_stageMaskVerified || !online_maps::Supported(hostStage) ||
+                !SafeRead(self + stageMaskOffset, savedStageMask) ||
+                !SafeStore<int>(self + re5::off::kMenuCursor, hostStage)) {
+                FailOnlineEntry();
+            } else {
+                const auto enabled = savedStageMask | (1u << hostStage);
+                if (savedStageMask != enabled) {
+                    restoreStageMask = SafeStore(self + stageMaskOffset, enabled);
+                    if (!restoreStageMask) FailOnlineEntry();
+                }
+            }
+        }
+    }
+    const auto* previous = t_entryScreen;
+    t_entryScreen = &current;
+    original(self);
+    t_entryScreen = previous;
+    if (restoreStageMask && !SafeStore(self + stageMaskOffset, savedStageMask)) FailOnlineEntry();
+    const int after = ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0xff);
+    if (screen == entry::Screen::Stage && role == 0 && current.state == kStateInput && after == 3 &&
+        ReadOr<int>(GameWork() + re5::off::kGameWorkStage, -1) != hostStage) FailOnlineEntry();
+    if (current.state != after) {
+        RM_LOGI("online entry: screen=%d state=%d->%d seat=%d partner=%d", static_cast<int>(screen),
+                current.state, after, current.localSeat, current.partnerState);
+        if (screen == entry::Screen::Lobby && role == 0 && current.state == 10 && after == 11) {
+            // A host may wait for friends longer than the original early spawn gate lifetime.
+            // Refresh at genuine native start confirmation, before the match loader sees the arena.
+            host::ArmEarlyOnlineGate(hostStage);
+            AdvanceEntry(OnlineEntryPhase::Starting);
+        }
+    }
+}
+
+void __fastcall Move21Detour(std::uintptr_t self, void*) {
+    if (InManagedDuoSetup()) DriveEntry(self, g_origMove21, entry::Screen::Stage);
+    else Drive(self, g_origMove21, 21);
+}
+
+void __fastcall MoveHostSlotsDetour(std::uintptr_t self, void*) {
+    if (InManagedDuoSetup()) DriveEntry(self, g_origHostSlots, entry::Screen::Create);
+    else g_origHostSlots(self);
+}
+
+void __fastcall MoveSearchTypeDetour(std::uintptr_t self, void*) {
+    if (InManagedDuoSetup()) DriveEntry(self, g_origSearchType, entry::Screen::SearchType);
+    else g_origSearchType(self);
+}
+
+void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
+    if (InManagedDuoSetup()) DriveEntry(self, g_origReadyLobby, entry::Screen::Lobby);
+    else g_origReadyLobby(self);
+}
+
+// Native role selection writes the local Host or Join route and sets up each seat's defaults.
+void __fastcall Move25Detour(std::uintptr_t self, void*) {
+    if (InManagedDuoSetup()) DriveEntry(self, g_origMove25, entry::Screen::Role);
+    else g_origMove25(self);
+}
+
+void __fastcall RequestJoinDetour(std::uintptr_t manager, void*, int index) {
+    if (!t_queueInviteJoin) {
+        g_origRequestJoin(manager, index);
+        return;
+    }
+    if (!online_sessions::QueueInviteJoin(manager)) {
+        RM_LOGW("online invite: the native manager declined the invitation join");
+        FailOnlineEntry();
+    }
+}
+
+// uIdStartUp28 is the public list. The original signature key calls it 26.
+// A38620 materializes the sorted native rows at +1A0 with a 0x30 stride.
+// The UI reads the host name from the first 32 bytes, capacity at +23 and members at +24.
+void __fastcall Move26Detour(std::uintptr_t self, void*) {
+    if (!g_onlineBrowserWanted.load()) {
+        g_origMove26(self);
+        return;
+    }
+    ReachedOnlineReturnMenu();
+    auto before = ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0);
+    const auto substate = ReadOr<std::uint8_t>(self + re5::off::kMenuState + 1, 0);
+    const auto nativeCount = ReadOr<int>(self + 0x190, -1);
+    const auto pad = ReadOr<std::uintptr_t>(re5::addr::kPadInstance, 0);
+    const auto cancel = pad ? ReadOr<unsigned>(pad + re5::off::kPadCancelMask, 0) : 0;
+    const bool filtered = online_sessions::RogueSearchFiltered();
+    const bool invited = g_onlineInvite.load();
+    // Enter the browser's join coroutine with the verified Steam invite
+    // record. Keep its normal Mercenaries seat request after Steam admits us.
+    // The title invite's argument 1 checks the guest's other mode capabilities
+    // on the host (0x0078F581), which can reject a valid Mercenaries guest.
+    if (invited && before == 2 && substate == 0 && OnlineEntryStatus() == OnlineEntryPhase::Connecting) {
+        if (online_sessions::PollInvite() == online_sessions::InviteStatus::Ready &&
+            SafeStore<std::uint8_t>(self + re5::off::kMenuState, 10)) {
+            before = 10;
+        } else FailOnlineEntry();
+    }
+    const bool invalidResults = !invited && before == 3 && (!filtered || nativeCount < 0 || nativeCount > online_lobby::kMaxRows);
+    if (online_lobby::ErrorDialog(before, substate) || invalidResults) FailOnlineEntry();
+    const auto phase = OnlineEntryStatus();
+    const auto buttons = g_origMenuInput(-1, -1);
+    const auto confirm = DecideMask();
+    constexpr unsigned refreshButton = 0x8000;
+    const bool emptyList = !invited && filtered && before == 3 && nativeCount == 0;
+    online_lobby::PointerRequest pointer;
+    bool retrySearch;
+    {
+        std::lock_guard lock(g_browserMutex);
+        if (g_browserPointer.Matches(g_browser) && before == 3 && nativeCount == g_browser.count) {
+            pointer = g_browserPointer;
+            if (pointer.row >= 0 && pointer.row < nativeCount) {
+                std::array<char, 32> name{};
+                if (!SafeCopy(name.data(), self + 0x1A0 + 0x30 * pointer.row, name.size()) ||
+                    name != g_browser.rows[pointer.row].name) pointer = {};
+            }
+        }
+        g_browserPointer = {};
+        retrySearch = g_searchRetry.Due(phase == OnlineEntryPhase::Connecting && emptyList && !(buttons & cancel),
+            g_onlineQuick.load(), (buttons & (confirm | refreshButton)) != 0,
+            pointer.revision && pointer.action == online_lobby::PointerAction::Refresh, GetTickCount64());
+    }
+    if (pointer.revision && pointer.action == online_lobby::PointerAction::Back) CancelOnlineEntry();
+    if (phase == OnlineEntryPhase::Connecting && (before == 2 || before == 3) && (buttons & cancel))
+        CancelOnlineEntry();
+    if (phase == OnlineEntryPhase::Failed && (buttons & (DecideMask() | cancel))) CancelOnlineEntry();
+    if (invited && before == 2 && substate == 0 && OnlineEntryStatus() == OnlineEntryPhase::Failed) return;
+    if (OnlineEntryStatus() == OnlineEntryPhase::Returning) {
+        // The list's Back cleans up the native session. Error dialogs must
+        // receive their own OK before this is possible.
+        if (online_lobby::ErrorDialog(before, substate)) t_injectBits = DecideMask();
+        else if (before == 3) t_injectBits = cancel;
+        else if (before == 2) {
+            // State 90 cancels the native request and releases its session
+            // before returning from this screen, even with search in flight.
+            SafeStore<std::uint8_t>(self + re5::off::kScreenBack, 1);
+            SafeStore<std::uint8_t>(self + re5::off::kMenuState, 90);
+        }
+    } else if (invited && before == 3 && phase != OnlineEntryPhase::Failed) {
+        if (g_partyOverlayRequested.exchange(false) || (buttons & DecideMask())) OpenSteamPartyOverlay(0);
+    } else if (phase != OnlineEntryPhase::Failed && before == 3 && filtered) {
+        if (pointer.revision && online_lobby::CanSelect(before, filtered, nativeCount, pointer.row)) {
+            if (SafeStore<int>(self + re5::off::kMenuCursor, pointer.row) &&
+                pointer.action == online_lobby::PointerAction::Choose) t_injectBits = DecideMask();
+        } else if (g_onlineQuick.load() && online_lobby::CanSelect(before, filtered, nativeCount, 0) &&
+            !(buttons & cancel) && SafeStore<int>(self + re5::off::kMenuCursor, 0)) {
+            t_injectBits = DecideMask();
+        } else if (retrySearch) t_injectBits = refreshButton;
+    }
+    // Also block native mouse selection when compatible filtering failed.
+    if ((invalidResults || (invited && before == 3)) && nativeCount != 0) SafeStore<int>(self + 0x190, 0);
+    const bool previousInviteJoin = std::exchange(t_queueInviteJoin, invited && before == 10 && substate == 0);
+    const auto previousBlocked = std::exchange(t_blockBrowserButtons, before == 3 ?
+        refreshButton | (emptyList || invited || !filtered || phase != OnlineEntryPhase::Connecting ? confirm : 0u) : 0u);
+    g_origMove26(self);
+    t_blockBrowserButtons = previousBlocked;
+    t_queueInviteJoin = previousInviteJoin;
+    t_injectBits = 0;
+    const auto state = ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0);
+    const auto nextSubstate = ReadOr<std::uint8_t>(self + re5::off::kMenuState + 1, 0);
+    if (before == 10 && !online_lobby::ErrorDialog(before, substate) &&
+        online_lobby::ErrorDialog(state, nextSubstate)) {
+        RM_LOGW("online lobby: native %s join failed (dialog=%d, code=%08X, step=%u)",
+                invited ? "invite" : "public", ReadOr<int>(self + 0x16C, -1),
+                ReadOr<unsigned>(self + 0x180, 0), static_cast<unsigned>(substate));
+    }
+    if (invited && before == 10 && state == 80)
+        RM_LOGI("online invite: RE5 accepted the guest into the Mercenaries ready lobby");
+    if (before == 2 && state == 3 && !invited)
+        RM_LOGI("online lobby: public search settled with %d selectable rows", ReadOr<int>(self + 0x190, -1));
+    if (before == 3 && state == 4) {
+        RM_LOGI("online lobby: %s selected filtered row %d", g_onlineQuick.exchange(false) ? "Quick Join" : "Browse",
+                ReadOr<int>(self + re5::off::kMenuCursor, 0) + 1);
+    }
+    if (state >= 90 && ReadOr<unsigned char>(self + re5::off::kScreenBack, 0)) CancelOnlineEntry();
+    if (state >= 90 && ReadOr<unsigned char>(self + 0x3F, 0)) FailOnlineEntry();
+    online_lobby::Browser view;
+    if (state <= 2) view.state = online_lobby::State::Searching;
+    else if (state == 3 && (filtered || invited)) {
+        view.state = online_lobby::State::Browsing;
+        view.count = std::clamp(ReadOr<int>(self + 0x190, 0), 0, online_lobby::kMaxRows);
+        view.cursor = std::clamp(ReadOr<int>(self + re5::off::kMenuCursor, 0), 0, std::max(0, view.count - 1));
+        for (int i = 0; i < view.count; ++i) {
+            const auto address = self + 0x1A0 + 0x30 * i;
+            auto& row = view.rows[i];
+            SafeCopy(row.name.data(), address, row.name.size());
+            row.capacity = ReadOr<std::uint8_t>(address + 0x23, 0);
+            row.members = ReadOr<std::uint8_t>(address + 0x24, 0);
+        }
+    } else if (state == 4 || state == 10 || (state >= 80 && state <= 82)) {
+        view.state = online_lobby::State::Joining;
+    }
+    std::lock_guard lock(g_browserMutex);
+    if (!g_browserRevision || view.state != g_browser.state || view.count != g_browser.count || view.rows != g_browser.rows)
+        ++g_browserRevision;
+    view.revision = g_browserRevision;
+    view.timedOut = g_browser.timedOut;
+    const DWORD now = GetTickCount();
+    if (!g_browserProgressAt || view.state != g_browser.state) g_browserProgressAt = now;
+    if ((view.state == online_lobby::State::Searching && now - g_browserProgressAt > 20000) ||
+        (view.state == online_lobby::State::Joining && now - g_browserProgressAt > 120000)) {
+        if (OnlineEntryStatus() == OnlineEntryPhase::Connecting)
+            RM_LOGW("online lobby: native %s timed out, Back can cancel it",
+                    view.state == online_lobby::State::Searching ? "search" : "join");
+        if (view.state == online_lobby::State::Searching) view.timedOut = true;
+        FailOnlineEntry();
+    }
+    g_browser = view;
+}
 
 bool QueueHook(std::uintptr_t address, void* detour, void** original) {
     auto* target = reinterpret_cast<void*>(address);
@@ -432,6 +826,8 @@ bool QueueHook(std::uintptr_t address, void* detour, void** original) {
 }  // namespace
 
 bool Install() {
+    g_stageMaskVerified = BytesMatch(0x00A49EB2, "8B 4E 48 8B D3 D3 E2 85 96 94 01 00 00 75 19") &&
+                         BytesMatch(0x00A49F01, "8B 56 48 89 91 D4 05 00 00");
     if (!engine::Caps().setupScreens) {
         RM_LOGW("autopilot: setup screen signatures missing; START RUN keeps the game's screens");
         return false;
@@ -446,6 +842,31 @@ bool Install() {
                    reinterpret_cast<void**>(&g_origMove22))) {
         return false;
     }
+    const bool onlinePickerHook = engine::Caps().onlineSetupScreen &&
+        QueueHook(re5::addr::kFnStartUp25Move, reinterpret_cast<void*>(&Move25Detour),
+                  reinterpret_cast<void**>(&g_origMove25)) &&
+        QueueHook(re5::addr::kFnOnlineHostSlotsMove, reinterpret_cast<void*>(&MoveHostSlotsDetour),
+                  reinterpret_cast<void**>(&g_origHostSlots)) &&
+        QueueHook(re5::addr::kFnOnlineSearchTypeMove, reinterpret_cast<void*>(&MoveSearchTypeDetour),
+                  reinterpret_cast<void**>(&g_origSearchType)) &&
+        QueueHook(re5::addr::kFnOnlineReadyMove, reinterpret_cast<void*>(&MoveReadyLobbyDetour),
+                  reinterpret_cast<void**>(&g_origReadyLobby));
+    const bool onlineBrowserHook = engine::Caps().onlineBrowserScreen &&
+        QueueHook(re5::addr::kFnStartUp26Move, reinterpret_cast<void*>(&Move26Detour),
+                  reinterpret_cast<void**>(&g_origMove26));
+    if (onlinePickerHook && onlineBrowserHook) {
+        g_onlineSetupHook = true;
+        RM_LOGI("autopilot: Rogue online role, arena, Steam setup, browser and ready lobby hooks queued");
+    } else {
+        RM_LOGW("autopilot: online picker or host-list hook unavailable; Rogue online entry is disabled");
+    }
+    g_inviteJoinHook = g_onlineSetupHook.load() &&
+        BytesMatch(0x00A491E8, "C6 46 15 00 E9 35 04 00 00 8B CE E8 C8 FA FC FF") &&
+        BytesMatch(0x00A49553, "8B CE E8 66 0A FD FF 83 F8 FE") &&
+        BytesMatch(0x00A1A03D, "8B 0D 1C 9C 24 01 8B 91 A4 09 00 00 52 E8 B1 D1 D7 FF") &&
+        BytesMatch(0x00A1A10B, "53 8B CF E8 9D 55 D7 FF") &&
+        QueueHook(re5::addr::kFnNetworkRequestJoin, reinterpret_cast<void*>(&RequestJoinDetour),
+                  reinterpret_cast<void**>(&g_origRequestJoin));
     g_enabled = true;
     RM_LOGI("autopilot: hooks on the Mercenaries setup screens queued");
     if (engine::Caps().flowScript &&
@@ -471,6 +892,11 @@ bool Install() {
                   reinterpret_cast<void**>(&g_origGameoverMove))) {
         g_gameoverHook = true;
         RM_LOGI("autopilot: game over screen hook queued (a run's death leaves for the menu)");
+    }
+    if (g_gameoverHook.load() && engine::Caps().gameoverDraw &&
+        QueueHook(re5::addr::kFnGameoverDraw, reinterpret_cast<void*>(&GameoverDrawDetour),
+                  reinterpret_cast<void**>(&g_origGameoverDraw))) {
+        RM_LOGI("autopilot: queued-stage game-over overlay hook queued");
     }
     if (engine::Caps().matchQuit &&
         QueueHook(re5::addr::kFnMatchQuitState, reinterpret_cast<void*>(&QuitStateDetour),
@@ -509,6 +935,7 @@ void Arm(const Plan& plan) {
     g_screen = 0;
     g_armedAt = GetTickCount();
     g_toTitle = false;
+    g_queuedCoopStage = false;
     g_mode = plan.mode;
     g_costume2 = plan.costume2;
     g_skipLobby = plan.mode == 2 && plan.skip_lobby && LobbyKnown();
@@ -521,6 +948,8 @@ void Arm(const Plan& plan) {
     const bool lobbyShown = plan.mode == 2 && !g_skipLobby.load();
     if (g_flowHooks.load() && !lobbyShown && !g_faded.exchange(true)) FadeToBlack(4);
 }
+
+void SetQueuedCoopStage(bool queued) { g_queuedCoopStage = queued; }
 
 void SetLobby(const std::vector<std::pair<int, std::uint32_t>>& fields) {
     std::lock_guard lock(g_lobbyMutex);
@@ -540,16 +969,168 @@ bool LobbyKnown() {
 }
 
 void SetDevMercenariesMode(int mode) {
+    FinishOnlineEntry();
     g_devMercMode = mode;
     RM_LOGW("autopilot: dev: the next Mercenaries menu answers mode %d", mode);
 }
 
-void InjectMenuBits(unsigned bits) { t_injectBits = bits; }
+void SetOnlineMercenariesRole(int role) {
+    if (role < 0 || role > 1) return;
+    g_entryRole = role;
+    SetEntryPhase(OnlineEntryPhase::Connecting);
+    g_devMercMode = 1;  // Duo online; the native flow owns the session and lobby.
+    CompleteOnlineBrowser();
+    g_onlineBrowserWanted = role == 1;
+    if (role == 0) RM_LOGI("online entry: hosting %s from Rogue", online_maps::Name(OnlineHostStage()));
+    else RM_LOGI("online entry: joining the host's arena from Rogue");
+}
+
+void SetOnlineHostStage(int stage) {
+    if (online_maps::Supported(stage) && OnlineEntryStatus() == OnlineEntryPhase::Idle) g_onlineHostStage = stage;
+}
+
+int OnlineHostStage() { return g_onlineHostStage.load(); }
+
+bool ArmOnlineRematch(bool host, int stage, std::uintptr_t session) {
+    if (!session || session != netprobe::LiveSessionHandle() || !online_maps::Supported(stage) ||
+        !OnlineFlowAvailable() || !CanChangeStage() || g_rematchSession.load()) return false;
+    g_rematchStage = stage;
+    g_entryRole = host ? 0 : 1;
+    g_rematchSession = session;
+    SetEntryPhase(OnlineEntryPhase::WaitingForPartner);
+    return true;
+}
+
+int OnlineRematchStage() {
+    const auto session = g_rematchSession.load();
+    return session && session == netprobe::LiveSessionHandle() ? g_rematchStage.load() : -1;
+}
+
+void EndOnlineRematch() {
+    if (g_rematchSession.exchange(0)) {
+        g_rematchStage = -1;
+        FinishOnlineEntry();
+    }
+}
+
+bool BeginOnlineMatchReturn(bool hostRole, bool afterDefeat) {
+    if (!OnlineFlowAvailable() || !g_resultsHook.load() || g_rematchSession.load()) return false;
+    g_entryRole = hostRole ? 0 : 1;
+    g_onlineMatchReturn = afterDefeat ? OnlineReturnScreen::NativeDefeat : OnlineReturnScreen::Menus;
+    g_onlineBrowserWanted = !hostRole;
+    SetEntryPhase(OnlineEntryPhase::Returning);
+    host::CancelEarlyOnlineGate();
+    online_sessions::ClearPrivateHostIntent();
+    nativemenu::OpenOnPlayMenu(nativemenu::ScreenId::OnlineCoop);
+    return true;
+}
+
+bool ReturningFromOnlineMatch() { return g_onlineMatchReturn.load() != OnlineReturnScreen::Idle; }
+bool ShowingNativeOnlineDefeat() { return g_onlineMatchReturn.load() == OnlineReturnScreen::NativeDefeat; }
+
+OnlineEntryPhase OnlineEntryStatus() { return g_entryPhase.load(); }
+bool OnlineEntryIsHost() { return g_entryRole.load() == 0; }
+int OnlineEntryRole() {
+    const auto phase = OnlineEntryStatus();
+    if (phase == OnlineEntryPhase::Idle || phase == OnlineEntryPhase::Returning || phase == OnlineEntryPhase::Failed)
+        return -1;
+    return g_entryRole.load();
+}
+
+void CancelOnlineEntry() {
+    if (OnlineEntryStatus() == OnlineEntryPhase::Idle || OnlineEntryStatus() == OnlineEntryPhase::Returning) return;
+    SetEntryPhase(OnlineEntryPhase::Returning);
+    host::CancelEarlyOnlineGate();
+    online_sessions::ClearPrivateHostIntent();
+    nativemenu::OpenOnPlayMenu(nativemenu::ScreenId::OnlineCoop);
+}
+
+void FailOnlineEntry() {
+    const auto phase = OnlineEntryStatus();
+    if (phase == OnlineEntryPhase::Returning || phase == OnlineEntryPhase::Idle || phase == OnlineEntryPhase::Failed) return;
+    SetEntryPhase(OnlineEntryPhase::Failed);
+    host::CancelEarlyOnlineGate();
+}
+
+void FinishOnlineEntry() {
+    g_onlineMatchReturn = OnlineReturnScreen::Idle;
+    g_partyOverlayRequested = false;
+    SetEntryPhase(OnlineEntryPhase::Idle);
+    g_entryRole = -1;
+    g_devMercMode = -1;
+    CompleteOnlineBrowser();
+}
+
+bool OnlineFlowAvailable() { return g_onlineSetupHook.load() && g_flowHooks.load() && g_stageMaskVerified; }
+bool OnlineInviteFlowAvailable() { return OnlineFlowAvailable() && g_inviteJoinHook.load() && online_sessions::RogueInvitesAvailable(); }
+
+void RequestPartyOverlay() { g_partyOverlayRequested = true; }
+
+bool OpenSteamPartyOverlay(std::uint64_t lobby) {
+    // RE5 invokes SteamFriends()->ActivateGameOverlayInviteDialog(lobby) in
+    // its invite coroutine. Resolve the general Friends overlay by export name
+    // from the game's loaded Steam bridge, which can differ under Proton.
+    if (!BytesMatch(0x00410D3A, "FF 15 40 A4 F4 00 8B 96 EC 31 01 00 8B 8E E8 31 01 00") ||
+        !BytesMatch(0x00410D4C, "8B 38 52 51 8B C8 8B 47 6C FF D0")) return false;
+    using GetFriends = std::uintptr_t(__cdecl*)();
+    const auto get = ReadOr<GetFriends>(0x00F4A440, nullptr);
+    const auto friends = get ? get() : 0;
+    if (!friends) return false;
+    if (lobby) {
+        using Invite = void(__thiscall*)(std::uintptr_t, std::uint64_t);
+        const auto invite = ReadOr<Invite>(ReadOr<std::uintptr_t>(friends, 0) + 0x6C, nullptr);
+        if (!invite) return false;
+        invite(friends, lobby);
+    } else {
+        // This title uses the legacy SteamFriends interface. The neighboring
+        // ActivateGameOverlayToUser call identifies the vtable used by RE5.
+        if (!BytesMatch(0x007952DA, "FF 15 40 A4 F4 00 8B 4C 24 04 8B 10 8B 52 5C")) return false;
+        using Overlay = void(__thiscall*)(std::uintptr_t, const char*);
+        const auto open = ReadOr<Overlay>(ReadOr<std::uintptr_t>(friends, 0) + 0x58, nullptr);
+        if (!open) return false;
+        open(friends, "friends");
+    }
+    RM_LOGI("online lobby: requested Steam %s overlay", lobby ? "invite" : "Friends");
+    return true;
+}
+
+void SetOnlineGuestMode(bool quick, bool invited) {
+    g_onlineQuick = quick;
+    g_onlineInvite = invited;
+    online_sessions::WaitForInvite(invited);
+    if (invited) RequestPartyOverlay();
+}
+online_lobby::Browser GetOnlineBrowser() {
+    std::lock_guard lock(g_browserMutex);
+    return g_browser;
+}
+void SubmitBrowserPointer(online_lobby::PointerRequest request) {
+    std::lock_guard lock(g_browserMutex);
+    if (request.Matches(g_browser) &&
+        (!g_browserPointer.Matches(g_browser) || g_browserPointer.action == online_lobby::PointerAction::Focus))
+        g_browserPointer = request;
+}
+void CompleteOnlineBrowser() {
+    g_onlineBrowserWanted = false;
+    g_onlineQuick = false;
+    g_onlineInvite = false;
+    g_waitingOnInvite = false;
+    online_sessions::WaitForInvite(false);
+    std::lock_guard lock(g_browserMutex);
+    g_browser = {};
+    g_browserPointer = {};
+    g_searchRetry = {};
+    ++g_browserRevision;
+    g_browserProgressAt = 0;
+}
+
+unsigned InjectMenuBits(unsigned bits) { return std::exchange(t_injectBits, bits); }
 
 unsigned DecideBits() { return DecideMask(); }
 
 void Disarm(const char* reason) {
     if (!g_armed.exchange(false)) return;
+    g_queuedCoopStage = false;
     const auto gameWork = ReadOr<std::uintptr_t>(ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0) + re5::off::kGameWork, 0);
     RM_LOGI("autopilot: %s (game work stage %d, costume slot %d)", reason,
             gameWork ? ReadOr<std::int32_t>(gameWork + re5::off::kGameWorkStage, -1) : -1,
@@ -568,6 +1149,19 @@ bool ReturningToTitle() { return g_toTitle.load(); }
 
 void OnGameTick() {
     if (g_armed.load() && GetTickCount() - g_armedAt.load() > kTimeoutMs) Disarm("timed out");
+    const auto phase = OnlineEntryStatus();
+    if (phase == OnlineEntryPhase::Returning && nativemenu::IsShowing(nativemenu::ScreenId::OnlineCoop)) {
+        FinishOnlineEntry();
+    } else if (ReturningFromOnlineMatch() && GetTickCount() - g_entryPhaseAt.load() > kToTitleTimeoutMs) {
+        RM_LOGW("online return: native Duo did not reach the Rogue menu before timeout");
+        nativemenu::CancelOpenOnPlayMenu();
+        FinishOnlineEntry();
+    } else if (GetTickCount() - g_entryPhaseAt.load() > 120000 &&
+               (phase == OnlineEntryPhase::ChoosingStage || phase == OnlineEntryPhase::Starting ||
+                (phase == OnlineEntryPhase::Connecting && !g_waitingOnInvite.load() &&
+                 GetOnlineBrowser().state == online_lobby::State::Hidden))) {
+        FailOnlineEntry();
+    }
     if (g_toTitle.load() && GetTickCount() - g_toTitleAt.load() > kToTitleTimeoutMs && g_toTitle.exchange(false)) {
         RM_LOGW("autopilot: back to the title timed out (the game never reached its Mercenaries menu)");
     }

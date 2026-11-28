@@ -52,7 +52,9 @@ bool Decode(const std::filesystem::path& file, UINT& width, UINT& height, std::v
 }
 
 IDirect3DTexture9* Load(IDirect3DDevice9* device, const std::string& name) {
-    const auto file = g_dir / (std::wstring(name.begin(), name.end()) + L".png");
+    const auto file = name.starts_with("charm/")
+        ? g_dir.parent_path() / "charms" / (std::filesystem::path(name).filename().wstring() + L".png")
+        : g_dir / (std::wstring(name.begin(), name.end()) + L".png");
     UINT width = 0, height = 0;
     std::vector<unsigned char> pixels;
     if (!Decode(file, width, height, pixels)) {

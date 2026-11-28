@@ -1,0 +1,296 @@
+// Game-thread owner-only delivery for item purchases after a cleared arena.
+// Include after online_stage_reward_grid_callbacks.inc. The intermission owns
+// this object on both peers until the shop ends; the older reward-grid service
+// must no longer consume inventory snapshots or commands at that point.
+class OnlineIntermissionInventory {
+public:
+    OnlineIntermissionInventory(std::uint64_t epoch, int generation, std::uint8_t local,
+                                std::uint8_t peer, bool host)
+        : ctx_{epoch, generation, local, peer, host} {}
+
+    bool ServiceOrganizer(double now) {
+        auto& ui = g_onlineStageUiHost.ViewModel();
+        std::optional<online_stage_ui::GridMove> move;
+        if (!ui.ReadOrganizerRequest(move) || (!move && now < nextGridRead_)) return true;
+        nextGridRead_ = now + 0.25;
+        const auto player = engine::LocalPlayer();
+        OnlineInventoryLocalView view;
+        if (!Guard(this, ctx_.epoch, 3, ctx_.generation, player) || !ReadOnlineInventoryLocal(player, view)) {
+            if (move) { ui.CancelOrganizerMove(); g_onlineStageUiHost.RequestRefresh(); }
+            return true;
+        }
+        bool changed = false;
+        if (move) {
+            changed = move->before != view.cells;
+            if (!changed) {
+                const auto source = view.records[move->from], destination = view.records[move->to];
+                auto target = view.cells;
+                std::swap(target[move->from], target[move->to]);
+                const auto hand = ReadOr<int>(player + re5::off::kPlayerWeaponCell, -1);
+                if (!source || !Guard(this, ctx_.epoch, 3, ctx_.generation, player)) return Fail("inventory owner changed");
+                const bool moved = SwapGridCells(move->from, move->to, source, destination);
+                if (!ReadOnlineInventoryLocal(player, view) || !Guard(this, ctx_.epoch, 3, ctx_.generation, player))
+                    return Fail("inventory move could not be read back");
+                if (!moved && view.cells == move->before) changed = true;
+                else if (view.cells != target || view.records[move->from] != destination || view.records[move->to] != source)
+                    return Fail("inventory slots did not match after the move");
+                else if (hand >= 0 && hand < kGridCells &&
+                         (target[move->from].equipped || target[move->to].equipped) &&
+                         ReadOr<int>(player + re5::off::kPlayerWeaponCell, -1) !=
+                             (target[move->from].equipped ? move->from : move->to))
+                    return Fail("equipped inventory slot did not match after the move");
+            }
+        }
+        std::array<std::string, online_inventory::kCells> labels{};
+        std::array<std::string, online_inventory::kCells> icons{};
+        for (std::size_t i = 0; i < view.cells.size(); ++i) {
+            if (!view.cells[i].item) continue;
+            labels[i] = Plain(GridItemName(view.cells[i].item));
+            icons[i] = GridItemIcon(view.cells[i].item);
+        }
+        if (ui.UpdateOrganizer(view.cells, std::move(labels), move.has_value(), changed, std::move(icons)))
+            g_onlineStageUiHost.RequestRefresh();
+        return true;
+    }
+
+    // After the guest reward settles, this service delivers shop commands to
+    // the owner and keeps retrying any unacknowledged delivery.
+    bool Tick(double now, bool guestShopping) {
+        if (failed_ || !std::isfinite(now) || !Live()) return Fail("inventory session changed");
+        if (ctx_.host && !guestShopping) return true; // guest's reward still owns the network inventory stream
+        const auto status = netprobe::GetInventoryExchangeStatus();
+        if (!status.armed || status.localIsHost != ctx_.host || status.epoch != ctx_.epoch ||
+            status.rejected || status.snapshotRejected) return Fail("inventory exchange was rejected");
+        const auto command = !ctx_.host ? netprobe::PendingInventoryCommand() : std::nullopt;
+        if (command) {
+            if (!ownGrid_ || !ownRequest_ || command->revision < 3 || command->revision != status.acknowledged + 1)
+                return RejectCommand(command->revision, "shop command has no corresponding owner purchase");
+            if (!guestCommandStarted_) guestCommandStarted_ = GetTickCount64();
+            const auto applied = ApplyGuest(*ownGrid_, command->inventory, command->revision);
+            if (applied == online_stage::RewardOwnerApply::Pending && GetTickCount64() - guestCommandStarted_ < 10000)
+                return true;
+            const bool accepted = applied == online_stage::RewardOwnerApply::Applied;
+            if (!netprobe::ResolveInventoryCommand(command->revision, accepted))
+                return Fail("shop inventory response could not be recorded");
+            netprobe::SendInventoryAcknowledgement();
+            if (!accepted) return Fail("shop inventory could not be applied");
+            guestCommandStarted_ = 0;
+        }
+        if (now >= nextSend_) {
+            nextSend_ = now + 1.0;
+            if (ctx_.host) {
+                // The last reward snapshot ACK can be lost across the service
+                // transition; continue advertising the receiver's last ACK.
+                netprobe::SendInventorySnapshotAcknowledgement();
+                if (deliveries_[1]) netprobe::SendInventoryCommand();
+            } else {
+                if (status.acknowledged >= 2) netprobe::SendInventoryAcknowledgement();
+            }
+        }
+        return true;
+    }
+
+    // Carry the snapshot in the request itself. Retries must use the exact same base,
+    // even after the owner's native inventory has already accepted the purchase.
+    std::optional<online_inventory::Inventory> GuestPurchaseGrid(std::uint32_t request,
+                                                                const online_intermission::Row& row,
+                                                                bool& doesNotFit) {
+        if (failed_ || ctx_.host || !request || request < ownRequest_) return std::nullopt;
+        if (request == ownRequest_) return ownGrid_;
+        const auto grid = ReadOwn();
+        if (!grid) return std::nullopt;
+        // Only the owner knows about hidden records and the game's stack limit.
+        // Check those before the host can debit the shared wallet.
+        if (!MakeTarget(true, *grid, rm::ItemGrant{row.gameItem, row.quantity, "shop"})) {
+            doesNotFit = true;
+            return std::nullopt;
+        }
+        ownRequest_ = request;
+        ownGrid_ = grid;
+        return grid;
+    }
+
+    bool CanPurchase(int seat, const online_intermission::Action& action, const rm::ItemGrant& expected) {
+        if (failed_ || !ctx_.host || !Live() || seat < 0 || seat > 1 || deliveries_[seat] ||
+            (seat == 0 && action.inventoryRevision) ||
+            (seat == 1 && (!action.inventoryRevision || !online_inventory::ValidateInventoryShape(action.buyerGrid)))) return false;
+        const auto grid = seat == 0 ? ReadOwn() : std::optional{action.buyerGrid};
+        if (!grid) return false;
+        const auto target = MakeTarget(seat == 0, *grid, expected);
+        if (!target) return false;
+        prepared_ = Prepared{seat, action.inventoryRevision, expected.game_item, expected.count, *grid, *target};
+        return true;
+    }
+
+    // After the real core commits Purchase, require the actual pending batch to
+    // match preflight exactly; only then submit an owner-local transaction.
+    bool Begin(int seat, std::uint32_t snapshot, const online_run::GrantBatch& grants) {
+        if (failed_ || !ctx_.host || seat < 0 || seat > 1 || deliveries_[seat] || !prepared_ || !Live() || !grants.revision ||
+            seat != prepared_->seat || snapshot != prepared_->snapshot || grants.items.size() != 1 ||
+            grants.items[0].game_item != prepared_->item || grants.items[0].count != prepared_->count) return false;
+        const auto status = netprobe::GetInventoryExchangeStatus();
+        if (!status.armed || !status.localIsHost || status.epoch != ctx_.epoch || status.rejected ||
+            (seat == 1 && (status.acknowledged < 2 || status.acknowledged == UINT32_MAX || status.commandPending))) return false;
+        const std::uint32_t revision = seat == 0 ? localRevision_ + 1 : status.acknowledged + 1;
+        if (revision < 3 || (seat == 0 && localRevision_ == UINT32_MAX)) return false;
+        auto& delivery = deliveries_[seat];
+        delivery = PendingDelivery{revision, GetTickCount64(), *prepared_};
+        prepared_.reset();
+        if (seat == 1 && !netprobe::BeginInventoryCommand(delivery->prepared.target)) {
+            delivery.reset();
+            return false;
+        }
+        if (seat == 1) netprobe::SendInventoryCommand();
+        return true;
+    }
+
+    online_stage::Delivery Poll(int seat) {
+        using online_stage::Delivery;
+        if (failed_ || !ctx_.host || !Live() || seat < 0 || seat > 1 || !deliveries_[seat]) return Delivery::Failed;
+        auto& delivery = deliveries_[seat];
+        if (GetTickCount64() - delivery->started >= 30000) { Fail("shop inventory delivery timed out"); return Delivery::Failed; }
+        if (seat == 1) {
+            const auto status = netprobe::GetInventoryExchangeStatus();
+            if (!status.armed || status.epoch != ctx_.epoch || status.rejected) { Fail("guest shop delivery was rejected"); return Delivery::Failed; }
+            if (status.acknowledged < delivery->revision) return Delivery::Pending;
+            if (status.acknowledged != delivery->revision) { Fail("guest shop revision changed"); return Delivery::Failed; }
+            delivery.reset();
+            return Delivery::Confirmed;
+        }
+        auto& prepared = delivery->prepared;
+        const auto applied = ApplyOnlineInventoryCommand(prepared.target, ctx_.epoch, delivery->revision, ctx_.generation,
+                                                         true, &OnlineIntermissionInventory::Guard, this, &prepared.base);
+        if (applied.status == OnlineInventoryApplyStatus::ChangedBeforeApply) {
+            const auto current = ReadOwn();
+            const rm::ItemGrant item{prepared.item, prepared.count, "shop"};
+            const auto target = current ? MakeTarget(true, *current, item) : std::nullopt;
+            if (!current || !target) { Fail("host inventory changed and the item no longer fits"); return Delivery::Failed; }
+            prepared.base = *current;
+            prepared.target = *target;
+            return Delivery::Pending;
+        }
+        if (applied.status != OnlineInventoryApplyStatus::Applied && applied.status != OnlineInventoryApplyStatus::AlreadyApplied) {
+            RM_LOGW("online shop: local inventory revision %u refused: %s", delivery->revision, applied.reason);
+            Fail("host shop inventory could not be applied");
+            return Delivery::Failed;
+        }
+        localRevision_ = delivery->revision;
+        delivery.reset();
+        return Delivery::Confirmed;
+    }
+
+private:
+    struct Prepared {
+        int seat = -1;
+        std::uint32_t snapshot = 0;
+        std::int64_t item = -1;
+        int count = 0;
+        online_inventory::Inventory base{}, target{};
+    };
+    struct PendingDelivery {
+        std::uint32_t revision = 0;
+        ULONGLONG started = 0;
+        Prepared prepared;
+    };
+    static bool Guard(void* opaque, std::uint64_t epoch, std::uint32_t revision,
+                      int generation, std::uintptr_t player) {
+        const auto* self = static_cast<const OnlineIntermissionInventory*>(opaque);
+        if (!self || revision < 3 || epoch != self->ctx_.epoch || generation != self->ctx_.generation ||
+            !g || g->disabled.load(std::memory_order_relaxed) || !g->match.inMatch ||
+            g->matchGeneration != generation || !IsOnlineMercenaries() || !director::NativeSpawnsBlocked() ||
+            !player || engine::LocalPlayer() != player || engine::HumanPlayerSlot(player) < 0 ||
+            ReadOr<std::int32_t>(player + re5::off::kPlayerControl, -1) != 0 || !ReadMercTimer().recent ||
+            !OnlineRemoteCachesDisjoint(player)) return false;
+        const auto arena = netprobe::GetArenaExchangeStatus();
+        const auto inventory = netprobe::GetInventoryExchangeStatus();
+        return arena.armed && arena.localIsHost == self->ctx_.host && arena.localSlot == self->ctx_.local &&
+            arena.peerSlot == self->ctx_.peer && arena.localReady && arena.peerReady && arena.hasSnapshot &&
+            !arena.snapshotStale && arena.snapshot.epoch == epoch && arena.snapshot.phase == netprobe::ArenaPhase::Cleared &&
+            inventory.armed && inventory.epoch == epoch &&
+            netprobe::GetHandshakeStatus().compatibility == netprobe::Compatibility::Compatible;
+    }
+    bool Live() const {
+        const auto player = engine::LocalPlayer();
+        return Guard(const_cast<OnlineIntermissionInventory*>(this), ctx_.epoch, 3, ctx_.generation, player);
+    }
+    std::optional<online_inventory::Inventory> ReadOwn() {
+        const auto player = engine::LocalPlayer();
+        OnlineInventoryLocalView view;
+        if (!Guard(this, ctx_.epoch, 3, ctx_.generation, player) || !ReadOnlineInventoryLocal(player, view) ||
+            !Guard(this, ctx_.epoch, 3, ctx_.generation, player)) return std::nullopt;
+        return view.cells;
+    }
+    std::optional<online_inventory::Inventory> MakeTarget(bool localOwner, const online_inventory::Inventory& grid,
+                                                         const rm::ItemGrant& item) {
+        if (item.game_item <= 0 || item.game_item > 0xffff ||
+            item.count <= 0 || item.count > online_inventory::kMaxCount) return std::nullopt;
+        const auto id = static_cast<std::uint32_t>(item.game_item);
+        const auto record = ItemRecord(id);
+        if (RecordItemId(id) != id || !record || IsWeaponRecord(record, id)) return std::nullopt;
+        OnlineInventoryLocalView view;
+        if (localOwner) {
+            if (!ReadOnlineInventoryLocal(engine::LocalPlayer(), view) || view.cells != grid) return std::nullopt;
+        } else view = ProvisionalOnlineGuestView(grid);
+        OnlineStartingGridRules rules{&view, 0, 0};
+        const auto target = online_stage::PlanRewardGrid(grid, {item}, OnlineStartingItemCapacity, &rules,
+                                                        localOwner ? CanCreateOnlineRewardItem : nullptr);
+        if (!target || target->overflowCounts.front() != 0) return std::nullopt;
+        OnlineInventoryRulesContext itemRules{&view};
+        const auto plan = online_inventory::PlanInventory(grid, target->target, true, true, OnlineInventoryLocalRule, &itemRules);
+        if (!plan.ok()) return std::nullopt;
+        if (localOwner) {
+            for (std::size_t i = 0; i < plan.count; ++i) {
+                const auto& op = plan.operations[i];
+                if (op.kind == online_inventory::OperationKind::Update &&
+                    (view.maxima[op.cell] < 0 || op.desired.count > view.maxima[op.cell])) return std::nullopt;
+                if (op.kind == online_inventory::OperationKind::Create) {
+                    for (std::size_t j = 0; j < view.allRecords.size(); ++j)
+                        if (view.allRecords[j] && view.allIds[j] == op.desired.item) return std::nullopt;
+                }
+            }
+        }
+        return target->target;
+    }
+    online_stage::RewardOwnerApply ApplyGuest(const online_inventory::Inventory& base,
+                                              const online_inventory::Inventory& target,
+                                              std::uint32_t revision) {
+        using online_stage::RewardOwnerApply;
+        const auto additions = OnlineItemAdditions(base, target);
+        if (!additions || !Guard(this, ctx_.epoch, revision, ctx_.generation, engine::LocalPlayer())) return RewardOwnerApply::Refused;
+        const auto player = engine::LocalPlayer();
+        OnlineInventoryLocalView current;
+        if (!ReadOnlineInventoryLocal(player, current)) return RewardOwnerApply::Pending;
+        if (!Guard(this, ctx_.epoch, revision, ctx_.generation, player)) return RewardOwnerApply::Refused;
+        OnlineStartingGridRules rules{&current, 0, 0};
+        std::vector<rm::ItemGrant> requested;
+        for (const auto& add : *additions) requested.push_back({add.item, add.count, "shop"});
+        const auto rebased = online_stage::PlanRewardGrid(current.cells, requested, OnlineStartingItemCapacity,
+                                                         &rules, CanCreateOnlineRewardItem);
+        if (!rebased || std::any_of(rebased->overflowCounts.begin(), rebased->overflowCounts.end(),
+                                    [](int count) { return count != 0; })) return RewardOwnerApply::Refused;
+        const auto applied = ApplyOnlineInventoryCommand(rebased->target, ctx_.epoch, revision, ctx_.generation,
+                                                         true, &OnlineIntermissionInventory::Guard, this, &current.cells);
+        if (applied.status == OnlineInventoryApplyStatus::Applied || applied.status == OnlineInventoryApplyStatus::AlreadyApplied)
+            return RewardOwnerApply::Applied;
+        if (applied.status == OnlineInventoryApplyStatus::ChangedBeforeApply) return RewardOwnerApply::Pending;
+        RM_LOGW("online shop: guest inventory revision %u refused: %s", revision, applied.reason);
+        return RewardOwnerApply::Refused;
+    }
+    bool RejectCommand(std::uint32_t revision, const char* reason) {
+        if (netprobe::ResolveInventoryCommand(revision, false)) netprobe::SendInventoryAcknowledgement();
+        return Fail(reason);
+    }
+    bool Fail(const char* reason) {
+        if (!failed_) RM_LOGW("online shop: %s", reason);
+        failed_ = true;
+        return false;
+    }
+    OnlineRewardGridGuardContext ctx_;
+    bool failed_ = false;
+    double nextSend_ = 0.0, nextGridRead_ = 0.0;
+    std::uint32_t localRevision_ = 2, ownRequest_ = 0;
+    ULONGLONG guestCommandStarted_ = 0;
+    std::optional<online_inventory::Inventory> ownGrid_;
+    std::optional<Prepared> prepared_;
+    std::array<std::optional<PendingDelivery>, 2> deliveries_{};
+};

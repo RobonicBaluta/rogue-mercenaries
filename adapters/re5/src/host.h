@@ -20,4 +20,24 @@ int StageOverride();
 /// The stage number the save holds for the current/next match (-1 unknown).
 int SavedStage();
 
+/// Current Rogue map key on either seat, or -1 if native setup and the
+/// current save progress field do not agree on a supported map.
+int OnlineStageKey();
+/// Arm only for an explicit Rogue online host request, before match setup.
+/// The next setup consumes the request and checks the selected map key.
+/// Both the request and acquired gate have bounded lifetimes. The game-tick
+/// director must include EarlyOnlineGateActive() in its native-gate decision.
+void ArmEarlyOnlineGate(int stageKey);
+bool EarlyOnlineGateActive();
+/// Forget the short request or gate; the acquired match marker survives handoff.
+void CancelEarlyOnlineGate();
+
+/// True only for the native setup that consumed an explicit Rogue host request
+/// and acquired the spawn gate for the requested map. A later setup replaces it.
+/// This does not establish current connection, actor, or match identity: callers
+/// must also validate the live host/session and reset it at match/session end.
+bool RogueOnlineHostMatch();
+/// Forget the match marker and any pending short request/gate at session end.
+void ResetRogueOnlineHostMatch();
+
 }  // namespace rmre5::host

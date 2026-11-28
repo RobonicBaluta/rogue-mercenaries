@@ -6,7 +6,7 @@
 
 namespace rmre5::menumouse {
 
-enum class Host { PlayMenu = 0, Match = 1 };
+enum class Host { PlayMenu = 0, Match = 1, OnlineLobby = 2 };
 
 /// The mouse since the host's previous frame. Positions are on the game's 1280x720 menu canvas
 /// (the one its menu text routine lays rows out on).

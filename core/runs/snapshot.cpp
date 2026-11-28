@@ -117,6 +117,7 @@ RunSnapshot RunController::Snapshot(double now) const {
     s.phase_name = std::string(PhaseName(run_.phase));
     s.run_id = run_.run_id;
     s.character_id = run_.character_id;
+    s.character_name = run_.character.name;
     s.skin_id = run_.skin_id;
     s.seat = run_.active_seat;
     s.seat_count = std::max(1, SeatCount());
@@ -299,7 +300,14 @@ RunSnapshot RunController::Snapshot(double now) const {
             case ShopOfferKind::Item:
                 v.id = o.item_id;
                 if (const EquipmentDef* e = c.loadouts().FindEquipment(o.item_id)) {
-                    v.title = e->name + (e->bundle > 1 ? " x" + std::to_string(e->bundle) : std::string());
+                    OfferContext context;
+                    context.content = &c;
+                    context.build = &run_.character.build;
+                    const auto* given = ItemAs(context, e);
+                    v.id = given->id;
+                    v.game_item = given->game_item;
+                    v.quantity = std::max(1, e->bundle);
+                    v.title = given->name + (v.quantity > 1 ? " x" + std::to_string(v.quantity) : std::string());
                 } else {
                     v.title = o.item_id;
                 }

@@ -7,6 +7,10 @@
 #include <utility>
 #include <vector>
 
+#include "online_lobby_input.h"
+
+#include "online_lobby_browser.h"
+
 namespace rmre5::autopilot {
 
 struct Plan {
@@ -34,6 +38,8 @@ bool Available();
 /// script hooks and the results screen hook are in place.
 bool CanChangeStage();
 void Arm(const Plan& plan);
+/// Hide the game-over overlay while a co-op stage transition is pending.
+void SetQueuedCoopStage(bool queued);
 void Disarm(const char* reason);
 bool Armed();
 /// After a run's last match: its Mercenaries results screen is skipped like a stage change's
@@ -56,9 +62,38 @@ void OnGameTick();
 /// while the autopilot is not armed, it is answered with Iniciar and this mode (game work +0x5CC: 0 Solo,
 /// 1 Duo online, 2 Split screen) and the screens after it are the game's own. -1 clears it.
 void SetDevMercenariesMode(int mode);
+/// Enter online Duo and auto-select RE5's Host (0) or Join (1) route.
+void SetOnlineMercenariesRole(int role);
+/// Starting arena chosen on this host's Rogue menu, retained between lobbies.
+void SetOnlineHostStage(int stage);
+int OnlineHostStage();
+// A replay stays within the current Duo session. Only the native ready lobby,
+// map screen and match setup may consume this one-shot selection.
+bool ArmOnlineRematch(bool host, int stage, std::uintptr_t session);
+int OnlineRematchStage();
+void EndOnlineRematch();
+bool BeginOnlineMatchReturn(bool host, bool afterDefeat = false);
+bool ReturningFromOnlineMatch();
+bool ShowingNativeOnlineDefeat();
+OnlineEntryPhase OnlineEntryStatus();
+bool OnlineEntryIsHost();
+int OnlineEntryRole();
+void CancelOnlineEntry();
+void FailOnlineEntry();
+void FinishOnlineEntry();
+bool OnlineFlowAvailable();
+/// Arm either public Quick Join or a guest who will accept a private Steam invitation.
+void SetOnlineGuestMode(bool quick, bool invited);
+bool OnlineInviteFlowAvailable();
+/// Use RE5's Steam Friends interface. A valid lobby opens its invite dialog, zero opens Friends.
+bool OpenSteamPartyOverlay(std::uint64_t lobby);
+void RequestPartyOverlay();
+online_lobby::Browser GetOnlineBrowser();
+void SubmitBrowserPointer(online_lobby::PointerRequest request);
+void CompleteOnlineBrowser();
 /// Menu input bits added to the game's menu input query (kFnMenuInput) on this thread until
-/// cleared with 0, and the pad's decide bits: a caller feeds a screen's move() a decide press.
-void InjectMenuBits(unsigned bits);
+/// replaced. Returns the previous bits so a caller can restore them after one move().
+unsigned InjectMenuBits(unsigned bits);
 unsigned DecideBits();
 
 }  // namespace rmre5::autopilot

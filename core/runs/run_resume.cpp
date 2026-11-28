@@ -97,11 +97,13 @@ json MetricsToJson(const ArenaMetrics& a) {
             {"start_time", Fin(a.start_time)},
             {"end_time", Fin(a.end_time)},
             {"player_kills", a.player_kills},
+            {"seat_kills", a.seat_kills},
             {"budget_kills", a.budget_kills},
             {"non_player_kills", a.non_player_kills},
             {"duplicate_kills", a.duplicate_kills},
             {"damage_events", a.damage_events},
             {"damage_taken", Fin(a.damage_taken)},
+            {"seat_damage_taken", a.seat_damage_taken},
             {"hp_max_seen", Fin(a.hp_max_seen)},
             {"deaths", a.deaths},
             {"supplies_awarded", a.supplies_awarded},
@@ -118,11 +120,13 @@ ArenaMetrics MetricsFromJson(const json& j) {
     a.start_time = Get(j, "start_time", 0.0);
     a.end_time = Get(j, "end_time", 0.0);
     a.player_kills = Get(j, "player_kills", 0);
+    a.seat_kills = Get(j, "seat_kills", std::array<int, 4>{});
     a.budget_kills = Get(j, "budget_kills", 0);
     a.non_player_kills = Get(j, "non_player_kills", 0);
     a.duplicate_kills = Get(j, "duplicate_kills", 0);
     a.damage_events = Get(j, "damage_events", 0);
     a.damage_taken = Get(j, "damage_taken", 0.0);
+    a.seat_damage_taken = Get(j, "seat_damage_taken", std::array<double, 4>{});
     a.hp_max_seen = Get(j, "hp_max_seen", 0.0);
     a.deaths = Get(j, "deaths", 0);
     a.supplies_awarded = Get(j, "supplies_awarded", std::int64_t{0});

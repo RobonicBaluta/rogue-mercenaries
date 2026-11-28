@@ -161,8 +161,45 @@ std::atomic<bool> g_deathEventPass{false};  // SetDeathEventPass (developer)
 
 bool MarkedDead(std::uintptr_t player, int hp);
 
+std::atomic<std::uintptr_t> g_onlineDeathOwner{0}, g_onlineDeathPeer{0};
+std::atomic<int> g_onlineDeathOwnerSlot{-1}, g_onlineDeathPeerSlot{-1};
+std::atomic<ULONGLONG> g_onlineDeathSeen{0};
+std::atomic<bool> g_onlineReplayEnding{false};
+struct OnlineDeathPair {
+    std::uintptr_t owner = 0, peer = 0;
+    bool valid = false, ownerStanding = false, peerStanding = false;
+    bool ownerDead = false, peerDead = false;
+    bool Survivor() const { return valid && ((ownerStanding && peerDead) || (peerStanding && ownerDead)); }
+    std::uintptr_t Fallen() const { return Survivor() ? (ownerDead ? owner : peer) : 0; }
+};
+OnlineDeathPair ReadOnlineDeathPair() {
+    OnlineDeathPair pair;
+    pair.owner = g_onlineDeathOwner.load();
+    pair.peer = g_onlineDeathPeer.load();
+    if (!pair.owner || !pair.peer || pair.owner == pair.peer || GetTickCount64() - g_onlineDeathSeen.load() > 1500) return pair;
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
+    if (!manager) return pair;
+    const auto read = [&](int slot, int control, std::uintptr_t actor, bool& standing, bool& dead) {
+        if (slot < 0 || slot >= 4 || ReadOr<std::uintptr_t>(manager + re5::off::kSPlayerList + slot * 4, 0) != actor ||
+            ReadOr<int>(actor + re5::off::kPlayerControl, -1) != control) return false;
+        const auto hp = engine::ReadHp(actor);
+        if (!hp || hp->max <= 0) return false;
+        const auto mark = ReadOr<std::uint32_t>(actor + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark;
+        dead = mark || (hp->hp <= 0 && engine::CurrentActionName(actor).rfind("cPlAction_pl_act_die", 0) == 0);
+        standing = hp->hp > 0 && !dead;
+        return true;
+    };
+    pair.valid = read(g_onlineDeathOwnerSlot.load(), 0, pair.owner, pair.ownerStanding, pair.ownerDead) &&
+                 read(g_onlineDeathPeerSlot.load(), 2, pair.peer, pair.peerStanding, pair.peerDead);
+    return pair;
+}
+
 // Human players with health left (M10: a co-op match goes on while one stands).
 int StandingHumans() {
+    if (g_onlineDeathOwner.load()) {
+        const auto pair = ReadOnlineDeathPair();
+        return pair.Survivor() ? 1 : 0;
+    }
     const auto snap = engine::ReadPlayers();
     int standing = 0;
     for (const auto& p : snap.players) {
@@ -173,13 +210,15 @@ int StandingHumans() {
 
 // The application's request (thiscall (flags), re5::addr::kFnAppRequest): every way the game ends a
 // match on a player's death asks for the game over with kAppGameOver (twelve callers, 2026-11-17: the
-// death camera is only one of them). In a co-op run it is dropped while a human player stands.
+// death camera is only one of them). In a co-op run it is dropped while a human player stands, until
+// a route-selected stage transition deliberately ends the match.
 using AppRequestFn = void(__fastcall*)(std::uintptr_t app, void* edx, std::uint32_t flags);
 AppRequestFn g_origAppRequest = nullptr;
 constexpr std::uint32_t kAppGameOver = 0x08000000;
 
 // The match's game-over check (re5::addr::kFnGameOverCheck) reads the game over flag each frame; in
-// a co-op run it finds it cleared while a human player stands, whoever set it.
+// a co-op run it finds it cleared while a human player stands, whoever set it. When a stage is queued,
+// let that flow reach the game-over screen so autopilot can answer "No" and continue the run.
 //
 // It also freezes a split-screen match (game work +0x58 not 1) the moment any player is dead: it
 // loops over sPlayer's four players (0x007E6220, valid 0x007E6340, dead 0x00B6B380) and asks the
@@ -191,7 +230,9 @@ constexpr std::uint32_t kAppGameOver = 0x08000000;
 // the other player's hud weapons and movement are disabled, basically is a softlock"; found live
 // with a virtual player 2: app flags 0x00020000 -> 0x20020000 and +0x1043C/+0x10440 0x400000 at
 // the fall, player 1 still at the same spot with W held). While one player is down, one stands and
-// the mod is not ending the match itself, the check is not run and the freeze is taken back.
+// the mod is not ending the match itself, the check is not run and the freeze is taken back. The
+// fallen unit can be an AI backup: a player controlled by the game can also trigger this split-screen
+// freeze, even with both human seats still alive.
 using GameOverCheckFn = std::uint32_t(__fastcall*)(std::uintptr_t self, void* edx);
 GameOverCheckFn g_origGameOverCheck = nullptr;
 using LockFn = void(__stdcall*)(void* cs);
@@ -199,7 +240,8 @@ constexpr std::uint32_t kAppCoopFreeze = 0x20000000;   // app flags: the split s
 constexpr std::size_t kAppRequestWord1 = 0x10440;      // the request words (+0x1043C + 4 x index)
 constexpr std::uint32_t kAppInputLock = 0x00400000;    // request word 1: no player input
 
-bool HumanDown();
+bool AnyPlayerDown();
+bool CoopFallWithSurvivor();
 
 // The freeze bits off, under the application's lock as the game writes them.
 void ReleaseCoopFreeze() {
@@ -219,7 +261,8 @@ void ReleaseCoopFreeze() {
     if (threaded && enter && leave) reinterpret_cast<LockFn>(leave)(cs);
     static std::atomic<int> logged{0};
     if (logged.fetch_add(1) < 8) {
-        RM_LOGI("co-op: the game's freeze on a fall taken back (flags %08X, request word %08X): the other player fights on", flags, word);
+        RM_LOGI("co-op: the game's freeze on a fall taken back (flags %08X, request word %08X): the living human player(s) fight on", flags,
+                word);
     }
 }
 
@@ -237,6 +280,10 @@ std::atomic<std::uintptr_t> g_standing[2];
 
 bool HiddenFall(std::uintptr_t self) {
     if (!g_coopDeathHold.load(std::memory_order_relaxed) || g_coopEndWanted.load(std::memory_order_relaxed) || !self) return false;
+    if (const auto owner = g_onlineDeathOwner.load()) {
+        if (self != owner && self != g_onlineDeathPeer.load()) return false;
+        return ReadOnlineDeathPair().Fallen() == self;
+    }
     const std::uintptr_t a = g_standing[0].load(std::memory_order_relaxed);
     const std::uintptr_t b = g_standing[1].load(std::memory_order_relaxed);
     const bool partner = (a != 0 && a != self) || (b != 0 && b != self);
@@ -344,14 +391,17 @@ std::uintptr_t __fastcall PickupPartner(std::uintptr_t self, void* edx, int whic
 }
 
 // uPlayer's may-act check (re5::addr::kFnPlayerMayAct). In a split-screen match it says no while
-// the partner is dead, so after a co-op fall the player still standing could not open the
-// inventory (the grid asks it first). While that player is the only one standing and the mod is
-// not ending the match, its own part of the check decides.
+// a partner is dead, so after a co-op fall a living human could not move or open the inventory.
 using PlayerMayActFn = bool(__fastcall*)(std::uintptr_t self, void* edx);
 PlayerMayActFn g_origPlayerMayAct = nullptr;
+bool CoopHumanMayAct(std::uintptr_t self);
 
 bool OnlyOneStanding(std::uintptr_t self) {
     if (!self || !g_coopDeathHold.load(std::memory_order_relaxed) || g_coopEndWanted.load(std::memory_order_relaxed)) return false;
+    if (g_onlineDeathOwner.load()) {
+        const auto pair = ReadOnlineDeathPair();
+        return pair.Survivor() && self == pair.owner && pair.ownerStanding;
+    }
     const std::uintptr_t a = g_standing[0].load(std::memory_order_relaxed);
     const std::uintptr_t b = g_standing[1].load(std::memory_order_relaxed);
     return (a == self && b == 0) || (b == self && a == 0);  // the tick fills g_standing in a co-op match only
@@ -359,23 +409,19 @@ bool OnlyOneStanding(std::uintptr_t self) {
 
 bool __fastcall PlayerMayActDetour(std::uintptr_t self, void* edx) {
     if (g_origPlayerMayAct(self, edx)) return true;
-    if (!OnlyOneStanding(self)) return false;
-    const auto hp = engine::ReadHp(self);
-    if (!hp || MarkedDead(self, hp->hp) || ReadOr<std::int16_t>(self + 0x1364, 0) == 1 || ReadOr<std::int8_t>(self + 0x1BCC, 0) > 0) return false;
+    if (!CoopHumanMayAct(self) || ReadOr<std::int16_t>(self + 0x1364, 0) == 1 || ReadOr<std::int8_t>(self + 0x1BCC, 0) > 0) return false;
     static std::atomic<int> logged{0};
-    if (logged.fetch_add(1) < 2) RM_LOGI("co-op: %08X may act (inventory and moves) with its partner down", static_cast<unsigned>(self));
+    if (logged.fetch_add(1) < 4) RM_LOGI("co-op: %08X may act (inventory and moves) while another player is down", static_cast<unsigned>(self));
     return true;
 }
 
-// The request words (re5::addr::kFnAppRequestWord). While one co-op player is down and the other
-// stands, word 1's 0x400000 (no player input) is dropped, whoever asks for it; each such request is
-// logged with its caller (a few), and so are the others made meanwhile.
+// The request words (re5::addr::kFnAppRequestWord). While any match player is down and a human
+// stands, word 1's 0x400000 (no player input) is dropped, whoever asks for it.
 using AppRequestWordFn = void(__fastcall*)(std::uintptr_t app, void* edx, std::uint32_t flags, int index);
 AppRequestWordFn g_origAppRequestWord = nullptr;
 
 void __fastcall AppRequestWordDetour(std::uintptr_t app, void* edx, std::uint32_t flags, int index) {
-    if (g_coopDeathHold.load(std::memory_order_relaxed) && !g_coopEndWanted.load(std::memory_order_relaxed) && StandingHumans() > 0 &&
-        HumanDown()) {
+    if (g_coopDeathHold.load(std::memory_order_relaxed) && !g_coopEndWanted.load(std::memory_order_relaxed) && CoopFallWithSurvivor()) {
         static std::atomic<int> logged{0};
         const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
         const bool lock = index == 1 && (flags & kAppInputLock) != 0;
@@ -392,12 +438,11 @@ void __fastcall AppRequestWordDetour(std::uintptr_t app, void* edx, std::uint32_
 }
 
 std::uint32_t __fastcall GameOverCheckDetour(std::uintptr_t self, void* edx) {
-    if (g_coopDeathHold.load(std::memory_order_relaxed) && !g_coopEndWanted.load(std::memory_order_relaxed) &&
-        StandingHumans() > 0 && HumanDown()) {
+    if (g_coopDeathHold.load(std::memory_order_relaxed) && !g_coopEndWanted.load(std::memory_order_relaxed) && CoopFallWithSurvivor()) {
         ReleaseCoopFreeze();
         return 0;
     }
-    if (g_coopDeathHold.load(std::memory_order_relaxed)) {
+    if (g_coopDeathHold.load(std::memory_order_relaxed) && !g_coopEndWanted.load(std::memory_order_relaxed)) {
         const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
         const auto flags = app ? ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) : 0;
         if ((flags & kAppGameOver) != 0) {
@@ -425,7 +470,8 @@ void __fastcall AppRequestDetour(std::uintptr_t app, void* edx, std::uint32_t fl
         flags &= ~kAppGameOver;
         if (flags == 0) return;
     }
-    if ((flags & kAppGameOver) != 0 && g_coopDeathHold.load(std::memory_order_relaxed)) {
+    if ((flags & kAppGameOver) != 0 && g_coopDeathHold.load(std::memory_order_relaxed) &&
+        !g_coopEndWanted.load(std::memory_order_relaxed)) {
         const int standing = StandingHumans();
         if (standing > 0) {
             static std::atomic<int> logged{0};
@@ -441,15 +487,46 @@ void __fastcall AppRequestDetour(std::uintptr_t app, void* edx, std::uint32_t fl
 // A player the game counts as dead: no health, or the death mark (bit 1 of the action flags, which
 // the die actions carry; 0x00B6B380 reads it).
 bool MarkedDead(std::uintptr_t player, int hp) {
-    return hp <= 0 || (ReadOr<std::uint32_t>(player + re5::off::kPlayerActionFlags, 0) & 0x2u) != 0;
+    return hp <= 0 || (ReadOr<std::uint32_t>(player + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
 }
 
-bool HumanDown() {
+bool AnyPlayerDown() {
+    if (g_onlineDeathOwner.load()) return ReadOnlineDeathPair().Fallen() != 0;
     const auto snap = engine::ReadPlayers();
     for (const auto& p : snap.players) {
-        if (p.object && p.control == 0 && MarkedDead(p.object, p.hp.hp)) return true;
+        if (p.object && MarkedDead(p.object, p.hp.hp)) return true;
     }
     return false;
+}
+
+bool CoopFallWithSurvivor() {
+    if (g_onlineDeathOwner.load()) return ReadOnlineDeathPair().Survivor();
+    const auto snap = engine::ReadPlayers();
+    bool standingHuman = false;
+    bool anyoneDown = false;
+    for (const auto& p : snap.players) {
+        if (!p.object) continue;
+        const bool down = MarkedDead(p.object, p.hp.hp);
+        if (p.control == 0 && !down) standingHuman = true;
+        if (down) anyoneDown = true;
+    }
+    return standingHuman && anyoneDown;
+}
+
+bool CoopHumanMayAct(std::uintptr_t self) {
+    if (!self || !g_coopDeathHold.load(std::memory_order_relaxed) || g_coopEndWanted.load(std::memory_order_relaxed) ||
+        ReadOr<std::int32_t>(self + re5::off::kPlayerControl, -1) != 0) return false;
+    if (g_onlineDeathOwner.load()) return OnlyOneStanding(self);
+    const auto snap = engine::ReadPlayers();
+    bool thisHumanStanding = false;
+    bool anyoneDown = false;
+    for (const auto& p : snap.players) {
+        if (!p.object) continue;
+        const bool down = MarkedDead(p.object, p.hp.hp);
+        if (p.object == self && p.control == 0 && !down) thisHumanStanding = true;
+        if (down) anyoneDown = true;
+    }
+    return thisHumanStanding && anyoneDown;
 }
 
 // The match's end message (re5::addr::kFnMercEndEvent). In a co-op run one player's fall must
@@ -461,8 +538,8 @@ MercEndFn g_origMercEnd = nullptr;
 void __fastcall MercEndDetour(std::uintptr_t self, void* edx, int sender, std::uintptr_t message) {
     const bool hold = g_coopDeathHold.load(std::memory_order_relaxed) && !g_coopEndWanted.load(std::memory_order_relaxed);
     const int standing = hold ? StandingHumans() : 0;
-    const bool down = hold && HumanDown();
-    const bool block = hold && standing > 0 && down;
+    const bool down = hold && AnyPlayerDown();
+    const bool block = hold && standing > 0 && down && !g_onlineReplayEnding.load();
     static std::atomic<int> logged{0};
     if (logged.fetch_add(1) < 24) {
         const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
@@ -472,7 +549,7 @@ void __fastcall MercEndDetour(std::uintptr_t self, void* edx, int sender, std::u
                 sender, message ? ReadOr<std::int32_t>(message + 4, -1) : -1, message ? ReadOr<float>(message + 8, 0.0f) : 0.0f,
                 message ? ReadOr<std::int32_t>(message + 0xC, -1) : -1, work ? ReadOr<std::int32_t>(work + 0x58, -1) : -1,
                 work ? ReadOr<std::int32_t>(work + re5::off::kGameWorkMercPhase, -1) : -1, hold ? 1 : 0, standing, down ? 1 : 0,
-                block ? "held back (the other player fights on)" : "passed");
+                block ? "held back (the living human player(s) fight on)" : "passed");
     }
     if (block) return;
     g_origMercEnd(self, edx, sender, message);
@@ -558,6 +635,7 @@ void __fastcall EnemyOnHitDetour(std::uintptr_t self, void*, std::uintptr_t hit)
     HitScope scope;
     scope.enemy = self;
     scope.previous = t_hit;
+    const auto binding = g_sink ? g_sink->BindOnlineEnemyHit(self) : OnlineEnemyHitBinding{};
     const auto before = engine::ReadHp(self);
     if (hit) {
         scope.attacker = engine::HitAttacker(hit);
@@ -583,6 +661,7 @@ void __fastcall EnemyOnHitDetour(std::uintptr_t self, void*, std::uintptr_t hit)
     result.rawDamage = scope.rawDamage;
     result.appliedDamage = scope.appliedDamage;
     result.killed = before->hp > 0 && after->hp <= 0;
+    result.onlineBinding = binding;
     g_sink->EnemyHitDone(result);
 }
 
@@ -914,6 +993,15 @@ bool InstallCombatHooks() {
 
 void SetCoopDeathHold(bool on) {
     if (g_coopDeathHold.exchange(on) != on) RM_LOGI("co-op: a fallen player %s the match", on ? "no longer ends" : "ends");
+}
+
+void SetOnlineDeathPair(std::uintptr_t owner, int ownerSlot, std::uintptr_t peer, int peerSlot, bool replayEnding) {
+    g_onlineDeathOwnerSlot = ownerSlot;
+    g_onlineDeathPeerSlot = peerSlot;
+    g_onlineDeathPeer = peer;
+    g_onlineReplayEnding = owner && replayEnding;
+    g_onlineDeathSeen = GetTickCount64();
+    g_onlineDeathOwner = owner;
 }
 
 void SetCoopMatchEndWanted(bool wanted) { g_coopEndWanted = wanted; }

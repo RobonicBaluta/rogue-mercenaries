@@ -1,0 +1,349 @@
+#include <catch_amalgamated.hpp>
+#include "../adapters/re5/src/online_inventory_native.h"
+#include "../adapters/re5/src/online_starting_layout.h"
+#include "../adapters/re5/src/online_stage_reward_inventory.h"
+
+using namespace rmre5::online_inventory;
+namespace {
+bool Keep(void*, const Cell& c) { return c.equipped || c.item == 0x0101 || c.item == 0x0201; }
+std::uint16_t Capacity(void*, std::uint16_t item) { return item == 0x0201 ? 50 : item == 0x0304 ? 1 : 0; }
+Inventory Initial() {
+    Inventory i{};
+    i[0] = {0x0102, 12, 0, 0, true};
+    i[1] = {0x0201, 30, 0, 0, false};
+    i[2] = {0x0101, 0, 0, 0, false};
+    i[3] = {0x0106, 4, 0, 0, false};
+    return i;
+}
+}
+
+TEST_CASE("Online starting layout preserves the held weapon and local essential cells", "[online][online_starting_layout]") {
+    const auto input = Initial();
+    const auto result = MakeStartingLayout(input, {{0x0201, 10}, {0x0304, 1}}, Keep, Capacity);
+    REQUIRE(result);
+    CHECK((*result)[0] == input[0]);
+    CHECK((*result)[1].count == 40);
+    CHECK((*result)[2] == input[2]);
+    CHECK((*result)[3].item == 0x0304);
+    CHECK(input == Initial());
+}
+
+TEST_CASE("Online starting layout refuses ambiguous or impossible proposals", "[online][online_starting_layout]") {
+    const auto input = Initial();
+    CHECK_FALSE(MakeStartingLayout(input, {{0x0201, 21}}, Keep, Capacity));
+    CHECK_FALSE(MakeStartingLayout(input, {{0x0304, 2}}, Keep, Capacity));
+    CHECK_FALSE(MakeStartingLayout(input, {{0xFFFF, 1}}, Keep, Capacity));
+    CHECK_FALSE(MakeStartingLayout(input, {{0x0102, 1}}, Keep, Capacity));
+    auto noHeld = input;
+    noHeld[0] = {};
+    CHECK_FALSE(MakeStartingLayout(noHeld, {}, Keep, Capacity));
+    auto duplicate = input;
+    duplicate[4] = duplicate[1];
+    CHECK_FALSE(MakeStartingLayout(duplicate, {{0x0201, 1}}, Keep, Capacity));
+    CHECK_FALSE(MakeStartingLayout(input, {}, nullptr, Capacity));
+}
+
+TEST_CASE("Online owner Hydra preserves native tune and carries one reserve magazine", "[online][online_starting_layout]") {
+    Inventory guest{};
+    auto held = kMaxHydra;
+    held.equipped = true;
+    guest[3] = held;
+    CHECK(MissingHydraReserve(guest) == 10);
+    guest[4] = {kHydraShells, 7, 0, 0, false};
+    CHECK(MissingHydraReserve(guest) == 3);
+    guest[8] = {kHydraShells, 4, 0, 0, false};
+    CHECK(MissingHydraReserve(guest) == 0);
+    const auto keep = [](void*, const Cell& c) { return c.equipped || c.item == kHydraShells; };
+    const auto result = MakeStartingLayout(guest, {}, keep, Capacity);
+    REQUIRE(result);
+    CHECK(*result == guest);
+    CHECK(((*result)[3] == Cell{0x0119, 10, 0x0601000B, 0x02000000, true}));
+    const auto rules = [](void*, std::uint16_t id) -> std::optional<ItemRule> {
+        ItemRule rule;
+        rule.id = id;
+        rule.allowed = rule.modelAvailable = true;
+        rule.maxCount = id == kHydraShells ? 30 : 10;
+        if (id == kMaxHydra.item) rule.maxLevels = {11, 0, 1, 6, 0, 0, 0, 2};
+        return rule;
+    };
+    REQUIRE(PlanInventory(guest, *result, true, true, rules).ok());
+    auto changed = *result;
+    ++changed[3].levels0;
+    CHECK_FALSE(PlanInventory(guest, changed, true, true, rules).ok());
+}
+
+TEST_CASE("The native pistol swap leaves the previous weapon eligible for clearing", "[online][online_starting_layout]") {
+    const auto holstered = DecodeNativeEquipped(2);
+    const auto held = DecodeNativeEquipped(1);
+    REQUIRE(holstered.has_value());
+    REQUIRE(held.has_value());
+    CHECK_FALSE(*holstered);
+    CHECK(*held);
+    CHECK_FALSE(DecodeNativeEquipped(3).has_value());
+
+    Inventory sheva{};
+    sheva[0] = {0x0201, 50, 0, 0, false};
+    sheva[1] = {0x0120, 13, 0, 0, *holstered};
+    sheva[2] = {0x0202, 150, 0, 0, false};
+    sheva[3] = {0x0102, 40, 0, 0, *held};
+    sheva[4] = {0x0103, 260, 0, 0, false};
+    sheva[5] = {0x0304, 1, 0, 0, false};
+    sheva[6] = {0x010E, 1, 0, 0, false};
+    const auto target = MakeStartingLayout(sheva, {}, Keep, Capacity);
+    REQUIRE(target);
+    const auto rules = [](void*, std::uint16_t id) -> std::optional<ItemRule> {
+        ItemRule rule;
+        rule.id = id;
+        rule.allowed = id == 0x0102 || id == 0x0201;
+        rule.modelAvailable = true;
+        rule.maxCount = 50;
+        return rule;
+    };
+    const auto plan = PlanInventory(sheva, *target, true, true, rules);
+    REQUIRE(plan.ok());
+    REQUIRE(plan.count == 5);
+    CHECK(plan.operations[0].kind == OperationKind::Clear);
+    CHECK(plan.operations[0].expected.item == 0x0120);
+    CHECK((*target)[3] == sheva[3]);
+    CHECK((*target)[0] == sheva[0]);
+}
+
+TEST_CASE("reward rebasing accepts only additive non-equipped changes", "[online][online_reward_grid]") {
+    const auto before = Initial();
+    auto requested = before;
+    requested[1].count += 10;
+    requested[4] = {0x0304, 1, 0, 0, false};
+    const auto additions = rmre5::online_stage::RewardAdditions(before, requested);
+    REQUIRE(additions);
+    REQUIRE(additions->size() == 2);
+    CHECK((*additions)[0].item == 0x0201);
+    CHECK((*additions)[0].count == 10);
+    CHECK((*additions)[1].item == 0x0304);
+    SECTION("removing a previous item") { requested[3] = {}; }
+    SECTION("switching the equipped item") { requested[0].equipped = false; }
+    SECTION("changing weapon ammunition in hand") { --requested[0].count; }
+    SECTION("changing upgrade bytes") { ++requested[0].levels0; }
+    SECTION("decreasing a stack") { requested[1].count = 29; }
+    SECTION("adding an equipped item") { requested[4] = {0x0103, 1, 0, 0, true}; requested[0].equipped = false; }
+    CHECK_FALSE(rmre5::online_stage::RewardAdditions(before, requested));
+}
+
+namespace {
+struct RewardWireState {
+    rmre5::netprobe::InventoryExchangeStatus status;
+    std::optional<rmre5::online_inventory::Message> command;
+    std::optional<rmre5::online_inventory::Message> incomingSnapshot;
+    std::optional<Inventory> outgoingCommand;
+    std::optional<Inventory> snapshot;
+    int commandAccepts = 0, commandRejects = 0, ackSends = 0;
+};
+struct RewardWire {
+    RewardWireState* state = nullptr;
+    auto Status() const { return state->status; }
+    auto PendingSnapshot() const { return state->incomingSnapshot; }
+    bool ResolveSnapshot(std::uint32_t revision, bool accepted) {
+        if (!state->incomingSnapshot || state->incomingSnapshot->revision != revision || !accepted) return false;
+        state->incomingSnapshot.reset(); return true;
+    }
+    bool BeginSnapshot(const Inventory& i) { state->snapshot = i; state->status.snapshotPending = true; return true; }
+    auto PendingCommand() const { return state->command; }
+    bool ResolveCommand(std::uint32_t r, bool accepted) {
+        if (!state->command || state->command->revision != r) return false;
+        if (accepted) { ++state->commandAccepts; state->status.acknowledged = r; }
+        else ++state->commandRejects;
+        state->command.reset();
+        return true;
+    }
+    bool SendAcknowledgement() { ++state->ackSends; return true; }
+    bool SendSnapshotAcknowledgement() { return true; }
+    bool SendCommand() { return true; }
+    bool SendSnapshot() { return true; }
+    bool BeginCommand(const Inventory& i) { state->outgoingCommand = i; return true; }
+};
+bool KeepAll(void*, const Cell&) { return true; }
+}
+
+TEST_CASE("guest reward command preserves newer owner inventory and waits for readback", "[online][online_reward_grid]") {
+    using namespace rmre5::online_stage;
+    RewardWireState wire;
+    wire.status.armed = true; wire.status.localIsHost = false;
+    wire.status.epoch = 55; wire.status.snapshotAcknowledged = 2;
+    Inventory live = Initial();
+    const auto original = live;
+    auto proposed = original;
+    proposed[1].count += 10;
+    proposed[4] = {0x0304, 1, 0, 0, false};
+    int attempts = 0, writes = 0;
+    RewardGridCallbacks callbacks;
+    callbacks.readOwn = [&]() -> std::optional<Inventory> { return live; };
+    callbacks.applyGuest = [&](const Inventory& before, const Inventory& target, std::uint32_t revision) {
+        ++attempts;
+        if (revision != 2) return RewardOwnerApply::Refused;
+        if (attempts == 1) return RewardOwnerApply::Pending; // in-flight native action
+        const auto additions = RewardAdditions(before, target);
+        if (!additions) return RewardOwnerApply::Refused;
+        const auto current = live;
+        const auto rebased = MakeStartingLayout(current, *additions, KeepAll, Capacity);
+        if (!rebased) return RewardOwnerApply::Refused;
+        // The real owner adapter validates this expected-before snapshot before
+        // journaling and performs its own readback after the native writes.
+        if (live != current) return RewardOwnerApply::Pending;
+        ++writes; live = *rebased;
+        return live == *rebased ? RewardOwnerApply::Applied : RewardOwnerApply::Refused;
+    };
+    BasicRewardGridDelivery<RewardWire> guest(55, false, callbacks, RewardWire{&wire});
+    REQUIRE(guest.Tick(1));
+    REQUIRE(wire.snapshot);
+    CHECK(*wire.snapshot == original);
+    wire.status.snapshotPending = false;
+    wire.status.snapshotAcknowledged = 3;
+    // Reload and pickup after revision 3: neither can be overwritten.
+    live[0].count = 4;
+    live[1].count = 20;
+    live[4] = {0x0107, 2, 0, 0, false};
+    rmre5::online_inventory::Message command;
+    command.revision = 2; command.inventory = proposed;
+    wire.command = command;
+    REQUIRE(guest.Tick(2));
+    CHECK(writes == 0);
+    CHECK(wire.commandAccepts == 0);
+    REQUIRE(wire.command); // the host command stays pending while settling
+    live[1].count = 18; // another owner change while the action settles
+    REQUIRE(guest.Tick(2.1));
+    CHECK(attempts == 2);
+    CHECK(writes == 1);
+    CHECK(wire.commandAccepts == 1);
+    CHECK(wire.ackSends == 1);
+    CHECK(live[0].count == 4);
+    CHECK(live[1].count == 28); // latest 18 + 10 reward, not old 30 + 10
+    CHECK(live[4].item == 0x0107); // pickup preserved
+    CHECK(live[5].item == 0x0304); // reward placed in the next free cell
+    REQUIRE(guest.Tick(3.2));
+    CHECK(writes == 1); // ACK retries never apply the grant again
+}
+
+TEST_CASE("guest reward grid waits for settling and rejects a stuck command", "[online][online_reward_grid]") {
+    using namespace rmre5::online_stage;
+    RewardWireState wire;
+    wire.status.armed = true; wire.status.localIsHost = false;
+    wire.status.epoch = 55; wire.status.snapshotAcknowledged = 2;
+    int reads = 0, attempts = 0;
+    Inventory live = Initial();
+    RewardGridCallbacks callbacks;
+    callbacks.readOwn = [&]() -> std::optional<Inventory> {
+        return ++reads < 3 ? std::nullopt : std::optional(live);
+    };
+    callbacks.applyGuest = [&](const Inventory&, const Inventory&, std::uint32_t) {
+        ++attempts; return RewardOwnerApply::Pending;
+    };
+    BasicRewardGridDelivery<RewardWire> guest(55, false, callbacks, RewardWire{&wire});
+    REQUIRE(guest.Tick(0));
+    REQUIRE(guest.Tick(1));
+    CHECK_FALSE(wire.snapshot);
+    REQUIRE(guest.Tick(2));
+    REQUIRE(wire.snapshot);
+    wire.status.snapshotPending = false; wire.status.snapshotAcknowledged = 3;
+    rmre5::online_inventory::Message command;
+    command.revision = 2; command.inventory = live;
+    wire.command = command;
+    REQUIRE(guest.Tick(3));
+    CHECK(attempts == 1);
+    CHECK(wire.commandAccepts == 0);
+    CHECK_FALSE(guest.Tick(8.1));
+    CHECK(wire.commandRejects == 1);
+    CHECK(wire.commandAccepts == 0);
+    CHECK(live == Initial());
+}
+
+TEST_CASE("reward plans preserve inventory and record overflow per grant", "[online][online_reward_grid]") {
+    using namespace rmre5::online_stage;
+    const std::vector<rm::ItemGrant> grants{{0x0201, 30, "reward"}, {0x0304, 3, "perk"}, {0x0201, 5, "perk"}};
+    const auto before = Initial();
+    const auto plan = PlanRewardGrid(before, grants, Capacity);
+    REQUIRE(plan);
+    CHECK(plan->target[0] == before[0]);
+    CHECK(plan->target[1].count == 50);
+    CHECK(plan->target[2] == before[2]);
+    CHECK(plan->target[3] == before[3]);
+    CHECK(plan->target[4].item == 0x0304);
+    CHECK(plan->target[4].count == 1);
+    CHECK(plan->overflowCounts == std::vector<int>{10, 2, 5});
+    CHECK(before == Initial());
+    SECTION("full grid leaves every record untouched") {
+        auto full = before;
+        for (std::size_t i = 4; i < full.size(); ++i) full[i] = {static_cast<std::uint16_t>(0x0400 + i), 1, 0, 0, false};
+        full[1].count = 50;
+        const auto result = PlanRewardGrid(full, grants, Capacity);
+        REQUIRE(result);
+        CHECK(result->target == full);
+        CHECK(result->overflowCounts == std::vector<int>{30, 3, 5});
+    }
+    SECTION("duplicate stacks are never modified or created") {
+        auto duplicate = before; duplicate[4] = duplicate[1];
+        const auto result = PlanRewardGrid(duplicate, {{0x0201, 9, "reward"}}, Capacity);
+        REQUIRE(result);
+        CHECK(result->target == duplicate);
+        CHECK(result->overflowCounts == std::vector<int>{9});
+    }
+    SECTION("a hidden matching record blocks creation") {
+        const auto block = [](void*, std::uint16_t) { return false; };
+        const auto result = PlanRewardGrid(before, {{0x0304, 1, "reward"}}, Capacity, nullptr, block);
+        REQUIRE(result);
+        CHECK(result->target == before);
+        CHECK(result->overflowCounts == std::vector<int>{1});
+    }
+    SECTION("unknown item capacity is an error rather than overflow") {
+        CHECK_FALSE(PlanRewardGrid(before, {{0xffff, 1, "reward"}}, Capacity));
+    }
+}
+
+TEST_CASE("reward overflow is exposed only after verified owner delivery", "[online][online_reward_grid]") {
+    using namespace rmre5::online_stage;
+    RewardWireState wire;
+    wire.status.armed = true; wire.status.localIsHost = true; wire.status.epoch = 55;
+    Inventory live = Initial();
+    int writes = 0, applyAttempts = 0;
+    RewardGridCallbacks callbacks;
+    callbacks.readOwn = [&]() -> std::optional<Inventory> { return live; };
+    callbacks.verifyEffects = [](int, const auto&, const auto&, const auto&) { return true; };
+    callbacks.makePlan = [](int, const Inventory& grid, const auto&, const auto& grants) {
+        const auto plan = PlanRewardGrid(grid, grants ? grants->items : std::vector<rm::ItemGrant>{}, Capacity);
+        return RewardPlanningResult{plan ? RewardOwnerApply::Applied : RewardOwnerApply::Refused, plan};
+    };
+    callbacks.applyOwn = [&](const Inventory& target, const Inventory& before, std::uint32_t) {
+        ++applyAttempts;
+        if (applyAttempts == 1) { --live[1].count; return RewardOwnerApply::Pending; }
+        REQUIRE(before == live);
+        ++writes; live = target;
+        return RewardOwnerApply::Applied;
+    };
+    BasicRewardGridDelivery<RewardWire> host(55, true, callbacks, RewardWire{&wire});
+    auto delivery = host.Bind();
+    rm::RunSnapshot selected{}; selected.reward_chosen = true;
+    rmre5::online_reward::Offer offer{"item", "ammo", "AMMO", "", ""};
+    rmre5::online_run::GrantBatch batch{1, {{0x0201, 30, "reward"}}};
+    std::uint32_t revision = 0;
+    REQUIRE(delivery.begin(0, offer, selected, batch, revision));
+    REQUIRE(revision == 2);
+    CHECK(delivery.poll(0, revision) == Delivery::Pending);
+    CHECK(delivery.overflow(0, revision).empty());
+    CHECK(writes == 0);
+    REQUIRE(delivery.poll(0, revision) == Delivery::Confirmed);
+    CHECK(writes == 1);
+    CHECK(live[1].count == 50);
+    CHECK(delivery.overflow(0, revision) == std::vector<int>{9});
+    CHECK(delivery.poll(0, revision) == Delivery::Confirmed);
+    CHECK(writes == 1);
+
+    rmre5::online_inventory::Message snapshot; snapshot.revision = 3; snapshot.inventory = Initial();
+    wire.incomingSnapshot = snapshot;
+    REQUIRE(host.Tick(1));
+    REQUIRE(delivery.begin(1, offer, selected, batch, revision));
+    CHECK(delivery.poll(1, revision) == Delivery::Pending);
+    REQUIRE(wire.outgoingCommand);
+    CHECK((*wire.outgoingCommand)[1].count == 50);
+    CHECK(delivery.overflow(1, revision).empty());
+    wire.status.acknowledged = revision;
+    CHECK(delivery.poll(1, revision) == Delivery::Confirmed);
+    CHECK(delivery.overflow(1, revision) == std::vector<int>{10});
+}

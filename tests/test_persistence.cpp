@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cmath>
 #include <fstream>
 
 #include <catch_amalgamated.hpp>
@@ -498,4 +499,133 @@ TEST_CASE("a run's saves go to the background, a purchase's waits for its file",
     }  // the store's worker ends with it
     ProfileStore again(main);
     CHECK(again.Load().profile.credits.balance() == banked);
+}
+
+TEST_CASE("online partners keep independent credits after a wipe and retain their offline continue",
+          "[persistence][online_credits]") {
+    test::TempDir dir("online-earnings");
+    const auto content = test::LoadFixture();
+    const auto& economy = content->economy().credits;
+    test::Harness simulation(content);
+    REQUIRE(simulation.rc.StartRun("alpha", 42).ok());
+    const auto clear = test::ClearArena(simulation.rc, 0);
+    const auto first = OnlineArenaEarnings{clear.kills, clear.kills, clear.credits_accrued, clear.rating, clear.no_damage};
+    const auto partial = OnlineArenaEarnings{10, 2, std::llround(2 * economy.per_kill * content->routes().front().credit_mult),
+                                            {}, false};
+    constexpr std::uint64_t epoch = UINT64_MAX - 20;
+    for (const std::string owner : {"alpha", "beta"}) {
+        CAPTURE(owner);
+        ProfileStore store(dir.path() / (owner + ".json"));
+        std::string offlineResume;
+        std::int64_t offlineKills = 0;
+        {
+            test::Harness offline(content, {}, Capabilities::All(), &store);
+            REQUIRE(offline.rc.StartRun("alpha", 42).ok());
+            test::ClearArena(offline.rc, 0);
+            REQUIRE(offline.rc.ContinueToRewards().ok());
+            REQUIRE(offline.rc.ChooseReward(0).ok());
+            REQUIRE(offline.rc.LeaveShop().ok());
+            REQUIRE(offline.rc.ChooseRoute(0).ok());
+            REQUIRE(offline.rc.SaveResumePoint(R"({"carry":[[258,1]]})").ok());
+            offlineResume = offline.rc.profile().active_run->resume;
+            offlineKills = offline.rc.profile().stats.total_kills;
+        }
+        {
+            test::Harness h(content, store.Load().profile, Capabilities::All(), &store);
+            REQUIRE(h.rc.CanResumeRun());
+            CHECK_FALSE(h.rc.RecordOnlineEarnings(epoch, owner, 2, partial).ok());
+            auto forged = first;
+            forged.credits += 100000;
+            CHECK_FALSE(h.rc.RecordOnlineEarnings(epoch, owner, 1, forged).ok());
+            REQUIRE(h.rc.RecordOnlineEarnings(epoch, owner, 1, first).ok());
+            CHECK_FALSE(h.rc.BankOnlineEarnings(epoch, true).ok());
+            CHECK_FALSE(h.rc.RecordOnlineEarnings(epoch + 1, owner, 1, first).ok());
+            CHECK_FALSE(h.rc.RecordOnlineEarnings(epoch, owner, 1, partial).ok());
+            REQUIRE(h.rc.RecordOnlineEarnings(epoch, owner, 1, first).ok());
+            CHECK(h.rc.profile().credits.balance() == 0);
+        }
+        {
+            test::Harness h(content, store.Load().profile, Capabilities::All(), &store);
+            REQUIRE(h.rc.profile().online_run);
+            REQUIRE(h.rc.profile().online_run->arenas == std::vector<OnlineArenaEarnings>{first});
+            REQUIRE(h.rc.RecordOnlineEarnings(epoch, owner, 2, partial).ok());
+            REQUIRE(h.rc.RecordOnlineEarnings(epoch, owner, 2, partial).ok());
+            CHECK_FALSE(h.rc.RecordOnlineEarnings(epoch, owner, 3, first).ok());
+            CHECK_FALSE(h.rc.BankOnlineEarnings(epoch, true).ok());
+        }
+        {
+            test::Harness h(content, store.Load().profile, Capabilities::All(), &store);
+            const auto receipt = h.rc.BankOnlineEarnings(epoch, false);
+            REQUIRE(receipt.ok());
+            CHECK(receipt->end_reason == "died");
+            CHECK(receipt->character_id == owner);
+            CHECK(receipt->arenas_cleared == 1);
+            CHECK(receipt->total_kills == first.kills + partial.kills);
+            CHECK(receipt->credits_pending == first.credits + partial.credits);
+            CHECK(receipt->credits_banked == static_cast<std::int64_t>(std::floor(receipt->credits_pending * economy.death_rate)));
+            CHECK(h.rc.profile().stats.runs_completed == 0);
+            CHECK(h.rc.profile().stats.runs_failed == 1);
+            CHECK(h.rc.profile().stats.total_kills == offlineKills + receipt->total_kills);
+        }
+        {
+            test::Harness h(content, store.Load().profile, Capabilities::All(), &store);
+            const auto original = SerializeProfile(h.rc.profile());
+            REQUIRE_FALSE(h.rc.profile().online_run);
+            REQUIRE(h.rc.RecordOnlineEarnings(epoch, owner, 1, first).ok());
+            REQUIRE(h.rc.BankOnlineEarnings(epoch, false)->already_banked);
+            CHECK(SerializeProfile(h.rc.profile()) == original);
+            REQUIRE(h.rc.CanResumeRun());
+            CHECK(h.rc.profile().active_run->resume == offlineResume);
+            REQUIRE(h.rc.ResumeRun().value() == R"({"carry":[[258,1]]})");
+        }
+    }
+}
+
+TEST_CASE("online checkpoints and settlement retry atomically after disk failure",
+          "[persistence][online_credits]") {
+    test::TempDir dir("online-credit-retry");
+    ProfileStore store(dir.path() / "profile.json");
+    const auto content = test::LoadFixture();
+    test::Harness h(content, {}, Capabilities::All(), &store);
+    test::Harness combat(content);
+    REQUIRE(combat.rc.StartRun("alpha", 8).ok());
+    const auto clear = test::ClearArena(combat.rc, 0);
+    const auto award = OnlineArenaEarnings{clear.kills, clear.kills, clear.credits_accrued, clear.rating, clear.no_damage};
+    REQUIRE(fs::create_directory(store.temp_path()));
+    CHECK(h.rc.RecordOnlineEarnings(912, "beta", 1, award).code == ErrorCode::PersistenceFailed);
+    REQUIRE_FALSE(h.rc.profile().online_run);
+    REQUIRE(fs::remove(store.temp_path()));
+    REQUIRE(h.rc.RecordOnlineEarnings(912, "beta", 1, award).ok());
+    const auto initial = SerializeProfile(h.rc.profile());
+    REQUIRE(fs::create_directory(store.temp_path()));
+    CHECK(h.rc.RecordOnlineEarnings(912, "beta", 2, award).code == ErrorCode::PersistenceFailed);
+    CHECK(h.rc.BankOnlineEarnings(912, false).code() == ErrorCode::PersistenceFailed);
+    CHECK(h.sink.Count(EventType::RunEnded) == 0);
+    CHECK(h.sink.Count(EventType::CharacterUnlocked) == 0);
+    CHECK(SerializeProfile(h.rc.profile()) == initial);
+    CHECK(SerializeProfile(store.Load().profile) == initial);
+    REQUIRE(fs::remove(store.temp_path()));
+    SECTION("an interrupted owner receives only confirmed clears") {
+        const auto receipt = h.rc.BankOnlineEarnings(912, false);
+        REQUIRE(receipt.ok());
+        CHECK(receipt->end_reason == "interrupted");
+        CHECK(receipt->credits_pending == award.credits);
+        CHECK_FALSE(receipt->completed);
+        CHECK(store.Load().profile.stats.runs_failed == 1);
+        CHECK(h.sink.Count(EventType::RunEnded) == 1);
+    }
+    SECTION("a full verified run pays its bonus and credits only its local character") {
+        const int length = content->economy().run.arena_count;
+        for (int arena = 2; arena <= length; ++arena) REQUIRE(h.rc.RecordOnlineEarnings(912, "beta", arena, award).ok());
+        const auto receipt = h.rc.BankOnlineEarnings(912, true);
+        REQUIRE(receipt.ok());
+        CHECK(receipt->end_reason == "complete");
+        CHECK(receipt->credits_banked == length * award.credits + content->economy().credits.run_complete_bonus);
+        const auto persisted = store.Load().profile;
+        CHECK(persisted.stats.runs_completed_as.at("beta") == 1);
+        CHECK_FALSE(persisted.stats.runs_completed_as.contains("alpha"));
+        CHECK(persisted.stats.runs_failed == 0);
+        CHECK(h.rc.BankOnlineEarnings(912, true)->already_banked);
+        CHECK(h.sink.Count(EventType::RunEnded) == 1);
+    }
 }

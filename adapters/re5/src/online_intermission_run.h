@@ -1,0 +1,154 @@
+#pragma once
+
+#include <algorithm>
+#include <limits>
+#include <optional>
+#include <string_view>
+
+#include "online_intermission_messages.h"
+#include "online_inventory_codec.h"
+#include "online_run_session.h"
+#include "online_maps.h"
+
+namespace rmre5::online_intermission {
+
+inline std::string MenuText(std::string_view value, std::size_t limit) {
+    std::string text;
+    for (const unsigned char c : value) {
+        if (text.size() + 1 >= limit) break;
+        text.push_back(c >= 32 && c <= 126 ? static_cast<char>(c) : ' ');
+    }
+    return text;
+}
+
+inline std::optional<View> RunView(online_run::HostSession& session, int seat, double now,
+                                   std::optional<int> loadedStage = std::nullopt) {
+    const auto run = session.SnapshotForSeat(seat, now);
+    if (!run) return std::nullopt;
+    View view;
+    view.supplies = static_cast<std::uint64_t>(std::max<std::int64_t>(0, run->supplies));
+    view.owner = MenuText("P" + std::to_string(seat + 1) + " - " + run->character_name, kOwnerLimit);
+    const auto add = [&](Kind kind, std::size_t choice, bool enabled, std::string_view title, std::string_view detail) {
+        if (view.count >= view.rows.size() || choice > UINT8_MAX) return false;
+        view.rows[view.count++] = {kind, static_cast<std::uint8_t>(choice), enabled,
+                                  MenuText(title, kTitleLimit), MenuText(detail, kDetailLimit)};
+        return true;
+    };
+    const bool hasShop = run->phase == rm::Phase::Shop || (run->phase == rm::Phase::RewardSelection && run->reward_chosen);
+    if (hasShop && !run->shop_done) {
+        view.phase = Phase::Shop;
+        for (std::size_t i = 0; i < run->shop_offers.size(); ++i) {
+            const auto& offer = run->shop_offers[i];
+            if ((offer.kind == "reroll" || offer.kind == "heal") && offer.price >= 0) {
+                const bool heal = offer.kind == "heal";
+                if (!add(heal ? Kind::BuyHeal : Kind::BuyRewardToken, i, !offer.purchased && offer.price <= run->supplies,
+                         offer.title, heal ? "Saves the heal until you are alive and injured." :
+                         "Draw new reward choices after a future arena.")) return std::nullopt;
+                view.rows[view.count - 1].price = static_cast<std::uint64_t>(offer.price);
+                view.rows[view.count - 1].purchased = offer.purchased;
+                continue;
+            }
+            if (offer.kind != "item" || offer.price < 0 || offer.game_item <= 0 || offer.game_item > UINT16_MAX ||
+                offer.quantity <= 0 || offer.quantity > online_inventory::kMaxCount) continue;
+            const bool supported = online_run::ShopConsumable(offer.game_item);
+            const auto* equipment = session.controller()->content().loadouts().FindEquipment(offer.id);
+            if (!equipment) continue;
+            if (!add(Kind::Purchase, i, !offer.purchased && !offer.restricted && supported && offer.price <= run->supplies,
+                     equipment->name, supported ? offer.detail : "Unavailable for online purchase.")) return std::nullopt;
+            auto& row = view.rows[view.count - 1];
+            // Custom catalog IDs can exceed the wire limit. The native item ID
+            // still identifies their art without truncating into a different ID.
+            if (offer.id.size() <= kCatalogLimit) row.catalogId = offer.id;
+            row.price = static_cast<std::uint64_t>(offer.price);
+            row.gameItem = static_cast<std::uint16_t>(offer.game_item);
+            row.quantity = static_cast<std::uint16_t>(offer.quantity);
+            row.purchased = offer.purchased;
+        }
+        if (run->restock_price >= 0) {
+            if (!add(Kind::Reroll, 0, run->restock_price <= run->supplies, "NEW STOCK",
+                     "Replace your current offers.")) return std::nullopt;
+            view.rows[view.count - 1].price = static_cast<std::uint64_t>(run->restock_price);
+        }
+        if (!add(Kind::LeaveShop, 0, true, "LEAVE SHOP", "Ready to vote for the next route.")) return std::nullopt;
+    } else if (run->phase == rm::Phase::RouteSelection && session.ResolvedRouteVote()) {
+        view.phase = Phase::Chosen;
+        view.status = MenuText((run->arena_name.empty() ? "Next arena" : run->arena_name) +
+                               " / " + run->route_name, kStatusLimit);
+        const int destination = session.controller()->PlannedMapKey();
+        if (online_maps::Supported(destination) && (!loadedStage || online_maps::Supported(*loadedStage))) view.destination = destination;
+        else if (loadedStage && destination != *loadedStage) {
+            view.phase = Phase::Unavailable;
+            view.status = MenuText("Travel to " + run->arena_name + " is unavailable in this online session.", kStatusLimit);
+        }
+    } else if ((run->phase == rm::Phase::RouteSelection || (hasShop && run->shop_done && !run->route_offers.empty())) &&
+               !session.RouteVoteForSeat(seat)) {
+        view.phase = Phase::Route;
+        const auto& choices = session.controller()->RouteChoices();
+        bool playable = false;
+        for (std::size_t i = 0; i < run->route_offers.size(); ++i) {
+            const auto& offer = run->route_offers[i];
+            const auto* route = session.controller()->content().FindRoute(offer.id);
+            const std::string title = offer.title + (route && offer.title != route->name ? " / " + route->name : "");
+            const bool enabled = !loadedStage || (online_maps::Supported(*loadedStage) && i < choices.size() &&
+                online_maps::Supported(choices[i].map_key) && !offer.boss);
+            if (!add(Kind::VoteRoute, i, enabled, title, enabled ? offer.detail : "Outside the online test map pool."))
+                return std::nullopt;
+            playable |= enabled;
+        }
+        if (!view.count) return std::nullopt;
+        if (!playable) {
+            view.count = 0;
+            view.rows = {};
+            const bool bossOnly = std::all_of(run->route_offers.begin(), run->route_offers.end(),
+                                              [](const auto& offer) { return offer.boss; });
+            view.phase = hasShop ? Phase::Waiting : (bossOnly ? Phase::BossLimit : Phase::Unavailable);
+            if (hasShop) view.status = "Your partner is finishing the shop.";
+            else if (bossOnly) view.status = "You reached the boss route. Online boss arenas are still in development.";
+            else view.status = "The next arena is outside the online map pool.";
+        }
+    } else if (hasShop || run->phase == rm::Phase::RouteSelection) {
+        view.phase = Phase::Waiting;
+        view.status = hasShop ? "The other player is choosing a reward or shopping." : "Your route vote is in.";
+        if (const auto vote = session.RouteVoteForSeat(seat); vote && static_cast<std::size_t>(*vote) < run->route_offers.size())
+            view.status = MenuText("Voted for " + run->route_offers[*vote].title + ". Waiting for your partner.", kStatusLimit);
+    } else if (run->phase == rm::Phase::RunComplete) {
+        view.phase = Phase::Finished;
+        view.status = "Run complete.";
+    } else return std::nullopt;
+    return view;
+}
+
+inline bool SameShopStock(const View& a, const View& b) {
+    if (a.phase != Phase::Shop || b.phase != Phase::Shop || a.count != b.count || a.count > a.rows.size()) return false;
+    for (std::size_t i = 0; i < a.count; ++i) {
+        const auto& x = a.rows[i];
+        const auto& y = b.rows[i];
+        if (x.kind != y.kind || x.choice != y.choice || x.catalogId != y.catalogId || x.title != y.title ||
+            x.gameItem != y.gameItem || x.price != y.price || x.quantity != y.quantity) return false;
+    }
+    return true;
+}
+
+inline bool AllowsAction(const View& view, const Action& action, std::uint32_t sameStockSince = 0) {
+    if (view.epoch != action.epoch || action.request <= view.acknowledged || view.count > view.rows.size()) return false;
+    if (view.revision != action.viewRevision && (view.phase != Phase::Shop || !sameStockSince ||
+        action.viewRevision < sameStockSince || action.viewRevision > view.revision)) return false;
+    return std::any_of(view.rows.begin(), view.rows.begin() + view.count, [&](const Row& row) {
+        return row.enabled && row.kind == action.kind && row.choice == action.choice;
+    });
+}
+
+inline online_run::CommandKind CommandFor(Kind kind) {
+    switch (kind) {
+        case Kind::Purchase: return online_run::CommandKind::Purchase;
+        case Kind::BuyRewardToken: return online_run::CommandKind::Purchase;
+        case Kind::BuyHeal: return online_run::CommandKind::Purchase;
+        case Kind::Reroll: return online_run::CommandKind::RerollShop;
+        case Kind::LeaveShop: return online_run::CommandKind::LeaveShop;
+        case Kind::VoteRoute: return online_run::CommandKind::VoteRoute;
+        case Kind::ReadyForMap: break; // handled by the native map handoff
+    }
+    return online_run::CommandKind::Purchase;
+}
+
+}  // namespace rmre5::online_intermission

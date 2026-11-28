@@ -643,4 +643,22 @@ std::uintptr_t PlaceChest(const float pos[3], int seconds) {
     return unit;
 }
 
+bool RetireChest(std::uintptr_t unit, const float pos[3]) {
+    // uOm0100::getDTI is AD9430. Its own opened animation at AD918B ends by
+    // calling slot 0x30, which marks a live unit for ordinary engine cleanup.
+    constexpr std::uintptr_t statueTable = 0x00FF0158;
+    constexpr std::uintptr_t retire = 0x00433C00;
+    if (!unit || ReadOr<std::uintptr_t>(unit, 0) != statueTable ||
+        ReadOr<std::uintptr_t>(statueTable + 0x30, 0) != retire) return false;
+    for (int i = 0; i < 3; ++i) {
+        float coordinate = 0.0f;
+        if (!SafeRead(unit + re5::off::kUnitPosition + i * 4, coordinate) ||
+            !std::isfinite(coordinate) || std::abs(coordinate - pos[i]) > 4.0f) return false;
+    }
+    __try {
+        reinterpret_cast<void(__thiscall*)(std::uintptr_t)>(retire)(unit);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
 }  // namespace rmre5::world

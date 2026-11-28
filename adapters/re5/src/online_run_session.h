@@ -1,0 +1,691 @@
+#pragma once
+
+// Host-owned, in-memory Rogue run for the online integration. This module has
+// no engine pointers, network transport, profile store, or global side effects.
+// Callers must validate peer identity, own game objects on the game thread,
+// and apply each seat's inventory only on that player's machine.
+#include <cmath>
+#include <array>
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include "rm/run_controller.h"
+#include "rm/routes.h"
+#include "online_arena_codec.h"
+#include "online_chest_codec.h"
+#include "online_inventory_codec.h"
+
+namespace rmre5::online_run {
+
+// Equipment in RE5's weapon item group includes throwable consumables as well as firearms.
+// The owner also verifies its native stack rule before any grant or charge.
+using online_inventory::ShopConsumable;
+
+struct Player {
+    std::string character;
+    std::string skin;
+};
+
+enum class CommandKind { ResultsReady, ChooseReward, Purchase, RerollShop, LeaveShop, VoteRoute, RerollReward };
+struct Command {
+    int seat = -1;
+    std::uint32_t revision = 0; // starts at one and advances per seat, including refusals
+    CommandKind kind = CommandKind::ResultsReady;
+    std::size_t choice = 0;    // offer/route index, or zero for an action without an index
+};
+struct CommandOutcome {
+    rm::Status status;
+    bool duplicate = false;   // the exact prior response is safe to resend
+    double healFraction = 0;
+};
+struct GrantBatch {
+    std::uint32_t revision = 0;
+    std::vector<rm::ItemGrant> items;
+};
+
+class HostSession {
+public:
+    HostSession(std::shared_ptr<const rm::Content> content, rm::Profile profile, rm::Capabilities capabilities)
+        : content_(std::move(content)), profile_(std::move(profile)), capabilities_(std::move(capabilities)) {
+        // A player's existing suspended run must not be settled as a side effect
+        // of creating an unrelated online sandbox, even within the copy.
+        profile_.active_run.reset();
+    }
+
+    // A build may only announce classes whose online creation was actually
+    // verified. This deliberately changes the stage roster, not its budget.
+    // Supply a nonempty allowlist before Start; omitting it leaves the full
+    // core roster and is appropriate only when the caller has verified it.
+    rm::Status AllowOnlyClasses(const std::vector<std::string>& classes) {
+        if (run_ || classes.empty() || classes.size() > 64)
+            return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set a nonempty class allowlist before starting");
+        std::unordered_set<std::string> allowed;
+        for (const auto& cls : classes) {
+            if (cls.empty() || cls.size() > 80)
+                return rm::Status::Error(rm::ErrorCode::InvalidArgument, "invalid enemy class");
+            allowed.insert(cls);
+        }
+        allowedClasses_ = std::move(allowed);
+        return rm::Status::Success();
+    }
+
+    // Optional surveyed map pool for the core's normal run-map generator. The
+    // adapter still validates/loads the chosen map and resources each arena.
+    // Without a pool, the existing single-starting-stage behavior is retained.
+    rm::Status SetArenaPool(std::vector<int> stages) {
+        if (run_ || !content_ || stages.empty() || stages.size() > 64)
+            return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set a nonempty map pool before starting");
+        std::unordered_set<int> unique;
+        for (const int stage : stages)
+            if (stage < 0 || !content_->FindMapByStage(stage) || !unique.insert(stage).second)
+                return rm::Status::Error(rm::ErrorCode::InvalidArgument, "map pool contains an unknown or duplicate stage");
+        arenaPool_ = std::move(stages);
+        return rm::Status::Success();
+    }
+
+    // Optional per-player eligibility and equipped perks, supplied only after
+    // validating each peer's session-bound claims against the live actor.
+    rm::Status SetSeatContext(int seat, rm::OnlineSeatContext context) {
+        if (run_ || seat < 0 || seat >= 2)
+            return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set a valid seat before starting");
+        seatContexts_[static_cast<std::size_t>(seat)] = std::move(context);
+        return rm::Status::Success();
+    }
+
+    rm::Status Start(const Player& host, const Player& guest, std::uint64_t seed, int stage, double now) {
+        if (run_) return rm::Status::Error(rm::ErrorCode::RunInProgress, "online run already started");
+        if (!content_ || !std::isfinite(now) || now < 0.0 || !capabilities_.Has(rm::cap::kDirector) ||
+            !capabilities_.Has(rm::cap::kKillEvents) || !content_->FindMapByStage(stage) ||
+            (arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end()))
+            return rm::Status::Error(rm::ErrorCode::InvalidArgument, "online run requires a known stage and verified director and kill hooks");
+        rm::RunControllerOptions options;
+        options.capabilities = capabilities_;
+        // Intentionally do not accept a store or an event sink from the caller.
+        auto candidate = std::make_unique<rm::RunController>(content_, profile_, options);
+        for (int seat = 0; seat < 2; ++seat) {
+            const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
+            if (context) {
+                const auto status = candidate->SetOnlineSeatContext(seat, *context);
+                if (!status.ok()) return status;
+            }
+        }
+        candidate->SetArenaPool(arenaPool_ ? *arenaPool_ : std::vector<int>{stage}, stage);
+        candidate->SetMapStage(stage);
+        rm::Status status = candidate->StartRun(host.character, seed, host.skin);
+        if (!status.ok()) return status;
+        status = candidate->AddSeat(guest.character, guest.skin);
+        if (!status.ok()) return status;
+        status = candidate->BeginArena(now);
+        if (!status.ok()) return status;
+        if (!candidate->DirectorActive())
+            return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "online arena director was not created");
+        if (allowedClasses_) {
+            const auto& map = candidate->director()->map();
+            if (map.boss)
+                return rm::Status::Error(rm::ErrorCode::NotEligible, "boss arenas require separate online verification");
+            bool eligible = false;
+            for (const auto& enemy : map.roster) {
+                if (!allowedClasses_->count(enemy.unit_class)) candidate->DirectorClassUnavailable(enemy.unit_class);
+                else if (enemy.weight > 0.0) eligible = true;
+            }
+            if (!eligible)
+                return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "stage has no allowed enemy class");
+        }
+        run_ = std::move(candidate);
+        initialStage_ = stage;
+        arenaStartedAt_ = now;
+        return rm::Status::Success();
+    }
+
+    // Once the inventory barrier is fully acknowledged, exclude the elapsed
+    // preparation time from this arena's time/rating. Never apply it twice.
+    bool CompensateStartup(double now) {
+        if (!active() || startupCompensated_ || !std::isfinite(now) || now < arenaStartedAt_ ||
+            now - arenaStartedAt_ > 3600.0) return false;
+        run_->PauseArenaClock(now - arenaStartedAt_);
+        startupCompensated_ = true;
+        return true;
+    }
+
+    bool active() const { return run_ && run_->phase() == rm::Phase::ArenaActive; }
+    int remaining() const { return run_ ? run_->RemainingEnemies() : 0; }
+    rm::Phase phase() const { return run_ ? run_->phase() : rm::Phase::Idle; }
+    const rm::RunController* controller() const { return run_.get(); }
+
+    std::optional<rm::ItemGrant> PreviewShopItem(int seat, std::size_t choice) {
+        if (!run_) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok() || !run_->CanShop() ||
+            choice >= run_->ShopOffers().size()) return std::nullopt;
+        const auto& offer = run_->ShopOffers()[choice];
+        if (offer.kind != rm::ShopOfferKind::Item || offer.purchased || offer.restricted) return std::nullopt;
+        const auto* item = content_->loadouts().FindEquipment(offer.item_id);
+        if (!item) return std::nullopt;
+        rm::OfferContext context;
+        context.content = content_.get();
+        context.build = &run_->state().character.build;
+        const auto* actual = rm::ItemAs(context, item);
+        if (!actual || !ShopConsumable(actual->game_item))
+            return std::nullopt;
+        return rm::ItemGrant{actual->game_item, std::max(1, item->bundle), "shop"};
+    }
+
+    // Reconcile the owner's already-equipped native gun with the actual core
+    // run, just as the offline adapter does. The caller validates the local
+    // inventory or session-bound peer snapshot first; no game writes occur here.
+    // Lock this to the first arena before any director tick and accept only an
+    // exact retry, because SwapStartingWeapon can settle starting-gun perks.
+    rm::Status SetObservedStartingWeapon(int seat, std::string_view id) {
+        if (!active() || !run_ || run_->state().arena_index != 1 || directorTicked_ ||
+            !pending_.empty() || !live_.empty() || seat < 0 || seat >= 2 || id.empty())
+            return rm::Status::Error(rm::ErrorCode::InvalidArgument, "starting weapon cannot be changed now");
+        auto& observed = observedWeapons_[static_cast<std::size_t>(seat)];
+        if (!observed.empty()) {
+            if (observed == id) return rm::Status::Success();
+            return rm::Status::Error(rm::ErrorCode::AlreadyChosen, "starting weapon already observed");
+        }
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return rm::Status::Error(rm::ErrorCode::InvalidIndex, "no such player seat");
+        const auto status = run_->SwapStartingWeapon(id);
+        if (status.ok()) observed = id;
+        return status;
+    }
+
+    std::optional<rm::Loadout> LoadoutForSeat(int seat) {
+        if (!run_) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return std::nullopt;
+        return run_->state().loadout;
+    }
+
+    std::optional<rm::RunSnapshot> SnapshotForSeat(int seat, double now) {
+        if (!run_ || !std::isfinite(now)) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return std::nullopt;
+        return run_->Snapshot(now);
+    }
+
+    std::uint64_t ChestSites() const {
+        if (!run_ || !run_->director()) return 0;
+        const auto& director = *run_->director();
+        const auto& points = director.map().chests;
+        std::uint64_t sites = 0;
+        for (const auto& selected : director.chests()) {
+            const auto it = std::find(points.begin(), points.end(), selected);
+            const auto index = static_cast<std::size_t>(it - points.begin());
+            if (it != points.end() && index < online_chest::kMaxSites) sites |= UINT64_C(1) << index;
+        }
+        return sites;
+    }
+
+    struct ChestLoot {
+        online_chest::Outcome outcome = online_chest::Outcome::Refused;
+        std::uint16_t item = 0;
+        std::uint32_t count = 0;
+        std::int64_t supplies = 0;
+    };
+    std::uint64_t OpenedChests() const { return openedChests_; }
+    bool ChestDeliveryPending(int seat) const { return pendingChests_.at(seat).count != 0; }
+
+    ChestLoot OpenChestSite(int seat, unsigned site, double now) {
+        using online_chest::Outcome;
+        if (!active() || (seat != 0 && seat != 1) || site >= online_chest::kMaxSites || !std::isfinite(now)) return {};
+        const auto bit = UINT64_C(1) << site;
+        if (!(ChestSites() & bit)) return {};
+        if (openedChests_ & bit) return {Outcome::AlreadyOpened};
+        if (run_->SeatDown(seat) || ChestDeliveryPending(seat)) return {};
+        rm::SeatScope owner(*run_, seat);
+        // Capture only this OpenChest call. Startup, combat perk and intermission grants
+        // remain in their own queues. Unsupported guns use OpenChest's normal fallback.
+        struct Capture final : rm::InventoryPort {
+            ChestLoot loot;
+            int Give(std::int64_t item, int count, std::string_view source) override {
+                if (source != "chest" || loot.count || !ShopConsumable(item) ||
+                    count <= 0 || count > online_inventory::kMaxCount) return 0;
+                loot.item = static_cast<std::uint16_t>(item);
+                loot.count = static_cast<std::uint32_t>(count);
+                return count;
+            }
+        } capture;
+        struct ResetPort {
+            rm::RunController& run;
+            ~ResetPort() { run.SetInventory(nullptr); }
+        } reset{*run_};
+        run_->SetInventory(&capture);
+        const auto result = run_->OpenChest(now);
+        if (!result.ok()) return {};
+        if (result->locked) return {Outcome::Locked};
+        openedChests_ |= bit;
+        capture.loot.outcome = Outcome::Opened;
+        capture.loot.supplies = result->supplies;
+        if (capture.loot.count) {
+            const auto* item = content_->loadouts().FindEquipment(result->item_id);
+            pendingChests_[seat] = {site, capture.loot.count, item ? item->price / 2 : 0, result->number};
+        }
+        return capture.loot;
+    }
+
+    // Return the actual sale proceeds so both owners see the amount credited for overflow.
+    std::optional<std::int64_t> SettleChestItem(int seat, unsigned site, std::uint32_t delivered) {
+        if (!run_ || (seat != 0 && seat != 1)) return std::nullopt;
+        auto& pending = pendingChests_[seat];
+        if (!pending.count || pending.site != site || delivered > pending.count) return std::nullopt;
+        rm::SeatScope owner(*run_, seat);
+        const auto remaining = pending.count - delivered;
+        // A chest that cannot place its bundle pays half the bundle's catalog price.
+        // Prorate that same fallback for a partially placed stack without overflowing.
+        const auto credit = (pending.sale / pending.count) * remaining +
+                            (pending.sale % pending.count) * remaining / pending.count;
+        if (credit && !run_->CreditChestOverflow(pending.number, credit)) return std::nullopt;
+        pending = {};
+        return credit;
+    }
+
+    // RE5 synchronizes both actors' health on the host. Record net losses on the bound
+    // actors, including a guest hit that only ran the game's local damage hook on the guest.
+    void ObserveHealth(int seat, int hp, int max, double now) {
+        if (!active() || seat < 0 || seat >= 2 || max <= 0 || max > INT16_MAX || hp < 0 || hp > max || !std::isfinite(now)) return;
+        auto& prior = health_[static_cast<std::size_t>(seat)];
+        if (prior.second == max && hp < prior.first) {
+            rm::SeatScope scope(*run_, seat);
+            if (scope.ok()) run_->OnPlayerDamaged({now, static_cast<double>(prior.first - hp),
+                static_cast<double>(prior.first), static_cast<double>(hp), static_cast<double>(max)});
+        }
+        prior = {hp, max};
+        SettleKillHeals(seat);
+    }
+
+    const std::array<std::uint32_t, 2>& EarnedHealHp() const { return earnedHealHp_; }
+
+    bool PlayerFell(int seat, double now) {
+        if (!active() || seat < 0 || seat > 1 || !std::isfinite(now)) return false;
+        rm::SeatScope scope(*run_, seat);
+        return scope.ok() && run_->OnPlayerDied(now).ok();
+    }
+
+    std::optional<netprobe::ArenaHud> CombatHud(double now) {
+        if (!active() || !std::isfinite(now) || run_->state().arenas.empty()) return std::nullopt;
+        const auto toUint = [](double value) {
+            return static_cast<std::uint32_t>(std::clamp(value, 0.0, static_cast<double>(UINT32_MAX)));
+        };
+        // Sent once per heartbeat or kill; use the same clock and rating as the local HUD.
+        const auto snapshot = run_->Snapshot(now);
+        const auto& arena = run_->state().arenas.back();
+        netprobe::ArenaHud hud;
+        hud.supplies = snapshot.supplies;
+        hud.creditsPending = snapshot.credits_pending;
+        hud.keys = snapshot.keys;
+        hud.elapsedSeconds = toUint(snapshot.arena_seconds);
+        hud.parSeconds = toUint(snapshot.par_seconds);
+        hud.rating = snapshot.rating_now;
+        for (int seat = 0; seat < 2; ++seat) {
+            rm::SeatScope scope(*run_, seat);
+            hud.seats[seat].keysNeeded = snapshot.keys_enabled && !run_->SeatDown(seat) && !run_->state().character.build.chest_keys_exempt;
+            hud.seats[seat].creditedKills = static_cast<std::uint32_t>(arena.seat_kills[seat]);
+            hud.seats[seat].damageTaken = toUint(arena.seat_damage_taken[seat]);
+        }
+        return hud;
+    }
+
+    std::vector<rm::SpawnRequest> Tick(double now, const std::vector<rm::PlayerSpot>& players) {
+        if (!active() || !std::isfinite(now)) return {};
+        directorTicked_ = true;
+        auto requests = run_->DirectorTick(now, players);
+        for (const auto& request : requests) pending_.insert(request.ticket);
+        return requests;
+    }
+
+    bool Spawned(std::uint64_t ticket) {
+        if (!active() || !ticket || pending_.erase(ticket) != 1 || live_.count(ticket)) return false;
+        const std::string id = UnitId(ticket);
+        run_->DirectorSpawned(ticket, id);
+        live_.emplace(ticket, id);
+        return true;
+    }
+
+    bool SpawnFailed(std::uint64_t ticket) {
+        if (!active() || !ticket || pending_.erase(ticket) != 1) return false;
+        run_->DirectorSpawnFailed(ticket);
+        return true;
+    }
+
+    // The caller must prove this exact tracked lifetime left the native match;
+    // a transient scanner omission, disconnect or pointer reuse is not proof.
+    // Retire the spawn without counting a death, so the director may replace it.
+    bool RetireMissing(std::uint64_t ticket) {
+        if (!active() || !ticket) return false;
+        const auto found = live_.find(ticket);
+        if (found == live_.end() || !run_->DirectorRetireMissing(found->second)) return false;
+        live_.erase(found);
+        return true;
+    }
+
+    rm::KillOutcome Killed(std::uint64_t ticket, int seat, rm::KillEvent kill) {
+        rm::KillOutcome ignored;
+        ignored.ignored = true;
+        if (!active() || !std::isfinite(kill.now)) return ignored;
+        const auto it = live_.find(ticket);
+        if (it == live_.end()) return ignored;
+        // A verified enemy death with no known owner may count for the shared
+        // arena, but never impersonates a player's combat or inventory perks.
+        // Seat zero is only a storage scope for the neutral core event.
+        const int scopeSeat = seat == -1 && !kill.by_player && !kill.grant_seat_effects ? 0 : seat;
+        rm::SeatScope scope(*run_, scopeSeat);
+        if (!scope.ok()) return ignored;
+        kill.enemy_id = it->second;
+        std::vector<rm::HealRequest> heals;
+        auto outcome = run_->OnEnemyKilled(kill, &heals);
+        if (outcome.counted && !heals.empty() && seat >= 0 && kill.by_player && kill.grant_seat_effects) {
+            unpricedKillHeals_[seat].push_back(std::move(heals));
+            SettleKillHeals(seat);
+        }
+        if (outcome.counted) live_.erase(it);
+        return outcome;
+    }
+
+    rm::Result<rm::ArenaResult> FinishArena(double now) {
+        if (!active() || !std::isfinite(now) || !run_->IsArenaComplete() || !live_.empty() || !pending_.empty())
+            return rm::Status::Error(rm::ErrorCode::ArenaNotComplete, "online arena is not complete");
+        auto result = run_->CompleteArena(now);
+        if (result.ok()) lastCompletedAt_ = now;
+        return result;
+    }
+
+    // The network layer must map the session-bound peer slot to this
+    // seat before calling. An exact retry of the most recent command returns
+    // its original result without executing it twice. Older, skipped, altered,
+    // and overflowing revisions are rejected. Only two seats are supported.
+    CommandOutcome ApplyCommand(const Command& command) {
+        if (!run_ || command.seat < 0 || command.seat >= 2 || command.revision == 0 ||
+            (command.kind != CommandKind::ResultsReady && command.kind != CommandKind::ChooseReward && command.kind != CommandKind::RerollReward &&
+             command.kind != CommandKind::Purchase && command.kind != CommandKind::RerollShop &&
+             command.kind != CommandKind::LeaveShop && command.kind != CommandKind::VoteRoute) ||
+            ((command.kind == CommandKind::ResultsReady || command.kind == CommandKind::RerollShop || command.kind == CommandKind::RerollReward ||
+              command.kind == CommandKind::LeaveShop) && command.choice != 0))
+            return {rm::Status::Error(rm::ErrorCode::InvalidArgument, "invalid online command"), false};
+        auto& receipt = receipts_[static_cast<std::size_t>(command.seat)];
+        if (receipt.revision == command.revision) {
+            if (receipt.kind == command.kind && receipt.choice == command.choice)
+                return {receipt.status, true, receipt.healFraction};
+            return {rm::Status::Error(rm::ErrorCode::InvalidArgument, "command revision was reused"), false};
+        }
+        if (receipt.revision == UINT32_MAX || command.revision != receipt.revision + 1)
+            return {rm::Status::Error(rm::ErrorCode::InvalidArgument, "command revision is out of order"), false};
+
+        rm::Status result;
+        std::optional<rm::HealRequest> heal;
+        if (command.kind == CommandKind::ResultsReady) {
+            if ((run_->phase() != rm::Phase::ArenaResults && run_->phase() != rm::Phase::RewardSelection) ||
+                resultsReady_[static_cast<std::size_t>(command.seat)]) {
+                result = rm::Status::Error(rm::ErrorCode::WrongPhase, "results are not awaiting this player");
+            } else {
+                const int other = 1 - command.seat;
+                const bool final = run_->state().arena_index >= run_->state().arena_count;
+                if (run_->phase() == rm::Phase::ArenaResults && (!final || resultsReady_[static_cast<std::size_t>(other)]))
+                    result = run_->ContinueToRewards();
+                if (result.ok()) resultsReady_[static_cast<std::size_t>(command.seat)] = true;
+            }
+        } else {
+            rm::SeatScope scope(*run_, command.seat);
+            if (!scope.ok()) result = rm::Status::Error(rm::ErrorCode::InvalidIndex, "no such player seat");
+            else switch (command.kind) {
+                case CommandKind::ChooseReward:
+                    result = ResultsReady(command.seat) ? run_->ChooseReward(command.choice)
+                        : rm::Status::Error(rm::ErrorCode::WrongPhase, "this player is viewing results");
+                    break;
+                case CommandKind::RerollReward:
+                    result = ResultsReady(command.seat) ? run_->RerollReward()
+                        : rm::Status::Error(rm::ErrorCode::WrongPhase, "this player is viewing results");
+                    break;
+                case CommandKind::Purchase: result = run_->Purchase(command.choice, &heal); break;
+                case CommandKind::RerollShop: result = run_->RerollShop(); break;
+                case CommandKind::LeaveShop: result = run_->LeaveShop(); break;
+                case CommandKind::VoteRoute: result = RecordRouteVote(command.seat, command.choice); break;
+                default: result = rm::Status::Error(rm::ErrorCode::InvalidArgument, "invalid online command"); break;
+            }
+        }
+        receipt.revision = command.revision;
+        receipt.kind = command.kind;
+        receipt.choice = command.choice;
+        receipt.status = result;
+        receipt.healFraction = heal ? heal->fraction_of_max : 0.0;
+        return {result, false, receipt.healFraction};
+    }
+
+    bool ResultsReady(int seat) const {
+        return seat >= 0 && seat < 2 && resultsReady_[static_cast<std::size_t>(seat)];
+    }
+
+    // The transport authenticates the actual seat and presents both votes.
+    // Once both are present the core route is chosen exactly once; a split
+    // uses the same shared random tie resolution as local co-op.
+    std::optional<int> RouteVoteForSeat(int seat) const {
+        if (seat < 0 || seat >= 2 || routeVotes_[static_cast<std::size_t>(seat)] < 0) return std::nullopt;
+        return routeVotes_[static_cast<std::size_t>(seat)];
+    }
+    std::optional<int> ResolvedRouteVote() const {
+        return resolvedRouteVote_ < 0 ? std::nullopt : std::optional<int>{resolvedRouteVote_};
+    }
+
+    // Command revisions are per seat and continue across arenas. The transport
+    // retains the exact command/response for retransmission; this accessor is
+    // not a substitute for authenticating the sender or coordinating effects.
+    std::optional<std::uint32_t> NextCommandRevision(int seat) const {
+        if (seat < 0 || seat >= 2) return std::nullopt;
+        const auto previous = receipts_[static_cast<std::size_t>(seat)].revision;
+        if (previous == UINT32_MAX) return std::nullopt;
+        return previous + 1;
+    }
+
+    // Continue the same in-memory RunController after its own per-seat shop
+    // and both players' route votes. The adapter must first establish a fresh arena
+    // epoch, carry/verify both owners' inventories and other effects, and load
+    // the selected map; this method does not perform those game/network tasks.
+    rm::Status BeginNextArena(int stage, double now) {
+        if (!run_ || run_->phase() != rm::Phase::RouteSelection || !run_->state().route_chosen)
+            return rm::Status::Error(rm::ErrorCode::WrongPhase, "a chosen route is required");
+        if (!std::isfinite(now) || now < lastCompletedAt_ || !pending_.empty() || !live_.empty() ||
+            stage < 0 || stage != run_->PlannedMapKey())
+            return rm::Status::Error(rm::ErrorCode::InvalidArgument, "next arena does not match the prepared run");
+        if ((arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end()) ||
+            (!arenaPool_ && stage != initialStage_))
+            return rm::Status::Error(rm::ErrorCode::NotEligible, "next arena has not been approved in the map pool");
+        for (int seat = 0; seat < 2; ++seat)
+            if (ChestDeliveryPending(seat) || grants_[static_cast<std::size_t>(seat)].lastRevision == UINT32_MAX || PendingGrantsForSeat(seat))
+                return rm::Status::Error(rm::ErrorCode::NotEligible, "owner item grants have not been acknowledged");
+        const auto map = run_->ArenaMap(stage);
+        if (!map) return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "next arena map is unavailable");
+        if (allowedClasses_) {
+            if (map->boss) return rm::Status::Error(rm::ErrorCode::NotEligible, "boss arenas require separate online verification");
+            bool eligible = false;
+            for (const auto& enemy : map->roster)
+                if (allowedClasses_->count(enemy.unit_class) && enemy.weight > 0.0) eligible = true;
+            if (!eligible) return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "stage has no allowed enemy class");
+        }
+        run_->SetMapStage(stage);
+        const auto status = run_->BeginArena(now);
+        if (!status.ok()) return status;
+        if (!run_->DirectorActive())
+            return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "online arena director was not created");
+        if (allowedClasses_)
+            for (const auto& enemy : run_->director()->map().roster)
+                if (!allowedClasses_->count(enemy.unit_class)) run_->DirectorClassUnavailable(enemy.unit_class);
+        resultsReady_.fill(false);
+        health_ = {};
+        earnedHealHp_ = {};
+        unpricedKillHeals_ = {};
+        openedChests_ = 0;
+        routeVotes_.fill(-1);
+        resolvedRouteVote_ = -1;
+        arenaStartedAt_ = now;
+        startupCompensated_ = false;
+        return rm::Status::Success();
+    }
+
+    // Grants are selected by the core, but have not been applied to game
+    // inventory. This stable batch may be resent until acknowledged; the
+    // receiving device must also deduplicate by session, seat and revision.
+    std::optional<GrantBatch> PendingGrantsForSeat(int seat) {
+        if (!run_ || seat < 0 || seat >= 2) return std::nullopt;
+        auto& state = grants_[static_cast<std::size_t>(seat)];
+        if (state.pending) return state.pending;
+        if (state.lastRevision == UINT32_MAX) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return std::nullopt;
+        auto items = run_->ConsumeItemGrants();
+        if (items.empty()) return std::nullopt;
+        state.pending = GrantBatch{++state.lastRevision, std::move(items)};
+        state.rewardSettlementEligible = run_->CanShop() &&
+            std::none_of(state.pending->items.begin(), state.pending->items.end(),
+                         [](const rm::ItemGrant& item) { return item.source == "shop" || item.source == "start"; });
+        return state.pending;
+    }
+
+    bool AcknowledgeGrants(int seat, std::uint32_t revision) {
+        if (seat < 0 || seat >= 2 || !revision) return false;
+        auto& state = grants_[static_cast<std::size_t>(seat)];
+        if (state.lastAcknowledged == revision) return true;
+        if (!state.pending || state.pending->revision != revision) return false;
+        state.lastAcknowledged = revision;
+        state.pending.reset();
+        state.rewardSettlementEligible = false;
+        return true;
+    }
+
+    // Settle the owner's confirmed reward delivery. Only quantities proven not
+    // to fit are converted, at the core catalog's per-unit reward fallback
+    // price. A prior successful settlement is retryable only with the same
+    // quantities. Shop and startup deliveries never use this path.
+    bool SettleRewardGrants(int seat, std::uint32_t revision, const std::vector<int>& overflowCounts) {
+        if (!run_ || !content_ || seat < 0 || seat >= 2 || !revision) return false;
+        auto& state = grants_[static_cast<std::size_t>(seat)];
+        if (state.lastSettlementRevision == revision) {
+            if (overflowCounts.empty())
+                return std::all_of(state.lastSettlement.begin(), state.lastSettlement.end(), [](int n) { return n == 0; });
+            return overflowCounts == state.lastSettlement;
+        }
+        if (!state.pending || state.pending->revision != revision || !state.rewardSettlementEligible ||
+            (!overflowCounts.empty() && overflowCounts.size() != state.pending->items.size())) return false;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok() || !run_->CanShop()) return false;
+        std::vector<int> counts = overflowCounts.empty() ? std::vector<int>(state.pending->items.size(), 0) : overflowCounts;
+        std::int64_t credit = 0;
+        for (std::size_t i = 0; i < counts.size(); ++i) {
+            const auto& grant = state.pending->items[i];
+            const int count = counts[i];
+            if (count < 0 || count > grant.count || grant.count <= 0) return false;
+            if (!count) continue;
+            std::optional<std::int64_t> price;
+            for (const auto& item : content_->loadouts().equipment) {
+                if (item.game_item != grant.game_item) continue;
+                if (item.price <= 0 || (price && *price != item.price)) return false;
+                price = item.price;
+            }
+            if (!price || *price > (std::numeric_limits<std::int64_t>::max() - credit) / count) return false;
+            credit += *price * count;
+        }
+        if (credit > std::numeric_limits<std::int64_t>::max() - run_->state().supplies.balance() ||
+            credit > std::numeric_limits<std::int64_t>::max() - run_->state().supplies_earned) return false;
+        if (credit && !run_->AdjustSupplies(credit, "online_reward_overflow").ok()) return false;
+        state.lastSettlementRevision = revision;
+        state.lastSettlement = std::move(counts);
+        state.lastAcknowledged = revision;
+        state.pending.reset();
+        state.rewardSettlementEligible = false;
+        return true;
+    }
+
+private:
+    rm::Status RecordRouteVote(int seat, std::size_t choice) {
+        const auto& state = run_->state();
+        const bool early = (state.phase == rm::Phase::Shop || state.phase == rm::Phase::RewardSelection) &&
+            state.seat_status[static_cast<std::size_t>(seat)].shop_done && !state.route_choices.empty();
+        if ((!early && state.phase != rm::Phase::RouteSelection) || state.route_chosen)
+            return rm::Status::Error(rm::ErrorCode::WrongPhase, "route votes are not open");
+        if (choice >= run_->RouteChoices().size() || choice > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+            return rm::Status::Error(rm::ErrorCode::InvalidIndex, "no route at that index");
+        auto& vote = routeVotes_[static_cast<std::size_t>(seat)];
+        if (vote >= 0) return rm::Status::Error(rm::ErrorCode::AlreadyChosen, "this player already voted");
+        vote = static_cast<int>(choice);
+        const int resolved = rm::ResolveRouteVote(routeVotes_);
+        if (resolved < 0) return rm::Status::Success();
+        const auto status = run_->ChooseRoute(static_cast<std::size_t>(resolved));
+        if (!status.ok()) routeVotes_.fill(-1); // as in the local adapter: vote again if core refuses
+        else resolvedRouteVote_ = resolved;
+        return status;
+    }
+    struct Receipt {
+        std::uint32_t revision = 0;
+        CommandKind kind = CommandKind::ResultsReady;
+        std::size_t choice = 0;
+        rm::Status status;
+        double healFraction = 0;
+    };
+    struct GrantState {
+        std::uint32_t lastRevision = 0;
+        std::uint32_t lastAcknowledged = 0;
+        std::optional<GrantBatch> pending;
+        bool rewardSettlementEligible = false;
+        std::uint32_t lastSettlementRevision = 0;
+        std::vector<int> lastSettlement;
+    };
+    std::string UnitId(std::uint64_t ticket) const {
+        return "online_" + std::to_string(run_->state().arena_index) + "_" + std::to_string(ticket);
+    }
+    void SettleKillHeals(int seat) {
+        const int maximum = health_[seat].second;
+        if (maximum <= 0 || unpricedKillHeals_[seat].empty()) return;
+        for (const auto& kill : unpricedKillHeals_[seat]) {
+            int amount = 0;
+            for (const auto& request : kill) {
+                if (std::isfinite(request.fraction_of_max) && request.fraction_of_max > 0)
+                    amount = std::min(maximum, amount + static_cast<int>(std::lround(
+                        std::min(1.0, request.fraction_of_max) * maximum)));
+            }
+            earnedHealHp_[seat] += static_cast<std::uint32_t>(amount);
+        }
+        unpricedKillHeals_[seat].clear();
+    }
+    std::array<std::vector<std::vector<rm::HealRequest>>, 2> unpricedKillHeals_;
+    std::array<std::uint32_t, 2> earnedHealHp_{};
+    std::shared_ptr<const rm::Content> content_;
+    rm::Profile profile_;  // copy, with no persistence sink
+    rm::Capabilities capabilities_;
+    std::optional<std::unordered_set<std::string>> allowedClasses_;
+    std::optional<std::vector<int>> arenaPool_;
+    std::array<std::optional<rm::OnlineSeatContext>, 2> seatContexts_{};
+    std::unique_ptr<rm::RunController> run_;
+    std::array<std::pair<int, int>, 2> health_{};
+    struct PendingChest {
+        unsigned site = 0;
+        std::uint32_t count = 0;
+        std::int64_t sale = 0;
+        int number = 0;
+    };
+    std::array<PendingChest, 2> pendingChests_{};
+    std::uint64_t openedChests_ = 0;
+    std::unordered_set<std::uint64_t> pending_;
+    std::unordered_map<std::uint64_t, std::string> live_;
+    std::array<Receipt, 2> receipts_{};
+    std::array<bool, 2> resultsReady_{};
+    std::array<int, 2> routeVotes_{-1, -1};
+    int resolvedRouteVote_ = -1;
+    std::array<GrantState, 2> grants_{};
+    std::array<std::string, 2> observedWeapons_{};
+    double arenaStartedAt_ = 0.0;
+    double lastCompletedAt_ = 0.0;
+    int initialStage_ = -1;
+    bool startupCompensated_ = false;
+    bool directorTicked_ = false;
+};
+
+}  // namespace rmre5::online_run

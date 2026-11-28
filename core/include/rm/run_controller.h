@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
@@ -106,6 +107,9 @@ struct KillEvent {
     bool target_frozen = false;  // frozen by a Cryo gun when it died: it shatters
     bool target_is_boss = false;
     bool elite = false;          // an elite (SpawnRequest::elite): its kill pays EconomyConfig::Elites::supplies_mult times
+    // An adapter may verify the death without verifying the player who caused
+    // it. Count that death and shared supplies without giving a seat its perks.
+    bool grant_seat_effects = true;
 };
 
 struct KillOutcome {
@@ -266,6 +270,23 @@ struct RunControllerOptions {
     int damage_sample_every = 50;
 };
 
+/// Ephemeral online eligibility for a single seat. The adapter must bind the
+/// live session and validate the actual actor/costume and peer's claims against
+/// local content before setting this. Claims are not proof of ownership. Never
+/// a persistent profile.
+/// Capabilities passed to the controller must be the verified intersection of
+/// both machines. An empty placeable set means no reward weapons are safe.
+struct OnlineSeatContext {
+    StringSet unlocked_characters;
+    StringSet unlocked_perks;
+    StringSet unlocked_weapons;
+    StringSet installed_mod_skins;
+    StringSet placeable_weapons;
+    // One optional id in each slot: style, supply, support; empty style uses
+    // the character's normal starting trait, as in the menu.
+    std::array<std::string, 3> equipped{};
+};
+
 /// Single facade the game adapter (and the simulator) drives.
 /// The adapter's inventory, when it can place items at once (in a match). Rewards and shop
 /// purchases then succeed only when the item fits; without a port, grants queue up in
@@ -315,6 +336,10 @@ public:
 
     // --- configuration ---------------------------------------------------------------
     void SetCapabilities(Capabilities caps);
+    /// Optional online-sandbox selection/eligibility, set before StartRun.
+    /// Refused for a persistent profile store or an already-active run. Seats
+    /// without a context retain the normal shared-profile behavior.
+    Status SetOnlineSeatContext(int seat, OnlineSeatContext context);
     void SetInventory(InventoryPort* port) { inventory_ = port; }
     /// Weapons the adapter can place in the current match (base ids); rewards and the shop
     /// offer only those. Clear with std::nullopt.
@@ -370,6 +395,11 @@ public:
     [[nodiscard]] const std::optional<ActiveRunCheckpoint>& interrupted_run() const;
     /// Banks an interrupted run's pending credits at the death rate (idempotent by run id).
     Result<RunSummary> RecoverInterruptedRun();
+    /// Record each confirmed online arena in the owner's profile, independently of the local resume point.
+    Status RecordOnlineEarnings(std::uint64_t first_epoch, std::string_view character, int arena,
+                                const OnlineArenaEarnings& earnings);
+    /// Bank this owner's durable online checkpoint once. Only a verified final uses the completion rate.
+    Result<RunSummary> BankOnlineEarnings(std::uint64_t first_epoch, bool completed);
 
     // --- run lifecycle -----------------------------------------------------------------
     /// Fails for unknown, disabled or locked characters or while a run is active. Settles
@@ -449,7 +479,7 @@ public:
     Status SuspendRun(double now);
     /// Valid from Idle with a fresh run (first arena) or RouteSelection after ChooseRoute.
     Status BeginArena(double now);
-    KillOutcome OnEnemyKilled(const KillEvent& kill);
+    KillOutcome OnEnemyKilled(const KillEvent& kill, std::vector<HealRequest>* owner_heals = nullptr);
     void OnPlayerDamaged(const DamageEvent& damage);
     /// Fails the run (no further arenas). Pending credits are banked at the death rate by EndRun.
     Status OnPlayerDied(double now);
@@ -527,9 +557,12 @@ public:
     Status ChooseReward(std::size_t index);
 
     [[nodiscard]] const std::vector<ShopOffer>& ShopOffers() const { return run_.shop_offers; }
+    [[nodiscard]] bool CanShop() const;
     /// Validates phase, index, not-yet-bought and balance; debit and grant are all-or-nothing.
     /// A weapon the skin's build cannot use is refused (NotEligible).
-    Status Purchase(std::size_t index);
+    /// A network owner can take delivery of this purchase's heal through owner_heal.
+    /// Other queued heals stay with the run. Local callers drain their normal queue.
+    Status Purchase(std::size_t index, std::optional<HealRequest>* owner_heal = nullptr);
     /// New shop stock for free while the skin's build has free rerolls left this visit
     /// (SkinBuild::free_shop_rerolls, reset on entering the shop); NotEligible otherwise.
     Status RerollShop();
@@ -624,6 +657,8 @@ public:
     /// active; rolls from the "loot" stream.
     /// `held_weapon`: the base id of the gun in the player's hands (a chest's refine goes to it).
     Result<ChestReward> OpenChest(double now, std::optional<std::string> held_weapon = std::nullopt);
+    /// Settle an owner-confirmed overflow from a previously opened chest, counted once per chest.
+    bool CreditChestOverflow(int chestNumber, std::int64_t amount);
     /// The highest tier a gun can be refined to: Exotic once economy refine.exotic_unlocked_by is
     /// beaten (and the content has an exotic tier), else Legendary.
     [[nodiscard]] Rarity MaxRefineRarity() const;
@@ -647,6 +682,8 @@ public:
     std::vector<SpawnRequest> DirectorTick(double now, const std::vector<PlayerSpot>& players, const Director::PointFilter& prefer = {});
     void DirectorSpawned(std::uint64_t ticket, const std::string& unit_id);
     void DirectorSpawnFailed(std::uint64_t ticket);
+    /// Release a verified missing main-arena unit without counting it as dead.
+    bool DirectorRetireMissing(const std::string& unit_id);
     /// The adapter cannot create this class on the stage (its archive is not loaded): the
     /// director stops picking it this arena (Director::Unavailable).
     void DirectorClassUnavailable(const std::string& unit_class);
@@ -667,6 +704,7 @@ public:
     [[nodiscard]] const std::optional<RunSummary>& last_summary() const { return last_summary_; }
 
 private:
+    std::vector<std::string> ApplyCharacterUnlocks(std::vector<Event>& events);
     /// The active seat's carried charms, as the build defines them.
     [[nodiscard]] std::vector<const CharmDef*> CarriedCharmDefs() const;
     /// The cooldown record the special button `slot` uses now (ActiveSpecial's).
@@ -763,7 +801,7 @@ private:
     Result<RunSummary> SettleCheckpoint(const ActiveRunCheckpoint& checkpoint,
                                         std::string_view reason);
     void EnterShop();
-    void EnterRouteSelection();
+    void PrepareRouteChoices(bool all_shoppers_done);
     void CompleteRun();
     void FailRun(double now, std::string_view reason);
     // Local co-op helpers. ForEachSeat runs `fn` with every seat active in turn (seat 0 first)
@@ -783,7 +821,8 @@ private:
     RunState::SeatStatus* ActiveSeatStatus();
     /// The character and its skin a seat may play, or the failure (StartRun's gates).
     Status CheckPlayable(std::string_view op, std::string_view character_id, std::string_view skin_id,
-                         const CharacterDef*& ch, const SkinDef*& skin) const;
+                         const CharacterDef*& ch, const SkinDef*& skin, int seat) const;
+    const OnlineSeatContext* OnlineContext(int seat) const;
     /// The active seat's character, skin and rolled loadout (StartRun's first step for a player).
     void SetUpSeat(const CharacterDef& ch, const SkinDef& skin);
     /// The active seat's starting supplies (the unspent loadout points), weapons and perks.
@@ -799,6 +838,7 @@ private:
     std::optional<Director> director_;
     MapEdits map_edits_;
     std::optional<StringSet> placeable_weapons_;
+    std::array<std::optional<OnlineSeatContext>, 4> online_seats_{};
     StringSet installed_mod_skins_;
     bool tester_characters_ = false;
     std::vector<std::pair<std::string, std::string>> environment_;

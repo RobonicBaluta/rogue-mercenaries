@@ -1,0 +1,179 @@
+// RE5 binding for the startup bridge. Include after
+// OnlineWaveConditions, online_stage_engine_selection.inc and
+// online_startup_grid_callbacks.inc; include online_stage_netprobe.h at file
+// scope. The host's run is driven by OnlineStageCombat after preparation.
+
+struct OnlineExperimentalStartup {
+    online_startup::NetProbePort transport;
+    std::unique_ptr<online_startup::Bridge<online_startup::NetProbePort>> bridge;
+    OnlineStartupCatalog catalog;
+    online_intermission::OwnerHeals heals;
+    std::uint64_t epoch = 0;
+    std::uint64_t firstEpoch = 0;
+    int checkpointArena = 0;
+    bool settlementQueued = false;
+    bool confirmedWipe = false;
+    std::uint32_t budget = 0;
+    std::uint32_t sequence = 0;
+    int generation = -1;
+    std::uint8_t stage = 0;
+    std::uintptr_t owner = 0;
+    std::uintptr_t deathPeer = 0;
+    int deathGeneration = -1;
+    bool host = false;
+    double nextHeartbeat = 0.0;
+    double nextEnemyLog = 0.0;
+    std::optional<double> routeChosenAt;
+    std::string message;
+    bool abortAnnounced = false;
+    int abortAttempts = 0;
+
+    bool ExistingOpponentsCleared() {
+        const auto list = ReadOnlineArenaEnemyList();
+        if (!list) return false;
+        for (std::uint32_t i = 0; i < list->count; ++i) {
+            std::uintptr_t object = 0;
+            if (!SafeRead(list->array + static_cast<std::size_t>(i) * sizeof(object), object)) return false;
+            if (!object) continue;
+            if (!engine::IsKindOf(object, re5::addr::kDtiUEnemy)) return false;
+            const auto cls = engine::ClassName(object);
+            if (cls.empty()) return false;
+            if (cls == "uEm62") continue; // harmless wildlife, not an opponent
+            const auto hp = engine::ReadHp(object);
+            if (!hp || hp->hp > 0) return false;
+        }
+        return true;
+    }
+
+    void AnnounceAbort(const char* reason) {
+        message = reason ? reason : "Online preparation stopped.";
+        if (bridge) bridge->Stop(message.c_str());
+        if (host && epoch && !abortAnnounced && abortAttempts < 3 && sequence != UINT32_MAX) {
+            ++abortAttempts;
+            netprobe::ArenaSnapshot stopped{epoch, ++sequence, budget, budget, netprobe::ArenaPhase::Aborted, stage};
+            abortAnnounced = netprobe::PublishArenaSnapshot(stopped);
+        }
+    }
+
+    // Bound to the captured match, actual local player, handshake, arena epoch,
+    // and inventory exchange. Rechecked by the owner-side inventory adapter
+    // before every mutation. This does not authenticate a malicious peer.
+    static bool Guard(void* opaque, std::uint64_t expectedEpoch, std::uint32_t revision,
+                      int expectedGeneration, std::uintptr_t player) {
+        const auto* self = static_cast<const OnlineExperimentalStartup*>(opaque);
+        const auto deadline = g_onlineStartupHoldDeadline.load(std::memory_order_relaxed);
+        if (!self || !g || !revision || self->epoch != expectedEpoch || self->generation != expectedGeneration ||
+            !deadline || GetTickCount64() >= deadline || g->disabled.load(std::memory_order_relaxed) ||
+            g->matchGeneration != expectedGeneration || !g->match.inMatch || !IsOnlineMercenaries() ||
+            !player || player != self->owner || engine::LocalPlayer() != player || !director::NativeSpawnsBlocked() || !ReadMercTimer().recent ||
+            netprobe::GetHandshakeStatus().compatibility != netprobe::Compatibility::Compatible) return false;
+        const auto arena = netprobe::GetArenaExchangeStatus();
+        const auto inventory = netprobe::GetInventoryExchangeStatus();
+        return arena.armed && arena.localIsHost == self->host && arena.localReady && arena.peerReady &&
+               arena.hasSnapshot && !arena.snapshotStale && arena.snapshot.epoch == expectedEpoch &&
+            arena.snapshot.phase == netprobe::ArenaPhase::Preparing && arena.snapshot.target == self->budget &&
+            arena.snapshot.stage == self->stage && rmre5::host::OnlineStageKey() == self->stage &&
+               inventory.armed && inventory.epoch == expectedEpoch;
+    }
+
+    bool Begin(double now, std::uint64_t freshHostEpoch) {
+        if (bridge || !g || !g->content || !std::isfinite(now) || !g->match.inMatch || !IsOnlineMercenaries() ||
+            g->run->HasActiveRun() ||
+            !director::NativeSpawnsBlocked() || !ReadMercTimer().recent) return false;
+        const auto arena = netprobe::GetArenaExchangeStatus();
+        const auto expectedBudget = online_startup::FirstCoopBudget(*g->content);
+        const auto builtCatalog = OnlineBuildStartupCatalog();
+        if (!arena.armed || !arena.localReady || !arena.peerReady || !expectedBudget || !builtCatalog) return false;
+        bool actualHost = false;
+        std::vector<rm::PlayerSpot> spots;
+        if (!OnlineWaveConditions(now, actualHost, spots) || actualHost != arena.localIsHost) return false;
+        const int loadedStage = rmre5::host::OnlineStageKey();
+        if (!online_maps::Supported(loadedStage)) return false;
+        stage = static_cast<std::uint8_t>(loadedStage);
+        host = actualHost;
+        if (host && !ExistingOpponentsCleared()) {
+            if (now >= nextEnemyLog) {
+                nextEnemyLog = now + 15.0;
+                const auto manager = ReadOr<std::uintptr_t>(re5::addr::kSEnemyInstance, 0);
+                const auto count = manager ? ReadOr<std::int32_t>(manager + re5::off::kSEnemyCount, -1) : -1;
+                const auto array = manager ? ReadOr<std::uintptr_t>(manager + re5::off::kSEnemyArray, 0) : 0;
+                RM_LOGI("online startup: waiting for opponents/list (manager=%08X count=%d array=%08X)",
+                        static_cast<unsigned>(manager), count, static_cast<unsigned>(array));
+            }
+            message = g->onlineWave.armedAt > 0 && now - g->onlineWave.armedAt > 120.0
+                          ? "Preparation timed out: remaining opponents or enemy list unavailable."
+                          : "Clear the remaining Mercenaries enemies before the Rogue arena.";
+            return false; // caller must stop/restore the native match on timeout
+        }
+        budget = *expectedBudget;
+        generation = g->matchGeneration;
+        owner = engine::LocalPlayer();
+        catalog = *builtCatalog;
+        // Reject unsupported local actors/selections before binding an epoch on
+        // the wire. Any later failure must explicitly announce an abort.
+        const auto localCaps = VerifiedCapabilities();
+        bool prepareSidearm = false;
+        const auto localSelection = OnlineCaptureStartupSelection(catalog, localCaps, &prepareSidearm);
+        if (!localSelection) { message = "Local character, outfit or capabilities are unsupported."; return false; }
+        if (host) {
+            // Caller must generate a fresh session-specific nonzero epoch and
+            // ensure no legacy arena snapshot has already been sent.
+            if (!freshHostEpoch || arena.hasSnapshot) return false;
+            epoch = freshHostEpoch;
+        } else {
+            if (!arena.hasSnapshot || arena.snapshotStale || arena.snapshot.phase != netprobe::ArenaPhase::Preparing ||
+                arena.snapshot.target != budget || arena.snapshot.remaining != budget) return false;
+            epoch = arena.snapshot.epoch;
+        }
+        online_startup::Callbacks callbacks;
+        callbacks.validateSelection = [this](const auto& selection, bool peer, const rm::Capabilities& shared) {
+            return OnlineValidateStartupSelection(selection, peer, catalog, shared);
+        };
+        callbacks.makeSandboxProfile = [this](const auto& local, const auto& peer, const rm::Capabilities& shared) {
+            return OnlineMakeStartupSandbox(local, peer, catalog, shared);
+        };
+        SetOnlineStartingGridCallbacks(callbacks, epoch, generation, &OnlineExperimentalStartup::Guard, this, prepareSidearm);
+        auto candidate = std::make_unique<online_startup::Bridge<online_startup::NetProbePort>>(transport, std::move(callbacks));
+        const auto bind = [&] { return candidate->Begin(g->content, localCaps, *localSelection, epoch, budget, now, stage,
+                                                        autopilot::CanChangeStage() && autopilot::OnlineFlowAvailable()); };
+        bool bound = false;
+        if (host) {
+            const auto prepared = online_startup::PublishPreparingAndBind(epoch, budget,
+                [](const auto& snapshot) { return netprobe::PublishArenaSnapshot(snapshot); }, bind, stage);
+            sequence = prepared.lastSequence;
+            abortAnnounced = prepared.abortPublished;
+            bound = prepared.bound;
+            if (!prepared.preparingPublished) epoch = 0;
+            else nextHeartbeat = now + 1.0;
+        } else bound = bind();
+        if (!bound) {
+            AnnounceAbort("Online startup could not be bound to this match.");
+            return false;
+        }
+        bridge = std::move(candidate);
+        firstEpoch = epoch;
+        message = "Preparing player selections and inventories.";
+        RM_LOGI("online startup: %s bound %s (stage %u) to epoch=%llu",
+                host ? "host" : "guest", online_maps::Name(stage), static_cast<unsigned>(stage),
+                static_cast<unsigned long long>(epoch));
+        return true;
+    }
+
+    void Tick(double now) {
+        if (!bridge || !std::isfinite(now)) return;
+        if (host && now >= nextHeartbeat && bridge->phase() != online_startup::Phase::Aborted) {
+            if (sequence == UINT32_MAX) { AnnounceAbort("Online preparation sequence exhausted."); return; }
+            netprobe::ArenaSnapshot preparing{epoch, ++sequence, budget, budget, netprobe::ArenaPhase::Preparing, stage};
+            if (!netprobe::PublishArenaSnapshot(preparing)) { AnnounceAbort("Online preparation heartbeat failed."); return; }
+            nextHeartbeat = now + 1.0;
+        }
+        bridge->Tick(now);
+        if (bridge->phase() == online_startup::Phase::Aborted) AnnounceAbort(bridge->error().c_str());
+        else if (bridge->phase() == online_startup::Phase::HostPrepared)
+            message = "Both players' inventories are ready.";
+        else if (bridge->phase() == online_startup::Phase::GuestWaiting)
+            message = "Inventory acknowledged; waiting for the host.";
+    }
+
+    // OnlineStageCombat publishes Active after the starting inventories are verified.
+};
