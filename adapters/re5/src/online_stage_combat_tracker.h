@@ -24,6 +24,28 @@ private:
     double missingSince_ = -1.0;
 };
 
+// A spawn that fails (refused by the game, not announced to the other player) is dropped and the director tries again after
+// kRetrySeconds, as offline drops a class it cannot make; only kLimit failures within kWindowSeconds end the stage (a real
+// fault, not a passing one).
+class SpawnSetbacks {
+public:
+    static constexpr int kLimit = 6;
+    static constexpr double kWindowSeconds = 30.0, kRetrySeconds = 1.0;
+    // Records one failure at `now`; true when the stage must end.
+    bool Fail(double now) {
+        if (windowStart_ < 0.0 || now - windowStart_ > kWindowSeconds) {
+            windowStart_ = now;
+            count_ = 0;
+        }
+        return ++count_ >= kLimit;
+    }
+    [[nodiscard]] int count() const { return count_; }
+
+private:
+    double windowStart_ = -1.0;
+    int count_ = 0;
+};
+
 enum class Presence { Alive, Dead, Missing, Unknown };
 enum class Recovery { Continue, Wait, CountDeath, Replace, Unresolved };
 

@@ -26,6 +26,7 @@ struct OnlineStageCombat {
     std::array<online_combat::PersonalCombatStats, 2> personal;
     bool waitingForEnemies = false;
     double nextScan = 0.0, nextSpawn = 0.0, nextSnapshot = 0.0, lastActivity = 0.0;
+    online_stage_combat::SpawnSetbacks setbacks;  // M11b A1: one failed spawn is skipped, a run of them ends the stage
     std::string error;
 
     bool Actors(const netprobe::ArenaExchangeStatus& exchange, online_combat::Context& out) const {
@@ -304,11 +305,19 @@ struct OnlineStageCombat {
                 else if (!session->Spawned(request.ticket))
                     failure = "The director refused the spawn ticket.";
                 if (failure) {
-                    session->SpawnFailed(request.ticket);
-                    RM_LOGW("online combat: spawn failed ticket=%llu unit=%08X id=%u announcement=%d: %s",
+                    // An enemy the other player never heard of goes (the game's own death; it was never counted), so no
+                    // screen holds one the other lacks; the director's ticket goes back for another try. One the tracker
+                    // already holds (a registration that then failed, or a reused pointer) is a state not to guess at: the
+                    // stage ends as before.
+                    const bool tracked = unit && tracker->Find(unit) != nullptr;
+                    if (unit && !tracked) director::Kill(unit);
+                    if (!tracked) session->SpawnFailed(request.ticket);
+                    RM_LOGW("online combat: spawn failed ticket=%llu unit=%08X id=%u announcement=%d: %s (%d in a row)",
                             static_cast<unsigned long long>(request.ticket), static_cast<unsigned>(unit),
-                            static_cast<unsigned>(id), static_cast<int>(announcement), failure);
-                    Stop(startup, failure); return;
+                            static_cast<unsigned>(id), static_cast<int>(announcement), failure, setbacks.count() + 1);
+                    if (tracked || setbacks.Fail(now)) { Stop(startup, failure); return; }
+                    nextSpawn = now + online_stage_combat::SpawnSetbacks::kRetrySeconds;  // the director's next tick after a pause
+                    continue;  // the batch's other enemies still come
                 }
                 lastActivity = now;
                 RM_LOGI("online combat: spawned ticket=%llu unit=%08X id=%u", static_cast<unsigned long long>(request.ticket),

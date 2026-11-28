@@ -59,7 +59,8 @@ std::optional<std::array<std::uint8_t, 32>> HashCatalog(const std::vector<std::u
     return digest;
 }
 
-Identity ComputeIdentity(const std::filesystem::path& configDir, const char* modVersion, const char* adapterVersion) {
+Identity ComputeIdentity(const std::filesystem::path& configDir, const char* modVersion, const char* adapterVersion,
+                         const std::filesystem::path& binary) {
     Identity identity;
     identity.modVersion = modVersion ? modVersion : "unknown";
     identity.adapterVersion = adapterVersion ? adapterVersion : "unknown";
@@ -93,6 +94,14 @@ Identity ComputeIdentity(const std::filesystem::path& configDir, const char* mod
     if (files.empty()) {
         identity.error = "no JSON config files found";
         return identity;
+    }
+    // The adapter's own bytes: two builds that differ only in code never match.
+    if (!binary.empty()) {
+        if (!std::filesystem::is_regular_file(binary, ec) || ec) {
+            identity.error = "could not read the adapter's own file";
+            return identity;
+        }
+        files.push_back(binary);
     }
     if (files.size() > std::numeric_limits<std::uint32_t>::max()) {
         identity.error = "too many JSON config files";

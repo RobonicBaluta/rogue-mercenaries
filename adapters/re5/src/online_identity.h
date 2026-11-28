@@ -19,8 +19,10 @@ struct Identity {
 };
 
 /// Build the stable compatibility identity used by the online preflight.
-/// The fingerprint covers the shared gameplay JSON paths and bytes; local adapter settings and UI art are excluded.
-Identity ComputeIdentity(const std::filesystem::path& configDir, const char* modVersion, const char* adapterVersion);
+/// The fingerprint covers the shared gameplay JSON paths and bytes, and `binary` (the adapter DLL itself, when given: test
+/// builds share one version string, M11b A4); local adapter settings and UI art are excluded.
+Identity ComputeIdentity(const std::filesystem::path& configDir, const char* modVersion, const char* adapterVersion,
+                         const std::filesystem::path& binary = {});
 
 /// SHA-256 of a bounded, canonical online catalog payload; nullopt on failure.
 std::optional<std::array<std::uint8_t, 32>> HashCatalog(const std::vector<std::uint8_t>& bytes);

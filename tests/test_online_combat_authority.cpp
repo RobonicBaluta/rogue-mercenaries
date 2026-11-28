@@ -297,3 +297,15 @@ TEST_CASE("Online damage multiplier fails closed without confirmed ownership", "
     CHECK(host.InspectHit(hit).decision == HitDecision::Reject);
     CHECK_FALSE(host.ReserveHit(hit));
 }
+
+// M11b A1 (2026-11-28, the user: "a stable online version"): a spawn that fails is skipped and tried again; only six within
+// 30 seconds end the stage.
+TEST_CASE("online spawns: one failure is skipped, a run of them ends the stage", "[online_combat]") {
+    rmre5::online_stage_combat::SpawnSetbacks s;
+    for (int i = 0; i < 5; ++i) CHECK_FALSE(s.Fail(i * 1.0));
+    CHECK(s.Fail(5.0));  // the sixth within 30 s
+    rmre5::online_stage_combat::SpawnSetbacks spread;
+    for (int i = 0; i < 5; ++i) CHECK_FALSE(spread.Fail(i * 1.0));
+    CHECK_FALSE(spread.Fail(40.0));  // a new window: failures far apart never end it
+    CHECK(spread.count() == 1);
+}

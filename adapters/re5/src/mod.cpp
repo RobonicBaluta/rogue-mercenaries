@@ -18106,7 +18106,9 @@ private:
             }
             RM_LOGD("outgoing actions:%s", actions.c_str());
         }
-        const double mult = result.multiplier * levelMult * explosiveShare * g->settings.devOutgoingMultiplier;
+        // A developer's multiplier is this machine's alone: never in an online arena, where both players share the run (M11b A4).
+        const double dev = OnlineArenaOwnsMatch() ? 1.0 : g->settings.devOutgoingMultiplier;
+        const double mult = result.multiplier * levelMult * explosiveShare * dev;
         return static_cast<float>(mult * ArmoredShare(hit.enemy, hit.damage * mult, ctx.now));
     }
 
@@ -18232,7 +18234,7 @@ private:
             (g->settings.devInvulnerable || mapeditor::Invulnerable()) && (g_devMortalSeats & (1u << turn.seat())) == 0;
         decision.multiplier = invulnerable
                                   ? 0.0f
-                                  : static_cast<float>(result.multiplier) * g->settings.devIncomingMultiplier;
+                                  : static_cast<float>(result.multiplier) * (OnlineArenaOwnsMatch() ? 1.0f : g->settings.devIncomingMultiplier);
         if (g->settings.probeHits && g->run->phase() == rm::Phase::ArenaActive) {
             RM_LOGD("incoming core=%.4f (raw %.4f) prevent_death=%d dev=%.2f", result.multiplier,
                     result.raw_multiplier, result.prevent_death, g->settings.devIncomingMultiplier);
@@ -19138,7 +19140,16 @@ std::vector<std::pair<std::string, std::string>> RunEnvironment(const Paths& pat
 void ModInit(const Paths& paths, const Settings& settings) {
     g = new ModState();
     g->paths = paths;
-    g->onlineIdentity = online::ComputeIdentity(paths.configDir, kModVersion, kAdapterVersion);
+    {
+        // M11b A4: the DLL's own bytes in the online identity, so two builds that differ in code never play together.
+        HMODULE self = nullptr;
+        wchar_t file[MAX_PATH] = {};
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCWSTR>(&ModInit), &self)) {
+            GetModuleFileNameW(self, file, MAX_PATH);
+        }
+        g->onlineIdentity = online::ComputeIdentity(paths.configDir, kModVersion, kAdapterVersion, std::filesystem::path(file));
+    }
     online_sessions::SetDiscoveryIdentity(g->onlineIdentity);
     if (g->onlineIdentity.valid()) {
         RM_LOGI("online identity: mod=%s adapter=%s config_sha256=%s", g->onlineIdentity.modVersion.c_str(),
