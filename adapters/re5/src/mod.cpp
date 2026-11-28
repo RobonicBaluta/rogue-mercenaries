@@ -5845,6 +5845,72 @@ std::atomic<bool> g_holdButtons{false};
 // Online startup owns a separate hold so the solo inventory timer cannot release it.
 std::atomic<ULONGLONG> g_onlineStartupHoldDeadline{0};
 
+// Online co-op's slowdown (the user, 2026-11-28: "after 2 rounds or so both characters stop working like you can barely
+// move"): the PC's own log showed no slowdown of its own; the button hold and the players' motion are logged so the next
+// run (and the Deck's log) shows what holds them. The hold's switches, a warning when it stays on 10 s into an arena, and
+// every 5 s while an online arena runs: each human player's metres moved, action, motion layer speeds, the app flags, the
+// hold, the overlay's input block, frames since the last sample. At most 240 sample lines a match.
+struct OnlinePlayerSample {
+    int generation = -1;
+    double nextAt = 0.0;
+    int lines = 0;
+    int frames = 0;
+    std::array<std::array<float, 3>, 2> last{};
+    std::array<bool, 2> seen{};
+    bool holdOn = false;
+    double holdSince = 0.0;
+    bool holdWarned = false;
+};
+OnlinePlayerSample g_onlineSample;
+void UnitPosition(std::uintptr_t unit, float out[3]);  // below
+void WatchOnlinePlayers(double now) {
+    auto& w = g_onlineSample;
+    const auto& wave = g->onlineWave;
+    if (w.generation != g->matchGeneration) {
+        w = {};
+        w.generation = g->matchGeneration;
+    }
+    ++w.frames;
+    const ULONGLONG deadline = g_onlineStartupHoldDeadline.load(std::memory_order_relaxed);
+    const bool hold = deadline != 0 && GetTickCount64() < deadline;
+    if (hold != w.holdOn) {
+        RM_LOGI("online hold: buttons %s (arena %d, phase %d%s)", hold ? "held" : "released", wave.arenaNumber, wave.displayPhase,
+                hold ? "" : (", after " + std::to_string(static_cast<int>(now - w.holdSince)) + " s").c_str());
+        w.holdOn = hold;
+        w.holdSince = now;
+        w.holdWarned = false;
+    }
+    if (hold && !w.holdWarned && wave.displayPhase == 1 && now - w.holdSince > 10.0) {
+        w.holdWarned = true;
+        RM_LOGW("online hold: the buttons are still held %.0f s into arena %d's fight", now - w.holdSince, wave.arenaNumber);
+    }
+    if (!g->match.inMatch || wave.generation != g->matchGeneration || now < w.nextAt || w.lines >= 240) return;
+    w.nextAt = now + 5.0;
+    const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+    const std::uint32_t appFlags = app ? ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) : 0;
+    for (int slot = 0; slot < 2; ++slot) {
+        const auto unit = engine::HumanPlayerInSlot(slot);
+        const std::uintptr_t player = unit ? unit : (slot == 0 ? engine::LocalPlayer() : 0);
+        if (!player) continue;
+        float at[3];
+        UnitPosition(player, at);
+        const auto i = static_cast<std::size_t>(slot);
+        const float moved = w.seen[i] ? std::sqrt((at[0] - w.last[i][0]) * (at[0] - w.last[i][0]) + (at[2] - w.last[i][2]) * (at[2] - w.last[i][2])) / 100.0f : 0.0f;
+        w.last[i] = {at[0], at[1], at[2]};
+        w.seen[i] = true;
+        float speeds[3];
+        for (int n = 0; n < 3; ++n) speeds[n] = ReadOr<float>(player + re5::off::kMotionLayer0Speed + static_cast<std::size_t>(n) * re5::off::kMotionLayerStride, -1.0f);
+        const auto hp = engine::ReadHp(player);
+        ++w.lines;
+        RM_LOGI("online sample: arena %d phase %d, player %d %s: moved %.1f m in 5 s, %s, layer speeds %.2f %.2f %.2f, health %d; app flags "
+                "%08X, hold %s, input block %s, %d frames",
+                wave.arenaNumber, wave.displayPhase, slot + 1, engine::ClassName(player).c_str(), moved,
+                engine::CurrentActionName(player).c_str(), speeds[0], speeds[1], speeds[2], hp ? hp->hp : -1, appFlags,
+                hold ? "on" : "off", overlay::IsFocused() ? "on" : "off", w.frames);
+    }
+    w.frames = 0;
+}
+
 // TryBeginArena's wait: a run's match whose inventory is not laid out yet.
 bool InventoryPending() {
     rm::RunController& run = *g->run;
@@ -17831,6 +17897,7 @@ private:
             }
         }
         DriveOnlineStage(now);
+        WatchOnlinePlayers(now);
         if (g->onlineTestAutoPending) {
             if (now >= g->onlineTestAutoDeadline) {
                 g->onlineTestAutoPending = false;
