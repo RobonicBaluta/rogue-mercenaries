@@ -363,6 +363,10 @@ BUILDS = {
         'name': 'Expense Account', 'icon': 'credits',
         'summary': 'Better loot and shop stock. Submachine guns hit 30 percent harder and upgrade without limit.',
         'rarity_shift': 0.8, 'category_damage': {'smg': 0.3}, 'uncapped_upgrades': {'categories': ['smg']},
+        # Her costume (Mercenaries slot 15) starts with a gun other than a handgun in her hands, which the run's start cannot
+        # take away (the hands' gun stays, StripToPistol): the hands take a pistol (the user, 2026-11-28: "Sheva business
+        # take out bow").
+        'pistol_in_hand': True,
     },
     # The supported mods' skins (MOD_SKINS below), from their looks (the user, 2026-11-08: "make a
     # nice perk for both based on the vibes and the names"): Excella in a lab suit tries a new

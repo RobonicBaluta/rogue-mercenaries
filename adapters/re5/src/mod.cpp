@@ -17338,6 +17338,9 @@ public:
 
 private:
     float Outgoing(const OutgoingHit& hit) {
+        // An explosion's share on the arena's boss (maps.json boss tuning "explosive_damage"; the boss Jill, whom only an
+        // explosion makes flinch: the user, 2026-11-28, "Jill (boss) lower damage taken from explosives").
+        double explosiveShare = 1.0;
         if (hit.enemy != 0) {
             std::lock_guard lock(g->mutex);
             if (BossIsDown(hit.enemy)) return 0.0f;  // down for its next phase (MapBoss phases)
@@ -17349,12 +17352,15 @@ private:
                     const rm::WeaponBaseDef* w = base ? g->content->FindWeapon(*base) : nullptr;
                     launcher = w != nullptr && w->category == rm::WeaponCategory::Launcher;
                 }
-                g_bossLastHit = {Now(), !hit.attackerIsLocal || launcher};
+                const bool explosive = !hit.attackerIsLocal || launcher;
+                g_bossLastHit = {Now(), explosive};
+                const rm::MapDef* map = CurrentMap();
+                if (explosive && map && map->boss) explosiveShare = map->boss->Tuning("explosive_damage", 1.0);
             }
         }
         if (!hit.attackerIsLocal) {  // grenades, bombs and barrels: a Mine Layer's bombs hit harder (MineHit), a pouch's grenades (GrenadeHit)
             std::lock_guard lock(g->mutex);
-            return static_cast<float>(MineHit(hit) * GrenadeHit(hit));
+            return static_cast<float>(MineHit(hit) * GrenadeHit(hit) * explosiveShare);
         }
         std::lock_guard lock(g->mutex);
         SeatTurn turn(SeatTurn::OfUnit(hit.attacker));
@@ -17421,7 +17427,7 @@ private:
             }
             RM_LOGD("outgoing actions:%s", actions.c_str());
         }
-        return static_cast<float>(result.multiplier * levelMult) * g->settings.devOutgoingMultiplier;
+        return static_cast<float>(result.multiplier * levelMult * explosiveShare) * g->settings.devOutgoingMultiplier;
     }
 
     void EnemyHit(const EnemyHitResult& r) {

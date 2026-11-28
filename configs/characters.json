@@ -215,7 +215,8 @@
               "categories": [
                 "smg"
               ]
-            }
+            },
+            "pistol_in_hand": true
           },
           "unlock_kind": "credits_earned",
           "unlock_count": 750,

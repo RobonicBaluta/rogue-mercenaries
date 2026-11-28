@@ -139,7 +139,9 @@ BOSSES = {
     # uses the smgs but you are below so it doesnt do anything"): she stays on the player's floor.
     309: {'class': 'uEm84', 'name': 'Jill', 'article': '', 'hp': 15000, 'preload': [],
           'tuning': {'attack_chance': [0.5, 0.6, 0.8, 0.9, 1.0, 1.0], 'fire_cooldown_max': 1.4, 'melee_every': 5, 'melee_range': 400,
-                     'wide_fire_every': 10, 'flinch_only_explosives': 1, 'dodge_chance': 0.6, 'dodge_aim_seconds': 1.5}},
+                     'wide_fire_every': 10, 'flinch_only_explosives': 1, 'dodge_chance': 0.6, 'dodge_aim_seconds': 1.5,
+                     # Half of an explosion's damage (the user, 2026-11-28: "Jill (boss) lower damage taken from explosives").
+                     'explosive_damage': 0.5}},
     # The flying creature of s108 (Popokarimu, by its looks and moves: walks, flies, dives, dashes,
     # strikes with its arm); a killing shot plays its own Die (build/runs/20261108-010801-hits-uEm44-s108).
     # 19200 its own, 50 a pistol hit on it: 12000. It appears at once where the story lands it (s108_em00:

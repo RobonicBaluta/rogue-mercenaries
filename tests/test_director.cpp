@@ -917,6 +917,7 @@ TEST_CASE("a boss's tuning is validated, and the shipped bosses carry the user's
     CHECK(monarch->boss->Tuning("melee_every") == Catch::Approx(5));
     CHECK(monarch->boss->Tuning("wide_fire_every") == Catch::Approx(10));
     CHECK(monarch->boss->Tuning("flinch_only_explosives") == Catch::Approx(1));
+    CHECK(monarch->boss->Tuning("explosive_damage", 1.0) == Catch::Approx(0.5));  // half an explosion (the user, 2026-11-28)
     CHECK(monarch->boss->Tuning("dodge_chance") == Catch::Approx(0.6));
 }
 

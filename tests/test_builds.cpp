@@ -821,6 +821,14 @@ TEST_CASE("Hound Wolf Sheva starts with a rare flamethrower and a pistol in hand
     test::Harness fairy(r.content, open);
     REQUIRE(fairy.rc.StartRun("sheva", 3, "sheva_fairy_tale").ok());
     CHECK_FALSE(fairy.rc.state().character.build.pistol_in_hand);
+    // Business Sheva's costume holds a gun that is not hers (the user, 2026-11-28: "Sheva business take out bow"): the
+    // hands take her pistol and the costume's gun goes with the rest of its loadout.
+    test::Harness business(r.content, open);
+    REQUIRE(business.rc.StartRun("sheva", 3, "sheva_business").ok());
+    CHECK(business.rc.state().character.build.pistol_in_hand);
+    const WeaponBaseDef* businessStart = r.content->FindWeapon(business.rc.state().loadout.weapon_id);
+    REQUIRE(businessStart != nullptr);
+    CHECK(businessStart->category == WeaponCategory::Handgun);
 }
 
 // Wesker in his RE4 clothes (2026-11-17): a mod skin in S.T.A.R.S. Wesker's slot, his build Mastermind.
