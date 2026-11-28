@@ -35,3 +35,14 @@ TEST_CASE("Removing a shared storage record preserves the other controller's sel
     CHECK(AfterStashRemoval(kStashPick + 1, 1) == -1);
     CHECK(AfterStashRemoval(kStashPick + 2, 1) == kStashPick + 1);
 }
+
+// ORGANIZE combines as the game's item box does (its table at 0x01146A00; the user, 2026-11-28: "I can merge, sell, conveniently?").
+TEST_CASE("organize combines herbs by the game's own table", "[organize]") {
+    CHECK(CombineResult(0x0305, 0x0305) == 0x0307u);  // green + green
+    CHECK(CombineResult(0x0305, 0x0306) == 0x0309u);  // green + red, either way
+    CHECK(CombineResult(0x0306, 0x0305) == 0x0309u);
+    CHECK(CombineResult(0x0301, 0x0302) == 0x0309u);  // the world's herbs are the same herbs
+    CHECK(CombineResult(0x0306, 0x0306) == 0u);       // two reds make nothing
+    CHECK(CombineResult(0x0305, 0x0304) == 0u);       // nor a herb and a spray
+    CHECK(CombineResult(0x0307, 0x0305) == 0u);       // a mix is final
+}

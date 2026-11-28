@@ -2114,9 +2114,7 @@ std::string GridItemIcon(std::uint32_t id) {
     if (name.find("EGG") != std::string::npos) return "egg";
     if (name.find("HERB") != std::string::npos) return "herb";
     if (name.find("SPRAY") != std::string::npos) return "medkit";
-    if ((id >> 8) == 3) return "heal";
-    if ((id >> 8) == 2) return "ammo";
-    return "";
+    return CategoryIcon(id);
 }
 
 std::string InventoryOwner(const rm::RunController& run) {
@@ -2368,6 +2366,8 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
 // Its rows: the nine cells, the storage's records, then with an item picked TO THE STORAGE (a cell's)
 // and SELL. The storage is the run's (both players'). Defined with the storage, below.
 std::vector<std::pair<std::uint32_t, int>> StashRecords();
+int CombineCells(int from, int to, std::string& why);
+bool IsWeaponItem(std::uint32_t id);
 std::vector<OrganizeRow> LocalOrganizeRows(int pick, int stashCount) {
     return OrganizeRows(pick, stashCount, g->run->SeatCount() == 1 && NativeItemBoxReady());
 }
@@ -2955,6 +2955,7 @@ private:
                 Item organize;
                 organize.key = "organize";
                 organize.label = "ORGANIZE INVENTORY";
+                organize.icon = "box";
                 organize.help = "Move items in your grid, access storage or sell for Naira.";
                 if (const auto& guns = StashGuns(); !guns.empty()) {
                     organize.detail = "IN STORAGE";
@@ -2965,6 +2966,7 @@ private:
                 Item leave;
                 leave.key = "leave";
                 leave.label = "LEAVE SHOP";
+                leave.icon = "flag";
                 leave.help = "On to the next route.";
                 screen.items.push_back(std::move(leave));
                 break;
@@ -3002,7 +3004,14 @@ private:
                             item.color = 0xFFFFD27Fu;
                             item.help = "Press again to put it back.";
                         } else if (picked) {
-                            item.help = c.record ? "Press to swap the two items." : "Press to move it here.";
+                            const GridCell& from = grid[static_cast<std::size_t>(pick)];
+                            const std::uint32_t result = c.record ? CombineResult(from.id, c.id) : 0;
+                            const bool together = c.record && from.id == c.id && ItemStackMax(c.id) > 1 && !IsWeaponItem(c.id);
+                            item.help = result     ? "Press to combine them into " + Plain(GridItemName(result)) + "."
+                                        : together ? "Press to put them together."
+                                        : c.record ? "Press to swap the two items."
+                                                   : "Press to move it here.";
+                            if (result) item.color = 0xFF7CDC7Cu;
                         } else if (pickedStash) {
                             item.help = "Use TAKE FROM STORAGE to add this item to your inventory.";
                             item.locked = true;
@@ -3015,42 +3024,47 @@ private:
                         item.label = Upper(Plain(GridItemName(stashId)));
                         item.key = "storage/" + std::to_string(row.index) + "/" + std::to_string(stashId);
                         item.icon = GridItemIcon(stashId);
+                        if (item.icon.empty()) item.icon = "box";
                         item.detail = "STORED" + (stashCount > 1 ? "  x" + std::to_string(stashCount) : std::string());
                         if (pickedStash && kStashPick + row.index == pick) {
                             item.detail = "PICKED";
                             item.color = 0xFFFFD27Fu;
                             item.help = "Press again to leave it there.";
                         } else if (picked) {
-                            item.locked = equippedPick;
-                            item.help = equippedPick ? "Equip a different weapon before storing this one." : "Press to put the picked item in storage.";
+                            item.help = "Press to put the picked item in storage.";
                         } else {
                             item.help = "Select this stored item to take it out or sell it.";
                         }
                     } else if (row.kind == OrganizeRow::ToStorage) {
                         item.key = "store";
                         item.label = "MOVE TO STORAGE";
-                        item.locked = equippedPick;
-                        item.help = equippedPick ? "Equip a different weapon before storing this one." : "Keep this item in the run's storage for a later shop.";
+                        item.icon = "box";
+                        item.help = equippedPick ? "Your hands take another weapon, then it goes to the run's storage."
+                                                 : "Keep this item in the run's storage for a later shop.";
                     } else if (row.kind == OrganizeRow::Take) {
                         item.key = "take";
                         item.label = "TAKE FROM STORAGE";
+                        item.icon = "box";
                         item.help = "Add this item to your inventory. Matching stacks fill first.";
                     } else if (row.kind == OrganizeRow::Sell) {
                         const std::int64_t value = g->run->SaleValue(MakeItemId(RecordItemId(pickedId)), std::max(0, pickedCount));
                         item.key = "sell";
                         item.label = "SELL";
+                        item.icon = "supplies";
                         item.detail = "+" + rm::FormatNaira(value);
-                        item.locked = equippedPick || value <= 0;
-                        item.help = equippedPick ? "Equip a different weapon before selling this one."
-                                  : value <= 0 ? "This item has no sale value."
-                                               : "Sell the picked item for Naira. A sold weapon leaves the run.";
+                        item.locked = value <= 0;
+                        item.help = value <= 0     ? "This item has no sale value."
+                                  : equippedPick ? "Your hands take another weapon, then it sells. A sold weapon leaves the run."
+                                                 : "Sell the picked item for Naira. A sold weapon leaves the run.";
                     } else if (row.kind == OrganizeRow::ItemBox) {
                         item.key = "item-box";
                         item.label = "ITEM BOX";
+                        item.icon = "box";
                         item.help = "Open the RE5 item box to combine, arrange or sell items.";
                     } else {
                         item.key = "back";
                         item.label = "BACK TO SHOP";
+                        item.icon = "flag";
                         item.help = "Return to the shop.";
                     }
                     screen.items.push_back(std::move(item));
@@ -3325,7 +3339,7 @@ private:
                     Item item;
                     const bool owned = profile.unlocked_weapons.count(weapon.id) > 0;
                     item.label = Upper(weapon.name) + (owned ? "   UNLOCKED" : "");
-                    item.icon = WeaponIcon(weapon.category);
+                    item.icon = intermission::WeaponIconFor(weapon);
                     item.locked = !owned;
                     item.help = owned ? "This weapon can appear in your runs."
                                       : "Weapon. Unlock for " + Plural(weapon.unlock_cost_credits, "credit") + ".";
@@ -3822,6 +3836,12 @@ private:
                         }
                         pick = row.index;
                     } else if (pick == row.index) {
+                        pick = -1;
+                    } else if (const int combined = CombineCells(pick, row.index, why); combined != 0) {
+                        if (combined < 0) {
+                            d.outcome = Outcome::Denied;
+                            if (!why.empty()) g->toasts.Push(why);
+                        }
                         pick = -1;
                     } else {
                         if (SwapGridCells(pick, row.index)) pick = -1;
@@ -5086,6 +5106,117 @@ std::uintptr_t FindRecord(std::uintptr_t player, std::uint32_t id) {
     for (int i = 0; i < re5::off::kInventorySlots; ++i) {
         const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
         if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) == 1 && SlotItemId(slot) == RecordItemId(id)) return slot;
+    }
+    return 0;
+}
+
+// ---- ORGANIZE like the game's: combinations, stacks put together, the hands' gun given up ----------------------------
+// The game's own combinations (its item box table at 0x01146A00, item + item -> result, research/re5-engine-map.md): a green
+// herb with a green one is the G+G mix (0x0307), with a red one the G+R mix (0x0309). The world's herbs (0x0301, 0x0302) are
+// the same herbs. The launcher's rounds are loaded in the game's own item box (ITEM BOX).
+bool GamePaused();
+bool ItemScreenOpen();
+bool ChangeWeaponTo(std::uintptr_t player, int cell);
+// CombineResult: organize_rows.h.
+
+// After the hands gave up a gun with the game's swap alone (TakeOutOfHand: no motion, so it works in the paused shop), the
+// next arena of the same match plays the game's own weapon change to that cell once, for its stance.
+struct StanceFix {
+    std::uintptr_t player = 0;
+    int cell = -1;
+    int generation = -1;
+};
+StanceFix g_stanceFix;
+
+void DriveStanceFix() {
+    if (g_stanceFix.cell < 0) return;
+    if (g_stanceFix.generation != g->matchGeneration || !g->match.inMatch) {
+        g_stanceFix = {};
+        return;
+    }
+    if (!g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive || GamePaused() || ItemScreenOpen()) return;
+    const auto player = engine::LocalPlayer();
+    if (player == g_stanceFix.player && g_stanceFix.cell < kGridCells) {
+        const bool started = ChangeWeaponTo(player, g_stanceFix.cell);
+        RM_LOGI("organize: the hands' weapon change to cell %d for its stance: %s", g_stanceFix.cell + 1, started ? "started" : "refused");
+    }
+    g_stanceFix = {};
+}
+
+// The hands let go of `record` (to the grid's next gun, else the knife) so it can be sold or stored. False with `why` set when
+// they could not.
+bool FreeHands(std::uintptr_t record, std::string& why) {
+    if (ReadOr<std::int32_t>(record + re5::off::kSlotEquipped, 0) != 1) return true;
+    const auto player = engine::LocalPlayer();
+    if (!player) return false;
+    int to = kCellKnife;
+    for (const GridCell& c : ReadGrid()) {
+        if (c.record && c.record != record && IsWeaponItem(c.id) && !IsKnifeItem(c.id)) {
+            to = ReadOr<std::int32_t>(c.record + kSlotCell, kCellKnife);
+            break;
+        }
+    }
+    if (!TakeOutOfHand(player, record, to)) {
+        why = "Your hands could not change weapons here";
+        RM_LOGW("organize: the hands did not let go of %04X (to cell %d)", SlotItemId(record), to + 1);
+        return false;
+    }
+    RM_LOGI("organize: the hands let go of %04X for cell %d", SlotItemId(record), to + 1);
+    if (to < kGridCells) g_stanceFix = {player, to, g->matchGeneration};
+    SyncHandCell();
+    return true;
+}
+
+// One unit of the record gone (the record cleared at its last).
+void TakeOneFrom(std::uintptr_t record) {
+    const int count = ReadOr<std::int32_t>(record + re5::off::kSlotCount, 0);
+    if (count <= 1) {
+        ClearSlot(record);
+    } else {
+        SafeStore<std::int32_t>(record + re5::off::kSlotCount, count - 1);
+    }
+}
+
+// The picked cell's item with the other's: a combination (CombineResult), or a stack put together. 0 when neither applies,
+// 1 done, -1 refused (`why`).
+int CombineCells(int from, int to, std::string& why) {
+    const auto grid = ReadGrid();
+    if (from < 0 || from >= kGridCells || to < 0 || to >= kGridCells || from == to) return 0;
+    const GridCell a = grid[static_cast<std::size_t>(from)];
+    const GridCell b = grid[static_cast<std::size_t>(to)];
+    if (!a.record || !b.record) return 0;
+    if (const std::uint32_t result = CombineResult(a.id, b.id)) {
+        for (const GridCell* c : {&a, &b}) {
+            if (!FreeHands(c->record, why)) return -1;
+        }
+        TakeOneFrom(a.record);
+        TakeOneFrom(b.record);
+        const int made = GiveItem("combine", result, 1);
+        RM_LOGI("organize: %04X + %04X -> %04X (%s)", a.id, b.id, result, made > 0 ? "made" : "did not fit, to the storage");
+        if (made <= 0) KeepInRunStash(result, 1, "a combination with no room");
+        g->toasts.Push("Combined: " + GridItemName(result));
+        return 1;
+    }
+    const int max = ItemStackMax(a.id);
+    if (a.id == b.id && max > 1 && !IsWeaponItem(a.id)) {
+        const int room = max - b.count;
+        if (room <= 0) {
+            why = "That stack is full";
+            return -1;
+        }
+        const int moved = std::min(room, a.count);
+        SafeStore<std::int32_t>(b.record + re5::off::kSlotCount, b.count + moved);
+        if (moved >= a.count) {
+            if (!FreeHands(a.record, why)) {
+                SafeStore<std::int32_t>(b.record + re5::off::kSlotCount, b.count);
+                return -1;
+            }
+            ClearSlot(a.record);
+        } else {
+            SafeStore<std::int32_t>(a.record + re5::off::kSlotCount, a.count - moved);
+        }
+        RM_LOGI("organize: %04X x%d put together with cell %d (now x%d)", a.id, moved, to + 1, b.count + moved);
+        return 1;
     }
     return 0;
 }
@@ -15715,10 +15846,7 @@ bool PutCellInStash(int cell, std::string& why) {
     if (cell < 0 || cell >= kGridCells || !grid[static_cast<std::size_t>(cell)].record) return false;
     const GridCell& c = grid[static_cast<std::size_t>(cell)];
     if (c.id == re5::addr::kItemKnife || c.id == re5::addr::kItemUnarmed) return false;
-    if (ReadOr<int>(c.record + re5::off::kSlotEquipped, 0) == 1) {
-        why = "Equip another weapon before storing this one";
-        return false;
-    }
+    if (!FreeHands(c.record, why)) return false;  // the hands' gun: they take another weapon first
     const int kept = KeepInRunStash(c.id, c.count, "moved to the storage");
     if (kept <= 0) {
         why = "The storage is full";
@@ -15750,8 +15878,12 @@ std::int64_t SellCell(int cell) {
     if (cell < 0 || cell >= kGridCells || !grid[static_cast<std::size_t>(cell)].record) return 0;
     const GridCell c = grid[static_cast<std::size_t>(cell)];
     if (c.id == re5::addr::kItemKnife || c.id == re5::addr::kItemUnarmed) return 0;
-    if (ReadOr<int>(c.record + re5::off::kSlotEquipped, 0) == 1 ||
-        g->run->SaleValue(MakeItemId(RecordItemId(c.id)), std::max(0, c.count)) <= 0) return 0;
+    if (g->run->SaleValue(MakeItemId(RecordItemId(c.id)), std::max(0, c.count)) <= 0) return 0;
+    std::string why;
+    if (!FreeHands(c.record, why)) {  // the hands' gun: they take another weapon first
+        if (!why.empty()) g->toasts.Push(why);
+        return 0;
+    }
     ClearSlot(c.record);
     return PaySale(c.id, c.count);
 }
@@ -18410,6 +18542,7 @@ private:
                 DriveTesterPick(now);
                 DriveOnlyBuildWeapons(now);
                 DriveWeaponLevels(now);
+                DriveStanceFix();
                 KeepInfiniteGuns();
             }
         });

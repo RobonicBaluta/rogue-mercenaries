@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 namespace rmre5 {
@@ -21,6 +22,17 @@ inline std::vector<OrganizeRow> OrganizeRows(int pick, int stashCount, bool item
     if (pick < 0 && itemBox) rows.push_back({OrganizeRow::ItemBox, 0});
     rows.push_back({OrganizeRow::Back, 0});
     return rows;
+}
+
+// The game's own combinations (its item box table at 0x01146A00, item + item -> result): a green herb with a green one is the
+// G+G mix (0x0307), with a red one the G+R mix (0x0309); the world's herbs (0x0301, 0x0302) are the same herbs. 0: none.
+inline std::uint32_t HerbKind(std::uint32_t id) { return id == 0x0301 ? 0x0305 : id == 0x0302 ? 0x0306 : id; }
+inline std::uint32_t CombineResult(std::uint32_t a, std::uint32_t b) {
+    constexpr std::uint32_t kRecipes[][3] = {{0x0305, 0x0305, 0x0307}, {0x0305, 0x0306, 0x0309}, {0x0306, 0x0305, 0x0309}};
+    for (const auto& r : kRecipes) {
+        if (HerbKind(a) == r[0] && HerbKind(b) == r[1]) return r[2];
+    }
+    return 0;
 }
 
 inline int AfterStashRemoval(int selection, int erasedIndex) {

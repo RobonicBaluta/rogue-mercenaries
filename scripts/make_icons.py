@@ -677,6 +677,18 @@ def rocket():
     return s
 
 
+def box():
+    """The run's storage: a crate with its lid and slats."""
+    s = Shape()
+    s.rect(14, 34, 86, 88, 3)                                                       # the body
+    s.rect(10, 22, 90, 36, 3)                                                       # the lid
+    s.line([(14, 52), (86, 52)], 2.6, cut=True)                                     # the slats
+    s.line([(14, 70), (86, 70)], 2.6, cut=True)
+    s.line([(10, 36), (90, 36)], 2.4, cut=True)
+    s.rect(42, 26, 58, 32, 1, cut=True)                                             # the lid's grip
+    return s
+
+
 def egg():
     """An egg (the chickens' in a Mercenaries match)."""
     s = Shape()
@@ -752,7 +764,7 @@ ICONS = {
     'mine': mine, 'gatling': gatling, 'bow': bow, 'key': key, 'dash': dash, 'dual_smg': dual_smg, 'radio': radio,
     'fist': fist, 'crown': crown, 'star': big_star, 'lunge': lunge, 'shockwave': shockwave,
     'syringe': syringe, 'wolf': wolf, 'launcher': launcher, 'badge': badge, 'boot': boot,
-    'snowflake': snowflake, 'flamethrower': flamethrower, 'rocket': rocket, 'egg': egg,
+    'snowflake': snowflake, 'flamethrower': flamethrower, 'rocket': rocket, 'egg': egg, 'box': box,
 }
 
 
