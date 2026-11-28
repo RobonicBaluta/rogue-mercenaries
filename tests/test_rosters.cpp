@@ -492,6 +492,17 @@ TEST_CASE("elites: the first arena's chance is the base chance", "[rosters]") {
     CHECK(h.rc.director()->elite_chance() == Catch::Approx(el.chance));
 }
 
+// Keys are few, so a chest is a choice (the user, 2026-11-28: "make keys less easy to get, as you can see I end up with a
+// bunch of them, it should be a choice to open chests").
+TEST_CASE("the shipped keys are rare and few are carried", "[rosters]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const auto& keys = r.content->economy().keys;
+    CHECK(keys.enabled);
+    CHECK(keys.drop_chance <= 0.03);  // about one key in 40 kills (was 0.08)
+    CHECK(keys.max == 3);             // was 9
+}
+
 TEST_CASE("economy enemy_damage is validated", "[rosters]") {
     const auto errors = [](const nlohmann::json& shares) {
         ContentSources src = test::EditFixture([&](auto&, auto&, auto&, auto&, nlohmann::json& economy) { economy["enemy_damage"] = shares; });

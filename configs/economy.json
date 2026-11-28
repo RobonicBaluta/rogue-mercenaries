@@ -170,13 +170,14 @@
     "max_players": 2
   },
   "keys": {
+    "_comment": "A key opens one chest. Few, so a chest is a choice (the user, 2026-11-28: \"make keys less easy to get, as you can see I end up with a bunch of them, it should be a choice to open chests\"): a kill of a listed class drops one by drop_chance while fewer than max are carried.",
     "enabled": true,
-    "drop_chance": 0.08,
+    "drop_chance": 0.025,
     "classes": [
       "uEm1"
     ],
     "start": 0,
-    "max": 9
+    "max": 3
   },
   "enemy_threat": {
     "_comment": "Arena threat (ROADMAP M3.4, written by scripts/write_threats.py). A spawn's threat is the higher of its class's and its weapon's (weapons by uWp class, the arm id 0x701NN's NN; none = no weapon). The first arena is level 1, later arenas their route's tier plus later_arena_bonus, up to max_level. The director fields only spawns at or under the level (a map without any falls back to its mildest), keeps at most max_alive_by_level of them alive, and lets specials in from specials_from_level; the run map puts a map on a node only when it can field enemies at that node's level. class_weight_by_level: a class's weight in the picks at each level (index level - 1), times its roster weight (the dogs grow with the tier).",
