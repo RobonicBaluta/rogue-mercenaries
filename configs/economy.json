@@ -150,7 +150,8 @@
     "perk_offers": 0,
     "item_offers": 3,
     "restock_price": 15,
-    "restock_price_step": 10
+    "restock_price_step": 10,
+    "unlisted_sale": 5
   },
   "run_map": {
     "width": 3

@@ -3068,7 +3068,17 @@ std::int64_t RunController::SaleValue(std::int64_t game_item, std::int64_t count
         if (e.game_item != game_item || e.price <= 0) continue;
         return e.price * count / (2 * std::max<std::int64_t>(1, e.bundle));
     }
+    // A recovery item the catalog does not list (an egg, a mix of herbs): economy shop.unlisted_sale a unit.
+    if ((game_item >> 8) == 3) return eco.shop.unlisted_sale * count;
     return 0;
+}
+
+// The shop's upgrade and refine offers for a gun that left the run (sold, lost): gone with it, never offered under its id.
+void RunController::ForgetOffersFor(const std::string& instance_id) {
+    const auto stale = [&instance_id](const ShopOffer& o) {
+        return !o.purchased && (o.kind == ShopOfferKind::WeaponUpgrade || o.kind == ShopOfferKind::Refine) && o.target_instance_id == instance_id;
+    };
+    run_.shop_offers.erase(std::remove_if(run_.shop_offers.begin(), run_.shop_offers.end(), stale), run_.shop_offers.end());
 }
 
 Status RunController::DropWeapon(std::int64_t game_item, std::string_view reason) {
@@ -3081,7 +3091,9 @@ Status RunController::DropWeapon(std::int64_t game_item, std::string_view reason
     Event e = MakeEvent(EventType::WeaponLost);
     e.Add("weapon", it->base_id).Add("weapon_instance", it->instance_id).Add("level", it->level).Add("reason", reason);
     Emit(std::move(e));
+    const std::string gone = it->instance_id;
     run_.weapons.erase(it);
+    ForgetOffersFor(gone);
     return Status::Success();
 }
 
@@ -3098,7 +3110,9 @@ void RunController::PruneLostWeapons() {
         Event e = MakeEvent(EventType::WeaponLost);
         e.Add("weapon", it->base_id).Add("weapon_instance", it->instance_id).Add("level", it->level).Add("reason", "not_held");
         Emit(std::move(e));
+        const std::string gone = it->instance_id;
         it = run_.weapons.erase(it);
+        ForgetOffersFor(gone);
     }
 }
 

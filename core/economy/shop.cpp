@@ -55,6 +55,7 @@ std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
             o.target_instance_id = w->instance_id;
             o.target_level = w->level;
             o.rarity = w->rarity;
+            o.weapon = *w;  // its name, whatever happens to the run's list
             out.push_back(std::move(o));
         }
     }

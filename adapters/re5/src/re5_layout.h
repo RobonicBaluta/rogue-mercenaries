@@ -278,6 +278,7 @@ constexpr std::size_t kWeaponLevelStride = 0x1E8;
 // property list's (research/re5-engine-map.md "Gun stat tables").
 constexpr std::uintptr_t kWeaponFireLevels = 0x011C0628;
 constexpr std::uintptr_t kWeaponPierceLevels = 0x011C0718;
+constexpr std::uintptr_t kWeaponCriticalLevels = 0x011C06DC;  // float by LvCritical (0x00B95470; research "Gun stat tables")
 // A player's execution (a chainsaw's, every enemy kill move, the die_* actions): thiscall (player
 // number, or -1 for the first one down). Starts the death camera that ends in the game over; only
 // the campaign's mode filters which player it is for (research/re5-engine-map.md).

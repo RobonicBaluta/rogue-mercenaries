@@ -642,6 +642,49 @@ def launcher():
     return s
 
 
+def flamethrower():
+    """The flamethrower: a nozzle, a fuel tank under the body, a pistol grip, its flame out of the tip."""
+    s = Shape()
+    a = -16
+
+    def fit(points):  # into the canvas once turned
+        return [(7 + x * 0.9, 3 + y * 0.94) for x, y in points]
+
+    s.poly(rotate(fit(spline([(4, 32), (44, 32), (49, 43), (44, 54), (4, 54), (0, 43)], 6)), a))   # the body
+    s.line(rotate(fit([(44, 41), (72, 41)]), a), 7.0)                                    # the nozzle tube
+    s.poly(rotate(fit([(70, 33), (79, 33), (79, 49), (70, 49)]), a))                     # its tip
+    s.poly(rotate(fit(spline([(8, 58), (46, 58), (52, 67), (46, 76), (8, 76), (3, 67)], 6)), a))   # the fuel tank
+    s.line(rotate(fit([(16, 53), (16, 59)]), a), 4.0)                                    # the tank's straps
+    s.line(rotate(fit([(38, 53), (38, 59)]), a), 4.0)
+    s.poly(rotate(fit([(16, 76), (29, 76), (25, 97), (12, 97)]), a))                     # the grip
+    s.line(rotate(fit([(12, 67), (42, 67)]), a), 2.2, cut=True)                          # the tank's seam
+    s.poly(rotate(fit(spline([(81, 41), (90, 33), (100, 24), (96, 38), (100, 52), (90, 50)], 8)), a))  # the flame
+    s.ellipse(*rotate(fit([(89, 41)]), a)[0], 3.5, 3.0, cut=True)
+    return s
+
+
+def rocket():
+    """The rocket launcher: a long tube on the shoulder, a sight and a grip, the rocket's head out of the front."""
+    s = Shape()
+    a = -16
+    s.poly(rotate([(12, 36), (82, 36), (82, 56), (12, 56)], a))                     # the tube
+    s.poly(rotate([(82, 32), (89, 32), (89, 60), (82, 60)], a))                     # the front ring
+    s.poly(rotate([(89, 36), (100, 46), (89, 56)], a))                              # the rocket's head
+    s.poly(rotate([(4, 32), (12, 32), (12, 60), (4, 60)], a))                       # the back ring
+    s.poly(rotate([(38, 56), (48, 56), (44, 78), (34, 78)], a))                     # the grip
+    s.poly(rotate([(55, 25), (66, 25), (66, 36), (55, 36)], a))                     # the sight
+    s.line(rotate([(20, 46), (76, 46)], a), 2.4, cut=True)
+    return s
+
+
+def egg():
+    """An egg (the chickens' in a Mercenaries match)."""
+    s = Shape()
+    s.poly(spline([(50, 8), (66, 18), (76, 40), (78, 62), (70, 82), (50, 92), (30, 82), (22, 62), (24, 40), (34, 18)], 10))
+    s.ellipse(39, 32, 5, 8, cut=True)                                                # the shine
+    return s
+
+
 def badge():
     """Lucky Rookie (Leon, Darkside Chronicles): a police badge."""
     s = Shape()
@@ -709,7 +752,7 @@ ICONS = {
     'mine': mine, 'gatling': gatling, 'bow': bow, 'key': key, 'dash': dash, 'dual_smg': dual_smg, 'radio': radio,
     'fist': fist, 'crown': crown, 'star': big_star, 'lunge': lunge, 'shockwave': shockwave,
     'syringe': syringe, 'wolf': wolf, 'launcher': launcher, 'badge': badge, 'boot': boot,
-    'snowflake': snowflake,
+    'snowflake': snowflake, 'flamethrower': flamethrower, 'rocket': rocket, 'egg': egg,
 }
 
 

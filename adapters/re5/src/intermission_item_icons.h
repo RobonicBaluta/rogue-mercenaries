@@ -11,6 +11,8 @@ inline const char* EquipmentIcon(std::uint32_t id) {
         case 0x0108: return "flash";
         case 0x010A: return "mine";
         case 0x0304: return "medkit";
+        case 0x0301:
+        case 0x0302:
         case 0x0305:
         case 0x0306:
         case 0x0309: return "herb";

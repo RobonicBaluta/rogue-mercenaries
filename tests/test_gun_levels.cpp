@@ -75,6 +75,18 @@ TEST_CASE("each upgrade also moves fire speed and piercing, as far as their leve
     CHECK(nine.capacity == 9);
 }
 
+// Uncapped guns (2026-11-28, the user: "every single stat you can imagine"): the adapter reports an uncapped gun's critical levels
+// and the run's own levels past the game's; each upgrade steps every one, as far as 13.
+TEST_CASE("an uncapped gun's critical and extended levels are stepped; a capped gun's critical never", "[gun-levels]") {
+    GunLevelTables uncapped = M92F();
+    uncapped.critical = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
+    const GunStatLevels l = RaiseGunLevels(uncapped, {0, 0, 0, 0, 0}, 20);
+    CHECK(l.critical == 13);  // to the last level, never past it
+    CHECK(l.capacity == 13);
+    GunLevelTables capped = M92F();  // critical all 0: the adapter's capped gun
+    CHECK(RaiseGunLevels(capped, {0, 0, 0, 0, 0}, 5).critical == 0);
+}
+
 TEST_CASE("the game's untouched fire table (1.0 past its first level) is never stepped onto", "[gun-levels]") {
     GunLevelTables stock = M92F();
     stock.fire = {26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};  // as the adapter reports a gun without the run's curve

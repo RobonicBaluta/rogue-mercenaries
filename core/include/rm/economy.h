@@ -124,6 +124,9 @@ struct EconomyConfig {
         std::array<std::int64_t, kRarityCount> weapon_price{};
         int perk_offers = 2;
         int item_offers = 0;  // distinct inventory items on sale (price from loadouts.json)
+        /// What a recovery item (the game's category 3: eggs, the herbs' other mixes) the catalog does not list sells for, a
+        /// unit (0: nothing). The game gives a run items the shop never sells (a chicken's eggs, a mix made in the item box).
+        std::int64_t unlisted_sale = 0;
     } shop;
 
     /// The run map (rm::GenerateRunMap): nodes per layer after the starting arena.

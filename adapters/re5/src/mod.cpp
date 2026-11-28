@@ -654,6 +654,7 @@ int ShopUpgradesOf(std::uint32_t id) {
 constexpr float kFireCurve[] = {0.92f, 0.85f, 0.78f, 0.72f, 0.66f};
 constexpr std::uint32_t kFireCurveGuns[] = {0x02, 0x03, 0x04, 0x05, 0x09, 0x0B, 0x10, 0x11, 0x13, 0x16, 0x17, 0x19, 0x1A, 0x1B, 0x1D, 0x1E};
 std::map<std::uint32_t, std::array<float, std::size(kFireCurve)>> g_fireOriginal;  // gun row -> its levels 1..5
+std::set<std::uint32_t> g_uncappedRows;  // gun rows with the run's own levels past the game's (ApplyUncappedLevels)
 
 bool WriteRecordFloat(std::uintptr_t address, float value) {
     if (SafeStore(address, value)) return true;
@@ -701,8 +702,11 @@ rm::GunLevelTables GunTables(std::uint32_t rawItem) {
     for (std::size_t level = 0; level < tables.capacity.size(); ++level) {
         tables.capacity[level] = ReadOr<std::int32_t>(re5::addr::kWeaponCapacityLevels + row + level * 4, 0);
         tables.reload[level] = ReadOr<float>(re5::addr::kWeaponReloadLevels + row + level * 4, 1.0f);
-        tables.fire[level] = level == 0 || (curve && level <= std::size(kFireCurve)) ? ReadOr<float>(re5::addr::kWeaponFireLevels + row + level * 4, 0.0f) : 0.0f;
+        const bool uncapped = g_uncappedRows.count(lo) != 0;
+        const std::size_t fireTop = uncapped ? rm::kGunStatLevels - 1 : std::size(kFireCurve);
+        tables.fire[level] = level == 0 || (curve && level <= fireTop) ? ReadOr<float>(re5::addr::kWeaponFireLevels + row + level * 4, 0.0f) : 0.0f;
         tables.pierce[level] = ReadOr<float>(re5::addr::kWeaponPierceLevels + row + level * 4, 1.0f);
+        tables.critical[level] = uncapped ? ReadOr<float>(re5::addr::kWeaponCriticalLevels + row + level * 4, 0.0f) : 0.0f;
     }
     return tables;
 }
@@ -714,17 +718,18 @@ void RaiseForShopUpgrades(const GridCell& c, WeaponLevels& levels, int steps) {
     if ((raw & 0xFF00) != 0x100 || raw >= 0x150) return;
     // The slot's level bytes (+0x20..): power, fire speed, reload, capacity | rate, critical, piercing, range.
     const rm::GunStatLevels before{static_cast<int>((levels[0] >> 24) & 0xFF), static_cast<int>((levels[0] >> 16) & 0xFF),
-                                   static_cast<int>((levels[0] >> 8) & 0xFF), static_cast<int>((levels[1] >> 16) & 0xFF)};
+                                   static_cast<int>((levels[0] >> 8) & 0xFF), static_cast<int>((levels[1] >> 16) & 0xFF),
+                                   static_cast<int>((levels[1] >> 8) & 0xFF)};
     const rm::GunLevelTables tables = GunTables(raw);
     const rm::GunStatLevels after = rm::RaiseGunLevels(tables, before, steps);
     levels[0] = (levels[0] & 0x000000FFu) | (static_cast<std::uint32_t>(after.fire) << 8) | (static_cast<std::uint32_t>(after.reload) << 16) |
                 (static_cast<std::uint32_t>(after.capacity) << 24);
-    levels[1] = (levels[1] & 0xFF00FFFFu) | (static_cast<std::uint32_t>(after.pierce) << 16);
+    levels[1] = (levels[1] & 0xFF0000FFu) | (static_cast<std::uint32_t>(after.pierce) << 16) | (static_cast<std::uint32_t>(after.critical) << 8);
     const auto at = [](int level) { return static_cast<std::size_t>(std::clamp(level, 0, rm::kGunStatLevels - 1)); };
     RM_LOGI("upgrades: %04X +%d: capacity level %d -> %d (%d rounds), reload level %d -> %d (x%.2f), fire speed level %d -> %d (%.1f), "
-            "piercing level %d -> %d (%.0f)", c.id, steps, before.capacity, after.capacity, tables.capacity[at(after.capacity)], before.reload,
-            after.reload, tables.reload[at(after.reload)], before.fire, after.fire, tables.fire[at(after.fire)], before.pierce, after.pierce,
-            tables.pierce[at(after.pierce)]);
+            "piercing level %d -> %d (%.0f), critical level %d -> %d", c.id, steps, before.capacity, after.capacity, tables.capacity[at(after.capacity)],
+            before.reload, after.reload, tables.reload[at(after.reload)], before.fire, after.fire, tables.fire[at(after.fire)], before.pierce,
+            after.pierce, tables.pierce[at(after.pierce)], before.critical, after.critical);
 }
 
 int MagazineBonus(std::uint32_t recordId);  // its levels' rounds more (weapons.json per_level magazine), below
@@ -758,11 +763,13 @@ void ApplyWeaponLevels() {
         const bool gun = ItemStackMax(c.id) == 0;
         int& counted = g_weaponLevels.shopSteps[c.id];
         const int due = gun && engine::Caps().weaponLevels ? ShopUpgradesOf(c.id) : counted;
+        bool upgraded = false;
         if (due > counted) {
             WeaponLevels raised = it != levels.end() ? it->second : WithoutInfinite(SlotLevels(c.record));
             RaiseForShopUpgrades(c, raised, due - counted);
             counted = due;
             it = levels.insert_or_assign(c.id, raised).first;
+            upgraded = gun;
         }
         if (it != levels.end()) {
             // The run's levels, with the slot's own infinite mark kept.
@@ -776,6 +783,16 @@ void ApplyWeaponLevels() {
             }
         }
         if (gun && engine::Caps().weaponLevels) SyncGunMax(c);
+        // A fresh upgrade fills the magazine to its new size (the user, 2026-11-28: "the max ammo is shown as green, but when
+        // we upgrade it is not anymore"): the campaign's upgrades do, and a full magazine's count is the game's green.
+        if (upgraded) {
+            const int max = ReadOr<std::int32_t>(c.record + re5::off::kSlotMax, 0);
+            const int count = ReadOr<std::int32_t>(c.record + re5::off::kSlotCount, 0);
+            const bool infinite = (ReadOr<std::uint8_t>(c.record + re5::off::kSlotLevelCapacity, 0) & re5::off::kSlotInfiniteBit) != 0;
+            if (max > 1 && count >= 0 && count < max && !infinite && SafeStore<std::int32_t>(c.record + re5::off::kSlotCount, max)) {
+                RM_LOGI("upgrades: %04X magazine filled to its new size, %d -> %d", c.id, count, max);
+            }
+        }
     }
 }
 
@@ -859,6 +876,17 @@ std::string GridItemName(std::uint32_t id) {
         case 0x0209: return "Magnum Ammo";
         default: break;
     }
+    // Anything else by the game's own name (the user, 2026-11-28: "there's items and weapons that don't get their names in
+    // the Organise screen. Rotten egg and mixed green herbs for sure"), each item logged once.
+    static std::map<std::uint32_t, std::string> gameNames;
+    auto known = gameNames.find(id);
+    if (known == gameNames.end() || known->second.empty()) {
+        std::string name = nativemenu::GameItemName(id);
+        for (std::size_t at = name.find('+'); at != std::string::npos; at = name.find('+', at + 5)) name.replace(at, 1, " and ");
+        if (!name.empty()) RM_LOGI("items: %04X is not in the catalog; the game names it \"%s\"", id, name.c_str());
+        known = gameNames.insert_or_assign(id, name).first;
+    }
+    if (!known->second.empty()) return known->second;
     char buf[16];
     std::snprintf(buf, sizeof(buf), "Item %04X", id);
     return buf;
@@ -2079,8 +2107,16 @@ std::string GridItemIcon(std::uint32_t id) {
     if (const auto* charm = GridCharm(id); charm && !charm->picture.empty()) {
         return "charm/" + std::filesystem::path(charm->picture).stem().string();
     }
-    if (const auto* weapon = WeaponForItem(id)) return WeaponIcon(weapon->category);
-    return EquipmentIcon(id);
+    if (const auto* weapon = WeaponForItem(id)) return intermission::WeaponIconFor(*weapon);
+    if (const std::string own = EquipmentIcon(id); !own.empty()) return own;
+    // An item the catalog does not list, by its name: the chickens' eggs, the herbs' other mixes, a spray.
+    const std::string name = Upper(GridItemName(id));
+    if (name.find("EGG") != std::string::npos) return "egg";
+    if (name.find("HERB") != std::string::npos) return "herb";
+    if (name.find("SPRAY") != std::string::npos) return "medkit";
+    if ((id >> 8) == 3) return "heal";
+    if ((id >> 8) == 2) return "ammo";
+    return "";
 }
 
 std::string InventoryOwner(const rm::RunController& run) {
@@ -5559,6 +5595,125 @@ double g_arenaMatchGoneSince = -1.0;
 
 void StopBossWatch();  // below, with the developer watch
 
+// Uncapped guns past the game's own levels (the user, 2026-11-28: "make it also be ammo capacity way over the limit and reload and
+// shooting speed to, every single stat you can imagine"). A build's uncapped guns (Business Sheva's SMGs, Fairy Tale Sheva's M3,
+// S.T.A.R.S. Barry's M29) take the run's own levels in their rows after the game's last real one, up to the game's level 13:
+// rounds +25 percent of the top a level, the reload time x0.88 a level (to 0.25), the time between shots on down the run's fire
+// curve (x0.93 a level, to 0.3 of the gun's own), one more enemy pierced a level on a gun that pierces (to 8), the critical chance
+// up by its own average step. Every SHOP upgrade takes one step on each (RaiseGunLevels) as on the game's own levels; past 13 the
+// damage still grows. Each row is written once a run and put back when it ends (RestoreUncappedLevels, with the fire curves).
+struct RowWord {
+    std::uintptr_t at = 0;
+    std::uint32_t bits = 0;
+};
+std::vector<RowWord> g_uncappedOriginal;
+
+bool WriteRecordBits(std::uintptr_t address, std::uint32_t bits) {
+    float f;
+    std::memcpy(&f, &bits, sizeof(f));
+    return WriteRecordFloat(address, f);
+}
+
+void ExtendUncappedRow(std::uint32_t lo, const std::string& gun) {
+    const std::size_t row = lo * re5::addr::kWeaponLevelStride;
+    constexpr int kTop = rm::kGunStatLevels - 1;
+    const auto save = [](std::uintptr_t at) { g_uncappedOriginal.push_back({at, ReadOr<std::uint32_t>(at, 0)}); };
+    std::string done;
+    // Rounds: the game's levels while they grow.
+    {
+        const std::uintptr_t t = re5::addr::kWeaponCapacityLevels + row;
+        int last = 0;
+        while (last < kTop && ReadOr<std::int32_t>(t + (last + 1) * 4, 0) > ReadOr<std::int32_t>(t + last * 4, 0)) ++last;
+        const int top = ReadOr<std::int32_t>(t + last * 4, 0);
+        if (top > 1 && last < kTop) {
+            for (int k = last + 1; k <= kTop; ++k) {
+                save(t + k * 4);
+                WriteRecordBits(t + k * 4, static_cast<std::uint32_t>(std::lround(top * (1.0 + 0.25 * (k - last)))));
+            }
+            done += " rounds " + std::to_string(top) + " -> " + std::to_string(ReadOr<std::int32_t>(t + kTop * 4, 0)) + ",";
+        }
+    }
+    // The reload time: the game's levels while it shortens.
+    {
+        const std::uintptr_t t = re5::addr::kWeaponReloadLevels + row;
+        int last = 0;
+        while (last < kTop && ReadOr<float>(t + (last + 1) * 4, 1.0f) > 0.0f && ReadOr<float>(t + (last + 1) * 4, 1.0f) < ReadOr<float>(t + last * 4, 1.0f)) ++last;
+        const float top = ReadOr<float>(t + last * 4, 1.0f);
+        if (top > 0.25f && top <= 1.5f && last < kTop) {
+            for (int k = last + 1; k <= kTop; ++k) {
+                save(t + k * 4);
+                WriteRecordFloat(t + k * 4, std::max(0.25f, top * std::pow(0.88f, static_cast<float>(k - last))));
+            }
+            done += " reload x" + std::to_string(top).substr(0, 4) + " -> x" + std::to_string(ReadOr<float>(t + kTop * 4, 0.0f)).substr(0, 4) + ",";
+        }
+    }
+    // The time between shots: on from the run's fire curve (ApplyFireCurves wrote levels 1..5).
+    if (const auto curve = g_fireOriginal.find(lo); curve != g_fireOriginal.end()) {
+        const std::uintptr_t t = re5::addr::kWeaponFireLevels + row;
+        const float base = ReadOr<float>(t, 0.0f);
+        const float five = ReadOr<float>(t + std::size(kFireCurve) * 4, 0.0f);
+        if (base > 0.0f && five > 0.0f) {
+            for (int k = static_cast<int>(std::size(kFireCurve)) + 1; k <= kTop; ++k) {
+                save(t + k * 4);
+                WriteRecordFloat(t + k * 4, std::max(base * 0.3f, five * std::pow(0.93f, static_cast<float>(k - static_cast<int>(std::size(kFireCurve))))));
+            }
+            done += " fire " + std::to_string(base).substr(0, 4) + " -> " + std::to_string(ReadOr<float>(t + kTop * 4, 0.0f)).substr(0, 4) + ",";
+        }
+    }
+    // Piercing, on a gun that pierces already.
+    {
+        const std::uintptr_t t = re5::addr::kWeaponPierceLevels + row;
+        int last = 0;
+        while (last < kTop && ReadOr<float>(t + (last + 1) * 4, 1.0f) > ReadOr<float>(t + last * 4, 1.0f)) ++last;
+        const float top = ReadOr<float>(t + last * 4, 1.0f);
+        if (last > 0 && top >= 1.0f && top < 8.0f && last < kTop) {
+            for (int k = last + 1; k <= kTop; ++k) {
+                save(t + k * 4);
+                WriteRecordFloat(t + k * 4, std::min(8.0f, top + static_cast<float>(k - last)));
+            }
+            done += " piercing " + std::to_string(static_cast<int>(top)) + " -> 8,";
+        }
+    }
+    // The critical chance: its own average step on, to three times its top.
+    {
+        const std::uintptr_t t = re5::addr::kWeaponCriticalLevels + row;
+        int last = 0;
+        while (last < kTop && ReadOr<float>(t + (last + 1) * 4, 0.0f) > ReadOr<float>(t + last * 4, 0.0f)) ++last;
+        const float first = ReadOr<float>(t, 0.0f), top = ReadOr<float>(t + last * 4, 0.0f);
+        if (last > 0 && top > first && top < 1000.0f && last < kTop) {
+            const float step = (top - first) / static_cast<float>(last);
+            for (int k = last + 1; k <= kTop; ++k) {
+                save(t + k * 4);
+                WriteRecordFloat(t + k * 4, std::min(top * 3.0f, top + step * static_cast<float>(k - last)));
+            }
+            done += " critical " + std::to_string(top).substr(0, 5) + " -> " + std::to_string(ReadOr<float>(t + kTop * 4, 0.0f)).substr(0, 5) + ",";
+        }
+    }
+    g_uncappedRows.insert(lo);
+    RM_LOGI("upgrades: uncapped %s (row %02X) past the game's levels:%s", gun.c_str(), lo, done.empty() ? " nothing to extend" : done.c_str());
+}
+
+void ApplyUncappedLevels() {
+    if (!engine::Caps().weaponLevels || !g->run->HasActiveRun()) return;
+    ForEachSeatTurn([] {
+        const rm::SkinBuild& build = g->run->state().character.build;
+        if (build.uncapped_upgrades.Empty()) return;
+        for (const rm::WeaponBaseDef& w : g->content->weapons()) {
+            if (w.game_item < 0 || !build.Uncapped(w.id, rm::WeaponCategoryName(w.category))) continue;
+            const std::uint32_t lo = RecordItemId(static_cast<std::uint32_t>(w.game_item)) & 0xFF;
+            if (lo >= static_cast<std::uint32_t>(re5::addr::kWeaponRecordCount) || g_uncappedRows.count(lo)) continue;
+            ExtendUncappedRow(lo, w.id);
+        }
+    });
+}
+
+void RestoreUncappedLevels() {
+    for (auto it = g_uncappedOriginal.rbegin(); it != g_uncappedOriginal.rend(); ++it) WriteRecordBits(it->at, it->bits);
+    if (!g_uncappedRows.empty()) RM_LOGI("upgrades: the uncapped guns' own levels again (%zu rows)", g_uncappedRows.size());
+    g_uncappedOriginal.clear();
+    g_uncappedRows.clear();
+}
+
 void ArenaBegan(double now) {
     g->arenaBeganAt = now;
     g_arenaGeneration = g->matchGeneration;
@@ -5568,6 +5723,7 @@ void ArenaBegan(double now) {
     ApplyBuildHealth();
     ApplyBuildStacks();
     ApplyFireCurves();
+    ApplyUncappedLevels();
     {
         const rm::SkinBuild& build = g->run->state().character.build;
         world::DropRules drops;
@@ -5653,6 +5809,7 @@ void WatchArenaMatch(double now) {
         autopilot::Disarm("run suspended");
         RestoreBuildStacks();
         RestoreFireCurves();
+        RestoreUncappedLevels();
         world::SetDropRules({});
         autopilot::ReturnToTitle(true);
         nativemenu::OpenOnPlayMenu(nativemenu::ScreenId::Main);  // CONTINUE RUN at its top
@@ -9773,6 +9930,8 @@ void UpdateCharms(double now) {
     std::vector<gunlooks::Picture> pictures;
     std::map<std::uint32_t, std::string> names;
     if (run.HasActiveRun()) {
+        // The flamethrower's own picture in its cut (itembox_guard: treasure 0x047E's), not the Gatling's.
+        pictures.push_back({0x0121, g->paths.configDir / L"charms" / L"flamethrower.png"});
         ForEachSeatTurn([&] {
             const std::vector<rm::CharmDef>& charms = run.state().character.build.charms;
             if (charms.empty()) return;
@@ -15203,6 +15362,7 @@ void SettleFinishedRun() {
             autopilot::Disarm("run over");
             RestoreBuildStacks();
             RestoreFireCurves();
+            RestoreUncappedLevels();
             world::SetDropRules({});
             // M7.3: the last match's Mercenaries results are skipped (they would write a record
             // into the game's save) and the game goes back to its Play menu, where the mod menu

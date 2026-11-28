@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -1128,6 +1129,64 @@ bool SetItemName(std::uint32_t item, const std::string& text) {
         }
     }
     return changed > 0;
+}
+
+std::string GameItemName(std::uint32_t item) {
+    const auto records = ReadOr<std::uintptr_t>(re5::addr::kItemTableRoot + ((item >> 8) & 0xFF) * 4, 0);
+    const int message = records && (item & 0xFF) < 0x80 ? ReadOr<std::int32_t>(records + (item & 0xFF) * 0x48 + 0x40, -1) : -1;
+    const auto sMessage = ReadOr<std::uintptr_t>(re5::addr::kSMessageInstance, 0);
+    if (message < 0 || message > 0xFFFF || !sMessage) return {};
+    const auto save = ReadOr<std::uintptr_t>(re5::addr::kSaveData, 0);
+    const int own =
+        save ? ReadOr<std::int32_t>(save + ReadOr<std::int32_t>(save + re5::off::kSaveSlotIndex, 0) * re5::off::kSaveLanguageStride + re5::off::kSaveLanguage, -1)
+             : -1;
+    for (int pass = 0; pass <= re5::off::kMessageLanguages; ++pass) {
+        const int language = pass == 0 ? own : pass - 1;
+        if (language < 0 || language >= re5::off::kMessageLanguages || (pass > 0 && language == own)) continue;
+        for (int file = 0; file < 19; ++file) {
+            const auto rMessage = ReadOr<std::uintptr_t>(
+                sMessage + re5::off::kMessageFirstTable + (static_cast<std::uintptr_t>(language) * 19 + file) * 0x3A0, 0);
+            if (!rMessage || ReadOr<std::uint32_t>(rMessage + re5::off::kRMessageTypeCrc, 0) != kRMessageCrc) continue;
+            if (ReadCString(rMessage + re5::off::kRMessagePath, 64).find("mes_item") == std::string::npos) continue;
+            const auto data = ReadOr<std::uintptr_t>(rMessage + re5::off::kRMessageData, 0);
+            if (!data || ReadOr<std::uint32_t>(data, 0) != kMsg2Magic || message >= ReadOr<std::uint16_t>(data + re5::off::kMsg2Count, 0)) continue;
+            const auto table = ReadOr<std::uintptr_t>(rMessage + re5::off::kRMessageTable, 0);
+            const auto text = table ? ReadOr<std::uintptr_t>(table + static_cast<std::uintptr_t>(message) * 4, 0) : 0;
+            if (!text) continue;
+            std::string out;
+            for (int i = 0; i < 40; ++i) {
+                std::uint16_t glyph[2] = {};
+                if (!SafeCopy(glyph, text + i * 4, sizeof(glyph)) || (glyph[0] == 0 && glyph[1] == 0x0401)) break;
+                const std::uint16_t c = glyph[0];
+                if (c == 0 && glyph[1] == 0x0403) out += ' ';
+                else if (c >= 0x38 && c <= 0x6A && c % 2 == 0) out += static_cast<char>('A' + (c - 0x38) / 2);
+                else if (c >= 0x6C && c <= 0x9E && c % 2 == 0) out += static_cast<char>('a' + (c - 0x6C) / 2);
+                else if (c <= 18 && c % 2 == 0) out += static_cast<char>('0' + c / 2);
+                else if (c == 0x1C) out += ' ';
+                else if (c == 0x24) out += ',';
+                else if (c == 0x26) out += '.';
+                else if (c == 0x2E) out += '-';
+                else if (c == 0x18) out += '(';
+                else if (c == 0x1A) out += ')';
+                else if (c == 0x16) out += '?';
+                else out += '\x01';
+            }
+            // A glyph the mod does not know between two letters (the mixed herbs' "G+R") is a plus; elsewhere left out.
+            std::string clean;
+            for (std::size_t i = 0; i < out.size(); ++i) {
+                if (out[i] != '\x01') {
+                    clean += out[i];
+                    continue;
+                }
+                const bool letters = i > 0 && i + 1 < out.size() && std::isalpha(static_cast<unsigned char>(out[i - 1])) &&
+                                     std::isalpha(static_cast<unsigned char>(out[i + 1]));
+                if (letters) clean += '+';
+            }
+            while (!clean.empty() && clean.back() == ' ') clean.pop_back();
+            if (!clean.empty()) return clean;
+        }
+    }
+    return {};
 }
 
 void RestoreItemNames() {

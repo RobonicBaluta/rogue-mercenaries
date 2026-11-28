@@ -768,6 +768,7 @@ private:
     /// The guns the inventory says are gone (InventoryPort::Holds) leave the run, but restocking
     /// ones; done before rewards and shop stock are drawn, so none is offered for them.
     void PruneLostWeapons();
+    void ForgetOffersFor(const std::string& instance_id);
     // The rarity remake (combat.cpp): a hit's element and effect procs (`dealt`: the hit's damage
     // after the multiplier); a kill's (blasts, overkill, refill, Bloodthirst's heal).
     void AddHitProcs(const WeaponInstance& weapon, double dealt, bool execute, std::vector<WeaponProc>& procs);

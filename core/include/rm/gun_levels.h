@@ -16,6 +16,8 @@ struct GunLevelTables {
     /// speed, piercing)") and reports only those.
     std::array<float, kGunStatLevels> fire{};
     std::array<float, kGunStatLevels> pierce{};  ///< enemies a shot goes through at each level (LvThrough)
+    /// The critical chance at each level (LvCritical; 0: not raised): the adapter reports it for an uncapped gun only.
+    std::array<float, kGunStatLevels> critical{};
 };
 
 struct GunStatLevels {
@@ -23,6 +25,7 @@ struct GunStatLevels {
     int reload = 0;
     int fire = 0;
     int pierce = 0;
+    int critical = 0;
 };
 
 /// `steps` SHOP upgrades on the game's own levels: each moves capacity, reload, fire speed and piercing one
@@ -43,6 +46,11 @@ inline GunStatLevels RaiseGunLevels(const GunLevelTables& tables, GunStatLevels 
         if (levels.capacity >= 0 && nextCapacity < kGunStatLevels &&
             tables.capacity[static_cast<std::size_t>(nextCapacity)] > tables.capacity[static_cast<std::size_t>(levels.capacity)]) {
             levels.capacity = nextCapacity;
+        }
+        const int nextCritical = levels.critical + 1;  // a likelier critical hit (an uncapped gun's)
+        if (levels.critical >= 0 && nextCritical < kGunStatLevels &&
+            tables.critical[static_cast<std::size_t>(nextCritical)] > tables.critical[static_cast<std::size_t>(levels.critical)]) {
+            levels.critical = nextCritical;
         }
         const int nextReload = levels.reload + 1;
         if (levels.reload >= 0 && nextReload < kGunStatLevels) {

@@ -2290,7 +2290,8 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     if (const json* s = Section(d, doc, "shop")) {
         const Diag sd = d.Sub(": shop");
         CheckKeys(sd, *s, {"heal_fraction", "heal_price", "reroll_price", "perk_price", "weapon_price", "perk_offers",
-                           "item_offers", "restock_price", "restock_price_step"});
+                           "item_offers", "restock_price", "restock_price_step", "unlisted_sale"});
+        if (GetInt(sd, *s, "unlisted_sale", eco.shop.unlisted_sale, false) && eco.shop.unlisted_sale < 0) sd.Error("unlisted_sale must be >= 0");
         if (GetInt(sd, *s, "restock_price", eco.shop.restock_price, false) && eco.shop.restock_price < 0) {
             sd.Error("restock_price must be >= 0");
         }

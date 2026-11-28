@@ -294,6 +294,47 @@ TEST_CASE("the flamethrower's upgrade says what its level adds besides damage", 
     CHECK(std::any_of(bad.errors.begin(), bad.errors.end(), [](const std::string& e) { return e.find("reach_m") != std::string::npos; }));
 }
 
+// The user, 2026-11-28: "the shop says I can upgrade W1 and W8 without saying what those are". An upgrade names its gun even
+// once the run's list moved on, and a gun that leaves the run (sold) takes its upgrade offer with it.
+TEST_CASE("an upgrade offer names its gun and goes with it when the gun is sold", "[shop][weapons]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    bool seen = false;
+    for (std::uint64_t seed = 1; seed < 40 && !seen; ++seed) {
+        test::Harness h(r.content);
+        h.rc.SetTesterCharacters(true);
+        REQUIRE(h.rc.StartRun("tester", seed).ok());
+        test::ClearArena(h.rc, 0.0);
+        REQUIRE(h.rc.ContinueToRewards().ok());
+        REQUIRE(h.rc.ChooseReward(0).ok());
+        if (h.rc.phase() != Phase::Shop) continue;
+        const auto upgrades = [&h] {
+            int n = 0;
+            for (const auto& offer : h.rc.Snapshot(1.0).shop_offers) {
+                if (offer.kind != "upgrade") continue;
+                ++n;
+                CHECK(offer.title.find(" w") == std::string::npos);  // never "Upgrade w1"
+            }
+            return n;
+        };
+        if (upgrades() == 0) continue;
+        seen = true;
+        // Sell the gun the upgrade is for (the offer's id is its instance).
+        std::string target;
+        for (const auto& o : h.rc.Snapshot(1.0).shop_offers) {
+            if (o.kind == "upgrade") target = o.id;
+        }
+        const WeaponBaseDef* base = nullptr;
+        for (const auto& w : h.rc.state().weapons) {
+            if (w.instance_id == target) base = r.content->FindWeapon(w.base_id);
+        }
+        REQUIRE(base != nullptr);
+        REQUIRE(h.rc.DropWeapon(base->game_item, "sold").ok());
+        CHECK(upgrades() == 0);
+    }
+    CHECK(seen);
+}
+
 TEST_CASE("the special guns' levels: crit and supplies by level, the shipped perks, the loader's checks", "[shop][weapons]") {
     // 2026-11-22, the user's picks for the guns the game gives no levels (weapons.json per_level).
     const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());

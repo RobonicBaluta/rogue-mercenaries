@@ -93,6 +93,21 @@ TEST_CASE("a sale is worth half the shop price", "[economy]") {
     CHECK(h.rc.SaleValue(262, 0) == 0);
 }
 
+// The user, 2026-11-28: a rotten egg and a mix of green herbs "sell for 0 so it won't let you sell them": a recovery item the
+// catalog does not list sells for economy shop.unlisted_sale a unit; anything else unlisted still for nothing.
+TEST_CASE("a recovery item the catalog does not list sells for the unlisted price", "[economy]") {
+    const auto content = test::Load(test::EditFixture([](json&, json&, json&, json&, json& economy) { economy["shop"]["unlisted_sale"] = 4; }));
+    test::Harness h(content);
+    REQUIRE(h.rc.StartRun("alpha", 3).ok());
+    CHECK(h.rc.SaleValue(0x030B, 1) == 4);  // an egg, say
+    CHECK(h.rc.SaleValue(0x0307, 3) == 12);
+    CHECK(h.rc.SaleValue(772, 1) == 10);    // the catalog's spray keeps its own price
+    CHECK(h.rc.SaleValue(0x0999, 5) == 0);  // not a recovery item
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(shipped.ok());
+    CHECK(shipped.content->economy().shop.unlisted_sale > 0);
+}
+
 TEST_CASE("the shipped economy: a legendary gun sells for 75, a kill pays 1.25 at the route's rate", "[economy]") {
     const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(r.ok());

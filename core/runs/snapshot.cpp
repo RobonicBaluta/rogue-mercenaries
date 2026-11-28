@@ -256,7 +256,8 @@ RunSnapshot RunController::Snapshot(double now) const {
                 break;
             case ShopOfferKind::WeaponUpgrade: {
                 v.id = o.target_instance_id;
-                std::string name = o.target_instance_id;
+                // The gun's name, never its instance id (the user, 2026-11-28: "the shop says I can upgrade W1 and W8").
+                std::string name = o.weapon.base_id.empty() ? std::string("a gun") : WeaponName(o.weapon, c);
                 for (const WeaponInstance& w : run_.weapons) {
                     if (w.instance_id == o.target_instance_id) name = WeaponName(w, c);
                 }

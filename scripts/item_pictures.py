@@ -26,7 +26,7 @@ TEXTURE = 'id\\jpn\\cockpit\\cp05_360_NOMIP_BM'
 LAYOUT = 'id\\jpn\\itembox\\itembox_360'
 # Guns a run hands out that have no record of their own: the pictures itembox_guard.cpp gives them,
 # and their models' folders.
-EXTRA = {0x011F: 0x13E, 0x0129: 0x124, 0x0112: 0x124, 0x0121: 0x135}
+EXTRA = {0x011F: 0x13E, 0x0129: 0x124, 0x0112: 0x124, 0x0121: 0x19A}  # the flamethrower: treasure 0x047E's cut, its own picture painted
 EXTRA_MODELS = {0x011F: 'wp1f', 0x0129: 'wp29', 0x0112: 'wp12', 0x0121: 'wp21'}
 
 parser = argparse.ArgumentParser()

@@ -49,11 +49,19 @@ inline const char* WeaponIcon(rm::WeaponCategory c) {
         case rm::WeaponCategory::Rifle: return "rifle";
         case rm::WeaponCategory::Magnum: return "magnum";
         case rm::WeaponCategory::Bow: return "bow";
-        case rm::WeaponCategory::Launcher: return "explosion";
+        case rm::WeaponCategory::Launcher: return "launcher";
         case rm::WeaponCategory::Melee: return "shockwave";
         case rm::WeaponCategory::Flamethrower: return "fire";
         default: return "handgun";
     }
+}
+
+// A gun's own icon where it has one (the user, 2026-11-28: "the actual flamethrower icon instead of the gatling"), else its kind's.
+inline const char* WeaponIconFor(const rm::WeaponBaseDef& w) {
+    if (w.id == "gatling") return "gatling";
+    if (w.id == "rocket_launcher") return "rocket";
+    if (w.id == "flamethrower") return "flamethrower";
+    return WeaponIcon(w.category);
 }
 
 inline const char* OfferIcon(const rm::Content* content, const std::string& kind, const std::string& id) {
@@ -62,7 +70,7 @@ inline const char* OfferIcon(const rm::Content* content, const std::string& kind
             return EquipmentIcon(static_cast<std::uint32_t>(equipment->game_item));
     }
     if (kind == "weapon" && content) {
-        if (const auto* weapon = content->FindWeapon(id)) return WeaponIcon(weapon->category);
+        if (const auto* weapon = content->FindWeapon(id)) return WeaponIconFor(*weapon);
     }
     if (kind == "supplies") return "supplies";
     if (kind == "heal") return "heal";

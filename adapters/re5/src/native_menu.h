@@ -154,6 +154,9 @@ void SetMessageText(int id, const std::string& text);
 /// charm's name over the treasure it stands for. False when no loaded message was changed.
 bool SetItemName(std::uint32_t item, const std::string& text);
 void RestoreItemNames();
+/// Game item `item`'s own name in the loaded item messages (mes_item, the game's language first; letters, digits, space
+/// and , . - ( ) ?, a glyph the mod does not know as '+' between two letters, else left out). Empty when none is loaded.
+std::string GameItemName(std::uint32_t item);
 /// The next time the Play menu waits for input, the mod menu opens by itself on `screen`
 /// (above its main screen), as if ROGUE MERCENARIES had been chosen: a finished run's results.
 void OpenOnPlayMenu(ScreenId screen);
