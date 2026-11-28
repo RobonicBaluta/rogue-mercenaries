@@ -369,6 +369,15 @@ public:
         return true;
     }
 
+    // The run's outgoing multiplier for a hit by `seat`'s player (M11b B3): the host applies each hit's damage, the guest's
+    // included, so the attacker's perks, build, streak and crit count there, once.
+    std::optional<rm::OutgoingResult> Outgoing(int seat, const rm::HitContext& hit) {
+        if (!active() || seat < 0 || seat > 1) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return std::nullopt;
+        return run_->ComputeOutgoingMultiplier(hit);
+    }
+
     rm::KillOutcome Killed(std::uint64_t ticket, int seat, rm::KillEvent kill) {
         rm::KillOutcome ignored;
         ignored.ignored = true;

@@ -266,6 +266,13 @@ playable online Rogue stage yet: the host's director, guest-visible inventory,
 per-seat combat/perks, pickups and reward UI still need end-to-end integration
 and live checks. Its test sandbox does not save online run progress.
 
+**Damage authority (2026-11-28, from the 26 Nov PC host logs).** Every hit of the guest's character on a director enemy
+reaches the host's own damage hook and is applied there: `online hit trace: enemy id=9 actor=uPl01ShebaNormal local=0
+hp=1000->880 raw=120 applied=120`, about 900 such lines across the 0.3.2a..0.3.2l sessions, the host's own hits beside them
+with local=1. Enemy health is the host's, so a multiplier applied in the host's hook to a hit counts once; the guest's own
+hook runs on its copy only. The adapter now takes each player hit's attacker's run multiplier there (M11b B3). Still to
+confirm on the guest's log: that the guest's local hook does not change what the host applies.
+
 The host q log confirms a direct lethal hit from the remote actor reached the host,
 but existing logs do not establish where each side computes damage or whether
 replicated damage already includes an attacker's modifiers. A bounded passive

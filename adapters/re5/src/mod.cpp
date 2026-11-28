@@ -4228,8 +4228,10 @@ void HandleNativeMenu(double now) {
 // new slot the way PickUpItem does). Returns false when nothing could be placed.
 // Base id (weapons.json) of the weapon in the player's hands: the inventory record flagged as
 // equipped, mapped through the weapons' game_item ids. Empty when unknown.
-std::optional<std::string> EquippedWeaponBaseId() {
-    const auto player = engine::LocalPlayer();
+std::optional<std::string> EquippedWeaponBaseIdOf(std::uintptr_t player);
+std::optional<std::string> EquippedWeaponBaseId() { return EquippedWeaponBaseIdOf(engine::LocalPlayer()); }
+// The weapons.json id of the gun `player` holds (its equipped record), or none.
+std::optional<std::string> EquippedWeaponBaseIdOf(std::uintptr_t player) {
     if (!engine::Caps().inventory || !player) return std::nullopt;
     const auto inv = player + re5::off::kPlayerInventory;
     for (int i = 0; i < re5::off::kInventorySlots; ++i) {
@@ -7596,6 +7598,45 @@ director::SpawnSpec NativeDirectorSpawn(const rm::SpawnRequest& request, std::sp
 #include "online_stage_engine_combat.inc"
 #include "online_stage_intermission.inc"
 #include "online_stage_engine_runtime.inc"
+
+// M11b B3 (2026-11-28, the user: "making sure the online mode works the same way as the offline one"): online, the host's
+// damage hook runs for both players' hits (the guest's arrive with local=0 and the host's health is the one that counts), so
+// there each player hit takes its attacker's run multiplier from the host session: seat 0 the host's own, seat 1 a hit by
+// the other player's character. Grenades, bombs and barrels keep their own rules; the guest's own hook leaves its copy's
+// hits alone (its run is not active, x1). nullopt: not the host of a running online arena, or no player's hit.
+std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
+    if (!g_onlineStageStartup || !g_onlineStageCombat.started || g_onlineStageCombat.cleared || !g->onlineWave.isHost) return std::nullopt;
+    auto* session = g_onlineStageStartup->bridge ? g_onlineStageStartup->bridge->Session() : nullptr;
+    if (!session || !session->active() || hit.enemy == 0 || hit.attacker == 0) return std::nullopt;
+    int seat = -1;
+    if (hit.attackerIsLocal) {
+        seat = 0;
+    } else if (hit.attackerIsPlayer) {
+        seat = 1;  // the other player's character
+    }
+    if (seat < 0) return std::nullopt;
+    rm::HitContext ctx;
+    ctx.now = Now();
+    ctx.weapon_id = EquippedWeaponBaseIdOf(hit.attacker);
+    ctx.is_melee = engine::InMeleeAction(hit.attacker);
+    ctx.base_damage = hit.damage;
+    ctx.target_hp = hit.targetHp;
+    ctx.target_hp_max = hit.targetMaxHp;
+    if (const auto hp = engine::ReadHp(hit.attacker)) {
+        ctx.player_hp = hp->hp;
+        ctx.player_hp_max = hp->max;
+    }
+    const auto result = session->Outgoing(seat, ctx);
+    if (!result) return std::nullopt;
+    const double mult = std::clamp(result->multiplier, 0.0, 10.0);
+    static std::array<int, 2> logged{};
+    if (logged[static_cast<std::size_t>(seat)]++ < 12) {
+        RM_LOGI("online combat: seat %d's hit (%s, %s%s) x%.2f%s, %d damage", seat, engine::ClassName(hit.attacker).c_str(),
+                ctx.weapon_id ? ctx.weapon_id->c_str() : "no gun known", ctx.is_melee.value_or(false) ? ", melee" : "", mult,
+                result->crit ? " crit" : "", hit.damage);
+    }
+    return mult;
+}
 
 // ROADMAP M1: on a stage listed in maps.json the run owns the arena. The game's own spawns
 // stay off for the whole match (also between arenas), and the core's director decides what
@@ -18035,6 +18076,11 @@ private:
                 const rm::MapDef* map = CurrentMap();
                 if (explosive && map && map->boss) explosiveShare = map->boss->Tuning("explosive_damage", 1.0);
             }
+        }
+        // Online (M11b B3): the host takes each player hit's attacker's run multiplier.
+        if (OnlineArenaOwnsMatch()) {
+            std::lock_guard lock(g->mutex);
+            if (const auto online = OnlineHostOutgoing(hit)) return static_cast<float>(*online);
         }
         if (!hit.attackerIsLocal) {  // grenades, bombs and barrels: a Mine Layer's bombs hit harder (MineHit), a pouch's grenades (GrenadeHit)
             std::lock_guard lock(g->mutex);

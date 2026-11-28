@@ -544,7 +544,10 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 - [ ] B1 The run's length chosen online (Short, Long, Marathon, Endless), banked by its own length. Check: unit tests.
 - [ ] B2 The host's real profile for the run (its unlocks: elites, Exotic refines, hard bosses, the finale); the guest's own
   profile for its own banking. Check: unit test of the session's profile.
-- [ ] B3 The run's RunController active on both machines for their own player: the guest runs its player's perks, build,
+- [~] B3 (2026-11-28, first step: the damage authority is the host, from the 26 Nov PC logs: the guest's hits run through the
+  host's hook with local=0 and the host's health counts. So the host's hook now takes each player hit's attacker's run
+  multiplier from the host session, seat 0 its own, seat 1 the other player's; guns known only where the host can read the
+  attacker's equipped record; procs, incoming damage and builds' other effects still open) The run's RunController active on both machines for their own player: the guest runs its player's perks, build,
   outgoing and incoming multipliers locally, the host stays the authority for the run's state (seeded from the host's
   messages). Check (2): a perk's damage seen in both logs, no double application (the damage authority question, research
   online-coop.md, answered first).

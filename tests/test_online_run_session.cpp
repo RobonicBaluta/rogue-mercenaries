@@ -673,6 +673,33 @@ TEST_CASE("the director's chest pays one owner, consumes one key and sells only 
     CHECK_FALSE(host.PendingGrantsForSeat(seat));
 }
 
+// M11b B3 (2026-11-28): the host applies each player hit, the guest's too, so each takes its attacker's seat's run
+// multiplier there: one seat's trait never changes the other's hits.
+TEST_CASE("online hits take their own seat's run multiplier on the host", "[online][online_run][online_combat]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    HostSession host(loaded.content, {}, Capabilities::All());
+    OnlineSeatContext jill;
+    jill.unlocked_characters.insert("jill");
+    jill.unlocked_perks.insert("jill_finisher");
+    jill.equipped[0] = "jill_finisher";  // guns deal 10 percent less
+    REQUIRE(host.SetSeatContext(0, jill).ok());
+    REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+    REQUIRE(host.Start({"jill", ""}, {"sheva", ""}, 77, 0, 1.0).ok());
+    HitContext hit;
+    hit.now = 2.0;
+    hit.base_damage = 100;
+    hit.target_hp = 1000;
+    hit.target_hp_max = 1000;
+    const auto mine = host.Outgoing(0, hit);
+    const auto theirs = host.Outgoing(1, hit);
+    REQUIRE(mine);
+    REQUIRE(theirs);
+    CHECK(mine->multiplier == Catch::Approx(0.9));
+    CHECK(theirs->multiplier == Catch::Approx(1.0));
+    CHECK_FALSE(host.Outgoing(2, hit));
+}
+
 TEST_CASE("online neutral enemy deaths count without inventing a player's kill effects", "[online][online_run]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
