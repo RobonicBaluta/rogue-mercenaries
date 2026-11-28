@@ -13109,6 +13109,12 @@ constexpr const char* kUroBodyAtk = "pawn\\em\\em82\\motion\\em82atk";
 constexpr const char* kUroArmAtk = "pawn\\em\\em8c\\motion\\em8c_atk";
 constexpr const char* kUroArmNml = "pawn\\em\\em8c\\motion\\em8c_nml";
 constexpr int kUroArmWait = 0x00;
+// Between strikes the boss's arm-out stance, as his own wait plays it with the arm out (cEm82ActWait 0x00928BF0 and the arm's
+// cEm8cActWait 0x009524C0, state +0x1F7C 1): his body em82atk 0x03 (ArmLoop, 177 frames in place), the arm em8c_atk 0x05,
+// writhing. His walk (em82nml 0x01 / 0x0A) covers 100 units a second against a player's 400 and more, so he keeps his own
+// legs when he moves; the arm writhes on.
+constexpr int kUroArmLoop = 0x05;   // em8c_atk
+constexpr int kUroBodyStance = 0x03;  // em82atk
 // The arm's joints his body moves (uEm8c's start, 0x0094FED0, its table 0x0111C3A0: the arm's own bone id, his): its
 // motions animate only the arm itself, so without them it stood at his feet (the user's run 2026-11-24 18:03: "uroboros
 // limb is not attached").
@@ -13622,6 +13628,10 @@ struct UroborosForm {
     std::uintptr_t ownModel = 0, bodyModel = 0, armModel = 0;
     std::uintptr_t arm = 0;
     int armAtk = -1, armNml = -1;
+    int bodyAtk = -1;              // em82atk bound on his body (the stance)
+    int stanceSets = 0;            // the stance played this standing stretch ...
+    double stanceSince = 0.0;      // ... since; the game putting its own back too often turns it off
+    bool stanceOff = false, stanceLogged = false;
     bool armLogged = false;
     std::vector<std::pair<std::uintptr_t, float>> hidden;  // his guns out of sight: each unit and its own scale
     double lastGunScan = -10.0;
@@ -13852,6 +13862,10 @@ bool WearUroboros(std::uintptr_t player, double now) {
     }
     g_uro.worn = true;
     g_uro.wornAt = now;
+    if (const std::uintptr_t atk = engine::LoadedMotionList(kUroBodyAtk)) {
+        g_uro.bodyAtk = engine::BindMotionList(player, atk);
+        engine::ReleaseResource(atk);  // the slot holds its own reference
+    }
     std::string arm = "no arm (em8c00 not in memory)";
     if (g_uro.armModel) {
         g_uro.arm = engine::CreateProp(g_uro.armModel, player, -1);
@@ -13894,6 +13908,7 @@ void ShedUroboros(std::uintptr_t player, const char* why) {
     g_uro.worn = false;
     g_uro.arm = 0;
     g_uro.armAtk = g_uro.armNml = -1;
+    g_uro.bodyAtk = -1;
     g_uro.hidden.clear();
     ReleaseUroborosModels();
 }
@@ -13909,9 +13924,40 @@ void StepUroborosArm(double now) {
     }
     const bool stepPlaysArm = !g_boss.move.empty() && g_boss.step < g_boss.steps.size() && g_boss.steps[g_boss.step].arm >= 0;
     if (stepPlaysArm) return;
-    const int wait = g_uro.armNml << 8 | kUroArmWait;
-    if (!m || m->id != wait || (m->frames > 0.0f && m->frame >= m->frames - 1.0f)) {
-        engine::PlayLayerMotion(g_uro.arm, g_uro.armNml, kUroArmWait, kUroArmBlend, 1.0f, true);
+    // The boss's ArmLoop, the mass raised and writhing (its wait with the arm out); the limp wait only without its list.
+    const bool loop = g_uro.armAtk >= 0;
+    const int slot = loop ? g_uro.armAtk : g_uro.armNml;
+    const int index = loop ? kUroArmLoop : kUroArmWait;
+    const int want = slot << 8 | index;
+    if (!m || m->id != want || (m->frames > 0.0f && m->frame >= m->frames - 1.0f)) {
+        engine::PlayLayerMotion(g_uro.arm, slot, index, kUroArmBlend, 1.0f, true);
+    }
+}
+
+// Standing, his body takes the boss's arm-out stance (em82atk 0x03) over the game's own wait; moving, a strike, a hold or
+// his end leave his body to the game. Should the game put its own wait back again and again (more than 6 times in a
+// standing stretch), the stance stays off for the rest of the transformation (logged).
+void StepUroborosStance(std::uintptr_t local, double now) {
+    if (!g_uro.worn || local != g_uro.player || g_uro.bodyAtk < 0 || g_uro.stanceOff || g_uro.revertAt > 0.0 || !g_boss.move.empty()) return;
+    const std::string action = engine::CurrentActionName(local);
+    const bool standing = action == "cPlAction_pl_act_wait" || action == "cPlAction_pl_act_relax" || action == "cPlAction_pl_act_ready_wait";
+    if (!standing) {
+        g_uro.stanceSets = 0;
+        return;
+    }
+    const auto m = engine::ReadBodyMotion(local);
+    const int want = g_uro.bodyAtk << 8 | kUroBodyStance;
+    if (m && m->id == want && !(m->frames > 0.0f && m->frame >= m->frames - 1.0f)) return;
+    if (g_uro.stanceSets == 0) g_uro.stanceSince = now;
+    if (++g_uro.stanceSets > 6 && now - g_uro.stanceSince < 6.0 * 3.0) {
+        g_uro.stanceOff = true;
+        RM_LOGW("uroboros: the game keeps its own wait on his body (%s, motion %04X); the stance stays off", action.c_str(), m ? m->id : 0xFFFF);
+        return;
+    }
+    const bool played = engine::PlayLayerMotion(local, g_uro.bodyAtk, kUroBodyStance, kUroArmBlend, 1.0f, true);
+    if (!g_uro.stanceLogged) {
+        g_uro.stanceLogged = true;
+        RM_LOGI("uroboros: his stance (em82atk %02X in slot %d) over %s: %s", kUroBodyStance, g_uro.bodyAtk, action.c_str(), played ? "playing" : "REFUSED");
     }
 }
 
@@ -14083,6 +14129,7 @@ void StepTransformation(double now) {
     if (g_uro.worn) {
         HideHeldGuns(local, now);
         StepUroborosArm(now);
+        StepUroborosStance(local, now);
     }
     StepSelfStop(now);
     // Its end, still untouchable: the mass folds in and he is himself again as he rises.
