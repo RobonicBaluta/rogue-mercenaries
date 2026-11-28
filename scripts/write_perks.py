@@ -540,6 +540,26 @@ doc = {
     'schema_version': 1,
     'perks': perks,
 }
+# The run's money is Naira (the user, 2026-11-28: "maybe change to naira"): every text a player reads says so; keys, tags
+# and icons keep "supplies".
+import re as _re
+_NAIRA = _re.compile(r'(?<![_A-Za-z])[Ss]upplies(?![_A-Za-z])')
+
+
+def naira(obj):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in ('description', 'summary', 'name', 'unlock_text', 'text') and isinstance(v, str):
+                obj[k] = _NAIRA.sub('Naira', v)
+            else:
+                naira(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            naira(v)
+    return obj
+
+
+naira(perks)
 json.dump(doc, open('configs/perks.json', 'w'), indent=2)
 open('configs/perks.json', 'a').write('\n')
 
@@ -780,6 +800,7 @@ c['_comment'] = ("Playable characters. Chris and Sheva and their first skins are
                  "read from RogueMercenaries\\mods instead of the game's, with the size checked); without the mod it is listed but "
                  "not selectable. A character with tester_only is listed only on an install whose adapter.json says "
                  "\"test_character\": true (the tester).")
+naira(c)
 json.dump(c, open('configs/characters.json', 'w'), indent=2)
 open('configs/characters.json', 'a').write('\n')
 

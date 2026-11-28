@@ -77,7 +77,7 @@ inline std::string ClearSummary(rm::Rating rating, std::uint32_t seconds, std::u
     return "Rating " + std::string(rm::RatingName(rating)) + ", " + std::to_string(seconds) +
            (seconds == 1 ? " second, " : " seconds, ") + std::to_string(kills) + (kills == 1 ? " kill. " : " kills. ") +
            (damage ? std::to_string(damage) + " damage taken." : "No damage taken.") +
-           "\nSupplies +" + std::to_string(supplies) + ", credits +" + std::to_string(credits) + ".";
+           "\nNaira +" + std::to_string(supplies) + ", credits +" + std::to_string(credits) + ".";
 }
 
 inline nativemenu::Screen ArenaResults(int arena, std::string summary, const std::string& owner) {

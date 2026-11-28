@@ -1883,7 +1883,7 @@ std::string OfferDetail(const rm::OfferView& o) {
     if (o.kind == "heal") return "Restores half of your health.";
     if (o.kind == "upgrade") return "One more damage level for this weapon.";
     if (o.kind == "weapon") return "A new weapon for the run.";
-    if (o.kind == "supplies") return "Supplies to spend in the shop.";
+    if (o.kind == "supplies") return "Naira to spend in the shop.";
     if (o.kind == "reroll") return "Reroll the next reward offer once.";
     if (o.kind == "refine") return "Raises a gun one rarity.";
     return Plain(o.kind);
@@ -2293,7 +2293,7 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     }
     add(Upper(Plural(s.total_kills, "kill")), "Enemies killed in this run.", "crosshair");
     add("TIME " + Upper(DurationText(s.time_seconds)), "Time spent fighting in the run's arenas.", "clock");
-    add(std::to_string(s.supplies_earned) + " SUPPLIES EARNED", std::to_string(s.supplies_spent) + " spent in the shop.",
+    add(std::to_string(s.supplies_earned) + " NAIRA EARNED", std::to_string(s.supplies_spent) + " spent in the shop.",
         "supplies");
     const std::string balance = "\nBalance " + Plural(run.profile().credits.balance(), "credit") + ".";
     add(Upper(Plural(s.credits_banked, "credit")) + " BANKED",
@@ -2877,7 +2877,7 @@ private:
                 const rm::RunSnapshot s = run.Snapshot(Now());
                 screen.panel = nativemenu::Panel::Shop;
                 screen.owner = InventoryOwner(run);
-                screen.header = "SHOP   " + std::to_string(s.supplies) + (run.SeatCount() > 1 ? " SHARED SUPPLIES" : " SUPPLIES");
+                screen.header = "SHOP   " + std::to_string(s.supplies) + (run.SeatCount() > 1 ? " NAIRA, SHARED" : " NAIRA");
                 LogOffersOnce("shop", s.shop_offers);
                 const bool gridFull = GridFull();
                 for (const auto& o : s.shop_offers) {
@@ -2892,7 +2892,7 @@ private:
                     if (o.kind == "weapon" && !o.purchased && gridFull) {
                         item.help += "\nYour grid is full. This weapon goes to storage.";
                     }
-                    if (!o.purchased && o.price > s.supplies) item.help += "\nShort by " + std::to_string(o.price - s.supplies) + " supplies.";
+                    if (!o.purchased && o.price > s.supplies) item.help += "\nShort by " + std::to_string(o.price - s.supplies) + " Naira.";
                     if (o.restricted) {  // M8: the skin's build cannot use this gun
                         item.locked = true;
                         item.help = OfferDetail(o) + "\n" + Plain(run.state().character.name) + " cannot use this weapon.";
@@ -2919,7 +2919,7 @@ private:
                 Item organize;
                 organize.key = "organize";
                 organize.label = "ORGANIZE INVENTORY";
-                organize.help = "Move items in your grid, access storage or sell for supplies.";
+                organize.help = "Move items in your grid, access storage or sell for Naira.";
                 if (const auto& guns = StashGuns(); !guns.empty()) {
                     organize.detail = "IN STORAGE";
                     organize.color = 0xFFFFD27Fu;
@@ -3007,7 +3007,7 @@ private:
                         item.locked = equippedPick || value <= 0;
                         item.help = equippedPick ? "Equip a different weapon before selling this one."
                                   : value <= 0 ? "This item has no sale value."
-                                               : "Sell the picked item for supplies. A sold weapon leaves the run.";
+                                               : "Sell the picked item for Naira. A sold weapon leaves the run.";
                     } else if (row.kind == OrganizeRow::ItemBox) {
                         item.key = "item-box";
                         item.label = "ITEM BOX";
@@ -3812,7 +3812,7 @@ private:
                 } else if (row.kind == OrganizeRow::Sell) {
                     const std::int64_t paid = pickedCell ? SellCell(pick) : SellStash(pick - kStashPick);
                     if (paid <= 0) d.outcome = Outcome::Denied;
-                    else g->toasts.Push("Sold for " + std::to_string(paid) + (paid == 1 ? " supply" : " supplies"));
+                    else g->toasts.Push("Sold for " + std::to_string(paid) + " Naira");
                     pick = -1;
                 } else if (row.kind == OrganizeRow::ItemBox) {
                     g->itemBoxRequested = true;
@@ -5488,7 +5488,7 @@ void BuildKillNotice(const rm::KillOutcome& outcome, double now) {
     if (!outcome.stat_gained.empty()) {
         static const std::map<std::string, std::string> names = {
             {"damage", "DAMAGE"}, {"defense", "DEFENSE"}, {"max_health", "HEALTH"}, {"crit", "CRITICALS"},
-            {"move_speed", "SPEED"}, {"heal", "HEALING"}, {"supplies", "SUPPLIES"}};
+            {"move_speed", "SPEED"}, {"heal", "HEALING"}, {"supplies", "NAIRA"}};
         const auto it = names.find(outcome.stat_gained);
         const std::string stat = it != names.end() ? it->second : Upper(outcome.stat_gained);
         g->notice = Upper(Plain(state.character.build.name)) + "   " + stat + " UP " +
@@ -7967,7 +7967,7 @@ void OpenChests(double now) {
         if (!chest->item_name.empty()) {
             line += "   " + Upper(Plain(chest->item_name)) + (chest->item_count > 1 ? " X" + std::to_string(chest->item_count) : "");
         }
-        if (chest->supplies > 0) line += "   " + std::to_string(chest->supplies) + " SUPPLIES";
+        if (chest->supplies > 0) line += "   " + std::to_string(chest->supplies) + " NAIRA";
         if (!chest->refined_name.empty()) line += "   " + Upper(Plain(chest->refined_name)) + " REFINED TO " + Upper(chest->refined_rarity);
         if (chest->key_used) line += "   KEY USED";
         if (!chest->charm.empty()) line = Upper(Plain(chest->charm)) + "   " + line;
@@ -8893,7 +8893,7 @@ void DrawInfoPanel(double now) {
     }
     cells.push_back({"clock", "TIME", Clock(s.elapsed), overPar ? warn : white,
                      s.par > 0 ? "/ " + Clock(s.par) : "", timeShare, overPar ? warn : gold});
-    cells.push_back({"supplies", "SUPPLIES", std::to_string(s.supplies), gold});
+    cells.push_back({"supplies", "NAIRA", std::to_string(s.supplies), gold});
     const InfoCell keys{"key", "KEYS", std::to_string(s.keys), s.keys > 0 ? gold : dim};
     const auto keyLocation = combathud::Keys(s.seats[0].needsKeys, s.seats[1].needsKeys);
     if (s.split ? keyLocation == combathud::KeyLocation::Team : s.seats[s.owner].needsKeys) cells.push_back(keys);
@@ -14913,7 +14913,7 @@ void UpdateMatchStatus() {
             // The info panel shows the supplies and keys itself (the user, 2026-11-22: "make supplies and keys
             // appear inside the hud"); the top line keeps them where it does not show (co-op, turned off).
             if (!CombatIntelEnabled()) {
-                hud.right = std::to_string(s.supplies) + " SUPPLIES";
+                hud.right = std::to_string(s.supplies) + " NAIRA";
                 if (TeamNeedsKeys(run)) hud.right += "   " + Upper(Plural(s.keys, "key"));
                 if (const StackCounter c = CharmCounter(Now()); c.charm && run.SeatCount() == 1) {
                     hud.right += c.transformed > 0.0 ? "   UROBOROS " + std::to_string(static_cast<int>(std::ceil(c.transformed))) + " SEC"
@@ -14947,7 +14947,7 @@ void UpdateMatchStatus() {
             if (Now() < wave.pickupNoticeUntil) hud.notice = wave.pickupNotice;
             if (!CombatIntelEnabled()) {
                 if (const auto intel = OnlineCombatHud()) {
-                    hud.right = std::to_string(intel->supplies) + " SUPPLIES";
+                    hud.right = std::to_string(intel->supplies) + " NAIRA";
                     if (intel->seats[wave.isHost ? 0 : 1].keysNeeded)
                         hud.right += "   " + Upper(Plural(intel->keys, "key"));
                 }
@@ -18101,7 +18101,7 @@ int OfferCards(const std::vector<rm::OfferView>& offers, const char* buttonLabel
         ImGui::TextDisabled("[%s%s%s]", o.kind.c_str(), o.rarity.empty() ? "" : ", ", o.rarity.c_str());
         ImGui::TextWrapped("%s", o.detail.c_str());
         if (showPrice) {
-            ImGui::Text("Price: %lld supplies", static_cast<long long>(o.price));
+            ImGui::Text("Price: %lld Naira", static_cast<long long>(o.price));
         }
         ImGui::BeginDisabled(o.purchased);
         char label[64];
@@ -18142,7 +18142,7 @@ void DrawHud(const rm::RunSnapshot& s) {
         if (s.phase == rm::Phase::ArenaActive) {
             ImGui::Text("Enemies left: %d  (%d/%d)", s.remaining, s.kills, s.budget);
         }
-        ImGui::Text("Supplies: %lld   Credits: +%lld", static_cast<long long>(s.supplies),
+        ImGui::Text("Naira: %lld   Credits: +%lld", static_cast<long long>(s.supplies),
                     static_cast<long long>(s.credits_pending));
         if (TeamNeedsKeys(*g->run)) ImGui::Text("Keys: %d", s.keys);
         if (s.kill_streak_bonus > 0.0) {
@@ -18172,7 +18172,7 @@ void DrawHud(const rm::RunSnapshot& s) {
         ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.30f, 1.0f), "ROGUE ARENA %d   /   %d ENEMIES LEFT",
                            g->onlineWave.arenaNumber, g->onlineWave.displayRemaining);
         if (const auto resources = OnlineCombatHud()) {
-            ImGui::Text("Supplies: %lld   Credits: +%lld", static_cast<long long>(resources->supplies),
+            ImGui::Text("Naira: %lld   Credits: +%lld", static_cast<long long>(resources->supplies),
                         static_cast<long long>(resources->creditsPending));
             if (resources->seats[g->onlineWave.isHost ? 0 : 1].keysNeeded) ImGui::Text("Keys: %d", resources->keys);
         }
@@ -18275,7 +18275,7 @@ void DrawIdle(const rm::RunSnapshot& s) {
     ImGui::SeparatorText("Run");
     const bool onlineMode = IsOnlineMercenaries();
     if (onlineMode) {
-        ImGui::TextWrapped("Choose your starting map under HOST ARENA. Clear up to three Majini arenas, shop with shared supplies and vote for the next map with both inventories.");
+        ImGui::TextWrapped("Choose your starting map under HOST ARENA. Clear up to three Majini arenas, shop with shared Naira and vote for the next map with both inventories.");
     } else {
         ImGui::TextWrapped(
             "Easiest: choose ROGUE MERCENARIES in the game's Play menu - the run starts with your first match. "
@@ -18311,7 +18311,7 @@ void DrawRunPanel(const rm::RunSnapshot& s) {
     ImGui::Text("%s  seed %llu  character %s", s.run_id.c_str(), static_cast<unsigned long long>(run.state().seed),
                 s.character_id.c_str());
     ImGui::Text("Arena %d/%d  phase %s  route %s", s.arena, s.arena_count, s.phase_name.c_str(), s.route_name.c_str());
-    ImGui::Text("Supplies %lld  pending credits %lld  rerolls %d", static_cast<long long>(s.supplies),
+    ImGui::Text("Naira %lld  pending credits %lld  rerolls %d", static_cast<long long>(s.supplies),
                 static_cast<long long>(s.credits_pending), s.reroll_tokens);
 
     switch (s.phase) {
@@ -18336,7 +18336,7 @@ void DrawRunPanel(const rm::RunSnapshot& s) {
                 ImGui::SeparatorText("Arena cleared");
                 ImGui::Text("Rating %s   time %.1f s   kills %d   damage taken %.0f%s", std::string(rm::RatingName(r.rating)).c_str(),
                             r.time_seconds, r.kills, r.damage_taken, r.no_damage ? "  (no damage!)" : "");
-                ImGui::Text("Supplies +%lld   credits +%lld", static_cast<long long>(r.supplies_awarded),
+                ImGui::Text("Naira +%lld   credits +%lld", static_cast<long long>(r.supplies_awarded),
                             static_cast<long long>(r.credits_accrued));
             }
             if (ImGui::Button("[Enter] Continue to rewards") || EnterPressed()) {
@@ -18814,6 +18814,85 @@ void ModDraw() {
 void DrawElementArcsIn(const engine::CameraView& cam, float x0, float y0, float width, float height, double now);
 
 // The arcs in every view: one in solo, each player's on their half of a split screen (M10).
+// The last enemies, shown (the user, 2026-11-28, of the dogs: "can't find the last one"): with kMarkLastEnemies or fewer
+// left and none killed for kMarkLastQuiet, each living director enemy (no boss) gets a red marker and its distance, over it
+// when the camera sees it, else on a ring round the screen's middle in its direction.
+constexpr int kMarkLastEnemies = 2;
+constexpr double kMarkLastQuiet = 8.0;
+void DrawLastEnemyMarkersIn(const engine::CameraView& cam, float x0, float y0, float width, float height,
+                            const std::vector<std::uintptr_t>& units) {
+    const rm::screenfx::Mat4 viewProj =
+        rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
+                               rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    const float fx = cam.target[0] - cam.eye[0], fz = cam.target[2] - cam.eye[2];
+    const float facing = std::atan2(fx, fz);
+    const auto player = engine::LocalPlayer();
+    float at[3] = {cam.eye[0], cam.eye[1], cam.eye[2]};
+    if (player) UnitPosition(player, at);
+    const ImU32 red = IM_COL32(230, 40, 40, 235), dark = IM_COL32(0, 0, 0, 200);
+    for (const std::uintptr_t unit : units) {
+        float e[3];
+        UnitPosition(unit, e);
+        const float meters = std::sqrt((e[0] - at[0]) * (e[0] - at[0]) + (e[2] - at[2]) * (e[2] - at[2])) / 100.0f;
+        char label[16];
+        std::snprintf(label, sizeof(label), "%.0f m", meters);
+        float head[3] = {e[0], e[1] + 200.0f, e[2]};
+        const auto p = rm::screenfx::Project(viewProj, head, width, height);
+        if (p && p->x >= 20.0f && p->x <= width - 20.0f && p->y >= 20.0f && p->y <= height - 20.0f) {
+            const ImVec2 c(x0 + p->x, y0 + p->y);
+            list->AddTriangleFilled(ImVec2(c.x - 11.0f, c.y - 18.0f), ImVec2(c.x + 11.0f, c.y - 18.0f), ImVec2(c.x, c.y), dark);
+            list->AddTriangleFilled(ImVec2(c.x - 8.0f, c.y - 16.0f), ImVec2(c.x + 8.0f, c.y - 16.0f), ImVec2(c.x, c.y - 3.0f), red);
+            list->AddText(ImVec2(c.x - 14.0f, c.y - 36.0f), red, label);
+            continue;
+        }
+        // Off screen: an arrow on a ring round the middle, pointing its way (the angle from the camera's facing).
+        const float angle = std::atan2(e[0] - cam.eye[0], e[2] - cam.eye[2]) - facing;
+        const float sx = -std::sin(angle), sy = -std::cos(angle);  // screen right / up for "to the right" / "ahead"
+        const ImVec2 mid(x0 + width * 0.5f, y0 + height * 0.5f);
+        const float rx = width * 0.42f, ry = height * 0.40f;
+        const ImVec2 c(mid.x + sx * rx, mid.y + sy * ry);
+        const ImVec2 tip(c.x + sx * 16.0f, c.y + sy * 16.0f);
+        const ImVec2 side(-sy * 10.0f, sx * 10.0f);
+        list->AddTriangleFilled(tip, ImVec2(c.x + side.x, c.y + side.y), ImVec2(c.x - side.x, c.y - side.y), red);
+        list->AddText(ImVec2(c.x - sx * 30.0f - 14.0f, c.y - sy * 22.0f - 7.0f), red, label);
+    }
+}
+
+void DrawLastEnemyMarkers() {
+    rm::RunController& run = *g->run;
+    if (!g->match.inMatch || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive) return;
+    const double now = Now();
+    if (run.RemainingEnemies() > kMarkLastEnemies || run.RemainingEnemies() <= 0 || now - g_stuckRemainingSince < kMarkLastQuiet) return;
+    std::vector<std::uintptr_t> units;
+    for (const auto& [unit, cls] : g->directorUnits) {
+        (void)cls;
+        if (unit == g->boss.unit) continue;
+        const auto hp = engine::ReadHp(unit);
+        if (hp && hp->hp > 0) units.push_back(unit);
+    }
+    if (units.empty()) return;
+    const auto views = engine::ReadCameraViews();
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    for (const engine::CameraView& cam : views) {
+        const bool region = cam.region[2] > cam.region[0] && cam.region[3] > cam.region[1];
+        const float x0 = region ? static_cast<float>(cam.region[0]) : 0.0f;
+        const float y0 = region ? static_cast<float>(cam.region[1]) : 0.0f;
+        const float w = region ? static_cast<float>(cam.region[2] - cam.region[0]) : display.x;
+        const float h = region ? static_cast<float>(cam.region[3] - cam.region[1]) : display.y;
+        if (views.size() > 1 && !region) continue;
+        list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
+        DrawLastEnemyMarkersIn(cam, x0, y0, w, h, units);
+        list->PopClipRect();
+    }
+    static int loggedGeneration = -1;
+    if (loggedGeneration != g->matchGeneration) {
+        loggedGeneration = g->matchGeneration;
+        RM_LOGI("last enemies: %zu marked (%d left, none killed for %.0f s)", units.size(), run.RemainingEnemies(), now - g_stuckRemainingSince);
+    }
+}
+
 void DrawElementArcs() {
     if (g_arcs.empty()) return;
     const double now = Now();
@@ -19009,6 +19088,7 @@ void DrawUnguarded() {
     if (menuVisible && !overlay::IsFocused()) return;
     std::lock_guard lock(g->mutex);
     { ProfileScope p("draw:DrawElementArcs"); DrawElementArcs(); }
+    { ProfileScope p("draw:DrawLastEnemyMarkers"); DrawLastEnemyMarkers(); }
     mapeditor::Draw({g->run.get(), CurrentMapKey(), g->match.inMatch});
     { ProfileScope p("draw:DrawSplitHud"); DrawSplitHud(); }
     { ProfileScope p("draw:DrawSpecialWidgets"); DrawSpecialWidgets(); }

@@ -98,7 +98,7 @@ public:
                 sourceIndex_[seat][count_[seat]] = i;
                 offers_[seat][count_[seat]++] = std::move(o);
             }
-            if (!count_[seat]) return Fail("NO ITEM OR SUPPLIES REWARDS AVAILABLE IN THIS TEST");
+            if (!count_[seat]) return Fail("NO ITEM OR NAIRA REWARDS AVAILABLE IN THIS TEST");
             if (seat == 0) {
                 if (!ui_.ViewModel().SetOffers(epoch_, slots_[0], offerId_[0], offers_[0], count_[0], s->reroll_tokens)) return Fail();
                 ui_.RequestRefresh();
@@ -162,7 +162,7 @@ public:
             const auto overflow = net_.Overflow(seat, revision_[seat]);
             const bool converted = std::any_of(overflow.begin(), overflow.end(), [](int count) { return count != 0; });
             if (converted && (!items_[seat] || !run_.SettleRewardGrants(seat, items_[seat]->revision, overflow)))
-                return Fail("THE REWARD SUPPLIES COULD NOT BE CREDITED");
+                return Fail("THE REWARD NAIRA COULD NOT BE CREDITED");
             if (!converted && items_[seat] && !run_.AcknowledgeGrants(seat, items_[seat]->revision))
                 return Fail("THE RUN COULD NOT ACKNOWLEDGE THE REWARD ITEMS");
             if (gate_.Peer({epoch_, 5, PeerKind::RewardGrantResult, seat, revision_[seat], true}, slots_[seat]) != Result::Applied)

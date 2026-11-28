@@ -394,7 +394,7 @@ TEST_CASE("Online intermission preserves a choice through retransmissions and sh
     CHECK_FALSE(ui.ShowIntermission(10, 0, view));
     REQUIRE(ui.ShowIntermission(10, 1, view));
     auto screen = ui.Build(nativemenu::ScreenId::MatchResults);
-    CHECK(screen.header == "SHOP   125 SHARED SUPPLIES");
+    CHECK(screen.header == "SHOP   125 NAIRA, SHARED");
     CHECK(screen.owner == view.owner);
     CHECK(screen.panel == nativemenu::Panel::Shop);
     CHECK(screen.items[0].icon == "ammo");
@@ -458,7 +458,7 @@ TEST_CASE("Online intermission preserves a choice through retransmissions and sh
         CHECK(ui.Build(id).header == "ORGANIZE INVENTORY");
         CHECK(ui.Build(id).items.front().help == "Your inventory changed. Select the item again.");
         CHECK(ui.Decide(id, -1).outcome == nativemenu::Outcome::Refresh);
-        CHECK(ui.Build(id).header == "SHOP   125 SHARED SUPPLIES");
+        CHECK(ui.Build(id).header == "SHOP   125 NAIRA, SHARED");
         return;
     }
     CHECK(screen.items[0].label == "AMMO x30");

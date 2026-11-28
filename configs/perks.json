@@ -263,7 +263,7 @@
     {
       "id": "excella_executive_bonus",
       "name": "Executive Bonus",
-      "description": "Excella. 8 extra supplies for every arena cleared.",
+      "description": "Excella. 8 extra Naira for every arena cleared.",
       "category": "style",
       "rarity": "common",
       "tags": [
@@ -571,7 +571,7 @@
     {
       "id": "josh_field_commander",
       "name": "Field Commander",
-      "description": "Josh. Every arena clear hands him a hand grenade and a flash grenade. 20 percent fewer supplies.",
+      "description": "Josh. Every arena clear hands him a hand grenade and a flash grenade. 20 percent fewer Naira.",
       "category": "style",
       "rarity": "rare",
       "tags": [
@@ -865,7 +865,7 @@
     {
       "id": "ada_double_agent",
       "name": "Double Agent",
-      "description": "Ada. 10 extra supplies for every arena cleared, but she takes 15 percent more damage.",
+      "description": "Ada. 10 extra Naira for every arena cleared, but she takes 15 percent more damage.",
       "category": "style",
       "rarity": "rare",
       "tags": [
@@ -918,7 +918,7 @@
     {
       "id": "excella_golden_parachute",
       "name": "Golden Parachute",
-      "description": "Excella. Once per arena she survives a lethal hit with 25 percent health. 20 percent fewer supplies.",
+      "description": "Excella. Once per arena she survives a lethal hit with 25 percent health. 20 percent fewer Naira.",
       "category": "style",
       "rarity": "epic",
       "tags": [
@@ -1418,7 +1418,7 @@
     {
       "id": "clean_sweep",
       "name": "Clean Sweep",
-      "description": "15 extra supplies for clearing an arena without taking damage.",
+      "description": "15 extra Naira for clearing an arena without taking damage.",
       "category": "support",
       "rarity": "uncommon",
       "tags": [

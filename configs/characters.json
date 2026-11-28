@@ -113,7 +113,7 @@
           "build": {
             "name": "Heavy Gunner",
             "icon": "gatling",
-            "summary": "Every shop sells the Gatling gun for 100 supplies until he has it. Ammo stacks three times as high.",
+            "summary": "Every shop sells the Gatling gun for 100 Naira until he has it. Ammo stacks three times as high.",
             "extra_weapons": [
               "gatling"
             ],
@@ -158,7 +158,7 @@
           "build": {
             "name": "Night Shopper",
             "icon": "supplies",
-            "summary": "20 percent more supplies, a free shop reroll, and a Fidelity Card, every third chest a weapon.",
+            "summary": "20 percent more Naira, a free shop reroll, and a Fidelity Card, every third chest a weapon.",
             "supplies_mult": 1.2,
             "free_shop_rerolls": 1,
             "charms": [
@@ -270,7 +270,7 @@
           "build": {
             "name": "Scorched Earth",
             "icon": "wolf",
-            "summary": "A pistol, a rare flamethrower, fuel 50 percent faster. Flamethrower and launchers Incendiary. Supplies x0.75.",
+            "summary": "A pistol, a rare flamethrower, fuel 50 percent faster. Flamethrower and launchers Incendiary. Naira x0.75.",
             "starting_weapon": "flamethrower",
             "starting_weapon_rarity": "rare",
             "pistol_in_hand": true,
@@ -906,7 +906,7 @@
           "build": {
             "name": "Best Customer",
             "icon": "credits",
-            "summary": "Every shop has a refine at half price and a free NEW STOCK. Better rarities. Supplies x0.8.",
+            "summary": "Every shop has a refine at half price and a free NEW STOCK. Better rarities. Naira x0.8.",
             "refine_every_shop": true,
             "refine_price_mult": 0.5,
             "free_shop_rerolls": 1,
@@ -969,7 +969,7 @@
           "build": {
             "name": "Intel Network",
             "icon": "radio",
-            "summary": "Her own Px4. Shops give a free NEW STOCK and better rarities. Handguns 25 percent harder. Supplies x0.85.",
+            "summary": "Her own Px4. Shops give a free NEW STOCK and better rarities. Handguns 25 percent harder. Naira x0.85.",
             "starting_weapon": "px4",
             "free_shop_rerolls": 1,
             "rarity_shift": 0.2,

@@ -107,8 +107,8 @@ public:
         if (!intermissionPending_ || intermissionPending_->kind != online_intermission::Kind::Purchase ||
             intermissionPending_->request != request) return false;
         declinedPurchase_ = {intermissionPending_->choice, doesNotFit
-            ? "The bundle does not fit in your inventory. You kept your supplies."
-            : "Your inventory could not be read. Try again or choose another action. You kept your supplies."};
+            ? "The bundle does not fit in your inventory. You kept your Naira."
+            : "Your inventory could not be read. Try again or choose another action. You kept your Naira."};
         intermissionPending_.reset();
         return true;
     }
@@ -334,7 +334,7 @@ private:
         using online_intermission::Kind;
         screen.panel = nativemenu::Panel::Shop;
         screen.owner = view.owner;
-        screen.header = "SHOP   " + std::to_string(view.supplies) + " SHARED SUPPLIES";
+        screen.header = "SHOP   " + std::to_string(view.supplies) + " NAIRA, SHARED";
         const int organize = OrganizeIndex(view);
         for (int i = 0; i <= view.count; ++i) {
             if (i == organize) {
@@ -357,7 +357,7 @@ private:
                 }
                 item.detail = row.purchased ? "BOUGHT" : std::to_string(row.price);
                 if (!row.purchased && row.price > view.supplies)
-                    item.help += "\nShort by " + std::to_string(row.price - view.supplies) + " supplies.";
+                    item.help += "\nShort by " + std::to_string(row.price - view.supplies) + " Naira.";
             } else if (row.kind == Kind::Reroll) {
                 item.key = "shop:restock";
                 item.icon = "supplies";
