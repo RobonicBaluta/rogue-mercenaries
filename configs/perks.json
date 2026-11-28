@@ -174,7 +174,7 @@
     {
       "id": "josh_squad_tactics",
       "name": "Squad Tactics",
-      "description": "Josh. A supply a kill, a hand grenade every 8. His grenades burst into four bomblets.",
+      "description": "Josh. 100 Naira a kill, a hand grenade every 8. His grenades burst into four bomblets.",
       "category": "style",
       "rarity": "common",
       "tags": [
@@ -185,7 +185,7 @@
       "effects": [
         {
           "kind": "supplies_on_kill",
-          "amount": 1,
+          "amount": 100,
           "chance": 1.0
         },
         {
@@ -263,7 +263,7 @@
     {
       "id": "excella_executive_bonus",
       "name": "Executive Bonus",
-      "description": "Excella. 8 extra Naira for every arena cleared.",
+      "description": "Excella. 800 extra Naira for every arena cleared.",
       "category": "style",
       "rarity": "common",
       "tags": [
@@ -273,7 +273,7 @@
       "effects": [
         {
           "kind": "supplies_on_arena_clear",
-          "amount": 8,
+          "amount": 800,
           "require_no_damage": false
         }
       ],
@@ -731,7 +731,7 @@
     {
       "id": "excella_hostile_takeover",
       "name": "Hostile Takeover",
-      "description": "Excella. Every melee kill pays 1 supply, but guns deal 15 percent less.",
+      "description": "Excella. Every melee kill pays 100 Naira, but guns deal 15 percent less.",
       "category": "style",
       "rarity": "rare",
       "tags": [
@@ -741,7 +741,7 @@
       "effects": [
         {
           "kind": "supplies_on_kill",
-          "amount": 1,
+          "amount": 100,
           "melee_only": true
         }
       ],
@@ -767,7 +767,7 @@
     {
       "id": "leon_suplex",
       "name": "Suplex",
-      "description": "Leon. Melee hits deal twice the damage, every melee kill pays 1 supply. Rifles 25 percent less.",
+      "description": "Leon. Melee hits deal twice the damage, every melee kill pays 100 Naira. Rifles 25 percent less.",
       "category": "style",
       "rarity": "rare",
       "tags": [
@@ -777,7 +777,7 @@
       "effects": [
         {
           "kind": "supplies_on_kill",
-          "amount": 1,
+          "amount": 100,
           "melee_only": true
         }
       ],
@@ -822,7 +822,7 @@
     {
       "id": "ada_grapple",
       "name": "Grapple Gun",
-      "description": "Ada. Her grapple gun, no grab holds her and the special flips her clear. A supply a melee kill.",
+      "description": "Ada. Her grapple gun, no grab holds her and the special flips her clear. 100 Naira a melee kill.",
       "category": "style",
       "rarity": "rare",
       "tags": [
@@ -832,7 +832,7 @@
       "effects": [
         {
           "kind": "supplies_on_kill",
-          "amount": 1,
+          "amount": 100,
           "melee_only": true
         }
       ],
@@ -865,7 +865,7 @@
     {
       "id": "ada_double_agent",
       "name": "Double Agent",
-      "description": "Ada. 10 extra Naira for every arena cleared, but she takes 15 percent more damage.",
+      "description": "Ada. 1000 extra Naira for every arena cleared, but she takes 15 percent more damage.",
       "category": "style",
       "rarity": "rare",
       "tags": [
@@ -875,7 +875,7 @@
       "effects": [
         {
           "kind": "supplies_on_arena_clear",
-          "amount": 10,
+          "amount": 1000,
           "require_no_damage": false
         },
         {
@@ -1418,7 +1418,7 @@
     {
       "id": "clean_sweep",
       "name": "Clean Sweep",
-      "description": "15 extra Naira for clearing an arena without taking damage.",
+      "description": "1500 extra Naira for clearing an arena without taking damage.",
       "category": "support",
       "rarity": "uncommon",
       "tags": [
@@ -1428,7 +1428,7 @@
       "effects": [
         {
           "kind": "supplies_on_arena_clear",
-          "amount": 15,
+          "amount": 1500,
           "require_no_damage": true
         }
       ],

@@ -157,7 +157,7 @@ std::string DescribeLevelPerks(const WeaponLevelPerks& pl, int steps) {
     if (pl.chain_targets > 0) add("the stun jumps to " + std::to_string(pl.chain_targets * steps) + " more");
     if (pl.stun_s > 0.0) add("stun +" + Num(pl.stun_s * steps) + " s");
     if (pl.stunned_damage_pct > 0.0) add("stunned take +" + pct(pl.stunned_damage_pct));
-    if (pl.supplies_per_kill > 0.0) add("+" + Num(pl.supplies_per_kill * steps, 2) + " supplies a kill");
+    if (pl.supplies_per_kill > 0.0) add("+" + Num(pl.supplies_per_kill * steps, 2) + " Naira a kill");
     if (pl.headshot_refund_pct > 0.0) add(pct(pl.headshot_refund_pct) + " a headshot gives its round back");
     return more;
 }
@@ -321,7 +321,7 @@ std::string DescribeAffix(const Affix& affix, const Content* content) {
         case AffixKind::LowHpTargetDamagePct:
             return "+" + Num(affix.value) + "% damage vs targets below " +
                    Num(affix.threshold * 100.0) + "% HP";
-        case AffixKind::SuppliesOnKill: return "+" + Num(affix.value, 2) + (affix.value == 1.0 ? " supply per kill" : " supplies per kill");
+        case AffixKind::SuppliesOnKill: return "+" + Num(affix.value, 2) + " Naira per kill";
         case AffixKind::UniqueLowHpTargetBonus:
             return unique_name + ": +" + Num(affix.value * 100.0) + "% damage vs targets below " +
                    Num(affix.threshold * 100.0) + "% HP";

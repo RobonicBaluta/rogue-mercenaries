@@ -64,8 +64,8 @@ TEST_CASE("a perk's and a gun's supplies per kill may be fractions, paid exactly
     std::vector<std::int64_t> affix;  // the fixture arena's 5 enemies: 4 kills, all paying
     for (int i = 0; i < 4; ++i) affix.push_back(Kill(g.rc, i, "pistol").supplies_awarded - 2);
     CHECK(affix == std::vector<std::int64_t>{0, 1, 0, 1});
-    CHECK(DescribeAffix(looter.affixes[0]) == "+0.5 supplies per kill");
-    CHECK(DescribeAffix(Affix{AffixKind::SuppliesOnKill, 1.0, 0, ""}) == "+1 supply per kill");
+    CHECK(DescribeAffix(looter.affixes[0]) == "+0.5 Naira per kill");
+    CHECK(DescribeAffix(Affix{AffixKind::SuppliesOnKill, 1.0, 0, ""}) == "+1 Naira per kill");
 }
 
 TEST_CASE("a sale is worth half the shop price", "[economy]") {
@@ -108,10 +108,45 @@ TEST_CASE("a recovery item the catalog does not list sells for the unlisted pric
     CHECK(shipped.content->economy().shop.unlisted_sale > 0);
 }
 
-TEST_CASE("the shipped economy: a legendary gun sells for 75, a kill pays 1.25 at the route's rate", "[economy]") {
+// Naira at the game's values (the user, 2026-11-28: "values based on the games values too, so it makes sense, no to have guns that
+// are bought for 50 naira"): 1 Naira is one of the game's gold; a gun's price follows the game's own (its shop table), eased past
+// 10000, by rarity; the catalog's items are the game's unit prices times the bundle.
+TEST_CASE("the shipped economy: Naira at the game's prices", "[economy]") {
     const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(r.ok());
-    const EconomyConfig& eco = r.content->economy();
-    CHECK(eco.shop.weapon_price[RarityIndex(Rarity::Legendary)] / 2 == 75);
-    CHECK(eco.supplies.per_kill == Catch::Approx(1.25));
+    const Content& c = *r.content;
+    const EconomyConfig& eco = c.economy();
+    CHECK(eco.supplies.per_kill == Catch::Approx(125.0));
+    CHECK(WeaponPrice(eco, c.FindWeapon("h_and_k_p8"), Rarity::Common) == 4000);    // the game's 4000
+    CHECK(WeaponPrice(eco, c.FindWeapon("m92f"), Rarity::Common) == 2000);          // the game's 2000
+    CHECK(WeaponPrice(eco, c.FindWeapon("l_hawk"), Rarity::Common) == 5000);
+    CHECK(WeaponPrice(eco, c.FindWeapon("grenade_launcher"), Rarity::Common) == 10000);
+    CHECK(WeaponPrice(eco, c.FindWeapon("m500"), Rarity::Common) == 17300);        // 30000 eased: 10000 x sqrt(3)
+    CHECK(WeaponPrice(eco, c.FindWeapon("gatling"), Rarity::Common) == 22350);     // 50000 eased
+    CHECK(WeaponPrice(eco, c.FindWeapon("h_and_k_p8"), Rarity::Legendary) == 14000);
+    CHECK(WeaponPrice(eco, c.FindWeapon("m92f"), Rarity::Legendary) == 7000);
+    for (const WeaponBaseDef& w : c.weapons()) {
+        INFO(w.id);
+        CHECK(w.game_price > 0);  // every gun has the game's price (or a near one's)
+    }
+    const EquipmentDef* grenades = c.loadouts().FindEquipment("hand_grenade");
+    REQUIRE(grenades != nullptr);
+    CHECK(grenades->price == 2500 * grenades->bundle);  // the game's 2500 a grenade
+    const EquipmentDef* herb = c.loadouts().FindEquipment("green_herb");
+    REQUIRE(herb != nullptr);
+    CHECK(herb->price == 1000);
+    // A fixture economy without a reference price keeps its table for every gun.
+    const auto fixture = test::LoadFixture();
+    CHECK(WeaponPrice(fixture->economy(), &c.weapons().front(), Rarity::Common) == fixture->economy().shop.weapon_price[0]);
+}
+
+TEST_CASE("Naira as players read it: K and M past 10000, rounded down", "[economy]") {
+    CHECK(FormatNaira(0) == "0");
+    CHECK(FormatNaira(9999) == "9999");
+    CHECK(FormatNaira(10000) == "10K");
+    CHECK(FormatNaira(12500) == "12.5K");
+    CHECK(FormatNaira(12599) == "12.5K");
+    CHECK(FormatNaira(125400) == "125K");
+    CHECK(FormatNaira(1250000) == "1.2M");
+    CHECK(FormatNaira(-15000) == "-15K");
 }

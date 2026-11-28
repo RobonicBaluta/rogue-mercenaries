@@ -66,6 +66,9 @@ struct WeaponBaseDef {
     bool enabled = true;
     /// RE5 inventory item id of this weapon (-1 = unknown; the adapter then only applies the damage class).
     std::int64_t game_item = -1;
+    /// The game's own price for it in gold (its shop table, 0x0112C4E8; 0 = none): the shop prices it from this
+    /// (rm::WeaponPrice).
+    std::int64_t game_price = 0;
     /// Offered only to a skin build that lists it in extra_weapons (the Gatling, the longbow).
     bool build_only = false;
     /// A one-use gun (the rocket launcher, discarded once fired): once the run owns it, one comes

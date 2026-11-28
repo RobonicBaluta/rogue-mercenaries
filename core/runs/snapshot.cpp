@@ -213,7 +213,7 @@ RunSnapshot RunController::Snapshot(double now) const {
                 break;
             case RewardKind::Supplies:
                 v.id = "supplies";
-                v.title = "+" + std::to_string(r.supplies) + " supplies";
+                v.title = "+" + FormatNaira(r.supplies) + " Naira";
                 break;
             case RewardKind::Refine: {
                 v.id = r.target_instance_id;

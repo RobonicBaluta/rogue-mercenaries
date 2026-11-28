@@ -119,7 +119,7 @@
             ],
             "ammo_stack_mult": 3,
             "shop_weapon": "gatling",
-            "shop_weapon_price": 100
+            "shop_weapon_price": 10000
           },
           "unlock_kind": "total_kills",
           "unlock_count": 1500,

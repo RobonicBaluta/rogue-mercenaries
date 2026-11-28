@@ -23,6 +23,7 @@
 #include "native_menu.h"
 #include "online_arena_codec.h"
 #include "intermission_item_icons.h"
+#include "rm/economy.h"
 #include "intermission_screens.h"
 #include "online_intermission_codec.h"
 #include "online_shop_organizer.h"
@@ -334,7 +335,7 @@ private:
         using online_intermission::Kind;
         screen.panel = nativemenu::Panel::Shop;
         screen.owner = view.owner;
-        screen.header = "SHOP   " + std::to_string(view.supplies) + " NAIRA, SHARED";
+        screen.header = "SHOP   " + rm::FormatNaira(view.supplies) + " NAIRA, SHARED";
         const int organize = OrganizeIndex(view);
         for (int i = 0; i <= view.count; ++i) {
             if (i == organize) {
@@ -355,13 +356,13 @@ private:
                     item.icon = EquipmentIcon(row.gameItem);
                     if (row.quantity > 1) item.label += " x" + std::to_string(row.quantity);
                 }
-                item.detail = row.purchased ? "BOUGHT" : std::to_string(row.price);
+                item.detail = row.purchased ? "BOUGHT" : rm::FormatNaira(row.price);
                 if (!row.purchased && row.price > view.supplies)
-                    item.help += "\nShort by " + std::to_string(row.price - view.supplies) + " Naira.";
+                    item.help += "\nShort by " + rm::FormatNaira(row.price - view.supplies) + " Naira.";
             } else if (row.kind == Kind::Reroll) {
                 item.key = "shop:restock";
                 item.icon = "supplies";
-                item.detail = row.price ? std::to_string(row.price) : "FREE";
+                item.detail = row.price ? rm::FormatNaira(row.price) : "FREE";
             } else if (row.kind == Kind::LeaveShop) {
                 item.key = "shop:leave";
             }

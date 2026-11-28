@@ -4,7 +4,7 @@
   "run": {
     "arena_count": 4,
     "starting_route": "outskirts_patrol",
-    "starting_supplies": 20,
+    "starting_supplies": 2000,
     "non_player_kills_count_toward_budget": true,
     "max_reroll_tokens": 2
   },
@@ -29,7 +29,7 @@
       "supplies": 20,
       "item": 50
     },
-    "supplies_bundle": 25
+    "supplies_bundle": 2500
   },
   "weapon_rarity": {
     "common": {
@@ -82,27 +82,27 @@
     "chest_chance": 0.06,
     "price": {
       "common": 0,
-      "uncommon": 40,
-      "rare": 65,
-      "epic": 110,
-      "legendary": 160,
-      "exotic": 240
+      "uncommon": 4000,
+      "rare": 6500,
+      "epic": 11000,
+      "legendary": 16000,
+      "exotic": 24000
     },
     "exotic_unlocked_by": "boss:uEm43"
   },
   "upgrades": {
     "max_level": 5,
     "cost_to_next": [
-      30,
-      45,
-      65,
-      90
+      3000,
+      4500,
+      6500,
+      9000
     ],
     "damage_pct_per_level": 8
   },
   "supplies": {
-    "per_kill": 1.25,
-    "per_arena_clear": 20
+    "per_kill": 125.0,
+    "per_arena_clear": 2000
   },
   "credits": {
     "per_kill": 1,
@@ -131,34 +131,36 @@
   },
   "shop": {
     "heal_fraction": 0.5,
-    "heal_price": 30,
-    "reroll_price": 20,
+    "heal_price": 1000,
+    "reroll_price": 2000,
     "perk_price": {
-      "common": 30,
-      "uncommon": 45,
-      "rare": 70,
-      "epic": 110,
-      "legendary": 160
+      "common": 3000,
+      "uncommon": 4500,
+      "rare": 7000,
+      "epic": 11000,
+      "legendary": 16000
     },
     "weapon_price": {
-      "common": 25,
-      "uncommon": 40,
-      "rare": 65,
-      "epic": 100,
-      "legendary": 150
+      "common": 4000,
+      "uncommon": 5600,
+      "rare": 7600,
+      "epic": 10400,
+      "legendary": 14000
     },
     "perk_offers": 0,
     "item_offers": 3,
-    "restock_price": 15,
-    "restock_price_step": 10,
-    "unlisted_sale": 5
+    "restock_price": 1500,
+    "restock_price_step": 1000,
+    "unlisted_sale": 500,
+    "weapon_reference_price": 4000,
+    "weapon_ease_above": 10000
   },
   "run_map": {
     "width": 3
   },
   "chests": {
-    "supplies_base": 8,
-    "supplies_per_arena": 2,
+    "supplies_base": 800,
+    "supplies_per_arena": 200,
     "item_chance": 0.6,
     "weapon_chance": 0.12
   },

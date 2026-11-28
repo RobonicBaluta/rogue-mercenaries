@@ -716,7 +716,8 @@ void ParseWeapons(const Diag& file, const json& doc, std::vector<WeaponBaseDef>&
             if (!ReadId(d, e, w.id)) continue;
             d = file.Sub(": weapon " + Q(w.id));
             CheckKeys(d, e, {"id", "name", "category", "base_damage_mult", "unlock_cost_credits", "enabled", "game_item",
-                             "build_only", "restocks", "per_level", "proc_chance_mult"});
+                             "build_only", "restocks", "per_level", "proc_chance_mult", "game_price"});
+            if (GetInt(d, e, "game_price", w.game_price, false) && w.game_price < 0) d.Error("field 'game_price' must be >= 0");
             if (const auto pl = e.find("per_level"); pl != e.end()) {
                 const Diag pd = d.Sub(" per_level");
                 if (!pl->is_object()) {
@@ -751,7 +752,7 @@ void ParseWeapons(const Diag& file, const json& doc, std::vector<WeaponBaseDef>&
                     num("chain_m", lp.chain_m, 10.0);
                     num("stun_s", lp.stun_s, 10.0);
                     num("stunned_damage_pct", lp.stunned_damage_pct, 100.0);
-                    num("supplies_per_kill", lp.supplies_per_kill, 5.0);
+                    num("supplies_per_kill", lp.supplies_per_kill, 500.0);
                     num("headshot_refund_pct", lp.headshot_refund_pct, 100.0);
                     if (lp.blast_m > 0.0 && !(lp.blast_fraction > 0.0)) pd.Error("blast_m needs a blast_fraction above 0");
                     if (lp.ramp_pct > 0.0 && !(lp.ramp_seconds > 0.0)) pd.Error("ramp_pct needs ramp_seconds above 0");
@@ -1126,7 +1127,7 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
     }
     if (GetNumber(d, b, "fuel_regen_mult", out.fuel_regen_mult, false)) CheckRange(d, "fuel_regen_mult", out.fuel_regen_mult, 0.1, 10.0);
     if (GetInt(d, b, "shop_weapon_price", out.shop_weapon_price, false)) {
-        CheckRange(d, "shop_weapon_price", static_cast<double>(out.shop_weapon_price), 0, 10000);
+        CheckRange(d, "shop_weapon_price", static_cast<double>(out.shop_weapon_price), 0, 1000000);
     }
     GetString(d, b, "name", out.name, false);
     if (GetString(d, b, "icon", out.icon, false) && !IsValidId(out.icon)) d.Error("icon " + Q(out.icon) + " is not a valid name");
@@ -2290,7 +2291,14 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     if (const json* s = Section(d, doc, "shop")) {
         const Diag sd = d.Sub(": shop");
         CheckKeys(sd, *s, {"heal_fraction", "heal_price", "reroll_price", "perk_price", "weapon_price", "perk_offers",
-                           "item_offers", "restock_price", "restock_price_step", "unlisted_sale"});
+                           "item_offers", "restock_price", "restock_price_step", "unlisted_sale", "weapon_reference_price",
+                           "weapon_ease_above"});
+        if (GetInt(sd, *s, "weapon_reference_price", eco.shop.weapon_reference_price, false) && eco.shop.weapon_reference_price < 0) {
+            sd.Error("weapon_reference_price must be >= 0");
+        }
+        if (GetInt(sd, *s, "weapon_ease_above", eco.shop.weapon_ease_above, false) && eco.shop.weapon_ease_above < 0) {
+            sd.Error("weapon_ease_above must be >= 0");
+        }
         if (GetInt(sd, *s, "unlisted_sale", eco.shop.unlisted_sale, false) && eco.shop.unlisted_sale < 0) sd.Error("unlisted_sale must be >= 0");
         if (GetInt(sd, *s, "restock_price", eco.shop.restock_price, false) && eco.shop.restock_price < 0) {
             sd.Error("restock_price must be >= 0");

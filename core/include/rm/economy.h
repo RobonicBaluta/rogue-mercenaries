@@ -127,6 +127,11 @@ struct EconomyConfig {
         /// What a recovery item (the game's category 3: eggs, the herbs' other mixes) the catalog does not list sells for, a
         /// unit (0: nothing). The game gives a run items the shop never sells (a chicken's eggs, a mix made in the item box).
         std::int64_t unlisted_sale = 0;
+        /// A gun's price from the game's own (WeaponBaseDef::game_price): weapon_price[rarity] is the price of a gun the
+        /// game sells for weapon_reference_price; another one's scales with its own, past weapon_ease_above by the square
+        /// root (the Gatling's 50000 is not 12 times the P8's). 0: every gun at weapon_price.
+        std::int64_t weapon_reference_price = 0;
+        std::int64_t weapon_ease_above = 0;
     } shop;
 
     /// The run map (rm::GenerateRunMap): nodes per layer after the starting arena.
@@ -371,6 +376,9 @@ Rating ComputeRating(const EconomyConfig::RatingRules& rules, double time_second
 std::optional<std::int64_t> UpgradeCost(const EconomyConfig& economy, int current_level, bool uncapped = false);
 /// A shop's chance of offering a refine in a run of this length (each NEW STOCK rolls it again).
 double RefineShopChance(const EconomyConfig::Refine& refine, std::string_view length_id, int arena_count);
+
+/// Naira as players read it: as it is below 10000, then "12.5K", "125K", "1.2M" (rounded down, never more than there is).
+std::string FormatNaira(std::int64_t amount);
 
 /// Damage bonus (fraction) contributed by weapon level: (level-1) * damage_pct_per_level / 100.
 double LevelDamageBonus(const EconomyConfig& economy, int level);

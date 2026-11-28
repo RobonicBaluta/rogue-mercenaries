@@ -1,6 +1,7 @@
 #include "rm/shop.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "rm/content.h"
 
@@ -17,6 +18,17 @@ std::string_view ShopOfferKindName(ShopOfferKind k) {
         case ShopOfferKind::Refine: return "refine";
     }
     return "heal";
+}
+
+std::int64_t WeaponPrice(const EconomyConfig& eco, const WeaponBaseDef* base, Rarity rarity) {
+    const std::int64_t table = eco.shop.weapon_price[RarityIndex(rarity)];
+    const auto reference = static_cast<double>(eco.shop.weapon_reference_price);
+    if (base == nullptr || base->game_price <= 0 || reference <= 0.0) return table;
+    double own = static_cast<double>(base->game_price);
+    const auto ease = static_cast<double>(eco.shop.weapon_ease_above);
+    if (ease > 0.0 && own > ease) own = ease * std::sqrt(own / ease);
+    const double price = static_cast<double>(table) * own / reference;
+    return std::max<std::int64_t>(50, static_cast<std::int64_t>(std::llround(price / 50.0)) * 50);
 }
 
 std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
@@ -80,7 +92,7 @@ std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
             o.kind = ShopOfferKind::Weapon;
             o.rarity = Rarity::Common;
             const std::int64_t price = ctx.character->build.shop_weapon_price;
-            o.price = price > 0 ? price : eco.shop.weapon_price[RarityIndex(Rarity::Common)];
+            o.price = price > 0 ? price : WeaponPrice(eco, base, Rarity::Common);
             o.weapon = GenerateWeapon(rng, *ctx.content, caps, base->id, Rarity::Common,
                                       next_instance_id ? next_instance_id() : std::string("w"), build_elements(base));
             o.restricted = !UsableWeapon(ctx, *base);
@@ -98,7 +110,7 @@ std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
         ShopOffer o;
         o.kind = ShopOfferKind::Weapon;
         o.rarity = rarity;
-        o.price = eco.shop.weapon_price[RarityIndex(rarity)];
+        o.price = WeaponPrice(eco, base, rarity);
         o.weapon = GenerateWeapon(rng, *ctx.content, caps, base->id, rarity,
                                   next_instance_id ? next_instance_id() : std::string("w"), build_elements(base));
         o.restricted = !UsableWeapon(ctx, *base);  // shown, not for sale to this build

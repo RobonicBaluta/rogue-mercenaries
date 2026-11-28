@@ -2329,7 +2329,7 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     }
     add(Upper(Plural(s.total_kills, "kill")), "Enemies killed in this run.", "crosshair");
     add("TIME " + Upper(DurationText(s.time_seconds)), "Time spent fighting in the run's arenas.", "clock");
-    add(std::to_string(s.supplies_earned) + " NAIRA EARNED", std::to_string(s.supplies_spent) + " spent in the shop.",
+    add(rm::FormatNaira(s.supplies_earned) + " NAIRA EARNED", rm::FormatNaira(s.supplies_spent) + " spent in the shop.",
         "supplies");
     const std::string balance = "\nBalance " + Plural(run.profile().credits.balance(), "credit") + ".";
     add(Upper(Plural(s.credits_banked, "credit")) + " BANKED",
@@ -2913,7 +2913,7 @@ private:
                 const rm::RunSnapshot s = run.Snapshot(Now());
                 screen.panel = nativemenu::Panel::Shop;
                 screen.owner = InventoryOwner(run);
-                screen.header = "SHOP   " + std::to_string(s.supplies) + (run.SeatCount() > 1 ? " NAIRA, SHARED" : " NAIRA");
+                screen.header = "SHOP   " + rm::FormatNaira(s.supplies) + (run.SeatCount() > 1 ? " NAIRA, SHARED" : " NAIRA");
                 LogOffersOnce("shop", s.shop_offers);
                 const bool gridFull = GridFull();
                 for (const auto& o : s.shop_offers) {
@@ -2921,14 +2921,14 @@ private:
                     item.key = "offer/" + o.kind + "/" + o.id;
                     item.icon = intermission::OfferIcon(g->content.get(), o.kind, o.id);
                     item.label = Upper(Plain(o.title));
-                    item.detail = o.purchased ? "BOUGHT" : std::to_string(o.price);
+                    item.detail = o.purchased ? "BOUGHT" : rm::FormatNaira(o.price);
                     item.help = OfferDetail(o);
                     item.color = RarityColour(o.rarity);
                     item.locked = o.purchased || o.price > s.supplies;
                     if (o.kind == "weapon" && !o.purchased && gridFull) {
                         item.help += "\nYour grid is full. This weapon goes to storage.";
                     }
-                    if (!o.purchased && o.price > s.supplies) item.help += "\nShort by " + std::to_string(o.price - s.supplies) + " Naira.";
+                    if (!o.purchased && o.price > s.supplies) item.help += "\nShort by " + rm::FormatNaira(o.price - s.supplies) + " Naira.";
                     if (o.restricted) {  // M8: the skin's build cannot use this gun
                         item.locked = true;
                         item.help = OfferDetail(o) + "\n" + Plain(run.state().character.name) + " cannot use this weapon.";
@@ -2941,7 +2941,7 @@ private:
                     Item reroll;
                     reroll.key = "restock";
                     reroll.label = "NEW STOCK";
-                    reroll.detail = s.restock_price ? std::to_string(s.restock_price) : "FREE";
+                    reroll.detail = s.restock_price ? rm::FormatNaira(s.restock_price) : "FREE";
                     if (s.restock_price == 0) {
                         reroll.help = "Replaces the offers above, a weapon upgrade among them.\n" +
                                       Plural(s.free_shop_rerolls, "free restock") + " left at this shop.";
@@ -3039,7 +3039,7 @@ private:
                         const std::int64_t value = g->run->SaleValue(MakeItemId(RecordItemId(pickedId)), std::max(0, pickedCount));
                         item.key = "sell";
                         item.label = "SELL";
-                        item.detail = "+" + std::to_string(value);
+                        item.detail = "+" + rm::FormatNaira(value);
                         item.locked = equippedPick || value <= 0;
                         item.help = equippedPick ? "Equip a different weapon before selling this one."
                                   : value <= 0 ? "This item has no sale value."
@@ -3848,7 +3848,7 @@ private:
                 } else if (row.kind == OrganizeRow::Sell) {
                     const std::int64_t paid = pickedCell ? SellCell(pick) : SellStash(pick - kStashPick);
                     if (paid <= 0) d.outcome = Outcome::Denied;
-                    else g->toasts.Push("Sold for " + std::to_string(paid) + " Naira");
+                    else g->toasts.Push("Sold for " + rm::FormatNaira(paid) + " Naira");
                     pick = -1;
                 } else if (row.kind == OrganizeRow::ItemBox) {
                     g->itemBoxRequested = true;
@@ -8204,7 +8204,7 @@ void OpenChests(double now) {
         if (!chest->item_name.empty()) {
             line += "   " + Upper(Plain(chest->item_name)) + (chest->item_count > 1 ? " X" + std::to_string(chest->item_count) : "");
         }
-        if (chest->supplies > 0) line += "   " + std::to_string(chest->supplies) + " NAIRA";
+        if (chest->supplies > 0) line += "   " + rm::FormatNaira(chest->supplies) + " NAIRA";
         if (!chest->refined_name.empty()) line += "   " + Upper(Plain(chest->refined_name)) + " REFINED TO " + Upper(chest->refined_rarity);
         if (chest->key_used) line += "   KEY USED";
         if (!chest->charm.empty()) line = Upper(Plain(chest->charm)) + "   " + line;
@@ -9130,7 +9130,7 @@ void DrawInfoPanel(double now) {
     }
     cells.push_back({"clock", "TIME", Clock(s.elapsed), overPar ? warn : white,
                      s.par > 0 ? "/ " + Clock(s.par) : "", timeShare, overPar ? warn : gold});
-    cells.push_back({"supplies", "NAIRA", std::to_string(s.supplies), gold});
+    cells.push_back({"supplies", "NAIRA", rm::FormatNaira(s.supplies), gold});
     const InfoCell keys{"key", "KEYS", std::to_string(s.keys), s.keys > 0 ? gold : dim};
     const auto keyLocation = combathud::Keys(s.seats[0].needsKeys, s.seats[1].needsKeys);
     if (s.split ? keyLocation == combathud::KeyLocation::Team : s.seats[s.owner].needsKeys) cells.push_back(keys);
@@ -15292,7 +15292,7 @@ void UpdateMatchStatus() {
             // The info panel shows the supplies and keys itself (the user, 2026-11-22: "make supplies and keys
             // appear inside the hud"); the top line keeps them where it does not show (co-op, turned off).
             if (!CombatIntelEnabled()) {
-                hud.right = std::to_string(s.supplies) + " NAIRA";
+                hud.right = rm::FormatNaira(s.supplies) + " NAIRA";
                 if (TeamNeedsKeys(run)) hud.right += "   " + Upper(Plural(s.keys, "key"));
                 if (const StackCounter c = CharmCounter(Now()); c.charm && run.SeatCount() == 1) {
                     hud.right += c.transformed > 0.0 ? "   UROBOROS " + std::to_string(static_cast<int>(std::ceil(c.transformed))) + " SEC"
@@ -15326,7 +15326,7 @@ void UpdateMatchStatus() {
             if (Now() < wave.pickupNoticeUntil) hud.notice = wave.pickupNotice;
             if (!CombatIntelEnabled()) {
                 if (const auto intel = OnlineCombatHud()) {
-                    hud.right = std::to_string(intel->supplies) + " NAIRA";
+                    hud.right = rm::FormatNaira(intel->supplies) + " NAIRA";
                     if (intel->seats[wave.isHost ? 0 : 1].keysNeeded)
                         hud.right += "   " + Upper(Plural(intel->keys, "key"));
                 }
@@ -15559,7 +15559,7 @@ constexpr int kSaveGridRecords = 10;  // cells 0..8 and the knife (9)
 // before it is other data.
 constexpr std::size_t kSaveStorageFrom = 0x3878, kSaveStorageTo = 0x3B00;
 constexpr std::size_t kSaveTreasuresFrom = 0x3B00, kSaveTreasuresTo = 0x3C00;
-constexpr std::int64_t kGoldPerSupply = 100;
+constexpr std::int64_t kGoldPerSupply = 1;  // 1 Naira = 1 gold (the economy is at the game's prices)
 
 struct RunInBox {
     bool active = false;
@@ -16081,7 +16081,7 @@ void TakeRunFromSave(std::uintptr_t save) {
     RM_LOGI("itembox: gold %lld -> %lld, worth %lld -> %lld: supplies %+lld", static_cast<long long>(g_runInBox.gold),
             static_cast<long long>(gold), static_cast<long long>(g_runInBox.worth), static_cast<long long>(worth),
             static_cast<long long>(delta));
-    if (delta > 0) g->toasts.Push("Sold for " + std::to_string(delta) + " Naira (half the shop's price)");
+    if (delta > 0) g->toasts.Push("Sold for " + rm::FormatNaira(delta) + " Naira (half the shop's price)");
 }
 
 void OpenItemBox(const std::vector<std::pair<std::size_t, std::uint32_t>>& pokes = {}, bool withRun = false) {

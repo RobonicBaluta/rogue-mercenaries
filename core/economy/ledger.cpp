@@ -81,6 +81,24 @@ Rating ComputeRating(const EconomyConfig::RatingRules& rules, double time_second
     return Rating::C;
 }
 
+std::string FormatNaira(std::int64_t amount) {
+    const bool negative = amount < 0;
+    const std::int64_t a = negative ? -amount : amount;
+    std::string out;
+    if (a < 10000) {
+        out = std::to_string(a);
+    } else {
+        const bool millions = a >= 1000000;
+        const std::int64_t unit = millions ? 1000000 : 1000;
+        const std::int64_t whole = a / unit;
+        const std::int64_t tenth = (a % unit) * 10 / unit;
+        out = std::to_string(whole);
+        if (whole < 100 && tenth > 0) out += "." + std::to_string(tenth);
+        out += millions ? "M" : "K";
+    }
+    return negative ? "-" + out : out;
+}
+
 std::optional<std::int64_t> UpgradeCost(const EconomyConfig& economy, int current_level, bool uncapped) {
     if (current_level < 1) return std::nullopt;
     const auto& table = economy.upgrades.cost_to_next;

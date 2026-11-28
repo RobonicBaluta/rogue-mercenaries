@@ -98,8 +98,8 @@ perks += [
     # Takeover 15 -> 1 and Suplex 10 -> 1 a melee kill, Clean Sweep 40 -> 15 a clean clear.
     # Squad Tactics' cluster grenades (the Perk Workshop, 2026-11-24: "The grenade explodes in several other grenades that
     # detonate a bit after (player shouldn't take damage from all of them but enemies should)").
-    perk('josh_squad_tactics', 'Squad Tactics', 'Josh. A supply a kill, a hand grenade every 8. His grenades burst into four bomblets.', 'style',
-         [{'kind': 'supplies_on_kill', 'amount': 1, 'chance': 1.0},
+    perk('josh_squad_tactics', 'Squad Tactics', 'Josh. 100 Naira a kill, a hand grenade every 8. His grenades burst into four bomblets.', 'style',
+         [{'kind': 'supplies_on_kill', 'amount': 100, 'chance': 1.0},
           {'kind': 'item_on_kill', 'game_item': HAND, 'amount': 1, 'every_kills': 8}], ['josh'], tags=['supplies', 'items'],
          build={'cluster_bomblets': 4, 'cluster_damage_fraction': 0.5, 'cluster_radius_m': 2.5}),
     perk('barry_demolition_man', 'Demolition Man', 'Barry. Every 5 kills hand you a grenade, and an arena clear two more.', 'style',
@@ -108,8 +108,8 @@ perks += [
     perk('rebecca_combat_medic', 'Combat Medic', 'Rebecca. Each kill heals 2 percent of max health, an arena clear restocks a spray.', 'style',
          [{'kind': 'heal_on_kill', 'amount_fraction_of_max': 0.02},
           {'kind': 'item_on_arena_clear', 'game_item': SPRAY, 'amount': 1}], ['rebecca'], tags=['heal', 'items']),
-    perk('excella_executive_bonus', 'Executive Bonus', 'Excella. 8 extra supplies for every arena cleared.', 'style',
-         [{'kind': 'supplies_on_arena_clear', 'amount': 8, 'require_no_damage': False}], ['excella'], tags=['supplies']),
+    perk('excella_executive_bonus', 'Executive Bonus', 'Excella. 800 extra Naira for every arena cleared.', 'style',
+         [{'kind': 'supplies_on_arena_clear', 'amount': 800, 'require_no_damage': False}], ['excella'], tags=['supplies']),
     # Leon S. Kennedy (a mod character, 2026-11-08: Leon Definitive Edition): RE4's shoot, kick, shoot.
     perk('leon_roundhouse', 'Roundhouse', 'Leon. For 4 seconds after a melee hit his shots deal 40 percent more.', 'style',
          [{'kind': 'outgoing_damage_mult', 'value': 0.4, 'condition': {'type': 'after_melee', 'window_seconds': 4}}], ['leon'],
@@ -171,21 +171,21 @@ perks += [
          build={'pickup_as': {hex(GREEN_HERB_GROUND): hex(MIXED_HERB), hex(GREEN_HERB): hex(MIXED_HERB)}, 'heal_mult': 0.8}),
     perk('rebecca_steady_nerves', 'Steady Nerves', 'Rebecca. Rifles hit 30 percent harder, shotguns 20 percent less.', 'style',
          [], ['rebecca'], cost=120, rarity='uncommon', tags=['weapon'], build={'category_damage': {'rifle': 0.3, 'shotgun': -0.2}}),
-    perk('excella_hostile_takeover', 'Hostile Takeover', 'Excella. Every melee kill pays 1 supply, but guns deal 15 percent less.', 'style',
-         [{'kind': 'supplies_on_kill', 'amount': 1, 'melee_only': True}], ['excella'], cost=150, rarity='rare', tags=['supplies'],
+    perk('excella_hostile_takeover', 'Hostile Takeover', 'Excella. Every melee kill pays 100 Naira, but guns deal 15 percent less.', 'style',
+         [{'kind': 'supplies_on_kill', 'amount': 100, 'melee_only': True}], ['excella'], cost=150, rarity='rare', tags=['supplies'],
          build={'category_damage': {g: -0.15 for g in GUNS}}),
-    perk('leon_suplex', 'Suplex', 'Leon. Melee hits deal twice the damage, every melee kill pays 1 supply. Rifles 25 percent less.', 'style',
-         [{'kind': 'supplies_on_kill', 'amount': 1, 'melee_only': True}], ['leon'], cost=150, rarity='rare', tags=['melee'],
+    perk('leon_suplex', 'Suplex', 'Leon. Melee hits deal twice the damage, every melee kill pays 100 Naira. Rifles 25 percent less.', 'style',
+         [{'kind': 'supplies_on_kill', 'amount': 100, 'melee_only': True}], ['leon'], cost=150, rarity='rare', tags=['melee'],
          build={'melee_damage': 1.0, 'category_damage': {'rifle': -0.25}}),
     perk('leon_agent_training', 'Agent Training', 'Leon. 20 percent of his hits are critical and deal double damage. Heals 25 percent smaller.', 'style',
          [{'kind': 'crit', 'chance': 0.2, 'multiplier': 2.0}], ['leon'], cost=200, rarity='epic', tags=['crit'], build={'heal_mult': 0.75}),
     # The grapple gun as a charm, its flip, no heal penalty (the Perk Workshop, 2026-11-24: "She can also have a button combo
     # that she can use to make a flip to evade and deal damage"; "Take out Heals 20 percent smaller").
-    perk('ada_grapple', 'Grapple Gun', 'Ada. Her grapple gun, no grab holds her and the special flips her clear. A supply a melee kill.',
-         'style', [{'kind': 'supplies_on_kill', 'amount': 1, 'melee_only': True}], ['ada'], cost=150, rarity='rare', tags=['melee'],
+    perk('ada_grapple', 'Grapple Gun', 'Ada. Her grapple gun, no grab holds her and the special flips her clear. 100 Naira a melee kill.',
+         'style', [{'kind': 'supplies_on_kill', 'amount': 100, 'melee_only': True}], ['ada'], cost=150, rarity='rare', tags=['melee'],
          build={'charms': [GRAPPLE_GUN]}),
-    perk('ada_double_agent', 'Double Agent', 'Ada. 10 extra supplies for every arena cleared, but she takes 15 percent more damage.',
-         'style', [{'kind': 'supplies_on_arena_clear', 'amount': 10, 'require_no_damage': False},
+    perk('ada_double_agent', 'Double Agent', 'Ada. 1000 extra Naira for every arena cleared, but she takes 15 percent more damage.',
+         'style', [{'kind': 'supplies_on_arena_clear', 'amount': 1000, 'require_no_damage': False},
                    {'kind': 'incoming_damage_mult', 'value': 0.15}], ['ada'], cost=180, rarity='rare', tags=['supplies']),
     perk('ada_assassin', 'Assassin', 'Ada. 15 percent of her hits are critical for two and a half times the damage. 85 percent health.',
          'style', [{'kind': 'crit', 'chance': 0.15, 'multiplier': 2.5}], ['ada'], cost=200, rarity='epic', tags=['crit'],
@@ -229,8 +229,8 @@ perks += [
          [{'kind': 'incoming_damage_mult', 'value': -0.30, 'condition': {'type': 'player_hp_below', 'fraction': 0.35}}], cost=120, rarity='rare', tags=['defense']),
     perk('field_medic', 'Field Medic', 'Each kill heals 2 percent of max health.', 'support',
          [{'kind': 'heal_on_kill', 'amount_fraction_of_max': 0.02}], cost=100, rarity='uncommon', tags=['heal']),
-    perk('clean_sweep', 'Clean Sweep', '15 extra supplies for clearing an arena without taking damage.', 'support',
-         [{'kind': 'supplies_on_arena_clear', 'amount': 15, 'require_no_damage': True}], cost=90, rarity='uncommon', tags=['supplies']),
+    perk('clean_sweep', 'Clean Sweep', '1500 extra Naira for clearing an arena without taking damage.', 'support',
+         [{'kind': 'supplies_on_arena_clear', 'amount': 1500, 'require_no_damage': True}], cost=90, rarity='uncommon', tags=['supplies']),
 ]
 # ---- Skin traits: a skin's perk (granted by the skin, never listed). Skins with a build (BUILDS below,
 # ROADMAP M8) lose their old small trait; the remaining ones go as their builds land. ----
@@ -300,7 +300,7 @@ BUILDS = {
     'chris_heavy_metal': {
         'name': 'Heavy Gunner', 'icon': 'gatling',
         'summary': 'Every shop sells the Gatling gun for 100 supplies until he has it. Ammo stacks three times as high.',
-        'extra_weapons': ['gatling'], 'ammo_stack_mult': 3, 'shop_weapon': 'gatling', 'shop_weapon_price': 100,
+        'extra_weapons': ['gatling'], 'ammo_stack_mult': 3, 'shop_weapon': 'gatling', 'shop_weapon_price': 10000,
     },
     'sheva_tribal': {
         'name': 'Hunter', 'icon': 'bow',
@@ -814,13 +814,14 @@ CATALOG_EXTRA = [
     {'id': 'proximity_bomb', 'name': 'Proximity Bomb', 'cost': 15, 'max': 2, 'game_item': 0x010A, 'price': 20, 'bundle': 2},
     # The grenade launcher's explosive rounds, offered while the run holds it (the launcher is one
     # game item per round type loaded; acid and nitrogen rounds would change it).
-    {'id': 'explosive_rounds', 'name': 'Explosive Rounds', 'cost': 10, 'max': 2, 'game_item': 0x0206, 'price': 25, 'bundle': 3,
+    {'id': 'explosive_rounds', 'name': 'Explosive Rounds', 'cost': 10, 'max': 2, 'game_item': 0x0206, 'price': 1200, 'bundle': 3,
      'for_weapons': ['grenade_launcher']},
 ]
 for extra in CATALOG_EXTRA:
     if not any(e['id'] == extra['id'] for e in l['equipment']):
         l['equipment'].append(extra)
-l['_comment'] = ("Item catalog for the shop and the rewards (price in supplies, bundle = units per reward) and the starting loadout roll. "
+l['_comment'] = ("Item catalog for the shop and the rewards (price in Naira: the game's own gold price of a unit, its shop table at "
+                 "0x0112C4E8, times the bundle; bundle = units per reward) and the starting loadout roll. "
                  "budget is 0: every run starts with the character's pistol only (supply perks add items and weapons through "
                  "item_on_start); set a budget to roll equipment from this list again (max_items caps distinct entries, the RE5 "
                  "inventory has nine slots). game_item is the RE5 inventory id ((category << 8) | index).")
@@ -865,6 +866,17 @@ for wd in w['weapons']:
 for wd in w['weapons']:
     if wd['id'] in ids:
         wd['game_item'] = ids[wd['id']]
+# Each gun's own price in the game (its shop table, 0x0112C4E8; the user, 2026-11-28: "values based on the games values too, so it
+# makes sense"): the shop's prices scale with it (rm::WeaponPrice). The Px4, the Samurai Edge and the flamethrower have none
+# there: a handgun's and a launcher's.
+GAME_PRICE = {'m92f': 2000, 'h_and_k_p8': 4000, 'sig_p226': 4000, 'm93r': 30000, 'ithaca_m37': 2000, 'm3': 4000,
+              'jail_breaker': 4000, 'hydra': 30000, 'vz61': 2000, 'ak74': 4000, 'h_and_k_mp5': 2000, 'sig556': 4000, 's75': 2000,
+              'dragunov': 4000, 'psg1': 4000, 'm29': 4000, 'l_hawk': 5000, 'm500': 30000, 'grenade_launcher': 10000,
+              'rocket_launcher': 10000, 'stun_rod': 3000, 'gatling': 50000, 'longbow': 50000, 'px4': 4000, 'samurai_edge': 4000,
+              'flamethrower': 10000}
+for wd in w['weapons']:
+    if wd['id'] in GAME_PRICE:
+        wd['game_price'] = GAME_PRICE[wd['id']]
 json.dump(w, open('configs/weapons.json', 'w'), indent=2)
 open('configs/weapons.json', 'a').write('\n')
 # economy.json: chest keys (M8; Jill BSAA's build opens chests without them). 8 percent of Majini

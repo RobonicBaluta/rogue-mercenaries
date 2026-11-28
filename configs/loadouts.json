@@ -1,5 +1,5 @@
 {
-  "_comment": "Item catalog for the shop and the rewards (price in supplies, bundle = units per reward) and the starting loadout roll. budget is 0: every run starts with the character's pistol only (supply perks add items and weapons through item_on_start); set a budget to roll equipment from this list again (max_items caps distinct entries, the RE5 inventory has nine slots). game_item is the RE5 inventory id ((category << 8) | index).",
+  "_comment": "Item catalog for the shop and the rewards (price in Naira: the game's own gold price of a unit, its shop table at 0x0112C4E8, times the bundle; bundle = units per reward) and the starting loadout roll. budget is 0: every run starts with the character's pistol only (supply perks add items and weapons through item_on_start); set a budget to roll equipment from this list again (max_items caps distinct entries, the RE5 inventory has nine slots). game_item is the RE5 inventory id ((category << 8) | index).",
   "schema_version": 1,
   "budget": 0,
   "default_weapon_cost": 25,
@@ -18,7 +18,7 @@
       "cost": 8,
       "max": 3,
       "game_item": 262,
-      "price": 20,
+      "price": 5000,
       "bundle": 2
     },
     {
@@ -27,7 +27,7 @@
       "cost": 5,
       "max": 3,
       "game_item": 264,
-      "price": 12,
+      "price": 2000,
       "bundle": 2
     },
     {
@@ -36,7 +36,7 @@
       "cost": 9,
       "max": 2,
       "game_item": 263,
-      "price": 22,
+      "price": 4000,
       "bundle": 2
     },
     {
@@ -45,7 +45,7 @@
       "cost": 15,
       "max": 2,
       "game_item": 772,
-      "price": 35,
+      "price": 1000,
       "bundle": 1
     },
     {
@@ -54,7 +54,7 @@
       "cost": 5,
       "max": 3,
       "game_item": 773,
-      "price": 10,
+      "price": 1000,
       "bundle": 1
     },
     {
@@ -63,7 +63,7 @@
       "cost": 6,
       "max": 1,
       "game_item": 774,
-      "price": 14,
+      "price": 2000,
       "bundle": 1
     },
     {
@@ -72,7 +72,7 @@
       "cost": 12,
       "max": 1,
       "game_item": 777,
-      "price": 28,
+      "price": 5000,
       "bundle": 1
     },
     {
@@ -81,7 +81,7 @@
       "cost": 6,
       "max": 2,
       "game_item": 513,
-      "price": 12,
+      "price": 600,
       "bundle": 30
     },
     {
@@ -90,7 +90,7 @@
       "cost": 8,
       "max": 2,
       "game_item": 515,
-      "price": 15,
+      "price": 600,
       "bundle": 12
     },
     {
@@ -99,7 +99,7 @@
       "cost": 8,
       "max": 2,
       "game_item": 514,
-      "price": 15,
+      "price": 400,
       "bundle": 40
     },
     {
@@ -108,7 +108,7 @@
       "cost": 8,
       "max": 2,
       "game_item": 516,
-      "price": 14,
+      "price": 480,
       "bundle": 8
     },
     {
@@ -117,7 +117,7 @@
       "cost": 10,
       "max": 2,
       "game_item": 521,
-      "price": 20,
+      "price": 1200,
       "bundle": 6
     },
     {
@@ -126,7 +126,7 @@
       "cost": 15,
       "max": 2,
       "game_item": 266,
-      "price": 20,
+      "price": 3000,
       "bundle": 2
     },
     {
@@ -135,7 +135,7 @@
       "cost": 10,
       "max": 2,
       "game_item": 518,
-      "price": 25,
+      "price": 1200,
       "bundle": 3,
       "for_weapons": [
         "grenade_launcher"

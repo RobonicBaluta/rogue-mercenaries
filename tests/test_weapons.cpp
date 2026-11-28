@@ -58,7 +58,7 @@ TEST_CASE("affix descriptions are human readable", "[weapons]") {
     CHECK(DescribeAffix(Affix{AffixKind::CritChance, 0.05, 0, ""}) == "+5% crit chance");
     CHECK(DescribeAffix(Affix{AffixKind::LowHpTargetDamagePct, 20, 0.3, ""}) ==
           "+20% damage vs targets below 30% HP");
-    CHECK(DescribeAffix(Affix{AffixKind::SuppliesOnKill, 2, 0, ""}) == "+2 supplies per kill");
+    CHECK(DescribeAffix(Affix{AffixKind::SuppliesOnKill, 2, 0, ""}) == "+2 Naira per kill");
     CHECK(DescribeAffix(Affix{AffixKind::UniqueLowHpTargetBonus, 1.0, 0.2, "executioner_rounds"}, content.get()) ==
           "Executioner Rounds: +100% damage vs targets below 20% HP");
     CHECK(DescribeAffix(Affix{AffixKind::UniqueKillStreakExtend, 2.0, 0, "bloodhound"}, content.get()) ==

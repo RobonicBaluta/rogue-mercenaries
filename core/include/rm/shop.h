@@ -12,6 +12,8 @@
 
 namespace rm {
 
+struct EconomyConfig;
+
 enum class ShopOfferKind { Heal, RerollToken, WeaponUpgrade, Weapon, Perk, Item, Refine };
 std::string_view ShopOfferKindName(ShopOfferKind k);
 
@@ -29,6 +31,11 @@ struct ShopOffer {
     bool restricted = false;         // Weapon: the skin's build cannot use it (not for sale)
     std::uint64_t purchases = 0;     // consumable bundles stay in stock until restocked
 };
+
+/// A gun's price at `rarity`: economy shop.weapon_price[rarity], scaled by the game's own price for it (game_price
+/// against weapon_reference_price; past weapon_ease_above by its square root), to 50. A gun without a game price, or an
+/// economy without a reference, is weapon_price[rarity].
+std::int64_t WeaponPrice(const EconomyConfig& eco, const WeaponBaseDef* base, Rarity rarity);
 
 /// Shop stock drawn from the "shop" stream: heal (only with the "heal" capability), a reroll
 /// token (if below the cap), one upgrade for a random upgradeable instance, one weapon and

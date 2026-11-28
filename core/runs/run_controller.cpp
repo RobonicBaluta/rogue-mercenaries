@@ -2141,7 +2141,7 @@ Status RunController::ChooseReward(std::size_t index) {
             const Status placed = PlaceWeaponItem(choice.weapon, "reward");
             if (!placed.ok()) {
                 // No room for the gun: what selling it pays (half its shop price) instead.
-                converted_supplies = content_->economy().shop.weapon_price[RarityIndex(choice.rarity)] / 2;
+                converted_supplies = WeaponPrice(content_->economy(), content_->FindWeapon(choice.weapon.base_id), choice.rarity) / 2;
                 if (!CreditSupplies(ArenaTx(run_.arena_index, "reward"), converted_supplies, "reward", false)) {
                     return Fail(op, ErrorCode::GrantFailed, placed.message);
                 }
@@ -3062,7 +3062,7 @@ std::int64_t RunController::SaleValue(std::int64_t game_item, std::int64_t count
         for (const WeaponInstance& w : run_.weapons) {
             if (w.base_id == base.id) rarity = w.rarity;
         }
-        return eco.shop.weapon_price[RarityIndex(rarity)] / 2;  // a gun is one, whatever its rounds
+        return WeaponPrice(eco, &base, rarity) / 2;  // a gun is one, whatever its rounds
     }
     for (const EquipmentDef& e : content_->loadouts().equipment) {
         if (e.game_item != game_item || e.price <= 0) continue;
