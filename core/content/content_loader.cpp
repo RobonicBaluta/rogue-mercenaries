@@ -1911,11 +1911,12 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
                                 pd.Error("must be an object");
                                 continue;
                             }
-                            CheckKeys(pd, ph, {"down_seconds", "hp_fraction", "down_action", "rise_action", "adds", "transform"});
+                            CheckKeys(pd, ph, {"down_seconds", "hp_fraction", "down_action", "rise_action", "adds", "transform", "add_every"});
                             BossPhase phase;
                             GetBool(pd, ph, "transform", phase.transform, false);
                             if (GetNumber(pd, ph, "down_seconds", phase.down_seconds, false)) CheckRange(pd, "down_seconds", phase.down_seconds, 0.0, 60.0);
                             if (GetNumber(pd, ph, "hp_fraction", phase.hp_fraction, false)) CheckRange(pd, "hp_fraction", phase.hp_fraction, 0.01, 1.0);
+                            if (GetNumber(pd, ph, "add_every", phase.add_every, false)) CheckRange(pd, "add_every", phase.add_every, 0.0, 30.0);
                             GetString(pd, ph, "down_action", phase.down_action, false);
                             GetString(pd, ph, "rise_action", phase.rise_action, false);
                             if (const json* adds = Get(ph, "adds")) {

@@ -474,6 +474,24 @@ TEST_CASE("the shipped dogs bite for 60 percent of what they would (economy enem
     CHECK(h.rc.ComputeIncoming(unknown).raw_multiplier == Catch::Approx(majini));
 }
 
+// The elites' chance is the arena's own: the first arena takes the base chance (the review of 2026-11-28: one arena early,
+// 7 percent in the first).
+TEST_CASE("elites: the first arena's chance is the base chance", "[rosters]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const EconomyConfig::Elites& el = r.content->economy().elites;
+    REQUIRE(el.from_arena == 1);
+    Profile beaten;
+    beaten.stats.bosses_beaten.insert(el.unlock);
+    test::Harness h(r.content, beaten);
+    h.rc.SetMapStage(r.content->maps().front().stage);  // a Mercenaries map: its director
+    REQUIRE(h.rc.StartRun("chris", 5).ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    REQUIRE(h.rc.director() != nullptr);
+    CHECK(h.rc.state().arena_index == 1);
+    CHECK(h.rc.director()->elite_chance() == Catch::Approx(el.chance));
+}
+
 TEST_CASE("economy enemy_damage is validated", "[rosters]") {
     const auto errors = [](const nlohmann::json& shares) {
         ContentSources src = test::EditFixture([&](auto&, auto&, auto&, auto&, nlohmann::json& economy) { economy["enemy_damage"] = shares; });

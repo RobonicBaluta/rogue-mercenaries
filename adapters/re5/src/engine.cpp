@@ -1269,6 +1269,18 @@ void UnlinkJoints(std::uintptr_t unit, const void* links, int count) {
     }
 }
 
+bool ResendMercTimeUp(float countdown) {
+    if (!SignatureOk("merc_end_send")) return false;
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
+    if (!manager) return false;
+    __try {
+        reinterpret_cast<void(__thiscall*)(std::uintptr_t, int, float)>(re5::addr::kFnMercEndSend)(manager, 0, countdown);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
 bool PropAttachedTo(std::uintptr_t prop, std::uintptr_t parent) {
     return prop && parent && ReadOr<std::uintptr_t>(prop, 0) == re5::addr::kVtableProp &&
            ReadOr<std::uintptr_t>(prop + kUnitParent, 0) == parent;

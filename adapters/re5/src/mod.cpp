@@ -4273,9 +4273,13 @@ void RefillHeldGun(double fraction) {
     }
 }
 
+bool IsEliteUnit(std::uintptr_t unit);  // below
 void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* how) {
     rm::KillEvent kill;
     kill.now = now;
+    // An elite's pay whatever killed it (a burn, poison, a special, a head burst, a blast; the review of 2026-11-28: only
+    // a direct hit's kill counted it).
+    kill.elite = IsEliteUnit(enemy);
     const auto victim = g_specialVictims.find(enemy);
     kill.by_player = victim != g_specialVictims.end() && now - victim->second < kSpecialKillCredit;
     if (kill.by_player) {
@@ -5180,6 +5184,20 @@ void RestoreCarriedHp() {
 
 // Route chosen: end this match through the game's own time-up, accept its results screen
 // behind the fader and let the title-flow script restart the match on another stage.
+// A player at their last point of health (the mod keeps some blows from taking it: Uroboros Wesker's drill grab) is "in
+// death" to the game's end handler (0x00792830 asks 0x00B6B330), which then drops the time-up for good: the stage change
+// stood black (the user, 2026-11-28: "Wesker 13 stage still black screen"). Each human player at 1 goes to 2 first.
+void LiftFromLastPoint(const char* why) {
+    ForEachSeatTurn([&] {
+        const auto player = engine::LocalPlayer();
+        const auto hp = player ? engine::ReadHp(player) : std::nullopt;
+        if (hp && hp->hp > 0 && hp->hp <= 1 && engine::WriteHp(player, 2)) {
+            RM_LOGI("stage change: player %d at their last point of health, lifted to 2 so the game takes its time-up (%s)",
+                    g_adapterSeat + 1, why);
+        }
+    });
+}
+
 void StartStageTransition(double now) {
     ForEachSeatTurn([] {
         SnapshotInventory();
@@ -5204,6 +5222,7 @@ void StartStageTransition(double now) {
     ArmMap(stage, costume);
     autopilot::SetQueuedCoopStage(g->run->SeatCount() > 1 && engine::Caps().splitScreen);
     g->arenaEndRequested = true;
+    LiftFromLastPoint("the stage change");
     RequestMercMatchEnd();
 }
 
@@ -5676,7 +5695,46 @@ void WatchStageChange(double now) {
                 g->boss.fallen ? engine::ClassName(g->boss.fallen).c_str() : "-",
                 g->boss.fallen ? engine::CurrentActionName(g->boss.fallen).c_str() : "", nudged);
         ClearBossEventFlags(g->boss.fallen, "the stage change waited");
+        LiftFromLastPoint("the stage change waited");
         RequestMercMatchEnd();
+    }
+    // The time-up sent (state 1) but not taken: the Mercenaries phase never became 2 (the end handler dropped it, its
+    // player "in death"). From 6 s on, every 5 s, three times: the players lifted from their last point, the time-up sent
+    // again the way the countdown sends it.
+    static int resent = 0;
+    static bool fadedBack = false;
+    if (nudgeGeneration != g->transition.generation || g->matchGeneration != g->transition.generation) {
+        resent = 0;
+        fadedBack = false;
+    }
+    const auto gw = GameWorkPtr();
+    const int phase = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkMercPhase, -1) : -1;
+    if (g->matchGeneration == g->transition.generation && timer.recent && timer.state == 1 && phase != 2 && phase != 3 &&
+        resent < 3 && now - g->transition.startedAt >= 6.0 + 5.0 * resent) {
+        ++resent;
+        const auto local = engine::LocalPlayer();
+        const auto hp = local ? engine::ReadHp(local) : std::nullopt;
+        RM_LOGW("stage change: the time-up was not taken %.0f s on (state 1, phase %d; player health %d, in %s); sending it again "
+                "(%d of 3)",
+                now - g->transition.startedAt, phase, hp ? hp->hp : -1, local ? engine::CurrentActionName(local).c_str() : "-", resent);
+        LiftFromLastPoint("the time-up sent again");
+        if (!engine::ResendMercTimeUp(timer.countdown)) RM_LOGW("stage change: the time-up could not be sent again");
+    }
+    // Still the old match 30 s on: the screen comes back from black, and the way out is said (the run's resume point already
+    // holds the next arena: QUIT, then CONTINUE RUN).
+    if (!fadedBack && g->matchGeneration == g->transition.generation && now - g->transition.startedAt >= 30.0) {
+        fadedBack = true;
+        const auto fader = ReadOr<std::uintptr_t>(re5::addr::kFadeInstance, 0);
+        const auto vtable = fader ? ReadOr<std::uintptr_t>(fader, 0) : 0;
+        const auto fn = vtable ? ReadOr<std::uintptr_t>(vtable + re5::off::kFadeVtableIn, 0) : 0;
+        if (fn >= re5::kImageBase) {
+            using FadeFn = void(__thiscall*)(std::uintptr_t self, float alpha, int frames);
+            reinterpret_cast<FadeFn>(fn)(fader, 1.0f, 30);
+        }
+        g->toasts.Push("The stage change is stuck: pause and QUIT, then CONTINUE RUN (the next arena is saved)");
+        RM_LOGW("stage change: still the old match after %.0f s (state %d, phase %d); the screen back from black, QUIT and CONTINUE "
+                "RUN asked of the player",
+                now - g->transition.startedAt, timer.state, phase);
     }
 }
 
@@ -11408,8 +11466,10 @@ double MineHit(const OutgoingHit& hit) {
 }
 
 bool HeadAction(const std::string& action) {
+    // A head the shot broke open, its Plaga coming out of the neck, is a headshot too (the user, 2026-11-28: "Ada headshot
+    // not giving back ammo"; cEm10ActDmgAppearPlaga / ..B was not counted).
     return action.find("DmgHead") != std::string::npos || action.find("DmgGGHead") != std::string::npos ||
-           action.find("HeadExplosion") != std::string::npos;
+           action.find("HeadExplosion") != std::string::npos || action.find("DmgAppearPlaga") != std::string::npos;
 }
 
 // One twin gun shot's hit (Twin Fury, the user, 2026-11-23: "Twin Fury with real bullets"): the first living
@@ -11472,6 +11532,7 @@ struct EliteState {
     double cloudUntil = -1.0, nextCloudTick = 0.0, nextCloudLook = 0.0;
 };
 std::map<std::uintptr_t, EliteState> g_elites;
+bool IsEliteUnit(std::uintptr_t unit) { return g_elites.count(unit) != 0; }
 
 // An enemy's element status as its colour (the user, 2026-11-24: "the element light on them is too much, just
 // change the hue to see they are still affected and that's it + the element light stays even if it doesn't do
@@ -11635,6 +11696,11 @@ void PlayEliteLook(const std::string& element, std::uintptr_t unit) {
 // end a run on their own), as the developer's invulnerability allows.
 void HurtPlayerBy(std::uintptr_t player, int seat, double fraction, const char* why) {
     if (!player || fraction <= 0.0 || OnlineTestProtectsPlayer(player)) return;
+    // Not while the run keeps that player untouchable (a dodge, a big heal, Wesker's transformation).
+    {
+        SeatTurn turn(seat);
+        if (g->run->HasActiveRun() && (g->run->Invulnerable(Now()) || g->run->Transformed(Now()))) return;
+    }
     const bool invulnerable = (g->settings.devInvulnerable || mapeditor::Invulnerable()) && (g_devMortalSeats & (1u << seat)) == 0;
     if (invulnerable) return;
     const auto hp = engine::ReadHp(player);
@@ -11993,10 +12059,15 @@ void DriveLevelHits(double now) {
     for (auto it = g_headshotChecks.begin(); it != g_headshotChecks.end();) {
         const int id = engine::CurrentActionId(it->enemy);
         const std::string action = engine::CurrentActionName(it->enemy);
-        const bool head = HeadAction(action) && (id != it->actionAtHit || action.find("HeadExplosion") != std::string::npos);
+        const bool head = HeadAction(action) && (id != it->actionAtHit || action.find("HeadExplosion") != std::string::npos ||
+                                                  action.find("AppearPlaga") != std::string::npos);
         if (!head && now < it->until) {
             ++it;
             continue;
+        }
+        if (!head && LevelLog("headshot_miss")) {
+            RM_LOGI("level perks: a %s hit on %s counted no headshot (no head reaction within %.1f s; it is in %s)", it->gun.c_str(),
+                    engine::ClassName(it->enemy).c_str(), kHeadshotWindow, action.empty() ? "no action" : action.c_str());
         }
         if (head) {
             const bool same = ReadOr<std::uint32_t>(it->slot + re5::off::kSlotItemId, 0) == it->item &&
@@ -17605,7 +17676,8 @@ private:
             RM_LOGD("incoming core=%.4f (raw %.4f) prevent_death=%d dev=%.2f", result.multiplier,
                     result.raw_multiplier, result.prevent_death, g->settings.devIncomingMultiplier);
         }
-        if (hit.attacker != 0) EliteHitPlayer(hit.attacker, turn.seat(), ctx.now);  // incendiary burns, cryo slows
+        // Incendiary burns, cryo slows: not from a hit the run cancelled (untouchable: a dodge, a heal, the transformation).
+        if (hit.attacker != 0 && decision.multiplier > 0.0f) EliteHitPlayer(hit.attacker, turn.seat(), ctx.now);
         // An explosion (a hit by no character: a bomb, a grenade, a barrel, a rocket, dynamite) on a build that takes
         // less of it (Safari Chris: the user, 2026-11-23, "he should also get less damage from explosions").
         if (hit.attacker != 0 && g->run->HasActiveRun()) {

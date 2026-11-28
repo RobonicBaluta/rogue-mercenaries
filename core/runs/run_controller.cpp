@@ -1485,7 +1485,7 @@ Status RunController::BeginArena(double now) {
             threat.boss_hp_mult = BossHpMult(map_stage_) * (together ? coop.boss_hp_mult : 1.0);
             // Elites, once the profile holds their unlock (the 12th arena's boss beaten).
             const EconomyConfig::Elites& el = content_->economy().elites;
-            const int arenaNumber = run_.arena_index + 1;
+            const int arenaNumber = run_.arena_index;  // already the current arena's number (begun just above)
             if (el.chance > 0.0 && !el.elements.empty() && profile_.stats.bosses_beaten.count(el.unlock) != 0 && arenaNumber >= el.from_arena) {
                 threat.elite_chance = std::min(el.max_chance, el.chance + el.chance_per_arena * (arenaNumber - el.from_arena));
                 threat.elite_elements = el.elements;
@@ -1930,13 +1930,21 @@ std::optional<RunController::BossPhaseStart> RunController::BossWouldDie(double 
     s.phase = boss.phases[static_cast<std::size_t>(s.index)];
     s.hp = std::max(1, static_cast<int>(std::lround(director_->BossHp() * std::clamp(s.phase.hp_fraction, 0.01, 1.0))));
     std::vector<Director::AddSpec> adds;
+    std::vector<Director::AddSpec> bosses;  // adds that are bosses themselves: last when they come one by one
     std::string names;
     for (const BossAdd& a : s.phase.adds) {
         const BossAddSource source = FindBossAdd(*content_, a.unit_class);
-        for (int i = 0; i < a.count; ++i) adds.push_back(Director::AddSpec{source.enemy, source.hp});
+        for (int i = 0; i < a.count; ++i) (source.boss && s.phase.add_every > 0.0 ? bosses : adds).push_back(Director::AddSpec{source.enemy, source.hp});
         names += (names.empty() ? "" : " ") + a.unit_class + "x" + std::to_string(a.count);
     }
-    director_->AddWave(std::move(adds), now + s.phase.down_seconds);
+    const double from = now + s.phase.down_seconds;
+    if (s.phase.add_every > 0.0) {
+        // One by one (BossPhase::add_every), a boss among them last.
+        adds.insert(adds.end(), bosses.begin(), bosses.end());
+        for (std::size_t i = 0; i < adds.size(); ++i) director_->AddWave({adds[i]}, from + s.phase.add_every * static_cast<double>(i));
+    } else {
+        director_->AddWave(std::move(adds), from);
+    }
     Event e = MakeEvent(EventType::BossPhase);
     e.Add("boss", boss.unit_class).Add("phase", s.index + 1).Add("of", s.count).Add("hp", s.hp).Add("adds", names)
         .Add("down_seconds", s.phase.down_seconds).Add("now", now);

@@ -762,6 +762,44 @@ TEST_CASE("a boss's adds come at their time from map points and never count towa
     CHECK(none.adds_waiting() == 0);
 }
 
+// The finale's adds one by one (the user, 2026-11-28: "Wesker 13 stage make bosses appear 1 by 1"): add_every apart, a boss
+// among them last.
+TEST_CASE("a boss phase with add_every brings its adds one by one, a boss among them last", "[director]") {
+    ContentSources src = test::FixtureSources();
+    src.maps = R"({"schema_version": 1, "maps": [
+      {"id": "test_map", "name": "Test Map", "stage": 4, "max_alive": 3, "min_player_distance": 500,
+       "points": [[0, 0, 0], [1000, 0, 0], [0, 0, 1000], [2000, 0, 2000]],
+       "roster": [{"class": "uEm10", "arms": [458992], "weight": 3}]},
+      {"id": "u", "name": "U", "stage": 103, "points": [[0, 0, 0]], "boss": {"class": "uEm40", "name": "Uroboros", "hp": 6000}},
+      {"id": "w", "name": "W", "stage": 506, "points": [[0, 0, 0], [1000, 0, 0], [0, 0, 1000]],
+       "boss": {"class": "uEm81", "name": "Wesker", "hp": 8500, "phases": [
+         {"down_seconds": 4, "add_every": 3, "adds": [{"class": "uEm40"}, {"class": "uEm10", "count": 2}]}]}}]})";
+    const auto content = test::Load(src);
+    test::Harness h(content);
+    h.rc.SetMapStage(506);
+    REQUIRE(h.rc.StartRun("alpha", 3).ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    const auto boss = h.rc.DirectorTick(0.0, std::nullopt);
+    REQUIRE(boss.size() == 1);
+    h.rc.DirectorSpawned(boss[0].ticket, "boss");
+    REQUIRE(h.rc.BossWouldDie(10.0));
+    CHECK(h.rc.DirectorTick(13.9, std::nullopt).empty());  // down 4 s
+    std::vector<std::string> order;
+    for (const double t : {14.0, 16.9, 17.0, 19.9, 20.0}) {
+        for (const SpawnRequest& r : h.rc.DirectorTick(t, std::nullopt)) {
+            order.push_back(r.unit_class + "@" + std::to_string(static_cast<int>(t * 10)));
+            h.rc.DirectorSpawned(r.ticket, "a" + std::to_string(order.size()));
+        }
+    }
+    CHECK(order == std::vector<std::string>{"uEm10@140", "uEm10@170", "uEm40@200"});
+    ContentSources bad = test::FixtureSources();
+    bad.maps = R"({"schema_version": 1, "maps": [
+      {"id": "w", "name": "W", "stage": 506, "points": [[0, 0, 0]],
+       "boss": {"class": "uEm81", "name": "Wesker", "hp": 100, "phases": [{"add_every": 31}]}}]})";
+    const auto loaded = Content::LoadFromStrings(bad);
+    CHECK(std::any_of(loaded.errors.begin(), loaded.errors.end(), [](const std::string& e) { return e.find("add_every") != std::string::npos; }));
+}
+
 TEST_CASE("a boss with phases goes down twice before its real death, and its adds never clear the arena", "[director]") {
     ContentSources src = test::FixtureSources();
     src.maps = R"({"schema_version": 1, "maps": [

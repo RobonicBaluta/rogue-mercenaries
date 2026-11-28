@@ -213,6 +213,12 @@ constexpr int kPropUnitGroup = 0xD;
 // (0x0094FED0) puts one on each of the arm's joints 1, 2, 5, 6, 10, 11, 12 (its table 0x0111C3A0), to his 1, 2, 5, 237,
 // 10, 11, 12, which is what keeps the arm on Uroboros Wesker's shoulder: the arm's motions animate only its own bones.
 constexpr std::uintptr_t kVtableJointLink = 0x00F71918;
+// The Mercenaries end message's send (static 2026-11-28, the finale's black screen): thiscall on the session manager
+// [kNetworkManagerGlobal] (kind, countdown as float), ret 8. The countdown's update (0x00717850) sends kind 0 once, as
+// its state goes 0 -> 1; in solo the send calls the end handler (0x00792830) at once, which drops it for good when the
+// player is not a live unit or is "in death" (0x00B6B330: health exactly 1 among its tests), leaving the match in state
+// 1 behind the stage change's black fade. Sent again with kind 0 it is the same time-up.
+constexpr std::uintptr_t kFnMercEndSend = 0x00792A70;
 constexpr std::uintptr_t kFnJointLinkApply = 0x00CEAD30;  // its +0x14: thiscall (joint, unit); +4 its parent model
 // Starting an effect list on a unit, the game's way (static analysis 2026-11-11): the starters
 // (0x007723E0 and its kin, called by every enemy and weapon) build the list's path, get it with a
@@ -1312,6 +1318,8 @@ inline constexpr Signature kSignatures[] = {
     {"model_set_layers", addr::kFnModelSetLayers, "51 57 8B F9 83 BF 80 0A 00 00 00 75 0F 8B 44 24 0C 89 87 74 03 00 00 5F 59 C2 04 00"},
     // The joint-to-joint link's apply (`mov esi, ecx`, `mov ebx, [esi+4]` its parent model, `test ebx, ebx`).
     {"joint_link_apply", addr::kFnJointLinkApply, "55 8B EC 83 E4 F0 81 EC 64 01 00 00 53 56 8B F1 8B 5E 04 85 DB 57 0F 84"},
+    // The end message's send: `sub esp, 0x10`, `mov esi, ecx`, `mov ecx, [kGameRoot]`, `mov eax, [ecx+0x1042C]`.
+    {"merc_end_send", addr::kFnMercEndSend, "83 EC 10 56 8B F1 8B 0D A4 40 23 01 8B 81 2C 04 01 00"},
     {"prop_new", addr::kFnPropNew, "8B 0D 94 F2 1A 01 8B 01 8B 50 14 6A 10 68 20 1A 00 00 FF D2 85 C0 74 07 8B C8"},
     {"material_set_colour_map", addr::kFnMaterialSetColourMap, "53 8B 5C 24 08 56 8B F1 57 8B 7E 24 3B DF"},
     {"material_set_normal_map", addr::kFnMaterialSetNormalMap, "53 8B 5C 24 08 56 8B F1 57 8B BE D0 00 00 00 3B DF"},

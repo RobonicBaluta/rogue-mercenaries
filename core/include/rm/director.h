@@ -61,6 +61,9 @@ struct BossPhase {
     std::string down_action;  // played as it goes down ("looks dead")
     std::string rise_action;  // played as it gets up (a taunt with its voice line)
     std::vector<BossAdd> adds;
+    /// > 0: the adds come one by one, this many seconds apart, a boss among them last (the user, 2026-11-28: "Wesker 13
+    /// stage make bosses appear 1 by 1"); 0: all as the down ends.
+    double add_every = 0.0;
     /// It takes its second form while down (the user, 2026-11-22, Uroboros Wesker: "when he dies we bump
     /// it to a second phase where he enters that natural second phase"): the down lasts while its down
     /// action plays, at least down_seconds; then the adapter gives the form (Uroboros Wesker: his second
@@ -296,6 +299,7 @@ public:
     /// The arena's threat level (0: none), and the level spawns are held to (the map's mildest
     /// when that is above the arena's).
     [[nodiscard]] int threat_level() const { return threat_.level; }
+    [[nodiscard]] double elite_chance() const { return threat_.elite_chance; }
     [[nodiscard]] int pick_level() const { return pick_level_; }
 
 private:

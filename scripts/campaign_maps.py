@@ -124,10 +124,11 @@ BOSSES = {
     # boss health; the third death is real.
     506: {'class': 'uEm81', 'name': 'Wesker', 'article': '', 'hp': 8500, 'preload': [],
           'phases': [
-              {'down_seconds': 4, 'down_action': 'cEm80ActHiza', 'rise_action': 'cEm80ActProduction',
+              # One by one, 3 and 4 s apart, Uroboros Mkono last (the user, 2026-11-28: "make bosses appear 1 by 1").
+              {'down_seconds': 4, 'down_action': 'cEm80ActHiza', 'rise_action': 'cEm80ActProduction', 'add_every': 3,
                'adds': [{'class': 'uEm10', 'count': 3}, {'class': 'uEm11', 'count': 2}, {'class': 'uEm20', 'count': 2},
                         {'class': 'uEm22', 'count': 1}]},
-              {'down_seconds': 4, 'down_action': 'cEm80ActHiza', 'rise_action': 'cEm80ActProduction',
+              {'down_seconds': 4, 'down_action': 'cEm80ActHiza', 'rise_action': 'cEm80ActProduction', 'add_every': 4,
                'adds': [{'class': 'uEm20', 'count': 2}, {'class': 'uEm41', 'count': 1}]},
           ]},
     # Jill in her battle suit (2026-11-08): dashes, rolls, fires her SMGs; a killing shot plays her own
