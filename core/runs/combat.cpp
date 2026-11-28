@@ -474,9 +474,11 @@ IncomingResult RunController::ComputeIncoming(const IncomingContext& incoming) {
             }
         }
     }
+    const auto byClass = incoming.attacker_class.empty() ? eco.enemy_damage.end() : eco.enemy_damage.find(incoming.attacker_class);
     out.raw_multiplier =
         (route != nullptr ? route->modifiers.incoming_damage_mult : 1.0) * std::max(0.0, 1.0 + bonus) *
-        (1.0 + eco.ladder.incoming_per_arena * eco.ladder.Steps(run_.arena_index));  // a long run's later arenas
+        (1.0 + eco.ladder.incoming_per_arena * eco.ladder.Steps(run_.arena_index)) *  // a long run's later arenas
+        (byClass != eco.enemy_damage.end() ? byClass->second : 1.0);                  // the class's own share
     out.multiplier = std::clamp(out.raw_multiplier, eco.damage.incoming_min, eco.damage.incoming_max);
 
     const double final_damage = incoming.amount * out.multiplier;

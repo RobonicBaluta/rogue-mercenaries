@@ -246,6 +246,9 @@ struct EconomyConfig {
     /// Mercenaries set data (mLife). The Majini variants the director places with cSetInfoEm10 otherwise
     /// take a Majini's 1000. A class not listed keeps what it spawns with.
     StringMap<int> enemy_health;
+    /// The share of an enemy class's hits the player takes (economy.json "enemy_damage"; 2026-11-28, the user of the
+    /// dogs: "they hit too hard"). A class not listed hits as it does; times the route's and the perks' multipliers.
+    StringMap<double> enemy_damage;
 
     struct Coop {
         double enemy_mult = 1.5;

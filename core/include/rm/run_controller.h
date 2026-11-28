@@ -212,6 +212,7 @@ struct IncomingContext {
     double amount = 0.0;  // engine damage before modification
     double hp = 0.0;      // player hp before the hit
     double hp_max = 0.0;
+    std::string attacker_class;  // the hitting unit's class ("uEm30"; empty: unknown), for economy enemy_damage
 };
 
 struct IncomingResult {

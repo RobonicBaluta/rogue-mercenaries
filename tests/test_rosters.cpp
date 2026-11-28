@@ -455,6 +455,39 @@ TEST_CASE("a guest always_from_level joins every arena from that level, whatever
     CHECK(std::any_of(errors2.begin(), errors2.end(), [](const std::string& e) { return e.find("must be a level") != std::string::npos; }));
 }
 
+TEST_CASE("the shipped dogs bite for 60 percent of what they would (economy enemy_damage)", "[rosters]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    CHECK(r.content->economy().enemy_damage.at("uEm30") == Catch::Approx(0.6));  // the user, 2026-11-28: "they hit too hard"
+    test::Harness h(r.content);
+    REQUIRE(h.rc.StartRun("chris", 5).ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    IncomingContext bite{1.0, 100.0, 1000.0, 1000.0};
+    bite.attacker_class = "uEm30";
+    IncomingContext punch = bite;
+    punch.attacker_class = "uEm10";
+    const double dog = h.rc.ComputeIncoming(bite).raw_multiplier;
+    const double majini = h.rc.ComputeIncoming(punch).raw_multiplier;
+    CHECK(dog == Catch::Approx(majini * 0.6));
+    IncomingContext unknown = bite;
+    unknown.attacker_class.clear();
+    CHECK(h.rc.ComputeIncoming(unknown).raw_multiplier == Catch::Approx(majini));
+}
+
+TEST_CASE("economy enemy_damage is validated", "[rosters]") {
+    const auto errors = [](const nlohmann::json& shares) {
+        ContentSources src = test::EditFixture([&](auto&, auto&, auto&, auto&, nlohmann::json& economy) { economy["enemy_damage"] = shares; });
+        return Content::LoadFromStrings(src).errors;
+    };
+    CHECK(errors({{"uEm30", 0.6}}).empty());
+    for (const nlohmann::json& bad : {nlohmann::json{{"dog", 0.6}}, nlohmann::json{{"uEm30", 0.0}}, nlohmann::json{{"uEm30", "x"}},
+                                      nlohmann::json::array()}) {
+        INFO(bad.dump());
+        const auto e = errors(bad);
+        CHECK(std::any_of(e.begin(), e.end(), [](const std::string& x) { return x.find("enemy_damage") != std::string::npos; }));
+    }
+}
+
 TEST_CASE("the shipped dogs: a guest from the Bridge, from level 2, in every arena from level 4, likelier as it grows", "[rosters]") {
     const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(r.ok());

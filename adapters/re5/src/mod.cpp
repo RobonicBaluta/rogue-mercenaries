@@ -13133,17 +13133,55 @@ void StepSelfStop(double now) {
 
 // A hit landing on `struck`: they hold a moment, he stops a shorter one, the pad rumbles; a big one (`blast`) shows the
 // hand grenade's blast on the first two it reached.
-void UroborosImpact(const std::vector<std::uintptr_t>& struck, bool blast, double now) {
+// The blast look on one enemy at `scale` of its size (the user, 2026-11-28: "no animation and projectiles stuff going on,
+// its pretty dull and incomprehensible": every hit shows where it landed).
+void UroborosBurst(std::uintptr_t enemy, float scale) {
+    for (const std::string& path : Alternatives(kUroBlastLook)) {
+        if (engine::StartEffect(path.c_str(), enemy, -1, scale) != 0) break;
+    }
+}
+void UroborosImpact(const std::vector<std::uintptr_t>& struck, bool blast, double now, float burst = 0.5f) {
     for (const std::uintptr_t enemy : struck) HoldStill(enemy, now + kUroEnemyStop, "Uroboros's hit");
     if (!struck.empty()) g_uroStop.until = std::max(g_uroStop.until, now + kUroSelfStop);
-    if (blast) {
-        for (std::size_t k = 0; k < struck.size() && k < 2; ++k) {
-            for (const std::string& path : Alternatives(kUroBlastLook)) {
-                if (engine::PlayEffect(path.c_str(), struck[k])) break;
-            }
-        }
-    }
+    // A burst on every enemy it reached: full size on the first three of a big hit, smaller on the rest.
+    for (std::size_t k = 0; k < struck.size(); ++k) UroborosBurst(struck[k], blast && k < 3 ? 1.0f : burst);
     Rumble(PadUserOfSeat(g->run->ActiveSeat()), blast ? 1.0f : (struck.empty() ? 0.35f : 0.7f), blast ? 0.35 : 0.2, now);
+}
+
+// The javelin travels: it reaches each enemy in its line kUroJavelinSpeed after it is thrown, hitting it then with a burst,
+// so its path shows as it goes (the boss's own javelin is his arm and an effect; there is no projectile to borrow).
+constexpr float kUroJavelinSpeed = 3000.0f;  // 30 m a second
+struct UroDelayedHit {
+    double at = 0.0;
+    std::uintptr_t enemy = 0;
+    int damage = 0;
+    int generation = -1;
+};
+std::vector<UroDelayedHit> g_uroDelayed;
+void StepUroborosDelayed(double now) {
+    if (g_uroDelayed.empty()) return;
+    std::string results;
+    std::vector<std::uintptr_t> struck;
+    for (auto it = g_uroDelayed.begin(); it != g_uroDelayed.end();) {
+        if (it->generation != g->matchGeneration || !g->match.inMatch) {
+            it = g_uroDelayed.erase(it);
+            continue;
+        }
+        if (now < it->at) {
+            ++it;
+            continue;
+        }
+        const auto hp = engine::ReadHp(it->enemy);
+        if (hp && hp->hp > 0) {
+            results += " " + StrikeEnemy(it->enemy, it->damage, re5::off::kEm10DmgFlyoff, now);
+            struck.push_back(it->enemy);
+        }
+        it = g_uroDelayed.erase(it);
+    }
+    if (!struck.empty()) {
+        UroborosImpact(struck, false, now, 0.8f);
+        RM_LOGI("uroboros: the javelin reaches%s", results.c_str());
+    }
 }
 constexpr float kUroCameraDistance = 380.0f, kUroCameraHeight = 150.0f, kUroCameraTurn = 1.8f;
 
@@ -13360,11 +13398,17 @@ void UroborosStrikeLands(std::uintptr_t local, const std::string& what, double n
         if (std::fabs(e[1] - at[1]) > kMaxStep) continue;
         const float dx = e[0] - at[0], dz = e[2] - at[2];
         if (!around && d > kUroStrikeAround && (d < 1.0f || (dx * fx + dz * fz) / d < cone)) continue;
-        results += " " + StrikeEnemy(enemy, damage, re5::off::kEm10DmgFlyoff, now);
-        hit.push_back(enemy);
+        if (javelin) {
+            g_uroDelayed.push_back({now + d / kUroJavelinSpeed, enemy, damage, g->matchGeneration});
+            results += " " + engine::ClassName(enemy) + " in " + std::to_string(static_cast<int>(d / 100.0f)) + " m";
+        } else {
+            results += " " + StrikeEnemy(enemy, damage, re5::off::kEm10DmgFlyoff, now);
+            hit.push_back(enemy);
+        }
         if (++struck >= kUroStrikeMost) break;
     }
-    UroborosImpact(hit, around || javelin, now);
+    if (!javelin) UroborosImpact(hit, around, now, around ? 0.7f : 0.5f);
+    else Rumble(PadUserOfSeat(g->run->ActiveSeat()), 0.6f, 0.15, now);  // the throw; each enemy its own hit as it arrives
     RM_LOGI("uroboros: the %s lands (%d):%s", what.c_str(), damage, results.empty() ? " nobody in reach" : results.c_str());
 }
 
@@ -13525,9 +13569,12 @@ void StartUroborosStrike(double now, const rm::SkinSpecial& sp, std::uintptr_t l
     g->noticeUntil = now + 0.8;
     if (g_uro.worn && local == g_uro.player) {
         static const char* const kTurns[] = {"lash", "slam", "javelin"};
+        static const char* const kNames[] = {"LASH", "GROUND SLAM", "JAVELIN"};
         const std::string what = kTurns[g_uro.strikes % 3];
         const std::string move = "uroboros_" + what;
         if (StartBossMove(local, move, now)) {
+            g->notice = std::string(kNames[g_uro.strikes % 3]) + "   NEXT: " + kNames[(g_uro.strikes + 1) % 3];
+            g->noticeUntil = now + 1.4;
             ++g_uro.strikes;
             g_uro.strike = move;
             g_uro.landing = what;
@@ -14111,6 +14158,7 @@ void DriveSpecial(double now) {
     WatchDodge(now);
     StepBossMove(now);
     StepTransformation(now);
+    StepUroborosDelayed(now);
     StepRumble(now);
     WatchU8();
     if (!arena) {
@@ -17545,6 +17593,7 @@ private:
         ctx.amount = hit.damage;
         ctx.hp = hit.hp;
         ctx.hp_max = hit.maxHp;
+        if (hit.attacker != 0) ctx.attacker_class = engine::ClassName(hit.attacker);  // economy enemy_damage (the dogs)
         const auto result = g->run->ComputeIncoming(ctx);
         IncomingDecision decision;
         const bool invulnerable =

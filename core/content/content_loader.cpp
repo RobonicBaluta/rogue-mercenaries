@@ -2079,7 +2079,7 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     const Diag d = file.Sub("");
     CheckKeys(d, doc, {"schema_version", "run", "rewards", "weapon_rarity", "upgrades", "supplies",
                        "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "enemy_threat",
-                       "run_rosters", "ladder", "refine", "coop", "enemy_health", "elites", "_comment"});
+                       "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "_comment"});
     if (const json* h = Get(doc, "enemy_health")) {
         const Diag hd = d.Sub(": enemy_health");
         if (!h->is_object()) {
@@ -2093,6 +2093,23 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
                     hd.Error(Q(cls) + " must be a health of 1..32767");
                 } else {
                     eco.enemy_health[cls] = v.get<int>();
+                }
+            }
+        }
+    }
+    if (const json* h = Get(doc, "enemy_damage")) {
+        const Diag hd = d.Sub(": enemy_damage");
+        if (!h->is_object()) {
+            hd.Error("must be an object of class: share");
+        } else {
+            for (const auto& [cls, v] : h->items()) {
+                if (cls == "_comment") continue;
+                if (cls.rfind("uEm", 0) != 0) {
+                    hd.Error(Q(cls) + " is no enemy class (uEm..)");
+                } else if (!v.is_number() || v.get<double>() < 0.05 || v.get<double>() > 5.0) {
+                    hd.Error(Q(cls) + " must be a share of 0.05..5");
+                } else {
+                    eco.enemy_damage[cls] = v.get<double>();
                 }
             }
         }
