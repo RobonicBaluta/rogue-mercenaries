@@ -1,0 +1,33 @@
+---
+name: re5-playtest-logs
+description: Triage a Rogue Mercenaries playtest or bug report from the adapter's logs (PC or Steam Deck) before changing code. Use whenever the user reports something they saw in game ("X doesn't work", "black screen", "enemies stuck").
+---
+
+# Read the logs first
+
+Every bug report starts here: find what the game and the mod did at that moment, then decide the fix.
+
+## Where
+
+- PC: `%LOCALAPPDATA%\RogueMercenaries\logs\` (bash: `$LOCALAPPDATA/RogueMercenaries/logs`). `adapter.log` is the
+  latest session, `adapter.prev.log` the one before, `adapter-<number>.log` older ones (sort by time:
+  `ls -lt --time-style=+%m-%d_%H:%M`), `rm_events.jsonl` the core's events (one JSON object a line).
+- Steam Deck: see `re5-steam-deck`.
+- A session's version and DLL: the log's first lines; match the DLL to `dist\*.zip` by hash when in doubt.
+
+## How
+
+1. Find the session and the moment: the user's words give the feature; grep its prefix, then read the lines around it
+   (`sed -n '/HH:MM:SS/,/HH:MM:SS/p'`).
+2. Useful prefixes: `special:` (specials and borrowed boss moves: `boss motion ... done`, `no boss move for ... (why)`,
+   `boss move ... over (why)`), `uroboros:`, `director:` (spawns, caps, stuck last enemies), `enemy_hit`, `incoming:`,
+   `held:`, `zero health:`, `boss tuning:`, `elites:`, `resources:` (what each stage loaded), `arena N:`,
+   `run map:`, `build:`, `grab immunity:`, `u8 watch:`, online sessions' own prefixes (see research/online-coop.md).
+3. Every claim in the reply cites a log line (time and text). If the logs cannot show it, say so and add a bounded,
+   developer-useful log line in the fix, then ask for one more run.
+4. Do not trust a memory or note over a log: they describe what was true when written.
+
+## Then
+
+Fix (with a test where core logic is involved, `re5-build-test`), install (`re5-pc-test-install`), and tell the user
+exactly what to repeat and which log line will confirm it.

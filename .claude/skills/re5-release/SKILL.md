@@ -1,0 +1,51 @@
+---
+name: re5-release
+description: Package a Rogue Mercenaries version (closed beta letter or public release) with its changelog, install the unlocked package on the user's PC, put the normal package on their Steam Deck and update the Nexus kit page. Use when the user says "make a package", "make it 0.3.0x", "release", or asks for changelogs.
+---
+
+# Package a version
+
+## Name it
+
+The user names versions. Closed betas for testers carry a letter (`0.3.0a`..`0.3.0e`, `0.3.2a`..); public ones do not.
+If the user did not name it, ask with one question (offer the next letter as the recommendation). Fixes after a
+release go into one next version; never fold them into a release already made.
+
+## Prepare
+
+1. `adapters/re5/src/version.h`: `kModVersion`.
+2. `installer/README.txt`: one "New in <version>:" bullet per change, in player terms, wrapped at 88 columns, under
+   the previous version's lines. README.md's feature text updated where numbers changed. TASKS.md entry for the
+   version (what changed, tests, negative controls, DLL hash).
+3. Build and test (`re5-build-test`), commit on main (no feature branches; push only when asked).
+
+## Package
+
+```powershell
+$v = '0.3.0e'
+foreach ($c in @(@{Version=$v}, @{Version=$v;Unlocked=$true}, @{Version=$v;Manual=$true}, @{Version=$v;Manual=$true;Unlocked=$true},
+                 @{Version=$v;Plugin=$true}, @{Version=$v;Plugin=$true;Unlocked=$true})) { & .\scripts\package_release.ps1 @c }
+```
+
+Hashtable splatting is required (positional switches break). Outputs in `dist\`: `RogueMercenaries-<v>.zip` (the
+release, by hand) and `-plugin.zip`, their `-unlocked` twins, and `-installer` zips (the user's own installs, not
+for Nexus). Online co-op tests use `-OnlineTest` instead (one manual zip with `configs\adapter.online-diag.json`).
+Check a zip: its `dinput8.dll` hash equals the build's, and its configs carry the new numbers.
+
+## Install on the PC (unlocked package)
+
+Game closed. Back up `dinput8.dll` and the whole `RogueMercenaries` folder to
+`build\backups\pc-before-<v>-unlocked-<time>\`, keep the installed `RogueMercenaries\adapter.json` text, expand the
+unlocked zip over the game folder, write the kept adapter.json back (it has `"map_editor": true` and
+`"test_character": true`), verify the DLL hash. Update the `play-latest-build` memory.
+
+## Steam Deck (normal package)
+
+See `re5-steam-deck`. The connection needs the user's Tailscale approval; if it times out, say so and offer a fresh link.
+
+## Nexus kit page
+
+The closed betas' changelogs live on the Nexus kit artifact (its URL is in memory). Read it first
+(`Artifact` action `read`), add the new version's textarea above the previous one (newest first, one change per line,
+player terms), update the hint's version range, republish to the same URL. Description rules: the Discord button block
+stays, no version number in the description.
