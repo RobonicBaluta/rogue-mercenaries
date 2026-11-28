@@ -206,7 +206,8 @@
           "build": {
             "name": "Expense Account",
             "icon": "credits",
-            "summary": "Better loot and shop stock. Submachine guns hit 30 percent harder and upgrade without limit.",
+            "summary": "Starts with a VZ61. Better loot and shop stock. SMGs hit 30 percent harder, no upgrade limit.",
+            "starting_weapon": "vz61",
             "rarity_shift": 0.8,
             "category_damage": {
               "smg": 0.3

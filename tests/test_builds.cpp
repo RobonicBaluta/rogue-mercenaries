@@ -829,6 +829,9 @@ TEST_CASE("Hound Wolf Sheva starts with a rare flamethrower and a pistol in hand
     const WeaponBaseDef* businessStart = r.content->FindWeapon(business.rc.state().loadout.weapon_id);
     REQUIRE(businessStart != nullptr);
     CHECK(businessStart->category == WeaponCategory::Handgun);
+    // ...and her own VZ61 beside it, the submachine gun her build is about (the user, 2026-11-28: "shouldn't she start with an smg?").
+    const auto& held = business.rc.state().weapons;
+    CHECK(std::any_of(held.begin(), held.end(), [](const WeaponInstance& w) { return w.base_id == "vz61"; }));
 }
 
 // Wesker in his RE4 clothes (2026-11-17): a mod skin in S.T.A.R.S. Wesker's slot, his build Mastermind.

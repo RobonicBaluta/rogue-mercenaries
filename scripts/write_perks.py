@@ -361,7 +361,10 @@ BUILDS = {
     },
     'sheva_business': {
         'name': 'Expense Account', 'icon': 'credits',
-        'summary': 'Better loot and shop stock. Submachine guns hit 30 percent harder and upgrade without limit.',
+        # Her own VZ61 from the start: the build is about submachine guns (the user, 2026-11-28: "shouldn't she start with an
+        # smg? seen that, that is what she can upgrade").
+        'summary': 'Starts with a VZ61. Better loot and shop stock. SMGs hit 30 percent harder, no upgrade limit.',
+        'starting_weapon': 'vz61',
         'rarity_shift': 0.8, 'category_damage': {'smg': 0.3}, 'uncapped_upgrades': {'categories': ['smg']},
         # Her costume (Mercenaries slot 15) starts with a gun other than a handgun in her hands, which the run's start cannot
         # take away (the hands' gun stays, StripToPistol): the hands take a pistol (the user, 2026-11-28: "Sheva business
@@ -867,7 +870,11 @@ open('configs/weapons.json', 'a').write('\n')
 # economy.json: chest keys (M8; Jill BSAA's build opens chests without them). 8 percent of Majini
 # kills: at 15 two sessions dropped 50 keys for 17 chests (the user, 2026-11-07: too many).
 e = json.load(open('configs/economy.json'))
-e['keys'] = {'enabled': True, 'drop_chance': 0.08, 'classes': ['uEm1'], 'start': 0, 'max': 9}
+e['keys'] = {
+    '_comment': 'A key opens one chest. Few, so a chest is a choice (the user, 2026-11-28: "make keys less easy to get, as you can see '
+                'I end up with a bunch of them, it should be a choice to open chests"): a kill of a listed class drops one by '
+                'drop_chance while fewer than max are carried.',
+    'enabled': True, 'drop_chance': 0.025, 'classes': ['uEm1'], 'start': 0, 'max': 3}
 # The ladder (the user, 2026-11-07): 4 arenas ending on Uroboros; beating him adds U-8 (s304) and
 # Popokarimu (s108, the user 2026-11-19: "popokarimu as option for 4 stage boss") as a choice;
 # beating one of them opens 8 arenas, then 12, then the 13th arena against Wesker; later arenas

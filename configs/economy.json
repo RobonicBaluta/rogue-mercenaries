@@ -402,7 +402,13 @@
     "cloud_seconds": 5.0,
     "cloud_radius": 300,
     "cloud_fraction": 0.04,
-    "affixes": ["armored", "swift", "regenerating", "vampiric", "volatile"],
+    "affixes": [
+      "armored",
+      "swift",
+      "regenerating",
+      "vampiric",
+      "volatile"
+    ],
     "max_alive": 1,
     "hp_mult": 3.0,
     "scale": 1.25,

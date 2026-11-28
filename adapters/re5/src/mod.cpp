@@ -16081,7 +16081,7 @@ void TakeRunFromSave(std::uintptr_t save) {
     RM_LOGI("itembox: gold %lld -> %lld, worth %lld -> %lld: supplies %+lld", static_cast<long long>(g_runInBox.gold),
             static_cast<long long>(gold), static_cast<long long>(g_runInBox.worth), static_cast<long long>(worth),
             static_cast<long long>(delta));
-    if (delta > 0) g->toasts.Push("Sold for " + std::to_string(delta) + (delta == 1 ? " supply" : " supplies") + " (half the shop's price)");
+    if (delta > 0) g->toasts.Push("Sold for " + std::to_string(delta) + " Naira (half the shop's price)");
 }
 
 void OpenItemBox(const std::vector<std::pair<std::size_t, std::uint32_t>>& pokes = {}, bool withRun = false) {
