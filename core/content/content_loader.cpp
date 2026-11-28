@@ -2327,7 +2327,8 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
             CheckKeys(ed, *s, {"_comment", "unlock", "from_arena", "chance", "chance_per_arena", "max_chance", "elements", "supplies_mult",
                                "aura_every", "burn_seconds", "burn_fraction", "shock_every", "shock_charge", "shock_radius", "shock_fraction",
                                "chill_seconds", "chill_slow", "blast_delay", "blast_radius", "blast_fraction", "blast_enemy_damage",
-                               "cloud_seconds", "cloud_radius", "cloud_fraction"});
+                               "cloud_seconds", "cloud_radius", "cloud_fraction", "affixes", "max_alive", "hp_mult", "scale", "key",
+                               "armored_damage", "armor_fraction", "swift_speed", "regen_per_second", "regen_after", "vampiric_heal"});
             GetString(ed, *s, "unlock", el.unlock, false);
             std::int64_t from = el.from_arena;
             if (GetInt(ed, *s, "from_arena", from, false)) CheckRange(ed, "from_arena", static_cast<double>(from), 1, 100);
@@ -2359,7 +2360,25 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
             for (const std::string& e : el.elements) {
                 if (!ParseElement(e)) ed.Error("unknown element " + Q(e));
             }
-            if (el.chance > 0.0 && el.elements.empty()) ed.Error("elites with a chance need at least one element");
+            GetStringList(ed, *s, "affixes", el.affixes, false);
+            for (const std::string& a : el.affixes) {
+                if (a != "armored" && a != "swift" && a != "regenerating" && a != "vampiric" && a != "volatile") {
+                    ed.Error("unknown affix " + Q(a) + " (armored, swift, regenerating, vampiric, volatile)");
+                }
+            }
+            std::int64_t maxAlive = el.max_alive;
+            if (GetInt(ed, *s, "max_alive", maxAlive, false)) CheckRange(ed, "max_alive", static_cast<double>(maxAlive), 0, 20);
+            el.max_alive = static_cast<int>(maxAlive);
+            num("hp_mult", el.hp_mult, 0.5, 10.0);
+            num("scale", el.scale, 0.5, 2.0);
+            GetBool(ed, *s, "key", el.key, false);
+            num("armored_damage", el.armored_damage, 0.0, 1.0);
+            num("armor_fraction", el.armor_fraction, 0.0, 1.0);
+            num("swift_speed", el.swift_speed, 1.0, 3.0);
+            num("regen_per_second", el.regen_per_second, 0.0, 0.5);
+            num("regen_after", el.regen_after, 0.0, 30.0);
+            num("vampiric_heal", el.vampiric_heal, 0.0, 20.0);
+            if (el.chance > 0.0 && el.elements.empty() && el.affixes.empty()) ed.Error("elites with a chance need at least one element or affix");
             if (el.max_chance < el.chance) el.max_chance = el.chance;
         }
     }

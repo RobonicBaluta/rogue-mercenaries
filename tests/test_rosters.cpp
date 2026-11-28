@@ -474,13 +474,13 @@ TEST_CASE("the shipped dogs bite for 60 percent of what they would (economy enem
     CHECK(h.rc.ComputeIncoming(unknown).raw_multiplier == Catch::Approx(majini));
 }
 
-// The elites' chance is the arena's own: the first arena takes the base chance (the review of 2026-11-28: one arena early,
-// 7 percent in the first).
-TEST_CASE("elites: the first arena's chance is the base chance", "[rosters]") {
+// The elites' chance is the arena's own: from_arena takes the base chance, an arena before it none (the review of
+// 2026-11-28: one arena early, 7 percent in the first). The shipped mini-bosses start in the second arena.
+TEST_CASE("elites: the first arena's chance is the arena's own", "[rosters]") {
     const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(r.ok());
     const EconomyConfig::Elites& el = r.content->economy().elites;
-    REQUIRE(el.from_arena == 1);
+    REQUIRE(el.from_arena >= 1);
     Profile beaten;
     beaten.stats.bosses_beaten.insert(el.unlock);
     test::Harness h(r.content, beaten);
@@ -489,7 +489,19 @@ TEST_CASE("elites: the first arena's chance is the base chance", "[rosters]") {
     REQUIRE(h.rc.BeginArena(0.0).ok());
     REQUIRE(h.rc.director() != nullptr);
     CHECK(h.rc.state().arena_index == 1);
-    CHECK(h.rc.director()->elite_chance() == Catch::Approx(el.chance));
+    CHECK(h.rc.director()->elite_chance() == Catch::Approx(el.from_arena == 1 ? el.chance : 0.0));
+}
+
+// Elites are rare mini-bosses (the user, 2026-11-28: "Affixes, very rare, also can work with mini-bosses").
+TEST_CASE("the shipped elites are rare mini-bosses", "[rosters]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const auto& el = r.content->economy().elites;
+    CHECK(el.affixes.size() == 5);
+    CHECK(el.max_alive == 1);
+    CHECK(el.max_chance <= 0.06);  // very rare (the user, 2026-11-28)
+    CHECK(el.hp_mult >= 2.0);
+    CHECK(el.key);
 }
 
 // Keys are few, so a chest is a choice (the user, 2026-11-28: "make keys less easy to get, as you can see I end up with a

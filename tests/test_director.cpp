@@ -1037,6 +1037,70 @@ TEST_CASE("elites come once the 12th arena's boss is beaten, and their kills pay
     CHECK(elite >= plain * 2);
 }
 
+// Mini-bosses (2026-11-28, the user: "Affixes, very rare, also can work with mini-bosses"): an affix instead of an element,
+// one alive at a time, a key on its kill.
+TEST_CASE("mini-boss elites: one affix, one alive at a time, a key on the kill", "[director]") {
+    ArenaThreat on;
+    on.elite_chance = 1.0;
+    on.elite_elements = {"toxic"};
+    on.elite_affixes = {"swift", "armored"};
+    on.elite_max_alive = 1;
+    Director d(TestMap(3), 12, 1, 7, on);
+    std::vector<std::pair<std::string, std::string>> alive;  // id, its elite
+    int elites = 0, peak = 0;
+    double now = 0.0;
+    for (int round = 0; round < 60 && elites < 3; ++round, now += 10.0) {
+        for (const SpawnRequest& r : d.Tick(now, std::array<double, 3>{5000.0, 0.0, 5000.0})) {
+            if (!r.elite.empty()) {
+                CHECK((r.elite == "swift" || r.elite == "armored"));  // an affix, never the element
+                ++elites;
+            }
+            const std::string id = "u" + std::to_string(r.ticket);
+            d.Spawned(r.ticket, id);
+            alive.emplace_back(id, r.elite);
+        }
+        int now_elites = 0;
+        for (const auto& [id, e] : alive) now_elites += e.empty() ? 0 : 1;
+        peak = std::max(peak, now_elites);
+        // The elite dies first, then a plain one.
+        const auto first = std::find_if(alive.begin(), alive.end(), [](const auto& a) { return !a.second.empty(); });
+        const auto victim = first != alive.end() ? first : alive.begin();
+        if (victim != alive.end()) {
+            d.Died(victim->first);
+            alive.erase(victim);
+        }
+    }
+    CHECK(elites >= 2);  // another came once the first had died
+    CHECK(peak == 1);    // never two at once
+
+    // Its kill gives a key (economy elites.key), whatever the drop chance.
+    ContentSources src = test::FixtureSources();
+    src.maps = kMapsJson;
+    json eco = json::parse(src.economy);
+    eco["elites"] = {{"unlock", "boss:uEm82"}, {"chance", 1.0}, {"affixes", {"vampiric"}}, {"max_alive", 1}, {"key", true}};
+    eco["keys"] = {{"enabled", true}, {"drop_chance", 0.0}, {"classes", {"uEm1"}}, {"max", 3}};
+    src.economy = eco.dump();
+    const auto content = test::Load(src);
+    Profile beaten;
+    beaten.stats.bosses_beaten.insert("boss:uEm82");
+    test::Harness h(content, beaten);
+    h.rc.SetMapStage(4);
+    REQUIRE(h.rc.StartRun("alpha", 3).ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    const auto spawns = h.rc.DirectorTick(0.0, std::nullopt);
+    REQUIRE_FALSE(spawns.empty());
+    CHECK(spawns[0].elite == "vampiric");
+    h.rc.DirectorSpawned(spawns[0].ticket, "boss1");
+    KillEvent k;
+    k.now = 1.0;
+    k.by_player = true;
+    k.enemy_id = "boss1";
+    k.enemy_class = "uEm10";
+    k.elite = true;
+    CHECK(h.rc.OnEnemyKilled(k).key_dropped);
+    CHECK(h.rc.state().keys == 1);
+}
+
 TEST_CASE("the elites' section is checked when loaded", "[director]") {
     ContentSources src = test::FixtureSources();
     json eco = json::parse(src.economy);
@@ -1048,6 +1112,10 @@ TEST_CASE("the elites' section is checked when loaded", "[director]") {
     src.economy = eco.dump();
     const auto none = Content::LoadFromStrings(src);
     CHECK(std::any_of(none.errors.begin(), none.errors.end(), [](const std::string& e) { return e.find("at least one element") != std::string::npos; }));
+    eco["elites"] = {{"chance", 0.1}, {"affixes", {"invisible"}}};
+    src.economy = eco.dump();
+    const auto affix = Content::LoadFromStrings(src);
+    CHECK(std::any_of(affix.errors.begin(), affix.errors.end(), [](const std::string& e) { return e.find("unknown affix") != std::string::npos; }));
     // The shipped one loads.
     REQUIRE(Content::LoadFromDirectory(test::ConfigDir()).ok());
     CHECK_FALSE(Content::LoadFromDirectory(test::ConfigDir()).content->economy().elites.elements.empty());

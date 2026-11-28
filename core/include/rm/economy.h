@@ -228,6 +228,20 @@ struct EconomyConfig {
         double cloud_seconds = 5.0;    // toxic: its death leaves a cloud this long
         double cloud_radius = 300.0;
         double cloud_fraction = 0.04;  // ... a player in it loses this much of their health a second
+        /// Mini-bosses (2026-11-28): when `affixes` is not empty an elite rolls one of them instead of an element: one of
+        /// armored, swift, regenerating, vampiric, volatile. At most max_alive alive at once (0: no limit), hp_mult times
+        /// its health, scale times its size, a key on its kill (key; within keys.max). The affixes' own numbers below.
+        std::vector<std::string> affixes;
+        int max_alive = 0;
+        double hp_mult = 1.0;
+        double scale = 1.0;
+        bool key = false;
+        double armored_damage = 0.35;    // armored: the share of a hit it takes while its armor holds ...
+        double armor_fraction = 0.4;     // ... which breaks after this much of its health in hits
+        double swift_speed = 1.35;       // swift: its motions this much faster
+        double regen_per_second = 0.02;  // regenerating: this much of its health back a second ...
+        double regen_after = 3.0;        // ... once unhurt this long
+        double vampiric_heal = 2.0;      // vampiric: its hit on a player heals it this many times the damage
     } elites;
 
     struct Keys {

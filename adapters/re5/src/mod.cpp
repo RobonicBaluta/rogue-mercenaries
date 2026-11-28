@@ -6970,7 +6970,8 @@ std::map<int, std::uint32_t> g_coopGw;
 std::string g_coopPlayersLast, g_coopViewsLast, g_coopPadsLast;
 bool g_devSaveGuard = false;
 unsigned g_devMortalSeats = 0;
-void RegisterElite(std::uintptr_t unit, const std::string& element, double now);  // with the elites, below  // "mortal <seat> on|off": dev invulnerability spares that player (M10 tests)
+void RegisterElite(std::uintptr_t unit, const std::string& element, double now, int health);  // with the elites, below
+double EliteHpMult(const std::string& elite);  // a mini-boss's health multiplier (economy elites.hp_mult), else 1  // "mortal <seat> on|off": dev invulnerability spares that player (M10 tests)
 double g_padRelease[4] = {0.0, 0.0, 0.0, 0.0};
 unsigned short g_padReleaseButtons[4] = {0, 0, 0, 0};
 bool g_padReleaseSticks[4] = {false, false, false, false};
@@ -7462,7 +7463,6 @@ void DriveDirector(double now) {
             g_enemyTracks[unit] = EnemyTrack{hp->hp, hp->max, now, now};
         }
         run.DirectorSpawned(r.ticket, id);
-        if (!r.elite.empty()) RegisterElite(unit, r.elite, now);
         // Co-op: it starts out after the player it came for (uEnemy +0x1BA4, the target the Majini's own
         // search sets; it may change its mind later as the game's AI does). Never a boss.
         const std::uintptr_t forPlayer = r.seat >= 0 && r.seat < 2 && players.size() > 1 ? seatUnit[r.seat] : 0;
@@ -7473,10 +7473,24 @@ void DriveDirector(double now) {
             RM_LOGI("director: the boss's add %s%s", r.unit_class.c_str(), r.hp > 0 ? (", health " + std::to_string(r.hp)).c_str() : "");
         }
         // Its class's own health (economy.json enemy_health: the game's Mercenaries values), as it settles.
+        // A mini-boss (an elite with an affix) takes hp_mult times it (economy elites), as it settles too.
+        int eliteHealth = 0;
         if (!r.boss && !(r.add && r.hp > 0)) {
             const auto& health = g->content->economy().enemy_health;
-            if (const auto it = health.find(r.unit_class); it != health.end()) g_addHealth.push_back({unit, it->second, now});
+            const double mult = r.elite.empty() ? 1.0 : EliteHpMult(r.elite);
+            int own = 0;
+            if (const auto it = health.find(r.unit_class); it != health.end()) {
+                own = it->second;
+            } else if (mult != 1.0) {
+                if (const auto hp = engine::ReadHp(unit); hp && hp->max > 0) own = hp->max;
+            }
+            if (own > 0) {
+                const int want = static_cast<int>(std::clamp<long>(std::lround(own * mult), 1, 32000));
+                g_addHealth.push_back({unit, want, now});
+                if (mult != 1.0) eliteHealth = want;
+            }
         }
+        if (!r.elite.empty()) RegisterElite(unit, r.elite, now, eliteHealth);
         if (r.boss) {
             g->boss = {unit, r.hp, now};
             StartBossWatch(r.unit_class);
@@ -11596,8 +11610,38 @@ struct EliteState {
     float at[3] = {};  // where it last stood
     bool blasted = false;
     double cloudUntil = -1.0, nextCloudTick = 0.0, nextCloudLook = 0.0;
+    // A mini-boss (2026-11-28, the user: "Affixes, very rare, also can work with mini-bosses"): one affix instead of
+    // an element (volatile keeps the explosive one's death blast), more health and size, a name tag, a key on its kill.
+    std::string affix;
+    double armorLeft = 0.0, armorMax = 0.0;  // armored: the hits' health its armor still takes (0: broken)
+    int lastHp = -1;                         // regenerating: its health last tick ...
+    double lastHurt = 0.0, regenOwed = 0.0;  // ... when it last lost some, the part of a point not yet given back
+    double lastTick = -1.0;
+    std::array<float, 3> swiftBase{}, swiftWrote{-1.0f, -1.0f, -1.0f};  // swift: each layer's speed, the game's and ours
+    bool swiftLogged = false;
 };
 std::map<std::uintptr_t, EliteState> g_elites;
+
+bool IsEliteAffix(const std::string& s) {
+    return s == "armored" || s == "swift" || s == "regenerating" || s == "vampiric" || s == "volatile";
+}
+double EliteHpMult(const std::string& elite) { return IsEliteAffix(elite) ? g->content->economy().elites.hp_mult : 1.0; }
+const char* AffixTitle(const std::string& affix) {
+    if (affix == "armored") return "ARMORED";
+    if (affix == "swift") return "SWIFT";
+    if (affix == "regenerating") return "REGENERATING";
+    if (affix == "vampiric") return "VAMPIRIC";
+    if (affix == "volatile") return "VOLATILE";
+    return "ELITE";
+}
+const char* AffixHint(const std::string& affix) {
+    if (affix == "armored") return "its armor takes the hits until it breaks";
+    if (affix == "swift") return "it moves and strikes faster";
+    if (affix == "regenerating") return "it heals when left alone, keep on it";
+    if (affix == "vampiric") return "its hits on you heal it";
+    if (affix == "volatile") return "it blows up when it dies, keep away";
+    return "";
+}
 bool IsEliteUnit(std::uintptr_t unit) { return g_elites.count(unit) != 0; }
 
 // An enemy's element status as its colour (the user, 2026-11-24: "the element light on them is too much, just
@@ -11626,6 +11670,12 @@ std::array<float, 3> TintRgb(const std::string& kind) {
     if (kind == "elite_cryo") return {0.78f, 0.95f, 1.25f};
     if (kind == "elite_toxic") return {0.82f, 1.18f, 0.76f};
     if (kind == "elite_explosive") return {1.25f, 0.72f, 0.72f};
+    // Mini-bosses: a stronger hue, one per affix.
+    if (kind == "elite_armored") return {0.7f, 0.78f, 1.0f};
+    if (kind == "elite_swift") return {1.3f, 1.22f, 0.6f};
+    if (kind == "elite_regenerating") return {0.7f, 1.35f, 0.72f};
+    if (kind == "elite_vampiric") return {1.35f, 0.55f, 0.8f};
+    if (kind == "elite_volatile") return {1.4f, 0.68f, 0.45f};
     return {1.0f, 1.0f, 1.0f};
 }
 
@@ -11677,7 +11727,7 @@ void DriveEnemyTints(double now) {
         } else if (PoisonedNow(e.object, now)) {
             kind = "poison";
         } else if (const auto elite = g_elites.find(e.object); elite != g_elites.end() && !elite->second.dead) {
-            kind = "elite_" + elite->second.element;
+            kind = "elite_" + (elite->second.affix.empty() ? elite->second.element : elite->second.affix);
         }
         if (!kind.empty()) want[e.object] = kind;
     }
@@ -11712,15 +11762,40 @@ void ResetElitesFor(int generation) {
     g_playerElements = {};
 }
 
-void RegisterElite(std::uintptr_t unit, const std::string& element, double now) {
+void RegisterElite(std::uintptr_t unit, const std::string& element, double now, int health) {
     if (!unit) return;
     ResetElitesFor(g->matchGeneration);
     const auto& el = g->content->economy().elites;
     EliteState st;
-    st.element = element;
     st.nextAura = now;
     st.nextShock = now + el.shock_every * 0.5;
+    st.lastHurt = now;
     UnitPosition(unit, st.at);
+    if (IsEliteAffix(element)) {
+        // A mini-boss: its affix, its size (uCoord's scale), its armor from the health it will have.
+        st.affix = element;
+        st.element = element == "volatile" ? "explosive" : "";
+        float own[3];
+        bool sane = true;
+        for (int k = 0; k < 3; ++k) {
+            own[k] = ReadOr<float>(unit + re5::off::kUnitScale + k * 4, -1.0f);
+            sane = sane && own[k] > 0.2f && own[k] < 5.0f;
+        }
+        if (sane && el.scale != 1.0) {
+            for (int k = 0; k < 3; ++k) SafeStore<float>(unit + re5::off::kUnitScale + k * 4, static_cast<float>(own[k] * el.scale));
+        }
+        if (element == "armored") {
+            const auto hp = engine::ReadHp(unit);
+            const int full = health > 0 ? health : hp ? hp->max : 0;
+            st.armorMax = st.armorLeft = std::max(1.0, full * el.armor_fraction);
+        }
+        g_elites[unit] = st;
+        g->toasts.Push(std::string("MINI-BOSS: ") + AffixTitle(element) + ", " + AffixHint(element) + (el.key ? ". A key on its kill." : "."));
+        RM_LOGI("elites: %s %08X is a mini-boss (%s), health %d, scale %.2f (its own %.2f), armor %.0f", engine::ClassName(unit).c_str(),
+                static_cast<unsigned>(unit), element.c_str(), health, sane ? own[0] * el.scale : -1.0, sane ? own[0] : -1.0, st.armorMax);
+        return;
+    }
+    st.element = element;
     g_elites[unit] = st;
     static std::string toldRun;
     if (toldRun != g->run->state().run_id) {
@@ -11728,6 +11803,67 @@ void RegisterElite(std::uintptr_t unit, const std::string& element, double now) 
         g->toasts.Push("Elites: a glow marks each one's element and its trick");
     }
     RM_LOGI("elites: %s %08X is an elite (%s)", engine::ClassName(unit).c_str(), static_cast<unsigned>(unit), element.c_str());
+}
+
+void PlayEliteLook(const std::string& element, std::uintptr_t unit);  // below
+
+// An armored mini-boss's share of a hit of `damage` (the run's multipliers in): its armor takes the hit's full weight and
+// lets armored_damage of it through, until it has taken armor_fraction of its health; then it breaks with a stagger.
+// 1 for anything else. Under g->mutex.
+double ArmoredShare(std::uintptr_t enemy, double damage, double now) {
+    const auto it = g_elites.find(enemy);
+    if (it == g_elites.end() || it->second.dead || it->second.affix != "armored" || it->second.armorLeft <= 0.0) return 1.0;
+    EliteState& e = it->second;
+    e.armorLeft -= std::max(0.0, damage);
+    if (e.armorLeft <= 0.0) {
+        e.armorLeft = 0.0;
+        g->notice = "ARMOR BROKEN";
+        g->noticeUntil = now + 2.5;
+        React(enemy, Reaction::Yoroke, now, true);
+        PlayEliteLook("explosive", enemy);
+        RM_LOGI("elites: the armored mini-boss %08X's armor broke", static_cast<unsigned>(enemy));
+    }
+    return g->content->economy().elites.armored_damage;
+}
+
+// A vampiric mini-boss's hit on a player (IncomingImpl, `taken`: the health the hit takes) heals it vampiric_heal times that.
+void VampiricHit(std::uintptr_t attacker, double taken) {
+    const auto it = g_elites.find(attacker);
+    if (it == g_elites.end() || it->second.dead || it->second.affix != "vampiric" || taken <= 0.0) return;
+    const auto hp = engine::ReadHp(attacker);
+    if (!hp || hp->hp <= 0 || hp->hp >= hp->max) return;
+    const int heal = std::max(1, static_cast<int>(std::lround(taken * g->content->economy().elites.vampiric_heal)));
+    const int to = std::min(hp->max, hp->hp + heal);
+    engine::WriteHp(attacker, to);
+    it->second.lastHp = to;
+    PlayEliteLook("incendiary", attacker);
+    static int logged = 0;
+    if (logged++ < 8) RM_LOGI("elites: the vampiric mini-boss %08X healed %d -> %d/%d", static_cast<unsigned>(attacker), hp->hp, to, hp->max);
+}
+
+// A swift mini-boss's motions, swift_speed times the game's (layers 0..2): the game's own speed is kept to write it from,
+// never compounding; not while the mod holds it still (DriveHeld) or the game's speed is not one (0: held, frozen).
+void SpeedUpElite(std::uintptr_t unit, EliteState& e, double mult) {
+    if (g_held.count(unit)) return;
+    const int layers = std::min<int>(3, static_cast<int>(ReadOr<std::uint32_t>(unit + re5::off::kMotionLayerCount, 0)));
+    for (int n = 0; n < layers; ++n) {
+        const std::uintptr_t at = unit + re5::off::kMotionLayer0Speed + static_cast<std::size_t>(n) * re5::off::kMotionLayerStride;
+        const float s = ReadOr<float>(at, -1.0f);
+        auto& wrote = e.swiftWrote[static_cast<std::size_t>(n)];
+        auto& base = e.swiftBase[static_cast<std::size_t>(n)];
+        if (!(s > 0.05f && s < 5.0f)) {
+            wrote = -1.0f;
+            continue;
+        }
+        if (s != wrote) base = s;  // the game's own (a new motion)
+        const float want = static_cast<float>(base * mult);
+        wrote = SafeStore(at, want) ? want : -1.0f;
+    }
+    if (!e.swiftLogged && layers > 0) {
+        e.swiftLogged = true;
+        RM_LOGI("elites: the swift mini-boss %08X at x%.2f on %d layers (layer 0 the game's %.2f)", static_cast<unsigned>(unit), mult, layers,
+                e.swiftBase[0]);
+    }
 }
 
 // An elite's look: "elite_<element>" in element_effects, else its element's own (the explosive one, which has none,
@@ -11838,6 +11974,24 @@ void DriveElites(double now) {
                 e.nextAura = now + el.aura_every;
                 PlayEliteLook(e.element, unit);
             }
+            const double dt = e.lastTick < 0.0 ? 0.0 : std::clamp(now - e.lastTick, 0.0, 0.25);
+            e.lastTick = now;
+            if (e.affix == "swift" && !FrozenNow(unit, now)) SpeedUpElite(unit, e, el.swift_speed);
+            if (e.affix == "regenerating") {
+                if (e.lastHp >= 0 && hp->hp < e.lastHp) e.lastHurt = now;
+                if (now - e.lastHurt >= el.regen_after && hp->hp < hp->max && dt > 0.0) {
+                    e.regenOwed += el.regen_per_second * hp->max * dt;
+                    const int add = static_cast<int>(e.regenOwed);
+                    if (add > 0) {
+                        e.regenOwed -= add;
+                        engine::WriteHp(unit, std::min(hp->max, hp->hp + add));
+                    }
+                } else {
+                    e.regenOwed = 0.0;
+                }
+                const auto after = engine::ReadHp(unit);
+                e.lastHp = after ? after->hp : hp->hp;
+            }
             if (e.element == "shock") {
                 if (e.shockAt < 0.0 && now >= e.nextShock) {
                     e.shockAt = now + el.shock_charge;  // it sparks: step away
@@ -11864,7 +12018,7 @@ void DriveElites(double now) {
                 e.nextCloudTick = now + 0.5;
             }
             if (hp && (e.element == "toxic" || e.element == "explosive")) PlayEliteLook(e.element, unit);  // its warning
-            RM_LOGI("elites: the %s elite %08X is dead", e.element.c_str(), static_cast<unsigned>(unit));
+            RM_LOGI("elites: the %s elite %08X is dead", e.affix.empty() ? e.element.c_str() : e.affix.c_str(), static_cast<unsigned>(unit));
         }
         if (e.element == "explosive" && !e.blasted && now - e.diedAt >= el.blast_delay) {
             e.blasted = true;
@@ -17545,7 +17699,8 @@ private:
         }
         if (!hit.attackerIsLocal) {  // grenades, bombs and barrels: a Mine Layer's bombs hit harder (MineHit), a pouch's grenades (GrenadeHit)
             std::lock_guard lock(g->mutex);
-            return static_cast<float>(MineHit(hit) * GrenadeHit(hit) * explosiveShare);
+            const double mult = MineHit(hit) * GrenadeHit(hit) * explosiveShare;
+            return static_cast<float>(mult * ArmoredShare(hit.enemy, hit.damage * mult, Now()));
         }
         std::lock_guard lock(g->mutex);
         SeatTurn turn(SeatTurn::OfUnit(hit.attacker));
@@ -17612,7 +17767,8 @@ private:
             }
             RM_LOGD("outgoing actions:%s", actions.c_str());
         }
-        return static_cast<float>(result.multiplier * levelMult * explosiveShare) * g->settings.devOutgoingMultiplier;
+        const double mult = result.multiplier * levelMult * explosiveShare * g->settings.devOutgoingMultiplier;
+        return static_cast<float>(mult * ArmoredShare(hit.enemy, hit.damage * mult, ctx.now));
     }
 
     void EnemyHit(const EnemyHitResult& r) {
@@ -17757,6 +17913,7 @@ private:
                 if (LevelLog("explosion_cut")) RM_LOGI("incoming: %s's hit %d x%.2f (the build's explosions)", by.c_str(), hit.damage, cut);
             }
         }
+        if (hit.attacker != 0 && decision.multiplier > 0.0f) VampiricHit(hit.attacker, hit.damage * decision.multiplier);
         decision.preventDeath = result.prevent_death;
         decision.leaveHp = std::max(1, static_cast<int>(std::lround(result.leave_hp)));
         decision.noReaction = result.no_reaction;  // transformed: not even a flinch
@@ -18926,6 +19083,65 @@ void DrawLastEnemyMarkersIn(const engine::CameraView& cam, float x0, float y0, f
     }
 }
 
+// A mini-boss's tag over its head where the camera sees it within kMiniBossTagMeters: its affix in its colour, its
+// health bar, an armored one's armor above it.
+constexpr float kMiniBossTagMeters = 40.0f;
+void DrawMiniBossTagsIn(const engine::CameraView& cam, float x0, float y0, float width, float height) {
+    const rm::screenfx::Mat4 viewProj =
+        rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
+                               rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    for (const auto& [unit, e] : g_elites) {
+        if (e.affix.empty() || e.dead) continue;
+        const auto hp = engine::ReadHp(unit);
+        if (!hp || hp->hp <= 0 || hp->max <= 0) continue;
+        float at[3];
+        UnitPosition(unit, at);
+        const float dx = at[0] - cam.eye[0], dz = at[2] - cam.eye[2];
+        if (dx * dx + dz * dz > kMiniBossTagMeters * kMiniBossTagMeters * 10000.0f) continue;
+        const float head[3] = {at[0], at[1] + 240.0f, at[2]};
+        const auto p = rm::screenfx::Project(viewProj, head, width, height);
+        if (!p || p->x < 40.0f || p->x > width - 40.0f || p->y < 30.0f || p->y > height - 10.0f) continue;
+        const auto rgb = TintRgb("elite_" + e.affix);
+        const auto c8 = [](float v) { return static_cast<int>(std::clamp(v / 1.4f, 0.0f, 1.0f) * 255.0f); };
+        const ImU32 colour = IM_COL32(c8(rgb[0]), c8(rgb[1]), c8(rgb[2]), 245), dark = IM_COL32(0, 0, 0, 190);
+        const ImVec2 c(x0 + p->x, y0 + p->y);
+        const char* title = AffixTitle(e.affix);
+        const ImVec2 size = ImGui::CalcTextSize(title);
+        list->AddText(ImVec2(c.x - size.x * 0.5f + 1.0f, c.y - 25.0f + 1.0f), dark, title);
+        list->AddText(ImVec2(c.x - size.x * 0.5f, c.y - 25.0f), colour, title);
+        const float w = 96.0f, h = 6.0f;
+        const float health = std::clamp(static_cast<float>(hp->hp) / static_cast<float>(hp->max), 0.0f, 1.0f);
+        list->AddRectFilled(ImVec2(c.x - w * 0.5f - 1.0f, c.y - 6.0f), ImVec2(c.x + w * 0.5f + 1.0f, c.y + 1.0f), dark);
+        list->AddRectFilled(ImVec2(c.x - w * 0.5f, c.y - 5.0f), ImVec2(c.x - w * 0.5f + w * health, c.y), IM_COL32(220, 40, 40, 240));
+        if (e.affix == "armored" && e.armorLeft > 0.0 && e.armorMax > 0.0) {
+            const float armor = std::clamp(static_cast<float>(e.armorLeft / e.armorMax), 0.0f, 1.0f);
+            list->AddRectFilled(ImVec2(c.x - w * 0.5f - 1.0f, c.y - 12.0f), ImVec2(c.x + w * 0.5f + 1.0f, c.y - 6.0f), dark);
+            list->AddRectFilled(ImVec2(c.x - w * 0.5f, c.y - 11.0f), ImVec2(c.x - w * 0.5f + w * armor, c.y - 7.0f), IM_COL32(170, 190, 230, 240));
+        }
+        (void)h;
+    }
+}
+
+void DrawMiniBossTags() {
+    if (!g->match.inMatch || !g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive) return;
+    if (std::none_of(g_elites.begin(), g_elites.end(), [](const auto& kv) { return !kv.second.affix.empty() && !kv.second.dead; })) return;
+    const auto views = engine::ReadCameraViews();
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    for (const engine::CameraView& cam : views) {
+        const bool region = cam.region[2] > cam.region[0] && cam.region[3] > cam.region[1];
+        const float x0 = region ? static_cast<float>(cam.region[0]) : 0.0f;
+        const float y0 = region ? static_cast<float>(cam.region[1]) : 0.0f;
+        const float w = region ? static_cast<float>(cam.region[2] - cam.region[0]) : display.x;
+        const float h = region ? static_cast<float>(cam.region[3] - cam.region[1]) : display.y;
+        if (views.size() > 1 && !region) continue;
+        list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
+        DrawMiniBossTagsIn(cam, x0, y0, w, h);
+        list->PopClipRect();
+    }
+}
+
 void DrawLastEnemyMarkers() {
     rm::RunController& run = *g->run;
     if (!g->match.inMatch || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive) return;
@@ -19156,6 +19372,7 @@ void DrawUnguarded() {
     std::lock_guard lock(g->mutex);
     { ProfileScope p("draw:DrawElementArcs"); DrawElementArcs(); }
     { ProfileScope p("draw:DrawLastEnemyMarkers"); DrawLastEnemyMarkers(); }
+    { ProfileScope p("draw:DrawMiniBossTags"); DrawMiniBossTags(); }
     mapeditor::Draw({g->run.get(), CurrentMapKey(), g->match.inMatch});
     { ProfileScope p("draw:DrawSplitHud"); DrawSplitHud(); }
     { ProfileScope p("draw:DrawSpecialWidgets"); DrawSpecialWidgets(); }

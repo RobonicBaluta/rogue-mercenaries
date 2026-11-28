@@ -371,12 +371,12 @@
     "budget_per_arena": 2
   },
   "elites": {
-    "_comment": "Elite enemies (the user, 2026-11-23): once the profile holds `unlock` (Uroboros Wesker, the 12th arena's boss, beaten), a regular enemy the director spawns is an elite by chance (chance + chance_per_arena an arena from from_arena, at most max_chance), with one of the elements. No more health, no immunity: each has a threat to deal with. incendiary: its hits set you burning (burn_seconds, burn_fraction of your health a second). shock: every shock_every seconds it sparks for shock_charge, then bursts on players within shock_radius (shock_fraction of their health). cryo: its hits slow you (chill_slow of your speed for chill_seconds). explosive: blast_delay after its death it blows up (blast_fraction of the health of players within blast_radius, blast_enemy_damage to the enemies there). toxic: its death leaves a cloud (cloud_seconds, cloud_radius, cloud_fraction of your health a second). Its kill pays supplies_mult times.",
+    "_comment": "Elites are rare mini-bosses (the user, 2026-11-28: elites were \"either too dangerous and annoying or no impact at all\", then \"Affixes, very rare, also can work with mini-bosses\"): once the profile holds `unlock` (Uroboros Wesker beaten), a regular enemy the director spawns is one by chance (chance + chance_per_arena an arena from from_arena, at most max_chance), at most max_alive at once, with one of the affixes: armored (takes armored_damage of a hit until armor_fraction of its health is spent), swift (its motions swift_speed faster), regenerating (regen_per_second of its health back once unhurt regen_after), vampiric (its hit heals it vampiric_heal times the damage), volatile (blows up blast_delay after its death: blast_radius, blast_fraction of a player's health, blast_enemy_damage to enemies). hp_mult times the health, scale times the size, a key on its kill (key) and supplies_mult times the kill's pay. Without affixes an elite takes one of the elements and its trick (the burn, the shock, the chill, the blast, the cloud) as before.",
     "unlock": "boss:uEm82",
-    "from_arena": 1,
-    "chance": 0.06,
-    "chance_per_arena": 0.01,
-    "max_chance": 0.18,
+    "from_arena": 2,
+    "chance": 0.02,
+    "chance_per_arena": 0.004,
+    "max_chance": 0.06,
     "elements": [
       "incendiary",
       "shock",
@@ -384,7 +384,7 @@
       "explosive",
       "toxic"
     ],
-    "supplies_mult": 2.0,
+    "supplies_mult": 3.0,
     "aura_every": 1.5,
     "burn_seconds": 3.0,
     "burn_fraction": 0.03,
@@ -400,6 +400,17 @@
     "blast_enemy_damage": 800,
     "cloud_seconds": 5.0,
     "cloud_radius": 300,
-    "cloud_fraction": 0.04
+    "cloud_fraction": 0.04,
+    "affixes": ["armored", "swift", "regenerating", "vampiric", "volatile"],
+    "max_alive": 1,
+    "hp_mult": 3.0,
+    "scale": 1.25,
+    "key": true,
+    "armored_damage": 0.35,
+    "armor_fraction": 0.4,
+    "swift_speed": 1.35,
+    "regen_per_second": 0.02,
+    "regen_after": 3.0,
+    "vampiric_heal": 2.0
   }
 }

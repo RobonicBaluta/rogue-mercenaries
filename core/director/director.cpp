@@ -337,9 +337,17 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
             if (storySpot) r.facing = map_.boss->facing;
         }
         // An elite: a regular enemy only, and a roll only while elites are on.
-        if (!map_.boss && !enemy->special && threat_.elite_chance > 0.0 && !threat_.elite_elements.empty() &&
-            rng_.NextDouble() < threat_.elite_chance) {
-            r.elite = threat_.elite_elements[rng_.Index(threat_.elite_elements.size())];
+        // Mini-bosses (affixes) when the threat names them, at most elite_max_alive at once.
+        const std::vector<std::string>& eliteKinds = threat_.elite_affixes.empty() ? threat_.elite_elements : threat_.elite_affixes;
+        int elitesNow = 0;
+        if (threat_.elite_max_alive > 0) {
+            for (const auto& [id, ticket] : alive_) elitesNow += elite_tickets_.count(ticket) ? 1 : 0;
+            for (const auto& [ticket, at] : pending_) elitesNow += elite_tickets_.count(ticket) ? 1 : 0;
+        }
+        if (!map_.boss && !enemy->special && threat_.elite_chance > 0.0 && !eliteKinds.empty() &&
+            (threat_.elite_max_alive <= 0 || elitesNow < threat_.elite_max_alive) && rng_.NextDouble() < threat_.elite_chance) {
+            r.elite = eliteKinds[rng_.Index(eliteKinds.size())];
+            elite_tickets_.insert(r.ticket);
         }
         pending_.emplace_back(r.ticket, point);
         ticket_enemy_[r.ticket] = enemy;

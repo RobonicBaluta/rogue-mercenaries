@@ -1486,9 +1486,12 @@ Status RunController::BeginArena(double now) {
             // Elites, once the profile holds their unlock (the 12th arena's boss beaten).
             const EconomyConfig::Elites& el = content_->economy().elites;
             const int arenaNumber = run_.arena_index;  // already the current arena's number (begun just above)
-            if (el.chance > 0.0 && !el.elements.empty() && profile_.stats.bosses_beaten.count(el.unlock) != 0 && arenaNumber >= el.from_arena) {
+            if (el.chance > 0.0 && (!el.elements.empty() || !el.affixes.empty()) && profile_.stats.bosses_beaten.count(el.unlock) != 0 &&
+                arenaNumber >= el.from_arena) {
                 threat.elite_chance = std::min(el.max_chance, el.chance + el.chance_per_arena * (arenaNumber - el.from_arena));
                 threat.elite_elements = el.elements;
+                threat.elite_affixes = el.affixes;
+                threat.elite_max_alive = el.max_alive;
             }
             MapDef arena = *map;
             if (together) {
@@ -2272,9 +2275,15 @@ void RunController::ApplyBuildKill(const KillEvent& kill, KillOutcome& out) {
             Emit(std::move(e));
         }
     }
-    // Keys from the listed enemy classes.
+    // Keys from the listed enemy classes, and always from a mini-boss (economy elites.key).
     const EconomyConfig::Keys& keys = content_->economy().keys;
-    if (keys.enabled && kill.enemy_class && run_.keys < keys.max && keys.drop_chance > 0.0) {
+    if (keys.enabled && kill.elite && content_->economy().elites.key && run_.keys < keys.max) {
+        ++run_.keys;
+        out.key_dropped = true;
+        Event e = MakeEvent(EventType::PerkTriggered);
+        e.Add("source", "keys").Add("trigger", "elite_key").Add("keys", run_.keys).Add("class", kill.enemy_class.value_or(""));
+        Emit(std::move(e));
+    } else if (keys.enabled && kill.enemy_class && run_.keys < keys.max && keys.drop_chance > 0.0) {
         const bool listed = std::any_of(keys.classes.begin(), keys.classes.end(), [&kill](const std::string& prefix) {
             return kill.enemy_class->rfind(prefix, 0) == 0;
         });

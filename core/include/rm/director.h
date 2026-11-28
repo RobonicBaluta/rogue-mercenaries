@@ -1,5 +1,6 @@
 #pragma once
 
+#include <set>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -191,6 +192,8 @@ struct ArenaThreat {
     /// with one of these elements (element names). 0: none (and no roll: the seed's spawns stay as they were).
     double elite_chance = 0.0;
     std::vector<std::string> elite_elements;
+    std::vector<std::string> elite_affixes;  // not empty: an elite rolls one of these (a mini-boss) instead of an element
+    int elite_max_alive = 0;                 // > 0: at most this many elites alive (or asked for) at once
 };
 
 /// What the adapter must create now. `ticket` identifies the request until it is answered.
@@ -330,6 +333,7 @@ private:
     double first_tick_ = -1.0;  // the first Tick's time (a boss's trigger_wait counts from it)
     bool boss_waiting_ = false;
     StringMap<std::uint64_t> alive_;                 // unit id -> ticket
+    std::set<std::uint64_t> elite_tickets_;          // tickets rolled as elites (ArenaThreat::elite_max_alive)
     std::vector<std::pair<std::uint64_t, int>> pending_;  // ticket -> point index
     std::vector<int> point_failures_;
     std::unordered_map<std::uint64_t, const MapEnemy*> ticket_enemy_;  // pending and alive tickets
