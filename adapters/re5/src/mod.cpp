@@ -19495,15 +19495,33 @@ void DrawMiniBossTags() {
 
 void DrawLastEnemyMarkers() {
     rm::RunController& run = *g->run;
-    if (!g->match.inMatch || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive) return;
     const double now = Now();
-    if (run.RemainingEnemies() > kMarkLastEnemies || run.RemainingEnemies() <= 0 || now - g_stuckRemainingSince < kMarkLastQuiet) return;
     std::vector<std::uintptr_t> units;
-    for (const auto& [unit, cls] : g->directorUnits) {
-        (void)cls;
-        if (unit == g->boss.unit) continue;
-        const auto hp = engine::ReadHp(unit);
-        if (hp && hp->hp > 0) units.push_back(unit);
+    int remaining = 0;
+    if (OnlineArenaOwnsMatch()) {
+        // Online (M11b A3): the host's count on both machines, every live enemy of the match (the run's, replicated).
+        const auto& wave = g->onlineWave;
+        static int last = -1;
+        static double since = 0.0;
+        if (wave.displayRemaining != last) {
+            last = wave.displayRemaining;
+            since = now;
+        }
+        remaining = wave.displayRemaining;
+        if (!g->match.inMatch || wave.displayPhase != 1 || remaining <= 0 || remaining > kMarkLastEnemies || now - since < kMarkLastQuiet) return;
+        for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+            if (e.hp > 0) units.push_back(e.object);
+        }
+    } else {
+        if (!g->match.inMatch || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive) return;
+        remaining = run.RemainingEnemies();
+        if (remaining > kMarkLastEnemies || remaining <= 0 || now - g_stuckRemainingSince < kMarkLastQuiet) return;
+        for (const auto& [unit, cls] : g->directorUnits) {
+            (void)cls;
+            if (unit == g->boss.unit) continue;
+            const auto hp = engine::ReadHp(unit);
+            if (hp && hp->hp > 0) units.push_back(unit);
+        }
     }
     if (units.empty()) return;
     const auto views = engine::ReadCameraViews();
@@ -19523,7 +19541,7 @@ void DrawLastEnemyMarkers() {
     static int loggedGeneration = -1;
     if (loggedGeneration != g->matchGeneration) {
         loggedGeneration = g->matchGeneration;
-        RM_LOGI("last enemies: %zu marked (%d left, none killed for %.0f s)", units.size(), run.RemainingEnemies(), now - g_stuckRemainingSince);
+        RM_LOGI("last enemies: %zu marked (%d left%s)", units.size(), remaining, OnlineArenaOwnsMatch() ? ", online" : "");
     }
 }
 

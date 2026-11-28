@@ -531,7 +531,9 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   (online_stage_engine_combat.inc 296-311). Check: unit test of the combat state; a forced refusal in a dev run.
 - [ ] A2 Deliveries (shop 30 s, reward, chest 5 s) retry and roll back instead of ending the stage; a stage that must stop
   says why and banks the run. Check: unit tests of the delivery state machines with a dropped acknowledgement.
-- [ ] A3 Stuck enemies rescued and the last ones marked online, as offline. Check (2): an unreachable Majini is moved.
+- [~] A3 Stuck enemies rescued and the last ones marked online, as offline. The markers are in (2026-11-28: the host's count on
+  both machines, every live enemy of the match); the rescue needs the host session's director to relocate (open). Check (2):
+  an unreachable Majini is moved.
 - [x] A4 (2026-11-28: the DLL's bytes in the identity; dev multipliers off in an online arena) The compatibility tag carries the DLL's own hash, not only the version string (test builds keep "0.3.2l"), and the
   per-machine damage multipliers stay off online. Check: unit test of the tag; two different DLLs refuse each other.
 - [ ] A5 The slowdown after two rounds ("both characters stop working like you can barely move"): read the `online hold:`
