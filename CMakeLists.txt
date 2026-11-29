@@ -124,6 +124,7 @@ if(RM_BUILD_TESTS)
         tests/test_boss_holds.cpp
         tests/test_u8_grenade.cpp
         tests/test_online_character_pick.cpp
+        tests/test_incoming_profile.cpp
         tests/test_dxt.cpp
         tests/test_charms.cpp
         tests/test_online_handshake_codec.cpp

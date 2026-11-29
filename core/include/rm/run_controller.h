@@ -226,6 +226,28 @@ struct IncomingResult {
     bool no_reaction = false;
 };
 
+/// A seat's incoming damage in the current arena as plain numbers (M11b B3, 2026-11-29): what ComputeIncoming applies,
+/// so a machine without the run (an online guest) applies the same to its own player. Not the timed windows (a heal's
+/// or a dash's untouchable seconds, a transformation): those follow the player's own actions.
+struct IncomingProfile {
+    bool active = false;  // the seat's arena is running
+    double base = 1.0;    // the route's incoming share times a long run's later arenas
+    double bonus = 0.0;   // always on: the perks' incoming share, less a build's and the charms' defense
+    struct LowHp {
+        double below = 0.0;  // of the maximum health
+        double value = 0.0;
+        bool operator==(const LowHp&) const = default;
+    };
+    std::vector<LowHp> low_hp;    // a perk's share while health is under `below`
+    int cheat_deaths_left = 0;    // this arena's cheat-death charges still unused
+    double leave_fraction = 0.0;  // of the maximum health a cheat death leaves
+    std::string cheat_source;     // its perk (for the event)
+};
+
+/// A hit of `incoming` under `profile`, the class's own share from `economy`: the multiplier, and a cheat death when the
+/// hit would kill and a charge is left (the caller counts the charge). Inactive: x1.
+IncomingResult ApplyIncomingProfile(const IncomingProfile& profile, const IncomingContext& incoming, const EconomyConfig& economy);
+
 enum class UnlockKind { Character, Perk, Weapon };
 std::string_view UnlockKindName(UnlockKind k);
 
@@ -486,6 +508,8 @@ public:
     Status OnPlayerDied(double now);
     OutgoingResult ComputeOutgoingMultiplier(const HitContext& hit);
     IncomingResult ComputeIncoming(const IncomingContext& incoming);
+    /// The active seat's incoming damage now (ComputeIncoming's own numbers), for a player whose hits land elsewhere.
+    [[nodiscard]] IncomingProfile MakeIncomingProfile() const;
     /// A healing item's heal: scaled by the build's heal_mult; one of at least heal_buff_fraction
     /// of max health starts the build's invulnerability and damage buff. Needs an active run.
     HealOutcome OnPlayerHealed(const HealContext& heal);

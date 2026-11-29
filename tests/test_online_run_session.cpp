@@ -1394,3 +1394,55 @@ TEST_CASE("online stage components cooperate across a simulated bound session", 
         CHECK(SerializeProfile(original) == savedProfile);
     }
 }
+
+// M11b B3: incoming damage online. The host's player takes seat 0's numbers from the session; the guest's player applies
+// those the host sends for seat 1 in the heartbeat, which give the session's own result.
+TEST_CASE("online incoming damage: the host's seat from the session, the guest's from the heartbeat", "[online][online_run][online_combat]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    HostSession host(loaded.content, {}, Capabilities::All());
+    OnlineSeatContext chris;
+    chris.unlocked_perks.insert("second_wind");
+    chris.equipped[2] = "second_wind";  // a cheat death an arena
+    OnlineSeatContext sheva;
+    sheva.unlocked_perks.insert("adrenaline_shield");
+    sheva.equipped[2] = "adrenaline_shield";  // 30 percent less under 35 percent health
+    REQUIRE(host.SetSeatContext(0, chris).ok());
+    REQUIRE(host.SetSeatContext(1, sheva).ok());
+    REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+    REQUIRE(host.Start({"chris", ""}, {"sheva", ""}, 77, 0, 1.0).ok());
+
+    const auto hud = host.CombatHud(2.0);
+    REQUIRE(hud);
+    REQUIRE(hud->guestIncoming);
+    CHECK(hud->guestIncoming->lowHpCount == 1);
+    CHECK(hud->guestIncoming->cheatDeathsLeft == 0);
+    const IncomingProfile guest = IncomingFromWire(*hud->guestIncoming);
+    const EconomyConfig& eco = loaded.content->economy();
+    for (const double hp : {900.0, 300.0}) {
+        IncomingContext hit;
+        hit.now = 2.0;
+        hit.amount = 100.0;
+        hit.hp = hp;
+        hit.hp_max = 1000.0;
+        hit.attacker_class = "uEm10";
+        const auto there = ApplyIncomingProfile(guest, hit, eco);
+        const auto here = host.Incoming(1, hit);
+        REQUIRE(here);
+        CHECK(there.multiplier == Catch::Approx(here->multiplier).epsilon(1e-6));
+    }
+
+    // The host's own killing blow: its cheat death, counted once in the session.
+    IncomingContext lethal;
+    lethal.now = 3.0;
+    lethal.amount = 5000.0;
+    lethal.hp = 100.0;
+    lethal.hp_max = 1000.0;
+    const auto first = host.Incoming(0, lethal);
+    REQUIRE(first);
+    CHECK(first->prevent_death);
+    const auto second = host.Incoming(0, lethal);
+    REQUIRE(second);
+    CHECK_FALSE(second->prevent_death);
+    CHECK_FALSE(host.Incoming(2, lethal));
+}

@@ -453,47 +453,66 @@ IncomingResult RunController::ComputeIncoming(const IncomingContext& incoming) {
         return out;
     }
 
+    const IncomingProfile profile = MakeIncomingProfile();
+    out = ApplyIncomingProfile(profile, incoming, content_->economy());
+    if (out.prevent_death) {
+        ArenaMetrics& a = *CurrentArena();
+        ++a.cheat_death_used;
+        ++run_.cheat_death_used_total;
+        Event e = MakeEvent(EventType::PerkTriggered);
+        e.Add("source", profile.cheat_source).Add("trigger", "cheat_death").Add("leave_hp", out.leave_hp)
+            .Add("used_this_arena", a.cheat_death_used);
+        Emit(std::move(e));
+    }
+    return out;
+}
+
+IncomingProfile RunController::MakeIncomingProfile() const {
+    IncomingProfile profile;
+    if (!run_.active || run_.phase != Phase::ArenaActive) return profile;
     const EconomyConfig& eco = content_->economy();
     const RouteDef* route = Route();
-    double bonus = -(run_.stats.defense + CharmStats().defense);  // a build's gained defense, a charm's stacks
-    double leave_fraction = 0.0;
-    std::string cheat_source;
+    profile.active = true;
+    profile.base = (route != nullptr ? route->modifiers.incoming_damage_mult : 1.0) *
+                   (1.0 + eco.ladder.incoming_per_arena * eco.ladder.Steps(run_.arena_index));  // a long run's later arenas
+    profile.bonus = -(run_.stats.defense + CharmStats().defense);  // a build's gained defense, a charm's stacks
     for (const auto& [id, stacks] : run_.perks) {
         const PerkDef* def = content_->FindPerk(id);
         if (def == nullptr) continue;
         for (const EffectDef& ef : def->effects) {
             const EffectParams p = ef.AtStacks(stacks);
             if (ef.kind == EffectKind::IncomingDamageMult) {
-                const bool active = ef.condition == ConditionKind::Always ||
-                                    (ef.condition == ConditionKind::PlayerHpBelow && incoming.hp_max > 0.0 &&
-                                     incoming.hp / incoming.hp_max < p.fraction);
-                if (active) bonus += p.value;
-            } else if (ef.kind == EffectKind::CheatDeath && p.leave_hp_fraction > leave_fraction) {
-                leave_fraction = p.leave_hp_fraction;
-                cheat_source = id;
+                if (ef.condition == ConditionKind::Always) {
+                    profile.bonus += p.value;
+                } else if (ef.condition == ConditionKind::PlayerHpBelow) {
+                    profile.low_hp.push_back({p.fraction, p.value});
+                }
+            } else if (ef.kind == EffectKind::CheatDeath && p.leave_hp_fraction > profile.leave_fraction) {
+                profile.leave_fraction = p.leave_hp_fraction;
+                profile.cheat_source = id;
             }
         }
     }
-    const auto byClass = incoming.attacker_class.empty() ? eco.enemy_damage.end() : eco.enemy_damage.find(incoming.attacker_class);
-    out.raw_multiplier =
-        (route != nullptr ? route->modifiers.incoming_damage_mult : 1.0) * std::max(0.0, 1.0 + bonus) *
-        (1.0 + eco.ladder.incoming_per_arena * eco.ladder.Steps(run_.arena_index)) *  // a long run's later arenas
-        (byClass != eco.enemy_damage.end() ? byClass->second : 1.0);                  // the class's own share
-    out.multiplier = std::clamp(out.raw_multiplier, eco.damage.incoming_min, eco.damage.incoming_max);
+    const ArenaMetrics* a = CurrentArena();
+    profile.cheat_deaths_left = std::max(0, CheatDeathCharges() - (a != nullptr ? a->cheat_death_used : 0));
+    return profile;
+}
 
+IncomingResult ApplyIncomingProfile(const IncomingProfile& profile, const IncomingContext& incoming, const EconomyConfig& eco) {
+    IncomingResult out;
+    if (!profile.active) return out;
+    double bonus = profile.bonus;
+    for (const IncomingProfile::LowHp& l : profile.low_hp) {
+        if (incoming.hp_max > 0.0 && incoming.hp / incoming.hp_max < l.below) bonus += l.value;
+    }
+    const auto byClass = incoming.attacker_class.empty() ? eco.enemy_damage.end() : eco.enemy_damage.find(incoming.attacker_class);
+    out.raw_multiplier = profile.base * std::max(0.0, 1.0 + bonus) *
+                         (byClass != eco.enemy_damage.end() ? byClass->second : 1.0);  // the class's own share
+    out.multiplier = std::clamp(out.raw_multiplier, eco.damage.incoming_min, eco.damage.incoming_max);
     const double final_damage = incoming.amount * out.multiplier;
-    if (incoming.hp > 0.0 && incoming.hp - final_damage <= 0.0) {
-        ArenaMetrics& a = *CurrentArena();
-        if (a.cheat_death_used < CheatDeathCharges()) {
-            ++a.cheat_death_used;
-            ++run_.cheat_death_used_total;
-            out.prevent_death = true;
-            out.leave_hp = std::max(1.0, std::ceil(leave_fraction * incoming.hp_max));
-            Event e = MakeEvent(EventType::PerkTriggered);
-            e.Add("source", cheat_source).Add("trigger", "cheat_death").Add("leave_hp", out.leave_hp)
-                .Add("used_this_arena", a.cheat_death_used);
-            Emit(std::move(e));
-        }
+    if (incoming.hp > 0.0 && incoming.hp - final_damage <= 0.0 && profile.cheat_deaths_left > 0) {
+        out.prevent_death = true;
+        out.leave_hp = std::max(1.0, std::ceil(profile.leave_fraction * incoming.hp_max));
     }
     return out;
 }

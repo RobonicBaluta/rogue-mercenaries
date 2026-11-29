@@ -1,3 +1,5 @@
+#include <limits>
+
 #include <catch_amalgamated.hpp>
 
 #include "../adapters/re5/src/online_arena_codec.h"
@@ -684,4 +686,49 @@ TEST_CASE("a map travel acknowledgement is bound to the selected destination and
     CHECK(*host.Latest() == ready);
     ready.choice = 2;
     CHECK_FALSE(w::EncodeAction(IntermissionGuestBinding(), ready, packet));
+}
+
+// M11b B3: the guest seat's incoming damage rides in the active heartbeat (bytes 132..183).
+TEST_CASE("The guest's incoming damage crosses the heartbeat intact and only within range", "[online][combat_hud]") {
+    auto m = Active();
+    ArenaHud hud;
+    ArenaIncoming in;
+    in.base = 1.25f;
+    in.bonus = -0.3f;
+    in.leaveFraction = 0.25f;
+    in.explosion = 0.5f;
+    in.cheatDeathsLeft = 1;
+    in.lowHpCount = 1;
+    in.lowHpBelow[0] = 0.35f;
+    in.lowHpValue[0] = -0.3f;
+    hud.guestIncoming = in;
+    m.snapshot.hud = hud;
+    Packet packet{};
+    Message copy;
+    REQUIRE(Encode(m, packet));
+    CHECK(packet[kIncomingAt] == 1);
+    REQUIRE(Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud);
+    REQUIRE(copy.snapshot.hud->guestIncoming == in);
+
+    // Without it the bytes stay zero, and a heartbeat of the old size is not one of ours.
+    m.snapshot.hud->guestIncoming.reset();
+    REQUIRE(Encode(m, packet));
+    for (std::size_t i = kIncomingAt; i < kPacketSize; ++i) CHECK(packet[i] == 0);
+    CHECK_FALSE(Decode(packet.data(), 132, copy));
+
+    // Out of range or not a number: neither sent nor taken.
+    for (const auto bad : std::initializer_list<void (*)(ArenaIncoming&)>{[](ArenaIncoming& v) { v.base = -1.0f; }, [](ArenaIncoming& v) { v.bonus = 50.0f; },
+                           [](ArenaIncoming& v) { v.leaveFraction = std::numeric_limits<float>::quiet_NaN(); },
+                           [](ArenaIncoming& v) { v.lowHpCount = 5; }, [](ArenaIncoming& v) { v.lowHpValue[2] = 0.1f; },
+                           [](ArenaIncoming& v) { v.cheatDeathsLeft = 200; }}) {
+        ArenaIncoming wrong = in;
+        bad(wrong);
+        m.snapshot.hud->guestIncoming = wrong;
+        CHECK_FALSE(Encode(m, packet));
+    }
+    m.snapshot.hud->guestIncoming = in;
+    REQUIRE(Encode(m, packet));
+    packet[kIncomingAt + 2] = 5;  // more low-health entries than the packet holds
+    CHECK_FALSE(Decode(packet.data(), packet.size(), copy));
 }

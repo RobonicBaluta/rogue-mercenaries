@@ -52,6 +52,35 @@ struct GrantBatch {
     std::vector<rm::ItemGrant> items;
 };
 
+// M11b B3: a seat's incoming damage on the wire (the arena heartbeat), and back. The build's blast share rides along.
+inline netprobe::ArenaIncoming IncomingToWire(const rm::IncomingProfile& p, double explosion) {
+    netprobe::ArenaIncoming w;
+    const auto f = [](double v, double lo, double hi) { return static_cast<float>(std::clamp(std::isfinite(v) ? v : lo, lo, hi)); };
+    w.base = f(p.base, 0.0, 100.0);
+    w.bonus = f(p.bonus, -10.0, 10.0);
+    w.leaveFraction = f(p.leave_fraction, 0.0, 1.0);
+    w.explosion = f(explosion, 0.0, 10.0);
+    w.cheatDeathsLeft = static_cast<std::uint8_t>(std::clamp(p.cheat_deaths_left, 0, 16));
+    for (const auto& l : p.low_hp) {
+        if (w.lowHpCount >= netprobe::ArenaIncoming::kLowHp) break;
+        w.lowHpBelow[w.lowHpCount] = f(l.below, 0.0, 1.0);
+        w.lowHpValue[w.lowHpCount] = f(l.value, -10.0, 10.0);
+        ++w.lowHpCount;
+    }
+    return w;
+}
+
+inline rm::IncomingProfile IncomingFromWire(const netprobe::ArenaIncoming& w) {
+    rm::IncomingProfile p;
+    p.active = true;
+    p.base = w.base;
+    p.bonus = w.bonus;
+    p.leave_fraction = w.leaveFraction;
+    p.cheat_deaths_left = w.cheatDeathsLeft;
+    for (std::size_t i = 0; i < w.lowHpCount && i < netprobe::ArenaIncoming::kLowHp; ++i) p.low_hp.push_back({w.lowHpBelow[i], w.lowHpValue[i]});
+    return p;
+}
+
 class HostSession {
 public:
     HostSession(std::shared_ptr<const rm::Content> content, rm::Profile profile, rm::Capabilities capabilities)
@@ -333,7 +362,28 @@ public:
             hud.seats[seat].creditedKills = static_cast<std::uint32_t>(arena.seat_kills[seat]);
             hud.seats[seat].damageTaken = toUint(arena.seat_damage_taken[seat]);
         }
+        // The guest's incoming damage (M11b B3): its hits land on its own machine.
+        if (const auto guest = SeatIncoming(1)) hud.guestIncoming = *guest;
         return hud;
+    }
+
+    // A seat's incoming damage for the wire, while its arena runs.
+    std::optional<netprobe::ArenaIncoming> SeatIncoming(int seat) const {
+        if (!active() || seat < 0 || seat > 1) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return std::nullopt;
+        const rm::IncomingProfile profile = run_->MakeIncomingProfile();
+        if (!profile.active) return std::nullopt;
+        return IncomingToWire(profile, run_->state().character.build.explosion_damage_mult);
+    }
+
+    // The host's own player's hit (seat 0), as offline: the run's multiplier and its cheat death (counted here).
+    std::optional<rm::IncomingResult> Incoming(int seat, const rm::IncomingContext& hit, double* explosion = nullptr) {
+        if (!active() || seat < 0 || seat > 1) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return std::nullopt;
+        if (explosion) *explosion = run_->state().character.build.explosion_damage_mult;
+        return run_->ComputeIncoming(hit);
     }
 
     std::vector<rm::SpawnRequest> Tick(double now, const std::vector<rm::PlayerSpot>& players) {

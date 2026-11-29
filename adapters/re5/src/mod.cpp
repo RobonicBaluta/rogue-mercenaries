@@ -7650,6 +7650,45 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     return mult;
 }
 
+// M11b B3 (2026-11-29): online, a player's hits land on their own machine and neither machine runs the run itself. The
+// host's player takes seat 0's numbers from the host session (its cheat death counted there); the guest's player those the
+// host sends for seat 1 in each arena heartbeat (rm::IncomingProfile), its cheat deaths counted here for the match. Also
+// the build's blast share. nullopt: not an online arena, or nothing from the host yet (x1, as before).
+struct OnlineGuestCheatDeaths {
+    int generation = -1;
+    int used = 0;
+};
+OnlineGuestCheatDeaths g_onlineGuestCheatDeaths;
+
+std::optional<rm::IncomingResult> OnlineIncoming(const rm::IncomingContext& ctx, double& explosion) {
+    if (!OnlineArenaOwnsMatch() || !g_onlineStageStartup) return std::nullopt;
+    const auto& wave = g->onlineWave;
+    std::optional<rm::IncomingResult> result;
+    const char* source = "";
+    if (wave.isHost) {
+        auto* session = g_onlineStageStartup->bridge ? g_onlineStageStartup->bridge->Session() : nullptr;
+        if (!session || !session->active() || !g_onlineStageCombat.started || g_onlineStageCombat.cleared) return std::nullopt;
+        result = session->Incoming(0, ctx, &explosion);
+        source = "the host session";
+    } else {
+        const auto hud = OnlineCombatHud();
+        if (!hud || !hud->guestIncoming) return std::nullopt;
+        if (g_onlineGuestCheatDeaths.generation != g->matchGeneration) g_onlineGuestCheatDeaths = {g->matchGeneration, 0};
+        rm::IncomingProfile profile = online_run::IncomingFromWire(*hud->guestIncoming);
+        profile.cheat_deaths_left = std::max(0, profile.cheat_deaths_left - g_onlineGuestCheatDeaths.used);
+        result = rm::ApplyIncomingProfile(profile, ctx, g->content->economy());
+        explosion = hud->guestIncoming->explosion;
+        if (result->prevent_death) ++g_onlineGuestCheatDeaths.used;
+        source = "the host's numbers";
+    }
+    static int logged = 0;
+    if (result && (logged++ < 12 || result->prevent_death)) {
+        RM_LOGI("online incoming: %.0f damage x%.2f (raw %.2f) from %s%s%s", ctx.amount, result->multiplier, result->raw_multiplier, source,
+                ctx.attacker_class.empty() ? "" : (", by " + ctx.attacker_class).c_str(), result->prevent_death ? ", a cheat death" : "");
+    }
+    return result;
+}
+
 // ROADMAP M1: on a stage listed in maps.json the run owns the arena. The game's own spawns
 // stay off for the whole match (also between arenas), and the core's director decides what
 // to spawn where; the adapter spawns it and reports which unit became which ticket.
@@ -18402,7 +18441,9 @@ private:
         ctx.hp = hit.hp;
         ctx.hp_max = hit.maxHp;
         if (hit.attacker != 0) ctx.attacker_class = engine::ClassName(hit.attacker);  // economy enemy_damage (the dogs)
-        const auto result = g->run->ComputeIncoming(ctx);
+        double onlineExplosion = 1.0;
+        const std::optional<rm::IncomingResult> online = OnlineIncoming(ctx, onlineExplosion);  // M11b B3
+        const auto result = online ? *online : g->run->ComputeIncoming(ctx);
         IncomingDecision decision;
         const bool invulnerable =
             (g->settings.devInvulnerable || mapeditor::Invulnerable()) && (g_devMortalSeats & (1u << turn.seat())) == 0;
@@ -18417,12 +18458,12 @@ private:
         if (hit.attacker != 0 && decision.multiplier > 0.0f) EliteHitPlayer(hit.attacker, turn.seat(), ctx.now);
         // An explosion (a hit by no character: a bomb, a grenade, a barrel, a rocket, dynamite) on a build that takes
         // less of it (Safari Chris: the user, 2026-11-23, "he should also get less damage from explosions").
-        if (hit.attacker != 0 && g->run->HasActiveRun()) {
+        if (hit.attacker != 0 && (g->run->HasActiveRun() || online)) {
             const std::string by = engine::ClassName(hit.attacker);
             const bool blast = by.rfind("uWp", 0) == 0 || by.rfind("uOm", 0) == 0;
             static std::set<std::string> seen;  // each maker once in the log: which classes hit the player
             if (seen.insert(by).second) RM_LOGI("incoming: a hit by %s (%s)", by.c_str(), blast ? "an explosion or a thrown thing" : "a character");
-            const double cut = g->run->state().character.build.explosion_damage_mult;
+            const double cut = online ? onlineExplosion : g->run->state().character.build.explosion_damage_mult;
             if (blast && cut < 1.0 && !invulnerable) {
                 decision.multiplier = static_cast<float>(decision.multiplier * cut);
                 if (LevelLog("explosion_cut")) RM_LOGI("incoming: %s's hit %d x%.2f (the build's explosions)", by.c_str(), hit.damage, cut);

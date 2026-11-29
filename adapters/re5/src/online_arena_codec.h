@@ -3,6 +3,8 @@
 // Fixed-width messages for one diagnostic arena. Fresh session challenges provide
 // replay isolation for cooperating peers; the sender slot is not authentication.
 #include <array>
+#include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -27,12 +29,22 @@ struct ArenaSeatHud {
     ArenaOffense offense;
     bool operator==(const ArenaSeatHud&) const = default;
 };
+// The guest seat's incoming damage (M11b B3, 2026-11-29): the host's numbers for it (rm::IncomingProfile), applied by the
+// guest to its own player, whose hits land on the guest's machine. `explosion` is the build's share of a blast's damage.
+struct ArenaIncoming {
+    static constexpr std::size_t kLowHp = 4;
+    float base = 1.0f, bonus = 0.0f, leaveFraction = 0.0f, explosion = 1.0f;
+    std::uint8_t cheatDeathsLeft = 0, lowHpCount = 0;
+    std::array<float, kLowHp> lowHpBelow{}, lowHpValue{};
+    bool operator==(const ArenaIncoming&) const = default;
+};
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
     std::int32_t keys = 0;
     std::uint32_t elapsedSeconds = 0, parSeconds = 0;
     std::optional<rm::Rating> rating;
     std::array<ArenaSeatHud, 2> seats{};
+    std::optional<ArenaIncoming> guestIncoming;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -67,7 +79,10 @@ struct ArenaSnapshot {
 };
 
 namespace arena_wire {
-constexpr std::size_t kPacketSize = 132;
+constexpr std::size_t kIncomingAt = 132;  // 132 bytes until 2026-11-29; then the guest's incoming damage:
+constexpr std::size_t kIncomingSize = 52;  // flags 4, base, bonus, leave, explosion 16, low health 2 x 4 x 4
+constexpr std::size_t kPacketSize = kIncomingAt + kIncomingSize;
+static_assert(36 + ArenaIncoming::kLowHp * 4 == kIncomingSize, "the incoming block's last field ends the packet");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
 
@@ -105,8 +120,23 @@ inline void Write16(std::uint8_t* p, std::uint16_t value) {
     p[1] = static_cast<std::uint8_t>(value >> 8);
 }
 
+inline std::uint32_t FloatBits(float v) { return std::bit_cast<std::uint32_t>(v); }
+inline float BitsFloat(std::uint32_t v) { return std::bit_cast<float>(v); }
+
+inline bool ValidIncoming(const ArenaIncoming& in) {
+    const auto within = [](float v, float lo, float hi) { return std::isfinite(v) && v >= lo && v <= hi; };
+    if (!within(in.base, 0.0f, 100.0f) || !within(in.bonus, -10.0f, 10.0f) || !within(in.leaveFraction, 0.0f, 1.0f) ||
+        !within(in.explosion, 0.0f, 10.0f) || in.cheatDeathsLeft > 16 || in.lowHpCount > ArenaIncoming::kLowHp) return false;
+    for (std::size_t i = 0; i < ArenaIncoming::kLowHp; ++i) {
+        if (i < in.lowHpCount ? !within(in.lowHpBelow[i], 0.0f, 1.0f) || !within(in.lowHpValue[i], -10.0f, 10.0f)
+                              : in.lowHpBelow[i] != 0.0f || in.lowHpValue[i] != 0.0f) return false;
+    }
+    return true;
+}
+
 inline bool Valid(const Message& m) {
     const auto& s = m.snapshot;
+    if (s.hud && s.hud->guestIncoming && !ValidIncoming(*s.hud->guestIncoming)) return false;
     if (m.slot >= 16 || !m.senderChallenge || !m.recipientChallenge || !s.sequence) return false;
     if (s.playerDied && s.phase != ArenaPhase::Aborted) return false;
     const auto hp = static_cast<std::uint64_t>(s.earnedHealHp[0]) + s.earnedHealHp[1];
@@ -196,6 +226,21 @@ inline bool Encode(const Message& m, Packet& out) {
             if (h.seats[i].keysNeeded) out[92] |= static_cast<std::uint8_t>(2u << i);
         }
         if (h.rating) out[93] = static_cast<std::uint8_t>(1 + static_cast<int>(*h.rating));
+        if (h.guestIncoming) {
+            const auto& in = *h.guestIncoming;
+            auto* p = out.data() + kIncomingAt;
+            p[0] = 1;
+            p[1] = in.cheatDeathsLeft;
+            p[2] = in.lowHpCount;
+            Write32(p + 4, FloatBits(in.base));
+            Write32(p + 8, FloatBits(in.bonus));
+            Write32(p + 12, FloatBits(in.leaveFraction));
+            Write32(p + 16, FloatBits(in.explosion));
+            for (std::size_t i = 0; i < ArenaIncoming::kLowHp; ++i) {
+                Write32(p + 20 + i * 4, FloatBits(in.lowHpBelow[i]));
+                Write32(p + 36 + i * 4, FloatBits(in.lowHpValue[i]));
+            }
+        }
     } else if (m.snapshot.result) {
         const auto& r = *m.snapshot.result;
         Write64(out.data() + 48, r.supplies);
@@ -237,6 +282,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
     value.snapshot.earnedHealHp = {Read32(bytes + 124), Read32(bytes + 128)};
     if (!(bytes[92] & 1u)) {
         for (std::size_t i = 96; i < 124; ++i) if (bytes[i]) return false;
+        for (std::size_t i = kIncomingAt; i < kPacketSize; ++i) if (bytes[i]) return false;
     }
     if (bytes[92] & 1u) {
         auto& h = value.snapshot.hud.emplace();
@@ -256,6 +302,23 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             h.seats[i].offense = {Read32(p), Read32(p + 4), Read16(p + 8), Read16(p + 10), Read16(p + 12)};
         }
         if (bytes[93]) h.rating = static_cast<rm::Rating>(bytes[93] - 1);
+        const auto* p = bytes + kIncomingAt;
+        if (p[0] > 1 || p[3]) return false;
+        if (p[0] == 1) {
+            auto& in = h.guestIncoming.emplace();
+            in.cheatDeathsLeft = p[1];
+            in.lowHpCount = p[2];
+            in.base = BitsFloat(Read32(p + 4));
+            in.bonus = BitsFloat(Read32(p + 8));
+            in.leaveFraction = BitsFloat(Read32(p + 12));
+            in.explosion = BitsFloat(Read32(p + 16));
+            for (std::size_t i = 0; i < ArenaIncoming::kLowHp; ++i) {
+                in.lowHpBelow[i] = BitsFloat(Read32(p + 20 + i * 4));
+                in.lowHpValue[i] = BitsFloat(Read32(p + 36 + i * 4));
+            }
+        } else {
+            for (std::size_t i = kIncomingAt; i < kPacketSize; ++i) if (bytes[i]) return false;
+        }
     } else if (bytes[92] == 8) {
         const auto supplies = Read64(bytes + 48), credits = Read64(bytes + 56);
         if (!bytes[93] || supplies > INT64_MAX || credits > INT64_MAX) return false;
