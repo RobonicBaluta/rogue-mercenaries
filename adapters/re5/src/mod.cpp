@@ -16188,7 +16188,7 @@ void DrawSpecialWidget(int slot) {
     }
     const float pulse = 0.6f + 0.4f * static_cast<float>(std::sin(now * 4.0));
     const ImU32 ring = acting  ? IM_COL32(120, 230, 120, 255)
-                       : ready ? IM_COL32(255, 210, 127, static_cast<int>(255 * pulse))
+                       : ready ? IM_COL32(240, 138, 36, static_cast<int>(255 * pulse))
                                : IM_COL32(150, 150, 150, 200);
     list->AddCircle(c, r, HudFade(ring, op), 48, (ready || acting ? 3.0f : 2.0f) * k);
     ImFont* font = ImGui::GetFont();
@@ -16204,8 +16204,8 @@ void DrawSpecialWidget(int slot) {
     else if (st.cooldown_left > 0.0) middle = std::to_string(static_cast<int>(std::ceil(st.cooldown_left)));
     if (!middle.empty()) centred(middle, (middle.size() > 3 ? 13.0f : 26.0f) * k, c.y - (middle.size() > 3 ? 7.0f : 14.0f) * k, IM_COL32(255, 255, 255, 255));
     if (!labels) return;
-    centred(name, 15.0f * k, c.y + r + 4.0f * k, ready ? IM_COL32(255, 210, 127, 255) : IM_COL32(220, 220, 220, 230));
-    centred(SpecialBindingText(slot), 12.0f * k, c.y + r + 20.0f * k, IM_COL32(200, 200, 200, 200));
+    centred(name, 15.0f * k, c.y + r + 4.0f * k, ready ? IM_COL32(240, 138, 36, 255) : IM_COL32(251, 238, 221, 230));
+    centred(SpecialBindingText(slot), 12.0f * k, c.y + r + 20.0f * k, IM_COL32(201, 167, 138, 210));
 }
 
 // The equipped gun's card (M8, user playtest 2026-11-03: no way to tell a weapon's stats): its
@@ -16245,8 +16245,8 @@ void DrawWeaponCard() {
     char text[96];
     std::snprintf(text, sizeof(text), "%s   DAMAGE x%.2f, LEVEL +%d PERCENT", Upper(w->rarity).c_str(), w->base_mult,
                   static_cast<int>(std::lround(w->level_bonus * 100.0)));
-    lines.emplace_back(text, IM_COL32(220, 220, 220, 235));
-    for (std::size_t i = 0; i < w->affixes.size() && i < 8; ++i) lines.emplace_back(Upper(Plain(w->affixes[i])), IM_COL32(200, 230, 200, 235));
+    lines.emplace_back(text, IM_COL32(201, 167, 138, 235));
+    for (std::size_t i = 0; i < w->affixes.size() && i < 8; ++i) lines.emplace_back(Upper(Plain(w->affixes[i])), IM_COL32(233, 193, 112, 235));
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float base = std::min(display.x / 1280.0f, display.y / 720.0f);
     const float ox = (display.x - 1280.0f * base) * 0.5f;
@@ -16257,10 +16257,22 @@ void DrawWeaponCard() {
     if (laidOut && !lay.on) return;
     const float sc = laidOut ? lay.scale : 1.0f, k = base * sc;
     ImDrawList* list = ImGui::GetBackgroundDrawList();
-    ImFont* font = ImGui::GetFont();
+    // Kijuju Heat (2026-11-29): the menus' face, a slanted slab with the accent's edge, the game's own picture of the gun.
+    ImFont* font = overlay::MenuFont(16.0f * k);
+    if (!font) font = ImGui::GetFont();
+    ImFont* nameFont = overlay::DisplayFont(20.0f * k);
+    if (!nameFont) nameFont = font;
     const float size = 15.0f * k, gap = 18.0f * k;
     float width = 0.0f;
-    for (const auto& [line, color] : lines) width = std::max(width, font->CalcTextSizeA(size, FLT_MAX, 0.0f, line.c_str()).x);
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        width = std::max(width, (i == 0 ? nameFont : font)->CalcTextSizeA(i == 0 ? size * 1.25f : size, FLT_MAX, 0.0f, lines[i].first.c_str()).x);
+    }
+    std::uint32_t gameItem = 0;
+    if (const rm::WeaponBaseDef* def = run.content().FindWeapon(w->base_id); def && def->game_item > 0) gameItem = static_cast<std::uint32_t>(def->game_item);
+    gunlooks::MenuPicture picture;
+    const bool hasPicture = gameItem && gunlooks::MenuPictureOf(overlay::FrameDevice(), gameItem, picture);
+    const float pictureW = hasPicture ? 70.0f * k : 0.0f;
+    width += pictureW;
     float right = ox + 1250.0f * base, bottom = oy + (548.0f + g_drawShiftY) * base;
     if (laidOut) {
         const float cardW = width / base + 20.0f * sc, cardH = (18.0f * static_cast<float>(lines.size()) + 12.0f) * sc;
@@ -16270,14 +16282,25 @@ void DrawWeaponCard() {
     }
     const float top = bottom - gap * static_cast<float>(lines.size()) - 12.0f * k;
     const float fade = static_cast<float>(std::min(1.0, (g_cardUntil - now) / 0.5)) * (laidOut ? lay.opacity : 1.0f);
-    list->AddRectFilled(ImVec2(right - width - 20.0f * k, top), ImVec2(right, bottom), IM_COL32(0, 0, 0, static_cast<int>(150 * fade)), 6.0f * k);
+    const float left = right - width - 20.0f * k, slant = 9.0f * k;
+    const ImU32 slab = IM_COL32(28, 18, 11, static_cast<int>(209 * fade)), edge = IM_COL32(240, 138, 36, static_cast<int>(255 * fade));
+    list->AddQuadFilled(ImVec2(left + slant, top), ImVec2(right, top), ImVec2(right - slant, bottom), ImVec2(left, bottom), slab);
+    list->AddQuadFilled(ImVec2(left + slant, top), ImVec2(left + slant + 5.0f * k, top), ImVec2(left + 5.0f * k, bottom), ImVec2(left, bottom), edge);
+    if (hasPicture) {
+        const float side = std::min(64.0f * k, bottom - top - 4.0f * k), px = left + 12.0f * k, py = (top + bottom - side) * 0.5f;
+        list->AddImage(static_cast<ImTextureID>(picture.texture), ImVec2(px, py), ImVec2(px + side, py + side), ImVec2(picture.u0, picture.v0),
+                       ImVec2(picture.u1, picture.v1), IM_COL32(255, 255, 255, static_cast<int>(255 * fade)));
+    }
     float y = top + 6.0f * k;
-    for (const auto& [line, color] : lines) {
-        const float w2 = font->CalcTextSizeA(size, FLT_MAX, 0.0f, line.c_str()).x;
-        const ImVec2 at(right - 10.0f * k - w2, y);
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const auto& [line, color] = lines[i];
+        ImFont* f = i == 0 ? nameFont : font;
+        const float fs = i == 0 ? size * 1.25f : size;
+        const float w2 = f->CalcTextSizeA(fs, FLT_MAX, 0.0f, line.c_str()).x;
+        const ImVec2 at(right - 12.0f * k - w2, i == 0 ? y - 3.0f * k : y);
         const int alpha = static_cast<int>(((color >> IM_COL32_A_SHIFT) & 0xFF) * fade);
-        list->AddText(font, size, ImVec2(at.x + 1.0f, at.y + 1.0f), IM_COL32(0, 0, 0, alpha), line.c_str());
-        list->AddText(font, size, at, (color & ~IM_COL32_A_MASK) | (static_cast<ImU32>(alpha) << IM_COL32_A_SHIFT), line.c_str());
+        list->AddText(f, fs, ImVec2(at.x + 1.0f, at.y + 1.0f), IM_COL32(0, 0, 0, alpha), line.c_str());
+        list->AddText(f, fs, at, (color & ~IM_COL32_A_MASK) | (static_cast<ImU32>(alpha) << IM_COL32_A_SHIFT), line.c_str());
         y += gap;
     }
 }
@@ -20598,6 +20621,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
 
     auto loaded = rm::Content::LoadFromDirectory(paths.configDir);
     icons::SetDirectory(paths.configDir / L"icons");
+    overlay::SetFontDirectory(paths.configDir / L"fonts");
     hudnames::SetDirectory(paths.configDir / L"hud_names");
     gunlooks::SetDirectory(paths.configDir);
     SetFlameStreamSound(settings.flameStreamSound);

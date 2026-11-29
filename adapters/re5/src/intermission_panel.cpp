@@ -28,17 +28,30 @@ using intermissionlayout::Rect;
 using prompts::Glyph;
 using prompts::Prompt;
 
-constexpr ImU32 kPaper = IM_COL32(244, 238, 219, 255);
-constexpr ImU32 kGold = IM_COL32(239, 198, 126, 255);
-constexpr ImU32 kMuted = IM_COL32(192, 190, 174, 255);
-constexpr ImU32 kRule = IM_COL32(107, 103, 79, 220);
-constexpr ImU32 kGreen = IM_COL32(142, 209, 164, 255);
-constexpr ImU32 kShort = IM_COL32(242, 163, 144, 255);
-// Split screen's vote on one map: each player's colour (player 1 the gold of the single screen's cursor, player 2 blue).
-constexpr ImU32 kSeatColour[2] = {IM_COL32(239, 198, 126, 255), IM_COL32(110, 186, 255, 255)};
+// Kijuju Heat, the user's pick on the Menu Style Board (2026-11-29, https://claude.ai/artifact/JTLw2t2aJka66xhdCzbHbm):
+// sun-baked umber panels, rust lines, a sun-orange accent and dust gold, slanted slabs, hazard stripes, Anton titles.
+constexpr ImU32 kPaper = IM_COL32(251, 238, 221, 255);  // text
+constexpr ImU32 kGold = IM_COL32(240, 138, 36, 255);    // the accent: titles, the cursor's slab
+constexpr ImU32 kDust = IM_COL32(233, 193, 112, 255);   // the second accent: Naira, prices, levels
+constexpr ImU32 kMuted = IM_COL32(201, 167, 138, 255);
+constexpr ImU32 kRule = IM_COL32(106, 68, 48, 230);
+constexpr ImU32 kGreen = IM_COL32(166, 212, 111, 255);
+constexpr ImU32 kShort = IM_COL32(242, 140, 110, 255);
+constexpr ImU32 kInk = IM_COL32(29, 15, 2, 255);        // text on the accent
+constexpr ImU32 kPanel = IM_COL32(28, 18, 11, 248);
+constexpr ImU32 kRow = IM_COL32(39, 25, 16, 236);
+constexpr ImU32 kRowLine = IM_COL32(79, 51, 36, 230);
+constexpr ImU32 kCell = IM_COL32(20, 13, 8, 255);
+constexpr ImU32 kBox = IM_COL32(39, 25, 16, 240);
+constexpr float kPanelSlant = 30.0f;  // the panel's slant, in 1280x720 units; rows', tiles' and chips' below
+constexpr float kRowSlant = 14.0f;
+constexpr float kTileSlant = 10.0f;
+constexpr float kChipSlant = 8.0f;
+// Split screen's vote on one map: each player's colour (player 1 the accent of the single screen's cursor, player 2 blue).
+constexpr ImU32 kSeatColour[2] = {IM_COL32(240, 138, 36, 255), IM_COL32(110, 186, 255, 255)};
 // A map's tier colours (1..3; 0 a boss's).
-constexpr ImU32 kTier[4] = {IM_COL32(255, 122, 92, 255), IM_COL32(192, 190, 174, 255), IM_COL32(255, 210, 127, 255),
-                            IM_COL32(255, 122, 92, 255)};
+constexpr ImU32 kTier[4] = {IM_COL32(226, 65, 44, 255), IM_COL32(201, 167, 138, 255), IM_COL32(233, 193, 112, 255),
+                            IM_COL32(226, 65, 44, 255)};
 
 ImU32 Fade(ImU32 c, float alpha) {
     const float a = static_cast<float>((c >> IM_COL32_A_SHIFT) & 0xFF) * alpha;
@@ -54,6 +67,45 @@ struct Canvas {
         return font ? font : ImGui::GetFont();
     }
     void Fill(Rect r, ImU32 color) const { draw->AddRectFilled(At(r.left, r.top), At(r.right, r.bottom), color); }
+    // Kijuju Heat's slab: `r` leaning right by `slant` (its top edge starts `slant` in, its bottom ends `slant` short).
+    void Slab(Rect r, ImU32 color, float slant) const {
+        slant = std::min(slant, r.Width() * 0.25f);
+        draw->AddQuadFilled(At(r.left + slant, r.top), At(r.right, r.top), At(r.right - slant, r.bottom), At(r.left, r.bottom), color);
+    }
+    void SlabFrame(Rect r, ImU32 color, float slant, float thickness = 1.0f) const {
+        slant = std::min(slant, r.Width() * 0.25f);
+        draw->AddQuad(At(r.left + slant, r.top), At(r.right, r.top), At(r.right - slant, r.bottom), At(r.left, r.bottom), color,
+                      thickness * scale);
+    }
+    // Hazard stripes across `r` (the accent and the panel's umber at 45 degrees), clipped to it.
+    void Stripes(Rect r, ImU32 color) const {
+        draw->PushClipRect(At(r.left, r.top), At(r.right, r.bottom), true);
+        const float h = r.Height(), step = 24.0f;
+        for (float sx = r.left - h; sx < r.right + h; sx += step) {
+            draw->AddQuadFilled(At(sx, r.bottom), At(sx + h, r.top), At(sx + h + step * 0.5f, r.top), At(sx + step * 0.5f, r.bottom), color);
+        }
+        draw->PopClipRect();
+    }
+    ImFont* Display(float size) const {
+        ImFont* font = overlay::DisplayFont(size * scale);
+        return font ? font : Font(size);
+    }
+    // A title in the display face (Anton), shortened with "..." when too long.
+    void Title(const std::string& text, Rect r, float size, ImU32 color) const {
+        if (text.empty() || r.Width() < 1.0f) return;
+        ImFont* font = Display(size);
+        std::string shown = text;
+        const auto width = [&](const std::string& t) { return font->CalcTextSizeA(size, FLT_MAX, 0, t.c_str()).x; };
+        while (shown.size() > 1 && width(shown) > r.Width()) {
+            shown.pop_back();
+            while (!shown.empty() && shown.back() == ' ') shown.pop_back();
+            if (width(shown + "...") <= r.Width()) {
+                shown += "...";
+                break;
+            }
+        }
+        draw->AddText(font, size * scale, At(r.left, (r.top + r.bottom - size) * 0.5f), color, shown.c_str());
+    }
     void Frame(Rect r, ImU32 color, float thickness = 1.0f) const {
         draw->AddRect(At(r.left, r.top), At(r.right, r.bottom), color, 0, 0, thickness * scale);
     }
@@ -195,10 +247,10 @@ ImU32 LabelColor(const ViewRow& row) {
 
 // The shop's tile (Shop B): its icon over its name, an upgrade's levels, its price; a shortcut's button in its corner.
 void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRow& row, Rect box) {
-    c.Fill(box, row.selected ? IM_COL32(67, 56, 35, 248) : IM_COL32(43, 45, 39, 232));
-    c.Frame(box, row.selected ? kGold : IM_COL32(58, 60, 51, 232), row.selected ? 2.0f : 1.0f);
+    c.Slab(box, row.selected ? kGold : kCell, kTileSlant);
+    c.SlabFrame(box, row.selected ? kGold : kRowLine, kTileSlant, row.selected ? 2.0f : 1.0f);
     const bool bought = row.detail == "BOUGHT";
-    const ImU32 name = bought ? kMuted : row.locked ? kShort : LabelColor(row);
+    const ImU32 name = row.selected ? kInk : bought ? kMuted : row.locked ? kShort : LabelColor(row);
     const float h = box.Height(), pad = std::max(4.0f, h * 0.06f);
     const float icon = row.gameItem ? std::min(h * 0.42f, 62.0f) : std::min(h * 0.3f, 44.0f);
     c.ItemOrIcon(row, (box.left + box.right - icon) * 0.5f, box.top + pad * (row.gameItem ? 0.8f : 1.4f), icon,
@@ -210,8 +262,8 @@ void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRo
     const float priceTop = box.bottom - pad - priceSize;
     const float levelTop = row.level.empty() ? priceTop : priceTop - small - 1.0f;
     c.CentredLines(row.label, {box.left + pad, nameTop, box.right - pad, levelTop}, nameSize, name, 2);
-    if (!row.level.empty()) c.Centred(row.level, {box.left + pad, levelTop, box.right - pad, levelTop + small}, small, kGreen);
-    const ImU32 price = bought ? kMuted : row.locked ? kShort : kGold;
+    if (!row.level.empty()) c.Centred(row.level, {box.left + pad, levelTop, box.right - pad, levelTop + small}, small, row.selected ? kInk : kGreen);
+    const ImU32 price = row.selected ? kInk : bought ? kMuted : row.locked ? kShort : kDust;
     c.Centred(row.detail, {box.left + pad, priceTop, box.right - pad, box.bottom - pad}, priceSize, price);
     if (!row.button.empty()) {
         const float size = std::min(22.0f, h * 0.17f);
@@ -224,12 +276,12 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
         DrawTile(c, layout, v, row, box);
         return;
     }
-    c.Fill(box, row.selected ? IM_COL32(67, 56, 35, 248) : IM_COL32(43, 45, 39, 232));
-    c.draw->AddRect(c.At(box.left, box.top), c.At(box.right, box.bottom), row.selected ? kGold : IM_COL32(79, 82, 68, 200),
-                    0, 0, c.scale);
-    if (row.selected) c.Fill({box.left, box.top, box.left + 4.0f, box.bottom}, kGold);
-    const ImU32 color = LabelColor(row);
-    const float inset = row.cell ? 10.0f : 13.0f;
+    const float slant = row.cell ? kTileSlant : kRowSlant;
+    c.Slab(box, row.selected ? kGold : row.cell ? kCell : kRow, slant);
+    c.SlabFrame(box, row.selected ? kGold : kRowLine, slant);
+    // The cursor's row is the accent's slab, its words dark on it.
+    const ImU32 color = row.selected ? kInk : LabelColor(row);
+    const float inset = (row.cell ? 10.0f : 13.0f) + slant * 0.5f;
     box.left += inset;
     box.right -= inset;
     if (row.cell) {
@@ -244,7 +296,8 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
         const float y = box.top + (box.Height() - nameHeight - detailHeight) * 0.5f;
         c.Block(row.label, {box.left, y, box.right, y + nameHeight}, layout.rowSize, color);
         if (!row.detail.empty()) {
-            c.Line(row.detail, {box.left, y + nameHeight + 2.0f, box.right, y + nameHeight + detailHeight}, layout.detailSize, kGold);
+            c.Line(row.detail, {box.left, y + nameHeight + 2.0f, box.right, y + nameHeight + detailHeight}, layout.detailSize,
+                   row.selected ? kInk : kDust);
         }
         return;
     }
@@ -263,8 +316,8 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
     } else if (reward && (!row.icon.empty() || row.gameItem)) {
         // Reward A refined: the icon in its own tile.
         const float tile = box.Height() - 8.0f, top = (box.top + box.bottom - tile) * 0.5f;
-        c.Fill({box.left, top, box.left + tile, top + tile}, IM_COL32(17, 20, 17, 255));
-        c.Frame({box.left, top, box.left + tile, top + tile}, IM_COL32(58, 59, 49, 255));
+        c.Fill({box.left, top, box.left + tile, top + tile}, kCell);
+        c.Frame({box.left, top, box.left + tile, top + tile}, kRowLine);
         if (!c.ItemPicture(row.gameItem, box.left + 1.0f, top + 1.0f, tile - 2.0f))
             c.Icon(row.icon, box.left + tile * 0.15f, top + tile * 0.15f, tile * 0.7f, IM_COL32(255, 255, 255, 255));
         box.left += tile + 12.0f;
@@ -318,9 +371,9 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
     }
     // Empty storage leaves the entire right column for the selected cell.
     if (v.grid > 0) box.top = listed > 0 ? layout.Row(listed - 1, false).bottom + layout.gap * 2.0f : layout.list.top;
-    c.Fill(box, IM_COL32(30, 33, 29, 236));
-    c.Fill({box.left, box.top, box.right, box.top + 1.0f}, kRule);
-    const float pad = v.compact ? 10.0f : 17.0f;
+    c.Slab(box, kBox, kRowSlant);
+    c.SlabFrame(box, kRowLine, kRowSlant);
+    const float pad = (v.compact ? 10.0f : 17.0f) + kRowSlant * 0.5f;
     box = {box.left + pad, box.top + pad, box.right - pad, box.bottom - pad};
     // The cursor row's map, wide across the top of the description.
     if (v.stage >= 0) {
@@ -361,7 +414,7 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
     if ((v.panel == nativemenu::Panel::Reward || v.panel == nativemenu::Panel::Shop || v.panel == nativemenu::Panel::Inventory) && selected &&
         (!selected->icon.empty() || selected->gameItem) && v.stage < 0) {
         iconSide = selected->gameItem ? (v.compact ? 56.0f : 96.0f) : (v.compact ? 40.0f : 64.0f);
-        c.Fill({box.left, box.top, box.left + iconSide, box.top + iconSide}, IM_COL32(17, 20, 17, 255));
+        c.Fill({box.left, box.top, box.left + iconSide, box.top + iconSide}, kCell);
         c.Frame({box.left, box.top, box.left + iconSide, box.top + iconSide}, LabelColor(*selected));
         if (!c.ItemPicture(selected->gameItem, box.left + 2.0f, box.top + 2.0f, iconSide - 4.0f))
             c.Icon(selected->icon, box.left + iconSide * 0.14f, box.top + iconSide * 0.14f, iconSide * 0.72f, IM_COL32(255, 255, 255, 255));
@@ -436,9 +489,9 @@ void DrawTabs(const Canvas& c, const Layout& layout, const View& v, const ViewRo
         if (x + w > r.right - glyph * 1.5f - 8.0f) break;
         const Rect chip{x, r.top + 2.0f, x + w, r.bottom - 2.0f};
         const bool on = name == current;
-        c.Fill(chip, on ? kGold : IM_COL32(31, 33, 28, 255));
-        c.Frame(chip, on ? kGold : IM_COL32(79, 82, 68, 255));
-        c.Centred(name, chip, size, on ? IM_COL32(18, 20, 16, 255) : kMuted);
+        c.Slab(chip, on ? kGold : kCell, kChipSlant);
+        c.SlabFrame(chip, on ? kGold : kRowLine, kChipSlant);
+        c.Centred(name, chip, size, on ? kInk : kMuted);
         x += w + 6.0f;
     }
     c.Button(v, "RB", x + 2.0f, (r.top + r.bottom - glyph) * 0.5f, glyph);
@@ -473,7 +526,7 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
             c.Line(name, {x, l.legend.top, x + c.Width(name, small) + 1.0f, l.legend.bottom}, small, kMuted);
             x += c.Width(name, small) + 18.0f;
         };
-        road(IM_COL32(138, 122, 82, 255), 2.0f, split ? "THE ROAD" : "YOUR ROAD");
+        road(IM_COL32(150, 98, 60, 255), 2.0f, split ? "THE ROAD" : "YOUR ROAD");
         if (split) {
             road(kSeatColour[0], 3.0f, "PLAYER 1");
             road(kSeatColour[1], 3.0f, "PLAYER 2");
@@ -506,7 +559,7 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
         if (static_cast<int>(i) == choiceLayer) label += "  NEXT";
         else if (boss) label += "  BOSS";
         c.Centred(label, {first->rect.left - 20.0f, l.labels.top, first->rect.right + 20.0f, l.labels.bottom}, small,
-                  static_cast<int>(i) == choiceLayer ? kGold : boss ? kTier[3] : IM_COL32(141, 139, 125, 255));
+                  static_cast<int>(i) == choiceLayer ? kGold : boss ? kTier[3] : kMuted);
     }
     const int cursorItem = selected ? selected->index : -1;
     const int cursorItem2 = second ? second->index : -1;
@@ -522,17 +575,17 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
                 if (!b) continue;
                 const bool fromPlayed = from.state == MapNode::State::Done || from.state == MapNode::State::Here;
                 const bool toPlayed = to.state == MapNode::State::Done || to.state == MapNode::State::Here;
-                ImU32 colour = IM_COL32(85, 88, 74, 255);
+                ImU32 colour = IM_COL32(92, 62, 45, 255);
                 float thick = 1.0f;
                 if (fromPlayed && toPlayed) {
-                    colour = IM_COL32(138, 122, 82, 255);
+                    colour = IM_COL32(150, 98, 60, 255);
                     thick = 2.0f;
                 } else if (from.state == MapNode::State::Here && to.state == MapNode::State::Choice) {
                     const bool lit = to.item == cursorItem, lit2 = to.item == cursorItem2;
-                    colour = lit ? kSeatColour[0] : lit2 ? kSeatColour[1] : IM_COL32(184, 151, 90, 255);
+                    colour = lit ? kSeatColour[0] : lit2 ? kSeatColour[1] : kDust;
                     thick = lit || lit2 ? 3.0f : 2.0f;
                 } else if (from.state == MapNode::State::Skipped || to.state == MapNode::State::Skipped || fromPlayed) {
-                    colour = IM_COL32(47, 49, 41, 255);
+                    colour = IM_COL32(52, 34, 23, 255);
                 }
                 const float ay = (a->rect.top + a->rect.bottom) * 0.5f, by = (b->rect.top + b->rect.bottom) * 0.5f;
                 c.draw->AddLine(c.At(a->rect.right, ay), c.At(b->rect.left, by), colour, thick * c.scale);
@@ -553,22 +606,22 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
             case MapNode::State::Choice: alpha = 1.0f; break;
         }
         const Rect r = b.rect;
-        if (cursor) c.Fill({r.left - 4.0f, r.top - 4.0f, r.right + 4.0f, r.bottom + 4.0f}, IM_COL32(239, 198, 126, 56));
+        if (cursor) c.Fill({r.left - 4.0f, r.top - 4.0f, r.right + 4.0f, r.bottom + 4.0f}, IM_COL32(240, 138, 36, 56));
         if (cursor2) c.Fill({r.left - 7.0f, r.top - 7.0f, r.right + 7.0f, r.bottom + 7.0f}, IM_COL32(110, 186, 255, 48));
-        c.Fill(r, Fade(IM_COL32(31, 33, 28, 255), std::max(alpha, 0.6f)));
+        c.Fill(r, Fade(kCell, std::max(alpha, 0.6f)));
         const Rect picture{r.left, r.top + 3.0f, r.right, r.top + 3.0f + l.pictureH};
         if (node.boss) {
-            c.Fill(picture, Fade(IM_COL32(58, 26, 20, 255), alpha));
+            c.Fill(picture, Fade(IM_COL32(70, 22, 12, 255), alpha));
             const float s = std::min(picture.Height() * 0.62f, 26.0f);
             c.Icon("crown", (r.left + r.right - s) * 0.5f, (picture.top + picture.bottom - s) * 0.5f, s, Fade(IM_COL32(255, 210, 190, 255), alpha));
         } else if (!c.Picture(node.stage, picture, Fade(IM_COL32(255, 255, 255, 255), alpha))) {
-            c.Fill(picture, Fade(IM_COL32(26, 27, 23, 255), alpha));
+            c.Fill(picture, Fade(kCell, alpha));
             c.Icon("flag", (r.left + r.right - 18.0f) * 0.5f, (picture.top + picture.bottom - 18.0f) * 0.5f, 18.0f, Fade(kMuted, alpha * 0.6f));
         }
         const ImU32 tier = node.boss ? kTier[3] : kTier[std::clamp(node.tier, 1, 3)];
         c.Fill({r.left, r.top, r.right, r.top + 3.0f}, Fade(tier, alpha));
-        const ImU32 border = cursor ? kGold : node.state == MapNode::State::Here ? IM_COL32(138, 122, 82, 255)
-                           : node.state == MapNode::State::Choice ? IM_COL32(107, 103, 79, 255) : IM_COL32(58, 59, 49, 255);
+        const ImU32 border = cursor ? kGold : node.state == MapNode::State::Here ? IM_COL32(150, 98, 60, 255)
+                           : node.state == MapNode::State::Choice ? kRowLine : kRowLine;
         c.Frame(r, Fade(border, std::max(alpha, 0.6f)), cursor ? 2.0f : 1.0f);
         if (cursor2) c.Frame({r.left - 4.0f, r.top - 4.0f, r.right + 4.0f, r.bottom + 4.0f}, kSeatColour[1], 2.0f);
         if (split && node.state == MapNode::State::Choice) {
@@ -580,7 +633,7 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
                 const float w = c.Width(tag, small * 0.85f) + 10.0f;
                 const Rect chip{chipX, r.bottom + 4.0f, chipX + w, r.bottom + 6.0f + small};
                 c.Fill(chip, kSeatColour[s]);
-                c.Centred(tag, chip, small * 0.85f, IM_COL32(18, 20, 16, 255));
+                c.Centred(tag, chip, small * 0.85f, kInk);
                 chipX += w + 4.0f;
             }
         }
@@ -589,7 +642,7 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
         if (!node.rating.empty()) {
             const float d = std::min(18.0f, l.pictureH * 0.45f);
             const ImVec2 centre = c.At(r.right - d * 0.5f - 3.0f, picture.top + d * 0.5f + 3.0f);
-            c.draw->AddCircleFilled(centre, d * 0.5f * c.scale, IM_COL32(17, 20, 17, 235), 18);
+            c.draw->AddCircleFilled(centre, d * 0.5f * c.scale, IM_COL32(20, 13, 8, 235), 18);
             c.draw->AddCircle(centre, d * 0.5f * c.scale, kGreen, 18, c.scale);
             c.Centred(node.rating, {r.right - d - 3.0f, picture.top + 3.0f, r.right - 3.0f, picture.top + 3.0f + d}, d * 0.66f, kGreen);
         }
@@ -598,7 +651,7 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
             const float w = c.Width(you, small * 0.9f) + 10.0f, top = r.top - small - 6.0f;
             const Rect chip{(r.left + r.right - w) * 0.5f, top, (r.left + r.right + w) * 0.5f, top + small + 3.0f};
             c.Fill(chip, kGold);
-            c.Centred(you, chip, small * 0.9f, IM_COL32(18, 20, 16, 255));
+            c.Centred(you, chip, small * 0.9f, kInk);
         }
     }
     if (!details) return;
@@ -629,7 +682,7 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
     }
     // The other choices.
     const Rect other{d.right - otherW, d.top + pad, d.right, d.bottom};
-    c.Fill({other.left - 9.0f, other.top, other.left - 8.0f, other.bottom}, IM_COL32(58, 59, 49, 255));
+    c.Fill({other.left - 9.0f, other.top, other.left - 8.0f, other.bottom}, kRowLine);
     float top = other.top;
     c.Line("THE OTHER ROAD", {other.left, top, other.right, top + small + 2.0f}, small, kMuted);
     top += small + 6.0f;
@@ -654,8 +707,8 @@ ImU32 FromArgb(std::uint32_t argb, ImU32 fallback) {
 float Chip(const Canvas& c, const std::string& text, float left, float top, float size, ImU32 color) {
     const float w = c.Width(text, size) + 18.0f;
     const Rect r{left, top, left + w, top + size + 8.0f};
-    c.Fill(r, IM_COL32(17, 20, 17, 210));
-    c.Frame(r, color);
+    c.Slab(r, IM_COL32(20, 13, 8, 210), kChipSlant);
+    c.SlabFrame(r, color, kChipSlant);
     c.Centred(text, r, size, color);
     return w;
 }
@@ -663,13 +716,13 @@ float Chip(const Canvas& c, const std::string& text, float left, float top, floa
 // A player's card (Lobby B refined): the bust, who and their state, the character and skin, the perks with their
 // rarity, a line at the foot.
 void DrawLobbyCard(const Canvas& c, const Layout& panel, const nativemenu::LobbyCard& card, Rect box, bool compact) {
-    c.Fill(box, IM_COL32(31, 33, 28, 245));
-    c.Frame(box, card.mine ? kGold : IM_COL32(58, 59, 49, 255), 2.0f);
+    c.Slab(box, kRow, kRowSlant);
+    c.SlabFrame(box, card.mine ? kGold : kRowLine, kRowSlant, 2.0f);
     const float pad = compact ? 8.0f : 14.0f;
     const Rect in{box.left + pad, box.top + pad, box.right - pad, box.bottom - pad};
     const float side = std::min(in.Height(), in.Width() * 0.38f);
     const Rect bust{in.left, in.top, in.left + side, in.top + side};
-    c.Fill(bust, IM_COL32(17, 20, 17, 255));
+    c.Fill(bust, kCell);
     bool drawn = false;
     if (card.portrait >= 0) {
         if (const auto portrait = portraits::Get(overlay::FrameDevice(), card.portrait); portrait.texture) {
@@ -720,11 +773,11 @@ void DrawLobbyCard(const Canvas& c, const Layout& panel, const nativemenu::Lobby
 void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
     const auto actions = LobbyActions(v);
     const auto l = lobbylayout::Make(panel, static_cast<int>(actions.size()), v.compact);
-    c.Fill(l.banner, IM_COL32(29, 31, 26, 255));
+    c.Fill(l.banner, kCell);
     if (c.Picture(v.lobby.stage, l.banner, IM_COL32(255, 255, 255, 190))) {
         // Dark on the left for the words, the picture clear on the right.
-        c.draw->AddRectFilledMultiColor(c.At(l.banner.left, l.banner.top), c.At(l.banner.right, l.banner.bottom), IM_COL32(12, 14, 12, 235),
-                                        IM_COL32(12, 14, 12, 30), IM_COL32(12, 14, 12, 30), IM_COL32(12, 14, 12, 235));
+        c.draw->AddRectFilledMultiColor(c.At(l.banner.left, l.banner.top), c.At(l.banner.right, l.banner.bottom), IM_COL32(14, 9, 5, 235),
+                                        IM_COL32(14, 9, 5, 30), IM_COL32(14, 9, 5, 30), IM_COL32(14, 9, 5, 235));
     }
     c.Frame(l.banner, kRule);
     const float pad = v.compact ? 8.0f : 18.0f;
@@ -743,13 +796,13 @@ void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
     for (std::size_t i = 0; i < actions.size(); ++i) {
         const ViewRow& row = *actions[i];
         const Rect r = l.actions[i];
-        c.Fill(r, row.selected ? IM_COL32(67, 56, 35, 248) : IM_COL32(43, 45, 39, 240));
-        c.Frame(r, row.selected ? kGold : IM_COL32(79, 82, 68, 255), row.selected ? 2.0f : 1.0f);
+        c.Slab(r, row.selected ? kGold : kRow, kChipSlant);
+        c.SlabFrame(r, row.selected ? kGold : kRowLine, kChipSlant, row.selected ? 2.0f : 1.0f);
         const float size = r.Height() * 0.6f;
-        float left = r.left + 9.0f;
+        float left = r.left + 9.0f + kChipSlant * 0.5f;
         if (const float w = c.Button(v, row.button, left, (r.top + r.bottom - size) * 0.5f, size); w > 0.0f) left += w + 10.0f;
-        c.Line(row.label, {left, r.top, r.right - 8.0f, r.bottom}, word, row.locked ? kMuted : kPaper);
-        if (row.locked) c.Fill(r, IM_COL32(17, 20, 17, 130));
+        c.Line(row.label, {left, r.top, r.right - 8.0f, r.bottom}, word, row.locked ? kMuted : row.selected ? kInk : kPaper);
+        if (row.locked) c.Slab(r, IM_COL32(20, 13, 8, 130), kChipSlant);
     }
     c.Line(v.lobby.note, {l.note.left + 8.0f, l.note.top, l.note.right, l.note.bottom}, small, kMuted, true);
 }
@@ -760,10 +813,10 @@ void DrawLoading(const Canvas& c, const Layout& panel, const View& v) {
     const float left = panel.list.left, right = panel.help.right, top = panel.list.top;
     const float pictureH = std::min((right - left) / portraits::kStageAspect, 360.0f);
     const Rect picture{left, top, right, top + pictureH};
-    c.Fill(picture, IM_COL32(29, 31, 26, 255));
+    c.Fill(picture, kCell);
     if (c.Picture(v.stage, picture, IM_COL32(255, 255, 255, 235))) {
         c.draw->AddRectFilledMultiColor(c.At(picture.left, picture.top + pictureH * 0.45f), c.At(picture.right, picture.bottom),
-                                        IM_COL32(12, 14, 12, 0), IM_COL32(12, 14, 12, 0), IM_COL32(12, 14, 12, 235), IM_COL32(12, 14, 12, 235));
+                                        IM_COL32(14, 9, 5, 0), IM_COL32(14, 9, 5, 0), IM_COL32(14, 9, 5, 235), IM_COL32(14, 9, 5, 235));
     }
     c.Frame(picture, kRule);
     // The arena's name over the picture's foot (the help's "Loading The Mines." names it).
@@ -854,7 +907,7 @@ void DrawSplitRoute(const View* first, const View* second) {
     const Layout panel = runmaplayout::SplitRoutePanel(any->textSize);
     c.draw->PushClipRect(c.At(0, 0), c.At(1280.0f, 720.0f), true);
     c.Fill({0, 0, 1280, 720}, IM_COL32(0, 0, 0, 130));
-    c.Fill(panel.panel, IM_COL32(17, 20, 17, 248));
+    c.Fill(panel.panel, kPanel);
     c.Frame(panel.panel, kRule);
     c.Line("NEXT ROUTE   VOTE", panel.header, panel.titleSize, kGold);
     c.Fill({panel.header.left, panel.header.bottom, panel.header.right, panel.header.bottom + 1.0f}, kRule);
@@ -876,7 +929,7 @@ void DrawSplitRoute(const View* first, const View* second) {
         const Rect h = halves.seat[s];
         const View* v = seats[s];
         const ViewRow* row = cursors[s];
-        c.Fill(h, IM_COL32(30, 33, 29, 240));
+        c.Fill(h, kBox);
         c.Frame(h, Fade(kSeatColour[s], 0.8f), 2.0f);
         const Rect band{h.left, h.top, h.right, h.top + panel.detailSize + 10.0f};
         c.Fill(band, Fade(kSeatColour[s], 0.22f));
@@ -932,6 +985,50 @@ void DrawSplitRoute(const View* first, const View* second) {
     c.draw->PopClipRect();
 }
 
+// Kijuju Heat's motion (standard on the Menu Style Board): a new screen rises in, its rows 40 ms apart, with a small
+// overshoot; the cursor's slab slides in from the left when it moves. Done on the vertices just drawn, so every part of a
+// row (its slab, words, picture) moves together.
+struct Motion {
+    std::string screen;
+    double shownAt = -10.0;
+    double cursorAt = -10.0;
+    int selected = -1;
+};
+Motion g_motion[2];
+
+float EaseOutBack(float t) {
+    const float c1 = 1.70158f, c3 = c1 + 1.0f, u = t - 1.0f;
+    return 1.0f + c3 * u * u * u + c1 * u * u;
+}
+
+void MoveVertices(const Canvas& c, int start, float dx, float dy, float alpha) {
+    ImDrawList* d = c.draw;
+    for (int i = start; i < d->VtxBuffer.Size; ++i) {
+        ImDrawVert& vert = d->VtxBuffer[i];
+        vert.pos.x += dx;
+        vert.pos.y += dy;
+        if (alpha < 1.0f) {
+            const float a = static_cast<float>((vert.col >> IM_COL32_A_SHIFT) & 0xFF) * std::clamp(alpha, 0.0f, 1.0f);
+            vert.col = (vert.col & ~IM_COL32_A_MASK) | (static_cast<ImU32>(a) << IM_COL32_A_SHIFT);
+        }
+    }
+}
+
+// The vertices from `start` rise `distance` units into place, `order` x 40 ms after the screen came.
+void Rise(const Canvas& c, int start, const Motion& m, double now, int order, float distance) {
+    const float t = static_cast<float>((now - m.shownAt - order * 0.04) / 0.32);
+    if (t >= 1.0f) return;
+    const float k = std::clamp(t, 0.0f, 1.0f);
+    MoveVertices(c, start, 0.0f, (1.0f - EaseOutBack(k)) * distance * c.scale, std::clamp(k * 1.6f, 0.0f, 1.0f));
+}
+
+// The cursor's row slides in from the left after the cursor moved (0.23 s).
+void Slide(const Canvas& c, int start, const Motion& m, double now) {
+    const float t = static_cast<float>((now - m.cursorAt) / 0.23);
+    if (t >= 1.0f || t < 0.0f) return;
+    MoveVertices(c, start, -(1.0f - EaseOutBack(t)) * 14.0f * c.scale, 0.0f, 1.0f);
+}
+
 void DrawIntermissionPanel(const View& v, int seat) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
@@ -943,8 +1040,25 @@ void DrawIntermissionPanel(const View& v, int seat) {
     const Layout layout = intermissionlayout::Make(v.compact, v.textSize, v.grid > 0, v.gridColumns, !v.categories.empty());
     c.draw->PushClipRect(c.At(0, 0), c.At(1280.0f, height), true);
     c.Fill({0, 0, 1280, height}, IM_COL32(0, 0, 0, 100));
-    c.Fill(layout.panel, IM_COL32(17, 20, 17, 248));
-    c.draw->AddRect(c.At(layout.panel.left, layout.panel.top), c.At(layout.panel.right, layout.panel.bottom), kRule, 0, 0, k);
+    // The screen's motion: a new screen's panel and rows rise in (staggered); the cursor's slab slides in from the left.
+    Motion& motion = g_motion[seat == 1 ? 1 : 0];
+    const double now = ImGui::GetTime();
+    const std::string screenKey = v.header + "|" + v.owner + "|" + std::to_string(static_cast<int>(v.panel));
+    if (motion.screen != screenKey) {
+        motion.screen = screenKey;
+        motion.shownAt = now;
+        motion.selected = -1;
+    }
+    for (const ViewRow& row : v.rows) {
+        if (row.selected && row.index != motion.selected) {
+            if (motion.selected >= 0) motion.cursorAt = now;
+            motion.selected = row.index;
+        }
+    }
+    const int panelStart = c.draw->VtxBuffer.Size;
+    c.Slab(layout.panel, kPanel, kPanelSlant);
+    c.SlabFrame(layout.panel, kRule, kPanelSlant);
+    c.Stripes({layout.panel.left + kPanelSlant, layout.panel.top, layout.panel.right, layout.panel.top + 9.0f}, Fade(kGold, 0.85f));
 
     Rect title = layout.header;
     if (!v.owner.empty()) {
@@ -959,8 +1073,10 @@ void DrawIntermissionPanel(const View& v, int seat) {
         c.Line(money, {title.right - moneyWidth, title.top, title.right, title.bottom}, layout.titleSize * 0.85f, kGold, true);
         title.right -= moneyWidth + 16.0f;
     }
-    c.Line(v.header, title, layout.titleSize, kGold);
-    c.Fill({layout.header.left, title.bottom, layout.header.right, title.bottom + 1.0f}, kRule);
+    title.left += kPanelSlant * 0.6f;  // clear of the slanted corner
+    c.Title(v.header, title, layout.titleSize * 1.12f, kGold);
+    c.Fill({layout.header.left + kPanelSlant * 0.6f, title.bottom, layout.header.right, title.bottom + 3.0f}, kRule);
+    Rise(c, panelStart, motion, now, 0, 30.0f);
 
     const ViewRow* selected = nullptr;
     for (const ViewRow& row : v.rows) {
@@ -979,9 +1095,12 @@ void DrawIntermissionPanel(const View& v, int seat) {
     if (v.panel == nativemenu::Panel::Route && !v.map.layers.empty()) {
         DrawRunMap(c, layout, v, selected);
     } else {
-        int listed = 0, cells = 0;
+        int listed = 0, cells = 0, order = 1;
         for (const ViewRow& row : v.rows) {
+            const int start = c.draw->VtxBuffer.Size;
             DrawRow(c, layout, v, row, layout.Row(row.cell ? cells++ : listed++, row.cell));
+            Rise(c, start, motion, now, order++, 18.0f);
+            if (row.selected) Slide(c, start, motion, now);
         }
         const int count = v.totalItems - v.grid;
         if (listed > 0 && count > listed) {
@@ -992,10 +1111,15 @@ void DrawIntermissionPanel(const View& v, int seat) {
             c.Fill({x, layout.list.top, x + 3.0f, layout.list.top + heightShown}, kRule);
             c.Fill({x, y, x + 3.0f, y + listed * unit}, kGold);
         }
+        const int restStart = c.draw->VtxBuffer.Size;
         DrawTabs(c, layout, v, selected);
         DrawDescription(c, layout, v, selected, listed, seat);
+        Rise(c, restStart, motion, now, 2, 18.0f);
     }
-    c.Prompts(FooterPrompts(v, selected), layout.footer, layout.detailSize * 0.85f, kMuted);
+    // The footer's buttons keep clear of the panel's slanted bottom right corner.
+    Rect footer = layout.footer;
+    footer.right -= kPanelSlant * 1.25f;
+    c.Prompts(FooterPrompts(v, selected), footer, layout.detailSize * 0.85f, kMuted);
     c.draw->PopClipRect();
 }
 

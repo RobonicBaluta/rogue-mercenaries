@@ -3,7 +3,8 @@
 
 Original art made from polygons and ellipses: a light metal gradient silhouette with a dark
 outline and a soft shadow, in the manner of the game's menu text. The adapter tints each icon
-like the row it sits on. Run from the repository root: python scripts/make_icons.py [--sheet]
+like the row it sits on: since 2026-11-29 as badges (a hexagon with the drawing cut out; --silhouette for the
+earlier look). Run from the repository root: python scripts/make_icons.py [--sheet] [--silhouette]
 (--sheet also writes build/icons_sheet.png, every icon on a dark background, for review).
 """
 import math
@@ -92,6 +93,26 @@ def render(shape):
         v = max(0, min(255, int(v)))
         gd.line([(0, y), (CANVAS, y)], fill=(v, v, int(v * 0.97), 255))
     img.paste(grad, (0, 0), mask)
+    return img.resize((SIZE, SIZE), Image.LANCZOS)
+
+
+def render_badge(shape):
+    """Kijuju Heat's badge (the user's pick on the Menu Style Board, 2026-11-29): a hexagon the adapter tints like its row,
+    the drawing cut out of it at 60 percent (the row shows through), a light shade top to bottom."""
+    small = shape.mask.resize((int(CANVAS * 0.6), int(CANVAS * 0.6)), Image.LANCZOS)
+    glyph = Image.new('L', (CANVAS, CANVAS), 0)
+    off = (CANVAS - small.size[0]) // 2
+    glyph.paste(small, (off, off))
+    hexagon = Image.new('L', (CANVAS, CANVAS), 0)
+    ImageDraw.Draw(hexagon).polygon(P([(50, 2.5), (91.5, 26.5), (91.5, 73.5), (50, 97.5), (8.5, 73.5), (8.5, 26.5)]), fill=255)
+    alpha = ImageChops.subtract(hexagon, glyph)
+    grad = Image.new('RGBA', (CANVAS, CANVAS))
+    gd = ImageDraw.Draw(grad)
+    for y in range(CANVAS):
+        v = int(255 - 42 * (y / (CANVAS - 1)))
+        gd.line([(0, y), (CANVAS, y)], fill=(v, v, v, 255))
+    img = Image.new('RGBA', (CANVAS, CANVAS), (255, 255, 255, 0))
+    img.paste(grad, (0, 0), alpha)
     return img.resize((SIZE, SIZE), Image.LANCZOS)
 
 
@@ -771,8 +792,10 @@ ICONS = {
 def main():
     os.makedirs(OUT, exist_ok=True)
     images = {}
+    # Badges by default (Kijuju Heat); --silhouette draws the earlier metal silhouettes.
+    draw = render if '--silhouette' in sys.argv else render_badge
     for name, make in ICONS.items():
-        images[name] = render(make())
+        images[name] = draw(make())
         images[name].save(os.path.join(OUT, name + '.png'), optimize=True)
     print('%d icons in %s' % (len(images), OUT))
     if '--sheet' in sys.argv:

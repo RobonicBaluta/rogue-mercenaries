@@ -36,6 +36,7 @@ struct HudPen {
     float x0 = 0.0f, y0 = 0.0f;
     ImFont* body = nullptr;   // ImGui's own: labels
     ImFont* value = nullptr;  // the menus' font: numbers and names
+    ImFont* display = nullptr;  // the titles' face (Anton): the score, the rank
     [[nodiscard]] ImVec2 P(float x, float y) const { return {ox + (x0 + x * scale) * base, oy + (y0 + y * scale) * base}; }
     [[nodiscard]] float S(float v) const { return v * scale * base; }
     static float W(ImFont* f, float size, const char* text) { return f->CalcTextSizeA(size, FLT_MAX, 0.0f, text).x; }
@@ -53,6 +54,10 @@ struct HudPen {
     void Frame(float x0_, float y0_, float x1, float y1, ImU32 colour, float round = 0.0f) const {
         if (list) list->AddRect(P(x0_, y0_), P(x1, y1), HudFade(colour, alpha), S(round), 0, std::max(1.0f, S(1.0f)));
     }
+    // Kijuju Heat's slab: leaning right by `slant` (its top starts `slant` in, its bottom ends `slant` short).
+    void Slab(float x0_, float y0_, float x1, float y1, ImU32 colour, float slant) const {
+        if (list) list->AddQuadFilled(P(x0_ + slant, y0_), P(x1, y0_), P(x1 - slant, y1), P(x0_, y1), HudFade(colour, alpha));
+    }
 };
 
 struct HudCanvas {
@@ -60,6 +65,7 @@ struct HudCanvas {
     float base = 1.0f, ox = 0.0f, oy = 0.0f, text = 1.0f;
     ImFont* body = nullptr;
     ImFont* value = nullptr;
+    ImFont* display = nullptr;
 };
 
 // Measures the module (fn with no list), places it by its anchor, then draws it. fn(pen, size) returns the module's size
@@ -74,6 +80,7 @@ void DrawHudModule(const HudCanvas& c, const hudlayout::Module& m, float alpha, 
     pen.scale = m.scale * c.text * pop;
     pen.body = c.body;
     pen.value = c.value;
+    pen.display = c.display;
     const ImVec2 size = fn(pen, ImVec2(0.0f, 0.0f));
     if (size.x <= 0.0f || size.y <= 0.0f) return;
     // A pop grows the module about its middle, not its corner.
@@ -86,8 +93,10 @@ void DrawHudModule(const HudCanvas& c, const hudlayout::Module& m, float alpha, 
     fn(pen, size);
 }
 
-constexpr ImU32 kHudWhite = IM_COL32(236, 232, 220, 255), kHudDim = IM_COL32(155, 163, 156, 235), kHudGold = IM_COL32(232, 176, 75, 255);
-constexpr ImU32 kHudGood = IM_COL32(142, 209, 164, 255), kHudWarn = IM_COL32(227, 138, 92, 255), kHudRed = IM_COL32(220, 70, 60, 255);
+// Kijuju Heat (the menus' look, the user's pick on the Menu Style Board, 2026-11-29): warm white, dust, the sun's orange.
+constexpr ImU32 kHudWhite = IM_COL32(251, 238, 221, 255), kHudDim = IM_COL32(201, 167, 138, 235), kHudGold = IM_COL32(233, 193, 112, 255);
+constexpr ImU32 kHudGood = IM_COL32(166, 212, 111, 255), kHudWarn = IM_COL32(242, 140, 110, 255), kHudRed = IM_COL32(226, 65, 44, 255);
+constexpr ImU32 kHudAccent = IM_COL32(240, 138, 36, 255), kHudInk = IM_COL32(29, 15, 2, 255), kHudSlab = IM_COL32(28, 18, 11, 209);
 
 // What changes at a moment the modules show for a while: the rank, the credits (per arena: g_panel resets with it).
 struct HudMoments {
@@ -152,6 +161,8 @@ void DrawHudModules(const PanelReading& s, double now) {
     c.body = ImGui::GetFont();
     c.value = overlay::MenuFont(16.0f * c.base);
     if (!c.value) c.value = c.body;
+    c.display = overlay::DisplayFont(28.0f * c.base);
+    if (!c.display) c.display = c.value;
     IDirect3DDevice9* device = overlay::FrameDevice();
     const PanelSeatReading& own = s.seats[static_cast<std::size_t>(s.owner)];
     const HudMoments& mo = UpdateHudMoments(s, now);
@@ -182,14 +193,14 @@ void DrawHudModules(const PanelReading& s, double now) {
         const hudlayout::Strip& m = L.strip;
         const float fs = 18.0f, padX = 14.0f, padY = 7.0f, gap = 12.0f, h = 34.0f;
         if (m.box && size.x > 0.0f) {
-            p.Fill(0, 0, size.x, h, IM_COL32(8, 10, 12, 148), 6.0f);
-            p.Frame(0, 0, size.x, h, IM_COL32(255, 255, 255, 26), 6.0f);
+            p.Slab(0, 0, size.x, h, kHudSlab, 9.0f);
+            p.Slab(0, 0, 14.0f, h, kHudAccent, 9.0f);
         }
-        float x = padX;
+        float x = padX + 6.0f;
         bool first = true;
         const auto next = [&] {
             if (!first) {
-                p.Fill(x + gap, padY + 2.0f, x + gap + 1.0f, padY + 18.0f, IM_COL32(255, 255, 255, 46));
+                p.Fill(x + gap, padY + 2.0f, x + gap + 1.0f, padY + 18.0f, IM_COL32(106, 68, 48, 255));
                 x += gap * 2.0f + 1.0f;
             }
             first = false;
@@ -222,7 +233,7 @@ void DrawHudModules(const PanelReading& s, double now) {
             x += 21.0f;
             x += p.Text(p.value, fs, x, padY, s.keys > 0 ? kHudGold : kHudDim, keyCount.c_str());
         }
-        return first ? ImVec2(0, 0) : ImVec2(x + padX, h);
+        return first ? ImVec2(0, 0) : ImVec2(x + padX + 6.0f, h);
     });
 
     // ---- the score line: score, the last kill's points, the chain and the clean streak ----
@@ -240,7 +251,7 @@ void DrawHudModules(const PanelReading& s, double now) {
         DrawHudModule(c, L.score, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
             const hudlayout::Score& m = L.score;
             float x = p.Text(p.body, 12.0f, 0.0f, 11.0f, kHudDim, "SCORE", 1.0f, false) + 10.0f;
-            x += p.Text(p.value, 24.0f, x, 0.0f, IM_COL32(244, 238, 219, 255), score.c_str());
+            x += p.Text(p.display, 26.0f, x, -2.0f, kHudWhite, score.c_str());
             if (m.gain && !mo.gainText.empty()) {
                 x += 10.0f;
                 x += p.Text(p.value, 16.0f, x, 6.0f, kHudGood, mo.gainText.c_str(), gainAlpha);
@@ -324,7 +335,7 @@ void DrawHudModules(const PanelReading& s, double now) {
         const std::string text = "+" + std::to_string(mo.creditsGain) + (mo.creditsGain == 1 ? " CREDIT" : " CREDITS");
         DrawHudModule(c, L.credits, hudlayout::FadeAfter(mo.creditsAt, now, L.credits.seconds), 1.0f, [&](const HudPen& p, ImVec2) {
             const float w = HudPen::W(p.value, 14.0f, text.c_str()) + 18.0f;
-            p.Fill(0.0f, 0.0f, w, 22.0f, IM_COL32(232, 176, 75, 41), 4.0f);
+            p.Slab(0.0f, 0.0f, w, 22.0f, IM_COL32(233, 193, 112, 48), 5.0f);
             p.Text(p.value, 14.0f, 9.0f, 3.0f, kHudGold, text.c_str(), 1.0f, false);
             return ImVec2(w, 22.0f);
         });
@@ -344,22 +355,17 @@ void DrawHudModules(const PanelReading& s, double now) {
         const float alpha = L.rank.always ? 1.0f : hudlayout::FadeAfter(mo.rankAt, now, L.rank.seconds);
         const float pop = !L.rank.always && now - mo.rankAt >= 0.0 && now - mo.rankAt < 0.25 ? 1.12f : 1.0f;
         DrawHudModule(c, L.rank, alpha, pop, [&](const HudPen& p, ImVec2) {
-            const float d = 68.0f, label = L.rank.always ? 0.0f : 18.0f;
-            const float labelW = L.rank.always ? 0.0f : HudPen::W(p.body, 11.0f, "NEW RANK");
-            const float w = std::max(d, labelW), cx = w * 0.5f, cy = d * 0.5f;
-            if (p.list) {
-                const ImVec2 centre = p.P(cx, cy);
-                p.list->AddCircle(centre, p.S(32.0f), HudFade(IM_COL32(255, 255, 255, 31), p.alpha), 48, p.S(4.0f));
-                if (L.rank.ring && share > 0.0f) {
-                    const float a0 = -IM_PI * 0.5f;
-                    p.list->PathArcTo(centre, p.S(32.0f), a0, a0 + share * 2.0f * IM_PI, 48);
-                    p.list->PathStroke(HudFade(rc, p.alpha), 0, p.S(4.0f));
-                }
-                p.list->AddCircleFilled(centre, p.S(30.0f), HudFade(IM_COL32(8, 10, 12, 217), p.alpha), 48);
+            const float d = 68.0f, label = L.rank.always ? 0.0f : 18.0f, bw = 84.0f;
+            const float labelW = L.rank.always ? 0.0f : HudPen::W(p.value, 12.0f, "NEW RANK");
+            const float w = std::max(bw, labelW), cx = w * 0.5f;
+            p.Slab(cx - bw * 0.5f, 0.0f, cx + bw * 0.5f, d - 8.0f, rc, 14.0f);
+            if (L.rank.ring) {
+                p.Fill(cx - bw * 0.5f, d - 4.0f, cx + bw * 0.5f, d - 1.0f, IM_COL32(255, 255, 255, 40));
+                p.Fill(cx - bw * 0.5f, d - 4.0f, cx - bw * 0.5f + bw * std::clamp(share, 0.0f, 1.0f), d - 1.0f, rc);
             }
-            const float lw = HudPen::W(p.value, 32.0f, letter);
-            p.Text(p.value, 32.0f, cx - lw * 0.5f, cy - 17.0f, rc, letter, 1.0f, false);
-            if (!L.rank.always) p.Text(p.body, 11.0f, cx - labelW * 0.5f, d + 4.0f, rc, "NEW RANK", 1.0f, false);
+            const float lw = HudPen::W(p.display, 40.0f, letter);
+            p.Text(p.display, 40.0f, cx - lw * 0.5f, 6.0f, kHudInk, letter, 1.0f, false);
+            if (!L.rank.always) p.Text(p.value, 12.0f, cx - labelW * 0.5f, d + 3.0f, rc, "NEW RANK", 1.0f, false);
             return ImVec2(w, d + label);
         });
     }
@@ -380,9 +386,9 @@ void DrawHudModules(const PanelReading& s, double now) {
                 p.Fill(bx, 0.0f, bx + w * share, 4.0f, kHudRed, 2.0f);
                 if (pipsW > 0.0f) {
                     float x = (width - pipsW) * 0.5f;
-                    x += p.Text(p.body, 13.0f, x, 8.0f, IM_COL32(201, 194, 180, 255), "PHASE", 1.0f, false) + 6.0f;
+                    x += p.Text(p.value, 13.0f, x, 8.0f, kHudDim, "PHASE", 1.0f, false) + 6.0f;
                     for (int i = 1; i <= phases; ++i) {
-                        if (p.list) p.list->AddCircleFilled(p.P(x + 4.5f, 16.0f), p.S(4.5f), HudFade(i <= phase ? kHudRed : IM_COL32(255, 255, 255, 51), p.alpha), 16);
+                        p.Slab(x, 11.5f, x + 10.0f, 20.5f, i <= phase ? kHudRed : IM_COL32(255, 255, 255, 51), 3.0f);
                         x += 15.0f;
                     }
                 }
@@ -436,10 +442,10 @@ void DrawHudModules(const PanelReading& s, double now) {
                     const ImVec2 ts = p.value->CalcTextSizeA(fs, FLT_MAX, w - 20.0f, t.c_str());
                     const float bw = ts.x + 20.0f, bh = ts.y + 8.0f;
                     const float x = right ? w - bw : centre ? (w - bw) * 0.5f : 0.0f;
-                    p.Fill(x, y, x + bw, y + bh, IM_COL32(18, 20, 16, 218));
-                    p.Frame(x, y, x + bw, y + bh, IM_COL32(107, 103, 79, 220));
+                    p.Slab(x, y, x + bw, y + bh, kHudSlab, 6.0f);
+                    p.Slab(x, y, x + 6.0f, y + bh, kHudAccent, 3.0f);
                     if (p.list) {
-                        p.list->AddText(p.value, p.S(fs), p.P(x + 10.0f, y + 4.0f), HudFade(IM_COL32(239, 198, 126, 255), p.alpha), t.c_str(), nullptr,
+                        p.list->AddText(p.value, p.S(fs), p.P(x + 12.0f, y + 4.0f), HudFade(kHudGold, p.alpha), t.c_str(), nullptr,
                                         p.S(w - 20.0f));
                     }
                     y += bh + 5.0f;

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <mutex>
 #include <initializer_list>
+#include <filesystem>
 #include <string>
 #include <utility>
 #include <vector>
@@ -42,6 +43,9 @@ std::atomic<bool> g_initialized{false};  // read by game/UI and input threads, s
 ImFont* g_menuFont = nullptr;
 ImFont* g_largeMenuFont = nullptr;
 ImFont* g_glyphFont = nullptr;  // the Xbox buttons' letters (ui_glyphs)
+ImFont* g_displayFont = nullptr;       // titles and big numbers (Anton)
+ImFont* g_largeDisplayFont = nullptr;
+std::filesystem::path g_fontDir;       // configsonts: the mod's own faces
 bool g_resetting = false;
 std::atomic<bool> g_surfaceReady{false};
 IDirect3DDevice9* g_frameDevice = nullptr;  // during the draw callback
@@ -207,22 +211,46 @@ bool Initialize(IDirect3DDevice9* device) {
     const char* nairaDefault = mergeNaira(13.0f, {"arial.ttf", "segoeui.ttf", "tahoma.ttf"});
     const char* menuTypeface = "ImGui default";
     const char* nairaMenu = nullptr;
-    for (const char* face : {"georgia.ttf", "times.ttf", "tahoma.ttf"}) {
-        const std::string path = fontFile(face);
+    // Kijuju Heat (the user's pick on the Menu Style Board, 2026-11-29): the mod's own faces from configsonts (Barlow
+    // Condensed for text, Anton for titles and big numbers; SIL Open Font License), the same on the PC and the Deck. The
+    // system's stand in when one is missing.
+    const auto ownFont = [&](const char* face) {
+        if (g_fontDir.empty()) return std::string();
+        std::error_code ec;
+        const auto path = g_fontDir / face;
+        return std::filesystem::exists(path, ec) ? path.string() : std::string();
+    };
+    for (const char* face : {"BarlowCondensed-SemiBold.ttf", "georgia.ttf", "times.ttf", "tahoma.ttf"}) {
+        std::string path = ownFont(face);
+        if (path.empty()) path = fontFile(face);
         if (path.empty()) continue;
         g_menuFont = io.Fonts->AddFontFromFileTTF(path.c_str(), 32.0f);
         if (g_menuFont) {
-            nairaMenu = mergeNaira(32.0f, {"times.ttf", "arial.ttf", "segoeui.ttf"});
+            nairaMenu = mergeNaira(32.0f, {"arial.ttf", "segoeui.ttf", "times.ttf"});
             // Large backbuffers can draw the same text at 60-100 physical pixels.
             g_largeMenuFont = io.Fonts->AddFontFromFileTTF(path.c_str(), 80.0f);
-            if (g_largeMenuFont) mergeNaira(80.0f, {"times.ttf", "arial.ttf", "segoeui.ttf"});
+            if (g_largeMenuFont) mergeNaira(80.0f, {"arial.ttf", "segoeui.ttf", "times.ttf"});
             menuTypeface = face;
             break;
         }
     }
+    const char* displayTypeface = "the menu font";
+    for (const char* face : {"Anton-Regular.ttf", "impact.ttf"}) {
+        std::string path = ownFont(face);
+        if (path.empty()) path = fontFile(face);
+        if (path.empty()) continue;
+        if ((g_displayFont = io.Fonts->AddFontFromFileTTF(path.c_str(), 48.0f)) != nullptr) {
+            mergeNaira(48.0f, {"arial.ttf", "segoeui.ttf", "times.ttf"});
+            g_largeDisplayFont = io.Fonts->AddFontFromFileTTF(path.c_str(), 112.0f);
+            if (g_largeDisplayFont) mergeNaira(112.0f, {"arial.ttf", "segoeui.ttf", "times.ttf"});
+            displayTypeface = face;
+            break;
+        }
+    }
     const char* glyphTypeface = "none";
-    for (const char* face : {"segoeuib.ttf", "arialbd.ttf", "tahomabd.ttf"}) {
-        const std::string path = fontFile(face);
+    for (const char* face : {"BarlowCondensed-Bold.ttf", "segoeuib.ttf", "arialbd.ttf", "tahomabd.ttf"}) {
+        std::string path = ownFont(face);
+        if (path.empty()) path = fontFile(face);
         if (path.empty()) continue;
         if ((g_glyphFont = io.Fonts->AddFontFromFileTTF(path.c_str(), 40.0f)) != nullptr) {
             glyphTypeface = face;
@@ -236,7 +264,7 @@ bool Initialize(IDirect3DDevice9* device) {
         ImFontAtlas* atlas = io.Fonts;
         atlas->Build();
         std::vector<std::pair<int, ImFont*>> drawn;
-        for (ImFont* font : {atlas->Fonts.empty() ? nullptr : atlas->Fonts[0], g_menuFont, g_largeMenuFont}) {
+        for (ImFont* font : {atlas->Fonts.empty() ? nullptr : atlas->Fonts[0], g_menuFont, g_largeMenuFont, g_displayFont, g_largeDisplayFont}) {
             if (!font || font->FindGlyphNoFallback(0x20A6)) continue;
             const auto box = nairaglyph::Measure(font->FontSize, font->Ascent);
             drawn.push_back({atlas->AddCustomRectFontGlyph(font, 0x20A6, box.width, box.height, box.advance, ImVec2(box.left, box.top)), font});
@@ -254,7 +282,8 @@ bool Initialize(IDirect3DDevice9* device) {
             }
         }
     }
-    RM_LOGI("overlay: menu font %s, button letters %s, the Naira sign from %s (menus) and %s (the rest)%s", menuTypeface, glyphTypeface,
+    RM_LOGI("overlay: menu font %s, titles %s, button letters %s, the Naira sign from %s (menus) and %s (the rest)%s", menuTypeface,
+            displayTypeface, glyphTypeface,
             nairaMenu ? nairaMenu : "none", nairaDefault ? nairaDefault : "none",
             nairaDrawn ? (", drawn by the mod for " + std::to_string(nairaDrawn) + " font(s) without it").c_str() : "");
     ImGui::StyleColorsDark();
@@ -284,6 +313,11 @@ bool IsInitialized() { return g_initialized; }
 bool MenuRendererReady() { return g_initialized.load() && g_draw.load() != nullptr; }
 bool MenuSurfaceReady() { return g_surfaceReady.load(); }
 ImFont* GlyphFont(float /*physicalSize*/) { return g_glyphFont; }
+ImFont* DisplayFont(float physicalSize) {
+    if (!g_displayFont) return MenuFont(physicalSize);
+    return physicalSize >= 64.0f && g_largeDisplayFont ? g_largeDisplayFont : g_displayFont;
+}
+void SetFontDirectory(const std::filesystem::path& dir) { g_fontDir = dir; }
 ImFont* MenuFont(float physicalSize) {
     return physicalSize >= 48.0f && g_largeMenuFont ? g_largeMenuFont : g_menuFont;
 }

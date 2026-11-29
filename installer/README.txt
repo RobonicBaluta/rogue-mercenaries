@@ -474,4 +474,6 @@ UNINSTALL
 
 LICENSES
   The mod uses MinHook, Dear ImGui and nlohmann/json; their licenses are in "licenses".
+  The menus' fonts, Anton and Barlow Condensed, are free under the SIL Open Font License;
+  their licenses are beside them in RogueMercenaries\configsonts.
   No game files are included in this package.

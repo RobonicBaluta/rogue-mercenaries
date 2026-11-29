@@ -6,6 +6,8 @@
 struct IDirect3DDevice9;
 struct ImFont;
 
+#include <filesystem>
+
 namespace rmre5::overlay {
 
 using DrawCallback = void (*)();
@@ -37,6 +39,10 @@ IDirect3DDevice9* FrameDevice();
 // The installed menu typeface at a raster size suited to the physical text height.
 // Null when no suitable system font is installed.
 ImFont* MenuFont(float physicalSize = 32.0f);
+/// The menus' display face (titles, big numbers: Anton, Kijuju Heat's, 2026-11-29); the menu font when it is missing.
+ImFont* DisplayFont(float physicalSize = 48.0f);
+/// Before the overlay starts: the folder of the mod's own fonts (configs\fonts; the system's stand in when one is missing).
+void SetFontDirectory(const std::filesystem::path& dir);
 /// The Xbox buttons' letters (a bold sans: Segoe UI or Arial); null when none loaded.
 ImFont* GlyphFont(float physicalSize = 32.0f);
 
