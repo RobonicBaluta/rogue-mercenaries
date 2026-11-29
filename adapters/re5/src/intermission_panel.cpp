@@ -113,7 +113,7 @@ void DrawRow(const Canvas& c, const Layout& layout, const ViewRow& row, Rect box
             const float height = box.Height() - 6.0f, width = height * portraits::kStageAspect;
             const float top = (box.top + box.bottom - height) * 0.5f;
             c.draw->AddImage(static_cast<ImTextureID>(stage.texture), c.At(box.left, top), c.At(box.left + width, top + height),
-                             {0.0f, portraits::kStageBandTop}, {1.0f, portraits::kStageBandBottom},
+                             {stage.u0, stage.v0}, {stage.u1, stage.v1},
                              row.locked ? IM_COL32(150, 150, 150, 255) : IM_COL32(255, 255, 255, 255));
             box.left += width + 11.0f;
         }
@@ -154,7 +154,7 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
         if (const auto stage = portraits::Stage(overlay::FrameDevice(), v.stage); stage.texture) {
             const float height = std::min(box.Width() / portraits::kStageAspect, box.Height() * 0.45f);
             c.draw->AddImage(static_cast<ImTextureID>(stage.texture), c.At(box.left, box.top), c.At(box.right, box.top + height),
-                             {0.0f, portraits::kStageBandTop}, {1.0f, portraits::kStageBandBottom});
+                             {stage.u0, stage.v0}, {stage.u1, stage.v1});
             c.draw->AddRect(c.At(box.left, box.top), c.At(box.right, box.top + height), kRule, 0, 0, c.scale);
             box.top += height + pad;
         }

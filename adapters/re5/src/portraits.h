@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <string>
 
+#include "stage_pictures.h"
+
 struct IDirect3DDevice9;
 
 namespace rmre5::portraits {
@@ -25,12 +27,14 @@ struct Portrait {
 /// its file cannot be read (logged once per slot).
 Portrait Get(IDirect3DDevice9* device, int costume);
 
-/// Render thread: a Mercenaries stage's (0..7) panorama from the game's stage select, or none. Its picture fills the
-/// texture's height between kStageBandTop and kStageBandBottom (white above and below), about 3.2 wide to 1 high.
-Portrait Stage(IDirect3DDevice9* device, int key);
-constexpr float kStageBandTop = 0.1875f;
-constexpr float kStageBandBottom = 0.8125f;
-constexpr float kStageAspect = 3.2f;
+/// Render thread: a map's picture by its stage number (stage_pictures.h: the Mercenaries stages' panoramas, some campaign
+/// areas' chapter pictures), or none (texture 0). Its picture lies between (u0, v0) and (u1, v1), kStageAspect wide to 1 high.
+struct StagePicture {
+    unsigned long long texture = 0;  // ImGui texture id; 0 = none
+    float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+};
+StagePicture Stage(IDirect3DDevice9* device, int stage);
+constexpr float kStageAspect = kStagePictureAspect;
 
 /// A supported mod's own picture, read from the player's copy of the mod (never shipped): a
 /// texture entry of an archive, or a region of an image (crop x, y, width, height; empty: all).

@@ -412,7 +412,17 @@ int __fastcall PingSessionsDetour(std::uintptr_t context, void*, std::uintptr_t 
 void __fastcall RequestHostDetour(std::uintptr_t manager, void*, int totalSlots, int privateSlots) {
     if (autopilot::OnlineEntryRole() == 0 && g_privateHostIntent.load()) {
         privateSlots = totalSlots;
-        RM_LOGI("online sessions: native Host flow changed to invite-only slots (%d)", privateSlots);
+        // The game's own seats go private too (game work +0x630 + 4 * seat: 1 public, 2 private; the host slots screen
+        // writes them and 0x00A19D70 counts them into this call). A joiner gets only a free seat of its own kind
+        // (0x00C42EE0 from the host's reply 0x00787840): an invited guest is private, so with the seats left public the
+        // host answered -2 and the guest's join showed dialog 14 (2026-11-29, after Steam had let the Deck in).
+        const auto gw = ReadOr<std::uintptr_t>(ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0) + re5::off::kGameWork, 0);
+        int changed = 0;
+        for (std::size_t seat = 0; gw && seat < 2; ++seat) {
+            const auto at = gw + re5::off::kGameWorkSeatKind + seat * 4;
+            if (ReadOr<std::int32_t>(at, 0) == 1 && SafeStore<std::int32_t>(at, 2)) ++changed;
+        }
+        RM_LOGI("online sessions: native Host flow changed to invite-only slots (%d), %d game seat(s) made private", privateSlots, changed);
     }
     g_originalRequestHost(manager, totalSlots, privateSlots);
 }

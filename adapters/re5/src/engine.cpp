@@ -9,6 +9,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "log.h"
@@ -323,6 +324,25 @@ bool CallSegmentHit(std::uintptr_t collision, const float* seg, float* hit, floa
 
 using ChangeActionFn = bool(__thiscall*)(std::uintptr_t self, int id, int a2, std::uintptr_t requester, int priority, int a5);
 
+// The file name of the loaded module (not the game's) whose executable code holds `fn`, else "".
+std::string ForeignCodeModule(std::uintptr_t fn) {
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (!fn || VirtualQuery(reinterpret_cast<const void*>(fn), &mbi, sizeof(mbi)) != sizeof(mbi) || mbi.State != MEM_COMMIT ||
+        !(mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) {
+        return {};
+    }
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(fn), &module) ||
+        module == nullptr || module == GetModuleHandleW(nullptr)) {
+        return {};
+    }
+    char path[MAX_PATH] = {};
+    if (!GetModuleFileNameA(module, path, MAX_PATH)) return "a module";
+    const char* name = std::strrchr(path, '\\');
+    return name ? name + 1 : path;
+}
+
 bool CallChangeAction(std::uintptr_t fn, std::uintptr_t self, int id, bool& started) {
     __try {
         started = reinterpret_cast<ChangeActionFn>(fn)(self, id, 0, 0, -1, 0);
@@ -389,13 +409,22 @@ bool StartAction(std::uintptr_t character, int id, const char* expectedClass, bo
     const auto vtable = ReadOr<std::uintptr_t>(character, 0);
     const auto fn = vtable ? ReadOr<std::uintptr_t>(vtable + re5::off::kVtableChangeAction, 0) : 0;
     if (fn != re5::addr::kFnPlayerChangeAction && fn != re5::addr::kFnEnemyChangeAction && fn != re5::addr::kFnChangeAction) {
-        static bool warned = false;
-        if (!warned) {
-            warned = true;
-            RM_LOGW("actions: %s has ChangeAction %08X, not a known one; not called", ClassName(character).c_str(),
-                    static_cast<unsigned>(fn));
+        // Another mod's function in the slot (Enhanced Movement 3.5 on the user's Deck, 2026-11-29: every boss move's hold,
+        // the Uroboros form's strikes and end and the online weapon switch were refused there): the game calls the slot as
+        // it is, so this does too, once it is code inside a loaded module other than the game's.
+        const std::string module = ForeignCodeModule(fn);
+        static std::uintptr_t told = 0;
+        if (module.empty()) {
+            if (std::exchange(told, fn) != fn) {
+                RM_LOGW("actions: %s has ChangeAction %08X, not a known one nor another module's code; not called", ClassName(character).c_str(),
+                        static_cast<unsigned>(fn));
+            }
+            return false;
         }
-        return false;
+        if (std::exchange(told, fn) != fn) {
+            RM_LOGI("actions: %s's ChangeAction is %08X in %s (another mod's); called as the game calls it", ClassName(character).c_str(),
+                    static_cast<unsigned>(fn), module.c_str());
+        }
     }
     bool started = false;
     if (!CallChangeAction(fn, character, id, started)) {

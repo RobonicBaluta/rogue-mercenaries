@@ -348,6 +348,7 @@ RunSnapshot RunController::Snapshot(double now) const {
         const std::string arena = ArenaName(c, rc.map_key);
         const std::string boss = BossName(c, rc.map_key);
         v.boss = !boss.empty();
+        v.map_key = rc.map_key;
         v.title = v.boss ? boss : !arena.empty() ? arena : (r != nullptr ? r->name : rc.route_id);
         // Two short lines for the game's help box, whose font has no ':' or apostrophe: the route
         // and its rewards (the curse in place of the credits when it carries one), then where the

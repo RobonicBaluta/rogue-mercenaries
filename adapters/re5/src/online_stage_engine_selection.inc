@@ -113,15 +113,17 @@ std::optional<online_selection::Selection> OnlineCaptureStartupSelection(const O
                 chosenSkin = skin->id;
             }
         }
+        // The costume slot of the actor's own seat (game work +0x600 + 4 * seat): the guest is seat 1.
         const auto gw = ReadOr<std::uintptr_t>(ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0) + re5::off::kGameWork, 0);
-        const int costume = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkCharacter, -1) : -1;
+        const int seat = std::clamp<int>(ReadOr<std::uint8_t>(*actor + re5::off::kPlayerNumber, 0), 0, 3);
+        const int costume = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkCharacter + static_cast<std::size_t>(seat) * 4, -1) : -1;
         const auto pick = PickOnlineCharacter(*g->content, characters, engine::CharacterIdForClass(cls), chosenCharacter, chosenSkin, costume, why);
         static std::string logged;
         const std::string line = pick ? cls + " plays " + pick->character + " (" + pick->skin + ")" : cls + ": " + why;
         if (line != logged) {
             logged = line;
-            RM_LOGI("online startup: %s (menu %s/%s, costume slot %d)", line.c_str(), chosenCharacter.empty() ? "-" : chosenCharacter.c_str(),
-                    chosenSkin.empty() ? "-" : chosenSkin.c_str(), costume);
+            RM_LOGI("online startup: %s (menu %s/%s, seat %d costume slot %d)", line.c_str(), chosenCharacter.empty() ? "-" : chosenCharacter.c_str(),
+                    chosenSkin.empty() ? "-" : chosenSkin.c_str(), seat, costume);
         }
         if (!pick) return std::nullopt;
         selection.character = pick->character;

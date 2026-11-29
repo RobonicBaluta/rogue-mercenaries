@@ -1014,6 +1014,9 @@ constexpr std::size_t kGameWorkMercItem = 0x5C8;   // int32: 0 Iniciar, 1 Marcad
 constexpr std::size_t kGameWorkMercMode = 0x5CC;   // int32: 0 Solo, 1 Duo (online), 2 Split screen (MODE SELECT)
 constexpr std::size_t kGameWorkStage = 0x5D4;      // int32 stage index (0..7)
 constexpr std::size_t kGameWorkCharacter = 0x600;  // int32[4] costume slot per player
+// int32[4] each online seat's kind: 0 closed, 1 public, 2 private (friends); the host slots screen (uIdStartUp23) writes
+// seats 0 and 1, a joiner takes a free seat of its own kind (0x00C42EE0). verified-static (2026-11-29)
+constexpr std::size_t kGameWorkSeatKind = 0x630;
 constexpr std::size_t kGameWorkMercFlag = 0x79E;   // uint8 set by the Solo/Duo page's 4th option
 constexpr std::size_t kFlowStepState = 0x25;       // script ctx: 0 create, 1 wait, 2 done
 constexpr std::size_t kFlowScreen = 0x18;          // script ctx: the screen it waits on
@@ -1057,6 +1060,16 @@ constexpr std::size_t kU8CaughtUnit = 0x1BA4;
 constexpr std::size_t kU8MouthOpen = 0x216C;
 constexpr std::size_t kU8VtableGrenadeStart = 0x234;
 constexpr std::uintptr_t kFnU8GrenadeStart = 0x008CE820;
+// The ready lobby's characters (uIdStartUp24): each seat's costume slot is game work +0x600 + 4 * seat (the lobby's copy at
+// +0x62C + 4 * seat, its own seat at +0x188). Its left/right (0x00A43C30) writes both, calls kFnLobbySeatCostume (thiscall
+// on the lobby, (seat): game work +0x610 + 4 * seat) and kFnSendSeatCostume (thiscall on [kNetworkManagerGlobal], (seat):
+// message 8 {1, seat, costume, +0x610}); the partner's receiver (0x0078F905) writes that seat's two values. Each machine
+// sends only its own seat; a seat that joins or leaves is reset to 0 (even seats) or 3 (odd: Sheva) by 0x00C42F80.
+// verified-static (2026-11-29: the guest's Wesker had gone to +0x600, its seat 1 stayed Sheva on both machines)
+constexpr std::size_t kLobbySeat = 0x188;
+constexpr std::size_t kLobbyCostume = 0x62C;
+constexpr std::uintptr_t kFnLobbySeatCostume = 0x00A43360;
+constexpr std::uintptr_t kFnSendSeatCostume = 0x0078FB30;
 // MtObject
 constexpr std::size_t kVtableGetDti = 0x10;  // vtable slot 4
 // MtDTI

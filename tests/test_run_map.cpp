@@ -172,6 +172,7 @@ TEST_CASE("route choices are the run map's next nodes and the run follows the ch
             // Titled with the arena and its tier; the detail names the route and what follows.
             const RouteDef& route = *h.rc.content().FindRoute(node.route_id);
             CHECK(snap.route_offers[i].title == h.rc.content().FindMapByStage(node.map_key)->name);
+            CHECK(snap.route_offers[i].map_key == node.map_key);  // the NEXT ROUTE row's picture (2026-11-29)
             CHECK(snap.route_offers[i].tier == route.difficulty_tier);
             CHECK(snap.route_offers[i].detail.find(route.name + ", " + std::to_string(route.enemy_budget) + " enemies") == 0);
             CHECK(snap.route_offers[i].detail.find(arena == 1 ? "\nThen " : "\nThe last arena of the run.") != std::string::npos);

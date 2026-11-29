@@ -3299,6 +3299,8 @@ private:
                 for (const auto& o : s.route_offers) {
                     Item item = intermission::ArenaOption(o.title, o.detail, row);
                     item.detail = o.boss ? "BOSS" : (o.tier > 0 ? "TIER " + std::to_string(o.tier) : std::string());
+                    // Its map's picture (2026-11-29, the user: "the icons for all maps I meant when selecting new stage").
+                    if (StagePictureFor(o.map_key)) item.stage = o.map_key;
                     if (voting) {
                         const ModState::RouteVote& vote = RouteVotes(run);
                         for (int seat = 0; seat < std::min(run.SeatCount(), 4); ++seat) {
@@ -3603,16 +3605,19 @@ private:
                     autopilot::RequestPartyOverlay();
                     d.outcome = Outcome::Stay;
                 } else if (index == 4 && !ready) {
-                    // RE5's online lobby has no character screen: the match loads the costume in the game's work, so the
-                    // chosen skin's slot goes there now (B4 then reads the actor's class and this choice).
+                    // The chosen skin's costume slot goes on this machine's seat the way RE5's lobby changes it, and the
+                    // partner is told (autopilot::WearLobbyCostume; the guest's had gone to the host's seat, 2026-11-29).
+                    // B4 then reads the actor's class and this choice.
                     const auto characters = run.Characters();
                     if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())) {
                         const int costume = CostumeOf(characters, static_cast<std::size_t>(g->selectedCharacter));
-                        const auto gw = ReadOr<std::uintptr_t>(ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0) + re5::off::kGameWork, 0);
-                        const bool written = gw && costume >= 0 && SafeStore<std::int32_t>(gw + re5::off::kGameWorkCharacter, costume);
+                        const int seat = costume >= 0 ? autopilot::WearLobbyCostume(costume) : -1;
                         const rm::SkinAvailability* skin = SelectedSkin(characters[static_cast<std::size_t>(g->selectedCharacter)]);
                         RM_LOGI("online lobby: %s (%s), costume slot %d %s", characters[static_cast<std::size_t>(g->selectedCharacter)].id.c_str(),
-                                skin ? skin->id.c_str() : "-", costume, written ? "written" : "NOT written");
+                                skin ? skin->id.c_str() : "-", costume, seat >= 0 ? "worn" : "NOT worn");
+                        if (seat < 0) {
+                            g->toasts.Push("Rogue Mercenaries: your character could not be sent; you play the lobby's");
+                        }
                     }
                     autopilot::SetRogueLobbyReady();
                     d.outcome = Outcome::Refresh;
@@ -13901,6 +13906,8 @@ struct UroborosForm {
     // His Uroboros (WearUroboros): his own model and the parts' models (references held), the arm and its lists' slots.
     bool tried = false, worn = false;
     double wornAt = 0.0;
+    float ownScale[3] = {1.0f, 1.0f, 1.0f};  // his unit's scale before the body went on (put back as it comes off)
+    bool scaleKept = false;
     std::uintptr_t ownModel = 0, bodyModel = 0, armModel = 0;
     std::uintptr_t arm = 0;
     int armAtk = -1, armNml = -1;
@@ -14130,6 +14137,11 @@ bool WearUroboros(std::uintptr_t player, double now) {
     g_uro.ownModel = engine::HoldModel(player);
     const int jointsBefore = ReadOr<std::int32_t>(player + re5::off::kModelJointCount, 0);
     const int materialsBefore = ReadOr<std::int32_t>(player + kUnitMaterialCount, 0);
+    g_uro.scaleKept = true;
+    for (int k = 0; k < 3; ++k) {
+        g_uro.ownScale[k] = ReadOr<float>(player + re5::off::kUnitScale + k * 4, 0.0f);
+        if (!(g_uro.ownScale[k] >= 0.5f && g_uro.ownScale[k] <= 2.0f)) g_uro.scaleKept = false;
+    }
     if (!g_uro.bodyModel || !g_uro.ownModel || !engine::SetModel(player, g_uro.bodyModel)) {
         RM_LOGW("uroboros: his body is not put on (em8200 %08X, his own model %08X); he stays himself", static_cast<unsigned>(g_uro.bodyModel),
                 static_cast<unsigned>(g_uro.ownModel));
@@ -14159,9 +14171,9 @@ bool WearUroboros(std::uintptr_t player, double now) {
         }
     }
     HideHeldGuns(player, now);
-    RM_LOGI("uroboros: his body on (em8200): joints %d -> %d, materials %d -> %d; %s; %zu guns out of sight", jointsBefore,
+    RM_LOGI("uroboros: his body on (em8200): joints %d -> %d, materials %d -> %d, scale %.2f -> %.2f; %s; %zu guns out of sight", jointsBefore,
             ReadOr<std::int32_t>(player + re5::off::kModelJointCount, 0), materialsBefore, ReadOr<std::int32_t>(player + kUnitMaterialCount, 0),
-            arm.c_str(), g_uro.hidden.size());
+            g_uro.ownScale[0], ReadOr<float>(player + re5::off::kUnitScale, 0.0f), arm.c_str(), g_uro.hidden.size());
     return true;
 }
 
@@ -14170,13 +14182,36 @@ bool WearUroboros(std::uintptr_t player, double now) {
 void ShedUroboros(std::uintptr_t player, const char* why) {
     if (g_uro.worn) {
         if (player != 0 && player == g_uro.player) {
+            const auto motionBefore = engine::ReadBodyMotion(player);
             const bool back = g_uro.ownModel && engine::SetModel(player, g_uro.ownModel);
             ShowHeldGuns(player);
             const bool armThere = g_uro.arm && engine::PropAttachedTo(g_uro.arm, player);
             if (armThere) engine::UnlinkJoints(g_uro.arm, g_uroArmLinks, kUroArmLinkCount);
             const bool armGone = armThere && engine::DeleteUnit(g_uro.arm);
-            RM_LOGI("uroboros: his own body back (%s): %s, joints %d; the arm %s", why, back ? "yes" : "NO",
-                    ReadOr<std::int32_t>(player + re5::off::kModelJointCount, 0), armGone ? "taken away" : "not there");
+            // His own size and motion again (the user, 2026-11-29: "when it gets out of the transformation he becomes little
+            // wesker for no reason at all"; on the Deck his end's move was refused, so his model came back under the boss's
+            // stance still playing on his body and nothing played his own motion).
+            char size[96] = "his size as it was";
+            if (g_uro.scaleKept) {
+                const float now0 = ReadOr<float>(player + re5::off::kUnitScale, 1.0f);
+                bool differs = false;
+                for (int k = 0; k < 3; ++k) {
+                    differs = differs || std::fabs(ReadOr<float>(player + re5::off::kUnitScale + k * 4, 1.0f) - g_uro.ownScale[k]) > 0.001f;
+                }
+                if (differs) {
+                    for (int k = 0; k < 3; ++k) SafeStore<float>(player + re5::off::kUnitScale + k * 4, g_uro.ownScale[k]);
+                    std::snprintf(size, sizeof(size), "his size put back (%.2f -> %.2f)", now0, g_uro.ownScale[0]);
+                }
+            }
+            std::string motion = "his motion left to the move";
+            if (g_boss.move.empty()) {
+                if (engine::StartAction(player, re5::off::kPlActRelax, "cPlAction_pl_act_relax")) motion = "his own motion again (relax)";
+                else if (engine::StartAction(player, 0, "cPlAction_pl_act_wait")) motion = "his own motion again (wait)";
+                else motion = "relax and wait refused";
+            }
+            RM_LOGI("uroboros: his own body back (%s): %s, joints %d; the arm %s; %s; motion %04X before, %s", why, back ? "yes" : "NO",
+                    ReadOr<std::int32_t>(player + re5::off::kModelJointCount, 0), armGone ? "taken away" : "not there", size,
+                    motionBefore ? motionBefore->id : 0xFFFF, motion.c_str());
         } else {
             RM_LOGI("uroboros: he is gone (%s); his Uroboros body and arm go with the stage", why);
         }
@@ -19719,12 +19754,12 @@ void DrawMenuIcons() {
         const float top = static_cast<float>(r.y) - kIconSize * 0.5f;
         const std::uint32_t a = r.argb >> 24, red = (r.argb >> 16) & 0xFF, green = (r.argb >> 8) & 0xFF, blue = r.argb & 0xFF;
         if (r.stage >= 0) {  // a map's row: its panorama as a strip (2026-11-29)
-            const portraits::Portrait stage = portraits::Stage(device, r.stage);
+            const portraits::StagePicture stage = portraits::Stage(device, r.stage);
             if (!stage.texture) continue;
             const float width = kIconSize * portraits::kStageAspect;
             list->AddImage(static_cast<ImTextureID>(stage.texture), ImVec2(ox + (right - width) * k, oy + top * k),
-                           ImVec2(ox + right * k, oy + (top + kIconSize) * k), ImVec2(0.0f, portraits::kStageBandTop),
-                           ImVec2(1.0f, portraits::kStageBandBottom), IM_COL32(255, 255, 255, a));
+                           ImVec2(ox + right * k, oy + (top + kIconSize) * k), ImVec2(stage.u0, stage.v0), ImVec2(stage.u1, stage.v1),
+                           IM_COL32(255, 255, 255, a));
             continue;
         }
         const auto texture = icons::Texture(device, r.icon);
@@ -19778,7 +19813,7 @@ void DrawMenuStage() {
     IDirect3DDevice9* device = overlay::FrameDevice();
     const int key = nativemenu::CursorStage();
     if (!device || key < 0) return;
-    const portraits::Portrait p = portraits::Stage(device, key);
+    const portraits::StagePicture p = portraits::Stage(device, key);
     if (!p.texture) return;
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
@@ -19788,8 +19823,7 @@ void DrawMenuStage() {
     const float height = kWidth / portraits::kStageAspect;
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     list->AddImage(static_cast<ImTextureID>(p.texture), ImVec2(ox + kLeft * k, oy + kTop * k),
-                   ImVec2(ox + (kLeft + kWidth) * k, oy + (kTop + height) * k), ImVec2(0.0f, portraits::kStageBandTop),
-                   ImVec2(1.0f, portraits::kStageBandBottom));
+                   ImVec2(ox + (kLeft + kWidth) * k, oy + (kTop + height) * k), ImVec2(p.u0, p.v0), ImVec2(p.u1, p.v1));
     list->AddRect(ImVec2(ox + kLeft * k, oy + kTop * k), ImVec2(ox + (kLeft + kWidth) * k, oy + (kTop + height) * k),
                   IM_COL32(201, 167, 94, 220), 0.0f, 0, 2.0f * k);
 }

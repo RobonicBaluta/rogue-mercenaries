@@ -96,6 +96,7 @@ std::atomic<bool> g_stageMaskVerified{false};
 thread_local const entry::ScreenState* t_entryScreen = nullptr;
 // The Rogue lobby (2026-11-29).
 std::atomic<LobbyDriver> g_lobbyDriver{nullptr};
+thread_local std::uintptr_t t_lobbyMenu = 0;  // the ready lobby's menu object while its driver runs
 std::atomic<bool> g_rogueReady{false};
 std::atomic<int> g_lobbyPartner{-1};
 std::atomic<bool> g_onlineBrowserWanted{false};
@@ -669,7 +670,11 @@ void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
     if (InManagedDuoSetup()) {
         g_lobbyPartner = ReadOr<int>(self + 0x670, -1);
         DriveEntry(self, g_origReadyLobby, entry::Screen::Lobby);
-        if (const auto driver = g_lobbyDriver.load(); driver && RogueLobbyActive()) driver(self);
+        if (const auto driver = g_lobbyDriver.load(); driver && RogueLobbyActive()) {
+            t_lobbyMenu = self;
+            driver(self);
+            t_lobbyMenu = 0;
+        }
     } else {
         g_origReadyLobby(self);
     }
@@ -1074,6 +1079,35 @@ void SetRogueLobbyReady() {
     if (!g_rogueReady.exchange(true)) RM_LOGI("online lobby: this player is READY (partner state %d)", g_lobbyPartner.load());
 }
 int RogueLobbyPartnerState() { return g_lobbyPartner.load(); }
+
+int WearLobbyCostume(int costume) {
+    const std::uintptr_t lobby = t_lobbyMenu;
+    if (!lobby || costume < 0 || costume > 31) return -1;
+    // RE5's own change (0x00A43C30): the two writes, the seat's +0x610, then the message to the partner.
+    static const bool verified =
+        BytesMatch(0x00A43D2E, "89 84 BE 2C 06 00 00 8B 0D A4 40 23 01 8B 91 2C 04 01 00 57 8B CE 89 84 BA 00 06 00 00 E8 10 F6 FF FF "
+                               "8B 0D 1C 9C 24 01 57 E8 D4 BD D4 FF") &&
+        BytesMatch(re5::off::kFnLobbySeatCostume, "A1 40 9C 24 01 53 55 8B 6C 24 0C 56 8B F1 3B AE 88 01 00 00") &&
+        BytesMatch(re5::off::kFnSendSeatCostume, "83 EC 0C 8B 44 24 10 56 8B F1 8B 0D A4 40 23 01 C6 44 24 08 01") &&
+        BytesMatch(0x0078F905, "0F B6 46 06 0F B6 56 05 89 84 91 00 06 00 00");
+    if (!verified) {
+        static bool warned = false;
+        if (!std::exchange(warned, true)) RM_LOGW("online lobby: RE5's costume change is not the known code; characters stay the lobby's");
+        return -1;
+    }
+    const int seat = ReadOr<std::int32_t>(lobby + re5::off::kLobbySeat, -1);
+    const auto gw = GameWork();
+    if ((seat != 0 && seat != 1) || !gw) return -1;
+    const auto slot = static_cast<std::size_t>(seat) * 4;
+    if (!SafeStore<std::int32_t>(gw + re5::off::kGameWorkCharacter + slot, costume) ||
+        !SafeStore<std::int32_t>(lobby + re5::off::kLobbyCostume + slot, costume)) return -1;
+    using SeatFn = int(__fastcall*)(std::uintptr_t self, void*, int seat);  // thiscall, ret 4
+    reinterpret_cast<SeatFn>(re5::off::kFnLobbySeatCostume)(lobby, nullptr, seat);
+    const auto network = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
+    if (network) reinterpret_cast<SeatFn>(re5::off::kFnSendSeatCostume)(network, nullptr, seat);
+    RM_LOGI("online lobby: seat %d wears costume slot %d (%s)", seat, costume, network ? "sent to the partner" : "no network to send it");
+    return network ? seat : -1;
+}
 
 void FailOnlineEntry() {
     const auto phase = OnlineEntryStatus();

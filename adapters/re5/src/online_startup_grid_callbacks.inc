@@ -57,7 +57,9 @@ bool PrepareOnlineTestHydra(std::uintptr_t owner, OnlineInventoryLocalView& view
 // flag and the action to finish before planning any clears.
 struct OnlineStartingWeapon {
     bool testHydra = false;
+    bool sidearm = false;  // the run starts with the M92F in hand (else with whatever the hands hold)
     bool kitPrepared = false;
+    int refusals = 0;
     std::uintptr_t owner = 0;
     ULONGLONG startedAt = 0;
     ULONGLONG lastRequest = 0;
@@ -115,6 +117,16 @@ struct OnlineStartingWeapon {
         lastRequest = now;
         const bool switched = ChangeWeaponTo(owner, cell);
         RM_LOGI("online startup: local %04X switch requested for cell %d (%s)", static_cast<unsigned>(weapon), cell + 1, switched ? "started" : "refused");
+        // A developer's test kit (adapter.json "online_test_hydra") never stops a run (2026-11-29: the Deck's switch to it was
+        // refused 8 times and the arena never started): the run starts as it would without it.
+        if (!switched && testHydra && ++refusals >= 3) {
+            RM_LOGW("online startup: the test Hydra could not be taken in hand; the run starts with %s", sidearm ? "the M92F" : "the gun in hand");
+            testHydra = false;
+            startedAt = now;
+            lastRequest = 0;
+            refusals = 0;
+            if (!sidearm) return Prepare::Ready;
+        }
         return Prepare::Pending;
     }
 };
@@ -211,7 +223,7 @@ void SetOnlineStartingGridCallbacks(online_startup::Callbacks& callbacks, std::u
                                     int generation, OnlineInventoryGuard guard, void* guardContext,
                                     bool prepareSidearm) {
     if (prepareSidearm || g->settings.devOnlineTestHydra) {
-        callbacks.prepareOwnInventory = [=, weapon = OnlineStartingWeapon{g->settings.devOnlineTestHydra}]() mutable {
+        callbacks.prepareOwnInventory = [=, weapon = OnlineStartingWeapon{g->settings.devOnlineTestHydra, prepareSidearm}]() mutable {
             return weapon.Tick(epoch, generation, guard, guardContext);
         };
     }

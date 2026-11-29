@@ -127,6 +127,7 @@ if(RM_BUILD_TESTS)
         tests/test_incoming_profile.cpp
         tests/test_lone_enemy.cpp
         tests/test_coop_targets.cpp
+        tests/test_stage_pictures.cpp
         tests/test_dxt.cpp
         tests/test_charms.cpp
         tests/test_online_handshake_codec.cpp
