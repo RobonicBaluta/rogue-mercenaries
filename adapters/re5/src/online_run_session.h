@@ -35,7 +35,9 @@ struct Player {
     std::string skin;
 };
 
-enum class CommandKind { ResultsReady, ChooseReward, Purchase, RerollShop, LeaveShop, VoteRoute, RerollReward };
+// ChooseElement (2026-11-29, M11b B5): the seat's first gun waiting for its element takes choice 0 or 1 (the two offered)
+// or 2 (a random one), as offline's MatchElement.
+enum class CommandKind { ResultsReady, ChooseReward, Purchase, RerollShop, LeaveShop, VoteRoute, RerollReward, ChooseElement };
 struct Command {
     int seat = -1;
     std::uint32_t revision = 0; // starts at one and advances per seat, including refusals
@@ -257,6 +259,26 @@ public:
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok()) return std::nullopt;
         return run_->Snapshot(now);
+    }
+
+    // The seat's first gun refined to Epic and waiting for its element (M11b B5), if any.
+    std::optional<rm::ElementChoice> PendingElementChoice(int seat) {
+        if (!run_ || seat < 0 || seat >= 2) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return std::nullopt;
+        auto pending = run_->PendingElementChoices();
+        if (pending.empty()) return std::nullopt;
+        return std::move(pending.front());
+    }
+
+    // The seat's gun of that instance, as the run holds it (its element after a choice).
+    std::optional<rm::WeaponInstance> SeatWeapon(int seat, std::string_view instance) {
+        if (!run_ || seat < 0 || seat >= 2) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return std::nullopt;
+        for (const auto& w : run_->state().weapons)
+            if (w.instance_id == instance) return w;
+        return std::nullopt;
     }
 
     std::uint64_t ChestSites() const {
@@ -520,9 +542,10 @@ public:
         if (!run_ || command.seat < 0 || command.seat >= 2 || command.revision == 0 ||
             (command.kind != CommandKind::ResultsReady && command.kind != CommandKind::ChooseReward && command.kind != CommandKind::RerollReward &&
              command.kind != CommandKind::Purchase && command.kind != CommandKind::RerollShop &&
-             command.kind != CommandKind::LeaveShop && command.kind != CommandKind::VoteRoute) ||
+             command.kind != CommandKind::LeaveShop && command.kind != CommandKind::VoteRoute && command.kind != CommandKind::ChooseElement) ||
             ((command.kind == CommandKind::ResultsReady || command.kind == CommandKind::RerollShop || command.kind == CommandKind::RerollReward ||
-              command.kind == CommandKind::LeaveShop) && command.choice != 0))
+              command.kind == CommandKind::LeaveShop) && command.choice != 0) ||
+            (command.kind == CommandKind::ChooseElement && command.choice > 2))
             return {rm::Status::Error(rm::ErrorCode::InvalidArgument, "invalid online command"), false};
         auto& receipt = receipts_[static_cast<std::size_t>(command.seat)];
         if (receipt.revision == command.revision) {
@@ -562,6 +585,12 @@ public:
                 case CommandKind::RerollShop: result = run_->RerollShop(); break;
                 case CommandKind::LeaveShop: result = run_->LeaveShop(); break;
                 case CommandKind::VoteRoute: result = RecordRouteVote(command.seat, command.choice); break;
+                case CommandKind::ChooseElement: {
+                    const auto pending = run_->PendingElementChoices();
+                    result = pending.empty() ? rm::Status::Error(rm::ErrorCode::NotEligible, "no gun is waiting for its element")
+                        : run_->ChooseElement(pending.front().instance_id, command.choice == 2 ? -1 : static_cast<int>(command.choice));
+                    break;
+                }
                 default: result = rm::Status::Error(rm::ErrorCode::InvalidArgument, "invalid online command"); break;
             }
         }

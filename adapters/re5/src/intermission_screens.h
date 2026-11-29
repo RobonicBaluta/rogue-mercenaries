@@ -97,6 +97,52 @@ inline bool SplitUpgradeTitle(const std::string& title, std::string& name, std::
     return true;
 }
 
+// An element's colour, on its choice and on the gun that has it.
+inline std::uint32_t ElementColour(rm::Element e) {
+    switch (e) {
+        case rm::Element::Incendiary: return 0xFFFF8C3Cu;
+        case rm::Element::Shock: return 0xFFFFE65Au;
+        case rm::Element::Cryo: return 0xFF8CD7FFu;
+        case rm::Element::Explosive: return 0xFFFF5A50u;
+        case rm::Element::Toxic: return 0xFF8CF064u;
+    }
+    return 0;
+}
+
+// One element of a refined gun's choice, as the solo screen (MatchElement) words it: its name and the evolved one's at
+// Legendary, or the evolved one's name when the gun is Legendary already; its line in the help.
+inline nativemenu::Item ElementOption(const rm::Content* content, rm::Element e, bool evolved) {
+    const auto upper = [](std::string s) {
+        for (char& c : s) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+        return s;
+    };
+    nativemenu::Item item;
+    item.color = ElementColour(e);
+    const rm::ElementDef* d = content ? content->FindElement(e) : nullptr;
+    const rm::ElementDef* ev = content ? content->FindElement(e, true) : nullptr;
+    if (!d) {
+        item.label = upper(std::string(rm::ElementName(e)));
+        return item;
+    }
+    const bool evolves = ev != nullptr && ev != d;
+    if (evolved && evolves) {
+        item.label = upper(ev->name);
+        item.help = upper(d->name) + " evolved. " + ev->description + ".";
+    } else {
+        item.label = upper(d->name) + (evolves ? "   " + upper(ev->name) + " AT LEGENDARY" : std::string());
+        std::string line = d->description;
+        if (!line.empty()) line[0] = upper(line.substr(0, 1))[0];
+        item.help = line + ".";
+    }
+    return item;
+}
+inline nativemenu::Item RandomElementOption() {
+    nativemenu::Item random;
+    random.label = "RANDOM ELEMENT";
+    random.help = "Any of the five, each as likely: the rare ones too.\nWhat it draws is final.";
+    return random;
+}
+
 // A reward's kind under its name (Reward A refined).
 inline std::string RewardKind(const std::string& kind) {
     if (kind == "weapon") return "WEAPON";

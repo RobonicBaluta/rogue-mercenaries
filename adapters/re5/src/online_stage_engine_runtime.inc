@@ -815,7 +815,7 @@ void DriveOnlineStage(double now) {
                 if (wave.isHost && !session) { StopOnlineStage("The Rogue run is unavailable."); return; }
                 g_onlineStageIntermission = std::make_unique<OnlineStageIntermission>(
                     startup.epoch, startup.generation, exchange.localSlot, exchange.peerSlot, session, startup.stage,
-                    startup.heals);
+                    startup.heals, startup.firstEpoch);
                 RM_LOGI("online intermission: first shop owner ready (host=%d guest=%d)", shopReady[0], shopReady[1]);
             }
             if (!g_onlineStageIntermission->Tick(now, shopReady)) {

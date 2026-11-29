@@ -20,7 +20,19 @@ enum class Phase : std::uint8_t { Shop = 1, Route, Waiting, Chosen, Finished, Un
 inline bool EndsSession(Phase phase) {
     return phase == Phase::Finished || phase == Phase::Unavailable || phase == Phase::BossLimit;
 }
-enum class Kind : std::uint8_t { Purchase = 1, Reroll, LeaveShop, VoteRoute, ReadyForMap, BuyRewardToken, BuyHeal };
+// Upgrade (2026-11-29, M11b B5): a weapon upgrade or refine bought in the shop; the host's session changes the gun, nothing
+// is delivered (an upgrade's levels reach the owner's gun through View::gunSteps).
+// ChooseElement: a gun refined to Epic takes its element first, as offline (MatchElement): choice 0 and 1 the two offered,
+// kRandomElement a random one. Its row's quantity names the element (ElementCode), zero for the random one.
+enum class Kind : std::uint8_t { Purchase = 1, Reroll, LeaveShop, VoteRoute, ReadyForMap, BuyRewardToken, BuyHeal, Upgrade, ChooseElement };
+constexpr std::uint8_t kRandomElement = 2;
+constexpr std::uint16_t kEvolvedElement = 0x100;
+// An offered element on the wire: its rm::Element index plus one, kEvolvedElement when it comes evolved.
+constexpr std::uint16_t ElementCode(int element, bool evolved) {
+    return static_cast<std::uint16_t>((element + 1) | (evolved ? kEvolvedElement : 0));
+}
+constexpr int ElementOf(std::uint16_t code) { return (code & 0xFF) - 1; }
+constexpr bool EvolvedElement(std::uint16_t code) { return (code & kEvolvedElement) != 0; }
 enum class Receipt : std::uint8_t { None, Accepted, Refused };
 
 struct Row {
@@ -37,6 +49,15 @@ struct Row {
     bool operator==(const Row&) const = default;
 };
 
+// One of the seat's guns and its SHOP upgrade steps (its run level less one): the owner raises that gun's record by the
+// steps it has not applied yet. `gun` is the low byte of its item (0x01xx).
+constexpr std::size_t kMaxGunSteps = 7;
+struct GunStep {
+    std::uint8_t gun = 0;
+    std::uint8_t steps = 0;
+    bool operator==(const GunStep&) const = default;
+};
+
 struct View {
     std::uint64_t epoch = 0;
     std::uint32_t revision = 0;
@@ -50,6 +71,8 @@ struct View {
     std::string owner;
     int destination = -1;  // confirmed physical map when both votes resolve
     double healFraction = 0; // owner's last accepted shop heal, tied to acknowledged
+    std::uint8_t gunStepCount = 0;             // the seat's guns with SHOP upgrades
+    std::array<GunStep, kMaxGunSteps> gunSteps{};
     bool operator==(const View&) const = default;
 };
 

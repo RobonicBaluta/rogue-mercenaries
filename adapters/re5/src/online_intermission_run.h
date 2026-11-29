@@ -34,8 +34,43 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                                   MenuText(title, kTitleLimit), MenuText(detail, kDetailLimit)};
         return true;
     };
+    // The seat's guns' SHOP upgrade steps, whatever the phase (their owner raises its gun records by them).
+    {
+        std::array<int, 256> steps{};
+        for (const auto& w : run->weapons) {
+            const auto* base = session.controller()->content().FindWeapon(w.base_id);
+            if (!base || base->game_item < 0x0100 || base->game_item > 0x01FF || w.level < 2) continue;
+            auto& s = steps[static_cast<std::size_t>(base->game_item & 0xFF)];
+            s = std::max(s, std::min(w.level - 1, 60));
+        }
+        for (std::size_t gun = 1; gun < steps.size() && view.gunStepCount < kMaxGunSteps; ++gun) {
+            if (steps[gun] > 0) view.gunSteps[view.gunStepCount++] = {static_cast<std::uint8_t>(gun), static_cast<std::uint8_t>(steps[gun])};
+        }
+    }
     const bool hasShop = run->phase == rm::Phase::Shop || (run->phase == rm::Phase::RewardSelection && run->reward_chosen);
-    if (hasShop && !run->shop_done) {
+    const auto element = hasShop && !run->shop_done ? session.PendingElementChoice(seat) : std::nullopt;
+    if (element) {
+        // M11b B5: a gun refined to Epic takes its element before anything else, as offline (MatchElement): the two
+        // offered and a random one. The owner's screen names them from its own content.
+        view.phase = Phase::Shop;
+        std::uint16_t gun = 0;
+        std::string name = "your gun";
+        if (const auto* base = session.controller()->content().FindWeapon(element->base_id)) {
+            name = base->name;
+            if (base->game_item >= 0x0100 && base->game_item <= 0x01FF) gun = static_cast<std::uint16_t>(base->game_item);
+        }
+        for (std::size_t option = 0; option < element->offer.size() && option < kRandomElement; ++option) {
+            const auto e = element->offer[option];
+            const auto* def = session.controller()->content().FindElement(e, element->evolved);
+            if (!add(Kind::ChooseElement, option, true, def ? def->name : std::string(rm::ElementName(e)), def ? def->description : ""))
+                return std::nullopt;
+            view.rows[view.count - 1].gameItem = gun;
+            view.rows[view.count - 1].quantity = ElementCode(static_cast<int>(e), element->evolved);
+        }
+        if (!add(Kind::ChooseElement, kRandomElement, true, "RANDOM ELEMENT", "Any element, each as likely.")) return std::nullopt;
+        view.rows[view.count - 1].gameItem = gun;
+        view.status = MenuText("Choose the element for " + name + ".", kStatusLimit);
+    } else if (hasShop && !run->shop_done) {
         view.phase = Phase::Shop;
         for (std::size_t i = 0; i < run->shop_offers.size(); ++i) {
             const auto& offer = run->shop_offers[i];
@@ -46,6 +81,20 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                          "Draw new reward choices after a future arena.")) return std::nullopt;
                 view.rows[view.count - 1].price = static_cast<std::uint64_t>(offer.price);
                 view.rows[view.count - 1].purchased = offer.purchased;
+                continue;
+            }
+            if ((offer.kind == "upgrade" || offer.kind == "refine") && offer.price >= 0) {
+                // M11b B5: the gun's upgrade or refine, done in the host's session (the gun's item for its picture).
+                std::uint16_t gun = 0;
+                for (const auto& w : run->weapons) {
+                    if (w.instance_id != offer.id) continue;
+                    if (const auto* base = session.controller()->content().FindWeapon(w.base_id);
+                        base && base->game_item >= 0x0100 && base->game_item <= 0x01FF) gun = static_cast<std::uint16_t>(base->game_item);
+                }
+                if (!add(Kind::Upgrade, i, !offer.purchased && offer.price <= run->supplies, offer.title, offer.detail)) return std::nullopt;
+                view.rows[view.count - 1].price = static_cast<std::uint64_t>(offer.price);
+                view.rows[view.count - 1].purchased = offer.purchased;
+                view.rows[view.count - 1].gameItem = gun;
                 continue;
             }
             if (offer.kind != "item" || offer.price < 0 || offer.game_item <= 0 || offer.game_item > UINT16_MAX ||
@@ -143,6 +192,8 @@ inline online_run::CommandKind CommandFor(Kind kind) {
         case Kind::Purchase: return online_run::CommandKind::Purchase;
         case Kind::BuyRewardToken: return online_run::CommandKind::Purchase;
         case Kind::BuyHeal: return online_run::CommandKind::Purchase;
+        case Kind::Upgrade: return online_run::CommandKind::Purchase;
+        case Kind::ChooseElement: return online_run::CommandKind::ChooseElement;
         case Kind::Reroll: return online_run::CommandKind::RerollShop;
         case Kind::LeaveShop: return online_run::CommandKind::LeaveShop;
         case Kind::VoteRoute: return online_run::CommandKind::VoteRoute;

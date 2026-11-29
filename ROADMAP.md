@@ -567,7 +567,8 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   2026-11-29: the Rogue lobby's READY wears the costume on the player's own seat (game work +0x600 + 4 * seat) and sends
   it the way RE5's lobby does (autopilot::WearLobbyCostume); it had gone to seat 0, so the guest stayed Sheva.
   Check (2): Jill, Wesker, a mod skin.
-- [ ] B5 The full shop online: weapon upgrades and refines (the inventory writes allow the level bytes), guns, selling,
+- [~] B5 (2026-11-29, first step: upgrades and refines in the online shop, the refined gun's element choice, each gun's
+  SHOP steps on its owner's record) The full shop online: weapon upgrades and refines (the inventory writes allow the level bytes), guns, selling,
   storage, combining, the gun in the hands; weapon rewards and starting guns. Check: unit tests of the messages; (2) a gun
   bought, upgraded and sold.
 - [ ] B6 Specials, elements and procs, elites and mini-bosses online (their effects played on both, damage on the host).

@@ -399,6 +399,27 @@ private:
         screen.owner = view.owner;
         screen.header = "SHOP   SHARED";
         screen.money = view.supplies;
+        if (view.count && view.rows[0].kind == Kind::ChooseElement) {
+            // M11b B5: a gun refined to Epic takes its element first, as solo (MatchElement): two offered and a random one.
+            screen.panel = nativemenu::Panel::Reward;
+            screen.header = "CHOOSE AN ELEMENT";
+            for (int i = 0; i < view.count; ++i) {
+                const auto& row = view.rows[i];
+                const int element = online_intermission::ElementOf(row.quantity);
+                nativemenu::Item item = row.choice == online_intermission::kRandomElement || element < 0
+                    ? intermission::RandomElementOption()
+                    : intermission::ElementOption(content_.get(), static_cast<rm::Element>(element), online_intermission::EvolvedElement(row.quantity));
+                item.key = "element/" + std::to_string(row.choice);
+                item.locked = !row.enabled || intermissionPending_.has_value();
+                if (intermissionPending_ && intermissionPending_->kind == row.kind && intermissionPending_->choice == row.choice) {
+                    item.detail = "CONFIRMING";
+                    item.help = "Waiting for the host to confirm your choice.";
+                } else if (intermissionRefused_ && !view.status.empty()) item.help = view.status;
+                screen.items.push_back(std::move(item));
+            }
+            screen.empty_help = view.status;
+            return;
+        }
         const int organize = OrganizeIndex(view);
         for (int i = 0; i <= view.count; ++i) {
             if (i == organize) {
@@ -426,6 +447,24 @@ private:
                 item.price = row.purchased ? -1 : row.price;
                 item.category = intermission::ShopCategory(row.kind == Kind::BuyHeal ? "heal" : row.kind == Kind::BuyRewardToken ? "reroll" : "item",
                                                            item.icon);
+                if (!row.purchased && row.price > view.supplies)
+                    item.help += "\nShort by " + rm::NairaText(row.price - view.supplies) + ".";
+            } else if (row.kind == Kind::Upgrade) {
+                // M11b B5: an upgrade or a refine of one of your guns, done in the host's run (Shop B's UPGRADES tab).
+                item.key = "offer/upgrade/" + std::to_string(row.choice);
+                item.icon = "star";
+                item.category = "UPGRADES";
+                for (char& c : item.label) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+                if (std::string name, level; intermission::SplitUpgradeTitle(row.title, name, level)) {
+                    for (char& c : name) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+                    item.label = name;
+                    item.level = level;
+                    item.help = row.detail + "\nMore rounds, faster reload and fire, as levels allow.";
+                } else {
+                    item.help = row.detail.empty() ? std::string("Raises a gun one rarity.") : row.detail;
+                }
+                item.detail = row.purchased ? "BOUGHT" : rm::NairaText(row.price);
+                item.price = row.purchased ? -1 : row.price;
                 if (!row.purchased && row.price > view.supplies)
                     item.help += "\nShort by " + rm::NairaText(row.price - view.supplies) + ".";
             } else if (row.kind == Kind::Reroll) {

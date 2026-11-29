@@ -156,6 +156,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_stage_startup.cpp
         tests/test_ui_rework.cpp
         tests/test_score.cpp
+        tests/test_online_upgrades.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

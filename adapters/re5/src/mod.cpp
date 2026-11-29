@@ -820,6 +820,58 @@ void ApplyWeaponLevels() {
     }
 }
 
+// M11b B5 (2026-11-29): an online run's SHOP upgrades on this player's own guns. The host's session keeps the run's guns
+// (their damage counts there); each shop view names the seat's guns' upgrade steps (online_intermission::View::gunSteps)
+// and the owner raises its gun records by the steps not applied yet, as solo (ApplyWeaponLevels): capacity, reload, fire
+// speed, piercing and critical as far as the gun has levels, the magazine filled to its new size. The online inventory
+// sync keeps level bytes as the owner's game holds them, so the caller runs this only with no delivery in flight.
+struct OnlineGunLevels {
+    std::uint64_t run = 0;                 // the online run's first arena epoch (both machines')
+    std::map<std::uint32_t, int> applied;  // record item -> SHOP steps already in its levels
+};
+OnlineGunLevels g_onlineGunLevels;
+
+void ApplyOnlineGunSteps(std::uint64_t run, const online_intermission::View& view) {
+    if (!run || !engine::Caps().weaponLevels || !view.gunStepCount) return;
+    if (g_onlineGunLevels.run != run) g_onlineGunLevels = {run, {}};
+    bool due = false;
+    for (std::size_t i = 0; i < view.gunStepCount && i < view.gunSteps.size(); ++i) {
+        const auto it = g_onlineGunLevels.applied.find(RecordItemId(0x0100u | view.gunSteps[i].gun));
+        due |= it == g_onlineGunLevels.applied.end() || view.gunSteps[i].steps > it->second;
+    }
+    static ULONGLONG nextRead = 0;  // a gun not in the grid is looked for four times a second, not every frame
+    if (!due || GetTickCount64() < nextRead) return;
+    nextRead = GetTickCount64() + 250;
+    const auto grid = ReadGrid();
+    for (std::size_t i = 0; i < view.gunStepCount && i < view.gunSteps.size(); ++i) {
+        const auto& step = view.gunSteps[i];
+        const std::uint32_t id = RecordItemId(0x0100u | step.gun);
+        int& applied = g_onlineGunLevels.applied[id];
+        if (step.steps <= applied) continue;
+        for (const GridCell& c : grid) {
+            if (!c.record || c.id != id || ItemStackMax(c.id) != 0) continue;
+            const WeaponLevels slot = SlotLevels(c.record);
+            WeaponLevels raised = WithoutInfinite(slot);
+            RaiseForShopUpgrades(c, raised, step.steps - applied);
+            raised[0] |= slot[0] & kInfiniteLevelBit;
+            if (raised != slot && (!SafeStore(c.record + re5::off::kSlotUpgrades, raised[0]) ||
+                                   !SafeStore(c.record + re5::off::kSlotUpgrades + 4, raised[1]))) {
+                RM_LOGW("online upgrades: %04X's levels could not be written", c.id);
+                return;
+            }
+            SyncGunMax(c);
+            const int max = ReadOr<std::int32_t>(c.record + re5::off::kSlotMax, 0);
+            const int count = ReadOr<std::int32_t>(c.record + re5::off::kSlotCount, 0);
+            const bool infinite = (ReadOr<std::uint8_t>(c.record + re5::off::kSlotLevelCapacity, 0) & re5::off::kSlotInfiniteBit) != 0;
+            if (max > 1 && count >= 0 && count < max && !infinite) SafeStore<std::int32_t>(c.record + re5::off::kSlotCount, max);
+            RM_LOGI("online upgrades: %04X raised by %d (the run's SHOP steps %d), levels %08X %08X, magazine %d", c.id,
+                    step.steps - applied, step.steps, raised[0], raised[1], ReadOr<std::int32_t>(c.record + re5::off::kSlotCount, 0));
+            applied = step.steps;
+            break;
+        }
+    }
+}
+
 // A SHOP upgrade shows on the gun right away, wherever it was bought from.
 void DriveWeaponLevels(double now) {
     static double nextAt = 0.0;
@@ -1111,17 +1163,7 @@ std::string Capitalised(std::string s) {
     return s;
 }
 
-std::uint32_t ElementColour(rm::Element e) {
-    switch (e) {
-        case rm::Element::Incendiary: return 0xFFFF8C3Cu;
-        case rm::Element::Shock: return 0xFFFFE65Au;
-        case rm::Element::Cryo: return 0xFF8CD7FFu;
-        case rm::Element::Explosive: return 0xFFFF5A50u;
-        case rm::Element::Toxic: return 0xFF8CF064u;
-    }
-    return 0;
-}
-
+using intermission::ElementColour;
 using intermission::RarityColour;
 
 // ---- Supported third-party mods (2026-11-08) ---------------------------------------------------

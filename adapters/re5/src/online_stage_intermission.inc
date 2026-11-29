@@ -2,9 +2,11 @@
 // the existing Rogue HostSession owns the commands, supplies and route result.
 class OnlineStageIntermission {
 public:
+    // `run`: the online run's first arena epoch (its guns' upgrade steps are counted per run).
     OnlineStageIntermission(std::uint64_t epoch, int generation, std::uint8_t local, std::uint8_t peer,
-                            online_run::HostSession* session, int loadedStage, online_intermission::OwnerHeals& heals)
-        : epoch_(epoch), local_(local), session_(session), loadedStage_(loadedStage),
+                            online_run::HostSession* session, int loadedStage, online_intermission::OwnerHeals& heals,
+                            std::uint64_t run)
+        : epoch_(epoch), run_(run), local_(local), session_(session), loadedStage_(loadedStage),
           inventory_(epoch, generation, local, peer, session != nullptr), heals_(heals) {}
 
     bool Tick(double now, const std::array<bool, 2>& ready) {
@@ -81,6 +83,9 @@ private:
             if (!Apply(1, *guest)) return false;
         }
         if (dirty_ && !BuildViews(now)) return false;
+        // M11b B5: the host's own guns take their SHOP upgrades once no purchase of its own is being delivered.
+        if (ready_[0] && !purchases_[0] && !g_onlineStageUiHost.ViewModel().PendingIntermissionAction())
+            ApplyOnlineGunSteps(run_, views_[0]);
         if (ready_[1] && now >= nextSend_) {
             nextSend_ = now + 1.0;
             netprobe::SendIntermissionView(views_[1]);
@@ -96,6 +101,8 @@ private:
             g_onlineStageUiHost.RequestRefresh();
         }
         auto action = g_onlineStageUiHost.ViewModel().PendingIntermissionAction();
+        // M11b B5: the guest's guns take their SHOP upgrades once no purchase of its own is being delivered.
+        if (incoming && !action && !netprobe::PendingInventoryCommand()) ApplyOnlineGunSteps(run_, *incoming);
         if (!action || !incoming || now < nextSend_) return true;
         if (action->kind == online_intermission::Kind::Purchase) {
             const auto end = incoming->rows.begin() + incoming->count;
@@ -185,6 +192,10 @@ private:
         }
         const auto revision = session_->NextCommandRevision(seat);
         if (!revision) return false;
+        const auto waiting = action.kind == Kind::ChooseElement ? session_->PendingElementChoice(seat) : std::nullopt;
+        std::string chosenTitle;
+        for (std::size_t i = 0; i < views_[seat].count; ++i)
+            if (views_[seat].rows[i].kind == action.kind && views_[seat].rows[i].choice == action.choice) chosenTitle = views_[seat].rows[i].title;
         const std::int64_t balanceBefore = session_->controller() ? session_->controller()->state().supplies.balance() : 0;
         const auto result = session_->ApplyCommand({seat, *revision, CommandFor(action.kind), action.choice});
         if (!result.status.ok()) {
@@ -201,6 +212,19 @@ private:
             dirty_ = true; // publish the shared debit even while the buyer confirms delivery
         } else {
             Finish(seat, action.request, true, {}, result.healFraction);
+            if (action.kind == Kind::Upgrade) {
+                RM_LOGI("online shop: seat=%d bought \"%s\" for %lld Naira", seat, chosenTitle.c_str(),
+                        static_cast<long long>(balanceBefore - session_->controller()->state().supplies.balance()));
+            }
+            if (action.kind == Kind::ChooseElement && waiting) {
+                const auto gun = session_->SeatWeapon(seat, waiting->instance_id);
+                const auto element = gun && !gun->elements.empty() ? std::optional{gun->elements.front()} : std::nullopt;
+                const auto* def = element ? g->content->FindElement(*element, waiting->evolved) : nullptr;
+                RM_LOGI("online element: seat=%d's %s gets %s (%s%s)", seat, waiting->base_id.c_str(),
+                        element ? std::string(rm::ElementName(*element)).c_str() : "none",
+                        action.choice == kRandomElement ? "random" : "chosen", waiting->evolved ? ", evolved" : "");
+                if (seat == 0 && def) g->toasts.Push(def->name + (action.choice == kRandomElement ? " (random)" : ""));
+            }
             if (action.kind == Kind::VoteRoute && session_->ResolvedRouteVote()) {
                 RM_LOGI("online intermission: both route votes resolved, stage=%d", session_->controller()->PlannedMapKey());
             }
@@ -225,6 +249,7 @@ private:
     }
 
     const std::uint64_t epoch_;
+    const std::uint64_t run_;
     const std::uint8_t local_;
     online_run::HostSession* const session_;
     const int loadedStage_;
