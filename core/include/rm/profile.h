@@ -62,6 +62,15 @@ struct OnlineRunCheckpoint {
     std::uint64_t first_epoch = 0;
     std::string character_id;
     std::vector<OnlineArenaEarnings> arenas;
+    /// M11b B9 (2026-11-30, the user: "a way to continue playing the same run together after someone dropped"): where the
+    /// run goes on from when it stopped before its end, both players choosing CONTINUE in ONLINE CO-OP. `host`: this player
+    /// hosted it; `partner`: the other player's name; `resume`: the host's session save (HostSession::SaveResume; the
+    /// host's only); `own`: this player's own part (JSON the adapter writes and reads back: its grid, its skin, the next
+    /// arena). Empty `own`: the run cannot go on, only be banked.
+    bool host = false;
+    std::string partner;
+    std::string resume;
+    std::string own;
 };
 
 /// Persistent meta-progression; the only state that survives a run. Mod-owned file, never

@@ -629,3 +629,49 @@ TEST_CASE("online checkpoints and settlement retry atomically after disk failure
         CHECK(h.sink.Count(EventType::RunEnded) == 1);
     }
 }
+
+// M11b B9 (2026-11-30, the user: "maybe a way to continue playing the same run together after someone dropped"): the online
+// checkpoint keeps where the run goes on from, through a save and a load, until the run is banked.
+TEST_CASE("an online run's continuation survives the profile file and goes with its banking", "[persistence][online_resume]") {
+    test::TempDir dir("online-continue");
+    const auto content = test::LoadFixture();
+    test::Harness simulation(content);
+    REQUIRE(simulation.rc.StartRun("alpha", 42).ok());
+    const auto clear = test::ClearArena(simulation.rc, 0);
+    const auto first = OnlineArenaEarnings{clear.kills, clear.kills, clear.credits_accrued, clear.rating, clear.no_damage};
+    constexpr std::uint64_t epoch = 9001;
+    ProfileStore store(dir.path() / "host.json");
+    {
+        test::Harness h(content, {}, Capabilities::All(), &store);
+        CHECK_FALSE(h.rc.RecordOnlineResume(epoch, true, "Partner", "{}", "{}").ok());  // no checkpoint yet
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", 1, first).ok());
+        CHECK(h.rc.OnlineContinue() == nullptr);
+        CHECK_FALSE(h.rc.RecordOnlineResume(epoch + 1, true, "Partner", "{}", "{}").ok());  // another run's
+        CHECK_FALSE(h.rc.RecordOnlineResume(epoch, true, "Partner", "", "{}").ok());        // a host without its save
+        CHECK_FALSE(h.rc.RecordOnlineResume(epoch, false, "Partner", "", "").ok());          // no own part
+        REQUIRE(h.rc.RecordOnlineResume(epoch, true, "Partner", R"({"run":"saved"})", R"({"grid":[]})").ok());
+        REQUIRE(h.rc.OnlineContinue() != nullptr);
+    }
+    {
+        test::Harness h(content, store.Load().profile, Capabilities::All(), &store);
+        const auto* go = h.rc.OnlineContinue();
+        REQUIRE(go != nullptr);
+        CHECK(go->first_epoch == epoch);
+        CHECK(go->host);
+        CHECK(go->partner == "Partner");
+        CHECK(go->resume == R"({"run":"saved"})");
+        CHECK(go->own == R"({"grid":[]})");
+        CHECK(go->arenas.size() == 1);
+        // The guest's has no save of the host's.
+        REQUIRE(h.rc.RecordOnlineResume(epoch, false, "Host", "ignored", R"({"grid":[1]})").ok());
+        CHECK(h.rc.OnlineContinue()->resume.empty());
+        // Banked: the run cannot go on any more.
+        REQUIRE(h.rc.BankOnlineEarnings(epoch, false).ok());
+        CHECK(h.rc.OnlineContinue() == nullptr);
+        CHECK_FALSE(h.rc.RecordOnlineResume(epoch, true, "Partner", "{}", "{}").ok());
+    }
+    {
+        test::Harness h(content, store.Load().profile, Capabilities::All(), &store);
+        CHECK(h.rc.OnlineContinue() == nullptr);
+    }
+}

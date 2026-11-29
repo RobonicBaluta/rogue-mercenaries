@@ -61,6 +61,21 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
     return saved;
 }
 
+Status RunController::RecordOnlineResume(std::uint64_t epoch, bool host, std::string partner, std::string resume, std::string own) {
+    auto& cp = profile_.online_run;
+    if (!epoch || !cp || cp->first_epoch != epoch || own.empty() || (host && resume.empty()))
+        return Status::Error(ErrorCode::InvalidArgument, "no online run checkpoint to go on from");
+    if (profile_.IsRunBanked(OnlineBankId(epoch))) return Status::Error(ErrorCode::WrongPhase, "the online run is banked");
+    const OnlineRunCheckpoint previous = *cp;
+    cp->host = host;
+    cp->partner = std::move(partner);
+    cp->resume = host ? std::move(resume) : std::string();
+    cp->own = std::move(own);
+    const Status saved = store_ ? store_->Save(profile_) : Status::Success();
+    if (!saved.ok()) *cp = previous;
+    return saved;
+}
+
 Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool completed) {
     RunSummary s;
     s.run_id = OnlineBankId(epoch);

@@ -107,6 +107,8 @@ json Body(const Profile& p) {
                             {"rating", arena.rating ? std::string(RatingName(*arena.rating)) : ""},
                             {"no_damage", arena.no_damage}});
         j["online_run"] = {{"first_epoch", cp.first_epoch}, {"character", cp.character_id}, {"arenas", std::move(rows)}};
+        if (!cp.own.empty())
+            j["online_run"]["continue"] = {{"host", cp.host}, {"partner", cp.partner}, {"resume", cp.resume}, {"own", cp.own}};
     }
     return j;
 }
@@ -310,6 +312,19 @@ Result<ParsedProfile> ParseV1(const json& doc) {
                 err = "invalid online arena rating"; return fail();
             }
             cp.arenas.push_back(a);
+        }
+        if (const auto go = online->find("continue"); go != online->end()) {
+            const auto host = go->find("host"), partner = go->find("partner"), resume = go->find("resume"), own = go->find("own");
+            if (!go->is_object() || host == go->end() || !host->is_boolean() || partner == go->end() || !partner->is_string() ||
+                resume == go->end() || !resume->is_string() || own == go->end() || !own->is_string() ||
+                own->get_ref<const std::string&>().empty() || (host->get<bool>() && resume->get_ref<const std::string&>().empty())) {
+                err = "invalid online run continuation";
+                return fail();
+            }
+            cp.host = host->get<bool>();
+            cp.partner = partner->get<std::string>();
+            cp.resume = resume->get<std::string>();
+            cp.own = own->get<std::string>();
         }
         p.online_run = std::move(cp);
     }
