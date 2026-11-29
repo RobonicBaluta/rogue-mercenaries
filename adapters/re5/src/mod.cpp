@@ -53,6 +53,7 @@
 #include "portraits.h"
 #include "map_capture.h"
 #include "map_picture.h"
+#include "run_map_view.h"
 #include "imgui_internal.h"
 #include "log.h"
 #include "memory.h"
@@ -2325,7 +2326,7 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     }
     add(Upper(Plural(s.total_kills, "kill")), "Enemies killed in this run.", "crosshair");
     add("TIME " + Upper(DurationText(s.time_seconds)), "Time spent fighting in the run's arenas.", "clock");
-    add(rm::FormatNaira(s.supplies_earned) + " NAIRA EARNED", rm::FormatNaira(s.supplies_spent) + " spent in the shop.",
+    add(rm::NairaText(s.supplies_earned) + " EARNED", rm::NairaText(s.supplies_spent) + " spent in the shop.",
         "supplies");
     const std::string balance = "\nBalance " + Plural(run.profile().credits.balance(), "credit") + ".";
     add(Upper(Plural(s.credits_banked, "credit")) + " BANKED",
@@ -2679,6 +2680,72 @@ private:
                 screen.header = "ROGUE LOBBY";
                 screen.owner = "ONLINE CO-OP";
                 const std::optional<int> map = host ? std::optional<int>(autopilot::OnlineHostStage()) : online_sessions::HostLobbyStage();
+                const bool invite = host && online_sessions::RoguePrivateLobbyId() != 0 && partner < 0;
+                // Lobby B (the canvas "Your picks, refined", 2026-11-29): the arena's banner, the two players' cards, and
+                // the items below as its action bar (each with its button; their order is Decide's).
+                nativemenu::Lobby& lobby = screen.lobby;
+                lobby.title = "FIRST ARENA   " + (map ? Upper(online_maps::Name(*map)) : std::string("THE HOST'S CHOICE"));
+                if (map) lobby.stage = *map;
+                if (host) lobby.chips.push_back(online_sessions::RoguePrivateLobbyId() != 0 ? "PRIVATE LOBBY   INVITE ONLY" : "PUBLIC LOBBY");
+                lobby.chips.push_back(host && partner < 0 ? "1 OF 2 PLAYERS" : "2 OF 2 PLAYERS");
+                if (host) lobby.chips.push_back("YOU HOST");
+                {
+                    nativemenu::LobbyCard you;
+                    you.who = host ? "YOU   HOST" : "YOU";
+                    you.mine = true;
+                    you.ready = ready;
+                    you.state = ready ? "READY" : "CHOOSING";
+                    const auto characters = run.Characters();
+                    if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())) {
+                        const auto& c = characters[static_cast<std::size_t>(g->selectedCharacter)];
+                        const rm::SkinAvailability* skin = SelectedSkin(c);
+                        you.character = Plain(c.name);
+                        if (skin != nullptr && c.skins.size() > 1) you.skin = Plain(skin->name);
+                        you.portrait = SelectedPortrait(run);
+                        for (rm::PerkCategory category : kSlotCategories) {
+                            const rm::PerkDef* perk = run.EquippedPerk(c.id, category);
+                            if (!perk) continue;
+                            const std::string rarity(rm::RarityName(perk->rarity));
+                            you.perks.push_back({Plain(perk->name), perk->icon, Upper(rarity), RarityColour(rarity)});
+                        }
+                    }
+                    you.footnote = ready ? "Locked in: this is who you play this run." :
+                                   you.perks.empty() ? "No perks chosen. X opens PERKS." : "Choose with A and X, then Y when you are set.";
+                    lobby.cards.push_back(std::move(you));
+                }
+                {
+                    nativemenu::LobbyCard other;
+                    other.who = host ? "PARTNER" : "HOST";
+                    if (!host) {
+                        other.state = "HOSTING";
+                        other.footnote = "The host starts the arena once you are both ready.";
+                    } else if (partner == 2) {
+                        other.state = "READY";
+                        other.ready = true;
+                        // Their pick arrived with their READY: RE5's lobby holds their seat's costume slot.
+                        const int costume = autopilot::RogueLobbyPartnerCostume();
+                        if (costume >= 0) {
+                            for (const auto& c : run.Characters()) {
+                                for (const auto& skin : c.skins) {
+                                    if (skin.costume_index != costume) continue;
+                                    other.character = Plain(c.name);
+                                    if (c.skins.size() > 1) other.skin = Plain(skin.name);
+                                }
+                                if (other.character.empty() && c.costume_index == costume) other.character = Plain(c.name);
+                            }
+                            other.portrait = costume;
+                        }
+                        other.footnote = "Your partner has chosen and is ready.";
+                    } else if (partner >= 0) {
+                        other.state = "CHOOSING";
+                        other.footnote = "Your partner is choosing a character and perks.";
+                    } else {
+                        other.state = "NOT HERE YET";
+                        other.footnote = invite ? "RB opens Steam to invite a friend." : "Your partner can join with Browse Hosts or Quick Join.";
+                    }
+                    lobby.cards.push_back(std::move(other));
+                }
+                lobby.note = !ready ? "The arena starts when both are ready" : host && partner == 2 ? "Starting the arena" : "Waiting for your partner";
                 Item arena{map ? "ARENA   " + Upper(online_maps::Name(*map)) : std::string("ARENA   THE HOST'S CHOICE"),
                            host ? "The arena you host. It is chosen in Online Co-op\nbefore the lobby opens." : "The host's starting arena.",
                            false, 0, "flag"};
@@ -2693,13 +2760,15 @@ private:
                                    ready, 0, "person"};
                     character.portrait = you.portrait;
                     character.key = "lobby/character";
+                    character.label = "CHARACTER";
+                    character.button = "A";
                     screen.items.push_back(std::move(character));
                 }
                 Item perks{"PERKS", ready ? "You are ready: these perks go into the run." : "The perks you take into the run. Locked ones are\nbought with credits.",
                            ready, 0, "medal"};
                 perks.key = "lobby/perks";
+                perks.button = "X";
                 screen.items.push_back(std::move(perks));
-                const bool invite = host && online_sessions::RoguePrivateLobbyId() != 0 && partner < 0;
                 std::string partnerLabel = "PARTNER   ", partnerHelp;
                 if (invite) {
                     partnerLabel = "INVITE A FRIEND";
@@ -2719,15 +2788,22 @@ private:
                 }
                 Item partnerRow{partnerLabel, partnerHelp, !invite, 0, invite ? "radio" : "person"};
                 partnerRow.key = "lobby/partner";
+                if (invite) {
+                    partnerRow.label = "INVITE";
+                    partnerRow.button = "RB";
+                }
                 screen.items.push_back(std::move(partnerRow));
                 const std::string readyLabel = !ready ? "READY" : host && partner == 2 ? "READY   STARTING" : "READY   WAITING FOR PARTNER";
                 Item readyRow{readyLabel, ready ? "The arena starts when both players are ready." :
                                                   "Press when your character and perks are set.\nThe arena starts when both players are ready.",
                               ready, 0, "crosshair"};
                 readyRow.key = "lobby/ready";
+                readyRow.label = "READY";
+                readyRow.button = "Y";
                 screen.items.push_back(std::move(readyRow));
                 Item leave{"LEAVE", "Leave this lobby and return to Online Co-op.", false, 0, ""};
                 leave.key = "lobby/leave";
+                leave.button = "B";
                 screen.items.push_back(std::move(leave));
                 break;
             }
@@ -2977,7 +3053,8 @@ private:
                 const rm::RunSnapshot s = run.Snapshot(Now());
                 screen.panel = nativemenu::Panel::Shop;
                 screen.owner = InventoryOwner(run);
-                screen.header = "SHOP   " + rm::FormatNaira(s.supplies) + (run.SeatCount() > 1 ? " NAIRA, SHARED" : " NAIRA");
+                screen.header = run.SeatCount() > 1 ? "SHOP   SHARED" : "SHOP";
+                screen.money = s.supplies;
                 LogOffersOnce("shop", s.shop_offers);
                 const bool gridFull = GridFull();
                 for (const auto& o : s.shop_offers) {
@@ -2985,14 +3062,21 @@ private:
                     item.key = "offer/" + o.kind + "/" + o.id;
                     item.icon = intermission::OfferIcon(g->content.get(), o.kind, o.id);
                     item.label = Upper(Plain(o.title));
-                    item.detail = o.purchased ? "BOUGHT" : rm::FormatNaira(o.price);
+                    // Shop B (2026-11-29): a tile per offer under its category, an upgrade's levels on their own line.
+                    item.category = intermission::ShopCategory(o.kind, item.icon);
+                    if (std::string name, level; o.kind == "upgrade" && intermission::SplitUpgradeTitle(Plain(o.title), name, level)) {
+                        item.label = Upper(name);
+                        item.level = level;
+                    }
+                    item.price = o.purchased ? -1 : o.price;
+                    item.detail = o.purchased ? "BOUGHT" : rm::NairaText(o.price);
                     item.help = OfferDetail(o);
                     item.color = RarityColour(o.rarity);
                     item.locked = o.purchased || o.price > s.supplies;
                     if (o.kind == "weapon" && !o.purchased && gridFull) {
                         item.help += "\nYour grid is full. This weapon goes to storage.";
                     }
-                    if (!o.purchased && o.price > s.supplies) item.help += "\nShort by " + rm::FormatNaira(o.price - s.supplies) + " Naira.";
+                    if (!o.purchased && o.price > s.supplies) item.help += "\nShort by " + rm::NairaText(o.price - s.supplies) + ".";
                     if (o.restricted) {  // M8: the skin's build cannot use this gun
                         item.locked = true;
                         item.help = OfferDetail(o) + "\n" + Plain(run.state().character.name) + " cannot use this weapon.";
@@ -3005,7 +3089,7 @@ private:
                     Item reroll;
                     reroll.key = "restock";
                     reroll.label = "NEW STOCK";
-                    reroll.detail = s.restock_price ? rm::FormatNaira(s.restock_price) : "FREE";
+                    reroll.detail = s.restock_price ? rm::NairaText(s.restock_price) : "FREE";
                     if (s.restock_price == 0) {
                         reroll.help = "Replaces the offers above, a weapon upgrade among them.\n" +
                                       Plural(s.free_shop_rerolls, "free restock") + " left at this shop.";
@@ -3014,12 +3098,14 @@ private:
                         reroll.locked = s.restock_price > s.supplies;
                     }
                     reroll.icon = "supplies";
+                    reroll.button = "X";
                     screen.items.push_back(std::move(reroll));
                 }
                 Item organize;
                 organize.key = "organize";
                 organize.label = "ORGANIZE INVENTORY";
                 organize.icon = "box";
+                organize.button = "Y";
                 organize.help = "Move items in your grid, access storage or sell for Naira.";
                 if (const auto& guns = StashGuns(); !guns.empty()) {
                     organize.detail = "IN STORAGE";
@@ -3033,6 +3119,9 @@ private:
                 leave.icon = "flag";
                 leave.help = "On to the next route.";
                 screen.items.push_back(std::move(leave));
+                // The tiles, four to a row (Shop B); past twelve the rest are listed beside them.
+                screen.gridColumns = 4;
+                screen.grid = std::min<int>(static_cast<int>(screen.items.size()), 12);
                 break;
             }
             case ScreenId::MatchOrganize: {
@@ -3115,7 +3204,7 @@ private:
                         item.key = "sell";
                         item.label = "SELL";
                         item.icon = "supplies";
-                        item.detail = "+" + rm::FormatNaira(value);
+                        item.detail = "+" + rm::NairaText(value);
                         item.locked = value <= 0;
                         item.help = value <= 0     ? "This item has no sale value."
                                   : equippedPick ? "Your hands take another weapon, then it sells. A sold weapon leaves the run."
@@ -3317,6 +3406,8 @@ private:
                     if (o.tier >= 3 || o.boss) item.color = 0xFFFF7A5Cu;
                     screen.items.push_back(std::move(item));
                 }
+                // Route C (2026-11-29): the whole run's map over these choices (the overlay draws it; the rows stay the choices).
+                if (!s.route_offers.empty()) screen.map = runmapview::Make(s.run_map, run.state().results, run.RouteChoices());
                 break;
             }
             case ScreenId::Skins: {
@@ -3970,7 +4061,7 @@ private:
                 } else if (row.kind == OrganizeRow::Sell) {
                     const std::int64_t paid = pickedCell ? SellCell(pick) : SellStash(pick - kStashPick);
                     if (paid <= 0) d.outcome = Outcome::Denied;
-                    else g->toasts.Push("Sold for " + rm::FormatNaira(paid) + " Naira");
+                    else g->toasts.Push("Sold for " + rm::NairaText(paid));
                     pick = -1;
                 } else if (row.kind == OrganizeRow::ItemBox) {
                     g->itemBoxRequested = true;
@@ -8619,7 +8710,7 @@ void OpenChests(double now) {
         if (!chest->item_name.empty()) {
             line += "   " + Upper(Plain(chest->item_name)) + (chest->item_count > 1 ? " X" + std::to_string(chest->item_count) : "");
         }
-        if (chest->supplies > 0) line += "   " + rm::FormatNaira(chest->supplies) + " NAIRA";
+        if (chest->supplies > 0) line += "   " + rm::NairaText(chest->supplies);
         if (!chest->refined_name.empty()) line += "   " + Upper(Plain(chest->refined_name)) + " REFINED TO " + Upper(chest->refined_rarity);
         if (chest->key_used) line += "   KEY USED";
         if (!chest->charm.empty()) line = Upper(Plain(chest->charm)) + "   " + line;
@@ -9544,8 +9635,9 @@ void DrawInfoPanel(double now) {
             cells.push_back({"skull", "ENEMIES", std::to_string(g->run->RemainingEnemies()) + " left", white});
     }
     cells.push_back({"clock", "TIME", Clock(s.elapsed), overPar ? warn : white,
-                     s.par > 0 ? "/ " + Clock(s.par) : "", timeShare, overPar ? warn : gold});
-    cells.push_back({"supplies", "NAIRA", rm::FormatNaira(s.supplies), gold});
+                     s.par > 0 ? "par " + Clock(s.par) : "", timeShare, overPar ? warn : gold, !s.split});
+    // The Naira sign stands for the word (the user, 2026-11-29); the compact strips keep their icon.
+    cells.push_back({s.split ? "supplies" : "naira", s.split ? "NAIRA" : "", rm::FormatNaira(s.supplies), gold});
     const InfoCell keys{"key", "KEYS", std::to_string(s.keys), s.keys > 0 ? gold : dim};
     const auto keyLocation = combathud::Keys(s.seats[0].needsKeys, s.seats[1].needsKeys);
     if (s.split ? keyLocation == combathud::KeyLocation::Team : s.seats[s.owner].needsKeys) cells.push_back(keys);
@@ -9605,9 +9697,9 @@ void DrawInfoPanel(double now) {
         if (chain >= 2) {
             const auto left = own.offense ? static_cast<float>(own.offense->chainLeftMs / (1000. * kChainSeconds)) :
                 static_cast<float>(std::clamp(1. - (now - stats.lastKillAt)/kChainSeconds, 0., 1.));
-            cells.push_back({"chain", "CHAIN", "x" + std::to_string(chain), gold, "best x" + std::to_string(best), left, gold});
+            cells.push_back({"chain", "CHAIN", "x" + std::to_string(chain), gold, "best x" + std::to_string(best), left, gold, !s.split});
         } else if (!s.split) {
-            cells.push_back({"chain", "CHAIN", best >= 2 ? "best x" + std::to_string(best) : "-", dim});
+            cells.push_back({"chain", "CHAIN", best >= 2 ? "best x" + std::to_string(best) : "-", dim, "", 0.0f, IM_COL32(255, 255, 255, 0), true});
         }
         if (s.split) {
             if (keyLocation == (seat == 0 ? combathud::KeyLocation::First : combathud::KeyLocation::Second)) cells.push_back(keys);
@@ -9646,25 +9738,53 @@ void DrawInfoPanel(double now) {
             col = 0;
         }
     }
-    const float height = head + rowH * static_cast<float>(rows) + pad * 0.6f;
+    const float headH = head + 6.0f;  // HUD A refined: the head carries the arena and the enemies left
+    const float height = headH + rowH * static_cast<float>(rows) + pad * 0.6f;
     const ImVec2 a = at(right - width, top), b = at(right, top + height);
     list->AddRectFilled(a, b, IM_COL32(8, 9, 12, 172), 7.0f * k);
     list->AddRect(a, b, IM_COL32(255, 255, 255, 28), 7.0f * k, 0, 1.0f);
     list->AddLine(at(right - width + 10.0f, top + 1.0f), at(right - 10.0f, top + 1.0f), IM_COL32(255, 210, 127, 170), 2.0f * k);
-    list->AddText(body, 11.5f * k, at(right - width + pad + 2.0f, top + 5.0f), dim, "ARENA INTEL");
+    {
+        // "ARENA 3 OF 8" (online and endless: its number alone), then the enemies left before the rating.
+        std::string arena = "ARENA";
+        int left = -1;
+        if (s.online) {
+            if (g->onlineWave.arenaNumber > 0) arena += " " + std::to_string(g->onlineWave.arenaNumber);
+            left = g->onlineWave.displayRemaining;
+        } else if (g->run->HasActiveRun()) {
+            arena += " " + std::to_string(g->run->state().arena_index);
+            if (!g->run->EndlessRun()) arena += " OF " + std::to_string(g->run->state().arena_count);
+            if (!arenaMap || !arenaMap->boss) left = g->run->RemainingEnemies();
+        }
+        list->AddText(body, 11.5f * k, at(right - width + pad + 2.0f, top + 8.0f), dim, arena.c_str());
+        if (left >= 0) {
+            const std::string count = std::to_string(left);
+            const float leftX = right - pad - (s.rating ? 26.0f : 0.0f) - 4.0f;
+            const ImVec2 labelSize = body->CalcTextSizeA(11.0f * k, FLT_MAX, 0.0f, "LEFT");
+            const float labelX = leftX - labelSize.x / k;
+            list->AddText(body, 11.0f * k, at(labelX, top + 9.0f), dim, "LEFT");
+            const ImVec2 countSize = valueFont->CalcTextSizeA(19.0f * k, FLT_MAX, 0.0f, count.c_str());
+            list->AddText(valueFont, 19.0f * k, ImVec2(ox + (labelX - 5.0f) * k - countSize.x, oy + (top + 2.0f) * k),
+                          IM_COL32(255, 199, 77, 255), count.c_str());
+        }
+    }
     if (s.rating) {
-        const ImVec2 c = at(right - pad - 8.0f, top + 11.0f);
+        const ImVec2 c = at(right - pad - 9.0f, top + 14.0f);
         const ImU32 rc = RatingColour(*s.rating);
-        list->AddCircleFilled(c, 8.5f * k, IM_COL32(0, 0, 0, 160), 20);
-        list->AddCircle(c, 8.5f * k, rc, 20, 1.5f * k);
-        const ImVec2 size = valueFont->CalcTextSizeA(13.0f * k, FLT_MAX, 0.0f, RatingLetter(*s.rating));
-        list->AddText(valueFont, 13.0f * k, ImVec2(c.x - size.x * 0.5f, c.y - size.y * 0.5f), rc, RatingLetter(*s.rating));
-        list->AddText(body, 11.0f * k, at(right - pad - 62.0f, top + 5.0f), dim, "RATING");
+        list->AddCircleFilled(c, 10.0f * k, IM_COL32(0, 0, 0, 160), 20);
+        list->AddCircle(c, 10.0f * k, rc, 20, 1.5f * k);
+        const ImVec2 size = valueFont->CalcTextSizeA(14.0f * k, FLT_MAX, 0.0f, RatingLetter(*s.rating));
+        list->AddText(valueFont, 14.0f * k, ImVec2(c.x - size.x * 0.5f, c.y - size.y * 0.5f), rc, RatingLetter(*s.rating));
     }
     auto drawCell = [&](const InfoCell& c, float x0, float x1, float y) {
         const float iconSize = 15.0f;
         const ImVec2 i0 = at(x0, y + (rowH - iconSize) * 0.5f - 2.0f), i1 = at(x0 + iconSize, y + (rowH - iconSize) * 0.5f + iconSize - 2.0f);
-        if (const auto tex = device ? icons::Texture(device, c.icon) : 0) {
+        if (std::string_view(c.icon) == "naira") {
+            // The Naira sign in the icon's place.
+            const char* sign = rm::kNairaSign;
+            const ImVec2 ss = valueFont->CalcTextSizeA(16.0f * k, FLT_MAX, 0.0f, sign);
+            list->AddText(valueFont, 16.0f * k, ImVec2((i0.x + i1.x - ss.x) * 0.5f, (i0.y + i1.y - ss.y) * 0.5f), gold, sign);
+        } else if (const auto tex = device ? icons::Texture(device, c.icon) : 0) {
             list->AddImage(static_cast<ImTextureID>(tex), i0, i1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, 230));
         } else {
             list->AddCircleFilled(ImVec2((i0.x + i1.x) * 0.5f, (i0.y + i1.y) * 0.5f), 4.0f * k, dim);
@@ -9687,7 +9807,7 @@ void DrawInfoPanel(double now) {
         }
     };
     const float left = right - width + pad;
-    float y = top + head;
+    float y = top + headH;
     int col = 0;
     for (const InfoCell& c : cells) {
         if (c.wide) {
@@ -9707,6 +9827,21 @@ void DrawInfoPanel(double now) {
             col = 0;
             y += rowH;
         }
+    }
+    // The latest messages under the box, newest last, each in its own framed strip (HUD A refined).
+    float toastY = top + height + 8.0f;
+    int shown = 0;
+    for (const auto& toast : g->toasts.Active()) {
+        if (++shown > 3) break;
+        const float size = 14.0f * k;
+        const ImVec2 ts = valueFont->CalcTextSizeA(size, width * k - 24.0f * k, width * k - 24.0f * k, toast.text.c_str());
+        const ImVec2 t1 = at(right, toastY), t0(t1.x - ts.x - 20.0f * k, t1.y);
+        const ImVec2 t2(t1.x, t1.y + ts.y + 8.0f * k);
+        list->AddRectFilled(t0, t2, IM_COL32(18, 20, 16, 218), 0.0f);
+        list->AddRect(t0, t2, IM_COL32(107, 103, 79, 220), 0.0f, 0, 1.0f);
+        list->AddText(valueFont, size, ImVec2(t0.x + 10.0f * k, t0.y + 4.0f * k), IM_COL32(239, 198, 126, 255), toast.text.c_str(), nullptr,
+                      width * k - 24.0f * k);
+        toastY += (ts.y + 8.0f * k) / k + 5.0f;
     }
 }
 
@@ -16690,7 +16825,7 @@ void TakeRunFromSave(std::uintptr_t save) {
     RM_LOGI("itembox: gold %lld -> %lld, worth %lld -> %lld: supplies %+lld", static_cast<long long>(g_runInBox.gold),
             static_cast<long long>(gold), static_cast<long long>(g_runInBox.worth), static_cast<long long>(worth),
             static_cast<long long>(delta));
-    if (delta > 0) g->toasts.Push("Sold for " + rm::FormatNaira(delta) + " Naira (half the shop's price)");
+    if (delta > 0) g->toasts.Push("Sold for " + rm::NairaText(delta) + " (half the shop's price)");
 }
 
 void OpenItemBox(const std::vector<std::pair<std::size_t, std::uint32_t>>& pokes = {}, bool withRun = false) {
@@ -19142,7 +19277,7 @@ int OfferCards(const std::vector<rm::OfferView>& offers, const char* buttonLabel
         ImGui::TextDisabled("[%s%s%s]", o.kind.c_str(), o.rarity.empty() ? "" : ", ", o.rarity.c_str());
         ImGui::TextWrapped("%s", o.detail.c_str());
         if (showPrice) {
-            ImGui::Text("Price: %lld Naira", static_cast<long long>(o.price));
+            ImGui::Text("Price: %s", rm::NairaText(o.price).c_str());
         }
         ImGui::BeginDisabled(o.purchased);
         char label[64];
@@ -19162,6 +19297,8 @@ void DrawHud(const rm::RunSnapshot& s) {
                        (online || (s.run_active && s.phase == rm::Phase::ArenaActive));
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     if (intel && s.seat_count > 1 && g->toasts.Active().empty()) return;
+    // One player: the intel box's head has the arena and the enemies left, its foot the messages (HUD A refined).
+    if (intel && s.seat_count == 1) return;
     if (intel) ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f), ImGuiCond_Always);
     else ImGui::SetNextWindowPos(ImVec2(vp->Size.x - 12.0f, 12.0f), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
     ImGui::SetNextWindowBgAlpha(0.55f);
@@ -19183,7 +19320,7 @@ void DrawHud(const rm::RunSnapshot& s) {
         if (s.phase == rm::Phase::ArenaActive) {
             ImGui::Text("Enemies left: %d  (%d/%d)", s.remaining, s.kills, s.budget);
         }
-        ImGui::Text("Naira: %lld   Credits: +%lld", static_cast<long long>(s.supplies),
+        ImGui::Text("%s   Credits: +%lld", rm::NairaText(s.supplies).c_str(),
                     static_cast<long long>(s.credits_pending));
         if (TeamNeedsKeys(*g->run)) ImGui::Text("Keys: %d", s.keys);
         if (s.kill_streak_bonus > 0.0) {
@@ -19213,7 +19350,7 @@ void DrawHud(const rm::RunSnapshot& s) {
         ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.30f, 1.0f), "ROGUE ARENA %d   /   %d ENEMIES LEFT",
                            g->onlineWave.arenaNumber, g->onlineWave.displayRemaining);
         if (const auto resources = OnlineCombatHud()) {
-            ImGui::Text("Naira: %lld   Credits: +%lld", static_cast<long long>(resources->supplies),
+            ImGui::Text("%s   Credits: +%lld", rm::NairaText(resources->supplies).c_str(),
                         static_cast<long long>(resources->creditsPending));
             if (resources->seats[g->onlineWave.isHost ? 0 : 1].keysNeeded) ImGui::Text("Keys: %d", resources->keys);
         }
@@ -20182,6 +20319,7 @@ struct RogueLobbyState {
     int pointerRow = -1;       // the overlay's: the row under the mouse
     bool pointerChoose = false, pointerBack = false;
     bool latch = true;
+    unsigned lastPad = 0;  // the pad's X, Y and RB last frame (the lobby's shortcuts)
 };
 RogueLobbyState g_rogueLobby;
 
@@ -20208,8 +20346,35 @@ void DriveRogueLobby(std::uintptr_t menu) {
     const int n = static_cast<int>(screen.items.size());
     level.cursor = std::clamp(level.cursor, 0, std::max(0, n - 1));
     if (pointerRow >= 0 && pointerRow < n) level.cursor = pointerRow;
+    // Lobby B: the lobby's own screen is its action bar, the items that carry a button; the cursor stays on them.
+    std::vector<int> bar;
+    if (!screen.lobby.cards.empty()) {
+        for (int i = 0; i < n; ++i) {
+            if (!screen.items[static_cast<std::size_t>(i)].button.empty()) bar.push_back(i);
+        }
+        if (!bar.empty() && std::find(bar.begin(), bar.end(), level.cursor) == bar.end()) level.cursor = bar.front();
+    }
     const matchui::MenuButtons buttons = matchui::PrimaryMenuButtons();
-    const bool decide = (buttons.trigger & nativemenu::PadBits(re5::off::kPadDecideMask)) != 0 || pointerChoose;
+    // X, Y and RB choose the bar's action with that button from anywhere (pressed now, the primary pad's own).
+    bool shortcut = false;
+    {
+        const int padUser = PrimaryPadUser();
+        const unsigned raw = !bar.empty() && padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0xC200u) : 0u;
+        unsigned pressed;
+        {
+            std::lock_guard lock(g_rogueLobby.mutex);
+            pressed = raw & ~g_rogueLobby.lastPad;
+            g_rogueLobby.lastPad = raw;
+        }
+        const char* want = (pressed & 0x4000u) ? "X" : (pressed & 0x8000u) ? "Y" : (pressed & 0x0200u) ? "RB" : nullptr;
+        for (int i : bar) {
+            if (!want || screen.items[static_cast<std::size_t>(i)].button != want) continue;
+            level.cursor = i;
+            shortcut = true;
+            break;
+        }
+    }
+    const bool decide = (buttons.trigger & nativemenu::PadBits(re5::off::kPadDecideMask)) != 0 || pointerChoose || shortcut;
     const bool cancel = (buttons.trigger & nativemenu::PadBits(re5::off::kPadCancelMask)) != 0 || pointerBack;
     bool latch;
     {
@@ -20248,6 +20413,14 @@ void DriveRogueLobby(std::uintptr_t menu) {
             }
         } else {
             nativemenu::Sound(nativemenu::SoundKind::Deny, menu);
+        }
+    } else if (!bar.empty() && !decide && !cancel) {
+        // Along the bar (the game's list step: up/down and left/right alike move one action).
+        const auto at = std::find(bar.begin(), bar.end(), level.cursor) - bar.begin();
+        const int after = matchui::StepList(buttons, static_cast<int>(at), static_cast<int>(bar.size()));
+        if (after != at && after >= 0 && after < static_cast<int>(bar.size())) {
+            level.cursor = bar[static_cast<std::size_t>(after)];
+            nativemenu::Sound(nativemenu::SoundKind::Move, menu);
         }
     } else if (n > 1 && !decide && !cancel) {
         const int after = matchui::StepList(buttons, level.cursor, n);

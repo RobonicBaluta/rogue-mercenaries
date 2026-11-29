@@ -81,6 +81,10 @@ struct ViewRow {
     std::string icon;
     std::string detail;
     int stage = -1;  // a stage's picture on the row (nativemenu::Item::stage)
+    std::int64_t price = -1;  // nativemenu::Item's price, category, button and level
+    std::string category;
+    std::string button;
+    std::string level;
 };
 struct View {
     std::string header;
@@ -99,6 +103,12 @@ struct View {
     int pad = -2;            // -2 uses the primary controller; -1 is keyboard only
     bool keyboard = true;
     std::string backAction;
+    std::int64_t money = -1;  // nativemenu::Screen's money, cell columns and run map
+    int gridColumns = 3;
+    nativemenu::RunMap map;
+    nativemenu::Lobby lobby;  // the Rogue lobby's cards and banner (no cards: not the lobby)
+    std::vector<std::string> categories;  // the shop's tabs in order (from its items); empty: no tabs
+    bool confirmIsB = false;               // the game's confirm is the B button (its own setting): the glyphs swap
 };
 /// Reads the latest published Rogue menu for this seat.
 bool SplitView(int seat, View& out);

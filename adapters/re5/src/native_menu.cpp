@@ -208,7 +208,13 @@ void EncodeInto(std::array<std::uint16_t, Words>& buf, const std::string& text) 
     }
 }
 
-void Encode(int slot, const std::string& text) { EncodeInto(g_buffers[static_cast<std::size_t>(slot)], text); }
+// The game's font has no Naira sign (UTF-8 E2 82 A6, rm::kNairaSign): its texts write N.
+std::string NativeText(std::string text) {
+    for (std::size_t at = text.find("\xE2\x82\xA6"); at != std::string::npos; at = text.find("\xE2\x82\xA6", at)) text.replace(at, 3, "N");
+    return text;
+}
+
+void Encode(int slot, const std::string& text) { EncodeInto(g_buffers[static_cast<std::size_t>(slot)], NativeText(text)); }
 
 // Breaks text into at most two lines of about `width` characters.
 std::string Wrap(const std::string& text, std::size_t width) {

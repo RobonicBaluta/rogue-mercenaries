@@ -5,6 +5,7 @@
 // The game's receiver and UI must validate text/content and establish the live
 // host, peer and fresh challenges before using the message. Challenges are not
 // cryptographic authentication.
+#include "wire_text.h"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -49,8 +50,7 @@ struct Message {
     std::uint32_t rerollTokens = 0;
 };
 inline bool Text(const std::string& s, std::size_t limit, bool required) {
-    return (!required || !s.empty()) && s.size() < limit &&
-           std::all_of(s.begin(), s.end(), [](unsigned char c) { return c >= 0x20 && c <= 0x7E; });
+    return (!required || !s.empty()) && s.size() < limit && wiretext::Allowed(s);
 }
 inline bool Empty(const Offer& o) { return o.kind.empty() && o.id.empty() && o.title.empty() && o.detail.empty() && o.rarity.empty(); }
 inline bool Valid(const Message& m) {

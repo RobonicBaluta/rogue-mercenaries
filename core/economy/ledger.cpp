@@ -99,6 +99,10 @@ std::string FormatNaira(std::int64_t amount) {
     return negative ? "-" + out : out;
 }
 
+std::string NairaText(std::int64_t amount) {
+    return amount < 0 ? std::string("-") + kNairaSign + FormatNaira(-amount) : std::string(kNairaSign) + FormatNaira(amount);
+}
+
 std::optional<std::int64_t> UpgradeCost(const EconomyConfig& economy, int current_level, bool uncapped) {
     if (current_level < 1) return std::nullopt;
     const auto& table = economy.upgrades.cost_to_next;

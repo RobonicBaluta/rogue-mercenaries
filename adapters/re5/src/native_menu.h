@@ -38,6 +38,53 @@ struct Item {
     std::string key;     // stable selection identity across purchases, refreshes and submenu visits
     std::string detail;  // short value shown alongside the panel row, such as its price
     int stage = -1;      // a Mercenaries stage (0..7): its picture on the row and, with the cursor here, above the help
+    // The UI rework to the user's picks (2026-11-29, the canvas "Your picks, refined"):
+    std::int64_t price = -1;  // the shop's price: the panel shows what is left after it (-1 none)
+    std::string category;     // the shop's tab ("AMMO", "HEALING", "GUNS", "UPGRADES"); LB/RB jump between them
+    std::string button;       // "X" or "Y": that face button chooses this item from anywhere on the screen
+    std::string level;        // an upgrade's levels, "LV 2 > 3"
+};
+
+// NEXT ROUTE's run map (Route C): every arena of the run by layer, the road taken, the choices now.
+struct MapNode {
+    enum class State : std::uint8_t { Done, Here, Choice, Later, Skipped };
+    std::string name;
+    int stage = -1;   // its picture (stage_pictures.h)
+    int tier = 0;     // 1..3
+    bool boss = false;
+    State state = State::Later;
+    std::string rating;     // a played arena's rating letter
+    int item = -1;          // a choice: the screen's item it is
+    std::vector<int> next;  // the next layer's nodes it leads to
+};
+struct RunMap {
+    std::vector<std::vector<MapNode>> layers;
+    std::string note;  // a line under the map ("Bosses at arenas 4 and 8")
+};
+
+// The Rogue lobby (Lobby B, the canvas "Your picks, refined", 2026-11-29): the arena over the two players' cards; the
+// screen's items that carry a button are its action bar (A CHARACTER, X PERKS, Y READY, B LEAVE).
+struct LobbyPerk {
+    std::string name, icon, rarity;
+    std::uint32_t color = 0;  // 0xAARRGGBB, the rarity's
+};
+struct LobbyCard {
+    std::string who;        // "YOU   HOST", "PARTNER"
+    std::string state;      // "READY", "CHOOSING", "NOT HERE YET"
+    bool ready = false;
+    bool mine = false;
+    std::string character;  // "Chris Redfield"; empty: not known yet
+    std::string skin;
+    int portrait = -1;      // a costume slot's bust
+    std::vector<LobbyPerk> perks;
+    std::string footnote;
+};
+struct Lobby {
+    std::string title;               // "FIRST ARENA   PUBLIC ASSEMBLY"
+    int stage = -1;                  // the arena's picture
+    std::vector<std::string> chips;  // "PRIVATE LOBBY", "2 OF 2 PLAYERS"
+    std::vector<LobbyCard> cards;    // none: not the lobby
+    std::string note;                // beside the action bar
 };
 
 enum class Panel { Menu, Results, Reward, Shop, Inventory, Route, Waiting, Count };
@@ -51,6 +98,10 @@ struct Screen {
     Panel panel = Panel::Menu;
     std::string owner;       // player or character using this screen
     int stage = -1;          // stage picture shown when the cursor row has none (-1 = none)
+    std::int64_t money = -1;  // the player's Naira, after the header (-1 none)
+    int gridColumns = 3;      // the cells' columns (the shop's tiles: 4)
+    RunMap map;               // NEXT ROUTE's run map (no layers: none)
+    Lobby lobby;              // the Rogue lobby's cards (no cards: none)
 };
 
 enum class Outcome {

@@ -99,6 +99,7 @@ std::atomic<LobbyDriver> g_lobbyDriver{nullptr};
 thread_local std::uintptr_t t_lobbyMenu = 0;  // the ready lobby's menu object while its driver runs
 std::atomic<bool> g_rogueReady{false};
 std::atomic<int> g_lobbyPartner{-1};
+std::atomic<int> g_lobbyPartnerCostume{-1};  // the partner seat's costume slot in RE5's ready lobby (Lobby B)
 std::atomic<bool> g_onlineBrowserWanted{false};
 std::atomic<bool> g_onlineQuick{false};
 std::atomic<bool> g_onlineInvite{false};
@@ -140,6 +141,7 @@ void SetEntryPhase(OnlineEntryPhase phase) {
         old == OnlineEntryPhase::Idle) {
         g_rogueReady = false;  // each lobby chooses again
         g_lobbyPartner = -1;
+        g_lobbyPartnerCostume = -1;
     }
     g_entryPhaseAt = GetTickCount();
     RM_LOGI("online entry: phase %d -> %d, role=%d", static_cast<int>(old), static_cast<int>(phase), g_entryRole.load());
@@ -669,6 +671,13 @@ void __fastcall MoveSearchTypeDetour(std::uintptr_t self, void*) {
 void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
     if (InManagedDuoSetup()) {
         g_lobbyPartner = ReadOr<int>(self + 0x670, -1);
+        {
+            // The partner's seat is the other of the two; its costume is what the lobby's receiver last wrote for it.
+            const int seat = ReadOr<std::int32_t>(self + re5::off::kLobbySeat, -1);
+            const auto gw = seat == 0 || seat == 1 ? GameWork() : 0;
+            const int costume = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkCharacter + static_cast<std::size_t>(1 - seat) * 4, -1) : -1;
+            g_lobbyPartnerCostume = costume >= 0 && costume <= 31 ? costume : -1;
+        }
         DriveEntry(self, g_origReadyLobby, entry::Screen::Lobby);
         if (const auto driver = g_lobbyDriver.load(); driver && RogueLobbyActive()) {
             t_lobbyMenu = self;
@@ -1079,6 +1088,7 @@ void SetRogueLobbyReady() {
     if (!g_rogueReady.exchange(true)) RM_LOGI("online lobby: this player is READY (partner state %d)", g_lobbyPartner.load());
 }
 int RogueLobbyPartnerState() { return g_lobbyPartner.load(); }
+int RogueLobbyPartnerCostume() { return g_lobbyPartnerCostume.load(); }
 
 int WearLobbyCostume(int costume) {
     const std::uintptr_t lobby = t_lobbyMenu;

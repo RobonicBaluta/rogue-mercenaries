@@ -335,12 +335,15 @@ private:
         using online_intermission::Kind;
         screen.panel = nativemenu::Panel::Shop;
         screen.owner = view.owner;
-        screen.header = "SHOP   " + rm::FormatNaira(view.supplies) + " NAIRA, SHARED";
+        screen.header = "SHOP   SHARED";
+        screen.money = view.supplies;
         const int organize = OrganizeIndex(view);
         for (int i = 0; i <= view.count; ++i) {
             if (i == organize) {
                 nativemenu::Item item{"ORGANIZE INVENTORY", "View and rearrange your nine inventory slots.", intermissionPending_.has_value()};
                 item.key = "shop:organize";
+                item.icon = "box";
+                item.button = "Y";
                 screen.items.push_back(std::move(item));
             }
             if (i == view.count) break;
@@ -357,15 +360,20 @@ private:
                     if (item.icon.empty()) item.icon = CategoryIcon(row.gameItem);
                     if (row.quantity > 1) item.label += " x" + std::to_string(row.quantity);
                 }
-                item.detail = row.purchased ? "BOUGHT" : rm::FormatNaira(row.price);
+                item.detail = row.purchased ? "BOUGHT" : rm::NairaText(row.price);
+                item.price = row.purchased ? -1 : row.price;
+                item.category = intermission::ShopCategory(row.kind == Kind::BuyHeal ? "heal" : row.kind == Kind::BuyRewardToken ? "reroll" : "item",
+                                                           item.icon);
                 if (!row.purchased && row.price > view.supplies)
-                    item.help += "\nShort by " + rm::FormatNaira(row.price - view.supplies) + " Naira.";
+                    item.help += "\nShort by " + rm::NairaText(row.price - view.supplies) + ".";
             } else if (row.kind == Kind::Reroll) {
                 item.key = "shop:restock";
                 item.icon = "supplies";
-                item.detail = row.price ? rm::FormatNaira(row.price) : "FREE";
+                item.button = "X";
+                item.detail = row.price ? rm::NairaText(row.price) : "FREE";
             } else if (row.kind == Kind::LeaveShop) {
                 item.key = "shop:leave";
+                item.icon = "flag";
             }
             if (intermissionPending_ && intermissionPending_->kind == row.kind && intermissionPending_->choice == row.choice) {
                 item.detail = "CONFIRMING";
@@ -376,6 +384,9 @@ private:
             screen.items.push_back(std::move(item));
         }
         screen.empty_help = view.status;
+        // The tiles, four to a row (Shop B, 2026-11-29).
+        screen.gridColumns = 4;
+        screen.grid = std::min<int>(static_cast<int>(screen.items.size()), 12);
     }
 
     void BuildIntermission(nativemenu::Screen& screen) {

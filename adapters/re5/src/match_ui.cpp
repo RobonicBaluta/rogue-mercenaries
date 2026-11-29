@@ -120,6 +120,7 @@ struct Host {
     bool dirty = false;
     bool latch = false;
     bool focusReplaced = false;
+    unsigned lastPad = 0;  // the pad's X, Y and bumpers last frame (the screen's shortcuts, 2026-11-29)
 
     Focus& CurrentFocus() { return stack.back().panels[static_cast<std::size_t>(screen.panel)]; }
 };
@@ -350,6 +351,10 @@ void PublishView(int h, Host& host, int keyboardSeat) {
     }
     if (view.panel == Panel::Inventory) view.backAction = "Back";
     else if (view.panel == Panel::Shop && !g_ownedModel.load()) view.backAction = "Leave shop";
+    {
+        std::lock_guard hints(g_hintsMutex);
+        view.confirmIsB = g_controlHints[PadIndex(view.pad)].padConfirm == "B";
+    }
     host.dirty = false;
     std::lock_guard lock(g_viewMutex);
     g_views[h] = std::move(view);
@@ -431,8 +436,33 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
     } else {
         buttons.trigger = nativemenu::InputBits();
     }
-    const bool keyDecide = (buttons.trigger & nativemenu::PadBits(re5::off::kPadDecideMask)) != 0;
+    bool keyDecide = (buttons.trigger & nativemenu::PadBits(re5::off::kPadDecideMask)) != 0;
     const bool keyCancel = (buttons.trigger & nativemenu::PadBits(re5::off::kPadCancelMask)) != 0;
+    // The screen's shortcuts (the UI rework, 2026-11-29): X and Y choose the item that carries that button from anywhere
+    // on the screen; LB and RB jump to the first item of the previous or next shop category. This host's pad, pressed now.
+    {
+        const int padUser = g_dual ? g_pads[h] : PrimaryPadUser();
+        const unsigned raw = padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0xC300u) : 0u;
+        const unsigned pressed = raw & ~host.lastPad;
+        host.lastPad = raw;
+        if (pressed && !host.latch && n > 0) {
+            if (pressed & 0xC000u) {
+                const std::string want = (pressed & 0x4000u) ? "X" : "Y";
+                for (int i = 0; i < n; ++i) {
+                    if (host.screen.items[static_cast<std::size_t>(i)].button != want) continue;
+                    MoveCursorTo(self, host, *level, i);
+                    keyDecide = true;  // chosen as with A (a locked one is denied as with A)
+                    break;
+                }
+            } else if (pressed & 0x0300u) {
+                const int to = intermissionnav::CategoryJump(host.screen, level->cursor, (pressed & 0x0200u) != 0);
+                if (to >= 0 && to != level->cursor) {
+                    MoveCursorTo(self, host, *level, to);
+                    nativemenu::Sound(nativemenu::SoundKind::Move, self);
+                }
+            }
+        }
+    }
     ObserveMenuInput(g_dual ? g_pads[h] : -2, h == mouseSeat, click || mouse.rightPresses || (mouse.moved && over >= 0),
                      keyDecide, keyCancel);
     const bool decide = keyDecide || click;
@@ -486,7 +516,8 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
         int after = before;
         if (grid && engine::Caps().seatMenuInput) {
             const int cells = std::min(n, host.screen.grid);
-            const auto geometry = intermissionlayout::Make(g_hud.split, g_splitTextSize.load(), true);
+            const bool tabs = std::any_of(host.screen.items.begin(), host.screen.items.end(), [](const auto& item) { return !item.category.empty(); });
+            const auto geometry = intermissionlayout::Make(g_hud.split, g_splitTextSize.load(), true, host.screen.gridColumns, tabs);
             const int firstListed = intermissionnav::FirstListed(level->offset, before, cells, n, geometry.listRows);
             after = GridStep(before, n, cells, buttons.trigger | buttons.repeat, geometry, firstListed);
         } else if (g_dual) {

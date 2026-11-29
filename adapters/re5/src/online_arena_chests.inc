@@ -136,7 +136,7 @@ struct OnlineArenaChests {
         else if (outcome == Outcome::AlreadyOpened) OnlinePickupNotice("Your partner opened that chest.", Now());
         else if (outcome == Outcome::Refused) OnlinePickupNotice("This chest is unavailable.", Now());
         else if (outcome == Outcome::Opened) {
-            std::string message = "Chest opened. +" + rm::FormatNaira(totalSupplies) + " Naira";
+            std::string message = "Chest opened. +" + rm::NairaText(totalSupplies);
             if (received) {
                 for (const auto& e : g->content->loadouts().equipment) {
                     if (e.game_item != loot.item) continue;

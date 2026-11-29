@@ -64,8 +64,8 @@ TEST_CASE("a perk's and a gun's supplies per kill may be fractions, paid exactly
     std::vector<std::int64_t> affix;  // the fixture arena's 5 enemies: 4 kills, all paying
     for (int i = 0; i < 4; ++i) affix.push_back(Kill(g.rc, i, "pistol").supplies_awarded - 2);
     CHECK(affix == std::vector<std::int64_t>{0, 1, 0, 1});
-    CHECK(DescribeAffix(looter.affixes[0]) == "+0.5 Naira per kill");
-    CHECK(DescribeAffix(Affix{AffixKind::SuppliesOnKill, 1.0, 0, ""}) == "+1 Naira per kill");
+    CHECK(DescribeAffix(looter.affixes[0]) == std::string("+") + kNairaSign + "0.5 per kill");
+    CHECK(DescribeAffix(Affix{AffixKind::SuppliesOnKill, 1.0, 0, ""}) == std::string("+") + kNairaSign + "1 per kill");
 }
 
 TEST_CASE("a sale is worth half the shop price", "[economy]") {
@@ -149,4 +149,9 @@ TEST_CASE("Naira as players read it: K and M past 10000, rounded down", "[econom
     CHECK(FormatNaira(125400) == "125K");
     CHECK(FormatNaira(1250000) == "1.2M");
     CHECK(FormatNaira(-15000) == "-15K");
+    // With its sign before the amount (the user, 2026-11-29: "Make naira the actual symbol instead of the name").
+    CHECK(NairaText(2000) == std::string(kNairaSign) + "2000");
+    CHECK(NairaText(12500) == std::string(kNairaSign) + "12.5K");
+    CHECK(NairaText(-150) == std::string("-") + kNairaSign + "150");
+    CHECK(std::string(kNairaSign) == "\xE2\x82\xA6");  // U+20A6 in UTF-8
 }

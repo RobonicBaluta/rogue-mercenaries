@@ -37,6 +37,8 @@ IDirect3DDevice9* FrameDevice();
 // The installed menu typeface at a raster size suited to the physical text height.
 // Null when no suitable system font is installed.
 ImFont* MenuFont(float physicalSize = 32.0f);
+/// The Xbox buttons' letters (a bold sans: Segoe UI or Arial); null when none loaded.
+ImFont* GlyphFont(float physicalSize = 32.0f);
 
 // Menu hotkeys pressed while focused since the last call: bit n (1..9) for the
 // digit keys, kHotkeyEnter for Enter. Read by the draw callback.

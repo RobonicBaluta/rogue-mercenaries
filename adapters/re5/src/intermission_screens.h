@@ -64,6 +64,48 @@ inline const char* WeaponIconFor(const rm::WeaponBaseDef& w) {
     return WeaponIcon(w.category);
 }
 
+// The shop's tab for an offer (Shop B, 2026-11-29): guns, their upgrades, ammunition, healing, the rest of the gear.
+inline std::string ShopCategory(const std::string& kind, const std::string& icon) {
+    if (kind == "weapon") return "GUNS";
+    if (kind == "upgrade" || kind == "refine") return "UPGRADES";
+    if (kind == "heal") return "HEALING";
+    if (kind == "perk") return "PERKS";
+    if (kind == "item") {
+        if (icon == "ammo") return "AMMO";
+        if (icon == "heal" || icon == "herb" || icon == "medkit" || icon == "syringe" || icon == "egg") return "HEALING";
+        return "GEAR";
+    }
+    if (kind == "reroll") return "GEAR";
+    return "";
+}
+
+// An upgrade offer's title "Upgrade M3 to Lv 3" as its tile shows it: "UPGRADE M3" over "LV 2 > 3". False for others.
+inline bool SplitUpgradeTitle(const std::string& title, std::string& name, std::string& level) {
+    const auto at = title.rfind(" to Lv ");
+    if (at == std::string::npos) return false;
+    int to = 0;
+    try {
+        to = std::stoi(title.substr(at + 7));
+    } catch (...) {
+        return false;
+    }
+    if (to < 2) return false;
+    name = title.substr(0, at);
+    level = "LV " + std::to_string(to - 1) + " > " + std::to_string(to);
+    return true;
+}
+
+// A reward's kind under its name (Reward A refined).
+inline std::string RewardKind(const std::string& kind) {
+    if (kind == "weapon") return "WEAPON";
+    if (kind == "item" || kind == "heal") return "ITEMS";
+    if (kind == "supplies") return "SUPPLIES";
+    if (kind == "perk") return "PERK";
+    if (kind == "refine") return "REFINE";
+    if (kind == "upgrade") return "UPGRADE";
+    return "";
+}
+
 inline const char* OfferIcon(const rm::Content* content, const std::string& kind, const std::string& id) {
     if (kind == "item" && content) {
         if (const auto* equipment = content->loadouts().FindEquipment(id); equipment && equipment->game_item >= 0)
@@ -85,7 +127,7 @@ inline std::string ClearSummary(rm::Rating rating, std::uint32_t seconds, std::u
     return "Rating " + std::string(rm::RatingName(rating)) + ", " + std::to_string(seconds) +
            (seconds == 1 ? " second, " : " seconds, ") + std::to_string(kills) + (kills == 1 ? " kill. " : " kills. ") +
            (damage ? std::to_string(damage) + " damage taken." : "No damage taken.") +
-           "\nNaira +" + rm::FormatNaira(supplies) + ", credits +" + std::to_string(credits) + ".";
+           "\n+" + rm::NairaText(supplies) + ", credits +" + std::to_string(credits) + ".";
 }
 
 inline nativemenu::Screen ArenaResults(int arena, std::string summary, const std::string& owner) {
@@ -105,6 +147,7 @@ inline nativemenu::Item Reward(const rm::Content* content, const std::string& ki
     nativemenu::Item row{title, detail, false, RarityColour(rarity), OfferIcon(content, kind, id)};
     row.key = "reward/" + kind + "/" + id + "/" + std::to_string(choice);
     if (kind == "perk" || kind == "weapon" || kind == "refine") row.detail = rarity;
+    row.level = RewardKind(kind);
     if (row.help.empty() && kind == "supplies") row.help = "Add supplies to the run's shop balance.";
     if (row.help.empty() && kind == "weapon") row.help = "Add this weapon to your run.";
     return row;
@@ -114,6 +157,7 @@ inline nativemenu::Item RewardReroll(std::uint32_t tokens) {
     nativemenu::Item row{"REROLL", "Draw new reward choices. " + std::to_string(tokens) +
         (tokens == 1 ? " token left." : " tokens left."), false, 0, "badge"};
     row.key = "reward/reroll";
+    row.button = "X";  // from anywhere on the screen (2026-11-29)
     return row;
 }
 

@@ -379,6 +379,10 @@ double RefineShopChance(const EconomyConfig::Refine& refine, std::string_view le
 
 /// Naira as players read it: as it is below 10000, then "12.5K", "125K", "1.2M" (rounded down, never more than there is).
 std::string FormatNaira(std::int64_t amount);
+/// The Naira sign (U+20A6, UTF-8) and an amount after it as FormatNaira reads it: "₦2000", "₦12.5K", "-₦150" (the user,
+/// 2026-11-29: "Make naira the actual symbol instead of the name").
+inline constexpr const char* kNairaSign = "\xE2\x82\xA6";
+std::string NairaText(std::int64_t amount);
 
 /// Damage bonus (fraction) contributed by weapon level: (level-1) * damage_pct_per_level / 100.
 double LevelDamageBonus(const EconomyConfig& economy, int level);

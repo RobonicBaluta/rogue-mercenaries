@@ -394,12 +394,19 @@ TEST_CASE("Online intermission preserves a choice through retransmissions and sh
     CHECK_FALSE(ui.ShowIntermission(10, 0, view));
     REQUIRE(ui.ShowIntermission(10, 1, view));
     auto screen = ui.Build(nativemenu::ScreenId::MatchResults);
-    CHECK(screen.header == "SHOP   125 NAIRA, SHARED");
+    CHECK(screen.header == "SHOP   SHARED");
+    CHECK(screen.money == 125);  // beside the title, with its sign (2026-11-29)
+    CHECK(screen.gridColumns == 4);
+    CHECK(screen.grid == 4);
     CHECK(screen.owner == view.owner);
     CHECK(screen.panel == nativemenu::Panel::Shop);
     CHECK(screen.items[0].icon == "ammo");
     CHECK(screen.items[0].key == "offer/item/handgun_ammo");
-    CHECK(screen.items[0].detail == "40");
+    CHECK(screen.items[0].detail == std::string(rm::kNairaSign) + "40");
+    CHECK(screen.items[0].price == 40);
+    CHECK(screen.items[0].category == "AMMO");
+    CHECK(screen.items[1].button == "X");  // NEW STOCK
+    CHECK(screen.items[2].button == "Y");  // ORGANIZE
     REQUIRE(screen.items.size() == 4);
     CHECK(screen.items[2].label == "ORGANIZE INVENTORY");
     CHECK(screen.items.back().label == "LEAVE SHOP");

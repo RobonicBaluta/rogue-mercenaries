@@ -31,18 +31,20 @@ inline Rect SquarePortraitUV(float width, float height) {
 
 struct Layout {
     Rect panel, header, grid, list, help, footer;
+    Rect tabs;  // the shop's tab row above its tiles (empty: none)
     float titleSize, rowSize, detailSize, helpSize;
     int listRows;
     float pitch, gap;
+    int columns = 3;  // the cells' columns, three rows of them
 
     // Cells and list entries have independent ordinals. The first shown
     // storage/offer entry is always list ordinal zero, even after scrolling.
     Rect Row(int ordinal, bool cell) const {
         if (cell) {
-            const float stepX = (grid.Width() + gap) / 3.0f;
+            const float stepX = (grid.Width() + gap) / static_cast<float>(columns);
             const float stepY = (grid.Height() + gap) / 3.0f;
-            const float x = grid.left + (ordinal % 3) * stepX;
-            const float y = grid.top + (ordinal / 3) * stepY;
+            const float x = grid.left + static_cast<float>(ordinal % columns) * stepX;
+            const float y = grid.top + static_cast<float>(ordinal / columns) * stepY;
             return {x, y, x + stepX - gap, y + stepY - gap};
         }
         const float y = list.top + ordinal * pitch;
@@ -50,9 +52,11 @@ struct Layout {
     }
 };
 
-inline Layout Make(bool split, int textSize, bool grid) {
+// `columns`: the cells' (3 for Organize's grid, 4 for the shop's tiles); `tabs`: a tab row above them (the shop's).
+inline Layout Make(bool split, int textSize, bool grid, int columns = 3, bool tabs = false) {
     const int step = std::clamp(textSize, 0, 2);
     Layout layout{};
+    layout.columns = std::clamp(columns, 1, 4);
     layout.panel = split ? Rect{24, 7, 1256, 353} : Rect{62, 44, 1218, 676};
     const float inset = split ? 18.0f : 28.0f;
     const float left = layout.panel.left + inset;
@@ -73,6 +77,11 @@ inline Layout Make(bool split, int textSize, bool grid) {
     layout.pitch = (split ? 38.0f : 50.0f) + step * 7.0f;
     if (grid) {
         layout.grid = {left, top, divider, bottom};
+        if (tabs) {
+            const float row = split ? 28.0f : 36.0f;
+            layout.tabs = {left, top, divider, top + row};
+            layout.grid.top += row + layout.gap * 2.0f;
+        }
         const float listEnd = top + (bottom - top) * (split ? 0.52f : 0.54f);
         layout.list = {divider + gutter, top, right, listEnd};
         layout.help = {divider + gutter, listEnd + layout.gap, right, bottom};

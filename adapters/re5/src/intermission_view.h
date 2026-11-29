@@ -1,7 +1,9 @@
 #pragma once
 
 #include "intermission_navigation.h"
+#include "lobby_layout.h"
 #include "match_ui.h"
+#include "run_map_layout.h"
 #include <utility>
 
 namespace rmre5::matchui {
@@ -19,12 +21,20 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.textSize = std::clamp(size, 0, 2);
     view.compact = compact;
     view.totalItems = static_cast<int>(screen.items.size());
-    view.grid = std::clamp(screen.grid, 0, std::min(9, view.totalItems));
+    view.gridColumns = std::clamp(screen.gridColumns, 1, 4);
+    view.grid = std::clamp(screen.grid, 0, std::min(view.gridColumns * 3, view.totalItems));
+    view.money = screen.money;
+    view.map = screen.map;
+    view.lobby = screen.lobby;
+    for (const auto& item : screen.items) {
+        if (!item.category.empty() && std::find(view.categories.begin(), view.categories.end(), item.category) == view.categories.end())
+            view.categories.push_back(item.category);
+    }
     cursor = std::clamp(cursor, 0, std::max(0, view.totalItems - 1));
     view.help = view.totalItems ? screen.items[cursor].help : screen.empty_help;
     if (view.totalItems && screen.items[cursor].portrait >= 0) view.portrait = screen.items[cursor].portrait;
     view.stage = view.totalItems && screen.items[cursor].stage >= 0 ? screen.items[cursor].stage : screen.stage;
-    const auto layout = intermissionlayout::Make(compact, view.textSize, view.grid > 0);
+    const auto layout = intermissionlayout::Make(compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
     offset = intermissionnav::FirstListed(offset, cursor, view.grid, view.totalItems, layout.listRows);
     view.firstListed = offset;
     const auto add = [&](int index) {
@@ -36,6 +46,10 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         row.icon = item.icon;
         row.detail = item.detail;
         row.stage = item.stage;
+        row.price = item.price;
+        row.category = item.category;
+        row.button = item.button;
+        row.level = item.level;
         row.argb = item.color;
         row.selected = index == cursor;
         row.locked = item.locked;
@@ -47,8 +61,31 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     return view;
 }
 
+// The Rogue lobby's action bar: its rows that carry a button, in the screen's order.
+inline std::vector<const ViewRow*> LobbyActions(const View& view) {
+    std::vector<const ViewRow*> out;
+    for (const ViewRow& row : view.rows) {
+        if (!row.button.empty()) out.push_back(&row);
+    }
+    return out;
+}
+
 inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
-    const auto layout = intermissionlayout::Make(view.compact, view.textSize, view.grid > 0);
+    const auto layout = intermissionlayout::Make(view.compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
+    if (view.panel == nativemenu::Panel::Route && !view.map.layers.empty()) {
+        // The run map: a choice's node is its row.
+        const int item = runmaplayout::ItemAt(runmaplayout::Make(layout, view.map, view.compact), view.map, x, y);
+        for (const ViewRow& row : view.rows) {
+            if (row.index == item) return &row;
+        }
+        return nullptr;
+    }
+    if (!view.lobby.cards.empty()) {
+        // The Rogue lobby: its action bar's buttons are its rows.
+        const auto actions = LobbyActions(view);
+        const int at = lobbylayout::ActionAt(lobbylayout::Make(layout, static_cast<int>(actions.size()), view.compact), x, y);
+        return at >= 0 ? actions[static_cast<std::size_t>(at)] : nullptr;
+    }
     for (const ViewRow& row : view.rows) {
         const int ordinal = row.cell ? row.index : row.index - view.firstListed;
         if (layout.Row(ordinal, row.cell).Contains(x, y)) return &row;

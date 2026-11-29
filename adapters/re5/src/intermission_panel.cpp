@@ -3,24 +3,44 @@
 #include "icons.h"
 #include "imgui.h"
 #include "intermission_layout.h"
+#include "intermission_view.h"
+#include "lobby_layout.h"
 #include "match_ui.h"
 #include "overlay.h"
 #include "portraits.h"
+#include "rm/economy.h"
+#include "run_map_layout.h"
+#include "ui_glyphs.h"
+#include "ui_prompts.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cfloat>
 #include <cmath>
 #include <string>
+#include <vector>
 
 namespace rmre5::matchui {
 namespace {
 using intermissionlayout::Layout;
 using intermissionlayout::Rect;
+using prompts::Glyph;
+using prompts::Prompt;
 
 constexpr ImU32 kPaper = IM_COL32(244, 238, 219, 255);
 constexpr ImU32 kGold = IM_COL32(239, 198, 126, 255);
 constexpr ImU32 kMuted = IM_COL32(192, 190, 174, 255);
 constexpr ImU32 kRule = IM_COL32(107, 103, 79, 220);
+constexpr ImU32 kGreen = IM_COL32(142, 209, 164, 255);
+constexpr ImU32 kShort = IM_COL32(242, 163, 144, 255);
+// A map's tier colours (1..3; 0 a boss's).
+constexpr ImU32 kTier[4] = {IM_COL32(255, 122, 92, 255), IM_COL32(192, 190, 174, 255), IM_COL32(255, 210, 127, 255),
+                            IM_COL32(255, 122, 92, 255)};
+
+ImU32 Fade(ImU32 c, float alpha) {
+    const float a = static_cast<float>((c >> IM_COL32_A_SHIFT) & 0xFF) * alpha;
+    return (c & ~IM_COL32_A_MASK) | (static_cast<ImU32>(std::clamp(a, 0.0f, 255.0f)) << IM_COL32_A_SHIFT);
+}
 
 struct Canvas {
     ImDrawList* draw;
@@ -31,6 +51,9 @@ struct Canvas {
         return font ? font : ImGui::GetFont();
     }
     void Fill(Rect r, ImU32 color) const { draw->AddRectFilled(At(r.left, r.top), At(r.right, r.bottom), color); }
+    void Frame(Rect r, ImU32 color, float thickness = 1.0f) const {
+        draw->AddRect(At(r.left, r.top), At(r.right, r.bottom), color, 0, 0, thickness * scale);
+    }
     float Width(const std::string& text, float size) const {
         return Font(size)->CalcTextSizeA(size, FLT_MAX, 0, text.c_str()).x;
     }
@@ -55,6 +78,36 @@ struct Canvas {
         const float left = rightAlign ? r.right - width : r.left;
         draw->AddText(font, size * scale, At(left, (r.top + r.bottom - size) * 0.5f), color, begin);
     }
+    // One line centred in `r` (shortened with "..." when too long).
+    void Centred(const std::string& text, Rect r, float size, ImU32 color) const {
+        if (text.empty()) return;
+        const float width = std::min(Width(text, size), r.Width());
+        const float left = (r.left + r.right - width) * 0.5f;
+        Line(text, {left, r.top, left + width + 0.5f, r.bottom}, size, color);
+    }
+    // At most `lines` lines centred in `r`, wrapped at its width (the last one shortened).
+    void CentredLines(const std::string& text, Rect r, float size, ImU32 color, int lines) const {
+        ImFont* font = Font(size);
+        const char* p = text.c_str();
+        const char* end = p + text.size();
+        std::vector<std::string> out;
+        while (p < end && static_cast<int>(out.size()) < lines) {
+            const char* wrap = font->CalcWordWrapPositionA(size / font->FontSize, p, end, r.Width());
+            if (wrap == p) wrap = p + 1;
+            if (static_cast<int>(out.size()) == lines - 1) wrap = end;
+            std::string line(p, wrap);
+            while (!line.empty() && line.back() == ' ') line.pop_back();
+            out.push_back(line);
+            p = wrap;
+            while (p < end && *p == ' ') ++p;
+        }
+        const float total = size * static_cast<float>(out.size());
+        float top = (r.top + r.bottom - total) * 0.5f;
+        for (const auto& line : out) {
+            Centred(line, {r.left, top, r.right, top + size}, size, color);
+            top += size;
+        }
+    }
     float WrappedHeight(const std::string& text, float size, float width) const {
         return Font(size)->CalcTextSizeA(size, FLT_MAX, width, text.c_str()).y;
     }
@@ -72,16 +125,71 @@ struct Canvas {
         draw->AddImage(static_cast<ImTextureID>(tex), At(left, top), At(left + size, top + size), {0, 0}, {1, 1}, tint);
         return true;
     }
+    void Glyph(prompts::Glyph g, float left, float top, float size) const { glyphs::Draw(draw, At(left, top), size * scale, g); }
+    // A row of button prompts in `r`, right-aligned (or from its left).
+    void Prompts(const std::vector<Prompt>& row, Rect r, float size, ImU32 color, bool fromLeft = false) const {
+        glyphs::DrawRow(draw, Font(size), size * scale, At(r.left, 0).x, At(r.right, 0).x, At(0, (r.top + r.bottom) * 0.5f).y, row,
+                        color, fromLeft);
+    }
+    // A map's picture filling `r` (its uv cut to r's shape); false when it has none.
+    bool Picture(int stage, Rect r, ImU32 tint) const {
+        if (stage < 0 || r.Width() <= 0.0f || r.Height() <= 0.0f) return false;
+        const auto p = portraits::Stage(overlay::FrameDevice(), stage);
+        if (!p.texture) return false;
+        // The picture is kStageAspect wide; a box of another shape takes its middle.
+        const float want = r.Width() / r.Height();
+        float u0 = p.u0, u1 = p.u1, v0 = p.v0, v1 = p.v1;
+        if (want < portraits::kStageAspect) {
+            const float keep = want / portraits::kStageAspect, mid = (u0 + u1) * 0.5f, half = (u1 - u0) * keep * 0.5f;
+            u0 = mid - half;
+            u1 = mid + half;
+        } else {
+            const float keep = portraits::kStageAspect / want, mid = (v0 + v1) * 0.5f, half = (v1 - v0) * keep * 0.5f;
+            v0 = mid - half;
+            v1 = mid + half;
+        }
+        draw->AddImage(static_cast<ImTextureID>(p.texture), At(r.left, r.top), At(r.right, r.bottom), {u0, v0}, {u1, v1}, tint);
+        return true;
+    }
 };
 
 ImU32 LabelColor(const ViewRow& row) {
-    if (row.locked) return row.cell ? kMuted : IM_COL32(242, 163, 144, 255);
+    if (row.locked) return row.cell ? kMuted : kShort;
     const unsigned rgb = row.argb & 0xffffff;
     if (rgb == 0 || rgb == 0xffffff) return kPaper;
     return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255);
 }
 
-void DrawRow(const Canvas& c, const Layout& layout, const ViewRow& row, Rect box) {
+// The shop's tile (Shop B): its icon over its name, an upgrade's levels, its price; a shortcut's button in its corner.
+void DrawTile(const Canvas& c, const Layout& layout, const ViewRow& row, Rect box) {
+    c.Fill(box, row.selected ? IM_COL32(67, 56, 35, 248) : IM_COL32(43, 45, 39, 232));
+    c.Frame(box, row.selected ? kGold : IM_COL32(58, 60, 51, 232), row.selected ? 2.0f : 1.0f);
+    const bool bought = row.detail == "BOUGHT";
+    const ImU32 name = bought ? kMuted : row.locked ? kShort : LabelColor(row);
+    const float h = box.Height(), pad = std::max(4.0f, h * 0.06f);
+    const float icon = std::min(h * 0.3f, 44.0f);
+    c.Icon(row.icon, (box.left + box.right - icon) * 0.5f, box.top + pad * 1.4f, icon,
+           bought ? IM_COL32(255, 255, 255, 110) : IM_COL32(255, 255, 255, 255));
+    const float nameSize = std::max(12.0f, layout.rowSize * 0.68f), small = std::max(11.0f, layout.detailSize * 0.68f);
+    const float nameTop = box.top + pad * 1.6f + icon;
+    const float priceSize = layout.detailSize * 0.8f;
+    const float priceTop = box.bottom - pad - priceSize;
+    const float levelTop = row.level.empty() ? priceTop : priceTop - small - 1.0f;
+    c.CentredLines(row.label, {box.left + pad, nameTop, box.right - pad, levelTop}, nameSize, name, 2);
+    if (!row.level.empty()) c.Centred(row.level, {box.left + pad, levelTop, box.right - pad, levelTop + small}, small, kGreen);
+    const ImU32 price = bought ? kMuted : row.locked ? kShort : kGold;
+    c.Centred(row.detail, {box.left + pad, priceTop, box.right - pad, box.bottom - pad}, priceSize, price);
+    if (const Glyph g = prompts::ButtonGlyph(row.button); g != Glyph::None) {
+        const float size = std::min(22.0f, h * 0.17f);
+        c.Glyph(g, box.right - size - 4.0f, box.top + 4.0f, size);
+    }
+}
+
+void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow& row, Rect box) {
+    if (row.cell && v.panel == nativemenu::Panel::Shop) {
+        DrawTile(c, layout, row, box);
+        return;
+    }
     c.Fill(box, row.selected ? IM_COL32(67, 56, 35, 248) : IM_COL32(43, 45, 39, 232));
     c.draw->AddRect(c.At(box.left, box.top), c.At(box.right, box.bottom), row.selected ? kGold : IM_COL32(79, 82, 68, 200),
                     0, 0, c.scale);
@@ -110,6 +218,7 @@ void DrawRow(const Canvas& c, const Layout& layout, const ViewRow& row, Rect box
     // A map's row: its panorama as a strip (2026-11-29, the user: "add icon for each map instead of the text only").
     // A map with no picture yet keeps its icon.
     const auto stage = row.stage >= 0 ? portraits::Stage(overlay::FrameDevice(), row.stage) : portraits::StagePicture{};
+    const bool reward = v.panel == nativemenu::Panel::Reward;
     if (stage.texture) {
         const float height = box.Height() - 6.0f, width = height * portraits::kStageAspect;
         const float top = (box.top + box.bottom - height) * 0.5f;
@@ -117,13 +226,42 @@ void DrawRow(const Canvas& c, const Layout& layout, const ViewRow& row, Rect box
                          {stage.u0, stage.v0}, {stage.u1, stage.v1},
                          row.locked ? IM_COL32(150, 150, 150, 255) : IM_COL32(255, 255, 255, 255));
         box.left += width + 11.0f;
+    } else if (reward && !row.icon.empty()) {
+        // Reward A refined: the icon in its own tile.
+        const float tile = box.Height() - 8.0f, top = (box.top + box.bottom - tile) * 0.5f;
+        c.Fill({box.left, top, box.left + tile, top + tile}, IM_COL32(17, 20, 17, 255));
+        c.Frame({box.left, top, box.left + tile, top + tile}, IM_COL32(58, 59, 49, 255));
+        c.Icon(row.icon, box.left + tile * 0.15f, top + tile * 0.15f, tile * 0.7f, IM_COL32(255, 255, 255, 255));
+        box.left += tile + 12.0f;
     } else if (c.Icon(row.icon, box.left, (box.top + box.bottom - iconSize) * 0.5f, iconSize, color)) {
         box.left += iconSize + 9.0f;
     }
+    // A shortcut's button at the row's end.
+    if (const Glyph g = prompts::ButtonGlyph(row.button); g != Glyph::None) {
+        const float size = std::min(26.0f, box.Height() * 0.55f);
+        c.Glyph(g, box.right - size, (box.top + box.bottom - size) * 0.5f, size);
+        box.right -= size + 10.0f;
+    }
     if (!row.detail.empty()) {
-        const float detailWidth = std::min(c.Width(row.detail, layout.detailSize) + 1.0f, box.Width() * 0.48f);
-        c.Line(row.detail, {box.right - detailWidth, box.top, box.right, box.bottom}, layout.detailSize, color, true);
-        box.right -= detailWidth + 12.0f;
+        if (reward) {
+            // The rarity as a framed chip in its colour.
+            const float size = layout.detailSize * 0.72f, w = c.Width(row.detail, size) + 16.0f, hgt = size + 8.0f;
+            const Rect chip{box.right - w, (box.top + box.bottom - hgt) * 0.5f, box.right, (box.top + box.bottom + hgt) * 0.5f};
+            c.Frame(chip, color);
+            c.Centred(row.detail, chip, size, color);
+            box.right -= w + 12.0f;
+        } else {
+            const float detailWidth = std::min(c.Width(row.detail, layout.detailSize) + 1.0f, box.Width() * 0.48f);
+            c.Line(row.detail, {box.right - detailWidth, box.top, box.right, box.bottom}, layout.detailSize, color, true);
+            box.right -= detailWidth + 12.0f;
+        }
+    }
+    if (!row.level.empty() && box.Height() >= layout.rowSize + layout.detailSize * 0.7f) {
+        // A second small line under the name (a reward's kind).
+        const float small = layout.detailSize * 0.66f, top = (box.top + box.bottom - layout.rowSize - small - 2.0f) * 0.5f;
+        c.Line(row.label, {box.left, top, box.right, top + layout.rowSize}, layout.rowSize, color);
+        c.Line(row.level, {box.left, top + layout.rowSize + 2.0f, box.right, top + layout.rowSize + 2.0f + small}, small, kMuted);
+        return;
     }
     c.Line(row.label, box, layout.rowSize, color);
 }
@@ -170,6 +308,27 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
                              {uv.left, uv.top}, {uv.right, uv.bottom});
         }
     }
+    // A shop item's price and what is left after it, at the foot of the description (Shop B refined).
+    if (v.panel == nativemenu::Panel::Shop && selected && selected->price >= 0 && v.money >= 0 && selected->detail != "BOUGHT") {
+        const float size = layout.detailSize, lineH = size + 6.0f;
+        const Rect keep{box.left, box.bottom - lineH, box.right, box.bottom};
+        const Rect price{box.left, keep.top - lineH, box.right, keep.top};
+        c.Fill({box.left, price.top - 4.0f, box.right, price.top - 3.0f}, kRule);
+        c.Line("Price", price, size, kMuted);
+        c.Line(rm::NairaText(selected->price), price, size, kGold, true);
+        const bool afford = selected->price <= v.money;
+        c.Line(afford ? "You keep" : "Short by", keep, size, kMuted);
+        c.Line(rm::NairaText(afford ? v.money - selected->price : selected->price - v.money), keep, size, afford ? kPaper : kShort, true);
+        box.bottom = price.top - 10.0f;
+    }
+    // A reward's or a shop item's icon, large, beside its name.
+    float iconSide = 0.0f;
+    if ((v.panel == nativemenu::Panel::Reward || v.panel == nativemenu::Panel::Shop) && selected && !selected->icon.empty() && v.stage < 0) {
+        iconSide = v.compact ? 40.0f : 64.0f;
+        c.Fill({box.left, box.top, box.left + iconSide, box.top + iconSide}, IM_COL32(17, 20, 17, 255));
+        c.Frame({box.left, box.top, box.left + iconSide, box.top + iconSide}, LabelColor(*selected));
+        c.Icon(selected->icon, box.left + iconSide * 0.14f, box.top + iconSide * 0.14f, iconSide * 0.72f, IM_COL32(255, 255, 255, 255));
+    }
     if (v.totalItems == 0 && !v.help.empty()) {
         const float inset = box.Width() * 0.08f;
         box.left += inset;
@@ -177,7 +336,14 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
         const float height = c.WrappedHeight(v.help, layout.helpSize, box.Width());
         box.top += std::max(0.0f, (box.Height() - height) * 0.36f);
     }
-    const float nameHeight = selected ? c.WrappedHeight(selected->label, layout.rowSize, box.Width()) : 0.0f;
+    Rect nameBox = box;
+    if (iconSide > 0.0f) nameBox.left += iconSide + 12.0f;
+    const float labelHeight = selected ? c.WrappedHeight(selected->label, layout.rowSize, nameBox.Width()) : 0.0f;
+    float nameHeight = labelHeight;
+    if (iconSide > 0.0f) {
+        // The name and its second line beside the icon; the help under both.
+        nameHeight = std::max(labelHeight + (selected->level.empty() ? 0.0f : layout.detailSize), iconSide);
+    }
     const float gap = selected && !v.help.empty() ? (v.compact ? 7.0f : 13.0f) : 0.0f;
     const float helpHeight = v.help.empty() ? 0.0f : c.WrappedHeight(v.help, layout.helpSize, box.Width());
     auto& state = g_detailPages[seat];
@@ -188,7 +354,9 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
         const int lines = std::max(1, static_cast<int>((box.Height() - footerHeight) / size));
         const float pageHeight = lines * size;
         const int count = std::max(1, static_cast<int>(std::ceil(c.WrappedHeight(text, size, box.Width()) / pageHeight)));
-        const unsigned buttons = DetailButtons(v.pad, v.keyboard);
+        // The shop's bumpers change its category: its long texts page with the keyboard's keys only.
+        const bool bumpers = v.categories.empty();
+        const unsigned buttons = bumpers ? DetailButtons(v.pad, v.keyboard) : 0u;
         if (state.owner != v.owner || state.header != v.header || state.text != text) {
             state = {v.owner, v.header, text, buttons, 0};
         }
@@ -196,18 +364,376 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
         state.buttons = buttons;
         state.page = std::clamp(state.page + (press == 2) - (press == 1), 0, count - 1);
         c.Block(text, {box.left, box.top, box.right, box.top + pageHeight}, size, kPaper, state.page * pageHeight);
-        std::string hint = std::to_string(state.page + 1) + " / " + std::to_string(count);
-        if (v.pad != -1) hint += "   LB / RB";
-        if (v.keyboard) hint += "   PgUp / PgDn";
-        c.Line(hint, {box.left, box.bottom - footerHeight, box.right, box.bottom}, layout.detailSize, kGold, true);
+        const Rect foot{box.left, box.bottom - footerHeight, box.right, box.bottom};
+        const std::string pageText = std::to_string(state.page + 1) + " / " + std::to_string(count);
+        std::vector<Prompt> paging;
+        if (v.pad != -1 && bumpers) paging.push_back({Glyph::LB, Glyph::RB, pageText});
+        else paging.push_back({Glyph::None, Glyph::None, pageText + (v.keyboard ? "   PgUp / PgDn" : "")});
+        c.Prompts(paging, foot, layout.detailSize * 0.85f, kGold);
         return;
     }
     state.text.clear();
     if (selected) {
-        c.Block(selected->label, {box.left, box.top, box.right, box.top + nameHeight}, layout.rowSize, LabelColor(*selected));
+        c.Block(selected->label, {nameBox.left, nameBox.top, nameBox.right, nameBox.top + labelHeight}, layout.rowSize, LabelColor(*selected));
+        if (iconSide > 0.0f && !selected->level.empty()) {
+            const float top = nameBox.top + labelHeight + 2.0f;
+            c.Line(selected->level, {nameBox.left, top, nameBox.right, top + layout.detailSize}, layout.detailSize * 0.8f,
+                   v.panel == nativemenu::Panel::Shop ? kGreen : kMuted);
+        }
         box.top += nameHeight + gap;
     }
     c.Block(v.help, box, layout.helpSize, kPaper);
+}
+
+// The shop's tab row (Shop B): LB, the categories (the cursor's lit), RB.
+void DrawTabs(const Canvas& c, const Layout& layout, const View& v, const ViewRow* selected) {
+    const Rect r = layout.tabs;
+    if (r.Height() <= 0.0f || v.categories.empty()) return;
+    const float glyph = r.Height() * 0.78f, size = std::min(layout.detailSize * 0.78f, r.Height() * 0.55f);
+    float x = r.left;
+    c.Glyph(Glyph::LB, x, (r.top + r.bottom - glyph) * 0.5f, glyph);
+    x += glyphs::Width(Glyph::LB, glyph) + 8.0f;
+    const std::string current = selected ? selected->category : std::string();
+    for (const std::string& name : v.categories) {
+        const float w = c.Width(name, size) + 22.0f;
+        if (x + w > r.right - glyphs::Width(Glyph::RB, glyph) - 8.0f) break;
+        const Rect chip{x, r.top + 2.0f, x + w, r.bottom - 2.0f};
+        const bool on = name == current;
+        c.Fill(chip, on ? kGold : IM_COL32(31, 33, 28, 255));
+        c.Frame(chip, on ? kGold : IM_COL32(79, 82, 68, 255));
+        c.Centred(name, chip, size, on ? IM_COL32(18, 20, 16, 255) : kMuted);
+        x += w + 6.0f;
+    }
+    c.Glyph(Glyph::RB, x + 2.0f, (r.top + r.bottom - glyph) * 0.5f, glyph);
+}
+
+// NEXT ROUTE as the run's map (Route C refined): the legend, the arenas' numbers, the roads, the nodes, the chosen
+// arena's details with the other road beside them.
+void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewRow* selected) {
+    using nativemenu::MapNode;
+    const auto l = runmaplayout::Make(panel, v.map, v.compact);
+    const float small = std::max(10.0f, panel.detailSize * 0.62f);
+    // The legend.
+    {
+        float x = l.legend.left;
+        const float mid = (l.legend.top + l.legend.bottom) * 0.5f;
+        const auto swatch = [&](ImU32 colour, const char* name) {
+            c.Fill({x, mid - 5.0f, x + 10.0f, mid + 5.0f}, colour);
+            x += 15.0f;
+            c.Line(name, {x, l.legend.top, x + c.Width(name, small) + 1.0f, l.legend.bottom}, small, kMuted);
+            x += c.Width(name, small) + 18.0f;
+        };
+        swatch(kTier[1], "TIER 1");
+        swatch(kTier[2], "TIER 2");
+        swatch(kTier[3], "TIER 3");
+        const auto road = [&](ImU32 colour, float thick, const char* name) {
+            c.draw->AddLine(c.At(x, mid), c.At(x + 22.0f, mid), colour, thick * c.scale);
+            x += 28.0f;
+            c.Line(name, {x, l.legend.top, x + c.Width(name, small) + 1.0f, l.legend.bottom}, small, kMuted);
+            x += c.Width(name, small) + 18.0f;
+        };
+        road(IM_COL32(138, 122, 82, 255), 2.0f, "YOUR ROAD");
+        road(kGold, 3.0f, "YOUR CHOICES");
+        c.Icon("crown", x, mid - 7.0f, 14.0f, IM_COL32(255, 180, 160, 255));
+        x += 19.0f;
+        c.Line("BOSS", {x, l.legend.top, x + c.Width("BOSS", small) + 1.0f, l.legend.bottom}, small, kMuted);
+        if (!v.map.note.empty()) c.Line(v.map.note, l.legend, small, kMuted, true);
+    }
+    // Which layer holds the choices, for the numbers' row.
+    int choiceLayer = -1;
+    for (std::size_t i = 0; i < v.map.layers.size() && choiceLayer < 0; ++i) {
+        for (const auto& node : v.map.layers[i]) {
+            if (node.state == MapNode::State::Choice) choiceLayer = static_cast<int>(i);
+        }
+    }
+    const auto boxOf = [&](int layer, int index) -> const runmaplayout::NodeBox* {
+        for (const auto& b : l.nodes) {
+            if (b.layer == layer && b.index == index) return &b;
+        }
+        return nullptr;
+    };
+    for (std::size_t i = 0; i < v.map.layers.size(); ++i) {
+        const auto* first = boxOf(static_cast<int>(i), 0);
+        if (!first) continue;
+        const bool boss = !v.map.layers[i].empty() && v.map.layers[i][0].boss;
+        std::string label = std::to_string(i + 1);
+        if (static_cast<int>(i) == choiceLayer) label += "  NEXT";
+        else if (boss) label += "  BOSS";
+        c.Centred(label, {first->rect.left - 20.0f, l.labels.top, first->rect.right + 20.0f, l.labels.bottom}, small,
+                  static_cast<int>(i) == choiceLayer ? kGold : boss ? kTier[3] : IM_COL32(141, 139, 125, 255));
+    }
+    const int cursorItem = selected ? selected->index : -1;
+    // The roads first, under the nodes.
+    for (std::size_t i = 0; i + 1 < v.map.layers.size(); ++i) {
+        for (std::size_t k = 0; k < v.map.layers[i].size(); ++k) {
+            const MapNode& from = v.map.layers[i][k];
+            const auto* a = boxOf(static_cast<int>(i), static_cast<int>(k));
+            for (const int next : from.next) {
+                if (next < 0 || static_cast<std::size_t>(next) >= v.map.layers[i + 1].size() || !a) continue;
+                const MapNode& to = v.map.layers[i + 1][static_cast<std::size_t>(next)];
+                const auto* b = boxOf(static_cast<int>(i + 1), next);
+                if (!b) continue;
+                const bool fromPlayed = from.state == MapNode::State::Done || from.state == MapNode::State::Here;
+                const bool toPlayed = to.state == MapNode::State::Done || to.state == MapNode::State::Here;
+                ImU32 colour = IM_COL32(85, 88, 74, 255);
+                float thick = 1.0f;
+                if (fromPlayed && toPlayed) {
+                    colour = IM_COL32(138, 122, 82, 255);
+                    thick = 2.0f;
+                } else if (from.state == MapNode::State::Here && to.state == MapNode::State::Choice) {
+                    const bool lit = to.item == cursorItem;
+                    colour = lit ? kGold : IM_COL32(184, 151, 90, 255);
+                    thick = lit ? 3.0f : 2.0f;
+                } else if (from.state == MapNode::State::Skipped || to.state == MapNode::State::Skipped || fromPlayed) {
+                    colour = IM_COL32(47, 49, 41, 255);
+                }
+                const float ay = (a->rect.top + a->rect.bottom) * 0.5f, by = (b->rect.top + b->rect.bottom) * 0.5f;
+                c.draw->AddLine(c.At(a->rect.right, ay), c.At(b->rect.left, by), colour, thick * c.scale);
+            }
+        }
+    }
+    // The nodes.
+    for (const auto& b : l.nodes) {
+        const MapNode& node = v.map.layers[static_cast<std::size_t>(b.layer)][static_cast<std::size_t>(b.index)];
+        const bool cursor = node.state == MapNode::State::Choice && node.item == cursorItem;
+        float alpha = 1.0f;
+        switch (node.state) {
+            case MapNode::State::Done: alpha = 0.55f; break;
+            case MapNode::State::Here: alpha = 0.85f; break;
+            case MapNode::State::Skipped: alpha = 0.3f; break;
+            case MapNode::State::Later: alpha = 0.7f; break;
+            case MapNode::State::Choice: alpha = 1.0f; break;
+        }
+        const Rect r = b.rect;
+        if (cursor) c.Fill({r.left - 4.0f, r.top - 4.0f, r.right + 4.0f, r.bottom + 4.0f}, IM_COL32(239, 198, 126, 56));
+        c.Fill(r, Fade(IM_COL32(31, 33, 28, 255), std::max(alpha, 0.6f)));
+        const Rect picture{r.left, r.top + 3.0f, r.right, r.top + 3.0f + l.pictureH};
+        if (node.boss) {
+            c.Fill(picture, Fade(IM_COL32(58, 26, 20, 255), alpha));
+            const float s = std::min(picture.Height() * 0.62f, 26.0f);
+            c.Icon("crown", (r.left + r.right - s) * 0.5f, (picture.top + picture.bottom - s) * 0.5f, s, Fade(IM_COL32(255, 210, 190, 255), alpha));
+        } else if (!c.Picture(node.stage, picture, Fade(IM_COL32(255, 255, 255, 255), alpha))) {
+            c.Fill(picture, Fade(IM_COL32(26, 27, 23, 255), alpha));
+            c.Icon("flag", (r.left + r.right - 18.0f) * 0.5f, (picture.top + picture.bottom - 18.0f) * 0.5f, 18.0f, Fade(kMuted, alpha * 0.6f));
+        }
+        const ImU32 tier = node.boss ? kTier[3] : kTier[std::clamp(node.tier, 1, 3)];
+        c.Fill({r.left, r.top, r.right, r.top + 3.0f}, Fade(tier, alpha));
+        const ImU32 border = cursor ? kGold : node.state == MapNode::State::Here ? IM_COL32(138, 122, 82, 255)
+                           : node.state == MapNode::State::Choice ? IM_COL32(107, 103, 79, 255) : IM_COL32(58, 59, 49, 255);
+        c.Frame(r, Fade(border, std::max(alpha, 0.6f)), cursor ? 2.0f : 1.0f);
+        const ImU32 text = node.boss ? IM_COL32(255, 180, 160, 255) : cursor ? kGold : kPaper;
+        c.Line(node.name, {r.left + 4.0f, picture.bottom, r.right - 4.0f, r.bottom}, std::max(9.0f, small * 0.95f), Fade(text, alpha));
+        if (!node.rating.empty()) {
+            const float d = std::min(18.0f, l.pictureH * 0.45f);
+            const ImVec2 centre = c.At(r.right - d * 0.5f - 3.0f, picture.top + d * 0.5f + 3.0f);
+            c.draw->AddCircleFilled(centre, d * 0.5f * c.scale, IM_COL32(17, 20, 17, 235), 18);
+            c.draw->AddCircle(centre, d * 0.5f * c.scale, kGreen, 18, c.scale);
+            c.Centred(node.rating, {r.right - d - 3.0f, picture.top + 3.0f, r.right - 3.0f, picture.top + 3.0f + d}, d * 0.66f, kGreen);
+        }
+        if (node.state == MapNode::State::Here) {
+            const char* you = "YOU ARE HERE";
+            const float w = c.Width(you, small * 0.9f) + 10.0f, top = r.top - small - 6.0f;
+            const Rect chip{(r.left + r.right - w) * 0.5f, top, (r.left + r.right + w) * 0.5f, top + small + 3.0f};
+            c.Fill(chip, kGold);
+            c.Centred(you, chip, small * 0.9f, IM_COL32(18, 20, 16, 255));
+        }
+    }
+    // The details: the chosen arena's picture, its name, tier and help; the other road beside them.
+    const Rect d = l.details;
+    c.Fill({d.left, d.top - 1.0f, d.right, d.top}, kRule);
+    const float pad = v.compact ? 6.0f : 12.0f;
+    float left = d.left;
+    const float picH = d.Height() - pad, picW = std::min(picH * portraits::kStageAspect, d.Width() * 0.3f);
+    if (selected && picH > 10.0f && v.stage >= 0) {
+        const Rect pic{d.left, d.top + pad, d.left + picW, d.top + pad + picW / portraits::kStageAspect};
+        if (c.Picture(v.stage, pic, IM_COL32(255, 255, 255, 255))) {
+            c.Frame(pic, kGold, 2.0f);
+            left = pic.right + 18.0f;
+        }
+    }
+    const float otherW = std::min(260.0f, d.Width() * 0.24f);
+    const Rect words{left, d.top + pad, d.right - otherW - 18.0f, d.bottom};
+    if (selected) {
+        const float nameSize = panel.rowSize;
+        c.Line(selected->label, {words.left, words.top, words.right, words.top + nameSize + 2.0f}, nameSize, kGold);
+        float top = words.top + nameSize + 6.0f;
+        if (!selected->detail.empty()) {
+            c.Line(selected->detail, {words.left, top, words.right, top + small + 2.0f}, small, kMuted);
+            top += small + 6.0f;
+        }
+        c.Block(v.help, {words.left, top, words.right, words.bottom}, panel.helpSize * 0.8f, kPaper);
+    }
+    // The other choices.
+    const Rect other{d.right - otherW, d.top + pad, d.right, d.bottom};
+    c.Fill({other.left - 9.0f, other.top, other.left - 8.0f, other.bottom}, IM_COL32(58, 59, 49, 255));
+    float top = other.top;
+    c.Line("THE OTHER ROAD", {other.left, top, other.right, top + small + 2.0f}, small, kMuted);
+    top += small + 6.0f;
+    for (const ViewRow& row : v.rows) {
+        if (row.selected) continue;
+        c.Line(row.label, {other.left, top, other.right, top + panel.detailSize}, panel.detailSize * 0.85f, kPaper);
+        top += panel.detailSize;
+        if (!row.detail.empty()) {
+            c.Line(row.detail, {other.left, top, other.right, top + small + 2.0f}, small, kMuted);
+            top += small + 6.0f;
+        }
+    }
+}
+
+ImU32 FromArgb(std::uint32_t argb, ImU32 fallback) {
+    const unsigned rgb = argb & 0xffffff;
+    if (rgb == 0) return fallback;
+    return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255);
+}
+
+// A framed word ("READY", "PRIVATE LOBBY"); its width.
+float Chip(const Canvas& c, const std::string& text, float left, float top, float size, ImU32 color) {
+    const float w = c.Width(text, size) + 18.0f;
+    const Rect r{left, top, left + w, top + size + 8.0f};
+    c.Fill(r, IM_COL32(17, 20, 17, 210));
+    c.Frame(r, color);
+    c.Centred(text, r, size, color);
+    return w;
+}
+
+// A player's card (Lobby B refined): the bust, who and their state, the character and skin, the perks with their
+// rarity, a line at the foot.
+void DrawLobbyCard(const Canvas& c, const Layout& panel, const nativemenu::LobbyCard& card, Rect box, bool compact) {
+    c.Fill(box, IM_COL32(31, 33, 28, 245));
+    c.Frame(box, card.mine ? kGold : IM_COL32(58, 59, 49, 255), 2.0f);
+    const float pad = compact ? 8.0f : 14.0f;
+    const Rect in{box.left + pad, box.top + pad, box.right - pad, box.bottom - pad};
+    const float side = std::min(in.Height(), in.Width() * 0.38f);
+    const Rect bust{in.left, in.top, in.left + side, in.top + side};
+    c.Fill(bust, IM_COL32(17, 20, 17, 255));
+    bool drawn = false;
+    if (card.portrait >= 0) {
+        if (const auto portrait = portraits::Get(overlay::FrameDevice(), card.portrait); portrait.texture) {
+            const Rect uv = intermissionlayout::SquarePortraitUV(static_cast<float>(portrait.width), static_cast<float>(portrait.height));
+            c.draw->AddImage(static_cast<ImTextureID>(portrait.texture), c.At(bust.left, bust.top), c.At(bust.right, bust.bottom),
+                             {uv.left, uv.top}, {uv.right, uv.bottom});
+            drawn = true;
+        }
+    }
+    if (!drawn) c.Centred("?", bust, side * 0.4f, kRule);
+    c.Frame(bust, kRule);
+    const Rect text{bust.right + pad, in.top, in.right, in.bottom};
+    const float small = panel.detailSize * 0.72f;
+    const ImU32 stateColor = card.ready ? kGreen : IM_COL32(255, 199, 77, 255);
+    float chipLeft = text.right;
+    if (!card.state.empty()) {
+        const float w = c.Width(card.state, small) + 18.0f;
+        chipLeft = text.right - w;
+        Chip(c, card.state, chipLeft, text.top, small, stateColor);
+    }
+    c.Line(card.who, {text.left, text.top, chipLeft - 6.0f, text.top + small + 8.0f}, small, kMuted);
+    float y = text.top + small + (compact ? 12.0f : 20.0f);
+    if (!card.character.empty()) {
+        const float big = panel.rowSize * 1.05f;
+        c.Line(card.character, {text.left, y, text.right, y + big + 2.0f}, big, kPaper);
+        y += big + 4.0f;
+        if (!card.skin.empty()) {
+            c.Line(card.skin, {text.left, y, text.right, y + small + 2.0f}, small, kMuted);
+            y += small + 4.0f;
+        }
+        y += compact ? 4.0f : 12.0f;
+    }
+    const float footH = card.footnote.empty() ? 0.0f : c.WrappedHeight(card.footnote, small, text.Width());
+    const float footTop = in.bottom - footH;
+    const float perkSize = panel.detailSize * 0.8f, icon = perkSize + 4.0f, lineH = icon + (compact ? 3.0f : 8.0f);
+    for (const nativemenu::LobbyPerk& perk : card.perks) {
+        if (y + icon > footTop - 4.0f) break;
+        c.Icon(perk.icon, text.left, y, icon, IM_COL32(255, 255, 255, 255));
+        const float rarityW = c.Width(perk.rarity, small) + 2.0f;
+        c.Line(perk.rarity, {text.right - rarityW, y, text.right, y + icon}, small, FromArgb(perk.color, kMuted), true);
+        c.Line(perk.name, {text.left + icon + 8.0f, y, text.right - rarityW - 8.0f, y + icon}, perkSize, kPaper);
+        y += lineH;
+    }
+    if (footH > 0.0f) c.Block(card.footnote, {text.left, footTop, text.right, in.bottom + 2.0f}, small, kMuted);
+}
+
+// The Rogue lobby (Lobby B refined): the first arena's picture with its name and chips, the two cards, the action bar.
+void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
+    const auto actions = LobbyActions(v);
+    const auto l = lobbylayout::Make(panel, static_cast<int>(actions.size()), v.compact);
+    c.Fill(l.banner, IM_COL32(29, 31, 26, 255));
+    if (c.Picture(v.lobby.stage, l.banner, IM_COL32(255, 255, 255, 190))) {
+        // Dark on the left for the words, the picture clear on the right.
+        c.draw->AddRectFilledMultiColor(c.At(l.banner.left, l.banner.top), c.At(l.banner.right, l.banner.bottom), IM_COL32(12, 14, 12, 235),
+                                        IM_COL32(12, 14, 12, 30), IM_COL32(12, 14, 12, 30), IM_COL32(12, 14, 12, 235));
+    }
+    c.Frame(l.banner, kRule);
+    const float pad = v.compact ? 8.0f : 18.0f;
+    const float titleSize = panel.titleSize * (v.compact ? 0.62f : 0.78f), small = panel.detailSize * 0.72f;
+    c.Line(v.lobby.title, {l.banner.left + pad, l.banner.top + pad * 0.7f, l.banner.right - pad, l.banner.top + pad * 0.7f + titleSize + 4.0f},
+           titleSize, kPaper);
+    float x = l.banner.left + pad;
+    const float chipTop = l.banner.bottom - pad * 0.7f - small - 8.0f;
+    for (const std::string& chip : v.lobby.chips) {
+        if (x + c.Width(chip, small) + 18.0f > l.banner.right - pad) break;
+        x += Chip(c, chip, x, chipTop, small, kGold) + 8.0f;
+    }
+    for (std::size_t i = 0; i < 2 && i < v.lobby.cards.size(); ++i) DrawLobbyCard(c, panel, v.lobby.cards[i], l.cards[i], v.compact);
+    // The bar: each action's button and word; one that is done or closed now is dimmed.
+    const float word = panel.detailSize * 0.82f;
+    for (std::size_t i = 0; i < actions.size(); ++i) {
+        const ViewRow& row = *actions[i];
+        const Rect r = l.actions[i];
+        c.Fill(r, row.selected ? IM_COL32(67, 56, 35, 248) : IM_COL32(43, 45, 39, 240));
+        c.Frame(r, row.selected ? kGold : IM_COL32(79, 82, 68, 255), row.selected ? 2.0f : 1.0f);
+        const Glyph g = prompts::ButtonGlyph(row.button, v.confirmIsB);
+        const float size = r.Height() * 0.6f;
+        float left = r.left + 9.0f;
+        if (g != Glyph::None) {
+            c.Glyph(g, left, (r.top + r.bottom - size) * 0.5f, size);
+            left += glyphs::Width(g, size) + 10.0f;
+        }
+        c.Line(row.label, {left, r.top, r.right - 8.0f, r.bottom}, word, row.locked ? kMuted : kPaper);
+        if (row.locked) c.Fill(r, IM_COL32(17, 20, 17, 130));
+    }
+    c.Line(v.lobby.note, {l.note.left + 8.0f, l.note.top, l.note.right, l.note.bottom}, small, kMuted, true);
+}
+
+// The footer's prompts for this screen (ui_prompts.h).
+std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected) {
+    prompts::Footer f;
+    f.confirmIsB = v.confirmIsB;
+    f.back = v.backAction;
+    const bool open = selected && !selected->locked;
+    using nativemenu::Panel;
+    switch (v.panel) {
+        case Panel::Shop:
+            f.choose = open ? (selected->price >= 0 ? "Buy" : "Select") : "";
+            f.tabs = !v.categories.empty();
+            if (v.grid > 0) f.move = Glyph::DPad;
+            break;
+        case Panel::Reward: f.choose = open ? "Take" : ""; break;
+        case Panel::Route:
+            f.choose = open ? (v.header.rfind("VOTE", 0) == 0 ? "Vote" : "Go") : "";
+            if (!v.map.layers.empty()) {
+                f.move = Glyph::DPadUpDown;
+                f.moveLabel = "Choose";
+            }
+            break;
+        case Panel::Inventory:
+            f.choose = open ? "Select" : "";
+            f.move = Glyph::DPad;
+            break;
+        default: f.choose = open ? "Select" : ""; break;
+    }
+    // A shortcut's own row chooses with its button, not with A.
+    if (selected && !selected->button.empty()) f.choose.clear();
+    const auto word = [](std::string s) {
+        // Rows are capitals; a prompt reads as a word: "NEW STOCK" -> "New stock".
+        for (std::size_t i = 1; i < s.size(); ++i) s[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(s[i])));
+        return s;
+    };
+    for (const ViewRow& row : v.rows) {
+        if (row.locked) continue;
+        if (row.button == "X" && f.x.empty()) f.x = word(row.label);
+        if (row.button == "Y" && f.y.empty()) f.y = word(row.label);
+    }
+    return prompts::Build(f);
 }
 
 }  // namespace
@@ -220,7 +746,7 @@ void DrawIntermissionPanel(const View& v, int seat) {
     const float height = v.compact ? 360.0f : 720.0f;
     const Canvas c{ImGui::GetBackgroundDrawList(), k, (display.x - 1280.0f * k) * 0.5f,
                    (display.y - 720.0f * k) * 0.5f + seatTop * k};
-    const Layout layout = intermissionlayout::Make(v.compact, v.textSize, v.grid > 0);
+    const Layout layout = intermissionlayout::Make(v.compact, v.textSize, v.grid > 0, v.gridColumns, !v.categories.empty());
     c.draw->PushClipRect(c.At(0, 0), c.At(1280.0f, height), true);
     c.Fill({0, 0, 1280, height}, IM_COL32(0, 0, 0, 100));
     c.Fill(layout.panel, IM_COL32(17, 20, 17, 248));
@@ -232,26 +758,45 @@ void DrawIntermissionPanel(const View& v, int seat) {
         c.Line(v.owner, {title.right - ownerWidth, title.top, title.right, title.bottom}, layout.detailSize, kMuted, true);
         title.right -= ownerWidth + 16.0f;
     }
+    if (v.money >= 0) {
+        // The player's Naira beside the title, its sign before the amount.
+        const std::string money = rm::NairaText(v.money);
+        const float moneyWidth = c.Width(money, layout.titleSize * 0.85f) + 2.0f;
+        c.Line(money, {title.right - moneyWidth, title.top, title.right, title.bottom}, layout.titleSize * 0.85f, kGold, true);
+        title.right -= moneyWidth + 16.0f;
+    }
     c.Line(v.header, title, layout.titleSize, kGold);
     c.Fill({layout.header.left, title.bottom, layout.header.right, title.bottom + 1.0f}, kRule);
 
     const ViewRow* selected = nullptr;
-    int listed = 0, cells = 0;
     for (const ViewRow& row : v.rows) {
         if (row.selected) selected = &row;
-        DrawRow(c, layout, row, layout.Row(row.cell ? cells++ : listed++, row.cell));
     }
-    const int count = v.totalItems - v.grid;
-    if (listed > 0 && count > listed) {
-        const float heightShown = layout.Row(listed - 1, false).bottom - layout.list.top;
-        const float unit = heightShown / count;
-        const float y = layout.list.top + (v.firstListed - v.grid) * unit;
-        const float x = layout.list.right + 3.0f;
-        c.Fill({x, layout.list.top, x + 3.0f, layout.list.top + heightShown}, kRule);
-        c.Fill({x, y, x + 3.0f, y + listed * unit}, kGold);
+    if (!v.lobby.cards.empty()) {
+        DrawLobby(c, layout, v);  // its action bar stands for the footer's prompts
+        c.draw->PopClipRect();
+        return;
     }
-    DrawDescription(c, layout, v, selected, listed, seat);
-    c.Line(MenuControlHint(v.pad, selected && !selected->locked, v.backAction), layout.footer, layout.detailSize, kMuted, true);
+    if (v.panel == nativemenu::Panel::Route && !v.map.layers.empty()) {
+        DrawRunMap(c, layout, v, selected);
+    } else {
+        int listed = 0, cells = 0;
+        for (const ViewRow& row : v.rows) {
+            DrawRow(c, layout, v, row, layout.Row(row.cell ? cells++ : listed++, row.cell));
+        }
+        const int count = v.totalItems - v.grid;
+        if (listed > 0 && count > listed) {
+            const float heightShown = layout.Row(listed - 1, false).bottom - layout.list.top;
+            const float unit = heightShown / count;
+            const float y = layout.list.top + (v.firstListed - v.grid) * unit;
+            const float x = layout.list.right + 3.0f;
+            c.Fill({x, layout.list.top, x + 3.0f, layout.list.top + heightShown}, kRule);
+            c.Fill({x, y, x + 3.0f, y + listed * unit}, kGold);
+        }
+        DrawTabs(c, layout, v, selected);
+        DrawDescription(c, layout, v, selected, listed, seat);
+    }
+    c.Prompts(FooterPrompts(v, selected), layout.footer, layout.detailSize * 0.85f, kMuted);
     c.draw->PopClipRect();
 }
 

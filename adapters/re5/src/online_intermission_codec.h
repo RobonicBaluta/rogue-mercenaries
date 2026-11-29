@@ -3,6 +3,7 @@
 // View format 4. Three original-size packets carry a complete
 // seat-specific catalog. Each purchase carries the owner's inventory in the
 // original single action packet.
+#include "wire_text.h"
 #include "online_intermission_messages.h"
 #include "online_inventory_codec.h"
 #include "online_maps.h"
@@ -35,9 +36,7 @@ using Body = std::array<std::uint8_t, kBodySize>;
 using ViewPackets = std::array<Packet, kViewChunks>;
 enum class Type : std::uint8_t { View = 1, Action = 2 };
 
-inline bool Printable(const std::string& s, std::size_t max) {
-    return s.size() <= max && std::all_of(s.begin(), s.end(), [](unsigned char c) { return c >= 0x20 && c <= 0x7e; });
-}
+inline bool Printable(const std::string& s, std::size_t max) { return s.size() <= max && wiretext::Allowed(s); }
 inline bool ValidKind(Kind k) { return k == Kind::Purchase || k == Kind::Reroll || k == Kind::LeaveShop || k == Kind::VoteRoute || k == Kind::ReadyForMap || k == Kind::BuyRewardToken || k == Kind::BuyHeal; }
 inline bool ValidPhase(Phase p) {
     return p == Phase::Shop || p == Phase::Route || p == Phase::Waiting || p == Phase::Chosen ||
