@@ -596,6 +596,18 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   stages and online sessions load only the five Duo stages, so the first step is a boss class spawned and replicated on
   a Duo stage (after B7's classes), or campaign co-op sessions.
 - [ ] B9 Resume: an online run's save point on the host, CONTINUE for both. Check (2).
+  2026-11-30, the user: "maybe a way to continue playing the same run together after someone dropped instead of
+  playing alone" (in place of the board's `solo`). The plan, in layers:
+  1. Core and session: HostSession::SaveResume between arenas (the route chosen: RunController::SaveResumePoint on the
+     session's private profile, the team box in the session's own part) and HostSession::Resume (Start's checks, then
+     RunController::ResumeRun with both seats and BeginArena on the planned map).
+  2. Profile: OnlineRunCheckpoint keeps the run's first epoch (its bank id) and gains `host`, `partner`, `resume` (the
+     host's save) and `own` (each player's own part: its grid at map travel, its skin, the next arena); written at each
+     map travel, kept when an arena stops (A6 settles only a run that cannot go on), cleared by banking.
+  3. Adapter: ONLINE CO-OP shows CONTINUE ONLINE RUN (and ABANDON, which banks) on both machines; the host's lobby
+     publishes the run's id and loads its next arena; a guest whose checkpoint has that id joins as its saved character;
+     the startup restores the session (Resume) and each player's grid from its own part; earnings go on in the same
+     checkpoint, banked once at the run's end.
 
 **C. Sessions: friends and the whole world**
 - [x] C1 Worldwide search: Rogue's searches use Steam's worldwide distance (online_sessions.cpp). Check (2): a host in

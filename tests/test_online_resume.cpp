@@ -1,0 +1,137 @@
+// Continuing an online run together after a drop (M11b B9; 2026-11-30, the user: "maybe a way to continue playing the same
+// run together after someone dropped instead of playing alone"): the host's session saves the run between arenas and a new
+// session goes on from it.
+#include <catch_amalgamated.hpp>
+
+#include <algorithm>
+
+#include "../adapters/re5/src/online_arena_pool.h"
+#include "../adapters/re5/src/online_run_session.h"
+#include "rm/content.h"
+#include "test_support.h"
+
+using namespace rm;
+using namespace rmre5::online_run;
+
+namespace {
+std::unique_ptr<HostSession> NewSession(const std::shared_ptr<const Content>& content) {
+    auto host = std::make_unique<HostSession>(content, Profile{}, Capabilities::All());
+    REQUIRE(host->SetArenaPool(rmre5::online_maps::ArenaPool(*content)).ok());
+    REQUIRE(host->AllowOnlyClasses({"uEm10"}).ok());
+    return host;
+}
+
+void Order(HostSession& host, int seat, CommandKind kind, std::size_t choice = 0) {
+    const auto revision = host.NextCommandRevision(seat);
+    REQUIRE(revision);
+    REQUIRE(host.ApplyCommand({seat, *revision, kind, choice}).status.ok());
+}
+
+// The arena played to its end, both players through results, rewards and the shop, the vote resolved: between arenas.
+void PlayToVote(HostSession& host, double& now) {
+    const std::vector<PlayerSpot> players{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+    for (const double until = now + 300.0; now < until && host.remaining(); now += 1.0) {
+        for (const auto& request : host.Tick(now, players)) {
+            REQUIRE(host.Spawned(request.ticket));
+            KillEvent kill;
+            kill.now = now + 0.1;
+            kill.by_player = true;
+            kill.enemy_class = request.unit_class;
+            REQUIRE(host.Killed(request.ticket, static_cast<int>(request.ticket % 2), kill).counted);
+        }
+    }
+    REQUIRE(host.remaining() == 0);
+    REQUIRE(host.FinishArena(now).ok());
+    for (int seat = 0; seat < 2; ++seat) Order(host, seat, CommandKind::ResultsReady);
+    for (int seat = 0; seat < 2; ++seat) Order(host, seat, CommandKind::ChooseReward);
+    for (int seat = 0; seat < 2; ++seat) {
+        if (const auto grants = host.PendingGrantsForSeat(seat)) REQUIRE(host.AcknowledgeGrants(seat, grants->revision));
+    }
+    for (int seat = 0; seat < 2; ++seat) Order(host, seat, CommandKind::LeaveShop);
+    for (int seat = 0; seat < 2; ++seat) Order(host, seat, CommandKind::VoteRoute, 0);
+    REQUIRE(host.ResolvedRouteVote());
+}
+}  // namespace
+
+TEST_CASE("An online run saved between arenas goes on from there in a new session, both players and the team box with it",
+          "[online][online_resume]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    auto host = NewSession(loaded.content);
+    REQUIRE(host->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1.0, "short").ok());
+    CHECK_FALSE(host->SaveResume());  // in the arena: no save point
+    double now = 2.0;
+    PlayToVote(*host, now);
+    // The team box holds something (the vote ended the shop; it was stored while shopping in play, here directly).
+    const auto& before = host->controller()->state();
+    const int nextStage = host->controller()->PlannedMapKey();
+    const auto supplies = before.supplies.balance();
+    const auto runId = before.run_id;
+    const auto saved = host->SaveResume();
+    REQUIRE(saved);
+    CHECK(saved->find("\"run\"") != std::string::npos);
+
+    // The partner dropped; later both choose CONTINUE: a new session from the save, at arena 2 on the voted map.
+    auto again = NewSession(loaded.content);
+    REQUIRE(again->Resume(*saved, 500.0).ok());
+    REQUIRE(again->active());
+    const auto& after = again->controller()->state();
+    CHECK(after.run_id == runId);
+    CHECK(after.arena_index == 2);
+    CHECK(again->controller()->SeatCount() == 2);
+    CHECK(again->controller()->PlannedMapKey() == nextStage);
+    CHECK(after.supplies.balance() == supplies);
+    CHECK(after.character_id == "chris");
+    REQUIRE(after.seats.size() >= 2);
+    CHECK(after.seats[1].character_id == "sheva");
+    CHECK(after.seats[1].skin_id == "sheva_bsaa");
+    CHECK(again->remaining() > 0);
+    // The arena plays as any other.
+    const std::vector<PlayerSpot> players{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+    std::vector<SpawnRequest> spawns;
+    for (double t = 501.0; t < 540.0 && spawns.empty(); t += 1.0) spawns = again->Tick(t, players);
+    CHECK_FALSE(spawns.empty());
+    // A second Resume on a running session, and a save that cannot be read, are refused.
+    CHECK_FALSE(again->Resume(*saved, 600.0).ok());
+    auto broken = NewSession(loaded.content);
+    CHECK_FALSE(broken->Resume("{\"run\": 3}", 1.0).ok());
+}
+
+TEST_CASE("The team box comes back with a resumed online run", "[online][online_resume][online_box]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    auto host = NewSession(loaded.content);
+    REQUIRE(host->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1.0, "short").ok());
+    double now = 2.0;
+    // To the shop: results and rewards, then two things in the box, then the vote.
+    const std::vector<PlayerSpot> players{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+    for (const double until = now + 300.0; now < until && host->remaining(); now += 1.0) {
+        for (const auto& request : host->Tick(now, players)) {
+            REQUIRE(host->Spawned(request.ticket));
+            KillEvent kill;
+            kill.now = now + 0.1;
+            kill.by_player = true;
+            kill.enemy_class = request.unit_class;
+            REQUIRE(host->Killed(request.ticket, 0, kill).counted);
+        }
+    }
+    REQUIRE(host->FinishArena(now).ok());
+    for (int seat = 0; seat < 2; ++seat) Order(*host, seat, CommandKind::ResultsReady);
+    for (int seat = 0; seat < 2; ++seat) Order(*host, seat, CommandKind::ChooseReward);
+    for (int seat = 0; seat < 2; ++seat) {
+        if (const auto grants = host->PendingGrantsForSeat(seat)) REQUIRE(host->AcknowledgeGrants(seat, grants->revision));
+    }
+    REQUIRE(host->StoreInBox(0, 0x0201, 30));
+    REQUIRE(host->StoreInBox(1, 0x0301, 1));
+    for (int seat = 0; seat < 2; ++seat) Order(*host, seat, CommandKind::LeaveShop);
+    for (int seat = 0; seat < 2; ++seat) Order(*host, seat, CommandKind::VoteRoute, 0);
+    const auto saved = host->SaveResume();
+    REQUIRE(saved);
+    auto again = NewSession(loaded.content);
+    REQUIRE(again->Resume(*saved, 500.0).ok());
+    REQUIRE(again->TeamBox().size() == 2);
+    CHECK(again->TeamBox()[0].item == 0x0201);
+    CHECK(again->TeamBox()[0].count == 30);
+    CHECK(again->TeamBox()[1].item == 0x0301);
+    CHECK(again->TeamBox()[0].id != again->TeamBox()[1].id);
+}

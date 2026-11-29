@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include "rm/run_controller.h"
 #include "rm/routes.h"
 #include "rm/shop.h"
@@ -202,6 +204,93 @@ public:
                 return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "stage has no allowed enemy class");
         }
         run_ = std::move(candidate);
+        initialStage_ = stage;
+        arenaStartedAt_ = now;
+        return rm::Status::Success();
+    }
+
+    // M11b B9 (2026-11-30, the user: "maybe a way to continue playing the same run together after someone dropped instead of
+    // playing alone"): the run between arenas (its route chosen) as the point both players go on from later: the
+    // controller's own resume point (its run: rm::SerializeRunResume, both seats) with the session's part (the team box),
+    // as JSON. Empty when the run is not between arenas.
+    std::optional<std::string> SaveResume() {
+        if (!run_ || run_->phase() != rm::Phase::RouteSelection || !run_->state().route_chosen) return std::nullopt;
+        nlohmann::json own = {{"box", nlohmann::json::array()}};
+        for (const auto& b : box_) own["box"].push_back({{"item", b.item}, {"count", b.count}});
+        if (!run_->SaveResumePoint(own.dump()).ok() || !run_->profile().active_run) return std::nullopt;
+        const auto& cp = *run_->profile().active_run;
+        const nlohmann::json saved = {{"run_id", cp.run_id}, {"character", cp.character_id}, {"seed", cp.seed},
+                                      {"arenas_cleared", cp.arenas_cleared}, {"kills", cp.kills},
+                                      {"credits_pending", cp.credits_pending}, {"run", cp.resume}, {"session", cp.resume_adapter}};
+        return saved.dump();
+    }
+
+    // The run again from SaveResume's JSON, at the arena it was saved before (its planned map), with Start's checks: the
+    // seats' contexts, the class allowlist, the map pool and champion fights set first. The team box comes back too.
+    rm::Status Resume(std::string_view saved, double now) {
+        if (run_) return rm::Status::Error(rm::ErrorCode::RunInProgress, "online run already started");
+        if (!content_ || !std::isfinite(now) || now < 0.0 || !capabilities_.Has(rm::cap::kDirector) || !capabilities_.Has(rm::cap::kKillEvents))
+            return rm::Status::Error(rm::ErrorCode::InvalidArgument, "online run requires verified director and kill hooks");
+        const nlohmann::json j = nlohmann::json::parse(saved, nullptr, false);
+        if (!j.is_object() || !j.contains("run") || !j["run"].is_string() || !j.contains("character") || !j["character"].is_string() ||
+            !j.contains("run_id") || !j["run_id"].is_string())
+            return rm::Status::Error(rm::ErrorCode::InvalidArgument, "the online run's save point cannot be read");
+        rm::ActiveRunCheckpoint cp;
+        cp.run_id = j["run_id"].get<std::string>();
+        cp.character_id = j["character"].get<std::string>();
+        cp.seed = j.value("seed", std::uint64_t{0});
+        cp.arenas_cleared = j.value("arenas_cleared", 0);
+        cp.kills = j.value("kills", std::int64_t{0});
+        cp.credits_pending = j.value("credits_pending", std::int64_t{0});
+        cp.resume = j["run"].get<std::string>();
+        cp.resume_adapter = j.value("session", std::string());
+        rm::Profile profile = profile_;
+        profile.active_run = std::move(cp);
+        rm::RunControllerOptions options;
+        options.capabilities = capabilities_;
+        options.bosses = false;
+        options.champions = champions_;
+        auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
+        for (int seat = 0; seat < 2; ++seat) {
+            const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
+            if (context) {
+                const auto status = candidate->SetOnlineSeatContext(seat, *context);
+                if (!status.ok()) return status;
+            }
+        }
+        const auto own = candidate->ResumeRun();
+        if (!own.ok()) return own.status();
+        if (candidate->SeatCount() != 2) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "the saved run is not a two-player run");
+        const int stage = candidate->PlannedMapKey();
+        if (stage < 0 || !content_->FindMapByStage(stage) ||
+            (arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end()))
+            return rm::Status::Error(rm::ErrorCode::NotEligible, "the saved run's next arena is not in the online map pool");
+        candidate->SetArenaPool(arenaPool_ ? *arenaPool_ : std::vector<int>{stage}, stage);
+        candidate->SetMapStage(stage);
+        rm::Status status = candidate->BeginArena(now);
+        if (!status.ok()) return status;
+        if (!candidate->DirectorActive())
+            return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "online arena director was not created");
+        if (allowedClasses_) {
+            for (const auto& enemy : candidate->director()->map().roster)
+                if (!allowedClasses_->count(enemy.unit_class)) candidate->DirectorClassUnavailable(enemy.unit_class);
+        }
+        std::vector<BoxItem> box;
+        const nlohmann::json session = nlohmann::json::parse(own.value(), nullptr, false);
+        if (session.is_object() && session.contains("box") && session["box"].is_array()) {
+            for (const auto& b : session["box"]) {
+                const auto item = b.value("item", std::int64_t{0});
+                const auto count = b.value("count", 0);
+                if (ShopConsumable(item) && count > 0 && count <= online_inventory::kMaxCount && box.size() < kBoxSlots)
+                    box.push_back({0, item, count});
+            }
+        }
+        run_ = std::move(candidate);
+        box_.clear();
+        for (auto& b : box) {
+            b.id = NextBoxId();
+            box_.push_back(b);
+        }
         initialStage_ = stage;
         arenaStartedAt_ = now;
         return rm::Status::Success();

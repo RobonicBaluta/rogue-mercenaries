@@ -132,6 +132,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_sell.cpp
         tests/test_online_team_box.cpp
         tests/test_online_champions.cpp
+        tests/test_online_resume.cpp
         tests/test_samurai_edge.cpp
         tests/test_made_pictures.cpp
         tests/test_map_picture.cpp
