@@ -1,6 +1,6 @@
 // Pictures of the maps the game has none for (2026-11-29, the user on the questions page: "make pictures for the others").
-// The menus' map pictures come from the game's stage and chapter selects (stage_pictures.h); 13 campaign areas have none
-// that could be told apart for certain. For those the mod takes its own: the first time a run's arena on such a map is
+// The menus' map pictures are the ones the user chose from the game's menus (stage_pictures.h, configs/map_pictures.json:
+// every map runs use has one); a map left out of it (the test areas, a new one) takes its own: the first time a run's arena on such a map is
 // quiet for a few seconds (no pause, menu, event camera or scene), the next frame the game draws, before the mod's overlay,
 // is cut to the menus' picture shape and saved in the player's data folder (map_pictures\stage_<n>.jpg). Nothing of the
 // game is shipped: each player's pictures come from their own game. Deleting a file takes a new one the next time.

@@ -758,6 +758,9 @@ private:
     [[nodiscard]] bool LengthOpen(const EconomyConfig::Ladder::Length& length) const;
     /// The finale's arena can follow this length's boss (a run of it may earn it).
     [[nodiscard]] bool FinalePossible(const EconomyConfig::Ladder::Length& length) const;
+    /// Whether a reward screen follows the arena after the current one (or one later): false in the shop before a
+    /// run's last arena, where a reroll token would have nothing left to reroll.
+    [[nodiscard]] bool RewardsAfterNextArena() const;
     /// This run has earned the finale: it beat a hard boss of every length in finale.needs_hard.
     [[nodiscard]] bool FinaleEarned() const;
     /// A length's boss arena choices: its easy boss, then its hard ones once the easy one is beaten.

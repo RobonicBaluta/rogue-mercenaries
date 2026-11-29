@@ -1,0 +1,18 @@
+{
+ "_comment": "The arena HUD's layout (one view; hud_layout.h): each module on or off, its anchor, x and y from that anchor in the game's 1280x720 units, its size (scale) and opacity, and its own options. The page \"HUD Builder\" makes this file; a module or value left out keeps refined A's default.",
+ "version": 1,
+ "modules": {
+  "strip": {"on": true, "anchor": "top_left", "x": 40, "y": 30, "scale": 1, "opacity": 1, "box": true, "arena": true, "time": true, "par": true, "naira": true, "keys": true},
+  "score": {"on": true, "anchor": "top_left", "x": 42, "y": 72, "scale": 1, "opacity": 1, "gain": true, "chain": true, "clean": true},
+  "next": {"on": true, "anchor": "top_left", "x": 42, "y": 104, "scale": 1, "opacity": 1, "width": 240, "text": true},
+  "details": {"on": true, "anchor": "top_left", "x": 42, "y": 116, "scale": 1, "opacity": 1, "kills": true, "damage": true, "dps": true, "taken": true},
+  "credits": {"on": true, "anchor": "top_left", "x": 42, "y": 142, "scale": 1, "opacity": 1, "seconds": 2.5},
+  "rank": {"on": true, "anchor": "top_right", "x": 40, "y": 30, "scale": 1, "opacity": 1, "always": false, "ring": true, "seconds": 2.6},
+  "boss": {"on": true, "anchor": "top_center", "x": 0, "y": 196, "scale": 1, "opacity": 1, "width": 200, "phases": true},
+  "virus": {"on": true, "anchor": "bottom_left", "x": 58, "y": 182, "scale": 1, "opacity": 1, "width": 180, "ticks": true},
+  "specials": {"on": true, "anchor": "bottom_left", "x": 46, "y": 48, "scale": 1, "opacity": 1, "labels": true},
+  "weapon": {"on": true, "anchor": "bottom_right", "x": 30, "y": 230, "scale": 1, "opacity": 1, "seconds": 4},
+  "messages": {"on": true, "anchor": "top_right", "x": 40, "y": 124, "scale": 1, "opacity": 1, "count": 3, "width": 300},
+  "gameline": {"on": false, "anchor": "top_left", "x": 174, "y": 118, "scale": 1, "opacity": 1}
+ }
+}

@@ -48,7 +48,7 @@ std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
         o.heal_fraction = eco.shop.heal_fraction;
         out.push_back(std::move(o));
     }
-    if (reroll_tokens < eco.run.max_reroll_tokens) {
+    if (ctx.rewards_ahead && reroll_tokens < eco.run.max_reroll_tokens) {
         ShopOffer o;
         o.kind = ShopOfferKind::RerollToken;
         o.price = eco.shop.reroll_price;

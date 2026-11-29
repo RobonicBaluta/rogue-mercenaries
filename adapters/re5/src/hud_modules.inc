@@ -1,0 +1,441 @@
+// The single-view arena HUD as modules (hud_layout.h; the page "HUD Builder", 2026-11-29: "make it modular for me to add
+// hud elements with options for each one"). Each module is measured, placed by its anchor in the game's 1280x720 units,
+// then drawn at its scale and opacity. Included by mod.cpp before DrawInfoPanel (split screen keeps its compact strips).
+
+hudlayout::Layout g_hudLayout = hudlayout::Defaults();
+
+void LoadHudLayout(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        RM_LOGI("hud: %s not found: refined A's layout", rm::PathText(file).c_str());
+        return;
+    }
+    nlohmann::json doc;
+    try {
+        in >> doc;
+    } catch (const std::exception& e) {
+        RM_LOGW("hud: %s: %s (refined A's layout)", rm::PathText(file).c_str(), e.what());
+        return;
+    }
+    std::vector<std::string> errors;
+    g_hudLayout = hudlayout::Parse(doc, &errors);
+    for (const auto& e : errors) RM_LOGW("hud: %s", e.c_str());
+    RM_LOGI("hud: layout from %s (%zu values kept at refined A's)", rm::PathText(file).c_str(), errors.size());
+}
+
+ImU32 HudFade(ImU32 colour, float alpha) {
+    const float a = static_cast<float>((colour >> IM_COL32_A_SHIFT) & 0xFF) * std::clamp(alpha, 0.0f, 1.0f);
+    return (colour & ~IM_COL32_A_MASK) | (static_cast<ImU32>(a + 0.5f) << IM_COL32_A_SHIFT);
+}
+
+// One drawing pass of a module: measuring (no list) or drawing with its corner at (x0, y0), game units.
+struct HudPen {
+    ImDrawList* list = nullptr;
+    float base = 1.0f, ox = 0.0f, oy = 0.0f;  // the 1280x720 box on the screen
+    float scale = 1.0f, alpha = 1.0f;
+    float x0 = 0.0f, y0 = 0.0f;
+    ImFont* body = nullptr;   // ImGui's own: labels
+    ImFont* value = nullptr;  // the menus' font: numbers and names
+    [[nodiscard]] ImVec2 P(float x, float y) const { return {ox + (x0 + x * scale) * base, oy + (y0 + y * scale) * base}; }
+    [[nodiscard]] float S(float v) const { return v * scale * base; }
+    static float W(ImFont* f, float size, const char* text) { return f->CalcTextSizeA(size, FLT_MAX, 0.0f, text).x; }
+    float Text(ImFont* f, float size, float x, float y, ImU32 colour, const char* text, float a = 1.0f, bool shadow = true) const {
+        if (list && a > 0.0f) {
+            const ImVec2 at = P(x, y);
+            if (shadow) list->AddText(f, S(size), ImVec2(at.x + 1.0f, at.y + 1.0f), HudFade(IM_COL32(0, 0, 0, 190), alpha * a), text);
+            list->AddText(f, S(size), at, HudFade(colour, alpha * a), text);
+        }
+        return W(f, size, text);
+    }
+    void Fill(float x0_, float y0_, float x1, float y1, ImU32 colour, float round = 0.0f) const {
+        if (list) list->AddRectFilled(P(x0_, y0_), P(x1, y1), HudFade(colour, alpha), S(round));
+    }
+    void Frame(float x0_, float y0_, float x1, float y1, ImU32 colour, float round = 0.0f) const {
+        if (list) list->AddRect(P(x0_, y0_), P(x1, y1), HudFade(colour, alpha), S(round), 0, std::max(1.0f, S(1.0f)));
+    }
+};
+
+struct HudCanvas {
+    ImDrawList* list = nullptr;
+    float base = 1.0f, ox = 0.0f, oy = 0.0f, text = 1.0f;
+    ImFont* body = nullptr;
+    ImFont* value = nullptr;
+};
+
+// Measures the module (fn with no list), places it by its anchor, then draws it. fn(pen, size) returns the module's size
+// in its own units (before its scale); drawing, it gets the measured size.
+template <class Fn>
+void DrawHudModule(const HudCanvas& c, const hudlayout::Module& m, float alpha, float pop, Fn&& fn) {
+    if (!m.on || alpha <= 0.0f) return;
+    HudPen pen;
+    pen.base = c.base;
+    pen.ox = c.ox;
+    pen.oy = c.oy;
+    pen.scale = m.scale * c.text * pop;
+    pen.body = c.body;
+    pen.value = c.value;
+    const ImVec2 size = fn(pen, ImVec2(0.0f, 0.0f));
+    if (size.x <= 0.0f || size.y <= 0.0f) return;
+    // A pop grows the module about its middle, not its corner.
+    const float w = size.x * m.scale * c.text, h = size.y * m.scale * c.text;
+    const hudlayout::Point at = hudlayout::Place(m, w, h);
+    pen.x0 = at.x - (w * pop - w) * 0.5f;
+    pen.y0 = at.y - (h * pop - h) * 0.5f;
+    pen.list = c.list;
+    pen.alpha = alpha * m.opacity;
+    fn(pen, size);
+}
+
+constexpr ImU32 kHudWhite = IM_COL32(236, 232, 220, 255), kHudDim = IM_COL32(155, 163, 156, 235), kHudGold = IM_COL32(232, 176, 75, 255);
+constexpr ImU32 kHudGood = IM_COL32(142, 209, 164, 255), kHudWarn = IM_COL32(227, 138, 92, 255), kHudRed = IM_COL32(220, 70, 60, 255);
+
+// What changes at a moment the modules show for a while: the rank, the credits (per arena: g_panel resets with it).
+struct HudMoments {
+    int generation = -2, arena = -2;
+    std::uint64_t epoch = 0;
+    int rankKey = -1;
+    double rankAt = -100.0;
+    std::int64_t credits = -1, creditsGain = 0;
+    double creditsAt = -100.0;
+    int gainSerial = -1;
+    double gainAt = -100.0;
+    std::int64_t gainShown = 0;
+    double multShown = 1.0;
+    std::string gainText;
+} g_hudMoments;
+
+// Each frame the HUD draws: a new arena starts the moments afresh; a rank that grew, credits that came in and the last
+// kill's points are noted with their time.
+const HudMoments& UpdateHudMoments(const PanelReading& s, double now) {
+    HudMoments& mo = g_hudMoments;
+    if (mo.generation != g_panel.generation || mo.arena != g_panel.arena || mo.epoch != g_panel.epoch) {
+        const int gainSerial = mo.gainSerial;
+        mo = {};
+        mo.generation = g_panel.generation;
+        mo.arena = g_panel.arena;
+        mo.epoch = g_panel.epoch;
+        mo.gainSerial = gainSerial;
+    }
+    // The rank: its key grows with it (C 0 .. S 3, S+ 4); the badge shows when it grows.
+    const int rankKey = s.rating ? 3 - static_cast<int>(*s.rating) + (s.plus ? 1 : 0) : -1;
+    if (mo.rankKey >= 0 && rankKey > mo.rankKey) mo.rankAt = now;
+    if (rankKey >= 0) mo.rankKey = rankKey;
+    if (mo.credits >= 0 && s.credits > mo.credits) {
+        mo.creditsGain = s.credits - mo.credits;
+        mo.creditsAt = now;
+    }
+    mo.credits = s.credits;
+    if (s.gainSerial != mo.gainSerial) {
+        if (mo.gainSerial >= 0 && s.lastGain > 0) {
+            mo.gainAt = now;
+            mo.gainShown = s.lastGain;
+            mo.multShown = s.chainMult * (1.0 + s.clean);
+            char gain[48];
+            std::snprintf(gain, sizeof(gain), "+%s  x%.1f", rm::score::FormatPoints(mo.gainShown).c_str(), mo.multShown);
+            mo.gainText = gain;
+        }
+        mo.gainSerial = s.gainSerial;
+    }
+    return mo;
+}
+
+void DrawHudModules(const PanelReading& s, double now) {
+    const hudlayout::Layout& L = g_hudLayout;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    HudCanvas c;
+    c.base = std::min(display.x / 1280.0f, display.y / 720.0f);
+    if (c.base <= 0.0f) return;
+    c.list = ImGui::GetBackgroundDrawList();
+    c.ox = (display.x - 1280.0f * c.base) * 0.5f;
+    c.oy = (display.y - 720.0f * c.base) * 0.5f;
+    c.text = 1.0f + 0.12f * static_cast<float>(std::clamp(g->settings.splitMenuTextSize, 0, 2));
+    c.body = ImGui::GetFont();
+    c.value = overlay::MenuFont(16.0f * c.base);
+    if (!c.value) c.value = c.body;
+    IDirect3DDevice9* device = overlay::FrameDevice();
+    const PanelSeatReading& own = s.seats[static_cast<std::size_t>(s.owner)];
+    const HudMoments& mo = UpdateHudMoments(s, now);
+
+    // ---- the strip: arena, arena time and its par, Naira, keys ----
+    std::string arena;
+    if (s.online) {
+        if (g->onlineWave.arenaNumber > 0) arena = std::to_string(g->onlineWave.arenaNumber);
+    } else if (g->run->HasActiveRun()) {
+        arena = std::to_string(g->run->state().arena_index);
+        if (!g->run->EndlessRun()) arena += " / " + std::to_string(g->run->state().arena_count);
+    }
+    const bool overPar = s.par > 0 && s.elapsed > s.par;
+    const float parShare = s.par > 0 ? static_cast<float>(std::min(1.0, s.elapsed / s.par)) : -1.0f;
+    const std::string clock = Clock(s.elapsed), naira = rm::NairaText(s.supplies), keyCount = std::to_string(s.keys);
+    const auto keyTex = device ? icons::Texture(device, "key") : 0;
+    DrawHudModule(c, L.strip, 1.0f, 1.0f, [&](const HudPen& p, ImVec2 size) {
+        const hudlayout::Strip& m = L.strip;
+        const float fs = 18.0f, padX = 14.0f, padY = 7.0f, gap = 12.0f, h = 34.0f;
+        if (m.box && size.x > 0.0f) {
+            p.Fill(0, 0, size.x, h, IM_COL32(8, 10, 12, 148), 6.0f);
+            p.Frame(0, 0, size.x, h, IM_COL32(255, 255, 255, 26), 6.0f);
+        }
+        float x = padX;
+        bool first = true;
+        const auto next = [&] {
+            if (!first) {
+                p.Fill(x + gap, padY + 2.0f, x + gap + 1.0f, padY + 18.0f, IM_COL32(255, 255, 255, 46));
+                x += gap * 2.0f + 1.0f;
+            }
+            first = false;
+        };
+        if (m.arena && !arena.empty()) {
+            next();
+            x += p.Text(p.value, fs, x, padY, kHudDim, "ARENA") + 6.0f;
+            x += p.Text(p.value, fs, x, padY, kHudWhite, arena.c_str());
+        }
+        if (m.time) {
+            next();
+            const ImU32 col = overPar ? kHudWarn : kHudWhite;
+            const float w = p.Text(p.value, fs, x, padY - 1.0f, col, clock.c_str());
+            if (m.par && parShare >= 0.0f) {
+                p.Fill(x, padY + 20.0f, x + w, padY + 22.0f, IM_COL32(255, 255, 255, 36));
+                p.Fill(x, padY + 20.0f, x + w * parShare, padY + 22.0f, col);
+            }
+            x += w;
+        }
+        if (m.naira) {
+            next();
+            x += p.Text(p.value, fs, x, padY, kHudGold, naira.c_str());
+        }
+        if (m.keys && own.needsKeys) {
+            next();
+            if (keyTex && p.list) {
+                p.list->AddImage(static_cast<ImTextureID>(keyTex), p.P(x, padY + 1.0f), p.P(x + 16.0f, padY + 17.0f), ImVec2(0, 0), ImVec2(1, 1),
+                                 HudFade(IM_COL32(255, 255, 255, 235), p.alpha));
+            }
+            x += 21.0f;
+            x += p.Text(p.value, fs, x, padY, s.keys > 0 ? kHudGold : kHudDim, keyCount.c_str());
+        }
+        return first ? ImVec2(0, 0) : ImVec2(x + padX, h);
+    });
+
+    // ---- the score line: score, the last kill's points, the chain and the clean streak ----
+    auto& stats = g_panel.seats[static_cast<std::size_t>(s.owner)];
+    if (now - stats.lastKillAt > kChainSeconds) stats.chain = 0;
+    const int chain = own.offense ? own.offense->chain : s.scoreChain;
+    const float chainLeft = own.offense ? static_cast<float>(own.offense->chainLeftMs / (1000.0 * kChainSeconds))
+                                        : static_cast<float>(std::clamp(1.0 - (now - stats.lastKillAt) / kChainSeconds, 0.0, 1.0));
+    const std::string score = rm::score::FormatPoints(s.score);
+    char chainText[32], cleanText[32];
+    std::snprintf(chainText, sizeof(chainText), "CHAIN x%d", chain);
+    std::snprintf(cleanText, sizeof(cleanText), "CLEAN +%d%%", static_cast<int>(std::lround(s.clean * 100.0)));
+    const float gainAlpha = static_cast<float>(std::clamp(1.0 - (now - mo.gainAt) / 1.8, 0.0, 1.0));
+    if (s.scoreOn) {
+        DrawHudModule(c, L.score, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+            const hudlayout::Score& m = L.score;
+            float x = p.Text(p.body, 12.0f, 0.0f, 11.0f, kHudDim, "SCORE", 1.0f, false) + 10.0f;
+            x += p.Text(p.value, 24.0f, x, 0.0f, IM_COL32(244, 238, 219, 255), score.c_str());
+            if (m.gain && !mo.gainText.empty()) {
+                x += 10.0f;
+                x += p.Text(p.value, 16.0f, x, 6.0f, kHudGood, mo.gainText.c_str(), gainAlpha);
+            }
+            const auto chip = [&](const char* text, ImU32 col, float bar) {
+                x += 10.0f;
+                const float w = HudPen::W(p.value, 14.0f, text) + 12.0f;
+                p.Frame(x, 5.0f, x + w, 25.0f, HudFade(col, 0.7f));
+                p.Text(p.value, 14.0f, x + 6.0f, 7.0f, col, text, 1.0f, false);
+                if (bar >= 0.0f) {
+                    p.Fill(x, 27.0f, x + w, 29.0f, HudFade(col, 0.25f));
+                    p.Fill(x, 27.0f, x + w * std::clamp(bar, 0.0f, 1.0f), 29.0f, col);
+                }
+                x += w;
+            };
+            if (m.chain && chain >= 2) chip(chainText, kHudGold, chainLeft);
+            if (m.clean && s.clean > 0.0) chip(cleanText, kHudGood, -1.0f);
+            return ImVec2(x, 30.0f);
+        });
+    }
+
+    // ---- the next rank: a thin bar from the last mark to the next, and what it still takes ----
+    if (s.scoreOn) {
+        const auto& marks = g->content->economy().rating.score.marks;
+        const double from = s.scoreMarks > 0 ? static_cast<double>(s.scorePar) * marks[static_cast<std::size_t>(s.scoreMarks - 1)] : 0.0;
+        const float share = s.scoreNext && static_cast<double>(*s.scoreNext) > from
+            ? static_cast<float>(std::clamp((static_cast<double>(s.score) - from) / (static_cast<double>(*s.scoreNext) - from), 0.0, 1.0)) : 1.0f;
+        const std::string text = s.scoreNext ? "next " + rm::score::MarkLetter(s.scoreMarks + 1) + " - " +
+                                                   rm::score::FormatPoints(std::max<std::int64_t>(0, *s.scoreNext - s.score)) + " to go"
+                                             : std::string("S+ reached");
+        DrawHudModule(c, L.next, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+            const float w = L.next.width;
+            p.Fill(0.0f, 6.0f, w, 9.0f, IM_COL32(255, 255, 255, 31), 1.5f);
+            p.Fill(0.0f, 6.0f, w * share, 9.0f, kHudGold, 1.5f);
+            float x = w;
+            if (L.next.text) x += 10.0f + p.Text(p.body, 11.0f, w + 10.0f, 0.0f, kHudDim, text.c_str(), 1.0f, false);
+            return ImVec2(x, 15.0f);
+        });
+    }
+
+    // ---- the kills line: kills, damage, damage a second, damage taken ----
+    {
+        while (!stats.recent.empty() && now - stats.recent.front().first > kDpsWindow) stats.recent.pop_front();
+        double windowDamage = 0.0;
+        for (const auto& hit : stats.recent) windowDamage += hit.second;
+        const auto dealt = own.offense ? own.offense->damageDealt : std::llround(stats.dealt);
+        if (own.offense) windowDamage = own.offense->recentDamage;
+        const std::string kills = std::to_string(own.kills), damage = rm::score::FormatPoints(dealt);
+        const std::string dps = std::to_string(std::llround(windowDamage / kDpsWindow)) + "/s";
+        const std::string taken = own.taken > 0 ? std::to_string(std::llround(own.taken)) + " TAKEN" : std::string("NO HIT");
+        DrawHudModule(c, L.details, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+            const hudlayout::Details& m = L.details;
+            const float fs = 14.0f;
+            float x = 0.0f;
+            bool any = false;
+            const auto gap = [&] { if (any) x += 14.0f; any = true; };
+            if (m.kills) {
+                gap();
+                x += p.Text(p.value, fs, x, 0.0f, kHudWhite, kills.c_str()) + 4.0f;
+                x += p.Text(p.value, fs, x, 0.0f, kHudDim, s.online ? "MY KILLS" : "KILLS");
+            }
+            if (m.damage) {
+                gap();
+                x += p.Text(p.value, fs, x, 0.0f, kHudWhite, damage.c_str()) + 4.0f;
+                x += p.Text(p.value, fs, x, 0.0f, kHudDim, "DMG");
+            }
+            if (m.dps) {
+                gap();
+                x += p.Text(p.value, fs, x, 0.0f, IM_COL32(125, 132, 123, 255), dps.c_str());
+            }
+            if (m.taken) {
+                gap();
+                x += p.Text(p.value, fs, x, 0.0f, own.taken > 0 ? kHudWarn : kHudGood, taken.c_str());
+            }
+            return any ? ImVec2(x, 19.0f) : ImVec2(0, 0);
+        });
+    }
+
+    // ---- the credits pop: a while after credits come in ----
+    {
+        const std::string text = "+" + std::to_string(mo.creditsGain) + (mo.creditsGain == 1 ? " CREDIT" : " CREDITS");
+        DrawHudModule(c, L.credits, hudlayout::FadeAfter(mo.creditsAt, now, L.credits.seconds), 1.0f, [&](const HudPen& p, ImVec2) {
+            const float w = HudPen::W(p.value, 14.0f, text.c_str()) + 18.0f;
+            p.Fill(0.0f, 0.0f, w, 22.0f, IM_COL32(232, 176, 75, 41), 4.0f);
+            p.Text(p.value, 14.0f, 9.0f, 3.0f, kHudGold, text.c_str(), 1.0f, false);
+            return ImVec2(w, 22.0f);
+        });
+    }
+
+    // ---- the rank badge: on a new rank for a while, or always ----
+    if (s.rating) {
+        const char* letter = s.plus ? "S+" : RatingLetter(*s.rating);
+        const ImU32 rc = RatingColour(*s.rating);
+        float share = 1.0f;
+        if (s.scoreOn && s.scoreNext) {
+            const auto& marks = g->content->economy().rating.score.marks;
+            const double from = s.scoreMarks > 0 ? static_cast<double>(s.scorePar) * marks[static_cast<std::size_t>(s.scoreMarks - 1)] : 0.0;
+            if (static_cast<double>(*s.scoreNext) > from)
+                share = static_cast<float>(std::clamp((static_cast<double>(s.score) - from) / (static_cast<double>(*s.scoreNext) - from), 0.0, 1.0));
+        }
+        const float alpha = L.rank.always ? 1.0f : hudlayout::FadeAfter(mo.rankAt, now, L.rank.seconds);
+        const float pop = !L.rank.always && now - mo.rankAt >= 0.0 && now - mo.rankAt < 0.25 ? 1.12f : 1.0f;
+        DrawHudModule(c, L.rank, alpha, pop, [&](const HudPen& p, ImVec2) {
+            const float d = 68.0f, label = L.rank.always ? 0.0f : 18.0f;
+            const float labelW = L.rank.always ? 0.0f : HudPen::W(p.body, 11.0f, "NEW RANK");
+            const float w = std::max(d, labelW), cx = w * 0.5f, cy = d * 0.5f;
+            if (p.list) {
+                const ImVec2 centre = p.P(cx, cy);
+                p.list->AddCircle(centre, p.S(32.0f), HudFade(IM_COL32(255, 255, 255, 31), p.alpha), 48, p.S(4.0f));
+                if (L.rank.ring && share > 0.0f) {
+                    const float a0 = -IM_PI * 0.5f;
+                    p.list->PathArcTo(centre, p.S(32.0f), a0, a0 + share * 2.0f * IM_PI, 48);
+                    p.list->PathStroke(HudFade(rc, p.alpha), 0, p.S(4.0f));
+                }
+                p.list->AddCircleFilled(centre, p.S(30.0f), HudFade(IM_COL32(8, 10, 12, 217), p.alpha), 48);
+            }
+            const float lw = HudPen::W(p.value, 32.0f, letter);
+            p.Text(p.value, 32.0f, cx - lw * 0.5f, cy - 17.0f, rc, letter, 1.0f, false);
+            if (!L.rank.always) p.Text(p.body, 11.0f, cx - labelW * 0.5f, d + 4.0f, rc, "NEW RANK", 1.0f, false);
+            return ImVec2(w, d + label);
+        });
+    }
+
+    // ---- the boss bar: its health and phase, under the game's counter ----
+    const rm::MapDef* arenaMap = s.online ? nullptr : CurrentMap();
+    if (arenaMap && arenaMap->boss && g->boss.unit) {
+        if (const auto hp = engine::ReadHp(g->boss.unit); hp && hp->max > 0) {
+            const int phases = static_cast<int>(arenaMap->boss->phases.size()) + 1;
+            const int phase = std::min(phases, 1 + (g_bossDown.unit == g->boss.unit ? g_bossDown.index + (g_bossDown.down ? 0 : 1) : 0));
+            const float share = static_cast<float>(std::clamp(static_cast<double>(hp->hp) / hp->max, 0.0, 1.0));
+            DrawHudModule(c, L.boss, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+                const float w = L.boss.width;
+                const float pipsW = L.boss.phases && phases > 1 ? HudPen::W(p.body, 13.0f, "PHASE") + 6.0f + static_cast<float>(phases) * 15.0f : 0.0f;
+                const float width = std::max(w, pipsW);
+                const float bx = (width - w) * 0.5f;
+                p.Fill(bx, 0.0f, bx + w, 4.0f, IM_COL32(255, 255, 255, 36), 2.0f);
+                p.Fill(bx, 0.0f, bx + w * share, 4.0f, kHudRed, 2.0f);
+                if (pipsW > 0.0f) {
+                    float x = (width - pipsW) * 0.5f;
+                    x += p.Text(p.body, 13.0f, x, 8.0f, IM_COL32(201, 194, 180, 255), "PHASE", 1.0f, false) + 6.0f;
+                    for (int i = 1; i <= phases; ++i) {
+                        if (p.list) p.list->AddCircleFilled(p.P(x + 4.5f, 16.0f), p.S(4.5f), HudFade(i <= phase ? kHudRed : IM_COL32(255, 255, 255, 51), p.alpha), 16);
+                        x += 15.0f;
+                    }
+                }
+                return ImVec2(width, pipsW > 0.0f ? 24.0f : 4.0f);
+            });
+        }
+    }
+
+    // ---- the virus meter: stacks to its most, READY, then the form's seconds ----
+    if (own.charm.charm) {
+        const StackCounter& v = own.charm;
+        const bool uro = v.transformed > 0.0, ready = !uro && v.ready;
+        const ImU32 col = uro ? kHudRed : ready ? kHudGold : kHudWarn;
+        const double duration = v.charm->transform.special.duration_seconds > 0 ? v.charm->transform.special.duration_seconds : 12.0;
+        const float fill = uro ? static_cast<float>(std::clamp(v.transformed / duration, 0.0, 1.0))
+                               : static_cast<float>(v.stacks) / static_cast<float>(std::max(1, v.most));
+        const std::string label = uro ? "UROBOROS" : Upper(Plain(v.charm->name)).find("VIRUS") != std::string::npos ? "VIRUS" : Upper(Plain(v.charm->name));
+        const std::string value = uro ? std::to_string(static_cast<int>(std::ceil(v.transformed))) + " s"
+                                : ready ? std::string("READY") : std::to_string(v.stacks) + " / " + std::to_string(v.most);
+        DrawHudModule(c, L.virus, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+            const float w = L.virus.width;
+            p.Text(p.value, 14.0f, 0.0f, 0.0f, col, label.c_str());
+            const float vw = HudPen::W(p.value, 14.0f, value.c_str());
+            p.Text(p.value, 14.0f, w - vw, 0.0f, col, value.c_str());
+            p.Fill(0.0f, 20.0f, w, 26.0f, IM_COL32(255, 255, 255, 31), 1.0f);
+            p.Fill(0.0f, 20.0f, w * fill, 26.0f, col, 1.0f);
+            if (L.virus.ticks && !uro && v.most > 1 && v.most <= 60) {
+                for (int i = 1; i < v.most; ++i) {
+                    const float tx = w * static_cast<float>(i) / static_cast<float>(v.most);
+                    p.Fill(tx - 0.5f, 20.0f, tx + 0.5f, 26.0f, IM_COL32(16, 21, 18, 230));
+                }
+            }
+            return ImVec2(w, 26.0f);
+        });
+    }
+
+    // ---- messages: the run's latest notes ----
+    {
+        const auto toasts = g->toasts.Active();
+        std::vector<std::string> shown;
+        for (auto it = toasts.rbegin(); it != toasts.rend() && static_cast<int>(shown.size()) < L.messages.count; ++it) shown.push_back(it->text);
+        std::reverse(shown.begin(), shown.end());  // newest last
+        if (!shown.empty()) {
+            const hudlayout::Anchor a = L.messages.anchor;
+            const bool right = a == hudlayout::Anchor::TopRight || a == hudlayout::Anchor::BottomRight;
+            const bool centre = a == hudlayout::Anchor::TopCenter || a == hudlayout::Anchor::BottomCenter;
+            DrawHudModule(c, L.messages, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+                const float w = L.messages.width, fs = 14.0f;
+                float y = 0.0f;
+                for (const std::string& t : shown) {
+                    const ImVec2 ts = p.value->CalcTextSizeA(fs, FLT_MAX, w - 20.0f, t.c_str());
+                    const float bw = ts.x + 20.0f, bh = ts.y + 8.0f;
+                    const float x = right ? w - bw : centre ? (w - bw) * 0.5f : 0.0f;
+                    p.Fill(x, y, x + bw, y + bh, IM_COL32(18, 20, 16, 218));
+                    p.Frame(x, y, x + bw, y + bh, IM_COL32(107, 103, 79, 220));
+                    if (p.list) {
+                        p.list->AddText(p.value, p.S(fs), p.P(x + 10.0f, y + 4.0f), HudFade(IM_COL32(239, 198, 126, 255), p.alpha), t.c_str(), nullptr,
+                                        p.S(w - 20.0f));
+                    }
+                    y += bh + 5.0f;
+                }
+                return ImVec2(w, y - 5.0f);
+            });
+        }
+    }
+}

@@ -1,73 +1,137 @@
-// A map's picture for the menus by its stage number (2026-11-29, the user: "the icons for all maps I meant when selecting
-// new stage"): the eight Mercenaries stages (0..7) show their panoramas from the game's stage select (MerceResource.arc's
-// merce_01..08, the picture in the middle band of 1024x512), and some campaign areas their picture from the game's chapter
-// select (MenuResource.arc's tm101, tm102, tm116 and tm117: tiles of 1024/3 by 192, three to a row, in story order),
-// cropped to the panoramas' shape so every row and banner is drawn alike. A campaign area that is a Mercenaries stage's
-// place shows that panorama. Only the areas recognised for certain on the tiles have one; the others stay text (a wrong
-// place is worse than none). Nothing of the game is shipped: the pictures are read from the player's archives.
+// A map's picture for the menus by its stage number (2026-11-29). The user chose each map's picture on the page "Map
+// Pictures" ("map images are wrong, make one for each, and make an artifact where I can choose pictures") from every
+// place picture of the game's menus: the Mercenaries stage select's panoramas and results backgrounds, its stage tiles,
+// the chapter select's tiles, the chapter end scenes and the two episodes' title pictures. configs/map_pictures.json
+// names each map's texture (archive and entry) and the box of it shown, in that texture's pixels at the menus' 3.2 to 1.
+// Nothing of the game is shipped: the pictures are read from the player's archives. A map with none takes the picture
+// the mod saves from the player's own game (map_picture.h).
 #pragma once
 
+#include <cmath>
+#include <map>
 #include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <nlohmann/json.hpp>
 
 namespace rmre5 {
 
-constexpr float kStagePictureAspect = 3.2f;  // width to height of every map picture
-constexpr float kMercePanoramaTop = 0.1875f, kMercePanoramaBottom = 0.8125f;
-constexpr float kChapterTileWidth = 1024.0f / 3.0f, kChapterTileHeight = 192.0f;
-constexpr float kChapterTileInset = 8.0f;  // each side: the tile's own torn frame left out
+constexpr float kStagePictureAspect = 3.2f;          // width to height of every map picture
+constexpr float kStagePictureAspectTolerance = 0.03f;  // a box in whole pixels is a little off
 
 struct StagePictureSource {
-    const wchar_t* archive = nullptr;  // in nativePC_MT\Image\Archive
-    const char* entry = nullptr;       // the texture's entry
-    int tile = -1;                     // a chapter tile (0, 1, 2 the first row ...); -1 the Mercenaries panorama
+    std::wstring archive;  // in nativePC_MT\Image\Archive
+    std::string entry;     // the texture's entry
+    int textureWidth = 0, textureHeight = 0;  // the texture's size the box was chosen on
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;       // the box shown, in that texture's pixels
 };
 
 struct StagePictureUv {
     float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
 };
 
-inline std::optional<StagePictureSource> StagePictureFor(int stage) {
-    static const char* const kMerce[8] = {
-        "id\\jpn\\merce\\merce_01_360_NOMIP_BM", "id\\jpn\\merce\\merce_02_360_NOMIP_BM", "id\\jpn\\merce\\merce_03_360_NOMIP_BM",
-        "id\\jpn\\merce\\merce_04_360_NOMIP_BM", "id\\jpn\\merce\\merce_05_360_NOMIP_BM", "id\\jpn\\merce\\merce_06_360_NOMIP_BM",
-        "id\\jpn\\merce\\merce_07_360_NOMIP_BM", "id\\jpn\\merce\\merce_08_360_NOMIP_BM"};
-    const auto merce = [&](int key) { return StagePictureSource{L"MerceResource.arc", kMerce[key], -1}; };
-    if (stage >= 0 && stage <= 7) return merce(stage);
-    constexpr const char* tm101 = "id\\jpn\\menu\\tm101_360_NOMIP_BM";
-    constexpr const char* tm102 = "id\\jpn\\menu\\tm102_360_NOMIP_BM";
-    constexpr const char* tm116 = "id\\jpn\\menu\\tm116_360_NOMIP_BM";
-    constexpr const char* tm117 = "id\\jpn\\menu\\tm117_360_NOMIP_BM";
-    const auto tile = [](const char* entry, int index) { return StagePictureSource{L"MenuResource.arc", entry, index}; };
-    switch (stage) {
-        case 100: return tile(tm101, 0);   // Civilian Checkpoint: the first picture of the story, the road into Kijuju
-        case 104: return tile(tm101, 8);   // The Bridge: the steel bridge over the river
-        case 113: return tile(tm101, 9);   // The Port: the boats under the Kijuju sign
-        case 114: return tile(tm101, 3);   // Public Assembly: the square under its flags
-        case 108: return tile(tm101, 12);  // Mining Area: the rail cars by the mine
-        case 204: return tile(tm102, 7);   // Drilling Facilities: the refinery and its Tricell tank
-        case 202: return merce(2);         // Village
-        case 304: return merce(4);         // Experimental Facility
-        case 308: return tile(tm116, 6);   // Uroboros Research Facility: the tank of Uroboros
-        case 314: return merce(5);         // Missile Area
-        case 500: return merce(6);         // Ship Deck
-        case 503: return tile(tm116, 11);  // Main Deck: the freighter at night
-        case 506: return tile(tm117, 4);   // Hangar: the bomber under the searchlights
-        case 508: return tile(tm117, 5);   // Volcano: the lava
-        case 511: return tile(tm117, 0);   // Bridge Deck: Uroboros Aheri on the deck
-        default: return std::nullopt;
+using StagePictureTable = std::map<int, StagePictureSource>;
+
+// configs/map_pictures.json's "pictures": {"<stage>": {"archive": "X.arc", "entry": "...", "texture": [w, h],
+// "rect": [x0, y0, x1, y1]}}. An entry that is not right is left out, its reason added to `errors`.
+inline StagePictureTable ParseStagePictures(const nlohmann::json& doc, std::vector<std::string>* errors = nullptr) {
+    StagePictureTable out;
+    const auto fail = [&](const std::string& key, const std::string& why) {
+        if (errors) errors->push_back("map picture " + key + ": " + why);
+    };
+    if (!doc.is_object() || !doc.contains("pictures") || !doc["pictures"].is_object()) {
+        if (errors) errors->push_back("map pictures: no \"pictures\" object");
+        return out;
     }
+    for (const auto& [key, e] : doc["pictures"].items()) {
+        int stage = -1;
+        try {
+            std::size_t used = 0;
+            stage = std::stoi(key, &used);
+            if (used != key.size()) stage = -1;
+        } catch (...) {
+            stage = -1;
+        }
+        if (stage < 0) {
+            fail(key, "not a stage number");
+            continue;
+        }
+        if (!e.is_object() || !e.contains("archive") || !e["archive"].is_string() || !e.contains("entry") || !e["entry"].is_string() ||
+            !e.contains("texture") || !e["texture"].is_array() || e["texture"].size() != 2 || !e.contains("rect") ||
+            !e["rect"].is_array() || e["rect"].size() != 4) {
+            fail(key, "needs archive, entry, texture [w, h] and rect [x0, y0, x1, y1]");
+            continue;
+        }
+        bool numbers = true;
+        for (const auto& v : e["texture"]) numbers = numbers && v.is_number_integer();
+        for (const auto& v : e["rect"]) numbers = numbers && v.is_number_integer();
+        if (!numbers) {
+            fail(key, "texture and rect take whole pixels");
+            continue;
+        }
+        const std::string archive = e["archive"].get<std::string>();
+        // A file of the game's archive folder: a plain name ending .arc, nothing that leaves the folder.
+        const bool plainName = archive.size() > 4 && archive.size() < 64 && archive.compare(archive.size() - 4, 4, ".arc") == 0 &&
+                               archive.find_first_of("\\/:") == std::string::npos && archive.find("..") == std::string::npos;
+        if (!plainName) {
+            fail(key, "archive \"" + archive + "\" is not a file name of the archive folder");
+            continue;
+        }
+        StagePictureSource s;
+        s.archive.assign(archive.begin(), archive.end());
+        s.entry = e["entry"].get<std::string>();
+        if (s.entry.empty() || s.entry.size() >= 64) {
+            fail(key, "entry must be 1 to 63 characters");
+            continue;
+        }
+        s.textureWidth = e["texture"][0].get<int>();
+        s.textureHeight = e["texture"][1].get<int>();
+        s.x0 = e["rect"][0].get<int>();
+        s.y0 = e["rect"][1].get<int>();
+        s.x1 = e["rect"][2].get<int>();
+        s.y1 = e["rect"][3].get<int>();
+        if (s.textureWidth <= 0 || s.textureHeight <= 0 || s.textureWidth > 4096 || s.textureHeight > 4096) {
+            fail(key, "texture size out of range");
+            continue;
+        }
+        if (s.x0 < 0 || s.y0 < 0 || s.x1 <= s.x0 || s.y1 <= s.y0 || s.x1 > s.textureWidth || s.y1 > s.textureHeight) {
+            fail(key, "rect is not inside the texture");
+            continue;
+        }
+        const float aspect = static_cast<float>(s.x1 - s.x0) / static_cast<float>(s.y1 - s.y0);
+        if (std::fabs(aspect - kStagePictureAspect) > kStagePictureAspect * kStagePictureAspectTolerance) {
+            fail(key, "rect is " + std::to_string(aspect) + " to 1, the menus draw 3.2 to 1");
+            continue;
+        }
+        out[stage] = std::move(s);
+    }
+    return out;
 }
 
-// Where the picture lies on its texture of `width` by `height`, at kStagePictureAspect.
-inline StagePictureUv StagePictureArea(const StagePictureSource& source, int width, int height) {
-    if (source.tile < 0 || width <= 0 || height <= 0) return {0.0f, kMercePanoramaTop, 1.0f, kMercePanoramaBottom};
-    const int column = source.tile % 3, row = source.tile / 3;
-    const float x0 = static_cast<float>(column) * kChapterTileWidth + kChapterTileInset;
-    const float w = kChapterTileWidth - 2.0f * kChapterTileInset;
-    const float h = w / kStagePictureAspect;
-    const float y0 = static_cast<float>(row) * kChapterTileHeight + (kChapterTileHeight - h) * 0.5f;
-    const float fw = static_cast<float>(width), fh = static_cast<float>(height);
-    return {x0 / fw, y0 / fh, (x0 + w) / fw, (y0 + h) / fh};
+namespace detail {
+inline StagePictureTable& StagePictures() {
+    static StagePictureTable table;
+    return table;
+}
+}  // namespace detail
+
+// The table the menus read: set once at start (ModInit), before any picture is drawn.
+inline void SetStagePictures(StagePictureTable table) { detail::StagePictures() = std::move(table); }
+
+inline std::optional<StagePictureSource> StagePictureFor(int stage) {
+    const auto& table = detail::StagePictures();
+    const auto it = table.find(stage);
+    if (it == table.end()) return std::nullopt;
+    return it->second;
+}
+
+// Where the box lies on its texture, as shares of it (a texture loaded at another size keeps the same share).
+inline StagePictureUv StagePictureArea(const StagePictureSource& s) {
+    if (s.textureWidth <= 0 || s.textureHeight <= 0) return {};
+    const float w = static_cast<float>(s.textureWidth), h = static_cast<float>(s.textureHeight);
+    return {static_cast<float>(s.x0) / w, static_cast<float>(s.y0) / h, static_cast<float>(s.x1) / w, static_cast<float>(s.y1) / h};
 }
 
 }  // namespace rmre5

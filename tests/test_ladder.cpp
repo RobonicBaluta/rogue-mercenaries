@@ -111,6 +111,25 @@ Played PlayPlanned(test::Harness& h, double& t) {
     return out;
 }
 
+// Whether this shop sells a reroll token.
+bool ShopSellsToken(const test::Harness& h) {
+    for (const ShopOffer& o : h.rc.ShopOffers()) {
+        if (o.kind == ShopOfferKind::RerollToken) return true;
+    }
+    return false;
+}
+
+// NextArena, and whether the shop on the way sold a reroll token.
+bool NextArenaToken(test::Harness& h, std::size_t pick, bool& token) {
+    REQUIRE(h.rc.ContinueToRewards().ok());
+    REQUIRE(h.rc.ChooseReward(0).ok());
+    REQUIRE(h.rc.phase() == Phase::Shop);
+    token = ShopSellsToken(h);
+    REQUIRE(h.rc.LeaveShop().ok());
+    REQUIRE(h.rc.ChooseRoute(pick).ok());
+    return true;
+}
+
 // On to the next arena (the first reward, the shop left, route offer `pick`); false when the run
 // is complete instead.
 bool NextArena(test::Harness& h, std::size_t pick) {
@@ -266,6 +285,45 @@ TEST_CASE("a longer run fights each shorter length's boss at its arena, at that 
     CHECK(fifth.hp == 18000);  // Wesker 9000 x the finale's 2.0
     CHECK_FALSE(NextArena(h, 0));
     CHECK(h.rc.profile().stats.bosses_beaten.count("finale") == 1);
+}
+
+TEST_CASE("the shop before the last arena sells a reroll token only when a reward still follows", "[ladder][shop]") {
+    Profile seasoned;
+    seasoned.stats.bosses_beaten = {"short:easy", "short:hard", "long:easy", "long:hard"};
+    bool token = false;
+    double t = 0.0;
+    {
+        // The short hard boss taken: the finale's arena follows arena 4, its reward screen too.
+        test::Harness h(test::Load(LadderSources()), seasoned);
+        h.rc.SetArenaPool({0, 1, 2, 103, 200, 201, 202}, 0);
+        REQUIRE(h.rc.StartRun("alpha", 4, "", "long").ok());
+        PlayPlanned(h, t);
+        REQUIRE(NextArenaToken(h, 0, token));
+        CHECK(token);
+        PlayPlanned(h, t);
+        REQUIRE(NextArenaToken(h, 1, token));  // arena 3: the short length's hard boss
+        CHECK(token);
+        CHECK(PlayPlanned(h, t).boss == "uEm43@201");
+        REQUIRE(NextArenaToken(h, 0, token));  // before arena 4 of 4: the finale earned
+        CHECK(token);
+        PlayPlanned(h, t);
+        REQUIRE(h.rc.state().arena_count == 5);
+        REQUIRE(NextArenaToken(h, 0, token));  // before the finale: the very last arena
+        CHECK_FALSE(token);
+    }
+    {
+        // The short easy boss taken: arena 4 is the last.
+        test::Harness h(test::Load(LadderSources()), seasoned);
+        h.rc.SetArenaPool({0, 1, 2, 103, 200, 201, 202}, 0);
+        REQUIRE(h.rc.StartRun("alpha", 5, "", "long").ok());
+        PlayPlanned(h, t);
+        REQUIRE(NextArenaToken(h, 0, token));
+        PlayPlanned(h, t);
+        REQUIRE(NextArenaToken(h, 0, token));  // arena 3: the short length's easy boss
+        CHECK(PlayPlanned(h, t).boss == "uEm40@200");
+        REQUIRE(NextArenaToken(h, 0, token));  // before arena 4 of 4, no finale
+        CHECK_FALSE(token);
+    }
 }
 
 TEST_CASE("the finale's arena only follows a run that beat the needs_hard bosses", "[ladder]") {
@@ -539,6 +597,23 @@ TEST_CASE("an endless run's map grows past each boss, the bosses stronger each r
     CHECK(h.rc.state().arena_count == 9);
     REQUIRE(NextArena(h, 0));  // never complete
     CHECK(h.rc.state().phase != Phase::RunComplete);
+}
+
+TEST_CASE("an endless run's shop before its boss still sells a reroll token", "[ladder][endless][shop]") {
+    Profile opened;
+    opened.stats.bosses_beaten = {"short:easy"};
+    test::Harness h(test::Load(EndlessSources()), opened);
+    h.rc.SetArenaPool({0, 1, 2, 103, 200, 201, 202}, 0);
+    REQUIRE(h.rc.StartRun("alpha", 7, "", "endless").ok());
+    REQUIRE(h.rc.state().arena_count == 3);
+    double t = 0.0;
+    bool token = false;
+    PlayPlanned(h, t);
+    REQUIRE(NextArenaToken(h, 0, token));
+    CHECK(token);
+    PlayPlanned(h, t);
+    REQUIRE(NextArenaToken(h, 1, token));  // before arena 3 of 3: the map grows past its boss
+    CHECK(token);
 }
 
 TEST_CASE("endless bosses: the open lengths in turn, then the finale's once won", "[ladder][endless]") {

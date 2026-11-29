@@ -27,14 +27,16 @@ struct Portrait {
 /// its file cannot be read (logged once per slot).
 Portrait Get(IDirect3DDevice9* device, int costume);
 
-/// Render thread: a map's picture by its stage number (stage_pictures.h: the Mercenaries stages' panoramas, some campaign
-/// areas' chapter pictures; else the one the mod took from the player's game, map_picture.h), or none (texture 0). Its
-/// picture lies between (u0, v0) and (u1, v1), kStageAspect wide to 1 high.
+/// Render thread: a map's picture by its stage number (stage_pictures.h: the one configs/map_pictures.json names; else
+/// the one the mod took from the player's game, map_picture.h), or none (texture 0). Its picture lies between (u0, v0)
+/// and (u1, v1), kStageAspect wide to 1 high.
 struct StagePicture {
     unsigned long long texture = 0;  // ImGui texture id; 0 = none
     float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
 };
 StagePicture Stage(IDirect3DDevice9* device, int stage);
+/// At start: each map's picture from configs/map_pictures.json (logged; a missing or bad file leaves the taken ones).
+void LoadStagePictures(const std::filesystem::path& file);
 constexpr float kStageAspect = kStagePictureAspect;
 
 /// A supported mod's own picture, read from the player's copy of the mod (never shipped): a

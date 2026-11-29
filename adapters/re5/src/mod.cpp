@@ -49,6 +49,7 @@
 #include "organize_rows.h"
 #include "hud_names.h"
 #include "combat_hud.h"
+#include "hud_layout.h"
 #include "online_combat_stats.h"
 #include "gun_looks.h"
 #include "portraits.h"
@@ -10012,11 +10013,18 @@ void DrawCompactIntel(const std::vector<InfoCell>& cells, combathud::Strip strip
     list->PopClipRect();
 }
 
+#include "hud_modules.inc"
+
 void DrawInfoPanel(double now) {
     if (matchui::IsOpen() || matchui::PauseMenuOpen() || overlay::IsFocused() || mapeditor::Open() || !PreparePanelStats()) return;
     const auto reading = ReadPanel(now);
     if (!reading) return;
     const auto& s = *reading;
+    // One view: the HUD's modules where the layout puts them (hud_modules.inc). Split screen: each player's strip.
+    if (!s.split) {
+        DrawHudModules(s, now);
+        return;
+    }
     const int textSize = g->settings.splitMenuTextSize;
     const ImU32 gold = IM_COL32(255, 210, 127, 255), white = IM_COL32(236, 236, 236, 255), dim = IM_COL32(160, 160, 160, 230);
     const ImU32 good = IM_COL32(120, 220, 120, 255), warn = IM_COL32(255, 140, 90, 255);
@@ -10064,7 +10072,11 @@ void DrawInfoPanel(double now) {
         }
     }
     if (s.split) {
-        if (s.rating) cells.push_back({"medal", "RANK", s.plus ? "S+" : RatingLetter(*s.rating), RatingColour(*s.rating)});
+        // The rank as the HUD's layout shows it (the user, 2026-11-29: "fade out and only appear back in when you move to
+        // the next rank"): a while after it grows, or always.
+        const HudMoments& moments = UpdateHudMoments(s, now);
+        if (s.rating && (g_hudLayout.rank.always || hudlayout::FadeAfter(moments.rankAt, now, g_hudLayout.rank.seconds) > 0.0f))
+            cells.push_back({"medal", "RANK", s.plus ? "S+" : RatingLetter(*s.rating), RatingColour(*s.rating)});
         DrawCompactIntel(cells, combathud::Strip::Team, textSize);
         cells.clear();
     }
@@ -10125,227 +10137,6 @@ void DrawInfoPanel(double now) {
             DrawCompactIntel(cells, strip, textSize);
             cells.clear();
         }
-    }
-    if (s.split) return;
-    IDirect3DDevice9* device = overlay::FrameDevice();
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const float base = std::min(display.x / 1280.f, display.y / 720.f);
-    if (base <= 0) return;
-    const float k = base * (1.f + .12f * std::clamp(textSize, 0, 2));
-    const float ox = (display.x - 1280.f * base) * .5f + 1252.f * (base - k);
-    const float oy = (display.y - 720.f * base) * .5f + 28.f * (base - k);
-    const auto at = [&](float x, float y) { return ImVec2(ox + x*k, oy + y*k); };
-    ImDrawList* list = ImGui::GetBackgroundDrawList();
-    ImFont* body = ImGui::GetFont();
-    ImFont* serif = overlay::MenuFont(15.5f * k);
-    ImFont* valueFont = serif ? serif : body;
-
-    // The card: the top right corner, where the mod's top line had the supplies and keys.
-    const float width = 330.0f, rowH = 23.0f, pad = 9.0f, head = 20.0f, colGap = 14.0f;
-    // In the corner, as far from the top as from the right (the user, 2026-11-22, twice: "the hud should
-    // be a bit more higher", "Make the mod hud a bit higher, it is still too low").
-    const float right = 1252.0f, top = 28.0f;
-    const float colW = (width - pad * 2.0f - colGap) * 0.5f;
-    int rows = 0;
-    for (std::size_t i = 0, col = 0; i < cells.size(); ++i) {
-        if (cells[i].wide) {
-            if (col != 0) ++rows;
-            ++rows;
-            col = 0;
-        } else if (++col == 2 || i + 1 == cells.size()) {
-            ++rows;
-            col = 0;
-        }
-    }
-    const float headH = head + 6.0f;  // HUD A refined: the head carries the arena and the enemies left
-    // Score climb's block (the page "Rating rework"): the score and its last gain, the five letters, the next mark, the
-    // chain and clean chips.
-    const float scoreH = s.scoreOn ? 104.0f : 0.0f;
-    const float height = headH + scoreH + rowH * static_cast<float>(rows) + pad * 0.6f;
-    const ImVec2 a = at(right - width, top), b = at(right, top + height);
-    list->AddRectFilled(a, b, IM_COL32(8, 9, 12, 172), 7.0f * k);
-    list->AddRect(a, b, IM_COL32(255, 255, 255, 28), 7.0f * k, 0, 1.0f);
-    list->AddLine(at(right - width + 10.0f, top + 1.0f), at(right - 10.0f, top + 1.0f), IM_COL32(255, 210, 127, 170), 2.0f * k);
-    {
-        // "ARENA 3 OF 8" (online and endless: its number alone), then the enemies left before the rating.
-        std::string arena = "ARENA";
-        int left = -1;
-        if (s.online) {
-            if (g->onlineWave.arenaNumber > 0) arena += " " + std::to_string(g->onlineWave.arenaNumber);
-            left = g->onlineWave.displayRemaining;
-        } else if (g->run->HasActiveRun()) {
-            arena += " " + std::to_string(g->run->state().arena_index);
-            if (!g->run->EndlessRun()) arena += " OF " + std::to_string(g->run->state().arena_count);
-            if (!arenaMap || !arenaMap->boss) left = g->run->RemainingEnemies();
-        }
-        list->AddText(body, 11.5f * k, at(right - width + pad + 2.0f, top + 8.0f), dim, arena.c_str());
-        if (left >= 0) {
-            const std::string count = std::to_string(left);
-            const float leftX = right - pad - (s.rating ? 26.0f : 0.0f) - 4.0f;
-            const ImVec2 labelSize = body->CalcTextSizeA(11.0f * k, FLT_MAX, 0.0f, "LEFT");
-            const float labelX = leftX - labelSize.x / k;
-            list->AddText(body, 11.0f * k, at(labelX, top + 9.0f), dim, "LEFT");
-            const ImVec2 countSize = valueFont->CalcTextSizeA(19.0f * k, FLT_MAX, 0.0f, count.c_str());
-            list->AddText(valueFont, 19.0f * k, ImVec2(ox + (labelX - 5.0f) * k - countSize.x, oy + (top + 2.0f) * k),
-                          IM_COL32(255, 199, 77, 255), count.c_str());
-        }
-    }
-    if (s.rating) {
-        const ImVec2 c = at(right - pad - 9.0f, top + 14.0f);
-        const ImU32 rc = RatingColour(*s.rating);
-        list->AddCircleFilled(c, 10.0f * k, IM_COL32(0, 0, 0, 160), 20);
-        list->AddCircle(c, 10.0f * k, rc, 20, 1.5f * k);
-        const char* letter = s.plus ? "S+" : RatingLetter(*s.rating);
-        const float letterSize = (s.plus ? 11.5f : 14.0f) * k;
-        const ImVec2 size = valueFont->CalcTextSizeA(letterSize, FLT_MAX, 0.0f, letter);
-        list->AddText(valueFont, letterSize, ImVec2(c.x - size.x * 0.5f, c.y - size.y * 0.5f), rc, letter);
-    }
-    auto drawCell = [&](const InfoCell& c, float x0, float x1, float y) {
-        const float iconSize = 15.0f;
-        const ImVec2 i0 = at(x0, y + (rowH - iconSize) * 0.5f - 2.0f), i1 = at(x0 + iconSize, y + (rowH - iconSize) * 0.5f + iconSize - 2.0f);
-        if (std::string_view(c.icon) == "naira") {
-            // The Naira sign in the icon's place.
-            const char* sign = rm::kNairaSign;
-            const ImVec2 ss = valueFont->CalcTextSizeA(16.0f * k, FLT_MAX, 0.0f, sign);
-            list->AddText(valueFont, 16.0f * k, ImVec2((i0.x + i1.x - ss.x) * 0.5f, (i0.y + i1.y - ss.y) * 0.5f), gold, sign);
-        } else if (const auto tex = device ? icons::Texture(device, c.icon) : 0) {
-            list->AddImage(static_cast<ImTextureID>(tex), i0, i1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, 230));
-        } else {
-            list->AddCircleFilled(ImVec2((i0.x + i1.x) * 0.5f, (i0.y + i1.y) * 0.5f), 4.0f * k, dim);
-        }
-        list->AddText(body, 11.0f * k, at(x0 + iconSize + 6.0f, y + 5.0f), dim, c.label);
-        float x = x1;
-        if (!c.note.empty()) {
-            const ImVec2 ns = body->CalcTextSizeA(10.5f * k, FLT_MAX, 0.0f, c.note.c_str());
-            list->AddText(body, 10.5f * k, ImVec2(ox + x * k - ns.x, oy + (y + 6.0f) * k), dim, c.note.c_str());
-            x -= ns.x / k + 5.0f;
-        }
-        const float valueSize = 15.5f * k;
-        const ImVec2 vs = valueFont->CalcTextSizeA(valueSize, FLT_MAX, 0.0f, c.value.c_str());
-        list->AddText(valueFont, valueSize, ImVec2(ox + x * k - vs.x + 1.0f, oy + (y + 2.0f) * k + 1.0f), IM_COL32(0, 0, 0, 200), c.value.c_str());
-        list->AddText(valueFont, valueSize, ImVec2(ox + x * k - vs.x, oy + (y + 2.0f) * k), c.colour, c.value.c_str());
-        if (c.bar >= 0.0f) {
-            const float bx0 = x0 + iconSize + 6.0f, by = y + rowH - 4.0f;
-            list->AddRectFilled(at(bx0, by), at(x1, by + 2.5f), IM_COL32(255, 255, 255, 30), 1.0f * k);
-            list->AddRectFilled(at(bx0, by), at(bx0 + (x1 - bx0) * c.bar, by + 2.5f), c.barColour, 1.0f * k);
-        }
-    };
-    const float left = right - width + pad;
-    if (s.scoreOn) {
-        const auto& rules = g->content->economy().rating.score;
-        const float x0 = left, x1 = right - pad;
-        float yy = top + headH;
-        // The score, big, and the last kill's gain fading beside it.
-        static int seenSerial = -1;
-        static double gainAt = -100.0;
-        static std::int64_t gainShown = 0;
-        static double multShown = 1.0;
-        if (s.gainSerial != seenSerial) {
-            if (seenSerial >= 0 && s.lastGain > 0) {
-                gainAt = now;
-                gainShown = s.lastGain;
-                multShown = s.chainMult * (1.0 + s.clean);
-            }
-            seenSerial = s.gainSerial;
-        }
-        const std::string scoreText = rm::score::FormatPoints(s.score);
-        list->AddText(valueFont, 30.0f * k, at(x0, yy), IM_COL32(244, 238, 219, 255), scoreText.c_str());
-        if (const double age = now - gainAt; age >= 0.0 && age < 1.8) {
-            char gain[48];
-            std::snprintf(gain, sizeof(gain), "+%s  x%.1f", rm::score::FormatPoints(gainShown).c_str(), multShown);
-            const auto alpha = static_cast<int>(255.0 * std::clamp(1.0 - age / 1.8, 0.0, 1.0));
-            const ImVec2 gs = valueFont->CalcTextSizeA(14.0f * k, FLT_MAX, 0.0f, gain);
-            list->AddText(valueFont, 14.0f * k, ImVec2(ox + x1 * k - gs.x, oy + (yy + 12.0f - static_cast<float>(age) * 6.0f) * k),
-                          IM_COL32(142, 209, 164, alpha), gain);
-        }
-        yy += 36.0f;
-        // The five letters: the passed ones lit, the next one filling to its mark.
-        const double from = s.scoreMarks > 0 ? static_cast<double>(s.scorePar) * rules.marks[static_cast<std::size_t>(s.scoreMarks - 1)] : 0.0;
-        const float progress = s.scoreNext && static_cast<double>(*s.scoreNext) > from
-            ? static_cast<float>(std::clamp((static_cast<double>(s.score) - from) / (static_cast<double>(*s.scoreNext) - from), 0.0, 1.0)) : 1.0f;
-        const float gap = 3.0f, boxW = (x1 - x0 - gap * 4.0f) / 5.0f, boxH = 18.0f;
-        for (int i = 0; i < 5; ++i) {
-            const float bx = x0 + static_cast<float>(i) * (boxW + gap);
-            const ImVec2 b0 = at(bx, yy), b1 = at(bx + boxW, yy + boxH);
-            const bool got = i < s.scoreMarks, next = i == s.scoreMarks;
-            list->AddRectFilled(b0, b1, IM_COL32(29, 31, 26, 235));
-            if (got) list->AddRectFilled(b0, b1, IM_COL32(239, 198, 126, 255));
-            if (next) {
-                list->AddRectFilled(b0, at(bx + boxW * progress, yy + boxH), IM_COL32(239, 198, 126, 70));
-                list->AddRect(b0, b1, IM_COL32(239, 198, 126, 255), 0.0f, 0, 1.0f);
-            }
-            list->AddRectFilled(at(bx, yy + boxH - 2.5f), b1, got ? IM_COL32(165, 134, 77, 255) : next ? IM_COL32(239, 198, 126, 255) : IM_COL32(46, 48, 41, 255));
-            const std::string letter = rm::score::MarkLetter(i + 1);
-            const ImVec2 ls = valueFont->CalcTextSizeA(14.0f * k, FLT_MAX, 0.0f, letter.c_str());
-            list->AddText(valueFont, 14.0f * k, ImVec2((b0.x + b1.x - ls.x) * 0.5f, (b0.y + b1.y - 2.5f * k - ls.y) * 0.5f),
-                          got ? IM_COL32(13, 15, 12, 255) : next ? IM_COL32(239, 198, 126, 255) : IM_COL32(109, 106, 92, 255), letter.c_str());
-        }
-        yy += boxH + 5.0f;
-        // The next mark and what it still takes.
-        if (s.scoreNext) {
-            const std::string nextText = "Next: " + rm::score::MarkLetter(s.scoreMarks + 1) + " at " + rm::score::FormatPoints(*s.scoreNext);
-            const std::string toGo = rm::score::FormatPoints(std::max<std::int64_t>(0, *s.scoreNext - s.score)) + " to go";
-            list->AddText(body, 11.5f * k, at(x0, yy), dim, nextText.c_str());
-            const ImVec2 ts = body->CalcTextSizeA(11.5f * k, FLT_MAX, 0.0f, toGo.c_str());
-            list->AddText(body, 11.5f * k, ImVec2(ox + x1 * k - ts.x, oy + yy * k), white, toGo.c_str());
-        } else {
-            list->AddText(body, 11.5f * k, at(x0, yy), gold, "S+ reached");
-        }
-        yy += 17.0f;
-        // The chips: the chain and its multiplier, the clean streak and its seconds.
-        const auto chip = [&](float cx, const std::string& text, ImU32 colour) {
-            const ImVec2 ts = valueFont->CalcTextSizeA(12.5f * k, FLT_MAX, 0.0f, text.c_str());
-            const float w = ts.x / k + 14.0f;
-            list->AddRect(at(cx, yy), at(cx + w, yy + 19.0f), colour, 0.0f, 0, 1.0f);
-            list->AddText(valueFont, 12.5f * k, ImVec2(ox + (cx + 7.0f) * k, oy + (yy + 9.5f) * k - ts.y * 0.5f), colour, text.c_str());
-            return w;
-        };
-        char chainText[32];
-        if (s.scoreChain >= 2) std::snprintf(chainText, sizeof(chainText), "CHAIN x%d  (x%.2f)", s.scoreChain, s.chainMult);
-        else std::snprintf(chainText, sizeof(chainText), "CHAIN -");
-        float cx = x0 + chip(x0, chainText, s.scoreChain >= 2 ? IM_COL32(239, 198, 126, 255) : dim) + 6.0f;
-        const std::string cleanText = s.clean > 0 ? "CLEAN +" + std::to_string(std::lround(s.clean * 100)) + "%  " + std::to_string(static_cast<int>(s.cleanSeconds)) + " s"
-                                                  : "CLEAN  " + std::to_string(static_cast<int>(s.cleanSeconds)) + " s";
-        cx += chip(cx, cleanText, s.clean > 0 ? IM_COL32(142, 209, 164, 255) : dim);
-        (void)cx;
-        yy += 24.0f;
-        list->AddLine(at(x0, yy - 2.0f), at(x1, yy - 2.0f), IM_COL32(255, 255, 255, 22), 1.0f);
-    }
-    float y = top + headH + scoreH;
-    int col = 0;
-    for (const InfoCell& c : cells) {
-        if (c.wide) {
-            if (col != 0) {
-                y += rowH;
-                col = 0;
-            }
-            drawCell(c, left, right - pad, y);
-            y += rowH;
-            continue;
-        }
-        const float x0 = left + static_cast<float>(col) * (colW + colGap);
-        drawCell(c, x0, x0 + colW, y);
-        // A thin divider between the two columns.
-        if (col == 0) list->AddLine(at(x0 + colW + colGap * 0.5f, y + 4.0f), at(x0 + colW + colGap * 0.5f, y + rowH - 4.0f), IM_COL32(255, 255, 255, 22), 1.0f);
-        if (++col == 2) {
-            col = 0;
-            y += rowH;
-        }
-    }
-    // The latest messages under the box, newest last, each in its own framed strip (HUD A refined).
-    float toastY = top + height + 8.0f;
-    int shown = 0;
-    for (const auto& toast : g->toasts.Active()) {
-        if (++shown > 3) break;
-        const float size = 14.0f * k;
-        const ImVec2 ts = valueFont->CalcTextSizeA(size, width * k - 24.0f * k, width * k - 24.0f * k, toast.text.c_str());
-        const ImVec2 t1 = at(right, toastY), t0(t1.x - ts.x - 20.0f * k, t1.y);
-        const ImVec2 t2(t1.x, t1.y + ts.y + 8.0f * k);
-        list->AddRectFilled(t0, t2, IM_COL32(18, 20, 16, 218), 0.0f);
-        list->AddRect(t0, t2, IM_COL32(107, 103, 79, 220), 0.0f, 0, 1.0f);
-        list->AddText(valueFont, size, ImVec2(t0.x + 10.0f * k, t0.y + 4.0f * k), IM_COL32(239, 198, 126, 255), toast.text.c_str(), nullptr,
-                      width * k - 24.0f * k);
-        toastY += (ts.y + 8.0f * k) / k + 5.0f;
     }
 }
 
@@ -16212,10 +16003,22 @@ void DrawSpecialWidget(int slot) {
     if (st.kind.empty()) return;
     IDirect3DDevice9* device = overlay::FrameDevice();
     const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
-    const float ox = (display.x - 1280.0f * k) * 0.5f;
-    const float oy = (display.y - 720.0f * k) * 0.5f;
-    const ImVec2 c(ox + (96.0f + 104.0f * static_cast<float>(slot)) * k, oy + (596.0f + g_drawShiftY) * k);
+    const float base = std::min(display.x / 1280.0f, display.y / 720.0f);
+    const float ox = (display.x - 1280.0f * base) * 0.5f;
+    const float oy = (display.y - 720.0f * base) * 0.5f;
+    // One view: where the HUD's layout puts the rings (hud_layout.h: two 100-wide columns 4 apart, a ring of 76 on top,
+    // the name and the key under it); split screen: each player's half, as before.
+    const bool laidOut = g_drawShiftY == 0.0f && !(run.SeatCount() > 1 && !SpecialsOnline());
+    const hudlayout::Specials& lay = g_hudLayout.specials;
+    if (laidOut && !lay.on) return;
+    const float sc = laidOut ? lay.scale : 1.0f, op = laidOut ? lay.opacity : 1.0f;
+    const bool labels = !laidOut || lay.labels;
+    ImVec2 c(ox + (96.0f + 104.0f * static_cast<float>(slot)) * base, oy + (596.0f + g_drawShiftY) * base);
+    if (laidOut) {
+        const hudlayout::Point at = hudlayout::Place(lay, 204.0f * sc, (lay.labels ? 114.0f : 76.0f) * sc);
+        c = ImVec2(ox + (at.x + (50.0f + 104.0f * static_cast<float>(slot)) * sc) * base, oy + (at.y + 38.0f * sc) * base);
+    }
+    const float k = base * sc;
     const float r = 38.0f * k;
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     const bool acting = slot == 1 ? now < g_burstUntil : !g_move.kind.empty() && g_move.kind != "dash";
@@ -16226,13 +16029,13 @@ void DrawSpecialWidget(int slot) {
         icon = g_armedMove == "lunge" ? "lunge" : "dash";
         name = Upper(g_armedMove);
     }
-    list->AddCircleFilled(c, r, IM_COL32(0, 0, 0, 150), 48);
+    list->AddCircleFilled(c, r, HudFade(IM_COL32(0, 0, 0, 150), op), 48);
     if (device) {
         if (const auto texture = icons::Texture(device, icon)) {
             const float half = 26.0f * k;
             const int tint = ready || acting ? 255 : 120;
             list->AddImage(static_cast<ImTextureID>(texture), ImVec2(c.x - half, c.y - half), ImVec2(c.x + half, c.y + half),
-                           ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), IM_COL32(tint, tint, tint, 255));
+                           ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), HudFade(IM_COL32(tint, tint, tint, 255), op));
         }
     }
     if (st.cooldown_left > 0.0 && st.cooldown_total > 0.0) {
@@ -16240,25 +16043,26 @@ void DrawSpecialWidget(int slot) {
         const float a0 = -IM_PI * 0.5f;
         list->PathLineTo(c);
         list->PathArcTo(c, r - 2.0f * k, a0, a0 + fraction * 2.0f * IM_PI, 48);
-        list->PathFillConvex(IM_COL32(0, 0, 0, 170));
+        list->PathFillConvex(HudFade(IM_COL32(0, 0, 0, 170), op));
     }
     const float pulse = 0.6f + 0.4f * static_cast<float>(std::sin(now * 4.0));
     const ImU32 ring = acting  ? IM_COL32(120, 230, 120, 255)
                        : ready ? IM_COL32(255, 210, 127, static_cast<int>(255 * pulse))
                                : IM_COL32(150, 150, 150, 200);
-    list->AddCircle(c, r, ring, 48, (ready || acting ? 3.0f : 2.0f) * k);
+    list->AddCircle(c, r, HudFade(ring, op), 48, (ready || acting ? 3.0f : 2.0f) * k);
     ImFont* font = ImGui::GetFont();
     auto centred = [&](const std::string& text, float size, float y, ImU32 color) {
         const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str());
         const ImVec2 at(c.x - sz.x * 0.5f, y);
-        list->AddText(font, size, ImVec2(at.x + 1.0f, at.y + 1.0f), IM_COL32(0, 0, 0, 200), text.c_str());
-        list->AddText(font, size, at, color, text.c_str());
+        list->AddText(font, size, ImVec2(at.x + 1.0f, at.y + 1.0f), HudFade(IM_COL32(0, 0, 0, 200), op), text.c_str());
+        list->AddText(font, size, at, HudFade(color, op), text.c_str());
     };
     std::string middle;
     if (acting) middle = "ACTIVE";
     else if (st.arenas_left > 0) middle = st.arenas_left == 1 ? "NEXT ARENA" : std::to_string(st.arenas_left) + " ARENAS";
     else if (st.cooldown_left > 0.0) middle = std::to_string(static_cast<int>(std::ceil(st.cooldown_left)));
     if (!middle.empty()) centred(middle, (middle.size() > 3 ? 13.0f : 26.0f) * k, c.y - (middle.size() > 3 ? 7.0f : 14.0f) * k, IM_COL32(255, 255, 255, 255));
+    if (!labels) return;
     centred(name, 15.0f * k, c.y + r + 4.0f * k, ready ? IM_COL32(255, 210, 127, 255) : IM_COL32(220, 220, 220, 230));
     centred(SpecialBindingText(slot), 12.0f * k, c.y + r + 20.0f * k, IM_COL32(200, 200, 200, 200));
 }
@@ -16279,7 +16083,7 @@ void WatchEquippedWeapon(double now) {
     const std::string base = id ? *id : std::string();
     if (base != g_cardWeapon) {
         g_cardWeapon = base;
-        g_cardUntil = base.empty() ? -1.0 : now + 4.0;
+        g_cardUntil = base.empty() ? -1.0 : now + g_hudLayout.weapon.seconds;  // the HUD layout's time (hud_layout.h)
     }
 }
 
@@ -16303,17 +16107,28 @@ void DrawWeaponCard() {
     lines.emplace_back(text, IM_COL32(220, 220, 220, 235));
     for (std::size_t i = 0; i < w->affixes.size() && i < 8; ++i) lines.emplace_back(Upper(Plain(w->affixes[i])), IM_COL32(200, 230, 200, 235));
     const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
-    const float ox = (display.x - 1280.0f * k) * 0.5f;
-    const float oy = (display.y - 720.0f * k) * 0.5f;
+    const float base = std::min(display.x / 1280.0f, display.y / 720.0f);
+    const float ox = (display.x - 1280.0f * base) * 0.5f;
+    const float oy = (display.y - 720.0f * base) * 0.5f;
+    // One view: where the HUD's layout puts the card (hud_layout.h), at its size and opacity; split screen: as before.
+    const hudlayout::Weapon& lay = g_hudLayout.weapon;
+    const bool laidOut = g_drawShiftY == 0.0f && run.SeatCount() == 1;
+    if (laidOut && !lay.on) return;
+    const float sc = laidOut ? lay.scale : 1.0f, k = base * sc;
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     ImFont* font = ImGui::GetFont();
     const float size = 15.0f * k, gap = 18.0f * k;
     float width = 0.0f;
     for (const auto& [line, color] : lines) width = std::max(width, font->CalcTextSizeA(size, FLT_MAX, 0.0f, line.c_str()).x);
-    const float right = ox + 1250.0f * k, bottom = oy + (548.0f + g_drawShiftY) * k;
+    float right = ox + 1250.0f * base, bottom = oy + (548.0f + g_drawShiftY) * base;
+    if (laidOut) {
+        const float cardW = width / base + 20.0f * sc, cardH = (18.0f * static_cast<float>(lines.size()) + 12.0f) * sc;
+        const hudlayout::Point at = hudlayout::Place(lay, cardW, cardH);
+        right = ox + (at.x + cardW) * base;
+        bottom = oy + (at.y + cardH) * base;
+    }
     const float top = bottom - gap * static_cast<float>(lines.size()) - 12.0f * k;
-    const float fade = static_cast<float>(std::min(1.0, (g_cardUntil - now) / 0.5));
+    const float fade = static_cast<float>(std::min(1.0, (g_cardUntil - now) / 0.5)) * (laidOut ? lay.opacity : 1.0f);
     list->AddRectFilled(ImVec2(right - width - 20.0f * k, top), ImVec2(right, bottom), IM_COL32(0, 0, 0, static_cast<int>(150 * fade)), 6.0f * k);
     float y = top + 6.0f * k;
     for (const auto& [line, color] : lines) {
@@ -16897,6 +16712,8 @@ void UpdateMatchStatus() {
         } else hud.notice = wave.displayPhase == 2 ? "ARENA CLEARED" : "PREPARING ARENA";
     }
     hud.split = run.HasActiveRun() && run.SeatCount() > 1 && g->match.inMatch;
+    // One view with the HUD's strip: the game's own ARENA text only when the layout keeps it (hud_layout.h gameline).
+    if (!hud.split && CombatIntelEnabled() && !g_hudLayout.gameline.on && hud.left.rfind("ARENA", 0) == 0) hud.left.clear();
     matchui::SetPlayerPads(g->p1Pad, g->p2Pad);
     SetMercHudCounter(OnlineArenaOwnsMatch() ? g->onlineWave.displayRemaining : counter);
     g_splitHud = hud;
@@ -20619,6 +20436,8 @@ void ModInit(const Paths& paths, const Settings& settings) {
     SetFlameStreamSound(settings.flameStreamSound);
     gunlooks::SetOptions({settings.gunPictures, settings.gunModels, settings.gunPictureTint, settings.gunModelTint, settings.gunEvolvedExtra});
     portraits::SetGameDirectory(paths.gameDir);
+    portraits::LoadStagePictures(paths.configDir / L"map_pictures.json");
+    LoadHudLayout(paths.configDir / L"hud.json");
     LoadJoypadMapping();
     for (const auto& w : loaded.warnings) RM_LOGW("content: %s", w.c_str());
     for (const auto& e : loaded.errors) RM_LOGE("content: %s", e.c_str());

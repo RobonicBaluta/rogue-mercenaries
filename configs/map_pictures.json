@@ -1,0 +1,485 @@
+{
+ "_comment": "Each map's picture in the menus (run map, NEXT ROUTE rows, loading card), as the user chose them on the page \"Map Pictures\" (2026-11-29): a texture of the player's own game archives (nativePC_MT\\Image\\Archive) and the box of it shown, in that texture's pixels (x0 y0 x1 y1, the menus' 3.2 to 1). Nothing of the game is shipped. A map not listed takes the picture the mod saves from the player's game (map_picture.h). \"picture\" is the page's name for it.",
+ "pictures": {
+  "0": {
+   "archive": "ChapterEnd11.arc",
+   "entry": "id\\jpn\\chapter\\cap_end00_360_NOMIP_BM",
+   "texture": [
+    1024,
+    576
+   ],
+   "rect": [
+    0,
+    128,
+    1024,
+    448
+   ],
+   "picture": "end-11: Chapter 1-1 end: the assembly square"
+  },
+  "1": {
+   "archive": "MerceResource.arc",
+   "entry": "id\\jpn\\merce\\merce_02_360_NOMIP_BM",
+   "texture": [
+    1024,
+    512
+   ],
+   "rect": [
+    19,
+    104,
+    1005,
+    412
+   ],
+   "picture": "mp-2: The Mines"
+  },
+  "2": {
+   "archive": "MerceResource.arc",
+   "entry": "id\\jpn\\merce\\merce_03_360_NOMIP_BM",
+   "texture": [
+    1024,
+    512
+   ],
+   "rect": [
+    19,
+    104,
+    1005,
+    412
+   ],
+   "picture": "mp-3: Village"
+  },
+  "3": {
+   "archive": "MerceResource.arc",
+   "entry": "id\\jpn\\merce\\merce_04_360_NOMIP_BM",
+   "texture": [
+    1024,
+    512
+   ],
+   "rect": [
+    19,
+    104,
+    1005,
+    412
+   ],
+   "picture": "mp-4: Ancient Ruins"
+  },
+  "4": {
+   "archive": "MerceResource.arc",
+   "entry": "id\\jpn\\merce\\merce_05_360_NOMIP_BM",
+   "texture": [
+    1024,
+    512
+   ],
+   "rect": [
+    19,
+    104,
+    1005,
+    412
+   ],
+   "picture": "mp-5: Experimental Facility"
+  },
+  "5": {
+   "archive": "MerceResource.arc",
+   "entry": "id\\jpn\\merce\\merce_06_360_NOMIP_BM",
+   "texture": [
+    1024,
+    512
+   ],
+   "rect": [
+    19,
+    104,
+    1005,
+    412
+   ],
+   "picture": "mp-6: Missile Area"
+  },
+  "6": {
+   "archive": "MerceResource.arc",
+   "entry": "id\\jpn\\merce\\merce_07_360_NOMIP_BM",
+   "texture": [
+    1024,
+    512
+   ],
+   "rect": [
+    19,
+    104,
+    1005,
+    412
+   ],
+   "picture": "mp-7: Ship Deck"
+  },
+  "7": {
+   "archive": "MerceResource.arc",
+   "entry": "id\\jpn\\merce\\merce_08_360_NOMIP_BM",
+   "texture": [
+    1024,
+    512
+   ],
+   "rect": [
+    19,
+    104,
+    1005,
+    412
+   ],
+   "picture": "mp-8: Prison"
+  },
+  "100": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm101_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    8,
+    45,
+    333,
+    147
+   ],
+   "picture": "t101-00: Dusty road into town"
+  },
+  "103": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm101_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    8,
+    429,
+    333,
+    531
+   ],
+   "picture": "t101-06: Workshop doorway"
+  },
+  "104": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm101_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    691,
+    429,
+    1016,
+    531
+   ],
+   "picture": "t101-08: Steel bridge over the river"
+  },
+  "105": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm101_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    349,
+    621,
+    675,
+    723
+   ],
+   "picture": "t101-10: Sandbagged street"
+  },
+  "108": {
+   "archive": "ChapterEnd22.arc",
+   "entry": "id\\jpn\\chapter\\cap_end05_360_NOMIP_BM",
+   "texture": [
+    1024,
+    576
+   ],
+   "rect": [
+    0,
+    128,
+    1024,
+    448
+   ],
+   "picture": "end-22: Chapter 2-2 end: sunset over the mining area"
+  },
+  "113": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm101_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    8,
+    621,
+    333,
+    723
+   ],
+   "picture": "t101-09: Boats under the Kijuju sign"
+  },
+  "114": {
+   "archive": "ChapterEnd11.arc",
+   "entry": "id\\jpn\\chapter\\cap_end00_360_NOMIP_BM",
+   "texture": [
+    1024,
+    576
+   ],
+   "rect": [
+    0,
+    128,
+    1024,
+    448
+   ],
+   "picture": "end-11: Chapter 1-1 end: the assembly square"
+  },
+  "202": {
+   "archive": "ChapterEnd31.arc",
+   "entry": "id\\jpn\\chapter\\cap_end07_360_NOMIP_BM",
+   "texture": [
+    1024,
+    576
+   ],
+   "rect": [
+    0,
+    128,
+    1024,
+    448
+   ],
+   "picture": "end-31: Chapter 3-1 end: the tribal village"
+  },
+  "204": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm102_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    691,
+    429,
+    1016,
+    531
+   ],
+   "picture": "t102-08: Oil field dock"
+  },
+  "300": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm102_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    349,
+    621,
+    675,
+    723
+   ],
+   "picture": "t102-10: Cave with water"
+  },
+  "302": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm102_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    691,
+    621,
+    1016,
+    723
+   ],
+   "picture": "t102-11: Ruins in the cave"
+  },
+  "304": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm116_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    691,
+    45,
+    1016,
+    147
+   ],
+   "picture": "t116-02: Capsule hall from above"
+  },
+  "308": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm116_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    8,
+    429,
+    333,
+    531
+   ],
+   "picture": "t116-06: Uroboros tank"
+  },
+  "309": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm116_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    349,
+    621,
+    675,
+    723
+   ],
+   "picture": "t116-10: Grand hall"
+  },
+  "310": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm116_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    349,
+    429,
+    675,
+    531
+   ],
+   "picture": "t116-07: Scaffold hall"
+  },
+  "314": {
+   "archive": "MerceResult06.arc",
+   "entry": "id\\jpn\\merce\\result15_360_NOMIP_BM",
+   "texture": [
+    1024,
+    576
+   ],
+   "rect": [
+    0,
+    128,
+    1024,
+    448
+   ],
+   "picture": "mr-6: Missile Area"
+  },
+  "500": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm116_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    691,
+    621,
+    1016,
+    723
+   ],
+   "picture": "t116-11: Freighter at night"
+  },
+  "503": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm116_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    349,
+    813,
+    675,
+    915
+   ],
+   "picture": "t116-13: Ship and Uroboros at night"
+  },
+  "505": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm116_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    8,
+    813,
+    333,
+    915
+   ],
+   "picture": "t116-12: Engine room"
+  },
+  "506": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm117_360_NOMIP_BM",
+   "texture": [
+    1024,
+    384
+   ],
+   "rect": [
+    349,
+    237,
+    675,
+    339
+   ],
+   "picture": "t117-04: Bomber under searchlights"
+  },
+  "508": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm117_360_NOMIP_BM",
+   "texture": [
+    1024,
+    384
+   ],
+   "rect": [
+    691,
+    237,
+    1016,
+    339
+   ],
+   "picture": "t117-05: Volcano lava"
+  },
+  "511": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm117_360_NOMIP_BM",
+   "texture": [
+    1024,
+    384
+   ],
+   "rect": [
+    8,
+    45,
+    333,
+    147
+   ],
+   "picture": "t117-00: Uroboros Aheri on deck"
+  },
+  "700": {
+   "archive": "Extra1Resource.arc",
+   "entry": "id\\jpn\\extra\\extra_10_NOMIP_BM",
+   "texture": [
+    1280,
+    720
+   ],
+   "rect": [
+    0,
+    160,
+    1280,
+    560
+   ],
+   "picture": "lin: Lost in Nightmares: the mansion at night"
+  },
+  "704": {
+   "archive": "Extra2Resource.arc",
+   "entry": "id\\jpn\\extra\\extra_22_NOMIP_BM",
+   "texture": [
+    1280,
+    720
+   ],
+   "rect": [
+    0,
+    160,
+    1280,
+    560
+   ],
+   "picture": "de: Desperate Escape: Jill and Josh"
+  }
+ }
+}

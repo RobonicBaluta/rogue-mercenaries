@@ -1,75 +1,118 @@
-// A map's picture for the menus (stage_pictures.h, 2026-11-29): the Mercenaries panoramas and the chapter select's tiles.
+// A map's picture for the menus (stage_pictures.h, 2026-11-29): the box of a texture of the player's game that the user
+// chose for each map on the page "Map Pictures", from configs/map_pictures.json.
 #include <catch_amalgamated.hpp>
 
-#include <cstdio>
-#include <cstring>
-#include <cwchar>
+#include <fstream>
+#include <set>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
 
 #include "../adapters/re5/src/stage_pictures.h"
+#include "test_support.h"
 
 using namespace rmre5;
+using nlohmann::json;
 
 namespace {
-float Aspect(const StagePictureUv& uv, int width, int height) {
-    return (uv.u1 - uv.u0) * static_cast<float>(width) / ((uv.v1 - uv.v0) * static_cast<float>(height));
+json Entry(const char* archive, const char* entry, int w, int h, std::vector<int> rect) {
+    return {{"archive", archive}, {"entry", entry}, {"texture", {w, h}}, {"rect", rect}};
+}
+
+json LoadConfig(const char* name) {
+    std::ifstream in(rm::test::ConfigDir() / name);
+    REQUIRE(in);
+    json doc;
+    in >> doc;
+    return doc;
 }
 }  // namespace
 
-TEST_CASE("Every Mercenaries stage shows its own panorama", "[pictures]") {
-    for (int stage = 0; stage < 8; ++stage) {
-        const auto source = StagePictureFor(stage);
-        REQUIRE(source);
-        CHECK(std::wcscmp(source->archive, L"MerceResource.arc") == 0);
-        char entry[64];
-        std::snprintf(entry, sizeof(entry), "id\\jpn\\merce\\merce_%02d_360_NOMIP_BM", stage + 1);
-        CHECK(std::strcmp(source->entry, entry) == 0);
-        CHECK(source->tile == -1);
-        const StagePictureUv uv = StagePictureArea(*source, 1024, 512);
-        CHECK(uv.u0 == 0.0f);
-        CHECK(uv.u1 == 1.0f);
-        CHECK(uv.v0 == kMercePanoramaTop);
-        CHECK(uv.v1 == kMercePanoramaBottom);
-        CHECK(Aspect(uv, 1024, 512) == Catch::Approx(kStagePictureAspect).epsilon(0.01));
-    }
+TEST_CASE("A map's picture is the box of its texture the config names, at the menus' shape", "[pictures]") {
+    json doc;
+    doc["pictures"]["0"] = Entry("ChapterEnd11.arc", "id\\jpn\\chapter\\cap_end00_360_NOMIP_BM", 1024, 576, {0, 128, 1024, 448});
+    doc["pictures"]["508"] = Entry("MenuResource.arc", "id\\jpn\\menu\\tm117_360_NOMIP_BM", 1024, 384, {691, 214, 1016, 316});
+    std::vector<std::string> errors;
+    const StagePictureTable table = ParseStagePictures(doc, &errors);
+    CHECK(errors.empty());
+    REQUIRE(table.size() == 2);
+    const StagePictureSource& square = table.at(0);
+    CHECK(square.archive == L"ChapterEnd11.arc");
+    CHECK(square.entry == "id\\jpn\\chapter\\cap_end00_360_NOMIP_BM");
+    const StagePictureUv uv = StagePictureArea(square);
+    CHECK(uv.u0 == 0.0f);
+    CHECK(uv.u1 == 1.0f);
+    CHECK(uv.v0 == Catch::Approx(128.0f / 576.0f));
+    CHECK(uv.v1 == Catch::Approx(448.0f / 576.0f));
+    const StagePictureUv lava = StagePictureArea(table.at(508));
+    CHECK(lava.u0 == Catch::Approx(691.0f / 1024.0f));
+    CHECK(lava.v1 == Catch::Approx(316.0f / 384.0f));
+
+    SetStagePictures(table);
+    REQUIRE(StagePictureFor(508));
+    CHECK(StagePictureFor(508)->entry == "id\\jpn\\menu\\tm117_360_NOMIP_BM");
+    for (const int stage : {-1, 1, 99, 109}) CHECK_FALSE(StagePictureFor(stage));
+    SetStagePictures({});
+    CHECK_FALSE(StagePictureFor(0));
 }
 
-TEST_CASE("A campaign area shows its chapter picture, cut to the panoramas' shape inside its own tile", "[pictures]") {
-    // The Volcano: tm117 (1024 x 384), the third tile of its second row.
-    const auto volcano = StagePictureFor(508);
-    REQUIRE(volcano);
-    CHECK(std::wcscmp(volcano->archive, L"MenuResource.arc") == 0);
-    CHECK(std::strcmp(volcano->entry, "id\\jpn\\menu\\tm117_360_NOMIP_BM") == 0);
-    CHECK(volcano->tile == 5);
-    const StagePictureUv uv = StagePictureArea(*volcano, 1024, 384);
-    CHECK(uv.u0 == Catch::Approx((2.0f * 1024.0f / 3.0f + kChapterTileInset) / 1024.0f));
-    CHECK(uv.u1 == Catch::Approx((1024.0f - kChapterTileInset) / 1024.0f));
-    CHECK(uv.v0 > 192.0f / 384.0f);
-    CHECK(uv.v1 < 1.0f);
-    CHECK((uv.v0 + uv.v1) * 0.5f == Catch::Approx((192.0f + 96.0f) / 384.0f));  // centred in its row
-    CHECK(Aspect(uv, 1024, 384) == Catch::Approx(kStagePictureAspect));
-
-    // Each listed area's picture lies inside its own tile of a 1024 x 1024 atlas (tm117's two rows: 1024 x 384).
-    for (const int stage : {100, 104, 108, 113, 114, 204, 308, 503, 506, 508, 511}) {
-        const auto source = StagePictureFor(stage);
-        REQUIRE(source);
-        REQUIRE(source->tile >= 0);
-        const bool short117 = std::strstr(source->entry, "tm117") != nullptr;
-        const int height = short117 ? 384 : 1024;
-        CHECK(source->tile < (short117 ? 6 : 15));
-        const StagePictureUv a = StagePictureArea(*source, 1024, height);
-        const float column = static_cast<float>(source->tile % 3), row = static_cast<float>(source->tile / 3);
-        CHECK(a.u0 * 1024.0f >= column * kChapterTileWidth);
-        CHECK(a.u1 * 1024.0f <= (column + 1.0f) * kChapterTileWidth);
-        CHECK(a.v0 * static_cast<float>(height) >= row * kChapterTileHeight);
-        CHECK(a.v1 * static_cast<float>(height) <= (row + 1.0f) * kChapterTileHeight);
-        CHECK(Aspect(a, 1024, height) == Catch::Approx(kStagePictureAspect));
-    }
+TEST_CASE("A map picture that is not right is left out with its reason", "[pictures]") {
+    json doc;
+    doc["pictures"]["x1"] = Entry("MenuResource.arc", "e", 1024, 1024, {0, 0, 320, 100});        // not a stage
+    doc["pictures"]["1"] = Entry("..\\..\\secret.arc", "e", 1024, 1024, {0, 0, 320, 100});      // leaves the folder
+    doc["pictures"]["2"] = Entry("C:/x.arc", "e", 1024, 1024, {0, 0, 320, 100});                // a path
+    doc["pictures"]["3"] = Entry("MenuResource.pak", "e", 1024, 1024, {0, 0, 320, 100});        // not an archive
+    doc["pictures"]["4"] = Entry("MenuResource.arc", "e", 1024, 1024, {0, 0, 1100, 344});       // past the texture
+    doc["pictures"]["5"] = Entry("MenuResource.arc", "e", 1024, 1024, {0, 0, 400, 100});        // 4 to 1
+    doc["pictures"]["6"] = Entry("MenuResource.arc", "", 1024, 1024, {0, 0, 320, 100});         // no entry
+    doc["pictures"]["7"] = {{"archive", "MenuResource.arc"}, {"entry", "e"}, {"rect", {0, 0, 320, 100}}};  // no size
+    doc["pictures"]["8"] = Entry("MenuResource.arc", "e", 1024, 1024, {0, 0, 320, 100});
+    doc["pictures"]["8"]["rect"][2] = 320.5;                                                     // not whole pixels
+    doc["pictures"]["9"] = Entry("MenuResource.arc", "e", 1024, 1024, {10, 10, 330, 110});      // right
+    std::vector<std::string> errors;
+    const StagePictureTable table = ParseStagePictures(doc, &errors);
+    CHECK(errors.size() == 9);
+    REQUIRE(table.size() == 1);
+    CHECK(table.count(9) == 1);
+    CHECK(ParseStagePictures(json::object(), &errors).empty());
 }
 
-TEST_CASE("A campaign area at a Mercenaries stage's place shows that panorama; an unknown one shows none", "[pictures]") {
-    const auto village = StagePictureFor(202);
-    REQUIRE(village);
-    CHECK(std::strcmp(village->entry, "id\\jpn\\merce\\merce_03_360_NOMIP_BM") == 0);
-    CHECK(StagePictureFor(500)->entry == StagePictureFor(6)->entry);  // Ship Deck
-    for (const int stage : {-1, 8, 99, 109, 300, 505, 700, 704}) CHECK_FALSE(StagePictureFor(stage));
+TEST_CASE("The shipped map pictures: every map runs use has one, each inside its texture at 3.2 to 1", "[pictures]") {
+    const json doc = LoadConfig("map_pictures.json");
+    std::vector<std::string> errors;
+    const StagePictureTable table = ParseStagePictures(doc, &errors);
+    for (const auto& e : errors) UNSCOPED_INFO(e);
+    CHECK(errors.empty());
+    CHECK(table.size() == doc["pictures"].size());
+    // The base game's archives (the Gold Edition's two episodes included), read from the player's own copy.
+    const std::set<std::wstring> archives = {L"MenuResource.arc",  L"MerceResource.arc", L"Extra1Resource.arc", L"Extra2Resource.arc",
+                                             L"ChapterEnd11.arc",  L"ChapterEnd12.arc",  L"ChapterEnd21.arc",   L"ChapterEnd22.arc",
+                                             L"ChapterEnd23.arc",  L"ChapterEnd31.arc",  L"ChapterEnd32.arc",   L"ChapterEnd33.arc",
+                                             L"ChapterEnd41.arc",  L"ChapterEnd42.arc",  L"ChapterEnd51.arc",   L"ChapterEnd52.arc",
+                                             L"ChapterEnd53.arc",  L"ChapterEnd61.arc",  L"ChapterEnd62.arc",   L"ChapterEnd63.arc",
+                                             L"MerceResult01.arc", L"MerceResult02.arc", L"MerceResult03.arc",  L"MerceResult04.arc",
+                                             L"MerceResult05.arc", L"MerceResult06.arc", L"MerceResult07.arc",  L"MerceResult08.arc"};
+    for (const auto& [stage, s] : table) {
+        INFO("stage " << stage);
+        CHECK(archives.count(s.archive) == 1);
+        const StagePictureUv uv = StagePictureArea(s);
+        CHECK(uv.u0 >= 0.0f);
+        CHECK(uv.v0 >= 0.0f);
+        CHECK(uv.u1 <= 1.0f);
+        CHECK(uv.v1 <= 1.0f);
+        const float aspect = (uv.u1 - uv.u0) * static_cast<float>(s.textureWidth) / ((uv.v1 - uv.v0) * static_cast<float>(s.textureHeight));
+        CHECK(aspect == Catch::Approx(kStagePictureAspect).epsilon(kStagePictureAspectTolerance));
+    }
+    // Every named map (the four unnamed test areas take a picture from the game).
+    const json maps = LoadConfig("maps.json");
+    int named = 0;
+    for (const auto& m : maps["maps"]) {
+        const std::string name = m["name"].get<std::string>();
+        if (name.rfind("Campaign s", 0) == 0) continue;
+        ++named;
+        INFO(name);
+        CHECK(table.count(m["stage"].get<int>()) == 1);
+    }
+    CHECK(named == 32);
 }

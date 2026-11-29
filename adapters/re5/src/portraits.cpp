@@ -248,8 +248,8 @@ Portrait Get(IDirect3DDevice9* device, int costume) {
     return it->second;
 }
 
-// A map's picture (stage_pictures.h, 2026-11-29): the Mercenaries panoramas and the chapter select's tiles, each texture
-// read once a device (by its entry; a failed read is remembered too).
+// A map's picture (stage_pictures.h, 2026-11-29): the texture configs/map_pictures.json names for it, each read once a
+// device (by its archive and entry; a failed read is remembered too).
 std::map<std::string, Portrait> g_stageTextures;  // texture 0: tried and failed
 IDirect3DDevice9* g_stageDevice = nullptr;
 
@@ -296,24 +296,49 @@ StagePicture Stage(IDirect3DDevice9* device, int stage) {
     }
     const auto source = StagePictureFor(stage);
     if (!source) return Captured(device, stage);
-    auto it = g_stageTextures.find(source->entry);
+    const std::string key = rm::PathText(source->archive) + "|" + source->entry;
+    auto it = g_stageTextures.find(key);
     if (it == g_stageTextures.end()) {
         const auto archive = g_archiveDir / source->archive;
         std::vector<std::uint8_t> tex;
         Portrait p;
-        if (!ReadEntry(archive, source->entry, tex)) {
-            RM_LOGW("portraits: stage %d: %s not read from %s", stage, source->entry, rm::PathText(archive).c_str());
+        if (!ReadEntry(archive, source->entry.c_str(), tex)) {
+            RM_LOGW("portraits: stage %d: %s not read from %s", stage, source->entry.c_str(), rm::PathText(archive).c_str());
         } else if (IDirect3DTexture9* texture = CreateTexture(device, tex, p.width, p.height)) {
             p.texture = reinterpret_cast<unsigned long long>(texture);
-            RM_LOGI("portraits: %s loaded for stage %d (%dx%d)", source->entry, stage, p.width, p.height);
+            RM_LOGI("portraits: %s loaded for stage %d (%dx%d)", source->entry.c_str(), stage, p.width, p.height);
+            if (p.width != source->textureWidth || p.height != source->textureHeight) {
+                RM_LOGW("portraits: stage %d: %s is %dx%d, map_pictures.json chose its box on %dx%d (the same share is shown)", stage,
+                        source->entry.c_str(), p.width, p.height, source->textureWidth, source->textureHeight);
+            }
         } else {
-            RM_LOGW("portraits: stage %d: %s is not a texture this device takes", stage, source->entry);
+            RM_LOGW("portraits: stage %d: %s is not a texture this device takes", stage, source->entry.c_str());
         }
-        it = g_stageTextures.emplace(source->entry, p).first;
+        it = g_stageTextures.emplace(key, p).first;
     }
-    if (!it->second.texture) return {};
-    const StagePictureUv uv = StagePictureArea(*source, it->second.width, it->second.height);
+    if (!it->second.texture) return Captured(device, stage);
+    const StagePictureUv uv = StagePictureArea(*source);
     return {it->second.texture, uv.u0, uv.v0, uv.u1, uv.v1};
+}
+
+void LoadStagePictures(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        RM_LOGW("portraits: %s not found: maps show the pictures taken from the game", rm::PathText(file).c_str());
+        return;
+    }
+    nlohmann::json doc;
+    try {
+        in >> doc;
+    } catch (const std::exception& e) {
+        RM_LOGW("portraits: %s: %s", rm::PathText(file).c_str(), e.what());
+        return;
+    }
+    std::vector<std::string> errors;
+    StagePictureTable table = ParseStagePictures(doc, &errors);
+    for (const auto& e : errors) RM_LOGW("portraits: %s", e.c_str());
+    RM_LOGI("portraits: map pictures for %zu maps (%zu left out)", table.size(), errors.size());
+    SetStagePictures(std::move(table));
 }
 
 }  // namespace rmre5::portraits

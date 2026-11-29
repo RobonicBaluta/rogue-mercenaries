@@ -172,6 +172,7 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
     ctx.owned_perks = &run_.perks;
     ctx.rarity_shift = rarity_shift + run_.character.build.rarity_shift;
     ctx.build = &run_.character.build;
+    ctx.rewards_ahead = RewardsAfterNextArena();
     const RouteDef* route = Route();
     ctx.reward_mult = (route != nullptr ? route->reward_mult : 1.0) * run_.character.build.supplies_mult;
     // M10: what the other players were offered, their shop and their rewards (the user, 2026-11-22: "stores
@@ -386,6 +387,17 @@ bool RunController::LengthOpen(const EconomyConfig::Ladder::Length& length) cons
 bool RunController::FinalePossible(const EconomyConfig::Ladder::Length& length) const {
     const auto& finale = content_->economy().ladder.finale;
     return finale.boss >= 0 && finale.after == length.id;
+}
+
+bool RunController::RewardsAfterNextArena() const {
+    if (EndlessRun()) return true;  // its map grows past each boss: there is always a next reward
+    const int next = run_.arena_index + 1;
+    if (next < run_.arena_count) return true;
+    // The run's last arena offers no reward, unless the finale's arena comes after it (CompleteArena adds it then).
+    const EconomyConfig::Ladder& ladder = content_->economy().ladder;
+    const auto* length = ladder.enabled ? ladder.Find(run_.length_id) : nullptr;
+    return length != nullptr && next == length->arenas && run_.arena_count == length->arenas && FinalePossible(*length) &&
+           FinaleEarned() && run_.run_map.layers.size() > static_cast<std::size_t>(length->arenas);
 }
 
 bool RunController::FinaleEarned() const {

@@ -165,6 +165,36 @@ std::size_t FindOffer(const RunController& rc, ShopOfferKind kind, std::size_t s
 
 }  // namespace
 
+TEST_CASE("the shop before the run's last arena sells no reroll token: no reward follows that arena", "[shop]") {
+    // 2026-11-29, the user: "on last encounter of the run it doesn't make sense that you can buy the reroll".
+    test::Harness h;
+    REQUIRE(h.rc.StartRun("alpha", 21).ok());
+    const int count = h.rc.state().arena_count;
+    REQUIRE(count >= 3);
+    double t = 0.0;
+    for (int arena = 1; arena < count; ++arena) {
+        test::ClearArena(h.rc, t);
+        t += 100.0;
+        REQUIRE(h.rc.ContinueToRewards().ok());
+        REQUIRE(h.rc.ChooseReward(0).ok());
+        REQUIRE(h.rc.phase() == Phase::Shop);
+        const bool last = arena + 1 == count;
+        INFO("shop after arena " << arena << " of " << count);
+        CHECK((FindOffer(h.rc, ShopOfferKind::RerollToken) < h.rc.ShopOffers().size()) == !last);
+        // New stock keeps the rule.
+        if (h.rc.ShopRestockPrice() >= 0 && h.rc.ShopRestockPrice() <= h.rc.state().supplies.balance()) {
+            REQUIRE(h.rc.RerollShop().ok());
+            CHECK((FindOffer(h.rc, ShopOfferKind::RerollToken) < h.rc.ShopOffers().size()) == !last);
+        }
+        REQUIRE(h.rc.LeaveShop().ok());
+        REQUIRE(h.rc.ChooseRoute(0).ok());
+    }
+    // The last arena: no reward screen, the run complete.
+    test::ClearArena(h.rc, t);
+    REQUIRE(h.rc.ContinueToRewards().ok());
+    CHECK(h.rc.phase() == Phase::RunComplete);
+}
+
 TEST_CASE("shop purchases validate phase, index, stock and balance", "[shop]") {
     test::Harness h;
     CHECK(h.rc.Purchase(0).code == ErrorCode::NoActiveRun);

@@ -1,0 +1,97 @@
+// The arena HUD as modules (hud_layout.h, 2026-11-29): the layout the page "HUD Builder" saves, over refined A's defaults.
+#include <catch_amalgamated.hpp>
+
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "../adapters/re5/src/hud_layout.h"
+#include "test_support.h"
+
+using namespace rmre5;
+using nlohmann::json;
+
+TEST_CASE("The HUD's defaults are refined A: the strip and score top left, the rank top right, the rings bottom left", "[hud]") {
+    const hudlayout::Layout l = hudlayout::Defaults();
+    CHECK(l.strip.anchor == hudlayout::Anchor::TopLeft);
+    CHECK(l.strip.x == 40.0f);
+    CHECK(l.strip.y == 30.0f);
+    CHECK(l.score.y == 72.0f);
+    CHECK(l.rank.anchor == hudlayout::Anchor::TopRight);
+    CHECK_FALSE(l.rank.always);
+    CHECK(l.rank.seconds == Catch::Approx(2.6f));
+    CHECK(l.boss.anchor == hudlayout::Anchor::TopCenter);
+    CHECK(l.virus.anchor == hudlayout::Anchor::BottomLeft);
+    CHECK(l.specials.anchor == hudlayout::Anchor::BottomLeft);
+    CHECK(l.weapon.anchor == hudlayout::Anchor::BottomRight);
+    CHECK(l.messages.count == 3);
+    CHECK_FALSE(l.gameline.on);  // the strip has the arena
+    for (const hudlayout::Module* m : {static_cast<const hudlayout::Module*>(&l.strip), static_cast<const hudlayout::Module*>(&l.score),
+                                       static_cast<const hudlayout::Module*>(&l.rank), static_cast<const hudlayout::Module*>(&l.weapon)}) {
+        CHECK(m->on);
+        CHECK(m->scale == 1.0f);
+        CHECK(m->opacity == 1.0f);
+    }
+}
+
+TEST_CASE("A saved layout changes only what it names; a wrong value keeps the default and says why", "[hud]") {
+    json doc;
+    doc["modules"]["rank"] = {{"anchor", "bottom_center"}, {"x", -20}, {"y", 90}, {"always", true}, {"scale", 1.4}};
+    doc["modules"]["details"] = {{"on", false}};
+    doc["modules"]["strip"] = {{"keys", false}, {"anchor", "middle"}, {"scale", 9}, {"x", "left"}};
+    doc["modules"]["minimap"] = {{"on", true}};
+    std::vector<std::string> errors;
+    const hudlayout::Layout l = hudlayout::Parse(doc, &errors);
+    CHECK(l.rank.anchor == hudlayout::Anchor::BottomCenter);
+    CHECK(l.rank.x == -20.0f);
+    CHECK(l.rank.always);
+    CHECK(l.rank.scale == Catch::Approx(1.4f));
+    CHECK(l.rank.ring);  // not named: refined A's
+    CHECK_FALSE(l.details.on);
+    CHECK_FALSE(l.strip.keys);
+    CHECK(l.strip.anchor == hudlayout::Anchor::TopLeft);  // "middle" is no anchor
+    CHECK(l.strip.scale == 1.0f);                         // 9 is too big
+    CHECK(l.strip.x == 40.0f);                            // not a number
+    CHECK(l.score.y == 72.0f);                            // left out
+    CHECK(errors.size() == 4);                            // the anchor, the scale, the x and the unknown module
+    errors.clear();
+    hudlayout::Parse(json::array(), &errors);
+    CHECK(errors.size() == 1);
+}
+
+TEST_CASE("A module sits from its anchor: x and y measured from that corner or the centre line", "[hud]") {
+    hudlayout::Module m;
+    m.x = 40;
+    m.y = 30;
+    const float w = 200, h = 50;
+    m.anchor = hudlayout::Anchor::TopLeft;
+    CHECK(hudlayout::Place(m, w, h).x == 40.0f);
+    CHECK(hudlayout::Place(m, w, h).y == 30.0f);
+    m.anchor = hudlayout::Anchor::TopRight;
+    CHECK(hudlayout::Place(m, w, h).x == 1280.0f - 40.0f - 200.0f);
+    m.anchor = hudlayout::Anchor::BottomRight;
+    CHECK(hudlayout::Place(m, w, h).y == 720.0f - 30.0f - 50.0f);
+    m.anchor = hudlayout::Anchor::BottomCenter;
+    CHECK(hudlayout::Place(m, w, h).x == 640.0f + 40.0f - 100.0f);
+    m.anchor = hudlayout::Anchor::TopCenter;
+    m.x = 0;
+    CHECK(hudlayout::Place(m, w, h).x == 540.0f);
+    // Something shown for a while: whole for its time, then gone over 0.6 s; nothing before it happened.
+    CHECK(hudlayout::FadeAfter(10.0, 9.0, 2.6f) == 0.0f);
+    CHECK(hudlayout::FadeAfter(10.0, 12.0, 2.6f) == 1.0f);
+    CHECK(hudlayout::FadeAfter(10.0, 12.9, 2.6f) == Catch::Approx(0.5f).margin(0.01));
+    CHECK(hudlayout::FadeAfter(10.0, 13.3, 2.6f) == 0.0f);
+}
+
+TEST_CASE("The shipped HUD layout reads without a wrong value", "[hud]") {
+    std::ifstream in(rm::test::ConfigDir() / "hud.json");
+    REQUIRE(in);
+    json doc;
+    in >> doc;
+    std::vector<std::string> errors;
+    hudlayout::Parse(doc, &errors);
+    for (const auto& e : errors) UNSCOPED_INFO(e);
+    CHECK(errors.empty());
+}

@@ -58,6 +58,10 @@ struct OfferContext {
     const StringSet* avoid = nullptr;
     /// The run's build: its items_as turn the items offered into the ones given (null = none).
     const SkinBuild* build = nullptr;
+    /// A reward screen still follows a later arena, where a reroll token is spent. The shop before the run's last
+    /// arena sells none (2026-11-29, the user: "on last encounter of the run it doesn't make sense that you can buy
+    /// the reroll").
+    bool rewards_ahead = true;
 };
 
 /// The equipment the build hands out for `e` (its items_as), else `e`.
