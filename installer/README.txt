@@ -299,6 +299,36 @@ PLAY
     - New in 0.3.2n: the ROGUE LOBBY shows the arena and both players' cards (character,
       skin, perks, READY): A chooses a character, X the perks, Y is READY, B leaves, and
       RB invites a friend to a private lobby.
+    - New in 0.3.2o: the arena's rank is a score you build from 0. A kill is worth its
+      enemy's health, more in a chain and more while you go unhit; a quick, untouched or
+      finishing clear adds a bonus. The letters go from C to S+ on each arena's own par.
+    - New in 0.3.2o: a new arena HUD. The arena, its time (a thin bar fills to par),
+      Naira and keys sit in one strip at the top left, your score and kills under it.
+      The rank shows at the top right only when you reach a new one, then fades. A boss
+      arena adds its health bar and phases under the counter, Wesker's Uroboros Virus
+      shows over his special rings, and the gun's card sits above the health ring. The
+      layout is RogueMercenaries\configs\hud.json.
+    - New in 0.3.2o: every map has its own picture from the game's menus, on the run's
+      map, NEXT ROUTE and a new loading card that shows the next arena while it loads.
+    - New in 0.3.2o: the shop before a run's last arena no longer sells REROLL (no reward
+      follows that arena).
+    - New in 0.3.2o: ORGANIZE: put rounds on the gun that takes them, or the gun on its
+      rounds, to load it.
+    - New in 0.3.2o: split screen votes on one big map once both players have left the
+      shop. No dying sound at a co-op stage change. On a keyboard the Rogue screens show
+      the keys to press (R, F, Q, E, the arrows, the mouse), and the ROGUE LOBBY's bar
+      moves left and right.
+    - New in 0.3.2o: online: the shop sells upgrades, refines and guns, and a reward can
+      be a gun; both players' specials play (Wesker's dash and Uroboros, Jill's Twin Fury
+      and Perfect Dodge), each with their own charms; the rank is the score here too, and
+      the vote for the next arena shows the road so far as a map.
+    - New in 0.3.2o: online: Rebecca, Barry, Josh, Excella and the Reunion outfits no
+      longer crash the ready lobby; READY before your partner joins still shows them your
+      character; the next arena starts for both players; an open Rogue screen holds your
+      character still; the stage's intro is skipped; a supply perk's gun comes along.
+    - New in 0.3.2o: "online_more_enemies": true in the host's adapter.json brings the
+      online maps' other enemies (off by default: only the town Majini is tested on two
+      machines).
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
