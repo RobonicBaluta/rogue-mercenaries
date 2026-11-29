@@ -39,6 +39,7 @@
 #include "imgui.h"
 #include "icons.h"
 #include "boss_holds.h"
+#include "lone_enemy.h"
 #include "online_character_pick.h"
 #include "u8_grenade.h"
 #include "intermission_item_icons.h"
@@ -6557,14 +6558,8 @@ constexpr int kFailedWarpsToFinish = 2;        // one of the last back where it 
 // The very last enemy came "too close" and moved "too much" (the user, 2026-11-18: the Mines'
 // crawler, often on a wall above the player's floor): it waits longer, is pulled only from
 // farther, never to a point nearer than kLonePullMin, and its wait starts over after a pull.
-constexpr double kLoneFarSeconds = 20.0;       // the very last enemy, unhurt this long and ...
-constexpr float kLoneFar = 1500.0f;            // ... this far away (or 8 m away on another floor), is pulled in
-constexpr float kLoneOtherFloorFar = 800.0f;
-constexpr double kLoneQuietSeconds = 40.0;     // ... or unhurt this long and not near
-constexpr float kLoneNear = 1000.0f;
+// Its steps (wait, one pull, finished) are lone_enemy.h's (2026-11-29).
 constexpr float kLonePullMin = 1200.0f;        // a pull's point is at least this far from the player
-constexpr double kLonePullEvery = 30.0;        // seconds between two pulls of the last enemy
-constexpr int kMaxLonePulls = 2;               // then, still far and unhurt, it is finished
 double g_lastMoveAt = -1.0e9;
 
 void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& player) {
@@ -6659,20 +6654,21 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
         const bool straggler = !lone && lastFew && !boss && away > kLastEnemiesFar;
         const double unhurt = now - std::max(t.hurtAt, g_stuckRemainingSince);
         const bool otherFloor = std::fabs(pos[1] - static_cast<float>(nearest[1])) > static_cast<float>(kSameFloor);
-        const bool lost = lone && ((unhurt > kLoneFarSeconds && (away > kLoneFar || (otherFloor && away > kLoneOtherFloorFar))) ||
-                                   (unhurt > kLoneQuietSeconds && away > kLoneNear));
-        if ((!stuck && !straggler && !lost) || now - t.lastRescue < (lost ? kLonePullEvery : 15.0)) continue;
-        if (lost && t.lonePulls >= kMaxLonePulls) {
+        const LoneStep step = lone ? LastEnemyStep(unhurt, away, otherFloor, t.lonePulls, now - t.lastRescue) : LoneStep::Wait;
+        const bool lost = step == LoneStep::Pull;
+        if (step == LoneStep::Finish) {
             // A Majini that never saw the player walks back to its own spot after a pull (34 m in
             // 30 s on the Village, 2026-11-18), and pulled again and again it seemed to teleport
-            // all the time. After two pulls the last enemy is finished so the arena can end
-            // (counted like any death, DetectEnemyDeaths), as one that cannot be moved is.
+            // all the time. After a pull, or a minute unhurt anywhere (one it can neither see nor
+            // reach: a Licker 8 m away for 92 s, 2026-11-27), the last enemy is finished so the
+            // arena can end (counted like any death, DetectEnemyDeaths), as one that cannot be moved is.
             const bool done = director::Damage(unit, hp->hp);
             RM_LOGI("director: %s, the last one, %.0f m from the player and unhurt %.0f s after %d pulls; %s", engine::ClassName(unit).c_str(),
                     away / 100.0f, unhurt, t.lonePulls, done ? "finished so the arena can end" : "its damage was refused");
             t.lastRescue = now;
             continue;
         }
+        if ((!stuck && !straggler && !lost) || (!lost && now - t.lastRescue < 15.0)) continue;
         if (!boss && now - g_lastMoveAt < kMoveSpacing) continue;  // one at a time
         // Never before the players' eyes: one they may be looking at stays where it is, and the
         // others go only to a point out of their sight (user playtest 2026-11-04: enemies vanished
