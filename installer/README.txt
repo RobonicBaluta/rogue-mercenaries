@@ -11,41 +11,29 @@ WHAT IT IS
   weapons in the mod's menu. You start with Chris and Sheva; every other character and
   skin is earned, and its locked row says how (some are secret).
 
-ONLINE CO-OP TEST
-  Both players need separate Steam accounts with RE5, the same mod build and the same
-  gameplay files. Open PLAY GAME > ROGUE MERCENARIES > ONLINE CO-OP on each device.
-  The host picks a starting map with HOST ARENA (Public Assembly is the default), then opens
-  HOST PUBLIC. The guest picks the host in BROWSE HOSTS, or chooses QUICK JOIN to
-  keep searching until a compatible public lobby opens. For a private session, select
-  the map with HOST ARENA, then choose PRIVATE PARTY > HOST PRIVATE PARTY. The guest
-  opens PRIVATE PARTY > JOIN FRIEND'S INVITE before accepting the RE5 invite in Steam.
-  Rogue checks the invited lobby and readies both players. Public searches run worldwide
-  and keep the same build and gameplay compatibility checks.
+ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
+  Online co-op is not a finished feature yet. Expect bugs, the two screens disagreeing
+  now and then, and runs that stop; please send the logs from both PCs when it happens.
 
-  Play as BSAA Chris and Sheva. After clearing the Majini, confirm your own results
-  and choose a reward to enter SHOP. Buy as many consumable bundles as your shared
-  supplies and inventory space allow. Each purchase goes to the buyer. Use ORGANIZE
-  INVENTORY to move or swap items within your own grid. Shared storage and item sales
-  are currently available in couch co-op. Choose LEAVE SHOP to cast your
-  arena vote, even while your partner is shopping. Travel starts after both votes.
-  Public Assembly, The Mines, Missile Area, Ship Deck and Prison are available over
-  three regular arenas. At the fourth arena's boss route, choose RETURN TO ONLINE
-  CO-OP to leave the session. Each player banks earned Credits on their own profile
-  at the interrupted-run rate. A solo or couch run you saved can still be continued.
-  The optional testing loadout applies only to its owner's personal installation.
+  Both players need separate Steam accounts with RE5 and the same version of this mod.
+  Open PLAY GAME > ROGUE MERCENARIES > ONLINE CO-OP on each PC. The host picks the first
+  arena with HOST ARENA and the run's length with RUN LENGTH, then opens HOST PUBLIC (or
+  PRIVATE PARTY > HOST PRIVATE PARTY and invites a friend through Steam). The guest
+  picks the host in BROWSE HOSTS, chooses QUICK JOIN, or for a private party opens
+  PRIVATE PARTY > JOIN FRIEND'S INVITE before accepting the invite in Steam.
 
-  Your HUD shows shared supplies and keys. Open a chest with a key to collect its loot.
-  Both screens show the same keyring, wallet and arena grade. Chest items go to the
-  opener. Items that cannot fit pay their sale value in supplies. If one player falls,
-  their partner can finish the arena. Travel restores the fallen player at the run's
-  configured revive health and carries both inventories to the next arena.
-  Online rewards include supported items and supplies. The shop sells consumables,
-  healing and personal reward rerolls. Use a token on your own reward screen.
-  A heal-on-kill perk such as Sheva's Field Training heals its owner on a confirmed
-  personal kill. Offensive perk effects, weapon upgrades, other enemy types and
-  individual credit for every projectile kill remain outside this test. Online supplies
-  last for this run. If the run stalls, send adapter.log from each device and say
-  which player hosted.
+  In the ROGUE LOBBY each player picks a character, skin and perks and presses READY.
+  Online has rewards, the shop (items, upgrades, refines and guns), perks, specials,
+  chests and keys, the score, and a vote for the next arena on the run's map. Supplies
+  are shared; each purchase goes to the buyer. ORGANIZE moves your items and loads a gun
+  with its rounds (selling and storage online are not in yet).
+
+  Not there yet: online arenas are the five Mercenaries stages RE5 plays online (Public
+  Assembly, The Mines, Missile Area, Ship Deck, Prison), with the basic Majini only and
+  no boss. A run of 4, 8 or 12 arenas is that many regular arenas; ENDLESS goes on until
+  both of you fall. At the end each player banks the Credits they earned.
+  If one player falls, the other can finish the arena; the next arena brings them back.
+  If the run stalls, send adapter.log from each PC and say which player hosted.
 
 THE LADDER
   Your first runs are 4 arenas long and end on a boss. Beating bosses opens harder

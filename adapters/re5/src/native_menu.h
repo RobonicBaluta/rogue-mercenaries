@@ -25,6 +25,7 @@ enum class ScreenId {
     OnlineSearch,
     OnlinePrivate,
     OnlineStatus, OnlineHostArena,
+    OnlineRunLength,  // M11b B1: the length of the online runs this player hosts (2026-11-29)
     OnlineLobby  // both players connected: character, perks and READY before RE5 starts the arena (2026-11-29)
 };
 

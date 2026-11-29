@@ -548,7 +548,11 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   the native match the cleared run's way and opens ONLINE CO-OP (a team wipe keeps the native defeat). Check (2).
 
 **B. The same run as offline**
-- [ ] B1 The run's length chosen online (Short, Long, Marathon, Endless), banked by its own length. Check: unit tests.
+- [~] B1 (2026-11-29: the host's ONLINE CO-OP has RUN LENGTH, the open lengths as START RUN lists them, shown in the ROGUE
+  LOBBY; online runs are made without bosses (RunControllerOptions::bosses false: no boss layers, no finale, the pool's
+  boss maps left out), so a length is that many regular arenas of the five online stages and endless grows by regular
+  arenas; the run completes after its last arena and banks as completed; the guest is not told the length yet)
+  The run's length chosen online (Short, Long, Marathon, Endless), banked by its own length. Check: unit tests.
 - [~] B2 (2026-11-29: the run opens with the host's bosses beaten, online_run::OnlineRunProfile; the guest's banking
   is its own already) The host's real profile for the run (its unlocks: elites, Exotic refines, hard bosses, the finale); the guest's own
   profile for its own banking. Check: unit test of the session's profile.
@@ -578,7 +582,10 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 - [~] B7 (2026-11-29, first step: adapter.json "online_more_enemies" lets the host's director spawn the five maps' other
   regular classes; off by default until each is seen on both machines) More enemies than uEm10: each class replicated and
   checked on both machines, the enemy_health table applied. Check (2): every class of the five maps.
-- [ ] B8 Bosses and the finale online: the boss arena every 4 arenas, its phases and adds, the run completed and banked with
+- [ ] B8 (2026-11-29, first step: a developer probe, adapter.json "online_boss_probe": a boss arena's stage key on both
+  machines loads that boss with every online stage, the host's online test panel spawns it 4 m ahead announced as the
+  Majini are (dynamic network placement), and both logs follow it every 2 s: whether the guest gets it, moves and takes
+  hits as on the host) Bosses and the finale online: the boss arena every 4 arenas, its phases and adds, the run completed and banked with
   its bonus and the bosses beaten. Check (2): a Short run completed online. 2026-11-29: the bosses' arenas are campaign
   stages and online sessions load only the five Duo stages, so the first step is a boss class spawned and replicated on
   a Duo stage (after B7's classes), or campaign co-op sessions.
@@ -596,7 +603,10 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   the solo one (continue, character, perks, length). Check: menu tests.
 
 **D. Ship**
-- [ ] D1 The "test" wording gone; README and Nexus text for online; both packages.
+- [~] D1 (2026-11-29: the Nexus kit's description has the online section and its "early test" disclaimer; the README's
+  online section rewritten for the next version, the same disclaimer, RUN LENGTH; the in-game "ONLINE TEST COMPLETE"
+  screen only at a boss route, which online runs no longer have) The "test" wording gone; README and Nexus text for
+  online; both packages.
 - [ ] D2 A soak run: a Long run online on two machines, then one with a friend abroad.
 
 Order: A first (a stable run), B1 and B2, then B3 (it unlocks B5 and B6), then B7 and B8; C alongside; D last.

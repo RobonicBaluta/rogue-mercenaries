@@ -293,6 +293,9 @@ struct RunControllerOptions {
     /// Emit a damage_modified event for every Nth ComputeOutgoingMultiplier call (and always
     /// when the clamp changed the value). 0 disables sampling except clamped hits.
     int damage_sample_every = 50;
+    /// False: a run of any length has no boss arenas, every one is a regular arena of the pool (online, until bosses
+    /// are seen on both machines: M11b B8; 2026-11-29, M11b B1: "the run's length chosen online").
+    bool bosses = true;
 };
 
 /// Ephemeral online eligibility for a single seat. The adapter must bind the
@@ -891,6 +894,9 @@ private:
     IEventSink* sink_ = nullptr;
     ProfileStore* store_ = nullptr;
     int damage_sample_every_ = 50;
+    bool bosses_ = true;  // RunControllerOptions::bosses
+    /// The arena pool the run map draws from: without bosses, its boss maps left out.
+    [[nodiscard]] std::vector<int> MapPool() const;
 
     RunState run_;
     std::optional<Streams> streams_;

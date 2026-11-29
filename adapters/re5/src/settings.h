@@ -97,6 +97,10 @@ struct Settings {
     // M11b B7 (2026-11-29): online, the director may spawn every regular class of the online maps' rosters (not only the
     // Town Majini, the one verified on two machines): adapter.json "online_more_enemies", on the host. Off by default.
     bool onlineMoreEnemies = false;
+    // M11b B8, first step (2026-11-29): a boss arena's stage key (506 Wesker, 309 Jill, 103 Uroboros...): its boss loads with
+    // every online stage on this machine (set it on both), the host's online test panel can spawn it, and both machines log
+    // it every 2 s ("online boss probe:"). adapter.json "online_boss_probe"; -1 (off) by default. Developer use only.
+    int onlineBossProbe = -1;
     // The tester (characters.json tester_only: a Gatling and a rocket launcher that never run out, for
     // trying bosses and maps): listed only with adapter.json "test_character": true.
     bool testCharacter = false;

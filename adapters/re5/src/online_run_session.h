@@ -149,7 +149,10 @@ public:
         return rm::Status::Success();
     }
 
-    rm::Status Start(const Player& host, const Player& guest, std::uint64_t seed, int stage, double now) {
+    // `length`: the run length the host chose (economy.json ladder; empty = the first). Online runs have no boss arenas
+    // until bosses are seen on both machines (M11b B8): every arena of any length is a regular one.
+    rm::Status Start(const Player& host, const Player& guest, std::uint64_t seed, int stage, double now,
+                     std::string_view length = {}) {
         if (run_) return rm::Status::Error(rm::ErrorCode::RunInProgress, "online run already started");
         if (!content_ || !std::isfinite(now) || now < 0.0 || !capabilities_.Has(rm::cap::kDirector) ||
             !capabilities_.Has(rm::cap::kKillEvents) || !content_->FindMapByStage(stage) ||
@@ -157,6 +160,7 @@ public:
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "online run requires a known stage and verified director and kill hooks");
         rm::RunControllerOptions options;
         options.capabilities = capabilities_;
+        options.bosses = false;
         // Intentionally do not accept a store or an event sink from the caller.
         auto candidate = std::make_unique<rm::RunController>(content_, profile_, options);
         for (int seat = 0; seat < 2; ++seat) {
@@ -168,7 +172,7 @@ public:
         }
         candidate->SetArenaPool(arenaPool_ ? *arenaPool_ : std::vector<int>{stage}, stage);
         candidate->SetMapStage(stage);
-        rm::Status status = candidate->StartRun(host.character, seed, host.skin);
+        rm::Status status = candidate->StartRun(host.character, seed, host.skin, length);
         if (!status.ok()) return status;
         status = candidate->AddSeat(guest.character, guest.skin);
         if (!status.ok()) return status;

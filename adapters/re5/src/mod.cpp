@@ -288,6 +288,7 @@ struct ModState {
     int selectedCharacter = 0;
     std::string selectedSkin;  // skin id for the selected character (empty = default)
     std::string selectedLength;  // the ladder length of the next run (empty = the first)
+    std::string onlineRunLength;  // M11b B1: the length of the online runs this player hosts (empty = the first)
     int coopPlayers = 1;         // M10 local co-op: 1 solo, 2 split screen (the Play menu's PLAYERS)
     std::string p2Skin;          // M10: player 2's chosen skin id (empty: their character's first outfit that fits)
     int p2Character = -1;        // M10: player 2's chosen character (index in Characters(); -1: their outfit's)
@@ -310,6 +311,7 @@ struct ModState {
     rm::PerkCategory perkCategory = rm::PerkCategory::Style;  // slot opened from the PERKS screen
     std::string diagnosticsResult;
     bool onlineSpawnProbePending = false;
+    bool onlineBossProbePending = false;  // M11b B8 probe: the host's button, served with the dev commands
     std::string onlineSpawnProbeResult;
     online::Identity onlineIdentity;
     bool onlineHandshakeRunning = false;
@@ -2239,6 +2241,54 @@ std::string LadderOpenHelp(const std::string& key) {
                                            : "Beat " + a + n + " arena run to open it.";
 }
 
+// M11b B1 (2026-11-29): the length of the online runs this player hosts: its choice while that length is open, else the
+// first (an empty id, as START RUN's default).
+std::string OnlineRunLengthId(const rm::RunController& run) {
+    for (const auto& v : run.LadderLengths()) {
+        if (v.id == g->onlineRunLength) return v.open ? v.id : std::string();
+    }
+    return {};
+}
+
+std::string OnlineRunLengthLabel(const rm::RunController& run) {
+    const auto lengths = run.LadderLengths();
+    const std::string id = OnlineRunLengthId(run);
+    for (const auto& v : lengths) {
+        if (v.id == id || (id.empty() && &v == &lengths.front()))
+            return v.endless ? Upper(Plain(v.name)) : std::to_string(v.arenas) + " ARENAS";
+    }
+    return "4 ARENAS";
+}
+
+// The online RUN LENGTH: the ladder's lengths as START RUN lists them (a locked one says what opens it); online arenas have
+// no boss yet (M11b B8), so a length is that many regular arenas, and endless goes on until both players fall.
+nativemenu::Screen OnlineRunLengthScreen(const rm::RunController& run) {
+    nativemenu::Screen screen;
+    screen.header = "ONLINE RUN LENGTH";
+    screen.owner = "ONLINE CO-OP";
+    const std::string chosen = OnlineRunLengthId(run);
+    const auto lengths = run.LadderLengths();
+    for (std::size_t i = 0; i < lengths.size(); ++i) {
+        const auto& v = lengths[i];
+        const auto* def = g->content->economy().ladder.Find(v.id);
+        nativemenu::Item item;
+        item.label = v.endless ? Upper(Plain(v.name)) : std::to_string(v.arenas) + " ARENAS   " + Upper(Plain(v.name));
+        item.icon = "flag";
+        item.key = "online-length/" + v.id;
+        if (!v.open) {
+            item.locked = true;
+            item.help = v.endless || def == nullptr ? LadderOpenHelp(v.unlocked_by) : LadderOpenHelp(def->unlocked_by);
+        } else {
+            item.help = v.endless ? std::string("No last arena: the run goes on until\nboth of you fall. No boss online yet.")
+                                  : std::to_string(v.arenas) + " regular arenas: online arenas\nhave no boss yet.";
+            if (v.id == chosen || (chosen.empty() && i == 0)) item.detail = "SELECTED";
+        }
+        screen.items.push_back(std::move(item));
+    }
+    screen.items.push_back(nativemenu::Item{"BACK", "Return to Online Co-op.", false, 0, ""});
+    return screen;
+}
+
 nativemenu::Screen RunLengthScreen(rm::RunController& run) {
     nativemenu::Screen screen;
     screen.header = "RUN LENGTH";
@@ -2714,11 +2764,18 @@ private:
                 screen.items.push_back(Item{std::string("HOST ARENA   ") + Upper(online_maps::Name(autopilot::OnlineHostStage())),
                                             "Choose the starting arena for your public or private lobby.", !available, 0, "flag"});
                 screen.items.back().stage = autopilot::OnlineHostStage();
+                // M11b B1 (2026-11-29): the length of the runs this player hosts, as START RUN's RUN LENGTH.
+                screen.items.push_back(Item{"RUN LENGTH   " + OnlineRunLengthLabel(run),
+                                            "Choose how many arenas your hosted runs have.\nOnline arenas have no boss yet.", !available, 0,
+                                            "badge"});
                 // Character and perks are chosen in the Rogue lobby once both players are in (the user, 2026-11-29: "not
                 // after we already are both in the lobby"); only the host's arena comes before (RE5 makes the session with it).
                 screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
                 break;
             }
+            case ScreenId::OnlineRunLength:
+                screen = OnlineRunLengthScreen(run);
+                break;
             case ScreenId::OnlineHostArena: {
                 screen.header = "CHOOSE THE STARTING ARENA";
                 for (const int stage : online_maps::ArenaPool(*g->content)) {
@@ -2757,6 +2814,7 @@ private:
                 if (host) lobby.chips.push_back(online_sessions::RoguePrivateLobbyId() != 0 ? "PRIVATE LOBBY   INVITE ONLY" : "PUBLIC LOBBY");
                 lobby.chips.push_back(host && partner < 0 ? "1 OF 2 PLAYERS" : "2 OF 2 PLAYERS");
                 if (host) lobby.chips.push_back("YOU HOST");
+                if (host) lobby.chips.push_back("RUN   " + OnlineRunLengthLabel(run));  // M11b B1
                 {
                     nativemenu::LobbyCard you;
                     you.who = host ? "YOU   HOST" : "YOU";
@@ -3677,6 +3735,19 @@ private:
                 d.outcome = Outcome::Back;
                 break;
             }
+            case ScreenId::OnlineRunLength: {
+                const auto lengths = run.LadderLengths();
+                if (index >= 0 && index < static_cast<int>(lengths.size())) {
+                    if (!lengths[static_cast<std::size_t>(index)].open) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    g->onlineRunLength = lengths[static_cast<std::size_t>(index)].id;
+                    RM_LOGI("online menu: hosted runs are %s now", g->onlineRunLength.c_str());
+                }
+                d.outcome = Outcome::Back;
+                break;
+            }
             case ScreenId::OnlineCoop: {
                 if (index == 4) {
                     d.outcome = Outcome::Push;
@@ -3684,6 +3755,11 @@ private:
                     break;
                 }
                 if (index == 5) {
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::OnlineRunLength;
+                    break;
+                }
+                if (index == 6) {
                     host::CancelEarlyOnlineGate();
                     d.outcome = Outcome::Back;
                     break;
@@ -8289,6 +8365,30 @@ bool SetPlayerEventMode(std::uintptr_t player, int index, bool on) {
     return CallPlayerEventMode(index, on);
 }
 
+// M11b B8, first step (2026-11-29): the boss probe on both machines. Every unit of the probe's class in the enemy list is
+// logged every 2 s for its first 2 minutes (position, health, action), so the host's and the guest's logs show whether the
+// guest got it, whether it moves and fights there as on the host, and whether hits land on both.
+void OnlineBossProbeWatch(double now) {
+    if (g->settings.onlineBossProbe < 0 || !g->match.inMatch || !IsOnlineMercenaries() || !g->content) return;
+    static double nextLook = 0.0;
+    if (now < nextLook) return;
+    nextLook = now + 2.0;
+    const rm::MapDef* probe = g->content->FindMapByStage(g->settings.onlineBossProbe);
+    if (!probe || !probe->boss) return;
+    static std::map<std::uintptr_t, double> firstSeen;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (engine::ClassName(e.object) != probe->boss->unit_class) continue;
+        const auto [it, fresh] = firstSeen.emplace(e.object, now);
+        if (now - it->second > 120.0) continue;
+        const float x = ReadOr<float>(e.object + re5::off::kUnitPosition, 0.0f), y = ReadOr<float>(e.object + re5::off::kUnitPosition + 4, 0.0f);
+        const float z = ReadOr<float>(e.object + re5::off::kUnitPosition + 8, 0.0f);
+        RM_LOGI("online boss probe: %s %s %08X at %.0f %.0f %.0f, health %d/%d, action %s (%.0f s)", g->onlineWave.isHost ? "host" : "guest",
+                probe->boss->unit_class.c_str(), static_cast<unsigned>(e.object), x, y, z, e.hp, e.max,
+                engine::CurrentActionName(e.object).c_str(), now - it->second);
+        if (fresh) RM_LOGI("online boss probe: %s first sees its %s", g->onlineWave.isHost ? "host" : "guest", probe->boss->name.c_str());
+    }
+}
+
 void DriveOnlineMenuLock() {
     auto& lock = g_onlineMenuLock;
     const auto player = engine::LocalPlayer();
@@ -8886,6 +8986,17 @@ void UpdatePreloads() {
         if (!guestLine.empty()) RM_LOGI("resources: stage %d brings the run's guests:%s", CurrentMapKey(), guestLine.c_str());
     }
     if (effects) extras.enemyArchives.push_back(rm::fx::kEffectsArchive);
+    // M11b B8, first step: the developer's boss probe loads with every online stage on this machine (both must set it).
+    if (onlineLoads && g->settings.onlineBossProbe >= 0) {
+        if (const rm::MapDef* probe = g->content->FindMapByStage(g->settings.onlineBossProbe); probe && probe->boss) {
+            extras.enemyClasses.push_back(probe->boss->unit_class);
+            for (const std::string& archive : probe->preload) extras.enemyArchives.push_back(archive);
+            RM_LOGI("resources: online boss probe %s (%s) and %zu archives go with online stages", probe->boss->unit_class.c_str(),
+                    probe->boss->name.c_str(), probe->preload.size());
+        } else {
+            RM_LOGW("resources: online_boss_probe %d is not a boss arena", g->settings.onlineBossProbe);
+        }
+    }
     world::SetStageLayouts(layouts);
     // The map's objects a run does not build (maps.json "hide_models" and the map editor's).
     std::vector<std::string> hidden;
@@ -17793,9 +17904,11 @@ void PollDevCommand(double now) {
     const auto file = g->paths.dataDir / L"dev.command";
     std::error_code ec;
     std::string command;
-    const bool onlineSpawnProbe = g->onlineSpawnProbePending;
+    const bool onlineBossProbe = g->onlineBossProbePending;
+    const bool onlineSpawnProbe = g->onlineSpawnProbePending || onlineBossProbe;
     if (onlineSpawnProbe) {
         g->onlineSpawnProbePending = false;
+        g->onlineBossProbePending = false;
         if (!g->match.inMatch || !IsOnlineMercenaries() ||
             (g->onlineMenuMode != 3 && g->onlineMenuMode != 4)) {
             g->onlineSpawnProbeResult = "Start an online match using HOST PUBLIC or HOST PRIVATE PARTY first.";
@@ -17814,6 +17927,20 @@ void PollDevCommand(double now) {
         command = "spawn uEm10 70100 1 150";
         g->onlineSpawnProbeResult = "Spawning one experimental network Majini in front of the host...";
         RM_LOGI("online test: host requested one dynamic-network director Majini");
+        if (onlineBossProbe) {
+            // M11b B8, first step: the probe's boss, 4 m in front of the host, announced as the Majini are (the arm's low
+            // 16 bits travel; 0x70100 as the director's own spawns, never an id the guest could not restore).
+            const rm::MapDef* probe = g->content->FindMapByStage(g->settings.onlineBossProbe);
+            if (!probe || !probe->boss || !resources::ArchiveLoaded(probe->boss->unit_class)) {
+                g->onlineSpawnProbeResult = "The probe's boss is not loaded on this stage: set online_boss_probe on both machines, then start a new online match.";
+                RM_LOGW("online boss probe: spawn refused (%s not loaded on this stage)", probe && probe->boss ? probe->boss->unit_class.c_str() : "no boss");
+                return;
+            }
+            command = "spawn " + probe->boss->unit_class + " 70100 1 400";
+            g->onlineSpawnProbeResult = "Spawning the probe's boss in front of the host...";
+            RM_LOGI("online boss probe: the host spawns %s (%s), hp %d in its own arena", probe->boss->unit_class.c_str(),
+                    probe->boss->name.c_str(), probe->boss->hp);
+        }
     } else {
         if (!std::filesystem::exists(file, ec)) return;
         {
@@ -19720,6 +19847,7 @@ private:
         WatchLobbyPads(now);
         { ProfileScope p("tick:DriveOnlineSpecials"); DriveOnlineSpecials(now); }  // M11b B6
         { ProfileScope p("tick:DriveOnlineMenuLock"); DriveOnlineMenuLock(); }  // the player still under online Rogue screens
+        OnlineBossProbeWatch(now);  // M11b B8 probe (developer): both machines log the probe's boss
         { ProfileScope playersScope("tick:players");
         ForEachSeatTurn([&] {
             ApplyHeals();
@@ -20109,7 +20237,7 @@ void DrawIdle(const rm::RunSnapshot& s) {
     ImGui::SeparatorText("Run");
     const bool onlineMode = IsOnlineMercenaries();
     if (onlineMode) {
-        ImGui::TextWrapped("Choose your starting map under HOST ARENA. Clear up to three Majini arenas, shop with shared Naira and vote for the next map with both inventories.");
+        ImGui::TextWrapped("Choose your starting map under HOST ARENA. Clear the run's arenas (RUN LENGTH), shop with shared Naira and vote for the next map with both inventories.");
     } else {
         ImGui::TextWrapped(
             "Easiest: choose ROGUE MERCENARIES in the game's Play menu - the run starts with your first match. "
@@ -20343,7 +20471,7 @@ void DrawOnlineTest() {
     if (!status.sent && !status.received) ImGui::TextDisabled("No ping sent or received yet.");
 
     ImGui::Separator();
-    ImGui::TextWrapped("Choose a reward, shop and vote for the next arena. A map change takes both players and their equipment to the selected destination. The online test ends at the fourth arena's boss route.");
+    ImGui::TextWrapped("Choose a reward, shop and vote for the next arena. A map change takes both players and their equipment to the selected destination. A hosted run has the length chosen under RUN LENGTH; online arenas have no boss yet.");
     const auto waveExchange = netprobe::GetArenaExchangeStatus();
     ImGui::Text("Wave readiness: this device %s | other player %s",
                 waveExchange.localReady ? "ready" : "waiting", waveExchange.peerReady ? "ready" : "waiting");
@@ -20356,6 +20484,15 @@ void DrawOnlineTest() {
     if (ImGui::Button("Host: spawn dynamic test Majini")) {
         g->onlineSpawnProbePending = true;
         g->onlineSpawnProbeResult = "Queued for the game thread.";
+    }
+    if (g->settings.onlineBossProbe >= 0) {
+        const rm::MapDef* probe = g->content ? g->content->FindMapByStage(g->settings.onlineBossProbe) : nullptr;
+        const std::string label = "Host: spawn boss probe (" + (probe && probe->boss ? probe->boss->name : std::string("not a boss arena")) + ")";
+        ImGui::TextWrapped("Boss probe (online_boss_probe on both machines): spawns the boss 4 m in front of the HOST. Both logs follow it every 2 s.");
+        if (ImGui::Button(label.c_str())) {
+            g->onlineBossProbePending = true;
+            g->onlineSpawnProbeResult = "Queued for the game thread.";
+        }
     }
     if (!g->onlineSpawnProbeResult.empty()) ImGui::TextWrapped("%s", g->onlineSpawnProbeResult.c_str());
     ImGui::Separator();

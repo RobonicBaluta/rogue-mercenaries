@@ -287,6 +287,42 @@ TEST_CASE("a longer run fights each shorter length's boss at its arena, at that 
     CHECK(h.rc.profile().stats.bosses_beaten.count("finale") == 1);
 }
 
+TEST_CASE("Without bosses (online, until they are seen there) a run of each length is regular arenas to its end",
+          "[ladder][online_length]") {
+    Profile seasoned;
+    seasoned.stats.bosses_beaten = {"short:easy", "short:hard", "long:easy", "long:hard"};
+    const auto content = test::Load(LadderSources());
+    for (const char* length : {"short", "long"}) {
+        INFO(length);
+        RunControllerOptions options;
+        options.capabilities = Capabilities::All();
+        options.bosses = false;
+        RunController rc(content, seasoned, options);
+        rc.SetArenaPool({0, 1, 2, 103, 200, 201, 202}, 0);
+        REQUIRE(rc.StartRun("alpha", 4, "", length).ok());
+        const int arenas = std::string(length) == "short" ? 3 : 4;
+        CHECK(rc.state().arena_count == arenas);
+        REQUIRE(rc.state().run_map.layers.size() == static_cast<std::size_t>(arenas));  // no finale's layer either
+        for (const auto& layer : rc.state().run_map.layers) {
+            for (const RunMapNode& n : layer) CHECK_FALSE(content->FindMapByStage(n.map_key)->boss.has_value());
+        }
+        // Played to its end: every arena regular, the run complete after the last, no boss beaten.
+        double t = 0.0;
+        for (int arena = 1; arena <= arenas; ++arena) {
+            rc.SetMapStage(-1);
+            test::ClearArena(rc, t);
+            t += 100.0;
+            REQUIRE(rc.ContinueToRewards().ok());
+            if (arena == arenas) break;
+            REQUIRE(rc.ChooseReward(0).ok());
+            REQUIRE(rc.LeaveShop().ok());
+            REQUIRE(rc.ChooseRoute(0).ok());
+        }
+        CHECK(rc.state().phase == Phase::RunComplete);
+        CHECK(rc.state().ladder_beaten.empty());
+    }
+}
+
 TEST_CASE("the shop before the last arena sells a reroll token only when a reward still follows", "[ladder][shop]") {
     Profile seasoned;
     seasoned.stats.bosses_beaten = {"short:easy", "short:hard", "long:easy", "long:hard"};
@@ -597,6 +633,35 @@ TEST_CASE("an endless run's map grows past each boss, the bosses stronger each r
     CHECK(h.rc.state().arena_count == 9);
     REQUIRE(NextArena(h, 0));  // never complete
     CHECK(h.rc.state().phase != Phase::RunComplete);
+}
+
+TEST_CASE("Endless without bosses (online) grows by regular arenas only", "[ladder][endless][online_length]") {
+    Profile opened;
+    opened.stats.bosses_beaten = {"short:easy"};
+    const auto content = test::Load(EndlessSources());
+    RunControllerOptions options;
+    options.capabilities = Capabilities::All();
+    options.bosses = false;
+    RunController rc(content, opened, options);
+    rc.SetArenaPool({0, 1, 2, 103, 200, 201, 202}, 0);
+    REQUIRE(rc.StartRun("alpha", 7, "", "endless").ok());
+    REQUIRE(rc.state().arena_count == 3);
+    double t = 0.0;
+    for (int arena = 1; arena <= 4; ++arena) {
+        rc.SetMapStage(-1);
+        test::ClearArena(rc, t);
+        t += 100.0;
+        REQUIRE(rc.ContinueToRewards().ok());
+        REQUIRE(rc.ChooseReward(0).ok());
+        REQUIRE(rc.LeaveShop().ok());
+        REQUIRE(rc.ChooseRoute(0).ok());
+    }
+    CHECK(rc.state().arena_count == 6);  // grown past arena 3 as after a boss
+    REQUIRE(rc.state().run_map.layers.size() == 6);
+    for (const auto& layer : rc.state().run_map.layers) {
+        for (const RunMapNode& n : layer) CHECK_FALSE(content->FindMapByStage(n.map_key)->boss.has_value());
+    }
+    CHECK(rc.state().phase != Phase::RunComplete);
 }
 
 TEST_CASE("an endless run's shop before its boss still sells a reroll token", "[ladder][endless][shop]") {

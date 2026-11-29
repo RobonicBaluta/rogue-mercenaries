@@ -57,7 +57,8 @@ RunController::RunController(std::shared_ptr<const Content> content, Profile pro
       caps_(std::move(options.capabilities)),
       sink_(options.sink),
       store_(options.store),
-      damage_sample_every_(options.damage_sample_every) {
+      damage_sample_every_(options.damage_sample_every),
+      bosses_(options.bosses) {
     if (content_ == nullptr) throw std::invalid_argument("RunController requires loaded content");
     // Challenges added after a profile was written, or met by an older build, unlock on load.
     if (!EvaluateCharacterUnlocks().empty()) (void)SaveProfile("character_unlocks");
@@ -501,9 +502,21 @@ RunMap RunController::EndlessMap(int layers, Rng& rng) const {
     const int every = std::max(1, content_->economy().ladder.endless.boss_every);
     RunMapPlan plan;
     plan.layers = layers;
-    for (int a = every; a < layers; a += every) plan.earlier_bosses[a] = EndlessBossesAt(a);
-    plan.bosses = EndlessBossesAt(layers);
-    return GenerateRunMap(*content_, rng, arena_pool_, first_arena_, plan);
+    if (bosses_) {
+        for (int a = every; a < layers; a += every) plan.earlier_bosses[a] = EndlessBossesAt(a);
+        plan.bosses = EndlessBossesAt(layers);
+    }
+    return GenerateRunMap(*content_, rng, MapPool(), first_arena_, plan);
+}
+
+std::vector<int> RunController::MapPool() const {
+    if (bosses_) return arena_pool_;
+    std::vector<int> pool;
+    for (const int key : arena_pool_) {
+        const MapDef* map = content_->FindMapByStage(key);
+        if (map == nullptr || !map->boss) pool.push_back(key);
+    }
+    return pool;
 }
 
 void RunController::ExtendEndless() {
@@ -1083,15 +1096,18 @@ Status RunController::StartRun(std::string_view character_id, std::uint64_t seed
         // then its alternates too once the easy one is beaten); the finale's arena after them,
         // played only when the run earns it.
         RunMapPlan plan;
-        plan.layers = run_.arena_count + (FinalePossible(*length) ? 1 : 0);
-        for (const auto* tier : eco.ladder.BossTiers(length->id)) {
-            if (tier != length) plan.earlier_bosses[tier->arenas] = BossChoices(*tier);
+        plan.layers = run_.arena_count;
+        if (bosses_) {
+            plan.layers += FinalePossible(*length) ? 1 : 0;
+            for (const auto* tier : eco.ladder.BossTiers(length->id)) {
+                if (tier != length) plan.earlier_bosses[tier->arenas] = BossChoices(*tier);
+            }
+            plan.bosses = BossChoices(*length);
+            plan.finale = FinalePossible(*length) ? eco.ladder.finale.boss : -1;
         }
-        plan.bosses = BossChoices(*length);
-        plan.finale = FinalePossible(*length) ? eco.ladder.finale.boss : -1;
-        run_.run_map = GenerateRunMap(*content_, streams_->route, arena_pool_, first_arena_, plan);
+        run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_, plan);
     } else {
-        run_.run_map = GenerateRunMap(*content_, streams_->route, arena_pool_, first_arena_);
+        run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_);
     }
     // Its own stream: planning the guests never shifts the run map or anything else.
     Rng rosters = Rng::Derive(seed, streams::kRoster);

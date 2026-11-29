@@ -864,11 +864,13 @@ TEST_CASE("paired online owners carry one run and both inventories through selec
         }
         std::size_t choice = 0;
         if (arenaNumber == 3) {
-            const auto limit = online_intermission::RunView(*session, 1, now, stage);
-            REQUIRE(limit);
-            CHECK(limit->phase == online_intermission::Phase::BossLimit);
-            CHECK(online_intermission::EndsSession(limit->phase));
-            CHECK(limit->count == 0);
+            // M11b B1 (2026-11-29): online runs have no boss arena yet; the first length's fourth arena is a regular one of
+            // the online pool, voted for as the others (it was the boss route that ended the online test).
+            const auto route = online_intermission::RunView(*session, 1, now, stage);
+            REQUIRE(route);
+            CHECK(route->phase == online_intermission::Phase::Route);
+            CHECK_FALSE(online_intermission::EndsSession(route->phase));
+            CHECK(route->count > 0);
             CHECK_FALSE(guestProfile.rc.BankOnlineEarnings(55, true).ok());
             const auto settled = guestProfile.rc.BankOnlineEarnings(55, false);
             REQUIRE(settled.ok());
@@ -876,7 +878,7 @@ TEST_CASE("paired online owners carry one run and both inventories through selec
             CHECK(settled->credits_pending == guestCredits);
             CHECK(settled->character_id == guest.LocalCharacter());
         }
-        if (nativeRematch && arenaNumber < 3) {
+        if (nativeRematch) {
             const auto& routes = session->controller()->RouteChoices();
             const auto other = std::find_if(routes.begin(), routes.end(), [&](const auto& r) {
                 return r.map_key != stage && online_maps::Supported(r.map_key);
@@ -889,9 +891,9 @@ TEST_CASE("paired online owners carry one run and both inventories through selec
         const auto nextView = online_intermission::RunView(*session, 1, now, stage);
         REQUIRE(nextView);
         if (arenaNumber == 3) {
-            REQUIRE(nextView->phase == online_intermission::Phase::Unavailable);
-            CHECK(session->controller()->PlannedMapKey() != stage);
-            CHECK_FALSE(session->BeginNextArena(stage, now).ok());
+            REQUIRE(nextView->phase == online_intermission::Phase::Chosen);
+            CHECK(online_maps::Supported(nextView->destination));
+            CHECK_FALSE(session->controller()->content().FindMapByStage(nextView->destination)->boss.has_value());
             break;
         }
         REQUIRE(nextView->phase == online_intermission::Phase::Chosen);

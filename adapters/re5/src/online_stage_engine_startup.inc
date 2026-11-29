@@ -130,6 +130,8 @@ struct OnlineExperimentalStartup {
             return OnlineValidateStartupSelection(selection, peer, catalog, shared);
         };
         callbacks.enemyClasses = OnlineEnemyClasses();  // M11b B7
+        callbacks.runLength = OnlineRunLengthId(*g->run);  // M11b B1: the host's choice in ONLINE CO-OP, while open
+        if (host) RM_LOGI("online run: length %s, no boss arenas online yet", callbacks.runLength.empty() ? "(the first)" : callbacks.runLength.c_str());
         if (host && callbacks.enemyClasses.size() > 1) {
             std::string list;
             for (const auto& cls : callbacks.enemyClasses) list += " " + cls;

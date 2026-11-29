@@ -97,6 +97,8 @@ struct Callbacks {
     // The enemy classes the host's online director may spawn (M11b B7): the Town Majini, verified on two machines, unless
     // the adapter widens it.
     std::vector<std::string> enemyClasses{"uEm10"};
+    // The run length the host chose in ONLINE CO-OP (M11b B1; economy.json ladder id, empty = the first).
+    std::string runLength;
 };
 
 // Transport supplies the identically named methods used below. Tests can use
@@ -431,7 +433,8 @@ private:
         }
         if (!session_->SetSeatContext(0, profile->host).ok() || !session_->SetSeatContext(1, profile->guest).ok() ||
             !session_->AllowOnlyClasses(callbacks_.enemyClasses).ok() ||
-            !session_->Start({local_.character, local_.skin}, {peer_->character, peer_->skin}, epoch_, loadedStage_, now).ok() ||
+            !session_->Start({local_.character, local_.skin}, {peer_->character, peer_->skin}, epoch_, loadedStage_, now,
+                             callbacks_.runLength).ok() ||
             session_->remaining() != static_cast<int>(budget_)) {
             Abort("Rogue run or advertised enemy budget is unsupported."); return false;
         }

@@ -15,6 +15,38 @@ using namespace rmre5::online_run;
 namespace inv = rmre5::online_inventory;
 namespace aw = rmre5::netprobe::arena_wire;
 
+TEST_CASE("An online run has the length its host chose, with no boss arena (M11b B1)", "[online][online_length]") {
+    const auto content = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(content.ok());
+    Profile seasoned;
+    seasoned.stats.bosses_beaten = {"short:easy", "short:hard", "long:easy", "long:hard"};
+    const Player host{"chris", "chris_bsaa"}, guest{"sheva", "sheva_bsaa"};
+    const std::vector<int> duoStages{0, 1, 5, 6, 7};
+    const auto& ladder = content.content->economy().ladder;
+    for (const char* length : {"", "short", "long", "marathon", "endless"}) {
+        INFO("length '" << length << "'");
+        HostSession session(content.content, seasoned, Capabilities::All());
+        REQUIRE(session.SetArenaPool(duoStages).ok());
+        REQUIRE(session.AllowOnlyClasses({"uEm10"}).ok());
+        REQUIRE(session.Start(host, guest, 108, 0, 1, length).ok());
+        const RunState& st = session.controller()->state();
+        const bool endless = std::string(length) == "endless";
+        const auto* def = endless ? nullptr : ladder.Find(*length ? length : ladder.lengths.front().id);
+        CHECK(st.arena_count == (endless ? ladder.endless.boss_every : def->arenas));
+        CHECK(st.run_map.layers.size() == static_cast<std::size_t>(st.arena_count));
+        for (const auto& layer : st.run_map.layers) {
+            for (const RunMapNode& n : layer) {
+                CHECK(std::find(duoStages.begin(), duoStages.end(), n.map_key) != duoStages.end());
+                CHECK_FALSE(content.content->FindMapByStage(n.map_key)->boss.has_value());
+            }
+        }
+    }
+    // A length the host has not opened is refused (the menu offers only open ones).
+    HostSession fresh(content.content, {}, Capabilities::All());
+    REQUIRE(fresh.SetArenaPool(duoStages).ok());
+    CHECK_FALSE(fresh.Start(host, guest, 108, 0, 1, "marathon").ok());
+}
+
 TEST_CASE("Field Training heals only the verified direct killer in either online seat", "[online][online_heal]") {
     const auto content = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(content.ok());
