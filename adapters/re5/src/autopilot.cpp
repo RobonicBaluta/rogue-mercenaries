@@ -100,6 +100,12 @@ thread_local std::uintptr_t t_lobbyMenu = 0;  // the ready lobby's menu object w
 std::atomic<bool> g_rogueReady{false};
 std::atomic<int> g_lobbyPartner{-1};
 std::atomic<int> g_lobbyPartnerCostume{-1};  // the partner seat's costume slot in RE5's ready lobby (Lobby B)
+std::atomic<int> g_wornCostume{-1};           // the costume slot this machine's READY wore (sent again when a partner comes)
+// The ready lobby's thread only: when the partner came, when READY was pressed, the sends again since.
+thread_local int t_lastPartner = -1;
+thread_local DWORD t_partnerSince = 0, t_readyAt = 0;
+thread_local int t_resends = 0;
+thread_local bool t_wasReady = false;
 std::atomic<DWORD> g_returnLobbyAt{0};        // when a return first found RE5's ready lobby (0: not yet)
 std::atomic<bool> g_onlineBrowserWanted{false};
 std::atomic<bool> g_onlineQuick{false};
@@ -143,6 +149,7 @@ void SetEntryPhase(OnlineEntryPhase phase) {
         g_rogueReady = false;  // each lobby chooses again
         g_lobbyPartner = -1;
         g_lobbyPartnerCostume = -1;
+        g_wornCostume = -1;
     }
     g_entryPhaseAt = GetTickCount();
     g_returnLobbyAt = 0;
@@ -727,6 +734,26 @@ void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
             driver(self);
             t_lobbyMenu = 0;
         }
+        // A READY before the partner came went to nobody (2026-11-29, the user: "when I press ready before the other player
+        // joins he doesn't see my character": each machine sends only its own seat, and a joining seat starts at its
+        // default): once both are here, this seat's costume goes again 1, 3, 5 and 7 s after the later of the two.
+        const int partner = g_lobbyPartner.load();
+        const bool ready = g_rogueReady.load();
+        const DWORD tick = GetTickCount();
+        if (partner >= 0 && t_lastPartner < 0) { t_partnerSince = tick; t_resends = 0; }
+        if (ready && !t_wasReady) { t_readyAt = tick; t_resends = 0; }
+        t_lastPartner = partner;
+        t_wasReady = ready;
+        const int worn = g_wornCostume.load();
+        const DWORD from = std::max(t_partnerSince, t_readyAt);
+        if (partner >= 0 && ready && worn >= 0 && t_resends < 4 && RogueLobbyActive() &&
+            tick - from >= 1000u + 2000u * static_cast<DWORD>(t_resends)) {
+            ++t_resends;
+            t_lobbyMenu = self;
+            const int seat = WearLobbyCostume(worn);
+            t_lobbyMenu = 0;
+            RM_LOGI("online lobby: costume slot %d sent again to the partner (%d of 4%s)", worn, t_resends, seat >= 0 ? "" : ", NOT sent");
+        }
     } else {
         g_origReadyLobby(self);
     }
@@ -887,6 +914,35 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
     g_browser = view;
 }
 
+// The ready lobby's seat rank (re5_layout.h kFnLobbySeatCostume): RE5's record lookup knows the Mercenaries characters
+// only and the rank reads its answer unchecked, so a Reunion character's slot (10..17: Rebecca 17) crashed the lobby
+// (re5dx9.exe+0x643403: the host on READY, three times, 2026-11-29), on either machine, whichever ranked that seat. Such a
+// slot takes an empty record's rank, 6, and the record is not read; any other is the game's own.
+using LobbySeatRankFn = int(__fastcall*)(std::uintptr_t lobby, void* edx, int seat);  // thiscall, ret 4
+LobbySeatRankFn g_origLobbySeatRank = nullptr;
+int __fastcall LobbySeatRankDetour(std::uintptr_t lobby, void* edx, int seat) {
+    const auto gw = GameWork();
+    if (lobby && gw && seat >= 0 && seat < 4) {
+        const auto slot = static_cast<std::size_t>(seat) * 4;
+        const auto costume = ReadOr<std::uint32_t>(gw + re5::off::kGameWorkCharacter + slot, 0);
+        const auto row = ReadOr<std::uint32_t>(lobby + re5::off::kLobbyRecordRow, 0);
+        const auto stage = ReadOr<std::uint32_t>(lobby + re5::off::kLobbyRecordStage, 0);
+        const bool wide = ReadOr<std::int32_t>(gw + re5::off::kGameWorkRecordMode, 0) == 2;
+        const bool recorded = wide ? row < 3 && stage < 8 && costume < 10 : row < 2 && stage < 8 && costume < 8;
+        if (!recorded) {
+            SafeStore<std::int32_t>(gw + re5::off::kGameWorkSeatRank + slot, 6);
+            static std::atomic<std::uint32_t> told{0};
+            const std::uint32_t bit = 1u << (costume & 31);
+            if (!(told.fetch_or(bit) & bit)) {
+                RM_LOGI("online lobby: seat %d's costume slot %u has no Mercenaries record (row %u, stage %u%s): its rank 6, the record "
+                        "not read", seat, costume, row, stage, wide ? ", mode 2" : "");
+            }
+            return 6;
+        }
+    }
+    return g_origLobbySeatRank(lobby, edx, seat);
+}
+
 bool QueueHook(std::uintptr_t address, void* detour, void** original) {
     auto* target = reinterpret_cast<void*>(address);
     MH_STATUS status = MH_CreateHook(target, detour, original);
@@ -934,6 +990,18 @@ bool Install() {
         RM_LOGI("autopilot: Rogue online role, arena, Steam setup, browser and ready lobby hooks queued");
     } else {
         RM_LOGW("autopilot: online picker or host-list hook unavailable; Rogue online entry is disabled");
+    }
+    // The ready lobby's seat rank, safe for every costume slot (LobbySeatRankDetour): its start, the record lookup's call and
+    // null read (0x00A433FE), and the lookup's bounds (0x00CEF23B).
+    if (g_onlineSetupHook.load() &&
+        BytesMatch(re5::off::kFnLobbySeatCostume, "A1 40 9C 24 01 53 55 8B 6C 24 0C 56 8B F1 3B AE 88 01 00 00") &&
+        BytesMatch(0x00A433FE, "E8 2D BE 2A 00 80 38 00 74 27") &&
+        BytesMatch(0x00CEF23B, "83 7A 58 02 56 75 2F 8B 44 24 08 83 F8 02 77 55 8B 74 24 0C 83 FE 07 77 4C 8B 54 24 10 83 FA 09 77 43") &&
+        QueueHook(re5::off::kFnLobbySeatCostume, reinterpret_cast<void*>(&LobbySeatRankDetour),
+                  reinterpret_cast<void**>(&g_origLobbySeatRank))) {
+        RM_LOGI("autopilot: the ready lobby's seat rank hook queued (every character's costume slot, Reunion's too)");
+    } else if (g_onlineSetupHook.load()) {
+        RM_LOGW("autopilot: the ready lobby's seat rank is not the known code; a Reunion character's slot may crash RE5's lobby");
     }
     g_inviteJoinHook = g_onlineSetupHook.load() &&
         BytesMatch(0x00A491E8, "C6 46 15 00 E9 35 04 00 00 8B CE E8 C8 FA FC FF") &&
@@ -1160,6 +1228,7 @@ int WearLobbyCostume(int costume) {
     const auto network = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
     if (network) reinterpret_cast<SeatFn>(re5::off::kFnSendSeatCostume)(network, nullptr, seat);
     RM_LOGI("online lobby: seat %d wears costume slot %d (%s)", seat, costume, network ? "sent to the partner" : "no network to send it");
+    if (network) g_wornCostume = costume;
     return network ? seat : -1;
 }
 

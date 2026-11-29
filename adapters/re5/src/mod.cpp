@@ -2423,6 +2423,7 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
 // and SELL. The storage is the run's (both players'). Defined with the storage, below.
 std::vector<std::pair<std::uint32_t, int>> StashRecords();
 int CombineCells(int from, int to, std::string& why);
+bool LoadsGun(const GridCell& from, const GridCell& to);  // rounds on the gun that takes them (ORGANIZE), below
 bool IsWeaponItem(std::uint32_t id);
 std::vector<OrganizeRow> LocalOrganizeRows(int pick, int stashCount) {
     return OrganizeRows(pick, stashCount, g->run->SeatCount() == 1 && NativeItemBoxReady());
@@ -3227,11 +3228,13 @@ private:
                             const GridCell& from = grid[static_cast<std::size_t>(pick)];
                             const std::uint32_t result = c.record ? CombineResult(from.id, c.id) : 0;
                             const bool together = c.record && from.id == c.id && ItemStackMax(c.id) > 1 && !IsWeaponItem(c.id);
+                            const bool loads = LoadsGun(from, c);
                             item.help = result     ? "Press to combine them into " + Plain(GridItemName(result)) + "."
+                                        : loads    ? "Press to load the gun with the rounds."
                                         : together ? "Press to put them together."
                                         : c.record ? "Press to swap the two items."
                                                    : "Press to move it here.";
-                            if (result) item.color = 0xFF7CDC7Cu;
+                            if (result || loads) item.color = 0xFF7CDC7Cu;
                         } else if (pickedStash) {
                             item.help = "Use TAKE FROM STORAGE to add this item to your inventory.";
                             item.locked = true;
@@ -5457,8 +5460,51 @@ void TakeOneFrom(std::uintptr_t record) {
     }
 }
 
-// The picked cell's item with the other's: a combination (CombineResult), or a stack put together. 0 when neither applies,
-// 1 done, -1 refused (`why`).
+// A gun loaded from its rounds (2026-11-29, the user: "can't combine ammo with weapons in organize like in real game
+// organize"): rounds put on the gun that takes them (AmmoItemForGun), or the gun on its rounds, fill its magazine from the
+// stack as RE5's organize does (what fits moves, the rest stays; an emptied stack goes). Solo's ORGANIZE and the online
+// shop's. 0 when the two are not a gun and its rounds, 1 done, -1 refused (`why`).
+bool IsAmmoItem(std::uint32_t id);  // below
+int LoadGunFromCells(int from, int to, std::string& why) {
+    if (from < 0 || from >= kGridCells || to < 0 || to >= kGridCells || from == to) return 0;
+    const auto grid = ReadGrid();
+    const GridCell a = grid[static_cast<std::size_t>(from)];
+    const GridCell b = grid[static_cast<std::size_t>(to)];
+    if (!a.record || !b.record) return 0;
+    const GridCell* gun = nullptr;
+    const GridCell* ammo = nullptr;
+    if (IsAmmoItem(a.id) && AmmoItemForGun(b.id) == a.id) { ammo = &a; gun = &b; }
+    else if (IsAmmoItem(b.id) && AmmoItemForGun(a.id) == b.id) { ammo = &b; gun = &a; }
+    else return 0;
+    const int max = ReadOr<std::int32_t>(gun->record + re5::off::kSlotMax, 0);
+    const int count = ReadOr<std::int32_t>(gun->record + re5::off::kSlotCount, 0);
+    const int rounds = ReadOr<std::int32_t>(ammo->record + re5::off::kSlotCount, 0);
+    if ((ReadOr<std::uint8_t>(gun->record + re5::off::kSlotLevelCapacity, 0) & re5::off::kSlotInfiniteBit) != 0) {
+        why = "That gun never runs out";
+        return -1;
+    }
+    if (max <= 1 || count >= max) {
+        why = max <= 1 ? "That gun is not loaded with rounds" : "That gun is full";
+        return -1;
+    }
+    if (rounds <= 0) return 0;
+    const int moved = std::min(max - count, rounds);
+    if (!SafeStore<std::int32_t>(gun->record + re5::off::kSlotCount, count + moved)) return -1;
+    if (moved >= rounds) ClearSlot(ammo->record);
+    else SafeStore<std::int32_t>(ammo->record + re5::off::kSlotCount, rounds - moved);
+    RM_LOGI("organize: %04X loaded with %d of %04X (%d -> %d of %d; %d left)", gun->id, moved, ammo->id, count, count + moved, max,
+            rounds - moved);
+    g->toasts.Push("Loaded " + GridItemName(gun->id) + ": " + std::to_string(count + moved) + " / " + std::to_string(max));
+    return 1;
+}
+// Whether putting the item of cell `from` on cell `to` loads a gun (the screens' hints).
+bool LoadsGun(const GridCell& from, const GridCell& to) {
+    return from.record && to.record &&
+           ((IsAmmoItem(from.id) && AmmoItemForGun(to.id) == from.id) || (IsAmmoItem(to.id) && AmmoItemForGun(from.id) == to.id));
+}
+
+// The picked cell's item with the other's: a combination (CombineResult), a gun loaded from its rounds (LoadGunFromCells),
+// or a stack put together. 0 when none applies, 1 done, -1 refused (`why`).
 int CombineCells(int from, int to, std::string& why) {
     const auto grid = ReadGrid();
     if (from < 0 || from >= kGridCells || to < 0 || to >= kGridCells || from == to) return 0;
@@ -5477,6 +5523,7 @@ int CombineCells(int from, int to, std::string& why) {
         g->toasts.Push("Combined: " + GridItemName(result));
         return 1;
     }
+    if (const int loaded = LoadGunFromCells(from, to, why); loaded != 0) return loaded;
     const int max = ItemStackMax(a.id);
     if (a.id == b.id && max > 1 && !IsWeaponItem(a.id)) {
         const int room = max - b.count;
@@ -7864,26 +7911,30 @@ void WakeUroboros() {
 // Experimental online arena. The guest receives progress; this is deliberately
 // independent of the persisted, multi-stage RunController.
 bool OnlineWaveConditions(double now, bool& localHost, std::vector<rm::PlayerSpot>& spots,
-                          bool requireAlive = true, bool requireCountdown = true) {
+                          bool requireAlive = true, bool requireCountdown = true, const char** why = nullptr) {
+    const auto refuse = [why](const char* reason) {
+        if (why) *why = reason;
+        return false;
+    };
     if (!g->match.inMatch || !IsOnlineMercenaries() || !g->onlineHandshakeRunning ||
-        netprobe::GetHandshakeStatus().compatibility != netprobe::Compatibility::Compatible) return false;
+        netprobe::GetHandshakeStatus().compatibility != netprobe::Compatibility::Compatible) return refuse("no compatible online match");
     // Do not claim control if the spawn gate or authoritative timer hook is absent.
-    if (!director::Available() || !engine::Caps().mercCountdown || !engine::Caps().enemies ||
-        (requireCountdown && !ReadMercTimer().recent)) return false;
+    if (!director::Available() || !engine::Caps().mercCountdown || !engine::Caps().enemies) return refuse("a hook is missing");
+    if (requireCountdown && !ReadMercTimer().recent) return refuse("the countdown is not running");
     const auto work = engine::ReadGameWork();
-    if (!work || !work->object || ReadOr<std::uint8_t>(work->object + 0x56C, 0) == 0) return false;
+    if (!work || !work->object || ReadOr<std::uint8_t>(work->object + 0x56C, 0) == 0) return refuse("no online game work");
     const auto host = ReadOr<std::int32_t>(work->object + 0x574, -1);
     const auto local = ReadOr<std::int32_t>(work->object + 0x578, -1);
-    if (host < 0 || host >= 4 || local < 0 || local >= 4) return false;
+    if (host < 0 || host >= 4 || local < 0 || local >= 4) return refuse("no host or local slot");
     localHost = host == local;
     const int stage = host::OnlineStageKey();
     if (!online_maps::Supported(stage) || (localHost &&
-        ReadOr<std::int32_t>(work->object + re5::off::kGameWorkStage, -1) != stage)) return false;
+        ReadOr<std::int32_t>(work->object + re5::off::kGameWorkStage, -1) != stage)) return refuse("the stage is not the online one");
     if (now >= g->onlineWave.nextResourceCheck) {
         g->onlineWave.nextResourceCheck = now + 1.0;
         g->onlineWave.resourceReady = resources::Available() && resources::ArchiveLoaded("uEm10");
     }
-    if (!g->onlineWave.resourceReady) return false;
+    if (!g->onlineWave.resourceReady) return refuse("the Majini archive is not in memory");
     const auto players = engine::ReadPlayers();
     bool localSeen = false, remoteSeen = false;
     for (const auto& p : players.players) {
@@ -7903,7 +7954,8 @@ bool OnlineWaveConditions(double now, bool& localHost, std::vector<rm::PlayerSpo
         remoteSeen |= p.control == 2;
         if (p.hp.hp > 0) spots.push_back(rm::PlayerSpot{p.slot, position});
     }
-    return localSeen && remoteSeen;
+    if (!localSeen || !remoteSeen) return refuse(localSeen ? "the other player is not in the match" : "this player is not in the match");
+    return true;
 }
 
 constexpr double kDirectorGraceSeconds = 3.0;
@@ -8106,6 +8158,8 @@ online_run::HostSession* OnlineHostSpecialsSession() {
 struct OnlineGuestSpecials {
     std::uint64_t run = 0;  // the online run's first arena epoch
     std::unique_ptr<rm::RunController> shadow;
+    double retryAt = 0.0;   // a shadow that could not be made is tried again from here
+    int failures = 0;
     online_specials::Outbox out;
     double nextSend = 0.0, lastSent = -1.0e9, waitingSince = -1.0;
     int lastStacks = -1;
@@ -8121,17 +8175,29 @@ rm::RunController* OnlineGuestShadow(bool make) {
     const auto& startup = *g_onlineStageStartup;
     auto& gs = g_onlineGuest;
     if (!startup.firstEpoch) return nullptr;
-    if (gs.run == startup.firstEpoch || !make) return gs.run == startup.firstEpoch ? gs.shadow.get() : nullptr;
-    gs = {};
-    gs.run = startup.firstEpoch;
+    if (gs.run != startup.firstEpoch) {
+        if (!make) return nullptr;
+        gs = {};
+        gs.run = startup.firstEpoch;
+    }
+    if (gs.shadow || !make) return gs.shadow.get();
+    // Only once both selections are in (2026-11-29: made at the arena's binding, before the capabilities both share were
+    // known, every guest's failed); then again every 5 s, the reason said each time.
+    const double now = Now();
+    if (startup.bridge->phase() != online_startup::Phase::GuestWaiting || now < gs.retryAt || gs.failures >= 6) return nullptr;
     const auto& selection = startup.bridge->LocalSelection();
     const auto context = OnlineStartupSeatContext(selection, startup.catalog);
     rm::RunControllerOptions options;
     options.capabilities = startup.bridge->SharedCapabilities();
     auto shadow = std::make_unique<rm::RunController>(g->content, rm::Profile{}, options);
-    if (!context || !shadow->SetOnlineSeatContext(0, *context).ok() || !shadow->StartRun(selection.character, 1, selection.skin).ok()) {
-        RM_LOGW("online specials: the guest's %s (%s) could not be played locally; its specials stay off this run",
-                selection.character.c_str(), selection.skin.c_str());
+    rm::Status made = context ? shadow->SetOnlineSeatContext(0, *context)
+                              : rm::Status::Error(rm::ErrorCode::NotEligible, "its selection does not match the catalog");
+    if (made.ok()) made = shadow->StartRun(selection.character, 1, selection.skin);
+    if (!made.ok()) {
+        gs.retryAt = now + 5.0;
+        RM_LOGW("online specials: the guest's %s (%s) could not be played locally (%s); tried again in 5 s",
+                selection.character.c_str(), selection.skin.c_str(), made.message.c_str());
+        if (++gs.failures >= 6) RM_LOGW("online specials: the guest's specials stay off this run");
         return nullptr;
     }
     const rm::SkinBuild& build = shadow->state().character.build;
@@ -8185,6 +8251,70 @@ std::optional<rm::IncomingResult> OnlineGuestSpecialWindow(const rm::IncomingCon
     if (logged++ < 12) RM_LOGI("online specials: the guest's hit (%.0f) taken in its special's window: x%.2f%s", ctx.amount, window.multiplier,
                                window.no_reaction ? ", no flinch" : "");
     return window;
+}
+
+// Online the game never pauses (2026-11-29, the user: "game still works while navigating menus, its weird": a Rogue screen
+// over the live match let the character run, shoot and reload with the menu's own presses, and a press could start a weapon
+// change in the middle of the travel's capture). While one is open over an online match, this machine's player is in RE5's
+// own event mode (re5_layout.h kFnPlayerEventMode: the lock its scripted notes use while the world goes on and the pad is
+// still read), out of it the moment the screen closes, the travel ends the match or the player changes; never in a solo or
+// couch run (their screens pause the world).
+struct OnlineMenuLock {
+    std::uintptr_t player = 0;
+    int index = -1;  // its sPlayer list index
+    int generation = -1;
+};
+OnlineMenuLock g_onlineMenuLock;
+
+bool CallPlayerEventMode(int index, bool on) {
+    using GameTaskFn = std::uintptr_t(__cdecl*)();
+    using EventModeFn = void(__thiscall*)(std::uintptr_t game, int player, int on, int every);
+    __try {
+        const auto game = reinterpret_cast<GameTaskFn>(re5::addr::kFnGameTask)();
+        if (!game) return false;
+        reinterpret_cast<EventModeFn>(re5::addr::kFnPlayerEventMode)(game, index, on ? 1 : 0, 1);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool SetPlayerEventMode(std::uintptr_t player, int index, bool on) {
+    static const bool known = BytesMatch(re5::addr::kFnPlayerEventMode, "8A 44 24 04 83 EC 08 3C 03 55 8B E9 0F 87") &&
+                              BytesMatch(re5::addr::kFnGameTask, "A1 78 45 23 01 56 8B B0 2C 38 00 00 85 F6");
+    if (!known || index < 0 || index >= 4) return false;
+    const auto list = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
+    if (!list || ReadOr<std::uintptr_t>(list + re5::off::kSPlayerList + static_cast<std::size_t>(index) * 4, 0) != player) return false;
+    return CallPlayerEventMode(index, on);
+}
+
+void DriveOnlineMenuLock() {
+    auto& lock = g_onlineMenuLock;
+    const auto player = engine::LocalPlayer();
+    const bool ending = g_onlineMapRematch && g_onlineMapRematch->ending;
+    const auto hp = player ? engine::ReadHp(player) : std::nullopt;
+    const bool want = g->match.inMatch && OnlineArenaOwnsMatch() && matchui::IsOpen() && !ending && player && hp && hp->hp > 0 &&
+                      ReadOr<int>(player + re5::off::kPlayerControl, -1) == 0;
+    if (lock.player && (!want || lock.player != player || lock.generation != g->matchGeneration)) {
+        const bool same = lock.generation == g->matchGeneration && lock.player == player;
+        const bool off = same && SetPlayerEventMode(lock.player, lock.index, false);
+        RM_LOGI("online menu: the player's controls back (%s)", off ? "event mode off" : same ? "event mode off REFUSED" : "the match or player changed");
+        lock = {};
+    }
+    if (!want || lock.player) return;
+    int index = -1;
+    const auto list = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
+    for (int i = 0; list && i < 4; ++i)
+        if (ReadOr<std::uintptr_t>(list + re5::off::kSPlayerList + static_cast<std::size_t>(i) * 4, 0) == player) index = i;
+    static int refusedGeneration = -1;
+    if (index < 0 || refusedGeneration == g->matchGeneration) return;
+    if (SetPlayerEventMode(player, index, true)) {
+        lock = {player, index, g->matchGeneration};
+        RM_LOGI("online menu: the player's controls held while the Rogue screen is open (RE5's event mode, player %d)", index);
+    } else {
+        refusedGeneration = g->matchGeneration;
+        RM_LOGW("online menu: RE5's event mode is not the known code or refused; the player still moves under the screens");
+    }
 }
 
 // ROADMAP M1: on a stage listed in maps.json the run owns the arena. The game's own spawns
@@ -14565,8 +14695,10 @@ void StartDashMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
         RM_LOGI("special: dash %.1f of %.1f m (%s)%s%s [%s]", plan.distance / 100.0f, dashDistance / 100.0f, plan.why.c_str(),
                 results.empty() ? "" : ", hits:", results.c_str(), source);
     }
-    // The boss Wesker's dash-strike; without it, his own forward dodge.
-    g_move.borrowed = StartBossMove(local, plan.move, now);
+    // The boss Wesker's dash-strike; without it, his own forward dodge. Online his own dodge always (2026-11-29, the user:
+    // "kinda laggy appearing on the other players screen": a borrowed motion plays under a test action the other machine's
+    // copy of him cannot play, so there he stood still and jumped).
+    g_move.borrowed = !SpecialsOnline() && StartBossMove(local, plan.move, now);
     if (!g_move.borrowed) StartDodgeAnimation(local, toward);
     g->notice = Upper(plan.move);
     g->noticeUntil = now + 1.2;
@@ -14589,8 +14721,8 @@ void StartBurst(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int
         results += " " + StrikeEnemy(enemy, damage, re5::off::kEm10DmgFlyoff, now);
     }
     RM_LOGI("special: burst:%s [%s]", results.empty() ? " nobody in reach" : results.c_str(), source);
-    // The boss Wesker's kick plays it (none before: user playtest 2026-11-03).
-    StartBossMove(local, "burst", now);
+    // The boss Wesker's kick plays it (none before: user playtest 2026-11-03); not online (StartDashMove's note).
+    if (!SpecialsOnline()) StartBossMove(local, "burst", now);
     g->notice = Upper(Plain(sp.name));
     g->noticeUntil = now + 1.2;
 }
@@ -15689,7 +15821,7 @@ void StartSpecial(double now, int slot, const char* source) {
         g_move.nextPulse = now;
         // The boss Jill's WideFire: she readies, then sweeps; the shots land while she sweeps, for
         // as long as it plays (the move ends with it).
-        g_move.borrowed = StartBossMove(local, "dual_smg", now);
+        g_move.borrowed = !SpecialsOnline() && StartBossMove(local, "dual_smg", now);  // online the cone (StartDashMove's note)
         if (g_move.borrowed) g_move.until = now + kBossMoveLimit;
         // Her two SMGs in her hands for it (they fire while the shots land), once the hold runs.
         g_move.twinWanted = g_twinGunsInSpecial && !SpecialsOnline();  // online the cone fires (M11b B6)
@@ -19770,6 +19902,7 @@ private:
         SetPrimaryPadUser(g->run->HasActiveRun() && g->run->SeatCount() > 1 ? PadUserOfSeat(0) : 0);
         WatchLobbyPads(now);
         { ProfileScope p("tick:DriveOnlineSpecials"); DriveOnlineSpecials(now); }  // M11b B6
+        { ProfileScope p("tick:DriveOnlineMenuLock"); DriveOnlineMenuLock(); }  // the player still under online Rogue screens
         { ProfileScope playersScope("tick:players");
         ForEachSeatTurn([&] {
             ApplyHeals();

@@ -314,6 +314,12 @@ constexpr std::uintptr_t kFnPlayerInDeath = 0x00B6B330;
 // (virtual +0xCC) and bit 0x800 of +0x2640 -> +4. A co-op fall does not call it (2026-11-21).
 constexpr std::uintptr_t kGameTaskOffset = 0x382C;
 constexpr std::uintptr_t kGamePlayerOffBytes = 0x348;
+// The setter (thiscall on aGame (player 0..3 as sPlayer's list index, on, every view), ret 0xC): the scenario note
+// (0x00CC2D30, cScenarioArg_Note) calls it on its player with 0x00768C10's answer in ECX (no arguments: the link root's
+// +0x382C task while its DTI chain holds aGame, else null), and its note then waits for a pad press, so the pad is still
+// read. With every view set its virtual +0xCC call is the same on and off (0xF). verified-static (2026-11-29)
+constexpr std::uintptr_t kFnPlayerEventMode = 0x00719590;
+constexpr std::uintptr_t kFnGameTask = 0x00768C10;
 // uIdCockpit00 (the in-match HUD of one view, the weapon rings): its move (0x009F8FC0) first sets
 // its player (+0x1A0) and that player's partner (+0x1A4, a live player or null; SetPlayer
 // 0x009ED920), then asks its rings decision (thiscall, only the move calls it): it clears +0xC3,
@@ -1070,6 +1076,16 @@ constexpr std::size_t kLobbySeat = 0x188;
 constexpr std::size_t kLobbyCostume = 0x62C;
 constexpr std::uintptr_t kFnLobbySeatCostume = 0x00A43360;
 constexpr std::uintptr_t kFnSendSeatCostume = 0x0078FB30;
+// kFnLobbySeatCostume is the seat's rank: it reads RE5's record for (lobby +0x588, lobby +0x5A8, the seat's costume slot)
+// through 0x00CEF230 and keeps min(rank, 6) at game work +0x610 + 4 * seat (6 for an empty record). The record lookup knows
+// the Mercenaries characters only: row < 3, stage < 8 and slot < 10 while game work +0x58 is 2, else row < 2, stage < 8 and
+// slot < 8, and answers null for anything else; the rank reads it unchecked (0x00A43403: the host crashed on READY with
+// Rebecca, slot 17, three times on 2026-11-29). Its other callers either check null or loop inside the bounds.
+// verified-static (2026-11-29)
+constexpr std::size_t kLobbyRecordRow = 0x588;
+constexpr std::size_t kLobbyRecordStage = 0x5A8;
+constexpr std::size_t kGameWorkRecordMode = 0x58;
+constexpr std::size_t kGameWorkSeatRank = 0x610;
 // MtObject
 constexpr std::size_t kVtableGetDti = 0x10;  // vtable slot 4
 // MtDTI

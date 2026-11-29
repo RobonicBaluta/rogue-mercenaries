@@ -313,11 +313,30 @@ void BeginOnlineMapRematch(OnlineExperimentalStartup& startup, int stage, double
     OnlineMapGear gear;
     bool hostRole = false;
     std::vector<rm::PlayerSpot> players;
-    if (!live || !a.armed || !a.localReady || !a.peerReady || a.snapshotStale || !a.hasSnapshot ||
-        a.snapshot.epoch != startup.epoch || a.snapshot.phase != netprobe::ArenaPhase::Cleared ||
-        engine::LocalPlayer() != startup.owner || !OnlineWaveConditions(now, hostRole, players, false) || hostRole != startup.host ||
-        !gear.Capture(startup.owner, (a.snapshot.fallenSeats & (1u << (startup.host ? 0 : 1))) != 0)) {
-        if (now - *startup.routeChosenAt > 15) StopOnlineStage("Could not capture both players for the selected map.");
+    // Each precondition says why it holds travel back (2026-11-29: two hosts never armed, and nothing said why).
+    const char* why = nullptr;
+    if (!live) why = "no live Duo session";
+    else if (!a.armed || !a.localReady || !a.peerReady) why = "the arena exchange is not ready on both machines";
+    else if (a.snapshotStale || !a.hasSnapshot) why = "no fresh arena heartbeat";
+    else if (a.snapshot.epoch != startup.epoch) why = "the heartbeat is another arena's";
+    else if (a.snapshot.phase != netprobe::ArenaPhase::Cleared) why = "the arena is not cleared";
+    else if (engine::LocalPlayer() != startup.owner) why = "this machine's player changed";
+    else if (!OnlineWaveConditions(now, hostRole, players, false, true, &why)) { if (!why) why = "the match conditions failed"; }
+    else if (hostRole != startup.host) why = "the host's role changed";
+    else if (!gear.Capture(startup.owner, (a.snapshot.fallenSeats & (1u << (startup.host ? 0 : 1))) != 0, &why)) {
+        if (!why) why = "this player's equipment could not be captured";
+    }
+    if (why) {
+        static std::string told;
+        static double toldAt = -1.0e9;
+        if (told != why || now - toldAt > 3.0) {
+            told = why;
+            toldAt = now;
+            RM_LOGW("online map: %s cannot capture for %s yet: %s (%.1f s since the vote)", startup.host ? "host" : "guest",
+                    online_maps::Name(stage), why, now - *startup.routeChosenAt);
+        }
+        if (now - *startup.routeChosenAt > 15)
+            StopOnlineStage((std::string("Could not capture both players for the selected map: ") + why + ".").c_str());
         return;
     }
     if (startup.epoch == UINT64_MAX || !autopilot::ArmOnlineRematch(startup.host, stage, live)) {
@@ -326,6 +345,7 @@ void BeginOnlineMapRematch(OnlineExperimentalStartup& startup, int stage, double
     g_onlineMapRematch.emplace(OnlineRematch{{live, startup.generation, stage, now + 95},
         std::move(gear), startup.epoch, a.localSlot, a.peerSlot, now});
     g->onlineWave.message = std::string("Traveling to ") + online_maps::Name(stage) + ".";
+    if (startup.host && g_onlineStageIntermission) g_onlineStageIntermission->HostTravelArmed();  // the guest's receipt can go now
     RM_LOGI("online map: %s captured equipment and armed native replay %u -> %d", startup.host ? "host" : "guest", startup.stage, stage);
 }
 

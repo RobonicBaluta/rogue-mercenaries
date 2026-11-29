@@ -188,9 +188,10 @@ public:
         organizer_.open = true;
     }
     bool UpdateOrganizer(const online_inventory::Inventory& grid, std::array<std::string, online_inventory::kCells> labels,
-                         bool resolved, bool changed, std::array<std::string, online_inventory::kCells> icons = {}) {
+                         bool resolved, bool changed, std::array<std::string, online_inventory::kCells> icons = {},
+                         std::array<std::uint16_t, online_inventory::kCells> ammo = {}) {
         std::lock_guard lock(mutex_);
-        return organizer_.Update(grid, std::move(labels), resolved, changed, std::move(icons));
+        return organizer_.Update(grid, std::move(labels), resolved, changed, std::move(icons), ammo);
     }
     bool ShowIntermission(std::uint64_t epoch, std::uint8_t ownerSlot, const online_intermission::View& view) {
         using namespace online_intermission;

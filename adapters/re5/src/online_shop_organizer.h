@@ -21,11 +21,12 @@ struct ShopOrganizer {
     online_inventory::Inventory grid{};
     std::array<std::string, online_inventory::kCells> names{};
     std::array<std::string, online_inventory::kCells> icons{};
+    std::array<std::uint16_t, online_inventory::kCells> ammo{};  // each cell's gun's rounds (0: none)
     std::optional<GridMove> move;
     std::string notice;
 
     bool Update(const online_inventory::Inventory& current, decltype(names) labels, bool resolved,
-                bool changed, decltype(icons) art) {
+                bool changed, decltype(icons) art, decltype(ammo) rounds = {}) {
         if (!open || (move && !resolved)) return false;
         if (loaded && current == grid && !resolved) return false;
         if (!resolved && pick >= 0 && current[pick] != grid[pick]) { pick = -1; changed = true; }
@@ -35,6 +36,7 @@ struct ShopOrganizer {
         grid = current;
         names = std::move(labels);
         icons = std::move(art);
+        ammo = rounds;
         notice = changed ? "Your inventory changed. Select the item again." : "";
         return true;
     }
@@ -72,9 +74,13 @@ struct ShopOrganizer {
             for (std::size_t i = 0; i < grid.size(); ++i) {
                 const auto& cell = grid[i];
                 const bool picked = static_cast<int>(i) == pick;
+                // Rounds on the gun that takes them (or the gun on its rounds) load it, as RE5's organize does.
+                const bool loads = pick >= 0 && !picked && cell.item && grid[pick].item &&
+                    ((ammo[i] && ammo[i] == grid[pick].item) || (ammo[pick] && ammo[pick] == cell.item));
                 const std::string help = move ? "Confirming your inventory move." :
                     !notice.empty() ? notice : pick < 0 ? "Select an item to move." :
                     picked ? "Select again to put it back." :
+                    loads ? "Load the gun with the rounds." :
                     cell.item ? "Swap the two items." : "Move the item here.";
                 Item item{cell.item ? names[i] : "EMPTY", help, move.has_value() || (pick < 0 && !cell.item)};
                 item.icon = icons[i];

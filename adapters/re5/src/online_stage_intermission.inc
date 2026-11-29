@@ -26,6 +26,11 @@ public:
         }
     }
 
+    // The host's own travel is armed (it captured its equipment for the next map): only then is the guest's readiness taken,
+    // so a guest never leaves for a map the host cannot follow (2026-11-29: twice the host could not capture, the guest left
+    // alone 2 s after its receipt and both runs ended).
+    void HostTravelArmed() { hostTravelArmed_ = true; }
+
     // The guest captures its own equipment and arms native Duo replay before
     // acknowledging the destination. The host may then close the old match.
     bool MapReady(int stage, double now) {
@@ -172,9 +177,14 @@ private:
             const auto arena = netprobe::GetArenaExchangeStatus();
             const bool replay = view.destination != loadedStage_ || (arena.hasSnapshot && !arena.snapshotStale &&
                                 arena.snapshot.epoch == epoch_ && arena.snapshot.fallenSeats);
-            const bool accepted = seat == 1 && action.epoch == epoch_ && action.viewRevision == view.revision &&
+            const bool valid = seat == 1 && action.epoch == epoch_ && action.viewRevision == view.revision &&
                 view.phase == Phase::Chosen && view.destination == action.choice && replay &&
                 online_maps::Supported(view.destination) && session_->ResolvedRouteVote().has_value();
+            const bool accepted = valid && hostTravelArmed_;
+            if (valid && !hostTravelArmed_) {
+                static int told = 0;
+                if (told++ < 6) RM_LOGI("online map: the guest is ready for %s; its receipt waits for the host's own capture", online_maps::Name(view.destination));
+            }
             guestMapReady_ |= accepted;
             Finish(seat, action.request, accepted, {});
             return true;
@@ -265,6 +275,7 @@ private:
     bool armed_ = false;
     bool dirty_ = true;
     bool guestMapReady_ = false;
+    bool hostTravelArmed_ = false;
     std::uint32_t mapRequest_ = 0;
     double nextMapSend_ = 0;
 };

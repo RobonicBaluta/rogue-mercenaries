@@ -392,3 +392,31 @@ TEST_CASE("the online shop sells a gun the seat lacks as one of its item", "[onl
         if (shop->rows[i].gameItem == 0x0110) sold = shop->rows[i].purchased && !shop->rows[i].enabled;
     CHECK(sold);
 }
+
+// 2026-11-29, the user: "can't combine ammo with weapons in organize like in real game organize".
+TEST_CASE("the online shop's organizer says rounds load the gun that takes them", "[online][online_stage_ui][online_upgrades]") {
+    rmre5::online_stage_ui::ShopOrganizer organizer;
+    organizer.open = true;
+    rmre5::online_inventory::Inventory grid{};
+    grid[0] = {0x0102, 12, 0, 0, true};   // a handgun
+    grid[1] = {0x0201, 30, 0, 0, false};  // its rounds
+    grid[2] = {0x0203, 10, 0, 0, false};  // shells: not its rounds
+    std::array<std::string, rmre5::online_inventory::kCells> names{"M92F", "HANDGUN AMMO", "SHOTGUN SHELLS"};
+    std::array<std::uint16_t, rmre5::online_inventory::kCells> ammo{0x0201};
+    REQUIRE(organizer.Update(grid, names, false, false, {}, ammo));
+    REQUIRE(organizer.Build("P1").items.size() == grid.size() + 1);  // shown before it can be picked
+    REQUIRE(organizer.Decide(1).outcome == nativemenu::Outcome::Refresh);  // the rounds picked
+    auto screen = organizer.Build("P1");
+    CHECK(screen.items[0].help == "Load the gun with the rounds.");
+    CHECK(screen.items[2].help == "Swap the two items.");
+    REQUIRE(organizer.Decide(1).outcome == nativemenu::Outcome::Refresh);  // put back
+    organizer.Build("P1");
+    REQUIRE(organizer.Decide(0).outcome == nativemenu::Outcome::Refresh);  // the gun picked
+    screen = organizer.Build("P1");
+    CHECK(screen.items[1].help == "Load the gun with the rounds.");
+    CHECK(screen.items[2].help == "Swap the two items.");
+    REQUIRE(organizer.Decide(1).outcome == nativemenu::Outcome::Refresh);  // the move goes to the owner's machine
+    REQUIRE(organizer.move);
+    CHECK(organizer.move->from == 0);
+    CHECK(organizer.move->to == 1);
+}

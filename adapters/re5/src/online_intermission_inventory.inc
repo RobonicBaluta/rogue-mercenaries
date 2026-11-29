@@ -20,6 +20,21 @@ public:
             return true;
         }
         bool changed = false;
+        // Rounds on the gun that takes them (or the gun on its rounds) load it, as RE5's organize does (LoadGunFromCells).
+        if (move && move->before == view.cells) {
+            std::string why;
+            if (!Guard(this, ctx_.epoch, 3, ctx_.generation, player)) return Fail("inventory owner changed");
+            if (const int loaded = LoadGunFromCells(move->from, move->to, why); loaded != 0) {
+                if (loaded < 0 && !why.empty()) g->toasts.Push(why);
+                if (!ReadOnlineInventoryLocal(player, view) || !Guard(this, ctx_.epoch, 3, ctx_.generation, player))
+                    return Fail("inventory load could not be read back");
+                move.reset();
+                changed = loaded < 0;
+                if (ui.UpdateOrganizer(view.cells, OrganizerLabels(view), true, changed, OrganizerIcons(view), OrganizerAmmo(view)))
+                    g_onlineStageUiHost.RequestRefresh();
+                return true;
+            }
+        }
         if (move) {
             changed = move->before != view.cells;
             if (!changed) {
@@ -41,16 +56,29 @@ public:
                     return Fail("equipped inventory slot did not match after the move");
             }
         }
-        std::array<std::string, online_inventory::kCells> labels{};
-        std::array<std::string, online_inventory::kCells> icons{};
-        for (std::size_t i = 0; i < view.cells.size(); ++i) {
-            if (!view.cells[i].item) continue;
-            labels[i] = Plain(GridItemName(view.cells[i].item));
-            icons[i] = GridItemIcon(view.cells[i].item);
-        }
-        if (ui.UpdateOrganizer(view.cells, std::move(labels), move.has_value(), changed, std::move(icons)))
+        if (ui.UpdateOrganizer(view.cells, OrganizerLabels(view), move.has_value(), changed, OrganizerIcons(view), OrganizerAmmo(view)))
             g_onlineStageUiHost.RequestRefresh();
         return true;
+    }
+
+    static std::array<std::string, online_inventory::kCells> OrganizerLabels(const OnlineInventoryLocalView& view) {
+        std::array<std::string, online_inventory::kCells> labels{};
+        for (std::size_t i = 0; i < view.cells.size(); ++i)
+            if (view.cells[i].item) labels[i] = Plain(GridItemName(view.cells[i].item));
+        return labels;
+    }
+    static std::array<std::string, online_inventory::kCells> OrganizerIcons(const OnlineInventoryLocalView& view) {
+        std::array<std::string, online_inventory::kCells> icons{};
+        for (std::size_t i = 0; i < view.cells.size(); ++i)
+            if (view.cells[i].item) icons[i] = GridItemIcon(view.cells[i].item);
+        return icons;
+    }
+    // Each cell's gun's rounds (0: not a gun that takes any), for the screen's "load" hint.
+    static std::array<std::uint16_t, online_inventory::kCells> OrganizerAmmo(const OnlineInventoryLocalView& view) {
+        std::array<std::uint16_t, online_inventory::kCells> ammo{};
+        for (std::size_t i = 0; i < view.cells.size(); ++i)
+            if (view.cells[i].item) ammo[i] = static_cast<std::uint16_t>(AmmoItemForGun(view.cells[i].item));
+        return ammo;
     }
 
     // After the guest reward settles, this service delivers shop commands to

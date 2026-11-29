@@ -9,11 +9,17 @@ struct OnlineMapGear {
     int equipped = -1;
     bool switchRequested = false;
 
-    bool Capture(std::uintptr_t owner, bool needsRevive) {
+    bool Capture(std::uintptr_t owner, bool needsRevive, const char** why = nullptr) {
         OnlineInventoryLocalView before;
         const auto health = engine::ReadHp(owner);
-        if (!health || health->max <= 0 || (!needsRevive && health->hp <= 0) ||
-            !OnlineRemoteCachesDisjoint(owner) || !ReadOnlineInventoryLocal(owner, before)) return false;
+        const char* reason = !health || health->max <= 0 ? "no health to read" : (!needsRevive && health->hp <= 0) ? "this player is down"
+            : !OnlineRemoteCachesDisjoint(owner) ? "the other player's gun cache points into this inventory"
+            : !ReadOnlineInventoryLocal(owner, before) ? "the inventory could not be read (a gun changing hands, a record out of the grid)"
+            : nullptr;
+        if (reason) {
+            if (why) *why = reason;
+            return false;
+        }
         fallen = needsRevive;
         cells = before.cells;
         maxima = before.maxima;
