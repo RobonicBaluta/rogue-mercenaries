@@ -575,7 +575,8 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   another region found.
 - [ ] C2 Private party: the invite's capability check (-2 on the Deck, 0.3.2k) fixed, the invite wait clear. Check (2).
 - [ ] C3 Quick Join ranks by the game's QoS result; Browse Hosts shows the host's map, character and ping. Check (2).
-- [ ] C4 The online menu has the same rows as the solo one (continue, character, perks, length). Check: menu tests.
+- [~] C4 (2026-11-29: CHARACTER and PERKS rows in; CONTINUE and length with B1/B9) The online menu has the same rows as
+  the solo one (continue, character, perks, length). Check: menu tests.
 
 **D. Ship**
 - [ ] D1 The "test" wording gone; README and Nexus text for online; both packages.
