@@ -162,7 +162,21 @@ public:
                 text = field("source") + " (" + field("trigger") + ")";
                 break;
             case rm::EventType::ArenaStarted: text = "Arena " + std::to_string(event.arena) + " started"; break;
-            case rm::EventType::ArenaCompleted: text = "Arena " + std::to_string(event.arena) + " cleared!"; break;
+            case rm::EventType::ArenaCompleted: {
+                text = "Arena " + std::to_string(event.arena) + " cleared!";
+                // Score climb: the score, the letter and the bonuses it took.
+                const auto number = [&](const char* key) -> std::int64_t {
+                    const rm::FieldValue* v = event.Find(key);
+                    const auto* i = v ? std::get_if<std::int64_t>(v) : nullptr;
+                    return i ? *i : 0;
+                };
+                if (const std::int64_t score = number("score"); score > 0) {
+                    const bool plus = field("plus") == "yes";
+                    text = "Arena " + std::to_string(event.arena) + " cleared: " + field("rating") + (plus ? "+" : "") + ", " +
+                           intermission::ScoreTally(score, number("bonus_untouched"), number("bonus_quick"), number("bonus_finisher"));
+                }
+                break;
+            }
             case rm::EventType::Purchase:
                 text = "Bought " + field("kind") + (field("perk").empty() ? "" : ": " + field("perk"));
                 break;
@@ -2999,7 +3013,8 @@ private:
                 if (s.last_result) {
                     const auto& r = *s.last_result;
                     summary = intermission::ClearSummary(r.rating, static_cast<std::uint32_t>(r.time_seconds), r.kills,
-                        static_cast<std::uint32_t>(std::ceil(r.damage_taken)), r.supplies_awarded, r.credits_accrued);
+                        static_cast<std::uint32_t>(std::ceil(r.damage_taken)), r.supplies_awarded, r.credits_accrued, r.plus);
+                    if (r.score > 0) summary = intermission::ScoreTally(r.score, r.bonus_untouched, r.bonus_quick, r.bonus_finisher) + "\n" + summary;
                 }
                 screen = intermission::ArenaResults(s.arena, std::move(summary), InventoryOwner(run));
                 break;
@@ -9530,6 +9545,14 @@ struct PanelReading {
     bool split = false;
     bool online = false;
     int owner = 0;
+    // Score climb (offline: the run's snapshot): the team's score, its par, the next letter's score, the marks passed,
+    // S+, the chain's multiplier and the clean streak.
+    bool scoreOn = false;
+    std::int64_t score = 0, scorePar = 0;
+    std::optional<std::int64_t> scoreNext;
+    int scoreMarks = 0;
+    bool plus = false;
+    double chainMult = 1.0, clean = 0.0, cleanSeconds = 0.0;
 };
 
 bool CombatIntelEnabled() { return g->settings.infoPanel && overlay::MenuSurfaceReady(); }
@@ -9576,6 +9599,15 @@ std::optional<PanelReading> ReadPanel(double now) {
         data.par = s.par_seconds;
         data.rating = s.rating_now;
         data.split = run.SeatCount() > 1;
+        data.scoreOn = s.score_enabled;
+        data.score = s.score;
+        data.scorePar = s.score_par;
+        data.scoreNext = s.score_next;
+        data.scoreMarks = s.score_marks;
+        data.plus = s.score_plus;
+        data.chainMult = s.score_chain_mult;
+        data.clean = s.score_clean;
+        data.cleanSeconds = s.score_clean_seconds;
         if (run.state().arenas.empty()) return std::nullopt;
         const auto& arena = run.state().arenas.back();
         for (int i = 0; i < (data.split ? 2 : 1); ++i) {
@@ -9649,6 +9681,17 @@ void DrawInfoPanel(double now) {
         if (!arenaMap || !arenaMap->boss)
             cells.push_back({"skull", "ENEMIES", std::to_string(g->run->RemainingEnemies()) + " left", white});
     }
+    if (s.scoreOn) {
+        // Score climb: the score and the next letter's mark, the bar from the last letter's mark to it.
+        const auto& marks = g->content->economy().rating.score.marks;
+        const double from = s.scoreMarks > 0 ? static_cast<double>(s.scorePar) * marks[static_cast<std::size_t>(s.scoreMarks - 1)] : 0.0;
+        const float toNext = s.scoreNext && static_cast<double>(*s.scoreNext) > from
+            ? static_cast<float>(std::clamp((static_cast<double>(s.score) - from) / (static_cast<double>(*s.scoreNext) - from), 0.0, 1.0)) : 1.0f;
+        const std::string note = s.scoreNext ? "next " + rm::score::MarkLetter(s.scoreMarks + 1) + " " + rm::score::FormatPoints(*s.scoreNext)
+                                             : std::string("S+ reached");
+        if (s.split) cells.push_back({"star", "SCORE", rm::score::FormatPoints(s.score), gold});
+        else cells.push_back({"star", "SCORE", rm::score::FormatPoints(s.score), white, note, toNext, gold, true});
+    }
     cells.push_back({"clock", "TIME", Clock(s.elapsed), overPar ? warn : white,
                      s.par > 0 ? "par " + Clock(s.par) : "", timeShare, overPar ? warn : gold, !s.split});
     // The Naira sign stands for the word (the user, 2026-11-29); the compact strips keep their icon.
@@ -9672,7 +9715,7 @@ void DrawInfoPanel(double now) {
         }
     }
     if (s.split) {
-        if (s.rating) cells.push_back({"medal", "RANK", RatingLetter(*s.rating), RatingColour(*s.rating)});
+        if (s.rating) cells.push_back({"medal", "RANK", s.plus ? "S+" : RatingLetter(*s.rating), RatingColour(*s.rating)});
         DrawCompactIntel(cells, combathud::Strip::Team, textSize);
         cells.clear();
     }
@@ -9709,10 +9752,20 @@ void DrawInfoPanel(double now) {
                 std::to_string(c.stacks), c.ready ? gold : white, "/ " + std::to_string(c.most) + (c.ready ? "  ready" : ""),
                 share, c.ready ? gold : warn});
         }
+        if (s.scoreOn && !s.split) {
+            // Score climb: the clean streak (its next step's bar) adds to every kill.
+            const double step = g->content->economy().rating.score.clean_step_seconds;
+            const float next = step > 0 ? static_cast<float>(std::fmod(s.cleanSeconds, step) / step) : 0.0f;
+            cells.push_back({"shield", "CLEAN", s.clean > 0 ? "+" + std::to_string(std::lround(s.clean * 100)) + "%" : std::string("-"),
+                             s.clean > 0 ? good : dim, std::to_string(static_cast<int>(s.cleanSeconds)) + " s", next, good});
+        }
         if (chain >= 2) {
             const auto left = own.offense ? static_cast<float>(own.offense->chainLeftMs / (1000. * kChainSeconds)) :
                 static_cast<float>(std::clamp(1. - (now - stats.lastKillAt)/kChainSeconds, 0., 1.));
-            cells.push_back({"chain", "CHAIN", "x" + std::to_string(chain), gold, "best x" + std::to_string(best), left, gold, !s.split});
+            char mult[16];
+            std::snprintf(mult, sizeof(mult), "score x%.2f", s.chainMult);
+            cells.push_back({"chain", "CHAIN", "x" + std::to_string(chain), gold,
+                             s.scoreOn ? std::string(mult) : "best x" + std::to_string(best), left, gold, !s.split});
         } else if (!s.split) {
             cells.push_back({"chain", "CHAIN", best >= 2 ? "best x" + std::to_string(best) : "-", dim, "", 0.0f, IM_COL32(255, 255, 255, 0), true});
         }
@@ -9788,8 +9841,10 @@ void DrawInfoPanel(double now) {
         const ImU32 rc = RatingColour(*s.rating);
         list->AddCircleFilled(c, 10.0f * k, IM_COL32(0, 0, 0, 160), 20);
         list->AddCircle(c, 10.0f * k, rc, 20, 1.5f * k);
-        const ImVec2 size = valueFont->CalcTextSizeA(14.0f * k, FLT_MAX, 0.0f, RatingLetter(*s.rating));
-        list->AddText(valueFont, 14.0f * k, ImVec2(c.x - size.x * 0.5f, c.y - size.y * 0.5f), rc, RatingLetter(*s.rating));
+        const char* letter = s.plus ? "S+" : RatingLetter(*s.rating);
+        const float letterSize = (s.plus ? 11.5f : 14.0f) * k;
+        const ImVec2 size = valueFont->CalcTextSizeA(letterSize, FLT_MAX, 0.0f, letter);
+        list->AddText(valueFont, letterSize, ImVec2(c.x - size.x * 0.5f, c.y - size.y * 0.5f), rc, letter);
     }
     auto drawCell = [&](const InfoCell& c, float x0, float x1, float y) {
         const float iconSize = 15.0f;
@@ -10520,6 +10575,27 @@ void UpdateCharms(double now) {
                 RM_LOGI("charms: seat %d carries%s", g_adapterSeat, list.empty() ? " none" : list.c_str());
             }
         });
+    } else if (OnlineArenaOwnsMatch() && g->match.inMatch && engine::LocalPlayer()) {
+        // Online the run is the host's session, so no local run names the charms (2026-11-29, the user: "weskers virus
+        // was a green scarab"): every charm of the content whose item is in this player's grid gets its picture and name
+        // (only the mod puts those treasures there).
+        const auto take = [&](const rm::CharmDef& c) {
+            const auto item = static_cast<std::uint32_t>(c.game_item);
+            if (c.game_item < 0 || names.count(item) || CountItem(item) <= 0) return;
+            if (!c.picture.empty()) pictures.push_back({item, g->paths.configDir / L"charms" / c.picture});
+            names[item] = c.name;
+        };
+        for (const auto& character : g->content->characters()) {
+            for (const auto& skin : character.skins) {
+                for (const auto& c : skin.build.charms) take(c);
+            }
+        }
+        for (const auto& perk : g->content->perks()) {
+            if (perk.build) {
+                for (const auto& c : perk.build->charms) take(c);
+            }
+        }
+        if (!pictures.empty()) pictures.push_back({0x0121, g->paths.configDir / L"charms" / L"flamethrower.png"});
     }
     gunlooks::SetPictures(std::move(pictures));
     static std::map<std::uint32_t, std::string> named;

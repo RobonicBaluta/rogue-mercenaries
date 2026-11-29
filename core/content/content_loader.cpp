@@ -2255,7 +2255,62 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     }
     if (const json* s = Section(d, doc, "rating")) {
         const Diag sd = d.Sub(": rating");
-        CheckKeys(sd, *s, {"s_time_fraction", "a_time_fraction", "low_damage_fraction"});
+        CheckKeys(sd, *s, {"s_time_fraction", "a_time_fraction", "low_damage_fraction", "score"});
+        // Score climb (rm/score.h): every field optional, the defaults in EconomyConfig::RatingRules::Score.
+        if (const json* sc = Get(*s, "score"); sc != nullptr) {
+            const Diag scd = sd.Sub(".score");
+            auto& r = eco.rating.score;
+            if (!sc->is_object()) {
+                scd.Error("must be an object");
+            } else {
+                CheckKeys(scd, *sc, {"enabled", "hp_per_point", "default_points", "min_points", "max_points", "boss_points",
+                                     "elite_mult", "chain_seconds", "chain_full", "chain_max", "clean_step_seconds",
+                                     "clean_step", "clean_max", "untouched_bonus", "quick_per_second", "quick_max",
+                                     "finisher_points", "par_mult", "marks", "plus_credits_mult", "_comment"});
+                GetBool(scd, *sc, "enabled", r.enabled, false);
+                const auto number = [&](const char* key, double& out, double lo, double hi) {
+                    if (GetNumber(scd, *sc, key, out, false)) CheckRange(scd, key, out, lo, hi);
+                };
+                const auto integer = [&](const char* key, int& out, std::int64_t lo, std::int64_t hi) {
+                    std::int64_t v = out;
+                    if (!GetInt(scd, *sc, key, v, false)) return;
+                    if (v < lo || v > hi) scd.Error(std::string(key) + " is out of range");
+                    else out = static_cast<int>(v);
+                };
+                number("hp_per_point", r.hp_per_point, 0.01, 1000.0);
+                number("default_points", r.default_points, 1.0, 100000.0);
+                integer("min_points", r.min_points, 0, 100000);
+                integer("max_points", r.max_points, 1, 1000000);
+                integer("boss_points", r.boss_points, 0, 1000000);
+                number("elite_mult", r.elite_mult, 0.0, 100.0);
+                number("chain_seconds", r.chain_seconds, 0.0, 60.0);
+                integer("chain_full", r.chain_full, 2, 1000);
+                number("chain_max", r.chain_max, 1.0, 100.0);
+                number("clean_step_seconds", r.clean_step_seconds, 0.1, 600.0);
+                number("clean_step", r.clean_step, 0.0, 10.0);
+                number("clean_max", r.clean_max, 0.0, 100.0);
+                number("untouched_bonus", r.untouched_bonus, 0.0, 100.0);
+                number("quick_per_second", r.quick_per_second, 0.0, 1.0);
+                number("quick_max", r.quick_max, 0.0, 100.0);
+                integer("finisher_points", r.finisher_points, 0, 1000000);
+                number("par_mult", r.par_mult, 0.01, 100.0);
+                number("plus_credits_mult", r.plus_credits_mult, 0.0, 100.0);
+                if (r.min_points > r.max_points) scd.Error("min_points must be <= max_points");
+                if (const json* m = Get(*sc, "marks"); m != nullptr) {
+                    if (!m->is_array() || m->size() != r.marks.size()) {
+                        scd.Error("marks must be 5 numbers (C, B, A, S, S+), rising");
+                    } else {
+                        for (std::size_t i = 0; i < r.marks.size(); ++i) {
+                            if (!(*m)[i].is_number() || (i > 0 && (*m)[i].get<double>() <= (*m)[i - 1].get<double>())) {
+                                scd.Error("marks must be 5 numbers (C, B, A, S, S+), rising");
+                                break;
+                            }
+                            r.marks[i] = (*m)[i].get<double>();
+                        }
+                    }
+                }
+            }
+        }
         if (GetNumber(sd, *s, "s_time_fraction", eco.rating.s_time_fraction, true)) {
             CheckRange(sd, "s_time_fraction", eco.rating.s_time_fraction, 0.0, 10.0, true);
         }

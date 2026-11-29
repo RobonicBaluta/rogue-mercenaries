@@ -410,3 +410,11 @@ TEST_CASE("Split screen votes on one map across the screen, a half for each play
     screen.panel = nativemenu::Panel::Waiting;
     CHECK(matchui::SplitRouteHit(view, screen, 640.0f, 300.0f) == -1);
 }
+
+// Score climb's tally at the clear (2026-11-29).
+TEST_CASE("The clear's tally names the score and the bonuses it took", "[menu]") {
+    CHECK(intermission::ScoreTally(24350, 4550, 1200, 500) == "Score 24,350 (Untouched +4,550, Quick +1,200, Finisher +500).");
+    CHECK(intermission::ScoreTally(9000, 0, 600, 0) == "Score 9,000 (Quick +600).");
+    CHECK(intermission::ScoreTally(800, 0, 0, 0) == "Score 800.");
+    CHECK(intermission::ClearSummary(rm::Rating::S, 70, 30, 0, 2000, 40, true).rfind("Rating S+, 70 seconds", 0) == 0);
+}

@@ -72,7 +72,7 @@ inline nativemenu::RunMap Make(const std::vector<std::vector<rm::RunMapNodeView>
                 node.state = State::Later;
             }
             if ((node.state == State::Done || node.state == State::Here) && result && (played || node.state == State::Here)) {
-                node.rating = Letter(result->rating);
+                node.rating = result->plus ? "S+" : Letter(result->rating);
             }
             out.push_back(std::move(node));
         }

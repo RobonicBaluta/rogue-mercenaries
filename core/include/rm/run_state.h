@@ -87,6 +87,16 @@ struct ArenaMetrics {
     std::int64_t credits_accrued = 0;
     int cheat_death_used = 0;
     bool completed = false;
+    // Score climb (rm/score.h): the team's points, the scored kills' own points (x1.0) and count, the chain, when each
+    // seat was last hit (from the arena's start), whether the last kill was in melee.
+    std::int64_t score = 0;
+    std::int64_t worth = 0;
+    int scored_kills = 0;
+    int chain = 0;
+    int best_chain = 0;
+    double last_kill_time = -1.0e9;
+    std::array<double, 4> seat_last_hit{};
+    bool last_kill_melee = false;
 };
 
 struct ArenaResult {
@@ -102,6 +112,11 @@ struct ArenaResult {
     std::int64_t credits_accrued = 0;
     std::string arena_name;  // the maps.json name of the map it was played on, empty when unknown
     bool boss = false;       // a boss arena
+    // Score climb: the final score (bonuses in), S+, the bonuses and the par it was graded on.
+    std::int64_t score = 0;
+    bool plus = false;
+    std::int64_t bonus_untouched = 0, bonus_quick = 0, bonus_finisher = 0;
+    std::int64_t score_par = 0;
 };
 
 /// What a run's first win over a ladder boss opened (EconomyConfig::Ladder), for its results.
@@ -436,6 +451,18 @@ struct RunSnapshot {
     double par_seconds = 0.0;
     double damage_taken = 0.0;
     std::optional<Rating> rating_now;
+    // Score climb (rm/score.h): the team's score, its par, the next letter's score, the marks passed (0..5, S+ the 5th),
+    // the chain and its multiplier, the active seat's clean streak (bonus and seconds). `score_enabled` false: none.
+    bool score_enabled = false;
+    std::int64_t score = 0;
+    std::int64_t score_par = 0;
+    std::optional<std::int64_t> score_next;
+    int score_marks = 0;
+    bool score_plus = false;
+    int score_chain = 0;
+    double score_chain_mult = 1.0;
+    double score_clean = 0.0;
+    double score_clean_seconds = 0.0;
     std::int64_t supplies = 0;
     std::int64_t credits = 0;          // profile balance
     std::int64_t credits_pending = 0;  // earned this run, banked at EndRun

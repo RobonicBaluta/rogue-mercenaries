@@ -552,3 +552,43 @@ TEST_CASE("Online intermission preserves a choice through retransmissions and sh
     CHECK(ui.PendingAction()->kind == ActionKind::Leave);
     CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Denied);
 }
+
+// The online vote as a map (2026-11-29, the user: "online map selection is the old one"): the road so far with its
+// letters, where the players are, the choices with their pictures.
+TEST_CASE("The online vote shows the road so far and the choices as a map", "[intermission][couch]") {
+    using Model = rmre5::online_stage_ui::Model;
+    using State = nativemenu::MapNode::State;
+    namespace oi = rmre5::online_intermission;
+    Model model;
+    model.SetArenaContext(nullptr, "P1", 1, "Public Assembly", 0);
+    model.SetArenaContext(nullptr, "P1", 2, "The Mines", 1);
+    auto road = model.Road();
+    REQUIRE(road.size() == 2);
+    CHECK(road[0].stage == 0);
+    CHECK(road[1].stage == 1);
+    road[0].rating = "A";
+    oi::View view;
+    view.phase = oi::Phase::Route;
+    view.count = 2;
+    view.rows[0] = {oi::Kind::VoteRoute, 0, true, "Ship Deck", "Choose this arena"};
+    view.rows[1] = {oi::Kind::VoteRoute, 1, true, "Prison", "Choose this arena"};
+    nativemenu::Screen screen = intermission::ArenaVote(true, "P1");
+    for (std::size_t i = 0; i < 2; ++i) screen.items.push_back(intermission::ArenaOption(view.rows[i].title, view.rows[i].detail, static_cast<int>(i)));
+    Model::AddRoadMap(screen, view, road);
+    REQUIRE(screen.map.layers.size() == 3);
+    CHECK(screen.map.layers[0][0].state == State::Done);
+    CHECK(screen.map.layers[0][0].rating == "A");
+    CHECK(screen.map.layers[1][0].state == State::Here);
+    CHECK(screen.map.layers[1][0].name == "The Mines");
+    CHECK(screen.map.layers[1][0].next == std::vector<int>{0, 1});
+    REQUIRE(screen.map.layers[2].size() == 2);
+    CHECK(screen.map.layers[2][0].state == State::Choice);
+    CHECK(screen.map.layers[2][0].item == 0);
+    CHECK(screen.map.layers[2][0].stage == 6);
+    CHECK(screen.map.layers[2][1].stage == 7);
+    CHECK(screen.items[1].stage == 7);  // the row's picture too
+    // A new online run starts a new road.
+    model.SetArenaContext(nullptr, "P1", 1, "Prison", 7);
+    REQUIRE(model.Road().size() == 1);
+    CHECK(model.Road()[0].stage == 7);
+}

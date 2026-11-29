@@ -772,7 +772,7 @@ void DriveOnlineStage(double now) {
             const std::string role = wave.isHost ? "P1" : "P2";
             const std::string objective = online_maps::Name(exchange.snapshot.stage);
             g_onlineStageUiHost.ViewModel().SetArenaContext(g->content, character ? role + "  " + character->name : role,
-                                                          wave.arenaNumber, objective);
+                                                          wave.arenaNumber, objective, exchange.snapshot.stage);
             bool begun = false;
             if (wave.isHost) {
                 auto* session = startup.bridge->Session();

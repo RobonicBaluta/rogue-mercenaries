@@ -20,10 +20,16 @@ bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
     const auto& credits = content.economy().credits;
     const double base = static_cast<double>(credits.per_kill) * a.kills +
         (a.rating ? static_cast<double>(credits.per_arena_clear) * credits.rating_mult[RatingIndex(*a.rating)] : 0);
+    // Score climb: an S+ clear's credits once more by plus_credits_mult (CompleteArena's own rounding).
+    const auto& score = content.economy().rating.score;
+    const double plus = score.enabled && a.rating && *a.rating == Rating::S ? score.plus_credits_mult : 1.0;
     for (const auto& route : content.routes()) {
-        const double amount = base * route.credit_mult;
-        if (std::isfinite(amount) && amount >= 0 && amount < std::ldexp(1.0, 63) &&
-            std::llround(amount) == a.credits) return true;
+        for (const double mult : {1.0, plus}) {
+            const double amount = std::llround(base * route.credit_mult) * mult;
+            const double exact = base * route.credit_mult * mult;
+            if (std::isfinite(exact) && exact >= 0 && exact < std::ldexp(1.0, 63) &&
+                (std::llround(exact) == a.credits || std::llround(amount) == a.credits)) return true;
+        }
     }
     return false;
 }

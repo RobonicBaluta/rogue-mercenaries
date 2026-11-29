@@ -5,6 +5,7 @@
 
 #include "rm/rosters.h"
 #include "rm/run_controller.h"
+#include "rm/score.h"
 
 namespace rm {
 namespace {
@@ -141,6 +142,22 @@ RunSnapshot RunController::Snapshot(double now) const {
                 s.par_seconds = r->modifiers.par_time_seconds;
                 const double hp_max = a->hp_max_seen > 0.0 ? a->hp_max_seen : run_.player_hp_max.value_or(0.0);
                 s.rating_now = ComputeRating(c.economy().rating, s.arena_seconds, s.par_seconds, a->damage_taken, hp_max, a->deaths);
+            }
+            // Score climb: the letter so far on the arena's worth to come (the kills' average for the enemies left).
+            if (const auto& rules = c.economy().rating.score; rules.enabled) {
+                s.score_enabled = true;
+                s.score = a->score;
+                const auto grade = score::GradeOf(rules, a->score, score::WorthEstimate(rules, a->worth, a->scored_kills, RemainingEnemies()));
+                s.score_par = grade.par;
+                s.score_next = grade.next;
+                s.score_marks = grade.passed;
+                s.score_plus = grade.plus;
+                s.rating_now = a->deaths > 0 ? std::optional<Rating>(Rating::C) : grade.letter;
+                const bool chained = now - a->last_kill_time <= rules.chain_seconds;
+                s.score_chain = chained ? a->chain : 0;
+                s.score_chain_mult = score::ChainMult(rules, s.score_chain);
+                s.score_clean_seconds = std::max(0.0, now - a->seat_last_hit[static_cast<std::size_t>(run_.active_seat)]);
+                s.score_clean = score::CleanBonus(rules, s.score_clean_seconds);
             }
         }
     }

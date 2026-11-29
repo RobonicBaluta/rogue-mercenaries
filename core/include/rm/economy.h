@@ -100,6 +100,30 @@ struct EconomyConfig {
         double s_time_fraction = 1.0;   // time <= par * this scores 2 time points
         double a_time_fraction = 1.5;   // time <= par * this scores 1 time point
         double low_damage_fraction = 0.35;  // damage/hp_max <= this scores 1 damage point (0 dmg = 2)
+        // Score climb (2026-11-29, the user's pick on the page "Rating rework"; rm/score.h): the arena's letter from a
+        // score built up from 0. `enabled` false: the time and damage points above.
+        struct Score {
+            bool enabled = true;
+            double hp_per_point = 6.0;     // a kill's points: the enemy's health / this (a Majini's 600: 100)
+            double default_points = 100.0; // without its health
+            int min_points = 50;
+            int max_points = 2500;
+            int boss_points = 5000;
+            double elite_mult = 2.0;
+            double chain_seconds = 3.5;    // a kill within this of the last one keeps the chain (the HUD's chain)
+            int chain_full = 10;           // the chain that pays chain_max
+            double chain_max = 2.0;
+            double clean_step_seconds = 10.0;  // the clean streak: clean_step for each of these without a hit
+            double clean_step = 0.1;
+            double clean_max = 0.5;
+            double untouched_bonus = 0.25; // at the clear: no hit all arena
+            double quick_per_second = 0.01;  // each second under par, up to quick_max
+            double quick_max = 0.30;
+            int finisher_points = 500;     // the last kill in melee
+            double par_mult = 2.0;         // the arena's par: its enemies' own points times this
+            std::array<double, 5> marks{0.40, 0.60, 0.80, 1.00, 1.30};  // C, B, A, S, S+ as shares of par
+            double plus_credits_mult = 1.25;  // S+: the clear's credits once more by this
+        } score;
     } rating;
 
     struct Damage {

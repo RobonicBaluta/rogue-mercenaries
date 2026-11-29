@@ -126,6 +126,8 @@ struct KillOutcome {
     double stat_amount = 0.0;
     std::vector<WeaponProc> procs;       // the killing gun's kill effects (Explode, Shatter, Overkill, Refill)
     double refill_fraction = 0.0;        // the build's kill refill came up: this share of the gun in hand's magazine
+    std::int64_t score_gained = 0;       // Score climb: what the kill added to the arena's score
+    int score_chain = 0;                 // the chain it made
 };
 
 /// A healing item's heal as the game applies it (the adapter's hook on the player's health add).

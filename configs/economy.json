@@ -119,7 +119,29 @@
   "rating": {
     "s_time_fraction": 1.0,
     "a_time_fraction": 1.5,
-    "low_damage_fraction": 0.35
+    "low_damage_fraction": 0.35,
+    "score": {
+      "_comment": "Score climb (2026-11-29): an arena starts at 0; a kill adds its enemy's health / hp_per_point (clamped, x elite_mult for an elite, boss_points for a boss) times the chain (x1 to chain_max at chain_full kills within chain_seconds of each other) and the killer's clean streak (+clean_step for each clean_step_seconds without a hit, up to clean_max). At the clear: untouched_bonus (no hit), quick_per_second for each second under par up to quick_max, finisher_points for a last kill in melee. The letters are marks on par = the kills' own points x par_mult: C, B, A, S, S+.",
+      "enabled": true,
+      "hp_per_point": 6,
+      "min_points": 50,
+      "max_points": 2500,
+      "boss_points": 5000,
+      "elite_mult": 2,
+      "chain_seconds": 3.5,
+      "chain_full": 10,
+      "chain_max": 2,
+      "clean_step_seconds": 10,
+      "clean_step": 0.1,
+      "clean_max": 0.5,
+      "untouched_bonus": 0.25,
+      "quick_per_second": 0.01,
+      "quick_max": 0.3,
+      "finisher_points": 500,
+      "par_mult": 2,
+      "marks": [0.4, 0.6, 0.8, 1.0, 1.3],
+      "plus_credits_mult": 1.25
+    }
   },
   "damage": {
     "outgoing_min": 0.25,

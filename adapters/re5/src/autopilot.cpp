@@ -448,6 +448,19 @@ void __fastcall ResultsMoveDetour(std::uintptr_t self, void*) {
             ReachedOnlineReturnMenu();
             t_injectBits |= DecideMask();
         }
+        if (state == 10) {
+            // Mercenaries' state 10 (0x00A1ED10, the Duo branch of 0x00A20890's case 10) leaves to 0x5A on the pad's
+            // cancel mask (+0x5B8) or bit 8, never on decide: the decide alone kept both machines there until the arena's
+            // 95 s ran out (2026-11-29; static, the results screen's own reading). Its 0x5A goes on to RE5's lobby while
+            // game work +0x18 is not 3 or 5 (those leave the session).
+            t_injectBits |= re5::off::kMenuInputCancelBit;
+            static int lastLogged = -1;
+            if (lastReturnState == 10 && lastLogged != static_cast<int>(GetTickCount() / 5000)) {
+                lastLogged = static_cast<int>(GetTickCount() / 5000);
+                const auto gw = GameWork();
+                RM_LOGI("online return: results screen at 10, back pressed (game work +0x18 = %d)", gw ? ReadOr<std::int32_t>(gw + 0x18, -1) : -1);
+            }
+        }
         g_origResultsMove(self);
         t_injectBits = previous;
         return;

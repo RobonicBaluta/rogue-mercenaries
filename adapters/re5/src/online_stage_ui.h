@@ -19,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "native_menu.h"
 #include "online_arena_codec.h"
@@ -26,6 +27,7 @@
 #include "rm/economy.h"
 #include "intermission_screens.h"
 #include "online_intermission_codec.h"
+#include "online_maps.h"
 #include "online_shop_organizer.h"
 #include "online_reward_codec.h"
 
@@ -46,17 +48,71 @@ class Model final : public nativemenu::Model {
 public:
     // Both devices receive the cleared arena's objective and retain their own
     // chosen character. Resolve reward art against their matching local catalog.
-    void SetArenaContext(std::shared_ptr<const rm::Content> content, std::string owner, int arena, std::string objective) {
+    // `stage`: the arena's map (online_maps), for the vote's map of the road so far; arena 1 starts a new road.
+    void SetArenaContext(std::shared_ptr<const rm::Content> content, std::string owner, int arena, std::string objective,
+                         int stage = -1) {
         std::lock_guard lock(mutex_);
         content_ = std::move(content);
         owner_ = std::move(owner);
         arena_ = arena;
         objective_ = std::move(objective);
+        if (arena <= 1) road_.clear();
+        if (arena >= 1 && arena <= 64) {
+            if (road_.size() < static_cast<std::size_t>(arena)) road_.resize(static_cast<std::size_t>(arena));
+            road_[static_cast<std::size_t>(arena - 1)].stage = stage;
+        }
+    }
+    // The online road so far: each arena's map and letter (kept between arenas; the vote's map).
+    struct Played {
+        int stage = -1;
+        std::string rating;
+    };
+    std::vector<Played> Road() const {
+        std::lock_guard lock(mutex_);
+        return road_;
+    }
+    // The vote as the run's map (Route C online): the road so far, where the players are, the choices (each row its map).
+    static void AddRoadMap(nativemenu::Screen& screen, const online_intermission::View& view, const std::vector<Played>& road) {
+        using State = nativemenu::MapNode::State;
+        const auto stageOf = [](const std::string& title) {
+            for (const auto& s : online_maps::kStages) {
+                if (title == s.name) return s.key;
+            }
+            return -1;
+        };
+        nativemenu::RunMap map;
+        for (std::size_t i = 0; i < road.size(); ++i) {
+            nativemenu::MapNode node;
+            node.stage = road[i].stage;
+            node.name = road[i].stage >= 0 ? online_maps::Name(road[i].stage) : "Arena " + std::to_string(i + 1);
+            node.tier = 1;
+            node.state = i + 1 == road.size() ? State::Here : State::Done;
+            node.rating = road[i].rating;
+            node.next = {0};
+            map.layers.push_back({node});
+        }
+        std::vector<nativemenu::MapNode> choices;
+        for (std::size_t i = 0; i < view.count && i < screen.items.size(); ++i) {
+            nativemenu::MapNode node;
+            node.name = view.rows[i].title;
+            node.stage = stageOf(view.rows[i].title);
+            node.tier = 1;
+            node.state = State::Choice;
+            node.item = static_cast<int>(i);
+            screen.items[i].stage = node.stage;
+            choices.push_back(std::move(node));
+        }
+        if (choices.empty() || map.layers.empty()) return;
+        map.layers.back().back().next.clear();
+        for (std::size_t i = 0; i < choices.size(); ++i) map.layers.back().back().next.push_back(static_cast<int>(i));
+        map.layers.push_back(std::move(choices));
+        screen.map = std::move(map);
     }
     bool ShowClear(std::uint64_t epoch, const netprobe::ArenaClear& result) {
         std::lock_guard lock(mutex_);
         if (epoch_ != epoch || phase_ != Phase::Results || clear_) return false;
         clear_ = result;
+        if (arena_ >= 1 && static_cast<std::size_t>(arena_) <= road_.size()) road_[static_cast<std::size_t>(arena_ - 1)].rating = rm::RatingName(result.rating);
         summary_ = intermission::ClearSummary(result.rating, result.seconds, result.kills, result.damage,
                                                result.supplies, result.credits);
         return true;
@@ -427,10 +483,12 @@ private:
             }
             if (screen.items.empty())
                 screen.items.push_back(Item{"WAITING", intermissionRefused_ ? "The host could not accept that choice." : view.status, true});
+            if (view.phase == online_intermission::Phase::Route) AddRoadMap(screen, view, road_);
         }
         if (intermissionRefused_) screen.empty_help = "The host could not accept that choice. Please try again.";
         else if (!view.status.empty()) screen.empty_help = view.status;
     }
+    std::vector<Played> road_;
     mutable std::mutex mutex_;
     std::shared_ptr<const rm::Content> content_;
     std::string owner_, objective_;

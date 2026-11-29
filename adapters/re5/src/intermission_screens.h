@@ -4,6 +4,7 @@
 #include "native_menu.h"
 #include "rm/content.h"
 #include "rm/run_state.h"
+#include "rm/score.h"
 
 namespace rmre5::intermission {
 
@@ -124,11 +125,25 @@ inline const char* OfferIcon(const rm::Content* content, const std::string& kind
 }
 
 inline std::string ClearSummary(rm::Rating rating, std::uint32_t seconds, std::uint32_t kills,
-                                std::uint32_t damage, std::int64_t supplies, std::int64_t credits) {
-    return "Rating " + std::string(rm::RatingName(rating)) + ", " + std::to_string(seconds) +
+                                std::uint32_t damage, std::int64_t supplies, std::int64_t credits, bool plus = false) {
+    return "Rating " + std::string(rm::RatingName(rating)) + (plus ? "+" : "") + ", " + std::to_string(seconds) +
            (seconds == 1 ? " second, " : " seconds, ") + std::to_string(kills) + (kills == 1 ? " kill. " : " kills. ") +
            (damage ? std::to_string(damage) + " damage taken." : "No damage taken.") +
            "\n+" + rm::NairaText(supplies) + ", credits +" + std::to_string(credits) + ".";
+}
+
+// Score climb's tally for the clear (2026-11-29): the score and the bonuses it took.
+inline std::string ScoreTally(std::int64_t score, std::int64_t untouched, std::int64_t quick, std::int64_t finisher) {
+    std::string out = "Score " + rm::score::FormatPoints(score);
+    std::string bonuses;
+    const auto add = [&](const char* name, std::int64_t v) {
+        if (v <= 0) return;
+        bonuses += (bonuses.empty() ? "" : ", ") + std::string(name) + " +" + rm::score::FormatPoints(v);
+    };
+    add("Untouched", untouched);
+    add("Quick", quick);
+    add("Finisher", finisher);
+    return bonuses.empty() ? out + "." : out + " (" + bonuses + ").";
 }
 
 inline nativemenu::Screen ArenaResults(int arena, std::string summary, const std::string& owner) {

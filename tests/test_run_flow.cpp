@@ -331,7 +331,11 @@ TEST_CASE("snapshot exposes UI state", "[run]") {
     REQUIRE(h.rc.CompleteArena(10.0).ok());
     s = h.rc.Snapshot(10.0);
     REQUIRE(s.last_result.has_value());
-    CHECK(s.last_result->rating == Rating::S);
+    // Score climb: a clear without a hit pays Untouched and grades on the score (no longer S for any quick clean clear).
+    CHECK(s.last_result->no_damage);
+    CHECK(s.last_result->bonus_untouched > 0);
+    CHECK(s.last_result->score > 0);
+    CHECK(s.last_result->rating != Rating::C);
     CHECK(s.reward_offers.size() == 3);
     for (const OfferView& o : s.reward_offers) CHECK_FALSE(o.title.empty());
     REQUIRE(h.rc.ContinueToRewards().ok());
@@ -374,8 +378,10 @@ TEST_CASE("the snapshot carries the arena's time, par, damage taken and the rati
     CHECK(s.arena_seconds == Catch::Approx(15.0));
     CHECK(s.par_seconds > 0.0);
     CHECK(s.damage_taken == Catch::Approx(0.0));
-    REQUIRE(s.rating_now);
-    CHECK(*s.rating_now == ComputeRating(h.rc.content().economy().rating, 15.0, s.par_seconds, 0.0, 0.0, 0));
+    // Score climb: no letter before the score reaches C's mark.
+    CHECK(s.score_enabled);
+    CHECK(s.score == 0);
+    CHECK_FALSE(s.rating_now);
 }
 
 // 2026-11-22, the user: "timer continues in pause menu": the game's pauses are left out of the clock.
@@ -389,8 +395,8 @@ TEST_CASE("the game's pause leaves the arena's clock, its rating too", "[run]") 
     h.rc.PauseArenaClock(7200.0); // past an hour: no pause, nothing
     const RunSnapshot s = h.rc.Snapshot(55.0);
     CHECK(s.arena_seconds == Catch::Approx(15.0));
-    REQUIRE(s.rating_now);
-    CHECK(*s.rating_now == ComputeRating(h.rc.content().economy().rating, 15.0, s.par_seconds, 0.0, 0.0, 0));
+    // The clean streak runs on the same clock as the game's, from the arena's start.
+    CHECK(s.score_clean_seconds == Catch::Approx(45.0));
 }
 
 // The M9 test matrix (the user's item 9, 2026-11-24): every run's start says where it ran (the

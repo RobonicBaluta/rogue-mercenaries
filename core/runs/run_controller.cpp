@@ -7,6 +7,7 @@
 
 #include "rm/rosters.h"
 #include "rm/run_resume.h"
+#include "rm/score.h"
 
 namespace rm {
 namespace {
@@ -1445,6 +1446,7 @@ Status RunController::BeginArena(double now) {
     m.route_id = route->id;
     m.budget = budget;
     m.start_time = now;
+    m.seat_last_hit.fill(now);  // Score climb: every clean streak starts with the arena
     run_.arenas.push_back(std::move(m));
     run_.seen_enemy_ids.clear();
     ForEachSeat([this](int) {
@@ -1567,6 +1569,21 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
         // Every player kill feeds combat state (kill streaks, after-melee); only kills inside
         // the budget pay out supplies/heals so stragglers cannot be farmed.
         const WeaponInstance* weapon = playerKill ? ApplicableWeapon(kill.weapon_id, kill.was_melee) : nullptr;
+        // Score climb (rm/score.h): every counted kill of the arena's own (not a boss's adds) scores for the team, its
+        // points times the chain and the killer's clean streak.
+        if (const auto& rules = eco.rating.score; rules.enabled && !add && within_budget) {
+            const int points = score::KillPoints(rules, kill.target_hp_max, kill.target_is_boss, kill.elite);
+            a.chain = kill.now - a.last_kill_time <= rules.chain_seconds ? a.chain + 1 : 1;
+            a.best_chain = std::max(a.best_chain, a.chain);
+            a.last_kill_time = kill.now;
+            const double clean = kill.now - a.seat_last_hit[static_cast<std::size_t>(ActiveSeat())];
+            out.score_gained = score::KillScore(rules, points, a.chain, clean);
+            out.score_chain = a.chain;
+            a.score += out.score_gained;
+            a.worth += points;
+            ++a.scored_kills;
+            a.last_kill_melee = playerKill && kill.was_melee.value_or(false);
+        }
         if (playerKill) {
             ++a.player_kills;
             ++a.seat_kills[static_cast<std::size_t>(ActiveSeat())];
@@ -1730,6 +1747,7 @@ void RunController::OnPlayerDamaged(const DamageEvent& damage) {
     if (damage.amount > 0.0) {
         a.damage_taken += damage.amount;
         a.seat_damage_taken[static_cast<std::size_t>(ActiveSeat())] += damage.amount;
+        a.seat_last_hit[static_cast<std::size_t>(ActiveSeat())] = damage.now;  // Score climb: the clean streak starts again
     }
     a.hp_max_seen = std::max(a.hp_max_seen, damage.hp_max);
     if (damage.amount > 0.0 && run_.charm_stacks > 0) {
@@ -1982,8 +2000,18 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     a.completed = true;
     const double elapsed = std::max(0.0, now - a.start_time);
     const double hp_max = a.hp_max_seen > 0.0 ? a.hp_max_seen : run_.player_hp_max.value_or(0.0);
-    const Rating rating = ComputeRating(eco.rating, elapsed, route.modifiers.par_time_seconds, a.damage_taken, hp_max,
-                                        a.deaths);
+    Rating rating = ComputeRating(eco.rating, elapsed, route.modifiers.par_time_seconds, a.damage_taken, hp_max, a.deaths);
+    // Score climb: the clear's bonuses, then the letter on the arena's own par (a death keeps it at C, without S+).
+    score::Clear bonus;
+    score::Grade grade;
+    if (eco.rating.score.enabled) {
+        bonus = score::ClearBonuses(eco.rating.score, a.score, a.damage_taken <= 0.0, elapsed, route.modifiers.par_time_seconds,
+                                    a.last_kill_melee);
+        a.score += bonus.Total();
+        grade = score::GradeOf(eco.rating.score, a.score, a.worth);
+        rating = a.deaths > 0 ? Rating::C : grade.letter.value_or(Rating::C);
+        if (a.deaths > 0) grade.plus = false;
+    }
 
     CreditSupplies(ArenaTx(a.arena, "clear"),
                    RoundAmount(static_cast<double>(eco.supplies.per_arena_clear) * route.reward_mult), "arena_clear");
@@ -2015,7 +2043,7 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     const double credits = (static_cast<double>(eco.credits.per_kill * a.player_kills) +
                             static_cast<double>(eco.credits.per_arena_clear) * eco.credits.rating_mult[RatingIndex(rating)]) *
                            route.credit_mult;
-    const std::int64_t accrued = RoundAmount(credits);
+    const std::int64_t accrued = RoundAmount(credits * (grade.plus ? eco.rating.score.plus_credits_mult : 1.0));
     a.credits_accrued += accrued;
     run_.credits_pending += accrued;
 
@@ -2030,6 +2058,12 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     result.rating = rating;
     result.supplies_awarded = a.supplies_awarded;
     result.credits_accrued = a.credits_accrued;
+    result.score = a.score;
+    result.plus = grade.plus;
+    result.bonus_untouched = bonus.untouched;
+    result.bonus_quick = bonus.quick;
+    result.bonus_finisher = bonus.finisher;
+    result.score_par = grade.par;
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) {
         result.arena_name = map->name;
         result.boss = map->boss.has_value();
@@ -2077,6 +2111,11 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
         .Add("non_player_kills", a.non_player_kills).Add("damage_taken", a.damage_taken)
         .Add("no_damage", result.no_damage).Add("rating", RatingName(rating)).Add("supplies", a.supplies_awarded)
         .Add("credits", accrued).Add("reward_choices", run_.reward_offer.size());
+    if (eco.rating.score.enabled) {
+        e.Add("score", result.score).Add("score_par", result.score_par).Add("plus", result.plus)
+            .Add("bonus_untouched", result.bonus_untouched).Add("bonus_quick", result.bonus_quick)
+            .Add("bonus_finisher", result.bonus_finisher).Add("best_chain", a.best_chain);
+    }
     Emit(std::move(e));
     return result;
 }
