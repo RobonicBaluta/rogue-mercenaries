@@ -34,6 +34,8 @@ struct OnlineStageCombat {
     std::uint64_t championTicket = 0;
     int championHp = 0;
     double championSpawnedAt = 0.0, championFellAt = -1.0;
+    std::uintptr_t championKiller = 0;          // who the hit that felled it named (the scan that counts it later cannot)
+    std::optional<rm::KillEvent> championKill;
 
     // M11b A3 (2026-11-29): stuck and last enemies as offline (RescueStuckEnemies, lone_enemy.h). One standing still far from
     // both players (kStuckFar) for kStuckSeconds with no kill for kQuietBeforeMoves is moved near the nearer player out of
@@ -563,6 +565,10 @@ struct OnlineStageCombat {
         // A champion's fall completes its arena: its adds go first (their deaths counted by the scans as they come), then
         // its own death counts (the scan keeps finding it dead).
         if (championTicket && enemy.ticket == championTicket && tracker->size() > 1) {
+            if (attackerIsPlayer && attacker && !championKiller) {
+                championKiller = attacker;
+                championKill = event;
+            }
             if (championFellAt < 0.0 || event.now - championFellAt >= 2.0) {
                 if (championFellAt < 0.0) RM_LOGI("online combat: the champion fell; its %zu adds go with it", tracker->size() - 1);
                 championFellAt = event.now;
@@ -572,6 +578,15 @@ struct OnlineStageCombat {
                 }
             }
             return;
+        }
+        // The champion counted after its adds: its killer as the hit named it.
+        if (championTicket && enemy.ticket == championTicket && championKiller && championKill && !attackerIsPlayer) {
+            const double when = event.now;
+            event = *championKill;
+            event.now = when;
+            attacker = championKiller;
+            attackerIsPlayer = true;
+            evidence = "native hit, counted after its adds";
         }
         online_combat::Observation observation{};
         observation.epoch = context.epoch;
