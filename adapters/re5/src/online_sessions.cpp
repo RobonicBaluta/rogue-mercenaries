@@ -476,9 +476,18 @@ bool Install() {
         MH_RemoveHook(target);
         return false;
     };
-    g_worldwideHook = BytesMatch(0x0040ED02, "8B 47 24 1B D2 83 C2 02 52 FF D0 C7 83 BC 41 01 00") &&
-        BytesMatch(0x0040ED17, "FF D6 8B 10 8B C8 8B 42 10 FF D0") &&
+    // A tester's game (2026-11-28, the mod loaded as another loader's plugin) logged "worldwide search unavailable": the
+    // bytes found there go in the log, so the next one shows what changed them.
+    std::string distanceBytes, distanceCallBytes;
+    const bool distanceSite = BytesMatch(0x0040ED02, "8B 47 24 1B D2 83 C2 02 52 FF D0 C7 83 BC 41 01 00", &distanceBytes);
+    const bool distanceCall = distanceSite && BytesMatch(0x0040ED17, "FF D6 8B 10 8B C8 8B 42 10 FF D0", &distanceCallBytes);
+    g_worldwideHook = distanceSite && distanceCall &&
         queueOptional(0x0040ED0A, reinterpret_cast<void*>(&LobbyDistanceDetour), &g_originalDistance);
+    if (!distanceSite || !distanceCall) {
+        RM_LOGW("online sessions: the lobby distance code is not the Steam build's (0x0040ED02: %s; 0x0040ED17: %s): "
+                "another mod may have changed it; Rogue's host search keeps the game's own distance",
+                distanceBytes.c_str(), distanceSite ? distanceCallBytes.c_str() : "not checked");
+    }
     g_inviteHooks = BytesMatch(0x00414DDD, "68 4D 01 00 00 56 89 7E 0C C7 46 10 50 4D 41 00") &&
         BytesMatch(0x00414D50, "55 8B EC 83 E4 F8 51 8B 45 08 53 8B 1D 6C A4 F4 00") &&
         BytesMatch(0x00414D76, "8B 42 70 56 FF D0") &&

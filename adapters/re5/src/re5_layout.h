@@ -1048,6 +1048,9 @@ constexpr std::size_t kRMessageTypeCrc = 0x5C; // 0x10C460E6 for rMessage
 constexpr std::size_t kRMessageTable = 0x60;   // const uint16_t** per-message pointers
 constexpr std::size_t kRMessageData = 0x64;    // raw MSG2 file: "MSG2" magic, u16 count at +0x1C
 constexpr std::size_t kMsg2Count = 0x1C;
+// uEm43 (U-8): the unit its grab holds. cEm43ActCatchKill's start (0x008D15C0) reads it, checks it is a uPlayer and
+// starts cEm43ActCatchKill_Pl on it through its vtable +0xE0. verified-static (2026-11-29)
+constexpr std::size_t kU8CaughtUnit = 0x1BA4;
 // MtObject
 constexpr std::size_t kVtableGetDti = 0x10;  // vtable slot 4
 // MtDTI

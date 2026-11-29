@@ -38,6 +38,7 @@
 #include "stage_fixes.h"
 #include "imgui.h"
 #include "icons.h"
+#include "boss_holds.h"
 #include "intermission_item_icons.h"
 #include "intermission_screens.h"
 #include "organize_rows.h"
@@ -6769,9 +6770,28 @@ void ReleaseBossHolds(double now) {
     for (const std::uintptr_t unit : units) {
         const std::string action = engine::CurrentActionName(unit);
         const BossHold* h = LethalHold(action);
-        if (h == nullptr) continue;
+        const HeldKill* kill = h == nullptr ? FindHeldKill(engine::ClassName(unit), action) : nullptr;
+        if (h == nullptr && kill == nullptr) continue;
         const auto it = held.find(unit);
         Held s = it != held.end() ? it->second : Held{now, false};
+        if (kill != nullptr) {  // a kill that keeps holding its fallen victim (boss_holds.h)
+            std::optional<int> victimHp;
+            const auto victim = ReadOr<std::uintptr_t>(unit + re5::off::kU8CaughtUnit, 0);
+            if (victim && engine::ClassName(victim).rfind("uPl", 0) == 0) {
+                if (const auto hp = engine::ReadHp(victim)) victimHp = hp->hp;
+            }
+            if (!s.done && HeldKillEnds(*kill, now - s.since, victimHp)) {
+                s.done = true;
+                const auto ids = engine::ActionIdsOf(unit, kill->after);
+                const bool ok = !ids.empty() && engine::StartAction(unit, ids.front(), kill->after);
+                RM_LOGI("boss: %s held %s %.1f s in %s (health %s); %s", engine::ClassName(unit).c_str(),
+                        victim ? engine::ClassName(victim).c_str() : "nobody", now - s.since, action.c_str(),
+                        victimHp ? std::to_string(*victimHp).c_str() : "unread",
+                        ok ? (std::string(kill->after) + ", it fights on").c_str() : "no way out found, left as it is");
+            }
+            still[unit] = s;
+            continue;
+        }
         if (!s.done && now - s.since >= kHoldRelease) {
             s.done = true;
             const bool ok = ReleaseHold(unit, *h);
