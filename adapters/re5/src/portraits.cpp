@@ -218,6 +218,27 @@ Portrait Load(IDirect3DDevice9* device, int costume) {
 
 }  // namespace
 
+unsigned long long ItemSheet(IDirect3DDevice9* device, const std::string& entry, int& width, int& height) {
+    static IDirect3DTexture9* sheet = nullptr;
+    static bool tried = false;
+    static int w = 0, h = 0;
+    if (!tried && device && !entry.empty()) {
+        tried = true;
+        std::vector<std::uint8_t> tex;
+        const auto archive = g_archiveDir / L"ShopResource.arc";
+        if (!ReadEntry(archive, entry.c_str(), tex)) {
+            RM_LOGW("portraits: the item picture sheet %s not read from %s", entry.c_str(), rm::PathText(archive).c_str());
+        } else if ((sheet = CreateTexture(device, tex, w, h)) != nullptr) {
+            RM_LOGI("portraits: the menus' copy of the item picture sheet read (%dx%d)", w, h);
+        } else {
+            RM_LOGW("portraits: the item picture sheet %s is not a texture the mod reads", entry.c_str());
+        }
+    }
+    width = w;
+    height = h;
+    return reinterpret_cast<unsigned long long>(sheet);
+}
+
 void SetGameDirectory(const std::filesystem::path& gameDir) { g_archiveDir = gameDir / L"nativePC_MT" / L"Image" / L"Archive"; }
 
 void SetModPortrait(int slot, ModPortrait source) {

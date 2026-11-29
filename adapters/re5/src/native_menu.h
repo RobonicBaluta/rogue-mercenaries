@@ -44,6 +44,9 @@ struct Item {
     std::string category;     // the shop's tab ("AMMO", "HEALING", "GUNS", "UPGRADES"); LB/RB jump between them
     std::string button;       // "X" or "Y": that face button chooses this item from anywhere on the screen
     std::string level;        // an upgrade's levels, "LV 2 > 3"
+    // The game's item this row is (0x0201...): the menus draw its own picture from the game's item sheet in place of
+    // `icon` (2026-11-29, the user: "the icons in inventory have to be the game ones"); 0: the icon.
+    std::uint32_t gameItem = 0;
 };
 
 // NEXT ROUTE's run map (Route C): every arena of the run by layer, the road taken, the choices now.

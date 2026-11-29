@@ -48,6 +48,14 @@ struct Picture {
 };
 /// Mod tick: the items that show a picture of their own now. Empty: none.
 void SetPictures(std::vector<Picture> pictures);
+/// The overlay's thread: an item's own picture for the menus, its cut of the item picture sheet (configs\item_pictures.json):
+/// the game's own loaded sheet when there is one (a match's, with the run's looks and pictures painted on it), else the
+/// mod's copy read from the player's archives (portraits::ItemSheet, the plain pictures). False: no picture for the item.
+struct MenuPicture {
+    unsigned long long texture = 0;  // ImGui texture id
+    float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f;
+};
+bool MenuPictureOf(IDirect3DDevice9* device, std::uint32_t item, MenuPicture& out);
 /// The game's thread, in the overlay's frame: finds the textures (once a second while there is
 /// something to show or put back), writes and puts back.
 void OnDraw(IDirect3DDevice9* device);

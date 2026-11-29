@@ -89,9 +89,11 @@ using BoxTable = std::array<BoxItem, re5::addr::kItemBoxTableRecords>;
 // Guns a run hands out that the campaign never stocks have no record: no picture in their cell
 // (or the cell's last one) and the preview keeps the last item's model (user playtest
 // 2026-11-03, the Px4). The Px4 has its own picture in the layout, unused (item_13e, the gap
-// between the M93R's and the Dragunov's); the Samurai Edge has none and takes the M92F's, its
-// base gun. They go after the last handgun (the M93R), so the storage sorts them with the
-// handguns; the last records, treasures, make the room (a run's box holds no treasures).
+// between the M93R's and the Dragunov's); the Samurai Edge has none: it takes treasure 0x047D's cut (item_199,
+// no run carries that treasure), which shows its own picture while a run lasts (configs\charms\samurai_edge.png,
+// made from the M92F's, gun_looks; the user, 2026-11-29: "generate for the special weapons"). They go after the last
+// handgun (the M93R), so the storage sorts them with the handguns; the last records, treasures, make the room (a
+// run's box holds no treasures).
 struct ExtraGun {
     std::uint16_t item;
     std::uint16_t picture;
@@ -102,8 +104,8 @@ struct ExtraGun {
 // (configs\charms\flamethrower.png, gun_looks; the user, 2026-11-28: "the actual flamethrower icon instead of the gatling").
 constexpr ExtraGun kExtraGuns[] = {
     {0x011F, 0x13E, "pawn\\wp\\wp1f\\model\\wp1f00"},  // Px4
-    {0x0129, 0x124, "pawn\\wp\\wp29\\model\\wp2900"},  // Samurai Edge (S.T.A.R.S. Wesker's)
-    {0x0112, 0x124, "pawn\\wp\\wp12\\model\\wp1200"},  // Samurai Edge (the other record)
+    {0x0129, 0x199, "pawn\\wp\\wp29\\model\\wp2900"},  // Samurai Edge (S.T.A.R.S. Wesker's; its own picture in treasure 0x047D's cut)
+    {0x0112, 0x199, "pawn\\wp\\wp12\\model\\wp1200"},  // Samurai Edge (the other record)
     {0x0121, 0x19A, "pawn\\wp\\wp21\\model\\wp2100"},  // flamethrower (its own picture in treasure 0x047E's cut)
 };
 constexpr std::uint16_t kInsertAfter = 0x011E;  // M93R

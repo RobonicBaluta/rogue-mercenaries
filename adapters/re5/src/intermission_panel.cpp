@@ -1,5 +1,6 @@
 #include "intermission_panel.h"
 
+#include "gun_looks.h"
 #include "icons.h"
 #include "imgui.h"
 #include "intermission_layout.h"
@@ -127,6 +128,20 @@ struct Canvas {
         draw->AddImage(static_cast<ImTextureID>(tex), At(left, top), At(left + size, top + size), {0, 0}, {1, 1}, tint);
         return true;
     }
+    // An item's own picture (the game's, from its item sheet) in a square; false when it has none (its icon then). The
+    // pictures are drawn as the game draws them: a little larger than their square's middle, no tint but the fade.
+    bool ItemPicture(std::uint32_t item, float left, float top, float size, ImU32 tint = IM_COL32(255, 255, 255, 255)) const {
+        if (item == 0) return false;
+        gunlooks::MenuPicture p;
+        if (!gunlooks::MenuPictureOf(overlay::FrameDevice(), item, p)) return false;
+        draw->AddImage(static_cast<ImTextureID>(p.texture), At(left, top), At(left + size, top + size), {p.u0, p.v0}, {p.u1, p.v1}, tint);
+        return true;
+    }
+    // The row's picture if it is an item, else its icon.
+    bool ItemOrIcon(const ViewRow& row, float left, float top, float size, ImU32 iconTint, ImU32 pictureTint = IM_COL32(255, 255, 255, 255)) const {
+        if (ItemPicture(row.gameItem, left, top, size, pictureTint)) return true;
+        return Icon(row.icon, left, top, size, iconTint);
+    }
     void Glyph(prompts::Glyph g, float left, float top, float size) const { glyphs::Draw(draw, At(left, top), size * scale, g); }
     // A screen's button ("X", "RB", "A") as its player sees it now: the pad's glyph or the keyboard's key (the mouse's
     // Click for A). Its width; 0 for none. `right`: `left` is the button's right edge.
@@ -185,9 +200,10 @@ void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRo
     const bool bought = row.detail == "BOUGHT";
     const ImU32 name = bought ? kMuted : row.locked ? kShort : LabelColor(row);
     const float h = box.Height(), pad = std::max(4.0f, h * 0.06f);
-    const float icon = std::min(h * 0.3f, 44.0f);
-    c.Icon(row.icon, (box.left + box.right - icon) * 0.5f, box.top + pad * 1.4f, icon,
-           bought ? IM_COL32(255, 255, 255, 110) : IM_COL32(255, 255, 255, 255));
+    const float icon = row.gameItem ? std::min(h * 0.42f, 62.0f) : std::min(h * 0.3f, 44.0f);
+    c.ItemOrIcon(row, (box.left + box.right - icon) * 0.5f, box.top + pad * (row.gameItem ? 0.8f : 1.4f), icon,
+                 bought ? IM_COL32(255, 255, 255, 110) : IM_COL32(255, 255, 255, 255),
+                 bought ? IM_COL32(255, 255, 255, 110) : IM_COL32(255, 255, 255, 255));
     const float nameSize = std::max(12.0f, layout.rowSize * 0.68f), small = std::max(11.0f, layout.detailSize * 0.68f);
     const float nameTop = box.top + pad * 1.6f + icon;
     const float priceSize = layout.detailSize * 0.8f;
@@ -219,8 +235,8 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
     if (row.cell) {
         // The icon and text have their own space. Long item names can wrap
         // without squeezing the icon or moving it away from the cell center.
-        constexpr float iconSize = 32.0f;
-        if (c.Icon(row.icon, box.left, (box.top + box.bottom - iconSize) * 0.5f, iconSize, color))
+        const float iconSize = row.gameItem ? std::min(48.0f, box.Height() - 6.0f) : 32.0f;
+        if (c.ItemOrIcon(row, box.left, (box.top + box.bottom - iconSize) * 0.5f, iconSize, color))
             box.left += iconSize + 9.0f;
         const float detailHeight = row.detail.empty() ? 0.0f : layout.detailSize + 3.0f;
         const float lines = box.Height() - detailHeight >= layout.rowSize * 2.0f + 4.0f ? 2.0f : 1.0f;
@@ -244,14 +260,15 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
                          {stage.u0, stage.v0}, {stage.u1, stage.v1},
                          row.locked ? IM_COL32(150, 150, 150, 255) : IM_COL32(255, 255, 255, 255));
         box.left += width + 11.0f;
-    } else if (reward && !row.icon.empty()) {
+    } else if (reward && (!row.icon.empty() || row.gameItem)) {
         // Reward A refined: the icon in its own tile.
         const float tile = box.Height() - 8.0f, top = (box.top + box.bottom - tile) * 0.5f;
         c.Fill({box.left, top, box.left + tile, top + tile}, IM_COL32(17, 20, 17, 255));
         c.Frame({box.left, top, box.left + tile, top + tile}, IM_COL32(58, 59, 49, 255));
-        c.Icon(row.icon, box.left + tile * 0.15f, top + tile * 0.15f, tile * 0.7f, IM_COL32(255, 255, 255, 255));
+        if (!c.ItemPicture(row.gameItem, box.left + 1.0f, top + 1.0f, tile - 2.0f))
+            c.Icon(row.icon, box.left + tile * 0.15f, top + tile * 0.15f, tile * 0.7f, IM_COL32(255, 255, 255, 255));
         box.left += tile + 12.0f;
-    } else if (c.Icon(row.icon, box.left, (box.top + box.bottom - iconSize) * 0.5f, iconSize, color)) {
+    } else if (c.ItemOrIcon(row, box.left, (box.top + box.bottom - iconSize) * 0.5f, iconSize, color)) {
         box.left += iconSize + 9.0f;
     }
     // A shortcut's button at the row's end.
@@ -341,11 +358,13 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
     }
     // A reward's or a shop item's icon, large, beside its name.
     float iconSide = 0.0f;
-    if ((v.panel == nativemenu::Panel::Reward || v.panel == nativemenu::Panel::Shop) && selected && !selected->icon.empty() && v.stage < 0) {
-        iconSide = v.compact ? 40.0f : 64.0f;
+    if ((v.panel == nativemenu::Panel::Reward || v.panel == nativemenu::Panel::Shop || v.panel == nativemenu::Panel::Inventory) && selected &&
+        (!selected->icon.empty() || selected->gameItem) && v.stage < 0) {
+        iconSide = selected->gameItem ? (v.compact ? 56.0f : 96.0f) : (v.compact ? 40.0f : 64.0f);
         c.Fill({box.left, box.top, box.left + iconSide, box.top + iconSide}, IM_COL32(17, 20, 17, 255));
         c.Frame({box.left, box.top, box.left + iconSide, box.top + iconSide}, LabelColor(*selected));
-        c.Icon(selected->icon, box.left + iconSide * 0.14f, box.top + iconSide * 0.14f, iconSide * 0.72f, IM_COL32(255, 255, 255, 255));
+        if (!c.ItemPicture(selected->gameItem, box.left + 2.0f, box.top + 2.0f, iconSide - 4.0f))
+            c.Icon(selected->icon, box.left + iconSide * 0.14f, box.top + iconSide * 0.14f, iconSide * 0.72f, IM_COL32(255, 255, 255, 255));
     }
     if (v.totalItems == 0 && !v.help.empty()) {
         const float inset = box.Width() * 0.08f;

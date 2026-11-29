@@ -39,6 +39,10 @@ StagePicture Stage(IDirect3DDevice9* device, int stage);
 void LoadStagePictures(const std::filesystem::path& file);
 constexpr float kStageAspect = kStagePictureAspect;
 
+/// Render thread: the game's item picture sheet (`entry`, from the player's ShopResource.arc), the mod's own copy for the
+/// menus when the game has none loaded; read once (a failure is logged once). 0 when it cannot be had.
+unsigned long long ItemSheet(IDirect3DDevice9* device, const std::string& entry, int& width, int& height);
+
 /// A supported mod's own picture, read from the player's copy of the mod (never shipped): a
 /// texture entry of an archive, or a region of an image (crop x, y, width, height; empty: all).
 constexpr int kModPortraitBase = 100;

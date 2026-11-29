@@ -3201,6 +3201,7 @@ private:
                     Item item;
                     item.key = "offer/" + o.kind + "/" + o.id;
                     item.icon = intermission::OfferIcon(g->content.get(), o.kind, o.id);
+                    item.gameItem = intermission::OfferGameItem(g->content.get(), o.kind, o.id);
                     item.label = Upper(Plain(o.title));
                     // Shop B (2026-11-29): a tile per offer under its category, an upgrade's levels on their own line.
                     item.category = intermission::ShopCategory(o.kind, item.icon);
@@ -3289,6 +3290,7 @@ private:
                         item.label = c.record ? Upper(Plain(GridItemName(c.id))) : "EMPTY";
                         if (c.record) {
                             item.icon = GridItemIcon(c.id);
+                            item.gameItem = static_cast<std::uint32_t>(c.id);
                             if (ReadOr<int>(c.record + re5::off::kSlotEquipped, 0) == 1) item.detail = "EQUIPPED";
                             if (c.count != 1 || WeaponForItem(c.id)) item.detail += (item.detail.empty() ? "x" : "  x") + std::to_string(c.count);
                         }
@@ -3320,6 +3322,7 @@ private:
                         item.key = "storage/" + std::to_string(row.index) + "/" + std::to_string(stashId);
                         item.icon = GridItemIcon(stashId);
                         if (item.icon.empty()) item.icon = "box";
+                        item.gameItem = static_cast<std::uint32_t>(stashId);
                         item.detail = "STORED" + (stashCount > 1 ? "  x" + std::to_string(stashCount) : std::string());
                         if (pickedStash && kStashPick + row.index == pick) {
                             item.detail = "PICKED";
@@ -3645,6 +3648,7 @@ private:
                     const bool owned = profile.unlocked_weapons.count(weapon.id) > 0;
                     item.label = Upper(weapon.name) + (owned ? "   UNLOCKED" : "");
                     item.icon = intermission::WeaponIconFor(weapon);
+                    if (weapon.game_item > 0) item.gameItem = static_cast<std::uint32_t>(weapon.game_item);
                     item.locked = !owned;
                     item.help = owned ? "This weapon can appear in your runs."
                                       : "Weapon. Unlock for " + Plural(weapon.unlock_cost_credits, "credit") + ".";
@@ -10919,8 +10923,11 @@ void UpdateCharms(double now) {
     std::vector<gunlooks::Picture> pictures;
     std::map<std::uint32_t, std::string> names;
     if (run.HasActiveRun()) {
-        // The flamethrower's own picture in its cut (itembox_guard: treasure 0x047E's), not the Gatling's.
+        // The flamethrower's own picture in its cut (itembox_guard: treasure 0x047E's), not the Gatling's; the Samurai Edge's
+        // in treasure 0x047D's, not the M92F's (2026-11-29).
         pictures.push_back({0x0121, g->paths.configDir / L"charms" / L"flamethrower.png"});
+        pictures.push_back({0x0129, g->paths.configDir / L"charms" / L"samurai_edge.png"});
+        pictures.push_back({0x0112, g->paths.configDir / L"charms" / L"samurai_edge.png"});
         ForEachSeatTurn([&] {
             const std::vector<rm::CharmDef>& charms = run.state().character.build.charms;
             if (charms.empty()) return;
@@ -10964,7 +10971,10 @@ void UpdateCharms(double now) {
                 for (const auto& c : perk.build->charms) take(c);
             }
         }
-        if (!pictures.empty()) pictures.push_back({0x0121, g->paths.configDir / L"charms" / L"flamethrower.png"});
+        // The special guns' own pictures online too (whoever carries one), as in a run.
+        pictures.push_back({0x0121, g->paths.configDir / L"charms" / L"flamethrower.png"});
+        pictures.push_back({0x0129, g->paths.configDir / L"charms" / L"samurai_edge.png"});
+        pictures.push_back({0x0112, g->paths.configDir / L"charms" / L"samurai_edge.png"});
         // M11b B6: the charms this player carries that the online run plays, in its specials' run (the host's seat 0, the
         // guest's shadow; the guest's seat on the host comes from its message), so their kill stacks and specials count.
         WithSpecialsRun([&] {

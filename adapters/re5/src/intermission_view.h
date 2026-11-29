@@ -45,6 +45,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         row.label = item.label;
         row.key = item.key;
         row.icon = item.icon;
+        row.gameItem = item.gameItem;
         row.detail = item.detail;
         row.stage = item.stage;
         row.price = item.price;

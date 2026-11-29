@@ -471,11 +471,13 @@ private:
                     item.key = "offer/weapon/" + (row.catalogId.empty() ? std::to_string(row.gameItem) : row.catalogId);
                     const auto* weapon = content_ && !row.catalogId.empty() ? content_->FindWeapon(row.catalogId) : nullptr;
                     item.icon = weapon ? intermission::WeaponIconFor(*weapon) : CategoryIcon(row.gameItem);
+                    item.gameItem = row.gameItem;
                 } else {
                     item.key = "offer/item/" + (row.catalogId.empty() ? std::to_string(row.gameItem) + "/" +
                         std::to_string(row.choice) : row.catalogId);
                     item.icon = EquipmentIcon(row.gameItem);
                     if (item.icon.empty()) item.icon = CategoryIcon(row.gameItem);
+                    item.gameItem = row.gameItem;
                     if (row.quantity > 1) item.label += " x" + std::to_string(row.quantity);
                 }
                 item.detail = row.purchased ? "BOUGHT" : rm::NairaText(row.price);

@@ -20,6 +20,7 @@
 #include "log.h"
 #include "memory.h"
 #include "rm/dxt.h"
+#include "portraits.h"
 #include "textures.h"
 
 namespace rmre5::gunlooks {
@@ -61,6 +62,7 @@ std::filesystem::path g_dir;
 bool g_loaded = false;
 bool g_ok = false;
 std::string g_sheetPath;  // lower case
+std::string g_sheetEntry;  // as the archives name it (the menus' copy, portraits::ItemSheet)
 int g_sheetWidth = 0, g_sheetHeight = 0;
 std::map<std::uint32_t, Rect> g_pictures;
 std::map<std::uint32_t, std::string> g_folders;  // item -> "wp02"
@@ -81,6 +83,7 @@ void LoadConfig() {
     try {
         const nlohmann::json j = nlohmann::json::parse(in);
         g_sheetPath = j.at("texture").get<std::string>();
+        g_sheetEntry = g_sheetPath;
         std::transform(g_sheetPath.begin(), g_sheetPath.end(), g_sheetPath.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         g_sheetWidth = j.at("width").get<int>();
         g_sheetHeight = j.at("height").get<int>();
@@ -100,7 +103,7 @@ void LoadConfig() {
             }
         }
         g_ok = !g_pictures.empty();
-        RM_LOGI("gun looks: %zu gun pictures in %s, %zu model folders", g_pictures.size(), g_sheetPath.c_str(), g_folders.size());
+        RM_LOGI("gun looks: %zu item pictures in %s, %zu model folders", g_pictures.size(), g_sheetPath.c_str(), g_folders.size());
     } catch (const std::exception& e) {
         RM_LOGW("gun looks: item_pictures.json: %s", e.what());
     }
@@ -511,6 +514,64 @@ void SetWanted(std::vector<Gun> guns) {
     if (guns.size() == g_wanted.size() && std::equal(guns.begin(), guns.end(), g_wanted.begin(), same)) return;
     g_wanted = std::move(guns);
     g_changed = true;
+}
+
+// ---- the menus' item pictures (2026-11-29) ------------------------------------------------------
+// The game's own loaded sheet, held (AddRef) while it stays loaded: a match's carries the run's looks and pictures. Looked
+// for once a second while the menus draw items.
+IDirect3DTexture9* g_menuSheet = nullptr;
+DWORD g_menuLook = 0;
+
+IDirect3DTexture9* LiveSheet() {
+    const DWORD now = GetTickCount();
+    if (g_menuLook != 0 && now - g_menuLook < 1000) return g_menuSheet;
+    g_menuLook = now != 0 ? now : 1;
+    IDirect3DTexture9* found = nullptr;
+    for (const textures::Loaded& t : textures::Find([](const std::string& lower) { return lower == g_sheetPath; })) {
+        IDirect3DTexture9* texture = textures::D3DTextureOf(t.resource);
+        D3DSURFACE_DESC desc{};
+        if (texture && textures::LevelDesc(texture, 0, desc) && desc.Format == D3DFMT_DXT5 && static_cast<int>(desc.Width) == g_sheetWidth &&
+            static_cast<int>(desc.Height) == g_sheetHeight) {
+            found = texture;
+            break;
+        }
+    }
+    if (found != g_menuSheet) {
+        if (found) found->AddRef();
+        if (g_menuSheet) g_menuSheet->Release();
+        g_menuSheet = found;
+        RM_LOGI("menus: item pictures from %s", found ? "the game's loaded sheet" : "the mod's copy of the sheet");
+    }
+    return g_menuSheet;
+}
+
+bool MenuPictureOf(IDirect3DDevice9* device, std::uint32_t item, MenuPicture& out) {
+    if (!device || item == 0) return false;
+    std::lock_guard lock(g_mutex);
+    if (!g_loaded) LoadConfig();
+    if (!g_ok) return false;
+    // Records with no picture of their own: the grenade launcher's (its rounds are its items: the explosive one's), the
+    // world's herbs (the herbs').
+    if (item == 0x010C) item = 0x0125;
+    if (item == 0x0301) item = 0x0305;
+    if (item == 0x0302) item = 0x0306;
+    const auto p = g_pictures.find(item);
+    if (p == g_pictures.end()) return false;
+    unsigned long long texture = 0;
+    if (IDirect3DTexture9* live = LiveSheet()) {
+        texture = reinterpret_cast<unsigned long long>(live);
+    } else {
+        int w = 0, h = 0;
+        texture = portraits::ItemSheet(device, g_sheetEntry, w, h);
+        if (!texture || w != g_sheetWidth || h != g_sheetHeight) return false;
+    }
+    const float w = static_cast<float>(g_sheetWidth), h = static_cast<float>(g_sheetHeight);
+    out.texture = texture;
+    out.u0 = static_cast<float>(p->second.x0) / w;
+    out.v0 = static_cast<float>(p->second.y0) / h;
+    out.u1 = static_cast<float>(p->second.x1) / w;
+    out.v1 = static_cast<float>(p->second.y1) / h;
+    return true;
 }
 
 void OnDraw(IDirect3DDevice9* device) {

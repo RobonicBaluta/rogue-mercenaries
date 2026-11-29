@@ -86,6 +86,7 @@ struct ViewRow {
     std::string category;
     std::string button;
     std::string level;
+    std::uint32_t gameItem = 0;  // nativemenu::Item's: the item's own picture in place of the icon
 };
 struct View {
     std::string header;

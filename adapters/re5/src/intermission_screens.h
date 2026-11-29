@@ -170,6 +170,19 @@ inline const char* OfferIcon(const rm::Content* content, const std::string& kind
     return "";
 }
 
+// The game's item an offer gives, whose own picture the menus draw (2026-11-29, the user: "the icons in inventory have
+// to be the game ones"): an item's or a gun's; 0 for the rest (upgrades, refines, perks, Naira keep their icons).
+inline std::uint32_t OfferGameItem(const rm::Content* content, const std::string& kind, const std::string& id) {
+    if (!content) return 0;
+    if (kind == "item") {
+        if (const auto* e = content->loadouts().FindEquipment(id); e && e->game_item > 0) return static_cast<std::uint32_t>(e->game_item);
+    }
+    if (kind == "weapon") {
+        if (const auto* w = content->FindWeapon(id); w && w->game_item > 0) return static_cast<std::uint32_t>(w->game_item);
+    }
+    return 0;
+}
+
 inline std::string ClearSummary(rm::Rating rating, std::uint32_t seconds, std::uint32_t kills,
                                 std::uint32_t damage, std::int64_t supplies, std::int64_t credits, bool plus = false) {
     return "Rating " + std::string(rm::RatingName(rating)) + (plus ? "+" : "") + ", " + std::to_string(seconds) +
@@ -208,6 +221,7 @@ inline nativemenu::Item Reward(const rm::Content* content, const std::string& ki
                                std::size_t choice) {
     nativemenu::Item row{title, detail, false, RarityColour(rarity), OfferIcon(content, kind, id)};
     row.key = "reward/" + kind + "/" + id + "/" + std::to_string(choice);
+    row.gameItem = OfferGameItem(content, kind, id);
     if (kind == "perk" || kind == "weapon" || kind == "refine") row.detail = rarity;
     row.level = RewardKind(kind);
     if (row.help.empty() && kind == "supplies") row.help = "Add supplies to the run's shop balance.";

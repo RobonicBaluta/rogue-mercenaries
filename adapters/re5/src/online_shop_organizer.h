@@ -123,6 +123,7 @@ struct ShopOrganizer {
                     cell.item ? "Swap the two items." : "Move the item here.";
                 Item item{cell.item ? names[i] : "EMPTY", help, selling || move.has_value() || (pick < 0 && !cell.item)};
                 item.icon = icons[i];
+                item.gameItem = cell.item;
                 item.key = "cell:" + std::to_string(i);
                 if (cell.item) {
                     if (picked) item.detail = "SELECTED  ";

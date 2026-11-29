@@ -13,7 +13,9 @@
 #include "../adapters/re5/src/run_map_view.h"
 #include "../adapters/re5/src/ui_prompts.h"
 #include "../adapters/re5/src/wire_text.h"
+#include "rm/content.h"
 #include "rm/economy.h"
+#include "test_support.h"
 
 using namespace rmre5;
 
@@ -417,4 +419,26 @@ TEST_CASE("The clear's tally names the score and the bonuses it took", "[menu]")
     CHECK(intermission::ScoreTally(9000, 0, 600, 0) == "Score 9,000 (Quick +600).");
     CHECK(intermission::ScoreTally(800, 0, 0, 0) == "Score 800.");
     CHECK(intermission::ClearSummary(rm::Rating::S, 70, 30, 0, 2000, 40, true).rfind("Rating S+, 70 seconds", 0) == 0);
+}
+
+// The menus draw each item's own picture from the game's item sheet (2026-11-29, the user: "the icons in inventory have to
+// be the game ones"): an offer or reward of an item or a gun carries its game item, the rest none.
+TEST_CASE("An item's or a gun's offer carries its game item for its picture; upgrades, perks and Naira carry none", "[shop]") {
+    const auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const rm::Content* content = loaded.content.get();
+    const auto* spray = content->loadouts().FindEquipment("first_aid_spray");
+    REQUIRE(spray);
+    CHECK(rmre5::intermission::OfferGameItem(content, "item", "first_aid_spray") == 0x0304);
+    CHECK(rmre5::intermission::OfferGameItem(content, "weapon", "m92f") == 0x0102);
+    CHECK(rmre5::intermission::OfferGameItem(content, "weapon", "flamethrower") == 0x0121);
+    CHECK(rmre5::intermission::OfferGameItem(content, "upgrade", "m92f") == 0);
+    CHECK(rmre5::intermission::OfferGameItem(content, "perk", "second_wind") == 0);
+    CHECK(rmre5::intermission::OfferGameItem(content, "supplies", "supplies") == 0);
+    CHECK(rmre5::intermission::OfferGameItem(content, "item", "no_such_item") == 0);
+    CHECK(rmre5::intermission::OfferGameItem(nullptr, "weapon", "m92f") == 0);
+    // A reward row of a gun carries it too.
+    const auto row = rmre5::intermission::Reward(content, "weapon", "hydra", "HYDRA", "", "rare", 0);
+    CHECK(row.gameItem == 0x0119);
+    CHECK(rmre5::intermission::Reward(content, "perk", "second_wind", "SECOND WIND", "", "epic", 1).gameItem == 0);
 }

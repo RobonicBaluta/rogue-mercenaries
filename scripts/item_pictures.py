@@ -26,7 +26,11 @@ TEXTURE = 'id\\jpn\\cockpit\\cp05_360_NOMIP_BM'
 LAYOUT = 'id\\jpn\\itembox\\itembox_360'
 # Guns a run hands out that have no record of their own: the pictures itembox_guard.cpp gives them,
 # and their models' folders.
-EXTRA = {0x011F: 0x13E, 0x0129: 0x124, 0x0112: 0x124, 0x0121: 0x19A}  # the flamethrower: treasure 0x047E's cut, its own picture painted
+EXTRA = {0x011F: 0x13E, 0x0129: 0x199, 0x0112: 0x199, 0x0121: 0x19A}
+# The Px4: the game's own picture, never used (item_13e). The Samurai Edge (2026-11-29, the user: "generate for the special
+# weapons ... so we don't get flamethrower looking as the gatling"): treasure 0x047D's cut (item_199), which shows its own
+# picture while a run lasts (configs/charms/samurai_edge.png); the flamethrower: treasure 0x047E's (item_19a, the same way).
+# No run carries either treasure and no charm stands for them.
 EXTRA_MODELS = {0x011F: 'wp1f', 0x0129: 'wp29', 0x0112: 'wp12', 0x0121: 'wp21'}
 
 parser = argparse.ArgumentParser()
@@ -85,8 +89,10 @@ for item, picture in EXTRA.items():
 
 pictures, folders = {}, {}
 for item, picture in sorted(table.items()):
-    if item >> 8 not in (1, 4) or picture not in rects:
-        continue  # guns and grenades (the elements' looks), treasures (the charms stand for them)
+    if picture not in rects:
+        continue  # every item: the guns and grenades (the elements' looks), the treasures (the charms stand for them),
+        # and since 2026-11-29 the rest too (the menus draw each item's own picture: "the icons in inventory have to be
+        # the game ones")
     pictures[f'0x{item:04X}'] = rects[picture]
     if item in models:
         folders[f'0x{item:04X}'] = models[item]
@@ -104,4 +110,4 @@ out = {
 with open(args.out, 'w', encoding='utf-8', newline='\n') as f:
     json.dump(out, f, indent=1)
     f.write('\n')
-print(len(pictures), 'gun and treasure pictures,', len(folders), 'model folders ->', args.out)
+print(len(pictures), 'item pictures,', len(folders), 'model folders ->', args.out)
