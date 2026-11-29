@@ -50,6 +50,7 @@ set(RM_RE5_SOURCES
     src/settings.cpp
     src/dev_audio.cpp
     src/dev_capture.cpp
+    src/map_capture.cpp
     src/probe.cpp
     src/menu_probe.cpp
     src/native_menu.cpp

@@ -8,6 +8,7 @@
 #include "crash.h"
 #include "dev_audio.h"
 #include "dev_capture.h"
+#include "map_capture.h"
 #include "engine.h"
 #include "file_redirect.h"
 #include "area_cameras.h"
@@ -111,6 +112,7 @@ DWORD StartMod() {
     if (settings.developerMode) {
         ConfigureDevCapture(paths.dataDir);
     }
+    map_capture::Configure(paths.dataDir);  // the maps the game has no picture for (map_picture.h)
     ModInit(paths, settings);
     SetHookSink(ModSink());
     overlay::SetToggleKey(settings.overlayKey);

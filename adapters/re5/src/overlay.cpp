@@ -16,6 +16,7 @@
 #include "dev_audio.h"
 #include "mod.h"
 #include "dev_capture.h"
+#include "map_capture.h"
 #include "log.h"
 #include "screen_coordinates.h"
 
@@ -322,6 +323,8 @@ void OnPresent(IDirect3DDevice9* device) {
         return;
     }
     g_surfaceReady = true;
+    // A map picture the game thread asked for: the game's own frame, before the overlay draws on it.
+    map_capture::TakeRequested(device);
 
     // Draw into the back buffer regardless of what the game left bound.
     IDirect3DSurface9* previousTarget = nullptr;

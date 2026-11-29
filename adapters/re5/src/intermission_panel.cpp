@@ -108,15 +108,15 @@ void DrawRow(const Canvas& c, const Layout& layout, const ViewRow& row, Rect box
     }
     const float iconSize = std::min(box.Height() - 8.0f, layout.rowSize + 1.0f);
     // A map's row: its panorama as a strip (2026-11-29, the user: "add icon for each map instead of the text only").
-    if (row.stage >= 0) {
-        if (const auto stage = portraits::Stage(overlay::FrameDevice(), row.stage); stage.texture) {
-            const float height = box.Height() - 6.0f, width = height * portraits::kStageAspect;
-            const float top = (box.top + box.bottom - height) * 0.5f;
-            c.draw->AddImage(static_cast<ImTextureID>(stage.texture), c.At(box.left, top), c.At(box.left + width, top + height),
-                             {stage.u0, stage.v0}, {stage.u1, stage.v1},
-                             row.locked ? IM_COL32(150, 150, 150, 255) : IM_COL32(255, 255, 255, 255));
-            box.left += width + 11.0f;
-        }
+    // A map with no picture yet keeps its icon.
+    const auto stage = row.stage >= 0 ? portraits::Stage(overlay::FrameDevice(), row.stage) : portraits::StagePicture{};
+    if (stage.texture) {
+        const float height = box.Height() - 6.0f, width = height * portraits::kStageAspect;
+        const float top = (box.top + box.bottom - height) * 0.5f;
+        c.draw->AddImage(static_cast<ImTextureID>(stage.texture), c.At(box.left, top), c.At(box.left + width, top + height),
+                         {stage.u0, stage.v0}, {stage.u1, stage.v1},
+                         row.locked ? IM_COL32(150, 150, 150, 255) : IM_COL32(255, 255, 255, 255));
+        box.left += width + 11.0f;
     } else if (c.Icon(row.icon, box.left, (box.top + box.bottom - iconSize) * 0.5f, iconSize, color)) {
         box.left += iconSize + 9.0f;
     }

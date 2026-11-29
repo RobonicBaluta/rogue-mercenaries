@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "log.h"
+#include "map_capture.h"
 #include "rm/inflate.h"
 #include "rm/common.h"
 
@@ -252,13 +253,49 @@ Portrait Get(IDirect3DDevice9* device, int costume) {
 std::map<std::string, Portrait> g_stageTextures;  // texture 0: tried and failed
 IDirect3DDevice9* g_stageDevice = nullptr;
 
+// A map the game has no picture for: the one the mod took from the player's own game (map_capture, map_picture.h),
+// already at the pictures' shape. Its file is looked at again every 2 s, so a picture taken this session shows at once.
+struct CapturedStage {
+    Portrait picture;
+    DWORD checkedAt = 0;
+    std::filesystem::file_time_type stamp{};
+};
+std::map<int, CapturedStage> g_captured;
+
+StagePicture Captured(IDirect3DDevice9* device, int stage) {
+    const auto file = map_capture::File(stage);
+    if (file.empty()) return {};
+    CapturedStage& c = g_captured[stage];
+    const DWORD now = GetTickCount();
+    if (!c.checkedAt || now - c.checkedAt >= 2000) {
+        c.checkedAt = now ? now : 1;
+        std::error_code ec;
+        const auto stamp = std::filesystem::last_write_time(file, ec);
+        if (!ec && (!c.picture.texture || stamp != c.stamp)) {
+            ModPortrait src;
+            src.file = file;
+            int w = 0, h = 0;
+            if (IDirect3DTexture9* texture = ImageTexture(device, src, w, h)) {
+                if (c.picture.texture) reinterpret_cast<IDirect3DTexture9*>(c.picture.texture)->Release();
+                c.picture = {reinterpret_cast<unsigned long long>(texture), w, h};
+                c.stamp = stamp;
+                RM_LOGI("portraits: stage %d shows the picture taken from the game (%dx%d)", stage, w, h);
+            }
+        }
+    }
+    if (!c.picture.texture) return {};
+    return {c.picture.texture, 0.0f, 0.0f, 1.0f, 1.0f};
+}
+
 StagePicture Stage(IDirect3DDevice9* device, int stage) {
-    const auto source = StagePictureFor(stage);
-    if (!device || !source) return {};
+    if (!device || stage < 0) return {};
     if (device != g_stageDevice) {
         g_stageTextures.clear();
+        g_captured.clear();
         g_stageDevice = device;
     }
+    const auto source = StagePictureFor(stage);
+    if (!source) return Captured(device, stage);
     auto it = g_stageTextures.find(source->entry);
     if (it == g_stageTextures.end()) {
         const auto archive = g_archiveDir / source->archive;

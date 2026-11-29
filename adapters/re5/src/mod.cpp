@@ -51,6 +51,8 @@
 #include "online_combat_stats.h"
 #include "gun_looks.h"
 #include "portraits.h"
+#include "map_capture.h"
+#include "map_picture.h"
 #include "imgui_internal.h"
 #include "log.h"
 #include "memory.h"
@@ -3299,8 +3301,9 @@ private:
                 for (const auto& o : s.route_offers) {
                     Item item = intermission::ArenaOption(o.title, o.detail, row);
                     item.detail = o.boss ? "BOSS" : (o.tier > 0 ? "TIER " + std::to_string(o.tier) : std::string());
-                    // Its map's picture (2026-11-29, the user: "the icons for all maps I meant when selecting new stage").
-                    if (StagePictureFor(o.map_key)) item.stage = o.map_key;
+                    // Its map's picture (2026-11-29, the user: "the icons for all maps I meant when selecting new stage"):
+                    // the game's, or the one the mod took from the player's game (map_picture.h); none yet, the row as before.
+                    item.stage = o.map_key;
                     if (voting) {
                         const ModState::RouteVote& vote = RouteVotes(run);
                         for (int seat = 0; seat < std::min(run.SeatCount(), 4); ++seat) {
@@ -18396,6 +18399,42 @@ void PollDevCommand(double now) {
     }
 }
 
+// Pictures for the maps the game has none for (map_picture.h; 2026-11-29, the user: "make pictures for the others"): a run's
+// arena on such a map, quiet for map_picture::kQuietSeconds (its arena running; no pause, menu, item screen, event camera or
+// Uroboros scene; the player standing), asks for the next frame the game draws (map_capture). Once a session a map; a saved
+// picture is kept (delete its file in the data folder's map_pictures for a new one).
+void DriveMapPictures(double now) {
+    static std::set<int> asked;
+    static double quietSince = -1.0;
+    static int generation = -1;
+    if (generation != g->matchGeneration) {
+        generation = g->matchGeneration;
+        quietSince = -1.0;
+    }
+    rm::RunController& run = *g->run;
+    const auto local = engine::LocalPlayer();
+    const auto hp = local ? engine::ReadHp(local) : std::nullopt;
+    const auto cam = areacams::LastCamera();
+    const bool eventCamera = cam && ReadOr<std::uintptr_t>(cam + re5::off::kCamCtrlCurrent, 0) == cam + 0x2DE0;
+    const bool quiet = g->match.inMatch && run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive && !GamePaused() &&
+                       !ItemScreenOpen() && !matchui::IsOpen() && !eventCamera && !g_uro.scene && hp && hp->hp > 0;
+    if (!quiet) {
+        quietSince = -1.0;
+        return;
+    }
+    if (quietSince < 0.0) quietSince = now;
+    map_picture::Moment m;
+    m.stage = CurrentMapKey();
+    m.gamePicture = StagePictureFor(m.stage).has_value();
+    m.saved = map_capture::Has(m.stage);
+    m.askedThisSession = asked.count(m.stage) > 0;
+    m.quietFor = now - quietSince;
+    if (!map_picture::ShouldTake(m)) return;
+    asked.insert(m.stage);
+    map_capture::Request(m.stage);
+    RM_LOGI("map pictures: stage %d has no picture; the game's next frame is taken", m.stage);
+}
+
 matchui::Presentation MatchScreenPresentation() {
     if (!g || !g->run || !g->match.inMatch || !IsOnlineMercenaries()) return matchui::Presentation::PauseWorld;
     switch (g->run->phase()) {
@@ -18913,6 +18952,7 @@ private:
         }); }
         { ProfileScope p("tick:DriveElements"); DriveElements(now); }
         { ProfileScope p("tick:DriveHeld"); DriveHeld(now); }
+        { ProfileScope p("tick:DriveMapPictures"); DriveMapPictures(now); }
         { ProfileScope p("tick:DriveLevelHits"); DriveLevelHits(now); }
         { ProfileScope p("tick:DriveElites"); DriveElites(now); }
         { ProfileScope p("tick:DriveEnemyTints"); DriveEnemyTints(now); }
@@ -19757,9 +19797,8 @@ void DrawMenuIcons() {
         const float right = static_cast<float>(r.x) - half - kIconGap;
         const float top = static_cast<float>(r.y) - kIconSize * 0.5f;
         const std::uint32_t a = r.argb >> 24, red = (r.argb >> 16) & 0xFF, green = (r.argb >> 8) & 0xFF, blue = r.argb & 0xFF;
-        if (r.stage >= 0) {  // a map's row: its panorama as a strip (2026-11-29)
-            const portraits::StagePicture stage = portraits::Stage(device, r.stage);
-            if (!stage.texture) continue;
+        const portraits::StagePicture stage = r.stage >= 0 ? portraits::Stage(device, r.stage) : portraits::StagePicture{};
+        if (stage.texture) {  // a map's row: its picture as a strip (2026-11-29); one with none yet keeps its icon
             const float width = kIconSize * portraits::kStageAspect;
             list->AddImage(static_cast<ImTextureID>(stage.texture), ImVec2(ox + (right - width) * k, oy + top * k),
                            ImVec2(ox + right * k, oy + (top + kIconSize) * k), ImVec2(stage.u0, stage.v0), ImVec2(stage.u1, stage.v1),
