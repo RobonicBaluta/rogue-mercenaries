@@ -6,6 +6,7 @@
 #include <wincodec.h>
 
 #include <array>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -244,6 +245,36 @@ Portrait Get(IDirect3DDevice9* device, int costume) {
     auto it = g_cache.find(costume);
     if (it == g_cache.end()) it = g_cache.emplace(costume, Load(device, costume)).first;
     return it->second;
+}
+
+// A Mercenaries stage's panorama from the game's own stage select (2026-11-29): MerceResource.arc's merce_01 to merce_08,
+// 1024x512 in stage order (Public Assembly, The Mines, The Village, Ancient Ruins, Experimental Facility, Missile Area,
+// Ship Deck, Prison), the picture between kStageBandTop and kStageBandBottom.
+std::map<int, Portrait> g_stageCache;  // texture 0: tried and failed
+IDirect3DDevice9* g_stageDevice = nullptr;
+
+Portrait Stage(IDirect3DDevice9* device, int key) {
+    if (!device || key < 0 || key > 7) return {};
+    if (device != g_stageDevice) {
+        g_stageCache.clear();
+        g_stageDevice = device;
+    }
+    if (const auto it = g_stageCache.find(key); it != g_stageCache.end()) return it->second;
+    char entry[64];
+    std::snprintf(entry, sizeof(entry), "id\\jpn\\merce\\merce_%02d_360_NOMIP_BM", key + 1);
+    const auto archive = g_archiveDir / L"MerceResource.arc";
+    std::vector<std::uint8_t> tex;
+    Portrait p;
+    if (!ReadEntry(archive, entry, tex)) {
+        RM_LOGW("portraits: stage %d: %s not read from %s", key, entry, rm::PathText(archive).c_str());
+    } else if (IDirect3DTexture9* texture = CreateTexture(device, tex, p.width, p.height)) {
+        p.texture = reinterpret_cast<unsigned long long>(texture);
+        RM_LOGI("portraits: stage %d loaded (%dx%d)", key, p.width, p.height);
+    } else {
+        RM_LOGW("portraits: stage %d: %s is not a texture this device takes", key, entry);
+    }
+    g_stageCache.emplace(key, p);
+    return p;
 }
 
 }  // namespace rmre5::portraits

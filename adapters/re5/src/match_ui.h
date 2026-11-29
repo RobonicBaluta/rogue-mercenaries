@@ -59,6 +59,13 @@ void SetSplitTextSize(int size);
 int MenuTextSize();
 unsigned DetailButtons(int pad, bool keyboard);
 void ObserveMenuInput(int pad, bool keyboard, bool pointerUsed, bool confirm, bool back);
+/// Screens drawn outside a native menu (the Rogue lobby, 2026-11-29): the buttons RE5's own menus read this frame (its
+/// menu input query, the primary pad's and the keyboard's repeat) and its list step on them (up/down, repeat, wrap).
+struct MenuButtons {
+    std::uint32_t trigger = 0, repeat = 0;
+};
+MenuButtons PrimaryMenuButtons();
+int StepList(const MenuButtons& buttons, int cursor, int count);
 std::string MenuControlHint(int pad, bool select, const std::string& backAction);
 
 /// Logical coordinates use the game's centred 1280x720 canvas. Split halves have 360 units of
@@ -73,6 +80,7 @@ struct ViewRow {
     std::string key;
     std::string icon;
     std::string detail;
+    int stage = -1;  // a stage's picture on the row (nativemenu::Item::stage)
 };
 struct View {
     std::string header;
@@ -87,6 +95,7 @@ struct View {
     std::string owner;
     int portrait = -1;
     bool portraitSlot = false;
+    int stage = -1;  // the cursor row's stage picture, above the help
     int pad = -2;            // -2 uses the primary controller; -1 is keyboard only
     bool keyboard = true;
     std::string backAction;

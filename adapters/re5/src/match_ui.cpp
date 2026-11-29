@@ -674,6 +674,26 @@ void Close() {
 }
 
 bool IsOpen() { return g_open.load(); }
+
+MenuButtons PrimaryMenuButtons() {
+    MenuButtons out;
+    out.trigger = nativemenu::InputBits();
+    const auto pads = ReadOr<std::uintptr_t>(re5::addr::kPadInstance, 0);
+    if (!pads || ReadOr<std::uint8_t>(pads + re5::off::kPadsInputOff, 1) != 0) return out;
+    const int pad = PadIndex(-2);
+    if (pad >= 0 && pad < 4) out.repeat = ReadOr<std::uint32_t>(pads + static_cast<std::uintptr_t>(pad) * re5::off::kPadStride + re5::off::kPadRepeat, 0);
+    out.repeat |= KeyboardBits(re5::addr::kFnKeyboardRepeat, pads);
+    return out;
+}
+
+int StepList(const MenuButtons& buttons, int cursor, int count) {
+    __try {
+        return reinterpret_cast<ListStepFn>(re5::addr::kFnMenuListStep)(0, buttons.trigger, buttons.repeat, cursor, count);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return cursor;
+    }
+}
+
 bool OpenOwned(Model* owner, ScreenId first, Presentation presentation) {
     if (!owner || !g_enabled.load()) return false;
     std::lock_guard lock(g_mutex);

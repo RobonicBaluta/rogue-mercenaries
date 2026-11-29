@@ -108,6 +108,7 @@ thread_local std::uint32_t t_rowColors[8] = {};  // rarity colour per visible ro
 // Where each visible row's label was drawn, for the icons the overlay puts next to it.
 struct RowDraw {
     std::string icon;
+    int stage = -1;
     int x = 0, y = 0;
     int textWidth = 0;  // the label's glyph widths, unscaled
     int glyphs = 0;
@@ -117,6 +118,7 @@ struct RowDraw {
 std::mutex g_rowMutex;
 std::array<RowDraw, 8> g_rowDraws{};
 std::atomic<int> g_cursorPortrait{-1};
+std::atomic<int> g_cursorStage{-1};
 
 // ---- borrowed messages -------------------------------------------------------
 
@@ -476,10 +478,14 @@ void SyncRows(std::uintptr_t self) {
     }
     const int portrait = n > 0 ? g_screen.items[static_cast<std::size_t>(level.cursor)].portrait : -1;
     g_cursorPortrait = portrait >= 0 ? portrait : g_screen.portrait;
+    const int stage = n > 0 ? g_screen.items[static_cast<std::size_t>(level.cursor)].stage : -1;
+    g_cursorStage = stage >= 0 ? stage : g_screen.stage;
     {
         std::lock_guard lock(g_rowMutex);
         for (int r = 0; r < kMaxRows; ++r) {
-            g_rowDraws[r].icon = r < visible ? g_screen.items[static_cast<std::size_t>(level.offset + r)].icon : std::string();
+            const Item* item = r < visible ? &g_screen.items[static_cast<std::size_t>(level.offset + r)] : nullptr;
+            g_rowDraws[r].icon = item ? item->icon : std::string();
+            g_rowDraws[r].stage = item ? item->stage : -1;
         }
     }
     if (!g_dirty) return;
@@ -1025,13 +1031,14 @@ std::vector<RowIcon> VisibleRowIcons() {
     const DWORD now = GetTickCount();
     std::lock_guard lock(g_rowMutex);
     for (const RowDraw& d : g_rowDraws) {
-        if (d.icon.empty() || now - d.drawnAt > 150) continue;
-        out.push_back({d.icon, d.x, d.y, d.textWidth, d.glyphs, d.argb});
+        if ((d.icon.empty() && d.stage < 0) || now - d.drawnAt > 150) continue;
+        out.push_back({d.icon, d.stage, d.x, d.y, d.textWidth, d.glyphs, d.argb});
     }
     return out;
 }
 
 int CursorPortrait() { return g_modMenu.load() && !g_titleViewReady.load() && MenuAtInput() ? g_cursorPortrait.load() : -1; }
+int CursorStage() { return g_modMenu.load() && !g_titleViewReady.load() && MenuAtInput() ? g_cursorStage.load() : -1; }
 
 bool TitleView(matchui::View& view) {
     if (!g_titleViewReady.load() || !g_modMenu.load() || !MenuAtInput()) return false;

@@ -108,6 +108,7 @@
 #include "rm/zip.h"
 
 namespace rmre5 {
+void DriveRogueLobby(std::uintptr_t menu);  // the Rogue lobby's screens, near DrawOnlineLobby
 namespace {
 
 double Now() {
@@ -2639,6 +2640,7 @@ private:
                 screen.items.push_back(Item{"PRIVATE PARTY", "Host an invite-only lobby or join a friend.\nSteam handles the invitation.", !available, 0, "person"});
                 screen.items.push_back(Item{std::string("HOST ARENA   ") + Upper(online_maps::Name(autopilot::OnlineHostStage())),
                                             "Choose the starting arena for your public or private lobby.", !available, 0, "flag"});
+                screen.items.back().stage = autopilot::OnlineHostStage();
                 // M11b C4 (2026-11-29): the solo menu's character and perk rows here too (every character plays online, B4).
                 {
                     const PlayerRow you = PlayerRowOf(run, 0);
@@ -2656,6 +2658,7 @@ private:
                 screen.header = "CHOOSE THE STARTING ARENA";
                 for (const int stage : online_maps::ArenaPool(*g->content)) {
                     Item row{Upper(online_maps::Name(stage)), "Start your next online run here.", false, 0, "flag"};
+                    row.stage = stage;  // its panorama instead of the flag (2026-11-29)
                     row.key = "host-arena/" + std::to_string(stage);
                     if (autopilot::OnlineHostStage() == stage) row.detail = "SELECTED";
                     screen.items.push_back(std::move(row));
@@ -2668,6 +2671,68 @@ private:
                 screen.items.push_back(Item{"HOST PRIVATE PARTY", "Create an invite-only RE5 lobby for two\nplayers. Invite your friend through Steam.", false, 0, "radio"});
                 screen.items.push_back(Item{"JOIN FRIEND'S INVITE", "Open this screen, then accept your friend's\nRE5 invitation in Steam.", false, 0, "person"});
                 screen.items.push_back(Item{"BACK", "Return to Online Co-op.", false, 0, ""});
+                break;
+            }
+            case ScreenId::OnlineLobby: {
+                // The Rogue lobby (2026-11-29, the user: "can the flow be coop-> connect -> choose character, perks ->
+                // ready?", "also map select, add icon for each map"): both players in RE5's ready lobby choose here and
+                // press READY; RE5's ready (guest) and start (host) wait for it (autopilot::RogueLobbyActive).
+                const bool host = autopilot::OnlineEntryIsHost();
+                const bool ready = autopilot::RogueLobbyReady();
+                const int partner = autopilot::RogueLobbyPartnerState();
+                screen.header = "ROGUE LOBBY";
+                screen.owner = "ONLINE CO-OP";
+                const std::optional<int> map = host ? std::optional<int>(autopilot::OnlineHostStage()) : online_sessions::HostLobbyStage();
+                Item arena{map ? "ARENA   " + Upper(online_maps::Name(*map)) : std::string("ARENA   THE HOST'S CHOICE"),
+                           host ? "The arena you host. It is chosen in Online Co-op\nbefore the lobby opens." : "The host's starting arena.",
+                           false, 0, "flag"};
+                if (map) arena.stage = *map;
+                arena.key = "lobby/arena";
+                screen.items.push_back(std::move(arena));
+                {
+                    const PlayerRow you = PlayerRowOf(run, 0);
+                    std::string label = you.label;
+                    if (label.rfind("PLAYER 1", 0) == 0) label = "CHARACTER" + label.substr(8);
+                    Item character{label, you.who + (ready ? "\nYou are ready: this is who you play this run." : "\nPress to choose who you play this run."),
+                                   ready, 0, "person"};
+                    character.portrait = you.portrait;
+                    character.key = "lobby/character";
+                    screen.items.push_back(std::move(character));
+                }
+                Item perks{"PERKS", ready ? "You are ready: these perks go into the run." : "The perks you take into the run. Locked ones are\nbought with credits.",
+                           ready, 0, "medal"};
+                perks.key = "lobby/perks";
+                screen.items.push_back(std::move(perks));
+                const bool invite = host && online_sessions::RoguePrivateLobbyId() != 0 && partner < 0;
+                std::string partnerLabel = "PARTNER   ", partnerHelp;
+                if (invite) {
+                    partnerLabel = "INVITE A FRIEND";
+                    partnerHelp = "Choose your partner in Steam.";
+                } else if (!host) {
+                    partnerLabel += "HOST";
+                    partnerHelp = "The host starts the arena once you are both ready.";
+                } else if (partner == 2) {
+                    partnerLabel += "READY";
+                    partnerHelp = "Your partner has chosen and is ready.";
+                } else if (partner >= 0) {
+                    partnerLabel += "CHOOSING";
+                    partnerHelp = "Your partner is choosing a character and perks.";
+                } else {
+                    partnerLabel += "NOT HERE YET";
+                    partnerHelp = "Your partner can join with Browse Hosts or Quick Join.";
+                }
+                Item partnerRow{partnerLabel, partnerHelp, !invite, 0, invite ? "radio" : "person"};
+                partnerRow.key = "lobby/partner";
+                screen.items.push_back(std::move(partnerRow));
+                const std::string readyLabel = !ready ? "READY" : host && partner == 2 ? "READY   STARTING" : "READY   WAITING FOR PARTNER";
+                Item readyRow{readyLabel, ready ? "The arena starts when both players are ready." :
+                                                  "Press when your character and perks are set.\nThe arena starts when both players are ready.",
+                              ready, 0, "crosshair"};
+                readyRow.key = "lobby/ready";
+                screen.items.push_back(std::move(readyRow));
+                Item leave{"LEAVE", "Leave this lobby and return to Online Co-op.", false, 0, ""};
+                leave.key = "lobby/leave";
+                screen.items.push_back(std::move(leave));
                 break;
             }
             case ScreenId::OnlineStatus: {
@@ -3539,6 +3604,38 @@ private:
                 }
                 break;
             }
+            case ScreenId::OnlineLobby: {
+                const bool ready = autopilot::RogueLobbyReady();
+                if ((index == 1 || index == 2) && !ready) {  // CHARACTER, PERKS: the solo screens, back to the lobby
+                    g->menuPlayer = 0;
+                    d.outcome = Outcome::Push;
+                    d.next = index == 1 ? ScreenId::Characters : ScreenId::Perks;
+                } else if (index == 3 && autopilot::OnlineEntryIsHost() && online_sessions::RoguePrivateLobbyId() != 0 &&
+                           autopilot::RogueLobbyPartnerState() < 0) {
+                    autopilot::RequestPartyOverlay();
+                    d.outcome = Outcome::Stay;
+                } else if (index == 4 && !ready) {
+                    // RE5's online lobby has no character screen: the match loads the costume in the game's work, so the
+                    // chosen skin's slot goes there now (B4 then reads the actor's class and this choice).
+                    const auto characters = run.Characters();
+                    if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())) {
+                        const int costume = CostumeOf(characters, static_cast<std::size_t>(g->selectedCharacter));
+                        const auto gw = ReadOr<std::uintptr_t>(ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0) + re5::off::kGameWork, 0);
+                        const bool written = gw && costume >= 0 && SafeStore<std::int32_t>(gw + re5::off::kGameWorkCharacter, costume);
+                        const rm::SkinAvailability* skin = SelectedSkin(characters[static_cast<std::size_t>(g->selectedCharacter)]);
+                        RM_LOGI("online lobby: %s (%s), costume slot %d %s", characters[static_cast<std::size_t>(g->selectedCharacter)].id.c_str(),
+                                skin ? skin->id.c_str() : "-", costume, written ? "written" : "NOT written");
+                    }
+                    autopilot::SetRogueLobbyReady();
+                    d.outcome = Outcome::Refresh;
+                } else if (index == 5) {
+                    autopilot::CancelOnlineEntry();
+                    d.outcome = Outcome::Close;
+                } else {
+                    d.outcome = Outcome::Denied;
+                }
+                break;
+            }
             case ScreenId::OnlineStatus: {
                 if (index == 1) {
                     host::CancelEarlyOnlineGate();
@@ -4165,6 +4262,7 @@ void JoinPlayerTwo(rm::RunController& run) {
 
 void HandleNativeMenu(double now) {
     nativemenu::SetModel(&g_menuModel);
+    autopilot::SetLobbyDriver(&DriveRogueLobby);  // the Rogue lobby's screens in RE5's ready lobby (2026-11-29)
     if (!g_onlineStageUiHost.SuppressNormalUi()) matchui::SetModel(&g_menuModel);
     if (nativemenu::TakeChosen()) {
         g->rogueModePending = true;
@@ -19592,12 +19690,21 @@ void DrawMenuIcons() {
     const float oy = (display.y - 720.0f * k) * 0.5f;
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     for (const nativemenu::RowIcon& r : rows) {
-        const auto texture = icons::Texture(device, r.icon);
-        if (!texture) continue;
         const float half = (static_cast<float>(r.textWidth) * kGlyphUnit + static_cast<float>(r.glyphs) * kGlyphSpacing) * 0.5f;
         const float right = static_cast<float>(r.x) - half - kIconGap;
         const float top = static_cast<float>(r.y) - kIconSize * 0.5f;
         const std::uint32_t a = r.argb >> 24, red = (r.argb >> 16) & 0xFF, green = (r.argb >> 8) & 0xFF, blue = r.argb & 0xFF;
+        if (r.stage >= 0) {  // a map's row: its panorama as a strip (2026-11-29)
+            const portraits::Portrait stage = portraits::Stage(device, r.stage);
+            if (!stage.texture) continue;
+            const float width = kIconSize * portraits::kStageAspect;
+            list->AddImage(static_cast<ImTextureID>(stage.texture), ImVec2(ox + (right - width) * k, oy + top * k),
+                           ImVec2(ox + right * k, oy + (top + kIconSize) * k), ImVec2(0.0f, portraits::kStageBandTop),
+                           ImVec2(1.0f, portraits::kStageBandBottom), IM_COL32(255, 255, 255, a));
+            continue;
+        }
+        const auto texture = icons::Texture(device, r.icon);
+        if (!texture) continue;
         list->AddImage(static_cast<ImTextureID>(texture), ImVec2(ox + (right - kIconSize) * k, oy + top * k), ImVec2(ox + right * k, oy + (top + kIconSize) * k),
                        ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), IM_COL32(red, green, blue, a));
     }
@@ -19640,6 +19747,27 @@ void DrawMenuPortrait() {
         for (const int i : {0, 1, 2, 0, 2, 3}) list->PrimWriteIdx(static_cast<ImDrawIdx>(base + i));
     }
     list->PopTextureID();
+}
+
+// The cursor row's map, wide on the left of the Play menu where a character's bust goes (2026-11-29).
+void DrawMenuStage() {
+    IDirect3DDevice9* device = overlay::FrameDevice();
+    const int key = nativemenu::CursorStage();
+    if (!device || key < 0) return;
+    const portraits::Portrait p = portraits::Stage(device, key);
+    if (!p.texture) return;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
+    const float ox = (display.x - 1280.0f * k) * 0.5f;
+    const float oy = (display.y - 720.0f * k) * 0.5f;
+    constexpr float kLeft = 24.0f, kWidth = 420.0f, kTop = 250.0f;
+    const float height = kWidth / portraits::kStageAspect;
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    list->AddImage(static_cast<ImTextureID>(p.texture), ImVec2(ox + kLeft * k, oy + kTop * k),
+                   ImVec2(ox + (kLeft + kWidth) * k, oy + (kTop + height) * k), ImVec2(0.0f, portraits::kStageBandTop),
+                   ImVec2(1.0f, portraits::kStageBandBottom));
+    list->AddRect(ImVec2(ox + kLeft * k, oy + kTop * k), ImVec2(ox + (kLeft + kWidth) * k, oy + (kTop + height) * k),
+                  IM_COL32(201, 167, 94, 220), 0.0f, 0, 2.0f * k);
 }
 
 void DrawUnguarded();
@@ -19936,6 +20064,143 @@ void DrawElementArcsIn(const engine::CameraView& cam, float x0, float y0, float 
     }
 }
 
+// ---- The Rogue lobby's screens (2026-11-29) ---------------------------------------------------------------------------
+// The lobby (ScreenId::OnlineLobby) and the solo menu's screens it opens (CHARACTERS, SKINS, PERKS, ...), run once a frame
+// in RE5's ready lobby update (autopilot::SetLobbyDriver: the game thread) on RE5's own menu buttons; the overlay draws the
+// top screen (DrawOnlineLobby) and hands it the mouse's row and clicks. Back goes back a screen; on the lobby, it leaves.
+struct LobbyLevel {
+    nativemenu::ScreenId id = nativemenu::ScreenId::OnlineLobby;
+    int cursor = 0;
+    int offset = 0;
+};
+struct RogueLobbyState {
+    std::mutex mutex;
+    std::vector<LobbyLevel> stack;
+    std::optional<nativemenu::Screen> screen;  // the top screen as last built
+    int cursor = 0;
+    int pointerRow = -1;       // the overlay's: the row under the mouse
+    bool pointerChoose = false, pointerBack = false;
+    bool latch = true;
+};
+RogueLobbyState g_rogueLobby;
+
+void DriveRogueLobby(std::uintptr_t menu) {
+    using nativemenu::Outcome;
+    using nativemenu::ScreenId;
+    LobbyLevel level;
+    int pointerRow = -1;
+    bool pointerChoose = false, pointerBack = false;
+    {
+        std::lock_guard lock(g_rogueLobby.mutex);
+        if (g_rogueLobby.stack.empty()) {
+            g_rogueLobby.stack.push_back(LobbyLevel{});
+            g_rogueLobby.latch = true;
+            RM_LOGI("online lobby: the Rogue lobby is up (host %d)", autopilot::OnlineEntryIsHost() ? 1 : 0);
+        }
+        level = g_rogueLobby.stack.back();
+        pointerRow = std::exchange(g_rogueLobby.pointerRow, -1);
+        pointerChoose = std::exchange(g_rogueLobby.pointerChoose, false);
+        pointerBack = std::exchange(g_rogueLobby.pointerBack, false);
+    }
+    // The model takes g->mutex; the lobby's own lock is never held with it.
+    nativemenu::Screen screen = g_menuModel.Build(level.id);
+    const int n = static_cast<int>(screen.items.size());
+    level.cursor = std::clamp(level.cursor, 0, std::max(0, n - 1));
+    if (pointerRow >= 0 && pointerRow < n) level.cursor = pointerRow;
+    const matchui::MenuButtons buttons = matchui::PrimaryMenuButtons();
+    const bool decide = (buttons.trigger & nativemenu::PadBits(re5::off::kPadDecideMask)) != 0 || pointerChoose;
+    const bool cancel = (buttons.trigger & nativemenu::PadBits(re5::off::kPadCancelMask)) != 0 || pointerBack;
+    bool latch;
+    {
+        std::lock_guard lock(g_rogueLobby.mutex);
+        if (!decide && !cancel) g_rogueLobby.latch = false;
+        latch = g_rogueLobby.latch;
+        if (decide || cancel) g_rogueLobby.latch = true;
+    }
+    std::vector<LobbyLevel> pushed;
+    int pops = 0;
+    bool leave = false;
+    if ((decide || cancel) && !latch) {
+        if (cancel) {
+            nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
+            pops = 1;
+        } else if (n > 0 && !screen.items[static_cast<std::size_t>(level.cursor)].locked) {
+            const nativemenu::Decision d = g_menuModel.Decide(level.id, level.cursor);
+            switch (d.outcome) {
+                case Outcome::Stay: break;
+                case Outcome::Denied: nativemenu::Sound(nativemenu::SoundKind::Deny, menu); break;
+                case Outcome::Refresh: nativemenu::Sound(nativemenu::SoundKind::Decide, menu); break;
+                case Outcome::Push:
+                    nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+                    pushed.push_back(LobbyLevel{d.next});
+                    break;
+                case Outcome::Back:
+                    nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
+                    pops = 1;
+                    break;
+                case Outcome::Close:
+                case Outcome::StartRun:
+                case Outcome::StartNativeMercenaries:
+                    nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+                    pops = 1000;  // back to the lobby; LEAVE has left already
+                    break;
+            }
+        } else {
+            nativemenu::Sound(nativemenu::SoundKind::Deny, menu);
+        }
+    } else if (n > 1 && !decide && !cancel) {
+        const int after = matchui::StepList(buttons, level.cursor, n);
+        if (after != level.cursor && after >= 0 && after < n) {
+            level.cursor = after;
+            nativemenu::Sound(nativemenu::SoundKind::Move, menu);
+        }
+    }
+    std::lock_guard lock(g_rogueLobby.mutex);
+    if (g_rogueLobby.stack.empty()) return;
+    g_rogueLobby.stack.back().cursor = level.cursor;
+    if (pops > 0) {
+        if (g_rogueLobby.stack.size() == 1 && pops < 1000) leave = true;  // Back on the lobby itself
+        while (pops-- > 0 && g_rogueLobby.stack.size() > 1) g_rogueLobby.stack.pop_back();
+    }
+    for (const LobbyLevel& l : pushed) g_rogueLobby.stack.push_back(l);
+    if (leave) {
+        g_rogueLobby.stack.clear();
+        g_rogueLobby.screen.reset();
+        RM_LOGI("online lobby: left from the Rogue lobby");
+        autopilot::CancelOnlineEntry();
+        return;
+    }
+    // What the overlay shows: the top screen, rebuilt when it changed.
+    const LobbyLevel& top = g_rogueLobby.stack.back();
+    if (top.id != level.id || !pushed.empty() || pops != 0) {
+        g_rogueLobby.screen.reset();  // the next frame builds the new top
+    } else {
+        g_rogueLobby.screen = std::move(screen);
+        g_rogueLobby.cursor = level.cursor;
+    }
+}
+
+// The overlay's view of the Rogue lobby: none while it is not up.
+bool RogueLobbyView(nativemenu::Screen& screen, int& cursor) {
+    std::lock_guard lock(g_rogueLobby.mutex);
+    if (!autopilot::RogueLobbyActive()) {
+        g_rogueLobby.stack.clear();
+        g_rogueLobby.screen.reset();
+        return false;
+    }
+    if (!g_rogueLobby.screen) return false;
+    screen = *g_rogueLobby.screen;
+    cursor = g_rogueLobby.cursor;
+    return true;
+}
+
+void RogueLobbyPointer(int row, bool choose, bool back) {
+    std::lock_guard lock(g_rogueLobby.mutex);
+    if (row >= 0) g_rogueLobby.pointerRow = row;
+    g_rogueLobby.pointerChoose = g_rogueLobby.pointerChoose || choose;
+    g_rogueLobby.pointerBack = g_rogueLobby.pointerBack || back;
+}
+
 bool DrawOnlineLobby() {
     using autopilot::OnlineEntryPhase;
     if (autopilot::ShowingNativeOnlineDefeat()) return false;
@@ -19959,9 +20224,13 @@ bool DrawOnlineLobby() {
         mode = g->onlineMenuMode;
     }
     const auto browser = autopilot::GetOnlineBrowser();
-    const auto screen = online_lobby::LobbyScreen(phase, mode, autopilot::OnlineEntryIsHost(), autopilot::OnlineHostStage(),
-                                                  autopilot::OnlineRematchStage(), browser, online_sessions::InviteProgress());
-    const bool hosts = screen.panel == nativemenu::Panel::Menu;
+    nativemenu::Screen lobbyScreen;
+    int lobbyCursor = 0;
+    const bool rogueLobby = phase == OnlineEntryPhase::WaitingForPartner && RogueLobbyView(lobbyScreen, lobbyCursor);
+    const auto screen = rogueLobby ? lobbyScreen :
+        online_lobby::LobbyScreen(phase, mode, autopilot::OnlineEntryIsHost(), autopilot::OnlineHostStage(),
+                                  autopilot::OnlineRematchStage(), browser, online_sessions::InviteProgress());
+    const bool hosts = !rogueLobby && screen.panel == nativemenu::Panel::Menu;
     const bool browsing = phase == OnlineEntryPhase::Connecting && (mode == 1 || mode == 2) &&
                           browser.state == online_lobby::State::Browsing;
     if (lastPhase != phase || listRevision != browser.revision) offset = 0;
@@ -19969,7 +20238,11 @@ bool DrawOnlineLobby() {
     const auto mouse = menumouse::Take(menumouse::Host::OnlineLobby, true);
     if (mouse.moved || mouse.leftPresses || mouse.rightPresses)
         matchui::ObserveMenuInput(-2, true, true, false, false);
-    if (mouse.rightPresses && phase != OnlineEntryPhase::Starting && phase != OnlineEntryPhase::Returning) {
+    if (rogueLobby) {  // its own rows: the mouse's row and clicks go to its driver
+        const int row = mouse.valid && displayed && phase == lastPhase ? matchui::MenuHit(*displayed, screen, mouse.x, mouse.y) : -1;
+        if (row >= 0 && (mouse.moved || mouse.leftPresses)) RogueLobbyPointer(row, mouse.leftPresses > 0, false);
+        else if (mouse.rightPresses) RogueLobbyPointer(-1, false, true);
+    } else if (mouse.rightPresses && phase != OnlineEntryPhase::Starting && phase != OnlineEntryPhase::Returning) {
         if (browsing) autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Back});
         else autopilot::CancelOnlineEntry();
     } else if (mouse.valid && mouse.wheelSteps && hosts && browser.count > 0) {
@@ -19991,7 +20264,7 @@ bool DrawOnlineLobby() {
     const auto* viewport = ImGui::GetMainViewport();
     ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->Pos, ImVec2(viewport->Pos.x + viewport->Size.x,
                                                  viewport->Pos.y + viewport->Size.y), IM_COL32(8, 10, 9, 255));
-    displayed = matchui::MenuView(screen, hosts ? browser.cursor : 0, offset, false, matchui::MenuTextSize());
+    displayed = matchui::MenuView(screen, hosts ? browser.cursor : rogueLobby ? lobbyCursor : 0, offset, false, matchui::MenuTextSize());
     if (phase != OnlineEntryPhase::Starting && phase != OnlineEntryPhase::Returning) displayed->backAction = "Cancel";
     matchui::DrawIntermissionPanel(*displayed, 0);
     lastPhase = phase;
@@ -20010,6 +20283,7 @@ void DrawUnguarded() {
     if (DrawOnlineLobby()) return;
     menumouse::OnDraw();  // the mouse on the mod's screens: this frame's pointer
     DrawMenuPortrait();
+    DrawMenuStage();
     DrawMenuIcons();
     const bool menuVisible = DrawRogueMenus();
     DrawLabImgui();    // developer: the UI lab's overlay showcase

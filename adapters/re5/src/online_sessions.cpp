@@ -116,12 +116,18 @@ bool FilterRogueSearch() {
     return true;
 }
 
+// The host's starting arena beside the build tag (2026-11-29): the joined player's Rogue lobby shows its picture.
+constexpr char kLobbyMapKey[] = "RogueMercenariesMap";
+
 bool AdvertiseRogueLobby(std::uint64_t lobby) {
     const auto tag = DiscoveryTag();
     const auto matchmaking = Matchmaking();
     const auto methods = ReadOr<std::uintptr_t>(matchmaking, 0);
     const auto set = ReadOr<SetLobbyDataFn>(methods + 0x50, nullptr);
-    return set && lobby && !tag.empty() && set(matchmaking, lobby, kLobbyKey, tag.c_str());
+    if (!set || !lobby || tag.empty() || !set(matchmaking, lobby, kLobbyKey, tag.c_str())) return false;
+    const std::string map = std::to_string(autopilot::OnlineHostStage());
+    if (!set(matchmaking, lobby, kLobbyMapKey, map.c_str())) RM_LOGW("online lobby: the arena could not be published (%s)", map.c_str());
+    return true;
 }
 
 std::string ReadLobbyTag(std::uint64_t lobby) {
@@ -596,6 +602,20 @@ bool QueueInviteJoin(std::uintptr_t manager) {
 }
 
 bool RogueSearchFiltered() { return g_searchFiltered.load(); }
+
+std::optional<int> HostLobbyStage() {
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
+    const auto lobby = manager ? ReadOr<std::uint64_t>(manager + kLobbyId, 0) : 0;
+    const auto matchmaking = lobby ? Matchmaking() : 0;
+    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    const auto get = methods ? ReadOr<GetLobbyDataFn>(methods + 0x4C, nullptr) : nullptr;
+    const auto value = get ? reinterpret_cast<std::uintptr_t>(get(matchmaking, lobby, kLobbyMapKey)) : 0;
+    char text[4] = {};
+    if (!value || !SafeRead(value, text[0]) || text[0] < '0' || text[0] > '9') return std::nullopt;
+    SafeRead(value + 1, text[1]);
+    if (text[1] != 0) return std::nullopt;  // one digit: a Mercenaries stage
+    return text[0] - '0';
+}
 
 std::uint64_t RoguePrivateLobbyId() {
     return autopilot::OnlineEntryRole() == 0 && g_privateHostIntent.load() ? g_privateLobby.load() : 0;

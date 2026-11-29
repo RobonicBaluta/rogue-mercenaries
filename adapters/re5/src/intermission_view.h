@@ -23,6 +23,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     cursor = std::clamp(cursor, 0, std::max(0, view.totalItems - 1));
     view.help = view.totalItems ? screen.items[cursor].help : screen.empty_help;
     if (view.totalItems && screen.items[cursor].portrait >= 0) view.portrait = screen.items[cursor].portrait;
+    view.stage = view.totalItems && screen.items[cursor].stage >= 0 ? screen.items[cursor].stage : screen.stage;
     const auto layout = intermissionlayout::Make(compact, view.textSize, view.grid > 0);
     offset = intermissionnav::FirstListed(offset, cursor, view.grid, view.totalItems, layout.listRows);
     view.firstListed = offset;
@@ -34,6 +35,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         row.key = item.key;
         row.icon = item.icon;
         row.detail = item.detail;
+        row.stage = item.stage;
         row.argb = item.color;
         row.selected = index == cursor;
         row.locked = item.locked;

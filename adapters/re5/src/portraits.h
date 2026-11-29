@@ -25,6 +25,13 @@ struct Portrait {
 /// its file cannot be read (logged once per slot).
 Portrait Get(IDirect3DDevice9* device, int costume);
 
+/// Render thread: a Mercenaries stage's (0..7) panorama from the game's stage select, or none. Its picture fills the
+/// texture's height between kStageBandTop and kStageBandBottom (white above and below), about 3.2 wide to 1 high.
+Portrait Stage(IDirect3DDevice9* device, int key);
+constexpr float kStageBandTop = 0.1875f;
+constexpr float kStageBandBottom = 0.8125f;
+constexpr float kStageAspect = 3.2f;
+
 /// A supported mod's own picture, read from the player's copy of the mod (never shipped): a
 /// texture entry of an archive, or a region of an image (crop x, y, width, height; empty: all).
 constexpr int kModPortraitBase = 100;

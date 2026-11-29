@@ -62,3 +62,17 @@ TEST_CASE("Leaving and connection errors follow the native session cleanup promp
     CHECK_FALSE(ErrorPrompt({Screen::Lobby, 30, 0, 1})); // guest is ready, no error
     CHECK_FALSE(ErrorPrompt({Screen::Create, 10, 1, 0})); // Steam creation is underway
 }
+
+// The Rogue lobby (2026-11-29): neither the guest's ready nor the host's start is pressed for RE5 until this player
+// has pressed READY; then the same presses as before.
+TEST_CASE("RE5's ready and start wait for the player's READY in the Rogue lobby", "[online][online_lobby]") {
+    const auto phase = OnlineEntryPhase::WaitingForPartner;
+    CHECK(Input({Screen::Lobby, 3, 0, 1, 1, 1}, phase, false) == Button::None);  // the guest, choosing
+    CHECK(Input({Screen::Lobby, 3, 0, 1, 1, 1}, phase, true) == Button::Confirm);
+    CHECK(Input({Screen::Lobby, 3, 0, 0, 0, 2}, phase, false) == Button::None);  // the host, partner ready, choosing
+    CHECK(Input({Screen::Lobby, 10, 0, 0, 0, 2}, phase, false) == Button::None);
+    CHECK(Input({Screen::Lobby, 10, 0, 0, 0, 2}, phase, true) == Button::Confirm);
+    CHECK(Input({Screen::Lobby, 10, 0, 0, 0, 1}, phase, true) == Button::None);   // the partner still choosing
+    // Leaving still works while choosing.
+    CHECK(Input({Screen::Lobby, 3, 0, 1}, OnlineEntryPhase::Returning, false) == Button::Back);
+}

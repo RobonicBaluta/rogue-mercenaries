@@ -94,6 +94,10 @@ void ReachedOnlineReturnMenu() {
 }
 std::atomic<bool> g_stageMaskVerified{false};
 thread_local const entry::ScreenState* t_entryScreen = nullptr;
+// The Rogue lobby (2026-11-29).
+std::atomic<LobbyDriver> g_lobbyDriver{nullptr};
+std::atomic<bool> g_rogueReady{false};
+std::atomic<int> g_lobbyPartner{-1};
 std::atomic<bool> g_onlineBrowserWanted{false};
 std::atomic<bool> g_onlineQuick{false};
 std::atomic<bool> g_onlineInvite{false};
@@ -131,6 +135,11 @@ std::uint32_t DecideMask() {
 void SetEntryPhase(OnlineEntryPhase phase) {
     const auto old = g_entryPhase.exchange(phase);
     if (old == phase) return;
+    if (phase == OnlineEntryPhase::Idle || phase == OnlineEntryPhase::Failed || phase == OnlineEntryPhase::Returning ||
+        old == OnlineEntryPhase::Idle) {
+        g_rogueReady = false;  // each lobby chooses again
+        g_lobbyPartner = -1;
+    }
     g_entryPhaseAt = GetTickCount();
     RM_LOGI("online entry: phase %d -> %d, role=%d", static_cast<int>(old), static_cast<int>(phase), g_entryRole.load());
 }
@@ -316,16 +325,19 @@ std::uint32_t __stdcall MenuInputDetour(int pad, int mode) {
         const auto back = controller ? ReadOr<std::uint32_t>(controller + re5::off::kPadCancelMask, 0) : 0;
         const auto confirm = DecideMask();
         auto phase = g_entryPhase.load();
-        if ((phase != OnlineEntryPhase::Starting && (bits & back)) ||
-            (phase == OnlineEntryPhase::Failed && (bits & confirm))) {
+        // The Rogue lobby reads the player's own presses (its Back goes back through its screens, its LEAVE leaves).
+        const bool rogueLobby = t_entryScreen->screen == entry::Screen::Lobby && RogueLobbyActive();
+        if (!rogueLobby && ((phase != OnlineEntryPhase::Starting && (bits & back)) ||
+                            (phase == OnlineEntryPhase::Failed && (bits & confirm)))) {
             CancelOnlineEntry();
             phase = g_entryPhase.load();
         }
         if (phase == OnlineEntryPhase::WaitingForPartner && t_entryScreen->screen == entry::Screen::Lobby &&
             t_entryScreen->state == 3 && t_entryScreen->localSeat == 0 && t_entryScreen->role == 0 &&
             t_entryScreen->partnerState >= 0 && t_entryScreen->partnerState != 2) {
+            // In the Rogue lobby a confirm press is its own row's; its INVITE row asks through RequestPartyOverlay.
             if (const auto lobby = online_sessions::RoguePrivateLobbyId();
-                lobby && (g_partyOverlayRequested.exchange(false) || lobby != g_shownInviteLobby || (bits & confirm))) {
+                lobby && (g_partyOverlayRequested.exchange(false) || lobby != g_shownInviteLobby || (!rogueLobby && (bits & confirm)))) {
                 g_shownInviteLobby = lobby;
                 OpenSteamPartyOverlay(lobby);
             }
@@ -340,7 +352,8 @@ std::uint32_t __stdcall MenuInputDetour(int pad, int mode) {
                 OpenSteamPartyOverlay(0);
             return 0;
         }
-        const auto press = entry::Input(*t_entryScreen, phase);
+        const bool ready = !(t_entryScreen->screen == entry::Screen::Lobby && RogueLobbyActive()) || g_rogueReady.load();
+        const auto press = entry::Input(*t_entryScreen, phase, ready);
         return press == entry::Button::Confirm ? confirm : press == entry::Button::Back ? back : 0;
     }
     return (bits & ~t_blockBrowserButtons) | t_injectBits;
@@ -653,8 +666,13 @@ void __fastcall MoveSearchTypeDetour(std::uintptr_t self, void*) {
 }
 
 void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
-    if (InManagedDuoSetup()) DriveEntry(self, g_origReadyLobby, entry::Screen::Lobby);
-    else g_origReadyLobby(self);
+    if (InManagedDuoSetup()) {
+        g_lobbyPartner = ReadOr<int>(self + 0x670, -1);
+        DriveEntry(self, g_origReadyLobby, entry::Screen::Lobby);
+        if (const auto driver = g_lobbyDriver.load(); driver && RogueLobbyActive()) driver(self);
+    } else {
+        g_origReadyLobby(self);
+    }
 }
 
 // Native role selection writes the local Host or Join route and sets up each seat's defaults.
@@ -1044,6 +1062,18 @@ void CancelOnlineEntry() {
     online_sessions::ClearPrivateHostIntent();
     nativemenu::OpenOnPlayMenu(nativemenu::ScreenId::OnlineCoop);
 }
+
+void SetLobbyDriver(LobbyDriver driver) { g_lobbyDriver = driver; }
+// Up while both are in the first lobby of an online entry (a replay between arenas keeps its run's characters).
+bool RogueLobbyActive() {
+    return g_lobbyDriver.load() != nullptr && g_entryPhase.load() == OnlineEntryPhase::WaitingForPartner &&
+           OnlineRematchStage() < 0 && !g_rematchSession.load();
+}
+bool RogueLobbyReady() { return g_rogueReady.load(); }
+void SetRogueLobbyReady() {
+    if (!g_rogueReady.exchange(true)) RM_LOGI("online lobby: this player is READY (partner state %d)", g_lobbyPartner.load());
+}
+int RogueLobbyPartnerState() { return g_lobbyPartner.load(); }
 
 void FailOnlineEntry() {
     const auto phase = OnlineEntryStatus();

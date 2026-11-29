@@ -107,7 +107,19 @@ void DrawRow(const Canvas& c, const Layout& layout, const ViewRow& row, Rect box
         return;
     }
     const float iconSize = std::min(box.Height() - 8.0f, layout.rowSize + 1.0f);
-    if (c.Icon(row.icon, box.left, (box.top + box.bottom - iconSize) * 0.5f, iconSize, color)) box.left += iconSize + 9.0f;
+    // A map's row: its panorama as a strip (2026-11-29, the user: "add icon for each map instead of the text only").
+    if (row.stage >= 0) {
+        if (const auto stage = portraits::Stage(overlay::FrameDevice(), row.stage); stage.texture) {
+            const float height = box.Height() - 6.0f, width = height * portraits::kStageAspect;
+            const float top = (box.top + box.bottom - height) * 0.5f;
+            c.draw->AddImage(static_cast<ImTextureID>(stage.texture), c.At(box.left, top), c.At(box.left + width, top + height),
+                             {0.0f, portraits::kStageBandTop}, {1.0f, portraits::kStageBandBottom},
+                             row.locked ? IM_COL32(150, 150, 150, 255) : IM_COL32(255, 255, 255, 255));
+            box.left += width + 11.0f;
+        }
+    } else if (c.Icon(row.icon, box.left, (box.top + box.bottom - iconSize) * 0.5f, iconSize, color)) {
+        box.left += iconSize + 9.0f;
+    }
     if (!row.detail.empty()) {
         const float detailWidth = std::min(c.Width(row.detail, layout.detailSize) + 1.0f, box.Width() * 0.48f);
         c.Line(row.detail, {box.right - detailWidth, box.top, box.right, box.bottom}, layout.detailSize, color, true);
@@ -137,6 +149,16 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
     c.Fill({box.left, box.top, box.right, box.top + 1.0f}, kRule);
     const float pad = v.compact ? 10.0f : 17.0f;
     box = {box.left + pad, box.top + pad, box.right - pad, box.bottom - pad};
+    // The cursor row's map, wide across the top of the description.
+    if (v.stage >= 0) {
+        if (const auto stage = portraits::Stage(overlay::FrameDevice(), v.stage); stage.texture) {
+            const float height = std::min(box.Width() / portraits::kStageAspect, box.Height() * 0.45f);
+            c.draw->AddImage(static_cast<ImTextureID>(stage.texture), c.At(box.left, box.top), c.At(box.right, box.top + height),
+                             {0.0f, portraits::kStageBandTop}, {1.0f, portraits::kStageBandBottom});
+            c.draw->AddRect(c.At(box.left, box.top), c.At(box.right, box.top + height), kRule, 0, 0, c.scale);
+            box.top += height + pad;
+        }
+    }
     if (v.portraitSlot || v.portrait >= 0) {
         const Rect column{layout.help.left + pad, layout.help.top + pad,
                           layout.help.right - pad, layout.help.bottom - pad};

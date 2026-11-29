@@ -88,6 +88,16 @@ bool OnlineInviteFlowAvailable();
 /// Use RE5's Steam Friends interface. A valid lobby opens its invite dialog, zero opens Friends.
 bool OpenSteamPartyOverlay(std::uint64_t lobby);
 void RequestPartyOverlay();
+/// The Rogue lobby (2026-11-29): with both players in RE5's ready lobby (the first arena, not a replay), each chooses
+/// character and perks and presses READY; RE5's ready (guest) and start (host) wait for it. `driver` runs once a frame
+/// in the ready lobby's update with the lobby's menu object (game thread), while the Rogue lobby is up.
+using LobbyDriver = void (*)(std::uintptr_t menu);
+void SetLobbyDriver(LobbyDriver driver);
+bool RogueLobbyActive();
+bool RogueLobbyReady();
+void SetRogueLobbyReady();
+/// RE5's own value for the partner in the ready lobby (+0x670): -1 none seen, 2 ready.
+int RogueLobbyPartnerState();
 online_lobby::Browser GetOnlineBrowser();
 void SubmitBrowserPointer(online_lobby::PointerRequest request);
 void CompleteOnlineBrowser();

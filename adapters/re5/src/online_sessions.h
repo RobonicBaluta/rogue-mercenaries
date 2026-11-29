@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 #include "online_identity.h"
 
@@ -36,6 +37,8 @@ bool RogueDiscoveryAvailable();
 bool RogueWorldwideSearchAvailable();
 bool RogueSearchFiltered();
 std::uint64_t RoguePrivateLobbyId();
+/// The joined lobby's starting arena as its host published it (a Mercenaries stage), if any.
+std::optional<int> HostLobbyStage();
 Status GetStatus();
 // Clear copied results before entering RE5's native join flow so an older search cannot be joined.
 void ResetSearchStatus();

@@ -26,7 +26,9 @@ inline bool ErrorPrompt(const ScreenState& s) {
 
 // The ready lobby reads its locally owned seat at +0x188. On the host only
 // +0x670 == 2 enables Start. RE5 sends and acknowledges each ready message.
-inline Button Input(const ScreenState& s, OnlineEntryPhase phase) {
+// `localReady` (the Rogue lobby, 2026-11-29): the guest's ready and the host's start wait until this player has chosen
+// their character and perks and pressed READY; the guest's native ready is what the host sees as the partner's.
+inline Button Input(const ScreenState& s, OnlineEntryPhase phase, bool localReady = true) {
     if (phase == OnlineEntryPhase::Idle || phase == OnlineEntryPhase::Failed) return Button::None;
     if (phase == OnlineEntryPhase::Returning) {
         if (ErrorPrompt(s)) return Button::Confirm;
@@ -36,6 +38,7 @@ inline Button Input(const ScreenState& s, OnlineEntryPhase phase) {
     }
     if (s.screen != Screen::Lobby) return s.state == 2 ? Button::Confirm : Button::None;
     if (s.localSeat != s.role || (s.role != 0 && s.role != 1)) return Button::None;
+    if (!localReady) return Button::None;
     if (s.role == 0 && s.partnerState == 2 && (s.state == 3 || s.state == 10)) return Button::Confirm;
     if (s.role == 1 && s.state == 3) return Button::Confirm;
     return Button::None;

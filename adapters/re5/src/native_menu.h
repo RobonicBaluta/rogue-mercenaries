@@ -24,7 +24,8 @@ enum class ScreenId {
     OnlineCoop,  // Rogue-owned Steam lobby front end
     OnlineSearch,
     OnlinePrivate,
-    OnlineStatus, OnlineHostArena
+    OnlineStatus, OnlineHostArena,
+    OnlineLobby  // both players connected: character, perks and READY before RE5 starts the arena (2026-11-29)
 };
 
 struct Item {
@@ -36,6 +37,7 @@ struct Item {
     int portrait = -1;  // costume slot whose bust the overlay shows while the cursor is here
     std::string key;     // stable selection identity across purchases, refreshes and submenu visits
     std::string detail;  // short value shown alongside the panel row, such as its price
+    int stage = -1;      // a Mercenaries stage (0..7): its picture on the row and, with the cursor here, above the help
 };
 
 enum class Panel { Menu, Results, Reward, Shop, Inventory, Route, Waiting, Count };
@@ -48,6 +50,7 @@ struct Screen {
     int grid = 0;            // the first `grid` items are cells, three per row
     Panel panel = Panel::Menu;
     std::string owner;       // player or character using this screen
+    int stage = -1;          // stage picture shown when the cursor row has none (-1 = none)
 };
 
 enum class Outcome {
@@ -126,6 +129,7 @@ float SlotHalfWidth(int slot, float scale);
 /// icon a fixed position even when the game's cursor enlarges the label.
 struct RowIcon {
     std::string icon;
+    int stage = -1;  // a stage's picture instead of the icon
     int x = 0, y = 0;
     int textWidth = 0;
     int glyphs = 0;
@@ -136,6 +140,8 @@ std::vector<RowIcon> VisibleRowIcons();
 /// The costume slot whose bust goes with the cursor row (its own, else the screen's); -1 when
 /// there is none or the mod menu is not up and waiting for input.
 int CursorPortrait();
+/// The stage (0..7) whose picture goes with the cursor row (its own, else the screen's); -1 as CursorPortrait.
+int CursorStage();
 /// The game's Organize/Buy screen labels its two grids with mes_system 2366 and 2367 ("Chris",
 /// "Sheva"); these texts stand in for them until RestoreItemBoxLabels. False (labels kept) when
 /// the messages are not loaded or are not those names.

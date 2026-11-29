@@ -123,3 +123,24 @@ TEST_CASE("The grid and the scrolled action list can be navigated in either view
         }
     }
 }
+
+// Map pictures (2026-11-29, the user: "add icon for each map instead of the text only"): a map's row carries its stage,
+// and the cursor row's stage (else the screen's) goes above the help.
+TEST_CASE("A map row carries its stage picture to the panel", "[menu]") {
+    nativemenu::Screen screen;
+    nativemenu::Item arena{"ARENA   SHIP DECK", "The host's starting arena.", false, 0, "flag"};
+    arena.stage = 6;
+    screen.items.push_back(arena);
+    screen.items.push_back(nativemenu::Item{"READY", "Press when set.", false, 0, "crosshair"});
+    int offset = 0;
+    auto view = matchui::MenuView(screen, 0, offset, false, 1);
+    REQUIRE(view.rows.size() == 2);
+    CHECK(view.rows[0].stage == 6);
+    CHECK(view.rows[1].stage == -1);
+    CHECK(view.stage == 6);
+    view = matchui::MenuView(screen, 1, offset, false, 1);
+    CHECK(view.stage == -1);
+    screen.stage = 1;
+    view = matchui::MenuView(screen, 1, offset, false, 1);
+    CHECK(view.stage == 1);
+}
