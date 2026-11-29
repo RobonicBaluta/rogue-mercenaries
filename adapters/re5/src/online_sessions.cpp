@@ -118,6 +118,9 @@ bool FilterRogueSearch() {
 
 // The host's starting arena beside the build tag (2026-11-29): the joined player's Rogue lobby shows its picture.
 constexpr char kLobbyMapKey[] = "RogueMercenariesMap";
+// The host's run length in arenas (0: endless; M11b B1): the guest's lobby and HUD show it.
+constexpr char kLobbyArenasKey[] = "RogueMercenariesArenas";
+std::atomic<int> g_hostRunArenas{4};
 
 bool AdvertiseRogueLobby(std::uint64_t lobby) {
     const auto tag = DiscoveryTag();
@@ -127,6 +130,8 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
     if (!set || !lobby || tag.empty() || !set(matchmaking, lobby, kLobbyKey, tag.c_str())) return false;
     const std::string map = std::to_string(autopilot::OnlineHostStage());
     if (!set(matchmaking, lobby, kLobbyMapKey, map.c_str())) RM_LOGW("online lobby: the arena could not be published (%s)", map.c_str());
+    const std::string arenas = std::to_string(g_hostRunArenas.load());
+    if (!set(matchmaking, lobby, kLobbyArenasKey, arenas.c_str())) RM_LOGW("online lobby: the run length could not be published (%s)", arenas.c_str());
     return true;
 }
 
@@ -625,6 +630,23 @@ std::optional<int> HostLobbyStage() {
     SafeRead(value + 1, text[1]);
     if (text[1] != 0) return std::nullopt;  // one digit: a Mercenaries stage
     return text[0] - '0';
+}
+
+void SetHostRunArenas(int arenas) { g_hostRunArenas = std::clamp(arenas, 0, 99); }
+
+std::optional<int> HostLobbyRunArenas() {
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
+    const auto lobby = manager ? ReadOr<std::uint64_t>(manager + kLobbyId, 0) : 0;
+    const auto matchmaking = lobby ? Matchmaking() : 0;
+    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    const auto get = methods ? ReadOr<GetLobbyDataFn>(methods + 0x4C, nullptr) : nullptr;
+    const auto value = get ? reinterpret_cast<std::uintptr_t>(get(matchmaking, lobby, kLobbyArenasKey)) : 0;
+    char text[3] = {};
+    if (!value || !SafeRead(value, text[0]) || text[0] < '0' || text[0] > '9') return std::nullopt;
+    SafeRead(value + 1, text[1]);
+    if (text[1] != 0 && (text[1] < '0' || text[1] > '9')) return std::nullopt;
+    if (text[1] != 0 && (!SafeRead(value + 2, text[2]) || text[2] != 0)) return std::nullopt;  // one or two digits
+    return text[1] ? (text[0] - '0') * 10 + (text[1] - '0') : text[0] - '0';
 }
 
 std::uint64_t RoguePrivateLobbyId() {

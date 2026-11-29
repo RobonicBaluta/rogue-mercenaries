@@ -36,6 +36,9 @@ struct ShopOffer {
 /// against weapon_reference_price; past weapon_ease_above by its square root), to 50. A gun without a game price, or an
 /// economy without a reference, is weapon_price[rarity].
 std::int64_t WeaponPrice(const EconomyConfig& eco, const WeaponBaseDef* base, Rarity rarity);
+/// What `count` of an item sells for (ORGANIZE, solo and online): half its shop price; a gun half its price at `rarity`,
+/// whatever its rounds; a recovery item the catalog does not list economy shop.unlisted_sale a unit; 0: it does not sell.
+std::int64_t ItemSaleValue(const Content& content, std::int64_t game_item, std::int64_t count, Rarity rarity);
 
 /// Shop stock drawn from the "shop" stream: heal (only with the "heal" capability), a reroll
 /// token (if below the cap), one upgrade for a random upgradeable instance, one weapon and

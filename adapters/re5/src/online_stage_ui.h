@@ -189,9 +189,18 @@ public:
     }
     bool UpdateOrganizer(const online_inventory::Inventory& grid, std::array<std::string, online_inventory::kCells> labels,
                          bool resolved, bool changed, std::array<std::string, online_inventory::kCells> icons = {},
-                         std::array<std::uint16_t, online_inventory::kCells> ammo = {}) {
+                         OrganizerCellInfo info = {}) {
         std::lock_guard lock(mutex_);
-        return organizer_.Update(grid, std::move(labels), resolved, changed, std::move(icons), ammo);
+        return organizer_.Update(grid, std::move(labels), resolved, changed, std::move(icons), info);
+    }
+    // A sale the game thread found stale before sending it (the cell changed): withdrawn, the player told (M11b B5).
+    bool DeclineUnsentSale(std::uint32_t request) {
+        std::lock_guard lock(mutex_);
+        if (!intermissionPending_ || intermissionPending_->kind != online_intermission::Kind::Sell ||
+            intermissionPending_->request != request) return false;
+        intermissionPending_.reset();
+        organizer_.SaleSettled(false, "Your inventory changed. Select the item again.");
+        return true;
     }
     bool ShowIntermission(std::uint64_t epoch, std::uint8_t ownerSlot, const online_intermission::View& view) {
         using namespace online_intermission;
@@ -209,6 +218,8 @@ public:
         if (view.phase != online_intermission::Phase::Shop) organizer_ = {};
         if (intermissionPending_ && view.acknowledged == intermissionPending_->request && view.receipt != Receipt::None) {
             intermissionRefused_ = view.receipt == Receipt::Refused;
+            if (intermissionPending_->kind == online_intermission::Kind::Sell)
+                organizer_.SaleSettled(view.receipt == Receipt::Accepted, view.status);
             intermissionPending_.reset();
         }
         return true;
@@ -339,7 +350,25 @@ public:
     nativemenu::Decision Decide(nativemenu::ScreenId, int index) override {
         std::lock_guard lock(mutex_);
         using nativemenu::Outcome;
-        if (phase_ == Phase::Done && organizer_.open) return organizer_.Decide(index);
+        if (phase_ == Phase::Done && organizer_.open) {
+            const auto decision = organizer_.Decide(index);
+            if (organizer_.sellRequest) {
+                // M11b B5: the picked cell's sale, as the grid was seen; the host prices it and pays the shared Naira.
+                const int cell = *organizer_.sellRequest;
+                organizer_.sellRequest.reset();
+                if (!intermissionView_ || intermissionPending_ || intermissionView_->phase != online_intermission::Phase::Shop ||
+                    intermissionRequest_ == std::numeric_limits<std::uint32_t>::max()) {
+                    organizer_.SaleSettled(false, "Wait for your last choice to finish, then sell.");
+                } else {
+                    const std::uint32_t request = ++intermissionRequest_;
+                    intermissionPending_ = online_intermission::Action{epoch_, intermissionView_->revision, request,
+                                                                       online_intermission::Kind::Sell, static_cast<std::uint8_t>(cell),
+                                                                       request, organizer_.grid};
+                    intermissionRefused_ = false;
+                }
+            }
+            return decision;
+        }
         if (index < 0) return {Outcome::Stay};  // no unconfirmed reward cancellation
         if (phase_ == Phase::Results && index == 0) {
             pending_ = Action{ActionKind::ResultsReady, epoch_, resultsId_, 0, ownerSlot_, 0xFF};

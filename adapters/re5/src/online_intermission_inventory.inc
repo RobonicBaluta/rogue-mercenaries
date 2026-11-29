@@ -20,17 +20,18 @@ public:
             return true;
         }
         bool changed = false;
-        // Rounds on the gun that takes them (or the gun on its rounds) load it, as RE5's organize does (LoadGunFromCells).
+        // Rounds on the gun that takes them (or the gun on its rounds) load it, herbs mix and stacks go together, as RE5's
+        // organize does (CombineCells, no run storage online: M11b B5).
         if (move && move->before == view.cells) {
             std::string why;
             if (!Guard(this, ctx_.epoch, 3, ctx_.generation, player)) return Fail("inventory owner changed");
-            if (const int loaded = LoadGunFromCells(move->from, move->to, why); loaded != 0) {
+            if (const int loaded = CombineCells(move->from, move->to, why, false); loaded != 0) {
                 if (loaded < 0 && !why.empty()) g->toasts.Push(why);
                 if (!ReadOnlineInventoryLocal(player, view) || !Guard(this, ctx_.epoch, 3, ctx_.generation, player))
                     return Fail("inventory load could not be read back");
                 move.reset();
                 changed = loaded < 0;
-                if (ui.UpdateOrganizer(view.cells, OrganizerLabels(view), true, changed, OrganizerIcons(view), OrganizerAmmo(view)))
+                if (ui.UpdateOrganizer(view.cells, OrganizerLabels(view), true, changed, OrganizerIcons(view), OrganizerInfo(view)))
                     g_onlineStageUiHost.RequestRefresh();
                 return true;
             }
@@ -56,7 +57,7 @@ public:
                     return Fail("equipped inventory slot did not match after the move");
             }
         }
-        if (ui.UpdateOrganizer(view.cells, OrganizerLabels(view), move.has_value(), changed, OrganizerIcons(view), OrganizerAmmo(view)))
+        if (ui.UpdateOrganizer(view.cells, OrganizerLabels(view), move.has_value(), changed, OrganizerIcons(view), OrganizerInfo(view)))
             g_onlineStageUiHost.RequestRefresh();
         return true;
     }
@@ -73,12 +74,31 @@ public:
             if (view.cells[i].item) icons[i] = GridItemIcon(view.cells[i].item);
         return icons;
     }
-    // Each cell's gun's rounds (0: not a gun that takes any), for the screen's "load" hint.
-    static std::array<std::uint16_t, online_inventory::kCells> OrganizerAmmo(const OnlineInventoryLocalView& view) {
-        std::array<std::uint16_t, online_inventory::kCells> ammo{};
-        for (std::size_t i = 0; i < view.cells.size(); ++i)
-            if (view.cells[i].item) ammo[i] = static_cast<std::uint16_t>(AmmoItemForGun(view.cells[i].item));
-        return ammo;
+    // Each cell's gun's rounds (the "load" hint), what it sells for (M11b B5: the content's value; a gun at Common, the host
+    // pays its own rarity's), and which cells it combines with (a herb mix, a stack with room, rounds and their gun).
+    static online_stage_ui::OrganizerCellInfo OrganizerInfo(const OnlineInventoryLocalView& view) {
+        online_stage_ui::OrganizerCellInfo info;
+        for (std::size_t i = 0; i < view.cells.size(); ++i) {
+            const auto& a = view.cells[i];
+            if (!a.item) continue;
+            info.ammo[i] = static_cast<std::uint16_t>(AmmoItemForGun(a.item));
+            const bool gun = IsWeaponItem(a.item) && !IsKnifeItem(a.item);
+            if (a.item != re5::addr::kItemKnife && a.item != re5::addr::kItemUnarmed) {
+                info.prices[i] = rm::ItemSaleValue(*g->content, MakeItemId(RecordItemId(a.item)), a.count, rm::Rarity::Common);
+                info.atLeast[i] = gun && info.prices[i] > 0;
+            }
+            for (std::size_t j = 0; j < view.cells.size(); ++j) {
+                const auto& b = view.cells[j];
+                if (j == i || !b.item) continue;
+                const bool mix = CombineResult(a.item, b.item) != 0;
+                const bool load = (IsAmmoItem(a.item) && AmmoItemForGun(b.item) == a.item) ||
+                                  (IsAmmoItem(b.item) && AmmoItemForGun(a.item) == b.item);
+                const int max = ItemStackMax(a.item);
+                const bool stack = a.item == b.item && max > 1 && !IsWeaponItem(a.item) && b.count < max;
+                if (mix || load || stack) info.combos[i] = static_cast<std::uint16_t>(info.combos[i] | (1u << j));
+            }
+        }
+        return info;
     }
 
     // After the guest reward settles, this service delivers shop commands to

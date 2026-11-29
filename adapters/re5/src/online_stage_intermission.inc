@@ -81,7 +81,8 @@ private:
         if (dirty_ && !BuildViews(now)) return false;
         const auto local = g_onlineStageUiHost.ViewModel().PendingIntermissionAction();
         const auto guest = netprobe::LatestIntermissionAction();
-        if (ready_[0] && !purchases_[0] && local && local->request > receipts_[0].request) {
+        if (ready_[0] && !purchases_[0] && local && local->request > receipts_[0].request &&
+            (local->kind != online_intermission::Kind::Sell || OwnSaleStillThere(*local))) {
             if (!Apply(0, *local)) return false;
         }
         if (ready_[1] && !purchases_[1] && guest && guest->request > receipts_[1].request) {
@@ -127,6 +128,7 @@ private:
             action->inventoryRevision = action->request;
             action->buyerGrid = *grid;
         }
+        if (action->kind == online_intermission::Kind::Sell && !OwnSaleStillThere(*action)) return true;
         nextSend_ = now + 1.0;
         netprobe::SendIntermissionAction(*action);
         return true;
@@ -137,7 +139,47 @@ private:
         // Capture the pending request before ShowIntermission clears its receipt.
         const auto pending = model.PendingIntermissionAction();
         if (!model.ShowIntermission(epoch_, local_, view)) return false;
+        if (pending && pending->kind == online_intermission::Kind::Sell && view.acknowledged == pending->request &&
+            view.receipt == online_intermission::Receipt::Accepted) {
+            TakeOutSold(pending->choice, pending->buyerGrid[pending->choice]);
+            g_onlineStageUiHost.RequestRefresh();
+        }
         return heals_.Observe(view, pending, g->content->economy().shop.heal_fraction);
+    }
+
+    // A sale is sent (or, the host's, applied) only while the cell still holds what the player chose to sell; otherwise it
+    // is withdrawn and the player told (M11b B5).
+    bool OwnSaleStillThere(const online_intermission::Action& action) {
+        OnlineInventoryLocalView view;
+        const auto player = engine::LocalPlayer();
+        const bool same = action.choice < online_inventory::kCells && ReadOnlineInventoryLocal(player, view) &&
+                          view.cells[action.choice].item == action.buyerGrid[action.choice].item &&
+                          view.cells[action.choice].count == action.buyerGrid[action.choice].count;
+        if (!same && g_onlineStageUiHost.ViewModel().DeclineUnsentSale(action.request)) {
+            RM_LOGW("online shop: sale request %u withdrawn (the cell changed before it was sent)", action.request);
+            g_onlineStageUiHost.RequestRefresh();
+        }
+        return same;
+    }
+
+    // The host paid for it: the item leaves the seller's grid (a gun in the hands lets go first). Logged when the cell no
+    // longer holds it (the Naira stays paid).
+    static void TakeOutSold(std::uint8_t cell, const online_inventory::Cell& sold) {
+        const auto grid = ReadGrid();
+        if (cell >= grid.size()) return;
+        const GridCell& c = grid[cell];
+        if (!c.record || c.id != sold.item) {
+            RM_LOGW("online shop: sold %04X but cell %u holds %04X now; nothing taken out", sold.item, cell + 1u, c.id);
+            return;
+        }
+        std::string why;
+        if (!FreeHands(c.record, why)) {
+            RM_LOGW("online shop: sold %04X but the hands kept it (%s)", sold.item, why.c_str());
+            return;
+        }
+        ClearSlot(c.record);
+        RM_LOGI("online shop: %04X x%d taken out of cell %u after its sale", sold.item, c.count, cell + 1u);
+        g->toasts.Push("Sold " + GridItemName(sold.item));
     }
 
     bool BuildViews(double now) {
@@ -187,6 +229,23 @@ private:
             }
             guestMapReady_ |= accepted;
             Finish(seat, action.request, accepted, {});
+            return true;
+        }
+        if (action.kind == Kind::Sell) {
+            // M11b B5: a sale from the seller's ORGANIZE; the seller takes the item out once this is accepted.
+            if (!AllowsSell(views_[seat], action)) {
+                Finish(seat, action.request, false, "That item cannot be sold now.");
+                return true;
+            }
+            const auto& cell = action.buyerGrid[action.choice];
+            const auto paid = session_->Sell(seat, MakeItemId(RecordItemId(cell.item)), cell.count);
+            if (!paid) {
+                Finish(seat, action.request, false, "That item cannot be sold.");
+                return true;
+            }
+            RM_LOGI("online shop: seat=%d sold %04X x%u (cell %u) for %lld Naira", seat, cell.item, cell.count,
+                    static_cast<unsigned>(action.choice) + 1, static_cast<long long>(*paid));
+            Finish(seat, action.request, true, {});
             return true;
         }
         if (!AllowsAction(views_[seat], action, stockSince_[seat])) {

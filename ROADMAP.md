@@ -551,7 +551,8 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 - [~] B1 (2026-11-29: the host's ONLINE CO-OP has RUN LENGTH, the open lengths as START RUN lists them, shown in the ROGUE
   LOBBY; online runs are made without bosses (RunControllerOptions::bosses false: no boss layers, no finale, the pool's
   boss maps left out), so a length is that many regular arenas of the five online stages and endless grows by regular
-  arenas; the run completes after its last arena and banks as completed; the guest is not told the length yet)
+  arenas; the run completes after its last arena and banks as completed; the guest sees it: the host's lobby publishes
+  it, the guest's lobby reads RUN 8 ARENAS and both HUD strips ARENA 3 / 8)
   The run's length chosen online (Short, Long, Marathon, Endless), banked by its own length. Check: unit tests.
 - [~] B2 (2026-11-29: the run opens with the host's bosses beaten, online_run::OnlineRunProfile; the guest's banking
   is its own already) The host's real profile for the run (its unlocks: elites, Exotic refines, hard bosses, the finale); the guest's own
@@ -572,8 +573,9 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   it the way RE5's lobby does (autopilot::WearLobbyCostume); it had gone to seat 0, so the guest stayed Sheva.
   Check (2): Jill, Wesker, a mod skin.
 - [~] B5 (2026-11-29, first step: upgrades and refines in the online shop, the refined gun's element choice, each gun's
-  SHOP steps on its owner's record; second step: guns in the shop and as rewards, a new record with a full magazine; open:
-  selling, storage, combining) The full shop online: weapon upgrades and refines (the inventory writes allow the level bytes), guns, selling,
+  SHOP steps on its owner's record; second step: guns in the shop and as rewards, a new record with a full magazine; third:
+  selling (Kind::Sell, the host prices and pays the shared Naira, the seller takes the item out) and combining in
+  ORGANIZE; open: the shared team box, the user's pick) The full shop online: weapon upgrades and refines (the inventory writes allow the level bytes), guns, selling,
   storage, combining, the gun in the hands; weapon rewards and starting guns. Check: unit tests of the messages; (2) a gun
   bought, upgraded and sold.
 - [~] B6 (2026-11-29, first step: the specials and the charms' stacks and transformation on both machines: the host's on
@@ -610,6 +612,11 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 - [ ] D2 A soak run: a Long run online on two machines, then one with a friend abroad.
 
 Order: A first (a stable run), B1 and B2, then B3 (it unlocks B5 and B6), then B7 and B8; C alongside; D last.
+
+The user's decisions (2026-11-29, the Online Co-op Decisions page https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx):
+bosses: real bosses online once the B8 probe shows them working on both machines, champion fights at arenas 4/8/12
+until then; storage: one shared team box; length: the host chooses, the guest sees it; a player who drops out: the
+one left plays on alone; campaign co-op: later; more enemy classes: the user tests online_more_enemies next.
 
 ### Shared interface for solo, couch and online
 

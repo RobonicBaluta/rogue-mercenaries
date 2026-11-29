@@ -213,6 +213,20 @@ public:
     rm::Phase phase() const { return run_ ? run_->phase() : rm::Phase::Idle; }
     const rm::RunController* controller() const { return run_.get(); }
 
+    // A sale in the shop's ORGANIZE (M11b B5, 2026-11-29): `count` of `item` (the content's game item) from the seat's grid,
+    // at the seat's run value (half the shop's price; a gun at the rarity the seat holds it at), credited to the shared Naira;
+    // a sold gun leaves the seat's run. Empty when the seat is not shopping or the item sells for nothing.
+    std::optional<std::int64_t> Sell(int seat, std::int64_t item, std::int64_t count) {
+        if (!run_ || item <= 0 || count < 0) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok() || !run_->CanShop()) return std::nullopt;
+        const std::int64_t value = run_->SaleValue(item, count);
+        if (value <= 0) return std::nullopt;
+        if (IsGunItem(item)) (void)run_->DropWeapon(item, "online_sold");
+        if (!run_->AdjustSupplies(value, "online_sold").ok()) return std::nullopt;
+        return value;
+    }
+
     std::optional<rm::ItemGrant> PreviewShopItem(int seat, std::size_t choice) {
         if (!run_) return std::nullopt;
         rm::SeatScope scope(*run_, seat);

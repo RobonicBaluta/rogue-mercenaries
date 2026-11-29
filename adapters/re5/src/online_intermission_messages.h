@@ -24,7 +24,12 @@ inline bool EndsSession(Phase phase) {
 // is delivered (an upgrade's levels reach the owner's gun through View::gunSteps).
 // ChooseElement: a gun refined to Epic takes its element first, as offline (MatchElement): choice 0 and 1 the two offered,
 // kRandomElement a random one. Its row's quantity names the element (ElementCode), zero for the random one.
-enum class Kind : std::uint8_t { Purchase = 1, Reroll, LeaveShop, VoteRoute, ReadyForMap, BuyRewardToken, BuyHeal, Upgrade, ChooseElement };
+// Sell (2026-11-29, M11b B5): the item of the seller's grid cell `choice`, as its own grid had it (the action carries it, as a
+// purchase does): the host pays its run value (half the shop's price) to the shared Naira and a sold gun leaves the seat's
+// run; the seller takes it out of its grid once the host accepts. No view row offers it (ORGANIZE does).
+enum class Kind : std::uint8_t { Purchase = 1, Reroll, LeaveShop, VoteRoute, ReadyForMap, BuyRewardToken, BuyHeal, Upgrade, ChooseElement, Sell };
+// The actions that carry the player's grid (its revision non-zero).
+constexpr bool CarriesGrid(Kind k) { return k == Kind::Purchase || k == Kind::Sell; }
 constexpr std::uint8_t kRandomElement = 2;
 constexpr std::uint16_t kEvolvedElement = 0x100;
 // An offered element on the wire: its rm::Element index plus one, kEvolvedElement when it comes evolved.

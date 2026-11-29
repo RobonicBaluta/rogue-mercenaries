@@ -3137,23 +3137,15 @@ Status RunController::DevSetWeaponLevel(std::string_view base_id, int level) {
 }
 
 std::int64_t RunController::SaleValue(std::int64_t game_item, std::int64_t count) const {
-    if (game_item < 0 || count < 0) return 0;
-    const EconomyConfig& eco = content_->economy();
+    // A gun at the rarity the run holds it at (Common when it holds none).
+    Rarity rarity = Rarity::Common;
     for (const WeaponBaseDef& base : content_->weapons()) {
         if (base.game_item != game_item) continue;
-        Rarity rarity = Rarity::Common;
         for (const WeaponInstance& w : run_.weapons) {
             if (w.base_id == base.id) rarity = w.rarity;
         }
-        return WeaponPrice(eco, &base, rarity) / 2;  // a gun is one, whatever its rounds
     }
-    for (const EquipmentDef& e : content_->loadouts().equipment) {
-        if (e.game_item != game_item || e.price <= 0) continue;
-        return e.price * count / (2 * std::max<std::int64_t>(1, e.bundle));
-    }
-    // A recovery item the catalog does not list (an egg, a mix of herbs): economy shop.unlisted_sale a unit.
-    if ((game_item >> 8) == 3) return eco.shop.unlisted_sale * count;
-    return 0;
+    return ItemSaleValue(*content_, game_item, count, rarity);
 }
 
 // The shop's upgrade and refine offers for a gun that left the run (sold, lost): gone with it, never offered under its id.

@@ -2250,6 +2250,16 @@ std::string OnlineRunLengthId(const rm::RunController& run) {
     return {};
 }
 
+// The arenas of the runs this player hosts (0: endless), as its lobby publishes them for the guest (M11b B1).
+int OnlineRunArenas(const rm::RunController& run) {
+    const auto lengths = run.LadderLengths();
+    const std::string id = OnlineRunLengthId(run);
+    for (const auto& v : lengths) {
+        if (v.id == id || (id.empty() && &v == &lengths.front())) return v.endless ? 0 : v.arenas;
+    }
+    return 4;
+}
+
 std::string OnlineRunLengthLabel(const rm::RunController& run) {
     const auto lengths = run.LadderLengths();
     const std::string id = OnlineRunLengthId(run);
@@ -2473,7 +2483,7 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
 // Its rows: the nine cells, the storage's records, then with an item picked TO THE STORAGE (a cell's)
 // and SELL. The storage is the run's (both players'). Defined with the storage, below.
 std::vector<std::pair<std::uint32_t, int>> StashRecords();
-int CombineCells(int from, int to, std::string& why);
+int CombineCells(int from, int to, std::string& why, bool stash = true);
 bool LoadsGun(const GridCell& from, const GridCell& to);  // rounds on the gun that takes them (ORGANIZE), below
 bool IsWeaponItem(std::uint32_t id);
 std::vector<OrganizeRow> LocalOrganizeRows(int pick, int stashCount) {
@@ -2764,7 +2774,8 @@ private:
                 screen.items.push_back(Item{std::string("HOST ARENA   ") + Upper(online_maps::Name(autopilot::OnlineHostStage())),
                                             "Choose the starting arena for your public or private lobby.", !available, 0, "flag"});
                 screen.items.back().stage = autopilot::OnlineHostStage();
-                // M11b B1 (2026-11-29): the length of the runs this player hosts, as START RUN's RUN LENGTH.
+                // M11b B1 (2026-11-29): the length of the runs this player hosts, as START RUN's RUN LENGTH; its lobby publishes it.
+                online_sessions::SetHostRunArenas(OnlineRunArenas(run));
                 screen.items.push_back(Item{"RUN LENGTH   " + OnlineRunLengthLabel(run),
                                             "Choose how many arenas your hosted runs have.\nOnline arenas have no boss yet.", !available, 0,
                                             "badge"});
@@ -2815,6 +2826,8 @@ private:
                 lobby.chips.push_back(host && partner < 0 ? "1 OF 2 PLAYERS" : "2 OF 2 PLAYERS");
                 if (host) lobby.chips.push_back("YOU HOST");
                 if (host) lobby.chips.push_back("RUN   " + OnlineRunLengthLabel(run));  // M11b B1
+                else if (const auto arenas = online_sessions::HostLobbyRunArenas())  // the host's, as its lobby says
+                    lobby.chips.push_back("RUN   " + (*arenas ? std::to_string(*arenas) + " ARENAS" : std::string("ENDLESS")));
                 {
                     nativemenu::LobbyCard you;
                     you.who = host ? "YOU   HOST" : "YOU";
@@ -3743,6 +3756,7 @@ private:
                         break;
                     }
                     g->onlineRunLength = lengths[static_cast<std::size_t>(index)].id;
+                    online_sessions::SetHostRunArenas(OnlineRunArenas(run));
                     RM_LOGI("online menu: hosted runs are %s now", g->onlineRunLength.c_str());
                 }
                 d.outcome = Outcome::Back;
@@ -5581,22 +5595,28 @@ bool LoadsGun(const GridCell& from, const GridCell& to) {
 }
 
 // The picked cell's item with the other's: a combination (CombineResult), a gun loaded from its rounds (LoadGunFromCells),
-// or a stack put together. 0 when none applies, 1 done, -1 refused (`why`).
-int CombineCells(int from, int to, std::string& why) {
+// or a stack put together. 0 when none applies, 1 done, -1 refused (`why`). `stash` false (online, M11b B5: no run storage
+// there): a mix that would need a free cell when none is free is refused before anything is taken.
+int CombineCells(int from, int to, std::string& why, bool stash) {
     const auto grid = ReadGrid();
     if (from < 0 || from >= kGridCells || to < 0 || to >= kGridCells || from == to) return 0;
     const GridCell a = grid[static_cast<std::size_t>(from)];
     const GridCell b = grid[static_cast<std::size_t>(to)];
     if (!a.record || !b.record) return 0;
     if (const std::uint32_t result = CombineResult(a.id, b.id)) {
+        if (!stash && a.count > 1 && b.count > 1 &&
+            std::none_of(grid.begin(), grid.end(), [](const GridCell& c) { return c.record == 0; })) {
+            why = "No free cell for the mix";
+            return -1;
+        }
         for (const GridCell* c : {&a, &b}) {
             if (!FreeHands(c->record, why)) return -1;
         }
         TakeOneFrom(a.record);
         TakeOneFrom(b.record);
         const int made = GiveItem("combine", result, 1);
-        RM_LOGI("organize: %04X + %04X -> %04X (%s)", a.id, b.id, result, made > 0 ? "made" : "did not fit, to the storage");
-        if (made <= 0) KeepInRunStash(result, 1, "a combination with no room");
+        RM_LOGI("organize: %04X + %04X -> %04X (%s)", a.id, b.id, result, made > 0 ? "made" : stash ? "did not fit, to the storage" : "did not fit, LOST");
+        if (made <= 0 && stash) KeepInRunStash(result, 1, "a combination with no room");
         g->toasts.Push("Combined: " + GridItemName(result));
         return 1;
     }

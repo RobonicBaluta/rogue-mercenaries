@@ -202,6 +202,13 @@ inline bool AllowsAction(const View& view, const Action& action, std::uint32_t s
     });
 }
 
+// A sale (M11b B5): no row offers it; the seller's own shop view must still be the one it saw (its epoch, a newer request),
+// in the shop, and the cell it names must hold an item.
+inline bool AllowsSell(const View& view, const Action& action) {
+    return action.kind == Kind::Sell && view.epoch == action.epoch && action.request > view.acknowledged &&
+           view.phase == Phase::Shop && action.choice < online_inventory::kCells && action.buyerGrid[action.choice].item != 0;
+}
+
 inline online_run::CommandKind CommandFor(Kind kind) {
     switch (kind) {
         case Kind::Purchase: return online_run::CommandKind::Purchase;

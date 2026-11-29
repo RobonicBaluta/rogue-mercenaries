@@ -39,6 +39,10 @@ bool RogueSearchFiltered();
 std::uint64_t RoguePrivateLobbyId();
 /// The joined lobby's starting arena as its host published it (a Mercenaries stage), if any.
 std::optional<int> HostLobbyStage();
+/// M11b B1 (2026-11-29, the user's pick: the host chooses, the guest sees it): the arenas of the runs this player hosts
+/// (0: endless), published with its lobby; and the lobby's as its host published it, if any.
+void SetHostRunArenas(int arenas);
+std::optional<int> HostLobbyRunArenas();
 Status GetStatus();
 // Clear copied results before entering RE5's native join flow so an older search cannot be joined.
 void ResetSearchStatus();

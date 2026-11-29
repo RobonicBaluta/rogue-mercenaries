@@ -41,7 +41,7 @@ enum class Type : std::uint8_t { View = 1, Action = 2 };
 inline bool Printable(const std::string& s, std::size_t max) { return s.size() <= max && wiretext::Allowed(s); }
 inline bool ValidKind(Kind k) {
     return k == Kind::Purchase || k == Kind::Reroll || k == Kind::LeaveShop || k == Kind::VoteRoute || k == Kind::ReadyForMap ||
-           k == Kind::BuyRewardToken || k == Kind::BuyHeal || k == Kind::Upgrade || k == Kind::ChooseElement;
+           k == Kind::BuyRewardToken || k == Kind::BuyHeal || k == Kind::Upgrade || k == Kind::ChooseElement || k == Kind::Sell;
 }
 constexpr int kElementKinds = 5;  // rm::Element's (kAllElements)
 inline bool ValidPhase(Phase p) {
@@ -64,7 +64,7 @@ inline bool ValidView(const View& v) {
     for (std::size_t i = 0; i < kMaxRows; ++i) {
         const auto& row = v.rows[i];
         if (i >= v.count) { if (!(row == Row{})) return false; continue; }
-        if (!ValidKind(row.kind) || row.kind == Kind::ReadyForMap || row.title.empty() || !Printable(row.title, kTitleLimit) || !Printable(row.detail, kDetailLimit)) return false;
+        if (!ValidKind(row.kind) || row.kind == Kind::ReadyForMap || row.kind == Kind::Sell || row.title.empty() || !Printable(row.title, kTitleLimit) || !Printable(row.detail, kDetailLimit)) return false;
         if (row.kind == Kind::Purchase) {
             if (!row.gameItem || !row.quantity || row.quantity > online_inventory::kMaxCount ||
                 (row.purchased && row.enabled) || !Printable(row.catalogId, kCatalogLimit)) return false;
@@ -89,8 +89,10 @@ inline bool ValidView(const View& v) {
 inline bool ValidAction(const Action& a) {
     return a.epoch && a.request && a.viewRevision && ValidKind(a.kind) &&
            (a.kind != Kind::ReadyForMap || online_maps::Supported(a.choice)) &&
-           ((a.kind == Kind::Purchase) == (a.inventoryRevision != 0)) &&
-           (a.kind == Kind::Purchase || a.buyerGrid == online_inventory::Inventory{});
+           (CarriesGrid(a.kind) == (a.inventoryRevision != 0)) &&
+           (CarriesGrid(a.kind) || a.buyerGrid == online_inventory::Inventory{}) &&
+           // A sale names a cell of the seller's grid with an item in it (a gun may be empty).
+           (a.kind != Kind::Sell || (a.choice < online_inventory::kCells && a.buyerGrid[a.choice].item != 0));
 }
 inline bool PutText(std::uint8_t* p, const std::string& s, std::size_t limit) {
     if (!Printable(s, limit)) return false;
@@ -187,7 +189,7 @@ inline bool EncodeAction(const Binding& b, const Action& a, Packet& packet) {
     if (b.epoch != a.epoch || !ValidAction(a) || !Header(packet, b, Type::Action, a.request, 0)) return false;
     Write32(packet.data() + kHeader, a.viewRevision); Write32(packet.data() + kHeader + 4, a.inventoryRevision);
     packet[kHeader + 8] = static_cast<std::uint8_t>(a.kind); packet[kHeader + 9] = a.choice;
-    if (a.kind == Kind::Purchase) {
+    if (CarriesGrid(a.kind)) {
         online_inventory::Packet grid{};
         const online_inventory::Message snapshot{b.localSlot, b.localSlot, online_inventory::Type::Snapshot,
             b.localChallenge, b.peerChallenge, b.epoch, a.inventoryRevision, a.buyerGrid};
@@ -213,7 +215,7 @@ inline bool DecodeAction(const Binding& b, const Packet& p, Action& out) {
     Action a{b.epoch, Read32(p.data()+kHeader), e.revision, static_cast<Kind>(p[kHeader+8]),
              p[kHeader+9], Read32(p.data()+kHeader+4)};
     std::size_t used = kHeader + 10;
-    if (a.kind == Kind::Purchase) {
+    if (CarriesGrid(a.kind)) {
         online_inventory::Message snapshot;
         if (!online_inventory::Decode(p.data() + used, online_inventory::kPacketSize, snapshot) ||
             snapshot.type != online_inventory::Type::Snapshot || !online_inventory::FromPeer(b, snapshot) ||

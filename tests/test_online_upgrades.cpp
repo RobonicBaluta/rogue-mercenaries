@@ -402,8 +402,9 @@ TEST_CASE("the online shop's organizer says rounds load the gun that takes them"
     grid[1] = {0x0201, 30, 0, 0, false};  // its rounds
     grid[2] = {0x0203, 10, 0, 0, false};  // shells: not its rounds
     std::array<std::string, rmre5::online_inventory::kCells> names{"M92F", "HANDGUN AMMO", "SHOTGUN SHELLS"};
-    std::array<std::uint16_t, rmre5::online_inventory::kCells> ammo{0x0201};
-    REQUIRE(organizer.Update(grid, names, false, false, {}, ammo));
+    rmre5::online_stage_ui::OrganizerCellInfo info;
+    info.ammo = {0x0201};
+    REQUIRE(organizer.Update(grid, names, false, false, {}, info));
     REQUIRE(organizer.Build("P1").items.size() == grid.size() + 1);  // shown before it can be picked
     REQUIRE(organizer.Decide(1).outcome == nativemenu::Outcome::Refresh);  // the rounds picked
     auto screen = organizer.Build("P1");

@@ -159,7 +159,17 @@ void DrawHudModules(const PanelReading& s, double now) {
     // ---- the strip: arena, arena time and its par, Naira, keys ----
     std::string arena;
     if (s.online) {
-        if (g->onlineWave.arenaNumber > 0) arena = std::to_string(g->onlineWave.arenaNumber);
+        // The run length the host published with its lobby (M11b B1), read once a second; endless shows the number only.
+        static double lengthReadAt = -10.0;
+        static std::optional<int> runArenas;
+        if (now - lengthReadAt > 1.0) {
+            lengthReadAt = now;
+            runArenas = online_sessions::HostLobbyRunArenas();
+        }
+        if (g->onlineWave.arenaNumber > 0) {
+            arena = std::to_string(g->onlineWave.arenaNumber);
+            if (runArenas && *runArenas > 0) arena += " / " + std::to_string(*runArenas);
+        }
     } else if (g->run->HasActiveRun()) {
         arena = std::to_string(g->run->state().arena_index);
         if (!g->run->EndlessRun()) arena += " / " + std::to_string(g->run->state().arena_count);

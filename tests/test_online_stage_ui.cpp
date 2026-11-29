@@ -426,6 +426,60 @@ TEST_CASE("Online intermission preserves a choice through retransmissions and sh
         CHECK(ui.PendingIntermissionAction()->choice == 8);
         return;
     }
+    SECTION("a picked item sells through the host: one sale with the grid as seen, over at the host's receipt") {
+        // M11b B5 (2026-11-29): selling in the online shop's ORGANIZE.
+        namespace im = rmre5::online_intermission;
+        const auto id = nativemenu::ScreenId::MatchResults;
+        REQUIRE(ui.Decide(id, 2).outcome == nativemenu::Outcome::Refresh);  // ORGANIZE
+        rmre5::online_inventory::Inventory grid{};
+        grid[0] = {0x0102, 4, 0, 0, true};
+        grid[3] = {0x0201, 30, 0, 0, false};
+        std::array<std::string, rmre5::online_inventory::kCells> names{};
+        names[0] = "M92F"; names[3] = "Handgun Ammo";
+        rmre5::online_stage_ui::OrganizerCellInfo info;
+        info.prices[0] = 500;
+        info.atLeast[0] = true;
+        info.prices[3] = 60;
+        info.combos[3] = 1u << 0;  // the rounds load the gun
+        REQUIRE(ui.UpdateOrganizer(grid, names, false, false, {}, info));
+        ui.Build(id);
+        REQUIRE(ui.Decide(id, 3).outcome == nativemenu::Outcome::Refresh);  // the rounds picked
+        auto inventory = ui.Build(id);
+        REQUIRE(inventory.items.size() == 11);  // nine cells, SELL, BACK
+        CHECK(inventory.items[9].label == "SELL   Handgun Ammo");
+        CHECK(inventory.items[9].detail == std::string(rm::kNairaSign) + "60");
+        CHECK(inventory.items.back().label == "BACK TO SHOP");
+        // The gun: worth at least its Common price (the host pays its rarity's).
+        REQUIRE(ui.Decide(id, 3).outcome == nativemenu::Outcome::Refresh);  // put back
+        ui.Build(id);
+        REQUIRE(ui.Decide(id, 0).outcome == nativemenu::Outcome::Refresh);
+        inventory = ui.Build(id);
+        CHECK(inventory.items[9].detail == std::string(rm::kNairaSign) + "500+");
+        REQUIRE(ui.Decide(id, 0).outcome == nativemenu::Outcome::Refresh);  // put back
+        ui.Build(id);
+        REQUIRE(ui.Decide(id, 3).outcome == nativemenu::Outcome::Refresh);
+        ui.Build(id);
+        REQUIRE(ui.Decide(id, 9).outcome == nativemenu::Outcome::Refresh);  // SELL
+        const auto sale = ui.PendingIntermissionAction();
+        REQUIRE(sale);
+        CHECK(sale->kind == im::Kind::Sell);
+        CHECK(sale->choice == 3);
+        CHECK(sale->inventoryRevision == sale->request);
+        CHECK(sale->buyerGrid == grid);
+        CHECK(im::wire::ValidAction(*sale));
+        CHECK(ui.Build(id).header == "SELLING ITEM");
+        CHECK(ui.Decide(id, 0).outcome == nativemenu::Outcome::Denied);  // nothing else while it waits
+        // The host accepts: the sale is over and the organizer free again.
+        auto paid = view;
+        ++paid.revision;
+        paid.acknowledged = sale->request;
+        paid.receipt = im::Receipt::Accepted;
+        paid.supplies = view.supplies + 60;
+        REQUIRE(ui.ShowIntermission(10, 1, paid));
+        CHECK_FALSE(ui.PendingIntermissionAction());
+        CHECK(ui.Build(id).header == "ORGANIZE INVENTORY");
+        return;
+    }
     SECTION("the owner can inspect and rearrange their grid without sending a shop purchase") {
         const auto id = nativemenu::ScreenId::MatchResults;
         REQUIRE(ui.Decide(id, 2).outcome == nativemenu::Outcome::Refresh);
@@ -462,7 +516,7 @@ TEST_CASE("Online intermission preserves a choice through retransmissions and sh
         std::swap(names[0], names[3]);
         REQUIRE(ui.UpdateOrganizer(grid, names, true, false));
         CHECK(ui.Build(id).items.front().label.find("Handgun Ammo") != std::string::npos);
-        CHECK(ui.Build(id).items.front().help == "Select an item to move.");
+        CHECK(ui.Build(id).items.front().help == "Select an item to move, combine or sell.");
         REQUIRE(ui.Decide(id, 0).outcome == nativemenu::Outcome::Refresh);
         grid[0].count--;
         REQUIRE(ui.UpdateOrganizer(grid, names, false, false));

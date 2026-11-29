@@ -31,6 +31,21 @@ std::int64_t WeaponPrice(const EconomyConfig& eco, const WeaponBaseDef* base, Ra
     return std::max<std::int64_t>(50, static_cast<std::int64_t>(std::llround(price / 50.0)) * 50);
 }
 
+std::int64_t ItemSaleValue(const Content& content, std::int64_t game_item, std::int64_t count, Rarity rarity) {
+    if (game_item < 0 || count < 0) return 0;
+    const EconomyConfig& eco = content.economy();
+    for (const WeaponBaseDef& base : content.weapons()) {
+        if (base.game_item == game_item) return WeaponPrice(eco, &base, rarity) / 2;  // a gun is one, whatever its rounds
+    }
+    for (const EquipmentDef& e : content.loadouts().equipment) {
+        if (e.game_item != game_item || e.price <= 0) continue;
+        return e.price * count / (2 * std::max<std::int64_t>(1, e.bundle));
+    }
+    // A recovery item the catalog does not list (an egg, a mix of herbs): economy shop.unlisted_sale a unit.
+    if ((game_item >> 8) == 3) return eco.shop.unlisted_sale * count;
+    return 0;
+}
+
 std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
                                           const std::vector<WeaponInstance>& owned_weapons,
                                           int reroll_tokens,
