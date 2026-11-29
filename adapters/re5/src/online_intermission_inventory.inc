@@ -13,6 +13,12 @@ public:
         std::optional<online_stage_ui::GridMove> move;
         if (!ui.ReadOrganizerRequest(move) || (!move && now < nextGridRead_)) return true;
         nextGridRead_ = now + 0.25;
+        // The team box's items by name and icon (M11b B5), as the grid's are named here.
+        if (const auto items = ui.TeamBoxItems(); !items.empty()) {
+            std::map<std::uint16_t, std::pair<std::string, std::string>> names;
+            for (const auto item : items) names[item] = {Plain(GridItemName(item)), GridItemIcon(item)};
+            if (ui.NameTeamBox(names)) g_onlineStageUiHost.RequestRefresh();
+        }
         const auto player = engine::LocalPlayer();
         OnlineInventoryLocalView view;
         if (!Guard(this, ctx_.epoch, 3, ctx_.generation, player) || !ReadOnlineInventoryLocal(player, view)) {

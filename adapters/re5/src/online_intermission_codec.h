@@ -1,6 +1,6 @@
 #pragma once
 
-// View format 6 (2026-11-29: four packets, thirteen rows, the seat's guns' upgrade steps after the heal; format 4, three
+// View format 7 (2026-11-29: the team box after the guns' upgrade steps; format 6 the same without it; format 4, three
 // packets and ten rows, before). The original-size packets carry a complete seat-specific catalog. Each purchase carries
 // the owner's inventory in the original single action packet.
 #include "wire_text.h"
@@ -30,8 +30,11 @@ constexpr std::size_t kRowsOffset = 16 + 1 + kStatusLimit + 1 + kOwnerLimit;
 constexpr std::size_t kRowSize = 143;
 constexpr std::size_t kHealOffset = kRowsOffset + kMaxRows * kRowSize;
 constexpr std::size_t kGunStepsOffset = kHealOffset + sizeof(double);  // count, then (gun, steps) pairs
-constexpr std::size_t kSpareOffset = kGunStepsOffset + 1 + kMaxGunSteps * 2;  // zero up to the destination byte
-static_assert(kSpareOffset <= kBodySize - 1, "the gun steps end before the destination byte");
+constexpr std::size_t kBoxOffset = kGunStepsOffset + 1 + kMaxGunSteps * 2;  // count, then (id, item, count) entries
+constexpr std::size_t kBoxEntrySize = 5;
+constexpr std::size_t kSpareOffset = kBoxOffset + 1 + kBoxSlots * kBoxEntrySize;  // zero up to the destination byte
+constexpr std::uint8_t kViewFormat = 7;
+static_assert(kSpareOffset <= kBodySize - 1, "the team box ends before the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
 using Packet = std::array<std::uint8_t, kPacketSize>;
 using Body = std::array<std::uint8_t, kBodySize>;
@@ -41,7 +44,25 @@ enum class Type : std::uint8_t { View = 1, Action = 2 };
 inline bool Printable(const std::string& s, std::size_t max) { return s.size() <= max && wiretext::Allowed(s); }
 inline bool ValidKind(Kind k) {
     return k == Kind::Purchase || k == Kind::Reroll || k == Kind::LeaveShop || k == Kind::VoteRoute || k == Kind::ReadyForMap ||
-           k == Kind::BuyRewardToken || k == Kind::BuyHeal || k == Kind::Upgrade || k == Kind::ChooseElement || k == Kind::Sell;
+           k == Kind::BuyRewardToken || k == Kind::BuyHeal || k == Kind::Upgrade || k == Kind::ChooseElement || k == Kind::Sell ||
+           k == Kind::Store || k == Kind::Take;
+}
+// The actions ORGANIZE sends: no view row offers them.
+constexpr bool OrganizerKind(Kind k) { return k == Kind::Sell || k == Kind::Store || k == Kind::Take; }
+// The team box: its entries in order, each a consumable with a count and an id of its own; nothing after them.
+inline bool ValidBox(const View& v) {
+    if (v.boxCount > kBoxSlots) return false;
+    for (std::size_t i = 0; i < kBoxSlots; ++i) {
+        const auto& e = v.box[i];
+        if (i >= v.boxCount) {
+            if (!(e == BoxEntry{})) return false;
+            continue;
+        }
+        if (!e.id || !online_inventory::ShopConsumable(e.item) || !e.count || e.count > online_inventory::kMaxCount) return false;
+        for (std::size_t j = 0; j < i; ++j)
+            if (v.box[j].id == e.id) return false;
+    }
+    return true;
 }
 constexpr int kElementKinds = 5;  // rm::Element's (kAllElements)
 inline bool ValidPhase(Phase p) {
@@ -49,7 +70,7 @@ inline bool ValidPhase(Phase p) {
            EndsSession(p);
 }
 inline bool ValidView(const View& v) {
-    if (v.gunStepCount > kMaxGunSteps) return false;
+    if (v.gunStepCount > kMaxGunSteps || !ValidBox(v)) return false;
     for (std::size_t i = 0; i < kMaxGunSteps; ++i) {
         const auto& step = v.gunSteps[i];
         if (i >= v.gunStepCount ? !(step == GunStep{}) : (!step.gun || !step.steps || step.steps > 60)) return false;
@@ -64,7 +85,7 @@ inline bool ValidView(const View& v) {
     for (std::size_t i = 0; i < kMaxRows; ++i) {
         const auto& row = v.rows[i];
         if (i >= v.count) { if (!(row == Row{})) return false; continue; }
-        if (!ValidKind(row.kind) || row.kind == Kind::ReadyForMap || row.kind == Kind::Sell || row.title.empty() || !Printable(row.title, kTitleLimit) || !Printable(row.detail, kDetailLimit)) return false;
+        if (!ValidKind(row.kind) || row.kind == Kind::ReadyForMap || OrganizerKind(row.kind) || row.title.empty() || !Printable(row.title, kTitleLimit) || !Printable(row.detail, kDetailLimit)) return false;
         if (row.kind == Kind::Purchase) {
             if (!row.gameItem || !row.quantity || row.quantity > online_inventory::kMaxCount ||
                 (row.purchased && row.enabled) || !Printable(row.catalogId, kCatalogLimit)) return false;
@@ -92,7 +113,12 @@ inline bool ValidAction(const Action& a) {
            (CarriesGrid(a.kind) == (a.inventoryRevision != 0)) &&
            (CarriesGrid(a.kind) || a.buyerGrid == online_inventory::Inventory{}) &&
            // A sale names a cell of the seller's grid with an item in it (a gun may be empty).
-           (a.kind != Kind::Sell || (a.choice < online_inventory::kCells && a.buyerGrid[a.choice].item != 0));
+           (a.kind != Kind::Sell || (a.choice < online_inventory::kCells && a.buyerGrid[a.choice].item != 0)) &&
+           // What goes in the team box is a cell of the owner's grid holding something the box takes.
+           (a.kind != Kind::Store || (a.choice < online_inventory::kCells && a.buyerGrid[a.choice].count != 0 &&
+                                      online_inventory::ShopConsumable(a.buyerGrid[a.choice].item))) &&
+           // What comes out of it is an entry by its id.
+           (a.kind != Kind::Take || a.choice != 0);
 }
 inline bool PutText(std::uint8_t* p, const std::string& s, std::size_t limit) {
     if (!Printable(s, limit)) return false;
@@ -110,12 +136,19 @@ inline bool EncodeBody(const View& v, Body& body) {
     if (!ValidView(v)) return false;
     body.fill(0);
     body[0] = static_cast<std::uint8_t>(v.phase); body[1] = static_cast<std::uint8_t>(v.receipt); body[2] = v.count;
-    body[3] = 6;
+    body[3] = kViewFormat;
     Write64(body.data() + kHealOffset, std::bit_cast<std::uint64_t>(v.healFraction));
     body[kGunStepsOffset] = v.gunStepCount;
     for (std::size_t i = 0; i < v.gunStepCount; ++i) {
         body[kGunStepsOffset + 1 + i * 2] = v.gunSteps[i].gun;
         body[kGunStepsOffset + 2 + i * 2] = v.gunSteps[i].steps;
+    }
+    body[kBoxOffset] = v.boxCount;
+    for (std::size_t i = 0; i < v.boxCount; ++i) {
+        auto* e = body.data() + kBoxOffset + 1 + i * kBoxEntrySize;
+        e[0] = v.box[i].id;
+        Write16(e + 1, v.box[i].item);
+        Write16(e + 3, v.box[i].count);
     }
     body.back() = static_cast<std::uint8_t>(v.destination + 1);
     Write64(body.data() + 4, v.supplies); Write32(body.data() + 12, v.acknowledged);
@@ -139,7 +172,7 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
     v.receipt = static_cast<Receipt>(body[1]); v.count = body[2];
     v.destination = static_cast<int>(body.back()) - 1;
     v.healFraction = std::bit_cast<double>(Read64(body.data() + kHealOffset));
-    if (body[3] != 6 || v.count > kMaxRows || !GetText(body.data() + 16, kStatusLimit, v.status) ||
+    if (body[3] != kViewFormat || v.count > kMaxRows || !GetText(body.data() + 16, kStatusLimit, v.status) ||
         !GetText(body.data() + 17 + kStatusLimit, kOwnerLimit, v.owner)) return false;
     v.supplies = Read64(body.data() + 4); v.acknowledged = Read32(body.data() + 12);
     for (std::size_t i = 0; i < kMaxRows; ++i) {
@@ -163,6 +196,12 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
     if (v.gunStepCount > kMaxGunSteps) return false;
     for (std::size_t i = 0; i < kMaxGunSteps; ++i) {
         v.gunSteps[i] = {body[kGunStepsOffset + 1 + i * 2], body[kGunStepsOffset + 2 + i * 2]};
+    }
+    v.boxCount = body[kBoxOffset];
+    if (v.boxCount > kBoxSlots) return false;
+    for (std::size_t i = 0; i < kBoxSlots; ++i) {
+        const auto* e = body.data() + kBoxOffset + 1 + i * kBoxEntrySize;
+        v.box[i] = {e[0], Read16(e + 1), Read16(e + 3)};
     }
     if (!ValidView(v)) return false;
     out = std::move(v); return true;

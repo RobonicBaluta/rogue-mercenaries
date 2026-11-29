@@ -25,8 +25,9 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   In the ROGUE LOBBY each player picks a character, skin and perks and presses READY.
   Online has rewards, the shop (items, upgrades, refines and guns), perks, specials,
   chests and keys, the score, and a vote for the next arena on the run's map. Supplies
-  are shared; each purchase goes to the buyer. ORGANIZE moves your items and loads a gun
-  with its rounds (selling and storage online are not in yet).
+  are shared; each purchase goes to the buyer. ORGANIZE moves, combines and sells your
+  items, loads a gun with its rounds, and has a TEAM BOX you both share: put ammo, healing
+  items or grenades in, and either of you takes them out at a shop.
 
   Not there yet: online arenas are the five Mercenaries stages RE5 plays online (Public
   Assembly, The Mines, Missile Area, Ship Deck, Prison), with the basic Majini only and

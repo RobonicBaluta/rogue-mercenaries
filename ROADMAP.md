@@ -575,7 +575,9 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 - [~] B5 (2026-11-29, first step: upgrades and refines in the online shop, the refined gun's element choice, each gun's
   SHOP steps on its owner's record; second step: guns in the shop and as rewards, a new record with a full magazine; third:
   selling (Kind::Sell, the host prices and pays the shared Naira, the seller takes the item out) and combining in
-  ORGANIZE; open: the shared team box, the user's pick) The full shop online: weapon upgrades and refines (the inventory writes allow the level bytes), guns, selling,
+  ORGANIZE; fourth, the user's pick: one shared TEAM BOX in ORGANIZE (Kind::Store and Kind::Take, sixteen entries in the
+  host's session, in both seats' views, ammo, healing items and grenades; a take is delivered as a purchase and goes back
+  in the box if it is not)) The full shop online: weapon upgrades and refines (the inventory writes allow the level bytes), guns, selling,
   storage, combining, the gun in the hands; weapon rewards and starting guns. Check: unit tests of the messages; (2) a gun
   bought, upgraded and sold.
 - [~] B6 (2026-11-29, first step: the specials and the charms' stacks and transformation on both machines: the host's on

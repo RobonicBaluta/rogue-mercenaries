@@ -59,6 +59,7 @@ private:
         std::uint32_t request = 0;
         std::uint32_t grant = 0;
         std::int64_t price = 0;  // what the shared wallet paid (refunded if the delivery is dropped)
+        bool box = false;        // taken out of the team box (back in it if the delivery is dropped)
     };
 
     bool TickHost(double now) {
@@ -67,8 +68,8 @@ private:
             if (!purchase) continue;
             const auto state = inventory_.Poll(seat);
             if (state == online_stage::Delivery::Failed) {
-                // M11b A2: a dropped delivery gives its price back and the shop goes on.
-                if (!inventory_.TakeDropped(seat) || !Refund(seat, *purchase)) return false;
+                // M11b A2: a dropped delivery gives its price back (a take from the team box goes back in it) and the shop goes on.
+                if (!inventory_.TakeDropped(seat) || !(purchase->box ? ReturnToBox(seat, *purchase) : Refund(seat, *purchase))) return false;
                 purchase.reset();
                 continue;
             }
@@ -82,7 +83,7 @@ private:
         const auto local = g_onlineStageUiHost.ViewModel().PendingIntermissionAction();
         const auto guest = netprobe::LatestIntermissionAction();
         if (ready_[0] && !purchases_[0] && local && local->request > receipts_[0].request &&
-            (local->kind != online_intermission::Kind::Sell || OwnSaleStillThere(*local))) {
+            (!TakesFromCell(local->kind) || OwnCellStillThere(*local))) {
             if (!Apply(0, *local)) return false;
         }
         if (ready_[1] && !purchases_[1] && guest && guest->request > receipts_[1].request) {
@@ -128,7 +129,32 @@ private:
             action->inventoryRevision = action->request;
             action->buyerGrid = *grid;
         }
-        if (action->kind == online_intermission::Kind::Sell && !OwnSaleStillThere(*action)) return true;
+        if (action->kind == online_intermission::Kind::Take) {
+            // M11b B5: an entry of the team box, planned against this grid as a purchase is (it must fit before the host
+            // takes it out of the box).
+            const auto end = incoming->box.begin() + incoming->boxCount;
+            const auto entry = std::find_if(incoming->box.begin(), end, [&](const auto& e) { return e.id == action->choice; });
+            bool doesNotFit = false;
+            std::optional<online_inventory::Inventory> grid;
+            if (entry != end) {
+                online_intermission::Row row;
+                row.gameItem = entry->item;
+                row.quantity = entry->count;
+                grid = inventory_.GuestPurchaseGrid(action->request, row, doesNotFit);
+            }
+            if (!grid) {
+                const char* why = entry == end ? "Your partner took it first." : doesNotFit ? "There is no room for it in your inventory."
+                                                                                            : "Your inventory could not be read. Try again.";
+                if (g_onlineStageUiHost.ViewModel().DeclineUnsentTake(action->request, why)) {
+                    RM_LOGW("online box: guest request %u not sent (%s)", action->request, why);
+                    g_onlineStageUiHost.RequestRefresh();
+                }
+                return true;
+            }
+            action->inventoryRevision = action->request;
+            action->buyerGrid = *grid;
+        }
+        if (TakesFromCell(action->kind) && !OwnCellStillThere(*action)) return true;
         nextSend_ = now + 1.0;
         netprobe::SendIntermissionAction(*action);
         return true;
@@ -139,47 +165,59 @@ private:
         // Capture the pending request before ShowIntermission clears its receipt.
         const auto pending = model.PendingIntermissionAction();
         if (!model.ShowIntermission(epoch_, local_, view)) return false;
-        if (pending && pending->kind == online_intermission::Kind::Sell && view.acknowledged == pending->request &&
+        if (pending && TakesFromCell(pending->kind) && view.acknowledged == pending->request &&
             view.receipt == online_intermission::Receipt::Accepted) {
-            TakeOutSold(pending->choice, pending->buyerGrid[pending->choice]);
+            TakeOutOfCell(pending->choice, pending->buyerGrid[pending->choice], pending->kind == online_intermission::Kind::Store);
             g_onlineStageUiHost.RequestRefresh();
+        }
+        if (pending && pending->kind == online_intermission::Kind::Take && view.acknowledged == pending->request &&
+            view.receipt == online_intermission::Receipt::Accepted) {
+            RM_LOGI("online box: request %u taken out of the team box and delivered", pending->request);
+            g->toasts.Push("Taken from the team box");
         }
         return heals_.Observe(view, pending, g->content->economy().shop.heal_fraction);
     }
 
-    // A sale is sent (or, the host's, applied) only while the cell still holds what the player chose to sell; otherwise it
-    // is withdrawn and the player told (M11b B5).
-    bool OwnSaleStillThere(const online_intermission::Action& action) {
+    // The actions that take an item out of one of the player's cells once accepted: a sale, the team box's Store.
+    static bool TakesFromCell(online_intermission::Kind kind) {
+        return kind == online_intermission::Kind::Sell || kind == online_intermission::Kind::Store;
+    }
+
+    // A sale or a Store is sent (or, the host's, applied) only while the cell still holds what the player chose; otherwise
+    // it is withdrawn and the player told (M11b B5).
+    bool OwnCellStillThere(const online_intermission::Action& action) {
         OnlineInventoryLocalView view;
         const auto player = engine::LocalPlayer();
         const bool same = action.choice < online_inventory::kCells && ReadOnlineInventoryLocal(player, view) &&
                           view.cells[action.choice].item == action.buyerGrid[action.choice].item &&
                           view.cells[action.choice].count == action.buyerGrid[action.choice].count;
         if (!same && g_onlineStageUiHost.ViewModel().DeclineUnsentSale(action.request)) {
-            RM_LOGW("online shop: sale request %u withdrawn (the cell changed before it was sent)", action.request);
+            RM_LOGW("online shop: %s request %u withdrawn (the cell changed before it was sent)",
+                    action.kind == online_intermission::Kind::Store ? "team box" : "sale", action.request);
             g_onlineStageUiHost.RequestRefresh();
         }
         return same;
     }
 
-    // The host paid for it: the item leaves the seller's grid (a gun in the hands lets go first). Logged when the cell no
-    // longer holds it (the Naira stays paid).
-    static void TakeOutSold(std::uint8_t cell, const online_inventory::Cell& sold) {
+    // The host paid for it, or keeps it in the team box: the item leaves the owner's grid (a gun or grenade in the hands lets
+    // go first). Logged when the cell no longer holds it (the Naira stays paid; the box keeps its entry).
+    static void TakeOutOfCell(std::uint8_t cell, const online_inventory::Cell& taken, bool stored) {
+        const char* what = stored ? "put in the team box" : "sold";
         const auto grid = ReadGrid();
         if (cell >= grid.size()) return;
         const GridCell& c = grid[cell];
-        if (!c.record || c.id != sold.item) {
-            RM_LOGW("online shop: sold %04X but cell %u holds %04X now; nothing taken out", sold.item, cell + 1u, c.id);
+        if (!c.record || c.id != taken.item) {
+            RM_LOGW("online shop: %s %04X but cell %u holds %04X now; nothing taken out", what, taken.item, cell + 1u, c.id);
             return;
         }
         std::string why;
         if (!FreeHands(c.record, why)) {
-            RM_LOGW("online shop: sold %04X but the hands kept it (%s)", sold.item, why.c_str());
+            RM_LOGW("online shop: %s %04X but the hands kept it (%s)", what, taken.item, why.c_str());
             return;
         }
         ClearSlot(c.record);
-        RM_LOGI("online shop: %04X x%d taken out of cell %u after its sale", sold.item, c.count, cell + 1u);
-        g->toasts.Push("Sold " + GridItemName(sold.item));
+        RM_LOGI("online shop: %04X x%d taken out of cell %u (%s)", taken.item, c.count, cell + 1u, what);
+        g->toasts.Push((stored ? "In the team box: " : "Sold ") + GridItemName(taken.item));
     }
 
     bool BuildViews(double now) {
@@ -248,6 +286,52 @@ private:
             Finish(seat, action.request, true, {});
             return true;
         }
+        if (action.kind == Kind::Store) {
+            // M11b B5, the team box (the user's pick "one team storage"): kept for both players; the owner takes the item out
+            // of its grid once this is accepted.
+            if (!AllowsStore(views_[seat], action)) {
+                Finish(seat, action.request, false, "Only ammo, healing items and grenades go in the team box.");
+                return true;
+            }
+            const auto& cell = action.buyerGrid[action.choice];
+            const auto id = session_->StoreInBox(seat, cell.item, cell.count);
+            if (!id) {
+                Finish(seat, action.request, false, "The team box is full.");
+                return true;
+            }
+            RM_LOGI("online box: seat=%d put %04X x%u (cell %u) in the team box, entry %u", seat, cell.item, cell.count,
+                    static_cast<unsigned>(action.choice) + 1, static_cast<unsigned>(*id));
+            Finish(seat, action.request, true, {});
+            return true;
+        }
+        if (action.kind == Kind::Take) {
+            // The entry goes to the taker as a purchase does (it must fit first); a delivery that fails puts it back.
+            if (!AllowsTake(views_[seat], action)) {
+                Finish(seat, action.request, false, "That choice changed. Select it again.");
+                return true;
+            }
+            const auto entry = session_->BoxEntry(action.choice);
+            if (!entry) {
+                Finish(seat, action.request, false, "Your partner took it first.");
+                return true;
+            }
+            if (!inventory_.CanPurchase(seat, action, rm::ItemGrant{entry->item, entry->count, "team_box"})) {
+                Finish(seat, action.request, false, "There is no room for it in your inventory.");
+                return true;
+            }
+            const auto batch = session_->TakeFromBox(seat, action.choice);
+            if (!batch) {
+                Finish(seat, action.request, false, "Wait for your last choice to finish, then take it.");
+                return true;
+            }
+            RM_LOGI("online box: seat=%d takes entry %u (%04X x%d) out of the team box", seat, static_cast<unsigned>(action.choice),
+                    static_cast<unsigned>(entry->item), entry->count);
+            const Purchase taken{action.request, batch->revision, 0, true};
+            if (!inventory_.Begin(seat, action.inventoryRevision, *batch)) return ReturnToBox(seat, taken);
+            purchases_[seat] = taken;
+            dirty_ = true;  // the box changed for both players
+            return true;
+        }
         if (!AllowsAction(views_[seat], action, stockSince_[seat])) {
             Finish(seat, action.request, false, "That choice changed. Select it again.");
             return true;
@@ -307,6 +391,14 @@ private:
         RM_LOGI("online intermission: seat=%d request=%u not delivered, %lld Naira back", seat, purchase.request,
                 static_cast<long long>(purchase.price));
         Finish(seat, purchase.request, false, "The item could not be delivered. Your Naira was refunded.");
+        return true;
+    }
+
+    // A take from the team box whose delivery could not start or finish: the item back in the box, the taker told.
+    bool ReturnToBox(int seat, const Purchase& taken) {
+        if (!session_->ReturnBoxGrants(seat, taken.grant)) return false;
+        RM_LOGI("online box: seat=%d request=%u not delivered; back in the team box", seat, taken.request);
+        Finish(seat, taken.request, false, "It could not be delivered. It is back in the team box.");
         return true;
     }
 

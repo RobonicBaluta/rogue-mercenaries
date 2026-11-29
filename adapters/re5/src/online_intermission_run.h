@@ -47,6 +47,11 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             if (steps[gun] > 0) view.gunSteps[view.gunStepCount++] = {static_cast<std::uint8_t>(gun), static_cast<std::uint8_t>(steps[gun])};
         }
     }
+    // The team box, the same in both seats' views.
+    for (const auto& entry : session.TeamBox()) {
+        if (view.boxCount >= kBoxSlots) break;
+        view.box[view.boxCount++] = {entry.id, static_cast<std::uint16_t>(entry.item), static_cast<std::uint16_t>(entry.count)};
+    }
     const bool hasShop = run->phase == rm::Phase::Shop || (run->phase == rm::Phase::RewardSelection && run->reward_chosen);
     const auto element = hasShop && !run->shop_done ? session.PendingElementChoice(seat) : std::nullopt;
     if (element) {
@@ -209,6 +214,18 @@ inline bool AllowsSell(const View& view, const Action& action) {
            view.phase == Phase::Shop && action.choice < online_inventory::kCells && action.buyerGrid[action.choice].item != 0;
 }
 
+// The team box (M11b B5): the owner's own shop view, a request it has not answered, and a cell holding something the box
+// takes (Store) or an entry the view lists (Take; the partner may have taken it since, which the session tells).
+inline bool AllowsStore(const View& view, const Action& action) {
+    return action.kind == Kind::Store && view.epoch == action.epoch && action.request > view.acknowledged &&
+           view.phase == Phase::Shop && action.choice < online_inventory::kCells && action.buyerGrid[action.choice].count != 0 &&
+           online_inventory::ShopConsumable(action.buyerGrid[action.choice].item);
+}
+inline bool AllowsTake(const View& view, const Action& action) {
+    return action.kind == Kind::Take && view.epoch == action.epoch && action.request > view.acknowledged &&
+           view.phase == Phase::Shop && action.choice != 0;
+}
+
 inline online_run::CommandKind CommandFor(Kind kind) {
     switch (kind) {
         case Kind::Purchase: return online_run::CommandKind::Purchase;
@@ -220,6 +237,9 @@ inline online_run::CommandKind CommandFor(Kind kind) {
         case Kind::LeaveShop: return online_run::CommandKind::LeaveShop;
         case Kind::VoteRoute: return online_run::CommandKind::VoteRoute;
         case Kind::ReadyForMap: break; // handled by the native map handoff
+        case Kind::Sell:
+        case Kind::Store:
+        case Kind::Take: break;  // ORGANIZE's, handled by the intermission itself
     }
     return online_run::CommandKind::Purchase;
 }

@@ -68,7 +68,7 @@ TEST_CASE("online shop views carry upgrade rows and the guns' upgrade steps", "[
     CHECK(RoundTrips(shop));
     wire::Body body{};
     REQUIRE(wire::EncodeBody(shop, body));
-    CHECK(body[3] == 6);
+    CHECK(body[3] == 7);  // format 7: the team box after the gun steps (2026-11-29)
     CHECK(body[wire::kGunStepsOffset] == 2);
     CHECK(body[wire::kGunStepsOffset + 1] == 0x01);
     CHECK(body[wire::kGunStepsOffset + 2] == 2);
@@ -405,7 +405,7 @@ TEST_CASE("the online shop's organizer says rounds load the gun that takes them"
     rmre5::online_stage_ui::OrganizerCellInfo info;
     info.ammo = {0x0201};
     REQUIRE(organizer.Update(grid, names, false, false, {}, info));
-    REQUIRE(organizer.Build("P1").items.size() == grid.size() + 1);  // shown before it can be picked
+    REQUIRE(organizer.Build("P1").items.size() == grid.size() + 2);  // shown before it can be picked (the grid, TEAM BOX, BACK)
     REQUIRE(organizer.Decide(1).outcome == nativemenu::Outcome::Refresh);  // the rounds picked
     auto screen = organizer.Build("P1");
     CHECK(screen.items[0].help == "Load the gun with the rounds.");

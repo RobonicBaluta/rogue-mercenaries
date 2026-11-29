@@ -825,6 +825,63 @@ public:
         return true;
     }
 
+    // The team box (M11b B5, 2026-11-29, the user's pick "one team storage"): one box both seats share, as couch co-op's
+    // storage is, for ammo, healing items and grenades (a gun's upgrades stay with its owner's run). Each entry keeps an id
+    // of its own while it is there; what is in it at the run's end goes with the run.
+    struct BoxItem {
+        std::uint8_t id = 0;
+        std::int64_t item = 0;
+        int count = 0;
+    };
+    static constexpr std::size_t kBoxSlots = 16;
+    const std::vector<BoxItem>& TeamBox() const { return box_; }
+    std::optional<BoxItem> BoxEntry(std::uint8_t id) const {
+        const auto it = std::find_if(box_.begin(), box_.end(), [&](const BoxItem& b) { return b.id == id; });
+        return it == box_.end() ? std::nullopt : std::optional<BoxItem>(*it);
+    }
+    // `count` of `item` from the seat's grid kept in the box: its entry's id. Empty when the seat is not shopping, the item is
+    // not one the box takes, or the box is full (an entry on its way out still holds its place, so it can come back).
+    std::optional<std::uint8_t> StoreInBox(int seat, std::int64_t item, int count) {
+        if (!run_ || !ShopConsumable(item) || count <= 0 || count > online_inventory::kMaxCount ||
+            box_.size() + BoxTakesPending() >= kBoxSlots) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok() || !run_->CanShop()) return std::nullopt;
+        const std::uint8_t id = NextBoxId();
+        box_.push_back({id, item, count});
+        return id;
+    }
+    // The entry out of the box for the seat: its grant, pending for that seat as a purchase's is (PendingGrantsForSeat), until
+    // AcknowledgeGrants (delivered) or ReturnBoxGrants (back in the box). Empty when the entry is gone (the partner took it),
+    // the seat is not shopping, or a delivery of its own is still pending.
+    std::optional<GrantBatch> TakeFromBox(int seat, std::uint8_t id) {
+        if (!run_ || seat < 0 || seat >= 2 || !id) return std::nullopt;
+        auto& state = grants_[static_cast<std::size_t>(seat)];
+        if (state.pending || state.lastRevision == UINT32_MAX) return std::nullopt;
+        const auto it = std::find_if(box_.begin(), box_.end(), [&](const BoxItem& b) { return b.id == id; });
+        if (it == box_.end()) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok() || !run_->CanShop()) return std::nullopt;
+        state.pending = GrantBatch{++state.lastRevision, {rm::ItemGrant{it->item, it->count, "team_box"}}};
+        state.rewardSettlementEligible = false;
+        box_.erase(it);
+        return state.pending;
+    }
+    // A take whose delivery could not finish: the item back in the box (an id of its own again) and its batch closed. The
+    // same return again changes nothing.
+    bool ReturnBoxGrants(int seat, std::uint32_t revision) {
+        if (seat < 0 || seat >= 2 || !revision) return false;
+        auto& state = grants_[static_cast<std::size_t>(seat)];
+        if (state.lastBoxReturnRevision == revision) return true;
+        if (!state.pending || state.pending->revision != revision || state.pending->items.empty() ||
+            !std::all_of(state.pending->items.begin(), state.pending->items.end(), [](const rm::ItemGrant& item) { return item.source == "team_box"; }))
+            return false;
+        for (const auto& item : state.pending->items) box_.push_back({NextBoxId(), item.game_item, item.count});
+        state.lastBoxReturnRevision = revision;
+        state.lastAcknowledged = revision;
+        state.pending.reset();
+        return true;
+    }
+
 private:
     // A firearm of RE5's weapon group (its grenades are consumables).
     static bool IsGunItem(std::int64_t item) { return (item >> 8) == 1 && !ShopConsumable(item); }
@@ -871,7 +928,25 @@ private:
         std::vector<int> lastSettlement;
         std::uint32_t lastRefundRevision = 0;
         std::int64_t lastRefund = 0;
+        std::uint32_t lastBoxReturnRevision = 0;
     };
+    // Takes out of the box on their way to a seat (their places held).
+    std::size_t BoxTakesPending() const {
+        std::size_t n = 0;
+        for (const auto& state : grants_) {
+            if (state.pending && std::any_of(state.pending->items.begin(), state.pending->items.end(),
+                                             [](const rm::ItemGrant& item) { return item.source == "team_box"; })) ++n;
+        }
+        return n;
+    }
+    // An id no entry has now, from 1 to 255 in turn.
+    std::uint8_t NextBoxId() {
+        for (int tries = 0; tries < 255; ++tries) {
+            nextBoxId_ = static_cast<std::uint8_t>(nextBoxId_ % 255 + 1);
+            if (std::none_of(box_.begin(), box_.end(), [&](const BoxItem& b) { return b.id == nextBoxId_; })) return nextBoxId_;
+        }
+        return nextBoxId_;  // unreachable: the box holds at most kBoxSlots
+    }
     std::string UnitId(std::uint64_t ticket) const {
         return "online_" + std::to_string(run_->state().arena_index) + "_" + std::to_string(ticket);
     }
@@ -914,6 +989,8 @@ private:
     std::array<int, 2> routeVotes_{-1, -1};
     int resolvedRouteVote_ = -1;
     std::array<GrantState, 2> grants_{};
+    std::vector<BoxItem> box_;
+    std::uint8_t nextBoxId_ = 0;
     std::array<std::string, 2> observedWeapons_{};
     double arenaStartedAt_ = 0.0;
     double lastCompletedAt_ = 0.0;

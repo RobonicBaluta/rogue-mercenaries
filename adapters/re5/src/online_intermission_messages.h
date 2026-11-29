@@ -27,9 +27,23 @@ inline bool EndsSession(Phase phase) {
 // Sell (2026-11-29, M11b B5): the item of the seller's grid cell `choice`, as its own grid had it (the action carries it, as a
 // purchase does): the host pays its run value (half the shop's price) to the shared Naira and a sold gun leaves the seat's
 // run; the seller takes it out of its grid once the host accepts. No view row offers it (ORGANIZE does).
-enum class Kind : std::uint8_t { Purchase = 1, Reroll, LeaveShop, VoteRoute, ReadyForMap, BuyRewardToken, BuyHeal, Upgrade, ChooseElement, Sell };
+// Store and Take (2026-11-29, M11b B5, the user's pick "one team storage"): ORGANIZE's team box, one box both players share,
+// as couch co-op's storage is. Store: the item of the owner's grid cell `choice`, as its grid had it (as a sale): the host
+// keeps it in the box and the owner takes it out of its grid once accepted. Take: the box's entry whose id is `choice`: the
+// host delivers it to the taker's grid as it delivers a purchase (the action carries the grid it is planned against). The
+// box takes ammo, healing items and grenades (online_inventory::ShopConsumable): a gun's upgrades stay with its owner's run.
+enum class Kind : std::uint8_t { Purchase = 1, Reroll, LeaveShop, VoteRoute, ReadyForMap, BuyRewardToken, BuyHeal, Upgrade, ChooseElement, Sell,
+                                 Store, Take };
 // The actions that carry the player's grid (its revision non-zero).
-constexpr bool CarriesGrid(Kind k) { return k == Kind::Purchase || k == Kind::Sell; }
+constexpr bool CarriesGrid(Kind k) { return k == Kind::Purchase || k == Kind::Sell || k == Kind::Store || k == Kind::Take; }
+// The team box's entries in a view: both seats' views carry the same box.
+constexpr std::size_t kBoxSlots = 16;
+struct BoxEntry {
+    std::uint8_t id = 0;      // non-zero and its own while the entry is in the box (a Take names it)
+    std::uint16_t item = 0;   // a ShopConsumable
+    std::uint16_t count = 0;
+    bool operator==(const BoxEntry&) const = default;
+};
 constexpr std::uint8_t kRandomElement = 2;
 constexpr std::uint16_t kEvolvedElement = 0x100;
 // An offered element on the wire: its rm::Element index plus one, kEvolvedElement when it comes evolved.
@@ -78,6 +92,8 @@ struct View {
     double healFraction = 0; // owner's last accepted shop heal, tied to acknowledged
     std::uint8_t gunStepCount = 0;             // the seat's guns with SHOP upgrades
     std::array<GunStep, kMaxGunSteps> gunSteps{};
+    std::uint8_t boxCount = 0;                 // the team box's entries (Store, Take)
+    std::array<BoxEntry, kBoxSlots> box{};
     bool operator==(const View&) const = default;
 };
 
