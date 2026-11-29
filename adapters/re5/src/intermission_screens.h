@@ -16,6 +16,7 @@ struct CouchProgress {
     bool has_routes = false;
     bool voted = false;
     bool route_chosen = false;
+    bool everyone_shopped = true;  // every player has left the shop: the vote's one big map opens for both together
 };
 
 inline nativemenu::ScreenId CouchScreen(nativemenu::ScreenId current, rm::Phase phase, const CouchProgress& seat) {
@@ -25,7 +26,7 @@ inline nativemenu::ScreenId CouchScreen(nativemenu::ScreenId current, rm::Phase 
     if (seat.choose_element) return ScreenId::MatchElement;
     if (seat.can_shop) return ScreenId::MatchShop;
     if (seat.shop_done && seat.has_routes && !seat.route_chosen)
-        return seat.voted ? ScreenId::MatchWait : ScreenId::MatchRoute;
+        return seat.voted || !seat.everyone_shopped ? ScreenId::MatchWait : ScreenId::MatchRoute;
     if (phase == rm::Phase::RewardSelection && !seat.reward_chosen) return ScreenId::MatchRewards;
     if (phase == rm::Phase::RewardSelection || phase == rm::Phase::Shop) return ScreenId::MatchWait;
     if (phase == rm::Phase::RunComplete) return ScreenId::MatchRunOver;

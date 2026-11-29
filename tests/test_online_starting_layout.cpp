@@ -1,4 +1,8 @@
 #include <catch_amalgamated.hpp>
+
+#include <algorithm>
+#include <string>
+
 #include "../adapters/re5/src/online_inventory_native.h"
 #include "../adapters/re5/src/online_starting_layout.h"
 #include "../adapters/re5/src/online_stage_reward_inventory.h"
@@ -412,4 +416,67 @@ TEST_CASE("A reward delivery that wrote nothing is known as such, a partial one 
         CHECK(delivery.poll(1, revision) == Delivery::Failed);
         CHECK_FALSE(delivery.unapplied(1, revision));
     }
+}
+
+// A supply perk's gun online (2026-11-29: the Deck's Wesker with Hand Cannon never started; the M500 among his starting
+// items refused the whole start without a word).
+TEST_CASE("Online starting layout makes a supply perk's gun a fresh gun and says why it refuses", "[online][online_starting_layout]") {
+    Inventory wesker{};
+    wesker[0] = {0x0201, 50, 0, 0, false};          // handgun ammo (kept)
+    wesker[1] = {0x0110, 21, 0x01020304, 0, false};  // his native P8
+    wesker[2] = {0x011B, 6, 0x00000102, 0, false};   // his native M500, tuned
+    wesker[3] = {0x0119, 10, 0x0601000B, 0x02000000, true};  // the Hydra in hand
+    wesker[4] = {0x0106, 5, 0, 0, false};
+    const auto capacity = [](void*, std::uint16_t item) -> std::uint16_t {
+        return item == 0x011B ? 5 : item == 0x0209 ? 12 : item == 0x0119 ? 10 : item == 0x0201 ? 50 : 0;
+    };
+    const char* why = nullptr;
+    const auto result = MakeStartingLayout(wesker, {{0x011B, 5, true}, {0x0209, 6}}, Keep, capacity, nullptr, &why);
+    REQUIRE(result);
+    CHECK((*result)[0] == wesker[0]);
+    CHECK((*result)[3] == wesker[3]);
+    // The M500 in a cell the native one was not in (so it is cleared and a new one made, untuned, full), its rounds after.
+    CHECK(((*result)[1] == Cell{0x011B, 5, 0, 0, false}));
+    CHECK(((*result)[2] == Cell{0x0209, 6, 0, 0, false}));
+    CHECK(std::count_if(result->begin(), result->end(), [](const Cell& c) { return c.item == 0x011B; }) == 1);
+    const auto rules = [](void*, std::uint16_t id) -> std::optional<ItemRule> {
+        ItemRule rule;
+        rule.id = id;
+        rule.allowed = rule.modelAvailable = rule.allowEmptyCount = true;
+        rule.maxCount = 50;
+        rule.maxLevels = {11, 6, 2, 6, 0, 0, 0, 2};
+        return rule;
+    };
+    const auto plan = PlanInventory(wesker, *result, true, true, rules);
+    REQUIRE(plan.ok());
+    bool nativeCleared = false, freshMade = false;
+    for (std::size_t i = 0; i < plan.count; ++i) {
+        const auto& op = plan.operations[i];
+        if (op.kind == OperationKind::Clear && op.cell == 2) nativeCleared = op.expected.item == 0x011B;
+        if (op.kind == OperationKind::Create && op.cell == 1) freshMade = op.desired.item == 0x011B && op.desired.count == 5;
+    }
+    CHECK(nativeCleared);
+    CHECK(freshMade);
+    // The gun in hand is not given twice; a gun is never added to a stack.
+    const auto same = MakeStartingLayout(wesker, {{0x0119, 10, true}}, Keep, capacity);
+    REQUIRE(same);
+    CHECK(std::count_if(same->begin(), same->end(), [](const Cell& c) { return c.item == 0x0119; }) == 1);
+    // Refusals name their reason.
+    why = nullptr;
+    CHECK_FALSE(MakeStartingLayout(wesker, {{0x011B, 6, true}}, Keep, capacity, nullptr, &why));
+    REQUIRE(why);
+    CHECK(std::string(why) == "a starting item over its stack's size");
+    Inventory full{};
+    full[0] = {0x0119, 10, 0, 0, true};
+    for (std::size_t i = 1; i < kCells; ++i) full[i] = {static_cast<std::uint16_t>(0x0300 + i), 1, 0, 0, false};
+    why = nullptr;
+    CHECK_FALSE(MakeStartingLayout(full, {{0x011B, 5, true}}, [](void*, const Cell&) { return true; }, capacity, nullptr, &why));
+    REQUIRE(why);
+    CHECK(std::string(why) == "no free cell for a gun");
+    auto unarmed = wesker;
+    unarmed[3].equipped = false;
+    why = nullptr;
+    CHECK_FALSE(MakeStartingLayout(unarmed, {}, Keep, capacity, nullptr, &why));
+    REQUIRE(why);
+    CHECK(std::string(why) == "no gun in hand");
 }

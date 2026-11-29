@@ -309,3 +309,104 @@ TEST_CASE("A font without the Naira sign gets the mod's own: an N with two bars 
     CHECK(at(6, 2) == 250);
     nairaglyph::Paint(nullptr, stride, w, h);  // nothing to paint into: nothing happens
 }
+
+// The keyboard (2026-11-29, the user: "they didn't change to keyboard when using keyboard on pc"): its keys in the
+// prompts, R and F for X's and Y's actions, Q and E for the bumpers, the mouse's clicks.
+TEST_CASE("On the keyboard the prompts are its keys, with the mouse its clicks", "[menu]") {
+    using namespace prompts;
+    Footer f;
+    f.choose = "Buy";
+    f.back = "Leave";
+    f.x = "New stock";
+    f.y = "Organize";
+    f.tabs = true;
+    f.move = Glyph::DPad;
+    f.input = Input::Keyboard;
+    f.confirmKey = "Space";
+    f.backKey = "Esc";
+    const auto keys = Build(f);
+    REQUIRE(keys.size() == 6);
+    CHECK(keys[0] == Prompt{Glyph::Key, Glyph::Key, "Category", "Q", "E"});
+    CHECK(keys[1] == Prompt{Glyph::Arrows, Glyph::None, "Move", "", ""});
+    CHECK(keys[2] == Prompt{Glyph::Key, Glyph::None, "Buy", "Space", ""});
+    CHECK(keys[3] == Prompt{Glyph::Key, Glyph::None, "New stock", "R", ""});
+    CHECK(keys[4] == Prompt{Glyph::Key, Glyph::None, "Organize", "F", ""});
+    CHECK(keys[5] == Prompt{Glyph::Key, Glyph::None, "Leave", "Esc", ""});
+    f.move = Glyph::DPadUpDown;
+    CHECK(Build(f)[1].glyph == Glyph::ArrowsUpDown);
+    // The mouse: no move prompt, clicks for A and B, the same keys for the shortcuts.
+    f.input = Input::Mouse;
+    const auto mouse = Build(f);
+    REQUIRE(mouse.size() == 5);
+    CHECK(mouse[1] == Prompt{Glyph::Key, Glyph::None, "Buy", "Click", ""});
+    CHECK(mouse[4] == Prompt{Glyph::Key, Glyph::None, "Leave", "Right click", ""});
+    // The pad's own glyphs are unchanged.
+    f.input = Input::Pad;
+    CHECK(Build(f)[2] == Prompt{Glyph::A, Glyph::None, "Buy"});
+
+    CHECK(KeyCap("A", Input::Keyboard, "Enter", "Backspace") == "Enter");
+    CHECK(KeyCap("B", Input::Keyboard, "Enter", "Backspace") == "Backspace");
+    CHECK(KeyCap("A", Input::Mouse) == "Click");
+    CHECK(KeyCap("X", Input::Keyboard) == "R");
+    CHECK(KeyCap("Y", Input::Mouse) == "F");
+    CHECK(KeyCap("LB", Input::Keyboard) == "Q");
+    CHECK(KeyCap("RB", Input::Keyboard) == "E");
+    CHECK(KeyCap("", Input::Keyboard).empty());
+}
+
+// The lobby's bar, left to right (the same day: "they are left to right but you have to press up and down").
+TEST_CASE("The lobby's bar moves left and right one button, stopping at its ends", "[menu]") {
+    using lobbylayout::BarStep;
+    CHECK(BarStep(1, 4, false, true) == 2);
+    CHECK(BarStep(1, 4, true, false) == 0);
+    CHECK(BarStep(0, 4, true, false) == 0);
+    CHECK(BarStep(3, 4, false, true) == 3);
+    CHECK(BarStep(2, 4, false, false) == 2);
+    CHECK(BarStep(2, 4, true, true) == 2);
+    CHECK(BarStep(9, 4, false, false) == 3);
+    CHECK(BarStep(0, 0, false, true) == 0);
+}
+
+// Split screen's vote on one map (2026-11-29, the user: "show the map in big screen with the lower side being one half
+// one player and the other lower half the other player's selection").
+TEST_CASE("Split screen votes on one map across the screen, a half for each player under it", "[routes]") {
+    using State = nativemenu::MapNode::State;
+    nativemenu::RunMap map;
+    map.layers.resize(3);
+    map.layers[0].push_back({"Public Assembly", 0, 1, false, State::Here, "A", -1, {0, 1}});
+    map.layers[1].push_back({"Mines", 3, 2, false, State::Choice, "", 0, {0}});
+    map.layers[1].push_back({"Port", 2, 2, false, State::Choice, "", 1, {0}});
+    map.layers[2].push_back({"Uroboros", 5, 3, true, State::Later, "", -1, {}});
+    const auto panel = runmaplayout::SplitRoutePanel(1);
+    const auto boxes = runmaplayout::Make(panel, map, false);
+    const auto halves = runmaplayout::SplitRouteHalves(panel, boxes);
+    // The map spans the screen's width at the top; the halves sit under it, side by side.
+    CHECK(boxes.map.left == Catch::Approx(panel.list.left));
+    CHECK(boxes.map.right == Catch::Approx(panel.help.right));
+    CHECK(boxes.map.Height() > 200.0f);
+    CHECK(halves.seat[0].top > boxes.map.bottom);
+    CHECK(halves.seat[0].right < halves.seat[1].left);
+    CHECK(halves.seat[0].top == Catch::Approx(halves.seat[1].top));
+    CHECK(halves.seat[1].bottom <= panel.panel.bottom);
+    CHECK(halves.seat[0].Height() > 150.0f);
+    // The mouse picks a choice on the whole screen, whichever player it belongs to.
+    nativemenu::Screen screen;
+    screen.panel = nativemenu::Panel::Route;
+    screen.map = map;
+    for (const char* name : {"MINES", "PORT"}) {
+        nativemenu::Item item;
+        item.label = name;
+        item.key = name;
+        screen.items.push_back(item);
+    }
+    int offset = 0;
+    auto view = matchui::MenuView(screen, 0, offset, true, 1);  // a split screen's view
+    for (const auto& node : boxes.nodes) {
+        const auto& n = map.layers[static_cast<std::size_t>(node.layer)][static_cast<std::size_t>(node.index)];
+        const float x = (node.rect.left + node.rect.right) * 0.5f, y = (node.rect.top + node.rect.bottom) * 0.5f;
+        CHECK(matchui::SplitRouteHit(view, screen, x, y) == n.item);
+    }
+    CHECK(matchui::SplitRouteHit(view, screen, (halves.seat[1].left + halves.seat[1].right) * 0.5f, halves.seat[1].top + 20.0f) == -1);
+    screen.panel = nativemenu::Panel::Waiting;
+    CHECK(matchui::SplitRouteHit(view, screen, 640.0f, 300.0f) == -1);
+}

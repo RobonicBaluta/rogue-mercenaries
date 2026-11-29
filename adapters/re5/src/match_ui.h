@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "native_menu.h"
+#include "ui_prompts.h"
 
 // In-match host for the Rogue menus. Each couch seat has an independent stack, cursor and
 // viewport. Local runs pause the world during intermission; online sessions keep it running.
@@ -109,9 +110,24 @@ struct View {
     nativemenu::Lobby lobby;  // the Rogue lobby's cards and banner (no cards: not the lobby)
     std::vector<std::string> categories;  // the shop's tabs in order (from its items); empty: no tabs
     bool confirmIsB = false;               // the game's confirm is the B button (its own setting): the glyphs swap
+    prompts::Input input = prompts::Input::Pad;  // what the player uses now: the prompts are its buttons or keys
+    std::string confirmKey = "Enter", backKey = "Esc";  // the keyboard's confirm and back keys, as last pressed
 };
+/// The view's prompts follow the device its player uses now (its pad's hints: the last device pressed or moved).
+void ApplyControlHints(View& view);
+/// Once a frame for a screen's player: a pad button or a menu key pressed makes that device the prompts' (the mouse's
+/// moves are seen by ObserveMenuInput).
+void ObserveDevice(int pad, bool keyboard);
+/// The keyboard's keys for the pad's shortcuts, held now (R as X 0x4000, F as Y 0x8000, Q as LB 0x0100, E as RB 0x0200),
+/// with the game's window in front; 0 otherwise.
+unsigned KeyboardShortcutBits();
+/// A row of buttons (the Rogue lobby's bar): left or up one, right or down one, by the game's menu directions.
+int StepBar(const MenuButtons& buttons, int at, int count);
 /// Reads the latest published Rogue menu for this seat.
 bool SplitView(int seat, View& out);
+/// Split screen's vote on one map: both players' screens are the vote (one may wait, having voted) and one of them has
+/// the run's map; the overlay draws them together on the whole screen (DrawSplitRoute).
+bool SharedRouteViews(View& first, View& second, bool& haveFirst, bool& haveSecond);
 
 /// Developer (the UI lab): texts drawn with the game's text routine while no screen is open, each
 /// a borrowed message slot (3..7, 9) drawn at its place, scale and 0xAARRGGBB colour; one slot's

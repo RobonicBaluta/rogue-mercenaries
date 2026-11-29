@@ -54,6 +54,10 @@ TEST_CASE("Couch players can reach their vote while their partner is reading res
     second.shop_done = second.has_routes = true;
     second.can_shop = false;
     CHECK(intermission::CouchScreen(current, phase, second) == ScreenId::MatchRoute);
+    // The vote's one big map waits until both have left the shop (2026-11-29).
+    second.everyone_shopped = false;
+    CHECK(intermission::CouchScreen(current, phase, second) == ScreenId::MatchWait);
+    second.everyone_shopped = true;
     second.voted = true;
     CHECK(intermission::CouchScreen(current, phase, second) == ScreenId::MatchWait);
     CHECK(intermission::CouchScreen(current, phase, first) == ScreenId::MatchResults);

@@ -1,7 +1,10 @@
-// The Xbox button prompts at the foot of the Rogue screens (2026-11-29, the user: "make all the buttons actual xbox
-// buttons and all that"; the canvas "Your picks, refined"): each prompt is the button itself (A green, B red, X blue,
-// Y yellow, the bumpers, the D-pad) and what it does here. A chooses, B goes back, Y is a screen's second action and X
-// its third; the game's own setting may swap A and B, and the glyphs follow it.
+// The button prompts at the foot of the Rogue screens (2026-11-29, the user: "make all the buttons actual xbox buttons
+// and all that"; the canvas "Your picks, refined"): each prompt is the button itself (A green, B red, X blue, Y yellow,
+// the bumpers, the D-pad) and what it does here. A chooses, B goes back, Y is a screen's second action and X its third;
+// the game's own setting may swap A and B, and the glyphs follow it.
+// On the keyboard the prompts are its keys (the same day: "they didn't change to keyboard when using keyboard on pc"):
+// the game's confirm and back keys, R for X's action, F for Y's, Q and E for the bumpers, the arrow keys to move; with the
+// mouse, Click and Right click.
 #pragma once
 
 #include <string>
@@ -9,12 +12,22 @@
 
 namespace rmre5::prompts {
 
-enum class Glyph : unsigned char { None, A, B, X, Y, LB, RB, DPad, DPadUpDown, DPadLeftRight };
+enum class Glyph : unsigned char { None, A, B, X, Y, LB, RB, DPad, DPadUpDown, DPadLeftRight, Key, Arrows, ArrowsUpDown };
+
+// What the player is using now.
+enum class Input : unsigned char { Pad, Keyboard, Mouse };
+
+// The keyboard's keys for the pad's shortcut buttons.
+inline constexpr const char* kKeyForX = "R";
+inline constexpr const char* kKeyForY = "F";
+inline constexpr const char* kKeyForLB = "Q";
+inline constexpr const char* kKeyForRB = "E";
 
 struct Prompt {
     Glyph glyph = Glyph::None;
     Glyph second = Glyph::None;  // a pair, "LB RB"
     std::string label;
+    std::string key, key2;       // a Glyph::Key's keycap ("Enter", "Q"), the second's
     bool operator==(const Prompt&) const = default;
 };
 
@@ -27,10 +40,25 @@ struct Footer {
     Glyph move = Glyph::None;  // a D-pad prompt for moving (tiles, the run map)
     std::string moveLabel = "Move";
     bool confirmIsB = false;   // the game's confirm is B: A and B swap
+    Input input = Input::Pad;
+    std::string confirmKey = "Enter", backKey = "Esc";  // the keyboard's, as the game reads them
 };
 
 inline std::vector<Prompt> Build(const Footer& f) {
     std::vector<Prompt> out;
+    if (f.input != Input::Pad) {
+        const bool mouse = f.input == Input::Mouse;
+        const auto key = [](const std::string& label, const std::string& cap) { return Prompt{Glyph::Key, Glyph::None, label, cap, ""}; };
+        if (f.tabs) out.push_back({Glyph::Key, Glyph::Key, "Category", kKeyForLB, kKeyForRB});
+        if (f.move != Glyph::None && !mouse) {
+            out.push_back({f.move == Glyph::DPadUpDown ? Glyph::ArrowsUpDown : Glyph::Arrows, Glyph::None, f.moveLabel, "", ""});
+        }
+        if (!f.choose.empty()) out.push_back(key(f.choose, mouse ? "Click" : f.confirmKey));
+        if (!f.x.empty()) out.push_back(key(f.x, kKeyForX));
+        if (!f.y.empty()) out.push_back(key(f.y, kKeyForY));
+        if (!f.back.empty()) out.push_back(key(f.back, mouse ? "Right click" : f.backKey));
+        return out;
+    }
     const Glyph confirm = f.confirmIsB ? Glyph::B : Glyph::A;
     const Glyph cancel = f.confirmIsB ? Glyph::A : Glyph::B;
     if (f.tabs) out.push_back({Glyph::LB, Glyph::RB, "Category"});
@@ -52,6 +80,18 @@ inline Glyph ButtonGlyph(const std::string& name, bool confirmIsB = false) {
     if (name == "LB") return Glyph::LB;
     if (name == "RB") return Glyph::RB;
     return Glyph::None;
+}
+
+// The same button's key on the keyboard (with the mouse, Click and Right click for A and B); empty for none.
+inline std::string KeyCap(const std::string& name, Input input, const std::string& confirmKey = "Enter",
+                          const std::string& backKey = "Esc") {
+    if (name == "A") return input == Input::Mouse ? "Click" : confirmKey;
+    if (name == "B") return input == Input::Mouse ? "Right click" : backKey;
+    if (name == "X") return kKeyForX;
+    if (name == "Y") return kKeyForY;
+    if (name == "LB") return kKeyForLB;
+    if (name == "RB") return kKeyForRB;
+    return "";
 }
 
 }  // namespace rmre5::prompts

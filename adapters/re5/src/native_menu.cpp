@@ -693,6 +693,8 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
     if (showPanel) {
         auto view = matchui::MenuView(g_screen, level->cursor, level->offset, false, matchui::MenuTextSize());
         view.backAction = "Back";
+        matchui::ObserveDevice(-2, true);
+        matchui::ApplyControlHints(view);  // the prompts as the device in use shows them (2026-11-29)
         std::lock_guard lock(g_titleViewMutex);
         g_titleView = std::move(view);
         g_titleViewReady = true;

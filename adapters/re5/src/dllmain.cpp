@@ -112,7 +112,8 @@ DWORD StartMod() {
     if (settings.developerMode) {
         ConfigureDevCapture(paths.dataDir);
     }
-    map_capture::Configure(paths.dataDir);  // the maps the game has no picture for (map_picture.h)
+    map_capture::Configure(paths.dataDir);
+    ConfigureTransitionMute(paths.dataDir);  // a co-op stage change's game over is silent (dev_audio.h)  // the maps the game has no picture for (map_picture.h)
     ModInit(paths, settings);
     SetHookSink(ModSink());
     overlay::SetToggleKey(settings.overlayKey);

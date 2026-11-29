@@ -61,6 +61,28 @@ inline Layout Make(const intermissionlayout::Layout& panel, const nativemenu::Ru
     return l;
 }
 
+// Split screen's vote on one map (2026-11-29): the map across the whole screen's top, each player's half under it (player
+// 1 on the left). The map's box comes from Make with this panel; the halves start under it.
+inline intermissionlayout::Layout SplitRoutePanel(int textSize) {
+    auto panel = intermissionlayout::Make(false, textSize, false);
+    panel.list.top = 124.0f;
+    panel.footer.top = 589.0f;  // with Make's shares: the map from about 174 down to 420
+    return panel;
+}
+
+struct SplitHalves {
+    Rect seat[2];
+};
+
+inline SplitHalves SplitRouteHalves(const intermissionlayout::Layout& panel, const Layout& map) {
+    SplitHalves h;
+    const float top = map.map.bottom + 14.0f, bottom = 664.0f;
+    const float left = panel.list.left, right = panel.help.right, mid = (left + right) * 0.5f;
+    h.seat[0] = {left, top, mid - 8.0f, bottom};
+    h.seat[1] = {mid + 8.0f, top, right, bottom};
+    return h;
+}
+
 // The screen's item under (x, y): a choice node's; -1 elsewhere.
 inline int ItemAt(const Layout& l, const nativemenu::RunMap& map, float x, float y) {
     for (const NodeBox& box : l.nodes) {

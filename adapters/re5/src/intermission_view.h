@@ -93,6 +93,17 @@ inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
     return nullptr;
 }
 
+// Split screen's vote on one map: the choice under (x, y) on the whole screen (not the player's half); -1 elsewhere.
+inline int SplitRouteHit(const View& view, const nativemenu::Screen& current, float x, float y) {
+    if (view.panel != nativemenu::Panel::Route || view.map.layers.empty() || current.panel != view.panel) return -1;
+    const int item = runmaplayout::ItemAt(runmaplayout::Make(runmaplayout::SplitRoutePanel(view.textSize), view.map, false), view.map, x, y);
+    if (item < 0 || item >= static_cast<int>(current.items.size())) return -1;
+    for (const ViewRow& row : view.rows) {
+        if (row.index == item) return intermissionnav::SameRow(current, row.index, row.key, row.label) ? item : -1;
+    }
+    return -1;
+}
+
 inline int MenuHit(const View& view, float x, float y) {
     const auto* row = MenuRowAt(view, x, y);
     return row ? row->index : -1;

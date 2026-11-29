@@ -629,6 +629,27 @@ The next hardware check is one continuous run from Rogue's Online Co-op menu, in
 
 Current implementation references are the [menu and seat model](adapters/re5/src/native_menu.h), [world pause and viewport ownership](adapters/re5/src/match_ui.h), [online intermission rows](adapters/re5/src/online_intermission_messages.h), [online organizer](adapters/re5/src/online_shop_organizer.h) and [screen-coordinate tests](tests/test_screen_coordinates.cpp).
 
+### Arena rating: Score climb (chosen 2026-11-29)
+
+The user, on the page "Rating rework" (https://claude.ai/artifact/Nr9VhhpSQXS3jw4BrNwFN9): "I like score climb". Today every
+arena starts at S and only falls (ComputeRating: time against par and damage taken); the new one builds up from nothing.
+
+1. Every arena starts at 0 points and no letter. Each kill adds the enemy's points (by its threat), times the chain (x1.0 up
+   to x2.0 at a chain of 10) and the clean streak (+10 percent for every 10 s without a hit, up to +50; a hit resets the
+   streak, never the score).
+2. At the clear: Untouched (no hit all arena) +25 percent, Quick (under par) +1 percent per second under up to +30,
+   Finisher (the last kill in melee) +500.
+3. Letters are marks from the arena's own worth (its enemies' points at x1.0): C 40, B 60, A 80, S 100 and a new S+ at 130
+   percent. Rewards stay tied to the letter; S+ gets its own. Co-op: one team score, each player's own clean streak.
+4. HUD: the arena box shows the score, the five letters lighting up with a bar to the next and the CHAIN and CLEAN chips; the
+   clear shows a short tally under the box (no results screen). Online carries the score and the letters on the wire.
+
+**Kept for later (the user: "let the style and medals somewhere so we have them in mind, we can re-purpose them for other
+modes or different characters"):** the **style meter** (a gauge climbing D to S with varied kills, draining over time,
+dropping a letter on a hit; the rating from where it spent the most time) and the **medals** (four per arena from a list:
+Untouched, Under par, Chain of 10, 5 headshots, 3 melee finishes, No healing, 3 kills with one grenade, Boss without a hit,
+Last one in melee; the rating is how many are won). Both are drawn on the same page.
+
 ## 6. Risks and how they are handled
 
 - **Context-bound engine objects** (screens and models created outside their context

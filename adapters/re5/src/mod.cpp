@@ -31,6 +31,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "dev_audio.h"
 #include "engine.h"
 #include "effects_pack.h"
 #include "file_redirect.h"
@@ -2506,10 +2507,19 @@ private:
         const auto& progress = RouteVotes(run);
         const auto index = static_cast<std::size_t>(seat);
         const bool left_shop = index < state.seat_status.size() && state.seat_status[index].shop_done;
+        // The vote waits for both: its one big map is shared (2026-11-29, the user: "the players have to wait until both
+        // have finished with shop").
+        bool everyone = true;
+        for (int s = 0; s < run.SeatCount(); ++s) {
+            const auto i = static_cast<std::size_t>(s);
+            if (s != seat && (s > 0 && engine::HumanPlayerInSlot(s) == 0)) continue;
+            if (i >= state.seat_status.size() || !state.seat_status[i].shop_done) everyone = false;
+        }
         return intermission::CouchScreen(current, run.phase(), {
             .read_results = progress.read_results[index], .choose_element = !run.PendingElementChoices().empty(),
             .can_shop = run.CanShop(), .reward_chosen = state.reward_chosen, .shop_done = left_shop,
-            .has_routes = !run.RouteChoices().empty(), .voted = progress.picks[index] >= 0, .route_chosen = state.route_chosen});
+            .has_routes = !run.RouteChoices().empty(), .voted = progress.picks[index] >= 0, .route_chosen = state.route_chosen,
+            .everyone_shopped = everyone});
     }
 
     // M10: the between-arena screens show and act for the player whose turn it is (UiSeat), or for
@@ -3356,7 +3366,7 @@ private:
                 const std::string who = "Player " + std::to_string(other);
                 switch (run.phase()) {
                     case rm::Phase::RewardSelection: screen.empty_help = who + " is choosing a reward."; break;
-                    case rm::Phase::Shop: screen.empty_help = who + " is still in the shop."; break;
+                    case rm::Phase::Shop: screen.empty_help = who + " is still in the shop. The map opens for you both then."; break;
                     case rm::Phase::RouteSelection: screen.empty_help = who + " is voting for the next arena."; break;
                     default: screen.empty_help = who + " is still choosing."; break;
                 }
@@ -3407,7 +3417,12 @@ private:
                     screen.items.push_back(std::move(item));
                 }
                 // Route C (2026-11-29): the whole run's map over these choices (the overlay draws it; the rows stay the choices).
-                if (!s.route_offers.empty()) screen.map = runmapview::Make(s.run_map, run.state().results, run.RouteChoices());
+                if (!s.route_offers.empty()) {
+                    screen.map = runmapview::Make(s.run_map, run.state().results, run.RouteChoices());
+                    // Split screen: both players' votes on the one map.
+                    const auto& votes = RouteVotes(run).picks;
+                    for (int seat = 0; seat < 2; ++seat) screen.map.votes[seat] = votes[static_cast<std::size_t>(seat)];
+                }
                 break;
             }
             case ScreenId::Skins: {
@@ -15964,6 +15979,21 @@ bool DrawRogueMenus() {
         matchui::DrawIntermissionPanel(view, 0);
         return true;
     }
+    // Split screen's vote: one big map for both, each player's half under it (2026-11-29).
+    {
+        matchui::View first, second;
+        bool haveFirst = false, haveSecond = false;
+        if (matchui::SharedRouteViews(first, second, haveFirst, haveSecond)) {
+            matchui::DrawSplitRoute(haveFirst ? &first : nullptr, haveSecond ? &second : nullptr);
+            static int logged = -1;
+            if (logged != g->matchGeneration) {
+                logged = g->matchGeneration;
+                RM_LOGI("split screen: the vote's map on the whole screen (player 1 %s, player 2 %s)", haveFirst ? "choosing" : "waiting",
+                        haveSecond ? "choosing" : "waiting");
+            }
+            return true;
+        }
+    }
     bool visible = false;
     for (int seat = 0; seat < 2; ++seat) {
         if (matchui::SplitView(seat, view)) {
@@ -19175,6 +19205,8 @@ private:
         // Release the game's death flow only when we actually ask it to end this match; otherwise
         // its game-over check can divert the next-stage load after the surviving player chose a route.
         SetCoopMatchEndWanted(!onlineHold && (g->arenaEndRequested || g->transition.pending));
+        // A co-op stage change's game over was silent; its sound comes back as the next arena runs (dev_audio.h).
+        TickTransitionMute(g->matchGeneration, g->match.inMatch && g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive);
         {
             // M10: who stands, for the game's own death checks (hooks_combat HiddenFall).
             std::uintptr_t standing[2] = {0, 0};
@@ -20320,6 +20352,7 @@ struct RogueLobbyState {
     bool pointerChoose = false, pointerBack = false;
     bool latch = true;
     unsigned lastPad = 0;  // the pad's X, Y and RB last frame (the lobby's shortcuts)
+    unsigned lastKeys = 0; // the keyboard's R, F and E last frame (the same)
 };
 RogueLobbyState g_rogueLobby;
 
@@ -20360,11 +20393,13 @@ void DriveRogueLobby(std::uintptr_t menu) {
     {
         const int padUser = PrimaryPadUser();
         const unsigned raw = !bar.empty() && padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0xC200u) : 0u;
+        const unsigned keys = !bar.empty() ? (matchui::KeyboardShortcutBits() & 0xC200u) : 0u;  // R, F and E on the keyboard
         unsigned pressed;
         {
             std::lock_guard lock(g_rogueLobby.mutex);
-            pressed = raw & ~g_rogueLobby.lastPad;
+            pressed = (raw & ~g_rogueLobby.lastPad) | (keys & ~g_rogueLobby.lastKeys);
             g_rogueLobby.lastPad = raw;
+            g_rogueLobby.lastKeys = keys;
         }
         const char* want = (pressed & 0x4000u) ? "X" : (pressed & 0x8000u) ? "Y" : (pressed & 0x0200u) ? "RB" : nullptr;
         for (int i : bar) {
@@ -20415,9 +20450,10 @@ void DriveRogueLobby(std::uintptr_t menu) {
             nativemenu::Sound(nativemenu::SoundKind::Deny, menu);
         }
     } else if (!bar.empty() && !decide && !cancel) {
-        // Along the bar (the game's list step: up/down and left/right alike move one action).
+        // Along the bar: left and right, as it is laid out (up and down too); the user, 2026-11-29: "they are left to right
+        // but you have to press up and down".
         const auto at = std::find(bar.begin(), bar.end(), level.cursor) - bar.begin();
-        const int after = matchui::StepList(buttons, static_cast<int>(at), static_cast<int>(bar.size()));
+        const int after = matchui::StepBar(buttons, static_cast<int>(at), static_cast<int>(bar.size()));
         if (after != at && after >= 0 && after < static_cast<int>(bar.size())) {
             level.cursor = bar[static_cast<std::size_t>(after)];
             nativemenu::Sound(nativemenu::SoundKind::Move, menu);
@@ -20492,6 +20528,19 @@ bool DrawOnlineLobby() {
         displayed.reset();
         return true;
     }
+    // A return that has not reached the menus in 25 s leaves the screen to the game, which may be asking something
+    // (a lost partner, a session error) under the return screen (2026-11-29: the host's 3 minutes behind it).
+    if (phase == OnlineEntryPhase::Returning && autopilot::OnlineEntryPhaseSeconds() > 25.0) {
+        static double shownFor = -1.0;
+        const double seconds = autopilot::OnlineEntryPhaseSeconds();
+        if (shownFor < 0.0 || seconds < shownFor) {
+            RM_LOGW("online return: 25 s without the menus; the game's own screen is shown");
+            g->toasts.Push("Back from online: answer the game's screen to leave the session");
+        }
+        shownFor = seconds;
+        displayed.reset();
+        return false;
+    }
     int mode;
     {
         std::lock_guard lock(g->mutex);
@@ -20540,6 +20589,8 @@ bool DrawOnlineLobby() {
                                                  viewport->Pos.y + viewport->Size.y), IM_COL32(8, 10, 9, 255));
     displayed = matchui::MenuView(screen, hosts ? browser.cursor : rogueLobby ? lobbyCursor : 0, offset, false, matchui::MenuTextSize());
     if (phase != OnlineEntryPhase::Starting && phase != OnlineEntryPhase::Returning) displayed->backAction = "Cancel";
+    matchui::ObserveDevice(-2, true);
+    matchui::ApplyControlHints(*displayed);  // pad glyphs or keyboard keys, as the player uses now (2026-11-29)
     matchui::DrawIntermissionPanel(*displayed, 0);
     lastPhase = phase;
     listRevision = browser.revision;

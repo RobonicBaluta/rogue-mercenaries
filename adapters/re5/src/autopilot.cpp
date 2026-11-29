@@ -100,6 +100,7 @@ thread_local std::uintptr_t t_lobbyMenu = 0;  // the ready lobby's menu object w
 std::atomic<bool> g_rogueReady{false};
 std::atomic<int> g_lobbyPartner{-1};
 std::atomic<int> g_lobbyPartnerCostume{-1};  // the partner seat's costume slot in RE5's ready lobby (Lobby B)
+std::atomic<DWORD> g_returnLobbyAt{0};        // when a return first found RE5's ready lobby (0: not yet)
 std::atomic<bool> g_onlineBrowserWanted{false};
 std::atomic<bool> g_onlineQuick{false};
 std::atomic<bool> g_onlineInvite{false};
@@ -144,6 +145,7 @@ void SetEntryPhase(OnlineEntryPhase phase) {
         g_lobbyPartnerCostume = -1;
     }
     g_entryPhaseAt = GetTickCount();
+    g_returnLobbyAt = 0;
     RM_LOGI("online entry: phase %d -> %d, role=%d", static_cast<int>(old), static_cast<int>(phase), g_entryRole.load());
 }
 
@@ -435,6 +437,12 @@ void __fastcall ResultsMoveDetour(std::uintptr_t self, void*) {
         // Let Duo exchange its native result and ready messages. Accept the
         // default replay choice only on the screen's input states.
         const auto state = ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0);
+        static int lastReturnState = -1;
+        if (state != lastReturnState) {  // each of the results screen's steps on the way back (2026-11-29)
+            static int logs = 0;
+            if (logs++ < 40) RM_LOGI("online return: results screen state %d -> %u", lastReturnState, static_cast<unsigned>(state));
+            lastReturnState = state;
+        }
         const auto previous = t_injectBits;
         if (state == 0x1E || state == 10) {
             ReachedOnlineReturnMenu();
@@ -582,11 +590,24 @@ void DriveEntry(std::uintptr_t self, MoveFn original, entry::Screen screen) {
         return;
     }
     const int role = g_entryRole.load();
-    const entry::ScreenState current{
+    entry::ScreenState current{
         screen, ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0xff),
         ReadOr<std::uint8_t>(self + re5::off::kMenuState + 1, 0xff), role,
         screen == entry::Screen::Lobby ? ReadOr<int>(self + 0x188, -1) : -1,
         screen == entry::Screen::Lobby ? ReadOr<int>(self + 0x670, -1) : -1};
+    if (screen == entry::Screen::Lobby && g_entryPhase.load() == OnlineEntryPhase::Returning) {
+        // The return's lobby: when it came, what it is, and who leaves first (the host; the guest waits for it).
+        const DWORD now = GetTickCount();
+        DWORD since = g_returnLobbyAt.load();
+        if (!since) {
+            g_returnLobbyAt = since = now;
+            RM_LOGI("online return: RE5's lobby is up (state %d, seat %d, partner %d)%s", current.state, current.localSeat,
+                    current.partnerState, !ReturningFromOnlineMatch() ? "" : role == 0 ? "; the host leaves it first" :
+                    "; the guest waits for the host to leave (up to 12 s)");
+        }
+        current.afterMatch = ReturningFromOnlineMatch();
+        current.lobbyWaitedMs = static_cast<int>(now - since);
+    }
     g_waitingOnInvite = g_onlineInvite.load() && screen == entry::Screen::SearchType && current.state == 2;
     if (entry::ErrorPrompt(current)) {
         if (OnlineEntryRole() >= 0) {
@@ -669,6 +690,15 @@ void __fastcall MoveSearchTypeDetour(std::uintptr_t self, void*) {
 }
 
 void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
+    if (!InManagedDuoSetup() && g_entryPhase.load() == OnlineEntryPhase::Returning) {
+        static DWORD logged = 0;
+        if (GetTickCount() - logged > 5000) {
+            logged = GetTickCount();
+            const auto work = GameWork();
+            RM_LOGW("online return: RE5's lobby runs outside the managed Duo setup (Mercenaries mode %d); not driven",
+                    work ? ReadOr<int>(work + re5::off::kGameWorkMercMode, -1) : -1);
+        }
+    }
     if (InManagedDuoSetup()) {
         g_lobbyPartner = ReadOr<int>(self + 0x670, -1);
         {
@@ -1058,6 +1088,7 @@ bool BeginOnlineMatchReturn(bool hostRole, bool afterDefeat) {
 }
 
 bool ReturningFromOnlineMatch() { return g_onlineMatchReturn.load() != OnlineReturnScreen::Idle; }
+double OnlineEntryPhaseSeconds() { return static_cast<double>(GetTickCount() - g_entryPhaseAt.load()) / 1000.0; }
 bool ShowingNativeOnlineDefeat() { return g_onlineMatchReturn.load() == OnlineReturnScreen::NativeDefeat; }
 
 OnlineEntryPhase OnlineEntryStatus() { return g_entryPhase.load(); }

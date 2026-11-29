@@ -40,15 +40,66 @@ void Centred(ImDrawList* list, ImFont* font, float size, ImVec2 centre, ImU32 co
 
 float Width(Glyph glyph, float size) {
     switch (glyph) {
-        case Glyph::None: return 0.0f;
+        case Glyph::None:
+        case Glyph::Key: return 0.0f;  // KeyWidth, by its text
         case Glyph::LB:
         case Glyph::RB: return size * 1.45f;
+        case Glyph::Arrows: return size * 1.5f;
         default: return size;
     }
 }
 
+float KeyWidth(const std::string& text, float size) {
+    if (text.empty()) return 0.0f;
+    const float letters = size * 0.5f;
+    const float w = LetterFont(letters)->CalcTextSizeA(letters, FLT_MAX, 0.0f, text.c_str()).x;
+    return std::max(size, w + size * 0.5f);
+}
+
+void DrawKey(ImDrawList* list, ImVec2 at, float size, const std::string& text) {
+    if (text.empty()) return;
+    const float w = KeyWidth(text, size), round = size * 0.18f, edge = std::max(1.0f, size * 0.05f);
+    const ImVec2 a(at.x, at.y + size * 0.04f), b(at.x + w, at.y + size * 0.96f);
+    // The cap: its side darker under its face, the face, its edge.
+    list->AddRectFilled(a, b, IM_COL32(24, 25, 21, 255), round);
+    list->AddRectFilled(a, ImVec2(b.x, b.y - size * 0.1f), IM_COL32(228, 223, 205, 255), round);
+    list->AddRect(a, b, IM_COL32(20, 20, 18, 255), round, 0, edge);
+    Centred(list, LetterFont(size * 0.5f), size * 0.5f, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y - size * 0.1f) * 0.5f),
+            IM_COL32(27, 27, 25, 255), text.c_str());
+}
+
 void Draw(ImDrawList* list, ImVec2 at, float size, Glyph glyph) {
     const ImVec2 centre(at.x + Width(glyph, size) * 0.5f, at.y + size * 0.5f);
+    if (glyph == Glyph::Arrows || glyph == Glyph::ArrowsUpDown) {
+        // The arrow keys: up over left, down and right (up over down for a list), each a small cap with its arrow.
+        const bool all = glyph == Glyph::Arrows;
+        const float cap = size * 0.48f, gap = size * 0.04f;
+        const auto key = [&](float x, float y, int dir) {
+            const ImVec2 a(x, y), b(x + cap, y + cap);
+            list->AddRectFilled(a, b, IM_COL32(228, 223, 205, 255), cap * 0.2f);
+            list->AddRect(a, b, IM_COL32(20, 20, 18, 255), cap * 0.2f, 0, std::max(1.0f, size * 0.04f));
+            const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+            const float t = cap * 0.22f;
+            const ImU32 ink = IM_COL32(27, 27, 25, 255);
+            if (dir == 0) list->AddTriangleFilled(ImVec2(c.x, c.y - t), ImVec2(c.x - t, c.y + t * 0.7f), ImVec2(c.x + t, c.y + t * 0.7f), ink);
+            if (dir == 1) list->AddTriangleFilled(ImVec2(c.x, c.y + t), ImVec2(c.x + t, c.y - t * 0.7f), ImVec2(c.x - t, c.y - t * 0.7f), ink);
+            if (dir == 2) list->AddTriangleFilled(ImVec2(c.x - t, c.y), ImVec2(c.x + t * 0.7f, c.y + t), ImVec2(c.x + t * 0.7f, c.y - t), ink);
+            if (dir == 3) list->AddTriangleFilled(ImVec2(c.x + t, c.y), ImVec2(c.x - t * 0.7f, c.y - t), ImVec2(c.x - t * 0.7f, c.y + t), ink);
+        };
+        const float top = at.y + size * 0.02f, bottom = top + cap + gap;
+        if (all) {
+            const float left = at.x + (Width(glyph, size) - cap * 3.0f - gap * 2.0f) * 0.5f;
+            key(left + cap + gap, top, 0);
+            key(left, bottom, 2);
+            key(left + cap + gap, bottom, 1);
+            key(left + (cap + gap) * 2.0f, bottom, 3);
+        } else {
+            const float left = centre.x - cap * 0.5f;
+            key(left, top, 0);
+            key(left, bottom, 1);
+        }
+        return;
+    }
     Face face{};
     if (FaceOf(glyph, face)) {
         const float r = size * 0.5f;
@@ -97,23 +148,29 @@ float DrawRow(ImDrawList* list, ImFont* font, float size, float left, float righ
     if (row.empty() || !font) return 0.0f;
     const float glyph = size * 1.15f, inner = size * 0.32f, between = size * 1.1f;
     // Measure first, then draw from the left edge of the whole row.
+    // A keycap's width is its text's; a glyph's its own.
+    const auto width = [glyph](Glyph g, const std::string& key) { return g == Glyph::Key ? KeyWidth(key, glyph) : Width(g, glyph); };
+    const auto draw = [list, glyph](Glyph g, const std::string& key, float x, float top) {
+        if (g == Glyph::Key) DrawKey(list, ImVec2(x, top), glyph, key);
+        else Draw(list, ImVec2(x, top), glyph, g);
+    };
     float total = 0.0f;
     for (std::size_t i = 0; i < row.size(); ++i) {
         const auto& p = row[i];
-        float w = Width(p.glyph, glyph);
-        if (p.second != Glyph::None) w += inner * 0.6f + Width(p.second, glyph);
+        float w = width(p.glyph, p.key);
+        if (p.second != Glyph::None) w += inner * 0.6f + width(p.second, p.key2);
         if (!p.label.empty()) w += inner + font->CalcTextSizeA(size, FLT_MAX, 0.0f, p.label.c_str()).x;
         total += w + (i + 1 < row.size() ? between : 0.0f);
     }
     float x = fromLeft ? left : std::max(left, right - total);
     for (const auto& p : row) {
         const float top = centreY - glyph * 0.5f;
-        Draw(list, ImVec2(x, top), glyph, p.glyph);
-        x += Width(p.glyph, glyph);
+        draw(p.glyph, p.key, x, top);
+        x += width(p.glyph, p.key);
         if (p.second != Glyph::None) {
             x += inner * 0.6f;
-            Draw(list, ImVec2(x, top), glyph, p.second);
-            x += Width(p.second, glyph);
+            draw(p.second, p.key2, x, top);
+            x += width(p.second, p.key2);
         }
         if (!p.label.empty()) {
             x += inner;

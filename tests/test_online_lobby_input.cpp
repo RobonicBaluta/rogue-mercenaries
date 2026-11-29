@@ -76,3 +76,30 @@ TEST_CASE("RE5's ready and start wait for the player's READY in the Rogue lobby"
     // Leaving still works while choosing.
     CHECK(Input({Screen::Lobby, 3, 0, 1}, OnlineEntryPhase::Returning, false) == Button::Back);
 }
+
+// The way back after a match (2026-11-29): the guest left RE5's lobby 0.4 s after it came up and the host, still on its
+// way there, never got it. After a match the guest waits for the host to leave (its partner gone) or 12 s; a LEAVE from
+// the lobby and the host go at once.
+TEST_CASE("After a match the guest leaves RE5's lobby only after the host", "[online][online_lobby]") {
+    const auto phase = OnlineEntryPhase::Returning;
+    ScreenState guest{Screen::Lobby, 3, 0, 1, 1, 1};
+    guest.afterMatch = true;
+    guest.lobbyWaitedMs = 400;
+    CHECK(Input(guest, phase) == Button::None);           // the host is still there
+    guest.lobbyWaitedMs = kGuestReturnWaitMs;
+    CHECK(Input(guest, phase) == Button::Back);           // waited long enough
+    guest.lobbyWaitedMs = 400;
+    guest.partnerState = -1;
+    CHECK(Input(guest, phase) == Button::Back);           // the host left
+    guest.partnerState = 1;
+    guest.state = 20;
+    CHECK(Input(guest, phase) == Button::Confirm);        // RE5's "leave the lobby?" is answered whatever the wait
+    ScreenState host{Screen::Lobby, 3, 0, 0, 0, 1};
+    host.afterMatch = true;
+    CHECK(Input(host, phase) == Button::Back);            // the host goes first
+    ScreenState leave{Screen::Lobby, 3, 0, 1, 1, 1};      // LEAVE from the lobby, no match: at once
+    CHECK(Input(leave, phase) == Button::Back);
+    ScreenState error{Screen::Lobby, 0x46, 0, 1, 1, 1};
+    error.afterMatch = true;
+    CHECK(Input(error, phase) == Button::Confirm);        // the host's leaving shows the guest an error: answered
+}

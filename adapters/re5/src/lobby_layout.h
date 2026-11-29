@@ -45,6 +45,14 @@ inline Layout Make(const intermissionlayout::Layout& panel, int actions, bool co
     return l;
 }
 
+// The bar's cursor: back (left or up) and forward (right or down) one, stopping at its ends.
+inline int BarStep(int at, int count, bool back, bool forward) {
+    if (count <= 0) return 0;
+    at = std::clamp(at, 0, count - 1);
+    if (back == forward) return at;
+    return std::clamp(at + (forward ? 1 : -1), 0, count - 1);
+}
+
 // The action under (x, y): its ordinal in the bar; -1 elsewhere.
 inline int ActionAt(const Layout& l, float x, float y) {
     for (std::size_t i = 0; i < l.actions.size(); ++i) {

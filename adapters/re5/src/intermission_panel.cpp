@@ -33,6 +33,8 @@ constexpr ImU32 kMuted = IM_COL32(192, 190, 174, 255);
 constexpr ImU32 kRule = IM_COL32(107, 103, 79, 220);
 constexpr ImU32 kGreen = IM_COL32(142, 209, 164, 255);
 constexpr ImU32 kShort = IM_COL32(242, 163, 144, 255);
+// Split screen's vote on one map: each player's colour (player 1 the gold of the single screen's cursor, player 2 blue).
+constexpr ImU32 kSeatColour[2] = {IM_COL32(239, 198, 126, 255), IM_COL32(110, 186, 255, 255)};
 // A map's tier colours (1..3; 0 a boss's).
 constexpr ImU32 kTier[4] = {IM_COL32(255, 122, 92, 255), IM_COL32(192, 190, 174, 255), IM_COL32(255, 210, 127, 255),
                             IM_COL32(255, 122, 92, 255)};
@@ -126,6 +128,22 @@ struct Canvas {
         return true;
     }
     void Glyph(prompts::Glyph g, float left, float top, float size) const { glyphs::Draw(draw, At(left, top), size * scale, g); }
+    // A screen's button ("X", "RB", "A") as its player sees it now: the pad's glyph or the keyboard's key (the mouse's
+    // Click for A). Its width; 0 for none. `right`: `left` is the button's right edge.
+    float Button(const View& v, const std::string& name, float left, float top, float size, bool right = false) const {
+        if (v.input == prompts::Input::Pad) {
+            const prompts::Glyph g = prompts::ButtonGlyph(name, v.confirmIsB);
+            if (g == prompts::Glyph::None) return 0.0f;
+            const float w = glyphs::Width(g, size);
+            glyphs::Draw(draw, At(right ? left - w : left, top), size * scale, g);
+            return w;
+        }
+        const std::string cap = prompts::KeyCap(name, v.input, v.confirmKey, v.backKey);
+        if (cap.empty()) return 0.0f;
+        const float w = glyphs::KeyWidth(cap, size * scale) / scale;
+        glyphs::DrawKey(draw, At(right ? left - w : left, top), size * scale, cap);
+        return w;
+    }
     // A row of button prompts in `r`, right-aligned (or from its left).
     void Prompts(const std::vector<Prompt>& row, Rect r, float size, ImU32 color, bool fromLeft = false) const {
         glyphs::DrawRow(draw, Font(size), size * scale, At(r.left, 0).x, At(r.right, 0).x, At(0, (r.top + r.bottom) * 0.5f).y, row,
@@ -161,7 +179,7 @@ ImU32 LabelColor(const ViewRow& row) {
 }
 
 // The shop's tile (Shop B): its icon over its name, an upgrade's levels, its price; a shortcut's button in its corner.
-void DrawTile(const Canvas& c, const Layout& layout, const ViewRow& row, Rect box) {
+void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRow& row, Rect box) {
     c.Fill(box, row.selected ? IM_COL32(67, 56, 35, 248) : IM_COL32(43, 45, 39, 232));
     c.Frame(box, row.selected ? kGold : IM_COL32(58, 60, 51, 232), row.selected ? 2.0f : 1.0f);
     const bool bought = row.detail == "BOUGHT";
@@ -179,15 +197,15 @@ void DrawTile(const Canvas& c, const Layout& layout, const ViewRow& row, Rect bo
     if (!row.level.empty()) c.Centred(row.level, {box.left + pad, levelTop, box.right - pad, levelTop + small}, small, kGreen);
     const ImU32 price = bought ? kMuted : row.locked ? kShort : kGold;
     c.Centred(row.detail, {box.left + pad, priceTop, box.right - pad, box.bottom - pad}, priceSize, price);
-    if (const Glyph g = prompts::ButtonGlyph(row.button); g != Glyph::None) {
+    if (!row.button.empty()) {
         const float size = std::min(22.0f, h * 0.17f);
-        c.Glyph(g, box.right - size - 4.0f, box.top + 4.0f, size);
+        c.Button(v, row.button, box.right - 4.0f, box.top + 4.0f, size, true);
     }
 }
 
 void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow& row, Rect box) {
     if (row.cell && v.panel == nativemenu::Panel::Shop) {
-        DrawTile(c, layout, row, box);
+        DrawTile(c, layout, v, row, box);
         return;
     }
     c.Fill(box, row.selected ? IM_COL32(67, 56, 35, 248) : IM_COL32(43, 45, 39, 232));
@@ -237,10 +255,10 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
         box.left += iconSize + 9.0f;
     }
     // A shortcut's button at the row's end.
-    if (const Glyph g = prompts::ButtonGlyph(row.button); g != Glyph::None) {
+    if (!row.button.empty()) {
         const float size = std::min(26.0f, box.Height() * 0.55f);
-        c.Glyph(g, box.right - size, (box.top + box.bottom - size) * 0.5f, size);
-        box.right -= size + 10.0f;
+        const float w = c.Button(v, row.button, box.right, (box.top + box.bottom - size) * 0.5f, size, true);
+        if (w > 0.0f) box.right -= w + 10.0f;
     }
     if (!row.detail.empty()) {
         if (reward) {
@@ -367,8 +385,9 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
         const Rect foot{box.left, box.bottom - footerHeight, box.right, box.bottom};
         const std::string pageText = std::to_string(state.page + 1) + " / " + std::to_string(count);
         std::vector<Prompt> paging;
-        if (v.pad != -1 && bumpers) paging.push_back({Glyph::LB, Glyph::RB, pageText});
-        else paging.push_back({Glyph::None, Glyph::None, pageText + (v.keyboard ? "   PgUp / PgDn" : "")});
+        if (v.input == prompts::Input::Pad && v.pad != -1 && bumpers) paging.push_back({Glyph::LB, Glyph::RB, pageText});
+        else if (v.keyboard && v.input != prompts::Input::Pad) paging.push_back({Glyph::Key, Glyph::Key, pageText, "PgUp", "PgDn"});
+        else paging.push_back({Glyph::None, Glyph::None, pageText});
         c.Prompts(paging, foot, layout.detailSize * 0.85f, kGold);
         return;
     }
@@ -391,12 +410,11 @@ void DrawTabs(const Canvas& c, const Layout& layout, const View& v, const ViewRo
     if (r.Height() <= 0.0f || v.categories.empty()) return;
     const float glyph = r.Height() * 0.78f, size = std::min(layout.detailSize * 0.78f, r.Height() * 0.55f);
     float x = r.left;
-    c.Glyph(Glyph::LB, x, (r.top + r.bottom - glyph) * 0.5f, glyph);
-    x += glyphs::Width(Glyph::LB, glyph) + 8.0f;
+    x += c.Button(v, "LB", x, (r.top + r.bottom - glyph) * 0.5f, glyph) + 8.0f;
     const std::string current = selected ? selected->category : std::string();
     for (const std::string& name : v.categories) {
         const float w = c.Width(name, size) + 22.0f;
-        if (x + w > r.right - glyphs::Width(Glyph::RB, glyph) - 8.0f) break;
+        if (x + w > r.right - glyph * 1.5f - 8.0f) break;
         const Rect chip{x, r.top + 2.0f, x + w, r.bottom - 2.0f};
         const bool on = name == current;
         c.Fill(chip, on ? kGold : IM_COL32(31, 33, 28, 255));
@@ -404,14 +422,18 @@ void DrawTabs(const Canvas& c, const Layout& layout, const View& v, const ViewRo
         c.Centred(name, chip, size, on ? IM_COL32(18, 20, 16, 255) : kMuted);
         x += w + 6.0f;
     }
-    c.Glyph(Glyph::RB, x + 2.0f, (r.top + r.bottom - glyph) * 0.5f, glyph);
+    c.Button(v, "RB", x + 2.0f, (r.top + r.bottom - glyph) * 0.5f, glyph);
 }
 
 // NEXT ROUTE as the run's map (Route C refined): the legend, the arenas' numbers, the roads, the nodes, the chosen
 // arena's details with the other road beside them.
-void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewRow* selected) {
+// `second`: split screen's one map, player 2's cursor (in blue; `selected` is player 1's); `details`: the chosen arena's
+// box under the map (split screen draws a half per player instead).
+void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewRow* selected, const ViewRow* second = nullptr,
+                bool details = true) {
     using nativemenu::MapNode;
-    const auto l = runmaplayout::Make(panel, v.map, v.compact);
+    const bool split = second != nullptr || !details;
+    const auto l = runmaplayout::Make(panel, v.map, split ? false : v.compact);
     const float small = std::max(10.0f, panel.detailSize * 0.62f);
     // The legend.
     {
@@ -432,8 +454,13 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
             c.Line(name, {x, l.legend.top, x + c.Width(name, small) + 1.0f, l.legend.bottom}, small, kMuted);
             x += c.Width(name, small) + 18.0f;
         };
-        road(IM_COL32(138, 122, 82, 255), 2.0f, "YOUR ROAD");
-        road(kGold, 3.0f, "YOUR CHOICES");
+        road(IM_COL32(138, 122, 82, 255), 2.0f, split ? "THE ROAD" : "YOUR ROAD");
+        if (split) {
+            road(kSeatColour[0], 3.0f, "PLAYER 1");
+            road(kSeatColour[1], 3.0f, "PLAYER 2");
+        } else {
+            road(kGold, 3.0f, "YOUR CHOICES");
+        }
         c.Icon("crown", x, mid - 7.0f, 14.0f, IM_COL32(255, 180, 160, 255));
         x += 19.0f;
         c.Line("BOSS", {x, l.legend.top, x + c.Width("BOSS", small) + 1.0f, l.legend.bottom}, small, kMuted);
@@ -463,6 +490,7 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
                   static_cast<int>(i) == choiceLayer ? kGold : boss ? kTier[3] : IM_COL32(141, 139, 125, 255));
     }
     const int cursorItem = selected ? selected->index : -1;
+    const int cursorItem2 = second ? second->index : -1;
     // The roads first, under the nodes.
     for (std::size_t i = 0; i + 1 < v.map.layers.size(); ++i) {
         for (std::size_t k = 0; k < v.map.layers[i].size(); ++k) {
@@ -481,9 +509,9 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
                     colour = IM_COL32(138, 122, 82, 255);
                     thick = 2.0f;
                 } else if (from.state == MapNode::State::Here && to.state == MapNode::State::Choice) {
-                    const bool lit = to.item == cursorItem;
-                    colour = lit ? kGold : IM_COL32(184, 151, 90, 255);
-                    thick = lit ? 3.0f : 2.0f;
+                    const bool lit = to.item == cursorItem, lit2 = to.item == cursorItem2;
+                    colour = lit ? kSeatColour[0] : lit2 ? kSeatColour[1] : IM_COL32(184, 151, 90, 255);
+                    thick = lit || lit2 ? 3.0f : 2.0f;
                 } else if (from.state == MapNode::State::Skipped || to.state == MapNode::State::Skipped || fromPlayed) {
                     colour = IM_COL32(47, 49, 41, 255);
                 }
@@ -496,6 +524,7 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
     for (const auto& b : l.nodes) {
         const MapNode& node = v.map.layers[static_cast<std::size_t>(b.layer)][static_cast<std::size_t>(b.index)];
         const bool cursor = node.state == MapNode::State::Choice && node.item == cursorItem;
+        const bool cursor2 = node.state == MapNode::State::Choice && node.item == cursorItem2;
         float alpha = 1.0f;
         switch (node.state) {
             case MapNode::State::Done: alpha = 0.55f; break;
@@ -506,6 +535,7 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
         }
         const Rect r = b.rect;
         if (cursor) c.Fill({r.left - 4.0f, r.top - 4.0f, r.right + 4.0f, r.bottom + 4.0f}, IM_COL32(239, 198, 126, 56));
+        if (cursor2) c.Fill({r.left - 7.0f, r.top - 7.0f, r.right + 7.0f, r.bottom + 7.0f}, IM_COL32(110, 186, 255, 48));
         c.Fill(r, Fade(IM_COL32(31, 33, 28, 255), std::max(alpha, 0.6f)));
         const Rect picture{r.left, r.top + 3.0f, r.right, r.top + 3.0f + l.pictureH};
         if (node.boss) {
@@ -521,6 +551,20 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
         const ImU32 border = cursor ? kGold : node.state == MapNode::State::Here ? IM_COL32(138, 122, 82, 255)
                            : node.state == MapNode::State::Choice ? IM_COL32(107, 103, 79, 255) : IM_COL32(58, 59, 49, 255);
         c.Frame(r, Fade(border, std::max(alpha, 0.6f)), cursor ? 2.0f : 1.0f);
+        if (cursor2) c.Frame({r.left - 4.0f, r.top - 4.0f, r.right + 4.0f, r.bottom + 4.0f}, kSeatColour[1], 2.0f);
+        if (split && node.state == MapNode::State::Choice) {
+            // Each player's vote under the arena it is for.
+            float chipX = r.left;
+            for (int s = 0; s < 2; ++s) {
+                if (v.map.votes[s] != node.item || node.item < 0) continue;
+                const std::string tag = "P" + std::to_string(s + 1) + " VOTED";
+                const float w = c.Width(tag, small * 0.85f) + 10.0f;
+                const Rect chip{chipX, r.bottom + 4.0f, chipX + w, r.bottom + 6.0f + small};
+                c.Fill(chip, kSeatColour[s]);
+                c.Centred(tag, chip, small * 0.85f, IM_COL32(18, 20, 16, 255));
+                chipX += w + 4.0f;
+            }
+        }
         const ImU32 text = node.boss ? IM_COL32(255, 180, 160, 255) : cursor ? kGold : kPaper;
         c.Line(node.name, {r.left + 4.0f, picture.bottom, r.right - 4.0f, r.bottom}, std::max(9.0f, small * 0.95f), Fade(text, alpha));
         if (!node.rating.empty()) {
@@ -538,6 +582,7 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
             c.Centred(you, chip, small * 0.9f, IM_COL32(18, 20, 16, 255));
         }
     }
+    if (!details) return;
     // The details: the chosen arena's picture, its name, tier and help; the other road beside them.
     const Rect d = l.details;
     c.Fill({d.left, d.top - 1.0f, d.right, d.top}, kRule);
@@ -681,13 +726,9 @@ void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
         const Rect r = l.actions[i];
         c.Fill(r, row.selected ? IM_COL32(67, 56, 35, 248) : IM_COL32(43, 45, 39, 240));
         c.Frame(r, row.selected ? kGold : IM_COL32(79, 82, 68, 255), row.selected ? 2.0f : 1.0f);
-        const Glyph g = prompts::ButtonGlyph(row.button, v.confirmIsB);
         const float size = r.Height() * 0.6f;
         float left = r.left + 9.0f;
-        if (g != Glyph::None) {
-            c.Glyph(g, left, (r.top + r.bottom - size) * 0.5f, size);
-            left += glyphs::Width(g, size) + 10.0f;
-        }
+        if (const float w = c.Button(v, row.button, left, (r.top + r.bottom - size) * 0.5f, size); w > 0.0f) left += w + 10.0f;
         c.Line(row.label, {left, r.top, r.right - 8.0f, r.bottom}, word, row.locked ? kMuted : kPaper);
         if (row.locked) c.Fill(r, IM_COL32(17, 20, 17, 130));
     }
@@ -698,6 +739,9 @@ void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
 std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected) {
     prompts::Footer f;
     f.confirmIsB = v.confirmIsB;
+    f.input = v.input;
+    f.confirmKey = v.confirmKey;
+    f.backKey = v.backKey;
     f.back = v.backAction;
     const bool open = selected && !selected->locked;
     using nativemenu::Panel;
@@ -737,6 +781,97 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected) {
 }
 
 }  // namespace
+
+// Split screen's vote on one map (2026-11-29): the map across the whole screen, both players' cursors on it, each
+// player's half under it with the arena they look at (or have voted for) and their own buttons.
+void DrawSplitRoute(const View* first, const View* second) {
+    const View* seats[2] = {first, second};
+    const View* any = first && !first->map.layers.empty() ? first : second && !second->map.layers.empty() ? second : nullptr;
+    if (!any) return;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
+    if (k <= 0.0f) return;
+    const Canvas c{ImGui::GetBackgroundDrawList(), k, (display.x - 1280.0f * k) * 0.5f, (display.y - 720.0f * k) * 0.5f};
+    const Layout panel = runmaplayout::SplitRoutePanel(any->textSize);
+    c.draw->PushClipRect(c.At(0, 0), c.At(1280.0f, 720.0f), true);
+    c.Fill({0, 0, 1280, 720}, IM_COL32(0, 0, 0, 130));
+    c.Fill(panel.panel, IM_COL32(17, 20, 17, 248));
+    c.Frame(panel.panel, kRule);
+    c.Line("NEXT ROUTE   VOTE", panel.header, panel.titleSize, kGold);
+    c.Fill({panel.header.left, panel.header.bottom, panel.header.right, panel.header.bottom + 1.0f}, kRule);
+    const auto selectedOf = [](const View* v) -> const ViewRow* {
+        if (!v || v->panel != nativemenu::Panel::Route || v->map.layers.empty()) return nullptr;
+        for (const ViewRow& row : v->rows) {
+            if (row.selected) return &row;
+        }
+        return nullptr;
+    };
+    const ViewRow* cursors[2] = {selectedOf(first), selectedOf(second)};
+    View map = *any;
+    map.compact = false;
+    // A player who voted has no cursor: their vote's chip shows on the map.
+    DrawRunMap(c, panel, map, cursors[0], cursors[1], false);
+    const auto halves = runmaplayout::SplitRouteHalves(panel, runmaplayout::Make(panel, map.map, false));
+    const float small = std::max(11.0f, panel.detailSize * 0.7f);
+    for (int s = 0; s < 2; ++s) {
+        const Rect h = halves.seat[s];
+        const View* v = seats[s];
+        const ViewRow* row = cursors[s];
+        c.Fill(h, IM_COL32(30, 33, 29, 240));
+        c.Frame(h, Fade(kSeatColour[s], 0.8f), 2.0f);
+        const Rect band{h.left, h.top, h.right, h.top + panel.detailSize + 10.0f};
+        c.Fill(band, Fade(kSeatColour[s], 0.22f));
+        const int vote = map.map.votes[s];
+        const bool voted = vote >= 0;
+        c.Line("PLAYER " + std::to_string(s + 1), {band.left + 10.0f, band.top, band.right, band.bottom}, panel.detailSize, kSeatColour[s]);
+        c.Line(voted ? "VOTED" : "CHOOSING", {band.left, band.top, band.right - 10.0f, band.bottom}, small, voted ? kGreen : kMuted, true);
+        const float pad = 12.0f;
+        Rect body{h.left + pad, band.bottom + pad * 0.6f, h.right - pad, h.bottom - pad};
+        // The arena: the player's cursor, or the one they voted for.
+        std::string name, detail, help;
+        int stage = -1;
+        if (row) {
+            name = row->label;
+            detail = row->detail;
+            help = v->help;
+            stage = v->stage;
+        } else if (voted) {
+            for (const auto& layer : map.map.layers) {
+                for (const auto& node : layer) {
+                    if (node.item == vote) {
+                        name = node.name;
+                        stage = node.stage;
+                    }
+                }
+            }
+            help = "Waiting for player " + std::to_string(2 - s) + " to vote.";
+        } else {
+            help = "Waiting for this player.";
+        }
+        const float picH = std::min(body.Height() - 40.0f, 96.0f), picW = picH * portraits::kStageAspect;
+        float textLeft = body.left;
+        if (stage >= 0 && picW < body.Width() * 0.5f) {
+            const Rect pic{body.left, body.top, body.left + picW, body.top + picH};
+            if (c.Picture(stage, pic, IM_COL32(255, 255, 255, 255))) {
+                c.Frame(pic, kSeatColour[s], 2.0f);
+                textLeft = pic.right + 14.0f;
+            }
+        }
+        float top = body.top;
+        if (!name.empty()) {
+            c.Line(name, {textLeft, top, body.right, top + panel.rowSize + 2.0f}, panel.rowSize, kSeatColour[s]);
+            top += panel.rowSize + 4.0f;
+        }
+        if (!detail.empty()) {
+            c.Line(detail, {textLeft, top, body.right, top + small + 2.0f}, small, kMuted);
+            top += small + 6.0f;
+        }
+        const float footH = panel.detailSize + 6.0f;
+        c.Block(help, {textLeft, top, body.right, body.bottom - footH}, panel.helpSize * 0.75f, kPaper);
+        if (v && row) c.Prompts(FooterPrompts(*v, row), {body.left, body.bottom - footH, body.right, body.bottom}, panel.detailSize * 0.8f, kMuted);
+    }
+    c.draw->PopClipRect();
+}
 
 void DrawIntermissionPanel(const View& v, int seat) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;

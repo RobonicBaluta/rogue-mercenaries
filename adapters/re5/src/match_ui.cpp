@@ -121,6 +121,7 @@ struct Host {
     bool latch = false;
     bool focusReplaced = false;
     unsigned lastPad = 0;  // the pad's X, Y and bumpers last frame (the screen's shortcuts, 2026-11-29)
+    unsigned lastKeys = 0; // the keyboard's R, F, Q and E last frame (the same shortcuts)
 
     Focus& CurrentFocus() { return stack.back().panels[static_cast<std::size_t>(screen.panel)]; }
 };
@@ -215,11 +216,28 @@ int RowUnderPointer(const menumouse::Input& mouse, const Layout& layout, int vis
     return -1;
 }
 
-int PanelItemUnderPointer(const menumouse::Input& mouse, int h, const Screen& screen) {
+// Split screen's vote on one map: both players on the vote (one may wait, having voted), one with the map.
+bool RouteMapView(const View& v) { return v.panel == Panel::Route && !v.map.layers.empty(); }
+bool SharedRouteLocked() {
+    if (!g_viewShown[0] || !g_viewShown[1]) return false;
+    const View& a = g_views[0];
+    const View& b = g_views[1];
+    return (RouteMapView(a) && (RouteMapView(b) || b.panel == Panel::Waiting)) ||
+           (RouteMapView(b) && a.panel == Panel::Waiting);
+}
+int PanelItemUnderPointer(const menumouse::Input& mouse, int h, const Screen& screen, bool shared) {
     if (!mouse.valid) return -1;
     std::lock_guard lock(g_viewMutex);
-    if (!g_viewShown[h] || g_views[h].compact != g_hud.split) return -1;
+    if (!g_viewShown[h]) return -1;
+    // Split screen's vote on one map: the whole screen's map (DrawSplitRoute), not the player's half.
+    if (shared) return SplitRouteHit(g_views[h], screen, mouse.x, mouse.y);
+    if (g_views[h].compact != g_hud.split) return -1;
     return MenuHit(g_views[h], screen, mouse.x, mouse.y);
+}
+
+bool SharedRouteNow() {
+    std::lock_guard lock(g_viewMutex);
+    return g_dual && SharedRouteLocked();
 }
 
 void MoveCursorTo(std::uintptr_t self, Host& host, Focus& level, int index) {
@@ -351,10 +369,7 @@ void PublishView(int h, Host& host, int keyboardSeat) {
     }
     if (view.panel == Panel::Inventory) view.backAction = "Back";
     else if (view.panel == Panel::Shop && !g_ownedModel.load()) view.backAction = "Leave shop";
-    {
-        std::lock_guard hints(g_hintsMutex);
-        view.confirmIsB = g_controlHints[PadIndex(view.pad)].padConfirm == "B";
-    }
+    ApplyControlHints(view);
     host.dirty = false;
     std::lock_guard lock(g_viewMutex);
     g_views[h] = std::move(view);
@@ -410,9 +425,10 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
     int over = -1;
     if (h == mouseSeat) {
         mouse = menumouse::Take(menumouse::Host::Match, true);
-        if (h == 1) mouse.y -= 360.0f;
+        const bool shared = SharedRouteNow();
+        if (h == 1 && !shared) mouse.y -= 360.0f;
         if (overlayReady) {
-            over = PanelItemUnderPointer(mouse, h, host.screen);
+            over = PanelItemUnderPointer(mouse, h, host.screen, shared);
         } else {
             const int row = RowUnderPointer(mouse, layout, std::min(n, layout.maxRows));
             over = row >= 0 ? level->offset + row : -1;
@@ -443,8 +459,12 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
     {
         const int padUser = g_dual ? g_pads[h] : PrimaryPadUser();
         const unsigned raw = padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0xC300u) : 0u;
-        const unsigned pressed = raw & ~host.lastPad;
+        unsigned pressed = raw & ~host.lastPad;
         host.lastPad = raw;
+        // The keyboard's R, F, Q and E for the player at the keyboard (the mouse's seat).
+        const unsigned keys = h == mouseSeat ? KeyboardShortcutBits() : 0u;
+        pressed |= keys & ~host.lastKeys;
+        host.lastKeys = keys;
         if (pressed && !host.latch && n > 0) {
             if (pressed & 0xC000u) {
                 const std::string want = (pressed & 0x4000u) ? "X" : "Y";
@@ -465,6 +485,7 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
     }
     ObserveMenuInput(g_dual ? g_pads[h] : -2, h == mouseSeat, click || mouse.rightPresses || (mouse.moved && over >= 0),
                      keyDecide, keyCancel);
+    ObserveDevice(g_dual ? g_pads[h] : -2, h == mouseSeat);
     const bool decide = keyDecide || click;
     const bool cancel = keyCancel || mouse.rightPresses > 0;
     // One action per press, whichever device: the latch opens once nothing is held.
@@ -804,6 +825,69 @@ void ObserveMenuInput(int pad, bool keyboard, bool pointerUsed, bool confirm, bo
     else state.device = menucontrols::Device::Unknown;
 }
 
+void ApplyControlHints(View& view) {
+    std::lock_guard lock(g_hintsMutex);
+    const auto& hints = g_controlHints[PadIndex(view.pad)];
+    view.confirmIsB = hints.padConfirm == "B";
+    using menucontrols::Device;
+    switch (hints.device) {
+        case Device::Pad: view.input = prompts::Input::Pad; break;
+        case Device::Keyboard: view.input = prompts::Input::Keyboard; break;
+        case Device::Mouse: view.input = prompts::Input::Mouse; break;
+        default: {
+            // Nothing pressed yet: the pad when one is connected, else the keyboard.
+            const int user = view.pad == -2 ? PrimaryPadUser() : view.pad;
+            view.input = XInputConnected(user) ? prompts::Input::Pad : prompts::Input::Keyboard;
+        }
+    }
+    if (!hints.keyConfirm.empty()) view.confirmKey = hints.keyConfirm;
+    if (!hints.keyBack.empty()) view.backKey = hints.keyBack;
+}
+
+void ObserveDevice(int pad, bool keyboard) {
+    const int user = PadIndex(pad);
+    const unsigned buttons = user < 4 ? RawXInputButtonsOf(user) : 0u;
+    bool key = false;
+    if (keyboard && GetForegroundWindow() == overlay::WindowHandle()) {
+        for (const int vk : {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_SPACE, VK_ESCAPE, VK_BACK, VK_TAB, VK_PRIOR, VK_NEXT,
+                             static_cast<int>('Q'), static_cast<int>('E'), static_cast<int>('R'), static_cast<int>('F'),
+                             static_cast<int>('W'), static_cast<int>('A'), static_cast<int>('S'), static_cast<int>('D')}) {
+            if (GetAsyncKeyState(vk) & 0x8000) {
+                key = true;
+                break;
+            }
+        }
+    }
+    if (!buttons && !key) return;
+    std::lock_guard lock(g_hintsMutex);
+    auto& state = g_controlHints[user];
+    const auto before = state.device;
+    if (buttons && !key) state.device = menucontrols::Device::Pad;
+    else if (key && !buttons) state.device = menucontrols::Device::Keyboard;
+    if (state.device != before) {
+        static int logs = 0;
+        if (logs++ < 20) RM_LOGI("match ui: the prompts follow the %s now (pad %d)", state.device == menucontrols::Device::Pad ? "pad" : "keyboard", pad);
+    }
+}
+
+unsigned KeyboardShortcutBits() {
+    if (GetForegroundWindow() != overlay::WindowHandle()) return 0;
+    unsigned bits = 0;
+    if (GetAsyncKeyState('R') & 0x8000) bits |= 0x4000u;
+    if (GetAsyncKeyState('F') & 0x8000) bits |= 0x8000u;
+    if (GetAsyncKeyState('Q') & 0x8000) bits |= 0x0100u;
+    if (GetAsyncKeyState('E') & 0x8000) bits |= 0x0200u;
+    return bits;
+}
+
+int StepBar(const MenuButtons& buttons, int at, int count) {
+    const auto mask = [](std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0); };
+    const std::uint32_t bits = buttons.trigger | buttons.repeat;
+    const bool back = (bits & mask(re5::addr::kMenuMaskLeft)) != 0 || (bits & mask(re5::addr::kMenuMaskUp)) != 0;
+    const bool forward = (bits & mask(re5::addr::kMenuMaskRight)) != 0 || (bits & mask(re5::addr::kMenuMaskDown)) != 0;
+    return lobbylayout::BarStep(at, count, back, forward);
+}
+
 std::string MenuControlHint(int pad, bool select, const std::string& backAction) {
     std::lock_guard lock(g_hintsMutex);
     return g_controlHints[PadIndex(pad)].Legend(select, backAction);
@@ -827,6 +911,17 @@ bool SplitView(int seat, View& out) {
     std::lock_guard lock(g_viewMutex);
     if (!g_viewShown[seat]) return false;
     out = g_views[seat];
+    return true;
+}
+
+bool SharedRouteViews(View& first, View& second, bool& haveFirst, bool& haveSecond) {
+    if (!g_open.load()) return false;
+    std::lock_guard lock(g_viewMutex);
+    if (!SharedRouteLocked()) return false;
+    haveFirst = RouteMapView(g_views[0]);
+    haveSecond = RouteMapView(g_views[1]);
+    first = g_views[0];
+    second = g_views[1];
     return true;
 }
 

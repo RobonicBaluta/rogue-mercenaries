@@ -59,6 +59,7 @@ struct MapNode {
 };
 struct RunMap {
     std::vector<std::vector<MapNode>> layers;
+    int votes[2] = {-1, -1};  // split screen: the item each player has voted for (-1: not yet)
     std::string note;  // a line under the map ("Bosses at arenas 4 and 8")
 };
 

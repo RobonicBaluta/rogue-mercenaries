@@ -74,6 +74,8 @@ int OnlineRematchStage();
 void EndOnlineRematch();
 bool BeginOnlineMatchReturn(bool host, bool afterDefeat = false);
 bool ReturningFromOnlineMatch();
+/// Seconds since the online entry's phase last changed.
+double OnlineEntryPhaseSeconds();
 bool ShowingNativeOnlineDefeat();
 OnlineEntryPhase OnlineEntryStatus();
 bool OnlineEntryIsHost();

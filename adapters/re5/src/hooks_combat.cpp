@@ -11,6 +11,7 @@
 #include <mutex>
 #include <string>
 
+#include "dev_audio.h"
 #include "engine.h"
 #include "hooks.h"
 #include "log.h"
@@ -469,6 +470,12 @@ void __fastcall AppRequestDetour(std::uintptr_t app, void* edx, std::uint32_t fl
         if (logged.fetch_add(1) < 4) RM_LOGI("boss: Jill's blow-away death asked for the game over; not in a run");
         flags &= ~kAppGameOver;
         if (flags == 0) return;
+    }
+    if ((flags & kAppGameOver) != 0 && g_coopDeathHold.load(std::memory_order_relaxed) &&
+        g_coopEndWanted.load(std::memory_order_relaxed) && StandingHumans() > 0) {
+        // The mod ends this co-op match with a player down and someone standing: the game over is only its way to the
+        // next arena (answered "No" behind the fader), so its sound is not heard (2026-11-29).
+        MuteForTransition("a co-op match ends with a player down");
     }
     if ((flags & kAppGameOver) != 0 && g_coopDeathHold.load(std::memory_order_relaxed) &&
         !g_coopEndWanted.load(std::memory_order_relaxed)) {

@@ -16,7 +16,13 @@ struct ScreenState {
     int role;
     int localSeat = -1;
     int partnerState = -1;
+    bool afterMatch = false;  // the return after an online match (not a LEAVE from the lobby)
+    int lobbyWaitedMs = 0;    // how long this return has been in RE5's ready lobby
 };
+
+// After a match the guest leaves RE5's lobby only once the host has (its partner gone) or after this long: the host's
+// way back runs through the same lobby and stalled when the guest left first (2026-11-29).
+inline constexpr int kGuestReturnWaitMs = 12000;
 
 inline bool ErrorPrompt(const ScreenState& s) {
     if (s.screen == Screen::Lobby) return s.state == 0x46 || (s.state == 12 && s.substate == 10);
@@ -34,6 +40,7 @@ inline Button Input(const ScreenState& s, OnlineEntryPhase phase, bool localRead
         if (ErrorPrompt(s)) return Button::Confirm;
         if (s.screen != Screen::Lobby) return s.state == 2 ? Button::Back : Button::None;
         if (s.state == 20) return Button::Confirm; // native Leave lobby confirmation
+        if (s.role == 1 && s.afterMatch && s.partnerState >= 0 && s.lobbyWaitedMs < kGuestReturnWaitMs) return Button::None;
         return s.state == 3 || s.state == 10 || s.state == 30 ? Button::Back : Button::None;
     }
     if (s.screen != Screen::Lobby) return s.state == 2 ? Button::Confirm : Button::None;
