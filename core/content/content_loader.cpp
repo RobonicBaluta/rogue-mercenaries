@@ -1104,7 +1104,7 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
                      "kill_refill", "headshot_refund", "gun_elements_categories",
                      "name", "icon", "summary", "offered_weapons", "usable_weapons", "category_damage", "supplies_mult",
                      "free_shop_rerolls", "rarity_shift", "uncapped_upgrades", "starting_weapon",
-                     "starting_weapon_rarity", "max_health_mult", "stack_max", "ammo_stack_mult", "extra_weapons",
+                     "starting_weapon_rarity", "starting_weapon_level", "starting_items", "max_health_mult", "stack_max", "ammo_stack_mult", "extra_weapons",
                      "melee_damage", "melee_kill_stats", "melee_kill_caps", "melee_kill_gains_by_length", "heal_mult", "heal_buff_fraction", "heal_invulnerable_seconds",
                      "heal_damage_bonus", "heal_damage_seconds", "drops_as", "chest_keys_exempt", "extra_chests", "special",
                      "special_2", "stack_mult", "never_offered", "drops_as_held_ammo", "pickup_as", "break_grabs",
@@ -1455,6 +1455,34 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
     }
     if (!out.starting_weapon_rarity.empty() && out.starting_weapon.empty()) {
         d.Error("starting_weapon_rarity without a starting_weapon");
+    }
+    if (GetIntRange(d, b, "starting_weapon_level", out.starting_weapon_level, false, 1, 99) && out.starting_weapon.empty()) {
+        d.Error("starting_weapon_level without a starting_weapon");
+    }
+    if (const json* si = Get(b, "starting_items")) {
+        if (!si->is_object()) {
+            d.Error("field 'starting_items' must be an object of game item: count");
+        } else {
+            for (const auto& [key, v] : si->items()) {
+                std::int64_t item = -1;
+                try {
+                    std::size_t used = 0;
+                    item = std::stoll(key, &used, 0);
+                    if (used != key.size()) item = -1;
+                } catch (...) {
+                    item = -1;
+                }
+                if (item <= 0 || item > 0xFFFF) {
+                    d.Error("starting_items key " + Q(key) + " is not a game item id");
+                    continue;
+                }
+                if (!v.is_number_integer() || v.get<std::int64_t>() < 1 || v.get<std::int64_t>() > 9999) {
+                    d.Error("starting_items " + Q(key) + " must be an integer in [1, 9999]");
+                    continue;
+                }
+                out.starting_items.emplace_back(item, static_cast<int>(v.get<std::int64_t>()));
+            }
+        }
     }
     if (GetNumber(d, b, "max_health_mult", out.max_health_mult, false)) {
         CheckRange(d, "max_health_mult", out.max_health_mult, 0.1, 5.0);

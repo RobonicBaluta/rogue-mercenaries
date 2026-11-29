@@ -1233,6 +1233,11 @@ void RunController::EquipSeat(const CharacterDef& character) {
                                ? MakeStartingWeapon(build.starting_weapon, NextInstanceId())
                                : GenerateWeapon(streams_->loot, *content_, caps_, build.starting_weapon, rarity, NextInstanceId(),
                                                 BuildElements(build.starting_weapon));
+        // Its level from the start (SkinBuild::starting_weapon_level), within the upgrades' most for it.
+        if (build.starting_weapon_level > 1) {
+            const int most = build.Uncapped(w.base_id, "") ? build.starting_weapon_level : std::max(1, content_->economy().upgrades.max_level);
+            w.level = std::clamp(build.starting_weapon_level, 1, std::max(1, most));
+        }
         // Queued, not placed at once: the adapter first cuts the game's loadout down to the gun in
         // hand (which may be this very gun) and then hands the queue over.
         const WeaponBaseDef* base = content_->FindWeapon(w.base_id);
@@ -1240,6 +1245,10 @@ void RunController::EquipSeat(const CharacterDef& character) {
             run_.item_grants.push_back(ItemGrant{base->game_item, 1, "build"});
         }
         GrantWeapon(std::move(w), "build");
+    }
+    // The build's starting items (Business Sheva's rounds), queued with its guns.
+    if (caps_.Has(cap::kInventory)) {
+        for (const auto& [item, count] : build.starting_items) run_.item_grants.push_back(ItemGrant{item, count, "build"});
     }
     // More of the build's guns (the tester's Gatling and rocket launcher), at common rarity, queued
     // the same way.

@@ -72,6 +72,10 @@ TEST_CASE("build blocks are validated", "[builds]") {
     CHECK(HasError(LoadErrors(json{{"starting_weapon", "shotgun"}, {"usable_weapons", {{"categories", {"handgun"}}}}}),
                    "not one of the build's usable weapons"));
     CHECK(HasError(LoadErrors(json{{"starting_weapon_rarity", "legendary"}}), "without a starting_weapon"));
+    CHECK(HasError(LoadErrors(json{{"starting_weapon_level", 2}}), "without a starting_weapon"));
+    CHECK(HasError(LoadErrors(json{{"starting_weapon", "shotgun"}, {"starting_weapon_level", 0}}), "starting_weapon_level"));
+    CHECK(HasError(LoadErrors(json{{"starting_items", {{"rounds", 10}}}}), "not a game item id"));
+    CHECK(HasError(LoadErrors(json{{"starting_items", {{"0x0202", 0}}}}), "must be an integer"));
     CHECK(HasError(LoadErrors(json{{"wings", true}}), "wings"));
     CHECK(HasError(LoadErrors(json{{"stack_max", {{"mines", 10}}}}), "not a game item id"));
     CHECK(HasError(LoadErrors(json{{"stack_max", {{"0x010A", 0}}}}), "must be an integer"));
@@ -252,6 +256,33 @@ TEST_CASE("uncapped weapons keep upgrading past the maximum level", "[builds]") 
     const auto held = std::find_if(weapons.begin(), weapons.end(), [](const WeaponInstance& w) { return w.instance_id == "max_pistol"; });
     REQUIRE(held != weapons.end());
     CHECK(held->level == max + 1);
+}
+
+TEST_CASE("a build's starting weapon starts at its level, with the build's starting items", "[builds]") {
+    test::Harness h(test::Load(BuildSources(json{{"starting_weapon", "shotgun"}, {"starting_weapon_rarity", "uncommon"},
+                                                 {"starting_weapon_level", 2}, {"starting_items", {{"0x0203", 20}, {"770", 1}}}})));
+    REQUIRE(h.rc.StartRun("alpha", 6, "alpha_build").ok());
+    const auto& weapons = h.rc.state().weapons;
+    const auto it = std::find_if(weapons.begin(), weapons.end(), [](const WeaponInstance& w) { return w.base_id == "shotgun"; });
+    REQUIRE(it != weapons.end());
+    CHECK(it->rarity == Rarity::Uncommon);
+    CHECK(it->level == 2);
+    const auto grants = h.rc.ConsumeItemGrants();
+    const auto has = [&](std::int64_t item, int count) {
+        return std::any_of(grants.begin(), grants.end(), [&](const ItemGrant& g) {
+            return g.game_item == item && g.count == count && g.source == "build";
+        });
+    };
+    CHECK(has(0x0104, 1));   // the gun
+    CHECK(has(0x0203, 20));  // its rounds
+    CHECK(has(770, 1));
+    // A level past the upgrades' most is held to it (an uncapped one is not).
+    test::Harness high(test::Load(BuildSources(json{{"starting_weapon", "shotgun"}, {"starting_weapon_level", 99}})));
+    REQUIRE(high.rc.StartRun("alpha", 6, "alpha_build").ok());
+    const auto top = std::find_if(high.rc.state().weapons.begin(), high.rc.state().weapons.end(),
+                                  [](const WeaponInstance& w) { return w.base_id == "shotgun"; });
+    REQUIRE(top != high.rc.state().weapons.end());
+    CHECK(top->level == std::max(1, high.rc.content().economy().upgrades.max_level));
 }
 
 TEST_CASE("a build's starting weapon is rolled at its rarity", "[builds]") {
@@ -832,6 +863,18 @@ TEST_CASE("Hound Wolf Sheva starts with a rare flamethrower and a pistol in hand
     // ...and her own VZ61 beside it, the submachine gun her build is about (the user, 2026-11-28: "shouldn't she start with an smg?").
     const auto& held = business.rc.state().weapons;
     CHECK(std::any_of(held.begin(), held.end(), [](const WeaponInstance& w) { return w.base_id == "vz61"; }));
+    // Since 2026-11-30 (the user: "she should only start with the SMG by default, but an upgraded one for starters, maybe a
+    // uncomon lv2 VZ", "more ammo for the smg"): the VZ61 alone (the pistol and its rounds go: only_build_weapons), Uncommon
+    // at level 2, with 80 rounds of Machine Gun Ammo.
+    const SkinBuild& kit = business.rc.state().character.build;
+    CHECK(kit.only_build_weapons);
+    const auto vz = std::find_if(held.begin(), held.end(), [](const WeaponInstance& w) { return w.base_id == "vz61"; });
+    REQUIRE(vz != held.end());
+    CHECK(vz->rarity == Rarity::Uncommon);
+    CHECK(vz->level == 2);
+    const auto grants = business.rc.ConsumeItemGrants();
+    CHECK(std::any_of(grants.begin(), grants.end(), [](const ItemGrant& g) { return g.game_item == 0x0103 && g.source == "build"; }));
+    CHECK(std::any_of(grants.begin(), grants.end(), [](const ItemGrant& g) { return g.game_item == 0x0202 && g.count == 80; }));
 }
 
 // Wesker in his RE4 clothes (2026-11-17): a mod skin in S.T.A.R.S. Wesker's slot, his build Mastermind.

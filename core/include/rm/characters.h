@@ -134,6 +134,12 @@ struct SkinBuild {
     WeaponFilter uncapped_upgrades;  // weapons that level past economy upgrades.max_level (empty = none)
     std::string starting_weapon;     // base id handed over when the run starts
     std::string starting_weapon_rarity;  // its rarity name (empty = common)
+    /// Its upgrade level (1..economy upgrades.max_level; Business Sheva's level 2 VZ61, the user 2026-11-30: "an
+    /// upgraded one for starters"): its SHOP steps from the start, as if bought.
+    int starting_weapon_level = 1;
+    /// Game items handed over when the run starts, with their counts (JSON keys may be hex: Business Sheva's 80 rounds
+    /// of Machine Gun Ammo, "more ammo for the smg").
+    std::vector<std::pair<std::int64_t, int>> starting_items;
     /// More base ids handed over at common rarity when the run starts, after starting_weapon (the
     /// tester's Gatling and rocket launcher).
     std::vector<std::string> more_starting_weapons;
