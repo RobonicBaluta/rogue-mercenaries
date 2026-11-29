@@ -10019,6 +10019,7 @@ struct PanelReading {
     std::int64_t lastGain = 0;
     int gainSerial = 0;
     std::array<double, 2> seatClean{};  // split screen: each player's own clean streak (seconds)
+    std::optional<netprobe::ArenaChampion> champion;  // online: a champion fight's champion (the host's reading)
 };
 
 bool CombatIntelEnabled() { return g->settings.infoPanel && overlay::MenuSurfaceReady(); }
@@ -10045,6 +10046,17 @@ std::optional<PanelReading> ReadPanel(double now) {
         data.par = state->parSeconds;
         data.rating = state->rating;
         data.owner = g->onlineWave.isHost ? 0 : 1;
+        // A champion fight (the user's pick for online runs until bosses are seen there): its bar, and its name once.
+        data.champion = state->champion;
+        if (state->champion) {
+            static int named = -2;  // the arena's match generation it was named in
+            const auto& classes = g->content->economy().champions.classes;
+            if (named != g->onlineWave.generation && state->champion->kind < classes.size()) {
+                named = g->onlineWave.generation;
+                g->toasts.Push("Champion: " + classes[state->champion->kind].name);
+                RM_LOGI("online combat: champion fight, the %s", classes[state->champion->kind].name.c_str());
+            }
+        }
         // M11b B6: this player's charm counter (the Uroboros Virus's stacks), from its specials' run.
         WithSpecialsRun([&] {
             if (SpecialsOnline()) data.seats[static_cast<std::size_t>(data.owner)].charm = CharmCounter(now);

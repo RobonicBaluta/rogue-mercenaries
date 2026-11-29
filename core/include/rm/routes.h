@@ -57,6 +57,9 @@ struct RunMapNode {
     /// Enemy classes of other maps this arena adds to its map's own (ROADMAP M3.3,
     /// rm::PlanRunRosters); empty: the map's own roster.
     std::vector<std::string> guests;
+    /// A champion fight (EconomyConfig::Champions; online runs made with RunControllerOptions::champions): the map's own
+    /// heavyweight alone, where an offline run would fight a boss.
+    bool champion = false;
 };
 
 /// The arenas of a run, generated when it starts: one layer per arena, the first holding only

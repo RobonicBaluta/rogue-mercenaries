@@ -2081,7 +2081,56 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     const Diag d = file.Sub("");
     CheckKeys(d, doc, {"schema_version", "run", "rewards", "weapon_rarity", "upgrades", "supplies",
                        "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "enemy_threat",
-                       "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "_comment"});
+                       "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "_comment"});
+    if (Get(doc, "champions") != nullptr) {
+        // Online runs' champion fights (EconomyConfig::Champions).
+        if (const json* s = Section(d, doc, "champions")) {
+            const Diag cd = d.Sub(": champions");
+            auto& ch = eco.champions;
+            CheckKeys(cd, *s, {"_comment", "hp_mult", "add_at", "adds", "classes"});
+            if (GetNumber(cd, *s, "hp_mult", ch.hp_mult, false)) CheckRange(cd, "hp_mult", ch.hp_mult, 0.1, 20.0);
+            GetIntRange(cd, *s, "adds", ch.adds, false, 0, 12);
+            if (const json* at = Get(*s, "add_at")) {
+                if (!at->is_array()) {
+                    cd.Error("field \"add_at\" must be an array of falling shares in (0, 1)");
+                } else {
+                    double last = 1.0;
+                    for (const json& v : *at) {
+                        if (!v.is_number() || !(v.get<double>() > 0.0) || !(v.get<double>() < last)) {
+                            cd.Error("field \"add_at\" must be an array of falling shares in (0, 1)");
+                            ch.add_at.clear();
+                            break;
+                        }
+                        last = v.get<double>();
+                        ch.add_at.push_back(last);
+                    }
+                }
+            }
+            if (const json* list = Get(*s, "classes")) {
+                if (!list->is_array()) {
+                    cd.Error("field \"classes\" must be an array of {class, name, hp}");
+                } else {
+                    for (const json& c : *list) {
+                        const Diag ccd = cd.Sub(": classes");
+                        if (!c.is_object()) {
+                            ccd.Error("each entry must be an object of class, name and hp");
+                            continue;
+                        }
+                        CheckKeys(ccd, c, {"class", "name", "hp"});
+                        EconomyConfig::Champions::Class one;
+                        GetString(ccd, c, "class", one.unit_class, true);
+                        GetString(ccd, c, "name", one.name, true);
+                        GetIntRange(ccd, c, "hp", one.hp, true, 1, 32000);
+                        if (one.unit_class.rfind("uEm", 0) != 0) {
+                            ccd.Error(Q(one.unit_class) + " is no enemy class (uEm..)");
+                        } else if (!one.name.empty() && one.hp > 0) {
+                            ch.classes.push_back(std::move(one));
+                        }
+                    }
+                }
+            }
+        }
+    }
     if (const json* h = Get(doc, "enemy_health")) {
         const Diag hd = d.Sub(": enemy_health");
         if (!h->is_object()) {

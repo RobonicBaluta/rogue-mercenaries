@@ -370,13 +370,28 @@ void DrawHudModules(const PanelReading& s, double now) {
         });
     }
 
-    // ---- the boss bar: its health and phase, under the game's counter ----
+    // ---- the boss bar: its health and phase, under the game's counter (online: a champion fight's, the host's reading) ----
     const rm::MapDef* arenaMap = s.online ? nullptr : CurrentMap();
+    struct BossBar {
+        float share = 0.0f;
+        int phase = 1, phases = 1;
+    };
+    std::optional<BossBar> bossBar;
     if (arenaMap && arenaMap->boss && g->boss.unit) {
         if (const auto hp = engine::ReadHp(g->boss.unit); hp && hp->max > 0) {
             const int phases = static_cast<int>(arenaMap->boss->phases.size()) + 1;
-            const int phase = std::min(phases, 1 + (g_bossDown.unit == g->boss.unit ? g_bossDown.index + (g_bossDown.down ? 0 : 1) : 0));
-            const float share = static_cast<float>(std::clamp(static_cast<double>(hp->hp) / hp->max, 0.0, 1.0));
+            bossBar = BossBar{static_cast<float>(std::clamp(static_cast<double>(hp->hp) / hp->max, 0.0, 1.0)),
+                              std::min(phases, 1 + (g_bossDown.unit == g->boss.unit ? g_bossDown.index + (g_bossDown.down ? 0 : 1) : 0)), phases};
+        }
+    } else if (s.online && s.champion && s.champion->max > 0) {
+        bossBar = BossBar{static_cast<float>(std::clamp(static_cast<double>(s.champion->hp) / s.champion->max, 0.0, 1.0)),
+                          std::max(1, static_cast<int>(s.champion->phase)), std::max(1, static_cast<int>(s.champion->phases))};
+    }
+    if (bossBar) {
+        {
+            const int phases = bossBar->phases;
+            const int phase = std::min(phases, bossBar->phase);
+            const float share = bossBar->share;
             DrawHudModule(c, L.boss, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
                 const float w = L.boss.width;
                 const float pipsW = L.boss.phases && phases > 1 ? HudPen::W(p.body, 13.0f, "PHASE") + 6.0f + static_cast<float>(phases) * 15.0f : 0.0f;

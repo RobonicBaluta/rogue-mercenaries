@@ -586,7 +586,9 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 - [~] B7 (2026-11-29, first step: adapter.json "online_more_enemies" lets the host's director spawn the five maps' other
   regular classes; off by default until each is seen on both machines) More enemies than uEm10: each class replicated and
   checked on both machines, the enemy_health table applied. Check (2): every class of the five maps.
-- [ ] B8 (2026-11-29, first step: a developer probe, adapter.json "online_boss_probe": a boss arena's stage key on both
+- [ ] B8 (2026-11-29, the user's pick: real bosses once the probe shows them on both machines, champion fights at arenas
+  4/8/12 until then: done in code with online_more_enemies, EconomyConfig::Champions, RunControllerOptions::champions, the
+  arena heartbeat's champion block for both boss bars; first step: a developer probe, adapter.json "online_boss_probe": a boss arena's stage key on both
   machines loads that boss with every online stage, the host's online test panel spawns it 4 m ahead announced as the
   Majini are (dynamic network placement), and both logs follow it every 2 s: whether the guest gets it, moves and takes
   hits as on the host) Bosses and the finale online: the boss arena every 4 arenas, its phases and adds, the run completed and banked with

@@ -188,7 +188,7 @@ TEST_CASE("the heartbeat carries both seats' charm stacks and the guest's applie
     aw::Packet packet{};
     aw::Message copy;
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 232);
+    CHECK(packet.size() == 244);  // 232 until a champion fight's block (2026-11-29)
     CHECK(packet[aw::kSpecialsAt] == 1);
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
     REQUIRE(copy.snapshot.hud);

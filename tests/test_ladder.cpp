@@ -721,3 +721,175 @@ TEST_CASE("the shipped endless: opened by the 8-arena run, its bosses those of t
     CHECK(h.rc.EndlessBossesAt(8) == std::vector<int>{308, 511, 309});
     CHECK(h.rc.EndlessBossesAt(12) == std::vector<int>{103, 304, 108});  // marathon not open yet
 }
+
+namespace {
+
+// The ladder's maps with heavyweights (Arena Zero an Executioner, Arena One a Chainsaw, Arena Two none) and champions.
+ContentSources ChampionSources(ContentSources src) {
+    nlohmann::json maps = nlohmann::json::parse(src.maps);
+    for (auto& m : maps["maps"]) {
+        if (m["stage"] == 0) m["roster"] = {{{"class", "uEm10"}}, {{"class", "uEm20"}, {"special", true}}};
+        if (m["stage"] == 1) m["roster"] = {{{"class", "uEm10"}, {"weight", 3}}, {{"class", "uEm11"}}, {{"class", "uEm22"}, {"special", true}}};
+    }
+    src.maps = maps.dump();
+    nlohmann::json eco = nlohmann::json::parse(src.economy);
+    eco["champions"] = {{"hp_mult", 2.0}, {"add_at", {0.5}}, {"adds", 3},
+                        {"classes", {{{"class", "uEm22"}, {"name", "Chainsaw"}, {"hp", 7000}},
+                                     {{"class", "uEm20"}, {"name", "Executioner"}, {"hp", 8000}}}}};
+    src.economy = eco.dump();
+    return src;
+}
+
+RunControllerOptions OnlineOptions(bool champions) {
+    RunControllerOptions options;
+    options.capabilities = Capabilities::All();
+    options.bosses = false;
+    options.champions = champions;
+    return options;
+}
+
+std::vector<std::size_t> ChampionLayers(const RunState& s) {
+    std::vector<std::size_t> out;
+    for (std::size_t l = 0; l < s.run_map.layers.size(); ++l) {
+        const auto& layer = s.run_map.layers[l];
+        if (std::any_of(layer.begin(), layer.end(), [](const RunMapNode& n) { return n.champion; })) out.push_back(l);
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("Online champion fights stand where the bosses would be: the ladder's boss arenas, endless every boss_every",
+          "[ladder][champions][online_length]") {
+    Profile seasoned;
+    seasoned.stats.bosses_beaten = {"short:easy", "short:hard", "long:easy", "long:hard"};
+    const auto content = test::Load(ChampionSources(EndlessSources()));
+    REQUIRE(content->economy().champions.classes.size() == 2);
+    CHECK(content->economy().champions.hp_mult == Catch::Approx(2.0));
+    // A map's champion: the first class of the list its roster holds; none on a map without one.
+    CHECK(content->economy().champions.For(*content->FindMapByStage(0))->name == "Executioner");
+    CHECK(content->economy().champions.For(*content->FindMapByStage(1))->name == "Chainsaw");
+    CHECK(content->economy().champions.For(*content->FindMapByStage(2)) == nullptr);
+    for (const auto& [length, arenas] : std::vector<std::pair<const char*, std::vector<std::size_t>>>{{"short", {2}}, {"long", {2, 3}}}) {
+        INFO(length);
+        RunController rc(content, seasoned, OnlineOptions(true));
+        rc.SetArenaPool({0, 1}, 0);
+        REQUIRE(rc.StartRun("alpha", 4, "", length).ok());
+        CHECK(ChampionLayers(rc.state()) == arenas);  // short's boss arena 3; long's 3 (short's) and 4
+        for (const std::size_t l : arenas) {
+            for (const RunMapNode& n : rc.state().run_map.layers[l]) CHECK(n.champion);
+        }
+    }
+    // A map without a champion stays a regular arena there.
+    {
+        RunController rc(content, seasoned, OnlineOptions(true));
+        rc.SetArenaPool({0, 1, 2}, 0);
+        REQUIRE(rc.StartRun("alpha", 9, "", "long").ok());
+        for (const auto& layer : rc.state().run_map.layers) {
+            for (const RunMapNode& n : layer) {
+                if (n.champion) CHECK(n.map_key != 2);
+            }
+        }
+    }
+    // No champions without the option, nor with bosses.
+    {
+        RunController rc(content, seasoned, OnlineOptions(false));
+        rc.SetArenaPool({0, 1}, 0);
+        REQUIRE(rc.StartRun("alpha", 4, "", "long").ok());
+        CHECK(ChampionLayers(rc.state()).empty());
+    }
+    {
+        RunControllerOptions withBosses = OnlineOptions(true);
+        withBosses.bosses = true;
+        RunController rc(content, seasoned, withBosses);
+        rc.SetArenaPool({0, 1, 200, 201}, 0);
+        REQUIRE(rc.StartRun("alpha", 4, "", "long").ok());
+        CHECK(ChampionLayers(rc.state()).empty());
+    }
+    // Endless: every boss_every (3), the grown arenas too.
+    RunController rc(content, seasoned, OnlineOptions(true));
+    rc.SetArenaPool({0, 1}, 0);
+    REQUIRE(rc.StartRun("alpha", 7, "", "endless").ok());
+    CHECK(ChampionLayers(rc.state()) == std::vector<std::size_t>{2});
+    double t = 0.0;
+    for (int arena = 1; arena <= 3; ++arena) {
+        rc.SetMapStage(-1);
+        test::ClearArena(rc, t);
+        t += 100.0;
+        REQUIRE(rc.ContinueToRewards().ok());
+        REQUIRE(rc.ChooseReward(0).ok());
+        REQUIRE(rc.LeaveShop().ok());
+        REQUIRE(rc.ChooseRoute(0).ok());
+    }
+    REQUIRE(rc.state().arena_count == 6);
+    CHECK(ChampionLayers(rc.state()) == std::vector<std::size_t>{2, 5});
+}
+
+TEST_CASE("A champion fight is the map's heavyweight alone at its health; it calls its adds as it falls; no boss is beaten",
+          "[ladder][champions][online_length]") {
+    Profile seasoned;
+    seasoned.stats.bosses_beaten = {"short:easy", "short:hard", "long:easy", "long:hard"};
+    const auto content = test::Load(ChampionSources(LadderSources()));
+    RunController rc(content, seasoned, OnlineOptions(true));
+    rc.SetArenaPool({0, 1}, 0);
+    REQUIRE(rc.StartRun("alpha", 4, "", "short").ok());
+    double t = 0.0;
+    for (int arena = 1; arena <= 2; ++arena) {
+        rc.SetMapStage(-1);
+        test::ClearArena(rc, t);
+        t += 100.0;
+        REQUIRE(rc.ContinueToRewards().ok());
+        REQUIRE(rc.ChooseReward(0).ok());
+        REQUIRE(rc.LeaveShop().ok());
+        if (arena == 2) {
+            // The vote names the champion of each choice.
+            const auto offers = rc.Snapshot(t).route_offers;
+            REQUIRE_FALSE(offers.empty());
+            for (const auto& o : offers) {
+                CHECK_FALSE(o.boss);
+                CHECK(o.detail.find("Champion fight, the ") != std::string::npos);
+            }
+        }
+        REQUIRE(rc.ChooseRoute(0).ok());
+    }
+    const int stage = rc.PlannedMapKey();
+    const auto* expected = content->economy().champions.For(*content->FindMapByStage(stage));
+    REQUIRE(expected != nullptr);
+    CHECK(rc.Snapshot(t).run_map[2][static_cast<std::size_t>(rc.state().map_node)].champion_name == expected->name);
+    rc.SetMapStage(stage);
+    REQUIRE(rc.BeginArena(t).ok());
+    REQUIRE(rc.Champion() == expected);
+    CHECK(rc.RemainingEnemies() == 1);
+    CHECK(rc.ChampionPhases() == 2);
+    CHECK(rc.ChampionPhase() == 1);
+    const auto spawns = rc.DirectorTick(t + 1.0, std::array<double, 3>{0, 0, 0});
+    REQUIRE(spawns.size() == 1);
+    CHECK(spawns[0].boss);
+    CHECK(spawns[0].unit_class == expected->unit_class);
+    CHECK(spawns[0].hp == expected->hp * 2);  // hp_mult 2, short's boss multiplier 1, one player
+    rc.DirectorSpawned(spawns[0].ticket, "champion");
+    // Its health falls: past the half it calls three of the map's most common regular enemy, once.
+    CHECK(rc.ChampionHealth(0.8, t + 2.0) == 0);
+    CHECK(rc.ChampionHealth(0.45, t + 3.0) == 3);
+    CHECK(rc.ChampionPhase() == 2);
+    CHECK(rc.ChampionHealth(0.2, t + 4.0) == 0);
+    const auto adds = rc.DirectorTick(t + 5.0, std::array<double, 3>{0, 0, 0});
+    REQUIRE(adds.size() == 3);
+    for (const auto& a : adds) {
+        CHECK(a.add);
+        CHECK_FALSE(a.boss);
+        CHECK(a.unit_class == "uEm10");
+    }
+    CHECK(rc.RemainingEnemies() == 1);  // the adds are outside the arena's count
+    // The champion falls: the arena is complete and the run with it (short ends here); no boss is beaten.
+    KillEvent kill;
+    kill.now = t + 6.0;
+    kill.by_player = true;
+    kill.enemy_id = "champion";
+    REQUIRE(rc.OnEnemyKilled(kill).counted);
+    REQUIRE(rc.IsArenaComplete());
+    REQUIRE(rc.CompleteArena(t + 30.0).ok());
+    CHECK(rc.Champion() == nullptr);
+    CHECK(rc.state().ladder_beaten.empty());
+    CHECK(rc.profile().stats.bosses_beaten.count("boss:" + expected->unit_class) == 0);
+}

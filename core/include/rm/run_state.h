@@ -420,6 +420,7 @@ struct RunMapNodeView {
     std::string route_name;
     int tier = 0;
     std::string boss_name;  // a boss arena's boss, empty otherwise
+    std::string champion_name;  // a champion fight's champion (RunMapNode::champion), empty otherwise
     std::vector<int> next;
     bool current = false;  // the node of the current arena (or of the next once chosen)
     std::vector<std::string> guests;  // enemy classes of other maps it adds (ROADMAP M3.3)

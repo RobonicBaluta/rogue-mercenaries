@@ -2,6 +2,7 @@
 
 // Fixed-width messages for one diagnostic arena. Fresh session challenges provide
 // replay isolation for cooperating peers; the sender slot is not authentication.
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -63,6 +64,13 @@ struct ArenaSpecials {
     std::uint32_t guestAck = 0;
     bool operator==(const ArenaSpecials&) const = default;
 };
+// A champion fight (2026-11-29, the user's pick for online runs until bosses are seen there): the champion (its index in
+// economy.json's champions), its phase of its phases, and its health on the host.
+struct ArenaChampion {
+    std::uint8_t kind = 0, phase = 0, phases = 0;
+    std::uint32_t hp = 0, max = 0;
+    bool operator==(const ArenaChampion&) const = default;
+};
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
     std::int32_t keys = 0;
@@ -72,6 +80,7 @@ struct ArenaHud {
     std::optional<ArenaIncoming> guestIncoming;
     std::optional<ArenaScore> score;
     std::optional<ArenaSpecials> specials;
+    std::optional<ArenaChampion> champion;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -113,7 +122,9 @@ constexpr std::size_t kScoreAt = kIncomingAt + kIncomingSize;  // 196 until 2026
 constexpr std::size_t kScoreSize = 28;  // flags, marks, chain, S+ 4; three numbers 12; live: 2 clean, gain, serial 8; clear: 2 more 8
 constexpr std::size_t kSpecialsAt = kScoreAt + kScoreSize;  // 224 until 2026-11-29; then the specials' block (M11b B6):
 constexpr std::size_t kSpecialsSize = 8;                    // flag, two seats' stacks, 0; the guest's applied use 4
-constexpr std::size_t kPacketSize = kSpecialsAt + kSpecialsSize;
+constexpr std::size_t kChampionAt = kSpecialsAt + kSpecialsSize;  // 232 until 2026-11-29; then a champion fight's block:
+constexpr std::size_t kChampionSize = 12;                         // flag, kind, phase, phases; health 4, its most 4
+constexpr std::size_t kPacketSize = kChampionAt + kChampionSize;
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -191,6 +202,8 @@ inline bool Valid(const Message& m) {
                 (stats.chain == 0) != (stats.chainLeftMs == 0)) return false;
         }
         if (h.score && (h.score->marks > 5 || (h.score->marks == 5) != (h.score->next == 0 && h.score->par > 0))) return false;
+        if (h.champion && (!h.champion->max || h.champion->hp > h.champion->max || !h.champion->phase ||
+                           h.champion->phase > h.champion->phases || h.champion->phases > 8)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
             static_cast<std::uint64_t>(h.seats[0].creditedKills) + h.seats[1].creditedKills >
@@ -284,6 +297,15 @@ inline bool Encode(const Message& m, Packet& out) {
             p[1] = h.specials->stacks[0];
             p[2] = h.specials->stacks[1];
             Write32(p + 4, h.specials->guestAck);
+        }
+        if (h.champion) {
+            auto* p = out.data() + kChampionAt;
+            p[0] = 1;
+            p[1] = h.champion->kind;
+            p[2] = h.champion->phase;
+            p[3] = h.champion->phases;
+            Write32(p + 4, h.champion->hp);
+            Write32(p + 8, h.champion->max);
         }
         if (h.score) {
             const auto& sc = *h.score;
@@ -385,6 +407,11 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         if (const auto* sp = bytes + kSpecialsAt; sp[0] == 1 && !sp[3]) {
             h.specials = ArenaSpecials{{sp[1], sp[2]}, Read32(sp + 4)};
         } else if (sp[0] || sp[1] || sp[2] || sp[3] || Read32(sp + 4)) {
+            return false;
+        }
+        if (const auto* cp = bytes + kChampionAt; cp[0] == 1) {
+            h.champion = ArenaChampion{cp[1], cp[2], cp[3], Read32(cp + 4), Read32(cp + 8)};
+        } else if (std::any_of(cp, cp + kChampionSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
         if (const auto* sp = bytes + kScoreAt; sp[0] == 1) {

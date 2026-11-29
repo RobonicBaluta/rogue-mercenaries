@@ -308,6 +308,19 @@
     "_comment": "The share of an enemy class's hits the player takes, times the route's and the perks' multipliers (2026-11-28, the user of the dogs: \"they hit too hard\"). A class not listed hits as it does.",
     "uEm30": 0.6
   },
+  "champions": {
+    "_comment": "Online runs' champion fights (2026-11-29, the user's pick on the Online Co-op Decisions page: real bosses online once they are seen on both machines, champion fights until then). Where an offline run fights a boss (arenas 4, 8 and 12; endless every 4), an online run fights its arena's own heavyweight alone: the first class of this list its map holds (Public Assembly the Executioner, The Mines the Big Man, Missile Area the Gatling, Ship Deck the Chainsaw, Prison the hooded Executioner), its hp times hp_mult, the ladder's boss multiplier and co-op's. As its health falls past each share of add_at it calls in adds of the map's regular enemies. hp is the game's own Mercenaries health for the class where the set data has one (uEm26's 20000 halved). Only with adapter.json online_more_enemies, until the heavyweights are seen on both machines.",
+    "hp_mult": 1.5,
+    "add_at": [0.66, 0.33],
+    "adds": 4,
+    "classes": [
+      {"class": "uEm26", "name": "Hooded Executioner", "hp": 10000},
+      {"class": "uEm22", "name": "Chainsaw Majini", "hp": 7000},
+      {"class": "uEm20", "name": "Executioner Majini", "hp": 8000},
+      {"class": "uEm23", "name": "Gatling Majini", "hp": 5000},
+      {"class": "uEm13", "name": "Big Man Majini", "hp": 4000}
+    ]
+  },
   "run_rosters": {
     "_comment": "Run-planned rosters (ROADMAP M3.3, rm::PlanRunRosters). When a run starts, every arena of its map from from_arena on (boss arenas aside) adds enemy classes of other maps to its map's own: up to normal_guests normal ones and, once the arena's threat level lets specials in, special_guests specials, within max_classes classes in all, at or under the arena's threat level, preferring classes the run has not fielded yet. A guest is its home map's roster entry (guests: class -> home map key; only listed classes travel). Guests take normal_share of the normal picks and special_share of the special ones. The first arena keeps its map's own enemies: its stage loads before the run exists. The adapter loads each arena's classes with its stage, with their weapons and plagas. always_from_level: guests that join every arena from that threat level on, ahead of the others and whatever max_classes (the dogs from level 4; the user, 2026-11-24: \"specially for the later stages get them to appear more\", then \"dogs too agressive\").",
     "enabled": true,

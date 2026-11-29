@@ -345,6 +345,11 @@ RunSnapshot RunController::Snapshot(double now) const {
             v.map_key = node.map_key;
             v.arena_name = ArenaName(c, node.map_key);
             v.boss_name = BossName(c, node.map_key);
+            if (node.champion) {
+                if (const MapDef* m = c.FindMapByStage(node.map_key)) {
+                    if (const auto* champion = c.economy().champions.For(*m)) v.champion_name = champion->name;
+                }
+            }
             v.route_id = node.route_id;
             if (const RouteDef* r = c.FindRoute(node.route_id)) {
                 v.route_name = r->name;
@@ -372,11 +377,22 @@ RunSnapshot RunController::Snapshot(double now) const {
         // Two short lines for the game's help box, whose font has no ':' or apostrophe: the route
         // and its rewards (the curse in place of the credits when it carries one), then where the
         // choice leads.
+        // A champion fight (online, where a boss would be): its champion named.
+        std::string champion;
+        if (const std::size_t at = static_cast<std::size_t>(run_.map_layer) + 1;
+            rc.node >= 0 && at < layers.size() && static_cast<std::size_t>(rc.node) < layers[at].size() &&
+            layers[at][static_cast<std::size_t>(rc.node)].champion) {
+            if (const MapDef* m = c.FindMapByStage(rc.map_key)) {
+                if (const auto* found = c.economy().champions.For(*m)) champion = found->name;
+            }
+        }
         if (r != nullptr) {
             v.tier = r->difficulty_tier;
             char buf[200];
             if (v.boss) {
                 std::snprintf(buf, sizeof(buf), "Boss fight, rewards x%.2f", r->reward_mult);
+            } else if (!champion.empty()) {
+                std::snprintf(buf, sizeof(buf), "Champion fight, the %s, rewards x%.2f", champion.c_str(), r->reward_mult);
             } else {
                 std::snprintf(buf, sizeof(buf), "%s, %d enemies, rewards x%.2f",
                               arena.empty() ? ("Tier " + std::to_string(r->difficulty_tier)).c_str() : r->name.c_str(),

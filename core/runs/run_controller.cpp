@@ -58,7 +58,8 @@ RunController::RunController(std::shared_ptr<const Content> content, Profile pro
       sink_(options.sink),
       store_(options.store),
       damage_sample_every_(options.damage_sample_every),
-      bosses_(options.bosses) {
+      bosses_(options.bosses),
+      champions_(options.champions) {
     if (content_ == nullptr) throw std::invalid_argument("RunController requires loaded content");
     // Challenges added after a profile was written, or met by an older build, unlock on load.
     if (!EvaluateCharacterUnlocks().empty()) (void)SaveProfile("character_unlocks");
@@ -540,6 +541,7 @@ void RunController::ExtendEndless() {
     }
     for (int d = from; d < to; ++d) layers.push_back(std::move(grown.layers[static_cast<std::size_t>(d)]));
     run_.arena_count = to;
+    MarkChampions(static_cast<std::size_t>(from));
     // The guests again from the start of their own stream: the arenas already planned keep theirs.
     Rng rosters = Rng::Derive(run_.seed, streams::kRoster);
     PlanRunRosters(*content_, rosters, run_.run_map);
@@ -1109,6 +1111,7 @@ Status RunController::StartRun(std::string_view character_id, std::uint64_t seed
     } else {
         run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_);
     }
+    MarkChampions(0);
     // Its own stream: planning the guests never shifts the run map or anything else.
     Rng rosters = Rng::Derive(seed, streams::kRoster);
     PlanRunRosters(*content_, rosters, run_.run_map);
@@ -1505,6 +1508,9 @@ Status RunController::BeginArena(double now) {
     director_.reset();
     boss_phases_used_ = 0;
     boss_add_kills_ = 0;
+    champion_ = nullptr;
+    champion_adds_used_ = 0;
+    champion_add_.reset();
     std::string guests;
     if (caps_.Has(cap::kDirector)) {
         if (const std::optional<MapDef> map = ArenaMap(map_stage_)) {
@@ -1531,6 +1537,30 @@ Status RunController::BeginArena(double now) {
                 arena.max_alive = scaled(arena.max_alive);
                 if (threat.max_alive > 0) threat.max_alive = scaled(threat.max_alive);
             }
+            // A champion fight (online, where a boss would be): the map's own heavyweight alone, as the arena's boss.
+            const auto& layers = run_.run_map.layers;
+            const auto layer = static_cast<std::size_t>(run_.map_layer);
+            const auto nodeIndex = static_cast<std::size_t>(run_.map_node);
+            const bool championNode = !bosses_ && champions_ && layer < layers.size() && nodeIndex < layers[layer].size() &&
+                                      layers[layer][nodeIndex].champion;
+            if (championNode && !arena.boss) {
+                if (const auto* champion = content_->economy().champions.For(arena)) {
+                    MapBoss boss;
+                    boss.unit_class = champion->unit_class;
+                    boss.name = champion->name;
+                    // The director multiplies it by the arena's boss_hp_mult (co-op's): at most 32000 after that.
+                    const int most = static_cast<int>(32000.0 / std::max(0.1, threat.boss_hp_mult));
+                    boss.hp = std::clamp(static_cast<int>(std::lround(champion->hp * content_->economy().champions.hp_mult * ChampionHpMult())),
+                                         1, std::max(1, most));
+                    // Its adds: the map's most common regular enemy (the boss's director keeps the boss alone).
+                    for (const MapEnemy& e : arena.roster) {
+                        if (!e.special && e.weight > 0.0 && e.unit_class != champion->unit_class &&
+                            (!champion_add_ || e.weight > champion_add_->weight)) champion_add_ = e;
+                    }
+                    arena.boss = std::move(boss);
+                    champion_ = champion;
+                }
+            }
             director_.emplace(arena, budget, route->difficulty_tier, streams_->director.Next(), threat);
             director_->PickChests(content_->economy().chests.per_arena + run_.character.build.extra_chests);
             run_.arenas.back().budget = director_->budget();  // a boss arena: the boss alone
@@ -1541,6 +1571,7 @@ Status RunController::BeginArena(double now) {
     e.Add("route", route->id).Add("tier", route->difficulty_tier).Add("budget", run_.arenas.back().budget)
         .Add("threat", director_ ? director_->threat_level() : 0).Add("threat_held_to", director_ ? director_->pick_level() : 0)
         .Add("boss", director_ && director_->map().boss ? director_->map().boss->unit_class : std::string())
+        .Add("champion", champion_ != nullptr)
         .Add("guests", guests)
         .Add("par_time_seconds", route->modifiers.par_time_seconds)
         .Add("incoming_mult", route->modifiers.incoming_damage_mult)
@@ -2006,6 +2037,82 @@ std::optional<RunController::BossPhaseStart> RunController::BossWouldDie(double 
 int RunController::BossPhasesLeft() const {
     if (!run_.active || run_.phase != Phase::ArenaActive || !director_ || !director_->map().boss) return 0;
     return std::max(0, static_cast<int>(director_->map().boss->phases.size()) - boss_phases_used_);
+}
+
+const EconomyConfig::Champions::Class* RunController::Champion() const {
+    if (!run_.active || run_.phase != Phase::ArenaActive || !director_ || !director_->map().boss) return nullptr;
+    return champion_;
+}
+
+int RunController::ChampionHealth(double share, double now) {
+    const auto* champion = Champion();
+    if (champion == nullptr || !std::isfinite(share)) return 0;
+    const EconomyConfig::Champions& c = content_->economy().champions;
+    int called = 0;
+    while (champion_adds_used_ < c.add_at.size() && share <= c.add_at[champion_adds_used_]) {
+        ++champion_adds_used_;
+        // The map's most common regular enemy (champion_add_, from its own roster).
+        std::vector<Director::AddSpec> adds;
+        const MapEnemy* common = champion_add_ ? &*champion_add_ : nullptr;
+        if (common == nullptr || c.adds <= 0) continue;
+        for (int i = 0; i < c.adds; ++i) {
+            Director::AddSpec spec;
+            spec.enemy = *common;
+            spec.enemy.special = false;
+            spec.enemy.max_alive = 0;
+            spec.enemy.home = -1;
+            adds.push_back(std::move(spec));
+        }
+        director_->AddWave(std::move(adds), now);
+        called += c.adds;
+        Event e = MakeEvent(EventType::BossPhase);
+        e.Add("boss", champion->unit_class).Add("champion", true).Add("phase", static_cast<int>(champion_adds_used_) + 1)
+            .Add("of", static_cast<int>(c.add_at.size()) + 1).Add("share", share).Add("adds", common->unit_class + "x" + std::to_string(c.adds))
+            .Add("now", now);
+        Emit(std::move(e));
+    }
+    return called;
+}
+
+int RunController::ChampionPhase() const {
+    return Champion() != nullptr ? static_cast<int>(champion_adds_used_) + 1 : 0;
+}
+
+int RunController::ChampionPhases() const {
+    return Champion() != nullptr ? static_cast<int>(content_->economy().champions.add_at.size()) + 1 : 0;
+}
+
+void RunController::MarkChampions(std::size_t from_layer) {
+    if (bosses_ || !champions_) return;
+    const EconomyConfig& eco = content_->economy();
+    const EconomyConfig::Ladder& ladder = eco.ladder;
+    // The arenas (1-based) where a boss would be: the ladder's boss arenas up to the run's length, or endless every
+    // boss_every.
+    std::vector<int> arenas;
+    if (EndlessRun()) {
+        const int every = std::max(1, ladder.endless.boss_every);
+        for (int a = every; a <= run_.arena_count; a += every) arenas.push_back(a);
+    } else if (const auto* length = ladder.enabled ? ladder.Find(run_.length_id) : nullptr) {
+        for (const auto* tier : ladder.BossTiers(length->id)) arenas.push_back(tier->arenas);
+    }
+    auto& layers = run_.run_map.layers;
+    for (const int arena : arenas) {
+        const auto layer = static_cast<std::size_t>(arena - 1);
+        if (arena < 1 || layer < from_layer || layer >= layers.size()) continue;
+        for (RunMapNode& node : layers[layer]) {
+            const MapDef* map = content_->FindMapByStage(node.map_key);
+            node.champion = map != nullptr && !map->boss && eco.champions.For(*map) != nullptr;
+        }
+    }
+}
+
+double RunController::ChampionHpMult() const {
+    if (EndlessRun()) return EndlessBossHpMult(run_.arena_index);
+    const EconomyConfig::Ladder& ladder = content_->economy().ladder;
+    const auto* length = ladder.enabled ? ladder.Find(run_.length_id) : nullptr;
+    if (length == nullptr) return 1.0;
+    const auto* tier = ladder.TierAt(length->id, run_.arena_index);
+    return tier != nullptr ? tier->boss_hp_mult : 1.0;
 }
 
 int RunController::RemainingEnemies() const {

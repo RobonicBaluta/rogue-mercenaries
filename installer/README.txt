@@ -33,6 +33,9 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   Assembly, The Mines, Missile Area, Ship Deck, Prison), with the basic Majini only and
   no boss. A run of 4, 8 or 12 arenas is that many regular arenas; ENDLESS goes on until
   both of you fall. At the end each player banks the Credits they earned.
+  To test more, set "online_more_enemies": true in adapter.json on both PCs: the stages'
+  other enemies come too, and arenas 4, 8 and 12 (endless: every 4th) are CHAMPION
+  fights, the stage's own heavyweight with a boss bar, calling in Majini as it weakens.
   If one player falls, the other can finish the arena; the next arena brings them back.
   If the run stalls, send adapter.log from each PC and say which player hosted.
 

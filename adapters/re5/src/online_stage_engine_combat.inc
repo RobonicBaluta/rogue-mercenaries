@@ -28,6 +28,12 @@ struct OnlineStageCombat {
     double nextScan = 0.0, nextSpawn = 0.0, nextSnapshot = 0.0, lastActivity = 0.0;
     online_stage_combat::SpawnSetbacks setbacks;  // M11b A1: one failed spawn is skipped, a run of them ends the stage
     std::string error;
+    // A champion fight (2026-11-29, the user's pick for online runs until bosses are seen there): the champion's unit and
+    // ticket, the health it takes as it settles, and its fall (its adds go before its death completes the arena).
+    std::uintptr_t championUnit = 0;
+    std::uint64_t championTicket = 0;
+    int championHp = 0;
+    double championSpawnedAt = 0.0, championFellAt = -1.0;
 
     // M11b A3 (2026-11-29): stuck and last enemies as offline (RescueStuckEnemies, lone_enemy.h). One standing still far from
     // both players (kStuckFar) for kStuckSeconds with no kill for kQuietBeforeMoves is moved near the nearer player out of
@@ -90,7 +96,7 @@ struct OnlineStageCombat {
             }
             const auto [nearestIndex, away] = NearestWatcher(watchers, pos);
             const std::array<double, 3> nearest = watchers.players[nearestIndex];
-            const bool lone = remaining == 1;
+            const bool lone = remaining == 1 && session.Champion() == nullptr;  // a champion fight has no last-one rescue
             const double unhurt = now - std::max(r.hurtAt, rescueQuietSince);
             const bool otherFloor = std::fabs(pos[1] - static_cast<float>(nearest[1])) > static_cast<float>(kSameFloor);
             const LoneStep step = lone ? LastEnemyStep(unhurt, away, otherFloor, r.pulls, now - r.lastStep) : LoneStep::Wait;
@@ -413,9 +419,14 @@ struct OnlineStageCombat {
             if (aborted || cleared) return;
         }
         RescueEnemies(*session, now);
+        ObserveChampion(*session, now);
         if (!tracker->size() && now - lastActivity > 30.0) { Stop(startup, "The director could not spawn an enemy."); return; }
         if (now >= nextSpawn && !waitingForEnemies) {
             for (const auto& request : session->Tick(now, spots)) {
+                // A champion fight: the champion (the arena's boss, its health its own) and its adds (its map's regular enemies).
+                const auto* champion = session->Champion();
+                const bool isChampion = request.boss && champion != nullptr && request.unit_class == champion->unit_class && request.hp > 0;
+                const bool isAdd = request.add && !request.boss && request.hp <= 0 && champion != nullptr;
                 if (g->settings.onlineMoreEnemies && request.unit_class != "uEm10" && !request.boss && !request.add && request.hp <= 0 &&
                     request.elite.empty() && !OnlineSpawnableClass(request.unit_class)) {
                     // M11b B7: an allowed class this arena cannot make (not in memory here): gone from its director.
@@ -424,9 +435,11 @@ struct OnlineStageCombat {
                     RM_LOGW("online combat: %s is not in memory on this stage; this arena spawns without it", request.unit_class.c_str());
                     continue;
                 }
-                if (!OnlineSpawnableClass(request.unit_class) || request.boss || request.add || request.hp > 0 || !request.elite.empty()) {
+                if (!OnlineSpawnableClass(request.unit_class) || (request.boss && !isChampion) || (request.add && !isAdd) ||
+                    (request.hp > 0 && !isChampion) || !request.elite.empty()) {
                     session->SpawnFailed(request.ticket);
-                    Stop(startup, "The director requested an unverified enemy variant."); return;
+                    Stop(startup, isChampion ? "The champion's class is not in memory on this stage." : "The director requested an unverified enemy variant.");
+                    return;
                 }
                 auto spec = NativeDirectorSpawn(request, spots);
                 if (!std::all_of(std::begin(spec.pos), std::end(spec.pos), [](float v) { return std::isfinite(v); }) ||
@@ -472,12 +485,42 @@ struct OnlineStageCombat {
                     continue;  // the batch's other enemies still come
                 }
                 lastActivity = now;
-                RM_LOGI("online combat: spawned ticket=%llu unit=%08X id=%u%s", static_cast<unsigned long long>(request.ticket),
+                if (isChampion) {
+                    championUnit = unit;
+                    championTicket = request.ticket;
+                    championHp = request.hp;
+                    championSpawnedAt = now;
+                    championFellAt = -1.0;
+                    RM_LOGI("online combat: champion %s (%s) ticket=%llu, health %d", request.unit_class.c_str(), champion->name.c_str(),
+                            static_cast<unsigned long long>(request.ticket), request.hp);
+                }
+                RM_LOGI("online combat: spawned ticket=%llu unit=%08X id=%u%s%s", static_cast<unsigned long long>(request.ticket),
                         static_cast<unsigned>(unit), static_cast<unsigned>(id),
-                        request.unit_class == "uEm10" ? "" : (" " + request.unit_class + " (more enemies)").c_str());
+                        request.unit_class == "uEm10" ? "" : (" " + request.unit_class + " (more enemies)").c_str(),
+                        isChampion ? " (the champion)" : isAdd ? " (the champion's add)" : "");
             }
         }
         RefreshActiveSnapshot(startup, *session, now);
+    }
+
+    // The champion's health: set while it settles (its first updates may still write its own, as offline's boss), then
+    // read each tick for its adds (RunController::ChampionHealth) and both players' boss bar.
+    void ObserveChampion(online_run::HostSession& session, double now) {
+        if (!championUnit || !tracker) return;
+        const auto* enemy = tracker->Find(championUnit);
+        if (!enemy || enemy->ticket != championTicket) {
+            championUnit = 0;  // counted, or gone
+            return;
+        }
+        const auto hp = engine::ReadHp(championUnit);
+        if (!hp || hp->max <= 0) return;
+        if (hp->hp > 0 && championHp > 0 && hp->max != championHp && now - championSpawnedAt < 3.0) {
+            if (engine::SetHealth(championUnit, championHp))
+                RM_LOGI("online combat: champion health %d/%d -> %d", hp->hp, hp->max, championHp);
+            return;
+        }
+        if (const int adds = session.ObserveChampion(std::max(0, hp->hp), hp->max, now); adds > 0)
+            RM_LOGI("online combat: the champion at %d/%d calls %d adds", hp->hp, hp->max, adds);
     }
 
     void RefreshActiveSnapshot(OnlineExperimentalStartup& startup, const online_run::HostSession& session, double now) {
@@ -517,6 +560,19 @@ struct OnlineStageCombat {
     void CountDeath(OnlineExperimentalStartup& startup, online_run::HostSession& session,
                     const online_combat::Enemy& enemy, rm::KillEvent event, const char* evidence,
                     std::uintptr_t attacker, bool attackerIsPlayer) {
+        // A champion's fall completes its arena: its adds go first (their deaths counted by the scans as they come), then
+        // its own death counts (the scan keeps finding it dead).
+        if (championTicket && enemy.ticket == championTicket && tracker->size() > 1) {
+            if (championFellAt < 0.0 || event.now - championFellAt >= 2.0) {
+                if (championFellAt < 0.0) RM_LOGI("online combat: the champion fell; its %zu adds go with it", tracker->size() - 1);
+                championFellAt = event.now;
+                for (const auto& [unit, other] : tracker->live()) {
+                    if (other.ticket == championTicket) continue;
+                    if (const auto hp = engine::ReadHp(unit); hp && hp->hp > 0) (void)director::Damage(unit, hp->hp);
+                }
+            }
+            return;
+        }
         online_combat::Observation observation{};
         observation.epoch = context.epoch;
         observation.generation = context.generation;

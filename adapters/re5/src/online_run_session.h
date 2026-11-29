@@ -140,6 +140,14 @@ public:
         return rm::Status::Success();
     }
 
+    // Champion fights where an offline run fights its bosses (RunControllerOptions::champions; the user's pick for online
+    // runs until bosses are seen on both machines). Before Start.
+    rm::Status SetChampions(bool on) {
+        if (run_) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set champion fights before starting");
+        champions_ = on;
+        return rm::Status::Success();
+    }
+
     // Optional per-player eligibility and equipped perks, supplied only after
     // validating each peer's session-bound claims against the live actor.
     rm::Status SetSeatContext(int seat, rm::OnlineSeatContext context) {
@@ -161,6 +169,7 @@ public:
         rm::RunControllerOptions options;
         options.capabilities = capabilities_;
         options.bosses = false;
+        options.champions = champions_;
         // Intentionally do not accept a store or an event sink from the caller.
         auto candidate = std::make_unique<rm::RunController>(content_, profile_, options);
         for (int seat = 0; seat < 2; ++seat) {
@@ -417,6 +426,17 @@ public:
 
     const std::array<std::uint32_t, 2>& EarnedHealHp() const { return earnedHealHp_; }
 
+    // A champion fight (the user's pick for online runs until bosses are seen there): its champion while the arena runs,
+    // nullptr otherwise; its health as the host reads it (its share calls its adds: RunController::ChampionHealth). The
+    // adds called now.
+    const rm::EconomyConfig::Champions::Class* Champion() const { return active() ? run_->Champion() : nullptr; }
+    int ChampionHp() const { return Champion() != nullptr && run_->director() ? run_->director()->BossHp() : 0; }
+    int ObserveChampion(int hp, int max, double now) {
+        if (Champion() == nullptr || max <= 0 || hp < 0 || !std::isfinite(now)) return 0;
+        championHealth_ = {std::min(hp, max), max};
+        return run_->ChampionHealth(static_cast<double>(championHealth_.first) / max, now);
+    }
+
     bool PlayerFell(int seat, double now) {
         if (!active() || seat < 0 || seat > 1 || !std::isfinite(now)) return false;
         rm::SeatScope scope(*run_, seat);
@@ -446,6 +466,16 @@ public:
         }
         // The guest's incoming damage (M11b B3): its hits land on its own machine.
         if (const auto guest = SeatIncoming(1)) hud.guestIncoming = *guest;
+        // A champion fight's champion, for both players' boss bar.
+        if (const auto* champion = Champion(); champion != nullptr && championHealth_.second > 0) {
+            const auto& classes = content_->economy().champions.classes;
+            const auto kind = static_cast<std::size_t>(champion - classes.data());
+            if (kind < classes.size() && kind <= UINT8_MAX) {
+                hud.champion = netprobe::ArenaChampion{static_cast<std::uint8_t>(kind),
+                    static_cast<std::uint8_t>(std::clamp(run_->ChampionPhase(), 1, 8)), static_cast<std::uint8_t>(std::clamp(run_->ChampionPhases(), 1, 8)),
+                    static_cast<std::uint32_t>(championHealth_.first), static_cast<std::uint32_t>(championHealth_.second)};
+            }
+        }
         // Score climb: the team's score for both players' arena box (2026-11-29).
         if (snapshot.score_enabled) {
             netprobe::ArenaScore& sc = hud.score.emplace();
@@ -705,6 +735,7 @@ public:
             for (const auto& enemy : run_->director()->map().roster)
                 if (!allowedClasses_->count(enemy.unit_class)) run_->DirectorClassUnavailable(enemy.unit_class);
         resultsReady_.fill(false);
+        championHealth_ = {};
         health_ = {};
         earnedHealHp_ = {};
         unpricedKillHeals_ = {};
@@ -991,6 +1022,8 @@ private:
     std::array<GrantState, 2> grants_{};
     std::vector<BoxItem> box_;
     std::uint8_t nextBoxId_ = 0;
+    bool champions_ = false;
+    std::pair<int, int> championHealth_{};  // the champion's health and its most, as the host last read them
     std::array<std::string, 2> observedWeapons_{};
     double arenaStartedAt_ = 0.0;
     double lastCompletedAt_ = 0.0;

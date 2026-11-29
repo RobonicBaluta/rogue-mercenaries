@@ -296,6 +296,9 @@ struct RunControllerOptions {
     /// False: a run of any length has no boss arenas, every one is a regular arena of the pool (online, until bosses
     /// are seen on both machines: M11b B8; 2026-11-29, M11b B1: "the run's length chosen online").
     bool bosses = true;
+    /// With bosses false: the arenas where a boss would be fought are champion fights (EconomyConfig::Champions, the
+    /// user's pick for online runs until their bosses are seen on both machines).
+    bool champions = false;
 };
 
 /// Ephemeral online eligibility for a single seat. The adapter must bind the
@@ -395,6 +398,17 @@ public:
     /// The phases the arena's boss has left this arena (0: none, or no boss arena running): while
     /// any is left, his health never reaches 0 (the adapter keeps his last point and puts him down).
     [[nodiscard]] int BossPhasesLeft() const;
+    /// A champion fight's champion (RunMapNode::champion; EconomyConfig::Champions) while its arena runs; nullptr
+    /// otherwise. Its health is the arena's boss's (Director::BossHp).
+    [[nodiscard]] const EconomyConfig::Champions::Class* Champion() const;
+    /// The champion's health share now (the adapter reads it): at each share of Champions::add_at it falls past (each
+    /// once), it calls in Champions::adds of the map's regular enemies (Director::AddWave, at `now`). The adds called
+    /// now; 0 when none (or no champion fight runs).
+    int ChampionHealth(double share, double now);
+    /// The champion's phase (1 + the add_at shares it fell past) and its phases in all (add_at's count + 1); 0 when no
+    /// champion fight runs.
+    [[nodiscard]] int ChampionPhase() const;
+    [[nodiscard]] int ChampionPhases() const;
     /// A skin's gate: its challenge, then (a mod skin) whether its mod is installed.
     [[nodiscard]] CharacterGate SkinGate(const SkinDef& skin) const;
     [[nodiscard]] const Capabilities& capabilities() const { return caps_; }
@@ -895,8 +909,17 @@ private:
     ProfileStore* store_ = nullptr;
     int damage_sample_every_ = 50;
     bool bosses_ = true;  // RunControllerOptions::bosses
+    bool champions_ = false;  // RunControllerOptions::champions
+    const EconomyConfig::Champions::Class* champion_ = nullptr;  // this arena's champion (a champion fight)
+    std::size_t champion_adds_used_ = 0;                         // the add_at shares it fell past
+    std::optional<MapEnemy> champion_add_;  // its adds: the map's most common regular enemy (the boss's director has none)
     /// The arena pool the run map draws from: without bosses, its boss maps left out.
     [[nodiscard]] std::vector<int> MapPool() const;
+    /// Without bosses and with champions: the nodes of the layers from `from_layer` on that stand where a boss arena
+    /// would be (the ladder's boss arenas; endless every boss_every) are champion fights, where their map has one.
+    void MarkChampions(std::size_t from_layer);
+    /// A champion's health multiplier at the current arena: the boss's of its ladder arena (endless: of its depth).
+    [[nodiscard]] double ChampionHpMult() const;
 
     RunState run_;
     std::optional<Streams> streams_;

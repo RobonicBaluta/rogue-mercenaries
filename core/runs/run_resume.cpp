@@ -289,7 +289,7 @@ std::string SerializeRunResume(const RunState& run) {
     for (const auto& layer : run.run_map.layers) {
         json nodes = json::array();
         for (const RunMapNode& n : layer) {
-            nodes.push_back({{"map_key", n.map_key}, {"route_id", n.route_id}, {"next", n.next}, {"guests", n.guests}});
+            nodes.push_back({{"map_key", n.map_key}, {"route_id", n.route_id}, {"next", n.next}, {"guests", n.guests}, {"champion", n.champion}});
         }
         layers.push_back(std::move(nodes));
     }
@@ -358,6 +358,7 @@ Status ParseRunResume(std::string_view text, RunState& out) {
                 node.route_id = Get(n, "route_id", std::string());
                 node.next = Get(n, "next", std::vector<int>{});
                 node.guests = Get(n, "guests", std::vector<std::string>{});
+                node.champion = Get(n, "champion", false);
                 nodes.push_back(std::move(node));
             }
             r.run_map.layers.push_back(std::move(nodes));

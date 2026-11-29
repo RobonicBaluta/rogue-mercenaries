@@ -99,6 +99,9 @@ struct Callbacks {
     std::vector<std::string> enemyClasses{"uEm10"};
     // The run length the host chose in ONLINE CO-OP (M11b B1; economy.json ladder id, empty = the first).
     std::string runLength;
+    // Champion fights where an offline run fights its bosses (the user's pick until bosses are seen online; they are the
+    // heavyweights of the wider class list, so they come with it).
+    bool champions = false;
 };
 
 // Transport supplies the identically named methods used below. Tests can use
@@ -432,7 +435,7 @@ private:
             Abort("The online arena map pool could not be prepared."); return false;
         }
         if (!session_->SetSeatContext(0, profile->host).ok() || !session_->SetSeatContext(1, profile->guest).ok() ||
-            !session_->AllowOnlyClasses(callbacks_.enemyClasses).ok() ||
+            !session_->AllowOnlyClasses(callbacks_.enemyClasses).ok() || !session_->SetChampions(callbacks_.champions).ok() ||
             !session_->Start({local_.character, local_.skin}, {peer_->character, peer_->skin}, epoch_, loadedStage_, now,
                              callbacks_.runLength).ok() ||
             session_->remaining() != static_cast<int>(budget_)) {

@@ -1,0 +1,205 @@
+// Online champion fights (2026-11-29, the user's pick on the Online Co-op Decisions page: real bosses online once they are
+// seen on both machines, champion fights until then): the host's session runs them where a boss would be, and the arena
+// heartbeat carries the champion for both players' boss bar.
+#include <catch_amalgamated.hpp>
+
+#include <algorithm>
+#include <set>
+
+#include "../adapters/re5/src/online_arena_codec.h"
+#include "../adapters/re5/src/online_arena_pool.h"
+#include "../adapters/re5/src/online_run_session.h"
+#include "rm/content.h"
+#include "test_support.h"
+
+using namespace rm;
+using namespace rmre5::online_run;
+namespace aw = rmre5::netprobe::arena_wire;
+namespace np = rmre5::netprobe;
+
+namespace {
+aw::Message ActiveArena() {
+    aw::Message m;
+    m.slot = 0;
+    m.senderIsHost = true;
+    m.resourcesReady = true;
+    m.senderChallenge = 21;
+    m.recipientChallenge = 42;
+    m.snapshot.phase = np::ArenaPhase::Active;
+    m.snapshot.sequence = 1;
+    m.snapshot.epoch = 99;
+    m.snapshot.target = 1;
+    m.snapshot.remaining = 1;
+    m.snapshot.stage = 0;
+    return m;
+}
+
+// The classes the host's director may spawn with adapter.json online_more_enemies (mod.cpp OnlineEnemyClasses).
+std::vector<std::string> MoreEnemies(const Content& content) {
+    std::vector<std::string> classes{"uEm10"};
+    for (const int stage : rmre5::online_maps::ArenaPool(content)) {
+        for (const auto& e : content.FindMapByStage(stage)->roster) {
+            if (e.weight > 0 && std::find(classes.begin(), classes.end(), e.unit_class) == classes.end()) classes.push_back(e.unit_class);
+        }
+    }
+    return classes;
+}
+
+std::unique_ptr<HostSession> OnlineRun(const std::shared_ptr<const Content>& content, bool champions) {
+    auto host = std::make_unique<HostSession>(content, Profile{}, Capabilities::All());
+    REQUIRE(host->SetArenaPool(rmre5::online_maps::ArenaPool(*content)).ok());
+    REQUIRE(host->AllowOnlyClasses(MoreEnemies(*content)).ok());
+    REQUIRE(host->SetChampions(champions).ok());
+    REQUIRE(host->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1.0, "short").ok());
+    return host;
+}
+
+void Command(HostSession& host, int seat, CommandKind kind, std::size_t choice = 0) {
+    const auto revision = host.NextCommandRevision(seat);
+    REQUIRE(revision);
+    REQUIRE(host.ApplyCommand({seat, *revision, kind, choice}).status.ok());
+}
+
+// Every enemy of the arena spawned and killed by the players; the arena finished, both players through results, rewards,
+// shop and the vote, the next arena begun.
+void PlayArena(HostSession& host, double& now) {
+    const std::vector<PlayerSpot> players{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+    for (const double until = now + 300.0; now < until && host.remaining(); now += 1.0) {
+        for (const auto& request : host.Tick(now, players)) {
+            REQUIRE(host.Spawned(request.ticket));
+            KillEvent kill;
+            kill.now = now + 0.1;
+            kill.by_player = true;
+            kill.enemy_class = request.unit_class;
+            REQUIRE(host.Killed(request.ticket, static_cast<int>(request.ticket % 2), kill).counted);
+        }
+    }
+    REQUIRE(host.remaining() == 0);
+    REQUIRE(host.FinishArena(now).ok());
+    for (int seat = 0; seat < 2; ++seat) Command(host, seat, CommandKind::ResultsReady);
+    for (int seat = 0; seat < 2; ++seat) Command(host, seat, CommandKind::ChooseReward);
+    for (int seat = 0; seat < 2; ++seat) {
+        if (const auto grants = host.PendingGrantsForSeat(seat)) REQUIRE(host.AcknowledgeGrants(seat, grants->revision));
+    }
+    for (int seat = 0; seat < 2; ++seat) Command(host, seat, CommandKind::LeaveShop);
+    for (int seat = 0; seat < 2; ++seat) Command(host, seat, CommandKind::VoteRoute, 0);
+    REQUIRE(host.ResolvedRouteVote());
+    now += 10.0;
+    REQUIRE(host.BeginNextArena(host.controller()->PlannedMapKey(), now).ok());
+}
+}  // namespace
+
+TEST_CASE("The heartbeat carries a champion fight's champion for both players' boss bar", "[online][online_champions][combat_hud]") {
+    auto m = ActiveArena();
+    np::ArenaHud hud;
+    hud.champion = np::ArenaChampion{2, 1, 3, 15000, 19200};
+    m.snapshot.hud = hud;
+    aw::Packet packet{};
+    REQUIRE(aw::Encode(m, packet));
+    CHECK(packet.size() == 244);
+    CHECK(packet[aw::kChampionAt] == 1);
+    aw::Message copy;
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud);
+    REQUIRE(copy.snapshot.hud->champion);
+    CHECK(*copy.snapshot.hud->champion == *hud.champion);
+    // Without one the block is zero; a stray byte, more health than its most, no phase or a phase past its phases: refused.
+    auto none = m;
+    none.snapshot.hud->champion.reset();
+    REQUIRE(aw::Encode(none, packet));
+    for (std::size_t i = aw::kChampionAt; i < aw::kPacketSize; ++i) CHECK(packet[i] == 0);
+    auto stray = packet;
+    stray[aw::kChampionAt + 5] = 1;
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    for (const auto& bad : {np::ArenaChampion{0, 1, 3, 20000, 19200}, np::ArenaChampion{0, 0, 3, 100, 200},
+                            np::ArenaChampion{0, 4, 3, 100, 200}, np::ArenaChampion{0, 1, 3, 0, 0}}) {
+        auto wrong = m;
+        wrong.snapshot.hud->champion = bad;
+        CHECK_FALSE(aw::Encode(wrong, packet));
+    }
+}
+
+TEST_CASE("An online short run fights a champion at arena 4: the map's heavyweight at its health, its adds, its bar",
+          "[online][online_champions]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& content = loaded.content;
+    REQUIRE(content->economy().champions.classes.size() == 5);
+    // Every online stage has its champion.
+    for (const int stage : rmre5::online_maps::ArenaPool(*content)) {
+        INFO(stage);
+        CHECK(content->economy().champions.For(*content->FindMapByStage(stage)) != nullptr);
+    }
+    // Without champion fights arena 4 is a regular one.
+    {
+        auto host = OnlineRun(content, false);
+        double now = 2.0;
+        for (int arena = 1; arena < 4; ++arena) PlayArena(*host, now);
+        CHECK(host->controller()->state().arena_index == 4);
+        CHECK(host->Champion() == nullptr);
+    }
+    auto host = OnlineRun(content, true);
+    double now = 2.0;
+    for (int arena = 1; arena < 4; ++arena) {
+        CHECK(host->Champion() == nullptr);
+        PlayArena(*host, now);
+    }
+    REQUIRE(host->controller()->state().arena_index == 4);
+    const auto* champion = host->Champion();
+    REQUIRE(champion != nullptr);
+    CHECK(champion == content->economy().champions.For(*content->FindMapByStage(host->controller()->PlannedMapKey())));
+    CHECK(host->remaining() == 1);
+    // It alone, at its health: its own times 1.5 (hp_mult), the short length's boss multiplier 1, co-op's 1.6.
+    const std::vector<PlayerSpot> players{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+    std::vector<SpawnRequest> first;
+    for (double t = now; t < now + 30.0 && first.empty(); t += 1.0) first = host->Tick(t, players);
+    REQUIRE(first.size() == 1);
+    CHECK(first[0].boss);
+    CHECK(first[0].unit_class == champion->unit_class);
+    CHECK(first[0].hp == static_cast<int>(std::lround(std::lround(champion->hp * 1.5) * 1.6)));
+    CHECK(host->ChampionHp() == first[0].hp);
+    REQUIRE(host->Spawned(first[0].ticket));
+    // The host reads its health: no bar before; past two thirds and one third it calls four of the map's Majini each time.
+    CHECK_FALSE(host->CombatHud(now)->champion);
+    CHECK(host->ObserveChampion(first[0].hp, first[0].hp, now) == 0);
+    auto hud = host->CombatHud(now);
+    REQUIRE(hud->champion);
+    CHECK(hud->champion->phase == 1);
+    CHECK(hud->champion->phases == 3);
+    CHECK(hud->champion->hp == static_cast<std::uint32_t>(first[0].hp));
+    CHECK(&content->economy().champions.classes[hud->champion->kind] == champion);
+    CHECK(host->ObserveChampion(first[0].hp / 2, first[0].hp, now + 1.0) == 4);
+    CHECK(host->ObserveChampion(first[0].hp / 2, first[0].hp, now + 2.0) == 0);
+    CHECK(host->ObserveChampion(first[0].hp / 4, first[0].hp, now + 3.0) == 4);
+    CHECK(host->CombatHud(now + 3.0)->champion->phase == 3);
+    std::vector<SpawnRequest> adds;
+    for (double t = now + 4.0; t < now + 30.0 && adds.size() < 8; t += 1.0) {
+        for (auto& r : host->Tick(t, players)) adds.push_back(r);
+    }
+    REQUIRE(adds.size() == 8);
+    std::set<std::string> classes;
+    for (const auto& a : adds) {
+        CHECK(a.add);
+        CHECK_FALSE(a.boss);
+        CHECK(a.hp == 0);
+        classes.insert(a.unit_class);
+        REQUIRE(host->Spawned(a.ticket));
+    }
+    CHECK(classes == std::set<std::string>{"uEm10"});
+    // The adds go, then the champion: the arena is done, the run with it (short ends at arena 4).
+    for (const auto& a : adds) {
+        KillEvent kill;  // as the champion's fall finishes them: nobody's kill (OnlineStageCombat::CountDeath)
+        kill.now = now + 40.0;
+        kill.by_player = false;
+        kill.grant_seat_effects = false;
+        CHECK(host->Killed(a.ticket, -1, kill).counted);
+    }
+    CHECK(host->remaining() == 1);
+    KillEvent kill;
+    kill.now = now + 41.0;
+    kill.by_player = true;
+    kill.enemy_class = champion->unit_class;
+    REQUIRE(host->Killed(first[0].ticket, 0, kill).counted);
+    CHECK(host->remaining() == 0);
+    REQUIRE(host->FinishArena(now + 42.0).ok());
+}

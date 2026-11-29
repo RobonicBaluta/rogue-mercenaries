@@ -296,6 +296,33 @@ struct EconomyConfig {
     /// dogs: "they hit too hard"). A class not listed hits as it does; times the route's and the perks' multipliers.
     StringMap<double> enemy_damage;
 
+    /// Online runs' champion fights (economy.json "champions"; 2026-11-29, the user's pick on the Online Co-op Decisions
+    /// page: real bosses online once they are seen on both machines, champion fights until then). Where an offline run
+    /// fights a boss (the ladder's boss arenas, endless every boss_every), a run made with RunControllerOptions::champions
+    /// fights its arena's own heavyweight alone: the first class of `classes` its map's roster holds, its `hp` times
+    /// hp_mult and the arena's boss multipliers (the ladder's, co-op's). At each falling share of its health in `add_at`
+    /// it calls in `adds` of the map's regular enemies. A champion beaten is no boss beaten (no ladder unlock).
+    struct Champions {
+        struct Class {
+            std::string unit_class;
+            std::string name;
+            int hp = 0;
+        };
+        std::vector<Class> classes;  // in priority: a map's champion is the first its roster holds
+        double hp_mult = 1.5;
+        std::vector<double> add_at;  // falling shares of its health (each once)
+        int adds = 4;
+        /// The champion of a map; nullptr when its roster holds none of the classes.
+        [[nodiscard]] const Class* For(const MapDef& map) const {
+            for (const Class& c : classes) {
+                for (const MapEnemy& e : map.roster) {
+                    if (e.unit_class == c.unit_class) return &c;
+                }
+            }
+            return nullptr;
+        }
+    } champions;
+
     struct Coop {
         double enemy_mult = 1.5;
         /// How many may be alive at once, times this (the map's max_alive and the arena's threat
