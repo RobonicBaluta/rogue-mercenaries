@@ -560,6 +560,15 @@ bool MenuPictureOf(IDirect3DDevice9* device, std::uint32_t item, MenuPicture& ou
     unsigned long long texture = 0;
     if (IDirect3DTexture9* live = LiveSheet()) {
         texture = reinterpret_cast<unsigned long long>(live);
+    } else if (const char* own = item == 0x0121 ? "charm/flamethrower" : item == 0x0129 || item == 0x0112 ? "charm/samurai_edge" : nullptr) {
+        // The mod's copy is the game's plain sheet: the guns whose pictures a run paints (into treasures' cuts) take their
+        // own files there instead of those treasures' pictures.
+        const auto file = icons::Texture(device, own);
+        if (!file) return false;
+        out.texture = file;
+        out.u0 = out.v0 = 0.0f;
+        out.u1 = out.v1 = 1.0f;
+        return true;
     } else {
         int w = 0, h = 0;
         texture = portraits::ItemSheet(device, g_sheetEntry, w, h);
