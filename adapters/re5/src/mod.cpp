@@ -39,6 +39,7 @@
 #include "imgui.h"
 #include "icons.h"
 #include "boss_holds.h"
+#include "coop_targets.h"
 #include "lone_enemy.h"
 #include "online_character_pick.h"
 #include "u8_grenade.h"
@@ -6562,6 +6563,44 @@ constexpr int kFailedWarpsToFinish = 2;        // one of the last back where it 
 constexpr float kLonePullMin = 1200.0f;        // a pull's point is at least this far from the player
 double g_lastMoveAt = -1.0e9;
 
+// coop_targets.h: twice a second, a director enemy whose target is a fallen co-op player goes for the one standing (not a
+// boss or its adds, whose scenes pick their own; not one in a grab or kill, whose victim is its target).
+void RetargetFromFallen(double now) {
+    static double next = 0.0;
+    static int generation = -1, logged = 0;
+    if (now < next) return;
+    next = now + 0.5;
+    if (generation != g->matchGeneration) {
+        generation = g->matchGeneration;
+        logged = 0;
+    }
+    if (g->run->SeatCount() < 2 || !g->match.inMatch) return;
+    const auto one = engine::HumanPlayerInSlot(0), two = engine::HumanPlayerInSlot(1);
+    if (!one || !two) return;
+    const auto down = [](std::uintptr_t p) {
+        const auto hp = engine::ReadHp(p);
+        return !hp || hp->hp <= 0 || (ReadOr<std::uint32_t>(p + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
+    };
+    const bool oneDown = down(one), twoDown = down(two);
+    if (oneDown == twoDown) return;
+    for (const auto& [unit, id] : g->directorUnits) {
+        if (unit == g->boss.unit || g_bossAddUnits.count(unit)) continue;
+        const auto hp = engine::ReadHp(unit);
+        if (!hp || hp->hp <= 0) continue;
+        const auto target = ReadOr<std::uintptr_t>(unit + re5::off::kEnemyTarget, 0);
+        const std::uintptr_t instead = StandingInstead(target, one, oneDown, two, twoDown);
+        if (!instead) continue;
+        const std::string action = engine::CurrentActionName(unit);
+        if (action.find("Catch") != std::string::npos || action.find("Kill") != std::string::npos ||
+            action.find("Hold") != std::string::npos || action.find("_Pl") != std::string::npos) continue;
+        if (!SafeStore<std::uintptr_t>(unit + re5::off::kEnemyTarget, instead)) continue;
+        if (logged++ < 24) {
+            RM_LOGI("co-op: %s (%s) left the fallen player %d for player %d", engine::ClassName(unit).c_str(), action.c_str(),
+                    oneDown ? 1 : 2, oneDown ? 2 : 1);
+        }
+    }
+}
+
 void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& player) {
     rm::RunController& run = *g->run;
     if (!player || now < g_stuckCheckAt) return;
@@ -7987,7 +8026,9 @@ void DriveDirector(double now) {
         run.DirectorSpawned(r.ticket, id);
         // Co-op: it starts out after the player it came for (uEnemy +0x1BA4, the target the Majini's own
         // search sets; it may change its mind later as the game's AI does). Never a boss.
-        const std::uintptr_t forPlayer = r.seat >= 0 && r.seat < 2 && players.size() > 1 ? seatUnit[r.seat] : 0;
+        // With one of two players fallen, the one standing (left alone, its own search could pick the body: coop_targets.h).
+        const std::uintptr_t standing = run.SeatCount() > 1 && players.size() == 1 ? (seatUnit[0] ? seatUnit[0] : seatUnit[1]) : 0;
+        const std::uintptr_t forPlayer = r.seat >= 0 && r.seat < 2 && players.size() > 1 ? seatUnit[r.seat] : standing;
         if (forPlayer && !r.boss) SafeStore<std::uintptr_t>(unit + re5::off::kEnemyTarget, forPlayer);
         if (r.add) {
             g_bossAddUnits.insert(unit);
@@ -8030,6 +8071,7 @@ void DriveDirector(double now) {
     }
     TraceDirectorArena(now, player);
     RescueStuckEnemies(now, player);
+    RetargetFromFallen(now);
     WakeUroboros();
 }
 
