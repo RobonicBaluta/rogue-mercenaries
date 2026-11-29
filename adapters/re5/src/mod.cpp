@@ -7657,6 +7657,7 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
 struct OnlineGuestCheatDeaths {
     int generation = -1;
     int used = 0;
+    double untouchableUntil = 0.0;  // a big heal's untouchable seconds (the guest's own, as offline's invulnerable_until)
 };
 OnlineGuestCheatDeaths g_onlineGuestCheatDeaths;
 
@@ -7673,11 +7674,16 @@ std::optional<rm::IncomingResult> OnlineIncoming(const rm::IncomingContext& ctx,
     } else {
         const auto hud = OnlineCombatHud();
         if (!hud || !hud->guestIncoming) return std::nullopt;
-        if (g_onlineGuestCheatDeaths.generation != g->matchGeneration) g_onlineGuestCheatDeaths = {g->matchGeneration, 0};
+        if (g_onlineGuestCheatDeaths.generation != g->matchGeneration) g_onlineGuestCheatDeaths = {g->matchGeneration, 0, 0.0};
+        explosion = hud->guestIncoming->explosion;
+        if (ctx.now < g_onlineGuestCheatDeaths.untouchableUntil) {
+            rm::IncomingResult untouched;
+            untouched.multiplier = untouched.raw_multiplier = 0.0;
+            return untouched;  // a big heal's seconds, as ComputeIncoming's invulnerable window
+        }
         rm::IncomingProfile profile = online_run::IncomingFromWire(*hud->guestIncoming);
         profile.cheat_deaths_left = std::max(0, profile.cheat_deaths_left - g_onlineGuestCheatDeaths.used);
         result = rm::ApplyIncomingProfile(profile, ctx, g->content->economy());
-        explosion = hud->guestIncoming->explosion;
         if (result->prevent_death) ++g_onlineGuestCheatDeaths.used;
         source = "the host's numbers";
     }
@@ -7687,6 +7693,46 @@ std::optional<rm::IncomingResult> OnlineIncoming(const rm::IncomingContext& ctx,
                 ctx.attacker_class.empty() ? "" : (", by " + ctx.attacker_class).c_str(), result->prevent_death ? ", a cheat death" : "");
     }
     return result;
+}
+
+// A heal online (M11b B3): the host's player through seat 0 of the session (its windows then count there); the guest's
+// with the numbers the host sends for seat 1, a big heal's untouchable seconds kept here. nullopt: not an online arena.
+std::optional<int> OnlineHeal(std::uintptr_t player, int amount) {
+    if (!OnlineArenaOwnsMatch() || !g_onlineStageStartup || amount <= 0) return std::nullopt;
+    const auto hp = engine::ReadHp(player);
+    rm::HealContext ctx;
+    ctx.now = Now();
+    ctx.amount = amount;
+    ctx.hp = hp ? hp->hp : 0;
+    ctx.hp_max = hp ? hp->max : 0;
+    rm::HealOutcome out;
+    if (g->onlineWave.isHost) {
+        auto* session = g_onlineStageStartup->bridge ? g_onlineStageStartup->bridge->Session() : nullptr;
+        if (!session || !session->active() || !g_onlineStageCombat.started || g_onlineStageCombat.cleared) return std::nullopt;
+        const auto healed = session->Healed(0, ctx);
+        if (!healed) return std::nullopt;
+        out = *healed;
+    } else {
+        const auto hud = OnlineCombatHud();
+        if (!hud || !hud->guestIncoming) return std::nullopt;
+        const auto& in = *hud->guestIncoming;
+        out.amount = amount * in.healMult;
+        if (in.healBuffFraction > 0.0f && ctx.hp_max > 0.0 && amount >= in.healBuffFraction * ctx.hp_max) {
+            out.high_tier = true;
+            out.invulnerable_seconds = in.healUntouchable;
+            if (g_onlineGuestCheatDeaths.generation != g->matchGeneration) g_onlineGuestCheatDeaths = {g->matchGeneration, 0, 0.0};
+            g_onlineGuestCheatDeaths.untouchableUntil = std::max(g_onlineGuestCheatDeaths.untouchableUntil, ctx.now + in.healUntouchable);
+        }
+    }
+    const int applied = static_cast<int>(std::lround(out.amount));
+    if (applied != amount || out.high_tier) {
+        RM_LOGI("online heal: %d -> %d%s", amount, applied, out.high_tier ? " (big heal: untouchable)" : "");
+    }
+    if (out.high_tier && out.invulnerable_seconds > 0.0) {
+        g->notice = "UNTOUCHABLE " + std::to_string(static_cast<int>(out.invulnerable_seconds)) + " SEC";
+        g->noticeUntil = ctx.now + 3.0;
+    }
+    return applied;
 }
 
 // ROADMAP M1: on a stage listed in maps.json the run owns the arena. The game's own spawns
@@ -18399,6 +18445,7 @@ private:
         (void)player;
         return Guarded("heal", amount, [&] {
             std::lock_guard lock(g->mutex);
+            if (const auto online = OnlineHeal(player, amount)) return *online;  // M11b B3
             if (!g->run->HasActiveRun()) return amount;
             SeatTurn turn(SeatTurn::OfUnit(player));
             const auto hp = engine::ReadHp(engine::LocalPlayer());

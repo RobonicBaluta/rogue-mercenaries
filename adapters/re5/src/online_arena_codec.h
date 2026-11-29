@@ -30,10 +30,12 @@ struct ArenaSeatHud {
     bool operator==(const ArenaSeatHud&) const = default;
 };
 // The guest seat's incoming damage (M11b B3, 2026-11-29): the host's numbers for it (rm::IncomingProfile), applied by the
-// guest to its own player, whose hits land on the guest's machine. `explosion` is the build's share of a blast's damage.
+// guest to its own player, whose hits land on the guest's machine. `explosion` is the build's share of a blast's damage;
+// the heal fields its heals (the build's and gained share, and a big heal's untouchable seconds).
 struct ArenaIncoming {
     static constexpr std::size_t kLowHp = 4;
     float base = 1.0f, bonus = 0.0f, leaveFraction = 0.0f, explosion = 1.0f;
+    float healMult = 1.0f, healBuffFraction = 0.0f, healUntouchable = 0.0f;
     std::uint8_t cheatDeathsLeft = 0, lowHpCount = 0;
     std::array<float, kLowHp> lowHpBelow{}, lowHpValue{};
     bool operator==(const ArenaIncoming&) const = default;
@@ -80,9 +82,9 @@ struct ArenaSnapshot {
 
 namespace arena_wire {
 constexpr std::size_t kIncomingAt = 132;  // 132 bytes until 2026-11-29; then the guest's incoming damage:
-constexpr std::size_t kIncomingSize = 52;  // flags 4, base, bonus, leave, explosion 16, low health 2 x 4 x 4
+constexpr std::size_t kIncomingSize = 64;  // flags 4, base, bonus, leave, explosion 16, low health 2 x 4 x 4, heals 12
 constexpr std::size_t kPacketSize = kIncomingAt + kIncomingSize;
-static_assert(36 + ArenaIncoming::kLowHp * 4 == kIncomingSize, "the incoming block's last field ends the packet");
+static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends the packet");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
 
@@ -126,7 +128,8 @@ inline float BitsFloat(std::uint32_t v) { return std::bit_cast<float>(v); }
 inline bool ValidIncoming(const ArenaIncoming& in) {
     const auto within = [](float v, float lo, float hi) { return std::isfinite(v) && v >= lo && v <= hi; };
     if (!within(in.base, 0.0f, 100.0f) || !within(in.bonus, -10.0f, 10.0f) || !within(in.leaveFraction, 0.0f, 1.0f) ||
-        !within(in.explosion, 0.0f, 10.0f) || in.cheatDeathsLeft > 16 || in.lowHpCount > ArenaIncoming::kLowHp) return false;
+        !within(in.explosion, 0.0f, 10.0f) || !within(in.healMult, 0.0f, 10.0f) || !within(in.healBuffFraction, 0.0f, 1.0f) ||
+        !within(in.healUntouchable, 0.0f, 60.0f) || in.cheatDeathsLeft > 16 || in.lowHpCount > ArenaIncoming::kLowHp) return false;
     for (std::size_t i = 0; i < ArenaIncoming::kLowHp; ++i) {
         if (i < in.lowHpCount ? !within(in.lowHpBelow[i], 0.0f, 1.0f) || !within(in.lowHpValue[i], -10.0f, 10.0f)
                               : in.lowHpBelow[i] != 0.0f || in.lowHpValue[i] != 0.0f) return false;
@@ -240,6 +243,9 @@ inline bool Encode(const Message& m, Packet& out) {
                 Write32(p + 20 + i * 4, FloatBits(in.lowHpBelow[i]));
                 Write32(p + 36 + i * 4, FloatBits(in.lowHpValue[i]));
             }
+            Write32(p + 52, FloatBits(in.healMult));
+            Write32(p + 56, FloatBits(in.healBuffFraction));
+            Write32(p + 60, FloatBits(in.healUntouchable));
         }
     } else if (m.snapshot.result) {
         const auto& r = *m.snapshot.result;
@@ -316,6 +322,9 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
                 in.lowHpBelow[i] = BitsFloat(Read32(p + 20 + i * 4));
                 in.lowHpValue[i] = BitsFloat(Read32(p + 36 + i * 4));
             }
+            in.healMult = BitsFloat(Read32(p + 52));
+            in.healBuffFraction = BitsFloat(Read32(p + 56));
+            in.healUntouchable = BitsFloat(Read32(p + 60));
         } else {
             for (std::size_t i = kIncomingAt; i < kPacketSize; ++i) if (bytes[i]) return false;
         }

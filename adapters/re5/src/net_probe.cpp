@@ -42,7 +42,7 @@ constexpr std::uint16_t kSelectionProtocol = 7;
 constexpr std::uint16_t kIntermissionProtocol = 8;
 constexpr std::uint16_t kChestProtocol = 9;
 static_assert(online_chest::Packet{}.size() == 88, "Update the native chest packet check as well");
-static_assert(arena_wire::kPacketSize == 184, "Update the native arena packet check as well");
+static_assert(arena_wire::kPacketSize == 196, "Update the native arena packet check as well");
 static_assert(online_reward::kPacketSize == 832, "Update the native reward packet check as well");
 static_assert(online_selection::kPacketSize == 464, "Update the native selection packet check as well");
 static_assert(online_intermission::wire::kPacketSize == 576, "Update the native intermission packet check as well");
@@ -653,7 +653,7 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         jne forward_to_game
         jmp consume_probe
     check_arena_size:
-        cmp dword ptr [esp + 4], 184
+        cmp dword ptr [esp + 4], 196
         jne forward_to_game
         cmp dword ptr [edi + 4], 32414D52h  // "RMA2": arena readiness/snapshot
         jne forward_to_game

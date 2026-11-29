@@ -1446,3 +1446,44 @@ TEST_CASE("online incoming damage: the host's seat from the session, the guest's
     CHECK_FALSE(second->prevent_death);
     CHECK_FALSE(host.Incoming(2, lethal));
 }
+
+// M11b B3: heals online. Rebecca's Field Surgeon (heals x1.3, a big heal untouchable 4 s): the host's seat through the
+// session, whose incoming damage then holds the window; the guest's numbers in the heartbeat.
+TEST_CASE("online heals: the host's seat in the session, the guest's numbers in the heartbeat", "[online][online_run][online_combat]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    HostSession host(loaded.content, {}, Capabilities::All());
+    OnlineSeatContext rebecca;
+    rebecca.unlocked_characters.insert("rebecca");
+    REQUIRE(host.SetSeatContext(0, rebecca).ok());
+    REQUIRE(host.SetSeatContext(1, rebecca).ok());
+    REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+    REQUIRE(host.Start({"rebecca", "rebecca_stars"}, {"rebecca", "rebecca_stars"}, 5, 0, 1.0).ok());
+
+    const auto hud = host.CombatHud(2.0);
+    REQUIRE(hud);
+    REQUIRE(hud->guestIncoming);
+    CHECK(hud->guestIncoming->healMult == Catch::Approx(1.3));
+    CHECK(hud->guestIncoming->healBuffFraction == Catch::Approx(0.6));
+    CHECK(hud->guestIncoming->healUntouchable == Catch::Approx(4.0));
+
+    HealContext spray;
+    spray.now = 3.0;
+    spray.amount = 1000.0;  // a first aid spray: a big heal
+    spray.hp = 100.0;
+    spray.hp_max = 1000.0;
+    const auto healed = host.Healed(0, spray);
+    REQUIRE(healed);
+    CHECK(healed->amount == Catch::Approx(1300.0));
+    CHECK(healed->high_tier);
+    IncomingContext hit;
+    hit.now = 5.0;
+    hit.amount = 100.0;
+    hit.hp = 1000.0;
+    hit.hp_max = 1000.0;
+    CHECK(host.Incoming(0, hit)->multiplier == 0.0);  // inside the 4 s
+    CHECK(host.Incoming(1, hit)->multiplier > 0.0);   // the other seat did not heal
+    hit.now = 7.5;
+    CHECK(host.Incoming(0, hit)->multiplier > 0.0);
+    CHECK_FALSE(host.Healed(2, spray));
+}

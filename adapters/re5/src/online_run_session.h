@@ -52,14 +52,20 @@ struct GrantBatch {
     std::vector<rm::ItemGrant> items;
 };
 
-// M11b B3: a seat's incoming damage on the wire (the arena heartbeat), and back. The build's blast share rides along.
-inline netprobe::ArenaIncoming IncomingToWire(const rm::IncomingProfile& p, double explosion) {
+// M11b B3: a seat's incoming damage on the wire (the arena heartbeat), and back. The build's blast share and heals ride along.
+struct SeatHeals {
+    double mult = 1.0, buffFraction = 0.0, untouchable = 0.0;
+};
+inline netprobe::ArenaIncoming IncomingToWire(const rm::IncomingProfile& p, double explosion, const SeatHeals& heals = {}) {
     netprobe::ArenaIncoming w;
     const auto f = [](double v, double lo, double hi) { return static_cast<float>(std::clamp(std::isfinite(v) ? v : lo, lo, hi)); };
     w.base = f(p.base, 0.0, 100.0);
     w.bonus = f(p.bonus, -10.0, 10.0);
     w.leaveFraction = f(p.leave_fraction, 0.0, 1.0);
     w.explosion = f(explosion, 0.0, 10.0);
+    w.healMult = f(heals.mult, 0.0, 10.0);
+    w.healBuffFraction = f(heals.buffFraction, 0.0, 1.0);
+    w.healUntouchable = f(heals.untouchable, 0.0, 60.0);
     w.cheatDeathsLeft = static_cast<std::uint8_t>(std::clamp(p.cheat_deaths_left, 0, 16));
     for (const auto& l : p.low_hp) {
         if (w.lowHpCount >= netprobe::ArenaIncoming::kLowHp) break;
@@ -374,7 +380,17 @@ public:
         if (!scope.ok()) return std::nullopt;
         const rm::IncomingProfile profile = run_->MakeIncomingProfile();
         if (!profile.active) return std::nullopt;
-        return IncomingToWire(profile, run_->state().character.build.explosion_damage_mult);
+        const rm::SkinBuild& build = run_->state().character.build;
+        const SeatHeals heals{build.heal_mult * (1.0 + run_->state().stats.heal), build.heal_buff_fraction, build.heal_invulnerable_seconds};
+        return IncomingToWire(profile, build.explosion_damage_mult, heals);
+    }
+
+    // The host's own player's heal (seat 0), as offline: the build's share, and a big heal's windows in the session.
+    std::optional<rm::HealOutcome> Healed(int seat, const rm::HealContext& heal) {
+        if (!active() || seat < 0 || seat > 1) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return std::nullopt;
+        return run_->OnPlayerHealed(heal);
     }
 
     // The host's own player's hit (seat 0), as offline: the run's multiplier and its cheat death (counted here).

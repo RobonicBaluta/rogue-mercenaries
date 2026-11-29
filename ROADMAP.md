@@ -548,7 +548,8 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   host's hook with local=0 and the host's health counts. So the host's hook now takes each player hit's attacker's run
   multiplier from the host session, seat 0 its own, seat 1 the other player's; guns known only where the host can read the
   attacker's equipped record; 2026-11-29 incoming damage: the host's seat from the session, the guest's from the host's
-  heartbeat (rm::IncomingProfile); procs, heals, timed windows and builds' other effects still open) The run's RunController active on both machines for their own player: the guest runs its player's perks, build,
+  heartbeat (rm::IncomingProfile), heals the same way; procs (need a two-machine check of a direct-damage death), a big
+  heal's damage bonus for the guest, dash windows and builds' other effects still open) The run's RunController active on both machines for their own player: the guest runs its player's perks, build,
   outgoing and incoming multipliers locally, the host stays the authority for the run's state (seeded from the host's
   messages). Check (2): a perk's damage seen in both logs, no double application (the damage authority question, research
   online-coop.md, answered first).

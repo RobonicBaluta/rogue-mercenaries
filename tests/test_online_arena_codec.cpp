@@ -688,7 +688,7 @@ TEST_CASE("a map travel acknowledgement is bound to the selected destination and
     CHECK_FALSE(w::EncodeAction(IntermissionGuestBinding(), ready, packet));
 }
 
-// M11b B3: the guest seat's incoming damage rides in the active heartbeat (bytes 132..183).
+// M11b B3: the guest seat's incoming damage and heals ride in the active heartbeat (bytes 132..195).
 TEST_CASE("The guest's incoming damage crosses the heartbeat intact and only within range", "[online][combat_hud]") {
     auto m = Active();
     ArenaHud hud;
@@ -701,6 +701,9 @@ TEST_CASE("The guest's incoming damage crosses the heartbeat intact and only wit
     in.lowHpCount = 1;
     in.lowHpBelow[0] = 0.35f;
     in.lowHpValue[0] = -0.3f;
+    in.healMult = 1.3f;
+    in.healBuffFraction = 0.6f;
+    in.healUntouchable = 4.0f;
     hud.guestIncoming = in;
     m.snapshot.hud = hud;
     Packet packet{};
@@ -721,7 +724,8 @@ TEST_CASE("The guest's incoming damage crosses the heartbeat intact and only wit
     for (const auto bad : std::initializer_list<void (*)(ArenaIncoming&)>{[](ArenaIncoming& v) { v.base = -1.0f; }, [](ArenaIncoming& v) { v.bonus = 50.0f; },
                            [](ArenaIncoming& v) { v.leaveFraction = std::numeric_limits<float>::quiet_NaN(); },
                            [](ArenaIncoming& v) { v.lowHpCount = 5; }, [](ArenaIncoming& v) { v.lowHpValue[2] = 0.1f; },
-                           [](ArenaIncoming& v) { v.cheatDeathsLeft = 200; }}) {
+                           [](ArenaIncoming& v) { v.cheatDeathsLeft = 200; }, [](ArenaIncoming& v) { v.healUntouchable = 90.0f; },
+                           [](ArenaIncoming& v) { v.healBuffFraction = 1.5f; }}) {
         ArenaIncoming wrong = in;
         bad(wrong);
         m.snapshot.hud->guestIncoming = wrong;
