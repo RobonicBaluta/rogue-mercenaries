@@ -90,6 +90,7 @@ struct ViewRow {
 };
 struct View {
     std::string header;
+    std::string motion;  // nativemenu::Screen's: the screen's name for the entrance motion (empty: the header)
     std::string help;  // wrapped by the renderer for the selected text size
     std::vector<ViewRow> rows;  // the visible rows (a grid's cells first)
     int grid = 0;               // the screen's first `grid` items are cells, three to a row

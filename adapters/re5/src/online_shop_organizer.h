@@ -101,6 +101,7 @@ struct ShopOrganizer {
         screen.panel = nativemenu::Panel::Inventory;
         screen.owner = owner;
         screen.header = selling ? "SELLING ITEM" : move ? "MOVING ITEM" : pick < 0 ? "ORGANIZE INVENTORY" : "CHOOSE A DESTINATION";
+        screen.motion = "organize";  // one screen whatever the header says: a pick does not replay the entrance
         if (!loaded) {
             screen.items.push_back(Item{"READING INVENTORY", "", true});
         } else {

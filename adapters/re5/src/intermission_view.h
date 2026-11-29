@@ -14,6 +14,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     View view;
     view.panel = screen.panel;
     view.header = screen.header;
+    view.motion = screen.motion;
     view.owner = screen.owner;
     view.portrait = screen.portrait;
     view.portraitSlot = screen.portrait >= 0 ||
@@ -104,6 +105,14 @@ inline int SplitRouteHit(const View& view, const nativemenu::Screen& current, fl
         if (row.index == item) return intermissionnav::SameRow(current, row.index, row.key, row.label) ? item : -1;
     }
     return -1;
+}
+
+// The screen's name for the entrance motion: the panel and rows rise in again only when it changes. A header that
+// carries live values (credits, the item picked in ORGANIZE) names its screen in `motion`, so buying a perk or
+// picking an item keeps the screen still (the user, 2026-11-29: "when selecting an item ... like a refresh").
+inline std::string MotionKey(const View& view) {
+    return (view.motion.empty() ? view.header : view.motion) + "|" + view.owner + "|" +
+           std::to_string(static_cast<int>(view.panel));
 }
 
 inline int MenuHit(const View& view, float x, float y) {

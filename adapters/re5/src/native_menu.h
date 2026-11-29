@@ -108,6 +108,8 @@ struct Screen {
     RunMap map;               // NEXT ROUTE's run map (no layers: none)
     Lobby lobby;              // the Rogue lobby's cards (no cards: none)
     bool loading = false;     // a loading card: `stage`'s picture across the panel, the header, the help and a tip
+    std::string motion;       // names the screen for the menus' entrance motion when its header carries live values
+                              // (credits, a picked item); empty: the header names it
 };
 
 enum class Outcome {

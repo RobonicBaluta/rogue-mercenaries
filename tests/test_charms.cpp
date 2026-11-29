@@ -7,6 +7,7 @@
 
 #include <catch_amalgamated.hpp>
 
+#include "../adapters/re5/src/made_pictures.h"
 #include "rm/characters.h"
 #include "test_support.h"
 
@@ -14,6 +15,13 @@ using namespace rm;
 using nlohmann::json;
 
 namespace {
+
+// A charm's picture ships as a file of the mod's, or is one the adapter makes when the game runs from the player's own
+// item pictures (made_pictures.h; its parts ship).
+bool PictureShips(const std::string& picture) {
+    if (const auto* m = rmre5::made::Find(picture)) return std::filesystem::exists(test::ConfigDir() / "charms" / std::string(m->parts));
+    return std::filesystem::exists(test::ConfigDir() / "charms" / picture);
+}
 
 const json kCard = {{"id", "fidelity_card"}, {"name", "Fidelity Card"}, {"game_item", "0x0419"},
                     {"picture", "fidelity_card.png"}, {"chest_weapon_every", 3}, {"chest_weapon_rarity", "rare"}};
@@ -363,7 +371,7 @@ TEST_CASE("the shipped picks: the charms, the pouches, Scavenger's rounds and th
     for (const auto* b : {&clubbin->build, &*perfection->build, &*grapple->build}) {
         for (const CharmDef& c : b->charms) {
             INFO(c.id);
-            CHECK(std::filesystem::exists(test::ConfigDir() / "charms" / c.picture));
+            CHECK(PictureShips(c.picture));
         }
     }
 }
@@ -617,7 +625,7 @@ TEST_CASE("the reworked builds as shipped: Classic Jill, Scavenger, Separate Way
     const CharmDef& tool = classic->build.charms.front();
     CHECK(tool.id == "reloading_tool");
     CHECK(tool.craft_items == std::vector<std::int64_t>{0x020E, 0x0207, 0x0208});
-    CHECK(std::filesystem::exists(test::ConfigDir() / "charms" / tool.picture));
+    CHECK(PictureShips(tool.picture));
     const PerkDef* scav = r.content->FindPerk("sheva_scavenger");
     REQUIRE((scav != nullptr && scav->build.has_value()));
     CHECK_FALSE(scav->build->drops_as_held_ammo);

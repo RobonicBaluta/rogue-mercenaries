@@ -91,7 +91,8 @@ struct CharmDef {
     std::string name;                  // "Fidelity Card"
     std::string description;
     std::int64_t game_item = -1;       // a treasure (category 4)
-    std::string picture;               // configs\charms\<file>.png, 102x102
+    std::string picture;               // configs\charms\<file>.png, 102x102, or one the adapter makes when the game
+                                       // runs from the player's own item pictures (adapters/re5/src/made_pictures.h)
     int chest_weapon_every = 0;        // every n-th chest opened while carried holds a weapon
     std::string chest_weapon_rarity;   // ... of at least this rarity (empty: any)
     /// Each of the player's kills while carried adds a stack (up to kill_stack_max); each stack adds

@@ -52,6 +52,7 @@
 #include "hud_layout.h"
 #include "online_combat_stats.h"
 #include "gun_looks.h"
+#include "made_pictures.h"
 #include "portraits.h"
 #include "map_capture.h"
 #include "map_picture.h"
@@ -2164,6 +2165,8 @@ using intermission::WeaponIcon;
 
 std::string GridItemIcon(std::uint32_t id) {
     if (const auto* charm = GridCharm(id); charm && !charm->picture.empty()) {
+        // A picture made when the game runs has no file to be an icon: its stand-in (the menus show the picture itself).
+        if (const made::Made* m = made::Find(charm->picture)) return std::string(m->icon);
         return "charm/" + std::filesystem::path(charm->picture).stem().string();
     }
     if (const auto* weapon = WeaponForItem(id)) return intermission::WeaponIconFor(*weapon);
@@ -2675,6 +2678,7 @@ private:
         switch (id) {
             case ScreenId::Main: {
                 screen.header = "ROGUE MERCENARIES   " + Upper(CreditsLine());
+                screen.motion = "main";  // the credits in the header change on a purchase
                 screen.portrait = SelectedPortrait(run);
                 const bool two = g->coopPlayers == 2;
                 for (const MainRow row : MainRows(run)) {
@@ -2981,6 +2985,7 @@ private:
             }
             case ScreenId::WhichPlayer: {
                 screen.header = "PERKS   " + Upper(CreditsLine());
+                screen.motion = "which player";
                 for (int player = 0; player < 2; ++player) {
                     const PlayerRow p = PlayerRowOf(run, player);
                     Item item{p.label, p.who + "\nPress to see the perks of player " + std::to_string(player + 1) + ".", p.none, 0, "medal"};
@@ -3072,6 +3077,7 @@ private:
             case ScreenId::Perks: {
                 // One slot per category; each row opens that category's list.
                 screen.header = "PERKS   " + Upper(CreditsLine());
+                screen.motion = "perks";
                 screen.portrait = SelectedPortrait(run);
                 const std::string character = SelectedCharacterId(run);
                 for (rm::PerkCategory c : kSlotCategories) {
@@ -3099,6 +3105,7 @@ private:
             case ScreenId::PerkList: {
                 const std::string character = SelectedCharacterId(run);
                 screen.header = Upper(std::string(rm::PerkCategoryName(g->perkCategory))) + "   " + Upper(CreditsLine());
+                screen.motion = "perks/" + std::string(rm::PerkCategoryName(g->perkCategory));  // buying one keeps it still
                 screen.empty_help = "No perk of this kind for this character yet.";
                 screen.portrait = SelectedPortrait(run);
                 const rm::PerkDef* equipped = character.empty() ? nullptr : run.EquippedPerk(character, g->perkCategory);
@@ -3280,6 +3287,7 @@ private:
                 screen.header = picked        ? "MOVE " + Upper(Plain(GridItemName(pickedId))) + " TO"
                                 : pickedStash ? "TAKE " + Upper(Plain(GridItemName(pickedId))) + " OUT"
                                               : "ORGANIZE INVENTORY";
+                screen.motion = "organize";  // one screen whatever the header says: a pick does not replay the entrance
                 screen.grid = kGridCells;
                 const bool equippedPick = picked && ReadOr<int>(grid[static_cast<std::size_t>(pick)].record + re5::off::kSlotEquipped, 0) == 1;
                 for (const OrganizeRow& row : LocalOrganizeRows(pick, static_cast<int>(stash.size()))) {
@@ -10925,9 +10933,7 @@ void UpdateCharms(double now) {
     if (run.HasActiveRun()) {
         // The flamethrower's own picture in its cut (itembox_guard: treasure 0x047E's), not the Gatling's; the Samurai Edge's
         // in treasure 0x047D's, not the M92F's (2026-11-29).
-        pictures.push_back({0x0121, g->paths.configDir / L"charms" / L"flamethrower.png"});
-        pictures.push_back({0x0129, g->paths.configDir / L"charms" / L"samurai_edge_parts.png", 0x0102});
-        pictures.push_back({0x0112, g->paths.configDir / L"charms" / L"samurai_edge_parts.png", 0x0102});
+        for (const gunlooks::SpecialPicture& s : gunlooks::kSpecialPictures) pictures.push_back({s.item, g->paths.configDir / L"charms" / s.name});
         ForEachSeatTurn([&] {
             const std::vector<rm::CharmDef>& charms = run.state().character.build.charms;
             if (charms.empty()) return;
@@ -10972,9 +10978,7 @@ void UpdateCharms(double now) {
             }
         }
         // The special guns' own pictures online too (whoever carries one), as in a run.
-        pictures.push_back({0x0121, g->paths.configDir / L"charms" / L"flamethrower.png"});
-        pictures.push_back({0x0129, g->paths.configDir / L"charms" / L"samurai_edge_parts.png", 0x0102});
-        pictures.push_back({0x0112, g->paths.configDir / L"charms" / L"samurai_edge_parts.png", 0x0102});
+        for (const gunlooks::SpecialPicture& s : gunlooks::kSpecialPictures) pictures.push_back({s.item, g->paths.configDir / L"charms" / s.name});
         // M11b B6: the charms this player carries that the online run plays, in its specials' run (the host's seat 0, the
         // guest's shadow; the guest's seat on the host comes from its message), so their kill stacks and specials count.
         WithSpecialsRun([&] {

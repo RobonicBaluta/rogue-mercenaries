@@ -9,6 +9,7 @@
 #include "../adapters/re5/src/intermission_view.h"
 #include "../adapters/re5/src/lobby_layout.h"
 #include "../adapters/re5/src/naira_glyph.h"
+#include "../adapters/re5/src/online_shop_organizer.h"
 #include "../adapters/re5/src/run_map_layout.h"
 #include "../adapters/re5/src/run_map_view.h"
 #include "../adapters/re5/src/ui_prompts.h"
@@ -441,4 +442,40 @@ TEST_CASE("An item's or a gun's offer carries its game item for its picture; upg
     const auto row = rmre5::intermission::Reward(content, "weapon", "hydra", "HYDRA", "", "rare", 0);
     CHECK(row.gameItem == 0x0119);
     CHECK(rmre5::intermission::Reward(content, "perk", "second_wind", "SECOND WIND", "", "epic", 1).gameItem == 0);
+}
+
+// 2026-11-29, the user: "check inventory, when selecting an item the animation like a "refresh" happens".
+TEST_CASE("Picking an item in ORGANIZE keeps the screen still; a new screen rises in", "[menu]") {
+    rmre5::online_stage_ui::ShopOrganizer organizer;
+    organizer.open = true;
+    rmre5::online_inventory::Inventory grid{};
+    grid[0] = {0x0102, 12, 0, 0, true};
+    grid[1] = {0x0201, 30, 0, 0, false};
+    std::array<std::string, rmre5::online_inventory::kCells> names{"M92F", "HANDGUN AMMO"};
+    REQUIRE(organizer.Update(grid, names, false, false, {}));
+    int offset = 0;
+    const auto before = organizer.Build("P1");
+    REQUIRE(organizer.Decide(1).outcome == nativemenu::Outcome::Refresh);  // the rounds picked
+    const auto after = organizer.Build("P1");
+    REQUIRE(before.header != after.header);  // the header says what to do with the pick
+    CHECK(matchui::MotionKey(matchui::MenuView(before, 1, offset, false, 1)) ==
+          matchui::MotionKey(matchui::MenuView(after, 1, offset, false, 1)));
+
+    // A screen without a motion name is named by its header: another header is another screen.
+    nativemenu::Screen menu;
+    menu.header = "ROGUE MERCENARIES";
+    menu.items.push_back(nativemenu::Item{"START RUN", "", false});
+    nativemenu::Screen mods = menu;
+    mods.header = "MOD   SETTINGS";
+    CHECK(matchui::MotionKey(matchui::MenuView(menu, 0, offset, false, 1)) !=
+          matchui::MotionKey(matchui::MenuView(mods, 0, offset, false, 1)));
+    // The same name on another panel or for another player is another screen too.
+    nativemenu::Screen shop = menu;
+    shop.panel = nativemenu::Panel::Shop;
+    CHECK(matchui::MotionKey(matchui::MenuView(menu, 0, offset, false, 1)) !=
+          matchui::MotionKey(matchui::MenuView(shop, 0, offset, false, 1)));
+    nativemenu::Screen other = after;
+    other.owner = "P2";
+    CHECK(matchui::MotionKey(matchui::MenuView(after, 1, offset, false, 1)) !=
+          matchui::MotionKey(matchui::MenuView(other, 1, offset, false, 1)));
 }

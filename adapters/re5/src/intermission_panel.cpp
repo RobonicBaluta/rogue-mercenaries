@@ -1043,7 +1043,7 @@ void DrawIntermissionPanel(const View& v, int seat) {
     // The screen's motion: a new screen's panel and rows rise in (staggered); the cursor's slab slides in from the left.
     Motion& motion = g_motion[seat == 1 ? 1 : 0];
     const double now = ImGui::GetTime();
-    const std::string screenKey = v.header + "|" + v.owner + "|" + std::to_string(static_cast<int>(v.panel));
+    const std::string screenKey = matchui::MotionKey(v);
     if (motion.screen != screenKey) {
         motion.screen = screenKey;
         motion.shownAt = now;

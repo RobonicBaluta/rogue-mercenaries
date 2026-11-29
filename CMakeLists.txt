@@ -131,6 +131,7 @@ if(RM_BUILD_TESTS)
         tests/test_hud_layout.cpp
         tests/test_online_sell.cpp
         tests/test_samurai_edge.cpp
+        tests/test_made_pictures.cpp
         tests/test_map_picture.cpp
         tests/test_dxt.cpp
         tests/test_charms.cpp

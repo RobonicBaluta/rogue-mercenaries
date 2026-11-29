@@ -21,7 +21,7 @@
 #include "memory.h"
 #include "rm/dxt.h"
 #include "portraits.h"
-#include "samurai_edge.h"
+#include "made_pictures.h"
 #include "textures.h"
 
 namespace rmre5::gunlooks {
@@ -39,11 +39,12 @@ struct Look {
     std::string element;
     bool evolved = false;
     std::filesystem::path picture;  // a picture of its own in place of the item's (a charm's), not an element's colour
-    std::uint32_t base = 0;         // the picture made from this item's own with `picture` over it (samurai_edge.h)
-    bool operator==(const Look& o) const { return element == o.element && evolved == o.evolved && picture == o.picture && base == o.base; }
+    const made::Made* made = nullptr;  // `picture` is made when the game runs (made_pictures.h), not a file
+    bool operator==(const Look& o) const { return element == o.element && evolved == o.evolved && picture == o.picture; }
     bool operator!=(const Look& o) const { return !(*this == o); }
     [[nodiscard]] std::string Text() const {
-        return picture.empty() ? element + (evolved ? " (evolved)" : "") : picture.filename().string();
+        if (picture.empty()) return element + (evolved ? " (evolved)" : "");
+        return picture.filename().string() + (made ? " (made from the player's pictures)" : "");
     }
 };
 
@@ -287,6 +288,33 @@ struct Sheet {
 // the charm's picture in ORGANIZE and the treasure's in the match, 2026-11-24), and each is painted.
 std::map<std::uintptr_t, Sheet> g_sheets;
 
+// `item`'s own picture in `texture` (a copy of the sheet), as the game drew it: the game's blocks kept in `written` when a
+// look paints that cut now. Empty when it cannot be read.
+std::vector<dxt::Rgba> GamePicture(IDirect3DTexture9* texture, const std::map<std::pair<int, int>, Sheet::Written>* written,
+                                   std::uint32_t item) {
+    const auto p = g_pictures.find(item);
+    if (p == g_pictures.end() || p->second.Width() != made::kSize || p->second.Height() != made::kSize) return {};
+    const Rect inner = Inner(p->second);
+    std::vector<std::uint8_t> blocks;
+    if (written) {
+        if (const auto w = written->find(std::make_pair(p->second.x0, p->second.y0)); w != written->end()) blocks = w->second.original;
+    }
+    if (blocks.empty() && !ReadBlocks(texture, 0, inner, 16, blocks)) return {};
+    return CutPixels(blocks, inner, p->second);
+}
+
+// A picture made_pictures.h makes, from `texture`'s own pictures of its bases and the mod's parts. Empty when it cannot be.
+std::vector<dxt::Rgba> MadePicture(IDirect3DTexture9* texture, const std::map<std::pair<int, int>, Sheet::Written>* written,
+                                   const made::Made& m) {
+    std::vector<made::Pixels> bases;
+    for (std::size_t i = 0; i < made::BaseCount(m); ++i) {
+        std::vector<dxt::Rgba> px = GamePicture(texture, written, m.bases[i]);
+        if (px.empty()) return {};
+        bases.push_back(std::move(px));
+    }
+    return made::Make(m, bases, OwnPicture(g_dir / L"charms" / std::filesystem::path(std::string(m.parts)), made::kSize, made::kSize));
+}
+
 void DropSheet(Sheet& s) {
     if (s.texture) s.texture->Release();
     s.texture = nullptr;
@@ -347,18 +375,17 @@ void ApplySheet(Sheet& sheet, const std::map<std::pair<int, int>, std::pair<Rect
         std::vector<std::uint8_t> blocks;
         if (w.look.picture.empty()) {
             blocks = PictureBlocks(w.original, w.inner, w.look);
-        } else if (w.look.base != 0) {
-            blocks = w.original;
-            if (const auto b = g_pictures.find(w.look.base); b != g_pictures.end() && b->second.Width() == samurai::kSize &&
-                b->second.Height() == samurai::kSize && w.rect.Width() == samurai::kSize && w.rect.Height() == samurai::kSize) {
-                const Rect baseInner = Inner(b->second);
-                std::vector<std::uint8_t> baseBlocks;
-                const auto painted = sheet.written.find(std::make_pair(b->second.x0, b->second.y0));
-                if (painted != sheet.written.end()) baseBlocks = painted->second.original;
-                if (painted != sheet.written.end() || ReadBlocks(sheet.texture, 0, baseInner, 16, baseBlocks)) {
-                    const auto made = samurai::Make(CutPixels(baseBlocks, baseInner, b->second), OwnPicture(w.look.picture, samurai::kSize, samurai::kSize));
-                    if (!made.empty()) blocks = RgbaBlocks(w.original, w.inner, w.rect, made);
-                }
+        } else if (w.look.made) {
+            // Made from this sheet's own pictures of its bases (the game's, even where a look paints them now).
+            const auto px = w.rect.Width() == made::kSize && w.rect.Height() == made::kSize ? MadePicture(sheet.texture, &sheet.written, *w.look.made)
+                                                                                         : std::vector<dxt::Rgba>{};
+            if (!px.empty()) {
+                blocks = RgbaBlocks(w.original, w.inner, w.rect, px);
+            } else {
+                static int fails = 0;
+                if (fails++ < 5) RM_LOGW("gun looks: %s could not be made from the player's pictures", w.look.Text().c_str());
+                std::error_code ec;
+                blocks = std::filesystem::exists(w.look.picture, ec) ? OwnPictureBlocks(w.original, w.inner, w.rect, w.look.picture) : w.original;
             }
         } else {
             blocks = OwnPictureBlocks(w.original, w.inner, w.rect, w.look.picture);
@@ -547,7 +574,7 @@ void SetOptions(const Options& options) {
 
 void SetPictures(std::vector<Picture> pictures) {
     std::lock_guard lock(g_mutex);
-    const auto same = [](const Picture& a, const Picture& b) { return a.item == b.item && a.png == b.png && a.base == b.base; };
+    const auto same = [](const Picture& a, const Picture& b) { return a.item == b.item && a.png == b.png; };
     if (pictures.size() == g_wantedPictures.size() && std::equal(pictures.begin(), pictures.end(), g_wantedPictures.begin(), same)) return;
     g_wantedPictures = std::move(pictures);
     g_changed = true;
@@ -590,48 +617,75 @@ IDirect3DTexture9* LiveSheet() {
     return g_menuSheet;
 }
 
-// The Samurai Edge's picture for the menus when no sheet of the game's is loaded: made once from the mod's copy's M92F
-// picture and the mod's parts (samurai_edge.h), as a texture of its own. 0 when it cannot be made (logged once).
-unsigned long long OwnSamuraiEdge(IDirect3DDevice9* device) {
-    static IDirect3DTexture9* made = nullptr;
-    static bool tried = false;
-    if (tried) return reinterpret_cast<unsigned long long>(made);
-    tried = true;
-    int w = 0, h = 0;
-    auto* sheet = reinterpret_cast<IDirect3DTexture9*>(portraits::ItemSheet(device, g_sheetEntry, w, h));
-    const auto b = g_pictures.find(0x0102);
-    std::vector<std::uint8_t> blocks;
-    if (!sheet || w != g_sheetWidth || h != g_sheetHeight || b == g_pictures.end() || b->second.Width() != samurai::kSize ||
-        b->second.Height() != samurai::kSize || !ReadBlocks(sheet, 0, Inner(b->second), 16, blocks)) {
-        RM_LOGW("menus: the Samurai Edge's picture could not be made (no M92F picture to make it from)");
-        return 0;
-    }
-    const auto px = samurai::Make(CutPixels(blocks, Inner(b->second), b->second),
-                                  OwnPicture(g_dir / L"charms" / L"samurai_edge_parts.png", samurai::kSize, samurai::kSize));
-    if (px.empty() || FAILED(device->CreateTexture(samurai::kSize, samurai::kSize, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &made, nullptr))) {
-        made = nullptr;
-        RM_LOGW("menus: the Samurai Edge's picture could not be made");
-        return 0;
-    }
+// The menus' textures of the pictures the mod brings or makes, by name (nullptr: it could not be made or read; told
+// once). A new device's are made again (the old one's went with it).
+std::map<std::filesystem::path, IDirect3DTexture9*> g_ownTextures;
+IDirect3DDevice9* g_ownDevice = nullptr;
+
+IDirect3DTexture9* PixelsTexture(IDirect3DDevice9* device, const std::vector<dxt::Rgba>& px, int size) {
+    IDirect3DTexture9* t = nullptr;
+    if (FAILED(device->CreateTexture(size, size, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &t, nullptr))) return nullptr;
     D3DLOCKED_RECT locked{};
-    if (FAILED(made->LockRect(0, &locked, nullptr, 0))) {
-        made->Release();
-        made = nullptr;
-        return 0;
+    if (FAILED(t->LockRect(0, &locked, nullptr, 0))) {
+        t->Release();
+        return nullptr;
     }
-    for (int y = 0; y < samurai::kSize; ++y) {
+    for (int y = 0; y < size; ++y) {
         auto* row = static_cast<std::uint8_t*>(locked.pBits) + static_cast<std::size_t>(y) * static_cast<std::size_t>(locked.Pitch);
-        for (int x = 0; x < samurai::kSize; ++x) {
-            const dxt::Rgba c = px[static_cast<std::size_t>(y) * samurai::kSize + static_cast<std::size_t>(x)];
+        for (int x = 0; x < size; ++x) {
+            const dxt::Rgba c = px[static_cast<std::size_t>(y) * static_cast<std::size_t>(size) + static_cast<std::size_t>(x)];
             row[x * 4 + 0] = c.b;
             row[x * 4 + 1] = c.g;
             row[x * 4 + 2] = c.r;
             row[x * 4 + 3] = c.a;
         }
     }
-    made->UnlockRect(0);
-    RM_LOGI("menus: the Samurai Edge's picture made from the player's M92F picture");
-    return reinterpret_cast<unsigned long long>(made);
+    t->UnlockRect(0);
+    return t;
+}
+
+// A picture of the mod's as a texture of its own: a made one from the mod's copy of the sheet (the player's own pictures),
+// else its file. 0 when it cannot be.
+unsigned long long OwnTexture(IDirect3DDevice9* device, const std::filesystem::path& name) {
+    if (device != g_ownDevice) {
+        g_ownTextures.clear();
+        g_ownDevice = device;
+    }
+    if (const auto it = g_ownTextures.find(name); it != g_ownTextures.end()) return reinterpret_cast<unsigned long long>(it->second);
+    std::vector<dxt::Rgba> px;
+    if (const made::Made* m = made::Find(name.filename().string())) {
+        int w = 0, h = 0;
+        auto* copy = reinterpret_cast<IDirect3DTexture9*>(portraits::ItemSheet(device, g_sheetEntry, w, h));
+        if (copy && w == g_sheetWidth && h == g_sheetHeight) px = MadePicture(copy, nullptr, *m);
+        if (px.empty()) RM_LOGW("menus: %s could not be made (no picture of the player's to make it from)", name.filename().string().c_str());
+        else RM_LOGI("menus: %s made from the player's own item pictures", name.filename().string().c_str());
+    } else {
+        px = OwnPicture(name, made::kSize, made::kSize);  // told when unreadable
+    }
+    IDirect3DTexture9* t = px.empty() ? nullptr : PixelsTexture(device, px, made::kSize);
+    g_ownTextures[name] = t;
+    return reinterpret_cast<unsigned long long>(t);
+}
+
+// The picture of its own `item` shows now: the run's (SetPictures), else a special gun's. Empty: the game's.
+std::filesystem::path OwnPictureName(std::uint32_t item) {
+    for (const Picture& p : g_wantedPictures) {
+        if (p.item == item) return p.png;
+    }
+    for (const SpecialPicture& p : kSpecialPictures) {
+        if (p.item == item) return g_dir / L"charms" / p.name;
+    }
+    return {};
+}
+
+// Whether the loaded sheet `texture` shows `name` in the cut at `rect` now.
+bool SheetShows(IDirect3DTexture9* texture, const Rect& rect, const std::filesystem::path& name) {
+    for (const auto& [resource, sheet] : g_sheets) {
+        if (sheet.texture != texture) continue;
+        const auto w = sheet.written.find(std::make_pair(rect.x0, rect.y0));
+        return w != sheet.written.end() && w->second.look.picture == name;
+    }
+    return false;
 }
 
 bool MenuPictureOf(IDirect3DDevice9* device, std::uint32_t item, MenuPicture& out) {
@@ -647,18 +701,19 @@ bool MenuPictureOf(IDirect3DDevice9* device, std::uint32_t item, MenuPicture& ou
     const auto p = g_pictures.find(item);
     if (p == g_pictures.end()) return false;
     unsigned long long texture = 0;
-    if (IDirect3DTexture9* live = LiveSheet()) {
-        texture = reinterpret_cast<unsigned long long>(live);
-    } else if (item == 0x0121 || item == 0x0129 || item == 0x0112) {
-        // The mod's copy is the game's plain sheet: the guns whose pictures a run paints (into treasures' cuts) take their
-        // own there instead of those treasures' pictures (the flamethrower its file, the Samurai Edge made from the copy's
-        // M92F picture).
-        const auto file = item == 0x0121 ? icons::Texture(device, "charm/flamethrower") : OwnSamuraiEdge(device);
+    IDirect3DTexture9* live = LiveSheet();
+    if (const auto own = OwnPictureName(item); !own.empty() && !(live && SheetShows(live, p->second, own))) {
+        // The special guns and the run's charms sit in treasures' cuts: a sheet that does not show their own picture there
+        // (the mod's copy, the game's plain sheet; a loaded one not painted yet) shows the treasure. Their own instead.
+        const auto file = OwnTexture(device, own);
         if (!file) return false;
         out.texture = file;
         out.u0 = out.v0 = 0.0f;
         out.u1 = out.v1 = 1.0f;
         return true;
+    }
+    if (live) {
+        texture = reinterpret_cast<unsigned long long>(live);
     } else {
         int w = 0, h = 0;
         texture = portraits::ItemSheet(device, g_sheetEntry, w, h);
@@ -700,7 +755,7 @@ void OnDraw(IDirect3DDevice9* device) {
         if (const auto p = g_pictures.find(own.item); p != g_pictures.end()) {
             Look look;
             look.picture = own.png;
-            look.base = own.base;
+            look.made = made::Find(own.png.filename().string());
             pictures[std::make_pair(p->second.x0, p->second.y0)] = std::make_pair(p->second, look);
         }
     }

@@ -40,20 +40,28 @@ void SetOptions(const Options& options);
 /// Mod tick: the guns that show their element now, the first player's first (a picture two guns
 /// share shows the first's). Empty: every look is the game's own.
 void SetWanted(std::vector<Gun> guns);
-/// An item's picture of its own (a charm's, over the treasure it stands for; configs\charms): its PNG, the
-/// size of the item's cut (102x102), drawn in place of the game's while wanted.
+/// An item's picture of its own (a charm's, over the treasure it stands for; configs\charms), the size of the item's cut
+/// (102x102), drawn in place of the game's while wanted: a PNG of the mod's, or a picture made_pictures.h makes when the
+/// game runs from the player's own item pictures and the mod's parts (named as its file would be: "uroboros_virus.png").
 struct Picture {
     std::uint32_t item = 0;
     std::filesystem::path png;
-    // Made from this item's own picture with `png` drawn over it (the Samurai Edge's from the player's M92F picture,
-    // samurai_edge.h: nothing of the game shipped); 0: `png` alone.
-    std::uint32_t base = 0;
 };
+/// The special guns' own pictures, in the treasures' cuts item_pictures.json gives them: the flamethrower's file and the
+/// Samurai Edge's, made from the player's M92F picture. A run paints them; the menus show them always.
+struct SpecialPicture {
+    std::uint32_t item;
+    const wchar_t* name;  // in configs\charms
+};
+inline constexpr SpecialPicture kSpecialPictures[] = {
+    {0x0121, L"flamethrower.png"}, {0x0129, L"samurai_edge.png"}, {0x0112, L"samurai_edge.png"}};
 /// Mod tick: the items that show a picture of their own now. Empty: none.
 void SetPictures(std::vector<Picture> pictures);
 /// The overlay's thread: an item's own picture for the menus, its cut of the item picture sheet (configs\item_pictures.json):
 /// the game's own loaded sheet when there is one (a match's, with the run's looks and pictures painted on it), else the
-/// mod's copy read from the player's archives (portraits::ItemSheet, the plain pictures). False: no picture for the item.
+/// mod's copy read from the player's archives (portraits::ItemSheet, the plain pictures). An item with a picture of its own
+/// (the special guns, the run's charms) shows it: the loaded sheet's cut when it is painted there, else a texture of its own.
+/// False: no picture for the item.
 struct MenuPicture {
     unsigned long long texture = 0;  // ImGui texture id
     float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f;
