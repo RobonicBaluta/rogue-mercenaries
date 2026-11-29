@@ -2785,6 +2785,16 @@ private:
                                             "badge"});
                 // Character and perks are chosen in the Rogue lobby once both players are in (the user, 2026-11-29: "not
                 // after we already are both in the lobby"); only the host's arena comes before (RE5 makes the session with it).
+                // M11b B9: an online run kept to go on together (it stopped before its end) can be banked instead.
+                if (const auto* saved = run.OnlineContinue()) {
+                    const nlohmann::json own = nlohmann::json::parse(saved->own, nullptr, false);
+                    const int arena = own.is_object() ? own.value("arena", 0) : 0;
+                    Item abandon{"ABANDON SAVED RUN", "Your online run with " + (saved->partner.empty() ? std::string("your partner") : saved->partner) +
+                                 " stopped before its end and was kept\nto go on together. This banks its credits now instead.", false, 0, "flag"};
+                    abandon.key = "online:abandon";
+                    if (arena > 0) abandon.detail = "ARENA " + std::to_string(arena);
+                    screen.items.push_back(std::move(abandon));
+                }
                 screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
                 break;
             }
@@ -3785,7 +3795,20 @@ private:
                     d.next = ScreenId::OnlineRunLength;
                     break;
                 }
-                if (index == 6) {
+                // M11b B9: ABANDON SAVED RUN (when one is kept) sits before BACK.
+                const auto* saved = run.OnlineContinue();
+                if (saved != nullptr && index == 6) {
+                    const auto receipt = run.BankOnlineEarnings(saved->first_epoch, false);
+                    if (receipt.ok()) {
+                        RM_LOGI("online resume: the saved run was abandoned and banked (%lld credits)", static_cast<long long>(receipt->credits_banked));
+                        g->toasts.Push("Banked " + std::to_string(receipt->credits_banked) + " Rogue credits.");
+                    } else {
+                        RM_LOGW("online resume: the saved run could not be banked: %s", receipt.status().message.c_str());
+                    }
+                    d.outcome = Outcome::Refresh;
+                    break;
+                }
+                if (index == (saved != nullptr ? 7 : 6)) {
                     host::CancelEarlyOnlineGate();
                     d.outcome = Outcome::Back;
                     break;

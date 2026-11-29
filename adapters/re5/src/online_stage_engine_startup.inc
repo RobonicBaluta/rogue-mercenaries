@@ -164,6 +164,16 @@ struct OnlineExperimentalStartup {
         }
         bridge = std::move(candidate);
         firstEpoch = epoch;
+        // M11b B9: an online run kept to go on together, while another one starts, is banked first (its checkpoint would
+        // keep the new run's earnings out).
+        if (const auto* kept = g->run ? g->run->profile().online_run ? &*g->run->profile().online_run : nullptr : nullptr;
+            kept && kept->first_epoch != epoch) {
+            const std::uint64_t old = kept->first_epoch;
+            const auto receipt = g->run->BankOnlineEarnings(old, false);
+            RM_LOGI("online resume: a new online run starts; the saved one (%llu) %s", static_cast<unsigned long long>(old),
+                    receipt.ok() ? "was banked" : receipt.status().message.c_str());
+            if (receipt.ok() && !receipt->already_banked) g->toasts.Push("Your saved online run was banked.");
+        }
         message = "Preparing player selections and inventories.";
         RM_LOGI("online startup: %s bound %s (stage %u) to epoch=%llu",
                 host ? "host" : "guest", online_maps::Name(stage), static_cast<unsigned>(stage),
