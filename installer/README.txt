@@ -317,6 +317,23 @@ PLAY
     - New in 0.3.2o: "online_more_enemies": true in the host's adapter.json brings the
       online maps' other enemies (off by default: only the town Majini is tested on two
       machines).
+    - New in 0.3.3: a new look for every Rogue screen: sun-baked panels with slanted
+      corners and hazard stripes, tall titles, the cursor's row as an orange slab; a
+      screen's rows rise in when it opens and the cursor slides to its row. The mod
+      brings its own fonts (Anton, Barlow Condensed), so a Steam Deck shows the same
+      letters. Menu icons are badges.
+    - New in 0.3.3: the menus show the game's own picture of every item: the shop's
+      tiles, rewards, ORGANIZE and its storage, the guns in CREDITS. An element gun
+      shows its colour and badge there too.
+    - New in 0.3.3: the Samurai Edge has a picture of its own (it showed the M92F's),
+      in the game's ORGANIZE too; the flamethrower shows its own everywhere.
+    - New in 0.3.3: the arena HUD in the same look: the strip as a slanted slab, the
+      score in large figures, a new rank as a badge, the gun's card with its picture.
+    - New in 0.3.3: online: the host picks RUN LENGTH in ONLINE CO-OP. An online run is
+      that many arenas, with no boss yet, and is complete after its last one; your
+      partner's lobby and both HUDs show it (ARENA 3 / 8).
+    - New in 0.3.3: online: ORGANIZE sells items for the shared Naira and combines
+      herbs, stacks and rounds the way it does offline.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
