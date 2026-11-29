@@ -153,8 +153,37 @@ void SettleOnlineProfile() {
     ServiceOnlineProfileWrites(Now());
 }
 
+// M11b A6 (2026-11-29): a stopped online arena (the partner gone, an exchange that failed) ends the native match after a
+// short notice and takes this player back to ONLINE CO-OP, the run banked already (SettleOnlineProfile). RE5's own
+// Mercenaries had carried on with its own enemies and the player was left in it (the PC's 0.3.2m test, 10:55: "native
+// spawns allowed", then minutes in the match). A team wipe keeps its own way back (the native defeat, CheckpointOnlineArena).
+struct OnlineStopReturn {
+    double at = 0.0;
+    int generation = -1;
+    bool host = false;
+    bool ending = false;
+};
+std::optional<OnlineStopReturn> g_onlineStopReturn;
+constexpr double kOnlineStopReturnSeconds = 6.0;
+
+void ServiceOnlineStopReturn(double now) {
+    if (!g_onlineStopReturn) return;
+    auto& r = *g_onlineStopReturn;
+    if (r.generation != g->matchGeneration || !g->match.inMatch) {
+        g_onlineStopReturn.reset();
+        return;
+    }
+    if (r.ending || now < r.at) return;
+    r.ending = true;
+    const bool menus = autopilot::BeginOnlineMatchReturn(r.host);
+    SetMercTimerFloor(-1.0f);
+    RequestMercMatchEnd();
+    RM_LOGI("online return: the stopped arena's match end requested (%s)", menus ? "back to ONLINE CO-OP" : "the menu's navigation unavailable");
+}
+
 void StopOnlineStage(const char* reason) {
     auto& wave = g->onlineWave;
+    const bool owned = wave.ownsMatch;
     if (g_onlineStageStartup && !g_onlineStageStartup->host)
         CheckpointOnlineArena(*g_onlineStageStartup, netprobe::GetArenaExchangeStatus());
     g_onlineChests.Clear(true);
@@ -175,6 +204,10 @@ void StopOnlineStage(const char* reason) {
             g_onlineStageStartup->AnnounceAbort(reason);
     }
     SettleOnlineProfile();
+    if (owned && g->match.inMatch && !g_onlineStopReturn && !(g_onlineStageStartup && g_onlineStageStartup->confirmedWipe) &&
+        !autopilot::ReturningFromOnlineMatch()) {
+        g_onlineStopReturn = OnlineStopReturn{Now() + kOnlineStopReturnSeconds, g->matchGeneration, wave.isHost, false};
+    }
     // Keep the last valid readiness until the guest receives the wipe. Withdrawing
     // it here could overtake the partial-credit receipt on the other machine.
     if (wave.exchangeArmed && !(wave.isHost && g_onlineStageStartup && g_onlineStageStartup->confirmedWipe))
@@ -452,6 +485,7 @@ void DriveOnlineStage(double now) {
             host::ResetRogueOnlineHostMatch();
         }
         SettleOnlineProfile();
+        g_onlineStopReturn.reset();
         if (g_onlineChests.state.epoch) g_onlineChests.Clear(false);
         g_onlineStartupHoldDeadline = 0;
         g_onlineCombatBindsHits.store(false, std::memory_order_relaxed);
@@ -493,6 +527,7 @@ void DriveOnlineStage(double now) {
                     *g_onlineStageStartup, netprobe::ArenaPhase::Aborted, std::max(0, wave.displayRemaining));
             } else g_onlineStageStartup->AnnounceAbort(wave.message.c_str());
         }
+        ServiceOnlineStopReturn(now);
         return;
     }
     if (g_onlineStageResults && g_onlineStageResults->failed()) {

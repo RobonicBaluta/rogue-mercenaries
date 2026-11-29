@@ -542,7 +542,10 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   per-machine damage multipliers stay off online. Check: unit test of the tag; two different DLLs refuse each other.
 - [ ] A5 The slowdown after two rounds ("both characters stop working like you can barely move"): read the `online hold:`
   and `online sample:` lines of the next run and fix its cause. Check (2): five arenas without it.
-- [ ] A6 Disconnects and quits: the run banks for both, the survivor gets a clear screen and the way back. Check (2).
+- [~] A6 Disconnects and quits: the run banks for both, the survivor gets a clear screen and the way back. 2026-11-29: a
+  stopped arena banked already (SettleOnlineProfile) but left the player in RE5's own Mercenaries, its enemies spawning
+  (the PC's 0.3.2m test); now the stop shows its reason and "The run is banked. Back to the online menu in N s", then ends
+  the native match the cleared run's way and opens ONLINE CO-OP (a team wipe keeps the native defeat). Check (2).
 
 **B. The same run as offline**
 - [ ] B1 The run's length chosen online (Short, Long, Marathon, Endless), banked by its own length. Check: unit tests.
