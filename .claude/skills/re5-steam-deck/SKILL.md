@@ -13,7 +13,8 @@ description: Reach the user's Steam Deck (roboDECK) over Tailscale SSH to instal
 - Game folder (SD card): `/run/media/deck/9b60ff53-fbd7-4e89-b735-a9e28729bbc6/steamapps/common/Resident Evil 5`.
 - Logs: `~/.local/share/Steam/steamapps/compatdata/21690/pfx/drive_c/users/steamuser/AppData/Local/RogueMercenaries/logs`.
 - Before replacing files: `pgrep -f "[r]e5dx9"` (the bracket keeps the pattern from matching the ssh shell itself).
-- Install the normal (not unlocked) release zip: back up the folder's `dinput8.dll` and `RogueMercenaries` to
+- Install the normal (not unlocked) release zip: back up the folder's `dinput8.dll` and `RogueMercenaries` (without
+  its `mods` folder: the user's mod skins, 1.7 GB, which no install touches) to
   `~/rm-backups/<old version>-<time>/`, `scp` the zip (newer OpenSSH takes remote paths literally: no inner quotes
   around a path with spaces), unzip with the Deck's `/usr/bin/unzip -o` over the game folder. Proton has no tar.exe.
 - Record the Deck's version, DLL hash and backup folder in the `steam-deck-re5` memory.
