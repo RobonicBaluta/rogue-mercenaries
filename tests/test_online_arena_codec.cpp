@@ -570,6 +570,8 @@ TEST_CASE("Intermission view assembles bounded chunks and rejects altered retrie
     REQUIRE(inbox.Accept(IntermissionGuestBinding(), packets[0]));
     CHECK_FALSE(inbox.Latest());
     REQUIRE(inbox.Accept(IntermissionGuestBinding(), packets[2]));
+    CHECK_FALSE(inbox.Latest());  // four packets since 2026-11-29 (thirteen rows)
+    REQUIRE(inbox.Accept(IntermissionGuestBinding(), packets[3]));
     REQUIRE(inbox.Latest());
     CHECK(*inbox.Latest() == view);
     CHECK(inbox.Accept(IntermissionGuestBinding(), packets[0]));
@@ -585,6 +587,8 @@ TEST_CASE("Intermission view assembles bounded chunks and rejects altered retrie
     REQUIRE(inbox.Accept(IntermissionGuestBinding(), newer[1]));
     CHECK(inbox.Latest()->revision == 1);
     REQUIRE(inbox.Accept(IntermissionGuestBinding(), newer[2]));
+    CHECK(inbox.Latest()->revision == 1);
+    REQUIRE(inbox.Accept(IntermissionGuestBinding(), newer[3]));
     CHECK(*inbox.Latest() == next);
     CHECK_FALSE(inbox.Accept(IntermissionGuestBinding(), packets[0]));
     next.rows[0].title.push_back('X');
@@ -595,7 +599,7 @@ TEST_CASE("Intermission view assembles bounded chunks and rejects altered retrie
     CHECK_FALSE(w::EncodeView(IntermissionHostBinding(), invalid, newer));
     invalid = view; invalid.rows[0].catalogId.push_back('X');
     CHECK_FALSE(w::EncodeView(IntermissionHostBinding(), invalid, newer));
-    auto legacy = packets[0]; legacy[38] = 2;
+    auto legacy = packets[0]; legacy[38] = 3;  // a three-packet view (format 5 and before)
     CHECK_FALSE(inbox.Accept(IntermissionGuestBinding(), legacy));
 }
 
@@ -610,13 +614,15 @@ TEST_CASE("Intermission views cannot regress acknowledgements or mix revisions",
     REQUIRE(inbox.Accept(IntermissionGuestBinding(), oldPackets[0]));
     REQUIRE(inbox.Accept(IntermissionGuestBinding(), oldPackets[1]));
     REQUIRE(inbox.Accept(IntermissionGuestBinding(), oldPackets[2]));
+    REQUIRE(inbox.Accept(IntermissionGuestBinding(), oldPackets[3]));
     auto next = view; next.revision = 6;
     next.acknowledged = 0; next.receipt = im::Receipt::None;
     w::ViewPackets packets{};
     REQUIRE(w::EncodeView(IntermissionHostBinding(), next, packets));
     REQUIRE(inbox.Accept(IntermissionGuestBinding(), packets[0]));
     REQUIRE(inbox.Accept(IntermissionGuestBinding(), packets[1]));
-    CHECK_FALSE(inbox.Accept(IntermissionGuestBinding(), packets[2]));
+    REQUIRE(inbox.Accept(IntermissionGuestBinding(), packets[2]));
+    CHECK_FALSE(inbox.Accept(IntermissionGuestBinding(), packets[3]));
     REQUIRE(inbox.Latest());
     CHECK(*inbox.Latest() == view);
     next.revision = 7; next.acknowledged = 2; next.receipt = im::Receipt::Refused;
@@ -625,6 +631,7 @@ TEST_CASE("Intermission views cannot regress acknowledgements or mix revisions",
     CHECK(inbox.Accept(IntermissionGuestBinding(), oldPackets[1])); // harmless retry of last complete view
     REQUIRE(inbox.Accept(IntermissionGuestBinding(), packets[1]));
     REQUIRE(inbox.Accept(IntermissionGuestBinding(), packets[2]));
+    REQUIRE(inbox.Accept(IntermissionGuestBinding(), packets[3]));
     CHECK(*inbox.Latest() == next);
     next.receipt = im::Receipt::None;
     CHECK_FALSE(w::EncodeView(IntermissionHostBinding(), next, packets));

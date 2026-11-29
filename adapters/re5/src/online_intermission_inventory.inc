@@ -232,7 +232,7 @@ private:
             item.count <= 0 || item.count > online_inventory::kMaxCount) return std::nullopt;
         const auto id = static_cast<std::uint32_t>(item.game_item);
         const auto record = ItemRecord(id);
-        if (RecordItemId(id) != id || !record || IsWeaponRecord(record, id)) return std::nullopt;
+        if (RecordItemId(id) != id || !OnlineDeliverableRecord(record, id)) return std::nullopt;  // M11b B5: content guns too
         OnlineInventoryLocalView view;
         if (localOwner) {
             if (!ReadOnlineInventoryLocal(engine::LocalPlayer(), view) || view.cells != grid) return std::nullopt;

@@ -9,7 +9,7 @@
 
 namespace rmre5::online_intermission {
 
-constexpr std::size_t kMaxRows = 10;
+constexpr std::size_t kMaxRows = 13;  // 10 until 2026-11-29 (M11b B5: guns, upgrades and refines join the stock)
 constexpr std::size_t kTitleLimit = 36;
 constexpr std::size_t kDetailLimit = 56;
 constexpr std::size_t kStatusLimit = 72;

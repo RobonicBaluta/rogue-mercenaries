@@ -44,6 +44,21 @@ inline std::optional<RewardGridPlan> PlanRewardGrid(
             if (plan.target[i].item == item) { existing = i; ++matches; }
         }
         int placed = 0;
+        // M11b B5 (2026-11-29): a gun (the weapon group's firearms, not its grenades) is one new record with its full
+        // magazine (`limit`), the whole grant placed; never a second copy of a gun already in the grid.
+        const bool gun = (item >> 8) == 1 && !ShopConsumable(item);
+        if (gun) {
+            if (matches == 0 && (!canCreate || canCreate(context, item))) {
+                std::size_t free = 0;
+                while (free < kCells && !Empty(plan.target[free])) ++free;
+                if (free < kCells) {
+                    plan.target[free] = {item, limit, 0, 0, false};
+                    placed = grant.count;
+                }
+            }
+            plan.overflowCounts.push_back(grant.count - placed);
+            continue;
+        }
         if (matches == 1) {
             auto& cell = plan.target[existing];
             if (!cell.equipped && !cell.levels0 && !cell.levels1 && cell.count < limit) {

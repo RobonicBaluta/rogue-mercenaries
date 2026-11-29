@@ -433,7 +433,7 @@ TEST_CASE("online session continues the same core run through shop route and a s
     auto shop = intermission::RunView(host, 0, 202.0);
     REQUIRE(shop);
     const auto itemRow = std::find_if(shop->rows.begin(), shop->rows.begin() + shop->count, [](const auto& row) {
-        return row.kind == intermission::Kind::Purchase && row.enabled;
+        return row.kind == intermission::Kind::Purchase && row.enabled && ShopConsumable(row.gameItem);  // not a gun (M11b B5)
     });
     REQUIRE(itemRow != shop->rows.begin() + shop->count);
     shop->epoch = 55;

@@ -436,6 +436,11 @@ private:
                 if (row.kind != Kind::Purchase) {
                     item.key = row.kind == Kind::BuyHeal ? "offer/heal/heal" : "offer/reroll/reroll";
                     item.icon = row.kind == Kind::BuyHeal ? "heal" : "badge";
+                } else if ((row.gameItem >> 8) == 1 && !online_inventory::ShopConsumable(row.gameItem)) {
+                    // M11b B5: a gun (Shop B's GUNS tab), its own icon where the content has one.
+                    item.key = "offer/weapon/" + (row.catalogId.empty() ? std::to_string(row.gameItem) : row.catalogId);
+                    const auto* weapon = content_ && !row.catalogId.empty() ? content_->FindWeapon(row.catalogId) : nullptr;
+                    item.icon = weapon ? intermission::WeaponIconFor(*weapon) : CategoryIcon(row.gameItem);
                 } else {
                     item.key = "offer/item/" + (row.catalogId.empty() ? std::to_string(row.gameItem) + "/" +
                         std::to_string(row.choice) : row.catalogId);
@@ -445,8 +450,9 @@ private:
                 }
                 item.detail = row.purchased ? "BOUGHT" : rm::NairaText(row.price);
                 item.price = row.purchased ? -1 : row.price;
-                item.category = intermission::ShopCategory(row.kind == Kind::BuyHeal ? "heal" : row.kind == Kind::BuyRewardToken ? "reroll" : "item",
-                                                           item.icon);
+                const bool gun = row.kind == Kind::Purchase && (row.gameItem >> 8) == 1 && !online_inventory::ShopConsumable(row.gameItem);
+                item.category = intermission::ShopCategory(row.kind == Kind::BuyHeal ? "heal" : row.kind == Kind::BuyRewardToken ? "reroll" :
+                                                           gun ? "weapon" : "item", item.icon);
                 if (!row.purchased && row.price > view.supplies)
                     item.help += "\nShort by " + rm::NairaText(row.price - view.supplies) + ".";
             } else if (row.kind == Kind::Upgrade) {

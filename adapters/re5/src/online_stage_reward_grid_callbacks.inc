@@ -25,6 +25,11 @@ bool OnlineRewardGridGuard(void* opaque, std::uint64_t epoch, std::uint32_t revi
         netprobe::GetHandshakeStatus().compatibility == netprobe::Compatibility::Compatible;
 }
 
+// M11b B5: a weapon record the online run may hand out: a gun of the content (WeaponForItem), never an unknown one.
+bool OnlineDeliverableRecord(std::uintptr_t record, std::uint32_t item) {
+    return record && (!IsWeaponRecord(record, item) || WeaponForItem(item) != nullptr);
+}
+
 bool CanCreateOnlineRewardItem(void* opaque, std::uint16_t item) {
     const auto* rules = static_cast<const OnlineStartingGridRules*>(opaque);
     if (!rules || !rules->view) return false;
@@ -41,7 +46,7 @@ auto OnlineItemAdditions(const online_inventory::Inventory& before, const online
     for (const auto& addition : *additions) {
         const auto item = MakeItemId(addition.item);
         const auto record = ItemRecord(item);
-        if (!record || RecordItemId(addition.item) != addition.item || IsWeaponRecord(record, item))
+        if (!record || RecordItemId(addition.item) != addition.item || !OnlineDeliverableRecord(record, item))
             return std::nullopt;
     }
     return additions;
@@ -67,7 +72,7 @@ online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGrid
         const bool itemReward = grants && std::any_of(grants->items.begin(), grants->items.end(),
             [](const rm::ItemGrant& item) { return item.source == "reward"; });
         if (grants && (!grants->revision || grants->items.empty())) return false;
-        return (offer.kind == "supplies" && !itemReward) || (offer.kind == "item" && itemReward);
+        return (offer.kind == "supplies" && !itemReward) || ((offer.kind == "item" || offer.kind == "weapon") && itemReward);
     };
     callbacks.makePlan = [ctx](int seat, const online_inventory::Inventory& grid, const rm::RunSnapshot&,
                                  const std::optional<online_run::GrantBatch>& grants)
@@ -93,7 +98,7 @@ online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGrid
             }
             const auto item = static_cast<std::uint32_t>(grant.game_item);
             const auto record = ItemRecord(item);
-            if (RecordItemId(item) != item || !record || IsWeaponRecord(record, item)) {
+            if (RecordItemId(item) != item || !OnlineDeliverableRecord(record, item)) {
                 RM_LOGW("online reward: seat %d grant %u is unsupported", seat, item);
                 return {};
             }

@@ -1,8 +1,8 @@
 #pragma once
 
-// View format 5 (2026-11-29: the seat's guns' upgrade steps in the body's tail; format 4 before). Three original-size
-// packets carry a complete seat-specific catalog. Each purchase carries the owner's inventory in the original single
-// action packet.
+// View format 6 (2026-11-29: four packets, thirteen rows, the seat's guns' upgrade steps after the heal; format 4, three
+// packets and ten rows, before). The original-size packets carry a complete seat-specific catalog. Each purchase carries
+// the owner's inventory in the original single action packet.
 #include "wire_text.h"
 #include "online_intermission_messages.h"
 #include "online_inventory_codec.h"
@@ -24,13 +24,14 @@ using online_inventory::Write32;
 using online_inventory::Write16;
 using online_inventory::Write64;
 constexpr std::size_t kHeader = 48, kChunk = 528, kPacketSize = kHeader + kChunk;
-constexpr std::size_t kViewChunks = 3;
+constexpr std::size_t kViewChunks = 4;
 constexpr std::size_t kBodySize = kChunk * kViewChunks;
 constexpr std::size_t kRowsOffset = 16 + 1 + kStatusLimit + 1 + kOwnerLimit;
 constexpr std::size_t kRowSize = 143;
 constexpr std::size_t kHealOffset = kRowsOffset + kMaxRows * kRowSize;
 constexpr std::size_t kGunStepsOffset = kHealOffset + sizeof(double);  // count, then (gun, steps) pairs
-static_assert(kGunStepsOffset + 1 + kMaxGunSteps * 2 == kBodySize - 1, "the gun steps end at the destination byte");
+constexpr std::size_t kSpareOffset = kGunStepsOffset + 1 + kMaxGunSteps * 2;  // zero up to the destination byte
+static_assert(kSpareOffset <= kBodySize - 1, "the gun steps end before the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
 using Packet = std::array<std::uint8_t, kPacketSize>;
 using Body = std::array<std::uint8_t, kBodySize>;
@@ -107,7 +108,7 @@ inline bool EncodeBody(const View& v, Body& body) {
     if (!ValidView(v)) return false;
     body.fill(0);
     body[0] = static_cast<std::uint8_t>(v.phase); body[1] = static_cast<std::uint8_t>(v.receipt); body[2] = v.count;
-    body[3] = 5;
+    body[3] = 6;
     Write64(body.data() + kHealOffset, std::bit_cast<std::uint64_t>(v.healFraction));
     body[kGunStepsOffset] = v.gunStepCount;
     for (std::size_t i = 0; i < v.gunStepCount; ++i) {
@@ -136,7 +137,7 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
     v.receipt = static_cast<Receipt>(body[1]); v.count = body[2];
     v.destination = static_cast<int>(body.back()) - 1;
     v.healFraction = std::bit_cast<double>(Read64(body.data() + kHealOffset));
-    if (body[3] != 5 || v.count > kMaxRows || !GetText(body.data() + 16, kStatusLimit, v.status) ||
+    if (body[3] != 6 || v.count > kMaxRows || !GetText(body.data() + 16, kStatusLimit, v.status) ||
         !GetText(body.data() + 17 + kStatusLimit, kOwnerLimit, v.owner)) return false;
     v.supplies = Read64(body.data() + 4); v.acknowledged = Read32(body.data() + 12);
     for (std::size_t i = 0; i < kMaxRows; ++i) {
@@ -155,6 +156,7 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
         row.quantity = Read16(q + 140);
         row.purchased = q[142] != 0;
     }
+    if (std::any_of(body.begin() + kSpareOffset, body.end() - 1, [](auto b) { return b != 0; })) return false;
     v.gunStepCount = body[kGunStepsOffset];
     if (v.gunStepCount > kMaxGunSteps) return false;
     for (std::size_t i = 0; i < kMaxGunSteps; ++i) {

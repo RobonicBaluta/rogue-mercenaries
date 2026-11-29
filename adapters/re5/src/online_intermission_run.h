@@ -97,6 +97,21 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                 view.rows[view.count - 1].gameItem = gun;
                 continue;
             }
+            if (offer.kind == "weapon" && offer.price >= 0) {
+                // M11b B5: a gun for sale (its picture from its item; the core never offers one the seat holds).
+                const auto* base = session.controller()->content().FindWeapon(offer.id);
+                if (!base || base->game_item < 0x0100 || base->game_item > 0x01FF || online_run::ShopConsumable(base->game_item)) continue;
+                if (!add(Kind::Purchase, i, !offer.purchased && !offer.restricted && offer.price <= run->supplies, offer.title,
+                         offer.restricted ? std::string_view("Your build cannot use this weapon.") : std::string_view(offer.detail)))
+                    return std::nullopt;
+                auto& row = view.rows[view.count - 1];
+                if (offer.id.size() <= kCatalogLimit) row.catalogId = offer.id;
+                row.price = static_cast<std::uint64_t>(offer.price);
+                row.gameItem = static_cast<std::uint16_t>(base->game_item);
+                row.quantity = 1;
+                row.purchased = offer.purchased;
+                continue;
+            }
             if (offer.kind != "item" || offer.price < 0 || offer.game_item <= 0 || offer.game_item > UINT16_MAX ||
                 offer.quantity <= 0 || offer.quantity > online_inventory::kMaxCount) continue;
             const bool supported = online_run::ShopConsumable(offer.game_item);

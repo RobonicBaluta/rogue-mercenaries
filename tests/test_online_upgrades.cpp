@@ -3,12 +3,14 @@
 #include <catch_amalgamated.hpp>
 
 #include <algorithm>
+#include <memory>
 #include <optional>
 #include <string_view>
 
 #include "../adapters/re5/src/online_intermission_codec.h"
 #include "../adapters/re5/src/online_intermission_run.h"
 #include "../adapters/re5/src/online_run_session.h"
+#include "../adapters/re5/src/online_stage_reward_inventory.h"
 #include "../adapters/re5/src/online_stage_ui.h"
 #include "test_support.h"
 
@@ -66,7 +68,7 @@ TEST_CASE("online shop views carry upgrade rows and the guns' upgrade steps", "[
     CHECK(RoundTrips(shop));
     wire::Body body{};
     REQUIRE(wire::EncodeBody(shop, body));
-    CHECK(body[3] == 5);
+    CHECK(body[3] == 6);
     CHECK(body[wire::kGunStepsOffset] == 2);
     CHECK(body[wire::kGunStepsOffset + 1] == 0x01);
     CHECK(body[wire::kGunStepsOffset + 2] == 2);
@@ -129,8 +131,11 @@ TEST_CASE("an online element choice names the two offered and a random one", "[o
     CHECK_FALSE(wire::ValidView(bad));
 }
 
-TEST_CASE("online upgrades and refines are bought in the host's run and reach their owner's view",
-          "[online][online_intermission][online_upgrades]") {
+namespace {
+
+// The fixture with game items on its guns, three elements, plenty of Naira, a sure refine in the shop; a host session
+// past its first arena with both seats shopping.
+std::unique_ptr<HostSession> HostAtShop() {
     auto sources = test::EditFixture([](auto&, auto& weapons, auto&, auto&, auto& economy) {
         weapons["weapons"][0]["game_item"] = 0x0101;  // the pistol
         weapons["weapons"][1]["game_item"] = 0x0110;  // the shotgun
@@ -151,7 +156,8 @@ TEST_CASE("online upgrades and refines are bought in the host's run and reach th
     });
     sources.maps = R"({"schema_version":1,"maps":[{"id":"arena","name":"Arena","stage":0,
         "points":[[1000,0,0],[0,0,1000]],"roster":[{"class":"uEm10","weight":1}]}]})";
-    HostSession host(test::Load(sources), {}, Capabilities::All());
+    auto session = std::make_unique<HostSession>(test::Load(sources), Profile{}, Capabilities::All());
+    HostSession& host = *session;
     REQUIRE(host.Start({"alpha", ""}, {"beta", ""}, 42, 0, 1.0).ok());
     const std::vector<PlayerSpot> players{{0, {0, 0, 0}}, {1, {0, 0, 0}}};
     for (int t = 2; t < 200 && host.remaining(); ++t) {
@@ -167,6 +173,15 @@ TEST_CASE("online upgrades and refines are bought in the host's run and reach th
         REQUIRE(host.ApplyCommand({s, 2, CommandKind::ChooseReward, 0}).status.ok());
         if (const auto reward = host.PendingGrantsForSeat(s)) REQUIRE(host.AcknowledgeGrants(s, reward->revision));
     }
+    return session;
+}
+
+}  // namespace
+
+TEST_CASE("online upgrades and refines are bought in the host's run and reach their owner's view",
+          "[online][online_intermission][online_upgrades]") {
+    const auto session = HostAtShop();
+    HostSession& host = *session;
     const int seat = GENERATE(0, 1);
     auto shop = im::RunView(host, seat, 203);
     REQUIRE(shop);
@@ -283,4 +298,97 @@ TEST_CASE("the online shop shows upgrades as solo does and a refined gun's eleme
     REQUIRE(ui.PendingIntermissionAction());
     CHECK(ui.PendingIntermissionAction()->kind == im::Kind::ChooseElement);
     CHECK(ui.PendingIntermissionAction()->choice == im::kRandomElement);
+}
+
+// M11b B5, second step: guns in the online shop and as rewards.
+TEST_CASE("a gun is delivered online as one new record with its full magazine", "[online][online_reward_grid][online_upgrades]") {
+    using namespace rmre5::online_stage;
+    using rmre5::online_inventory::Inventory;
+    const auto capacity = [](void*, std::uint16_t item) -> std::uint16_t {
+        return item == 0x0110 ? 8 : item == 0x0102 ? 15 : item == 0x0201 ? 50 : item == 0x0106 ? 5 : 0;
+    };
+    Inventory before{};
+    before[0] = {0x0102, 12, 0x05000000, 0, true};
+    before[1] = {0x0201, 30, 0, 0, false};
+    before[2] = {0x0106, 2, 0, 0, false};
+    // A gun not held: a free cell, its magazine full, the grant (one gun) placed.
+    const auto plan = PlanRewardGrid(before, {{0x0110, 1, "shop"}}, capacity);
+    REQUIRE(plan);
+    CHECK(plan->target[3] == rmre5::online_inventory::Cell{0x0110, 8, 0, 0, false});
+    CHECK(plan->overflowCounts == std::vector<int>{0});
+    for (std::size_t i = 0; i < 3; ++i) CHECK(plan->target[i] == before[i]);
+    // The owner's rebase of that addition makes the same gun.
+    const auto additions = RewardAdditions(before, plan->target);
+    REQUIRE(additions);
+    REQUIRE(additions->size() == 1);
+    CHECK((*additions)[0].item == 0x0110);
+    CHECK((*additions)[0].count == 8);
+    const auto rebased = PlanRewardGrid(before, {{0x0110, (*additions)[0].count, "shop"}}, capacity);
+    REQUIRE(rebased);
+    CHECK(rebased->target == plan->target);
+    CHECK(rebased->overflowCounts == std::vector<int>{0});
+    // A gun already held is never a second copy, nor its rounds; a full grid takes none.
+    const auto held = PlanRewardGrid(before, {{0x0102, 1, "reward"}}, capacity);
+    REQUIRE(held);
+    CHECK(held->target == before);
+    CHECK(held->overflowCounts == std::vector<int>{1});
+    auto full = before;
+    for (std::size_t i = 3; i < full.size(); ++i) full[i] = {static_cast<std::uint16_t>(0x0300 + i), 1, 0, 0, false};
+    const auto none = PlanRewardGrid(full, {{0x0110, 1, "shop"}}, capacity);
+    REQUIRE(none);
+    CHECK(none->target == full);
+    CHECK(none->overflowCounts == std::vector<int>{1});
+    // A grenade (the weapon group's, a consumable) still stacks as before.
+    const auto grenades = PlanRewardGrid(before, {{0x0106, 2, "shop"}}, capacity);
+    REQUIRE(grenades);
+    CHECK(grenades->target[2].count == 4);
+}
+
+TEST_CASE("the online shop sells a gun the seat lacks as one of its item", "[online][online_intermission][online_upgrades]") {
+    const auto session = HostAtShop();
+    HostSession& host = *session;
+    // Beta starts with the pistol only: the shotgun is for sale, as a purchase of one of its item.
+    auto shop = im::RunView(host, 1, 203);
+    REQUIRE(shop);
+    std::optional<im::Row> gun;
+    for (std::size_t i = 0; i < shop->count; ++i)
+        if (shop->rows[i].kind == im::Kind::Purchase && shop->rows[i].gameItem == 0x0110) gun = shop->rows[i];
+    REQUIRE(gun);
+    CHECK(gun->quantity == 1);
+    CHECK(gun->catalogId == "shotgun");
+    CHECK(gun->enabled);
+    shop->epoch = 1;
+    shop->revision = 1;
+    CHECK(wire::ValidView(*shop));
+    const auto preview = host.PreviewShopItem(1, gun->choice);
+    REQUIRE(preview);
+    CHECK(preview->game_item == 0x0110);
+    CHECK(preview->count == 1);
+    REQUIRE(host.ApplyCommand({1, 3, im::CommandFor(im::Kind::Purchase), gun->choice}).status.ok());
+    const auto batch = host.PendingGrantsForSeat(1);
+    REQUIRE(batch);
+    REQUIRE(batch->items.size() == 1);
+    CHECK(batch->items[0].game_item == 0x0110);
+    CHECK(batch->items[0].count == 1);
+    CHECK(batch->items[0].source == "shop");
+    const auto run = host.SnapshotForSeat(1, 204);
+    REQUIRE(run);
+    CHECK(std::any_of(run->weapons.begin(), run->weapons.end(), [](const auto& w) { return w.base_id == "shotgun"; }));
+    if (GENERATE(false, true)) {
+        // Its delivery could not finish: the price back, and the gun out of the run (it never reached the grid).
+        REQUIRE(host.RefundShopGrants(1, batch->revision, static_cast<std::int64_t>(gun->price)));
+        const auto refunded = host.SnapshotForSeat(1, 205);
+        REQUIRE(refunded);
+        CHECK(refunded->supplies == run->supplies + static_cast<std::int64_t>(gun->price));
+        CHECK_FALSE(std::any_of(refunded->weapons.begin(), refunded->weapons.end(), [](const auto& w) { return w.base_id == "shotgun"; }));
+        return;
+    }
+    REQUIRE(host.AcknowledgeGrants(1, batch->revision));
+    // Bought: the row stays, not for sale again.
+    shop = im::RunView(host, 1, 204);
+    REQUIRE(shop);
+    bool sold = false;
+    for (std::size_t i = 0; i < shop->count; ++i)
+        if (shop->rows[i].gameItem == 0x0110) sold = shop->rows[i].purchased && !shop->rows[i].enabled;
+    CHECK(sold);
 }

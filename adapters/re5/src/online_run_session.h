@@ -20,6 +20,7 @@
 
 #include "rm/run_controller.h"
 #include "rm/routes.h"
+#include "rm/shop.h"
 #include "online_arena_codec.h"
 #include "online_chest_codec.h"
 #include "online_inventory_codec.h"
@@ -214,7 +215,15 @@ public:
         if (!scope.ok() || !run_->CanShop() ||
             choice >= run_->ShopOffers().size()) return std::nullopt;
         const auto& offer = run_->ShopOffers()[choice];
-        if (offer.kind != rm::ShopOfferKind::Item || offer.purchased || offer.restricted) return std::nullopt;
+        if (offer.purchased || offer.restricted) return std::nullopt;
+        if (offer.kind == rm::ShopOfferKind::Weapon) {
+            // M11b B5 (2026-11-29): a gun is one of its item (the core's PlaceWeaponItem grant); its owner makes it with a
+            // full magazine.
+            const auto* base = content_->FindWeapon(offer.weapon.base_id);
+            if (!base || base->game_item < 0x0100 || base->game_item > 0x01FF || ShopConsumable(base->game_item)) return std::nullopt;
+            return rm::ItemGrant{base->game_item, 1, "shop"};
+        }
+        if (offer.kind != rm::ShopOfferKind::Item) return std::nullopt;
         const auto* item = content_->loadouts().FindEquipment(offer.item_id);
         if (!item) return std::nullopt;
         rm::OfferContext context;
@@ -738,7 +747,17 @@ public:
             if (count < 0 || count > grant.count || grant.count <= 0) return false;
             if (!count) continue;
             std::optional<std::int64_t> price;
+            if (IsGunItem(grant.game_item)) {
+                // M11b B5: a gun with no free cell (solo would store it; online has no storage yet) is paid at its shop
+                // price for its rarity, and leaves the run below.
+                const auto gun = RunGun(grant.game_item);
+                const auto* base = gun ? content_->FindWeapon(gun->base_id) : nullptr;
+                if (!base) return false;
+                price = rm::WeaponPrice(content_->economy(), base, gun->rarity);
+                if (*price <= 0) return false;
+            }
             for (const auto& item : content_->loadouts().equipment) {
+                if (price && IsGunItem(grant.game_item)) break;
                 if (item.game_item != grant.game_item) continue;
                 if (item.price <= 0 || (price && *price != item.price)) return false;
                 price = item.price;
@@ -749,6 +768,8 @@ public:
         if (credit > std::numeric_limits<std::int64_t>::max() - run_->state().supplies.balance() ||
             credit > std::numeric_limits<std::int64_t>::max() - run_->state().supplies_earned) return false;
         if (credit && !run_->AdjustSupplies(credit, "online_reward_overflow").ok()) return false;
+        for (std::size_t i = 0; i < counts.size(); ++i)
+            if (counts[i] && IsGunItem(state.pending->items[i].game_item)) (void)run_->DropWeapon(state.pending->items[i].game_item, "online_reward_overflow");
         state.lastSettlementRevision = revision;
         state.lastSettlement = std::move(counts);
         state.lastAcknowledged = revision;
@@ -770,6 +791,9 @@ public:
         if (!scope.ok() || !run_->CanShop()) return false;
         if (price > std::numeric_limits<std::int64_t>::max() - run_->state().supplies.balance()) return false;
         if (price && !run_->AdjustSupplies(price, "online_shop_refund").ok()) return false;
+        // M11b B5: a gun that never reached its owner leaves the run with its refund (its offer stays bought).
+        for (const auto& item : state.pending->items)
+            if (IsGunItem(item.game_item)) (void)run_->DropWeapon(item.game_item, "online_shop_refund");
         state.lastRefundRevision = revision;
         state.lastRefund = price;
         state.lastAcknowledged = revision;
@@ -779,6 +803,17 @@ public:
     }
 
 private:
+    // A firearm of RE5's weapon group (its grenades are consumables).
+    static bool IsGunItem(std::int64_t item) { return (item >> 8) == 1 && !ShopConsumable(item); }
+    // The active seat's gun of that item, as the run holds it.
+    std::optional<rm::WeaponInstance> RunGun(std::int64_t item) const {
+        for (const auto& w : run_->state().weapons) {
+            const auto* base = content_->FindWeapon(w.base_id);
+            if (base && base->game_item == item) return w;
+        }
+        return std::nullopt;
+    }
+
     rm::Status RecordRouteVote(int seat, std::size_t choice) {
         const auto& state = run_->state();
         const bool early = (state.phase == rm::Phase::Shop || state.phase == rm::Phase::RewardSelection) &&
