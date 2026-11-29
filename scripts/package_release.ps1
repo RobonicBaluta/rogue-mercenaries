@@ -77,7 +77,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\hud_name
 New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\portraits') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\element_badges') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\charms') | Out-Null
-New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configsonts') | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\fonts') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $docs 'licenses') | Out-Null
 
 # What goes into the game folder.
@@ -140,8 +140,8 @@ Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\element_badges') -Filte
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\charms') -Filter '*.png' -File |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\charms') }
 # The menus' fonts (Kijuju Heat, 2026-11-29: Anton and Barlow Condensed, SIL Open Font License, their licenses beside them).
-Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configsonts') -File | Where-Object { $_.Extension -in '.ttf', '.txt' } |
-    ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configsonts') }
+Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\fonts') -File | Where-Object { $_.Extension -in '.ttf', '.txt' } |
+    ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\fonts') }
 
 # Text files: Windows line endings, the version filled in.
 function Write-Text([string]$text, [string]$dst, [string]$version) {

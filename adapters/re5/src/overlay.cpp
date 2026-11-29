@@ -45,7 +45,7 @@ ImFont* g_largeMenuFont = nullptr;
 ImFont* g_glyphFont = nullptr;  // the Xbox buttons' letters (ui_glyphs)
 ImFont* g_displayFont = nullptr;       // titles and big numbers (Anton)
 ImFont* g_largeDisplayFont = nullptr;
-std::filesystem::path g_fontDir;       // configsonts: the mod's own faces
+std::filesystem::path g_fontDir;       // configs\fonts: the mod's own faces
 bool g_resetting = false;
 std::atomic<bool> g_surfaceReady{false};
 IDirect3DDevice9* g_frameDevice = nullptr;  // during the draw callback
@@ -211,7 +211,7 @@ bool Initialize(IDirect3DDevice9* device) {
     const char* nairaDefault = mergeNaira(13.0f, {"arial.ttf", "segoeui.ttf", "tahoma.ttf"});
     const char* menuTypeface = "ImGui default";
     const char* nairaMenu = nullptr;
-    // Kijuju Heat (the user's pick on the Menu Style Board, 2026-11-29): the mod's own faces from configsonts (Barlow
+    // Kijuju Heat (the user's pick on the Menu Style Board, 2026-11-29): the mod's own faces from configs\fonts (Barlow
     // Condensed for text, Anton for titles and big numbers; SIL Open Font License), the same on the PC and the Deck. The
     // system's stand in when one is missing.
     const auto ownFont = [&](const char* face) {
