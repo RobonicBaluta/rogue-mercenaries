@@ -163,7 +163,9 @@ std::optional<online_startup::SandboxSetup> OnlineMakeStartupSandbox(const onlin
     const auto two = OnlineStartupSeatContext(guest, catalog);
     if (!one || !two) return std::nullopt;
     online_startup::SandboxSetup setup;
+    setup.profile = online_run::OnlineRunProfile(g->run->profile());  // M11b B2: the host's bosses beaten open the run's content
     setup.host = *one;
     setup.guest = *two;
+    RM_LOGI("online startup: the run opens with the host's %zu bosses beaten", setup.profile.stats.bosses_beaten.size());
     return setup;
 }

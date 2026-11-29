@@ -52,6 +52,16 @@ struct GrantBatch {
     std::vector<rm::ItemGrant> items;
 };
 
+// M11b B2 (2026-11-29): the online run's profile, a private copy never saved. What the run reads from a profile to open its
+// content is the bosses beaten (the ladder's lengths and hard bosses, the finale, Exotic refines, elites' elements and
+// affixes): the host's, as offline the player's own. Its unlocks and equipped perks are each seat's (OnlineSeatContext),
+// and each player banks into their own profile.
+inline rm::Profile OnlineRunProfile(const rm::Profile& host) {
+    rm::Profile run;
+    run.stats.bosses_beaten = host.stats.bosses_beaten;
+    return run;
+}
+
 // M11b B3: a seat's incoming damage on the wire (the arena heartbeat), and back. The build's blast share and heals ride along.
 struct SeatHeals {
     double mult = 1.0, buffFraction = 0.0, untouchable = 0.0;

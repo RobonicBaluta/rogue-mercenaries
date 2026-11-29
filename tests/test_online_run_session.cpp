@@ -1538,3 +1538,28 @@ TEST_CASE("online heals: the host's seat in the session, the guest's numbers in 
     CHECK(host.Incoming(0, hit)->multiplier > 0.0);
     CHECK_FALSE(host.Healed(2, spray));
 }
+
+// M11b B2: the online run opens what the host has opened (its bosses beaten), and nothing else of the host's profile.
+TEST_CASE("the online run opens the host's content: its bosses beaten, not its unlocks", "[online][online_run]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const std::string exotic = loaded.content->economy().refine.exotic_unlocked_by;
+    REQUIRE_FALSE(exotic.empty());
+    Profile mine;
+    mine.stats.bosses_beaten.insert(exotic);
+    mine.unlocked_perks.insert("second_wind");
+    (void)mine.credits.Credit("test", 5000);
+    const Profile run = OnlineRunProfile(mine);
+    CHECK(run.stats.bosses_beaten.count(exotic) == 1);
+    CHECK(run.unlocked_perks.empty());
+    CHECK(run.credits.balance() == 0);
+
+    for (const bool beaten : {true, false}) {
+        INFO("beaten " << beaten);
+        HostSession host(loaded.content, beaten ? run : Profile{}, Capabilities::All());
+        REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+        REQUIRE(host.Start({"chris", ""}, {"sheva", ""}, 9, 0, 1.0).ok());
+        REQUIRE(host.controller());
+        CHECK((host.controller()->MaxRefineRarity() == Rarity::Exotic) == beaten);
+    }
+}

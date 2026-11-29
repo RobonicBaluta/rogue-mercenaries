@@ -544,7 +544,8 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 
 **B. The same run as offline**
 - [ ] B1 The run's length chosen online (Short, Long, Marathon, Endless), banked by its own length. Check: unit tests.
-- [ ] B2 The host's real profile for the run (its unlocks: elites, Exotic refines, hard bosses, the finale); the guest's own
+- [~] B2 (2026-11-29: the run opens with the host's bosses beaten, online_run::OnlineRunProfile; the guest's banking
+  is its own already) The host's real profile for the run (its unlocks: elites, Exotic refines, hard bosses, the finale); the guest's own
   profile for its own banking. Check: unit test of the session's profile.
 - [~] B3 (2026-11-28, first step: the damage authority is the host, from the 26 Nov PC logs: the guest's hits run through the
   host's hook with local=0 and the host's health counts. So the host's hook now takes each player hit's attacker's run
