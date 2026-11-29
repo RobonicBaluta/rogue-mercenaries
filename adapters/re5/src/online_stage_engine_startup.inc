@@ -13,6 +13,7 @@ struct OnlineExperimentalStartup {
     int checkpointArena = 0;
     bool settlementQueued = false;
     bool confirmedWipe = false;
+    bool continuationQueued = false;  // M11b B9: a map travel recorded where this run goes on from
     std::uint32_t budget = 0;
     std::uint32_t sequence = 0;
     int generation = -1;

@@ -20209,7 +20209,9 @@ void DrawHud(const rm::RunSnapshot& s) {
         ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.35f, 1.0f), "ONLINE ARENA STOPPED");
         ImGui::TextWrapped("%s", g->onlineWave.message.c_str());
         if (g_onlineStopReturn && !g_onlineStopReturn->ending) {  // M11b A6
-            ImGui::Text("The run is banked. Back to the online menu in %d s.",
+            const bool kept = g_onlineStageStartup && g_onlineStageStartup->continuationQueued && !g_onlineStageStartup->confirmedWipe;
+            ImGui::Text(kept ? "The run is saved: CONTINUE ONLINE RUN picks it up. Back to the online menu in %d s."
+                             : "The run is banked. Back to the online menu in %d s.",
                         std::max(1, static_cast<int>(std::ceil(g_onlineStopReturn->at - Now()))));
         }
     } else if (OnlineArenaOwnsMatch()) {

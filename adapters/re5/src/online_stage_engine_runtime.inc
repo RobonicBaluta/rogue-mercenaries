@@ -80,6 +80,12 @@ struct OnlineProfileWrite {
     int arena;
     std::optional<rm::OnlineArenaEarnings> award;
     bool complete;
+    // M11b B9: where the run goes on from (RunController::RecordOnlineResume), after its arena's earnings.
+    struct Continuation {
+        bool host = false;
+        std::string partner, resume, own;
+    };
+    std::optional<Continuation> resume;
 };
 std::deque<OnlineProfileWrite> g_onlineProfileWrites;
 double g_onlineProfileRetryAt = 0;
@@ -89,7 +95,11 @@ void ServiceOnlineProfileWrites(double now) {
     while (!g_onlineProfileWrites.empty()) {
         const auto& write = g_onlineProfileWrites.front();
         rm::Status status;
-        if (write.award) {
+        if (write.resume) {
+            status = g->run->RecordOnlineResume(write.firstEpoch, write.resume->host, write.resume->partner, write.resume->resume,
+                                                write.resume->own);
+            if (status.ok()) RM_LOGI("online resume: the run's continuation is saved (arena %d next)", write.arena);
+        } else if (write.award) {
             status = g->run->RecordOnlineEarnings(write.firstEpoch, write.character, write.arena, *write.award);
         } else {
             const auto receipt = g->run->BankOnlineEarnings(write.firstEpoch, write.complete);
@@ -148,6 +158,15 @@ void SettleOnlineProfile() {
     if (startup.checkpointArena == 0 || startup.settlementQueued) return;
     const bool complete = startup.checkpointArena == g->onlineWave.arenaNumber &&
                           g_onlineStageResults && g_onlineStageResults->finished();
+    // M11b B9 (2026-11-30, the user: "a way to continue playing the same run together after someone dropped"): a run that
+    // stopped before its end, with where it goes on from recorded at a map travel, is kept for CONTINUE ONLINE RUN instead
+    // of banked (ABANDON there banks it); a finished run or a team wipe is banked as before.
+    if (!complete && !startup.confirmedWipe && startup.continuationQueued) {
+        startup.settlementQueued = true;
+        RM_LOGI("online resume: the run stopped before its end; kept for CONTINUE ONLINE RUN, not banked");
+        g->toasts.Push("Run saved: CONTINUE ONLINE RUN in ONLINE CO-OP picks it up with your partner.");
+        return;
+    }
     g_onlineProfileWrites.push_back({startup.firstEpoch, {}, 0, {}, complete});
     startup.settlementQueued = true;
     ServiceOnlineProfileWrites(Now());
@@ -305,6 +324,37 @@ void ContinueOnlineArena(OnlineExperimentalStartup& startup, const netprobe::Are
             online_maps::Name(startup.stage));
 }
 
+// M11b B9 (2026-11-30, the user: "maybe a way to continue playing the same run together after someone dropped instead of
+// playing alone"): at each map travel each player records where the run goes on from in its own profile: its own part (the
+// gear it carries now, its character and skin, the next arena) and, the host, its session's save between arenas.
+void SaveOnlineContinuation(OnlineExperimentalStartup& startup, const OnlineMapGear& gear, int stage) {
+    if (!startup.bridge || !startup.firstEpoch || !g->run) return;
+    OnlineProfileWrite::Continuation c;
+    c.host = startup.host;
+    if (startup.host) {
+        auto* session = startup.bridge->Session();
+        const auto saved = session ? session->SaveResume() : std::nullopt;
+        if (!saved) {
+            RM_LOGW("online resume: the host's session could not save the run before %s", online_maps::Name(stage));
+            return;
+        }
+        c.resume = *saved;
+    }
+    const std::string peer = startup.bridge->PeerCharacter();
+    const auto* peerDef = peer.empty() ? nullptr : g->content->FindCharacter(peer);
+    c.partner = peerDef ? peerDef->name : peer;
+    nlohmann::json cells = nlohmann::json::array();
+    for (const auto& cell : gear.cells) cells.push_back({cell.item, cell.count, cell.levels0, cell.levels1, cell.equipped});
+    nlohmann::json own = {{"stage", stage}, {"arena", g->onlineWave.arenaNumber + 1}, {"character", startup.bridge->LocalCharacter()},
+                          {"skin", startup.bridge->LocalSkin()}, {"partner_character", peer}, {"partner_skin", startup.bridge->PeerSkin()},
+                          {"hp", gear.hp}, {"fallen", gear.fallen}, {"equipped", gear.equipped}, {"cells", std::move(cells)},
+                          {"maxima", gear.maxima}};
+    c.own = own.dump();
+    g_onlineProfileWrites.push_back({startup.firstEpoch, startup.bridge->LocalCharacter(), g->onlineWave.arenaNumber + 1, {}, false, c});
+    startup.continuationQueued = true;
+    ServiceOnlineProfileWrites(Now());
+}
+
 void BeginOnlineMapRematch(OnlineExperimentalStartup& startup, int stage, double now) {
     if (!online_maps::Supported(stage)) return;
     const auto a = netprobe::GetArenaExchangeStatus();
@@ -342,6 +392,7 @@ void BeginOnlineMapRematch(OnlineExperimentalStartup& startup, int stage, double
     if (startup.epoch == UINT64_MAX || !autopilot::ArmOnlineRematch(startup.host, stage, live)) {
         StopOnlineStage("The selected arena could not open in this Duo session."); return;
     }
+    SaveOnlineContinuation(startup, gear, stage);  // M11b B9: before the gear moves into the rematch
     g_onlineMapRematch.emplace(OnlineRematch{{live, startup.generation, stage, now + 95},
         std::move(gear), startup.epoch, a.localSlot, a.peerSlot, now});
     g->onlineWave.message = std::string("Traveling to ") + online_maps::Name(stage) + ".";

@@ -143,6 +143,10 @@ public:
 
     Phase phase() const { return phase_; }
     const std::string& LocalCharacter() const { return local_.character; }
+    const std::string& LocalSkin() const { return local_.skin; }
+    // The partner's character and skin (M11b B9's CONTINUE names the partner by them); empty before the selections met.
+    std::string PeerCharacter() const { return peer_ ? peer_->character : std::string(); }
+    std::string PeerSkin() const { return peer_ ? peer_->skin : std::string(); }
     // M11b B6: this machine's own selection and the capabilities both share (a guest's shadow run of its seat).
     const online_selection::Selection& LocalSelection() const { return local_; }
     const rm::Capabilities& SharedCapabilities() const { return sharedCaps_; }
