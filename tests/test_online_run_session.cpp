@@ -875,6 +875,8 @@ struct FakeResultsTransport : stage::ResultsTransport {
         rev = static_cast<std::uint32_t>(seat + 2); return true;
     }
     stage::Delivery PollDelivery(int seat, std::uint32_t) override { return deliveries[seat]; }
+    std::array<bool, 2> unapplied{};  // M11b A2: a Failed delivery that wrote nothing
+    bool Unapplied(int seat, std::uint32_t) const override { return unapplied[static_cast<std::size_t>(seat)]; }
     bool AckChoice(std::uint64_t, std::uint64_t) override { ++choiceAcks; return true; }
 };
 }
@@ -1030,6 +1032,39 @@ TEST_CASE("online results bridge waits for confirmed owner delivery", "[online][
         REQUIRE(bridge.Choose(1, 0, 72, 203));
         CHECK(host.ApplyCommand({0, 2, CommandKind::ChooseReward, index0}).duplicate);
         CHECK(host.ApplyCommand({1, 2, CommandKind::ChooseReward, index1}).duplicate);
+        return;
+    }
+    // M11b A2: the guest picks an item reward and its delivery fails.
+    const auto chooseGuestItem = [&]() -> std::int64_t {
+        REQUIRE(bridge.PublishOffers(202));
+        const auto guest = host.SnapshotForSeat(1, 202);
+        REQUIRE(guest);
+        std::size_t item = guest->reward_offers.size();
+        for (std::size_t i = 0; i < guest->reward_offers.size() && item == guest->reward_offers.size(); ++i)
+            if (guest->reward_offers[i].kind == "item") item = i;
+        REQUIRE(item < guest->reward_offers.size());
+        REQUIRE(bridge.Choose(1, static_cast<std::uint8_t>(item), 72, 203));
+        net.deliveries[1] = stage::Delivery::Failed;
+        return guest->supplies;
+    };
+    SECTION("a reward of items that could not be written is paid as Naira and the results go on") {
+        const auto before = chooseGuestItem();
+        net.unapplied[1] = true;
+        REQUIRE(bridge.ServiceDelivery());
+        CHECK(bridge.PaidAsNaira(1));
+        CHECK(bridge.Delivered(1));
+        CHECK(net.choiceAcks == 1);
+        CHECK_FALSE(bridge.failed());
+        CHECK_FALSE(host.PendingGrantsForSeat(1));
+        CHECK(host.SnapshotForSeat(1, 204)->supplies > before);
+        return;
+    }
+    SECTION("a reward that may have arrived in part still ends the stage") {
+        (void)chooseGuestItem();
+        CHECK_FALSE(bridge.ServiceDelivery());
+        CHECK(bridge.failed());
+        CHECK_FALSE(bridge.PaidAsNaira(1));
+        CHECK(net.choiceAcks == 0);
         return;
     }
     REQUIRE(bridge.PublishOffers(202));

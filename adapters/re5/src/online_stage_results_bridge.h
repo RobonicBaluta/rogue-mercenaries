@@ -29,6 +29,8 @@ struct ResultsTransport {
                                std::uint32_t& revision) = 0;
     virtual Delivery PollDelivery(int seat, std::uint32_t revision) = 0;
     virtual std::vector<int> Overflow(int, std::uint32_t) const { return {}; }
+    // After PollDelivery's Failed: true when nothing reached the owner's inventory (M11b A2).
+    virtual bool Unapplied(int, std::uint32_t) const { return false; }
     virtual bool AckChoice(std::uint64_t offer, std::uint64_t intent) = 0;
 };
 
@@ -142,7 +144,10 @@ public:
     }
 
     // A partial core commit followed by delivery failure is terminal. No
-    // accepted response is emitted and no rollback is implied.
+    // accepted response is emitted and no rollback is implied. M11b A2
+    // (2026-11-29): a reward of items whose delivery failed with nothing written
+    // is paid as Naira instead (every item as overflow, as the items that did not
+    // fit are), and the results go on.
     bool ServiceDelivery() {
         if (!Usable()) return false;
         for (int seat = 0; seat < 2; ++seat) {
@@ -156,10 +161,17 @@ public:
                 issued_[seat] = true;
             }
             const auto state = net_.PollDelivery(seat, revision_[seat]);
-            if (state == Delivery::Failed)
-                return Fail(seat == 0 ? "THE HOST REWARD INVENTORY COULD NOT BE VERIFIED" : "THE GUEST REWARD INVENTORY COULD NOT BE VERIFIED");
-            if (state == Delivery::Pending) continue;
-            const auto overflow = net_.Overflow(seat, revision_[seat]);
+            std::vector<int> overflow;
+            if (state == Delivery::Failed) {
+                if (!net_.Unapplied(seat, revision_[seat]) || !items_[seat] || items_[seat]->items.empty())
+                    return Fail(seat == 0 ? "THE HOST REWARD INVENTORY COULD NOT BE VERIFIED" : "THE GUEST REWARD INVENTORY COULD NOT BE VERIFIED");
+                for (const auto& item : items_[seat]->items) overflow.push_back(item.count);  // all of it as Naira
+                paidAsNaira_[seat] = true;
+            } else if (state == Delivery::Pending) {
+                continue;
+            } else {
+                overflow = net_.Overflow(seat, revision_[seat]);
+            }
             const bool converted = std::any_of(overflow.begin(), overflow.end(), [](int count) { return count != 0; });
             if (converted && (!items_[seat] || !run_.SettleRewardGrants(seat, items_[seat]->revision, overflow)))
                 return Fail("THE REWARD NAIRA COULD NOT BE CREDITED");
@@ -178,6 +190,7 @@ public:
     }
     bool failed() const { return failed_; }
     bool Delivered(int seat) const { return Seat(seat) && delivered_[seat]; }
+    bool PaidAsNaira(int seat) const { return Seat(seat) && paidAsNaira_[seat]; }
     bool runFinished() const { return begun_ && !failed_ && run_.phase() == rm::Phase::RunComplete; }
     const std::string& failure() const { return failure_; }
 private:
@@ -202,7 +215,7 @@ private:
     ResultsTransport& net_;
     bool begun_ = false, failed_ = false;
     std::string failure_;
-    std::array<bool, 2> ready_{}, offered_{}, chosen_{}, issued_{}, delivered_{};
+    std::array<bool, 2> ready_{}, offered_{}, chosen_{}, issued_{}, delivered_{}, paidAsNaira_{};
     std::array<std::uint8_t, 2> choice_{}, count_{};
     std::array<std::array<std::size_t, online_reward::kMaxChoices>, 2> sourceIndex_{};
     std::array<std::uint32_t, 2> revision_{};

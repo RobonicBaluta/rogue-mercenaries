@@ -91,7 +91,8 @@ inline std::optional<std::vector<online_inventory::StartingItem>> RewardAddition
     return additions;
 }
 
-enum class RewardOwnerApply { Pending, Applied, Refused };
+// Refused: nothing was written. Partial: a write began and stopped (M11b A2: only a refusal may become Naira).
+enum class RewardOwnerApply { Pending, Applied, Refused, Partial };
 struct RewardPlanningResult {
     RewardOwnerApply status = RewardOwnerApply::Refused;
     std::optional<RewardGridPlan> plan;
@@ -204,6 +205,9 @@ public:
             [this](int seat, std::uint32_t revision) -> std::vector<int> {
                 if (seat < 0 || seat > 1 || revision != 2 || !confirmed_[seat] || !plans_[seat]) return {};
                 return plans_[seat]->overflowCounts;
+            },
+            [this](int seat, std::uint32_t revision) {
+                return seat >= 0 && seat <= 1 && revision == 2 && !confirmed_[seat] && unapplied_[seat];
             }
         };
     }
@@ -219,27 +223,35 @@ private:
             if (!grid) return Delivery::Pending;
             const auto result = callbacks_.makePlan(seat, *grid, *selected_[seat], grants_[seat]);
             if (result.status == RewardOwnerApply::Pending) return Delivery::Pending;
-            if (result.status != RewardOwnerApply::Applied || !result.plan) return Delivery::Failed;
+            if (result.status != RewardOwnerApply::Applied || !result.plan) return Unapplied(seat);  // no plan: nothing written
             const auto& plan = *result.plan;
-            if (plan.overflowCounts.size() != (grants_[seat] ? grants_[seat]->items.size() : 0)) return Delivery::Failed;
+            if (plan.overflowCounts.size() != (grants_[seat] ? grants_[seat]->items.size() : 0)) return Unapplied(seat);
             if (seat == 0) {
                 const auto applied = callbacks_.applyOwn ? callbacks_.applyOwn(plan.target, *grid, revision) : RewardOwnerApply::Refused;
                 if (applied == RewardOwnerApply::Pending) return Delivery::Pending;
-                if (applied != RewardOwnerApply::Applied) return Delivery::Failed;
+                if (applied == RewardOwnerApply::Refused) return Unapplied(seat);
+                if (applied != RewardOwnerApply::Applied) return Delivery::Failed;  // a partial write stays fatal
                 plans_[seat] = plan;
                 confirmed_[seat] = true;
                 return Delivery::Confirmed;
             }
-            if (!port_.BeginCommand(plan.target)) return Delivery::Failed;
+            if (!port_.BeginCommand(plan.target)) return Unapplied(seat);  // never sent
             plans_[seat] = plan;
             commandStarted_ = true;
             started_[seat] = true;
         }
         const auto status = port_.Status();
+        // A guest's rejection stays fatal: both machines' exchanges then count as rejected (Tick), and its write may
+        // have been partial (applyGuest reports both as Refused).
         if (!status.armed || !status.localIsHost || status.epoch != epoch_ || status.rejected) return Delivery::Failed;
         if (status.acknowledged != revision) return Delivery::Pending;
         confirmed_[seat] = true;
         return Delivery::Confirmed;
+    }
+    // A delivery that failed with nothing written (M11b A2): the caller may pay its items as Naira.
+    Delivery Unapplied(int seat) {
+        unapplied_[static_cast<std::size_t>(seat)] = true;
+        return Delivery::Failed;
     }
     bool Fail(const char* reason) {
         failed_ = true;
@@ -257,7 +269,7 @@ private:
     std::array<std::optional<rm::RunSnapshot>, 2> selected_{};
     std::array<std::optional<online_run::GrantBatch>, 2> grants_{};
     std::array<std::optional<RewardGridPlan>, 2> plans_{};
-    std::array<bool, 2> started_{}, confirmed_{};
+    std::array<bool, 2> started_{}, confirmed_{}, unapplied_{};
 };
 using RewardGridDelivery = BasicRewardGridDelivery<>;
 } // namespace rmre5::online_stage

@@ -174,6 +174,10 @@ public:
         }
         if (applied.status != OnlineInventoryApplyStatus::Applied && applied.status != OnlineInventoryApplyStatus::AlreadyApplied) {
             RM_LOGW("online shop: local inventory revision %u refused: %s", delivery->revision, applied.reason);
+            if (applied.status == OnlineInventoryApplyStatus::PartialOrInterrupted) {
+                Fail("host shop inventory was written in part");  // some of it arrived: no refund
+                return Delivery::Failed;
+            }
             return Drop(seat, "host shop inventory could not be applied");
         }
         localRevision_ = delivery->revision;

@@ -347,3 +347,69 @@ TEST_CASE("reward overflow is exposed only after verified owner delivery", "[onl
     CHECK(delivery.poll(1, revision) == Delivery::Confirmed);
     CHECK(delivery.overflow(1, revision) == std::vector<int>{10});
 }
+
+// M11b A2: a reward delivery that failed with nothing written says so (the results then pay it as Naira); a partial
+// write, or a guest's rejection, does not.
+TEST_CASE("A reward delivery that wrote nothing is known as such, a partial one is not", "[online][online_reward_grid]") {
+    using namespace rmre5::online_stage;
+    RewardWireState wire;
+    wire.status.armed = true; wire.status.localIsHost = true; wire.status.epoch = 55;
+    Inventory live = Initial();
+    RewardOwnerApply ownResult = RewardOwnerApply::Refused;
+    bool planRefused = false;
+    RewardGridCallbacks callbacks;
+    callbacks.readOwn = [&]() -> std::optional<Inventory> { return live; };
+    callbacks.verifyEffects = [](int, const auto&, const auto&, const auto&) { return true; };
+    callbacks.makePlan = [&](int, const Inventory& grid, const auto&, const auto& grants) {
+        const auto plan = PlanRewardGrid(grid, grants ? grants->items : std::vector<rm::ItemGrant>{}, Capacity);
+        if (planRefused) return RewardPlanningResult{RewardOwnerApply::Refused, std::nullopt};
+        return RewardPlanningResult{plan ? RewardOwnerApply::Applied : RewardOwnerApply::Refused, plan};
+    };
+    callbacks.applyOwn = [&](const Inventory&, const Inventory&, std::uint32_t) { return ownResult; };
+    rm::RunSnapshot selected{}; selected.reward_chosen = true;
+    rmre5::online_reward::Offer offer{"item", "ammo", "AMMO", "", ""};
+    rmre5::online_run::GrantBatch batch{1, {{0x0201, 30, "reward"}}};
+    std::uint32_t revision = 0;
+
+    SECTION("the host's own write refused before any change") {
+        BasicRewardGridDelivery<RewardWire> host(55, true, callbacks, RewardWire{&wire});
+        auto delivery = host.Bind();
+        REQUIRE(delivery.begin(0, offer, selected, batch, revision));
+        CHECK(delivery.poll(0, revision) == Delivery::Failed);
+        CHECK(delivery.unapplied(0, revision));
+        CHECK_FALSE(delivery.unapplied(1, revision));
+    }
+    SECTION("the host's own write stopped part way") {
+        ownResult = RewardOwnerApply::Partial;
+        BasicRewardGridDelivery<RewardWire> host(55, true, callbacks, RewardWire{&wire});
+        auto delivery = host.Bind();
+        REQUIRE(delivery.begin(0, offer, selected, batch, revision));
+        CHECK(delivery.poll(0, revision) == Delivery::Failed);
+        CHECK_FALSE(delivery.unapplied(0, revision));
+    }
+    SECTION("the guest's plan refused before anything was sent") {
+        planRefused = true;
+        BasicRewardGridDelivery<RewardWire> host(55, true, callbacks, RewardWire{&wire});
+        auto delivery = host.Bind();
+        rmre5::online_inventory::Message snapshot; snapshot.revision = 3; snapshot.inventory = Initial();
+        wire.incomingSnapshot = snapshot;
+        REQUIRE(host.Tick(1));
+        REQUIRE(delivery.begin(1, offer, selected, batch, revision));
+        CHECK(delivery.poll(1, revision) == Delivery::Failed);
+        CHECK(delivery.unapplied(1, revision));
+        CHECK_FALSE(wire.outgoingCommand);
+    }
+    SECTION("the guest rejected a command it was sent") {
+        BasicRewardGridDelivery<RewardWire> host(55, true, callbacks, RewardWire{&wire});
+        auto delivery = host.Bind();
+        rmre5::online_inventory::Message snapshot; snapshot.revision = 3; snapshot.inventory = Initial();
+        wire.incomingSnapshot = snapshot;
+        REQUIRE(host.Tick(1));
+        REQUIRE(delivery.begin(1, offer, selected, batch, revision));
+        CHECK(delivery.poll(1, revision) == Delivery::Pending);
+        REQUIRE(wire.outgoingCommand);
+        wire.status.rejected = true;
+        CHECK(delivery.poll(1, revision) == Delivery::Failed);
+        CHECK_FALSE(delivery.unapplied(1, revision));
+    }
+}

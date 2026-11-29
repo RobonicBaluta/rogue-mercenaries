@@ -21,6 +21,7 @@ struct DeliveryCallbacks {
                        std::uint32_t&)> begin;
     std::function<Delivery(int, std::uint32_t)> poll;
     std::function<std::vector<int>(int, std::uint32_t)> overflow;
+    std::function<bool(int, std::uint32_t)> unapplied;  // a Failed delivery that wrote nothing (M11b A2)
 };
 
 class NetProbeResultsTransport final : public ResultsTransport {
@@ -55,6 +56,9 @@ public:
     }
     std::vector<int> Overflow(int seat, std::uint32_t revision) const override {
         return callbacks_.overflow ? callbacks_.overflow(seat, revision) : std::vector<int>{};
+    }
+    bool Unapplied(int seat, std::uint32_t revision) const override {
+        return callbacks_.unapplied && callbacks_.unapplied(seat, revision);
     }
     bool AckChoice(std::uint64_t offer, std::uint64_t intent) override {
         if (!netprobe::ResolveRewardChoice(offer, intent, true)) return false;
@@ -94,6 +98,7 @@ public:
     const std::string& failure() const { return failure_; }
     bool completed() const { return begun_ && !failed_ && (host_ ? gate_->phase() == Phase::Complete : choiceConfirmed_); }
     bool ShopReady(int seat) const { return begun_ && !failed_ && (host_ ? bridge_->Delivered(seat) : seat == 1 && choiceConfirmed_); }
+    bool PaidAsNaira(int seat) const { return begun_ && host_ && bridge_ && bridge_->PaidAsNaira(seat); }
     bool leaveRequested() const { return leave_; }
     bool finished() const { return finished_; }
     void Stop(const char* reason) {

@@ -121,6 +121,7 @@ online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGrid
         if (applied.status != OnlineInventoryApplyStatus::Applied &&
             applied.status != OnlineInventoryApplyStatus::AlreadyApplied)
             RM_LOGW("online reward: local inventory revision %u refused: %s", revision, applied.reason);
+        if (applied.status == OnlineInventoryApplyStatus::PartialOrInterrupted) return RewardOwnerApply::Partial;
         return applied.status == OnlineInventoryApplyStatus::Applied ||
                applied.status == OnlineInventoryApplyStatus::AlreadyApplied ? RewardOwnerApply::Applied : RewardOwnerApply::Refused;
     };

@@ -760,6 +760,17 @@ void DriveOnlineStage(double now) {
             return;
         }
         g_onlineStageResults->Tick(now);
+        {   // M11b A2: a reward whose items could not be written was paid as Naira; once each in the log.
+            static std::uint64_t toldEpoch = 0;
+            static std::array<bool, 2> told{};
+            if (toldEpoch != startup.epoch) { toldEpoch = startup.epoch; told = {}; }
+            for (int seat = 0; seat < 2; ++seat) {
+                if (told[static_cast<std::size_t>(seat)] || !g_onlineStageResults->PaidAsNaira(seat)) continue;
+                told[static_cast<std::size_t>(seat)] = true;
+                RM_LOGW("online reward: seat %d's reward items could not be written; paid as Naira, the results go on", seat);
+                if (seat == 0) g->toasts.Push("Your reward could not be placed: paid as Naira");
+            }
+        }
         if (g_onlineStageResults->finished() || g_onlineStageResults->leaveRequested()) SettleOnlineProfile();
         if (ServiceOnlineStageReturn(now)) return;
         const std::array<bool, 2> shopReady{g_onlineStageResults->ShopReady(0), g_onlineStageResults->ShopReady(1)};
