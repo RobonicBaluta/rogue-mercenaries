@@ -148,12 +148,15 @@ public:
         using online_stage::Delivery;
         if (failed_ || !ctx_.host || !Live() || seat < 0 || seat > 1 || !deliveries_[seat]) return Delivery::Failed;
         auto& delivery = deliveries_[seat];
-        if (GetTickCount64() - delivery->started >= 30000) { Fail("shop inventory delivery timed out"); return Delivery::Failed; }
+        // M11b A2 (2026-11-29): a delivery that cannot finish is dropped for that seat (the caller refunds it) instead of
+        // ending the online stage; a lost exchange still ends it.
+        if (GetTickCount64() - delivery->started >= 30000) return Drop(seat, "shop inventory delivery timed out");
         if (seat == 1) {
             const auto status = netprobe::GetInventoryExchangeStatus();
-            if (!status.armed || status.epoch != ctx_.epoch || status.rejected) { Fail("guest shop delivery was rejected"); return Delivery::Failed; }
+            if (!status.armed || status.epoch != ctx_.epoch) { Fail("guest shop exchange was lost"); return Delivery::Failed; }
+            if (status.rejected) return Drop(seat, "guest shop delivery was rejected");
             if (status.acknowledged < delivery->revision) return Delivery::Pending;
-            if (status.acknowledged != delivery->revision) { Fail("guest shop revision changed"); return Delivery::Failed; }
+            if (status.acknowledged != delivery->revision) return Drop(seat, "guest shop revision changed");
             delivery.reset();
             return Delivery::Confirmed;
         }
@@ -164,15 +167,14 @@ public:
             const auto current = ReadOwn();
             const rm::ItemGrant item{prepared.item, prepared.count, "shop"};
             const auto target = current ? MakeTarget(true, *current, item) : std::nullopt;
-            if (!current || !target) { Fail("host inventory changed and the item no longer fits"); return Delivery::Failed; }
+            if (!current || !target) return Drop(seat, "host inventory changed and the item no longer fits");
             prepared.base = *current;
             prepared.target = *target;
             return Delivery::Pending;
         }
         if (applied.status != OnlineInventoryApplyStatus::Applied && applied.status != OnlineInventoryApplyStatus::AlreadyApplied) {
             RM_LOGW("online shop: local inventory revision %u refused: %s", delivery->revision, applied.reason);
-            Fail("host shop inventory could not be applied");
-            return Delivery::Failed;
+            return Drop(seat, "host shop inventory could not be applied");
         }
         localRevision_ = delivery->revision;
         delivery.reset();
@@ -285,6 +287,21 @@ private:
         failed_ = true;
         return false;
     }
+    // One seat's delivery given up; the next purchase may go on (dropped(seat) tells the caller to refund).
+    online_stage::Delivery Drop(int seat, const char* reason) {
+        RM_LOGW("online shop: seat %d's delivery dropped: %s", seat, reason);
+        deliveries_[static_cast<std::size_t>(seat)].reset();
+        dropped_[static_cast<std::size_t>(seat)] = true;
+        return online_stage::Delivery::Failed;
+    }
+public:
+    // Whether the last Failed for `seat` was a dropped delivery (to refund) rather than the exchange's end; read once.
+    bool TakeDropped(int seat) {
+        if (seat < 0 || seat > 1) return false;
+        return std::exchange(dropped_[static_cast<std::size_t>(seat)], false);
+    }
+private:
+    std::array<bool, 2> dropped_{};
     OnlineRewardGridGuardContext ctx_;
     bool failed_ = false;
     double nextSend_ = 0.0, nextGridRead_ = 0.0;

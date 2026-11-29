@@ -51,6 +51,7 @@ private:
     struct Purchase {
         std::uint32_t request = 0;
         std::uint32_t grant = 0;
+        std::int64_t price = 0;  // what the shared wallet paid (refunded if the delivery is dropped)
     };
 
     bool TickHost(double now) {
@@ -58,7 +59,12 @@ private:
             auto& purchase = purchases_[seat];
             if (!purchase) continue;
             const auto state = inventory_.Poll(seat);
-            if (state == online_stage::Delivery::Failed) return false;
+            if (state == online_stage::Delivery::Failed) {
+                // M11b A2: a dropped delivery gives its price back and the shop goes on.
+                if (!inventory_.TakeDropped(seat) || !Refund(seat, *purchase)) return false;
+                purchase.reset();
+                continue;
+            }
             if (state == online_stage::Delivery::Confirmed) {
                 if (!session_->AcknowledgeGrants(seat, purchase->grant)) return false;
                 Finish(seat, purchase->request, true, {});
@@ -179,6 +185,7 @@ private:
         }
         const auto revision = session_->NextCommandRevision(seat);
         if (!revision) return false;
+        const std::int64_t balanceBefore = session_->controller() ? session_->controller()->state().supplies.balance() : 0;
         const auto result = session_->ApplyCommand({seat, *revision, CommandFor(action.kind), action.choice});
         if (!result.status.ok()) {
             Finish(seat, action.request, false, result.status.message);
@@ -186,8 +193,11 @@ private:
         }
         if (action.kind == Kind::Purchase) {
             const auto batch = session_->PendingGrantsForSeat(seat);
-            if (!batch || !inventory_.Begin(seat, action.inventoryRevision, *batch)) return false;
-            purchases_[seat] = Purchase{action.request, batch->revision};
+            if (!batch) return false;
+            const std::int64_t price = std::max<std::int64_t>(0, balanceBefore - session_->controller()->state().supplies.balance());
+            const Purchase bought{action.request, batch->revision, price};
+            if (!inventory_.Begin(seat, action.inventoryRevision, *batch)) return Refund(seat, bought);  // M11b A2
+            purchases_[seat] = bought;
             dirty_ = true; // publish the shared debit even while the buyer confirms delivery
         } else {
             Finish(seat, action.request, true, {}, result.healFraction);
@@ -195,6 +205,15 @@ private:
                 RM_LOGI("online intermission: both route votes resolved, stage=%d", session_->controller()->PlannedMapKey());
             }
         }
+        return true;
+    }
+
+    // A purchase whose delivery could not start or finish: its price back, its batch closed, the buyer told (M11b A2).
+    bool Refund(int seat, const Purchase& purchase) {
+        if (!session_->RefundShopGrants(seat, purchase.grant, purchase.price)) return false;
+        RM_LOGI("online intermission: seat=%d request=%u not delivered, %lld Naira back", seat, purchase.request,
+                static_cast<long long>(purchase.price));
+        Finish(seat, purchase.request, false, "The item could not be delivered. Your Naira was refunded.");
         return true;
     }
 

@@ -428,7 +428,23 @@ TEST_CASE("online session continues the same core run through shop route and a s
     CHECK(purchase->items.front().count == hint->count);
     CHECK_FALSE(host.SettleRewardGrants(0, purchase->revision, {})); // shop is not a reward delivery
     CHECK(host.SnapshotForSeat(1, 202.0)->supplies == afterRestock->supplies - afterRestock->shop_offers[buy.choice].price);
-    REQUIRE(host.AcknowledgeGrants(0, purchase->revision));
+    // M11b A2: a delivery that cannot finish gives its price back and closes its batch; the shop stays open.
+    const auto paid = afterRestock->shop_offers[buy.choice].price;
+    CHECK_FALSE(host.RefundShopGrants(0, purchase->revision + 1, paid));  // not that batch
+    CHECK_FALSE(host.RefundShopGrants(1, purchase->revision, paid));      // not that seat's
+    REQUIRE(host.RefundShopGrants(0, purchase->revision, paid));
+    CHECK(host.SnapshotForSeat(0, 202.0)->supplies == afterRestock->supplies);
+    CHECK_FALSE(host.PendingGrantsForSeat(0));
+    CHECK(host.RefundShopGrants(0, purchase->revision, paid));  // the same refund again: nothing more
+    CHECK_FALSE(host.RefundShopGrants(0, purchase->revision, paid + 1));
+    CHECK(host.SnapshotForSeat(0, 202.0)->supplies == afterRestock->supplies);
+    CHECK(host.phase() == Phase::Shop);
+    // Bought again, and delivered this time.
+    REQUIRE(host.ApplyCommand({0, 5, intermission::CommandFor(buy.kind), buy.choice}).status.ok());
+    const auto redo = host.PendingGrantsForSeat(0);
+    REQUIRE(redo);
+    CHECK(redo->revision != purchase->revision);
+    REQUIRE(host.AcknowledgeGrants(0, redo->revision));
     const auto bought = intermission::RunView(host, 0, 202.0);
     REQUIRE(bought);
     const auto& boughtRow = bought->rows[static_cast<std::size_t>(itemRow - shop->rows.begin())];
@@ -437,11 +453,11 @@ TEST_CASE("online session continues the same core run through shop route and a s
     CHECK(boughtRow.catalogId == itemRow->catalogId);
     CHECK(boughtRow.gameItem == itemRow->gameItem);
     CHECK(boughtRow.quantity == itemRow->quantity);
-    REQUIRE(host.ApplyCommand({0, 5, CommandKind::LeaveShop, 0}).status.ok());
+    REQUIRE(host.ApplyCommand({0, 6, CommandKind::LeaveShop, 0}).status.ok());
     CHECK(host.phase() == Phase::Shop); // the guest still has their own shop
     CHECK(intermission::RunView(host, 0, 202.0)->phase == intermission::Phase::Route);
     CHECK(intermission::RunView(host, 1, 202.0)->phase == intermission::Phase::Shop);
-    CHECK(host.ApplyCommand({0, 5, CommandKind::LeaveShop, 0}).duplicate);
+    CHECK(host.ApplyCommand({0, 6, CommandKind::LeaveShop, 0}).duplicate);
     REQUIRE(host.ApplyCommand({1, 3, CommandKind::LeaveShop, 0}).status.ok());
     REQUIRE(host.phase() == Phase::RouteSelection);
     REQUIRE_FALSE(host.controller()->RouteChoices().empty());
@@ -456,7 +472,7 @@ TEST_CASE("online session continues the same core run through shop route and a s
     CHECK(host.ApplyCommand({1, 5, CommandKind::VoteRoute, 0}).duplicate);
     CHECK(intermission::RunView(host, 1, 204.0)->phase == intermission::Phase::Waiting);
     CHECK(intermission::RunView(host, 0, 204.0)->phase == intermission::Phase::Route);
-    REQUIRE(host.ApplyCommand({0, 6, CommandKind::VoteRoute, 0}).status.ok());
+    REQUIRE(host.ApplyCommand({0, 7, CommandKind::VoteRoute, 0}).status.ok());
     CHECK(host.ResolvedRouteVote() == 0);
     const auto chosen = intermission::RunView(host, 0, 204.0);
     REQUIRE(chosen);
@@ -469,8 +485,8 @@ TEST_CASE("online session continues the same core run through shop route and a s
     REQUIRE(unavailable);
     CHECK(unavailable->phase == intermission::Phase::Unavailable);
     CHECK(unavailable->status.find("Public Assembly") != std::string::npos);
-    CHECK(host.ApplyCommand({0, 6, CommandKind::VoteRoute, 0}).duplicate);
-    CHECK(host.NextCommandRevision(0) == 7);
+    CHECK(host.ApplyCommand({0, 7, CommandKind::VoteRoute, 0}).duplicate);
+    CHECK(host.NextCommandRevision(0) == 8);
     CHECK(host.NextCommandRevision(1) == 6);
     const int stage = host.controller()->PlannedMapKey();
     REQUIRE(stage == 0); // the verified pool in this test contains Public Assembly only
@@ -506,7 +522,7 @@ TEST_CASE("online session continues the same core run through shop route and a s
     }
     REQUIRE(host.remaining() == 0);
     REQUIRE(host.FinishArena(401.0).ok());
-    REQUIRE(host.ApplyCommand({0, 7, CommandKind::ResultsReady, 0}).status.ok());
+    REQUIRE(host.ApplyCommand({0, 8, CommandKind::ResultsReady, 0}).status.ok());
     CHECK(host.phase() == Phase::RewardSelection);
     CHECK_FALSE(host.ResultsReady(1));
     REQUIRE(host.ApplyCommand({1, 6, CommandKind::ResultsReady, 0}).status.ok());

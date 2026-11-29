@@ -679,6 +679,27 @@ public:
         return true;
     }
 
+    // A shop delivery that cannot finish (M11b A2, 2026-11-29): its price back to the shared wallet and its batch closed, so
+    // the shop goes on instead of the stage ending. Only a batch of shop items; the same refund again changes nothing.
+    bool RefundShopGrants(int seat, std::uint32_t revision, std::int64_t price) {
+        if (!run_ || seat < 0 || seat >= 2 || !revision || price < 0) return false;
+        auto& state = grants_[static_cast<std::size_t>(seat)];
+        if (state.lastRefundRevision == revision) return state.lastRefund == price;
+        if (!state.pending || state.pending->revision != revision || state.pending->items.empty() ||
+            !std::all_of(state.pending->items.begin(), state.pending->items.end(), [](const rm::ItemGrant& item) { return item.source == "shop"; }))
+            return false;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok() || !run_->CanShop()) return false;
+        if (price > std::numeric_limits<std::int64_t>::max() - run_->state().supplies.balance()) return false;
+        if (price && !run_->AdjustSupplies(price, "online_shop_refund").ok()) return false;
+        state.lastRefundRevision = revision;
+        state.lastRefund = price;
+        state.lastAcknowledged = revision;
+        state.pending.reset();
+        state.rewardSettlementEligible = false;
+        return true;
+    }
+
 private:
     rm::Status RecordRouteVote(int seat, std::size_t choice) {
         const auto& state = run_->state();
@@ -712,6 +733,8 @@ private:
         bool rewardSettlementEligible = false;
         std::uint32_t lastSettlementRevision = 0;
         std::vector<int> lastSettlement;
+        std::uint32_t lastRefundRevision = 0;
+        std::int64_t lastRefund = 0;
     };
     std::string UnitId(std::uint64_t ticket) const {
         return "online_" + std::to_string(run_->state().arena_index) + "_" + std::to_string(ticket);

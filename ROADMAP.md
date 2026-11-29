@@ -529,7 +529,8 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 **A. Stability: a run that does not end on small faults**
 - [x] A1 (2026-11-28: SpawnSetbacks; an unannounced enemy dies on the host, its ticket goes back; 6 in 30 s still end it) A refused spawn or a failed announcement skips that enemy and goes on (offline's way), not the run's end
   (online_stage_engine_combat.inc 296-311). Check: unit test of the combat state; a forced refusal in a dev run.
-- [ ] A2 Deliveries (shop 30 s, reward, chest 5 s) retry and roll back instead of ending the stage; a stage that must stop
+- [~] A2 (2026-11-29: the shop's refunded and the shop goes on; the chest already paid its sale value; the reward open)
+  Deliveries (shop 30 s, reward, chest 5 s) retry and roll back instead of ending the stage; a stage that must stop
   says why and banks the run. Check: unit tests of the delivery state machines with a dropped acknowledgement.
 - [~] A3 Stuck enemies rescued and the last ones marked online, as offline. The markers are in (2026-11-28: the host's count on
   both machines, every live enemy of the match); the rescue needs the host session's director to relocate (open). Check (2):
