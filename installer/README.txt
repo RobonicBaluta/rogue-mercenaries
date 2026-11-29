@@ -273,6 +273,32 @@ PLAY
       spawn no longer ends the run.
     - New in 0.3.2m: online needs the same build on both machines: two different builds
       no longer join each other.
+    - New in 0.3.2n: online, each player plays the character and skin they chose in the
+      ROGUE LOBBY (the guest's choice no longer landed on the host's seat), and INVITE A
+      FRIEND works: the invited friend gets the private lobby's seat.
+    - New in 0.3.2n: Midnight Wesker's Uroboros form plays its moves with Enhanced
+      Movement installed too, and when the form ends he keeps his own size and stance.
+    - New in 0.3.2n: NEXT ROUTE shows each arena's picture. A map the game has no
+      picture for gets one from your own game the first time you play there (after six
+      quiet seconds; kept in %LOCALAPPDATA%\RogueMercenaries\map_pictures).
+    - New in 0.3.2n: online, an enemy stuck far from both players is brought closer and
+      the last untouched one is pulled in, then finished, as in solo. An online arena
+      that stops (the partner left) banks the run and opens ONLINE CO-OP six seconds
+      later instead of leaving you in the game's own Mercenaries.
+    - New in 0.3.2n: a new look for the Rogue screens. Every amount has the Naira sign
+      before it, and every prompt is a controller button (A, B, X, Y, LB, RB, the
+      D-pad).
+    - New in 0.3.2n: the SHOP is tiles under category tabs (LB and RB move between
+      them); an upgrade shows its levels, and the description what you keep after
+      paying. X gets new stock and Y opens ORGANIZE from anywhere in the shop; X rerolls
+      a reward.
+    - New in 0.3.2n: NEXT ROUTE is the run's map: every arena, the road you took with
+      its ratings, where you are, the choices lit up and where the bosses wait.
+    - New in 0.3.2n: the arena box names the arena, the enemies left and your rating at
+      its top, with the messages under it.
+    - New in 0.3.2n: the ROGUE LOBBY shows the arena and both players' cards (character,
+      skin, perks, READY): A chooses a character, X the perks, Y is READY, B leaves, and
+      RB invites a friend to a private lobby.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
