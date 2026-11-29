@@ -2634,23 +2634,15 @@ private:
                 const bool available = engine::Caps().onlineSessions && engine::Caps().onlineSessionActions &&
                                        online_sessions::GetStatus().hookInstalled && autopilot::OnlineFlowAvailable();
                 const bool publicAvailable = available && online_sessions::RogueDiscoveryAvailable();
-                screen.items.push_back(Item{"QUICK JOIN", "Join the first compatible Rogue lobby.\nThe arena starts when both players connect.", !publicAvailable, 0, "radio"});
-                screen.items.push_back(Item{"BROWSE HOSTS", "Choose a compatible Rogue host on Steam.", !publicAvailable, 0, "radio"});
-                screen.items.push_back(Item{"HOST PUBLIC", "Open a Rogue lobby for two players. Your\nfriend can find it in Browse Hosts or Quick Join.", !publicAvailable, 0, "radio"});
+                screen.items.push_back(Item{"QUICK JOIN", "Join the first compatible Rogue lobby. In the\nlobby you choose your character and perks.", !publicAvailable, 0, "radio"});
+                screen.items.push_back(Item{"BROWSE HOSTS", "Choose a compatible Rogue host on Steam. In the\nlobby you choose your character and perks.", !publicAvailable, 0, "radio"});
+                screen.items.push_back(Item{"HOST PUBLIC", "Open a Rogue lobby for two players. In the lobby\nyou both choose characters and perks, then READY.", !publicAvailable, 0, "radio"});
                 screen.items.push_back(Item{"PRIVATE PARTY", "Host an invite-only lobby or join a friend.\nSteam handles the invitation.", !available, 0, "person"});
                 screen.items.push_back(Item{std::string("HOST ARENA   ") + Upper(online_maps::Name(autopilot::OnlineHostStage())),
                                             "Choose the starting arena for your public or private lobby.", !available, 0, "flag"});
                 screen.items.back().stage = autopilot::OnlineHostStage();
-                // M11b C4 (2026-11-29): the solo menu's character and perk rows here too (every character plays online, B4).
-                {
-                    const PlayerRow you = PlayerRowOf(run, 0);
-                    std::string label = you.label;
-                    if (label.rfind("PLAYER 1", 0) == 0) label = "CHARACTER" + label.substr(8);
-                    Item character{label, you.who + "\nYou play this character online. Press to choose.", false, 0, "person"};
-                    character.portrait = you.portrait;
-                    screen.items.push_back(std::move(character));
-                }
-                screen.items.push_back(Item{"PERKS", "The perks you take into the run. Locked ones are\nbought with credits.", false, 0, "medal"});
+                // Character and perks are chosen in the Rogue lobby once both players are in (the user, 2026-11-29: "not
+                // after we already are both in the lobby"); only the host's arena comes before (RE5 makes the session with it).
                 screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
                 break;
             }
@@ -3517,13 +3509,7 @@ private:
                     d.next = ScreenId::OnlineHostArena;
                     break;
                 }
-                if (index == 5 || index == 6) {  // CHARACTER, PERKS: the solo screens, back to here (M11b C4)
-                    g->menuPlayer = 0;
-                    d.outcome = Outcome::Push;
-                    d.next = index == 5 ? ScreenId::Characters : ScreenId::Perks;
-                    break;
-                }
-                if (index == 7) {
+                if (index == 5) {
                     host::CancelEarlyOnlineGate();
                     d.outcome = Outcome::Back;
                     break;
