@@ -39,6 +39,7 @@
 #include "imgui.h"
 #include "icons.h"
 #include "boss_holds.h"
+#include "online_character_pick.h"
 #include "u8_grenade.h"
 #include "intermission_item_icons.h"
 #include "intermission_screens.h"
@@ -2006,24 +2007,14 @@ std::string SkinForRun(const std::vector<rm::CharacterAvailability>& characters,
 
 // A mod character (Leon) wears another character's costumes (Chris's): the match's player class
 // then names that one. The character whose own skins include a costume slot.
-std::string CostumeOwner(std::int64_t costume) {
-    for (const rm::CharacterDef& c : g->content->characters()) {
-        for (const rm::SkinDef& s : c.skins) {
-            if (!s.mod && s.costume_index == costume) return c.id;
-        }
-    }
-    return {};
-}
+std::string CostumeOwner(std::int64_t costume) { return CostumeOwnerIn(*g->content, costume); }
 
 // True when a run of `characterId` in skin `skinId` is what the match's player class shows: its own
 // class, or a mod skin worn in that class's costume.
 // A tester's character (characters.json tester_only) wears another's costume as it is (the tester:
 // Heavy Metal Chris's).
 bool PlaysAs(const std::string& classCharacter, const std::string& characterId, const std::string& skinId) {
-    if (classCharacter.empty() || classCharacter == characterId) return true;
-    const rm::CharacterDef* def = g->content->FindCharacter(characterId);
-    const rm::SkinDef* skin = def != nullptr ? rm::FindSkin(*def, skinId) : nullptr;
-    return skin != nullptr && (skin->mod || def->tester_only) && CostumeOwner(skin->costume_index) == classCharacter;
+    return ClassShows(*g->content, classCharacter, characterId, skinId);  // online_character_pick.h, shared with online
 }
 
 // The character a run started in this match plays: the selected one when its chosen skin is a mod

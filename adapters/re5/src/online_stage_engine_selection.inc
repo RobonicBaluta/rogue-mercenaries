@@ -1,8 +1,8 @@
-// Inactive engine-specific selection helpers for online_startup::Bridge.
+// Engine-specific selection helpers for online_startup::Bridge.
 // Include after mod state, engine helpers, online inventory game helpers, and
 // the online_stage_startup.h / online_identity.h headers. Call on game thread
-// under g->mutex. This first version intentionally supports only the two
-// independently verified BSAA actor classes, not other outfits or mod skins.
+// under g->mutex. Every character and skin (M11b B4, online_character_pick.h):
+// the first version took only the two BSAA actor classes.
 
 struct OnlineStartupCatalog {
     std::vector<std::string> perks;
@@ -49,8 +49,16 @@ bool OnlineStartupActorMatches(const online_selection::Selection& selection, boo
     const auto actor = OnlineStartupActor(peer);
     if (!actor) return false;
     const auto cls = engine::ClassName(*actor);
-    return (selection.character == "chris" && selection.skin == "chris_bsaa" && cls == "uPl00ChrisNormal") ||
-           (selection.character == "sheva" && selection.skin == "sheva_bsaa" && cls == "uPl01ShebaNormal");
+    const std::string classCharacter = engine::CharacterIdForClass(cls);
+    const rm::CharacterDef* def = g->content->FindCharacter(selection.character);
+    const bool shows = !classCharacter.empty() && def != nullptr && rm::FindSkin(*def, selection.skin) != nullptr &&
+                       ClassShows(*g->content, classCharacter, selection.character, selection.skin);
+    static int refusals = 0;
+    if (!shows && refusals++ < 8) {
+        RM_LOGW("online startup: the %s's %s/%s is not what its %s shows", peer ? "peer" : "local player", selection.character.c_str(),
+                selection.skin.c_str(), cls.c_str());
+    }
+    return shows;
 }
 
 std::optional<rm::OnlineSeatContext> OnlineStartupSeatContext(const online_selection::Selection& selection,
@@ -62,8 +70,9 @@ std::optional<rm::OnlineSeatContext> OnlineStartupSeatContext(const online_selec
         if (online_selection::Unlocked(selection.unlockedPerks, selection.perkCount, i)) context.unlocked_perks.insert(catalog.perks[i]);
     for (std::size_t i = 0; i < catalog.weapons.size(); ++i)
         if (online_selection::Unlocked(selection.unlockedWeapons, selection.weaponCount, i)) context.unlocked_weapons.insert(catalog.weapons[i]);
-    // No remote model availability is yet negotiated, so reward weapons and
-    // mod skins are intentionally unavailable until a verified inventory phase.
+    // The owner's character and skin (its menu would not offer a locked one or a mod skin without its files); a mod skin
+    // is drawn from each machine's own files, so the other one sees the costume it has there.
+    ClaimCharacter(*g->content, selection.character, selection.skin, context);
     return context;
 }
 
@@ -94,9 +103,30 @@ std::optional<online_selection::Selection> OnlineCaptureStartupSelection(const O
     if (!actor) return std::nullopt;
     const auto cls = engine::ClassName(*actor);
     online_selection::Selection selection;
-    if (cls == "uPl00ChrisNormal") { selection.character = "chris"; selection.skin = "chris_bsaa"; }
-    else if (cls == "uPl01ShebaNormal") { selection.character = "sheva"; selection.skin = "sheva_bsaa"; }
-    else return std::nullopt;
+    {
+        const auto characters = g->run->Characters();
+        std::string chosenCharacter, chosenSkin, why;
+        if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())) {
+            const auto& c = characters[static_cast<std::size_t>(g->selectedCharacter)];
+            if (const rm::SkinAvailability* skin = SelectedSkin(c)) {
+                chosenCharacter = c.id;
+                chosenSkin = skin->id;
+            }
+        }
+        const auto gw = ReadOr<std::uintptr_t>(ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0) + re5::off::kGameWork, 0);
+        const int costume = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkCharacter, -1) : -1;
+        const auto pick = PickOnlineCharacter(*g->content, characters, engine::CharacterIdForClass(cls), chosenCharacter, chosenSkin, costume, why);
+        static std::string logged;
+        const std::string line = pick ? cls + " plays " + pick->character + " (" + pick->skin + ")" : cls + ": " + why;
+        if (line != logged) {
+            logged = line;
+            RM_LOGI("online startup: %s (menu %s/%s, costume slot %d)", line.c_str(), chosenCharacter.empty() ? "-" : chosenCharacter.c_str(),
+                    chosenSkin.empty() ? "-" : chosenSkin.c_str(), costume);
+        }
+        if (!pick) return std::nullopt;
+        selection.character = pick->character;
+        selection.skin = pick->skin;
+    }
     selection.catalogDigest = catalog.digest;
     for (std::size_t i = 0; i < rm::cap::kAll.size(); ++i)
         if (localCaps.Has(rm::cap::kAll[i])) selection.capabilities |= static_cast<std::uint16_t>(1u << i);

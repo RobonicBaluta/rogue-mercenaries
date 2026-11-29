@@ -551,7 +551,9 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   outgoing and incoming multipliers locally, the host stays the authority for the run's state (seeded from the host's
   messages). Check (2): a perk's damage seen in both logs, no double application (the damage authority question, research
   online-coop.md, answered first).
-- [ ] B4 Every character and skin online (not only BSAA Chris and Sheva): the startup grid and the actor binding per costume.
+- [~] B4 Every character and skin online (not only BSAA Chris and Sheva): the startup grid and the actor binding per costume.
+  Code done 2026-11-29 (online_character_pick.h): the owner picks from its menu choice and costume as offline, claims
+  that character and skin like its perks, and the host checks the claim against the peer's actor class.
   Check (2): Jill, Wesker, a mod skin.
 - [ ] B5 The full shop online: weapon upgrades and refines (the inventory writes allow the level bytes), guns, selling,
   storage, combining, the gun in the hands; weapon rewards and starting guns. Check: unit tests of the messages; (2) a gun
