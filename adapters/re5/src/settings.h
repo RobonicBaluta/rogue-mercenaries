@@ -94,6 +94,9 @@ struct Settings {
     bool everythingUnlocked = false;
     // The map editor (F8 in an arena, MAP EDITOR in the mod menu): adapter.json "map_editor".
     bool mapEditor = false;
+    // M11b B7 (2026-11-29): online, the director may spawn every regular class of the online maps' rosters (not only the
+    // Town Majini, the one verified on two machines): adapter.json "online_more_enemies", on the host. Off by default.
+    bool onlineMoreEnemies = false;
     // The tester (characters.json tester_only: a Gatling and a rocket launcher that never run out, for
     // trying bosses and maps): listed only with adapter.json "test_character": true.
     bool testCharacter = false;

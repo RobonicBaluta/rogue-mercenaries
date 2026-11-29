@@ -350,7 +350,8 @@ struct OnlineStageCombat {
             if (recovery == Recovery::CountDeath) {
                 rm::KillEvent event;
                 event.now = now;
-                event.enemy_class = "uEm10";
+                const std::string cls = engine::ClassName(enemy.object);
+                event.enemy_class = cls.empty() ? std::string("uEm10") : cls;  // M11b B7: more enemies than the Town Majini
                 if (const auto hp = engine::ReadHp(enemy.object)) event.target_hp_max = hp->max;
                 // M11b B6: a death within kSpecialKillCredit of a special's hit is that special's player's (the hit took health
                 // outside the game's own hits, so no native kill names its attacker).
@@ -415,7 +416,15 @@ struct OnlineStageCombat {
         if (!tracker->size() && now - lastActivity > 30.0) { Stop(startup, "The director could not spawn an enemy."); return; }
         if (now >= nextSpawn && !waitingForEnemies) {
             for (const auto& request : session->Tick(now, spots)) {
-                if (request.unit_class != "uEm10" || request.boss || request.add || request.hp > 0 || !request.elite.empty()) {
+                if (g->settings.onlineMoreEnemies && request.unit_class != "uEm10" && !request.boss && !request.add && request.hp <= 0 &&
+                    request.elite.empty() && !OnlineSpawnableClass(request.unit_class)) {
+                    // M11b B7: an allowed class this arena cannot make (not in memory here): gone from its director.
+                    session->SpawnFailed(request.ticket);
+                    session->ClassUnavailable(request.unit_class);
+                    RM_LOGW("online combat: %s is not in memory on this stage; this arena spawns without it", request.unit_class.c_str());
+                    continue;
+                }
+                if (!OnlineSpawnableClass(request.unit_class) || request.boss || request.add || request.hp > 0 || !request.elite.empty()) {
                     session->SpawnFailed(request.ticket);
                     Stop(startup, "The director requested an unverified enemy variant."); return;
                 }
@@ -463,8 +472,9 @@ struct OnlineStageCombat {
                     continue;  // the batch's other enemies still come
                 }
                 lastActivity = now;
-                RM_LOGI("online combat: spawned ticket=%llu unit=%08X id=%u", static_cast<unsigned long long>(request.ticket),
-                        static_cast<unsigned>(unit), static_cast<unsigned>(id));
+                RM_LOGI("online combat: spawned ticket=%llu unit=%08X id=%u%s", static_cast<unsigned long long>(request.ticket),
+                        static_cast<unsigned>(unit), static_cast<unsigned>(id),
+                        request.unit_class == "uEm10" ? "" : (" " + request.unit_class + " (more enemies)").c_str());
             }
         }
         RefreshActiveSnapshot(startup, *session, now);

@@ -575,10 +575,13 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 - [~] B6 (2026-11-29, first step: the specials and the charms' stacks and transformation on both machines: the host's on
   its session's seat 0, the guest's on a shadow run of its own selection with its hits sent to the host, "RMP1") Specials,
   elements and procs, elites and mini-bosses online (their effects played on both, damage on the host). Check (2).
-- [ ] B7 More enemies than uEm10: each class replicated and checked on both machines, the enemy_health table applied.
-  Check (2): every class of the five maps.
+- [~] B7 (2026-11-29, first step: adapter.json "online_more_enemies" lets the host's director spawn the five maps' other
+  regular classes; off by default until each is seen on both machines) More enemies than uEm10: each class replicated and
+  checked on both machines, the enemy_health table applied. Check (2): every class of the five maps.
 - [ ] B8 Bosses and the finale online: the boss arena every 4 arenas, its phases and adds, the run completed and banked with
-  its bonus and the bosses beaten. Check (2): a Short run completed online.
+  its bonus and the bosses beaten. Check (2): a Short run completed online. 2026-11-29: the bosses' arenas are campaign
+  stages and online sessions load only the five Duo stages, so the first step is a boss class spawned and replicated on
+  a Duo stage (after B7's classes), or campaign co-op sessions.
 - [ ] B9 Resume: an online run's save point on the host, CONTINUE for both. Check (2).
 
 **C. Sessions: friends and the whole world**

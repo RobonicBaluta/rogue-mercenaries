@@ -7923,6 +7923,32 @@ director::SpawnSpec NativeDirectorSpawn(const rm::SpawnRequest& request, std::sp
     return spec;
 }
 
+// M11b B7 (2026-11-29): the classes the host's online director may spawn. The Town Majini (uEm10) is the one verified on two
+// machines; with adapter.json "online_more_enemies" every regular class of the online maps' rosters joins it (each Duo stage
+// loads its own; a class whose archive is not in memory when asked for is dropped from that arena, OnlineSpawnableClass).
+std::vector<std::string> OnlineEnemyClasses() {
+    std::vector<std::string> classes{"uEm10"};
+    if (!g->settings.onlineMoreEnemies || !g->content) return classes;
+    for (const auto& stage : online_maps::kStages) {
+        const auto* map = g->content->FindMapByStage(stage.key);
+        if (!map || map->boss) continue;
+        for (const auto& enemy : map->roster) {
+            if (enemy.weight > 0 && std::find(classes.begin(), classes.end(), enemy.unit_class) == classes.end())
+                classes.push_back(enemy.unit_class);
+        }
+    }
+    return classes;
+}
+
+// A class the director asked for that this arena can make: allowed, and (past the Town Majini) its archive in memory.
+bool OnlineSpawnableClass(const std::string& cls) {
+    if (cls == "uEm10") return true;
+    if (!g->settings.onlineMoreEnemies) return false;
+    const auto classes = OnlineEnemyClasses();
+    return std::find(classes.begin(), classes.end(), cls) != classes.end() &&
+           (!resources::Available() || resources::ArchiveLoaded(cls.c_str()));
+}
+
 #include "online_arena_runtime.inc"
 #include "online_stage_engine_startup.inc"
 #include "online_stage_engine_combat.inc"

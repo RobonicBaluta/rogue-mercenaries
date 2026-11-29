@@ -317,3 +317,41 @@ TEST_CASE("the host session's seats play their specials and count their own char
     CHECK(stacks == 0);
     CHECK_FALSE(host.WithSeatRun(2, [](RunController&) {}));
 }
+
+// M11b B7 (2026-11-29): with more enemies on, the host's director asks for the online maps' other regular classes; one
+// this arena cannot make leaves its director.
+TEST_CASE("an online arena's director spawns the classes it is allowed and drops one it cannot make", "[online][online_more_enemies]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    rmre5::online_run::HostSession host(loaded.content, {}, Capabilities::All());
+    REQUIRE(host.AllowOnlyClasses({"uEm10", "uEm11"}).ok());
+    REQUIRE(host.Start({"chris", ""}, {"sheva", ""}, 11, 0, 1.0).ok());  // Public Assembly: uEm10 and uEm11
+    const std::vector<PlayerSpot> spots{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+    int other = 0, after = 0;
+    bool dropped = false;
+    for (double now = 2; now < 400 && host.remaining(); ++now) {
+        for (const auto& spawn : host.Tick(now, spots)) {
+            CHECK((spawn.unit_class == "uEm10" || spawn.unit_class == "uEm11"));
+            if (spawn.unit_class == "uEm11") {
+                if (dropped) ++after;
+                else if (++other == 2) {
+                    // Not in memory here: the request fails and the class is gone from this arena.
+                    host.SpawnFailed(spawn.ticket);
+                    host.ClassUnavailable("uEm11");
+                    dropped = true;
+                    continue;
+                }
+            }
+            REQUIRE(host.Spawned(spawn.ticket));
+            KillEvent kill;
+            kill.now = now;
+            kill.enemy_class = spawn.unit_class;
+            kill.by_player = true;
+            REQUIRE(host.Killed(spawn.ticket, 0, kill).counted);
+        }
+    }
+    CHECK(other >= 2);
+    CHECK(dropped);
+    CHECK(after == 0);
+    CHECK(host.remaining() == 0);
+}

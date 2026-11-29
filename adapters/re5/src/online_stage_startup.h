@@ -94,6 +94,9 @@ struct Callbacks {
                                          const std::optional<online_run::GrantBatch>& hostGrants,
                                          const std::optional<online_run::GrantBatch>& guestGrants)> makeTargets;
     std::function<Apply(const online_inventory::Inventory&, std::uint64_t epoch, std::uint32_t revision)> applyOwn;
+    // The enemy classes the host's online director may spawn (M11b B7): the Town Majini, verified on two machines, unless
+    // the adapter widens it.
+    std::vector<std::string> enemyClasses{"uEm10"};
 };
 
 // Transport supplies the identically named methods used below. Tests can use
@@ -427,7 +430,7 @@ private:
             Abort("The online arena map pool could not be prepared."); return false;
         }
         if (!session_->SetSeatContext(0, profile->host).ok() || !session_->SetSeatContext(1, profile->guest).ok() ||
-            !session_->AllowOnlyClasses({"uEm10"}).ok() ||
+            !session_->AllowOnlyClasses(callbacks_.enemyClasses).ok() ||
             !session_->Start({local_.character, local_.skin}, {peer_->character, peer_->skin}, epoch_, loadedStage_, now).ok() ||
             session_->remaining() != static_cast<int>(budget_)) {
             Abort("Rogue run or advertised enemy budget is unsupported."); return false;

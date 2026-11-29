@@ -282,6 +282,11 @@ public:
         return true;
     }
 
+    // M11b B7: a class this arena's director must not ask for again (its archive is not in memory here).
+    void ClassUnavailable(const std::string& cls) {
+        if (run_ && run_->DirectorActive()) run_->DirectorClassUnavailable(cls);
+    }
+
     // The seat's first gun refined to Epic and waiting for its element (M11b B5), if any.
     std::optional<rm::ElementChoice> PendingElementChoice(int seat) {
         if (!run_ || seat < 0 || seat >= 2) return std::nullopt;

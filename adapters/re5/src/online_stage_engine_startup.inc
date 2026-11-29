@@ -129,6 +129,12 @@ struct OnlineExperimentalStartup {
         callbacks.validateSelection = [this](const auto& selection, bool peer, const rm::Capabilities& shared) {
             return OnlineValidateStartupSelection(selection, peer, catalog, shared);
         };
+        callbacks.enemyClasses = OnlineEnemyClasses();  // M11b B7
+        if (host && callbacks.enemyClasses.size() > 1) {
+            std::string list;
+            for (const auto& cls : callbacks.enemyClasses) list += " " + cls;
+            RM_LOGI("online combat: more enemies on (adapter.json online_more_enemies):%s", list.c_str());
+        }
         callbacks.makeSandboxProfile = [this](const auto& local, const auto& peer, const rm::Capabilities& shared) {
             return OnlineMakeStartupSandbox(local, peer, catalog, shared);
         };
