@@ -87,7 +87,7 @@
           "build": {
             "name": "Brute Force",
             "icon": "shotgun",
-            "summary": "Only shotguns, handguns and magnums come his way, and they hit 25 percent harder.",
+            "summary": "An Uncommon Ithaca M37 and 20 shells, no pistol. Only shotguns, handguns, magnums: 25 percent harder.",
             "offered_weapons": {
               "categories": [
                 "shotgun",
@@ -99,7 +99,13 @@
               "shotgun": 0.25,
               "handgun": 0.25,
               "magnum": 0.25
-            }
+            },
+            "starting_weapon": "ithaca_m37",
+            "starting_weapon_rarity": "uncommon",
+            "starting_items": {
+              "0x0203": 20
+            },
+            "only_build_weapons": true
           },
           "unlock_kind": "runs_completed_as",
           "unlock_character": "chris",
@@ -158,7 +164,7 @@
           "build": {
             "name": "Night Shopper",
             "icon": "supplies",
-            "summary": "20 percent more Naira, a free shop reroll, and a Fidelity Card, every third chest a weapon.",
+            "summary": "200 Naira to start, 20 percent more after, a free reroll, a Fidelity Card: every third chest a weapon.",
             "supplies_mult": 1.2,
             "free_shop_rerolls": 1,
             "charms": [
@@ -171,7 +177,8 @@
                 "chest_weapon_every": 3,
                 "chest_weapon_rarity": "rare"
               }
-            ]
+            ],
+            "starting_supplies": 200
           },
           "unlock_kind": "runs_completed_as",
           "unlock_character": "sheva",
@@ -186,14 +193,16 @@
           "build": {
             "name": "Hunter",
             "icon": "bow",
-            "summary": "Starts with her longbow. Arrows hit 50 percent harder.",
+            "summary": "Her longbow alone, at level 2. Arrows hit 50 percent harder.",
             "starting_weapon": "longbow",
             "extra_weapons": [
               "longbow"
             ],
             "category_damage": {
               "bow": 0.5
-            }
+            },
+            "starting_weapon_level": 2,
+            "only_build_weapons": true
           },
           "unlock_kind": "total_kills",
           "unlock_count": 250,
@@ -236,14 +245,18 @@
           "build": {
             "name": "Enchanted Arms",
             "icon": "star",
-            "summary": "Starts with a legendary M3 that upgrades without limit.",
+            "summary": "A legendary M3 alone with 30 shells, upgrading without limit.",
             "starting_weapon": "m3",
             "starting_weapon_rarity": "legendary",
             "uncapped_upgrades": {
               "ids": [
                 "m3"
               ]
-            }
+            },
+            "starting_items": {
+              "0x0203": 30
+            },
+            "only_build_weapons": true
           },
           "unlock_kind": "runs_completed_as",
           "unlock_character": "sheva",
@@ -459,12 +472,18 @@
           "build": {
             "name": "Call for Backup",
             "icon": "radio",
-            "summary": "The special button calls in Sheva to fight by your side for the arena, once every two arenas.",
+            "summary": "An Uncommon level 2 SIG 556, 80 rounds. His special calls in Sheva for an arena, every two arenas.",
             "special": {
               "kind": "backup",
               "name": "Backup",
               "icon": "radio",
               "every_arenas": 2
+            },
+            "starting_weapon": "sig556",
+            "starting_weapon_rarity": "uncommon",
+            "starting_weapon_level": 2,
+            "starting_items": {
+              "0x0202": 80
             }
           }
         }
@@ -499,14 +518,17 @@
           "build": {
             "name": "Old Reliable",
             "icon": "magnum",
-            "summary": "Starts with an S and W M29 that upgrades without limit, and half again as much health.",
+            "summary": "An S and W M29 that upgrades without limit and 12 more rounds. Half again as much health.",
             "starting_weapon": "m29",
             "uncapped_upgrades": {
               "ids": [
                 "m29"
               ]
             },
-            "max_health_mult": 1.5
+            "max_health_mult": 1.5,
+            "starting_items": {
+              "0x0209": 12
+            }
           }
         }
       ],
@@ -539,12 +561,16 @@
           "build": {
             "name": "Field Surgeon",
             "icon": "heal",
-            "summary": "Stronger heals. A spray or mixed herb gives 4 seconds untouchable and 12 seconds of 30 percent more damage.",
+            "summary": "A spray and two green herbs. Stronger heals; a spray or mixed herb: 4 s untouchable, 12 s +30 percent.",
             "heal_mult": 1.3,
             "heal_buff_fraction": 0.6,
             "heal_invulnerable_seconds": 4,
             "heal_damage_bonus": 0.3,
-            "heal_damage_seconds": 12
+            "heal_damage_seconds": 12,
+            "starting_items": {
+              "0x0304": 1,
+              "0x0305": 2
+            }
           }
         },
         {
@@ -574,7 +600,7 @@
           "build": {
             "name": "Cold Snap",
             "icon": "snowflake",
-            "summary": "Her rifles and handguns are Cryo, and rifles hit 25 percent harder. Heals 20 percent weaker.",
+            "summary": "An Uncommon PSG-1, 20 rounds. Rifles and handguns Cryo, rifles 25 percent harder. Heals x0.8.",
             "gun_elements": [
               "cryo"
             ],
@@ -585,7 +611,12 @@
             "category_damage": {
               "rifle": 0.25
             },
-            "heal_mult": 0.8
+            "heal_mult": 0.8,
+            "starting_weapon": "psg1",
+            "starting_weapon_rarity": "uncommon",
+            "starting_items": {
+              "0x0204": 20
+            }
           },
           "unlock_kind": "runs_completed_as",
           "unlock_character": "rebecca",
@@ -735,7 +766,7 @@
           "build": {
             "name": "Uroboros Speed",
             "icon": "dash",
-            "summary": "Dash, or lunge at an enemy ahead to finish it in melee; a second button bursts. 70 percent health.",
+            "summary": "A level 2 H&K P8, 50 rounds. Dash, or lunge to finish in melee; a second button bursts. Health x0.7.",
             "max_health_mult": 0.7,
             "special": {
               "kind": "dash",
@@ -752,6 +783,11 @@
               "cooldown_seconds": 7,
               "power": 350,
               "duration_seconds": 0.4
+            },
+            "starting_weapon": "h_and_k_p8",
+            "starting_weapon_level": 2,
+            "starting_items": {
+              "0x0201": 50
             }
           },
           "unlock_kind": "boss_beaten",
@@ -876,11 +912,16 @@
           "build": {
             "name": "Lucky Rookie",
             "icon": "badge",
-            "summary": "Survives one lethal hit an arena at 30 percent health. Handguns 25 percent harder. Health x0.85.",
+            "summary": "A level 2 M92F, 50 rounds. Survives one lethal hit an arena at 30 percent. Handguns +25 percent.",
             "category_damage": {
               "handgun": 0.25
             },
-            "max_health_mult": 0.85
+            "max_health_mult": 0.85,
+            "starting_weapon": "m92f",
+            "starting_weapon_level": 2,
+            "starting_items": {
+              "0x0201": 50
+            }
           }
         },
         {
@@ -913,12 +954,13 @@
           "build": {
             "name": "Best Customer",
             "icon": "credits",
-            "summary": "Every shop has a refine at half price and a free NEW STOCK. Better rarities. Naira x0.8.",
+            "summary": "200 Naira to start. Every shop: a refine at half price, a free NEW STOCK. Better rarities. Naira x0.8.",
             "refine_every_shop": true,
             "refine_price_mult": 0.5,
             "free_shop_rerolls": 1,
             "rarity_shift": 0.3,
-            "supplies_mult": 0.8
+            "supplies_mult": 0.8,
+            "starting_supplies": 200
           },
           "unlock_kind": "runs_completed_as",
           "unlock_character": "leon",
@@ -1058,7 +1100,7 @@
           "build": {
             "name": "Separate Ways",
             "icon": "rifle",
-            "summary": "Starts with a rare PSG-1. Rifles hit 40 percent harder, and a rifle headshot gives its round back.",
+            "summary": "A rare PSG-1 alone, 20 rounds. Rifles 40 percent harder; a rifle headshot gives its round back.",
             "starting_weapon": "psg1",
             "starting_weapon_rarity": "rare",
             "category_damage": {
@@ -1067,7 +1109,11 @@
             "headshot_refund": {
               "rifle": 1.0
             },
-            "pistol_in_hand": true
+            "pistol_in_hand": true,
+            "starting_items": {
+              "0x0204": 20
+            },
+            "only_build_weapons": true
           },
           "unlock_kind": "runs_completed_as",
           "unlock_character": "ada",

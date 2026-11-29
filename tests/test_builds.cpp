@@ -1243,3 +1243,70 @@ TEST_CASE("a build's kill_item comes every so many of the player's kills", "[bui
     CHECK(HasError(LoadErrors(json{{"kill_item", "0x0999"}, {"kill_item_every", 3}}), "kill_item names a game item no loadouts.json equipment"));
     CHECK(HasError(LoadErrors(json{{"explosion_damage_mult", 1.5}}), "explosion_damage_mult"));
 }
+
+// The user's better starts (the Character Workshop page, 2026-11-30): twelve skins start with their build's gun upgraded or
+// alone, with rounds, healing items or Naira.
+TEST_CASE("the better starts as shipped: guns, rounds, items and Naira from the first arena", "[builds]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    Profile open;
+    UnlockEverything(open, *r.content);
+    const auto start = [&](const char* character, const char* skin, std::uint64_t seed = 3) {
+        auto h = std::make_unique<test::Harness>(r.content, open);
+        REQUIRE(h->rc.StartRun(character, seed, skin).ok());
+        return h;
+    };
+    const auto weapon = [](const RunState& s, std::string_view id) -> const WeaponInstance* {
+        const auto it = std::find_if(s.weapons.begin(), s.weapons.end(), [&](const WeaponInstance& w) { return w.base_id == id; });
+        return it == s.weapons.end() ? nullptr : &*it;
+    };
+    const auto granted = [](RunController& rc, std::int64_t item, int count) {
+        const auto grants = rc.ConsumeItemGrants();
+        return std::any_of(grants.begin(), grants.end(), [&](const ItemGrant& g) { return g.game_item == item && g.count == count; });
+    };
+    {
+        auto warrior = start("chris", "chris_warrior");
+        const auto* ithaca = weapon(warrior->rc.state(), "ithaca_m37");
+        REQUIRE(ithaca != nullptr);
+        CHECK(ithaca->rarity == Rarity::Uncommon);
+        CHECK(warrior->rc.state().character.build.only_build_weapons);
+        CHECK(granted(warrior->rc, 0x0203, 20));
+    }
+    {
+        // 200 Naira more than BSAA Sheva starts with.
+        auto bsaa = start("sheva", "sheva_bsaa");
+        auto clubbin = start("sheva", "sheva_clubbin");
+        CHECK(clubbin->rc.state().supplies.balance() - bsaa->rc.state().supplies.balance() == 200);
+    }
+    {
+        auto tribal = start("sheva", "sheva_tribal");
+        const auto* bow = weapon(tribal->rc.state(), "longbow");
+        REQUIRE(bow != nullptr);
+        CHECK(bow->level == 2);
+        CHECK(tribal->rc.state().character.build.only_build_weapons);
+    }
+    {
+        // Midnight Wesker's P8 is level 2 whichever gun his loadout rolls (the P8 itself, or another beside it).
+        for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+            auto wesker = start("wesker", "wesker_midnight", seed);
+            const auto* p8 = weapon(wesker->rc.state(), "h_and_k_p8");
+            REQUIRE(p8 != nullptr);
+            CHECK(p8->level == 2);
+            CHECK(granted(wesker->rc, 0x0201, 50));
+        }
+    }
+    {
+        auto rebecca = start("rebecca", "rebecca_stars");
+        const auto grants = rebecca->rc.ConsumeItemGrants();
+        CHECK(std::any_of(grants.begin(), grants.end(), [](const ItemGrant& g) { return g.game_item == 0x0304 && g.count == 1; }));
+        CHECK(std::any_of(grants.begin(), grants.end(), [](const ItemGrant& g) { return g.game_item == 0x0305 && g.count == 2; }));
+    }
+    {
+        auto josh = start("josh", "josh_bsaa");
+        const auto* sig = weapon(josh->rc.state(), "sig556");
+        REQUIRE(sig != nullptr);
+        CHECK(sig->rarity == Rarity::Uncommon);
+        CHECK(sig->level == 2);
+    }
+    CHECK(HasError(LoadErrors(json{{"starting_supplies", -5}}), "starting_supplies"));
+}

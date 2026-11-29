@@ -1104,7 +1104,7 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
                      "kill_refill", "headshot_refund", "gun_elements_categories",
                      "name", "icon", "summary", "offered_weapons", "usable_weapons", "category_damage", "supplies_mult",
                      "free_shop_rerolls", "rarity_shift", "uncapped_upgrades", "starting_weapon",
-                     "starting_weapon_rarity", "starting_weapon_level", "starting_items", "max_health_mult", "stack_max", "ammo_stack_mult", "extra_weapons",
+                     "starting_weapon_rarity", "starting_weapon_level", "starting_items", "starting_supplies", "max_health_mult", "stack_max", "ammo_stack_mult", "extra_weapons",
                      "melee_damage", "melee_kill_stats", "melee_kill_caps", "melee_kill_gains_by_length", "heal_mult", "heal_buff_fraction", "heal_invulnerable_seconds",
                      "heal_damage_bonus", "heal_damage_seconds", "drops_as", "chest_keys_exempt", "extra_chests", "special",
                      "special_2", "stack_mult", "never_offered", "drops_as_held_ammo", "pickup_as", "break_grabs",
@@ -1458,6 +1458,9 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
     }
     if (GetIntRange(d, b, "starting_weapon_level", out.starting_weapon_level, false, 1, 99) && out.starting_weapon.empty()) {
         d.Error("starting_weapon_level without a starting_weapon");
+    }
+    if (GetInt(d, b, "starting_supplies", out.starting_supplies, false)) {
+        CheckRange(d, "starting_supplies", static_cast<double>(out.starting_supplies), 0, 100000);
     }
     if (const json* si = Get(b, "starting_items")) {
         if (!si->is_object()) {

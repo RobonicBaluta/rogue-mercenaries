@@ -140,6 +140,8 @@ struct SkinBuild {
     /// Game items handed over when the run starts, with their counts (JSON keys may be hex: Business Sheva's 80 rounds
     /// of Machine Gun Ammo, "more ammo for the smg").
     std::vector<std::pair<std::int64_t, int>> starting_items;
+    /// Naira the run starts with besides the economy's (Clubbin' Sheva's and Jacket Leon's 200, the user 2026-11-30).
+    std::int64_t starting_supplies = 0;
     /// More base ids handed over at common rarity when the run starts, after starting_weapon (the
     /// tester's Gatling and rocket launcher).
     std::vector<std::string> more_starting_weapons;

@@ -1212,7 +1212,8 @@ void RunController::EquipSeat(const CharacterDef& character) {
     const EconomyConfig& eco = content_->economy();
     // Unspent loadout points become supplies (the run's starting supplies once, with the first seat).
     const std::int64_t starting_supplies = (run_.active_seat == 0 ? eco.run.starting_supplies : 0) +
-                                           std::max<std::int64_t>(run_.loadout.budget - run_.loadout.spent, 0);
+                                           std::max<std::int64_t>(run_.loadout.budget - run_.loadout.spent, 0) +
+                                           std::max<std::int64_t>(run_.character.build.starting_supplies, 0);
     const std::string start_tx = SeatTx(run_, "start");
     if (run_.supplies.Credit(start_tx, starting_supplies) == TxResult::Applied && starting_supplies > 0) {
         Event c = MakeEvent(EventType::CurrencyChanged);
@@ -1223,7 +1224,20 @@ void RunController::EquipSeat(const CharacterDef& character) {
     // Only the rolled weapon (the pistol): every other gun comes from supply perks, rewards or
     // the shop, so the run's weapon list matches what is really in the player's hands.
     if (!run_.loadout.weapon_id.empty()) {
-        GrantWeapon(MakeStartingWeapon(run_.loadout.weapon_id, NextInstanceId()), "starting_weapon");
+        // The build's own starting gun is this very gun (Midnight Wesker's P8, Josh's SIG 556): its rarity and starting
+        // level go on it.
+        const SkinBuild& own = run_.character.build;
+        const bool buildGun = own.starting_weapon == run_.loadout.weapon_id;
+        const Rarity rarity = buildGun ? ParseRarity(own.starting_weapon_rarity).value_or(Rarity::Common) : Rarity::Common;
+        WeaponInstance start = rarity == Rarity::Common
+                                   ? MakeStartingWeapon(run_.loadout.weapon_id, NextInstanceId())
+                                   : GenerateWeapon(streams_->loot, *content_, caps_, run_.loadout.weapon_id, rarity, NextInstanceId(),
+                                                    BuildElements(run_.loadout.weapon_id));
+        if (buildGun && own.starting_weapon_level > 1) {
+            const int most = own.Uncapped(start.base_id, "") ? own.starting_weapon_level : std::max(1, content_->economy().upgrades.max_level);
+            start.level = std::clamp(own.starting_weapon_level, 1, std::max(1, most));
+        }
+        GrantWeapon(std::move(start), "starting_weapon");
     }
     // The skin's build may hand over a weapon of its own (a rolled rarity, e.g. a legendary).
     const SkinBuild& build = run_.character.build;
