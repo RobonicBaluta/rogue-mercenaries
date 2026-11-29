@@ -135,6 +135,9 @@ public:
 
     Phase phase() const { return phase_; }
     const std::string& LocalCharacter() const { return local_.character; }
+    // M11b B6: this machine's own selection and the capabilities both share (a guest's shadow run of its seat).
+    const online_selection::Selection& LocalSelection() const { return local_; }
+    const rm::Capabilities& SharedCapabilities() const { return sharedCaps_; }
     bool MatchesArena(const netprobe::ArenaExchangeStatus& arena) const {
         const auto& snap = arena.snapshot;
         return epoch_ && arena.armed && arena.hasSnapshot && !arena.snapshotStale && arena.localIsHost == host_ &&

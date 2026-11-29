@@ -571,8 +571,9 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   SHOP steps on its owner's record) The full shop online: weapon upgrades and refines (the inventory writes allow the level bytes), guns, selling,
   storage, combining, the gun in the hands; weapon rewards and starting guns. Check: unit tests of the messages; (2) a gun
   bought, upgraded and sold.
-- [ ] B6 Specials, elements and procs, elites and mini-bosses online (their effects played on both, damage on the host).
-  Check (2).
+- [~] B6 (2026-11-29, first step: the specials and the charms' stacks and transformation on both machines: the host's on
+  its session's seat 0, the guest's on a shadow run of its own selection with its hits sent to the host, "RMP1") Specials,
+  elements and procs, elites and mini-bosses online (their effects played on both, damage on the host). Check (2).
 - [ ] B7 More enemies than uEm10: each class replicated and checked on both machines, the enemy_health table applied.
   Check (2): every class of the five maps.
 - [ ] B8 Bosses and the finale online: the boss arena every 4 arenas, its phases and adds, the run completed and banked with

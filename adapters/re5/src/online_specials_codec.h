@@ -1,0 +1,221 @@
+#pragma once
+
+// M11b B6 (2026-11-29): an online guest's special moves, guest -> host. The guest plays its own specials (their input,
+// rules, cooldowns, movement, invulnerability and pictures) on its machine; what they hit, the host applies, as it is
+// the damage authority: each use's hits (an arena enemy's network id, the damage, the Majini's reaction). Uses carry a
+// revision per arena and are sent again until the host's heartbeat names the newest it applied
+// (netprobe::ArenaSpecials::guestAck); the host applies each revision once, in order. The message also carries which
+// of the guest's build charms are in its grid (the host's seat counts their kill stacks). Bound to the arena's session
+// as the chest messages are; cooperating peers, not authentication. No transport or game effects here.
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+#include "online_inventory_codec.h"
+
+namespace rmre5::online_specials {
+
+constexpr std::size_t kActions = 4;   // uses not yet acknowledged
+constexpr std::size_t kHits = 12;     // per use (a burst or Uroboros's blast reaches a crowd)
+constexpr std::uint16_t kMaxDamage = 5000;
+constexpr std::size_t kHeader = 48, kActionSize = 12 + kHits * 6;
+constexpr std::size_t kPacketSize = kHeader + kActions * kActionSize;  // 384
+constexpr std::uint8_t kMaxCrits = 20;
+using Packet = std::array<std::uint8_t, kPacketSize>;
+using online_inventory::Binding;
+
+// What the use was (the host's log, and its rules: a transformation's scene holds every enemy).
+enum class Move : std::uint8_t { Other, Dash, Lunge, Burst, Flip, Dodge, Transform, Strike, Smg, Cover };
+constexpr std::uint8_t kHoldAll = 1;   // flags: every arena enemy is held for `holdTenths` (Uroboros's scene)
+constexpr std::uint8_t kHoldHits = 2;  // flags: the hits' enemies are held for `holdTenths` (a perfect dodge; damage may be 0)
+
+struct Hit {
+    std::uint16_t enemy = 0;    // its network id (the same on both machines)
+    std::uint16_t damage = 0;   // 1..kMaxDamage
+    std::int8_t reaction = -1;  // the Majini's reaction action (re5::off::kEm10Dmg*), -1 none
+    bool operator==(const Hit&) const = default;
+};
+struct Action {
+    std::uint32_t revision = 0;
+    Move move = Move::Other;
+    std::uint8_t flags = 0;
+    std::uint8_t holdTenths = 0;  // with a hold flag
+    std::uint8_t count = 0;       // hits
+    std::uint8_t crits = 0;       // sure crits for the guest's next shots (a perfect dodge's reward)
+    std::array<Hit, kHits> hits{};
+    bool operator==(const Action&) const = default;
+};
+struct Message {
+    std::uint64_t epoch = 0;
+    std::uint32_t revision = 0;  // the message's own, strictly rising
+    std::uint8_t carried = 0;    // bit n: the guest's build charm n is in its grid
+    std::uint8_t count = 0;      // uses, oldest first, their revisions consecutive
+    std::array<Action, kActions> actions{};
+    bool operator==(const Message&) const = default;
+};
+
+inline bool Valid(const Action& a) {
+    if (!a.revision || a.move > Move::Cover || a.flags > (kHoldAll | kHoldHits) ||
+        (!(a.flags & (kHoldAll | kHoldHits)) && a.holdTenths) || a.count > kHits || a.crits > kMaxCrits) return false;
+    for (std::size_t i = 0; i < kHits; ++i) {
+        const Hit& h = a.hits[i];
+        if (i >= a.count ? !(h == Hit{})
+                         : (!h.enemy || (!h.damage && !(a.flags & kHoldHits)) || h.damage > kMaxDamage || h.reaction < -1)) return false;
+    }
+    return true;
+}
+inline bool Valid(const Message& m) {
+    if (!m.epoch || !m.revision || m.count > kActions) return false;
+    for (std::size_t i = 0; i < kActions; ++i) {
+        if (i >= m.count) {
+            if (!(m.actions[i] == Action{})) return false;
+            continue;
+        }
+        if (!Valid(m.actions[i]) || (i && m.actions[i].revision != m.actions[i - 1].revision + 1)) return false;
+    }
+    return true;
+}
+
+inline bool Encode(const Binding& b, const Message& m, Packet& p) {
+    if (!online_inventory::Valid(b) || m.epoch != b.epoch || !Valid(m)) return false;
+    p.fill(0);
+    p[0] = 15; p[1] = b.localSlot; p[2] = 10; p[3] = 0;
+    p[4] = 'R'; p[5] = 'M'; p[6] = 'P'; p[7] = '1';
+    online_inventory::Write64(p.data() + 8, b.localChallenge);
+    online_inventory::Write64(p.data() + 16, b.peerChallenge);
+    online_inventory::Write64(p.data() + 24, m.epoch);
+    online_inventory::Write32(p.data() + 32, m.revision);
+    p[36] = m.count;
+    p[37] = m.carried;
+    for (std::size_t i = 0; i < m.count; ++i) {
+        const Action& a = m.actions[i];
+        auto* q = p.data() + kHeader + i * kActionSize;
+        online_inventory::Write32(q, a.revision);
+        q[4] = static_cast<std::uint8_t>(a.move);
+        q[5] = a.flags;
+        q[6] = a.holdTenths;
+        q[7] = a.count;
+        q[8] = a.crits;
+        for (std::size_t k = 0; k < a.count; ++k) {
+            auto* h = q + 12 + k * 6;
+            online_inventory::Write16(h, a.hits[k].enemy);
+            online_inventory::Write16(h + 2, a.hits[k].damage);
+            h[4] = static_cast<std::uint8_t>(a.hits[k].reaction);
+        }
+    }
+    return true;
+}
+
+// Decoded with this machine's binding, then encoded again as the peer would have: the envelope, the direction and every
+// reserved byte must match.
+inline bool Decode(const Binding& b, const Packet& p, Message& out) {
+    Message m;
+    m.epoch = b.epoch;
+    m.revision = online_inventory::Read32(p.data() + 32);
+    m.count = p[36];
+    m.carried = p[37];
+    if (m.count > kActions) return false;
+    for (std::size_t i = 0; i < m.count; ++i) {
+        Action& a = m.actions[i];
+        const auto* q = p.data() + kHeader + i * kActionSize;
+        a.revision = online_inventory::Read32(q);
+        a.move = static_cast<Move>(q[4]);
+        a.flags = q[5];
+        a.holdTenths = q[6];
+        a.count = q[7];
+        a.crits = q[8];
+        if (a.count > kHits) return false;
+        for (std::size_t k = 0; k < a.count; ++k) {
+            const auto* h = q + 12 + k * 6;
+            a.hits[k] = {online_inventory::Read16(h), online_inventory::Read16(h + 2), static_cast<std::int8_t>(h[4])};
+        }
+    }
+    Packet expected{};
+    const Binding peer{b.peerSlot, b.localSlot, b.peerChallenge, b.localChallenge, b.epoch};
+    if (!Encode(peer, m, expected) || p != expected) return false;
+    out = m;
+    return true;
+}
+
+// The host's side: a message is taken when it is newer than the last; Next gives the first use not applied yet, Applied
+// moves past it. A use is applied once whatever the retransmissions.
+struct Inbox {
+    std::uint64_t epoch = 0;
+    std::uint32_t revision = 0;  // the newest message taken
+    std::uint32_t applied = 0;   // the newest use applied (the heartbeat's guestAck)
+    std::uint8_t carried = 0;
+    Message latest{};
+
+    bool Accept(const Message& m) {
+        if (!Valid(m)) return false;
+        if (m.epoch != epoch) {
+            *this = {};
+            epoch = m.epoch;
+        } else if (m.revision <= revision) {
+            return m.revision == revision && m == latest;
+        }
+        // Uses older than the applied one may still ride along; none may be skipped.
+        if (m.count && m.actions[0].revision > applied + 1) return false;
+        revision = m.revision;
+        carried = m.carried;
+        latest = m;
+        return true;
+    }
+    const Action* Next() const {
+        for (std::size_t i = 0; i < latest.count; ++i)
+            if (latest.actions[i].revision == applied + 1) return &latest.actions[i];
+        return nullptr;
+    }
+    void Applied(std::uint32_t use) {
+        if (use == applied + 1) applied = use;
+    }
+};
+
+// The guest's side: uses wait until the host names them applied; at most kActions wait. A use takes more hits only until
+// it is first sent (the host may apply it from that message).
+struct Outbox {
+    std::uint64_t epoch = 0;
+    std::uint32_t revision = 0;      // the last message sent
+    std::uint32_t nextUse = 1;
+    std::array<Action, kActions> waiting{};
+    std::uint8_t count = 0;
+    std::uint8_t sealed = 0;         // the first `sealed` uses were sent
+
+    void Reset(std::uint64_t arena) {
+        *this = {};
+        epoch = arena;
+    }
+    // A new use; null when kActions wait already (the host is not answering).
+    Action* Open(Move move) {
+        if (count >= kActions || nextUse == UINT32_MAX) return nullptr;
+        Action& a = waiting[count++];
+        a = {};
+        a.revision = nextUse++;
+        a.move = move;
+        return &a;
+    }
+    // The newest use while it can still take hits (not sent yet), else null.
+    Action* Open() { return count > sealed ? &waiting[count - 1] : nullptr; }
+    void Acknowledged(std::uint32_t use) {
+        std::size_t keep = 0, gone = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (waiting[i].revision > use) waiting[keep++] = waiting[i];
+            else if (i < sealed) ++gone;
+        }
+        for (std::size_t i = keep; i < count; ++i) waiting[i] = {};
+        count = static_cast<std::uint8_t>(keep);
+        sealed = static_cast<std::uint8_t>(sealed - gone);
+    }
+    Message Build(std::uint8_t carried) {
+        Message m;
+        m.epoch = epoch;
+        m.revision = ++revision;
+        m.carried = carried;
+        m.count = count;
+        for (std::size_t i = 0; i < count; ++i) m.actions[i] = waiting[i];
+        sealed = count;
+        return m;
+    }
+};
+
+}  // namespace rmre5::online_specials

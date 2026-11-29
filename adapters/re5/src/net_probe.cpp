@@ -41,8 +41,10 @@ constexpr std::uint16_t kRewardProtocol = 6;
 constexpr std::uint16_t kSelectionProtocol = 7;
 constexpr std::uint16_t kIntermissionProtocol = 8;
 constexpr std::uint16_t kChestProtocol = 9;
+constexpr std::uint16_t kSpecialsProtocol = 10;  // M11b B6: the guest's special uses (online_specials_codec.h)
 static_assert(online_chest::Packet{}.size() == 88, "Update the native chest packet check as well");
-static_assert(arena_wire::kPacketSize == 224, "Update the native arena packet check as well");
+static_assert(online_specials::kPacketSize == 384, "Update the native specials packet check as well");
+static_assert(arena_wire::kPacketSize == 232, "Update the native arena packet check as well");
 static_assert(online_reward::kPacketSize == 832, "Update the native reward packet check as well");
 static_assert(online_selection::kPacketSize == 464, "Update the native selection packet check as well");
 static_assert(online_intermission::wire::kPacketSize == 576, "Update the native intermission packet check as well");
@@ -142,8 +144,11 @@ struct IntermissionExchange {
 };
 IntermissionExchange g_intermission;
 online_chest::Exchange g_chests;
+online_specials::Inbox g_specialsIn;  // the host's: the guest's special uses
 
-void ResetArenaStreamsLocked() { g_inventory = {}; g_reward = {}; g_selection = {}; g_intermission = {}; g_chests = {}; }
+void ResetArenaStreamsLocked() {
+    g_inventory = {}; g_reward = {}; g_selection = {}; g_intermission = {}; g_chests = {}; g_specialsIn = {};
+}
 void ResetArenaLocked() { g_arena = {}; ResetArenaStreamsLocked(); }
 
 bool IsGameCode(std::uintptr_t address) {
@@ -259,6 +264,19 @@ void ReceiveChest(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32
         online_chest::State state;
         if (online_chest::Decode(*binding, packet, state)) g_chests.Accept(state);
     }
+}
+
+// M11b B6: the guest's special uses, taken by the host while its arena runs (the chest messages' binding).
+void ReceiveSpecials(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    online_specials::Packet packet{};
+    LiveSession live;
+    bool host = false;
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), size) ||
+        !ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(host) || !host) return;
+    std::lock_guard lock(g_statusMutex);
+    const auto binding = ChestBindingLocked(live, host, GetTickCount());
+    online_specials::Message message;
+    if (binding && online_specials::Decode(*binding, packet, message)) g_specialsIn.Accept(message);
 }
 
 void ReceiveIntermission(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
@@ -567,6 +585,10 @@ void ReceivePing(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_
         ReceiveChest(manager, bytes, size);
         return;
     }
+    if (protocol == kSpecialsProtocol) {
+        ReceiveSpecials(manager, bytes, size);
+        return;
+    }
     if (size != kPingSize) {
         RM_LOGW("online probe: malformed ping discarded (size=%u)", size);
         return;
@@ -645,6 +667,8 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         je check_intermission_size
         cmp word ptr [edi + 2], 9
         je check_chest_size
+        cmp word ptr [edi + 2], 10
+        je check_specials_size
         cmp word ptr [edi + 2], 3
         jne forward_to_game
         cmp dword ptr [esp + 4], 152
@@ -653,7 +677,7 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         jne forward_to_game
         jmp consume_probe
     check_arena_size:
-        cmp dword ptr [esp + 4], 224
+        cmp dword ptr [esp + 4], 232
         jne forward_to_game
         cmp dword ptr [edi + 4], 32414D52h  // "RMA2": arena readiness/snapshot
         jne forward_to_game
@@ -680,6 +704,12 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         cmp dword ptr [esp + 4], 88
         jne forward_to_game
         cmp dword ptr [edi + 4], 31434D52h  // "RMC1": Rogue chest sites and receipts
+        jne forward_to_game
+        jmp consume_probe
+    check_specials_size:
+        cmp dword ptr [esp + 4], 384
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 31504D52h  // "RMP1": the guest's special uses
         jne forward_to_game
         jmp consume_probe
     check_intermission_size:
@@ -1057,6 +1087,42 @@ std::optional<online_chest::State> LatestChestState(std::uint64_t epoch) {
 }
 std::optional<online_chest::Request> LatestChestRequest(std::uint64_t epoch) {
     return LatestChest(epoch, true, &online_chest::Exchange::request);
+}
+
+bool SendSpecials(const online_specials::Message& message) {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host) || host) return false;
+    online_specials::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        const auto binding = ChestBindingLocked(live, host, GetTickCount());
+        if (!binding || binding->epoch != message.epoch || !online_specials::Encode(*binding, message, packet)) return false;
+    }
+    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+std::optional<GuestSpecials> TakeGuestSpecials(std::uint64_t epoch) {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host) || !host) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    const auto binding = ChestBindingLocked(live, host, GetTickCount());
+    if (!binding || binding->epoch != epoch || g_specialsIn.epoch != epoch) return std::nullopt;
+    GuestSpecials out;
+    out.carried = g_specialsIn.carried;
+    out.applied = g_specialsIn.applied;
+    if (const auto* next = g_specialsIn.Next()) out.next = *next;
+    return out;
+}
+
+bool GuestSpecialApplied(std::uint64_t epoch, std::uint32_t use) {
+    std::lock_guard lock(g_statusMutex);
+    if (g_specialsIn.epoch != epoch) return false;
+    g_specialsIn.Applied(use);
+    return g_specialsIn.applied == use;
 }
 
 bool ArmInventoryExchange(std::uint64_t epoch) {

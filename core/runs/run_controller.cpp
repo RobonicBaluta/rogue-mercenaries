@@ -2928,6 +2928,20 @@ void RunController::SetCarriedCharms(std::vector<std::string> ids) {
     run_.carried_charms = std::move(ids);
 }
 
+Status RunController::MirrorOnlineArena(int arena, bool active) {
+    constexpr std::string_view op = "mirror_online_arena";
+    if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
+    if (store_ != nullptr) return Fail(op, ErrorCode::NotEligible, "only an online shadow run mirrors the host's arena");
+    if (arena < 1) return Fail(op, ErrorCode::InvalidArgument, "arena " + std::to_string(arena));
+    run_.arena_index = arena;
+    run_.phase = active ? Phase::ArenaActive : Phase::RouteSelection;
+    return Status::Success();
+}
+
+void RunController::MirrorCharmStacks(int stacks) {
+    if (run_.active && store_ == nullptr) run_.charm_stacks = std::clamp(stacks, 0, 1000);
+}
+
 bool RunController::CharmCarried(std::string_view id) const {
     return run_.active && std::find(run_.carried_charms.begin(), run_.carried_charms.end(), id) != run_.carried_charms.end();
 }

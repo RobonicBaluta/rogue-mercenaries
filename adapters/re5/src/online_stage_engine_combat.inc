@@ -211,9 +211,20 @@ struct OnlineStageCombat {
         snapshot.fallenSeats = static_cast<std::uint8_t>(falls.mask | (phase == netprobe::ArenaPhase::Cleared ? clearRecovery : 0));
         if (phase == netprobe::ArenaPhase::Active && startup.bridge) {
             const double now = Now();
-            if (auto* session = startup.bridge->Session()) snapshot.hud = session->CombatHud(now);
-            if (snapshot.hud)
+            auto* session = startup.bridge->Session();
+            if (session) snapshot.hud = session->CombatHud(now);
+            if (snapshot.hud) {
                 for (std::size_t i = 0; i < personal.size(); ++i) snapshot.hud->seats[i].offense = personal[i].Snapshot(now);
+                // M11b B6: each seat's charm stacks (the guest's shadow run mirrors its own) and the guest's last applied use.
+                netprobe::ArenaSpecials specials;
+                for (int seat = 0; seat < 2; ++seat) {
+                    session->WithSeatRun(seat, [&](rm::RunController& run) {
+                        specials.stacks[static_cast<std::size_t>(seat)] = static_cast<std::uint8_t>(std::clamp(run.CharmStacks(), 0, 255));
+                    });
+                }
+                if (const auto guest = netprobe::TakeGuestSpecials(startup.epoch)) specials.guestAck = guest->applied;
+                snapshot.hud->specials = specials;
+            }
         }
         if (phase == netprobe::ArenaPhase::Cleared && startup.bridge) {
             const auto* session = startup.bridge->Session();
@@ -340,7 +351,14 @@ struct OnlineStageCombat {
                 rm::KillEvent event;
                 event.now = now;
                 event.enemy_class = "uEm10";
-                CountDeath(startup, session, enemy, std::move(event), "native health", 0, false);
+                if (const auto hp = engine::ReadHp(enemy.object)) event.target_hp_max = hp->max;
+                // M11b B6: a death within kSpecialKillCredit of a special's hit is that special's player's (the hit took health
+                // outside the game's own hits, so no native kill names its attacker).
+                std::uintptr_t attacker = 0;
+                if (const auto credit = g_onlineSpecialCredit.find(enemy.object); credit != g_onlineSpecialCredit.end() &&
+                    now - credit->second.second < kSpecialKillCredit && credit->second.first >= 0 && credit->second.first < 2)
+                    attacker = context.actors[static_cast<std::size_t>(credit->second.first)].object;
+                CountDeath(startup, session, enemy, std::move(event), attacker ? "a special" : "native health", attacker, attacker != 0);
                 if (aborted || cleared) return;
             } else if (recovery == Recovery::Replace && session.RetireMissing(enemy.ticket) && tracker->RetireMissing(enemy)) {
                 watches.erase(enemy.ticket);

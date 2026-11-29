@@ -261,6 +261,18 @@ public:
         return run_->Snapshot(now);
     }
 
+    // M11b B6 (2026-11-29): `f` runs on the session's run with `seat` active, as solo's specials run on the local run: the
+    // seat's specials, cooldowns, charm stacks, transformation and invulnerability are the session's (its hits and heals
+    // already are). False, and `f` not run, when the run or the seat is unavailable.
+    template <class F>
+    bool WithSeatRun(int seat, F&& f) {
+        if (!active() || seat < 0 || seat >= 2) return false;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return false;
+        f(*run_);
+        return true;
+    }
+
     // The seat's first gun refined to Epic and waiting for its element (M11b B5), if any.
     std::optional<rm::ElementChoice> PendingElementChoice(int seat) {
         if (!run_ || seat < 0 || seat >= 2) return std::nullopt;

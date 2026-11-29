@@ -531,6 +531,11 @@ public:
     /// What the carried charms' kill stacks add to the run stats now (damage, defense, crit, move_speed).
     [[nodiscard]] RunStats CharmStats() const;
     [[nodiscard]] int CharmStacks() const { return run_.charm_stacks; }
+    /// M11b B6 (2026-11-29): a shadow of an online guest's own seat, a run with no profile store that is never ticked:
+    /// the arena the host runs is on (`active`, its number `arena`) or over, so the seat's specials can be used; and its
+    /// charm stacks are the host's count for that seat (kills and hits count there). NotEligible for a run with a store.
+    Status MirrorOnlineArena(int arena, bool active);
+    void MirrorCharmStacks(int stacks);
     /// A grab is broken at once: the build's own rule, or a carried charm's (at `now`: a transformation's too).
     [[nodiscard]] bool BreaksGrabs() const;
     [[nodiscard]] bool BreaksGrabs(double now) const { return BreaksGrabs() || Transformed(now); }

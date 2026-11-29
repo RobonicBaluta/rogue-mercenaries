@@ -8,6 +8,7 @@
 #include "online_arena_codec.h"
 #include "online_inventory_codec.h"
 #include "online_chest_codec.h"
+#include "online_specials_codec.h"
 #include "online_reward_codec.h"
 #include "online_selection_codec.h"
 #include "online_intermission_messages.h"
@@ -85,6 +86,17 @@ ArenaExchangeStatus GetArenaExchangeStatus();
 // fresh team-wipe frame accepted for the existing handshake before resetting it.
 std::optional<ArenaExchangeStatus> GuestWipeAtTeardown();
 void ResetArenaExchange();
+
+// M11b B6: the guest's special uses. The guest sends (its outbox, again until acknowledged); the host takes the next use
+// not applied and marks it applied (the heartbeat then names it), on the game thread.
+bool SendSpecials(const online_specials::Message& message);
+struct GuestSpecials {
+    std::uint8_t carried = 0;
+    std::uint32_t applied = 0;
+    std::optional<online_specials::Action> next;
+};
+std::optional<GuestSpecials> TakeGuestSpecials(std::uint64_t epoch);
+bool GuestSpecialApplied(std::uint64_t epoch, std::uint32_t use);
 
 bool SendChestState(const online_chest::State& state);
 bool SendChestRequest(const online_chest::Request& request);

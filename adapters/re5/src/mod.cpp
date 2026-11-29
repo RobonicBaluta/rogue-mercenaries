@@ -4573,6 +4573,18 @@ std::string EnemyKillId(std::uintptr_t enemy, int maxHp) {
 // hit, and when: a death within kSpecialKillCredit is the player's (a Majini the flamethrower set
 // burning dies of the game's own fire, outside any hit, about 4 s later).
 std::map<std::uintptr_t, double> g_specialVictims;
+// M11b B6 (2026-11-29): online, whose special last hit an arena enemy on the host (seat, when): the host's death scan
+// credits that seat's kill, as solo's g_specialVictims credits the player.
+std::map<std::uintptr_t, std::pair<int, double>> g_onlineSpecialCredit;
+
+// The run the specials read and write (M11b B6). Solo and couch: the local run (its active seat). Online: the host's own
+// player plays them on the host session's run, seat 0 (HostSession::WithSeatRun); the guest on a shadow of its own
+// selection (OnlineGuestSpecials), its hits sent to the host. Set only around the specials' tick and their HUD.
+rm::RunController* g_specialsRun = nullptr;
+enum class SpecialsSide { Local, OnlineHost, OnlineGuest };
+SpecialsSide g_specialsSide = SpecialsSide::Local;
+rm::RunController& SpecialsRun() { return g_specialsRun ? *g_specialsRun : *g->run; }
+bool SpecialsOnline() { return g_specialsSide != SpecialsSide::Local; }
 // The rarity remake's element statuses (defined with DriveElements).
 bool FrozenNow(std::uintptr_t enemy, double now);
 void QueueProcs(std::uintptr_t enemy, const std::vector<rm::WeaponProc>& procs);
@@ -7960,6 +7972,7 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
 // host's player takes seat 0's numbers from the host session (its cheat death counted there); the guest's player those the
 // host sends for seat 1 in each arena heartbeat (rm::IncomingProfile), its cheat deaths counted here for the match. Also
 // the build's blast share. nullopt: not an online arena, or nothing from the host yet (x1, as before).
+std::optional<rm::IncomingResult> OnlineGuestSpecialWindow(const rm::IncomingContext& ctx);  // M11b B6, below
 struct OnlineGuestCheatDeaths {
     int generation = -1;
     int used = 0;
@@ -7987,6 +8000,8 @@ std::optional<rm::IncomingResult> OnlineIncoming(const rm::IncomingContext& ctx,
             untouched.multiplier = untouched.raw_multiplier = 0.0;
             return untouched;  // a big heal's seconds, as ComputeIncoming's invulnerable window
         }
+        // M11b B6: its own special's window (a dash, a burst, Uroboros; a dodge's or Uroboros's no flinch), as solo's.
+        if (auto window = OnlineGuestSpecialWindow(ctx)) return window;
         rm::IncomingProfile profile = online_run::IncomingFromWire(*hud->guestIncoming);
         profile.cheat_deaths_left = std::max(0, profile.cheat_deaths_left - g_onlineGuestCheatDeaths.used);
         result = rm::ApplyIncomingProfile(profile, ctx, g->content->economy());
@@ -8039,6 +8054,111 @@ std::optional<int> OnlineHeal(std::uintptr_t player, int amount) {
         g->noticeUntil = ctx.now + 3.0;
     }
     return applied;
+}
+
+// ---- M11b B6 (2026-11-29): specials online --------------------------------------------------------------------------
+// The host's own player plays its specials on the host session's run, seat 0: their rules, cooldowns, charm stacks,
+// transformation and invulnerability are that seat's (its hits and heals already count there), its hits land on the
+// host's enemies (it is the damage authority) and a kill they cause is that seat's (g_onlineSpecialCredit). The guest
+// plays its own on a shadow run of its selection (a sandbox RunController, never ticked or saved, as the startup checks
+// a selection): the same rules and windows on its machine, its stacks the host's count for seat 1 (the heartbeat), and
+// what they hit goes to the host as uses (online_specials: an enemy's network id, the damage, the reaction), applied
+// there once each. Refused online for now: Backup's computer partner (a third player breaks the online actor check), the
+// tester's element pick and the twin guns (the cone fires).
+
+// A charm whose rules the online run plays: kill stacks, a special, a transformation; not one that makes items or puts
+// guns in chests (those need a delivery online).
+bool OnlineCharmPlays(const rm::CharmDef& c) { return c.game_item >= 0 && c.craft_every_kills == 0 && c.chest_weapon_every == 0; }
+
+// The host session while its online arena runs and this machine is the host, else null.
+online_run::HostSession* OnlineHostSpecialsSession() {
+    if (!OnlineArenaOwnsMatch() || !g->onlineWave.isHost || !g_onlineStageStartup || !g_onlineStageStartup->bridge) return nullptr;
+    auto* session = g_onlineStageStartup->bridge->Session();
+    return session && session->active() ? session : nullptr;
+}
+
+struct OnlineGuestSpecials {
+    std::uint64_t run = 0;  // the online run's first arena epoch
+    std::unique_ptr<rm::RunController> shadow;
+    online_specials::Outbox out;
+    double nextSend = 0.0, lastSent = -1.0e9, waitingSince = -1.0;
+    int lastStacks = -1;
+    bool warned = false;
+};
+OnlineGuestSpecials g_onlineGuest;
+online_specials::Move g_specialsMove = online_specials::Move::Other;  // the use being played (StartSpecial)
+
+// The guest's shadow run for this online run (`make`: build it from the guest's own selection when missing, as the host's
+// session builds the guest's seat), else null.
+rm::RunController* OnlineGuestShadow(bool make) {
+    if (!OnlineArenaOwnsMatch() || g->onlineWave.isHost || !g_onlineStageStartup || !g_onlineStageStartup->bridge) return nullptr;
+    const auto& startup = *g_onlineStageStartup;
+    auto& gs = g_onlineGuest;
+    if (!startup.firstEpoch) return nullptr;
+    if (gs.run == startup.firstEpoch || !make) return gs.run == startup.firstEpoch ? gs.shadow.get() : nullptr;
+    gs = {};
+    gs.run = startup.firstEpoch;
+    const auto& selection = startup.bridge->LocalSelection();
+    const auto context = OnlineStartupSeatContext(selection, startup.catalog);
+    rm::RunControllerOptions options;
+    options.capabilities = startup.bridge->SharedCapabilities();
+    auto shadow = std::make_unique<rm::RunController>(g->content, rm::Profile{}, options);
+    if (!context || !shadow->SetOnlineSeatContext(0, *context).ok() || !shadow->StartRun(selection.character, 1, selection.skin).ok()) {
+        RM_LOGW("online specials: the guest's %s (%s) could not be played locally; its specials stay off this run",
+                selection.character.c_str(), selection.skin.c_str());
+        return nullptr;
+    }
+    const rm::SkinBuild& build = shadow->state().character.build;
+    std::string charms;
+    for (const rm::CharmDef& c : build.charms) charms += " " + c.id + (OnlineCharmPlays(c) ? "" : " (not online)");
+    RM_LOGI("online specials: the guest plays its own %s (%s): %s / %s, charms%s", selection.character.c_str(), selection.skin.c_str(),
+            build.special.Any() ? build.special.kind.c_str() : "none", build.special_2.Any() ? build.special_2.kind.c_str() : "none",
+            charms.empty() ? " none" : charms.c_str());
+    gs.shadow = std::move(shadow);
+    return gs.shadow.get();
+}
+
+// Runs `f` with SpecialsRun() the run this machine's player's specials belong to now: the local run's (solo, couch), the
+// host session's seat 0 (an online host), the guest's shadow (an online guest; `make` builds it, the tick's job), or the
+// local run's when none of them is.
+template <class F>
+void WithSpecialsRun(F&& f, bool make = false) {
+    struct Restore {
+        ~Restore() { g_specialsRun = nullptr; g_specialsSide = SpecialsSide::Local; }
+    };
+    if (g->run->HasActiveRun()) {
+        f();
+        return;
+    }
+    if (auto* session = OnlineHostSpecialsSession()) {
+        const bool ran = session->WithSeatRun(0, [&](rm::RunController& run) {
+            Restore restore;
+            g_specialsRun = &run;
+            g_specialsSide = SpecialsSide::OnlineHost;
+            f();
+        });
+        if (ran) return;
+    }
+    if (auto* shadow = OnlineGuestShadow(make)) {
+        Restore restore;
+        g_specialsRun = shadow;
+        g_specialsSide = SpecialsSide::OnlineGuest;
+        f();
+        return;
+    }
+    f();
+}
+
+// The guest's own windows, its shadow's (a dash's, a burst's, a transformation's untouchable seconds, a perfect dodge's no
+// flinch): its ComputeIncoming answers inside one, as solo's run does. nullopt outside them, and when not an online guest.
+std::optional<rm::IncomingResult> OnlineGuestSpecialWindow(const rm::IncomingContext& ctx) {
+    auto* shadow = OnlineGuestShadow(false);
+    if (!shadow || !shadow->HasActiveRun() || shadow->phase() != rm::Phase::ArenaActive || !shadow->Invulnerable(ctx.now)) return std::nullopt;
+    const auto window = shadow->ComputeIncoming(ctx);
+    static int logged = 0;
+    if (logged++ < 12) RM_LOGI("online specials: the guest's hit (%.0f) taken in its special's window: x%.2f%s", ctx.amount, window.multiplier,
+                               window.no_reaction ? ", no flinch" : "");
+    return window;
 }
 
 // ROADMAP M1: on a stage listed in maps.json the run owns the arena. The game's own spawns
@@ -9544,7 +9664,7 @@ struct StackCounter {
 };
 StackCounter CharmCounter(double now) {
     StackCounter c;
-    rm::RunController& run = *g->run;
+    rm::RunController& run = SpecialsRun();
     if (!run.HasActiveRun()) return c;
     for (const rm::CharmDef& charm : run.state().character.build.charms) {
         if (charm.kill_stack_max <= 0 || !run.CharmCarried(charm.id)) continue;
@@ -9625,6 +9745,10 @@ std::optional<PanelReading> ReadPanel(double now) {
         data.par = state->parSeconds;
         data.rating = state->rating;
         data.owner = g->onlineWave.isHost ? 0 : 1;
+        // M11b B6: this player's charm counter (the Uroboros Virus's stacks), from its specials' run.
+        WithSpecialsRun([&] {
+            if (SpecialsOnline()) data.seats[static_cast<std::size_t>(data.owner)].charm = CharmCounter(now);
+        });
         for (int i = 0; i < 2; ++i) {
             data.seats[i].kills = static_cast<int>(state->seats[i].creditedKills);
             data.seats[i].taken = state->seats[i].damageTaken;
@@ -10403,10 +10527,23 @@ const char* ReactionClass(int id) {
 }
 
 // One of his hits: damage, then (if it lives, and `reaction` >= 0) the game's reaction.
+// Online (M11b B6) the host applies its own player's hits here; a guest's go to the host (QueueOnlineSpecialHit), the
+// damage authority, and the replica it sees is never touched.
+std::string QueueOnlineSpecialHit(std::uintptr_t enemy, int damage, int reaction, double now);  // below
 std::string StrikeEnemy(std::uintptr_t enemy, int damage, int reaction, double now) {
+    if (g_specialsSide == SpecialsSide::OnlineGuest) {
+        ++g_move.hits;
+        return QueueOnlineSpecialHit(enemy, damage, reaction, now);
+    }
+    if (g_specialsSide == SpecialsSide::OnlineHost) {
+        // A killing blow's blow-away first: a dead one takes no action, and online has no zero-health watch to drop it.
+        if (const auto before = engine::ReadHp(enemy); before && before->hp > 0 && damage >= before->hp)
+            engine::StartAction(enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
+    }
     if (!director::Damage(enemy, damage)) return "missed";
     ++g_move.hits;
     g_specialVictims[enemy] = now;
+    if (g_specialsSide == SpecialsSide::OnlineHost) g_onlineSpecialCredit[enemy] = {SpecialsRun().ActiveSeat(), now};
     const auto hp = engine::ReadHp(enemy);
     if (!hp || hp->hp <= 0) return "killed";
     if (reaction < 0) return "hit";
@@ -10750,6 +10887,24 @@ void UpdateCharms(double now) {
             }
         }
         if (!pictures.empty()) pictures.push_back({0x0121, g->paths.configDir / L"charms" / L"flamethrower.png"});
+        // M11b B6: the charms this player carries that the online run plays, in its specials' run (the host's seat 0, the
+        // guest's shadow; the guest's seat on the host comes from its message), so their kill stacks and specials count.
+        WithSpecialsRun([&] {
+            if (!SpecialsOnline()) return;
+            rm::RunController& specials = SpecialsRun();
+            std::vector<std::string> carried;
+            for (const rm::CharmDef& c : specials.state().character.build.charms) {
+                if (OnlineCharmPlays(c) && CountItem(static_cast<std::uint32_t>(c.game_item)) > 0) carried.push_back(c.id);
+            }
+            std::sort(carried.begin(), carried.end());
+            if (carried != specials.state().carried_charms) {
+                std::string list;
+                for (const std::string& id : carried) list += " " + id;
+                RM_LOGI("charms: seat %d carries%s (online, %s)", g_specialsSide == SpecialsSide::OnlineHost ? 0 : 1,
+                        list.empty() ? " none" : list.c_str(), g_specialsSide == SpecialsSide::OnlineHost ? "the host session" : "the guest's own");
+            }
+            specials.SetCarriedCharms(carried);
+        }, true);
     }
     gunlooks::SetPictures(std::move(pictures));
     static std::map<std::uint32_t, std::string> named;
@@ -11284,6 +11439,206 @@ void DriveHeld(double now) {
             SafeStore<float>(it->first + re5::off::kMotionLayer0Speed + static_cast<std::size_t>(n) * re5::off::kMotionLayerStride, 0.0f);
         }
         ++it;
+    }
+}
+
+// ---- M11b B6: an online guest's special uses, and the host applying them ---------------------------------------------
+online_specials::Move SpecialsMoveOf(const std::string& kind) {
+    using online_specials::Move;
+    if (kind == "dash") return Move::Dash;
+    if (kind == "burst") return Move::Burst;
+    if (kind == "flip") return Move::Flip;
+    if (kind == "perfect_dodge") return Move::Dodge;
+    if (kind == "transform") return Move::Transform;
+    if (kind == "uroboros_strike") return Move::Strike;
+    if (kind == "dual_smg") return Move::Smg;
+    if (kind == "backup") return Move::Cover;
+    return Move::Other;
+}
+const char* SpecialsMoveName(online_specials::Move move) {
+    static const char* const kNames[] = {"special", "dash", "lunge", "burst", "flip", "dodge", "transformation", "strike", "smg", "cover"};
+    const auto i = static_cast<std::size_t>(move);
+    return i < std::size(kNames) ? kNames[i] : "special";
+}
+// The Majini reactions a use may ask for (the host plays them on its own enemy); anything else is none.
+int OnlineSpecialReaction(int reaction) {
+    return reaction == re5::off::kEm10DmgHead || reaction == re5::off::kEm10DmgFlyoff || reaction == re5::off::kEm10DmgYoroke ? reaction : -1;
+}
+
+// The guest's: a hit of its own special, sent to the host in the use being played (a new use when that one was sent
+// already, is full or was another move's). The replica it sees is left alone: the host's hit is what both machines show.
+std::string QueueOnlineSpecialHit(std::uintptr_t enemy, int damage, int reaction, double now) {
+    auto& gs = g_onlineGuest;
+    const auto id = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(enemy + 0xD80, 0) & 0xFFFFu);
+    const auto hp = engine::ReadHp(enemy);
+    if (!id || !hp || hp->hp <= 0 || damage <= 0 || !gs.out.epoch) return "missed";
+    online_specials::Action* use = gs.out.Open();
+    if (!use || use->move != g_specialsMove || use->count >= online_specials::kHits) use = gs.out.Open(g_specialsMove);
+    if (!use) {
+        static int told = 0;
+        if (told++ < 6) RM_LOGW("online specials: a hit not sent, %u uses already wait for the host", static_cast<unsigned>(gs.out.count));
+        return "not sent";
+    }
+    use->hits[use->count++] = {id, static_cast<std::uint16_t>(std::clamp<int>(damage, 1, online_specials::kMaxDamage)),
+                               static_cast<std::int8_t>(OnlineSpecialReaction(reaction))};
+    if (gs.waitingSince < 0.0) gs.waitingSince = now;
+    return "sent";
+}
+
+// The host's: the charms in the guest's grid that the online run plays (seat 1's kill stacks), then the guest's next
+// uses, each once: its hits on the host's own enemies (a killing one blown away first), seat 1's credit for the kills.
+void ApplyGuestSpecials(online_run::HostSession& session, double now) {
+    auto& combat = g_onlineStageCombat;
+    if (!combat.started || combat.cleared || combat.aborted || !combat.tracker || !g_onlineStageStartup) return;
+    const std::uint64_t epoch = g_onlineStageStartup->epoch;
+    auto in = netprobe::TakeGuestSpecials(epoch);
+    if (!in) return;
+    static std::uint64_t toldEpoch = 0;
+    static int toldCarried = -1, logged = 0;
+    if (toldEpoch != epoch) {
+        toldEpoch = epoch;
+        toldCarried = -1;
+        logged = 0;
+    }
+    session.WithSeatRun(1, [&](rm::RunController& run) {
+        std::vector<std::string> ids;
+        const auto& charms = run.state().character.build.charms;
+        for (std::size_t n = 0; n < charms.size() && n < 8; ++n)
+            if ((in->carried & (1u << n)) && OnlineCharmPlays(charms[n])) ids.push_back(charms[n].id);
+        run.SetCarriedCharms(ids);
+        if (toldCarried != in->carried) {
+            toldCarried = in->carried;
+            std::string list;
+            for (const auto& id : ids) list += " " + id;
+            RM_LOGI("charms: seat 1 carries%s (online, the guest's grid)", list.empty() ? " none" : list.c_str());
+        }
+    });
+    for (std::size_t n = 0; n < online_specials::kActions && in && in->next; ++n) {
+        const online_specials::Action use = *in->next;
+        int applied = 0, refused = 0, kills = 0, held = 0;
+        const char* why = "";
+        std::string results;
+        for (std::size_t k = 0; k < use.count; ++k) {
+            const auto& hit = use.hits[k];
+            const auto unit = director::RegisteredDynamicEnemy(hit.enemy);
+            const auto* tracked = unit ? combat.tracker->Find(*unit) : nullptr;
+            const auto hp = unit ? engine::ReadHp(*unit) : std::nullopt;
+            if (!unit || !tracked || !hp || hp->hp <= 0) {
+                ++refused;
+                why = !unit ? "no such enemy" : !tracked ? "not an arena enemy" : "already dead";
+                continue;
+            }
+            if (use.flags & online_specials::kHoldHits) {
+                HoldStill(*unit, now + use.holdTenths / 10.0, "the guest's perfect dodge");
+                ++held;
+            }
+            if (!hit.damage) continue;  // held only
+            const int damage = std::min<int>(hit.damage, online_specials::kMaxDamage);
+            const bool lethal = damage >= hp->hp;
+            if (lethal) engine::StartAction(*unit, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
+            if (!director::Damage(*unit, damage)) {
+                ++refused;
+                why = "its damage refused";
+                continue;
+            }
+            const int reaction = OnlineSpecialReaction(hit.reaction);
+            if (!lethal && reaction >= 0) engine::StartAction(*unit, reaction, ReactionClass(reaction));
+            g_onlineSpecialCredit[*unit] = {1, now};
+            combat.personal[1].Damage(std::min(damage, hp->hp), now);
+            ++applied;
+            kills += lethal ? 1 : 0;
+            if (results.size() < 120) results += " " + std::to_string(hit.enemy) + ":" + std::to_string(hp->hp) + "->" + std::to_string(std::max(0, hp->hp - damage));
+        }
+        if (use.flags & online_specials::kHoldAll) {
+            for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+                if (e.hp <= 0 || !combat.tracker->Find(e.object)) continue;
+                HoldStill(e.object, now + use.holdTenths / 10.0, "the guest's Uroboros scene");
+                ++held;
+            }
+        }
+        if (use.crits) session.WithSeatRun(1, [&](rm::RunController& run) { run.GrantSureCrits(use.crits); });
+        netprobe::GuestSpecialApplied(epoch, use.revision);
+        combat.nextSnapshot = 0.0;  // the acknowledgement and the stacks go out at once
+        if (logged++ < 40) {
+            RM_LOGI("online specials: seat 1 use %u (%s): %d applied, %d refused%s%s%s, %d killed%s%s%s", use.revision,
+                    SpecialsMoveName(use.move), applied, refused, refused ? " (" : "", why, refused ? ")" : "", kills,
+                    held ? (", " + std::to_string(held) + " held").c_str() : "",
+                    use.crits ? (", " + std::to_string(use.crits) + " sure crits").c_str() : "", results.c_str());
+        }
+        in = netprobe::TakeGuestSpecials(epoch);
+    }
+}
+
+// Each tick of an online arena. The host applies the guest's uses. The guest keeps its shadow in step with the host's
+// arena (on while the arena's heartbeat says Active), its stacks the host's count for seat 1, and sends its uses (every
+// 0.15 s while some wait, else once a second with the charms it carries) until the heartbeat acknowledges them.
+void DriveOnlineSpecials(double now) {
+    if (auto* session = OnlineHostSpecialsSession()) {
+        ApplyGuestSpecials(*session, now);
+        return;
+    }
+    auto* shadow = OnlineGuestShadow(true);
+    if (!shadow) return;
+    auto& gs = g_onlineGuest;
+    const auto hud = OnlineCombatHud();
+    const auto arena = netprobe::GetArenaExchangeStatus();
+    const bool active = hud && arena.hasSnapshot && !arena.snapshotStale && arena.snapshot.phase == netprobe::ArenaPhase::Active;
+    const bool was = shadow->phase() == rm::Phase::ArenaActive;
+    const int number = std::max(1, g->onlineWave.arenaNumber);
+    if (active != was || shadow->state().arena_index != number) {
+        const auto mirrored = shadow->MirrorOnlineArena(number, active);
+        if (active != was) {
+            RM_LOGI("online specials: the guest's arena %d %s%s", number, active ? "on: its specials ready" : "over",
+                    mirrored.ok() ? "" : (" (" + mirrored.message + ")").c_str());
+        }
+    }
+    if (!active) return;
+    if (gs.out.epoch != arena.snapshot.epoch) {
+        gs.out.Reset(arena.snapshot.epoch);
+        gs.waitingSince = -1.0;
+        gs.warned = false;
+    }
+    if (hud->specials) {
+        const int stacks = hud->specials->stacks[1];
+        shadow->MirrorCharmStacks(stacks);
+        if (stacks != gs.lastStacks) {
+            if (stacks < gs.lastStacks) RM_LOGI("charms: seat 1's stacks %d -> %d (the host's count: a hit clears them)", gs.lastStacks, stacks);
+            else if (stacks / 10 != std::max(0, gs.lastStacks) / 10) RM_LOGI("charms: seat 1 at %d stacks (the host's count)", stacks);
+            gs.lastStacks = stacks;
+        }
+        const auto waiting = gs.out.count;
+        gs.out.Acknowledged(hud->specials->guestAck);
+        if (gs.out.count < waiting) {
+            static int told = 0;
+            if (told++ < 40) RM_LOGI("online specials: the host applied up to use %u after %.2f s", hud->specials->guestAck,
+                                     gs.waitingSince >= 0.0 ? now - gs.waitingSince : 0.0);
+            gs.waitingSince = gs.out.count ? now : -1.0;
+            gs.warned = false;
+        }
+    }
+    std::uint8_t carried = 0;
+    const auto& charms = shadow->state().character.build.charms;
+    for (std::size_t n = 0; n < charms.size() && n < 8; ++n)
+        if (OnlineCharmPlays(charms[n]) && CountItem(static_cast<std::uint32_t>(charms[n].game_item)) > 0) carried |= static_cast<std::uint8_t>(1u << n);
+    if (now >= gs.nextSend) {
+        const bool waiting = gs.out.count > 0;
+        if (waiting || now - gs.lastSent >= 1.0) {
+            const std::size_t fresh = gs.out.sealed;  // the uses from here on go out for the first time
+            const auto message = gs.out.Build(carried);
+            if (netprobe::SendSpecials(message)) {
+                gs.lastSent = now;
+                static int told = 0;
+                for (std::size_t i = fresh; i < message.count && told < 40; ++i, ++told) {
+                    RM_LOGI("online specials: use %u (%s) sent, %u hits", message.actions[i].revision, SpecialsMoveName(message.actions[i].move),
+                            static_cast<unsigned>(message.actions[i].count));
+                }
+            }
+        }
+        gs.nextSend = now + (waiting ? 0.15 : 0.25);
+    }
+    if (gs.out.count && gs.waitingSince >= 0.0 && now - gs.waitingSince > 3.0 && !gs.warned) {
+        gs.warned = true;
+        RM_LOGW("online specials: %u uses still wait for the host after 3 s", static_cast<unsigned>(gs.out.count));
     }
 }
 
@@ -13913,7 +14268,7 @@ void EndBossMove(std::uintptr_t local, const char* why) {
 // Starts the borrowed version of `move` (true), or says why not (false: the caller's own way).
 bool StartBossMove(std::uintptr_t local, const std::string& move, double now) {
     const std::vector<BossStep>* steps = BossSteps(move);
-    const BossMotionSource* source = BossSourceFor(g->run->state().character_id);
+    const BossMotionSource* source = BossSourceFor(SpecialsRun().state().character_id);
     if (steps == nullptr || source == nullptr || !local) return false;
     auto refuse = [&](const std::string& why) {
         static std::map<std::string, int> said;
@@ -14132,7 +14487,7 @@ void DeniedNotice(double now, const std::string& what, const rm::SpecialState& s
 }
 
 void StartDashMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, const char* source) {
-    rm::RunController& run = *g->run;
+    rm::RunController& run = SpecialsRun();
     const float dashDistance = static_cast<float>(sp.power > 0.0 ? sp.power : 5.0) * 100.0f;
     const DashPlan plan = PlanDash(local, dashDistance);
     const rm::Status used = run.UseSpecial(now, plan.move == "lunge" ? kLungeCooldown : 1.0, 0);
@@ -14140,6 +14495,7 @@ void StartDashMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
         DeniedNotice(now, Upper(plan.move), run.Special(now, 0));
         return;
     }
+    g_specialsMove = plan.move == "lunge" ? online_specials::Move::Lunge : online_specials::Move::Dash;
     EndSpecialMove("replaced");
     g_move.kind = sp.kind;
     g_move.move = plan.move;
@@ -14191,7 +14547,7 @@ void StartDashMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
 }
 
 void StartBurst(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
-    rm::RunController& run = *g->run;
+    rm::RunController& run = SpecialsRun();
     const rm::Status used = run.UseSpecial(now, 1.0, slot);
     if (!used.ok()) {
         DeniedNotice(now, Upper(Plain(sp.name)), run.Special(now, slot));
@@ -14221,7 +14577,7 @@ constexpr float kFlipRadius = 250.0f;
 constexpr float kFlipThreatRange = 900.0f;
 constexpr float kFlipAway = 300.0f;
 void StartFlip(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
-    rm::RunController& run = *g->run;
+    rm::RunController& run = SpecialsRun();
     const rm::Status used = run.UseSpecial(now, 1.0, slot);
     if (!used.ok()) {
         DeniedNotice(now, Upper(Plain(sp.name)), run.Special(now, slot));
@@ -14444,8 +14800,19 @@ constexpr float kUroCameraDistance = 380.0f, kUroCameraHeight = 150.0f, kUroCame
 
 // The run may become Uroboros: its Midnight Wesker carries the virus (the boss's archives load with its stages).
 bool UroborosFormPossible() {
-    rm::RunController& run = *g->run;
-    return run.HasActiveRun() && run.TransformCharm() != nullptr;
+    rm::RunController& run = SpecialsRun();
+    if (run.HasActiveRun()) return run.TransformCharm() != nullptr;
+    // No local run (online, M11b B6: its stages load before any run does): the skin chosen in the menu, when a charm of
+    // its own or of its character's starting perk turns it (Wesker's Perfection brings the virus to Midnight).
+    const rm::SkinDef* skin = SelectedSkinDef(*g->run);
+    if (skin == nullptr || !g->content) return false;
+    const auto turns = [skin](const std::vector<rm::CharmDef>& charms) {
+        return std::any_of(charms.begin(), charms.end(), [skin](const rm::CharmDef& c) { return c.transform.Any() && c.transform.skin == skin->id; });
+    };
+    if (turns(skin->build.charms)) return true;
+    const rm::CharacterDef* character = g->content->FindCharacter(SelectedCharacterId(*g->run));
+    const rm::PerkDef* passive = character && !character->starting_passive.empty() ? g->content->FindPerk(character->starting_passive) : nullptr;
+    return passive != nullptr && passive->build && turns(passive->build->charms);
 }
 
 // His Uroboros can be worn: the model calls verified and both archives in memory.
@@ -14749,7 +15116,7 @@ void BossStepLands(std::uintptr_t local, const BossStep& s, double now) {
 }
 
 void StartTransformation(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
-    rm::RunController& run = *g->run;
+    rm::RunController& run = SpecialsRun();
     const int stacks = run.CharmStacks();
     const rm::Status used = run.UseSpecial(now, 1.0, slot);
     if (!used.ok()) {
@@ -14767,6 +15134,13 @@ void StartTransformation(double now, const rm::SkinSpecial& sp, std::uintptr_t l
     g_uro.sceneUntil = now + scene;
     g_uro.scene = scene > 0.0;
     g_uro.power = static_cast<int>(sp.power > 0.0 ? sp.power : 600.0);
+    // M11b B6: an online guest's scene holds the host's enemies too (its own hold below only stills what it sees).
+    if (g_specialsSide == SpecialsSide::OnlineGuest && g_uro.scene) {
+        if (auto* use = g_onlineGuest.out.Open(online_specials::Move::Transform)) {
+            use->flags = online_specials::kHoldAll;
+            use->holdTenths = static_cast<std::uint8_t>(std::clamp(scene * 10.0, 0.0, 255.0));
+        }
+    }
     float fx = 0.0f, fz = 1.0f;
     PlayerFacing(local, fx, fz);
     g_uro.yaw = std::atan2(fz, fx);
@@ -14791,7 +15165,7 @@ void StartTransformation(double now, const rm::SkinSpecial& sp, std::uintptr_t l
 
 void StepTransformation(double now) {
     if (g_uro.player == 0) return;
-    rm::RunController& run = *g->run;
+    rm::RunController& run = SpecialsRun();
     if (run.ActiveSeat() != g_uro.seat) return;
     const auto local = engine::LocalPlayer();
     const bool on = local == g_uro.player && run.HasActiveRun() && run.Transformed(now) && g->match.inMatch;
@@ -14873,7 +15247,7 @@ void StepTransformation(double now) {
 // landing with its motion; without it the boss Wesker's kick, landing at once. Not while the scene, its end or another strike plays (no
 // use spent).
 void StartUroborosStrike(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
-    rm::RunController& run = *g->run;
+    rm::RunController& run = SpecialsRun();
     if (local == g_uro.player && (g_uro.scene || g_uro.revertAt > 0.0 || g_boss.move == "transform" || g_boss.move == "transform_plain" ||
                                   (!g_uro.strike.empty() && g_boss.move == g_uro.strike))) {
         return;
@@ -15159,7 +15533,7 @@ bool AttackAction(const std::string& action) {
 }
 
 void StartPerfectDodge(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
-    rm::RunController& run = *g->run;
+    rm::RunController& run = SpecialsRun();
     std::uintptr_t attacker = 0;
     float nearest = kDodgeThreatRange + 1.0f;
     std::string blow;
@@ -15203,6 +15577,20 @@ void StartPerfectDodge(double now, const rm::SkinSpecial& sp, std::uintptr_t loc
             ++held;
         }
         run.GrantSureCrits(crits);
+        // M11b B6: an online guest's hold and sure crits are the host's to apply (its enemies, its count of her shots).
+        if (g_specialsSide == SpecialsSide::OnlineGuest) {
+            if (auto* use = g_onlineGuest.out.Open(online_specials::Move::Dodge)) {
+                use->flags = online_specials::kHoldHits;
+                use->holdTenths = static_cast<std::uint8_t>(std::clamp(kPerfectHoldSeconds * 10.0, 0.0, 255.0));
+                use->crits = static_cast<std::uint8_t>(std::clamp(crits, 0, static_cast<int>(online_specials::kMaxCrits)));
+                for (const auto& [enemy, d] : EnemiesAround(local, kPerfectHoldRadius, -1.0f, 0.0f, 1.0f)) {
+                    (void)d;
+                    const auto id = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(enemy + 0xD80, 0) & 0xFFFFu);
+                    if (enemy == g->boss.unit || !id || use->count >= online_specials::kHits) continue;
+                    use->hits[use->count++] = {id, 0, -1};
+                }
+            }
+        }
         g->notice = "PERFECT DODGE   " + std::to_string(crits) + " SURE CRITS";
         g->noticeUntil = now + 1.8;
     } else {
@@ -15215,13 +15603,19 @@ void StartPerfectDodge(double now, const rm::SkinSpecial& sp, std::uintptr_t loc
 }
 
 void StartSpecial(double now, int slot, const char* source) {
-    rm::RunController& run = *g->run;
+    rm::RunController& run = SpecialsRun();
     const rm::SpecialState state = run.Special(now, slot);
     if (state.kind.empty()) return;
     const auto local = engine::LocalPlayer();
     if (!local) return;
     // The button's special now: its own, the transformation while it is ready, the strike while transformed.
     const rm::SkinSpecial& sp = run.ActiveSpecial(now, slot);
+    g_specialsMove = SpecialsMoveOf(sp.kind);  // M11b B6: what an online guest's hits are part of
+    if (SpecialsOnline() && sp.kind == "element_pick") {
+        static int told = 0;
+        if (told++ < 3) RM_LOGI("special: element_pick is not played online [%s]", source);
+        return;
+    }
     if (sp.kind == "transform") {
         StartTransformation(now, sp, local, slot, source);
         return;
@@ -15272,12 +15666,12 @@ void StartSpecial(double now, int slot, const char* source) {
         g_move.borrowed = StartBossMove(local, "dual_smg", now);
         if (g_move.borrowed) g_move.until = now + kBossMoveLimit;
         // Her two SMGs in her hands for it (they fire while the shots land), once the hold runs.
-        g_move.twinWanted = g_twinGunsInSpecial;
+        g_move.twinWanted = g_twinGunsInSpecial && !SpecialsOnline();  // online the cone fires (M11b B6)
     } else if (sp.kind == "backup") {
         // Sheva comes as a computer partner for the arena: the game's own partner, who follows,
         // shoots, reloads and heals herself (E22, seen in game 2026-11-03 with a Chris partner).
         // Without her (not loaded, no free slot): covering fire on the nearest enemy instead.
-        if (AddPartner(kBackupAlly.character, kBackupAlly.costume, "backup")) {
+        if (!SpecialsOnline() && AddPartner(kBackupAlly.character, kBackupAlly.costume, "backup")) {  // online: covering fire
             g_move = {};
             g->notice = "SHEVA JOINS YOU";
             g->noticeUntil = now + 2.5;
@@ -15408,6 +15802,12 @@ void StepSpecial(double now) {
             if (!hp || hp->hp <= 0) continue;
             const bool kills = g_move.damage >= hp->hp;
             const bool reacted = g_move.staggered.count(enemy) != 0;
+            if (SpecialsOnline()) {
+                // M11b B6: online through StrikeEnemy: the host's own hit (a kill's blow-away first), a guest's sent to it.
+                StrikeEnemy(enemy, g_move.damage, !kills && !reacted ? re5::off::kEm10DmgYoroke : -1, now);
+                if (!kills && !reacted) g_move.staggered.insert(enemy);
+                continue;
+            }
             if (kills) engine::StartAction(enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
             if (!director::Damage(enemy, g_move.damage)) continue;
             ++g_move.hits;
@@ -15423,7 +15823,9 @@ void StepSpecial(double now) {
         if (!targets.empty()) {
             const auto nearest = std::min_element(targets.begin(), targets.end(),
                                                   [](const auto& a, const auto& b) { return a.second < b.second; });
-            if (director::Damage(nearest->first, g_move.damage)) {
+            if (SpecialsOnline()) {
+                StrikeEnemy(nearest->first, g_move.damage, -1, now);  // M11b B6: the host's own, or sent to it
+            } else if (director::Damage(nearest->first, g_move.damage)) {
                 ++g_move.hits;
                 g_specialVictims[nearest->first] = now;
             }
@@ -15569,7 +15971,7 @@ void DriveGrabBreak(double now) {
 // Game tick: each special's combo starts it during an arena; the move runs its course. While a
 // build with specials fights, their bindings are the mod's (hidden from the game).
 void DriveSpecial(double now) {
-    rm::RunController& run = *g->run;
+    rm::RunController& run = SpecialsRun();
     const bool arena = run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive && g->match.inMatch;
     const rm::SkinBuild& build = run.state().character.build;
     std::vector<OwnedInput> owned;
@@ -15582,7 +15984,7 @@ void DriveSpecial(double now) {
     if (g->match.inMatch && mapeditor::PadCombo() != 0) owned.push_back(OwnedInput{-1, mapeditor::PadCombo(), 0});
     if (run.ActiveSeat() == 0) {
         SetOwnedInputs(owned);
-        if (run.SeatCount() < 2) {
+        if (run.SeatCount() < 2 || SpecialsOnline()) {  // online the other seat is the other machine's
             for (int user = 0; user < 4; ++user) SetOwnedPadInputs(user, {});
         }
     } else {
@@ -15646,7 +16048,7 @@ void DriveSpecial(double now) {
 // special to the right of the first): its icon in a ring, a dark sweep over it while it recovers
 // with the seconds left, gold when ready, green while it acts; its name and binding under it.
 void DrawSpecialWidget(int slot) {
-    rm::RunController& run = *g->run;
+    rm::RunController& run = SpecialsRun();
     const double now = Now();
     const rm::SpecialState st = run.Special(now, slot);
     if (st.kind.empty()) return;
@@ -16235,9 +16637,9 @@ bool DrawRogueMenus() {
 }
 
 void DrawSpecialWidgets() {
-    rm::RunController& run = *g->run;
+    rm::RunController& run = SpecialsRun();
     if (!run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || !g->match.inMatch || matchui::IsOpen()) return;
-    if (run.SeatCount() > 1) {
+    if (run.SeatCount() > 1 && !SpecialsOnline()) {
         // M10: each player's rings on their half of the split screen (player 1 on top).
         ForEachSeatTurn([&] {
             g_drawShiftY = run.ActiveSeat() == 0 ? -kSplitHalfLines : 0.0f;
@@ -19341,10 +19743,11 @@ private:
         // M10: player 1's pad is the mod's primary one; each player's own turn below.
         SetPrimaryPadUser(g->run->HasActiveRun() && g->run->SeatCount() > 1 ? PadUserOfSeat(0) : 0);
         WatchLobbyPads(now);
+        { ProfileScope p("tick:DriveOnlineSpecials"); DriveOnlineSpecials(now); }  // M11b B6
         { ProfileScope playersScope("tick:players");
         ForEachSeatTurn([&] {
             ApplyHeals();
-            DriveSpecial(now);
+            WithSpecialsRun([&] { DriveSpecial(now); }, true);  // M11b B6: online, the host's seat 0 or the guest's shadow
             DriveGrabBreak(now);
             DriveJumpDown(now);
             WatchEquippedWeapon(now);
@@ -20863,7 +21266,7 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawMiniBossTags"); DrawMiniBossTags(); }
     mapeditor::Draw({g->run.get(), CurrentMapKey(), g->match.inMatch});
     { ProfileScope p("draw:DrawSplitHud"); DrawSplitHud(); }
-    { ProfileScope p("draw:DrawSpecialWidgets"); DrawSpecialWidgets(); }
+    { ProfileScope p("draw:DrawSpecialWidgets"); WithSpecialsRun([] { DrawSpecialWidgets(); }); }
     { ProfileScope p("draw:DrawInfoPanel"); DrawInfoPanel(Now()); }
     if (g->run->SeatCount() > 1) {
         ForEachSeatTurn([] {  // M10: each player's card on their half

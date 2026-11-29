@@ -1,0 +1,319 @@
+// M11b B6 (2026-11-29): specials online. The guest's uses and the host's acknowledgement on the wire, the guest's shadow
+// run (its own specials and windows, the host's stacks), and the host session's seats playing specials and charm stacks.
+#include <catch_amalgamated.hpp>
+
+#include "../adapters/re5/src/online_arena_codec.h"
+#include "../adapters/re5/src/online_run_session.h"
+#include "../adapters/re5/src/online_specials_codec.h"
+#include "rm/content.h"
+#include "test_support.h"
+
+using namespace rm;
+namespace sp = rmre5::online_specials;
+namespace aw = rmre5::netprobe::arena_wire;
+using rmre5::online_inventory::Binding;
+
+namespace {
+
+// The guest (slot 1) sends; the host (slot 0) receives.
+const Binding kGuest{1, 0, 0x2222, 0x1111, 77};
+const Binding kHost{0, 1, 0x1111, 0x2222, 77};
+
+sp::Action Use(std::uint32_t revision, sp::Move move, std::initializer_list<sp::Hit> hits) {
+    sp::Action a;
+    a.revision = revision;
+    a.move = move;
+    for (const auto& h : hits) a.hits[a.count++] = h;
+    return a;
+}
+
+aw::Message ActiveArena() {
+    aw::Message m;
+    m.slot = 0;
+    m.senderIsHost = true;
+    m.resourcesReady = true;
+    m.senderChallenge = 21;
+    m.recipientChallenge = 42;
+    m.snapshot.phase = rmre5::netprobe::ArenaPhase::Active;
+    m.snapshot.sequence = 1;
+    m.snapshot.epoch = 99;
+    m.snapshot.target = 30;
+    m.snapshot.remaining = 30;
+    m.snapshot.stage = 0;
+    return m;
+}
+
+// As the guest makes it (OnlineGuestShadow): no store, its own selection's seat.
+std::unique_ptr<RunController> Shadow(const std::shared_ptr<const Content>& content, const char* character, const char* skin) {
+    RunControllerOptions options;
+    options.capabilities = Capabilities::All();
+    auto shadow = std::make_unique<RunController>(content, Profile{}, options);
+    OnlineSeatContext context;
+    context.unlocked_characters = {character, skin};
+    REQUIRE(shadow->SetOnlineSeatContext(0, context).ok());
+    REQUIRE(shadow->StartRun(character, 1, skin).ok());
+    return shadow;
+}
+
+}  // namespace
+
+TEST_CASE("an online guest's special uses cross the wire intact, bound to its session", "[online][online_specials]") {
+    sp::Message m;
+    m.epoch = 77;
+    m.revision = 5;
+    m.carried = 1;
+    m.count = 2;
+    m.actions[0] = Use(3, sp::Move::Dash, {{0x0102, 200, 9}, {0x0104, 200, 9}});
+    m.actions[1] = Use(4, sp::Move::Burst, {{0x0102, 350, 7}});
+    sp::Packet packet{};
+    REQUIRE(sp::Encode(kGuest, m, packet));
+    CHECK(packet.size() == 384);
+    CHECK(packet[2] == 10);
+    sp::Message back;
+    REQUIRE(sp::Decode(kHost, packet, back));
+    CHECK(back == m);
+    // Another session's, or the host's own direction, is not taken.
+    CHECK_FALSE(sp::Decode(kGuest, packet, back));
+    Binding other = kHost;
+    other.epoch = 78;
+    CHECK_FALSE(sp::Decode(other, packet, back));
+    // A byte past the uses, or past a use's hits, is refused.
+    auto stray = packet;
+    stray[sp::kHeader + 2 * sp::kActionSize] = 1;
+    CHECK_FALSE(sp::Decode(kHost, stray, back));
+    stray = packet;
+    stray[sp::kHeader + 12 + 2 * 6] = 1;
+    CHECK_FALSE(sp::Decode(kHost, stray, back));
+
+    // What a use may hold.
+    auto bad = m;
+    bad.actions[1].revision = 6;  // uses follow one another
+    CHECK_FALSE(sp::Valid(bad));
+    bad = m;
+    bad.actions[0].hits[0].damage = sp::kMaxDamage + 1;
+    CHECK_FALSE(sp::Valid(bad));
+    bad = m;
+    bad.actions[0].hits[0].enemy = 0;
+    CHECK_FALSE(sp::Valid(bad));
+    bad = m;
+    bad.actions[0].holdTenths = 40;  // a hold only with its flag
+    CHECK_FALSE(sp::Valid(bad));
+    bad.actions[0].flags = sp::kHoldAll;
+    CHECK(sp::Valid(bad));
+    bad = m;
+    bad.actions[2] = Use(5, sp::Move::Dash, {});  // nothing past the count
+    CHECK_FALSE(sp::Valid(bad));
+
+    // A perfect dodge: the enemies it holds (no damage) and her sure crits, for the host to apply.
+    sp::Message dodge;
+    dodge.epoch = 77;
+    dodge.revision = 6;
+    dodge.count = 1;
+    dodge.actions[0] = Use(5, sp::Move::Dodge, {{0x0102, 0, -1}, {0x0104, 0, -1}});
+    CHECK_FALSE(sp::Valid(dodge));  // damage 0 only with the hold
+    dodge.actions[0].flags = sp::kHoldHits;
+    dodge.actions[0].holdTenths = 20;
+    dodge.actions[0].crits = 3;
+    REQUIRE(sp::Encode(kGuest, dodge, packet));
+    REQUIRE(sp::Decode(kHost, packet, back));
+    CHECK(back == dodge);
+    CHECK(back.actions[0].crits == 3);
+    dodge.actions[0].crits = sp::kMaxCrits + 1;
+    CHECK_FALSE(sp::Valid(dodge));
+}
+
+TEST_CASE("the host applies each guest use once and in order", "[online][online_specials]") {
+    sp::Outbox out;
+    out.Reset(77);
+    sp::Inbox in;
+    // The guest's dash: two hits, sent; the use is sealed (a later hit opens the next use).
+    auto* dash = out.Open(sp::Move::Dash);
+    REQUIRE(dash);
+    dash->hits[dash->count++] = {0x0102, 200, 9};
+    REQUIRE(out.Open() == dash);
+    dash->hits[dash->count++] = {0x0104, 200, 9};
+    auto first = out.Build(1);
+    CHECK_FALSE(out.Open());
+    REQUIRE(in.Accept(first));
+    CHECK(in.carried == 1);
+    REQUIRE(in.Next());
+    CHECK(in.Next()->revision == 1);
+    CHECK(in.Next()->count == 2);
+    // A burst after it, before the host has applied the dash: both ride the next message.
+    auto* burst = out.Open(sp::Move::Burst);
+    REQUIRE(burst);
+    burst->hits[burst->count++] = {0x0102, 350, 7};
+    auto second = out.Build(1);
+    CHECK(second.count == 2);
+    REQUIRE(in.Accept(second));
+    CHECK(in.Accept(second));        // the same message again is fine
+    CHECK_FALSE(in.Accept(first));   // an older one is not
+    in.Applied(in.Next()->revision);
+    CHECK(in.applied == 1);
+    REQUIRE(in.Next());
+    CHECK(in.Next()->move == sp::Move::Burst);
+    in.Applied(2);
+    CHECK_FALSE(in.Next());
+    in.Applied(2);  // once
+    CHECK(in.applied == 2);
+    // The host's heartbeat names 2: the guest forgets both, and new uses start at 3.
+    out.Acknowledged(2);
+    CHECK(out.count == 0);
+    CHECK(out.sealed == 0);
+    auto* next = out.Open(sp::Move::Flip);
+    REQUIRE(next);
+    CHECK(next->revision == 3);
+    // A message that skips a use is refused.
+    sp::Message skip = out.Build(0);
+    skip.actions[0].revision = 4;
+    skip.revision = 9;
+    CHECK_FALSE(in.Accept(skip));
+    // At most four uses wait.
+    out.Reset(77);
+    for (int i = 0; i < 4; ++i) REQUIRE(out.Open(sp::Move::Dash));
+    CHECK_FALSE(out.Open(sp::Move::Dash));
+    // A new arena starts both sides again.
+    sp::Message arena2;
+    arena2.epoch = 78;
+    arena2.revision = 1;
+    REQUIRE(in.Accept(arena2));
+    CHECK(in.applied == 0);
+}
+
+TEST_CASE("the heartbeat carries both seats' charm stacks and the guest's applied use", "[online][online_specials][combat_hud]") {
+    auto m = ActiveArena();
+    rmre5::netprobe::ArenaHud hud;
+    hud.specials = rmre5::netprobe::ArenaSpecials{{12, 30}, 7};
+    m.snapshot.hud = hud;
+    aw::Packet packet{};
+    aw::Message copy;
+    REQUIRE(aw::Encode(m, packet));
+    CHECK(packet.size() == 232);
+    CHECK(packet[aw::kSpecialsAt] == 1);
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud);
+    REQUIRE(copy.snapshot.hud->specials);
+    CHECK(*copy.snapshot.hud->specials == *hud.specials);
+    auto stray = packet;
+    stray[aw::kSpecialsAt + 3] = 1;
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    // Without it the block is zero, and a block on a frame with no HUD is refused.
+    m.snapshot.hud->specials.reset();
+    REQUIRE(aw::Encode(m, packet));
+    for (std::size_t i = aw::kSpecialsAt; i < aw::kPacketSize; ++i) CHECK(packet[i] == 0);
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    CHECK_FALSE(copy.snapshot.hud->specials);
+    auto ready = ActiveArena();
+    ready.snapshot.phase = rmre5::netprobe::ArenaPhase::Preparing;
+    REQUIRE(aw::Encode(ready, packet));
+    packet[aw::kSpecialsAt] = 1;
+    CHECK_FALSE(aw::Decode(packet.data(), packet.size(), copy));
+}
+
+TEST_CASE("an online guest's shadow run plays its own specials in the host's arena", "[online][online_specials]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    auto owned = Shadow(loaded.content, "wesker", "wesker_midnight");
+    RunController& shadow = *owned;
+    CHECK_FALSE(shadow.Special(10.0, 0).ready);  // no arena yet
+    CHECK_FALSE(shadow.UseSpecial(10.0, 1.0, 0).ok());
+    REQUIRE(shadow.MirrorOnlineArena(1, true).ok());
+    CHECK(shadow.phase() == Phase::ArenaActive);
+    CHECK(shadow.Special(10.0, 0).ready);
+    // The dash: its cooldown and its untouchable half second, as solo's.
+    REQUIRE(shadow.UseSpecial(10.0, 1.0, 0).ok());
+    CHECK_FALSE(shadow.Special(10.5, 0).ready);
+    CHECK(shadow.Invulnerable(10.2));
+    IncomingContext hit;
+    hit.now = 10.2;
+    hit.amount = 300;
+    hit.hp = 1000;
+    hit.hp_max = 1000;
+    CHECK(shadow.ComputeIncoming(hit).multiplier == 0.0);
+    CHECK_FALSE(shadow.Invulnerable(11.0));
+    // The virus in its grid and the host's 30 stacks: Uroboros on the burst's button.
+    shadow.SetCarriedCharms({"uroboros_virus"});
+    shadow.MirrorCharmStacks(29);
+    CHECK_FALSE(shadow.TransformReady(20.0));
+    shadow.MirrorCharmStacks(30);
+    CHECK(shadow.CharmStacks() == 30);
+    REQUIRE(shadow.TransformReady(20.0));
+    CHECK(shadow.ActiveSpecial(20.0, 1).kind == "transform");
+    REQUIRE(shadow.UseSpecial(20.0, 1.0, 1).ok());
+    CHECK(shadow.Transformed(30.0));
+    CHECK(shadow.Invulnerable(30.0));
+    hit.now = 30.0;
+    const auto transformed = shadow.ComputeIncoming(hit);
+    CHECK(transformed.multiplier == 0.0);
+    CHECK(transformed.no_reaction);
+    // The arena over: no special until the next one.
+    REQUIRE(shadow.MirrorOnlineArena(1, false).ok());
+    CHECK_FALSE(shadow.Special(60.0, 0).ready);
+    CHECK_FALSE(shadow.UseSpecial(60.0, 1.0, 0).ok());
+    REQUIRE(shadow.MirrorOnlineArena(2, true).ok());
+    CHECK(shadow.state().arena_index == 2);
+    CHECK(shadow.Special(60.0, 0).ready);
+    CHECK_FALSE(shadow.MirrorOnlineArena(0, true).ok());
+}
+
+TEST_CASE("the host session's seats play their specials and count their own charm stacks", "[online][online_specials]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const int wesker = GENERATE(0, 1);
+    rmre5::online_run::HostSession host(loaded.content, {}, Capabilities::All());
+    REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+    OnlineSeatContext context;
+    context.unlocked_characters = {"wesker", "wesker_midnight"};
+    REQUIRE(host.SetSeatContext(wesker, context).ok());
+    const rmre5::online_run::Player midnight{"wesker", "wesker_midnight"}, chris{"chris", ""};
+    REQUIRE(host.Start(wesker == 0 ? midnight : chris, wesker == 1 ? midnight : chris, 7, 0, 1.0).ok());
+    // The seat's own run: its dash, its window on the hits it takes through the session.
+    bool ran = false;
+    REQUIRE(host.WithSeatRun(wesker, [&](RunController& run) {
+        ran = true;
+        CHECK(run.state().character_id == "wesker");
+        run.SetCarriedCharms({"uroboros_virus"});
+        REQUIRE(run.UseSpecial(2.0, 1.0, 0).ok());
+    }));
+    CHECK(ran);
+    host.WithSeatRun(1 - wesker, [&](RunController& run) {
+        CHECK(run.state().character_id == "chris");
+        CHECK_FALSE(run.Special(2.0, 0).kind == "dash");
+    });
+    IncomingContext hit;
+    hit.now = 2.2;
+    hit.amount = 300;
+    hit.hp = 700;
+    hit.hp_max = 700;
+    REQUIRE(host.Incoming(wesker, hit));
+    CHECK(host.Incoming(wesker, hit)->multiplier == 0.0);
+    hit.now = 2.2;
+    REQUIRE(host.Incoming(1 - wesker, hit));
+    CHECK(host.Incoming(1 - wesker, hit)->multiplier > 0.0);
+    // His kills add stacks; the other player's do not.
+    const std::vector<PlayerSpot> spots{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+    int kills = 0;
+    for (double now = 3; kills < 4 && now < 100; ++now) {
+        for (const auto& spawn : host.Tick(now, spots)) {
+            REQUIRE(host.Spawned(spawn.ticket));
+            KillEvent kill;
+            kill.now = now;
+            kill.enemy_class = spawn.unit_class;
+            kill.by_player = kill.grant_seat_effects = true;
+            REQUIRE(host.Killed(spawn.ticket, kills < 3 ? wesker : 1 - wesker, kill).counted);
+            if (++kills == 4) break;
+        }
+    }
+    REQUIRE(kills == 4);
+    int stacks = -1;
+    host.WithSeatRun(wesker, [&](RunController& run) { stacks = run.CharmStacks(); });
+    CHECK(stacks == 3);
+    host.WithSeatRun(1 - wesker, [&](RunController& run) { stacks = run.CharmStacks(); });
+    CHECK(stacks == 0);
+    // A hit he takes (his health seen falling) clears them.
+    host.ObserveHealth(wesker, 700, 700, 50.0);
+    host.ObserveHealth(wesker, 500, 700, 51.0);
+    host.WithSeatRun(wesker, [&](RunController& run) { stacks = run.CharmStacks(); });
+    CHECK(stacks == 0);
+    CHECK_FALSE(host.WithSeatRun(2, [](RunController&) {}));
+}

@@ -56,6 +56,13 @@ struct ArenaClearScore {
     bool plus = false;
     bool operator==(const ArenaClearScore&) const = default;
 };
+// M11b B6 (2026-11-29): each seat's charm stacks (the host counts kills and hits; the guest's shadow run mirrors its own)
+// and the last of the guest's special uses the host has applied (online_specials::Message's actions).
+struct ArenaSpecials {
+    std::array<std::uint8_t, 2> stacks{};
+    std::uint32_t guestAck = 0;
+    bool operator==(const ArenaSpecials&) const = default;
+};
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
     std::int32_t keys = 0;
@@ -64,6 +71,7 @@ struct ArenaHud {
     std::array<ArenaSeatHud, 2> seats{};
     std::optional<ArenaIncoming> guestIncoming;
     std::optional<ArenaScore> score;
+    std::optional<ArenaSpecials> specials;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -103,7 +111,9 @@ constexpr std::size_t kIncomingAt = 132;  // 132 bytes until 2026-11-29; then th
 constexpr std::size_t kIncomingSize = 64;  // flags 4, base, bonus, leave, explosion 16, low health 2 x 4 x 4, heals 12
 constexpr std::size_t kScoreAt = kIncomingAt + kIncomingSize;  // 196 until 2026-11-29; then Score climb's block:
 constexpr std::size_t kScoreSize = 28;  // flags, marks, chain, S+ 4; three numbers 12; live: 2 clean, gain, serial 8; clear: 2 more 8
-constexpr std::size_t kPacketSize = kScoreAt + kScoreSize;
+constexpr std::size_t kSpecialsAt = kScoreAt + kScoreSize;  // 224 until 2026-11-29; then the specials' block (M11b B6):
+constexpr std::size_t kSpecialsSize = 8;                    // flag, two seats' stacks, 0; the guest's applied use 4
+constexpr std::size_t kPacketSize = kSpecialsAt + kSpecialsSize;
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -268,6 +278,13 @@ inline bool Encode(const Message& m, Packet& out) {
             Write32(p + 56, FloatBits(in.healBuffFraction));
             Write32(p + 60, FloatBits(in.healUntouchable));
         }
+        if (h.specials) {
+            auto* p = out.data() + kSpecialsAt;
+            p[0] = 1;
+            p[1] = h.specials->stacks[0];
+            p[2] = h.specials->stacks[1];
+            Write32(p + 4, h.specials->guestAck);
+        }
         if (h.score) {
             const auto& sc = *h.score;
             auto* p = out.data() + kScoreAt;
@@ -337,7 +354,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         const auto* p = bytes + kScoreAt;
         const bool live = p[0] == 1 && (bytes[92] & 1u), clear = p[0] == 2 && bytes[92] == 8;
         if (!live && !clear) {
-            for (std::size_t i = kScoreAt; i < kPacketSize; ++i) if (bytes[i]) return false;
+            for (std::size_t i = kScoreAt; i < kSpecialsAt; ++i) if (bytes[i]) return false;
         } else if (p[24] || p[25] || p[26] || p[27] || (live && (p[3] || p[1] > 5)) || (clear && (p[1] || p[2] || p[3] > 1))) {
             return false;
         }
@@ -345,6 +362,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
     if (!(bytes[92] & 1u)) {
         for (std::size_t i = 96; i < 124; ++i) if (bytes[i]) return false;
         for (std::size_t i = kIncomingAt; i < kScoreAt; ++i) if (bytes[i]) return false;
+        for (std::size_t i = kSpecialsAt; i < kPacketSize; ++i) if (bytes[i]) return false;  // the specials' block is the HUD's
     }
     if (bytes[92] & 1u) {
         auto& h = value.snapshot.hud.emplace();
@@ -364,6 +382,11 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             h.seats[i].offense = {Read32(p), Read32(p + 4), Read16(p + 8), Read16(p + 10), Read16(p + 12)};
         }
         if (bytes[93]) h.rating = static_cast<rm::Rating>(bytes[93] - 1);
+        if (const auto* sp = bytes + kSpecialsAt; sp[0] == 1 && !sp[3]) {
+            h.specials = ArenaSpecials{{sp[1], sp[2]}, Read32(sp + 4)};
+        } else if (sp[0] || sp[1] || sp[2] || sp[3] || Read32(sp + 4)) {
+            return false;
+        }
         if (const auto* sp = bytes + kScoreAt; sp[0] == 1) {
             auto& sc = h.score.emplace();
             sc.marks = sp[1];
