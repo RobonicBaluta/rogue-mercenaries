@@ -158,6 +158,8 @@ RunSnapshot RunController::Snapshot(double now) const {
                 s.score_chain_mult = score::ChainMult(rules, s.score_chain);
                 s.score_clean_seconds = std::max(0.0, now - a->seat_last_hit[static_cast<std::size_t>(run_.active_seat)]);
                 s.score_clean = score::CleanBonus(rules, s.score_clean_seconds);
+                s.score_last_gain = a->last_gain;
+                s.score_gain_serial = a->gain_serial;
             }
         }
     }

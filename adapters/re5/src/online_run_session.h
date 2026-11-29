@@ -380,6 +380,22 @@ public:
         }
         // The guest's incoming damage (M11b B3): its hits land on its own machine.
         if (const auto guest = SeatIncoming(1)) hud.guestIncoming = *guest;
+        // Score climb: the team's score for both players' arena box (2026-11-29).
+        if (snapshot.score_enabled) {
+            netprobe::ArenaScore& sc = hud.score.emplace();
+            sc.score = toUint(static_cast<double>(snapshot.score));
+            sc.par = toUint(static_cast<double>(snapshot.score_par));
+            sc.next = snapshot.score_next ? toUint(static_cast<double>(*snapshot.score_next)) : 0u;
+            sc.marks = static_cast<std::uint8_t>(std::clamp(snapshot.score_marks, 0, 5));
+            if (sc.marks == 5 && sc.par == 0) sc.marks = 0;
+            sc.chain = static_cast<std::uint8_t>(std::clamp(snapshot.score_chain, 0, 255));
+            for (int seat = 0; seat < 2; ++seat) {
+                const double clean = std::max(0.0, now - arena.seat_last_hit[static_cast<std::size_t>(seat)]);
+                sc.cleanTenths[static_cast<std::size_t>(seat)] = static_cast<std::uint16_t>(std::clamp(clean * 10.0, 0.0, 65535.0));
+            }
+            sc.lastGain = static_cast<std::uint16_t>(std::clamp<std::int64_t>(snapshot.score_last_gain, 0, 65535));
+            sc.gainSerial = static_cast<std::uint16_t>(snapshot.score_gain_serial & 0xFFFF);
+        }
         return hud;
     }
 

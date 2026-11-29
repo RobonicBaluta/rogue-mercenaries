@@ -9553,6 +9553,10 @@ struct PanelReading {
     int scoreMarks = 0;
     bool plus = false;
     double chainMult = 1.0, clean = 0.0, cleanSeconds = 0.0;
+    int scoreChain = 0;
+    std::int64_t lastGain = 0;
+    int gainSerial = 0;
+    std::array<double, 2> seatClean{};  // split screen: each player's own clean streak (seconds)
 };
 
 bool CombatIntelEnabled() { return g->settings.infoPanel && overlay::MenuSurfaceReady(); }
@@ -9589,6 +9593,24 @@ std::optional<PanelReading> ReadPanel(double now) {
             offense.chainLeftMs = static_cast<std::uint16_t>(std::max(0., offense.chainLeftMs - ageMs));
             if (!offense.chainLeftMs) offense.chain = 0;
         }
+        // Score climb online: the host session's numbers for both players (the heartbeat's score block).
+        if (state->score) {
+            const auto& sc = *state->score;
+            const auto& rules = g->content->economy().rating.score;
+            data.scoreOn = true;
+            data.score = sc.score;
+            data.scorePar = sc.par;
+            if (sc.next) data.scoreNext = sc.next;
+            data.scoreMarks = sc.marks;
+            data.plus = sc.marks == 5;
+            data.scoreChain = sc.chain;
+            data.chainMult = rm::score::ChainMult(rules, sc.chain);
+            const double age = std::max(0., now - g->onlineWave.hudReceivedAt);
+            data.cleanSeconds = sc.cleanTenths[static_cast<std::size_t>(data.owner)] / 10.0 + age;
+            data.clean = rm::score::CleanBonus(rules, data.cleanSeconds);
+            data.lastGain = sc.lastGain;
+            data.gainSerial = sc.gainSerial;
+        }
     } else {
         auto& run = *g->run;
         const auto s = run.Snapshot(now);
@@ -9606,6 +9628,10 @@ std::optional<PanelReading> ReadPanel(double now) {
         data.scoreMarks = s.score_marks;
         data.plus = s.score_plus;
         data.chainMult = s.score_chain_mult;
+        data.scoreChain = s.score_chain;
+        data.lastGain = s.score_last_gain;
+        data.gainSerial = s.score_gain_serial;
+        for (int seat = 0; seat < 2; ++seat) data.seatClean[static_cast<std::size_t>(seat)] = run.ScoreCleanSeconds(now, seat);
         data.clean = s.score_clean;
         data.cleanSeconds = s.score_clean_seconds;
         if (run.state().arenas.empty()) return std::nullopt;
@@ -9689,8 +9715,9 @@ void DrawInfoPanel(double now) {
             ? static_cast<float>(std::clamp((static_cast<double>(s.score) - from) / (static_cast<double>(*s.scoreNext) - from), 0.0, 1.0)) : 1.0f;
         const std::string note = s.scoreNext ? "next " + rm::score::MarkLetter(s.scoreMarks + 1) + " " + rm::score::FormatPoints(*s.scoreNext)
                                              : std::string("S+ reached");
-        if (s.split) cells.push_back({"star", "SCORE", rm::score::FormatPoints(s.score), gold});
-        else cells.push_back({"star", "SCORE", rm::score::FormatPoints(s.score), white, note, toNext, gold, true});
+        (void)toNext;
+        (void)note;
+        if (s.split) cells.push_back({"star", "SCORE", rm::score::FormatPoints(s.score) + (s.scoreNext ? "  > " + rm::score::MarkLetter(s.scoreMarks + 1) : std::string()), gold});
     }
     cells.push_back({"clock", "TIME", Clock(s.elapsed), overPar ? warn : white,
                      s.par > 0 ? "par " + Clock(s.par) : "", timeShare, overPar ? warn : gold, !s.split});
@@ -9752,14 +9779,15 @@ void DrawInfoPanel(double now) {
                 std::to_string(c.stacks), c.ready ? gold : white, "/ " + std::to_string(c.most) + (c.ready ? "  ready" : ""),
                 share, c.ready ? gold : warn});
         }
-        if (s.scoreOn && !s.split) {
-            // Score climb: the clean streak (its next step's bar) adds to every kill.
-            const double step = g->content->economy().rating.score.clean_step_seconds;
-            const float next = step > 0 ? static_cast<float>(std::fmod(s.cleanSeconds, step) / step) : 0.0f;
-            cells.push_back({"shield", "CLEAN", s.clean > 0 ? "+" + std::to_string(std::lround(s.clean * 100)) + "%" : std::string("-"),
-                             s.clean > 0 ? good : dim, std::to_string(static_cast<int>(s.cleanSeconds)) + " s", next, good});
+        if (s.scoreOn && s.split) {
+            // The split screen's light version: each player's own clean streak in their strip.
+            const double clean = rm::score::CleanBonus(g->content->economy().rating.score, s.seatClean[static_cast<std::size_t>(seat)]);
+            cells.push_back({"shield", "CLEAN", clean > 0 ? "+" + std::to_string(std::lround(clean * 100)) + "%" : std::string("-"),
+                             clean > 0 ? good : dim});
         }
-        if (chain >= 2) {
+        if (s.scoreOn && !s.split) {
+            // The score block above the cells has the chain and the clean streak.
+        } else if (chain >= 2) {
             const auto left = own.offense ? static_cast<float>(own.offense->chainLeftMs / (1000. * kChainSeconds)) :
                 static_cast<float>(std::clamp(1. - (now - stats.lastKillAt)/kChainSeconds, 0., 1.));
             char mult[16];
@@ -9769,6 +9797,7 @@ void DrawInfoPanel(double now) {
         } else if (!s.split) {
             cells.push_back({"chain", "CHAIN", best >= 2 ? "best x" + std::to_string(best) : "-", dim, "", 0.0f, IM_COL32(255, 255, 255, 0), true});
         }
+        (void)best;
         if (s.split) {
             if (keyLocation == (seat == 0 ? combathud::KeyLocation::First : combathud::KeyLocation::Second)) cells.push_back(keys);
             DrawCompactIntel(cells, strip, textSize);
@@ -9807,7 +9836,10 @@ void DrawInfoPanel(double now) {
         }
     }
     const float headH = head + 6.0f;  // HUD A refined: the head carries the arena and the enemies left
-    const float height = headH + rowH * static_cast<float>(rows) + pad * 0.6f;
+    // Score climb's block (the page "Rating rework"): the score and its last gain, the five letters, the next mark, the
+    // chain and clean chips.
+    const float scoreH = s.scoreOn ? 104.0f : 0.0f;
+    const float height = headH + scoreH + rowH * static_cast<float>(rows) + pad * 0.6f;
     const ImVec2 a = at(right - width, top), b = at(right, top + height);
     list->AddRectFilled(a, b, IM_COL32(8, 9, 12, 172), 7.0f * k);
     list->AddRect(a, b, IM_COL32(255, 255, 255, 28), 7.0f * k, 0, 1.0f);
@@ -9877,7 +9909,87 @@ void DrawInfoPanel(double now) {
         }
     };
     const float left = right - width + pad;
-    float y = top + headH;
+    if (s.scoreOn) {
+        const auto& rules = g->content->economy().rating.score;
+        const float x0 = left, x1 = right - pad;
+        float yy = top + headH;
+        // The score, big, and the last kill's gain fading beside it.
+        static int seenSerial = -1;
+        static double gainAt = -100.0;
+        static std::int64_t gainShown = 0;
+        static double multShown = 1.0;
+        if (s.gainSerial != seenSerial) {
+            if (seenSerial >= 0 && s.lastGain > 0) {
+                gainAt = now;
+                gainShown = s.lastGain;
+                multShown = s.chainMult * (1.0 + s.clean);
+            }
+            seenSerial = s.gainSerial;
+        }
+        const std::string scoreText = rm::score::FormatPoints(s.score);
+        list->AddText(valueFont, 30.0f * k, at(x0, yy), IM_COL32(244, 238, 219, 255), scoreText.c_str());
+        if (const double age = now - gainAt; age >= 0.0 && age < 1.8) {
+            char gain[48];
+            std::snprintf(gain, sizeof(gain), "+%s  x%.1f", rm::score::FormatPoints(gainShown).c_str(), multShown);
+            const auto alpha = static_cast<int>(255.0 * std::clamp(1.0 - age / 1.8, 0.0, 1.0));
+            const ImVec2 gs = valueFont->CalcTextSizeA(14.0f * k, FLT_MAX, 0.0f, gain);
+            list->AddText(valueFont, 14.0f * k, ImVec2(ox + x1 * k - gs.x, oy + (yy + 12.0f - static_cast<float>(age) * 6.0f) * k),
+                          IM_COL32(142, 209, 164, alpha), gain);
+        }
+        yy += 36.0f;
+        // The five letters: the passed ones lit, the next one filling to its mark.
+        const double from = s.scoreMarks > 0 ? static_cast<double>(s.scorePar) * rules.marks[static_cast<std::size_t>(s.scoreMarks - 1)] : 0.0;
+        const float progress = s.scoreNext && static_cast<double>(*s.scoreNext) > from
+            ? static_cast<float>(std::clamp((static_cast<double>(s.score) - from) / (static_cast<double>(*s.scoreNext) - from), 0.0, 1.0)) : 1.0f;
+        const float gap = 3.0f, boxW = (x1 - x0 - gap * 4.0f) / 5.0f, boxH = 18.0f;
+        for (int i = 0; i < 5; ++i) {
+            const float bx = x0 + static_cast<float>(i) * (boxW + gap);
+            const ImVec2 b0 = at(bx, yy), b1 = at(bx + boxW, yy + boxH);
+            const bool got = i < s.scoreMarks, next = i == s.scoreMarks;
+            list->AddRectFilled(b0, b1, IM_COL32(29, 31, 26, 235));
+            if (got) list->AddRectFilled(b0, b1, IM_COL32(239, 198, 126, 255));
+            if (next) {
+                list->AddRectFilled(b0, at(bx + boxW * progress, yy + boxH), IM_COL32(239, 198, 126, 70));
+                list->AddRect(b0, b1, IM_COL32(239, 198, 126, 255), 0.0f, 0, 1.0f);
+            }
+            list->AddRectFilled(at(bx, yy + boxH - 2.5f), b1, got ? IM_COL32(165, 134, 77, 255) : next ? IM_COL32(239, 198, 126, 255) : IM_COL32(46, 48, 41, 255));
+            const std::string letter = rm::score::MarkLetter(i + 1);
+            const ImVec2 ls = valueFont->CalcTextSizeA(14.0f * k, FLT_MAX, 0.0f, letter.c_str());
+            list->AddText(valueFont, 14.0f * k, ImVec2((b0.x + b1.x - ls.x) * 0.5f, (b0.y + b1.y - 2.5f * k - ls.y) * 0.5f),
+                          got ? IM_COL32(13, 15, 12, 255) : next ? IM_COL32(239, 198, 126, 255) : IM_COL32(109, 106, 92, 255), letter.c_str());
+        }
+        yy += boxH + 5.0f;
+        // The next mark and what it still takes.
+        if (s.scoreNext) {
+            const std::string nextText = "Next: " + rm::score::MarkLetter(s.scoreMarks + 1) + " at " + rm::score::FormatPoints(*s.scoreNext);
+            const std::string toGo = rm::score::FormatPoints(std::max<std::int64_t>(0, *s.scoreNext - s.score)) + " to go";
+            list->AddText(body, 11.5f * k, at(x0, yy), dim, nextText.c_str());
+            const ImVec2 ts = body->CalcTextSizeA(11.5f * k, FLT_MAX, 0.0f, toGo.c_str());
+            list->AddText(body, 11.5f * k, ImVec2(ox + x1 * k - ts.x, oy + yy * k), white, toGo.c_str());
+        } else {
+            list->AddText(body, 11.5f * k, at(x0, yy), gold, "S+ reached");
+        }
+        yy += 17.0f;
+        // The chips: the chain and its multiplier, the clean streak and its seconds.
+        const auto chip = [&](float cx, const std::string& text, ImU32 colour) {
+            const ImVec2 ts = valueFont->CalcTextSizeA(12.5f * k, FLT_MAX, 0.0f, text.c_str());
+            const float w = ts.x / k + 14.0f;
+            list->AddRect(at(cx, yy), at(cx + w, yy + 19.0f), colour, 0.0f, 0, 1.0f);
+            list->AddText(valueFont, 12.5f * k, ImVec2(ox + (cx + 7.0f) * k, oy + (yy + 9.5f) * k - ts.y * 0.5f), colour, text.c_str());
+            return w;
+        };
+        char chainText[32];
+        if (s.scoreChain >= 2) std::snprintf(chainText, sizeof(chainText), "CHAIN x%d  (x%.2f)", s.scoreChain, s.chainMult);
+        else std::snprintf(chainText, sizeof(chainText), "CHAIN -");
+        float cx = x0 + chip(x0, chainText, s.scoreChain >= 2 ? IM_COL32(239, 198, 126, 255) : dim) + 6.0f;
+        const std::string cleanText = s.clean > 0 ? "CLEAN +" + std::to_string(std::lround(s.clean * 100)) + "%  " + std::to_string(static_cast<int>(s.cleanSeconds)) + " s"
+                                                  : "CLEAN  " + std::to_string(static_cast<int>(s.cleanSeconds)) + " s";
+        cx += chip(cx, cleanText, s.clean > 0 ? IM_COL32(142, 209, 164, 255) : dim);
+        (void)cx;
+        yy += 24.0f;
+        list->AddLine(at(x0, yy - 2.0f), at(x1, yy - 2.0f), IM_COL32(255, 255, 255, 22), 1.0f);
+    }
+    float y = top + headH + scoreH;
     int col = 0;
     for (const InfoCell& c : cells) {
         if (c.wide) {
@@ -18670,6 +18782,7 @@ void DriveMapPictures(double now) {
     m.saved = map_capture::Has(m.stage);
     m.askedThisSession = asked.count(m.stage) > 0;
     m.quietFor = now - quietSince;
+    m.split = run.SeatCount() > 1 || engine::ReadCameraViews().size() > 1;  // never both halves and their rings
     if (!map_picture::ShouldTake(m)) return;
     asked.insert(m.stage);
     map_capture::Request(m.stage);
@@ -19157,7 +19270,17 @@ private:
             { ProfileScope p("tick:WatchStageChange"); WatchStageChange(now); }
         }
         { ProfileScope p("tick:UpdateInventoryHold"); UpdateInventoryHold(now); }
-        { ProfileScope p("tick:SkipMercIntro"); SkipMercIntro(g->run->HasActiveRun()); }  // a run's match starts without the announcer's intro
+        {
+            // A run's match starts without the announcer's intro; an online Rogue arena too (2026-11-29, the user: "when it
+            // says loading you have to press A": its camera shots waited for a press under the STARTING ARENA screen).
+            ProfileScope p("tick:SkipMercIntro");
+            const bool onlineStart = autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::Starting || g_onlineMapRematch.has_value() ||
+                                     OnlineArenaOwnsMatch();
+            SkipMercIntro(g->run->HasActiveRun() || onlineStart);
+            static bool loggedOnline = false;
+            if (onlineStart && MercIntroShotsPlaying() && !std::exchange(loggedOnline, true)) RM_LOGI("online: the stage's intro shots skipped");
+            if (!onlineStart) loggedOnline = false;
+        }
         { ProfileScope p("tick:DriveDirector"); DriveDirector(now); }
         { ProfileScope p("tick:DriveBossFall"); DriveBossFall(now);
         ClearDeadBossFlags(now); }
@@ -20628,7 +20751,8 @@ bool DrawOnlineLobby() {
     const bool rogueLobby = phase == OnlineEntryPhase::WaitingForPartner && RogueLobbyView(lobbyScreen, lobbyCursor);
     const auto screen = rogueLobby ? lobbyScreen :
         online_lobby::LobbyScreen(phase, mode, autopilot::OnlineEntryIsHost(), autopilot::OnlineHostStage(),
-                                  autopilot::OnlineRematchStage(), browser, online_sessions::InviteProgress());
+                                  autopilot::OnlineRematchStage(), browser, online_sessions::InviteProgress(),
+                                  online_sessions::HostLobbyStage().value_or(-1));
     const bool hosts = !rogueLobby && screen.panel == nativemenu::Panel::Menu;
     const bool browsing = phase == OnlineEntryPhase::Connecting && (mode == 1 || mode == 2) &&
                           browser.state == online_lobby::State::Browsing;

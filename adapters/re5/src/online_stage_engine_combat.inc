@@ -223,6 +223,11 @@ struct OnlineStageCombat {
                 snapshot.result = netprobe::ArenaClear{r.rating, static_cast<std::uint32_t>(r.time_seconds),
                     static_cast<std::uint32_t>(r.kills), static_cast<std::uint32_t>(std::ceil(r.damage_taken)),
                     r.supplies_awarded, r.credits_accrued};
+                if (r.score > 0) {
+                    const auto u32 = [](std::int64_t v) { return static_cast<std::uint32_t>(std::clamp<std::int64_t>(v, 0, UINT32_MAX)); };
+                    snapshot.result->score = netprobe::ArenaClearScore{u32(r.score), u32(r.score_par), u32(r.bonus_untouched),
+                                                                       u32(r.bonus_quick), u32(r.bonus_finisher), r.plus};
+                }
             }
         }
         return netprobe::PublishArenaSnapshot(snapshot);

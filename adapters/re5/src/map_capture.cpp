@@ -96,7 +96,17 @@ std::vector<std::uint8_t> ReadBand(IDirect3DDevice9* device, std::string& why) {
 
 }  // namespace
 
-void Configure(const std::filesystem::path& dataDir) { g_dir = dataDir.empty() ? std::filesystem::path() : dataDir / L"map_pictures"; }
+void Configure(const std::filesystem::path& dataDir) {
+    g_dir = dataDir.empty() ? std::filesystem::path() : dataDir / L"map_pictures";
+    // The first pictures could hold split screen's two halves and the game's rings: gone, taken again in one view.
+    std::error_code ec;
+    if (g_dir.empty() || !std::filesystem::is_directory(g_dir, ec)) return;
+    for (const auto& entry : std::filesystem::directory_iterator(g_dir, ec)) {
+        if (!entry.is_regular_file(ec) || !map_picture::OldFileName(entry.path().filename().wstring())) continue;
+        std::filesystem::remove(entry.path(), ec);
+        RM_LOGI("map pictures: %ls deleted (taken before split screen was left out)", entry.path().filename().c_str());
+    }
+}
 
 std::filesystem::path File(int stage) { return g_dir.empty() || stage < 0 ? std::filesystem::path() : g_dir / map_picture::FileName(stage); }
 

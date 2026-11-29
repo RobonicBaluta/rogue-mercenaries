@@ -735,6 +735,46 @@ void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
     c.Line(v.lobby.note, {l.note.left + 8.0f, l.note.top, l.note.right, l.note.bottom}, small, kMuted, true);
 }
 
+// The loading card (2026-11-29): the arena's picture across the panel, its name over it, the help, a turning ring and a
+// tip about the run.
+void DrawLoading(const Canvas& c, const Layout& panel, const View& v) {
+    const float left = panel.list.left, right = panel.help.right, top = panel.list.top;
+    const float pictureH = std::min((right - left) / portraits::kStageAspect, 360.0f);
+    const Rect picture{left, top, right, top + pictureH};
+    c.Fill(picture, IM_COL32(29, 31, 26, 255));
+    if (c.Picture(v.stage, picture, IM_COL32(255, 255, 255, 235))) {
+        c.draw->AddRectFilledMultiColor(c.At(picture.left, picture.top + pictureH * 0.45f), c.At(picture.right, picture.bottom),
+                                        IM_COL32(12, 14, 12, 0), IM_COL32(12, 14, 12, 0), IM_COL32(12, 14, 12, 235), IM_COL32(12, 14, 12, 235));
+    }
+    c.Frame(picture, kRule);
+    // The arena's name over the picture's foot (the help's "Loading The Mines." names it).
+    std::string name = v.help;
+    if (name.rfind("Loading ", 0) == 0) name = name.substr(8);
+    if (name.rfind("Getting both players ready for ", 0) == 0) name = name.substr(31);
+    if (!name.empty() && name.back() == '.') name.pop_back();
+    for (auto& ch : name) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    const float nameSize = panel.titleSize * 1.1f;
+    c.Line(name, {picture.left + 22.0f, picture.bottom - nameSize - 22.0f, picture.right - 22.0f, picture.bottom - 18.0f}, nameSize, kPaper);
+    // The help and a turning ring.
+    const float y = picture.bottom + 18.0f;
+    const ImVec2 centre = c.At(left + 16.0f, y + 14.0f);
+    const float turn = static_cast<float>(ImGui::GetTime() * 4.0);
+    c.draw->PathArcTo(centre, 11.0f * c.scale, turn, turn + 4.4f, 24);
+    c.draw->PathStroke(kGold, 0, 3.0f * c.scale);
+    c.Line(v.help, {left + 40.0f, y, right, y + 28.0f}, panel.rowSize, kPaper);
+    // A tip about the run, one for each few seconds.
+    static constexpr const char* kTips[] = {
+        "Kills in a row multiply their points, up to x2 at a chain of ten.",
+        "Every 10 seconds without a hit adds 10 percent to what each kill pays, up to 50.",
+        "Clear an arena without a hit: Untouched adds a quarter of your score.",
+        "Finish the last enemy in melee for a Finisher bonus.",
+        "Under par time pays a Quick bonus: 1 percent for every second.",
+        "S+ needs chains, a clean streak and speed together.",
+    };
+    const auto tip = kTips[static_cast<std::size_t>(ImGui::GetTime() / 6.0) % (sizeof(kTips) / sizeof(kTips[0]))];
+    c.Line(std::string("TIP   ") + tip, {left, y + 40.0f, right, y + 40.0f + panel.detailSize + 4.0f}, panel.detailSize * 0.85f, kMuted);
+}
+
 // The footer's prompts for this screen (ui_prompts.h).
 std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected) {
     prompts::Footer f;
@@ -906,6 +946,11 @@ void DrawIntermissionPanel(const View& v, int seat) {
     const ViewRow* selected = nullptr;
     for (const ViewRow& row : v.rows) {
         if (row.selected) selected = &row;
+    }
+    if (v.loading && v.totalItems == 0) {
+        DrawLoading(c, layout, v);
+        c.draw->PopClipRect();
+        return;
     }
     if (!v.lobby.cards.empty()) {
         DrawLobby(c, layout, v);  // its action bar stands for the footer's prompts

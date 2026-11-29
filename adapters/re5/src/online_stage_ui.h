@@ -112,9 +112,15 @@ public:
         std::lock_guard lock(mutex_);
         if (epoch_ != epoch || phase_ != Phase::Results || clear_) return false;
         clear_ = result;
-        if (arena_ >= 1 && static_cast<std::size_t>(arena_) <= road_.size()) road_[static_cast<std::size_t>(arena_ - 1)].rating = rm::RatingName(result.rating);
+        const bool plus = result.score && result.score->plus;
+        if (arena_ >= 1 && static_cast<std::size_t>(arena_) <= road_.size())
+            road_[static_cast<std::size_t>(arena_ - 1)].rating = std::string(rm::RatingName(result.rating)) + (plus ? "+" : "");
         summary_ = intermission::ClearSummary(result.rating, result.seconds, result.kills, result.damage,
-                                               result.supplies, result.credits);
+                                               result.supplies, result.credits, plus);
+        if (result.score && result.score->score > 0) {
+            summary_ = intermission::ScoreTally(result.score->score, result.score->untouched, result.score->quick,
+                                                result.score->finisher) + "\n" + summary_;
+        }
         return true;
     }
     // The coordinator supplies host-authored, locally validated result text.

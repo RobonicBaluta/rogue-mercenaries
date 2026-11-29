@@ -561,6 +561,12 @@ public:
     /// hands and takes the starting gun away. Empty: none.
     [[nodiscard]] const std::string& StartingGunReplacedBy() const { return run_.starting_gun_replaced_by; }
     [[nodiscard]] bool Invulnerable(double now) const { return run_.active && now < run_.invulnerable_until; }
+    /// Score climb: how long `seat` has gone without a hit in the arena under way (0 outside one).
+    [[nodiscard]] double ScoreCleanSeconds(double now, int seat) const {
+        const ArenaMetrics* a = CurrentArena();
+        if (!run_.active || run_.phase != Phase::ArenaActive || a == nullptr || seat < 0 || seat >= 4) return 0.0;
+        return now > a->seat_last_hit[static_cast<std::size_t>(seat)] ? now - a->seat_last_hit[static_cast<std::size_t>(seat)] : 0.0;
+    }
     /// The current arena's enemy threat level (economy enemy_threat; 0 without a director or levels).
     [[nodiscard]] int ArenaThreatLevel() const { return director_ ? director_->threat_level() : 0; }
     /// Sum of queued heal fractions (capped at 1.0).

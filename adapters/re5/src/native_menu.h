@@ -103,6 +103,7 @@ struct Screen {
     int gridColumns = 3;      // the cells' columns (the shop's tiles: 4)
     RunMap map;               // NEXT ROUTE's run map (no layers: none)
     Lobby lobby;              // the Rogue lobby's cards (no cards: none)
+    bool loading = false;     // a loading card: `stage`'s picture across the panel, the header, the help and a tip
 };
 
 enum class Outcome {

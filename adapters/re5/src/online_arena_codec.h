@@ -40,6 +40,22 @@ struct ArenaIncoming {
     std::array<float, kLowHp> lowHpBelow{}, lowHpValue{};
     bool operator==(const ArenaIncoming&) const = default;
 };
+// Score climb (2026-11-29): the team's score while the arena runs, its par and the next letter's mark (0: past S+), the
+// marks passed (0..5, S+ the fifth), the chain, each seat's clean streak (tenths of a second), the last scored kill's points
+// and a serial for it.
+struct ArenaScore {
+    std::uint32_t score = 0, par = 0, next = 0;
+    std::uint8_t marks = 0, chain = 0;
+    std::array<std::uint16_t, 2> cleanTenths{};
+    std::uint16_t lastGain = 0, gainSerial = 0;
+    bool operator==(const ArenaScore&) const = default;
+};
+// The clear's score: the final score, its par, the bonuses and S+.
+struct ArenaClearScore {
+    std::uint32_t score = 0, par = 0, untouched = 0, quick = 0, finisher = 0;
+    bool plus = false;
+    bool operator==(const ArenaClearScore&) const = default;
+};
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
     std::int32_t keys = 0;
@@ -47,6 +63,7 @@ struct ArenaHud {
     std::optional<rm::Rating> rating;
     std::array<ArenaSeatHud, 2> seats{};
     std::optional<ArenaIncoming> guestIncoming;
+    std::optional<ArenaScore> score;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -54,6 +71,7 @@ struct ArenaClear {
     rm::Rating rating = rm::Rating::C;
     std::uint32_t seconds = 0, kills = 0, damage = 0;
     std::int64_t supplies = 0, credits = 0;
+    std::optional<ArenaClearScore> score;
     bool operator==(const ArenaClear&) const = default;
 };
 
@@ -83,8 +101,10 @@ struct ArenaSnapshot {
 namespace arena_wire {
 constexpr std::size_t kIncomingAt = 132;  // 132 bytes until 2026-11-29; then the guest's incoming damage:
 constexpr std::size_t kIncomingSize = 64;  // flags 4, base, bonus, leave, explosion 16, low health 2 x 4 x 4, heals 12
-constexpr std::size_t kPacketSize = kIncomingAt + kIncomingSize;
-static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends the packet");
+constexpr std::size_t kScoreAt = kIncomingAt + kIncomingSize;  // 196 until 2026-11-29; then Score climb's block:
+constexpr std::size_t kScoreSize = 28;  // flags, marks, chain, S+ 4; three numbers 12; live: 2 clean, gain, serial 8; clear: 2 more 8
+constexpr std::size_t kPacketSize = kScoreAt + kScoreSize;
+static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
 
@@ -160,6 +180,7 @@ inline bool Valid(const Message& m) {
                 stats.bestChain > seat.creditedKills || stats.chainLeftMs > 3500 ||
                 (stats.chain == 0) != (stats.chainLeftMs == 0)) return false;
         }
+        if (h.score && (h.score->marks > 5 || (h.score->marks == 5) != (h.score->next == 0 && h.score->par > 0))) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
             static_cast<std::uint64_t>(h.seats[0].creditedKills) + h.seats[1].creditedKills >
@@ -247,6 +268,20 @@ inline bool Encode(const Message& m, Packet& out) {
             Write32(p + 56, FloatBits(in.healBuffFraction));
             Write32(p + 60, FloatBits(in.healUntouchable));
         }
+        if (h.score) {
+            const auto& sc = *h.score;
+            auto* p = out.data() + kScoreAt;
+            p[0] = 1;
+            p[1] = sc.marks;
+            p[2] = sc.chain;
+            Write32(p + 4, sc.score);
+            Write32(p + 8, sc.par);
+            Write32(p + 12, sc.next);
+            Write16(p + 16, sc.cleanTenths[0]);
+            Write16(p + 18, sc.cleanTenths[1]);
+            Write16(p + 20, sc.lastGain);
+            Write16(p + 22, sc.gainSerial);
+        }
     } else if (m.snapshot.result) {
         const auto& r = *m.snapshot.result;
         Write64(out.data() + 48, r.supplies);
@@ -256,6 +291,17 @@ inline bool Encode(const Message& m, Packet& out) {
         Write32(out.data() + 72, r.damage);
         out[92] = 8;
         out[93] = static_cast<std::uint8_t>(1 + static_cast<int>(r.rating));
+        if (r.score) {
+            const auto& sc = *r.score;
+            auto* p = out.data() + kScoreAt;
+            p[0] = 2;
+            p[3] = sc.plus ? 1 : 0;
+            Write32(p + 4, sc.score);
+            Write32(p + 8, sc.par);
+            Write32(p + 12, sc.untouched);
+            Write32(p + 16, sc.quick);
+            Write32(p + 20, sc.finisher);
+        }
     } else if (m.snapshot.wipe) {
         Write64(out.data() + 48, m.snapshot.wipe->credits);
         Write32(out.data() + 56, m.snapshot.wipe->kills);
@@ -286,9 +332,19 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
     value.snapshot.playerDied = bytes[47] != 0;
     value.snapshot.fallenSeats = bytes[94];
     value.snapshot.earnedHealHp = {Read32(bytes + 124), Read32(bytes + 128)};
+    {
+        // Score climb's block: live with the HUD (flag 1), the clear's with a result (flag 2), else zero.
+        const auto* p = bytes + kScoreAt;
+        const bool live = p[0] == 1 && (bytes[92] & 1u), clear = p[0] == 2 && bytes[92] == 8;
+        if (!live && !clear) {
+            for (std::size_t i = kScoreAt; i < kPacketSize; ++i) if (bytes[i]) return false;
+        } else if (p[24] || p[25] || p[26] || p[27] || (live && (p[3] || p[1] > 5)) || (clear && (p[1] || p[2] || p[3] > 1))) {
+            return false;
+        }
+    }
     if (!(bytes[92] & 1u)) {
         for (std::size_t i = 96; i < 124; ++i) if (bytes[i]) return false;
-        for (std::size_t i = kIncomingAt; i < kPacketSize; ++i) if (bytes[i]) return false;
+        for (std::size_t i = kIncomingAt; i < kScoreAt; ++i) if (bytes[i]) return false;
     }
     if (bytes[92] & 1u) {
         auto& h = value.snapshot.hud.emplace();
@@ -308,6 +364,17 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             h.seats[i].offense = {Read32(p), Read32(p + 4), Read16(p + 8), Read16(p + 10), Read16(p + 12)};
         }
         if (bytes[93]) h.rating = static_cast<rm::Rating>(bytes[93] - 1);
+        if (const auto* sp = bytes + kScoreAt; sp[0] == 1) {
+            auto& sc = h.score.emplace();
+            sc.marks = sp[1];
+            sc.chain = sp[2];
+            sc.score = Read32(sp + 4);
+            sc.par = Read32(sp + 8);
+            sc.next = Read32(sp + 12);
+            sc.cleanTenths = {Read16(sp + 16), Read16(sp + 18)};
+            sc.lastGain = Read16(sp + 20);
+            sc.gainSerial = Read16(sp + 22);
+        }
         const auto* p = bytes + kIncomingAt;
         if (p[0] > 1 || p[3]) return false;
         if (p[0] == 1) {
@@ -326,7 +393,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             in.healBuffFraction = BitsFloat(Read32(p + 56));
             in.healUntouchable = BitsFloat(Read32(p + 60));
         } else {
-            for (std::size_t i = kIncomingAt; i < kPacketSize; ++i) if (bytes[i]) return false;
+            for (std::size_t i = kIncomingAt; i < kScoreAt; ++i) if (bytes[i]) return false;
         }
     } else if (bytes[92] == 8) {
         const auto supplies = Read64(bytes + 48), credits = Read64(bytes + 56);
@@ -334,6 +401,10 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         for (std::size_t i = 76; i < 92; ++i) if (bytes[i]) return false;
         value.snapshot.result = ArenaClear{static_cast<rm::Rating>(bytes[93] - 1), Read32(bytes + 64),
             Read32(bytes + 68), Read32(bytes + 72), static_cast<std::int64_t>(supplies), static_cast<std::int64_t>(credits)};
+        if (const auto* sp = bytes + kScoreAt; sp[0] == 2) {
+            value.snapshot.result->score = ArenaClearScore{Read32(sp + 4), Read32(sp + 8), Read32(sp + 12), Read32(sp + 16),
+                                                           Read32(sp + 20), sp[3] != 0};
+        }
     } else if (bytes[92] == 16) {
         const auto credits = Read64(bytes + 48);
         if (credits > INT64_MAX || bytes[93]) return false;

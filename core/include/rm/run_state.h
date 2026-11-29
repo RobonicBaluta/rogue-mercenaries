@@ -97,6 +97,8 @@ struct ArenaMetrics {
     double last_kill_time = -1.0e9;
     std::array<double, 4> seat_last_hit{};
     bool last_kill_melee = false;
+    std::int64_t last_gain = 0;  // what the last scored kill added (the HUD's "+450")
+    int gain_serial = 0;         // counts the scored kills (a new gain to show)
 };
 
 struct ArenaResult {
@@ -463,6 +465,8 @@ struct RunSnapshot {
     double score_chain_mult = 1.0;
     double score_clean = 0.0;
     double score_clean_seconds = 0.0;
+    std::int64_t score_last_gain = 0;  // the last scored kill's points and its serial (a new one to show)
+    int score_gain_serial = 0;
     std::int64_t supplies = 0;
     std::int64_t credits = 0;          // profile balance
     std::int64_t credits_pending = 0;  // earned this run, banked at EndRun

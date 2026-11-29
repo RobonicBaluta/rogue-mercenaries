@@ -10,7 +10,8 @@ namespace rmre5::online_lobby {
 
 inline nativemenu::Screen LobbyScreen(autopilot::OnlineEntryPhase phase, int mode, bool host, int selectedStage,
                                       int rematchStage, const Browser& browser,
-                                      online_sessions::InviteStatus invite = online_sessions::InviteStatus::Waiting) {
+                                      online_sessions::InviteStatus invite = online_sessions::InviteStatus::Waiting,
+                                      int lobbyStage = -1) {
     using Phase = autopilot::OnlineEntryPhase;
     using InviteStatus = online_sessions::InviteStatus;
     nativemenu::Screen screen;
@@ -59,14 +60,20 @@ inline nativemenu::Screen LobbyScreen(autopilot::OnlineEntryPhase phase, int mod
             }
             break;
         case Phase::ChoosingStage:
-        case Phase::Starting:
+        case Phase::Starting: {
             screen.header = phase == Phase::Starting ? "STARTING ARENA" : "PREPARING ARENA";
             screen.empty_help = "Loading " + arena + ".";
+            // The loading card: the arena's picture (the guest's first from the host's lobby data).
+            screen.stage = rematchStage >= 0 ? rematchStage : host ? selectedStage : lobbyStage;
+            screen.loading = true;
             break;
+        }
         case Phase::WaitingForPartner:
             if (rematchStage >= 0) {
                 screen.header = "NEXT ARENA";
                 screen.empty_help = "Getting both players ready for " + arena + ".";
+                screen.stage = rematchStage;
+                screen.loading = true;
             } else if (host && mode == 4) {
                 screen.header = "PRIVATE PARTY";
                 action("invite", "INVITE A FRIEND", "Choose your partner in Steam. Your arena starts when they join.");

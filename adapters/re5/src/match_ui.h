@@ -108,6 +108,7 @@ struct View {
     int gridColumns = 3;
     nativemenu::RunMap map;
     nativemenu::Lobby lobby;  // the Rogue lobby's cards and banner (no cards: not the lobby)
+    bool loading = false;     // the loading card (nativemenu::Screen::loading)
     std::vector<std::string> categories;  // the shop's tabs in order (from its items); empty: no tabs
     bool confirmIsB = false;               // the game's confirm is the B button (its own setting): the glyphs swap
     prompts::Input input = prompts::Input::Pad;  // what the player uses now: the prompts are its buttons or keys

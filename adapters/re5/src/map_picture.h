@@ -69,7 +69,14 @@ inline std::vector<std::uint8_t> Shrink(const std::uint32_t* frame, int frameW, 
     return out;
 }
 
-inline std::wstring FileName(int stage) { return L"stage_" + std::to_wstring(stage) + L".jpg"; }
+// "_v2" (2026-11-29): taken in one view only; the first ones could hold split screen's two halves and their rings.
+inline std::wstring FileName(int stage) { return L"stage_" + std::to_wstring(stage) + L"_v2.jpg"; }
+// A picture of the first kind (stage_<n>.jpg), deleted when the folder is opened.
+inline bool OldFileName(const std::wstring& name) {
+    if (name.size() < 11 || name.rfind(L"stage_", 0) != 0 || name.substr(name.size() - 4) != L".jpg") return false;
+    const std::wstring middle = name.substr(6, name.size() - 10);
+    return !middle.empty() && middle.find_first_not_of(L"0123456789") == std::wstring::npos;
+}
 
 // Whether the game thread asks for this map's picture now.
 struct Moment {
@@ -78,9 +85,10 @@ struct Moment {
     bool saved = false;        // one is in the data folder
     bool askedThisSession = false;
     double quietFor = 0.0;     // seconds the arena has run with nothing in front of the view
+    bool split = false;        // split screen: two views and their rings in the frame
 };
 inline bool ShouldTake(const Moment& m) {
-    return m.stage >= 100 && !m.gamePicture && !m.saved && !m.askedThisSession && m.quietFor >= kQuietSeconds;
+    return m.stage >= 100 && !m.gamePicture && !m.saved && !m.askedThisSession && !m.split && m.quietFor >= kQuietSeconds;
 }
 
 }  // namespace rmre5::map_picture

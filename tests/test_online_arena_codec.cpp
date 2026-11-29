@@ -736,3 +736,63 @@ TEST_CASE("The guest's incoming damage crosses the heartbeat intact and only wit
     packet[kIncomingAt + 2] = 5;  // more low-health entries than the packet holds
     CHECK_FALSE(Decode(packet.data(), packet.size(), copy));
 }
+
+// Score climb online (2026-11-29, the user: "add it also to online"): the host's score rides in the active heartbeat and
+// the clear's score with the result (bytes 196..223).
+TEST_CASE("The team's score and the clear's tally cross the wire intact and only within range", "[online][combat_hud]") {
+    auto m = Active();
+    ArenaHud hud;
+    ArenaScore score;
+    score.score = 24350;
+    score.par = 40000;
+    score.next = 32000;
+    score.marks = 3;
+    score.chain = 7;
+    score.cleanTenths = {315, 42};
+    score.lastGain = 450;
+    score.gainSerial = 18;
+    hud.score = score;
+    m.snapshot.hud = hud;
+    Packet packet{};
+    Message copy;
+    REQUIRE(Encode(m, packet));
+    CHECK(packet[kScoreAt] == 1);
+    REQUIRE(Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud);
+    REQUIRE(copy.snapshot.hud->score == score);
+    // S+: past the last mark, no next one.
+    auto top = m;
+    top.snapshot.hud->score->marks = 5;
+    top.snapshot.hud->score->next = 0;
+    REQUIRE(Encode(top, packet));
+    REQUIRE(Decode(packet.data(), packet.size(), copy));
+    CHECK(copy.snapshot.hud->score->marks == 5);
+    // Not sent: a sixth mark, or S+ with a next mark.
+    auto wrong = m;
+    wrong.snapshot.hud->score->marks = 6;
+    CHECK_FALSE(Encode(wrong, packet));
+    wrong.snapshot.hud->score->marks = 5;
+    CHECK_FALSE(Encode(wrong, packet));
+    // Not taken: stray bytes in the block.
+    REQUIRE(Encode(m, packet));
+    packet[kScoreAt + 25] = 1;
+    CHECK_FALSE(Decode(packet.data(), packet.size(), copy));
+    // Without a score the block is zero.
+    m.snapshot.hud->score.reset();
+    REQUIRE(Encode(m, packet));
+    for (std::size_t i = kScoreAt; i < kPacketSize; ++i) CHECK(packet[i] == 0);
+
+    // The clear's tally with its result.
+    auto clear = Active();
+    clear.snapshot.phase = ArenaPhase::Cleared;
+    clear.snapshot.remaining = 0;
+    clear.snapshot.result = ArenaClear{rm::Rating::S, 80, clear.snapshot.target, 0, 2000, 40};
+    clear.snapshot.result->score = ArenaClearScore{52000, 40000, 9000, 6000, 500, true};
+    REQUIRE(Encode(clear, packet));
+    CHECK(packet[kScoreAt] == 2);
+    REQUIRE(Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.result);
+    CHECK(copy.snapshot.result == clear.snapshot.result);
+    packet[kScoreAt + 1] = 3;  // a clear's block has no marks byte
+    CHECK_FALSE(Decode(packet.data(), packet.size(), copy));
+}

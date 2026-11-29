@@ -1580,6 +1580,8 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             out.score_gained = score::KillScore(rules, points, a.chain, clean);
             out.score_chain = a.chain;
             a.score += out.score_gained;
+            a.last_gain = out.score_gained;
+            ++a.gain_serial;
             a.worth += points;
             ++a.scored_kills;
             a.last_kill_melee = playerKill && kill.was_melee.value_or(false);

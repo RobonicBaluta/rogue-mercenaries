@@ -62,6 +62,9 @@ TEST_CASE("A picture is taken once, for a campaign map the game has none for, af
     Moment early = m;
     early.quietFor = kQuietSeconds - 0.5;
     CHECK_FALSE(ShouldTake(early));
+    auto split = m;  // split screen: never (both halves and their rings would be in it)
+    split.split = true;
+    CHECK_FALSE(ShouldTake(split));
     Moment pictured = m;
     pictured.gamePicture = true;  // the Volcano: the chapter select's own
     CHECK_FALSE(ShouldTake(pictured));
@@ -74,5 +77,11 @@ TEST_CASE("A picture is taken once, for a campaign map the game has none for, af
     Moment merc = m;
     merc.stage = 2;  // a Mercenaries stage always has its panorama
     CHECK_FALSE(ShouldTake(merc));
-    CHECK(FileName(505) == L"stage_505.jpg");
+    CHECK(FileName(505) == L"stage_505_v2.jpg");
+    // The first kind of name is the old pictures', deleted when the folder opens; nothing else is.
+    CHECK(OldFileName(L"stage_105.jpg"));
+    CHECK_FALSE(OldFileName(L"stage_105_v2.jpg"));
+    CHECK_FALSE(OldFileName(L"stage_.jpg"));
+    CHECK_FALSE(OldFileName(L"notes.jpg"));
+    CHECK_FALSE(OldFileName(L"stage_10a.jpg"));
 }
