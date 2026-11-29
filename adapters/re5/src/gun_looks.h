@@ -45,6 +45,9 @@ void SetWanted(std::vector<Gun> guns);
 struct Picture {
     std::uint32_t item = 0;
     std::filesystem::path png;
+    // Made from this item's own picture with `png` drawn over it (the Samurai Edge's from the player's M92F picture,
+    // samurai_edge.h: nothing of the game shipped); 0: `png` alone.
+    std::uint32_t base = 0;
 };
 /// Mod tick: the items that show a picture of their own now. Empty: none.
 void SetPictures(std::vector<Picture> pictures);

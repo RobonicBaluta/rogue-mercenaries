@@ -21,6 +21,7 @@
 #include "memory.h"
 #include "rm/dxt.h"
 #include "portraits.h"
+#include "samurai_edge.h"
 #include "textures.h"
 
 namespace rmre5::gunlooks {
@@ -38,7 +39,8 @@ struct Look {
     std::string element;
     bool evolved = false;
     std::filesystem::path picture;  // a picture of its own in place of the item's (a charm's), not an element's colour
-    bool operator==(const Look& o) const { return element == o.element && evolved == o.evolved && picture == o.picture; }
+    std::uint32_t base = 0;         // the picture made from this item's own with `picture` over it (samurai_edge.h)
+    bool operator==(const Look& o) const { return element == o.element && evolved == o.evolved && picture == o.picture && base == o.base; }
     bool operator!=(const Look& o) const { return !(*this == o); }
     [[nodiscard]] std::string Text() const {
         return picture.empty() ? element + (evolved ? " (evolved)" : "") : picture.filename().string();
@@ -205,12 +207,11 @@ const std::vector<dxt::Rgba>& OwnPicture(const std::filesystem::path& file, int 
     return g_ownPictures.emplace(file, std::move(pixels)).first->second;
 }
 
-// The blocks inside `rect` with a picture of its own in place of the game's (texel (x, y) of the sheet is the
-// picture's (x - rect.x0, y - rect.y0)); the original's blocks when the picture cannot be read.
-std::vector<std::uint8_t> OwnPictureBlocks(const std::vector<std::uint8_t>& original, const Rect& inner, const Rect& rect,
-                                           const std::filesystem::path& file) {
-    const std::vector<dxt::Rgba>& own = OwnPicture(file, rect.Width(), rect.Height());
-    if (own.empty()) return original;
+// The blocks inside `rect` with `own`'s pixels in place of the game's (texel (x, y) of the sheet is the picture's
+// (x - rect.x0, y - rect.y0)); the original's blocks when there are none.
+std::vector<std::uint8_t> RgbaBlocks(const std::vector<std::uint8_t>& original, const Rect& inner, const Rect& rect,
+                                     const std::vector<dxt::Rgba>& own) {
+    if (own.size() != static_cast<std::size_t>(rect.Width()) * static_cast<std::size_t>(rect.Height())) return original;
     std::vector<std::uint8_t> out;
     out.reserve(original.size());
     for (int by = 0; by < inner.Height() / 4; ++by) {
@@ -227,6 +228,32 @@ std::vector<std::uint8_t> OwnPictureBlocks(const std::vector<std::uint8_t>& orig
         }
     }
     return out;
+}
+
+std::vector<std::uint8_t> OwnPictureBlocks(const std::vector<std::uint8_t>& original, const Rect& inner, const Rect& rect,
+                                           const std::filesystem::path& file) {
+    return RgbaBlocks(original, inner, rect, OwnPicture(file, rect.Width(), rect.Height()));
+}
+
+// A cut's pixels (its size, row by row) from its whole blocks (`inner`, inside `rect`); the few pixels outside them stay
+// transparent (the pictures' edges are).
+std::vector<dxt::Rgba> CutPixels(const std::vector<std::uint8_t>& blocks, const Rect& inner, const Rect& rect) {
+    std::vector<dxt::Rgba> px(static_cast<std::size_t>(rect.Width()) * static_cast<std::size_t>(rect.Height()));
+    const int across = inner.Width() / 4, down = inner.Height() / 4;
+    for (int by = 0; by < down; ++by) {
+        for (int bx = 0; bx < across; ++bx) {
+            const std::size_t at = (static_cast<std::size_t>(by) * static_cast<std::size_t>(across) + static_cast<std::size_t>(bx)) * 16;
+            if (at + 16 > blocks.size()) return px;
+            const dxt::Texels t = dxt::DecodeDxt5(blocks.data() + at);
+            for (int i = 0; i < 16; ++i) {
+                const int x = inner.x0 + bx * 4 + i % 4 - rect.x0, y = inner.y0 + by * 4 + i / 4 - rect.y0;
+                if (x >= 0 && y >= 0 && x < rect.Width() && y < rect.Height()) {
+                    px[static_cast<std::size_t>(y) * static_cast<std::size_t>(rect.Width()) + static_cast<std::size_t>(x)] = t[static_cast<std::size_t>(i)];
+                }
+            }
+        }
+    }
+    return px;
 }
 
 // The picture's blocks with the look: every colour moved, the badge drawn over its top right corner
@@ -317,7 +344,25 @@ void ApplySheet(Sheet& sheet, const std::map<std::pair<int, int>, std::pair<Rect
             if (fails++ < 5) RM_LOGW("gun looks: the picture at %d,%d could not be read", key.first, key.second);
             continue;
         }
-        const auto blocks = w.look.picture.empty() ? PictureBlocks(w.original, w.inner, w.look) : OwnPictureBlocks(w.original, w.inner, w.rect, w.look.picture);
+        std::vector<std::uint8_t> blocks;
+        if (w.look.picture.empty()) {
+            blocks = PictureBlocks(w.original, w.inner, w.look);
+        } else if (w.look.base != 0) {
+            blocks = w.original;
+            if (const auto b = g_pictures.find(w.look.base); b != g_pictures.end() && b->second.Width() == samurai::kSize &&
+                b->second.Height() == samurai::kSize && w.rect.Width() == samurai::kSize && w.rect.Height() == samurai::kSize) {
+                const Rect baseInner = Inner(b->second);
+                std::vector<std::uint8_t> baseBlocks;
+                const auto painted = sheet.written.find(std::make_pair(b->second.x0, b->second.y0));
+                if (painted != sheet.written.end()) baseBlocks = painted->second.original;
+                if (painted != sheet.written.end() || ReadBlocks(sheet.texture, 0, baseInner, 16, baseBlocks)) {
+                    const auto made = samurai::Make(CutPixels(baseBlocks, baseInner, b->second), OwnPicture(w.look.picture, samurai::kSize, samurai::kSize));
+                    if (!made.empty()) blocks = RgbaBlocks(w.original, w.inner, w.rect, made);
+                }
+            }
+        } else {
+            blocks = OwnPictureBlocks(w.original, w.inner, w.rect, w.look.picture);
+        }
         if (!WriteBlocks(sheet.texture, 0, w.inner, 16, blocks)) {
             static int fails = 0;
             if (fails++ < 5) RM_LOGW("gun looks: the picture at %d,%d could not be written", key.first, key.second);
@@ -502,7 +547,7 @@ void SetOptions(const Options& options) {
 
 void SetPictures(std::vector<Picture> pictures) {
     std::lock_guard lock(g_mutex);
-    const auto same = [](const Picture& a, const Picture& b) { return a.item == b.item && a.png == b.png; };
+    const auto same = [](const Picture& a, const Picture& b) { return a.item == b.item && a.png == b.png && a.base == b.base; };
     if (pictures.size() == g_wantedPictures.size() && std::equal(pictures.begin(), pictures.end(), g_wantedPictures.begin(), same)) return;
     g_wantedPictures = std::move(pictures);
     g_changed = true;
@@ -545,6 +590,50 @@ IDirect3DTexture9* LiveSheet() {
     return g_menuSheet;
 }
 
+// The Samurai Edge's picture for the menus when no sheet of the game's is loaded: made once from the mod's copy's M92F
+// picture and the mod's parts (samurai_edge.h), as a texture of its own. 0 when it cannot be made (logged once).
+unsigned long long OwnSamuraiEdge(IDirect3DDevice9* device) {
+    static IDirect3DTexture9* made = nullptr;
+    static bool tried = false;
+    if (tried) return reinterpret_cast<unsigned long long>(made);
+    tried = true;
+    int w = 0, h = 0;
+    auto* sheet = reinterpret_cast<IDirect3DTexture9*>(portraits::ItemSheet(device, g_sheetEntry, w, h));
+    const auto b = g_pictures.find(0x0102);
+    std::vector<std::uint8_t> blocks;
+    if (!sheet || w != g_sheetWidth || h != g_sheetHeight || b == g_pictures.end() || b->second.Width() != samurai::kSize ||
+        b->second.Height() != samurai::kSize || !ReadBlocks(sheet, 0, Inner(b->second), 16, blocks)) {
+        RM_LOGW("menus: the Samurai Edge's picture could not be made (no M92F picture to make it from)");
+        return 0;
+    }
+    const auto px = samurai::Make(CutPixels(blocks, Inner(b->second), b->second),
+                                  OwnPicture(g_dir / L"charms" / L"samurai_edge_parts.png", samurai::kSize, samurai::kSize));
+    if (px.empty() || FAILED(device->CreateTexture(samurai::kSize, samurai::kSize, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &made, nullptr))) {
+        made = nullptr;
+        RM_LOGW("menus: the Samurai Edge's picture could not be made");
+        return 0;
+    }
+    D3DLOCKED_RECT locked{};
+    if (FAILED(made->LockRect(0, &locked, nullptr, 0))) {
+        made->Release();
+        made = nullptr;
+        return 0;
+    }
+    for (int y = 0; y < samurai::kSize; ++y) {
+        auto* row = static_cast<std::uint8_t*>(locked.pBits) + static_cast<std::size_t>(y) * static_cast<std::size_t>(locked.Pitch);
+        for (int x = 0; x < samurai::kSize; ++x) {
+            const dxt::Rgba c = px[static_cast<std::size_t>(y) * samurai::kSize + static_cast<std::size_t>(x)];
+            row[x * 4 + 0] = c.b;
+            row[x * 4 + 1] = c.g;
+            row[x * 4 + 2] = c.r;
+            row[x * 4 + 3] = c.a;
+        }
+    }
+    made->UnlockRect(0);
+    RM_LOGI("menus: the Samurai Edge's picture made from the player's M92F picture");
+    return reinterpret_cast<unsigned long long>(made);
+}
+
 bool MenuPictureOf(IDirect3DDevice9* device, std::uint32_t item, MenuPicture& out) {
     if (!device || item == 0) return false;
     std::lock_guard lock(g_mutex);
@@ -560,10 +649,11 @@ bool MenuPictureOf(IDirect3DDevice9* device, std::uint32_t item, MenuPicture& ou
     unsigned long long texture = 0;
     if (IDirect3DTexture9* live = LiveSheet()) {
         texture = reinterpret_cast<unsigned long long>(live);
-    } else if (const char* own = item == 0x0121 ? "charm/flamethrower" : item == 0x0129 || item == 0x0112 ? "charm/samurai_edge" : nullptr) {
+    } else if (item == 0x0121 || item == 0x0129 || item == 0x0112) {
         // The mod's copy is the game's plain sheet: the guns whose pictures a run paints (into treasures' cuts) take their
-        // own files there instead of those treasures' pictures.
-        const auto file = icons::Texture(device, own);
+        // own there instead of those treasures' pictures (the flamethrower its file, the Samurai Edge made from the copy's
+        // M92F picture).
+        const auto file = item == 0x0121 ? icons::Texture(device, "charm/flamethrower") : OwnSamuraiEdge(device);
         if (!file) return false;
         out.texture = file;
         out.u0 = out.v0 = 0.0f;
@@ -610,6 +700,7 @@ void OnDraw(IDirect3DDevice9* device) {
         if (const auto p = g_pictures.find(own.item); p != g_pictures.end()) {
             Look look;
             look.picture = own.png;
+            look.base = own.base;
             pictures[std::make_pair(p->second.x0, p->second.y0)] = std::make_pair(p->second, look);
         }
     }

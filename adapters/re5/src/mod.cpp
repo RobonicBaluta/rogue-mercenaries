@@ -10926,8 +10926,8 @@ void UpdateCharms(double now) {
         // The flamethrower's own picture in its cut (itembox_guard: treasure 0x047E's), not the Gatling's; the Samurai Edge's
         // in treasure 0x047D's, not the M92F's (2026-11-29).
         pictures.push_back({0x0121, g->paths.configDir / L"charms" / L"flamethrower.png"});
-        pictures.push_back({0x0129, g->paths.configDir / L"charms" / L"samurai_edge.png"});
-        pictures.push_back({0x0112, g->paths.configDir / L"charms" / L"samurai_edge.png"});
+        pictures.push_back({0x0129, g->paths.configDir / L"charms" / L"samurai_edge_parts.png", 0x0102});
+        pictures.push_back({0x0112, g->paths.configDir / L"charms" / L"samurai_edge_parts.png", 0x0102});
         ForEachSeatTurn([&] {
             const std::vector<rm::CharmDef>& charms = run.state().character.build.charms;
             if (charms.empty()) return;
@@ -10973,8 +10973,8 @@ void UpdateCharms(double now) {
         }
         // The special guns' own pictures online too (whoever carries one), as in a run.
         pictures.push_back({0x0121, g->paths.configDir / L"charms" / L"flamethrower.png"});
-        pictures.push_back({0x0129, g->paths.configDir / L"charms" / L"samurai_edge.png"});
-        pictures.push_back({0x0112, g->paths.configDir / L"charms" / L"samurai_edge.png"});
+        pictures.push_back({0x0129, g->paths.configDir / L"charms" / L"samurai_edge_parts.png", 0x0102});
+        pictures.push_back({0x0112, g->paths.configDir / L"charms" / L"samurai_edge_parts.png", 0x0102});
         // M11b B6: the charms this player carries that the online run plays, in its specials' run (the host's seat 0, the
         // guest's shadow; the guest's seat on the host comes from its message), so their kill stacks and specials count.
         WithSpecialsRun([&] {
