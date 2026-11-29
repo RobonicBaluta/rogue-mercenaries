@@ -1051,6 +1051,12 @@ constexpr std::size_t kMsg2Count = 0x1C;
 // uEm43 (U-8): the unit its grab holds. cEm43ActCatchKill's start (0x008D15C0) reads it, checks it is a uPlayer and
 // starts cEm43ActCatchKill_Pl on it through its vtable +0xE0. verified-static (2026-11-29)
 constexpr std::size_t kU8CaughtUnit = 0x1BA4;
+// uEm43: its mouth open while down (cEm43ActDown's start 0x008D0820 sets it, its update clears it near the end), and its
+// vtable +0x234, the grenade's start (0x008CE820: (player index, 0, 0) starts cEm43ActGrenadDamageStart on it and
+// cEm43GrenadDamageStart_Pl on that player). verified-static (2026-11-29, u8_grenade.h)
+constexpr std::size_t kU8MouthOpen = 0x216C;
+constexpr std::size_t kU8VtableGrenadeStart = 0x234;
+constexpr std::uintptr_t kFnU8GrenadeStart = 0x008CE820;
 // MtObject
 constexpr std::size_t kVtableGetDti = 0x10;  // vtable slot 4
 // MtDTI

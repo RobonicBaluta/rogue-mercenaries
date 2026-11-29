@@ -39,6 +39,7 @@
 #include "imgui.h"
 #include "icons.h"
 #include "boss_holds.h"
+#include "u8_grenade.h"
 #include "intermission_item_icons.h"
 #include "intermission_screens.h"
 #include "organize_rows.h"
@@ -14289,7 +14290,8 @@ void StartUroborosStrike(double now, const rm::SkinSpecial& sp, std::uintptr_t l
 // a match): the next run with Jill or Wesker shows where it stops.
 struct U8Watch {
     int generation = -1;
-    std::string boss, player;
+    std::string boss;
+    std::map<std::uintptr_t, std::string> players;  // each player's last action (split screen runs this once a seat)
     int lines = 0;
 };
 U8Watch g_u8;
@@ -14314,12 +14316,126 @@ void WatchU8() {
     const auto local = engine::LocalPlayer();
     const std::string boss = engine::CurrentActionName(u8);
     const std::string player = local ? engine::CurrentActionName(local) : std::string();
-    if (boss == g_u8.boss && player == g_u8.player) return;
+    if (boss == g_u8.boss && player == g_u8.players[local]) return;
     g_u8.boss = boss;
-    g_u8.player = player;
+    g_u8.players[local] = player;
     ++g_u8.lines;
     RM_LOGI("u8 watch: U-8 in %s; %s in %s holding %04X", boss.c_str(), local ? engine::ClassName(local).c_str() : "nobody",
             player.c_str(), static_cast<unsigned>(HeldItemId(local)));
+}
+
+// ---- U-8's grenade for every character (u8_grenade.h) --------------------------------------------------------------------
+// Chris and Sheva get the game's prompt. Anyone else carrying a hand grenade who stands kU8MouthDwell at the prompt's place
+// while U-8 is down with its mouth open throws it the same way: U-8's own grenade start (+0x234) plays the throw on them
+// (U-8's em43pf list) and its grenade damage. One a down; the hand grenade it uses is taken if the game has not.
+constexpr std::uint32_t kHandGrenade = 0x0106;
+struct U8Throw {
+    int generation = -1;
+    std::map<std::uintptr_t, double> atMouth;  // each player's arrival at the mouth this down
+    bool thrown = false;                       // this down's throw is done
+    std::uintptr_t thrower = 0;
+    int grenadesBefore = 0;
+    double checkAt = 0.0;
+};
+U8Throw g_u8Throw;
+
+int HandGrenadesOf(std::uintptr_t player) {
+    if (!player || !engine::Caps().inventory) return 0;
+    const auto inv = player + re5::off::kPlayerInventory;
+    int count = 0;
+    for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+        const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
+        if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) == 1 && ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) == kHandGrenade) {
+            count += std::max(0, ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0));
+        }
+    }
+    return count;
+}
+
+bool TakeHandGrenade(std::uintptr_t player) {
+    const auto inv = player + re5::off::kPlayerInventory;
+    for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+        const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
+        if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) == 1 && ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) == kHandGrenade &&
+            ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0) > 0) {
+            TakeOneFrom(slot);
+            return true;
+        }
+    }
+    return false;
+}
+
+// U-8's +0x234 with (player index, 0, 0), when its vtable holds the Steam build's function there.
+bool StartU8GrenadeCall(std::uintptr_t u8, int playerIndex) {
+    const auto vtable = ReadOr<std::uintptr_t>(u8, 0);
+    const auto fn = vtable ? ReadOr<std::uintptr_t>(vtable + re5::off::kU8VtableGrenadeStart, 0) : 0;
+    if (fn != re5::off::kFnU8GrenadeStart) return false;
+    using GrenadeStartFn = void(__thiscall*)(std::uintptr_t, int, int, int);
+    __try {
+        reinterpret_cast<GrenadeStartFn>(fn)(u8, playerIndex, 0, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+void DriveU8Grenade(double now) {
+    if (g_u8Throw.generation != g->matchGeneration) g_u8Throw = {g->matchGeneration};
+    // The throw's grenade: the game's own takes one; if none went, the mod does.
+    if (g_u8Throw.thrower && now >= g_u8Throw.checkAt) {
+        const int left = HandGrenadesOf(g_u8Throw.thrower);
+        const bool taken = left < g_u8Throw.grenadesBefore || TakeHandGrenade(g_u8Throw.thrower);
+        RM_LOGI("u8 grenade: %s's hand grenades %d -> %d%s", engine::ClassName(g_u8Throw.thrower).c_str(), g_u8Throw.grenadesBefore,
+                HandGrenadesOf(g_u8Throw.thrower), left < g_u8Throw.grenadesBefore ? " (the game took it)" : taken ? " (taken)" : " (none to take)");
+        g_u8Throw.thrower = 0;
+    }
+    if (!g->match.inMatch || !g->run->HasActiveRun()) return;
+    std::uintptr_t u8 = 0;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (e.hp > 0 && engine::ClassName(e.object) == "uEm43") u8 = e.object;
+    }
+    if (!u8) return;
+    const bool open = engine::CurrentActionName(u8) == "cEm43ActDown" && ReadOr<std::uint8_t>(u8 + re5::off::kU8MouthOpen, 0) != 0;
+    if (!open) {  // the next down throws again
+        g_u8Throw.atMouth.clear();
+        g_u8Throw.thrown = false;
+        return;
+    }
+    const auto local = engine::LocalPlayer();
+    if (g_u8Throw.thrown || !local || GameThrowsU8Grenade(engine::ClassName(local))) return;
+    const auto hp = engine::ReadHp(local);
+    if (!hp || hp->hp <= 0 || !ActionAllowsSpecial(engine::CurrentActionName(local)) || HandGrenadesOf(local) <= 0) {
+        g_u8Throw.atMouth.erase(local);
+        return;
+    }
+    U8Point bone, player;
+    float fx = 0.0f, fz = 0.0f;
+    float b[3], p[3];
+    if (!engine::JointPosition(u8, kU8MouthBone, b) || !PlayerFacing(u8, fx, fz)) return;
+    UnitPosition(local, p);
+    bone = {b[0], b[1], b[2]};
+    player = {p[0], p[1], p[2]};
+    if (!AtU8Mouth(player, U8MouthPoint(bone, fx, fz))) {
+        g_u8Throw.atMouth.erase(local);
+        return;
+    }
+    const auto at = g_u8Throw.atMouth.emplace(local, now).first;
+    if (now - at->second < kU8MouthDwell) return;
+    int index = -1;
+    for (int slot = 0; slot < 4; ++slot) {
+        if (engine::HumanPlayerInSlot(slot) == local) index = slot;
+    }
+    if (index < 0) return;
+    g_u8Throw.thrown = true;
+    const int before = HandGrenadesOf(local);
+    const bool ok = StartU8GrenadeCall(u8, index);
+    if (ok) {
+        g_u8Throw.thrower = local;
+        g_u8Throw.grenadesBefore = before;
+        g_u8Throw.checkAt = now + kU8GrenadeCheck;
+    }
+    RM_LOGI("u8 grenade: %s (player %d) at U-8's mouth with %d hand grenade(s): %s", engine::ClassName(local).c_str(), index + 1, before,
+            ok ? "thrown (U-8's own grenade start)" : "U-8's grenade start not found, left to the game");
 }
 
 // ---- Jump downs (2026-11-24, the user of the Drilling Facilities' boat: "it is why people get stuck sometime by
@@ -14850,6 +14966,7 @@ void DriveSpecial(double now) {
     StepUroborosDelayed(now);
     StepRumble(now);
     WatchU8();
+    DriveU8Grenade(now);
     if (!arena) {
         EndBossMove(engine::LocalPlayer(), "arena over");
         EndSpecialMove("arena over");

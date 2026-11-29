@@ -122,6 +122,7 @@ if(RM_BUILD_TESTS)
         tests/test_rarity.cpp
         tests/test_coop.cpp
         tests/test_boss_holds.cpp
+        tests/test_u8_grenade.cpp
         tests/test_dxt.cpp
         tests/test_charms.cpp
         tests/test_online_handshake_codec.cpp
