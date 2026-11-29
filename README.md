@@ -1,6 +1,6 @@
 # Rogue Mercenaries
 
-A single-player roguelite mod for **Resident Evil 5 Gold Edition (Steam, build 11465250, `re5dx9.exe` 1.0.0.129)**. Each run is three arenas, Mercenaries stages and campaign areas picked on a branching run map, and then a boss, with no game screens in between. Between arenas you take a reward (items, a weapon or supplies), shop with temporary Supplies and choose the next arena; perks are per-character traits unlocked only in the mod's menu, and a run banks permanent Credits for unlocks.
+A single-player roguelite mod for **Resident Evil 5 Gold Edition (Steam, build 11465250, `re5dx9.exe` 1.0.0.129)**. Each run is three arenas, Mercenaries stages and campaign areas picked on a branching run map, and then a boss, with no game screens in between. Between arenas you take a reward (items, a weapon or supplies), shop with temporary Supplies (shown as Naira at the game's own prices since 0.3.2m) and choose the next arena; perks are per-character traits unlocked only in the mod's menu, and a run banks permanent Credits for unlocks.
 
 ## Status (2026-10-27)
 

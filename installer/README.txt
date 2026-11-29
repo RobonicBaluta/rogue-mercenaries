@@ -240,6 +240,39 @@ PLAY
       explode), lasts 25 seconds and comes back 30 seconds after it ends.
     - New in 0.3.0e: fewer dogs: 2 at once at most, with two players too, rarer, and in
       every arena only from the highest threat level.
+    - New in 0.3.2m: money is Naira at the game's own prices (a handgun 2,000, a
+      launcher about 10,000, a kill 125, an arena 2,000), shown with K and M when it
+      gets big.
+    - New in 0.3.2m: ORGANIZE works like the game's: combine herbs, put stacks together,
+      and sell or store the gun in your hands (you switch to your next gun or the
+      knife). Every item has its name, a price when sold and an icon; the flamethrower
+      has its own picture.
+    - New in 0.3.2m: the SHOP's upgrade line names the gun; a full magazine stays green
+      after an upgrade, and an upgrade past a gun's last level raises damage, fire rate,
+      reload, capacity, crits and pierce.
+    - New in 0.3.2m: mini-bosses, very rare: an enemy with a trick (armored, swift,
+      regenerating or vampiric), more health and a name over it. Keys are rarer.
+    - New in 0.3.2m: Business Sheva starts with a VZ61.
+    - New in 0.3.2m: Midnight Wesker's Uroboros form stands, waits and readies with the
+      boss's own moves between strikes instead of freezing, and his arm keeps moving.
+    - New in 0.3.2m: everyone can throw a hand grenade into U-8's mouth: walk up to it
+      while it is down. In co-op, U-8 no longer stands frozen holding a fallen player.
+    - New in 0.3.2m: the last enemy is found or finished sooner: far and untouched for
+      20 seconds it is pulled towards you once, then finished; untouched for a minute
+      anywhere, it is finished. Red markers point at the last two after 8 quiet seconds.
+    - New in 0.3.2m: in co-op, enemies leave a fallen player and go for the one still
+      standing.
+    - New in 0.3.2m: online: every character and skin, mod skins included. Once both
+      players are in the lobby, the ROGUE LOBBY lets each choose a character and perks
+      and press READY; the arena starts when both are ready. The host's arena and the
+      online arena list show the stage's picture.
+    - New in 0.3.2m: online plays more like solo: perks, traits, kill streaks and crits
+      on hits, damage taken with defensive perks and cheat deaths, a build's heals, and
+      the host's unlocks (elites, Exotic refines, harder bosses). A purchase that cannot
+      be delivered is refunded, a reward that cannot be placed pays Naira, and a failed
+      spawn no longer ends the run.
+    - New in 0.3.2m: online needs the same build on both machines: two different builds
+      no longer join each other.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
