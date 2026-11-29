@@ -534,8 +534,10 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   Deliveries (shop 30 s, reward, chest 5 s) retry and roll back instead of ending the stage; a stage that must stop
   says why and banks the run. Check: unit tests of the delivery state machines with a dropped acknowledgement.
 - [~] A3 Stuck enemies rescued and the last ones marked online, as offline. The markers are in (2026-11-28: the host's count on
-  both machines, every live enemy of the match); the rescue needs the host session's director to relocate (open). Check (2):
-  an unreachable Majini is moved.
+  both machines, every live enemy of the match); the rescue too (2026-11-29: the host's combat moves one stuck far from both
+  players out of both players' sight through HostSession::Relocate, the session director's own points, and pulls then
+  finishes the very last unhurt one, LastEnemyStep, as offline; the host's camera and the guest's facing count as sight).
+  Check (2): an unreachable Majini is moved, the last one found or finished.
 - [x] A4 (2026-11-28: the DLL's bytes in the identity; dev multipliers off in an online arena) The compatibility tag carries the DLL's own hash, not only the version string (test builds keep "0.3.2l"), and the
   per-machine damage multipliers stay off online. Check: unit test of the tag; two different DLLs refuse each other.
 - [ ] A5 The slowdown after two rounds ("both characters stop working like you can barely move"): read the `online hold:`
@@ -559,6 +561,8 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 - [~] B4 Every character and skin online (not only BSAA Chris and Sheva): the startup grid and the actor binding per costume.
   Code done 2026-11-29 (online_character_pick.h): the owner picks from its menu choice and costume as offline, claims
   that character and skin like its perks, and the host checks the claim against the peer's actor class.
+  2026-11-29: the Rogue lobby's READY wears the costume on the player's own seat (game work +0x600 + 4 * seat) and sends
+  it the way RE5's lobby does (autopilot::WearLobbyCostume); it had gone to seat 0, so the guest stayed Sheva.
   Check (2): Jill, Wesker, a mod skin.
 - [ ] B5 The full shop online: weapon upgrades and refines (the inventory writes allow the level bytes), guns, selling,
   storage, combining, the gun in the hands; weapon rewards and starting guns. Check: unit tests of the messages; (2) a gun
@@ -574,7 +578,10 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 **C. Sessions: friends and the whole world**
 - [x] C1 Worldwide search: Rogue's searches use Steam's worldwide distance (online_sessions.cpp). Check (2): a host in
   another region found.
-- [ ] C2 Private party: the invite's capability check (-2 on the Deck, 0.3.2k) fixed, the invite wait clear. Check (2).
+- [~] C2 Private party: the invite's capability check (-2 on the Deck, 0.3.2k) fixed, the invite wait clear. 2026-11-29:
+  the -2 is the host's seat answer (0x0078F540 -> 0x00787840): a joiner gets only a free seat of its own kind (game work
+  +0x630, 1 public, 2 private) and the private host's game seats had stayed public; RequestHostDetour makes them private
+  too. Check (2): the Deck joins from a PC invite.
 - [ ] C3 Quick Join ranks by the game's QoS result; Browse Hosts shows the host's map, character and ping. Check (2).
 - [~] C4 (2026-11-29: CHARACTER and PERKS rows in; CONTINUE and length with B1/B9) The online menu has the same rows as
   the solo one (continue, character, perks, length). Check: menu tests.

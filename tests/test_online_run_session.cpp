@@ -338,6 +338,37 @@ TEST_CASE("online retirement replaces a verified missing unit without awarding a
     CHECK_FALSE(host.RetireMissing(replacement->ticket));
 }
 
+TEST_CASE("the online director moves only its live enemies, to a point the caller accepts", "[online][online_run][online_rescue]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    HostSession host(loaded.content, {}, Capabilities::All());
+    const auto anywhere = [](const std::array<double, 3>&) { return true; };
+    CHECK_FALSE(host.Relocate(1, std::array<double, 3>{0.0, 0.0, 0.0}, anywhere, false));  // no run
+    REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+    REQUIRE(host.Start({"chris", ""}, {"sheva", ""}, 1234, 0, 1.0).ok());
+    const std::vector<PlayerSpot> players{{0, {0.0, 0.0, 0.0}}, {1, {200.0, 0.0, 0.0}}};
+    const auto requests = host.Tick(2.0, players);
+    REQUIRE(requests.size() >= 2);
+    const std::array<double, 3> around{0.0, 0.0, 0.0};
+    CHECK_FALSE(host.Relocate(requests[0].ticket, around, anywhere, false));  // still pending
+    REQUIRE(host.Spawned(requests[0].ticket));
+    const auto to = host.Relocate(requests[0].ticket, around, anywhere, false);
+    REQUIRE(to);
+    for (const double c : *to) CHECK(std::isfinite(c));
+    // Every point refused (all in the players' sight): nowhere to go; the director's state is unchanged by asking.
+    const auto nowhere = [](const std::array<double, 3>&) { return false; };
+    CHECK_FALSE(host.Relocate(requests[0].ticket, around, nowhere, false));
+    const int remaining = host.remaining();
+    // The nearest accepted point of all for a pull (the last one brought towards the players).
+    const auto pulled = host.Relocate(requests[0].ticket, around, anywhere, true);
+    REQUIRE(pulled);
+    CHECK(host.remaining() == remaining);
+    // A killed enemy is no longer the director's to move.
+    KillEvent kill; kill.now = 3.0; kill.by_player = true;
+    REQUIRE(host.Killed(requests[0].ticket, 0, kill).counted);
+    CHECK_FALSE(host.Relocate(requests[0].ticket, around, anywhere, false));
+}
+
 TEST_CASE("online session continues the same core run through shop route and a second arena", "[online][online_run][online_continuation]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());

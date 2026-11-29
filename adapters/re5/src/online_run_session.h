@@ -445,6 +445,17 @@ public:
         return true;
     }
 
+    // Where the director moves a live enemy that cannot reach the players (M11b A3, rm::RunController::DirectorRelocate:
+    // a point of the map near `around`, one `accept` takes; `nearest` the point nearest it). None for a ticket not live.
+    // (`near` and `far` are Windows macros.)
+    std::optional<std::array<double, 3>> Relocate(std::uint64_t ticket, const std::optional<std::array<double, 3>>& around,
+                                                  const rm::Director::PointFilter& accept, bool nearest) {
+        if (!active() || !ticket) return std::nullopt;
+        const auto found = live_.find(ticket);
+        if (found == live_.end()) return std::nullopt;
+        return run_->DirectorRelocate(found->second, around, accept, nearest);
+    }
+
     // The run's outgoing multiplier for a hit by `seat`'s player (M11b B3): the host applies each hit's damage, the guest's
     // included, so the attacker's perks, build, streak and crit count there, once.
     std::optional<rm::OutgoingResult> Outgoing(int seat, const rm::HitContext& hit) {

@@ -29,6 +29,125 @@ struct OnlineStageCombat {
     online_stage_combat::SpawnSetbacks setbacks;  // M11b A1: one failed spawn is skipped, a run of them ends the stage
     std::string error;
 
+    // M11b A3 (2026-11-29): stuck and last enemies as offline (RescueStuckEnemies, lone_enemy.h). One standing still far from
+    // both players (kStuckFar) for kStuckSeconds with no kill for kQuietBeforeMoves is moved near the nearer player out of
+    // both players' sight; the very last one, unhurt, is pulled nearer once and then finished (LastEnemyStep), its death
+    // counted by the next scan like any native death. One move at a time (kMoveSpacing); the host's enemies are the ones
+    // both machines show.
+    struct Rescue {
+        float anchor[3] = {};
+        double anchorAt = 0.0, hurtAt = 0.0, lastStep = -1.0e9;
+        int lastHp = -1, pulls = 0;
+    };
+    std::unordered_map<std::uint64_t, Rescue> rescues;
+    int rescueRemaining = -1;
+    double rescueQuietSince = 0.0, nextRescue = 0.0, lastMove = -1.0e9;
+
+    void RescueEnemies(online_run::HostSession& session, double now) {
+        if (!tracker || now < nextRescue) return;
+        nextRescue = now + kStuckCheckEvery;
+        const int remaining = session.remaining();
+        if (remaining != rescueRemaining) {
+            rescueRemaining = remaining;
+            rescueQuietSince = now;
+        }
+        // Both standing players watch: the host through its camera, the guest by its facing (its camera is its machine's).
+        Watchers watchers;
+        std::uintptr_t guest = 0;
+        std::array<double, 3> guestAt{};
+        for (int seat = 0; seat < 2; ++seat) {
+            const auto unit = context.actors[seat].object;
+            const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
+            if (!hp || hp->hp <= 0 || (falls.mask & (1u << seat))) continue;
+            const std::array<double, 3> at{ReadOr<float>(unit + re5::off::kUnitPosition, 0.0f), ReadOr<float>(unit + re5::off::kUnitPosition + 4, 0.0f),
+                                           ReadOr<float>(unit + re5::off::kUnitPosition + 8, 0.0f)};
+            watchers.players.push_back(at);
+            watchers.units.push_back(unit);
+            if (seat == 1) {
+                guest = unit;
+                guestAt = at;
+            }
+        }
+        if (watchers.players.empty()) return;
+        watchers.views = engine::ReadCameraViews();
+        const auto maySee = [&](const float pos[3]) { return AnyoneMaySee(watchers, pos) || (guest && PlayerMaySee(guest, guestAt, pos)); };
+        std::set<std::uint64_t> live;
+        for (const auto& [unit, enemy] : tracker->live()) {
+            live.insert(enemy.ticket);
+            const auto hp = engine::ReadHp(unit);
+            if (!hp || hp->hp <= 0) continue;
+            float pos[3];
+            for (int k = 0; k < 3; ++k) pos[k] = ReadOr<float>(unit + re5::off::kUnitPosition + k * 4, 0.0f);
+            auto [it, fresh] = rescues.try_emplace(enemy.ticket);
+            Rescue& r = it->second;
+            if (fresh || (r.lastHp >= 0 && hp->hp < r.lastHp)) r.hurtAt = now;
+            r.lastHp = hp->hp;
+            const float moved = std::sqrt(std::pow(pos[0] - r.anchor[0], 2.0f) + std::pow(pos[1] - r.anchor[1], 2.0f) +
+                                          std::pow(pos[2] - r.anchor[2], 2.0f));
+            if (fresh || moved > kStuckMove) {
+                for (int k = 0; k < 3; ++k) r.anchor[k] = pos[k];
+                r.anchorAt = now;
+            }
+            const auto [nearestIndex, away] = NearestWatcher(watchers, pos);
+            const std::array<double, 3> nearest = watchers.players[nearestIndex];
+            const bool lone = remaining == 1;
+            const double unhurt = now - std::max(r.hurtAt, rescueQuietSince);
+            const bool otherFloor = std::fabs(pos[1] - static_cast<float>(nearest[1])) > static_cast<float>(kSameFloor);
+            const LoneStep step = lone ? LastEnemyStep(unhurt, away, otherFloor, r.pulls, now - r.lastStep) : LoneStep::Wait;
+            if (step == LoneStep::Finish) {
+                const bool done = director::Damage(unit, hp->hp);
+                RM_LOGI("online combat: ticket=%llu %s, the last one, %.0f m from the nearer player and unhurt %.0f s after %d pulls; %s",
+                        static_cast<unsigned long long>(enemy.ticket), engine::ClassName(unit).c_str(), away / 100.0f, unhurt, r.pulls,
+                        done ? "finished so the arena can end" : "its damage was refused");
+                r.lastStep = now;
+                continue;
+            }
+            const bool pull = step == LoneStep::Pull;
+            const bool stuck = !lone && away > kStuckFar && now - rescueQuietSince > kQuietBeforeMoves && now - r.anchorAt > kStuckSeconds;
+            if ((!stuck && !pull) || (!pull && now - r.lastStep < 15.0) || now - lastMove < kMoveSpacing) continue;
+            if (maySee(pos)) continue;  // never before either player's eyes
+            const float awayNow = away;
+            const auto accept = [&](bool sameFloor) {
+                return [&, sameFloor](const std::array<double, 3>& p) {
+                    const float at[3] = {static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
+                    if (maySee(at)) return false;
+                    if (pull) {  // nearer, never nearer than kLonePullMin
+                        const float d = NearestWatcher(watchers, at).second;
+                        if (d < kLonePullMin || d > awayNow - kStuckMove) return false;
+                    }
+                    return !sameFloor || std::fabs(p[1] - nearest[1]) <= kSameFloor;
+                };
+            };
+            auto to = session.Relocate(enemy.ticket, nearest, accept(true), pull);
+            if (!to) to = session.Relocate(enemy.ticket, nearest, accept(false), pull);
+            if (!to) {
+                if (pull) {  // no nearer point out of sight: counts as a pull, so it cannot wait forever
+                    ++r.pulls;
+                    r.lastStep = now;
+                    RM_LOGI("online combat: ticket=%llu %s, the last one, %.0f m away: no nearer point out of sight (%d)",
+                            static_cast<unsigned long long>(enemy.ticket), engine::ClassName(unit).c_str(), away / 100.0f, r.pulls);
+                } else {
+                    r.lastStep = now - 10.0;  // again in 5 s
+                }
+                continue;
+            }
+            const float dest[3] = {static_cast<float>((*to)[0]), static_cast<float>((*to)[1]), static_cast<float>((*to)[2])};
+            const int copies = engine::WarpUnit(unit, dest);
+            RM_LOGI("online combat: ticket=%llu %s %s %.0f s at %.0f %.0f %.0f, %.0f m from the nearer player; moved to %.0f %.0f %.0f (%d copies)",
+                    static_cast<unsigned long long>(enemy.ticket), engine::ClassName(unit).c_str(), pull ? "the last one, not being hurt" : "stuck",
+                    now - r.anchorAt, pos[0], pos[1], pos[2], away / 100.0f, dest[0], dest[1], dest[2], copies);
+            for (int k = 0; k < 3; ++k) r.anchor[k] = dest[k];
+            r.anchorAt = now;
+            r.lastStep = now;
+            lastMove = now;
+            if (pull) {
+                r.hurtAt = now;  // its wait for the next step starts over
+                ++r.pulls;
+            }
+        }
+        for (auto it = rescues.begin(); it != rescues.end();) it = live.count(it->first) ? std::next(it) : rescues.erase(it);
+    }
+
     bool Actors(const netprobe::ArenaExchangeStatus& exchange, online_combat::Context& out) const {
         if (!exchange.armed || !exchange.localIsHost || exchange.localSlot >= 16 || exchange.peerSlot >= 16 ||
             exchange.localSlot == exchange.peerSlot) return false;
@@ -269,6 +388,7 @@ struct OnlineStageCombat {
             Scan(startup, *session, now);
             if (aborted || cleared) return;
         }
+        RescueEnemies(*session, now);
         if (!tracker->size() && now - lastActivity > 30.0) { Stop(startup, "The director could not spawn an enemy."); return; }
         if (now >= nextSpawn && !waitingForEnemies) {
             for (const auto& request : session->Tick(now, spots)) {
