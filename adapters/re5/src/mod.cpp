@@ -8298,6 +8298,9 @@ bool OnlineSpawnableClass(const std::string& cls) {
            (!resources::Available() || resources::ArchiveLoaded(cls.c_str()));
 }
 
+// M11b B6: the enemies the host's elements hold, for the heartbeat (defined with the element statuses).
+netprobe::ArenaStatuses OnlineElementStatuses(double now);
+
 #include "online_arena_runtime.inc"
 #include "online_stage_engine_startup.inc"
 #include "online_stage_engine_combat.inc"
@@ -10908,6 +10911,27 @@ std::vector<QueuedProc> g_queuedProcs;
 int g_procSeat = -1;  // online: the seat of the proc being applied (ApplyProc), else -1
 std::map<std::string, int> g_procLogged;  // log lines per proc kind this match
 
+// M11b B6: the arena enemies the host's elements hold now, most urgent first (frozen, burning, poisoned), as the
+// heartbeat carries them to the guest's tints.
+netprobe::ArenaStatuses OnlineElementStatuses(double now) {
+    netprobe::ArenaStatuses out;
+    for (const auto& [unit, st] : g_elementStatus) {
+        if (out.count >= netprobe::ArenaStatuses::kMax) break;
+        const auto hp = engine::ReadHp(unit);
+        const auto id = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(unit + 0xD80, 0) & 0xFFFFu);
+        if (!hp || hp->hp <= 0 || !id) continue;
+        std::uint8_t kind = 0;
+        double until = 0.0;
+        if (now < st.frozenUntil) { kind = 3; until = st.frozenUntil; }
+        else if (now < st.burnUntil || st.flameBurnLeft > 0.0) { kind = 1; until = std::max(st.burnUntil, now + 1.0); }
+        else if (now < st.poisonUntil || st.stacks > 0) { kind = 2; until = std::max(st.poisonUntil, now + 1.0); }
+        if (!kind) continue;
+        const auto tenths = static_cast<std::uint8_t>(std::clamp((until - now) * 10.0, 1.0, 255.0));
+        out.list[out.count++] = {id, kind, tenths};
+    }
+    return out;
+}
+
 bool StatusActive(std::uintptr_t enemy, double now, double ElementStatus::*until) {
     const auto it = g_elementStatus.find(enemy);
     return it != g_elementStatus.end() && now < it->second.*until;
@@ -13366,7 +13390,19 @@ void DriveEnemyTints(double now) {
     static double next = 0.0;
     if (now < next) return;
     next = now + 0.2;
-    const bool on = g->settings.enemyTints && g->match.inMatch && g->run->HasActiveRun();
+    // Online (M11b B6): the host's elements hold its own arena's enemies; the guest's copies take the statuses the host's
+    // heartbeat lists (each until its tenths run out from the heartbeat's arrival).
+    const bool host = OnlineHostSpecialsSession() != nullptr;
+    const auto hud = !host && OnlineArenaOwnsMatch() && !g->onlineWave.isHost ? OnlineCombatHud() : std::nullopt;
+    std::map<std::uint16_t, std::uint8_t> remote;
+    if (hud && hud->statuses) {
+        const double since = std::max(0.0, now - g->onlineWave.hudReceivedAt);
+        for (std::size_t i = 0; i < hud->statuses->count; ++i) {
+            const auto& s = hud->statuses->list[i];
+            if (since < s.tenths / 10.0) remote[s.enemy] = s.kind;
+        }
+    }
+    const bool on = g->settings.enemyTints && g->match.inMatch && (g->run->HasActiveRun() || host || hud.has_value());
     std::map<std::uintptr_t, std::string> want;
     std::set<std::uintptr_t> present;
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
@@ -13374,6 +13410,11 @@ void DriveEnemyTints(double now) {
         if (!on || e.hp <= 0) continue;
         std::string kind;
         const auto st = g_elementStatus.find(e.object);
+        if (hud) {
+            const auto it = remote.find(static_cast<std::uint16_t>(ReadOr<std::uint32_t>(e.object + 0xD80, 0) & 0xFFFFu));
+            if (it != remote.end()) want[e.object] = it->second == 3 ? "frozen" : it->second == 1 ? "burn" : "poison";
+            continue;
+        }
         if (FrozenNow(e.object, now)) {
             kind = "frozen";
         } else if (st != g_elementStatus.end() && (now < st->second.burnUntil || st->second.flameBurnLeft > 0.0)) {

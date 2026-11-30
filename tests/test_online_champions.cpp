@@ -96,7 +96,7 @@ TEST_CASE("The heartbeat carries a champion fight's champion for both players' b
     m.snapshot.hud = hud;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 244);
+    CHECK(packet.size() == 308);  // 244 until the statuses (2026-11-30)
     CHECK(packet[aw::kChampionAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
@@ -107,7 +107,7 @@ TEST_CASE("The heartbeat carries a champion fight's champion for both players' b
     auto none = m;
     none.snapshot.hud->champion.reset();
     REQUIRE(aw::Encode(none, packet));
-    for (std::size_t i = aw::kChampionAt; i < aw::kPacketSize; ++i) CHECK(packet[i] == 0);
+    for (std::size_t i = aw::kChampionAt; i < aw::kStatusAt; ++i) CHECK(packet[i] == 0);
     auto stray = packet;
     stray[aw::kChampionAt + 5] = 1;
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
@@ -202,4 +202,56 @@ TEST_CASE("An online short run fights a champion at arena 4: the map's heavyweig
     REQUIRE(host->Killed(first[0].ticket, 0, kill).counted);
     CHECK(host->remaining() == 0);
     REQUIRE(host->FinishArena(now + 42.0).ok());
+}
+
+// M11b B6 (2026-11-30): the host applies the elements, so the guest's tints take the enemies they hold from the heartbeat.
+TEST_CASE("The heartbeat carries the enemies the host's elements hold for the guest's tints", "[online][online_champions][combat_hud]") {
+    auto m = ActiveArena();
+    np::ArenaHud hud;
+    np::ArenaStatuses statuses;
+    statuses.count = 3;
+    statuses.list[0] = {0x0102, 1, 25};  // burning, 2.5 s left
+    statuses.list[1] = {0x0104, 2, 50};  // poisoned
+    statuses.list[2] = {0x0107, 3, 30};  // frozen
+    hud.statuses = statuses;
+    m.snapshot.hud = hud;
+    aw::Packet packet{};
+    REQUIRE(aw::Encode(m, packet));
+    CHECK(packet.size() == 308);
+    CHECK(packet[aw::kStatusAt] == 1);
+    CHECK(packet[aw::kStatusAt + 1] == 3);
+    aw::Message copy;
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud);
+    REQUIRE(copy.snapshot.hud->statuses);
+    CHECK(*copy.snapshot.hud->statuses == statuses);
+    // A full list, its fifteen.
+    auto full = m;
+    full.snapshot.hud->statuses->count = np::ArenaStatuses::kMax;
+    for (std::size_t i = 0; i < np::ArenaStatuses::kMax; ++i)
+        full.snapshot.hud->statuses->list[i] = {static_cast<std::uint16_t>(0x0200 + i), 1, 10};
+    REQUIRE(aw::Encode(full, packet));
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    CHECK(copy.snapshot.hud->statuses->count == np::ArenaStatuses::kMax);
+    // None: the block is zero. A stray byte, an entry past the count, no enemy, an unknown status or no time: refused.
+    auto none = m;
+    none.snapshot.hud->statuses.reset();
+    REQUIRE(aw::Encode(none, packet));
+    for (std::size_t i = aw::kStatusAt; i < aw::kPacketSize; ++i) CHECK(packet[i] == 0);
+    REQUIRE(aw::Encode(m, packet));
+    auto stray = packet;
+    stray[aw::kStatusAt + 2] = 1;
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    stray = packet;
+    stray[aw::kStatusAt + 4 + 3 * 4] = 9;  // past the count
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    for (const auto& bad : {np::ArenaStatus{0, 1, 10}, np::ArenaStatus{0x0102, 4, 10}, np::ArenaStatus{0x0102, 0, 10},
+                            np::ArenaStatus{0x0102, 1, 0}}) {
+        auto wrong = m;
+        wrong.snapshot.hud->statuses->list[0] = bad;
+        CHECK_FALSE(aw::Encode(wrong, packet));
+    }
+    auto over = m;
+    over.snapshot.hud->statuses->count = np::ArenaStatuses::kMax + 1;
+    CHECK_FALSE(aw::Encode(over, packet));
 }

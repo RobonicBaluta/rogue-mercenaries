@@ -71,6 +71,28 @@ struct ArenaChampion {
     std::uint32_t hp = 0, max = 0;
     bool operator==(const ArenaChampion&) const = default;
 };
+// M11b B6 (2026-11-30): the enemies the host's elements hold, for the guest's tints (the host applies the elements): each
+// one's network id (the same on both machines), its status and the tenths of a second it has left when sent.
+struct ArenaStatus {
+    std::uint16_t enemy = 0;
+    std::uint8_t kind = 0;    // 1 burning, 2 poisoned, 3 frozen
+    std::uint8_t tenths = 0;  // 1..255
+    bool operator==(const ArenaStatus&) const = default;
+};
+struct ArenaStatuses {
+    static constexpr std::size_t kMax = 15;
+    std::uint8_t count = 0;
+    std::array<ArenaStatus, kMax> list{};
+    bool operator==(const ArenaStatuses&) const = default;
+};
+inline bool ValidStatuses(const ArenaStatuses& s) {
+    if (s.count > ArenaStatuses::kMax) return false;
+    for (std::size_t i = 0; i < ArenaStatuses::kMax; ++i) {
+        const auto& e = s.list[i];
+        if (i >= s.count ? !(e == ArenaStatus{}) : (!e.enemy || e.kind < 1 || e.kind > 3 || !e.tenths)) return false;
+    }
+    return true;
+}
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
     std::int32_t keys = 0;
@@ -81,6 +103,7 @@ struct ArenaHud {
     std::optional<ArenaScore> score;
     std::optional<ArenaSpecials> specials;
     std::optional<ArenaChampion> champion;
+    std::optional<ArenaStatuses> statuses;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -124,7 +147,9 @@ constexpr std::size_t kSpecialsAt = kScoreAt + kScoreSize;  // 224 until 2026-11
 constexpr std::size_t kSpecialsSize = 8;                    // flag, two seats' stacks, 0; the guest's applied use 4
 constexpr std::size_t kChampionAt = kSpecialsAt + kSpecialsSize;  // 232 until 2026-11-29; then a champion fight's block:
 constexpr std::size_t kChampionSize = 12;                         // flag, kind, phase, phases; health 4, its most 4
-constexpr std::size_t kPacketSize = kChampionAt + kChampionSize;
+constexpr std::size_t kStatusAt = kChampionAt + kChampionSize;  // 244 until 2026-11-30; then the elements' statuses:
+constexpr std::size_t kStatusSize = 4 + ArenaStatuses::kMax * 4;  // flag, count, 0, 0; each enemy 2, kind, tenths
+constexpr std::size_t kPacketSize = kStatusAt + kStatusSize;
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -204,6 +229,7 @@ inline bool Valid(const Message& m) {
         if (h.score && (h.score->marks > 5 || (h.score->marks == 5) != (h.score->next == 0 && h.score->par > 0))) return false;
         if (h.champion && (!h.champion->max || h.champion->hp > h.champion->max || !h.champion->phase ||
                            h.champion->phase > h.champion->phases || h.champion->phases > 8)) return false;
+        if (h.statuses && !ValidStatuses(*h.statuses)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
             static_cast<std::uint64_t>(h.seats[0].creditedKills) + h.seats[1].creditedKills >
@@ -306,6 +332,17 @@ inline bool Encode(const Message& m, Packet& out) {
             p[3] = h.champion->phases;
             Write32(p + 4, h.champion->hp);
             Write32(p + 8, h.champion->max);
+        }
+        if (h.statuses) {
+            auto* p = out.data() + kStatusAt;
+            p[0] = 1;
+            p[1] = h.statuses->count;
+            for (std::size_t i = 0; i < h.statuses->count; ++i) {
+                const auto& e = h.statuses->list[i];
+                Write16(p + 4 + i * 4, e.enemy);
+                p[4 + i * 4 + 2] = e.kind;
+                p[4 + i * 4 + 3] = e.tenths;
+            }
         }
         if (h.score) {
             const auto& sc = *h.score;
@@ -412,6 +449,17 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         if (const auto* cp = bytes + kChampionAt; cp[0] == 1) {
             h.champion = ArenaChampion{cp[1], cp[2], cp[3], Read32(cp + 4), Read32(cp + 8)};
         } else if (std::any_of(cp, cp + kChampionSize, [](std::uint8_t b) { return b != 0; })) {
+            return false;
+        }
+        if (const auto* st = bytes + kStatusAt; st[0] == 1 && !st[2] && !st[3] && st[1] <= ArenaStatuses::kMax) {
+            auto& statuses = h.statuses.emplace();
+            statuses.count = st[1];
+            for (std::size_t i = 0; i < ArenaStatuses::kMax; ++i) {
+                const auto* e = st + 4 + i * 4;
+                statuses.list[i] = ArenaStatus{Read16(e), e[2], e[3]};
+            }
+            if (!ValidStatuses(statuses)) return false;
+        } else if (std::any_of(st, st + kStatusSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
         if (const auto* sp = bytes + kScoreAt; sp[0] == 1) {

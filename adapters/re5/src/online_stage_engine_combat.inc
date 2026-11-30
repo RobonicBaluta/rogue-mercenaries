@@ -232,6 +232,8 @@ struct OnlineStageCombat {
                 }
                 if (const auto guest = netprobe::TakeGuestSpecials(startup.epoch)) specials.guestAck = guest->applied;
                 snapshot.hud->specials = specials;
+                // The enemies its elements hold, for the guest's tints (M11b B6).
+                if (auto statuses = OnlineElementStatuses(now); statuses.count) snapshot.hud->statuses = statuses;
             }
         }
         if (phase == netprobe::ArenaPhase::Cleared && startup.bridge) {
