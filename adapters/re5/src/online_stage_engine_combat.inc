@@ -269,6 +269,8 @@ struct OnlineStageCombat {
                 if (auto statuses = OnlineElementStatuses(now); statuses.count) snapshot.hud->statuses = statuses;
                 // How the host's own player looks, for the guest's copy of him (2026-11-30: his Uroboros, his moves, his bursts).
                 snapshot.hud->look = WeskerLocalLook();
+                // The arrows the guest has earned here (Krauser's, 2026-11-30): its game adds the new ones to its bow.
+                snapshot.hud->guestArrows = HostGuestArrows(*session, startup.epoch);
             }
         }
         if (phase == netprobe::ArenaPhase::Cleared && startup.bridge) {
@@ -404,6 +406,10 @@ struct OnlineStageCombat {
                 if (const auto credit = g_onlineSpecialCredit.find(enemy.object); credit != g_onlineSpecialCredit.end() &&
                     now - credit->second.second < kSpecialKillCredit && credit->second.first >= 0 && credit->second.first < 2)
                     attacker = context.actors[static_cast<std::size_t>(credit->second.first)].object;
+                // A melee move's (Krauser's arm, either seat): a melee kill (his arrows back).
+                if (const auto arm = g_meleeSpecialVictims.find(enemy.object); attacker && arm != g_meleeSpecialVictims.end() &&
+                    now - arm->second < kSpecialKillCredit)
+                    event.was_melee = true;
                 CountDeath(startup, session, enemy, std::move(event), attacker ? "a special" : "native health", attacker, attacker != 0);
                 if (aborted || cleared) return;
             } else if (recovery == Recovery::Replace && session.RetireMissing(enemy.ticket) && tracker->RetireMissing(enemy)) {

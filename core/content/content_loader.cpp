@@ -586,7 +586,8 @@ void ParsePerks(const Diag& file, const json& doc, std::vector<PerkDef>& out) {
                                    "flash_masked", "flash_extra_seconds", "empty_ammo_regen", "charms", "kill_refill",
                                    "headshot_refund", "melee_execute_below", "melee_kill_heal", "clear_items", "kill_supplies",
                                    "shop_price_mult", "chain_items", "overcharge", "special", "bow_arrows", "gun_elements",
-                                   "chest_keys_exempt", "regen"});
+                                   "chest_keys_exempt", "regen", "knockback", "special_refund_per_kill", "special_burns",
+                                   "special_sure_crits"});
                 SkinBuild build;
                 ParseBuild(bd, *b, build);
                 p.build = std::move(build);
@@ -992,8 +993,9 @@ void ParseSpecial(const Diag& d, const json& sp, SkinSpecial& out, std::string_v
     } else if (!only.empty()) {
         if (out.kind != only) d.Error("special kind " + Q(out.kind) + " must be " + Q(std::string(only)) + " here");
     } else if (!out.kind.empty() && out.kind != "dash" && out.kind != "dual_smg" && out.kind != "backup" && out.kind != "burst" &&
-               out.kind != "element_pick" && out.kind != "flip" && out.kind != "perfect_dodge" && out.kind != "arm_sweep") {
-        d.Error("unknown special kind " + Q(out.kind) + " (dash, dual_smg, backup, burst, element_pick, flip, perfect_dodge, arm_sweep)");
+               out.kind != "element_pick" && out.kind != "flip" && out.kind != "perfect_dodge" && out.kind != "arm_sweep" &&
+               out.kind != "charge") {
+        d.Error("unknown special kind " + Q(out.kind) + " (dash, dual_smg, backup, burst, element_pick, flip, perfect_dodge, arm_sweep, charge)");
     }
     GetString(d, sp, "name", out.name, true);
     if (GetString(d, sp, "icon", out.icon, false) && !IsValidId(out.icon)) d.Error("special icon " + Q(out.icon) + " is not a valid name");
@@ -1148,7 +1150,8 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
                      "refine_price_mult", "fuel_regen_mult", "pistol_in_hand", "more_starting_weapons", "infinite_ammo",
                      "only_build_weapons", "items_as", "mine_damage", "mine_blast_m", "mine_blast_fraction", "kill_item", "kill_item_every",
                      "kill_item_amount", "explosion_damage_mult", "melee_execute_below", "melee_kill_heal", "clear_items",
-                     "kill_supplies", "shop_price_mult", "chain_items", "overcharge", "bow_arrows", "regen"});
+                     "kill_supplies", "shop_price_mult", "chain_items", "overcharge", "bow_arrows", "regen", "knockback",
+                     "special_refund_per_kill", "special_burns", "special_sure_crits"});
     GetString(d, b, "shop_weapon", out.shop_weapon, false);
     if (GetStringList(d, b, "gun_elements", out.gun_elements, false)) {
         for (const std::string& e : out.gun_elements) {
@@ -1613,6 +1616,27 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
             }
         }
     }
+    // Claire's Raccoon City Biker: shotgun hits that push enemies back, and her charge's twists.
+    if (const json* kb = Get(b, "knockback")) {
+        if (!kb->is_object()) {
+            d.Error("field 'knockback' must be an object of weapon categories");
+        } else {
+            for (const auto& [category, v] : kb->items()) {
+                if (!ParseWeaponCategory(category)) {
+                    d.Error("knockback: unknown weapon category " + Q(category));
+                } else if (!v.is_number() || v.get<double>() <= 0.0 || v.get<double>() > 1.0) {
+                    d.Error("knockback " + Q(category) + " must be a chance in (0, 1]");
+                } else {
+                    out.knockback[category] = v.get<double>();
+                }
+            }
+        }
+    }
+    if (GetNumber(d, b, "special_refund_per_kill", out.special_refund_per_kill, false)) {
+        CheckRange(d, "special_refund_per_kill", out.special_refund_per_kill, 0.0, 10.0);
+    }
+    GetBool(d, b, "special_burns", out.special_burns, false);
+    GetIntRange(d, b, "special_sure_crits", out.special_sure_crits, false, 0, 10);
     // Sherry's Regeneration.
     if (const json* rg = Get(b, "regen")) {
         if (!rg->is_object()) {

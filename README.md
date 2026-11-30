@@ -380,24 +380,28 @@ and pressing one opens the mod's page; their SKINS pictures come once the mods h
   20 and three hand grenades at 30; heals x0.75).
 - **Claire Redfield** ([Claire Redfield Degeneration](https://www.nexusmods.com/residentevil5goldedition/mods/73) by Stevebg23 and Drawnyel, over BSAA Sheva;
   [Claire Redfield Ultimate](https://www.nexusmods.com/residentevil5goldedition/mods/131) by Youmekko, its two looks a Mercenaries costume loads, over BSAA Jill and Battle
-  Suit Jill, with her voice). Pistol: the M92F. Trait **Redfield Grit**: under a third of her health her shots deal 40
-  percent more. Perks: **Survivor Kit** (a green herb and 15 handgun rounds every arena clear), **Escape Artist** (no grab
-  holds her, chests without keys; Naira x0.8) and the supply **Grenadier** (a grenade launcher and 3 explosive rounds).
-  Skins: **Degeneration** (Harvardville: a level 2 M92F, handguns 30 percent harder and their rounds stacking twice as high,
-  shotguns 20 percent less), **Ultimate** (Rockfort Island: a grenade launcher whose hits burn, a flame round every 8 kills,
-  health x0.9) and **Ultimate II** (Shotgun Rush: an Ithaca M37 and 12 shells, shotguns 30 percent harder, a shotgun kill
-  gives a shell back half the time, handguns 20 percent less). She moves like Sheva in Degeneration and like Jill in the
-  other two.
+  Suit Jill, with her voice). Pistol: the M92F. Trait **Raccoon City Biker** (her rework, the playtesters' pick): her
+  special, **Biker Charge**, rides her 7 m forward as on her motorbike, untouchable while it lasts; everyone in her path
+  takes 300 and is knocked down (a boss only hit); every 10 seconds. Half her shotgun hits push a Majini back. Perks:
+  **Redfield Grit** (her first trait: under a third of her health her shots deal 40 percent more), **Survivor Kit** (a
+  green herb and 15 handgun rounds every arena clear), **Escape Artist** (no grab holds her, chests without keys; Naira
+  x0.8) and the supply **Grenadier** (a grenade launcher and 3 explosive rounds). Skins, each with a twist on her charge:
+  **Degeneration** (Harvardville: a level 2 M92F, handguns 30 percent harder and their rounds stacking twice as high,
+  shotguns 20 percent less; each kill brings her charge a second sooner), **Ultimate** (Rockfort Island: a grenade
+  launcher whose hits burn, a flame round every 8 kills, health x0.9; her charge sets those it hits burning) and
+  **Ultimate II** (Shotgun Rush: an Ithaca M37 and 12 shells, shotguns 30 percent harder, a shotgun kill gives a shell
+  back half the time, handguns 20 percent less; after a charge her next 3 shots are critical). She moves like Sheva in
+  Degeneration and like Jill in the other two.
 - **Jack Krauser** ([Jack Krauser Reimagined](https://www.nexusmods.com/residentevil5goldedition/mods/112) by Knabsi, its face paint and beret version over Tribal
   Sheva, with his knife and his bow over the longbow and his own sounds; unzip all of it). Pistol: the H&K P8. Trait
   **Mutated Arm**: his special, one strike of his arm through everything in front of him, every 30 seconds. Perks: **Knife
   Master** (melee three times as hard, 2 more arrows a melee kill), **Plaga Hunter** (a bow headshot gives the arrow back,
   arrows 30 percent harder, heals x0.8) and the supply **Flashbang Pouch** (three flash grenades). Skin **Face Paint**
-  (Soldier of Fortune: his longbow with **30 arrows**, at most 60; 50 Naira a kill, the shop 20 percent cheaper; health
+  (Soldier of Fortune: his longbow with **20 arrows**, at most 40; 50 Naira a kill, the shop 20 percent cheaper; health
   x0.9). His bow uses an arrow a shot (the game's longbow never runs out: its weapon record says so, and the mod turns that
-  off while he plays, every other player's bow keeping its endless arrows); a melee kill gives 2 back, his arm's kills
-  too, and every arena clear 10. *ARROWS n OF 60* shows above his special's ring. Online his bow is the game's (endless)
-  for now.
+  off while he plays, every other player's bow keeping its endless arrows); a melee kill gives 1 back, his arm's kills
+  too, and every arena clear 6. *ARROWS n OF 40* shows above his special's ring. Online too: his kills are counted on the
+  host, which tells the guest's game what they earned.
 - **Piers Nivans** ([Super Piers Nivans Revamped](https://www.nexusmods.com/residentevil5goldedition/mods/827) by Freyr95 and Hater20, over S.T.A.R.S. Wesker, with his
   voice lines). Pistol: the Samurai Edge. Trait **Overcharge**: every 10 kills his next gun hit is a bolt through
   everything in its line (1500 each, 30 m). Perks: **Marksman** (a rifle headshot gives its round back, rifles 30 percent

@@ -1600,11 +1600,40 @@
       "icon": "explosion"
     },
     {
+      "id": "claire_biker",
+      "name": "Raccoon City Biker",
+      "description": "Claire. Her special charges forward, knocking down all in her path, untouchable. Shotguns push enemies back.",
+      "category": "style",
+      "rarity": "common",
+      "tags": [
+        "melee"
+      ],
+      "max_stacks": 1,
+      "effects": [],
+      "characters": [
+        "claire"
+      ],
+      "build": {
+        "special": {
+          "kind": "charge",
+          "name": "Biker Charge",
+          "icon": "dash",
+          "cooldown_seconds": 10,
+          "power": 300,
+          "duration_seconds": 0.6
+        },
+        "knockback": {
+          "shotgun": 0.5
+        }
+      },
+      "icon": "dash"
+    },
+    {
       "id": "claire_redfield_grit",
       "name": "Redfield Grit",
       "description": "Claire. Under a third of her health her shots deal 40 percent more.",
       "category": "style",
-      "rarity": "common",
+      "rarity": "rare",
       "tags": [
         "damage"
       ],
@@ -1622,6 +1651,7 @@
       "characters": [
         "claire"
       ],
+      "unlock_cost_credits": 150,
       "icon": "last_stand"
     },
     {

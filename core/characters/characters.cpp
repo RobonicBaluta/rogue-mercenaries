@@ -189,6 +189,14 @@ void ApplyPerkBuild(SkinBuild& build, const SkinBuild& perk) {
     build.chest_keys_exempt = build.chest_keys_exempt || perk.chest_keys_exempt;
     // Sherry's Regeneration (her style trait): the stronger of the two.
     if (perk.regen.per_second > build.regen.per_second) build.regen = perk.regen;
+    // Claire's Raccoon City Biker: the likelier push per category; her charge's twists add or join.
+    for (const auto& [category, chance] : perk.knockback) {
+        double& mine = build.knockback[category];
+        mine = std::max(mine, chance);
+    }
+    build.special_refund_per_kill += perk.special_refund_per_kill;
+    build.special_burns = build.special_burns || perk.special_burns;
+    build.special_sure_crits = std::max(build.special_sure_crits, perk.special_sure_crits);
     // A perk's special (Krauser's Mutated Arm): the first free button.
     if (perk.special.Any()) {
         if (!build.special.Any()) build.special = perk.special;

@@ -1708,6 +1708,10 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                 ce.Add("source", "build").Add("trigger", "chain").Add("chain", a.chain).Add("game_item", ci.item).Add("now", kill.now);
                 Emit(std::move(ce));
             }
+            // Claire's Harvardville: each kill of hers brings her special (her charge) that much sooner.
+            if (const double refund = run_.character.build.special_refund_per_kill; refund > 0.0 && run_.character.build.special.Any()) {
+                run_.specials[0].ready_at -= refund;
+            }
             // Overcharge (Piers): every `every` kills charge the next gun hit.
             if (const auto& oc = run_.character.build.overcharge; oc.every > 0 && !run_.overcharged && ++run_.overcharge_kills >= oc.every) {
                 run_.overcharge_kills = 0;
@@ -2750,11 +2754,14 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
             spent = std::min(run_.charm_stacks, charm->TransformStacks());
             run_.charm_stacks -= spent;
         }
-    } else if ((sp.kind == "dash" || sp.kind == "burst" || sp.kind == "flip" || sp.kind == "perfect_dodge") && sp.duration_seconds > 0.0) {
+    } else if ((sp.kind == "dash" || sp.kind == "burst" || sp.kind == "flip" || sp.kind == "perfect_dodge" || sp.kind == "charge") &&
+               sp.duration_seconds > 0.0) {
         run_.invulnerable_until = std::max(run_.invulnerable_until, now + sp.duration_seconds);
         // A dodge is not even a flinch: the hit it slips leaves her in her dodge.
         if (sp.kind == "perfect_dodge") run_.no_reaction_until = std::max(run_.no_reaction_until, now + sp.duration_seconds);
     }
+    // Claire's Shotgun Rush: her special's use makes the next shots critical.
+    if (slot == 0 && !transform && run_.character.build.special_sure_crits > 0) GrantSureCrits(run_.character.build.special_sure_crits);
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "build").Add("trigger", "special").Add("kind", sp.kind).Add("slot", slot).Add("uses", use.uses)
         .Add("arena", run_.arena_index).Add("cooldown", use.cooldown).Add("now", now);

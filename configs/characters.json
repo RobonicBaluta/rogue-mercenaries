@@ -1463,7 +1463,7 @@
           "build": {
             "name": "Harvardville",
             "icon": "handgun",
-            "summary": "A level 2 M92F. Handguns 30 percent harder, their rounds stack twice as high. Shotguns x0.8.",
+            "summary": "A level 2 M92F, handguns +30 percent, their rounds x2. A kill, charge 1 s sooner. Shotguns x0.8.",
             "starting_weapon": "m92f",
             "starting_weapon_level": 2,
             "category_damage": {
@@ -1472,7 +1472,8 @@
             },
             "stack_mult": {
               "0x201": 2
-            }
+            },
+            "special_refund_per_kill": 1.0
           }
         },
         {
@@ -1499,7 +1500,7 @@
           "build": {
             "name": "Rockfort Island",
             "icon": "fire",
-            "summary": "A grenade launcher, its hits burn. A flame round every 8 kills. Health x0.9.",
+            "summary": "A grenade launcher, its hits burn, a flame round every 8 kills. Her charge burns too. Health x0.9.",
             "starting_weapon": "grenade_launcher",
             "gun_elements": [
               "incendiary"
@@ -1509,7 +1510,8 @@
             ],
             "kill_item": "0x020E",
             "kill_item_every": 8,
-            "max_health_mult": 0.9
+            "max_health_mult": 0.9,
+            "special_burns": true
           },
           "unlock_kind": "runs_completed_as",
           "unlock_character": "claire",
@@ -1540,7 +1542,7 @@
           "build": {
             "name": "Shotgun Rush",
             "icon": "shotgun",
-            "summary": "An Ithaca M37, 12 shells. Shotguns 30 percent harder, a kill may give a shell back. Handguns x0.8.",
+            "summary": "An Ithaca M37, 12 shells, shotguns +30 percent. After a charge, 3 shots crit. Handguns x0.8.",
             "starting_weapon": "ithaca_m37",
             "starting_items": {
               "0x0203": 12
@@ -1555,7 +1557,8 @@
               "categories": [
                 "shotgun"
               ]
-            }
+            },
+            "special_sure_crits": 3
           },
           "unlock_kind": "runs_completed_as",
           "unlock_character": "claire",
@@ -1563,8 +1566,9 @@
           "unlock_text": "Complete 4 runs as Claire"
         }
       ],
-      "starting_passive": "claire_redfield_grit",
+      "starting_passive": "claire_biker",
       "skill_pool": [
+        "claire_redfield_grit",
         "claire_survivor_kit",
         "claire_escape_artist",
         "claire_launcher"
@@ -1620,16 +1624,16 @@
           "build": {
             "name": "Soldier of Fortune",
             "icon": "credits",
-            "summary": "His longbow, 30 arrows, more from melee kills and clears. 50 Naira a kill, shop x0.8. Health x0.9.",
+            "summary": "His longbow, 20 arrows, more from melee kills and clears. 50 Naira a kill, shop x0.8. Health x0.9.",
             "starting_weapon": "longbow",
             "extra_weapons": [
               "longbow"
             ],
             "bow_arrows": {
-              "start": 30,
-              "max": 60,
-              "per_melee_kill": 2,
-              "per_clear": 10
+              "start": 20,
+              "max": 40,
+              "per_melee_kill": 1,
+              "per_clear": 6
             },
             "kill_supplies": 50,
             "shop_price_mult": 0.8,

@@ -4974,6 +4974,10 @@ rm::KillEvent NativeKillEvent(const EnemyHitResult& hit, double now) {
     if (hit.attackerIsLocal && hit.attacker == engine::LocalPlayer()) {
         kill.weapon_id = EquippedWeaponBaseId();
         kill.was_melee = engine::InMeleeAction(hit.attacker);
+    } else if (hit.attackerIsPlayer && hit.attacker) {
+        // Another player (online the guest's copy on the host, which plays its own actions as sent): a melee kill of its own
+        // (Krauser's arrows online, 2026-11-30); its gun is the other machine's to know.
+        kill.was_melee = engine::InMeleeAction(hit.attacker);
     }
     return kill;
 }
@@ -5798,8 +5802,47 @@ std::uintptr_t BowSlotOf(std::uintptr_t player) {
 }
 
 bool ArrowsCountedHere() {
-    if (!g->run->HasActiveRun() || !g->match.inMatch || InRogueOnlineMatch() || !engine::Caps().inventory) return false;
-    return g->run->state().character.build.bow_arrows.Any();
+    rm::RunController& run = SpecialsRun();
+    if (!run.HasActiveRun() || !g->match.inMatch || !engine::Caps().inventory) return false;
+    return run.state().character.build.bow_arrows.Any();
+}
+
+// Online (the user's pick, 2026-11-30): the host counts the guest's arrows on its session's seat 1 (its kills and clears are
+// the host's) and sends their count so far in the arena packet (ArenaHud::guestArrows); the guest adds what is new.
+struct OnlineArrows {
+    std::uint16_t sent = 0;      // the host: seat 1's arrows so far this run
+    std::uint64_t sentEpoch = 0;
+    bool heard = false;          // the guest: the last count heard
+    std::uint16_t lastHeard = 0;
+    int owed = 0;                // the guest: arrows heard, not yet on the bow
+} g_onlineArrows;
+
+// The host, as it fills the arena packet: seat 1's new arrows.
+std::uint16_t HostGuestArrows(online_run::HostSession& session, std::uint64_t epoch) {
+    if (g_onlineArrows.sentEpoch != epoch && g_onlineArrows.sentEpoch != 0 && epoch < g_onlineArrows.sentEpoch) g_onlineArrows.sent = 0;
+    g_onlineArrows.sentEpoch = epoch;
+    session.WithSeatRun(1, [&](rm::RunController& run) {
+        if (const int n = run.ConsumeArrows(); n > 0) {
+            g_onlineArrows.sent = static_cast<std::uint16_t>(g_onlineArrows.sent + n);
+            RM_LOGI("arrows: the guest earned %d (melee kills and clears), %u so far", n, static_cast<unsigned>(g_onlineArrows.sent));
+        }
+    });
+    return g_onlineArrows.sent;
+}
+
+std::optional<netprobe::ArenaHud> OnlineCombatHud();  // below
+// The guest: the count heard in the host's packet; what is new goes on its bow (DriveArrows).
+void HearGuestArrows() {
+    if (g->onlineWave.isHost || !InRogueOnlineMatch()) return;
+    const auto hud = OnlineCombatHud();
+    if (!hud || !hud->guestArrows) return;
+    const std::uint16_t total = *hud->guestArrows;
+    if (g_onlineArrows.heard && total != g_onlineArrows.lastHeard) {
+        const int fresh = static_cast<std::uint16_t>(total - g_onlineArrows.lastHeard);
+        if (fresh > 0 && fresh < 1000) g_onlineArrows.owed += fresh;
+    }
+    g_onlineArrows.heard = true;
+    g_onlineArrows.lastHeard = total;
 }
 
 bool ArrowsCounted(std::uint32_t id) { return id == kItemLongbow && ArrowsCountedHere(); }
@@ -5836,12 +5879,15 @@ void SetBowCounts(bool count) {
 // match and marks the bows of players who are no seat (a computer partner) to never run out.
 void DriveArrows(double now) {
     (void)now;
-    rm::RunController& run = *g->run;
-    const int seat = run.SeatCount() > 1 ? run.ActiveSeat() : 0;
+    // The run this player plays (SpecialsRun: solo and couch the local run; online the host's session seat 0, or the guest's
+    // shadow of its own selection).
+    rm::RunController& run = SpecialsRun();
+    const bool online = InRogueOnlineMatch();
+    const int seat = run.SeatCount() > 1 && !online ? run.ActiveSeat() : 0;
     if (seat == 0) {
         bool any = false;
-        if (run.HasActiveRun() && g->match.inMatch && !InRogueOnlineMatch() && engine::Caps().inventory) {
-            if (run.SeatCount() > 1) {
+        if (run.HasActiveRun() && g->match.inMatch && engine::Caps().inventory) {
+            if (run.SeatCount() > 1 && !online) {
                 // The active seat's build is in the run's fields, the others' in their seats (RunState::seats).
                 const rm::RunState& rs = run.state();
                 for (int s = 0; s < run.SeatCount(); ++s) {
@@ -5869,7 +5915,12 @@ void DriveArrows(double now) {
             }
         }
     }
-    const int owed = run.ConsumeArrows();
+    int owed = run.ConsumeArrows();
+    if (online && !g->onlineWave.isHost) {
+        // The guest's own: earned on the host (HearGuestArrows).
+        HearGuestArrows();
+        owed += std::exchange(g_onlineArrows.owed, 0);
+    }
     if (!g_arrows.cleared) return;
     const std::uintptr_t player = engine::LocalPlayer();
     const std::uintptr_t slot = BowSlotOf(player);
@@ -11280,6 +11331,7 @@ std::vector<std::pair<std::uintptr_t, float>> EnemiesAround(std::uintptr_t playe
 // (engine::StartAction).
 constexpr double kDashSeconds = 0.15;
 constexpr double kLungeSeconds = 0.2;
+constexpr double kChargeSeconds = 0.35;  // Claire's ride (StartCharge)
 constexpr double kBurstSeconds = 0.3;
 // How long his moves play (measured in the mod's runs: the boss's dash-strike stop 1.5 s, the knee up to 1.6 s, the kick
 // 1.1 s): each recharge waits for its end (2026-11-30, the user: "weird cooldowns for skills taking into account the
@@ -12408,11 +12460,12 @@ online_specials::Move SpecialsMoveOf(const std::string& kind) {
     if (kind == "eruption") return Move::Eruption;
     if (kind == "dual_smg") return Move::Smg;
     if (kind == "backup") return Move::Cover;
+    if (kind == "arm_sweep") return Move::ArmSweep;
     return Move::Other;
 }
 const char* SpecialsMoveName(online_specials::Move move) {
     static const char* const kNames[] = {"special", "dash", "lunge", "burst", "flip", "dodge", "transformation", "strike", "smg", "cover",
-                                         "big heal", "end it", "lash", "javelin", "slam", "tornado", "surge", "eruption"};
+                                         "big heal", "end it", "lash", "javelin", "slam", "tornado", "surge", "eruption", "arm sweep"};
     const auto i = static_cast<std::size_t>(move);
     return i < std::size(kNames) ? kNames[i] : "special";
 }
@@ -12511,6 +12564,7 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             const int reaction = OnlineSpecialReaction(hit.reaction);
             if (!lethal && reaction >= 0 && engine::StartAction(*unit, reaction, ReactionClass(reaction))) ++reacted;
             g_onlineSpecialCredit[*unit] = {1, now};
+            if (use.move == online_specials::Move::ArmSweep) g_meleeSpecialVictims[*unit] = now;  // Krauser's arrows back
             combat.personal[1].Damage(std::min(damage, hp->hp), now);
             ++applied;
             kills += lethal ? 1 : 0;
@@ -13618,6 +13672,20 @@ double LevelPerksOnHit(const OutgoingHit& hit, const rm::HitContext& ctx, double
     if (gun == "rocket_launcher" || gun == "grenade_launcher") {
         if (LevelLog("launcher_hit:" + gun)) {
             RM_LOGI("level perks: a %s hit on %s, %d damage (x%.2f)", gun.c_str(), engine::ClassName(hit.enemy).c_str(), hit.damage, multiplier);
+        }
+    }
+    // A build's knockback (Claire's Raccoon City Biker, 2026-11-30: "Shotgun hits push enemies back"): by its gun's category
+    // and chance, a regular enemy is blown back (a Majini's own reaction; another class's table has no such action).
+    if (!melee && !boss) {
+        const rm::WeaponBaseDef* own = g->content->FindWeapon(gun);
+        const auto& pushes = g->run->state().character.build.knockback;
+        const auto push = own != nullptr ? pushes.find(std::string(rm::WeaponCategoryName(own->category))) : pushes.end();
+        if (push != pushes.end() && push->second > 0.0 && LevelChance(push->second * 100.0, 1)) {
+            const bool blown = engine::StartAction(hit.enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
+            if (LevelLog("knockback")) {
+                RM_LOGI("build: a %s hit pushes %s back (%s)", gun.c_str(), engine::ClassName(hit.enemy).c_str(),
+                        blown ? "blown away" : "no such reaction for its class");
+            }
         }
     }
     // A build's headshot refund (Ada's Separate Ways, 2026-11-24: "a rifle headshot gives its round back"), by its
@@ -15604,6 +15672,73 @@ void StartDashMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
     g->noticeUntil = now + 1.2;
 }
 
+// Claire's Raccoon City Biker (the user's pick on the Skin Workshop, 2026-11-30: "Her special is a charge, as if on her
+// motorbike: she bursts forward and knocks down everything in her path, untouchable while it lasts"): her own forward dodge
+// over kChargeDistance (shorter before a wall: ClearDistance), moved along it as the dash is (StepSpecial); everyone within
+// kChargeHitRadius of the line takes the special's power and is knocked down (a Majini blown away; a boss only hit). With
+// the build's special_burns (Rockfort Island) they burn too (offline: an online guest's hits are the host's). The core
+// keeps her untouchable for its duration_seconds and grants Shotgun Rush's sure crits.
+constexpr float kChargeDistance = 700.0f;   // 7 m
+constexpr float kChargeHitRadius = 150.0f;
+constexpr double kChargeBusy = 1.2;
+constexpr double kChargeBurnSeconds = 4.0;
+constexpr double kChargeBurnShare = 0.15;  // of the hit, a second
+
+void StartCharge(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
+    rm::RunController& run = SpecialsRun();
+    const rm::Status used = run.UseSpecial(now, 1.0, slot, kChargeBusy);
+    if (!used.ok()) {
+        DeniedNotice(now, Upper(Plain(sp.name)), run.Special(now, slot));
+        return;
+    }
+    EndSpecialMove("replaced");
+    BeginBusy(slot, false, "charge", now, kChargeBusy, false);
+    float fx = 0.0f, fz = 1.0f;
+    PlayerFacing(local, fx, fz);
+    float origin[3], end[3];
+    for (int k = 0; k < 3; ++k) origin[k] = ReadOr<float>(local + re5::off::kUnitPosition + k * 4, 0.0f);
+    std::string why;
+    const float reach = ClearDistance(origin, fx, fz, kChargeDistance, end, why);
+    g_move.kind = "dash";  // the dash's step rides her along the line
+    g_move.move = "charge";
+    g_move.start = now;
+    g_move.until = now + kChargeSeconds;
+    for (int k = 0; k < 3; ++k) {
+        g_move.origin[k] = origin[k];
+        g_move.end[k] = end[k];
+    }
+    const int damage = static_cast<int>(sp.power > 0.0 ? sp.power : 300.0);
+    const bool burns = run.state().character.build.special_burns && !SpecialsOnline();
+    std::string results;
+    int struck = 0;
+    float toward[3] = {end[0], end[1], end[2]};
+    const float len = Horizontal(origin, end);
+    if (len > 1.0f) {
+        const float ux = (end[0] - origin[0]) / len, uz = (end[2] - origin[2]) / len;
+        for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+            if (e.hp <= 0) continue;
+            const float ex = ReadOr<float>(e.object + re5::off::kUnitPosition, 0.0f) - origin[0];
+            const float ey = ReadOr<float>(e.object + re5::off::kUnitPosition + 4, 0.0f) - origin[1];
+            const float ez = ReadOr<float>(e.object + re5::off::kUnitPosition + 8, 0.0f) - origin[2];
+            const float along = ex * ux + ez * uz;
+            const float off = std::fabs(ex * uz - ez * ux);
+            if (along < 0.0f || along > len + kChargeHitRadius || off > kChargeHitRadius || std::fabs(ey) > kMaxStep) continue;
+            const bool boss = e.object == g->boss.unit;
+            results += " " + StrikeEnemy(e.object, damage, boss ? -1 : re5::off::kEm10DmgFlyoff, now);
+            if (burns && !boss) Ignite(e.object, damage * kChargeBurnShare, kChargeBurnSeconds, now);
+            ++struck;
+        }
+    } else {
+        toward[0] = origin[0] + fx * 300.0f;
+        toward[2] = origin[2] + fz * 300.0f;
+    }
+    StartDodgeAnimation(local, toward);
+    RM_LOGI("special: charge %.1f of %.1f m (%s)%s%s%s [%s]", reach / 100.0f, kChargeDistance / 100.0f, why.c_str(),
+            results.empty() ? "" : ", knocked down:", results.c_str(), burns && struck > 0 ? ", burning" : "", source);
+    g->notice = "CHARGE" + (struck > 0 ? "   " + std::to_string(struck) + " DOWN" : std::string());
+    g->noticeUntil = now + 1.2;
+}
+
 void StartBurst(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
     rm::RunController& run = SpecialsRun();
     const rm::Status used = run.UseSpecial(now, 1.0, slot, kBurstBusy);
@@ -17077,6 +17212,10 @@ void StartSpecial(double now, int slot, const char* source) {
         StartDashMove(now, sp, local, source);
         return;
     }
+    if (sp.kind == "charge") {
+        StartCharge(now, sp, local, slot, source);
+        return;
+    }
     if (sp.kind == "burst") {
         StartBurst(now, sp, local, slot, source);
         return;
@@ -17146,7 +17285,7 @@ void StepSpecial(double now) {
         return;
     }
     if (g_move.kind == "dash") {
-        const double seconds = g_move.move == "lunge" ? kLungeSeconds : kDashSeconds;
+        const double seconds = g_move.move == "lunge" ? kLungeSeconds : g_move.move == "charge" ? kChargeSeconds : kDashSeconds;
         const float t = static_cast<float>(std::min(1.0, (now - g_move.start) / seconds));
         if (Horizontal(g_move.origin, g_move.end) > 1.0f) {
             float to[3];
@@ -17281,6 +17420,7 @@ void StepSpecial(double now) {
             if (SpecialsOnline()) {
                 StrikeEnemy(enemy, g_move.damage, kills ? re5::off::kEm10DmgFlyoff : re5::off::kEm10DmgYoroke, now);
                 ++g_move.hits;
+                g_meleeSpecialVictims[enemy] = now;  // a melee kill (his arrows back; on the host its death is credited as one)
                 continue;
             }
             if (kills) engine::StartAction(enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
@@ -21682,12 +21822,12 @@ private:
         ForEachSeatTurn([&] {
             ApplyHeals();
             WithSpecialsRun([&] { DriveSpecial(now); }, true);  // M11b B6: online, the host's seat 0 or the guest's shadow
+            WithSpecialsRun([&] { DriveArrows(now); }, true);   // Krauser's (skins round 1), online too (2026-11-30)
             DriveGrabBreak(now);
             DriveJumpDown(now);
             WatchEquippedWeapon(now);
             ApplyMoveSpeed();
             RefuelFlamethrower(now);
-            DriveArrows(now);  // Krauser's (skins round 1)
             DriveRegen(now);   // Sherry's Regeneration (skins round 1)
             SyncBuildStackSlots();
             HideHolsteredFlamethrower(now);

@@ -1664,16 +1664,19 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
     CHECK(skin("ada", "ada_damnation")->unlock.kind == ChallengeKind::None);
     // Their style traits and perks.
     CHECK(character("hunk")->starting_passive == "hunk_neck_snap");
-    CHECK(character("claire")->starting_passive == "claire_redfield_grit");
+    CHECK(character("claire")->starting_passive == "claire_biker");  // her rework (2026-11-30)
     CHECK(character("krauser")->starting_passive == "krauser_mutated_arm");
     CHECK(character("piers")->starting_passive == "piers_overcharge");
     CHECK(character("sherry")->starting_passive == "sherry_regeneration");
     CHECK(character("sherry")->unlock.kind == ChallengeKind::TotalKills);
     CHECK(character("sherry")->unlock.count == 1000);
-    for (const char* id : {"hunk", "claire", "krauser", "piers", "sherry"}) {
+    for (const char* id : {"hunk", "krauser", "piers", "sherry"}) {
         INFO(id);
         CHECK(character(id)->skill_pool.size() == 3);
     }
+    // Claire's: Redfield Grit, her first trait, joined the three.
+    CHECK(character("claire")->skill_pool.size() == 4);
+    CHECK(character("claire")->skill_pool.front() == "claire_redfield_grit");
     // Their rules, as the picks say.
     const SkinBuild& fourth = skin("hunk", "hunk_re2r")->build;
     CHECK(fourth.starting_weapon == "h_and_k_mp5");
@@ -1684,7 +1687,10 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
     CHECK(reaper.chain_items.size() >= 3);
     const SkinBuild& fortune = skin("krauser", "krauser_face_paint")->build;
     CHECK(fortune.starting_weapon == "longbow");
-    CHECK(fortune.bow_arrows.start == 30);
+    CHECK(fortune.bow_arrows.start == 20);  // the user's tighter numbers
+    CHECK(fortune.bow_arrows.max == 40);
+    CHECK(fortune.bow_arrows.per_melee_kill == 1);
+    CHECK(fortune.bow_arrows.per_clear == 6);
     CHECK(fortune.bow_arrows.per_melee_kill > 0);
     CHECK(fortune.kill_supplies == 50);
     CHECK(fortune.shop_price_mult == Catch::Approx(0.8));
@@ -1743,4 +1749,85 @@ TEST_CASE("the shipped pictures are the skins' own: Ada's three, Claire's three,
         CHECK(named.count(file) == 1);
         CHECK(std::filesystem::is_regular_file(test::ConfigDir() / "portraits" / file));
     }
+}
+
+// ---- Claire's rework, the Raccoon City Biker (the user's pick on the Skin Workshop, 2026-11-30) ----
+
+TEST_CASE("Claire's charge and its twists are validated and join from a perk", "[builds]") {
+    CHECK(LoadErrors(json{{"special", {{"kind", "charge"}, {"name", "Biker Charge"}, {"cooldown_seconds", 10}, {"power", 300},
+                                       {"duration_seconds", 0.6}}},
+                          {"knockback", {{"shotgun", 0.5}}}, {"special_refund_per_kill", 1.0}, {"special_burns", true},
+                          {"special_sure_crits", 3}})
+              .empty());
+    CHECK(HasError(LoadErrors(json{{"knockback", {{"lasers", 0.5}}}}), "unknown weapon category"));
+    CHECK(HasError(LoadErrors(json{{"knockback", {{"shotgun", 0.0}}}}), "knockback"));
+    CHECK(HasError(LoadErrors(json{{"knockback", {{"shotgun", 1.5}}}}), "knockback"));
+    CHECK(HasError(LoadErrors(json{{"special_refund_per_kill", 20.0}}), "special_refund_per_kill"));
+    CHECK(HasError(LoadErrors(json{{"special_sure_crits", 50}}), "special_sure_crits"));
+    CHECK(HasError(LoadErrors(json{{"special", {{"kind", "bike"}, {"name", "Bike"}}}}), "unknown special kind"));
+    SkinBuild run;
+    run.knockback["shotgun"] = 0.3;
+    SkinBuild biker;
+    biker.knockback["shotgun"] = 0.5;
+    biker.special_refund_per_kill = 1.0;
+    biker.special_burns = true;
+    biker.special_sure_crits = 3;
+    ApplyPerkBuild(run, biker);
+    CHECK(run.knockback["shotgun"] == Catch::Approx(0.5));
+    CHECK(run.special_refund_per_kill == Catch::Approx(1.0));
+    CHECK(run.special_burns);
+    CHECK(run.special_sure_crits == 3);
+}
+
+TEST_CASE("Claire's charge keeps her untouchable, grants Shotgun Rush's crits and recharges faster by kills", "[builds]") {
+    const json charge = {{"kind", "charge"}, {"name", "Biker Charge"}, {"cooldown_seconds", 10}, {"power", 300}, {"duration_seconds", 0.6}};
+    test::Harness h(test::Load(BuildSources(json{{"special", charge}, {"special_sure_crits", 3}, {"special_refund_per_kill", 1.0}})));
+    REQUIRE(h.rc.StartRun("alpha", 9, "alpha_build").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    REQUIRE(h.rc.UseSpecial(1.0, 1.0, 0).ok());
+    CHECK(h.rc.Invulnerable(1.5));
+    CHECK_FALSE(h.rc.Invulnerable(1.7));
+    CHECK(h.rc.SureCrits() == 3);
+    CHECK_FALSE(h.rc.Special(10.9, 0).ready);  // 10 s from 1.0
+    KillEvent kill;
+    kill.by_player = true;
+    kill.was_melee = false;
+    for (int i = 0; i < 3; ++i) {
+        kill.now = 2.0 + i;
+        h.rc.OnEnemyKilled(kill);
+    }
+    CHECK(h.rc.Special(8.1, 0).ready);  // three kills, three seconds sooner
+    CHECK_FALSE(h.rc.Special(7.9, 0).ready);
+    // Without the twists: neither crits nor a sooner charge.
+    test::Harness plain(test::Load(BuildSources(json{{"special", charge}})));
+    REQUIRE(plain.rc.StartRun("alpha", 9, "alpha_build").ok());
+    REQUIRE(plain.rc.BeginArena(0.0).ok());
+    REQUIRE(plain.rc.UseSpecial(1.0, 1.0, 0).ok());
+    CHECK(plain.rc.SureCrits() == 0);
+    kill.now = 2.0;
+    plain.rc.OnEnemyKilled(kill);
+    CHECK_FALSE(plain.rc.Special(10.5, 0).ready);
+}
+
+TEST_CASE("Claire as shipped: the Raccoon City Biker and her builds' twists", "[builds]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const PerkDef* biker = r.content->FindPerk("claire_biker");
+    REQUIRE(biker != nullptr);
+    REQUIRE(biker->build);
+    CHECK(biker->build->special.kind == "charge");
+    CHECK(biker->build->special.duration_seconds > 0.0);
+    CHECK(biker->build->knockback.at("shotgun") == Catch::Approx(0.5));
+    const CharacterDef* claire = r.content->FindCharacter("claire");
+    REQUIRE(claire != nullptr);
+    const auto build = [&](std::string_view id) -> const SkinBuild* {
+        for (const SkinDef& s : claire->skins) {
+            if (s.id == id) return &s.build;
+        }
+        return nullptr;
+    };
+    REQUIRE(build("claire_degeneration") != nullptr);
+    CHECK(build("claire_degeneration")->special_refund_per_kill == Catch::Approx(1.0));
+    CHECK(build("claire_ultimate")->special_burns);
+    CHECK(build("claire_ultimate_two")->special_sure_crits == 3);
 }

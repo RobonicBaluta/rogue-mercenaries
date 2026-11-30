@@ -108,6 +108,9 @@ struct ArenaHud {
     // 2026-11-30 (Midnight Wesker's rework): how the host's own player looks, for the guest's copy of him (his form, his
     // borrowed move, his bursts); the guest's goes the other way in its specials message.
     std::optional<wesker::Look> look;
+    // 2026-11-30 (Krauser's arrows online, the user's pick): the arrows the guest's melee kills and clears have earned on the
+    // host this run, counted on (it may wrap): the guest adds what is new to its own bow.
+    std::optional<std::uint16_t> guestArrows;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -155,7 +158,9 @@ constexpr std::size_t kStatusAt = kChampionAt + kChampionSize;  // 244 until 202
 constexpr std::size_t kStatusSize = 4 + ArenaStatuses::kMax * 4;  // flag, count, 0, 0; each enemy 2, kind, tenths
 constexpr std::size_t kLookAt = kStatusAt + kStatusSize;  // 308 until 2026-11-30; then the host player's look:
 constexpr std::size_t kLookSize = 8;                     // flag, form, move, serial, bursts, 0, 0, 0
-constexpr std::size_t kPacketSize = kLookAt + kLookSize;
+constexpr std::size_t kArrowsAt = kLookAt + kLookSize;   // 316 until 2026-11-30; then the guest's arrows:
+constexpr std::size_t kArrowsSize = 4;                   // flag, 0, the count so far 2
+constexpr std::size_t kPacketSize = kArrowsAt + kArrowsSize;
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -340,6 +345,12 @@ inline bool Encode(const Message& m, Packet& out) {
             Write32(p + 4, h.champion->hp);
             Write32(p + 8, h.champion->max);
         }
+        if (h.guestArrows) {
+            auto* p = out.data() + kArrowsAt;
+            p[0] = 1;
+            p[2] = static_cast<std::uint8_t>(*h.guestArrows & 0xFF);
+            p[3] = static_cast<std::uint8_t>(*h.guestArrows >> 8);
+        }
         if (h.look) {
             auto* p = out.data() + kLookAt;
             p[0] = 1;
@@ -475,6 +486,11 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             }
             if (!ValidStatuses(statuses)) return false;
         } else if (std::any_of(st, st + kStatusSize, [](std::uint8_t b) { return b != 0; })) {
+            return false;
+        }
+        if (const auto* ap = bytes + kArrowsAt; ap[0] == 1 && !ap[1]) {
+            h.guestArrows = static_cast<std::uint16_t>(ap[2] | (ap[3] << 8));
+        } else if (std::any_of(ap, ap + kArrowsSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
         if (const auto* lp = bytes + kLookAt; lp[0] == 1 && !lp[5] && !lp[6] && !lp[7]) {

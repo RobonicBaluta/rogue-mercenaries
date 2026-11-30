@@ -56,7 +56,8 @@ constexpr int kFormSlots = 7;
 /// input and performs it; the core keeps its cooldown and availability).
 struct SkinSpecial {
     // "dash", "dual_smg", "backup", "burst", "element_pick" (the tester), "flip", "perfect_dodge" (Classic Jill: power
-    // the sure crits a perfect one gives, duration_seconds untouchable); a charm's transformation's
+    // the sure crits a perfect one gives, duration_seconds untouchable), "arm_sweep" (Krauser), "charge" (Claire's ride:
+    // power the damage to each one knocked down in her path, duration_seconds untouchable); a charm's transformation's
     // "transform" and "uroboros_strike" (CharmTransform); empty = none
     std::string kind;
     std::string name;              // HUD label
@@ -318,6 +319,14 @@ struct SkinBuild {
     /// kill_refill only for kills with a gun of these categories (Claire's Shotgun Rush: "a shotgun kill may give a shell
     /// back"); empty: any gun in hand.
     std::vector<std::string> kill_refill_categories;
+    /// Claire's Raccoon City Biker (the user's pick, 2026-11-30: "Shotgun hits push enemies back"): weapon category -> the chance
+    /// a hit of the player's with it blows a regular enemy back (the adapter; a Majini's own reaction).
+    StringMap<double> knockback;
+    /// Her builds' twists on her charge (special 0): each kill of the player's takes this many seconds off its recharge
+    /// (Harvardville), its hits burn (Rockfort Island), using it makes the next this many shots critical (Shotgun Rush).
+    double special_refund_per_kill = 0.0;
+    bool special_burns = false;
+    int special_sure_crits = 0;
     SkinSpecial special;
     SkinSpecial special_2;  // a second special on its own button (Wesker's burst)
     std::string special_charm;  // the charm whose special `special` is (ApplyCharmSpecial): usable while it is carried

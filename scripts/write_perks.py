@@ -257,9 +257,16 @@ perks += [
                                 'category_damage': {g: -0.1 for g in GUNS}}),
     perk('hunk_grenades', 'Demolition Kit', 'HUNK starts with two hand grenades and two flash grenades.', 'supply',
          [item_start(HAND, 2), item_start(FLASH, 2)], ['hunk'], cost=150, rarity='rare', tags=['items']),
+    # Her rework (the user, 2026-11-30: "We need to refine and find something more fun and imaginative than this"; their pick on
+    # the Skin Workshop: the Raccoon City Biker): her trait is the ride; Redfield Grit, her first trait, joins her pool.
+    perk('claire_biker', 'Raccoon City Biker', 'Claire. Her special charges forward, knocking down all in her path, untouchable. Shotguns push enemies back.',
+         'style', [], ['claire'], tags=['melee'],
+         build={'special': {'kind': 'charge', 'name': 'Biker Charge', 'icon': 'dash', 'cooldown_seconds': 10, 'power': 300,
+                            'duration_seconds': 0.6},
+                'knockback': {'shotgun': 0.5}}),
     perk('claire_redfield_grit', 'Redfield Grit', 'Claire. Under a third of her health her shots deal 40 percent more.', 'style',
          [{'kind': 'outgoing_damage_mult', 'value': 0.4, 'condition': {'type': 'player_hp_below', 'fraction': 0.34}}], ['claire'],
-         tags=['damage']),
+         cost=150, rarity='rare', tags=['damage']),
     perk('claire_survivor_kit', 'Survivor Kit', 'Claire. Every arena clear hands her a green herb and 15 handgun rounds.', 'style',
          [{'kind': 'item_on_arena_clear', 'game_item': GREEN_HERB_ITEM, 'amount': 1},
           {'kind': 'item_on_arena_clear', 'game_item': HANDGUN_AMMO, 'amount': 15}], ['claire'], cost=120, rarity='uncommon',
@@ -619,33 +626,37 @@ BUILDS = {
     # Claire: Degeneration's Harvardville; Ultimate's two looks, Rockfort Island and Shotgun Rush. Each starts with the gun
     # its rule is about (my addition: the picks name the rule, not the gun; the user, 2026-11-30, on Claire: "We need to
     # refine and find something more fun and imaginative than this").
+    # Each with a twist on her charge (the rework): Harvardville's kills bring it sooner, Rockfort's sets them burning,
+    # Shotgun Rush's makes the next shots critical.
     'claire_degeneration': {
         'name': 'Harvardville', 'icon': 'handgun',
-        'summary': 'A level 2 M92F. Handguns 30 percent harder, their rounds stack twice as high. Shotguns x0.8.',
+        'summary': 'A level 2 M92F, handguns +30 percent, their rounds x2. A kill, charge 1 s sooner. Shotguns x0.8.',
         'starting_weapon': 'm92f', 'starting_weapon_level': 2,
         'category_damage': {'handgun': 0.3, 'shotgun': -0.2}, 'stack_mult': {hex(HANDGUN_AMMO_ITEM): 2},
+        'special_refund_per_kill': 1.0,
     },
     'claire_ultimate': {
         'name': 'Rockfort Island', 'icon': 'fire',
-        'summary': 'A grenade launcher, its hits burn. A flame round every 8 kills. Health x0.9.',
+        'summary': 'A grenade launcher, its hits burn, a flame round every 8 kills. Her charge burns too. Health x0.9.',
         'starting_weapon': 'grenade_launcher', 'gun_elements': ['incendiary'], 'gun_elements_categories': ['launcher'],
-        'kill_item': '0x020E', 'kill_item_every': 8, 'max_health_mult': 0.9,
+        'kill_item': '0x020E', 'kill_item_every': 8, 'max_health_mult': 0.9, 'special_burns': True,
     },
     'claire_ultimate_two': {
         'name': 'Shotgun Rush', 'icon': 'shotgun',
-        'summary': 'An Ithaca M37, 12 shells. Shotguns 30 percent harder, a kill may give a shell back. Handguns x0.8.',
+        'summary': 'An Ithaca M37, 12 shells, shotguns +30 percent. After a charge, 3 shots crit. Handguns x0.8.',
         'starting_weapon': 'ithaca_m37', 'starting_items': {'0x0203': 12},
         'category_damage': {'shotgun': 0.3, 'handgun': -0.2},
-        'kill_refill': {'chance': 0.5, 'fraction': 0.05, 'categories': ['shotgun']},
+        'kill_refill': {'chance': 0.5, 'fraction': 0.05, 'categories': ['shotgun']}, 'special_sure_crits': 3,
     },
     # Krauser: Soldier of Fortune, with his bow and arrows (the user: "Use his bow, and add arrows, right now bows are
     # infinite, check that, so he needs arrows to play and he can get them back also by kiling melee (including mutated
     # arm)"). The game's longbow never uses a round (its weapon record's flag, research/re5-engine-map.md); his does.
     'krauser_face_paint': {
         'name': 'Soldier of Fortune', 'icon': 'credits',
-        'summary': 'His longbow, 30 arrows, more from melee kills and clears. 50 Naira a kill, shop x0.8. Health x0.9.',
+        'summary': 'His longbow, 20 arrows, more from melee kills and clears. 50 Naira a kill, shop x0.8. Health x0.9.',
         'starting_weapon': 'longbow', 'extra_weapons': ['longbow'],
-        'bow_arrows': {'start': 30, 'max': 60, 'per_melee_kill': 2, 'per_clear': 10},
+        # Tighter (the user's pick, 2026-11-30; it was 30, 60, 2 and 10).
+        'bow_arrows': {'start': 20, 'max': 40, 'per_melee_kill': 1, 'per_clear': 6},
         'kill_supplies': 50, 'shop_price_mult': 0.8, 'max_health_mult': 0.9,
     },
     # Piers, Super Piers Nivans Revamped over S.T.A.R.S. Wesker: Anti-Materiel, Wesker's dash as his special. A rifle in a
@@ -745,7 +756,7 @@ ICONS = {
     'leon_roundhouse': 'boot', 'leon_suplex': 'fist', 'leon_agent_training': 'crosshair', 'leon_matilda': 'handgun',
     'ada_butterfly': 'star', 'ada_grapple': 'chain', 'ada_double_agent': 'credits', 'ada_assassin': 'crosshair', 'ada_bowgun': 'smg',
     'hunk_neck_snap': 'fist', 'hunk_sole_survivor': 'second_wind', 'hunk_umbrella_cleaner': 'grenade', 'hunk_grenades': 'explosion',
-    'claire_redfield_grit': 'last_stand', 'claire_survivor_kit': 'herb', 'claire_escape_artist': 'key', 'claire_launcher': 'launcher',
+    'claire_redfield_grit': 'last_stand', 'claire_biker': 'dash', 'claire_survivor_kit': 'herb', 'claire_escape_artist': 'key', 'claire_launcher': 'launcher',
     'krauser_mutated_arm': 'lunge', 'krauser_knife_master': 'fist', 'krauser_plaga_hunter': 'bow', 'krauser_flash': 'flash',
     'piers_overcharge': 'bolt', 'piers_marksman': 'crosshair', 'piers_mutation': 'bolt', 'piers_rifle': 'rifle',
     'sherry_regeneration': 'heal', 'sherry_g_virus': 'syringe', 'sherry_dso_agent': 'crosshair', 'sherry_stun_rod': 'bolt',
@@ -804,7 +815,7 @@ pools = {
     'leon': ['leon_suplex', 'leon_agent_training', 'leon_matilda'],
     'ada': ['ada_grapple', 'ada_double_agent', 'ada_assassin', 'ada_bowgun'],
     'hunk': ['hunk_sole_survivor', 'hunk_umbrella_cleaner', 'hunk_grenades'],
-    'claire': ['claire_survivor_kit', 'claire_escape_artist', 'claire_launcher'],
+    'claire': ['claire_redfield_grit', 'claire_survivor_kit', 'claire_escape_artist', 'claire_launcher'],
     'krauser': ['krauser_knife_master', 'krauser_plaga_hunter', 'krauser_flash'],
     'piers': ['piers_marksman', 'piers_mutation', 'piers_rifle'],
     'sherry': ['sherry_g_virus', 'sherry_dso_agent', 'sherry_stun_rod'],
@@ -813,6 +824,7 @@ passives = {'chris': 'chris_veteran', 'sheva': 'sheva_field_training', 'jill': '
             'josh': 'josh_squad_tactics', 'barry': 'barry_demolition_man', 'rebecca': 'rebecca_combat_medic', 'excella': 'excella_executive_bonus',
             'leon': 'leon_roundhouse', 'ada': 'ada_butterfly', 'hunk': 'hunk_neck_snap', 'claire': 'claire_redfield_grit',
             'krauser': 'krauser_mutated_arm', 'piers': 'piers_overcharge', 'sherry': 'sherry_regeneration'}
+passives['claire'] = 'claire_biker'  # the Raccoon City Biker (her rework, 2026-11-30)
 
 
 def help_lines(text, width=54):
