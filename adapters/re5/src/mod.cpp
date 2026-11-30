@@ -7220,8 +7220,14 @@ void RetargetFromFallen(double now) {
     };
     const bool oneDown = down(one), twoDown = down(two);
     if (oneDown == twoDown) return;
-    for (const auto& [unit, id] : g->directorUnits) {
-        if (unit == g->boss.unit || g_bossAddUnits.count(unit)) continue;
+    // A champion fight's champion and adds turn too: a stage's heavyweight with no boss scene to pick for it (2026-11-30, the
+    // user: "executioners, for example, still focus dead players"; route champions are Executioners and their like).
+    const bool championFight = g->run->Champion() != nullptr;
+    std::vector<std::uintptr_t> units;
+    for (const auto& [unit, id] : g->directorUnits) units.push_back(unit);
+    if (championFight && g->boss.unit && std::find(units.begin(), units.end(), g->boss.unit) == units.end()) units.push_back(g->boss.unit);
+    for (const auto unit : units) {
+        if (!championFight && (unit == g->boss.unit || g_bossAddUnits.count(unit))) continue;
         const auto hp = engine::ReadHp(unit);
         if (!hp || hp->hp <= 0) continue;
         const auto target = ReadOr<std::uintptr_t>(unit + re5::off::kEnemyTarget, 0);
