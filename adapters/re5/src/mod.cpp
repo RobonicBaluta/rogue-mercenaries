@@ -13947,13 +13947,63 @@ MineBlast g_grenadeBlast;
 // other grenades that detonate a bit after (player shouldn't take damage from all of them but enemies should)"):
 // each goes off at its time and hurts the enemies around it (the mod's damage: never a player's).
 struct Bomblet {
-    double at = 0.0;
-    std::array<float, 3> pos{};
+    double start = 0.0, flight = 0.0;  // thrown at, lands this long after
+    std::array<float, 3> from{}, to{};
     double damage = 0.0;
     float radius = 0.0f;
-    std::uintptr_t target = 0;  // the enemy it seeks (bomblets.h), 0 none
+    std::uintptr_t prop = 0, parent = 0;  // the grenade drawn on its way (a bare model unit on the player), 0 none
 };
 std::vector<Bomblet> g_bomblets;
+// The hand grenade (uWp06.arc, loaded with every run's stage as every gun and item is) and its own explosion (its flight
+// update 0x00B9FF90 starts {0, 0, 0, 0x14} at its place: effect\\efl\\core\\cr0014).
+constexpr const char* kBombletModel = "pawn\\wp\\wp06\\model\\wp0600";
+constexpr const char* kBombletLook = "effect\\efl\\core\\cr0014";
+std::uintptr_t g_bombletModel = 0;  // held while bomblets are drawn
+
+// `world` as the place of a unit attached to `parent`'s root: around the parent's position (+0x30), its rotation
+// (quaternion +0x40, as PlayerFacing reads it) undone and its size (+0x50) taken out.
+bool ToParentFrame(std::uintptr_t parent, const std::array<float, 3>& world, float local[3]) {
+    float q[4];
+    for (int k = 0; k < 4; ++k) q[k] = ReadOr<float>(parent + re5::off::kUnitRotation + k * 4, 0.0f);
+    const float n = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+    const float s = ReadOr<float>(parent + re5::off::kUnitScale, 1.0f);
+    if (n < 0.9f || n > 1.1f || !(s > 0.1f && s < 10.0f)) return false;
+    const float vx = world[0] - ReadOr<float>(parent + re5::off::kUnitPosition, 0.0f);
+    const float vy = world[1] - ReadOr<float>(parent + re5::off::kUnitPosition + 4, 0.0f);
+    const float vz = world[2] - ReadOr<float>(parent + re5::off::kUnitPosition + 8, 0.0f);
+    const float ux = -q[0], uy = -q[1], uz = -q[2], w = q[3];  // the rotation undone: its conjugate
+    const float tx = 2.0f * (uy * vz - uz * vy), ty = 2.0f * (uz * vx - ux * vz), tz = 2.0f * (ux * vy - uy * vx);
+    local[0] = (vx + w * tx + (uy * tz - uz * ty)) / s;
+    local[1] = (vy + w * ty + (uz * tx - ux * tz)) / s;
+    local[2] = (vz + w * tz + (ux * ty - uy * tx)) / s;
+    return true;
+}
+
+// The bomblet's grenade drawn at `world`.
+void PlaceBomblet(const Bomblet& b, const std::array<float, 3>& world) {
+    float local[3];
+    if (!ToParentFrame(b.parent, world, local)) return;
+    for (int k = 0; k < 3; ++k) SafeStore<float>(b.prop + re5::off::kUnitPosition + k * 4, local[k]);
+}
+
+// Bomblets still drawn when their arena or stage ends: taken away while their player is (else they went with the stage).
+void DropBomblets(const char* why) {
+    if (g_bomblets.empty() && !g_bombletModel) return;
+    const std::uintptr_t local = engine::LocalPlayer();
+    int taken = 0;
+    for (Bomblet& b : g_bomblets) {
+        if (b.prop != 0 && b.parent != 0 && b.parent == local && engine::PropAttachedTo(b.prop, b.parent)) {
+            engine::SetUnitDrawn(b.prop, false);
+            if (engine::DeleteUnit(b.prop)) ++taken;
+        }
+    }
+    if (!g_bomblets.empty()) RM_LOGI("grenades: %zu bomblets dropped (%s), %d taken away", g_bomblets.size(), why, taken);
+    g_bomblets.clear();
+    if (g_bombletModel) {
+        engine::ReleaseResource(g_bombletModel);
+        g_bombletModel = 0;
+    }
+}
 // An incendiary grenade's hits on enemies, to set burning next tick (the Fire Pouch: "It applies burn (like the
 // element)"): the enemy and the hit's damage.
 std::vector<std::pair<std::uintptr_t, double>> g_grenadeBurns;
@@ -14604,6 +14654,7 @@ void DriveLevelHits(double now) {
         g_levelLogged.clear();
         for (LevelSeatState& s : g_levelSeats) s.blastOpen = false;
         g_mineBlast.open = false;
+        DropBomblets("the arena is over");
         return;
     }
     const auto alive = [](std::uintptr_t u) {
@@ -14755,29 +14806,43 @@ void DriveLevelHits(double now) {
                 for (int k = 0; k < 3; ++k) centre[static_cast<std::size_t>(k)] += v.second[static_cast<std::size_t>(k)];
             }
             for (float& c : centre) c /= static_cast<float>(blast.victims.size());
-            // After a moment, one after another around the blast, on what it hit (those it killed lie there), the
-            // farthest from its centre first (bomblets.h).
-            std::vector<rmre5::bomblets::Candidate> nearby;
-            for (const auto& [victim, pos] : blast.victims) {
-                rmre5::bomblets::Candidate c;
-                c.enemy = victim;
-                c.pos = pos;
-                nearby.push_back(c);
-            }
+            // Grenades thrown out of it (bomblets.h): each on an arc to a spot around it, shortened before a wall or a drop,
+            // landing one after another from a moment after it; drawn on their way as the hand grenade (a bare model unit on
+            // this machine's player, placed in its frame each tick).
             static std::uint32_t spin = 0x9E3779B9u;
             spin = spin * 1664525u + 1013904223u;
-            for (const rmre5::bomblets::Plan& p : rmre5::bomblets::PlanBomblets(centre, blast.bomblets, nearby, spin)) {
+            const std::uintptr_t local = engine::LocalPlayer();
+            if (!g_bombletModel && engine::Caps().models && local) g_bombletModel = engine::LoadedModel(kBombletModel);
+            int drawn = 0;
+            for (const rmre5::bomblets::Plan& p : rmre5::bomblets::PlanBomblets(centre, blast.bomblets, spin)) {
+                if (g_bomblets.size() >= 32) break;
                 Bomblet b;
-                b.at = now + p.delay;
-                b.pos = p.pos;
-                b.target = p.target;
+                b.start = now;
+                b.flight = p.flight;
+                b.from = {centre[0], centre[1] + rmre5::bomblets::kLaunchHeight, centre[2]};
+                b.to = centre;  // nowhere to go: at the blast
+                const float dx = p.land[0] - centre[0], dz = p.land[2] - centre[2];
+                const float want = std::hypot(dx, dz);
+                if (want > 1.0f) {
+                    float end[3];
+                    std::string why;
+                    if (ClearDistance(centre.data(), dx / want, dz / want, want, end, why) > 1.0f) b.to = {end[0], end[1], end[2]};
+                }
                 b.damage = blast.damage * blast.bombletFraction;
                 b.radius = static_cast<float>(blast.bombletRadius);
-                if (g_bomblets.size() < 32) g_bomblets.push_back(b);
+                if (g_bombletModel && local) {
+                    b.prop = engine::CreateProp(g_bombletModel, local, -1);
+                    if (b.prop) {
+                        b.parent = local;
+                        PlaceBomblet(b, b.from);  // never a frame at the player's feet
+                        ++drawn;
+                    }
+                }
+                g_bomblets.push_back(b);
             }
-            if (LevelLog(std::string(what) + ":around")) {
-                RM_LOGI("%s: %d bomblets around it, on the %zu it hit, from %.1f s after it", what, blast.bomblets, nearby.size(),
-                        rmre5::bomblets::kFirstDelay);
+            if (LevelLog(std::string(what) + ":thrown")) {
+                RM_LOGI("%s: %d bomblets thrown out of it, %d drawn as the hand grenade%s, landing from %.2f s after it", what,
+                        blast.bomblets, drawn, g_bombletModel ? "" : " (its model not in memory)", rmre5::bomblets::kFirstFlight);
             }
         }
         if (LevelLog(what)) {
@@ -14788,46 +14853,57 @@ void DriveLevelHits(double now) {
     };
     land(g_mineBlast, "mine_blast");
     land(g_grenadeBlast, "grenade_blast");
-    // The bomblets that are due: each on the unit it goes off on while the game still holds it (dead or alive: where it is
-    // now), else on any unit within 2 m of where it fell, its blast's look there (element_effects "cluster": the bombs' own
-    // explosion when loaded), and the damage to every live enemy within its reach of that place (without a unit, of where it
-    // fell).
+    // The bomblets: each drawn along its arc, then on its spot (where its grenade is drawn) the hand grenade's own explosion
+    // there (an effect at a place; else the bombs' look, element_effects "cluster"; without either, the look on a unit within
+    // 2 m), its grenade no longer drawn and gone, and its damage to every live enemy within its reach of that spot.
     for (auto it = g_bomblets.begin(); it != g_bomblets.end();) {
-        if (now < it->at) {
+        const double t = now - it->start;
+        const bool drawnHere = it->prop != 0 && it->parent != 0 && it->parent == engine::LocalPlayer() &&
+                               engine::PropAttachedTo(it->prop, it->parent);
+        if (t < it->flight) {
+            if (drawnHere) PlaceBomblet(*it, rmre5::bomblets::ArcAt(it->from, it->to, it->flight, t));
             ++it;
             continue;
         }
-        std::array<float, 3> at = it->pos;
+        std::array<float, 3> at = it->to;
+        if (drawnHere) {
+            float seen[3];
+            if (engine::UnitWorldPosition(it->prop, seen)) {
+                const float off = std::hypot(seen[0] - it->to[0], seen[2] - it->to[2]);
+                if (off > 150.0f && LevelLog("bomblet:off")) {
+                    RM_LOGW("grenades: a bomblet's grenade is drawn %.1f m from its spot (it goes off where it is drawn)", off / 100.0f);
+                }
+                at = {seen[0], seen[1], seen[2]};
+            }
+            engine::SetUnitDrawn(it->prop, false);
+            engine::DeleteUnit(it->prop);
+        }
+        it->prop = 0;
         std::uintptr_t on = 0;
-        const auto states = engine::ReadEnemyStates();
-        const bool held = it->target != 0 && std::any_of(states.begin(), states.end(), [&](const engine::EnemyState& e) {
-            return e.object == it->target;
-        });
-        if (held) {
-            on = it->target;
-            UnitPosition(on, at.data());
-        } else {
-            float best = 200.0f;  // its unit is gone: any within 2 m of where it fell
-            for (const engine::EnemyState& e : states) {
+        bool shown = engine::StartEffectAt(kBombletLook, at.data(), rmre5::bomblets::kLookScale) != 0;
+        const auto look = g->settings.elementEffects.find("cluster");
+        const std::string paths = look != g->settings.elementEffects.end() ? look->second
+                                                                           : "effect\\efl\\wp\\wp0a\\wp0a01|effect\\efl\\wp\\wp0a\\wp0a00|effect\\efl\\core\\cr0012";
+        for (const std::string& path : Alternatives(paths)) {
+            if (shown) break;
+            shown = engine::StartEffectAt(path.c_str(), at.data(), rmre5::bomblets::kLookScale) != 0;
+        }
+        if (!shown) {
+            float best = 200.0f;  // no effects at a place: the look on any unit within 2 m
+            for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
                 float p[3];
                 UnitPosition(e.object, p);
-                const float d = std::hypot(p[0] - it->pos[0], p[2] - it->pos[2]);
-                if (d < best && std::fabs(p[1] - it->pos[1]) < kMaxStep) {
+                const float d = std::hypot(p[0] - at[0], p[2] - at[2]);
+                if (d < best && std::fabs(p[1] - at[1]) < kMaxStep) {
                     best = d;
                     on = e.object;
                 }
             }
-            if (on != 0) UnitPosition(on, at.data());
-        }
-        const auto reached = EnemiesNear(at.data(), it->radius, 0);
-        if (on != 0) {
-            const auto look = g->settings.elementEffects.find("cluster");
-            const std::string paths = look != g->settings.elementEffects.end() ? look->second
-                                                                               : "effect\\efl\\wp\\wp0a\\wp0a01|effect\\efl\\wp\\wp0a\\wp0a00|effect\\efl\\core\\cr0012";
             for (const std::string& path : Alternatives(paths)) {
-                if (engine::StartEffect(path.c_str(), on, -1, rmre5::bomblets::kLookScale) != 0) break;
+                if (on == 0 || engine::StartEffect(path.c_str(), on, -1, rmre5::bomblets::kLookScale) != 0) break;
             }
         }
+        const auto reached = EnemiesNear(at.data(), it->radius, 0);
         int hurt = 0;
         for (const auto& [enemy, d] : reached) {
             (void)d;
@@ -14836,11 +14912,16 @@ void DriveLevelHits(double now) {
             ++hurt;
         }
         if (LevelLog("bomblet")) {
-            RM_LOGI("grenades: a bomblet went off %s, %d enemies within %.1f m took %.0f",
-                    on == 0 ? "where it fell (no unit there to show it)" : on == it->target ? "on what the grenade hit" : "on a unit where it fell",
-                    hurt, it->radius / 100.0, it->damage);
+            RM_LOGI("grenades: a bomblet went off %.2f s after it was thrown, %.1f m from its blast (%s), %d enemies within %.1f m took %.0f",
+                    t, std::hypot(at[0] - it->from[0], at[2] - it->from[2]) / 100.0,
+                    shown ? "its explosion there" : on != 0 ? "its look on a unit there" : "nothing to show it", hurt, it->radius / 100.0,
+                    it->damage);
         }
         it = g_bomblets.erase(it);
+    }
+    if (g_bomblets.empty() && g_bombletModel) {
+        engine::ReleaseResource(g_bombletModel);
+        g_bombletModel = 0;
     }
     // An incendiary grenade's hits burn as the Incendiary element (its own numbers, of the grenade's hit).
     if (!g_grenadeBurns.empty()) {

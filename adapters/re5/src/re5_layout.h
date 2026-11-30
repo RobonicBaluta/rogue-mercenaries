@@ -230,6 +230,16 @@ constexpr std::uintptr_t kFnJointLinkApply = 0x00CEAD30;  // its +0x14: thiscall
 // kEffectOffsetZero and the settings kEffectSettingsDefault. The mod gets the list lookup-only
 // instead, so a list no archive in memory holds is skipped, never loaded.
 constexpr std::uintptr_t kFnEffectCreate = 0x00771E60;
+// Its sibling at a world position (static 2026-11-30): thiscall on the effect manager (list, position (3 floats), offset, 2,
+// settings, group; ret 0x18), as the hand grenade's own explosion starts its look (its flight update 0x00B9FF90 builds the
+// list from the descriptor {0, 0, 0, 0x14} through 0x00772200, which gets the list loading a missing file, then calls this
+// with the grenade's +0x30): the effect made by the manager's vtable +0x40, set up at the position (0x004E3DF0), its scale
+// from the settings +0x10..+0x18 and registered under `group`; returns its id (+0x1E8).
+constexpr std::uintptr_t kFnEffectCreateAt = 0x00771BF0;
+// A unit's draw switch (vtable +0x88 of uBioModel's kin: the grenades', uOmPlCopy_Wep's): thiscall (bool), sets or clears bit
+// 0x800 of the unit's +4 flags; the grenade's flight update calls it with 0 as it explodes (the model is no longer drawn).
+constexpr std::uintptr_t kFnUnitSetDraw = 0x00B540A0;
+constexpr std::size_t kUnitVtableSetDraw = 0x88;
 constexpr std::uintptr_t kEffectManager = 0x01249C5C;
 constexpr std::uintptr_t kEffectOffsetZero = 0x01249CF0;
 constexpr std::uintptr_t kEffectSettingsDefault = 0x010E3BB0;
@@ -1187,6 +1197,10 @@ inline constexpr Signature kSignatures[] = {
     // `push ebp; mov ebp, esp; and esp, -16; sub esp, 0x14; push ebx; mov ebx, [ebp+8]; test ebx, ebx;
     // push esi; push edi; mov edi, ecx; jnz`: the effect creator (the list in EBX, the manager in EDI).
     {"effect_create", addr::kFnEffectCreate, "55 8B EC 83 E4 F0 83 EC 14 53 8B 5D 08 85 DB 56 57 8B F9 75 0B"},
+    // `push ebp; mov ebp, esp; and esp, -16; sub esp, 0x38; push esi; push edi; mov edi, [ebp+8]; test edi, edi; jnz`.
+    {"effect_create_at", addr::kFnEffectCreateAt, "55 8B EC 83 E4 F0 83 EC 38 56 57 8B 7D 08 85 FF 75 0A"},
+    // `cmp byte [esp+4], 0; je; or dword [ecx+4], 0x800; ret 4`.
+    {"unit_set_draw", addr::kFnUnitSetDraw, "80 7C 24 04 00 74 0A 81 49 04 00 08 00 00 C2 04"},
     // An enemy's own start of an effect: `mov ecx, [kEffectManager]; push settings; push 4; push offset; push -1`.
     {"effect_call_site", 0x00853DEF, "8B 0D 5C 9C 24 01 68 B0 3B 0E 01 6A 04 68 F0 9C 24 01 6A FF"},
     // `push esi; push edi; mov edi, ecx; cmp byte [edi+0x1C], 0; ...; mov esi, [edi+0x260]; xor eax, eax`.

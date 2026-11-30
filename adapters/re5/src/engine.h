@@ -33,6 +33,8 @@ struct Verified {
     bool motions = false;       // motion lists looked up, bound to a model and played (M8: boss moves)
     bool effects = false;       // effect lists started on a unit the game's way (the elements' looks)
     bool effectStop = false;    // an effect the mod started stopped by its id
+    bool effectsAt = false;     // effect lists started at a world position (the hand grenade's explosion's way)
+    bool unitDraw = false;      // a unit's draw switch (the grenades' and the bare model units')
     bool flameStream = false;   // the flamethrower's fire with an element's look in place of its flame
     bool flameCharge = false;   // the flamethrower's charge mode (a run never lets it go to the story's pump)
     bool partner = false;       // a computer player added the game's way (E22: Josh's backup)
@@ -176,6 +178,12 @@ bool PlayEffect(const char* path, std::uintptr_t unit);
 /// As PlayEffect, at the unit's `joint` (-1 its root), `scale` times its own size (the start's
 /// settings +0x10..+0x18, the effect's mScale), and returns the effect's id for StopEffect (0: not started).
 std::uint32_t StartEffect(const char* path, std::uintptr_t unit, int joint, float scale = 1.0f);
+/// As StartEffect, at the world position `pos` (follows nothing), the game's way of a grenade's explosion
+/// (re5::addr::kFnEffectCreateAt). Only a list already in memory plays. 0: not started.
+std::uint32_t StartEffectAt(const char* path, const float pos[3], float scale = 1.0f);
+/// Draws `unit`'s model or not, as a grenade hides itself as it explodes (its vtable +0x88, checked to be the game's draw
+/// switch, re5::addr::kFnUnitSetDraw). False when it could not.
+bool SetUnitDrawn(std::uintptr_t unit, bool drawn);
 /// Stops an effect StartEffect (or the game) started; false when it could not.
 bool StopEffect(std::uint32_t id);
 /// A texture (rTexture) by path, a reference held (ReleaseResource): looked up, else loaded as the game's ice look

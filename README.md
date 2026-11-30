@@ -374,8 +374,9 @@ and pressing one opens the mod's page; their SKINS pictures come once the mods h
   Ironsoul and others, its Mr. Death or its retexture over Warrior Chris, with its voice lines). Pistol: the M92F. Trait
   **Neck Snap**: a melee hit on an enemy (no boss) under half its health kills it; heals 25 percent smaller. Perks:
   **Sole Survivor** (once an arena a lethal hit leaves him at 10 percent; Naira x0.8), **Umbrella Cleaner** (a hand grenade
-  every 6 kills, a cluster grenade: half a second after its blast four more go off one after another around it, on those
-  it hit, the farthest first, each hurting everyone within 2.5 m; guns 10 percent less) and the supply **Umbrella Ordnance** (a rocket launcher
+  every 6 kills, a cluster grenade: four grenades fly out of its blast and land 2.5 to 4 m around it one after another,
+  from about half a second after it, each going off with the hand grenade's own explosion and hurting every enemy within
+  2.5 m; guns 10 percent less) and the supply **Umbrella Ordnance** (a rocket launcher
   that is back at every arena; it stays with Fourth Survivor's MP5). Skins: **RE2 Remake** (Fourth Survivor: an MP5 and 90 rounds alone, one kill in four refills a third of it,
   health x0.9) and **Mr. Death** (Grim Reaper: every melee kill adds damage, defence, health or crit for the run, to a cap;
   the arena's kill chain pays a hand grenade at 5, a green herb at 10, two incendiary grenades at 15, a first aid spray at

@@ -220,6 +220,8 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.effects = g_caps.motions && SignatureOk("effect_create") && SignatureOk("effect_call_site") &&
                      ReadCString(ReadOr<std::uintptr_t>(re5::addr::kDtiEffectList + 4, 0), 16) == "rEffectList";
     g_caps.effectStop = g_caps.effects && SignatureOk("effect_stop");
+    g_caps.effectsAt = g_caps.effects && SignatureOk("effect_create_at");
+    g_caps.unitDraw = SignatureOk("unit_set_draw");
     g_caps.flameStream = g_caps.effectStop && SignatureOk("wp21_fire");
     g_caps.flameCharge = SignatureOk("wp21_charge");
     g_caps.partner = g_caps.players && g_caps.gameWork && SignatureOk("player_add") && SignatureOk("class_by_id");
@@ -746,6 +748,28 @@ namespace {
 
 using EffectCreateFn = std::uint32_t(__thiscall*)(std::uintptr_t manager, std::uintptr_t list, std::uintptr_t unit, int joint,
                                                   std::uintptr_t offset, int mode, std::uintptr_t settings, int group);
+using EffectCreateAtFn = std::uint32_t(__thiscall*)(std::uintptr_t manager, std::uintptr_t list, std::uintptr_t position,
+                                                    std::uintptr_t offset, int mode, std::uintptr_t settings, int group);
+
+bool CallEffectCreateAt(std::uintptr_t manager, std::uintptr_t list, std::uintptr_t position, int group, std::uintptr_t settings,
+                        std::uint32_t& id) {
+    __try {
+        id = reinterpret_cast<EffectCreateAtFn>(re5::addr::kFnEffectCreateAt)(manager, list, position, re5::addr::kEffectOffsetZero, 2,
+                                                                             settings, group);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+bool CallUnitSetDraw(std::uintptr_t unit, bool drawn) {
+    __try {
+        reinterpret_cast<void(__thiscall*)(std::uintptr_t, int)>(re5::addr::kFnUnitSetDraw)(unit, drawn ? 1 : 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
 
 bool CallEffectCreate(std::uintptr_t manager, std::uintptr_t list, std::uintptr_t unit, int joint, int group, std::uintptr_t settings,
                       std::uint32_t& id) {
@@ -796,6 +820,44 @@ std::uint32_t StartEffect(const char* path, std::uintptr_t unit, int joint, floa
 }
 
 bool PlayEffect(const char* path, std::uintptr_t unit) { return StartEffect(path, unit, -1) != 0; }
+
+std::uint32_t StartEffectAt(const char* path, const float pos[3], float scale) {
+    if (!g_caps.effectsAt || !path || !*path || !pos) return 0;
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kEffectManager, 0);
+    if (!manager) return 0;
+    const std::uintptr_t list = EffectList(path, false);  // lookup-only: a list not in memory is skipped
+    if (!list) return 0;
+    const std::string_view p(path);
+    const int group = p.rfind("effect\\efl\\core", 0) == 0 ? 0x12 : p.rfind("effect\\efl\\stage", 0) == 0 ? 0x14 : 0x13;
+    alignas(16) std::uint32_t settings[12] = {};
+    for (std::size_t i = 0; i < 12; ++i) settings[i] = ReadOr<std::uint32_t>(re5::addr::kEffectSettingsDefault + i * 4, 0);
+    if (scale != 1.0f && scale > 0.0f) {
+        for (std::size_t i = 4; i < 7; ++i) std::memcpy(&settings[i], &scale, 4);
+    }
+    alignas(16) float where[4] = {pos[0], pos[1], pos[2], 0.0f};
+    std::uint32_t id = 0;
+    const bool ok = CallEffectCreateAt(manager, list, reinterpret_cast<std::uintptr_t>(where), group,
+                                       reinterpret_cast<std::uintptr_t>(settings), id);
+    ReleaseResource(list);
+    if (!ok) {
+        RM_LOGW("effects: starting %s at a place faulted; effects at a place are off", path);
+        g_caps.effectsAt = false;
+        return 0;
+    }
+    return id != 0 ? id : 1;
+}
+
+bool SetUnitDrawn(std::uintptr_t unit, bool drawn) {
+    const auto vtable = unit ? ReadOr<std::uintptr_t>(unit, 0) : 0;
+    if (!g_caps.unitDraw || !vtable || ReadOr<std::uintptr_t>(vtable + re5::addr::kUnitVtableSetDraw, 0) != re5::addr::kFnUnitSetDraw) return false;
+    if (!CallUnitSetDraw(unit, drawn)) {
+        RM_LOGW("models: a unit's draw switch faulted; it is off");
+        g_caps.unitDraw = false;
+        return false;
+    }
+    return true;
+}
+
 
 bool StopEffect(std::uint32_t id) {
     if (!g_caps.effectStop || id == 0 || id == 1) return false;
