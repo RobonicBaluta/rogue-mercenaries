@@ -286,6 +286,37 @@ bool OnlineGuestActiveGridMatches(OnlineExperimentalStartup& startup) {
            valid() && startup.bridge->MatchesGuestInventoryAtActivation(view.cells);
 }
 
+// M11b B9, CONTINUE ONLINE RUN: this player's saved grid and health (its own part of the checkpoint, SaveOnlineContinuation)
+// put back before the inventories meet, as a map travel puts them back. Empty when no run goes on or its part cannot be read.
+std::function<online_startup::Prepare()> OnlineContinueRestore(OnlineExperimentalStartup& startup) {
+    if (!g->onlineContinue) return {};
+    auto gear = std::make_shared<OnlineMapGear>();
+    try {
+        const nlohmann::json own = nlohmann::json::parse(g->onlineContinue->own, nullptr, false);
+        if (!own.is_object() || !own.contains("cells") || !own["cells"].is_array() || own["cells"].size() != online_inventory::kCells ||
+            !own.contains("maxima") || !own["maxima"].is_array() || own["maxima"].size() != online_inventory::kCells) return {};
+        for (std::size_t i = 0; i < online_inventory::kCells; ++i) {
+            const auto& c = own["cells"][i];
+            if (!c.is_array() || c.size() != 5) return {};
+            gear->cells[i].item = c[0].get<std::uint16_t>();
+            gear->cells[i].count = c[1].get<std::uint16_t>();
+            gear->cells[i].levels0 = c[2].get<std::uint32_t>();
+            gear->cells[i].levels1 = c[3].get<std::uint32_t>();
+            gear->cells[i].equipped = c[4].get<bool>();
+            gear->maxima[i] = own["maxima"][i].get<int>();
+        }
+        gear->hp = own.value("hp", 0);
+        gear->fallen = own.value("fallen", false);
+        gear->equipped = own.value("equipped", -1);
+    } catch (const std::exception&) {
+        return {};
+    }
+    if (gear->hp <= 0 && !gear->fallen) return {};
+    RM_LOGI("online resume: this player's saved items go back on (%d cells)",
+            static_cast<int>(std::count_if(gear->cells.begin(), gear->cells.end(), [](const auto& c) { return c.item != 0; })));
+    return [gear, &startup] { return gear->Restore(startup); };
+}
+
 void ContinueOnlineArena(OnlineExperimentalStartup& startup, const netprobe::ArenaSnapshot& preparing, double now,
                          std::function<online_startup::Prepare()> restoreOwner = {}) {
     auto& wave = g->onlineWave;
@@ -348,7 +379,7 @@ void SaveOnlineContinuation(OnlineExperimentalStartup& startup, const OnlineMapG
     nlohmann::json own = {{"stage", stage}, {"arena", g->onlineWave.arenaNumber + 1}, {"character", startup.bridge->LocalCharacter()},
                           {"skin", startup.bridge->LocalSkin()}, {"partner_character", peer}, {"partner_skin", startup.bridge->PeerSkin()},
                           {"hp", gear.hp}, {"fallen", gear.fallen}, {"equipped", gear.equipped}, {"cells", std::move(cells)},
-                          {"maxima", gear.maxima}};
+                          {"maxima", gear.maxima}, {"arenas", online_sessions::HostLobbyRunArenas().value_or(-1)}};
     c.own = own.dump();
     g_onlineProfileWrites.push_back({startup.firstEpoch, startup.bridge->LocalCharacter(), g->onlineWave.arenaNumber + 1, {}, false, c});
     startup.continuationQueued = true;
@@ -705,12 +736,12 @@ void DriveOnlineStage(double now) {
         QueryPerformanceCounter(&counter);
         auto epoch = static_cast<std::uint64_t>(counter.QuadPart) ^ (static_cast<std::uint64_t>(GetCurrentProcessId()) << 32);
         if (!epoch) epoch = 1;
-        if (startup.Begin(now, epoch)) {
+        if (startup.Begin(now, epoch, OnlineContinueRestore(startup))) {
             // A deadline in the input hook also releases controls if game ticks stop.
             g_onlineStartupHoldDeadline = GetTickCount64() + 100000;
             wave.message = "Preparing both players' inventories. Please wait.";
             RM_LOGI("online stage: preparing epoch=%llu", static_cast<unsigned long long>(startup.epoch));
-        } else if (startup.epoch) {
+        } else if (startup.epoch || startup.refused) {
             StopOnlineStage(startup.message.c_str());
             return;
         } else if (startup.message == "Local character, outfit or capabilities are unsupported.") {

@@ -227,7 +227,8 @@ public:
 
     // The run again from SaveResume's JSON, at the arena it was saved before (its planned map), with Start's checks: the
     // seats' contexts, the class allowlist, the map pool and champion fights set first. The team box comes back too.
-    rm::Status Resume(std::string_view saved, double now) {
+    // `loaded` (when not -1): the map the players are on, which must be the planned one.
+    rm::Status Resume(std::string_view saved, double now, int loaded = -1) {
         if (run_) return rm::Status::Error(rm::ErrorCode::RunInProgress, "online run already started");
         if (!content_ || !std::isfinite(now) || now < 0.0 || !capabilities_.Has(rm::cap::kDirector) || !capabilities_.Has(rm::cap::kKillEvents))
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "online run requires verified director and kill hooks");
@@ -262,6 +263,8 @@ public:
         if (!own.ok()) return own.status();
         if (candidate->SeatCount() != 2) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "the saved run is not a two-player run");
         const int stage = candidate->PlannedMapKey();
+        if (loaded >= 0 && stage != loaded)
+            return rm::Status::Error(rm::ErrorCode::InvalidArgument, "the saved run goes on at another arena than the loaded one");
         if (stage < 0 || !content_->FindMapByStage(stage) ||
             (arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end()))
             return rm::Status::Error(rm::ErrorCode::NotEligible, "the saved run's next arena is not in the online map pool");
@@ -310,6 +313,13 @@ public:
     int remaining() const { return run_ ? run_->RemainingEnemies() : 0; }
     rm::Phase phase() const { return run_ ? run_->phase() : rm::Phase::Idle; }
     const rm::RunController* controller() const { return run_.get(); }
+    // The character and skin a seat plays (M11b B9: a resumed run's two players must be its own). Empty without a run.
+    std::optional<Player> SeatPlayer(int seat) {
+        if (!run_ || seat < 0 || seat >= run_->SeatCount()) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return std::nullopt;
+        return Player{run_->state().character_id, run_->state().skin_id};
+    }
 
     // A sale in the shop's ORGANIZE (M11b B5, 2026-11-29): `count` of `item` (the content's game item) from the seat's grid,
     // at the seat's run value (half the shop's price; a gun at the rarity the seat holds it at), credited to the shared Naira;
@@ -1120,5 +1130,19 @@ private:
     bool startupCompensated_ = false;
     bool directorTicked_ = false;
 };
+
+// M11b B9, CONTINUE ONLINE RUN: the enemy budget a saved run's next arena opens with on `loaded`, as a session made the
+// bridge's way opens it (the host publishes it before the two selections meet). `pool`: the online map pool (empty: none).
+// Empty when the save cannot go on there.
+inline std::optional<std::uint32_t> ResumedArenaBudget(std::shared_ptr<const rm::Content> content, rm::Profile profile,
+                                                       rm::Capabilities caps, std::vector<int> pool,
+                                                       const std::vector<std::string>& classes, bool champions,
+                                                       std::string_view saved, int loaded, double now) {
+    HostSession scratch(std::move(content), std::move(profile), std::move(caps));
+    if ((!pool.empty() && !scratch.SetArenaPool(std::move(pool)).ok()) || !scratch.AllowOnlyClasses(classes).ok() ||
+        !scratch.SetChampions(champions).ok() || !scratch.Resume(saved, now, loaded).ok() || scratch.remaining() <= 0)
+        return std::nullopt;
+    return static_cast<std::uint32_t>(scratch.remaining());
+}
 
 }  // namespace rmre5::online_run

@@ -595,7 +595,9 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   its bonus and the bosses beaten. Check (2): a Short run completed online. 2026-11-29: the bosses' arenas are campaign
   stages and online sessions load only the five Duo stages, so the first step is a boss class spawned and replicated on
   a Duo stage (after B7's classes), or campaign co-op sessions.
-- [ ] B9 Resume: an online run's save point on the host, CONTINUE for both. Check (2).
+- [~] B9 (2026-11-30: layers 1 to 3 in code: the save at each map travel, the kept run, ABANDON, CONTINUE ONLINE RUN
+  for both with the lobby's check, the resumed startup; not played) Resume: an online run's save point on the host,
+  CONTINUE for both. Check (2).
   2026-11-30, the user: "maybe a way to continue playing the same run together after someone dropped instead of
   playing alone" (in place of the board's `solo`). The plan, in layers:
   1. Core and session: HostSession::SaveResume between arenas (the route chosen: RunController::SaveResumePoint on the

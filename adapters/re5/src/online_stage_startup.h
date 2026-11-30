@@ -102,6 +102,12 @@ struct Callbacks {
     // Champion fights where an offline run fights its bosses (the user's pick until bosses are seen online; they are the
     // heavyweights of the wider class list, so they come with it).
     bool champions = false;
+    // M11b B9, CONTINUE ONLINE RUN: a saved run goes on. The host's session comes from `resume` (HostSession::SaveResume's
+    // JSON; empty on the guest) instead of a new run, its first arena with the saved run's own budget (the host's from its
+    // save, the guest's the host's Preparing target), its two seats the two players' characters and skins. Each owner puts
+    // its own saved grid back first (prepareOwnInventory), and the targets are both grids as restored: no starting kit.
+    bool continued = false;
+    std::string resume;
 };
 
 // Transport supplies the identically named methods used below. Tests can use
@@ -119,8 +125,9 @@ public:
             !callbacks_.readOwnGrid || !callbacks_.applyOwn || local.capabilities != CapabilityMask(caps) ||
             !callbacks_.validateSelection(local, false, caps)) return false;
         const auto budget = FirstCoopBudget(*content);
-        if (!budget || *budget != expectedBudget || !online_maps::Supported(loadedStage)) return false;
+        if ((!callbacks_.continued && (!budget || *budget != expectedBudget)) || !online_maps::Supported(loadedStage)) return false;
         const auto arena = wire_.Arena();
+        if (callbacks_.continued && arena.localIsHost && callbacks_.resume.empty()) return false;
         if (!arena.armed || !arena.hasSnapshot || arena.snapshotStale || arena.snapshot.epoch != epoch ||
             arena.snapshot.stage != loadedStage || arena.snapshot.phase != netprobe::ArenaPhase::Preparing || arena.snapshot.target != expectedBudget ||
             arena.snapshot.remaining != expectedBudget || arena.localSlot >= 16 || arena.peerSlot >= 16 ||
@@ -358,7 +365,7 @@ public:
                     const auto localGrid = callbacks_.readOwnGrid();
                     std::optional<Targets> targets;
                     if (snapshot->revision == 1 && localGrid) {
-                        if (!carrying_)
+                        if (!carrying_ && !callbacks_.continued)
                             targets = callbacks_.makeTargets(*session_, *localGrid, snapshot->inventory, grants0_, grants1_);
                         else if (online_inventory::ValidateInventoryShape(*localGrid) &&
                                  online_inventory::ValidateInventoryShape(snapshot->inventory))
@@ -439,18 +446,31 @@ private:
             Abort("The online arena map pool could not be prepared."); return false;
         }
         if (!session_->SetSeatContext(0, profile->host).ok() || !session_->SetSeatContext(1, profile->guest).ok() ||
-            !session_->AllowOnlyClasses(callbacks_.enemyClasses).ok() || !session_->SetChampions(callbacks_.champions).ok() ||
-            !session_->Start({local_.character, local_.skin}, {peer_->character, peer_->skin}, epoch_, loadedStage_, now,
-                             callbacks_.runLength).ok() ||
-            session_->remaining() != static_cast<int>(budget_)) {
+            !session_->AllowOnlyClasses(callbacks_.enemyClasses).ok() || !session_->SetChampions(callbacks_.champions).ok()) {
             Abort("Rogue run or advertised enemy budget is unsupported."); return false;
         }
-        grants0_ = session_->PendingGrantsForSeat(0);
-        grants1_ = session_->PendingGrantsForSeat(1);
+        if (callbacks_.continued) {
+            // M11b B9: the saved run, its next arena on this map, played by its own two players.
+            if (!session_->Resume(callbacks_.resume, now, loadedStage_).ok()) { Abort("The saved run could not go on on this arena."); return false; }
+            const auto one = session_->SeatPlayer(0), two = session_->SeatPlayer(1);
+            if (!one || !two || one->character != local_.character || one->skin != local_.skin ||
+                two->character != peer_->character || two->skin != peer_->skin) {
+                Abort("The saved run's characters are not these two players'."); return false;
+            }
+        } else if (!session_->Start({local_.character, local_.skin}, {peer_->character, peer_->skin}, epoch_, loadedStage_, now,
+                                    callbacks_.runLength).ok()) {
+            Abort("Rogue run or advertised enemy budget is unsupported."); return false;
+        }
+        if (session_->remaining() != static_cast<int>(budget_)) { Abort("Rogue run or advertised enemy budget is unsupported."); return false; }
+        // A resumed arena hands out no starting kit: both grids are the players' own saved ones.
+        if (!callbacks_.continued) {
+            grants0_ = session_->PendingGrantsForSeat(0);
+            grants1_ = session_->PendingGrantsForSeat(1);
+        }
         return true;
     }
     Apply ApplyOrVerify(const online_inventory::Inventory& target, std::uint32_t revision) {
-        if (!carrying_) return callbacks_.applyOwn(target, epoch_, revision);
+        if (!carrying_ && !callbacks_.continued) return callbacks_.applyOwn(target, epoch_, revision);
         const auto actual = callbacks_.readOwnGrid();
         return revision == 1 && actual && *actual == target ? Apply::AlreadyApplied : Apply::Refused;
     }

@@ -121,6 +121,9 @@ constexpr char kLobbyMapKey[] = "RogueMercenariesMap";
 // The host's run length in arenas (0: endless; M11b B1): the guest's lobby and HUD show it.
 constexpr char kLobbyArenasKey[] = "RogueMercenariesArenas";
 std::atomic<int> g_hostRunArenas{4};
+// The saved run this host goes on with (M11b B9, CONTINUE ONLINE RUN; 0: a new run): its partner's lobby checks it.
+constexpr char kLobbyContinueKey[] = "RogueMercenariesContinue";
+std::atomic<std::uint64_t> g_hostContinue{0};
 
 bool AdvertiseRogueLobby(std::uint64_t lobby) {
     const auto tag = DiscoveryTag();
@@ -132,6 +135,11 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
     if (!set(matchmaking, lobby, kLobbyMapKey, map.c_str())) RM_LOGW("online lobby: the arena could not be published (%s)", map.c_str());
     const std::string arenas = std::to_string(g_hostRunArenas.load());
     if (!set(matchmaking, lobby, kLobbyArenasKey, arenas.c_str())) RM_LOGW("online lobby: the run length could not be published (%s)", arenas.c_str());
+    if (const auto run = g_hostContinue.load()) {
+        const std::string id = std::to_string(run);
+        if (!set(matchmaking, lobby, kLobbyContinueKey, id.c_str())) RM_LOGW("online lobby: the saved run could not be published (%s)", id.c_str());
+        else RM_LOGI("online lobby: goes on with the saved run %s", id.c_str());
+    }
     return true;
 }
 
@@ -647,6 +655,27 @@ std::optional<int> HostLobbyRunArenas() {
     if (text[1] != 0 && (text[1] < '0' || text[1] > '9')) return std::nullopt;
     if (text[1] != 0 && (!SafeRead(value + 2, text[2]) || text[2] != 0)) return std::nullopt;  // one or two digits
     return text[1] ? (text[0] - '0') * 10 + (text[1] - '0') : text[0] - '0';
+}
+
+void SetHostContinue(std::uint64_t run) { g_hostContinue = run; }
+
+std::optional<std::uint64_t> HostLobbyContinue() {
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
+    const auto lobby = manager ? ReadOr<std::uint64_t>(manager + kLobbyId, 0) : 0;
+    const auto matchmaking = lobby ? Matchmaking() : 0;
+    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    const auto get = methods ? ReadOr<GetLobbyDataFn>(methods + 0x4C, nullptr) : nullptr;
+    const auto value = get ? reinterpret_cast<std::uintptr_t>(get(matchmaking, lobby, kLobbyContinueKey)) : 0;
+    if (!value) return std::nullopt;
+    std::uint64_t run = 0;
+    for (unsigned i = 0; i < 21; ++i) {  // up to 20 digits, then the end
+        char c = 0;
+        if (!SafeRead(value + i, c)) return std::nullopt;
+        if (!c) return i > 0 && run ? std::optional<std::uint64_t>(run) : std::nullopt;
+        if (c < '0' || c > '9' || run > (UINT64_MAX - static_cast<std::uint64_t>(c - '0')) / 10) return std::nullopt;
+        run = run * 10 + static_cast<std::uint64_t>(c - '0');
+    }
+    return std::nullopt;
 }
 
 std::uint64_t RoguePrivateLobbyId() {

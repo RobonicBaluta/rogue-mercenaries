@@ -14,6 +14,7 @@ struct OnlineExperimentalStartup {
     bool settlementQueued = false;
     bool confirmedWipe = false;
     bool continuationQueued = false;  // M11b B9: a map travel recorded where this run goes on from
+    bool refused = false;             // Begin refused this match for good: the stage stops with `message`
     std::uint32_t budget = 0;
     std::uint32_t sequence = 0;
     int generation = -1;
@@ -77,12 +78,16 @@ struct OnlineExperimentalStartup {
                inventory.armed && inventory.epoch == expectedEpoch;
     }
 
-    bool Begin(double now, std::uint64_t freshHostEpoch) {
+    // `restoreOwn` (M11b B9, CONTINUE ONLINE RUN): puts this player's saved grid and health back before the inventories
+    // meet; required when g->onlineContinue is armed.
+    bool Begin(double now, std::uint64_t freshHostEpoch, std::function<online_startup::Prepare()> restoreOwn = {}) {
         if (bridge || !g || !g->content || !std::isfinite(now) || !g->match.inMatch || !IsOnlineMercenaries() ||
             g->run->HasActiveRun() ||
             !director::NativeSpawnsBlocked() || !ReadMercTimer().recent) return false;
         const auto arena = netprobe::GetArenaExchangeStatus();
-        const auto expectedBudget = online_startup::FirstCoopBudget(*g->content);
+        // M11b B9: a saved run going on opens with its own next arena's budget, not a new run's first.
+        const auto* going = g->onlineContinue ? &*g->onlineContinue : nullptr;
+        const auto expectedBudget = going ? std::optional<std::uint32_t>(1) : online_startup::FirstCoopBudget(*g->content);
         const auto builtCatalog = OnlineBuildStartupCatalog();
         if (!arena.armed || !arena.localReady || !arena.peerReady || !expectedBudget || !builtCatalog) return false;
         bool actualHost = false;
@@ -92,6 +97,23 @@ struct OnlineExperimentalStartup {
         if (!online_maps::Supported(loadedStage)) return false;
         stage = static_cast<std::uint8_t>(loadedStage);
         host = actualHost;
+        const nlohmann::json own = going ? nlohmann::json::parse(going->own, nullptr, false) : nlohmann::json();
+        const auto ownInt = [&own](const char* key, int fallback) {  // never throws on the game's thread
+            const auto it = own.is_object() ? own.find(key) : own.end();
+            return it != own.end() && it->is_number_integer() ? it->get<int>() : fallback;
+        };
+        if (going && (going->host != host || !own.is_object() || !restoreOwn || (host && going->resume.empty()))) {
+            refused = true;
+            message = going->host != host ? (going->host ? "Your saved online run goes on with you as its host."
+                                                         : "Your saved online run goes on with your partner as its host.")
+                                          : "Your saved online run's items could not be read.";
+            return false;
+        }
+        if (going && ownInt("stage", -1) != loadedStage) {
+            refused = true;
+            message = std::string("Your saved online run goes on at ") + online_maps::Name(ownInt("stage", 0)) + ".";
+            return false;
+        }
         if (host && !ExistingOpponentsCleared()) {
             if (now >= nextEnemyLog) {
                 nextEnemyLog = now + 15.0;
@@ -113,6 +135,23 @@ struct OnlineExperimentalStartup {
         // Reject unsupported local actors/selections before binding an epoch on
         // the wire. Any later failure must explicitly announce an abort.
         const auto localCaps = VerifiedCapabilities();
+        if (going && host) {
+            // The host's budget is the saved run's, from a session made as the bridge will make it.
+            const bool pool = autopilot::CanChangeStage() && autopilot::OnlineFlowAvailable();  // the bind's nativeRematch
+            const auto resumed = online_run::ResumedArenaBudget(g->content, online_run::OnlineRunProfile(g->run->profile()), localCaps,
+                                                                pool ? online_maps::ArenaPool(*g->content) : std::vector<int>{},
+                                                                OnlineEnemyClasses(), g->settings.onlineMoreEnemies, going->resume,
+                                                                loadedStage, now);
+            if (!resumed) {
+                refused = true;
+                message = "Your saved online run could not go on here.";
+                return false;
+            }
+            budget = *resumed;
+        } else if (going) {
+            if (!arena.hasSnapshot || arena.snapshotStale || arena.snapshot.phase != netprobe::ArenaPhase::Preparing) return false;
+            budget = arena.snapshot.target;  // the host's, from its save
+        }
         bool prepareSidearm = false;
         const auto localSelection = OnlineCaptureStartupSelection(catalog, localCaps, &prepareSidearm);
         if (!localSelection) { message = "Local character, outfit or capabilities are unsupported."; return false; }
@@ -145,6 +184,11 @@ struct OnlineExperimentalStartup {
             return OnlineMakeStartupSandbox(local, peer, catalog, shared);
         };
         SetOnlineStartingGridCallbacks(callbacks, epoch, generation, &OnlineExperimentalStartup::Guard, this, prepareSidearm);
+        if (going) {
+            callbacks.continued = true;
+            callbacks.resume = host ? going->resume : std::string();
+            callbacks.prepareOwnInventory = std::move(restoreOwn);
+        }
         auto candidate = std::make_unique<online_startup::Bridge<online_startup::NetProbePort>>(transport, std::move(callbacks));
         const auto bind = [&] { return candidate->Begin(g->content, localCaps, *localSelection, epoch, budget, now, stage,
                                                         autopilot::CanChangeStage() && autopilot::OnlineFlowAvailable()); };
@@ -164,10 +208,20 @@ struct OnlineExperimentalStartup {
         }
         bridge = std::move(candidate);
         firstEpoch = epoch;
+        if (going) {
+            // M11b B9: the saved run goes on: its earnings in the same checkpoint, its arenas counted on from the save, and
+            // kept again if this arena stops (its checkpoint still says where it goes on from).
+            firstEpoch = going->id;
+            continuationQueued = true;
+            g->onlineWave.arenaNumber = std::max(1, ownInt("arena", 1));
+            RM_LOGI("online resume: the saved run %llu goes on at arena %d on %s (budget %u)", static_cast<unsigned long long>(going->id),
+                    g->onlineWave.arenaNumber, online_maps::Name(stage), budget);
+            g->onlineContinue.reset();
+        }
         // M11b B9: an online run kept to go on together, while another one starts, is banked first (its checkpoint would
         // keep the new run's earnings out).
         if (const auto* kept = g->run ? g->run->profile().online_run ? &*g->run->profile().online_run : nullptr : nullptr;
-            kept && kept->first_epoch != epoch) {
+            kept && kept->first_epoch != firstEpoch) {
             const std::uint64_t old = kept->first_epoch;
             const auto receipt = g->run->BankOnlineEarnings(old, false);
             RM_LOGI("online resume: a new online run starts; the saved one (%llu) %s", static_cast<unsigned long long>(old),

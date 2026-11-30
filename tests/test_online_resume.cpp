@@ -135,3 +135,24 @@ TEST_CASE("The team box comes back with a resumed online run", "[online][online_
     CHECK(again->TeamBox()[1].item == 0x0301);
     CHECK(again->TeamBox()[0].id != again->TeamBox()[1].id);
 }
+
+TEST_CASE("A resumed online run goes on only on the arena it was saved before", "[online][online_resume]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    auto host = NewSession(loaded.content);
+    REQUIRE(host->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1.0, "short").ok());
+    double now = 2.0;
+    PlayToVote(*host, now);
+    const int next = host->controller()->PlannedMapKey();
+    const auto saved = host->SaveResume();
+    REQUIRE(saved);
+    auto elsewhere = NewSession(loaded.content);
+    CHECK_FALSE(elsewhere->Resume(*saved, 500.0, next == 0 ? 1 : 0).ok());
+    auto there = NewSession(loaded.content);
+    REQUIRE(there->Resume(*saved, 500.0, next).ok());
+    // The budget helper agrees with the session it stands for.
+    const auto budget = ResumedArenaBudget(loaded.content, Profile{}, Capabilities::All(), rmre5::online_maps::ArenaPool(*loaded.content),
+                                           {"uEm10"}, false, *saved, next, 500.0);
+    REQUIRE(budget);
+    CHECK(static_cast<int>(*budget) == there->remaining());
+}

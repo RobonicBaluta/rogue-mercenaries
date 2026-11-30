@@ -949,3 +949,182 @@ TEST_CASE("paired online owners carry one run and both inventories through selec
         CHECK(guestApplies == 1);
     }
 }
+
+namespace {
+// A two-player online run played through its first arena to the vote, and saved there (HostSession::SaveResume): what
+// the host's checkpoint holds for CONTINUE ONLINE RUN.
+std::string SavedOnlineRun(const std::shared_ptr<const rm::Content>& content, int& nextStage, std::string& runId) {
+    online_run::HostSession host(content, rm::Profile{}, rm::Capabilities::All());
+    REQUIRE(host.SetArenaPool(online_maps::ArenaPool(*content)).ok());
+    REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+    REQUIRE(host.Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1.0, "short").ok());
+    const std::vector<rm::PlayerSpot> players{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+    double now = 2.0;
+    for (; now < 300.0 && host.remaining(); now += 1.0) {
+        for (const auto& request : host.Tick(now, players)) {
+            REQUIRE(host.Spawned(request.ticket));
+            rm::KillEvent kill;
+            kill.now = now + 0.1;
+            kill.by_player = true;
+            kill.enemy_class = request.unit_class;
+            REQUIRE(host.Killed(request.ticket, 0, kill).counted);
+        }
+    }
+    REQUIRE(host.FinishArena(now).ok());
+    const auto order = [&](int seat, online_run::CommandKind kind) {
+        const auto revision = host.NextCommandRevision(seat);
+        REQUIRE(revision);
+        REQUIRE(host.ApplyCommand({seat, *revision, kind, 0}).status.ok());
+    };
+    for (int seat = 0; seat < 2; ++seat) order(seat, online_run::CommandKind::ResultsReady);
+    for (int seat = 0; seat < 2; ++seat) order(seat, online_run::CommandKind::ChooseReward);
+    for (int seat = 0; seat < 2; ++seat)
+        if (const auto grants = host.PendingGrantsForSeat(seat)) REQUIRE(host.AcknowledgeGrants(seat, grants->revision));
+    for (int seat = 0; seat < 2; ++seat) order(seat, online_run::CommandKind::LeaveShop);
+    for (int seat = 0; seat < 2; ++seat) order(seat, online_run::CommandKind::VoteRoute);
+    nextStage = host.controller()->PlannedMapKey();
+    runId = host.controller()->state().run_id;
+    const auto saved = host.SaveResume();
+    REQUIRE(saved);
+    return *saved;
+}
+} // namespace
+
+TEST_CASE("CONTINUE ONLINE RUN starts the saved run again with both players' own saved grids", "[online][online_startup][online_resume]") {
+    const auto content = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(content.ok());
+    int nextStage = -1;
+    std::string runId;
+    const auto saved = SavedOnlineRun(content.content, nextStage, runId);
+    REQUIRE(online_maps::Supported(nextStage));
+    // The host publishes the saved run's next arena's budget, from a session made the bridge's way.
+    const auto budget = online_run::ResumedArenaBudget(content.content, rm::Profile{}, rm::Capabilities::All(),
+                                                       online_maps::ArenaPool(*content.content), {"uEm10"}, false, saved,
+                                                       nextStage, 0.0);
+    REQUIRE(budget);
+    const auto first = FirstCoopBudget(*content.content);
+    REQUIRE(first);
+    CHECK(*budget != *first);  // the second arena's, not a new run's first
+    CHECK_FALSE(online_run::ResumedArenaBudget(content.content, rm::Profile{}, rm::Capabilities::All(),
+                                               online_maps::ArenaPool(*content.content), {"uEm10"}, false, saved,
+                                               nextStage == 0 ? 1 : 0, 0.0));  // another map than the saved run's
+    CHECK_FALSE(online_run::ResumedArenaBudget(content.content, rm::Profile{}, rm::Capabilities::All(), {}, {"uEm10"}, false,
+                                               "{}", nextStage, 0.0));
+
+    PairedStartupPort hostWire(true), guestWire(false);
+    for (auto* wire : {&hostWire, &guestWire}) {
+        wire->arena.snapshot.stage = static_cast<std::uint8_t>(nextStage);
+        wire->arena.snapshot.target = wire->arena.snapshot.remaining = *budget;
+    }
+    hostWire.peer = &guestWire; guestWire.peer = &hostWire;
+    // What each player carried at the map travel; the new match gave them RE5's own loadout.
+    online_inventory::Inventory hostSaved{}, guestSaved{};
+    hostSaved[0] = {0x0102, 37, 0x03000002, 0x100, true};
+    hostSaved[2] = {0x0305, 2, 0, 0, false};
+    guestSaved[3] = {0x0103, 22, 0x02000001, 0, true};
+    guestSaved[5] = {0x0201, 45, 0, 0, false};
+    online_inventory::Inventory hostGrid{}, guestGrid{};
+    hostGrid[0] = {0x0102, 50, 0, 0, true};
+    guestGrid[0] = {0x0102, 50, 0, 0, true};
+    int hostApplies = 0, guestApplies = 0, hostRestores = 0, guestRestores = 0, targetsMade = 0;
+    auto callbacks = [&](online_inventory::Inventory& own, const online_inventory::Inventory& kept, int& applies, int& restores,
+                         bool host) {
+        Callbacks c;
+        c.validateSelection = [](const auto&, bool, const auto&) { return true; };
+        c.makeSandboxProfile = [](const auto&, const auto&, const auto&) -> std::optional<SandboxSetup> { return SandboxSetup{}; };
+        c.readOwnGrid = [&own]() -> std::optional<online_inventory::Inventory> { return own; };
+        c.makeTargets = [&targetsMade](auto&, const auto& h, const auto& g, const auto&, const auto&) -> std::optional<Targets> {
+            ++targetsMade;  // a new run's starting kit: never for a saved run
+            return Targets{h, g};
+        };
+        c.applyOwn = [&applies](const auto&, auto, auto) { ++applies; return Apply::Applied; };
+        // The owner's restore (OnlineMapGear::Restore in the game): a tick waiting on the weapon switch, then its grid.
+        c.prepareOwnInventory = [&own, &kept, &restores]() {
+            if (++restores == 1) return Prepare::Pending;
+            own = kept;
+            return Prepare::Ready;
+        };
+        c.continued = true;
+        c.resume = host ? saved : std::string();
+        return c;
+    };
+    Bridge<PairedStartupPort> host(hostWire, callbacks(hostGrid, hostSaved, hostApplies, hostRestores, true));
+    Bridge<PairedStartupPort> guest(guestWire, callbacks(guestGrid, guestSaved, guestApplies, guestRestores, false));
+    REQUIRE(host.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, *budget, 0, nextStage, true));
+    REQUIRE(guest.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, *budget, 0, nextStage, true));
+    double now = 0;
+    for (int step = 0; step < 300 && host.phase() != Phase::HostPrepared; ++step) {
+        now = step * 0.1;
+        host.Tick(now); guest.Tick(now);
+        INFO("host phase=" << static_cast<int>(host.phase()) << " error=" << host.error()
+             << " guest phase=" << static_cast<int>(guest.phase()) << " error=" << guest.error());
+        REQUIRE(host.phase() != Phase::Aborted);
+        REQUIRE(guest.phase() != Phase::Aborted);
+    }
+    REQUIRE(host.phase() == Phase::HostPrepared);
+    REQUIRE(guest.phase() == Phase::GuestWaiting);
+    CHECK(targetsMade == 0);
+    CHECK(hostApplies == 0);  // both grids were already their own: verified, not written
+    CHECK(guestApplies == 0);
+    CHECK(hostRestores >= 2);
+    CHECK(guestRestores >= 2);
+    CHECK(hostGrid == hostSaved);
+    CHECK(guestGrid == guestSaved);
+    REQUIRE(host.VerifyPreparedInventory());
+    REQUIRE(guest.MatchesGuestInventoryAtActivation(guestSaved));
+    hostWire.arena.snapshot.phase = guestWire.arena.snapshot.phase = netprobe::ArenaPhase::Active;
+    host.Tick(now + 0.1);
+    REQUIRE(host.CanSpawn());
+    auto* session = host.Session();
+    REQUIRE(session);
+    CHECK(session->remaining() == static_cast<int>(*budget));
+    const auto& state = session->controller()->state();
+    CHECK(state.run_id == runId);
+    CHECK(state.arena_index == 2);
+    const auto one = session->SeatPlayer(0), two = session->SeatPlayer(1);
+    REQUIRE(one); REQUIRE(two);
+    CHECK(one->character == "chris");
+    CHECK(two->character == "sheva");
+    CHECK(two->skin == "sheva_bsaa");
+}
+
+TEST_CASE("CONTINUE ONLINE RUN refuses another partner, a host without its save and a new run's budget check", "[online][online_startup][online_resume]") {
+    const auto content = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(content.ok());
+    int nextStage = -1;
+    std::string runId;
+    const auto saved = SavedOnlineRun(content.content, nextStage, runId);
+    const auto budget = online_run::ResumedArenaBudget(content.content, rm::Profile{}, rm::Capabilities::All(),
+                                                       online_maps::ArenaPool(*content.content), {"uEm10"}, false, saved,
+                                                       nextStage, 0.0);
+    REQUIRE(budget);
+    int applies = 0;
+    bool grantSeen = false;
+    // A host going on needs its save; without `continued` the saved arena's budget is not a first arena's.
+    {
+        FakeWire wire(true);
+        wire.arena.snapshot = {55, 1, *budget, *budget, netprobe::ArenaPhase::Preparing, static_cast<std::uint8_t>(nextStage)};
+        auto c = TestCallbacks(applies, grantSeen);
+        c.continued = true;
+        Bridge<FakeWire> bridge(wire, std::move(c));
+        CHECK_FALSE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, *budget, 0.0, nextStage));
+        Bridge<FakeWire> fresh(wire, TestCallbacks(applies, grantSeen));
+        CHECK_FALSE(fresh.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, *budget, 0.0, nextStage));
+    }
+    // The saved run's partner was Sheva: Jill is not its player.
+    FakeWire wire(true);
+    wire.arena.snapshot = {55, 1, *budget, *budget, netprobe::ArenaPhase::Preparing, static_cast<std::uint8_t>(nextStage)};
+    wire.peer = Peer(Sel("jill", "jill_bsaa"));
+    auto c = TestCallbacks(applies, grantSeen);
+    c.continued = true;
+    c.resume = saved;
+    Bridge<FakeWire> bridge(wire, std::move(c));
+    REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, *budget, 0.0, nextStage, true));
+    bridge.Tick(0.0);
+    wire.selection.ownAccepted = true;
+    wire.selection.ownPending = false;
+    bridge.Tick(1.0);
+    CHECK(bridge.phase() == Phase::Aborted);
+    CHECK(bridge.error() == "The saved run's characters are not these two players'.");
+    CHECK(applies == 0);
+}
