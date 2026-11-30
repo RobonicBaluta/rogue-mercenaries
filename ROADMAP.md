@@ -627,7 +627,9 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   the -2 is the host's seat answer (0x0078F540 -> 0x00787840): a joiner gets only a free seat of its own kind (game work
   +0x630, 1 public, 2 private) and the private host's game seats had stayed public; RequestHostDetour makes them private
   too. Check (2): the Deck joins from a PC invite.
-- [ ] C3 Quick Join ranks by the game's QoS result; Browse Hosts shows the host's map, character and ping. Check (2).
+- [~] C3 (2026-11-30, first step: RE5's rows and their QoS read statically; each row's fields logged when a search settles,
+  to tell the ping and match rows to their lobbies) Quick Join ranks by the game's QoS result; Browse Hosts shows the
+  host's map, character and ping. Check (2).
 - [~] C4 (2026-11-29: CHARACTER and PERKS rows in; CONTINUE and length with B1/B9; 2026-11-30: READY can be taken back,
   UNREADY, until the arena starts, RE5's own ready with it) The online menu has the same rows as
   the solo one (continue, character, perks, length). Check: menu tests.

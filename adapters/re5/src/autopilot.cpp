@@ -883,8 +883,25 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
     }
     if (invited && before == 10 && state == 80)
         RM_LOGI("online invite: RE5 accepted the guest into the Mercenaries ready lobby");
-    if (before == 2 && state == 3 && !invited)
+    if (before == 2 && state == 3 && !invited) {
         RM_LOGI("online lobby: public search settled with %d selectable rows", ReadOr<int>(self + 0x190, -1));
+        // M11b C3 (2026-11-30): each row as RE5 built it (0x00A38620 from its session record: bytes 0x20..0x27, the record's
+        // 1..5 value less one at 0x28, its float at 0x2C), to tell which is the connection's quality and which its time
+        // before Browse Hosts shows them: a browse run's log says. Once a settled search.
+        const int rows = std::clamp(ReadOr<int>(self + 0x190, 0), 0, online_lobby::kMaxRows);
+        for (int i = 0; i < rows; ++i) {
+            const auto a = self + 0x1A0 + 0x30 * i;
+            std::array<char, 33> name{};
+            SafeCopy(name.data(), a, 32);
+            for (char& c : name) {
+                if (c && (static_cast<unsigned char>(c) < 32 || c == 127)) c = ' ';
+            }
+            RM_LOGI("online lobby: row %d \"%s\": %02X %02X %02X slots %u members %u %02X %04X level %d value %.3f", i + 1, name.data(),
+                    ReadOr<std::uint8_t>(a + 0x20, 0), ReadOr<std::uint8_t>(a + 0x21, 0), ReadOr<std::uint8_t>(a + 0x22, 0),
+                    ReadOr<std::uint8_t>(a + 0x23, 0), ReadOr<std::uint8_t>(a + 0x24, 0), ReadOr<std::uint8_t>(a + 0x25, 0),
+                    ReadOr<std::uint16_t>(a + 0x26, 0), ReadOr<std::int32_t>(a + 0x28, 0), ReadOr<float>(a + 0x2C, 0.0f));
+        }
+    }
     if (before == 3 && state == 4) {
         RM_LOGI("online lobby: %s selected filtered row %d", g_onlineQuick.exchange(false) ? "Quick Join" : "Browse",
                 ReadOr<int>(self + re5::off::kMenuCursor, 0) + 1);
