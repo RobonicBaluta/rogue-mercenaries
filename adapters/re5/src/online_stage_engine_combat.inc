@@ -603,10 +603,13 @@ struct OnlineStageCombat {
         }
         event.by_player = decision.seat >= 0;
         event.grant_seat_effects = event.by_player;
+        event.target_frozen = FrozenNow(enemy.object, event.now);  // M11b B6: a frozen one shatters, as solo's
         const auto result = session.Killed(enemy.ticket, decision.seat, event);
         if (!result.counted || !tracker->Complete(observation)) {
             Stop(startup, "The director could not confirm a kill."); return;
         }
+        // M11b B6: the kill's procs (a Cryo kill's chill around, a shatter, a blast) from where it fell, its killer's.
+        if (decision.seat >= 0 && !result.procs.empty()) QueueProcs(enemy.object, result.procs, decision.seat);
         if (decision.seat >= 0) personal[decision.seat].Kill(event.now);
         watches.erase(enemy.ticket);
         lastActivity = event.now;

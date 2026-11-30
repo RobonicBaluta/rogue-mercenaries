@@ -4879,7 +4879,9 @@ rm::RunController& SpecialsRun() { return g_specialsRun ? *g_specialsRun : *g->r
 bool SpecialsOnline() { return g_specialsSide != SpecialsSide::Local; }
 // The rarity remake's element statuses (defined with DriveElements).
 bool FrozenNow(std::uintptr_t enemy, double now);
-void QueueProcs(std::uintptr_t enemy, const std::vector<rm::WeaponProc>& procs);
+// `seat` (online, M11b B6): the seat whose hit or kill queued them, so the deaths they cause are credited to it.
+void QueueProcs(std::uintptr_t enemy, const std::vector<rm::WeaponProc>& procs, int seat = -1);
+bool PoisonedNow(std::uintptr_t enemy, double now);  // below, with the element statuses
 void PlagueOnDeath(std::uintptr_t enemy, int maxHp, double now);
 constexpr double kSpecialKillCredit = 6.0;
 void BuildKillNotice(const rm::KillOutcome& outcome, double now);
@@ -8329,8 +8331,13 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
         ctx.player_hp = hp->hp;
         ctx.player_hp_max = hp->max;
     }
+    // M11b B6: the target's statuses, as a solo hit sees them (a frozen one shatters, a poisoned one takes Toxic's bonus).
+    ctx.target_frozen = FrozenNow(hit.enemy, ctx.now);
+    ctx.target_poisoned = PoisonedNow(hit.enemy, ctx.now);
     const auto result = session->Outgoing(seat, ctx);
     if (!result) return std::nullopt;
+    // Its gun's elements and legendary effects: applied here, on the host's enemies, for either player (DriveElements).
+    if (!result->procs.empty()) QueueProcs(hit.enemy, result->procs, seat);
     const double mult = std::clamp(result->multiplier, 0.0, 10.0);
     static std::array<int, 2> logged{};
     if (logged[static_cast<std::size_t>(seat)]++ < 12) {
@@ -10884,6 +10891,7 @@ struct ElementStatus {
     double flameBurnLeft = 0.0, flameBurnDps = 0.0, nextFlameTick = 0.0;
     int stacks = 0;
     double stackDps = 0.0, lastStackAt = -100.0, nextStackTick = 0.0;
+    int seat = -1;  // online (M11b B6): the seat whose proc set its burn, poison or chill
 };
 std::map<std::uintptr_t, ElementStatus> g_elementStatus;
 
@@ -10891,8 +10899,10 @@ struct QueuedProc {
     std::uintptr_t enemy = 0;  // the hit's target or the kill's victim
     float at[3] = {};          // where it was then
     rm::WeaponProc proc;
+    int seat = -1;             // online (M11b B6): the seat whose hit or kill queued it
 };
 std::vector<QueuedProc> g_queuedProcs;
+int g_procSeat = -1;  // online: the seat of the proc being applied (ApplyProc), else -1
 std::map<std::string, int> g_procLogged;  // log lines per proc kind this match
 
 bool StatusActive(std::uintptr_t enemy, double now, double ElementStatus::*until) {
@@ -10990,6 +11000,13 @@ bool ElementDamage(std::uintptr_t enemy, double amount, double now, Reaction onK
     const int dmg = std::max(1, static_cast<int>(std::lround(amount)));
     if (dmg >= hp->hp) React(enemy, onKill, now, true);
     g_specialVictims[enemy] = now;
+    // Online (M11b B6): the host's death scan credits it to the seat whose proc did it (the one being applied, or the one
+    // that set the burn or poison ticking), as a special's.
+    if (g->onlineWave.isHost && OnlineHostSpecialsSession()) {
+        int seat = g_procSeat;
+        if (const auto st = g_elementStatus.find(enemy); seat < 0 && st != g_elementStatus.end()) seat = st->second.seat;
+        if (seat == 0 || seat == 1) g_onlineSpecialCredit[enemy] = {seat, now};
+    }
     // The panel's DAMAGE counts it as a hit's (the user, 2026-11-22: the flamethrower's "doesn't show
     // as dealing damage in hud"); a death it misses is DriveZeroHealth's.
     const bool done = director::Damage(enemy, dmg);
@@ -11462,6 +11479,7 @@ std::vector<std::pair<std::uintptr_t, float>> EnemiesNear(const float at[3], flo
 bool Ignite(std::uintptr_t enemy, double dps, double seconds, double now) {
     if (enemy == 0 || dps <= 0.0) return false;  // a boss burns too (2026-11-22: "add dot on bosses")
     ElementStatus& st = g_elementStatus[enemy];
+    if (g_procSeat >= 0) st.seat = g_procSeat;
     const bool fresh = now >= st.burnUntil;
     st.burnDps = fresh ? dps : std::max(st.burnDps, dps);
     st.burnUntil = std::max(st.burnUntil, now + seconds);
@@ -11606,6 +11624,7 @@ void PlayLook(const rm::WeaponProc& p, std::uintptr_t unit, double now) {
 bool PoisonEnemy(std::uintptr_t enemy, double dps, double seconds, double now, double cloudFraction = 0.0, double cloudRadius = 0.0) {
     if (enemy == 0 || dps <= 0.0) return false;  // a boss is poisoned too
     ElementStatus& st = g_elementStatus[enemy];
+    if (g_procSeat >= 0) st.seat = g_procSeat;
     const bool fresh = now >= st.poisonUntil;
     st.poisonDps = fresh ? dps : std::max(st.poisonDps, dps);
     st.poisonUntil = std::max(st.poisonUntil, now + seconds);
@@ -11619,10 +11638,11 @@ bool PoisonEnemy(std::uintptr_t enemy, double dps, double seconds, double now, d
     return React(enemy, Reaction::Acid, now);
 }
 
-void QueueProcs(std::uintptr_t enemy, const std::vector<rm::WeaponProc>& procs) {
+void QueueProcs(std::uintptr_t enemy, const std::vector<rm::WeaponProc>& procs, int seat) {
     for (const rm::WeaponProc& p : procs) {
         QueuedProc q;
         q.enemy = enemy;
+        q.seat = seat;
         UnitPosition(enemy, q.at);
         q.proc = p;
         g_queuedProcs.push_back(std::move(q));
@@ -11939,6 +11959,7 @@ void DriveOnlineSpecials(double now) {
 bool FreezeEnemy(std::uintptr_t enemy, double seconds, double now) {
     if (!enemy || enemy == g->boss.unit || seconds <= 0.0) return false;
     g_elementStatus[enemy].frozenUntil = now + seconds;
+    if (g_procSeat >= 0) g_elementStatus[enemy].seat = g_procSeat;
     if (React(enemy, Reaction::Ice, now, true)) return true;
     const ClassReactions* cr = ReactionsOf(enemy);
     if ((cr == nullptr || cr->id[static_cast<std::size_t>(Reaction::Ice)] < 0) && CanReact(enemy)) {
@@ -11949,6 +11970,11 @@ bool FreezeEnemy(std::uintptr_t enemy, double seconds, double now) {
 }
 
 void ApplyProc(const QueuedProc& q, double now) {
+    struct ProcSeat {  // online: the statuses it sets and the damage it deals are q.seat's
+        int before;
+        explicit ProcSeat(int seat) : before(g_procSeat) { g_procSeat = seat; }
+        ~ProcSeat() { g_procSeat = before; }
+    } procSeat(q.seat);
     const rm::WeaponProc& p = q.proc;
     const std::string kind(rm::ProcKindName(p.kind));
     int reached = 0;
@@ -12105,9 +12131,10 @@ void ApplyProc(const QueuedProc& q, double now) {
         }
     }
     if (g_procLogged[kind]++ < 12) {
-        RM_LOGI("elements: %s (%s) on %s %08X: %.0f damage, %.0f per second for %.1f s, %.0f range, %d reached%s%s", kind.c_str(),
+        RM_LOGI("elements: %s (%s) on %s %08X: %.0f damage, %.0f per second for %.1f s, %.0f range, %d reached%s%s%s", kind.c_str(),
                 p.source.c_str(), engine::ClassName(q.enemy).c_str(), static_cast<unsigned>(q.enemy), p.damage, p.dps, p.seconds,
-                p.radius, reached, reacted ? ", its own reaction" : "", note);
+                p.radius, reached, reacted ? ", its own reaction" : "", note,
+                q.seat == 0 ? ", online seat 0" : q.seat == 1 ? ", online seat 1" : "");
     }
 }
 
@@ -12706,7 +12733,8 @@ void DotDamage(std::uintptr_t enemy, double amount, double now, Reaction onKill)
 
 // Each tick: the queued procs, then the burns and poisons (every kElementTick).
 void DriveElements(double now) {
-    if (!g->match.inMatch || g->run->phase() != rm::Phase::ArenaActive) {
+    // Online (M11b B6) the host's arena runs on its session, not the local run: the host applies both players' procs.
+    if (!g->match.inMatch || (g->run->phase() != rm::Phase::ArenaActive && !OnlineHostSpecialsSession())) {
         g_elementStatus.clear();
         g_queuedProcs.clear();
         g_procLogged.clear();

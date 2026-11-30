@@ -581,7 +581,9 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   storage, combining, the gun in the hands; weapon rewards and starting guns. Check: unit tests of the messages; (2) a gun
   bought, upgraded and sold.
 - [~] B6 (2026-11-29, first step: the specials and the charms' stacks and transformation on both machines: the host's on
-  its session's seat 0, the guest's on a shadow run of its own selection with its hits sent to the host, "RMP1") Specials,
+  its session's seat 0, the guest's on a shadow run of its own selection with its hits sent to the host, "RMP1"; 2026-11-30,
+  second step: both seats' element procs applied on the host, their deaths credited to the seat; their looks host-only;
+  elites held off online, RunControllerOptions::elites) Specials,
   elements and procs, elites and mini-bosses online (their effects played on both, damage on the host). Check (2).
 - [~] B7 (2026-11-29, first step: adapter.json "online_more_enemies" lets the host's director spawn the five maps' other
   regular classes; off by default until each is seen on both machines) More enemies than uEm10: each class replicated and
