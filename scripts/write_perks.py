@@ -1080,11 +1080,14 @@ MOD_SKINS += [
              'folders': ['sound\\bgm\\oto\\emo_voice'],
              # Its picture (1920 x 1080): Piers in front of the car.
              'portrait': {'file': 'pi.png', 'crop': [500, 320, 400, 400]}}},
-    # Ada's fourth: Damnation over Fairy Tale Sheva (slot 11), with her own 210 voice lines.
+    # Ada's fourth: Damnation over Fairy Tale Sheva (slot 11), with her own 210 voice lines. Its download has no picture:
+    # a bust cut from the mod's Nexus preview (2026-11-30, the user: "Ada Damnation doesn't have portrait"; their go to
+    # download it, with Chris RE6's and Sheva Defence Force's).
     {'character': 'ada', 'base': 'sheva_fairy_tale', 'id': 'ada_damnation', 'name': 'Damnation',
      'mod': {'name': 'Ada Wong Damnation Inspired Outfit', 'author': 'IronSoul', 'url': NX + '245',
              'files': [{'name': 'uPl01ShebaCos4.arc', 'size': 78571440}],
-             'folders': ['sound\\dlc_characters\\adawong']}},
+             'folders': ['sound\\dlc_characters\\adawong'],
+             'portrait': {'file': 'ada_damnation.png'}}},
     # Chris: Western Gunslinger over Safari Chris (slot 1; version 1.1.2 or 1.0), RE6 over S.T.A.R.S. Chris (slot 2).
     {'character': 'chris', 'base': 'chris_safari', 'id': 'chris_gunslinger', 'name': 'Western Gunslinger',
      'mod': {'name': 'Chris Western Gunslinger', 'author': 'A Knight', 'url': NX + '148',
@@ -1093,7 +1096,9 @@ MOD_SKINS += [
              'portrait': {'file': 'screenshot.jpg', 'crop': [650, 88, 400, 400]}}},
     {'character': 'chris', 'base': 'chris_stars', 'id': 'chris_re6', 'name': 'RE6',
      'mod': {'name': 'Chris RE6 with other colors', 'author': 'Kalvin', 'url': NX + '90',
-             'files': [{'name': 'uPl00ChrisCos2.arc', 'size': 31573734}]}},
+             'files': [{'name': 'uPl00ChrisCos2.arc', 'size': 31573734}],
+             # A bust from its Nexus preview's front view (its download has none; 2026-11-30).
+             'portrait': {'file': 'chris_re6.png'}}},
     # Sherry: the forum's four looks (Asia, Edonia, Monitor, SchoolGirl Blue; each download covers all four of Jill's
     # outfits): Asia over BSAA Jill (slot 6), Edonia over Battle Suit Jill (slot 7), Monitor over BSAA Jill, SchoolGirl over
     # Battle Suit Jill. No voice lines. Their pictures are the user's (figure viewer shots they saved, 2026-11-30), told
@@ -1110,7 +1115,9 @@ MOD_SKINS += [
     # Sheva: National Defence Force over BSAA Sheva (slot 3), its file without camouflage (the user: "Use plain").
     {'character': 'sheva', 'base': 'sheva_bsaa', 'id': 'sheva_andf', 'name': 'Defence Force',
      'mod': {'name': 'Sheva African National Defence Force', 'author': 'KalvinCK', 'url': NX + '49',
-             'files': [{'name': 'uPl01ShebaNormal.arc', 'size': 9321471}]}},
+             'files': [{'name': 'uPl01ShebaNormal.arc', 'size': 9321471}],
+             # A bust from its Nexus preview's plain one (the left: no camouflage; its download has none; 2026-11-30).
+             'portrait': {'file': 'sheva_andf.png'}}},
 ]
 # The tester: listed only on an install whose adapter.json says "test_character": true (never shipped
 # on); Heavy Metal Chris's slot, whose back carries the Gatling. Last in the list.

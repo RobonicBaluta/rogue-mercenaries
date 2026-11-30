@@ -358,8 +358,10 @@ constexpr std::uintptr_t kFnCockpitRingsCheck = 0x009F1020;
 // (uIdCockpit00, kept at player +0x2640) takes the player's number into +0x1A8 and +0x1AF9 into +0x1AA; the scope
 // (uIdScope00, +0x2644) +0x1AF9 into +0x25; the map (uIdMap00, +0x264C) +0x1AF9 == 1 into +0x6DC; the inventory grid
 // (uIdWpSlot00, +0x2650) +0x1AF9 into +0x38. The cockpit's layout (0x009ED390, when its +0x18 asks for it) places it at x 128
-// with +0x1AA 0 and x 1152 with 1 (the table 0x011F50F0). +0x1C is 1 only for Sheva's costumes. +0x1AF9 itself is read in 101
-// places (actions, enemies, weapons): only the HUD objects' copies are the mod's to change.
+// with +0x1AA 0 and x 1152 with 1 (the table 0x011F50F0), measured from the right (its anchor 0xD; its pieces spread by +1
+// and -1): 0 is the right-hand HUD (Chris's and everyone's), 1 the left-hand one, Sheva's costumes' only (the user's Krauser
+// over Sheva's, 2026-11-30: "HUD is still on the left"). +0x1AF9 itself is read in 101 places (actions, enemies, weapons):
+// only the HUD objects' copies are the mod's to change.
 constexpr std::uintptr_t kPlayerHudSide = 0x1AF9;
 constexpr std::uintptr_t kPlayerHudCockpit = 0x2640;
 constexpr std::uintptr_t kPlayerHudScope = 0x2644;
@@ -368,7 +370,7 @@ constexpr std::uintptr_t kPlayerHudWpSlot = 0x2650;
 constexpr std::uintptr_t kCockpitSide = 0x1AA;
 constexpr std::uintptr_t kCockpitRelayout = 0x18;
 constexpr std::uintptr_t kScopeSide = 0x25;
-constexpr std::uintptr_t kMapRightSide = 0x6DC;
+constexpr std::uintptr_t kMapLeftSide = 0x6DC;  // 1: the left-hand HUD's map (+0x1AF9 == 1)
 constexpr std::uintptr_t kWpSlotSide = 0x38;
 constexpr std::uintptr_t kVtableCockpit = 0x00F9E480;
 constexpr std::uintptr_t kVtableScope = 0x00FA8770;

@@ -202,7 +202,10 @@
                 "name": "uPl00ChrisCos2.arc",
                 "size": 31573734
               }
-            ]
+            ],
+            "portrait": {
+              "file": "chris_re6.png"
+            }
           },
           "build": {
             "name": "Alpha Team",
@@ -417,7 +420,10 @@
                 "name": "uPl01ShebaNormal.arc",
                 "size": 9321471
               }
-            ]
+            ],
+            "portrait": {
+              "file": "sheva_andf.png"
+            }
           },
           "build": {
             "name": "Home Guard",
@@ -1264,7 +1270,10 @@
             ],
             "folders": [
               "sound\\dlc_characters\\adawong"
-            ]
+            ],
+            "portrait": {
+              "file": "ada_damnation.png"
+            }
           },
           "build": {
             "name": "Femme Fatale",

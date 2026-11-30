@@ -9545,10 +9545,12 @@ void LogCoopState(const char* tag) {
 }
 
 // Everyone's HUD on the right (settings hudRight; the user, 2026-11-30: "can you make everyone's hud to be the one on the
-// right side? because when everything is on the left our UI kinda falls apart"): the game puts a player's HUD on the right
-// only for Sheva's costumes (re5_layout.h "A player's HUD side"); this machine's player's HUD objects take the right side's
-// value (the cockpit laid out again, as the game asks for it), never the player's own flag (read far beyond the HUD). Split
-// screen keeps the game's sides (each view's outer edge). Each object checked by its class (vtable) first. Twice a second.
+// right side? because when everything is on the left our UI kinda falls apart"): the game puts a player's HUD on the left
+// only for Sheva's costumes (Krauser, Ada, Claire over hers; re5_layout.h "A player's HUD side": 1 is the left-hand HUD, 0
+// the right-hand one, the first change had them the wrong way round: "HUD is still on the left for Krauser"); this
+// machine's player's HUD objects take the right side's value, 0 (the cockpit laid out again, as the game asks for it), never
+// the player's own flag (read far beyond the HUD). Split screen keeps the game's sides (each view's outer edge). Each object
+// checked by its class (vtable) first. Twice a second.
 void UpdateHudSides(double now) {
     static double next = 0.0;
     static std::set<std::uintptr_t> told;
@@ -9570,21 +9572,21 @@ void UpdateHudSides(double now) {
     };
     std::string moved;
     if (const auto cockpit = object(hud::kPlayerHudCockpit, re5::addr::kVtableCockpit);
-        cockpit && ReadOr<std::uint8_t>(cockpit + hud::kCockpitSide, 1) == 0 &&
-        SafeStore<std::uint8_t>(cockpit + hud::kCockpitSide, 1)) {
+        cockpit && ReadOr<std::uint8_t>(cockpit + hud::kCockpitSide, 0) == 1 &&
+        SafeStore<std::uint8_t>(cockpit + hud::kCockpitSide, 0)) {
         SafeStore<std::uint8_t>(cockpit + hud::kCockpitRelayout, 1);  // its layout again, on the right
         moved += " cockpit";
     }
     if (const auto slot = object(hud::kPlayerHudWpSlot, re5::addr::kVtableWpSlot);
-        slot && ReadOr<std::uint8_t>(slot + hud::kWpSlotSide, 1) == 0 && SafeStore<std::uint8_t>(slot + hud::kWpSlotSide, 1)) {
+        slot && ReadOr<std::uint8_t>(slot + hud::kWpSlotSide, 0) == 1 && SafeStore<std::uint8_t>(slot + hud::kWpSlotSide, 0)) {
         moved += " inventory";
     }
     if (const auto scope = object(hud::kPlayerHudScope, re5::addr::kVtableScope);
-        scope && ReadOr<std::uint8_t>(scope + hud::kScopeSide, 1) == 0 && SafeStore<std::uint8_t>(scope + hud::kScopeSide, 1)) {
+        scope && ReadOr<std::uint8_t>(scope + hud::kScopeSide, 0) == 1 && SafeStore<std::uint8_t>(scope + hud::kScopeSide, 0)) {
         moved += " scope";
     }
     if (const auto map = object(hud::kPlayerHudMap, re5::addr::kVtableMap);
-        map && ReadOr<std::uint8_t>(map + hud::kMapRightSide, 1) == 0 && SafeStore<std::uint8_t>(map + hud::kMapRightSide, 1)) {
+        map && ReadOr<std::uint8_t>(map + hud::kMapLeftSide, 0) == 1 && SafeStore<std::uint8_t>(map + hud::kMapLeftSide, 0)) {
         moved += " map";
     }
     if (!moved.empty() && told.insert(player).second) {

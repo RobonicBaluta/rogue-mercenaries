@@ -1728,7 +1728,24 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
     }
 }
 
-TEST_CASE("the shipped pictures are the skins' own: Ada's three, Claire's three, Krauser's, Sherry's four", "[builds]") {
+// The user, 2026-11-30: "Ada Damnation doesn't have portrait": every mod skin has a picture, its download's or a shipped one.
+TEST_CASE("every mod skin has a picture", "[builds]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    int skins = 0;
+    for (const CharacterDef& c : r.content->characters()) {
+        for (const SkinDef& s : c.skins) {
+            if (!s.mod) continue;
+            INFO(s.id);
+            CHECK(s.mod->portrait.has_value());
+            ++skins;
+        }
+    }
+    CHECK(skins >= 20);
+}
+
+TEST_CASE("the shipped pictures are the skins' own: Ada's four, Claire's three, Krauser's, Sherry's four, Chris RE6, Sheva Defence Force",
+          "[builds]") {
     const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(r.ok());
     std::set<std::string> named;
@@ -1742,9 +1759,9 @@ TEST_CASE("the shipped pictures are the skins' own: Ada's three, Claire's three,
         INFO(e.path().filename().string());
         CHECK(named.count(e.path().filename().string()) == 1);
     }
-    for (const char* file : {"ada_agent.png", "ada_assignment.png", "ada_red_dress.png", "claire_degeneration.png", "claire_ultimate.png",
-                             "claire_ultimate_two.png", "krauser_face_paint.png", "sherry_asia.png", "sherry_edonia.png", "sherry_monitor.png",
-                             "sherry_schoolgirl.png"}) {
+    for (const char* file : {"ada_agent.png", "ada_assignment.png", "ada_red_dress.png", "ada_damnation.png", "claire_degeneration.png",
+                             "claire_ultimate.png", "claire_ultimate_two.png", "krauser_face_paint.png", "sherry_asia.png", "sherry_edonia.png",
+                             "sherry_monitor.png", "sherry_schoolgirl.png", "chris_re6.png", "sheva_andf.png"}) {
         INFO(file);
         CHECK(named.count(file) == 1);
         CHECK(std::filesystem::is_regular_file(test::ConfigDir() / "portraits" / file));
