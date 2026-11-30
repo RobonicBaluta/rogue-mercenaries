@@ -1572,32 +1572,27 @@
       "icon": "grenade"
     },
     {
-      "id": "hunk_grenades",
-      "name": "Demolition Kit",
-      "description": "HUNK starts with two hand grenades and two flash grenades.",
+      "id": "hunk_rocket",
+      "name": "Umbrella Ordnance",
+      "description": "HUNK starts with a rocket launcher. It is back at every arena.",
       "category": "supply",
-      "rarity": "rare",
+      "rarity": "epic",
       "tags": [
-        "items"
+        "weapon"
       ],
       "max_stacks": 1,
       "effects": [
         {
           "kind": "item_on_start",
-          "game_item": 262,
-          "amount": 2
-        },
-        {
-          "kind": "item_on_start",
-          "game_item": 264,
-          "amount": 2
+          "game_item": 269,
+          "amount": 1
         }
       ],
       "characters": [
         "hunk"
       ],
-      "unlock_cost_credits": 150,
-      "icon": "explosion"
+      "unlock_cost_credits": 250,
+      "icon": "rocket"
     },
     {
       "id": "claire_biker",
@@ -1735,7 +1730,7 @@
     {
       "id": "krauser_mutated_arm",
       "name": "Mutated Arm",
-      "description": "Krauser. His arm special cuts through everything in front of him, every 30 seconds.",
+      "description": "Krauser. His mutated arm crushes all ahead of him for 2500, every 30 seconds. Its kills give arrows.",
       "category": "style",
       "rarity": "common",
       "tags": [
@@ -1752,7 +1747,7 @@
           "name": "Mutated Arm",
           "icon": "lunge",
           "cooldown_seconds": 30,
-          "power": 900,
+          "power": 2500,
           "duration_seconds": 0.3
         }
       },
@@ -1808,27 +1803,28 @@
       "icon": "bow"
     },
     {
-      "id": "krauser_flash",
-      "name": "Flashbang Pouch",
-      "description": "Krauser starts with three flash grenades.",
+      "id": "krauser_quiver",
+      "name": "Spare Quiver",
+      "description": "Krauser starts with 35 arrows and carries up to 60. Every arena clear finds him 4 more.",
       "category": "supply",
-      "rarity": "uncommon",
+      "rarity": "rare",
       "tags": [
-        "items"
+        "weapon"
       ],
       "max_stacks": 1,
-      "effects": [
-        {
-          "kind": "item_on_start",
-          "game_item": 264,
-          "amount": 3
-        }
-      ],
+      "effects": [],
       "characters": [
         "krauser"
       ],
-      "unlock_cost_credits": 100,
-      "icon": "flash"
+      "unlock_cost_credits": 150,
+      "build": {
+        "bow_arrows": {
+          "start": 35,
+          "max": 60,
+          "per_clear": 4
+        }
+      },
+      "icon": "ammo"
     },
     {
       "id": "piers_overcharge",

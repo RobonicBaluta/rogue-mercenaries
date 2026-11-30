@@ -23,8 +23,12 @@ SLOTS = {
     'chris': (0, 0, 128, 56),  # the game's glyphs: x 4..123, y 5..48 ("HELP" starts at y 59)
     'sheva': (128, 0, 264, 56),  # x 133..258 (the orange digits start at x 266)
 }
-# Characters that wear another one's costume slots (configs/characters.json), and their names.
-NAMES = {'leon': 'Leon', 'ada': 'Ada'}
+# Characters that wear Chris's or Sheva's costume slots (configs/characters.json), and their names (2026-11-30, the user:
+# "Krauser is named sheva and hunk chris in game menu and all that, we did it for ada and leon, make it for all the others").
+NAMES = {'leon': 'Leon', 'ada': 'Ada', 'hunk': 'HUNK', 'krauser': 'Krauser', 'claire': 'Claire'}
+# Characters on Jill's or Wesker's slots only (Claire's Ultimate skins are Jill's too): cp03 draws no picture of those two,
+# so their name goes only into the text tables.
+LABELS_ONLY = {'sherry': 'Sherry', 'piers': 'Piers'}
 FONT = 'pala.ttf'
 SIZE = 55          # Palatino's ascenders then stand as tall as the game's (about 40 px)
 CONDENSE = 0.85    # the game's face is narrower
@@ -90,7 +94,7 @@ def compare(cp03_path, out):
     width = SLOTS['sheva'][2]
     height = SLOTS['chris'][3]
     rows = [on_bg(cp03.crop((0, 0, width, height)))]
-    for pair in (('Chris', 'Sheva'), ('Leon', 'Ada')):
+    for pair in (('Chris', 'Sheva'), ('Leon', 'Ada'), ('HUNK', 'Krauser'), ('HUNK', 'Claire')):
         row = Image.new('RGBA', (width, height))
         for text, (x0, y0, x1, y1) in zip(pair, SLOTS.values()):
             row.alpha_composite(render(text, SIZE, FONT, x1 - x0, y1 - y0, BASELINE), (x0, y0))
@@ -117,7 +121,7 @@ def fingerprint(tex):
 
 
 # The Russian HUD names its characters in Cyrillic.
-NAMES_RUS = {'leon': 'Леон', 'ada': 'Ада'}
+NAMES_RUS = {'leon': 'Леон', 'ada': 'Ада', 'hunk': 'ХАНК', 'krauser': 'Краузер', 'claire': 'Клэр'}
 
 
 def build(tex_dir, out_dir):
@@ -145,7 +149,7 @@ def build(tex_dir, out_dir):
         'names': names,
         # The inventory tabs and a cockpit label print the name as text (the executable's ASCII tables
         # at 0x011341E8 and 0x01123460); these stand in for "Chris" and "Sheva" there.
-        'labels': dict(NAMES),
+        'labels': {**NAMES, **LABELS_ONLY},
     }
     open(os.path.join(out_dir, 'hud_names.json'), 'w', encoding='utf-8', newline='\n').write(
         json.dumps(meta, indent=2, ensure_ascii=False) + '\n')

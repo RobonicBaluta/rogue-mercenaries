@@ -11,6 +11,7 @@
 #include <mutex>
 #include <string>
 
+#include "file_redirect_match.h"
 #include "log.h"
 
 namespace rmre5::fileredirect {
@@ -31,6 +32,7 @@ GetAttributesExWFn g_origAttrExW = nullptr;
 
 std::mutex g_mutex;
 std::shared_ptr<const std::vector<Redirect>> g_redirects = std::make_shared<std::vector<Redirect>>();
+std::shared_ptr<const std::wstring> g_ownRoot = std::make_shared<std::wstring>();  // the mods folder (LowerPath, no slash at its end)
 std::atomic<bool> g_logOpens{false};
 std::atomic<int> g_logged{0};
 thread_local bool t_inside = false;  // our own CreateFile calls (the log) pass straight through
@@ -67,10 +69,12 @@ std::shared_ptr<const std::vector<Redirect>> Current() {
     return g_redirects;
 }
 
-std::wstring Lower(std::wstring s) {
-    for (wchar_t& c : s) c = c == L'/' ? L'\\' : static_cast<wchar_t>(std::towlower(c));
-    return s;
+std::shared_ptr<const std::wstring> OwnRoot() {
+    std::lock_guard lock(g_mutex);
+    return g_ownRoot;
 }
+
+std::wstring Lower(std::wstring s) { return LowerPath(std::move(s)); }
 
 std::string Narrow(const std::wstring& w) {
     std::string out;
@@ -91,6 +95,8 @@ std::wstring Lookup(const std::wstring& path, DWORD access) {
         t_inside = false;
     }
     if ((access & (GENERIC_WRITE | FILE_WRITE_DATA | FILE_APPEND_DATA)) != 0) return {};
+    // A mod's own file (the mods folder) is read as itself, never as the worn skin's file of the same name.
+    if (!MayRedirect(lower, *OwnRoot())) return {};
     const auto redirects = Current();
     for (const Redirect& r : *redirects) {
         if (r.tail.empty() || lower.size() < r.tail.size()) continue;
@@ -111,9 +117,7 @@ std::wstring Lookup(const std::wstring& path, DWORD access) {
             }
             return target;
         }
-        if (lower.compare(lower.size() - r.tail.size(), r.tail.size(), r.tail) != 0) continue;
-        // The tail must start at a folder boundary ("archive\x.arc" never matches "barchive\x.arc").
-        if (lower.size() > r.tail.size() && r.tail.front() != L'\\' && lower[lower.size() - r.tail.size() - 1] != L'\\') continue;
+        if (!FileTailMatches(lower, r.tail)) continue;
         // A missing mod file would end the game ("Failed open file"): the game's own is read then.
         const DWORD attributes = TargetAttributes(r.target);
         if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
@@ -238,6 +242,17 @@ void SetRedirects(std::vector<Redirect> redirects) {
 }
 
 std::vector<Redirect> Redirects() { return *Current(); }
+
+void SetOwnFolder(const std::wstring& folder) {
+    std::wstring root = LowerPath(folder);
+    while (!root.empty() && root.back() == L'\\') root.pop_back();
+    auto next = std::make_shared<const std::wstring>(std::move(root));
+    std::lock_guard lock(g_mutex);
+    g_ownRoot = std::move(next);
+}
+
+PassThrough::PassThrough() : before_(t_inside) { t_inside = true; }
+PassThrough::~PassThrough() { t_inside = before_; }
 
 void SetLogOpens(bool on) {
     g_logOpens = on;

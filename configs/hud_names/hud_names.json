@@ -43,10 +43,45 @@
         "chris": "ada_chris_rus.png",
         "sheva": "ada_sheva_rus.png"
       }
+    },
+    "hunk": {
+      "latin": {
+        "chris": "hunk_chris.png",
+        "sheva": "hunk_sheva.png"
+      },
+      "rus": {
+        "chris": "hunk_chris_rus.png",
+        "sheva": "hunk_sheva_rus.png"
+      }
+    },
+    "krauser": {
+      "latin": {
+        "chris": "krauser_chris.png",
+        "sheva": "krauser_sheva.png"
+      },
+      "rus": {
+        "chris": "krauser_chris_rus.png",
+        "sheva": "krauser_sheva_rus.png"
+      }
+    },
+    "claire": {
+      "latin": {
+        "chris": "claire_chris.png",
+        "sheva": "claire_sheva.png"
+      },
+      "rus": {
+        "chris": "claire_chris_rus.png",
+        "sheva": "claire_sheva_rus.png"
+      }
     }
   },
   "labels": {
     "leon": "Leon",
-    "ada": "Ada"
+    "ada": "Ada",
+    "hunk": "HUNK",
+    "krauser": "Krauser",
+    "claire": "Claire",
+    "sherry": "Sherry",
+    "piers": "Piers"
   }
 }

@@ -1831,3 +1831,57 @@ TEST_CASE("Claire as shipped: the Raccoon City Biker and her builds' twists", "[
     CHECK(build("claire_ultimate")->special_burns);
     CHECK(build("claire_ultimate_two")->special_sure_crits == 3);
 }
+
+// Krauser's and HUNK's supplies (the user, 2026-11-30: "krauser supply skill is dumb, he gets grenades, without the pouch
+// extra and it doesn't go with his way of gameplay, I suggest him getting extra arrows, for hunk supply, also get something
+// more special"), and his arm ("make a lot of damage").
+TEST_CASE("Krauser's supply is arrows, HUNK's a rocket launcher back at every arena, the arm hits hard", "[builds]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const PerkDef* arm = r.content->FindPerk("krauser_mutated_arm");
+    REQUIRE(arm != nullptr);
+    REQUIRE(arm->build);
+    CHECK(arm->build->special.kind == "arm_sweep");
+    CHECK(arm->build->special.power >= 2500.0);
+    // His quiver over Soldier of Fortune's arrows: more to start, a bigger quiver, more a clear; no grenades.
+    const PerkDef* quiver = r.content->FindPerk("krauser_quiver");
+    REQUIRE(quiver != nullptr);
+    CHECK(quiver->category == PerkCategory::Supply);
+    CHECK(quiver->effects.empty());
+    CHECK(r.content->FindPerk("krauser_flash") == nullptr);
+    const CharacterDef* krauser = r.content->FindCharacter("krauser");
+    REQUIRE(krauser != nullptr);
+    CHECK(std::count(krauser->skill_pool.begin(), krauser->skill_pool.end(), "krauser_quiver") == 1);
+    SkinBuild fortune = FindSkin(*krauser, "krauser_face_paint")->build;
+    REQUIRE(quiver->build);
+    ApplyPerkBuild(fortune, *quiver->build);
+    CHECK(fortune.bow_arrows.start == 35);
+    CHECK(fortune.bow_arrows.max == 60);
+    CHECK(fortune.bow_arrows.per_clear == 10);
+    CHECK(fortune.bow_arrows.per_melee_kill == 1);
+    // HUNK's Umbrella Ordnance: the rocket launcher as one of the run's guns, so it is back at every arena.
+    const PerkDef* ordnance = r.content->FindPerk("hunk_rocket");
+    REQUIRE(ordnance != nullptr);
+    CHECK(ordnance->category == PerkCategory::Supply);
+    CHECK(r.content->FindPerk("hunk_grenades") == nullptr);
+    const CharacterDef* hunk = r.content->FindCharacter("hunk");
+    REQUIRE(hunk != nullptr);
+    CHECK(std::count(hunk->skill_pool.begin(), hunk->skill_pool.end(), "hunk_rocket") == 1);
+    const WeaponBaseDef* launcher = r.content->FindWeapon("rocket_launcher");
+    REQUIRE(launcher != nullptr);
+    REQUIRE(launcher->restocks);
+    Profile open;
+    UnlockEverything(open, *r.content);
+    for (const char* skin : {"hunk_re2r", "hunk_death"}) {
+        INFO(skin);
+        test::Harness h(r.content, open);
+        h.rc.SetInstalledModSkins({skin});
+        REQUIRE(h.rc.EquipPerk("hunk", "hunk_rocket").ok());
+        const Status started = h.rc.StartRun("hunk", 5, skin);
+        INFO(started.message);
+        REQUIRE(started.ok());
+        const auto& grants = h.rc.state().item_grants;
+        CHECK(std::any_of(grants.begin(), grants.end(), [&](const ItemGrant& g) { return g.game_item == launcher->game_item; }));
+        CHECK(h.rc.RestockWeaponItems() == std::vector<std::int64_t>{launcher->game_item});
+    }
+}

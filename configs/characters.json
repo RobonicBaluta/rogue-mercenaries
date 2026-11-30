@@ -1425,7 +1425,7 @@
       "skill_pool": [
         "hunk_sole_survivor",
         "hunk_umbrella_cleaner",
-        "hunk_grenades"
+        "hunk_rocket"
       ],
       "unlock_kind": "total_kills",
       "unlock_count": 1000,
@@ -1645,7 +1645,7 @@
       "skill_pool": [
         "krauser_knife_master",
         "krauser_plaga_hunter",
-        "krauser_flash"
+        "krauser_quiver"
       ],
       "unlock_kind": "boss_beaten",
       "unlock_boss": "boss:uEm42",

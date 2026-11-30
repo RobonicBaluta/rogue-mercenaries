@@ -52,7 +52,8 @@ std::map<std::string, std::map<std::string, std::array<std::string, kBoxes>>> g_
 std::map<std::string, std::vector<unsigned char>> g_tiles;                 // file -> DXT5 blocks ({} failed)
 std::map<std::string, std::string> g_labels;                                // id -> its name as text ("Leon")
 
-std::array<std::string, kBoxes> g_wanted;
+std::array<std::string, kBoxes> g_wanted;                  // the picture boxes (Chris, Sheva)
+std::array<std::string, kNameEntries> g_wantedLabels;      // the text names (Chris, Sheva, Jill, Wesker)
 std::uintptr_t g_roots[2] = {0, 0};
 bool g_probe = false;
 DWORD g_lastSearch = 0;
@@ -460,19 +461,20 @@ void SetDirectory(const std::filesystem::path& dir) {
 }
 
 // The HUD's text names: the executable's tables of the characters' names (entry 0 "Chris", 1
-// "Sheva") point at these while a run plays as another character in those slots.
+// "Sheva", 2 "Jill", 3 "Wesker"; the cockpit's has these four, the inventory's four more) point at these
+// while a run plays as another character in those slots (2026-11-30: Jill's and Wesker's too).
 constexpr std::uintptr_t kNameTables[] = {re5::addr::kInventoryNameTable, re5::addr::kCockpitNameTable};
-constexpr const char* kGameNames[kBoxes] = {"Chris", "Sheva"};
-std::array<std::array<char, 24>, kBoxes> g_labelText{};
-std::array<std::array<std::uintptr_t, kBoxes>, 2> g_labelOriginal{};
-std::array<std::string, kBoxes> g_labelShown;
+constexpr const char* kGameNames[kNameEntries] = {"Chris", "Sheva", "Jill", "Wesker"};
+std::array<std::array<char, 24>, kNameEntries> g_labelText{};
+std::array<std::array<std::uintptr_t, kNameEntries>, 2> g_labelOriginal{};
+std::array<std::string, kNameEntries> g_labelShown;
 
 void ApplyLabels() {
     if (!engine::Caps().hudNameTables) return;
-    for (int b = 0; b < kBoxes; ++b) {
+    for (int b = 0; b < kNameEntries; ++b) {
         const auto i = static_cast<std::size_t>(b);
-        const auto label = g_labels.find(g_wanted[i]);
-        const std::string text = g_wanted[i].empty() || label == g_labels.end() ? std::string() : label->second.substr(0, 23);
+        const auto label = g_labels.find(g_wantedLabels[i]);
+        const std::string text = g_wantedLabels[i].empty() || label == g_labels.end() ? std::string() : label->second.substr(0, 23);
         if (text == g_labelShown[i]) continue;
         const auto ours = reinterpret_cast<std::uintptr_t>(g_labelText[i].data());
         for (std::size_t t = 0; t < std::size(kNameTables); ++t) {
@@ -505,10 +507,11 @@ void ApplyLabels() {
     }
 }
 
-void SetWanted(const std::string& chrisBox, const std::string& shevaBox, std::uintptr_t cockpit0, std::uintptr_t cockpit1) {
+void SetWanted(const std::array<std::string, kNameEntries>& wanted, std::uintptr_t cockpit0, std::uintptr_t cockpit1) {
     std::lock_guard lock(g_mutex);
     if (!g_loaded) LoadConfig();
-    g_wanted = {chrisBox, shevaBox};
+    g_wanted = {wanted[0], wanted[1]};
+    g_wantedLabels = wanted;
     g_roots[0] = cockpit0;
     g_roots[1] = cockpit1;
     if (g_configOk) ApplyLabels();
@@ -517,7 +520,14 @@ void SetWanted(const std::string& chrisBox, const std::string& shevaBox, std::ui
 bool HasName(const std::string& character) {
     std::lock_guard lock(g_mutex);
     if (!g_loaded) LoadConfig();
-    return g_names.count(character) != 0;
+    return g_names.count(character) != 0 || g_labels.count(character) != 0;
+}
+
+std::string Label(const std::string& character) {
+    std::lock_guard lock(g_mutex);
+    if (!g_loaded) LoadConfig();
+    const auto it = g_labels.find(character);
+    return it != g_labels.end() ? it->second : std::string();
 }
 
 void Probe() {

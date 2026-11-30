@@ -161,7 +161,7 @@ New in 0.2.0-alpha.28, made playable for both players in alpha.29 and alpha.30, 
 - Dying (crawling) is not down: the other player can help them up the game's way. A player who dies is down: the game would end the match for both (and freeze the other player, their weapon rings and their inventory), the mod holds that back while the other player stands, who plays on as before. The fallen player lies there until the next arena, which they start with half their health; the run ends when both are down, and the game goes back to its Play menu with RUN OVER.
 - A chest is the nearest player's. The enemies are shared evenly (since 0.2.6): each one the director spawns goes to the standing player who has fewer of them, the other's turn when even, at a spawn point near that player and not right next to the other, and starts out after that player. Before, a whole wave could come around one player while the other had none.
 - Since 0.2.7 each player's rewards and SHOP leave out the guns, perks and items the other was offered, while anything else is left (the heal, the reroll and an upgrade of your own gun aside).
-- Leon and Ada (characters from mods, in Chris's and Sheva's costume slots) have their own names on the weapon rings and in the inventory, in the game's style, while a run plays them (since 0.2.6; two players on one base character keep the game's name).
+- Every character from a mod has its own name on the weapon rings, in the inventory and in ORGANIZE, in the game's style, while a run plays it: Leon and HUNK where the game says Chris, Ada, Krauser and Claire where it says Sheva (since 0.2.6 for Leon and Ada); Claire's Ultimate skins and Sherry where it says Jill, and Piers where it says Wesker, in the text names (the game draws no picture of those two). Two players on one base character keep the game's name.
 - Between arenas each player has their own screens at once (since 0.2.6): both halves use the overlay so player 1's and player 2's screens stay visible, including the inventory grid; each player uses their own controller (the keyboard works player 1's). A player who is done sees WAITING FOR PLAYER 2 (or 1). Without a controller for player 2 the screens take turns as before, in the top half. **NEXT ROUTE** is a vote: the same pick goes; different picks, one of the two at random, with a notice. **ORGANIZE INVENTORY** shows the mod's nine cells as a three-by-three grid for each player (the game's Organize/Buy screen in a split match is its two-panel co-op one): pick one, then another, to swap them, or send the picked one **TO THE STORAGE** or **SELL** it (half its SHOP price, to the shared supplies; a sold gun leaves that player's run). The storage is the run's, both players': its items are listed under the cells; pick one, then a cell, to take it into the grid (a gun keeps the rounds it went in with; a gun the player already holds stays there). The stage change carries each player's inventory and health. After a split-screen match the game comes back to its lobby; the mod skips it from the second arena on.
 - Each player's flamethrower fires its element's recoloured stream, its hits and arcs theirs; each player's sniper scope is on their own pad (the right stick's click while aiming; a gun model scoped by one player is scoped for both while both hold it, the game keeping one record per model).
 - **CONTINUE RUN** goes on with a two-player run too: the resume point saved between arenas keeps both players (the core's seats, player 2's carried inventory, health and costume). Continuing shows the game's lobby again (the pads are learned there), player 2 joins with START, both ready, and the arena that was left starts again with each player's items.
@@ -374,8 +374,8 @@ and pressing one opens the mod's page; their SKINS pictures come once the mods h
   Ironsoul and others, its Mr. Death or its retexture over Warrior Chris, with its voice lines). Pistol: the M92F. Trait
   **Neck Snap**: a melee hit on an enemy (no boss) under half its health kills it; heals 25 percent smaller. Perks:
   **Sole Survivor** (once an arena a lethal hit leaves him at 10 percent; Naira x0.8), **Umbrella Cleaner** (a hand grenade
-  every 6 kills, bursting into four bomblets; guns 10 percent less) and the supply **Demolition Kit** (two hand and two flash
-  grenades). Skins: **RE2 Remake** (Fourth Survivor: an MP5 and 90 rounds alone, one kill in four refills a third of it,
+  every 6 kills, bursting into four bomblets; guns 10 percent less) and the supply **Umbrella Ordnance** (a rocket launcher
+  that is back at every arena; it stays with Fourth Survivor's MP5). Skins: **RE2 Remake** (Fourth Survivor: an MP5 and 90 rounds alone, one kill in four refills a third of it,
   health x0.9) and **Mr. Death** (Grim Reaper: every melee kill adds damage, defence, health or crit for the run, to a cap;
   the arena's kill chain pays a hand grenade at 5, a green herb at 10, two incendiary grenades at 15, a first aid spray at
   20 and three hand grenades at 30; heals x0.75).
@@ -395,9 +395,11 @@ and pressing one opens the mod's page; their SKINS pictures come once the mods h
   Degeneration and like Jill in the other two.
 - **Jack Krauser** ([Jack Krauser Reimagined](https://www.nexusmods.com/residentevil5goldedition/mods/112) by Knabsi, its face paint and beret version over Tribal
   Sheva, with his knife and his bow over the longbow and his own sounds; unzip all of it). Pistol: the H&K P8. Trait
-  **Mutated Arm**: his special, one strike of his arm through everything in front of him, every 30 seconds. Perks: **Knife
-  Master** (melee three times as hard, 2 more arrows a melee kill), **Plaga Hunter** (a bow headshot gives the arrow back,
-  arrows 30 percent harder, heals x0.8) and the supply **Flashbang Pouch** (three flash grenades). Skin **Face Paint**
+  **Mutated Arm**: his special, a lunging thrust of his arm (the boss Wesker's) that crushes everything ahead of him for
+  2500, every 30 seconds; its kills are melee kills, so they give arrows (*+N ARROWS* on screen). Perks: **Knife Master**
+  (melee three times as hard, 2 more arrows a melee kill), **Plaga Hunter** (a bow headshot gives the arrow back, arrows 30
+  percent harder, heals x0.8) and the supply **Spare Quiver** (35 arrows to start, up to 60, 4 more every clear). Skin
+  **Face Paint**
   (Soldier of Fortune: his longbow with **20 arrows**, at most 40; 50 Naira a kill, the shop 20 percent cheaper; health
   x0.9). His bow uses an arrow a shot (the game's longbow never runs out: its weapon record says so, and the mod turns that
   off while he plays, every other player's bow keeping its endless arrows); a melee kill gives 1 back, his arm's kills

@@ -62,6 +62,8 @@ GRAPPLE_GUN = {
 # WP0F BOW 0x0200, "none", at +0x1C, like the knife and the rocket launcher (2026-11-24); 0x020B is not
 # its arrows (a stack of one), so nothing hands it out.
 LONGBOW = 0x010F
+# The rocket launcher: one rocket, never reloaded; a run that owns it has it back at every arena (weapons.json restocks).
+ROCKET_LAUNCHER = 0x010D
 
 
 def perk(pid, name, desc, category, effects, characters=None, cost=0, rarity='common', tags=None, enabled=True, build=None):
@@ -255,8 +257,10 @@ perks += [
          'style', [{'kind': 'item_on_kill', 'game_item': HAND, 'amount': 1, 'every_kills': 6}], ['hunk'], cost=150, rarity='rare',
          tags=['items'], build={'cluster_bomblets': 4, 'cluster_damage_fraction': 0.5, 'cluster_radius_m': 2.5,
                                 'category_damage': {g: -0.1 for g in GUNS}}),
-    perk('hunk_grenades', 'Demolition Kit', 'HUNK starts with two hand grenades and two flash grenades.', 'supply',
-         [item_start(HAND, 2), item_start(FLASH, 2)], ['hunk'], cost=150, rarity='rare', tags=['items']),
+    # His supply (the user, 2026-11-30: "for hunk supply, also get something more special"; it was two hand grenades and two
+    # flash grenades): Umbrella's rocket launcher, a gun of the run's that is back at every arena (weapons.json "restocks").
+    perk('hunk_rocket', 'Umbrella Ordnance', 'HUNK starts with a rocket launcher. It is back at every arena.', 'supply',
+         [item_start(ROCKET_LAUNCHER)], ['hunk'], cost=250, rarity='epic', tags=['weapon']),
     # Her rework (the user, 2026-11-30: "We need to refine and find something more fun and imaginative than this"; their pick on
     # the Skin Workshop: the Raccoon City Biker): her trait is the ride; Redfield Grit, her first trait, joins her pool.
     perk('claire_biker', 'Raccoon City Biker', 'Claire. Her special charges forward, knocking down all in her path, untouchable. Shotguns push enemies back.',
@@ -278,17 +282,23 @@ perks += [
          [item_start(LAUNCHER_EXPLOSIVE_ITEM), item_start(LAUNCHER_ROUNDS_ITEM, 3)], ['claire'], cost=150, rarity='rare',
          tags=['weapon']),
     # Krauser's arm (the user's pick): the build special kind arm_sweep, one strike through everything in front of him.
-    perk('krauser_mutated_arm', 'Mutated Arm', 'Krauser. His arm special cuts through everything in front of him, every 30 seconds.',
+    # The user, 2026-11-30: "he should use his mutated arm ... and make a lot of damage, and get arrows from the kills that
+    # you've gotten from the skill": the arm (Uroboros's, worn for it) comes down on everything ahead; its kills are melee kills.
+    perk('krauser_mutated_arm', 'Mutated Arm', 'Krauser. His mutated arm crushes all ahead of him for 2500, every 30 seconds. '
+         'Its kills give arrows.',
          'style', [], ['krauser'], tags=['melee'],
-         build={'special': {'kind': 'arm_sweep', 'name': 'Mutated Arm', 'icon': 'lunge', 'cooldown_seconds': 30, 'power': 900,
+         build={'special': {'kind': 'arm_sweep', 'name': 'Mutated Arm', 'icon': 'lunge', 'cooldown_seconds': 30, 'power': 2500,
                             'duration_seconds': 0.3}}),
     perk('krauser_knife_master', 'Knife Master', 'Krauser. Melee hits three times as hard, a melee kill gives 2 more arrows.', 'style',
          [], ['krauser'], cost=150, rarity='rare', tags=['melee'], build={'melee_damage': 2.0, 'bow_arrows': {'per_melee_kill': 2}}),
     perk('krauser_plaga_hunter', 'Plaga Hunter', 'Krauser. A bow headshot gives the arrow back, arrows 30 percent harder. Heals x0.8.',
          'style', [], ['krauser'], cost=150, rarity='rare', tags=['weapon'],
          build={'headshot_refund': {'bow': 1.0}, 'category_damage': {'bow': 0.3}, 'heal_mult': 0.8}),
-    perk('krauser_flash', 'Flashbang Pouch', 'Krauser starts with three flash grenades.', 'supply', [item_start(FLASH, 3)], ['krauser'],
-         cost=100, rarity='uncommon', tags=['items']),
+    # His supply (the user, 2026-11-30: "krauser supply skill is dumb, he gets grenades, without the pouch extra and it doesn't
+    # go with his way of gameplay, I suggest him getting extra arrows"; it was three flash grenades): a bigger quiver.
+    perk('krauser_quiver', 'Spare Quiver', 'Krauser starts with 35 arrows and carries up to 60. Every arena clear finds him 4 more.',
+         'supply', [], ['krauser'], cost=150, rarity='rare', tags=['weapon'],
+         build={'bow_arrows': {'start': 35, 'max': 60, 'per_clear': 4}}),
     perk('piers_overcharge', 'Overcharge', 'Piers. Every 10 kills his next shot is a bolt through everything in line.', 'style',
          [], ['piers'], tags=['damage'], build={'overcharge': {'every': 10, 'damage': 1500, 'width_m': 1.0, 'range_m': 30}}),
     perk('piers_marksman', 'Marksman', 'Piers. A rifle headshot gives its round back, rifles 30 percent harder. Machine guns x0.8.',
@@ -755,9 +765,9 @@ ICONS = {
     'excella_golden_parachute': 'parachute',
     'leon_roundhouse': 'boot', 'leon_suplex': 'fist', 'leon_agent_training': 'crosshair', 'leon_matilda': 'handgun',
     'ada_butterfly': 'star', 'ada_grapple': 'chain', 'ada_double_agent': 'credits', 'ada_assassin': 'crosshair', 'ada_bowgun': 'smg',
-    'hunk_neck_snap': 'fist', 'hunk_sole_survivor': 'second_wind', 'hunk_umbrella_cleaner': 'grenade', 'hunk_grenades': 'explosion',
+    'hunk_neck_snap': 'fist', 'hunk_sole_survivor': 'second_wind', 'hunk_umbrella_cleaner': 'grenade', 'hunk_rocket': 'rocket',
     'claire_redfield_grit': 'last_stand', 'claire_biker': 'dash', 'claire_survivor_kit': 'herb', 'claire_escape_artist': 'key', 'claire_launcher': 'launcher',
-    'krauser_mutated_arm': 'lunge', 'krauser_knife_master': 'fist', 'krauser_plaga_hunter': 'bow', 'krauser_flash': 'flash',
+    'krauser_mutated_arm': 'lunge', 'krauser_knife_master': 'fist', 'krauser_plaga_hunter': 'bow', 'krauser_quiver': 'ammo',
     'piers_overcharge': 'bolt', 'piers_marksman': 'crosshair', 'piers_mutation': 'bolt', 'piers_rifle': 'rifle',
     'sherry_regeneration': 'heal', 'sherry_g_virus': 'syringe', 'sherry_dso_agent': 'crosshair', 'sherry_stun_rod': 'bolt',
 }
@@ -814,9 +824,9 @@ pools = {
     'excella': ['excella_hostile_takeover', 'excella_golden_parachute', 'excella_rifle'],
     'leon': ['leon_suplex', 'leon_agent_training', 'leon_matilda'],
     'ada': ['ada_grapple', 'ada_double_agent', 'ada_assassin', 'ada_bowgun'],
-    'hunk': ['hunk_sole_survivor', 'hunk_umbrella_cleaner', 'hunk_grenades'],
+    'hunk': ['hunk_sole_survivor', 'hunk_umbrella_cleaner', 'hunk_rocket'],
     'claire': ['claire_redfield_grit', 'claire_survivor_kit', 'claire_escape_artist', 'claire_launcher'],
-    'krauser': ['krauser_knife_master', 'krauser_plaga_hunter', 'krauser_flash'],
+    'krauser': ['krauser_knife_master', 'krauser_plaga_hunter', 'krauser_quiver'],
     'piers': ['piers_marksman', 'piers_mutation', 'piers_rifle'],
     'sherry': ['sherry_g_virus', 'sherry_dso_agent', 'sherry_stun_rod'],
 }

@@ -27,6 +27,21 @@ std::vector<Redirect> Redirects();
 void SetLogOpens(bool on);
 /// Normalises a path tail for Redirect::tail.
 std::wstring NormaliseTail(const std::wstring& tail);
+/// The mods folder: a path inside it is never redirected (a mod's own files are read as they are; the same-named file of
+/// the skin worn never stands in for them).
+void SetOwnFolder(const std::wstring& folder);
+/// While one lives on a thread, that thread's opens and attribute reads go to the paths as named (the mod scan's sizes and
+/// headers, the game's own file included): never a redirect's file.
+class PassThrough {
+public:
+    PassThrough();
+    ~PassThrough();
+    PassThrough(const PassThrough&) = delete;
+    PassThrough& operator=(const PassThrough&) = delete;
+
+private:
+    bool before_;
+};
 /// The archives the game opened last, newest first (at most 16), as opened (a redirect's file).
 std::vector<std::wstring> RecentArchives();
 /// The music streams (.sngw) the game asked to open since the last call, oldest first, as the game

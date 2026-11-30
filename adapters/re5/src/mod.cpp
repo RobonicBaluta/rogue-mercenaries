@@ -1355,9 +1355,13 @@ bool IsArcFile(const std::filesystem::path& p) {
 // Every mod skin whose files are all in the mods folder (by name, any case, and the size listed; or,
 // with none at that size, another version of it: see below).
 void ScanModSkins() {
+    // Every size and header as it is on disk (the user, 2026-11-30: "for Hunk I got Re6 chris?"): with a skin worn, its file
+    // stood in for every same-named file here, the mods folder's and the game's own alike, and the scan took the wrong one.
+    const fileredirect::PassThrough realFiles;
     std::map<std::string, std::vector<std::filesystem::path>> byName;  // lowercase file name -> paths
     std::error_code ec;
     const std::filesystem::path root = ModsFolder();
+    fileredirect::SetOwnFolder(root.wstring());  // a mod's own files are never redirected (file_redirect_match.h)
     if (std::filesystem::is_directory(root, ec)) StartUnpacks(root);
     if (std::filesystem::is_directory(root, ec)) {
         for (auto it = std::filesystem::recursive_directory_iterator(root, std::filesystem::directory_options::skip_permission_denied, ec);
@@ -5965,6 +5969,7 @@ void DriveArrows(double now) {
         const int got = std::min(cap, count + owed);
         if (got != count && SafeStore<std::int32_t>(slot + re5::off::kSlotCount, got)) {
             RM_LOGI("arrows: +%d from melee kills and clears, %d -> %d", got - count, count, got);
+            g->toasts.Push("+" + std::to_string(got - count) + (got - count == 1 ? " ARROW" : " ARROWS"));
             count = got;
         }
     }
@@ -6578,6 +6583,10 @@ void DriveOnlyBuildWeapons(double now) {
         if (const rm::WeaponBaseDef* w = g->content->FindWeapon(id); w != nullptr && w->game_item >= 0) {
             keep.push_back(RecordItemId(static_cast<std::uint32_t>(w->game_item)));
         }
+    }
+    // A gun of the run's that is back at every arena (HUNK's Umbrella Ordnance, the rocket launcher; 2026-11-30) stays too.
+    if (picked == nullptr) {
+        for (const std::int64_t item : run.RestockWeaponItems()) keep.push_back(RecordItemId(static_cast<std::uint32_t>(item)));
     }
     const auto player = engine::LocalPlayer();
     if (keep.empty() || !player) return;
@@ -9425,18 +9434,20 @@ void LogCoopState(const char* tag) {
 
 // The characters' own names on the HUD (hud_names; the user, 2026-11-21: "Try to add the correct
 // names of the characters in game"): a run's player wearing another character's costume slots
-// (Leon Chris's, Ada Sheva's) gets their name in that character's box while the match plays. Two
-// players on one base character share its box: the game's name stays. Twice a second.
+// (Leon and HUNK Chris's, Ada, Krauser and Claire Sheva's, Claire and Sherry Jill's, Piers Wesker's; 2026-11-30: "make
+// it for all the others") gets their name for that character's while the match plays. Two players on one base character
+// share it: the game's name stays. Twice a second.
 void UpdateHudNames(double now) {
     static double next = 0.0;
     if (now < next) return;
     next = now + 0.5;
-    std::string box[2];
+    constexpr int kEntries = hudnames::kNameEntries;
+    std::array<std::string, kEntries> box;
     rm::RunController& run = *g->run;
     if (g->match.inMatch && run.HasActiveRun()) {
-        static const char* const kBase[2] = {"chris", "sheva"};
-        bool claimed[2] = {false, false};
-        bool clash[2] = {false, false};
+        static const char* const kBase[kEntries] = {"chris", "sheva", "jill", "wesker"};
+        bool claimed[kEntries] = {false, false, false, false};
+        bool clash[kEntries] = {false, false, false, false};
         for (int seat = 0; seat < std::max(1, run.SeatCount()); ++seat) {
             rm::SeatScope scope(run, seat);
             const std::string id = run.state().character_id;
@@ -9446,22 +9457,22 @@ void UpdateHudNames(double now) {
                     if (s.id == run.state().skin_id) costume = static_cast<int>(s.costume_index);
                 }
             }
-            for (int b = 0; b < 2; ++b) {
+            for (int b = 0; b < kEntries; ++b) {
                 const rm::CharacterDef* base = g->content->FindCharacter(kBase[b]);
                 const bool onBase = base != nullptr && std::any_of(base->skins.begin(), base->skins.end(),
                                                                     [&](const rm::SkinDef& s) { return s.costume_index == costume; });
                 if (!onBase) continue;
                 const std::string name = id != kBase[b] && hudnames::HasName(id) ? id : std::string();
-                if (claimed[b] && box[b] != name) clash[b] = true;
+                if (claimed[b] && box[static_cast<std::size_t>(b)] != name) clash[b] = true;
                 claimed[b] = true;
-                box[b] = name;
+                box[static_cast<std::size_t>(b)] = name;
             }
         }
-        for (int b = 0; b < 2; ++b) {
-            if (clash[b]) box[b].clear();
+        for (int b = 0; b < kEntries; ++b) {
+            if (clash[b]) box[static_cast<std::size_t>(b)].clear();
         }
     }
-    hudnames::SetWanted(box[0], box[1], CockpitObject(0), CockpitObject(1));
+    hudnames::SetWanted(box, CockpitObject(0), CockpitObject(1));
 }
 
 // The run's element guns, each player's (gun_looks.h): their pictures and models in the element's
@@ -15221,6 +15232,7 @@ struct BossMotionSource {
 constexpr BossMotionSource kBossMotions[] = {
     {"jill", "uEm84", "pawn\\em\\em84\\motion\\em84atk"},
     {"wesker", "uEm80", "pawn\\em\\em80\\motion\\em80"},
+    {"krauser", "uEm80", "pawn\\em\\em80\\motion\\em80"},  // his Mutated Arm's thrust (2026-11-30)
 };
 const char* const kHoldClass = "cPlAction_pl_act_test";
 // A hit the game gives no reaction (its player hit dispatcher 0x00B7B730: the hit record at
@@ -15325,6 +15337,9 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     static const std::vector<BossStep> transformPlain = {{0x72, 1.4f}, {0x73, 1.5f}, {0x75, 1.3f}};
     static const std::vector<BossStep> revertPlain = {{0x77, 1.6f}, {0x75, 1.4f}};
     static const std::vector<BossStep> strike = {{0xC8, 1.8f}};
+    // Krauser's Mutated Arm (2026-11-30): the boss Wesker's lunging arm thrust (141 frames, the arm out from about 43 to 57
+    // percent: the strike lands at 45), its recovery cut at 85 percent; about 1.3 s at 1.6.
+    static const std::vector<BossStep> krauserArm = {{0xD0, 1.6f, nullptr, -1, 0, 0.45f, -1, -1, 0.85f}};
     if (move == "transform") return &transform;
     if (move == "uroboros_revert") return &revert;
     if (move == "uroboros_lash") return &lash;
@@ -15336,6 +15351,7 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     if (move == "transform_plain") return &transformPlain;
     if (move == "uroboros_revert_plain") return &revertPlain;
     if (move == "uroboros_strike") return &strike;
+    if (move == "arm_sweep") return &krauserArm;
     if (move == "dual_smg") return &sweep;
     if (move == "dash") return &dash;
     if (move == "lunge") return &knee;
@@ -15365,6 +15381,8 @@ struct BossMove {
     float origin[3] = {};
 };
 BossMove g_boss;
+// Krauser's Mutated Arm (below): its borrowed move, the special's own kind.
+constexpr const char* kMutatedArmMove = "arm_sweep";
 
 const BossMotionSource* BossSourceFor(const std::string& character) {
     for (const BossMotionSource& s : kBossMotions) {
@@ -16308,6 +16326,61 @@ void UroborosEffect(UroborosForm& u, int index) {
 }
 void UroborosEffect(int index) { UroborosEffect(g_uro, index); }
 
+// ---- Krauser's Mutated Arm (2026-11-30) ------------------------------------------------------------------------------------
+// The user: "krauser special is not what it should be, he should use his mutated arm if its not there make some nice
+// animation, something that can be used, and make a lot of damage, and get arrows from the kills that you've gotten from the
+// skill". No arm of his is there: the Jack Krauser Reimagined mod brings none (its uPl01ShebaCos1.arc holds his body, pl1200,
+// and Sheva's motion lists), and the game's one mutated arm, Uroboros's (em8c00), takes its aim from the boss body's own bone
+// 237, which no player rig has: on his skeleton its lash comes down behind him (research/re5-engine-map.md "Krauser's Mutated
+// Arm"). So the user's other way: the boss Wesker's lunging arm thrust (em80 0xD0, played on a player rig as Midnight
+// Wesker's moves are), his arm driven straight ahead; at 45 percent of it, with the arm out, the strike lands: his power to
+// everyone ahead, thrown, a burst on each, the hit's stop and the pad's rumble; its kills are melee kills (his arrows back).
+// Without the boss's motions (uEm80 not loaded, the move refused): his forward dodge and the same strike at once.
+constexpr float kArmStrikeReach = 750.0f;   // ahead of him this far (within kArmStrikeCos of his facing)...
+constexpr float kArmStrikeAround = 250.0f;  // ... and anyone this close
+constexpr float kArmStrikeCos = 0.5f;       // 60 degrees either side
+constexpr std::size_t kArmStrikeMost = 10;
+int g_mutatedArmPower = 0;
+bool g_mutatedArmLanded = false;
+
+// The strike: everyone ahead within kArmStrikeReach (within kArmStrikeCos of his facing) and anyone within kArmStrikeAround,
+// at most kArmStrikeMost, `power` each and thrown (one it kills thrown as it dies); its kills are melee kills (his arrows back:
+// g_meleeSpecialVictims, on the host too). Returns how many it reached.
+int MutatedArmStrike(std::uintptr_t local, int power, double now) {
+    float at[3];
+    UnitPosition(local, at);
+    float fx = g_move.dirX, fz = g_move.dirZ;
+    PlayerFacing(local, fx, fz);
+    std::string results;
+    std::vector<std::uintptr_t> hit;
+    for (const auto& [enemy, d] : EnemiesAround(local, kArmStrikeReach, -1.0f, 0.0f, 1.0f)) {
+        float e[3];
+        UnitPosition(enemy, e);
+        if (std::fabs(e[1] - at[1]) > kMaxStep) continue;
+        const float dx = e[0] - at[0], dz = e[2] - at[2];
+        if (d > kArmStrikeAround && (d < 1.0f || (dx * fx + dz * fz) / d < kArmStrikeCos)) continue;
+        const auto hp = engine::ReadHp(enemy);
+        if (!hp || hp->hp <= 0) continue;
+        if (g_specialsSide == SpecialsSide::Local && power >= hp->hp) {
+            engine::StartAction(enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));  // thrown as it dies
+        }
+        g_meleeSpecialVictims[enemy] = now;
+        results += " " + StrikeEnemy(enemy, power, re5::off::kEm10DmgFlyoff, now);
+        hit.push_back(enemy);
+        if (hit.size() >= kArmStrikeMost) break;
+    }
+    UroborosImpact(hit, true, now, 0.8f);
+    RM_LOGI("special: the mutated arm comes down (%d each):%s", power, results.empty() ? " nobody in reach" : results.c_str());
+    return static_cast<int>(hit.size());
+}
+
+// The lash lands (BossStepLands), once.
+void MutatedArmLands(std::uintptr_t local, double now) {
+    if (g_mutatedArmLanded) return;
+    g_mutatedArmLanded = true;
+    MutatedArmStrike(local, g_mutatedArmPower > 0 ? g_mutatedArmPower : g_move.damage, now);
+}
+
 void BossStepBegins(std::uintptr_t local, const BossStep& s, double now) {
     if (local == 0 || local != g_uro.player) return;
     if (s.form > 0) WearUroboros(local, now);
@@ -16378,6 +16451,10 @@ void UroborosStrikeLands(std::uintptr_t local, const std::string& what, double n
 
 void BossStepLands(std::uintptr_t local, const BossStep& s, double now) {
     (void)s;
+    if (local != 0 && g_boss.move == kMutatedArmMove) {
+        MutatedArmLands(local, now);
+        return;
+    }
     if (local == 0 || local != g_uro.player || g_uro.landing.empty()) return;
     const std::string what = g_uro.landing;
     g_uro.landing.clear();
@@ -17294,12 +17371,25 @@ void StartSpecial(double now, int slot, const char* source) {
         // Her two SMGs in her hands for it (they fire while the shots land), once the hold runs.
         g_move.twinWanted = g_twinGunsInSpecial && !SpecialsOnline();  // online the cone fires (M11b B6)
     } else if (sp.kind == "arm_sweep") {
-        // Krauser's Mutated Arm (the user's Skin Workshop pick, 2026-11-30): one strike through everything in front of him
-        // (its power each, kArmReach and kArmCone), those it does not kill reeling, then the arm rests (its cooldown).
-        g_move.damage = static_cast<int>(sp.power > 0.0 ? sp.power : 900.0);
+        // Krauser's Mutated Arm (2026-11-30, the user: "make some nice animation, something that can be used, and make a lot of
+        // damage, and get arrows from the kills"): the boss Wesker's lunging arm thrust; its strike lands at 45 percent of it
+        // (MutatedArmLands) and the move ends the special. Without it: his forward dodge and the strike at once (StepSpecial).
+        g_move.damage = static_cast<int>(sp.power > 0.0 ? sp.power : 2500.0);
         g_move.seconds = sp.duration_seconds > 0.0 ? sp.duration_seconds : 0.3;
-        g_move.until = now + g_move.seconds;
-        g_move.nextPulse = now;
+        g_mutatedArmPower = g_move.damage;
+        g_mutatedArmLanded = false;
+        if (BossMoveActive()) EndBossMove(local, "the arm again");
+        g_move.borrowed = StartBossMove(local, kMutatedArmMove, now);
+        if (g_move.borrowed) {
+            g_move.until = now + kBossMoveLimit;
+            g_move.nextPulse = now + 1.0e9;  // its landing strikes
+        } else {
+            const float ahead[3] = {g_move.origin[0] + g_move.dirX * 300.0f, g_move.origin[1], g_move.origin[2] + g_move.dirZ * 300.0f};
+            const bool dodged = engine::StartDodge(local, ahead);
+            RM_LOGI("special: the mutated arm without its thrust: his dodge %s, the strike at once", dodged ? "plays" : "refused");
+            g_move.until = now + g_move.seconds;
+            g_move.nextPulse = now;
+        }
     } else if (sp.kind == "backup") {
         // Sheva comes as a computer partner for the arena: the game's own partner, who follows,
         // shoots, reloads and heals herself (E22, seen in game 2026-11-03 with a Chris partner).
@@ -17392,6 +17482,17 @@ void StepSpecial(double now) {
             return;
         }
     }
+    // Krauser's arm: the thrust ends the special (its landing strikes); one cut short before it landed (a hit, the hold
+    // refused) still strikes, without the animation.
+    if (g_move.kind == "arm_sweep" && g_move.borrowed) {
+        if (BossMoveActive()) return;
+        if (!g_mutatedArmLanded) {
+            RM_LOGI("special: the mutated arm's thrust ended before it landed; it strikes now");
+            MutatedArmLands(local, now);
+        }
+        EndSpecialMove("the arm's thrust is over");
+        return;
+    }
     if (now >= g_move.until) {
         EndSpecialMove("done");
         return;
@@ -17450,31 +17551,11 @@ void StepSpecial(double now) {
             }
         }
     } else if (g_move.kind == "arm_sweep") {
+        // Without its thrust (the move refused): the strike at once, as his dodge plays.
         g_move.nextPulse = now + 1.0e9;  // one strike
         ++g_move.pulses;
-        float fx = g_move.dirX, fz = g_move.dirZ;
-        PlayerFacing(local, fx, fz);
-        constexpr float kArmReach = 450.0f;  // 4.5 m before him
-        constexpr float kArmCone = 0.35f;    // about 140 degrees across
-        for (const auto& [enemy, d] : EnemiesAround(local, kArmReach, kArmCone, fx, fz)) {
-            (void)d;
-            const auto hp = engine::ReadHp(enemy);
-            if (!hp || hp->hp <= 0) continue;
-            const bool kills = g_move.damage >= hp->hp;
-            if (SpecialsOnline()) {
-                StrikeEnemy(enemy, g_move.damage, kills ? re5::off::kEm10DmgFlyoff : re5::off::kEm10DmgYoroke, now);
-                ++g_move.hits;
-                g_meleeSpecialVictims[enemy] = now;  // a melee kill (his arrows back; on the host its death is credited as one)
-                continue;
-            }
-            if (kills) engine::StartAction(enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
-            if (!director::Damage(enemy, g_move.damage)) continue;
-            ++g_move.hits;
-            g_specialVictims[enemy] = now;
-            g_meleeSpecialVictims[enemy] = now;  // a melee kill (his arrows back)
-            if (!kills) engine::StartAction(enemy, re5::off::kEm10DmgYoroke, ReactionClass(re5::off::kEm10DmgYoroke));
-        }
-        RM_LOGI("special: arm_sweep struck %d (%d each)", g_move.hits, g_move.damage);
+        g_mutatedArmLanded = true;
+        MutatedArmStrike(local, g_move.damage, now);
     } else if (g_move.kind == "backup") {
         g_move.nextPulse = now + kBackupPulse;
         ++g_move.pulses;
@@ -19594,8 +19675,9 @@ void OpenItemBox(const std::vector<std::pair<std::size_t, std::uint32_t>>& pokes
         if (withRun && g->run->HasActiveRun()) {
             PutRunInSave(g_saveSnapshotBase);
             // The first grid is the character's (its id is the short name the game uses: chris,
-            // wesker), the second (a partner's) stays empty.
-            std::string name = g->run->state().character_id;
+            // wesker; a mod character's own name, "HUNK", from the HUD's names), the second (a partner's) stays empty.
+            std::string name = hudnames::Label(g->run->state().character_id);
+            if (name.empty()) name = g->run->state().character_id;
             if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
             if (!name.empty() && !nativemenu::SetItemBoxLabels(name, "")) RM_LOGW("itembox: grid labels unchanged");
         }

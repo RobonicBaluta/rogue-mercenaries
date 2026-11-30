@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -18,11 +19,16 @@ namespace rmre5::hudnames {
 
 /// The folder with hud_names.json and its tiles; read once.
 void SetDirectory(const std::filesystem::path& dir);
-/// Mod tick: the character whose name goes in each of the game's two boxes ("" keeps the game's
-/// own), and the HUD objects the texture is found from (the two cockpits, 0 when none).
-void SetWanted(const std::string& chrisBox, const std::string& shevaBox, std::uintptr_t cockpit0, std::uintptr_t cockpit1);
-/// True when `character` has name tiles.
+/// The game's characters whose names a run's character may stand in for: Chris and Sheva have a picture box in cp03 and a
+/// text name; Jill and Wesker only their text name (the executables' tables, entries 2 and 3).
+constexpr int kNameEntries = 4;
+/// Mod tick: the character whose name goes in for each of Chris, Sheva, Jill and Wesker ("" keeps the game's own), and
+/// the HUD objects the texture is found from (the two cockpits, 0 when none).
+void SetWanted(const std::array<std::string, kNameEntries>& wanted, std::uintptr_t cockpit0, std::uintptr_t cockpit1);
+/// True when `character` has a name of its own here (name tiles, or a text name).
 bool HasName(const std::string& character);
+/// `character`'s name as text ("HUNK"); "" when it has none here.
+std::string Label(const std::string& character);
 /// Render thread (the overlay's frame): finds the texture, writes or puts back the boxes.
 void OnDraw(IDirect3DDevice9* device);
 /// Developer: the next search logs every texture it meets.
