@@ -640,7 +640,12 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                     PlaySound(re5::addr::kFnMenuSoundDecide, self);
                     g_stack.push_back(Level{d.next});
                     Rebuild();
-                    SetBallIndex(self, 0);
+                    // Its own starting item (the character or skin worn now), else the first.
+                    if (const int at = intermissionnav::FocusIndex(g_screen); at > 0) {
+                        g_stack.back().cursor = at;
+                        g_stack.back().selectedKey = g_screen.focus;
+                    }
+                    SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
                     break;
                 case Outcome::Back:
                     PlaySound(re5::addr::kFnMenuSoundCancel, self);
@@ -665,6 +670,16 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                     MoveWithMercenariesOpen(self);
                     return true;
                 case Outcome::Denied: PlaySound(re5::addr::kFnMenuSoundDeny, self); break;
+                case Outcome::BackPast: {
+                    // A skin picked: back past CHARACTERS to the screen that opened it (the user, 2026-11-30).
+                    PlaySound(re5::addr::kFnMenuSoundDecide, self);
+                    const std::size_t keep = intermissionnav::KeepAfterBackPast(g_stack, d.next);
+                    if (keep == 0 || keep >= g_stack.size()) return LeaveByPress(self);
+                    g_stack.resize(keep);
+                    Rebuild();
+                    SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
+                    break;
+                }
                 case Outcome::Close:
                     PlaySound(re5::addr::kFnMenuSoundCancel, self);
                     return LeaveByPress(self);
@@ -683,7 +698,10 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             }
         } else if (n > 0) {
             const int before = level->cursor;
-            const int after = reinterpret_cast<NavigateFn>(re5::addr::kFnMenuNavigate)(self, before, n);
+            // The portrait tiles go four ways (the user's design, 2026-11-30); the lists the game's way.
+            const int after = showPanel && g_screen.portraits
+                                  ? matchui::StepPortraits(matchui::PrimaryMenuButtons(), before, n, matchui::MenuTextSize())
+                                  : reinterpret_cast<NavigateFn>(re5::addr::kFnMenuNavigate)(self, before, n);
             if (after != before && after >= 0 && after < n) {
                 MoveCursor(self, *level, after);
                 menumouse::KeyNavigated();

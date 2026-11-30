@@ -1876,6 +1876,17 @@ struct PlayerRow {
 };
 int SelectedPortrait(rm::RunController& run);
 std::string Upper(std::string s);
+// The CHARACTERS strip's line for a character open to play (the user's design, 2026-11-30): its style trait.
+std::string StyleLine(const rm::Content& content, const rm::CharacterDef* def) {
+    const rm::PerkDef* trait = def != nullptr && !def->starting_passive.empty() ? content.FindPerk(def->starting_passive) : nullptr;
+    if (trait == nullptr) return "Press to choose a skin.";
+    std::string text = trait->description;
+    // "Chris. Clearing an arena ..." -> "Clearing an arena ...": the perk lists' own first word.
+    const auto stop = text.find(". ");
+    if (stop != std::string::npos && text.find(' ') > stop) text = text.substr(stop + 2);
+    return "Style   " + Plain(trait->name) + ". " + Plain(text);
+}
+
 PlayerRow PlayerRowOf(rm::RunController& run, int player) {
     const auto characters = run.Characters();
     PlayerRow out;
@@ -2744,7 +2755,7 @@ private:
         splitDecide_ = seatOfScreen >= 0;
         const nativemenu::Decision d = DecideLocked(id, index);
         splitDecide_ = false;
-        if (g->menuPlayer == 1 && id == ScreenId::Skins && d.outcome == Outcome::Refresh) {
+        if (g->menuPlayer == 1 && id == ScreenId::Skins && (d.outcome == Outcome::Refresh || d.outcome == Outcome::BackPast)) {
             RM_LOGI("menu: player 2 wears %s", g->selectedSkin.c_str());  // still swapped: player 2's
         }
         return d;
@@ -2803,10 +2814,19 @@ private:
                             screen.items.push_back(std::move(item));
                             break;
                         }
-                        case MainRow::Characters:
-                            screen.items.push_back(Item{"CHARACTERS", "Choose who you play. Locked characters show\nhow to unlock them.",
-                                                        false, 0, "person"});
+                        case MainRow::Characters: {
+                            // The pick, once made (a skin picked comes back here: the user, 2026-11-30).
+                            const PlayerRow p = PlayerRowOf(run, 0);
+                            Item item{"CHARACTERS", p.none ? std::string("Choose who you play. Locked characters show\nhow to unlock them.")
+                                                           : p.who + "\nPress to choose who you play.",
+                                      false, 0, "person"};
+                            if (!p.none && p.who.size() > 1) {
+                                item.detail = Upper(p.who.substr(0, p.who.size() - 1));  // "CHRIS REDFIELD, SAFARI"
+                                item.portrait = p.portrait;
+                            }
+                            screen.items.push_back(std::move(item));
                             break;
+                        }
                         case MainRow::Perks:
                             screen.items.push_back(Item{"PERKS", "Permanent perks. Locked ones are bought with credits.", false, 0, "medal"});
                             break;
@@ -3117,11 +3137,15 @@ private:
                 break;
             case ScreenId::Characters: {
                 screen.header = "CHARACTERS";
+                screen.portraits = true;  // tiles with short names (the user's design, 2026-11-30)
                 const auto characters = run.Characters();
+                if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size()))
+                    screen.focus = characters[static_cast<std::size_t>(g->selectedCharacter)].id;
                 for (std::size_t i = 0; i < characters.size(); ++i) {
                     const auto& c = characters[i];
                     Item item;
-                    item.label = Upper(c.name);
+                    item.label = Upper(Plain(c.id));  // the short name: CHRIS, WESKER
+                    item.key = c.id;
                     item.portrait = CostumeOf(characters, i);
                     // A mod character (Leon): its mod's picture; without its mod, where to get it.
                     const rm::CharacterDef* def = run.content().FindCharacter(c.id);
@@ -3147,16 +3171,20 @@ private:
                     }
                     if (c.gate == rm::CharacterGate::NotInstalled && firstMod != nullptr) {
                         item.locked = true;
-                        item.label += "   MOD";
+                        item.badge = "MOD";
+                        item.detail = "GET THE MOD";
                         const rm::SkinMod& mod = *firstMod->mod;
                         item.help = (mod.author.empty() ? std::string("A free mod on Nexus Mods.") : "A free mod by " + Plain(mod.author) + ".") +
                                     "\nPress to set it up: its page, where it goes, a check.";
                     } else if (c.gate == rm::CharacterGate::Selectable) {
                         const bool selected = static_cast<int>(i) == g->selectedCharacter;
-                        if (selected) item.label += "   SELECTED";
-                        item.help = selected ? "Your character for the next run." : "Press to select this character.";
+                        int open = 0;
+                        for (const auto& s : c.skins) open += s.gate == rm::CharacterGate::Selectable ? 1 : 0;
+                        item.detail = selected ? "SELECTED" : std::to_string(open) + " OF " + std::to_string(c.skins.size()) + " SKINS";
+                        item.help = StyleLine(run.content(), def);
                     } else if (c.gate == rm::CharacterGate::Locked) {
                         item.locked = true;
+                        item.detail = "LOCKED";
                         item.help = c.unlock_text.empty() ? "Locked." : c.unlock_text + ".";
                         std::string modSkin;  // its first mod skin whose mod is missing
                         if (def != nullptr) {
@@ -3185,6 +3213,7 @@ private:
                         item.locked = true;
                         item.help = "Not available in this version.";
                     }
+                    item.help = Upper(Plain(c.name)) + "\n" + item.help;  // the strip's title: the full name
                     screen.items.push_back(std::move(item));
                 }
                 break;
@@ -3690,16 +3719,19 @@ private:
                 const auto& c = characters[g->selectedCharacter];
                 const rm::SkinAvailability* current = SelectedSkin(c);
                 screen.header = "SKINS   " + Upper(c.name);
+                screen.portraits = true;  // tiles with the skins' names (the user's design, 2026-11-30)
+                if (current != nullptr) screen.focus = current->id;
                 const rm::CharacterDef* def = run.content().FindCharacter(c.id);
                 for (const auto& s : c.skins) {
                     Item item;
                     item.label = Upper(s.name);
+                    item.key = s.id;
                     item.portrait = static_cast<int>(s.costume_index);
+                    std::string title = Upper(Plain(s.name));
                     // M8: a skin with a build says what it does; the others what their trait does.
                     const rm::SkinDef* skinDef = def != nullptr ? rm::FindSkin(*def, s.id) : nullptr;
                     if (skinDef != nullptr && !skinDef->build.name.empty()) {
-                        // A mod skin says MOD instead: its build is the outfit's it stands in for (in its help).
-                        if (!skinDef->mod) item.label += " - " + Upper(Plain(skinDef->build.name));
+                        title += "   " + Upper(Plain(skinDef->build.name));  // the build, in the strip's title (mod skins too)
                         item.icon = skinDef->build.icon;
                     }
                     std::string summary = skinDef != nullptr ? skinDef->build.summary : std::string();
@@ -3707,7 +3739,7 @@ private:
                         if (const rm::PerkDef* trait = run.content().FindPerk(skinDef->starting_passive)) summary = trait->description;
                     }
                     if (skinDef != nullptr && skinDef->mod) {
-                        item.label += "   MOD";
+                        item.detail = "MOD";
                         // Its mod's own picture once its mod is found, locked or not (the user on the Deck, 2026-11-23: "sheva
                         // doesn't show its mod picture, shows fairy tale is that because its not recognized?": it was locked).
                         const auto pic = g_modPortraits.find(s.id);
@@ -3716,22 +3748,26 @@ private:
                     if (s.gate == rm::CharacterGate::NotInstalled && skinDef != nullptr && skinDef->mod) {
                         // Not installed: where to get it (the menu's two help lines of 54).
                         item.locked = true;
+                        item.badge = "MOD";
+                        item.detail = "GET THE MOD";
                         const rm::SkinMod& mod = *skinDef->mod;
                         item.help = (mod.author.empty() ? std::string("A free mod on Nexus Mods.") : "A free mod by " + Plain(mod.author) + ".") +
                                     "\nPress to set it up: its page, where it goes, a check.";
                     } else if (s.gate == rm::CharacterGate::Selectable && SkinsClash(g->menuOtherSkin, s.id)) {
                         // M10: two outfits of one costume slot cannot be worn together when one is a mod's.
                         item.locked = true;
+                        item.detail = "TAKEN";
                         item.help = "Player " + std::string(g->menuPlayer == 1 ? "1" : "2") +
                                     " wears this costume slot already.\nA mod outfit replaces the slot, one file of the game.";
                     } else if (s.gate == rm::CharacterGate::Selectable) {
                         const bool selected = current != nullptr && current->id == s.id;
-                        if (selected) item.label += "   SELECTED";
+                        if (selected) item.detail = "WEARING";
                         item.help = !summary.empty() ? Plain(summary)
                                     : selected       ? "Your skin for the next run."
                                                      : "Press to wear this skin.";
                     } else {
                         item.locked = true;
+                        item.detail = "LOCKED";
                         item.help = s.unlock_text.empty() ? "Locked." : s.unlock_text + ".";
                         const std::string progress =
                             s.challenge.target > 0 ? std::to_string(s.challenge.current) + " of " + std::to_string(s.challenge.target) + " done." : "";
@@ -3742,6 +3778,7 @@ private:
                                                                      : "";
                         if (!progress.empty() || !mod.empty()) item.help += "\n" + progress + (progress.empty() || mod.empty() ? "" : " ") + mod;
                     }
+                    item.help = title + "\n" + item.help;  // the strip's title: the skin and its build
                     screen.items.push_back(std::move(item));
                 }
                 break;
@@ -4586,7 +4623,11 @@ private:
                     d.outcome = Outcome::Denied;  // the other player's outfit takes its costume slot
                 } else if (skins[index].gate == rm::CharacterGate::Selectable) {
                     g->selectedSkin = skins[index].id;
-                    d.outcome = Outcome::Refresh;
+                    // Back to the screen that opened CHARACTERS (the user, 2026-11-30: "when you select it should bring you
+                    // back to the main menu (before selecting character, because you already did)"); from PERKS, to PERKS.
+                    d.outcome = Outcome::BackPast;
+                    d.next = ScreenId::Characters;
+                    RM_LOGI("menu: %s wears %s; back past CHARACTERS", characters[g->selectedCharacter].id.c_str(), g->selectedSkin.c_str());
                 } else if (skins[index].gate == rm::CharacterGate::NotInstalled ||
                            (skins[index].gate == rm::CharacterGate::Locked && ModMissing(skins[index].id))) {
                     // A mod skin without its mod, locked or not: the MOD screen (its page, the mods folder, a check).
@@ -21496,6 +21537,7 @@ struct LobbyLevel {
     nativemenu::ScreenId id = nativemenu::ScreenId::OnlineLobby;
     int cursor = 0;
     int offset = 0;
+    bool fresh = true;  // not built yet: its cursor starts on the screen's focus
 };
 struct RogueLobbyState {
     std::mutex mutex;
@@ -21531,6 +21573,10 @@ void DriveRogueLobby(std::uintptr_t menu) {
     // The model takes g->mutex; the lobby's own lock is never held with it.
     nativemenu::Screen screen = g_menuModel.Build(level.id);
     const int n = static_cast<int>(screen.items.size());
+    if (level.fresh) {
+        if (const int at = intermissionnav::FocusIndex(screen); at > 0) level.cursor = at;
+        level.fresh = false;
+    }
     level.cursor = std::clamp(level.cursor, 0, std::max(0, n - 1));
     if (pointerRow >= 0 && pointerRow < n) level.cursor = pointerRow;
     // Lobby B: the lobby's own screen is its action bar, the items that carry a button; the cursor stays on them.
@@ -21574,6 +21620,7 @@ void DriveRogueLobby(std::uintptr_t menu) {
     }
     std::vector<LobbyLevel> pushed;
     int pops = 0;
+    std::optional<ScreenId> past;  // Outcome::BackPast's screen
     bool leave = false;
     if ((decide || cancel) && !latch) {
         if (cancel) {
@@ -21592,6 +21639,10 @@ void DriveRogueLobby(std::uintptr_t menu) {
                 case Outcome::Back:
                     nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
                     pops = 1;
+                    break;
+                case Outcome::BackPast:
+                    nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+                    past = d.next;
                     break;
                 case Outcome::Close:
                 case Outcome::StartRun:
@@ -21613,7 +21664,8 @@ void DriveRogueLobby(std::uintptr_t menu) {
             nativemenu::Sound(nativemenu::SoundKind::Move, menu);
         }
     } else if (n > 1 && !decide && !cancel) {
-        const int after = matchui::StepList(buttons, level.cursor, n);
+        const int after = screen.portraits ? matchui::StepPortraits(buttons, level.cursor, n, matchui::MenuTextSize())
+                                           : matchui::StepList(buttons, level.cursor, n);
         if (after != level.cursor && after >= 0 && after < n) {
             level.cursor = after;
             nativemenu::Sound(nativemenu::SoundKind::Move, menu);
@@ -21622,6 +21674,11 @@ void DriveRogueLobby(std::uintptr_t menu) {
     std::lock_guard lock(g_rogueLobby.mutex);
     if (g_rogueLobby.stack.empty()) return;
     g_rogueLobby.stack.back().cursor = level.cursor;
+    g_rogueLobby.stack.back().fresh = false;
+    if (past && g_rogueLobby.stack.size() > 1) {
+        // A skin picked closes SKINS and CHARACTERS, back to the lobby (the user, 2026-11-30); the lobby itself stays.
+        g_rogueLobby.stack.resize(std::max<std::size_t>(1, intermissionnav::KeepAfterBackPast(g_rogueLobby.stack, *past)));
+    }
     if (pops > 0) {
         if (g_rogueLobby.stack.size() == 1 && pops < 1000) leave = true;  // Back on the lobby itself
         while (pops-- > 0 && g_rogueLobby.stack.size() > 1) g_rogueLobby.stack.pop_back();

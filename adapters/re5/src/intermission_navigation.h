@@ -106,4 +106,41 @@ inline int Step(int cursor, int count, int grid, int offset, const intermissionl
     return nearest;
 }
 
+// The portrait tiles (CHARACTERS, SKINS): left and right one tile (on past a row's end), up and down a row; down from a
+// row over a shorter last row goes to the last tile.
+inline int PortraitStep(int cursor, int count, int columns, Direction direction) {
+    if (count <= 0) return 0;
+    columns = std::max(1, columns);
+    cursor = std::clamp(cursor, 0, count - 1);
+    switch (direction) {
+        case Direction::Left: return cursor > 0 ? cursor - 1 : cursor;
+        case Direction::Right: return cursor + 1 < count ? cursor + 1 : cursor;
+        case Direction::Up: return cursor >= columns ? cursor - columns : cursor;
+        case Direction::Down:
+            if (cursor + columns < count) return cursor + columns;
+            return cursor / columns < (count - 1) / columns ? count - 1 : cursor;
+    }
+    return cursor;
+}
+
+// The item a screen starts on (nativemenu::Screen::focus: the character or skin worn now); -1 for none.
+inline int FocusIndex(const nativemenu::Screen& screen) {
+    if (screen.focus.empty()) return -1;
+    for (std::size_t i = 0; i < screen.items.size(); ++i) {
+        if (screen.items[i].key == screen.focus) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+// Outcome::BackPast: how many of a stack's levels stay. `next` and the levels above it go (the first level always stays);
+// the top alone goes when `next` is not open above the first. A one-level stack keeps it (its host leaves instead).
+template <class Levels>
+std::size_t KeepAfterBackPast(const Levels& stack, nativemenu::ScreenId next) {
+    if (stack.size() <= 1) return stack.size();
+    for (std::size_t i = stack.size(); i-- > 1;) {
+        if (stack[i].id == next) return i;
+    }
+    return stack.size() - 1;
+}
+
 }  // namespace rmre5::intermissionnav

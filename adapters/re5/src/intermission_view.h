@@ -28,6 +28,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.map = screen.map;
     view.lobby = screen.lobby;
     view.loading = screen.loading;
+    view.portraits = screen.portraits;
     for (const auto& item : screen.items) {
         if (!item.category.empty() && std::find(view.categories.begin(), view.categories.end(), item.category) == view.categories.end())
             view.categories.push_back(item.category);
@@ -37,7 +38,13 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     if (view.totalItems && screen.items[cursor].portrait >= 0) view.portrait = screen.items[cursor].portrait;
     view.stage = view.totalItems && screen.items[cursor].stage >= 0 ? screen.items[cursor].stage : screen.stage;
     const auto layout = intermissionlayout::Make(compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
-    offset = intermissionnav::FirstListed(offset, cursor, view.grid, view.totalItems, layout.listRows);
+    if (view.portraits) {
+        // The portrait tiles: `offset` is the first row shown.
+        offset = intermissionlayout::PortraitFirstRow(
+            offset, cursor, intermissionlayout::MakePortraitGrid(layout, view.textSize, view.totalItems, compact));
+    } else {
+        offset = intermissionnav::FirstListed(offset, cursor, view.grid, view.totalItems, layout.listRows);
+    }
     view.firstListed = offset;
     const auto add = [&](int index) {
         const auto& item = screen.items[index];
@@ -57,8 +64,14 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         row.selected = index == cursor;
         row.locked = item.locked;
         row.cell = index < view.grid;
+        row.portrait = item.portrait;
+        row.badge = item.badge;
         view.rows.push_back(std::move(row));
     };
+    if (view.portraits) {
+        for (int i = 0; i < view.totalItems; ++i) add(i);  // every tile; the drawer shows the rows from firstListed
+        return view;
+    }
     for (int i = 0; i < view.grid; ++i) add(i);
     for (int i = offset; i < std::min(view.totalItems, offset + layout.listRows); ++i) add(i);
     return view;
@@ -88,6 +101,13 @@ inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
         const auto actions = LobbyActions(view);
         const int at = lobbylayout::ActionAt(lobbylayout::Make(layout, static_cast<int>(actions.size()), view.compact), x, y);
         return at >= 0 ? actions[static_cast<std::size_t>(at)] : nullptr;
+    }
+    if (view.portraits) {
+        const auto tiles = intermissionlayout::MakePortraitGrid(layout, view.textSize, view.totalItems, view.compact);
+        for (const ViewRow& row : view.rows) {
+            if (tiles.Hit(row.index, view.firstListed).Contains(x, y)) return &row;
+        }
+        return nullptr;
     }
     for (const ViewRow& row : view.rows) {
         const int ordinal = row.cell ? row.index : row.index - view.firstListed;

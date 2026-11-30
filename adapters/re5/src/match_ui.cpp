@@ -523,6 +523,13 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
                     return false;
                 }
                 break;
+            case Outcome::BackPast:
+                nativemenu::Sound(nativemenu::SoundKind::Decide, self);
+                if (host.stack.size() > 1) {
+                    host.stack.resize(std::max<std::size_t>(1, intermissionnav::KeepAfterBackPast(host.stack, d.next)));
+                    Rebuild(h);
+                }
+                break;
             case Outcome::Close:
             case Outcome::StartRun:
             case Outcome::StartNativeMercenaries:
@@ -744,6 +751,20 @@ int StepList(const MenuButtons& buttons, int cursor, int count) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return cursor;
     }
+}
+
+int StepPortraits(const MenuButtons& buttons, int cursor, int count, int textSize) {
+    const auto mask = [](std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0); };
+    const std::uint32_t bits = buttons.trigger | buttons.repeat;
+    const bool up = (bits & mask(re5::addr::kMenuMaskUp)) != 0;
+    const bool down = (bits & mask(re5::addr::kMenuMaskDown)) != 0;
+    const bool left = (bits & mask(re5::addr::kMenuMaskLeft)) != 0;
+    const bool right = (bits & mask(re5::addr::kMenuMaskRight)) != 0;
+    if (!up && !down && !left && !right) return cursor;
+    using intermissionnav::Direction;
+    const auto grid = intermissionlayout::MakePortraitGrid(intermissionlayout::Make(false, textSize, false), textSize, count, false);
+    return intermissionnav::PortraitStep(cursor, count, grid.columns,
+                                         left ? Direction::Left : right ? Direction::Right : up ? Direction::Up : Direction::Down);
 }
 
 bool OpenOwned(Model* owner, ScreenId first, Presentation presentation) {

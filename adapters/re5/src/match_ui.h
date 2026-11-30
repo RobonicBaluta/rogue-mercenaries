@@ -67,6 +67,9 @@ struct MenuButtons {
 };
 MenuButtons PrimaryMenuButtons();
 int StepList(const MenuButtons& buttons, int cursor, int count);
+/// The portrait tiles' cursor (CHARACTERS, SKINS): left, right, up and down by the game's menu directions, the columns those
+/// of MENU TEXT `textSize`.
+int StepPortraits(const MenuButtons& buttons, int cursor, int count, int textSize);
 std::string MenuControlHint(int pad, bool select, const std::string& backAction);
 
 /// Logical coordinates use the game's centred 1280x720 canvas. Split halves have 360 units of
@@ -87,6 +90,8 @@ struct ViewRow {
     std::string button;
     std::string level;
     std::uint32_t gameItem = 0;  // nativemenu::Item's: the item's own picture in place of the icon
+    int portrait = -1;           // nativemenu::Item's portrait and badge (a portrait screen's tile)
+    std::string badge;
 };
 struct View {
     std::string header;
@@ -112,6 +117,7 @@ struct View {
     nativemenu::Lobby lobby;  // the Rogue lobby's cards and banner (no cards: not the lobby)
     bool loading = false;     // the loading card (nativemenu::Screen::loading)
     std::vector<std::string> categories;  // the shop's tabs in order (from its items); empty: no tabs
+    bool portraits = false;  // nativemenu::Screen's portrait tiles: every item a row, firstListed the first row shown
     bool confirmIsB = false;               // the game's confirm is the B button (its own setting): the glyphs swap
     prompts::Input input = prompts::Input::Pad;  // what the player uses now: the prompts are its buttons or keys
     std::string confirmKey = "Enter", backKey = "Esc";  // the keyboard's confirm and back keys, as last pressed

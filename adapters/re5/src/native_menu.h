@@ -47,6 +47,7 @@ struct Item {
     // The game's item this row is (0x0201...): the menus draw its own picture from the game's item sheet in place of
     // `icon` (2026-11-29, the user: "the icons in inventory have to be the game ones"); 0: the icon.
     std::uint32_t gameItem = 0;
+    std::string badge;  // a portrait tile's tag ("MOD"; Screen::portraits)
 };
 
 // NEXT ROUTE's run map (Route C): every arena of the run by layer, the road taken, the choices now.
@@ -110,6 +111,11 @@ struct Screen {
     bool loading = false;     // a loading card: `stage`'s picture across the panel, the header, the help and a tip
     std::string motion;       // names the screen for the menus' entrance motion when its header carries live values
                               // (credits, a picked item); empty: the header names it
+    // CHARACTERS and SKINS (the user's design, 2026-11-30, the canvas "Character Select Rework"): the items are portrait
+    // tiles across the panel, each its portrait (Item::portrait) with its label under it, as big as MENU TEXT says; the
+    // cursor's help in a strip under them (its first line a title) and its detail as a tag.
+    bool portraits = false;
+    std::string focus;        // the key of the item the cursor starts on when the screen opens (empty: the first)
 };
 
 enum class Outcome {
@@ -121,6 +127,9 @@ enum class Outcome {
     StartNativeMercenaries,  // same native handoff, without marking a mod run as started
     Denied,    // play the game's error sound
     Close,     // close every screen of this host
+    // Close this screen and the ones above `next`, `next` too; this screen alone when `next` is not open (a skin picked
+    // closes SKINS and CHARACTERS: the user, 2026-11-30, "when you select it should bring you back to the main menu").
+    BackPast,
 };
 
 struct Decision {

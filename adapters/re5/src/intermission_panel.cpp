@@ -877,6 +877,7 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected) {
             break;
         default: f.choose = open ? "Select" : ""; break;
     }
+    if (v.portraits) f.move = Glyph::DPad;  // the tiles go four ways
     // A shortcut's own row chooses with its button, not with A.
     if (selected && !selected->button.empty()) f.choose.clear();
     const auto word = [](std::string s) {
@@ -1029,6 +1030,154 @@ void Slide(const Canvas& c, int start, const Motion& m, double now) {
     MoveVertices(c, start, -(1.0f - EaseOutBack(t)) * 14.0f * c.scale, 0.0f, 1.0f);
 }
 
+// ---- the portrait tiles (CHARACTERS and SKINS; the user's design, 2026-11-30, the canvas "Character Select Rework") ----
+// Each item a square tile with its portrait, its top-left and bottom-right corners cut as the look's slabs are, and its short
+// name under it; the cursor's tile framed in the accent and standing a little higher. Under them a strip: the cursor's help,
+// its first line a title and the rest under it, and its detail as a tag on the right.
+
+// The words of `text` that fit `width`: a long skin name keeps its first words ("DARKSIDE CHRONICLES" -> "DARKSIDE").
+std::string FitWords(const Canvas& c, std::string text, float width, float size) {
+    while (c.Width(text, size) > width) {
+        const auto space = text.find_last_of(' ');
+        if (space == std::string::npos || space == 0) break;
+        text.resize(space);
+        while (!text.empty() && text.back() == ' ') text.pop_back();
+    }
+    return text;
+}
+
+// A locked tile's padlock, in a dark square at (left, top).
+void Padlock(const Canvas& c, float left, float top, float size) {
+    c.Fill({left, top, left + size, top + size}, kInk);
+    c.Frame({left, top, left + size, top + size}, kMuted);
+    const float bodyTop = top + size * 0.48f;
+    c.Fill({left + size * 0.27f, bodyTop, left + size * 0.73f, top + size * 0.8f}, kDust);
+    constexpr float kPi = 3.14159265f;  // the shackle: the upper half of a ring
+    c.draw->PathArcTo(c.At(left + size * 0.5f, bodyTop), size * 0.16f * c.scale, kPi, 2.0f * kPi, 10);
+    c.draw->PathStroke(kDust, 0, std::max(1.0f, size * 0.09f * c.scale));
+}
+
+void DrawPortraitTile(const Canvas& c, const intermissionlayout::PortraitGrid& g, const ViewRow& row, Rect t) {
+    const bool on = row.selected;
+    if (on) {
+        t.top -= 4.0f;
+        t.bottom -= 4.0f;
+    }
+    const float cut = std::round(g.tile * 0.14f);
+    const ImU32 frame = on ? kGold : kRowLine;
+    const auto hex = [&](const Rect& r, float k, ImVec2* out) {
+        out[0] = c.At(r.left + k, r.top);
+        out[1] = c.At(r.right, r.top);
+        out[2] = c.At(r.right, r.bottom - k);
+        out[3] = c.At(r.right - k, r.bottom);
+        out[4] = c.At(r.left, r.bottom);
+        out[5] = c.At(r.left, r.top + k);
+    };
+    ImVec2 outer[6];
+    hex(t, cut, outer);
+    c.draw->AddConvexPolyFilled(outer, 6, frame);
+    const float inset = on ? 3.0f : 2.0f;
+    const Rect in{t.left + inset, t.top + inset, t.right - inset, t.bottom - inset};
+    ImVec2 inner[6];
+    hex(in, std::max(1.0f, cut - inset), inner);
+    c.draw->AddConvexPolyFilled(inner, 6, kCell);
+    bool pictured = false;
+    if (row.portrait >= 0) {
+        if (const auto p = portraits::Get(overlay::FrameDevice(), row.portrait); p.texture) {
+            const Rect uv = intermissionlayout::SquarePortraitUV(static_cast<float>(p.width), static_cast<float>(p.height));
+            c.draw->AddImage(static_cast<ImTextureID>(p.texture), c.At(in.left, in.top), c.At(in.right, in.bottom), {uv.left, uv.top},
+                             {uv.right, uv.bottom}, row.locked ? IM_COL32(130, 122, 114, 255) : IM_COL32(255, 255, 255, 255));
+            pictured = true;
+        }
+    }
+    if (row.locked) c.draw->AddConvexPolyFilled(inner, 6, IM_COL32(15, 9, 5, 130));
+    if (pictured) {
+        // The picture's two corners: the frame's band up to the inner cut, the panel beyond the outer one.
+        const float k = cut + inset;
+        c.draw->AddTriangleFilled(c.At(t.left, t.top), c.At(t.left + k, t.top), c.At(t.left, t.top + k), frame);
+        c.draw->AddTriangleFilled(c.At(t.right, t.bottom), c.At(t.right - k, t.bottom), c.At(t.right, t.bottom - k), frame);
+        c.draw->AddTriangleFilled(c.At(t.left, t.top), c.At(t.left + cut, t.top), c.At(t.left, t.top + cut), kPanel);
+        c.draw->AddTriangleFilled(c.At(t.right, t.bottom), c.At(t.right - cut, t.bottom), c.At(t.right, t.bottom - cut), kPanel);
+    }
+    c.draw->AddPolyline(outer, 6, frame, ImDrawFlags_Closed, (on ? 2.0f : 1.0f) * c.scale);
+    if (!row.badge.empty()) {
+        const float size = std::max(10.0f, g.nameSize * 0.72f);
+        const float w = c.Width(row.badge, size) + 12.0f;
+        const Rect chip{(t.left + t.right - w) * 0.5f, t.bottom - size - 14.0f, (t.left + t.right + w) * 0.5f, t.bottom - 8.0f};
+        c.Fill(chip, kDust);
+        c.Centred(row.badge, chip, size, kInk);
+    }
+    if (row.locked) Padlock(c, t.right - inset - 22.0f, t.top + inset + 4.0f, 18.0f);
+    const Rect name = g.Name(t);
+    c.Centred(FitWords(c, row.label, name.Width(), g.nameSize), name, g.nameSize, on ? kGold : row.locked ? kMuted : kPaper);
+}
+
+void DrawPortraitStrip(const Canvas& c, const Layout& layout, const intermissionlayout::PortraitGrid& g, const View& v,
+                       const ViewRow* selected) {
+    const Rect s = g.strip;
+    c.Slab(s, kRow, kRowSlant);
+    const float pad = 22.0f;
+    float right = s.right - pad - kRowSlant;
+    if (selected && !selected->detail.empty()) {
+        // Its tag: the accent when it is the one worn, dark otherwise (LOCKED, GET THE MOD, MOD).
+        const bool worn = selected->detail == "SELECTED" || selected->detail == "WEARING";
+        const float size = layout.detailSize;
+        const float w = c.Width(selected->detail, size) + 34.0f;
+        const float mid = (s.top + s.bottom) * 0.5f;
+        const Rect tag{right - w, mid - size * 0.5f - 9.0f, right, mid + size * 0.5f + 9.0f};
+        c.Slab(tag, worn ? kGold : kInk, kChipSlant);
+        if (!worn) c.SlabFrame(tag, kRowLine, kChipSlant);
+        c.Centred(selected->detail, tag, size, worn ? kInk : kDust);
+        right = tag.left - 18.0f;
+    }
+    const std::string& help = v.help;
+    const auto nl = help.find('\n');
+    const std::string title = help.substr(0, nl);
+    std::string rest = nl == std::string::npos ? std::string() : help.substr(nl + 1);
+    std::replace(rest.begin(), rest.end(), '\n', ' ');
+    const float left = s.left + pad + kRowSlant * 0.5f;
+    const float titleSize = layout.titleSize * 0.78f;
+    c.Title(title, {left, s.top + 10.0f, right, s.top + 10.0f + titleSize}, titleSize, kPaper);
+    // The rest under it, two lines at most (the last one shortened).
+    const float size = layout.helpSize * 0.92f;
+    ImFont* font = c.Font(size);
+    const char* p = rest.c_str();
+    const char* end = p + rest.size();
+    float y = s.top + 16.0f + titleSize;
+    for (int line = 0; line < 2 && p < end; ++line) {
+        const char* wrap = line == 1 ? end : font->CalcWordWrapPositionA(size / font->FontSize, p, end, right - left);
+        if (wrap == p) wrap = p + 1;
+        c.Line(std::string(p, wrap), {left, y, right, y + size * 1.2f}, size, kMuted);
+        y += size * 1.2f;
+        p = wrap;
+        while (p < end && *p == ' ') ++p;
+    }
+}
+
+void DrawPortraits(const Canvas& c, const Layout& layout, const View& v, const Motion& motion, double now) {
+    const auto g = intermissionlayout::MakePortraitGrid(layout, v.textSize, v.totalItems, v.compact);
+    const ViewRow* selected = nullptr;
+    int order = 1;
+    for (const ViewRow& row : v.rows) {
+        if (row.selected) selected = &row;
+        const Rect t = g.Tile(row.index, v.firstListed);
+        if (t.Width() <= 0.0f) continue;
+        const int start = c.draw->VtxBuffer.Size;
+        DrawPortraitTile(c, g, row, t);
+        Rise(c, start, motion, now, std::min(order++, 10), 18.0f);
+    }
+    // More rows than shown: a bar at the right with the rows shown in the accent.
+    if (const int total = g.TotalRows(); total > g.rows) {
+        const float x = g.area.right + 6.0f, unit = g.area.Height() / static_cast<float>(total);
+        c.Fill({x, g.area.top, x + 3.0f, g.area.bottom}, kRule);
+        c.Fill({x, g.area.top + static_cast<float>(v.firstListed) * unit, x + 3.0f,
+                g.area.top + static_cast<float>(v.firstListed + g.rows) * unit}, kGold);
+    }
+    const int start = c.draw->VtxBuffer.Size;
+    DrawPortraitStrip(c, layout, g, v, selected);
+    Rise(c, start, motion, now, 2, 18.0f);
+}
+
 void DrawIntermissionPanel(const View& v, int seat) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
@@ -1092,7 +1241,9 @@ void DrawIntermissionPanel(const View& v, int seat) {
         c.draw->PopClipRect();
         return;
     }
-    if (v.panel == nativemenu::Panel::Route && !v.map.layers.empty()) {
+    if (v.portraits) {
+        DrawPortraits(c, layout, v, motion, now);
+    } else if (v.panel == nativemenu::Panel::Route && !v.map.layers.empty()) {
         DrawRunMap(c, layout, v, selected);
     } else {
         int listed = 0, cells = 0, order = 1;

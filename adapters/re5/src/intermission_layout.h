@@ -93,4 +93,66 @@ inline Layout Make(bool split, int textSize, bool grid, int columns = 3, bool ta
     return layout;
 }
 
+// The portrait tiles (CHARACTERS and SKINS; the user's design of 2026-11-30, the canvas "Character Select Rework"): square
+// tiles across the panel, each with its short name under it, as big as MENU TEXT says; under them a strip with the cursor's
+// line. Rows that do not fit scroll so the cursor's row shows.
+struct PortraitGrid {
+    Rect area{};   // the tiles' room
+    Rect strip{};  // the cursor's line
+    float tile = 96.0f, gap = 16.0f, nameSize = 15.0f, nameGap = 7.0f, pitch = 0.0f, left = 0.0f;
+    int columns = 1, rows = 1, count = 0;
+    int TotalRows() const { return (count + columns - 1) / columns; }
+    // Item `index`'s tile with `firstRow` the first row shown; empty (0 wide) when its row is not shown.
+    Rect Tile(int index, int firstRow) const {
+        const int row = index / columns - firstRow;
+        if (index < 0 || index >= count || row < 0 || row >= rows) return {0, 0, 0, 0};
+        const float x = left + static_cast<float>(index % columns) * (tile + gap);
+        const float y = area.top + static_cast<float>(row) * pitch;
+        return {x, y, x + tile, y + tile};
+    }
+    // Its name, under it.
+    Rect Name(const Rect& t) const { return {t.left - gap * 0.5f, t.bottom + nameGap, t.right + gap * 0.5f, t.bottom + nameGap + nameSize}; }
+    // Where the pointer picks it: the tile and its name.
+    Rect Hit(int index, int firstRow) const {
+        const Rect t = Tile(index, firstRow);
+        if (t.Width() <= 0.0f) return t;
+        return {t.left - gap * 0.5f, t.top, t.right + gap * 0.5f, t.bottom + nameGap + nameSize + gap * 0.5f};
+    }
+};
+
+// Tiles of 96, 124 or 144 units by MENU TEXT (standard, large, extra large; about half on a split screen's half).
+inline PortraitGrid MakePortraitGrid(const Layout& base, int textSize, int count, bool split) {
+    const int step = std::clamp(textSize, 0, 2);
+    constexpr float kTile[3] = {96.0f, 124.0f, 144.0f};
+    constexpr float kName[3] = {15.0f, 17.0f, 19.0f};
+    PortraitGrid g;
+    const float k = split ? 0.55f : 1.0f;
+    g.tile = kTile[step] * k;
+    g.gap = (16.0f + step * 2.0f) * k;
+    g.nameSize = kName[step] * (split ? 0.8f : 1.0f);
+    g.nameGap = split ? 4.0f : 7.0f;
+    g.count = std::max(0, count);
+    const float stripHeight = (split ? 52.0f : 96.0f) + step * (split ? 4.0f : 8.0f);
+    g.strip = {base.header.left, base.footer.top - base.gap - stripHeight, base.header.right, base.footer.top - base.gap};
+    g.area = {base.header.left + 12.0f, base.header.bottom + (split ? 10.0f : 22.0f), base.header.right - 12.0f,
+              g.strip.top - (split ? 8.0f : 14.0f)};
+    g.pitch = g.tile + g.nameGap + g.nameSize + g.gap;
+    g.columns = std::max(1, static_cast<int>((g.area.Width() + g.gap) / (g.tile + g.gap)));
+    g.rows = std::max(1, static_cast<int>((g.area.Height() + g.gap) / g.pitch));
+    const int shown = std::clamp(g.count, 1, g.columns);
+    const float width = static_cast<float>(shown) * g.tile + static_cast<float>(shown - 1) * g.gap;
+    g.left = g.area.left + (g.area.Width() - width) * 0.5f;
+    return g;
+}
+
+// The first row shown: the last one while the cursor's row is in view, else the nearest that shows it.
+inline int PortraitFirstRow(int firstRow, int cursor, const PortraitGrid& g) {
+    const int most = std::max(0, g.TotalRows() - g.rows);
+    firstRow = std::clamp(firstRow, 0, most);
+    const int row = std::max(0, cursor) / g.columns;
+    if (row < firstRow) firstRow = row;
+    if (row >= firstRow + g.rows) firstRow = row - g.rows + 1;
+    return std::clamp(firstRow, 0, most);
+}
+
 }  // namespace rmre5::intermissionlayout

@@ -1,5 +1,8 @@
 #include <catch_amalgamated.hpp>
 
+#include <cmath>
+#include <vector>
+
 #include "../adapters/re5/src/intermission_view.h"
 #include "../adapters/re5/src/menu_control_hints.h"
 
@@ -143,4 +146,126 @@ TEST_CASE("A map row carries its stage picture to the panel", "[menu]") {
     screen.stage = 1;
     view = matchui::MenuView(screen, 1, offset, false, 1);
     CHECK(view.stage == 1);
+}
+
+// The character select rework (the user's design, 2026-11-30, the canvas "Character Select Rework").
+TEST_CASE("Portrait tiles fit the panel at every MENU TEXT size: bigger tiles, fewer columns", "[menu]") {
+    float lastTile = 0.0f;
+    int lastColumns = 1000;
+    for (int size = 0; size <= 2; ++size) {
+        INFO("MENU TEXT " << size);
+        const auto base = intermissionlayout::Make(false, size, false);
+        const auto g = intermissionlayout::MakePortraitGrid(base, size, 15, false);
+        CHECK(g.tile > lastTile);
+        CHECK(g.columns < lastColumns);
+        CHECK(g.columns >= 5);
+        CHECK(g.rows >= 2);
+        lastTile = g.tile;
+        lastColumns = g.columns;
+        CHECK(g.strip.bottom <= base.footer.top);
+        for (int first = 0; first <= std::max(0, g.TotalRows() - g.rows); ++first) {
+            for (int i = 0; i < 15; ++i) {
+                const auto t = g.Tile(i, first);
+                const int row = i / g.columns - first;
+                CHECK((t.Width() > 0.0f) == (row >= 0 && row < g.rows));
+                if (t.Width() <= 0.0f) continue;
+                CHECK(t.left >= base.panel.left);
+                CHECK(t.right <= base.panel.right);
+                CHECK(t.top - 4.0f >= base.header.bottom);  // the cursor's tile stands 4 higher
+                CHECK(g.Name(t).bottom <= g.strip.top);
+            }
+        }
+    }
+    // A screen of one skin: its tile in the middle.
+    const auto base = intermissionlayout::Make(false, 0, false);
+    const auto one = intermissionlayout::MakePortraitGrid(base, 0, 1, false);
+    const auto t = one.Tile(0, 0);
+    CHECK(std::fabs((t.left + t.right) * 0.5f - (one.area.left + one.area.right) * 0.5f) < 0.5f);
+}
+
+TEST_CASE("The portrait cursor goes four ways along the tiles and its row always shows", "[menu]") {
+    using intermissionnav::Direction;
+    using intermissionnav::PortraitStep;
+    CHECK(PortraitStep(0, 15, 9, Direction::Left) == 0);
+    CHECK(PortraitStep(9, 15, 9, Direction::Left) == 8);  // on past the row's start
+    CHECK(PortraitStep(8, 15, 9, Direction::Right) == 9);
+    CHECK(PortraitStep(14, 15, 9, Direction::Right) == 14);
+    CHECK(PortraitStep(3, 15, 9, Direction::Down) == 12);
+    CHECK(PortraitStep(7, 15, 9, Direction::Down) == 14);  // over the shorter last row: its last tile
+    CHECK(PortraitStep(12, 15, 9, Direction::Down) == 12);
+    CHECK(PortraitStep(12, 15, 9, Direction::Up) == 3);
+    CHECK(PortraitStep(2, 15, 9, Direction::Up) == 2);
+    CHECK(PortraitStep(0, 0, 9, Direction::Down) == 0);
+    const auto base = intermissionlayout::Make(false, 2, false);
+    const auto g = intermissionlayout::MakePortraitGrid(base, 2, 15, false);
+    REQUIRE(g.TotalRows() > g.rows);
+    int first = 0;
+    for (int cursor = 0; cursor < 15; ++cursor) {
+        first = intermissionlayout::PortraitFirstRow(first, cursor, g);
+        CHECK(g.Tile(cursor, first).Width() > 0.0f);
+    }
+    CHECK(first > 0);
+    for (int cursor = 14; cursor >= 0; --cursor) {
+        first = intermissionlayout::PortraitFirstRow(first, cursor, g);
+        CHECK(g.Tile(cursor, first).Width() > 0.0f);
+    }
+    CHECK(first == 0);
+}
+
+TEST_CASE("A portrait screen's view holds every tile, and the pointer picks a tile or its name", "[menu]") {
+    nativemenu::Screen screen;
+    screen.header = "CHARACTERS";
+    screen.portraits = true;
+    for (int i = 0; i < 15; ++i) {
+        nativemenu::Item item;
+        item.label = "C" + std::to_string(i);
+        item.key = "c" + std::to_string(i);
+        item.portrait = i;
+        item.help = "NAME\nLine";
+        if (i == 4) item.badge = "MOD";
+        screen.items.push_back(item);
+    }
+    int offset = 0;
+    const auto view = matchui::MenuView(screen, 14, offset, false, 2);
+    CHECK(view.portraits);
+    REQUIRE(view.rows.size() == 15);
+    CHECK(view.rows[14].selected);
+    CHECK(view.rows[3].portrait == 3);
+    CHECK(view.rows[4].badge == "MOD");
+    CHECK(view.help == "NAME\nLine");
+    const auto g = intermissionlayout::MakePortraitGrid(intermissionlayout::Make(false, 2, false), 2, 15, false);
+    CHECK(view.firstListed == intermissionlayout::PortraitFirstRow(0, 14, g));
+    CHECK(offset == view.firstListed);
+    const auto t = g.Tile(14, view.firstListed);
+    REQUIRE(t.Width() > 0.0f);
+    CHECK(matchui::MenuHit(view, screen, (t.left + t.right) * 0.5f, (t.top + t.bottom) * 0.5f) == 14);
+    const auto name = g.Name(t);
+    CHECK(matchui::MenuHit(view, screen, (name.left + name.right) * 0.5f, (name.top + name.bottom) * 0.5f) == 14);
+    CHECK(g.Tile(0, view.firstListed).Width() == 0.0f);  // scrolled out: no pointer target
+    CHECK(matchui::MenuHit(view, screen, g.strip.left + 40.0f, g.strip.top + 20.0f) == -1);
+}
+
+TEST_CASE("A skin picked closes SKINS and CHARACTERS; from PERKS just SKINS; a new screen starts on the one worn", "[menu]") {
+    using nativemenu::ScreenId;
+    struct L {
+        ScreenId id;
+    };
+    using intermissionnav::KeepAfterBackPast;
+    CHECK(KeepAfterBackPast(std::vector<L>{{ScreenId::Main}, {ScreenId::Characters}, {ScreenId::Skins}}, ScreenId::Characters) == 1);
+    CHECK(KeepAfterBackPast(std::vector<L>{{ScreenId::Main}, {ScreenId::Perks}, {ScreenId::Skins}}, ScreenId::Characters) == 2);
+    CHECK(KeepAfterBackPast(std::vector<L>{{ScreenId::OnlineLobby}, {ScreenId::Characters}, {ScreenId::Skins}}, ScreenId::Characters) == 1);
+    CHECK(KeepAfterBackPast(std::vector<L>{{ScreenId::Main}, {ScreenId::Characters}, {ScreenId::Skins}, {ScreenId::ModSetup}},
+                            ScreenId::Characters) == 1);
+    CHECK(KeepAfterBackPast(std::vector<L>{{ScreenId::Skins}}, ScreenId::Characters) == 1);  // the host leaves instead
+    nativemenu::Screen screen;
+    for (const char* key : {"chris_bsaa", "chris_safari", "chris_stars"}) {
+        nativemenu::Item item;
+        item.key = key;
+        screen.items.push_back(item);
+    }
+    CHECK(intermissionnav::FocusIndex(screen) == -1);
+    screen.focus = "chris_stars";
+    CHECK(intermissionnav::FocusIndex(screen) == 2);
+    screen.focus = "jill_bsaa";
+    CHECK(intermissionnav::FocusIndex(screen) == -1);
 }
