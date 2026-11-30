@@ -25,6 +25,15 @@ struct OnlineMapGear {
         maxima = before.maxima;
         hp = health->hp;
         for (int i = 0; i < kGridCells; ++i) if (cells[i].equipped) equipped = i;
+        // The knife or bare hands held: the next map starts with the grid's first gun in hand (Restore switches to it), so
+        // the player is not left with the knife.
+        for (int i = 0; i < kGridCells && equipped < 0; ++i) {
+            const auto item = cells[i].item;
+            if ((item >> 8) == 1 && !IsKnifeItem(item) && !online_inventory::ShopConsumable(item)) {
+                cells[i].equipped = true;
+                equipped = i;
+            }
+        }
         return true;
     }
 

@@ -39,8 +39,12 @@ bool ReadOnlineInventoryLocal(std::uintptr_t player, OnlineInventoryLocalView& o
         next.allIds[static_cast<std::size_t>(i)] = id;
         // The wire format has no representation for a hidden equipped record.
         // Refuse to assume that a nine-cell snapshot captures the held weapon.
+        // The knife or the bare hands held (their own cells, never one of the nine, never traded) hold none of the nine,
+        // which the snapshot says (2026-11-30: a gun sold from the hands left the knife there, every read refused, and the
+        // map change stopped the run; `organize: the hands let go of 0102 for cell 10`).
         if (cell < 0 || cell >= kGridCells) {
-            if (*equipped) return false;
+            const bool ownHands = (cell == kCellKnife && IsKnifeItem(id)) || (cell == kCellUnarmed && id == re5::addr::kItemUnarmed);
+            if (*equipped && !ownHands) return false;
             continue;
         }
         const auto index = static_cast<std::size_t>(cell);

@@ -446,14 +446,18 @@ public:
     /// M11b B9: where the online run with this first epoch goes on from (OnlineRunCheckpoint's host, partner, resume and
     /// own), written into its checkpoint (made by its first arena's earnings) and saved. The host's needs a resume.
     Status RecordOnlineResume(std::uint64_t first_epoch, bool host, std::string partner, std::string resume, std::string own);
+    /// The part (`own`, or the `previous_own` before it) the online run goes on with, the other dropped and the profile saved:
+    /// a saved run that went on with one of them, or the next arena reached (the host's save holds the newest too).
+    Status KeepOnlinePart(std::uint64_t first_epoch, const std::string& own);
     /// The online run the profile can go on with (a checkpoint with its own part, and the host's save when it hosted);
     /// nullptr otherwise.
     [[nodiscard]] const OnlineRunCheckpoint* OnlineContinue() const {
         const auto& cp = profile_.online_run;
         return cp && !cp->own.empty() && !cp->arenas.empty() && (!cp->host || !cp->resume.empty()) ? &*cp : nullptr;
     }
+    /// `replay`: a saved run that went on plays `arena` again; its earnings replace those recorded for it and after it.
     Status RecordOnlineEarnings(std::uint64_t first_epoch, std::string_view character, int arena,
-                                const OnlineArenaEarnings& earnings);
+                                const OnlineArenaEarnings& earnings, bool replay = false);
     /// Bank this owner's durable online checkpoint once. Only a verified final uses the completion rate.
     Result<RunSummary> BankOnlineEarnings(std::uint64_t first_epoch, bool completed);
 

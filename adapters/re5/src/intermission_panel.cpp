@@ -624,8 +624,9 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
                            : node.state == MapNode::State::Choice ? kRowLine : kRowLine;
         c.Frame(r, Fade(border, std::max(alpha, 0.6f)), cursor ? 2.0f : 1.0f);
         if (cursor2) c.Frame({r.left - 4.0f, r.top - 4.0f, r.right + 4.0f, r.bottom + 4.0f}, kSeatColour[1], 2.0f);
-        if (split && node.state == MapNode::State::Choice) {
-            // Each player's vote under the arena it is for.
+        if ((split || v.map.votes[0] >= 0 || v.map.votes[1] >= 0) && node.state == MapNode::State::Choice) {
+            // Each player's vote under the arena it is for (online: the partner's, 2026-11-30, the user: "map vote online is
+            // not a vote, host always has last word").
             float chipX = r.left;
             for (int s = 0; s < 2; ++s) {
                 if (v.map.votes[s] != node.item || node.item < 0) continue;

@@ -1,6 +1,7 @@
 #pragma once
 
-// View format 7 (2026-11-29: the team box after the guns' upgrade steps; format 6 the same without it; format 4, three
+// View format 8 (2026-11-30: the partner's route vote after the team box; format 7 the same without it; format 6 without
+// the team box; format 4, three
 // packets and ten rows, before). The original-size packets carry a complete seat-specific catalog. Each purchase carries
 // the owner's inventory in the original single action packet.
 #include "wire_text.h"
@@ -32,8 +33,9 @@ constexpr std::size_t kHealOffset = kRowsOffset + kMaxRows * kRowSize;
 constexpr std::size_t kGunStepsOffset = kHealOffset + sizeof(double);  // count, then (gun, steps) pairs
 constexpr std::size_t kBoxOffset = kGunStepsOffset + 1 + kMaxGunSteps * 2;  // count, then (id, item, count) entries
 constexpr std::size_t kBoxEntrySize = 5;
-constexpr std::size_t kSpareOffset = kBoxOffset + 1 + kBoxSlots * kBoxEntrySize;  // zero up to the destination byte
-constexpr std::uint8_t kViewFormat = 7;
+constexpr std::size_t kPartnerVoteOffset = kBoxOffset + 1 + kBoxSlots * kBoxEntrySize;  // the partner's vote plus one (0: none)
+constexpr std::size_t kSpareOffset = kPartnerVoteOffset + 1;  // zero up to the destination byte
+constexpr std::uint8_t kViewFormat = 8;
 static_assert(kSpareOffset <= kBodySize - 1, "the team box ends before the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -78,6 +80,9 @@ inline bool ValidView(const View& v) {
     if (!std::isfinite(v.healFraction) || std::signbit(v.healFraction) || v.healFraction > 1 ||
         (v.healFraction > 0 && v.receipt != Receipt::Accepted)) return false;
     if (v.destination != -1 && (v.phase != Phase::Chosen || !online_maps::Supported(v.destination))) return false;
+    // The partner's vote: one of the route's choices, only while the route is voted on or chosen.
+    if (v.partnerVote < -1 || v.partnerVote >= 0xFF ||
+        (v.partnerVote >= 0 && v.phase != Phase::Route && v.phase != Phase::Waiting && v.phase != Phase::Chosen)) return false;
     if (!v.epoch || !v.revision || v.count > kMaxRows || !ValidPhase(v.phase) || !Printable(v.status, kStatusLimit) ||
         !Printable(v.owner, kOwnerLimit) ||
         (v.acknowledged == 0) != (v.receipt == Receipt::None) ||
@@ -150,6 +155,7 @@ inline bool EncodeBody(const View& v, Body& body) {
         Write16(e + 1, v.box[i].item);
         Write16(e + 3, v.box[i].count);
     }
+    body[kPartnerVoteOffset] = static_cast<std::uint8_t>(v.partnerVote + 1);
     body.back() = static_cast<std::uint8_t>(v.destination + 1);
     Write64(body.data() + 4, v.supplies); Write32(body.data() + 12, v.acknowledged);
     PutText(body.data() + 16, v.status, kStatusLimit);
@@ -171,6 +177,7 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
     View v; v.epoch = epoch; v.revision = revision; v.phase = static_cast<Phase>(body[0]);
     v.receipt = static_cast<Receipt>(body[1]); v.count = body[2];
     v.destination = static_cast<int>(body.back()) - 1;
+    v.partnerVote = static_cast<int>(body[kPartnerVoteOffset]) - 1;
     v.healFraction = std::bit_cast<double>(Read64(body.data() + kHealOffset));
     if (body[3] != kViewFormat || v.count > kMaxRows || !GetText(body.data() + 16, kStatusLimit, v.status) ||
         !GetText(body.data() + 17 + kStatusLimit, kOwnerLimit, v.owner)) return false;

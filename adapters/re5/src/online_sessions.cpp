@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <map>
 #include <mutex>
+#include <string>
 #include <utility>
 
 #include <windows.h>
@@ -61,6 +63,10 @@ std::atomic<InviteStatus> g_inviteProgress{InviteStatus::Waiting};
 std::mutex g_inviteMetadataMutex;
 std::uint64_t g_metadataLobby = 0;
 std::string g_inviteTag;
+// The invited lobby's Rogue values (its map, run length, saved run and its arena), read with its tag before RE5 released it:
+// the guest's lobby reads them when the lobby it joined no longer answers (2026-11-30: the Deck's CONTINUE lobby named no
+// saved run, so it was "not your saved run" and READY stayed shut).
+std::map<std::string, std::string> g_inviteValues;
 
 constexpr char kLobbyKey[] = "RogueMercenariesBuild";
 constexpr std::uintptr_t kSteamMatchmakingImport = 0x00F4A46C;
@@ -124,6 +130,9 @@ std::atomic<int> g_hostRunArenas{4};
 // The saved run this host goes on with (M11b B9, CONTINUE ONLINE RUN; 0: a new run): its partner's lobby checks it.
 constexpr char kLobbyContinueKey[] = "RogueMercenariesContinue";
 std::atomic<std::uint64_t> g_hostContinue{0};
+// That saved run's arena (2026-11-30): the guest goes on with its own part for it (it may hold the arena after it too).
+constexpr char kLobbyContinueArenaKey[] = "RogueMercenariesContinueArena";
+std::atomic<int> g_hostContinueArena{0};
 
 bool AdvertiseRogueLobby(std::uint64_t lobby) {
     const auto tag = DiscoveryTag();
@@ -137,11 +146,33 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
     if (!set(matchmaking, lobby, kLobbyArenasKey, arenas.c_str())) RM_LOGW("online lobby: the run length could not be published (%s)", arenas.c_str());
     if (const auto run = g_hostContinue.load()) {
         const std::string id = std::to_string(run);
-        if (!set(matchmaking, lobby, kLobbyContinueKey, id.c_str())) RM_LOGW("online lobby: the saved run could not be published (%s)", id.c_str());
-        else RM_LOGI("online lobby: goes on with the saved run %s", id.c_str());
+        const std::string arena = std::to_string(g_hostContinueArena.load());
+        if (!set(matchmaking, lobby, kLobbyContinueKey, id.c_str()) || !set(matchmaking, lobby, kLobbyContinueArenaKey, arena.c_str()))
+            RM_LOGW("online lobby: the saved run could not be published (%s, arena %s)", id.c_str(), arena.c_str());
+        else RM_LOGI("online lobby: goes on with the saved run %s at arena %s", id.c_str(), arena.c_str());
     }
     return true;
 }
+
+// A Rogue value of `lobby` (digits only, at most 24; empty when it has none or it is not one of ours).
+std::string ReadLobbyDigits(std::uint64_t lobby, const char* key) {
+    const auto matchmaking = lobby ? Matchmaking() : 0;
+    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    const auto get = methods ? ReadOr<GetLobbyDataFn>(methods + 0x4C, nullptr) : nullptr;
+    const auto value = get ? reinterpret_cast<std::uintptr_t>(get(matchmaking, lobby, key)) : 0;
+    if (!value) return {};
+    std::string text;
+    for (unsigned i = 0; i <= 24; ++i) {
+        char c = 0;
+        if (!SafeRead(value + i, c)) return {};
+        if (!c) return text;
+        if (c < '0' || c > '9') return {};
+        text.push_back(c);
+    }
+    return {};
+}
+
+constexpr const char* kInviteValueKeys[] = {kLobbyMapKey, kLobbyArenasKey, kLobbyContinueKey, kLobbyContinueArenaKey};
 
 std::string ReadLobbyTag(std::uint64_t lobby) {
     const auto matchmaking = Matchmaking();
@@ -163,11 +194,28 @@ std::string ReadLobbyTag(std::uint64_t lobby) {
 void CaptureInviteTag(std::uint64_t lobby) {
     const auto tag = ReadLobbyTag(lobby);
     if (tag.empty()) return;
-    std::lock_guard lock(g_inviteMetadataMutex);
-    if (g_metadataLobby == lobby && tag != g_inviteTag) {
-        g_inviteTag = tag;
-        RM_LOGI("online invite: captured lobby metadata before RE5 released it (tag=%s)", tag.c_str());
+    std::map<std::string, std::string> values;
+    for (const char* key : kInviteValueKeys) {
+        if (auto text = ReadLobbyDigits(lobby, key); !text.empty()) values[key] = std::move(text);
     }
+    std::lock_guard lock(g_inviteMetadataMutex);
+    if (g_metadataLobby != lobby) return;
+    for (auto& [key, text] : values) g_inviteValues[key] = std::move(text);  // a later update adds, never erases
+    if (tag != g_inviteTag) {
+        g_inviteTag = tag;
+        const auto run = g_inviteValues.find(kLobbyContinueKey);
+        RM_LOGI("online invite: captured lobby metadata before RE5 released it (tag=%s; %zu Rogue values%s%s)", tag.c_str(),
+                g_inviteValues.size(), run != g_inviteValues.end() ? ", saved run " : "",
+                run != g_inviteValues.end() ? run->second.c_str() : "");
+    }
+}
+
+// Forget an earlier invite's lobby and values (a new invite or search begins).
+void ForgetInviteValues() {
+    std::lock_guard lock(g_inviteMetadataMutex);
+    g_metadataLobby = 0;
+    g_inviteTag.clear();
+    g_inviteValues.clear();
 }
 
 bool NativeInviteReady(std::uint64_t lobby) {
@@ -186,6 +234,7 @@ void __fastcall InviteAcceptedDetour(std::uintptr_t listener, void*, const void*
             std::lock_guard lock(g_inviteMetadataMutex);
             g_metadataLobby = lobby;
             g_inviteTag.clear();
+            g_inviteValues.clear();
         }
         g_inviteReceivedAt = GetTickCount();
         g_requestedInviteDataAgain = false;
@@ -560,6 +609,7 @@ void WaitForInvite(bool waiting) {
     g_inviteQueued = false;
     g_inviteProgress = InviteStatus::Waiting;
     if (waiting) {
+        ForgetInviteValues();
         g_invitedLobby = 0;
         g_waitForInvite = true;
     }
@@ -626,56 +676,55 @@ bool QueueInviteJoin(std::uintptr_t manager) {
 
 bool RogueSearchFiltered() { return g_searchFiltered.load(); }
 
-std::optional<int> HostLobbyStage() {
+// A Rogue value of the host's lobby as this machine sees it: read from the lobby RE5 joined, else the invited lobby's as it
+// was captured before RE5 released it (an invite's join: the live lobby can answer nothing after it). Empty when neither has it.
+std::string HostLobbyValue(const char* key) {
     const auto manager = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
     const auto lobby = manager ? ReadOr<std::uint64_t>(manager + kLobbyId, 0) : 0;
-    const auto matchmaking = lobby ? Matchmaking() : 0;
-    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
-    const auto get = methods ? ReadOr<GetLobbyDataFn>(methods + 0x4C, nullptr) : nullptr;
-    const auto value = get ? reinterpret_cast<std::uintptr_t>(get(matchmaking, lobby, kLobbyMapKey)) : 0;
-    char text[4] = {};
-    if (!value || !SafeRead(value, text[0]) || text[0] < '0' || text[0] > '9') return std::nullopt;
-    SafeRead(value + 1, text[1]);
-    if (text[1] != 0) return std::nullopt;  // one digit: a Mercenaries stage
-    return text[0] - '0';
+    std::string text = ReadLobbyDigits(lobby, key);
+    if (!text.empty()) return text;
+    std::lock_guard lock(g_inviteMetadataMutex);
+    if (!g_metadataLobby || (lobby && lobby != g_metadataLobby)) return {};
+    const auto it = g_inviteValues.find(key);
+    return it != g_inviteValues.end() ? it->second : std::string();
+}
+
+// `text` as a number of at most `digits` digits (none: nullopt).
+std::optional<std::uint64_t> Digits(const std::string& text, std::size_t digits) {
+    if (text.empty() || text.size() > digits) return std::nullopt;
+    std::uint64_t value = 0;
+    for (const char c : text) {
+        if (c < '0' || c > '9' || value > (UINT64_MAX - static_cast<std::uint64_t>(c - '0')) / 10) return std::nullopt;
+        value = value * 10 + static_cast<std::uint64_t>(c - '0');
+    }
+    return value;
+}
+
+std::optional<int> HostLobbyStage() {
+    const auto stage = Digits(HostLobbyValue(kLobbyMapKey), 1);  // one digit: a Mercenaries stage
+    return stage ? std::optional<int>(static_cast<int>(*stage)) : std::nullopt;
 }
 
 void SetHostRunArenas(int arenas) { g_hostRunArenas = std::clamp(arenas, 0, 99); }
 
 std::optional<int> HostLobbyRunArenas() {
-    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
-    const auto lobby = manager ? ReadOr<std::uint64_t>(manager + kLobbyId, 0) : 0;
-    const auto matchmaking = lobby ? Matchmaking() : 0;
-    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
-    const auto get = methods ? ReadOr<GetLobbyDataFn>(methods + 0x4C, nullptr) : nullptr;
-    const auto value = get ? reinterpret_cast<std::uintptr_t>(get(matchmaking, lobby, kLobbyArenasKey)) : 0;
-    char text[3] = {};
-    if (!value || !SafeRead(value, text[0]) || text[0] < '0' || text[0] > '9') return std::nullopt;
-    SafeRead(value + 1, text[1]);
-    if (text[1] != 0 && (text[1] < '0' || text[1] > '9')) return std::nullopt;
-    if (text[1] != 0 && (!SafeRead(value + 2, text[2]) || text[2] != 0)) return std::nullopt;  // one or two digits
-    return text[1] ? (text[0] - '0') * 10 + (text[1] - '0') : text[0] - '0';
+    const auto arenas = Digits(HostLobbyValue(kLobbyArenasKey), 2);  // one or two digits
+    return arenas ? std::optional<int>(static_cast<int>(*arenas)) : std::nullopt;
 }
 
-void SetHostContinue(std::uint64_t run) { g_hostContinue = run; }
+void SetHostContinue(std::uint64_t run, int arena) {
+    g_hostContinue = run;
+    g_hostContinueArena = run ? std::clamp(arena, 0, 999) : 0;
+}
 
 std::optional<std::uint64_t> HostLobbyContinue() {
-    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
-    const auto lobby = manager ? ReadOr<std::uint64_t>(manager + kLobbyId, 0) : 0;
-    const auto matchmaking = lobby ? Matchmaking() : 0;
-    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
-    const auto get = methods ? ReadOr<GetLobbyDataFn>(methods + 0x4C, nullptr) : nullptr;
-    const auto value = get ? reinterpret_cast<std::uintptr_t>(get(matchmaking, lobby, kLobbyContinueKey)) : 0;
-    if (!value) return std::nullopt;
-    std::uint64_t run = 0;
-    for (unsigned i = 0; i < 21; ++i) {  // up to 20 digits, then the end
-        char c = 0;
-        if (!SafeRead(value + i, c)) return std::nullopt;
-        if (!c) return i > 0 && run ? std::optional<std::uint64_t>(run) : std::nullopt;
-        if (c < '0' || c > '9' || run > (UINT64_MAX - static_cast<std::uint64_t>(c - '0')) / 10) return std::nullopt;
-        run = run * 10 + static_cast<std::uint64_t>(c - '0');
-    }
-    return std::nullopt;
+    const auto run = Digits(HostLobbyValue(kLobbyContinueKey), 20);
+    return run && *run ? run : std::nullopt;
+}
+
+std::optional<int> HostLobbyContinueArena() {
+    const auto arena = Digits(HostLobbyValue(kLobbyContinueArenaKey), 3);
+    return arena && *arena ? std::optional<int>(static_cast<int>(*arena)) : std::nullopt;
 }
 
 std::uint64_t RoguePrivateLobbyId() {
@@ -683,6 +732,7 @@ std::uint64_t RoguePrivateLobbyId() {
 }
 
 void ResetSearchStatus() {
+    ForgetInviteValues();  // a public search's lobby answers for itself
     std::lock_guard lock(g_statusMutex);
     g_searchFiltered = false;
     g_status.searchComplete = false;

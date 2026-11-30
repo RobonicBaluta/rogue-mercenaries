@@ -94,6 +94,9 @@ struct View {
     std::array<GunStep, kMaxGunSteps> gunSteps{};
     std::uint8_t boxCount = 0;                 // the team box's entries (Store, Take)
     std::array<BoxEntry, kBoxSlots> box{};
+    // The other seat's route vote (its row's choice; -1: none yet), so each player sees the partner's pick on the vote's map
+    // (2026-11-30, the user: "map vote online is not a vote, host always has last word").
+    int partnerVote = -1;
     bool operator==(const View&) const = default;
 };
 

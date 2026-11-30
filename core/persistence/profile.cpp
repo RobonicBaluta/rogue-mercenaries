@@ -107,8 +107,10 @@ json Body(const Profile& p) {
                             {"rating", arena.rating ? std::string(RatingName(*arena.rating)) : ""},
                             {"no_damage", arena.no_damage}});
         j["online_run"] = {{"first_epoch", cp.first_epoch}, {"character", cp.character_id}, {"arenas", std::move(rows)}};
-        if (!cp.own.empty())
+        if (!cp.own.empty()) {
             j["online_run"]["continue"] = {{"host", cp.host}, {"partner", cp.partner}, {"resume", cp.resume}, {"own", cp.own}};
+            if (!cp.previous_own.empty()) j["online_run"]["continue"]["previous_own"] = cp.previous_own;
+        }
     }
     return j;
 }
@@ -321,10 +323,16 @@ Result<ParsedProfile> ParseV1(const json& doc) {
                 err = "invalid online run continuation";
                 return fail();
             }
+            const auto before = go->find("previous_own");
+            if (before != go->end() && !before->is_string()) {
+                err = "invalid online run continuation";
+                return fail();
+            }
             cp.host = host->get<bool>();
             cp.partner = partner->get<std::string>();
             cp.resume = resume->get<std::string>();
             cp.own = own->get<std::string>();
+            if (before != go->end()) cp.previous_own = before->get<std::string>();
         }
         p.online_run = std::move(cp);
     }

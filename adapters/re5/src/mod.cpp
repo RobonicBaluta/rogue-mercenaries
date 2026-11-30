@@ -2311,10 +2311,10 @@ struct SavedOnlineRun {
     std::string character, skin;
     int stage = -1, arena = 0, arenas = -1;
 };
-std::optional<SavedOnlineRun> ReadSavedOnlineRun(const rm::OnlineRunCheckpoint& saved) {
+std::optional<SavedOnlineRun> ReadSavedOnlineRun(const std::string& part) {
     SavedOnlineRun out;
     try {
-        const nlohmann::json own = nlohmann::json::parse(saved.own, nullptr, false);
+        const nlohmann::json own = nlohmann::json::parse(part, nullptr, false);
         if (!own.is_object()) return std::nullopt;
         out.character = own.value("character", std::string());
         out.skin = own.value("skin", std::string());
@@ -2327,11 +2327,15 @@ std::optional<SavedOnlineRun> ReadSavedOnlineRun(const rm::OnlineRunCheckpoint& 
     if (out.character.empty() || !online_maps::Supported(out.stage) || out.arena < 1) return std::nullopt;
     return out;
 }
+// The newest part of a saved run.
+std::optional<SavedOnlineRun> ReadSavedOnlineRun(const rm::OnlineRunCheckpoint& saved) { return ReadSavedOnlineRun(saved.own); }
 
-// Arms CONTINUE ONLINE RUN for the next online startup: the saved run's id and parts, and its character and skin as the
-// SKINS screen chooses them (the lobby shows them, READY wears them). False when the save names no skin of this content.
-bool ArmOnlineContinue(const rm::RunController& run, const rm::OnlineRunCheckpoint& saved) {
-    const auto part = ReadSavedOnlineRun(saved);
+// Arms CONTINUE ONLINE RUN for the next online startup: the saved run's id and parts (`own`: the part it goes on with, its
+// newest unless given), and its character and skin as the SKINS screen chooses them (the lobby shows them, READY wears them).
+// False when the part names no skin of this content.
+bool ArmOnlineContinue(const rm::RunController& run, const rm::OnlineRunCheckpoint& saved, const std::string* own = nullptr) {
+    const std::string& chosen = own ? *own : saved.own;
+    const auto part = ReadSavedOnlineRun(chosen);
     if (!part) return false;
     const auto characters = run.Characters();
     for (std::size_t i = 0; i < characters.size(); ++i) {
@@ -2344,7 +2348,7 @@ bool ArmOnlineContinue(const rm::RunController& run, const rm::OnlineRunCheckpoi
             g->onlineContinue->id = saved.first_epoch;
             g->onlineContinue->host = saved.host;
             g->onlineContinue->resume = saved.resume;
-            g->onlineContinue->own = saved.own;
+            g->onlineContinue->own = chosen;
             return true;
         }
     }
@@ -2362,16 +2366,51 @@ void DropOnlineContinue() {
 // its host's lobby names that run); or they do not match, and READY waits (another team's run, or a new run when this
 // player chose CONTINUE).
 enum class LobbyContinue { None, Continuing, Mismatch };
+std::string g_lobbyContinueWhy;  // why a guest's lobby is not its saved run (the lobby's note), empty otherwise
 LobbyContinue OnlineLobbyContinue(const rm::RunController& run, bool host) {
     if (host) return g->onlineContinue && g->onlineContinue->host ? LobbyContinue::Continuing : LobbyContinue::None;
     const auto hostRun = online_sessions::HostLobbyContinue();
-    if (!hostRun) return g->onlineContinue ? LobbyContinue::Mismatch : LobbyContinue::None;
     const auto* saved = run.OnlineContinue();
-    if (!saved || saved->host || saved->first_epoch != *hostRun) return LobbyContinue::Mismatch;
-    if (!g->onlineContinue || g->onlineContinue->id != *hostRun) {
-        if (!ArmOnlineContinue(run, *saved)) return LobbyContinue::Mismatch;
-        RM_LOGI("online resume: the host's lobby goes on with this player's saved run %llu", static_cast<unsigned long long>(*hostRun));
+    // Each answer said once in the log while it holds (2026-11-30: the Deck's CONTINUE lobby was "not your saved run" and
+    // nothing said why).
+    const auto mismatch = [&](std::string why) {
+        static std::string told;
+        if (told != why) {
+            told = why;
+            RM_LOGW("online resume: this lobby is not this player's saved run: %s", why.c_str());
+        }
+        g_lobbyContinueWhy = std::move(why);
+        return LobbyContinue::Mismatch;
+    };
+    if (!hostRun) {
+        if (!g->onlineContinue) return LobbyContinue::None;
+        return mismatch("the host's lobby names no saved run (it starts a new one, or its name could not be read)");
     }
+    if (!saved || saved->host || saved->first_epoch != *hostRun) {
+        return mismatch("the host goes on with run " + std::to_string(*hostRun) + ", " +
+                        (saved ? "yours is " + std::to_string(saved->first_epoch) + (saved->host ? " as its host" : "") : "you have none"));
+    }
+    // The part for the host's arena: the newest, or the one before it when the host could not follow to the newest's map
+    // (a guest saves first). A host that names no arena goes on with the newest.
+    const std::string* own = &saved->own;
+    if (const auto hostArena = online_sessions::HostLobbyContinueArena()) {
+        const auto newest = ReadSavedOnlineRun(saved->own);
+        const auto before = saved->previous_own.empty() ? std::nullopt : ReadSavedOnlineRun(saved->previous_own);
+        if (before && before->arena == *hostArena && !(newest && newest->arena == *hostArena)) own = &saved->previous_own;
+        else if (!newest || newest->arena != *hostArena) {
+            return mismatch("the host goes on at arena " + std::to_string(*hostArena) + ", your save at arena " +
+                            (newest ? std::to_string(newest->arena) : std::string("?")) +
+                            (before ? " (and " + std::to_string(before->arena) + ")" : ""));
+        }
+    }
+    if (!g->onlineContinue || g->onlineContinue->id != *hostRun || g->onlineContinue->own != *own) {
+        if (!ArmOnlineContinue(run, *saved, own)) return mismatch("your saved run names a character or skin this content lacks");
+        const auto part = ReadSavedOnlineRun(*own);
+        RM_LOGI("online resume: the host's lobby goes on with this player's saved run %llu at arena %d%s",
+                static_cast<unsigned long long>(*hostRun), part ? part->arena : 0,
+                own == &saved->previous_own ? " (its part before the newest: the host could not follow to the newest)" : "");
+    }
+    g_lobbyContinueWhy.clear();
     return LobbyContinue::Continuing;
 }
 
@@ -2892,6 +2931,15 @@ private:
                             !available || !part, 0, "flag"};
                     go.key = "online:continue";
                     if (part) go.detail = "ARENA " + std::to_string(part->arena);
+                    // A guest's part before its newest (its host could not follow to the newest's map): it goes on at whichever
+                    // its host's save is at.
+                    const auto before = part && !saved->host && !saved->previous_own.empty() ? ReadSavedOnlineRun(saved->previous_own)
+                                                                                           : std::nullopt;
+                    if (before && before->arena != part->arena) {
+                        go.detail = "ARENA " + std::to_string(std::min(before->arena, part->arena)) + " OR " +
+                                    std::to_string(std::max(before->arena, part->arena));
+                        go.help = "Accept your host's Steam invitation to go on\nat the arena your host's save is at.";
+                    }
                     if (part && saved->host) go.stage = part->stage;
                     screen.items.push_back(std::move(go));
                 }
@@ -2957,8 +3005,9 @@ private:
                 const bool invite = host && online_sessions::RoguePrivateLobbyId() != 0 && partner < 0;
                 // M11b B9: a saved run going on (its character and perks as they were) or a lobby that is not it.
                 const LobbyContinue going = OnlineLobbyContinue(run, host);
-                const auto* kept = run.OnlineContinue();
-                const auto part = going == LobbyContinue::Continuing && kept ? ReadSavedOnlineRun(*kept) : std::nullopt;
+                // The part this lobby goes on with (a guest's may be the one before its newest).
+                const auto part = going == LobbyContinue::Continuing && g->onlineContinue ? ReadSavedOnlineRun(g->onlineContinue->own)
+                                                                                          : std::nullopt;
                 const bool locked = ready || going == LobbyContinue::Continuing;
                 // Lobby B (the canvas "Your picks, refined", 2026-11-29): the arena's banner, the two players' cards, and
                 // the items below as its action bar (each with its button; their order is Decide's).
@@ -3031,8 +3080,10 @@ private:
                 }
                 lobby.note = !ready ? "The arena starts when both are ready" : host && partner == 2 ? "Starting the arena" : "Waiting for your partner";
                 if (going == LobbyContinue::Mismatch)
-                    lobby.note = g->onlineContinue ? "This lobby is not your saved run: LEAVE, then accept your host's invitation"
-                                                   : "The host goes on with a saved run that is not yours: LEAVE to choose again";
+                    lobby.note = g_lobbyContinueWhy.rfind("the host goes on at arena", 0) == 0
+                                     ? "Your saved run and your host's are at different arenas: LEAVE"
+                                 : g->onlineContinue ? "This lobby is not your saved run: LEAVE, then accept your host's invitation"
+                                                     : "The host goes on with a saved run that is not yours: LEAVE to choose again";
                 Item arena{map ? "ARENA   " + Upper(online_maps::Name(*map)) : std::string("ARENA   THE HOST'S CHOICE"),
                            host ? "The arena you host. It is chosen in Online Co-op\nbefore the lobby opens." : "The host's starting arena.",
                            false, 0, "flag"};
@@ -3961,7 +4012,7 @@ private:
                         }
                         autopilot::SetOnlineHostStage(part->stage);
                         if (part->arenas >= 0) online_sessions::SetHostRunArenas(part->arenas);
-                        online_sessions::SetHostContinue(saved->first_epoch);
+                        online_sessions::SetHostContinue(saved->first_epoch, part->arena);  // its partner goes on at this arena
                         host::ArmEarlyOnlineGate(part->stage);
                         autopilot::SetOnlineMercenariesRole(0);
                         RM_LOGI("online resume: CONTINUE ONLINE RUN hosts the saved run %llu at arena %d on %s",
@@ -21736,7 +21787,10 @@ void DriveRogueLobby(std::uintptr_t menu) {
         if (cancel) {
             nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
             pops = 1;
-        } else if (n > 0 && !screen.items[static_cast<std::size_t>(level.cursor)].locked) {
+        } else if (n > 0 && (!screen.items[static_cast<std::size_t>(level.cursor)].locked || level.id != ScreenId::OnlineLobby)) {
+            // The solo screens' locked rows go to their Decide as in the Play menu, which buys them or says why not (a perk
+            // still to buy is a locked row; 2026-11-30, the user: "can't buy perks from online lobby (why?)"). The lobby's own
+            // locked rows (CHARACTER and PERKS once READY or on a saved run) stay shut.
             const nativemenu::Decision d = g_menuModel.Decide(level.id, level.cursor);
             switch (d.outcome) {
                 case Outcome::Stay: break;

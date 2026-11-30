@@ -71,6 +71,9 @@ struct OnlineRunCheckpoint {
     std::string partner;
     std::string resume;
     std::string own;
+    /// The `own` before the last one (2026-11-30): a guest saves its part before the host saves its own, so when the host
+    /// could not follow to the next map the guest's newest part is one arena ahead; it goes on with this one instead.
+    std::string previous_own;
 };
 
 /// Persistent meta-progression; the only state that survives a run. Mod-owned file, never

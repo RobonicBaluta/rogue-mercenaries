@@ -36,7 +36,7 @@ bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
 }
 
 Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view character, int arena,
-                                          const OnlineArenaEarnings& award) {
+                                          const OnlineArenaEarnings& award, bool replay) {
     if (!epoch || arena < 1 || !content_->FindCharacter(character) || !MatchesEconomy(*content_, award))
         return Status::Error(ErrorCode::InvalidArgument, "online award does not match the run economy");
     if (profile_.IsRunBanked(OnlineBankId(epoch))) return Status::Success();
@@ -45,17 +45,27 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
         return Status::Error(ErrorCode::RunInProgress, "another online run owns the checkpoint");
     const auto index = static_cast<std::size_t>(arena - 1);
     const auto count = cp ? cp->arenas.size() : 0;
-    if (index < count) {
+    // M11b B9: a saved run that went on plays this arena again (it stopped after this arena's first clear, before the next
+    // map's save): the replay's earnings replace the first attempt's and any after it, which were played from the same save.
+    std::vector<OnlineArenaEarnings> dropped;
+    if (index < count && replay) {
+        dropped.assign(cp->arenas.begin() + static_cast<std::ptrdiff_t>(index), cp->arenas.end());
+        cp->arenas.resize(index);
+    } else if (index < count) {
         return cp->arenas[index] == award ? Status::Success() :
             Status::Error(ErrorCode::InvalidArgument, "online arena award changed on retry");
     }
-    if (index != count || (count && !cp->arenas.back().rating))
+    const auto kept = cp ? cp->arenas.size() : 0;
+    if (index != kept || (kept && !cp->arenas.back().rating)) {
+        if (!dropped.empty()) cp->arenas.insert(cp->arenas.end(), dropped.begin(), dropped.end());
         return Status::Error(ErrorCode::WrongPhase, "online arena earnings are out of order");
+    }
     if (!cp) cp.emplace(OnlineRunCheckpoint{epoch, std::string(character), {}});
     cp->arenas.push_back(award);
     const Status saved = store_ ? store_->Save(profile_) : Status::Success();
     if (!saved.ok()) {
         cp->arenas.pop_back();
+        cp->arenas.insert(cp->arenas.end(), dropped.begin(), dropped.end());
         if (cp->arenas.empty()) cp.reset();
     }
     return saved;
@@ -70,7 +80,21 @@ Status RunController::RecordOnlineResume(std::uint64_t epoch, bool host, std::st
     cp->host = host;
     cp->partner = std::move(partner);
     cp->resume = host ? std::move(resume) : std::string();
+    if (own != cp->own && !cp->own.empty()) cp->previous_own = std::move(cp->own);  // a new part: the last one kept
     cp->own = std::move(own);
+    const Status saved = store_ ? store_->Save(profile_) : Status::Success();
+    if (!saved.ok()) *cp = previous;
+    return saved;
+}
+
+Status RunController::KeepOnlinePart(std::uint64_t epoch, const std::string& own) {
+    auto& cp = profile_.online_run;
+    if (!cp || cp->first_epoch != epoch || own.empty() || (own != cp->own && own != cp->previous_own))
+        return Status::Error(ErrorCode::InvalidArgument, "no such part of the online run to go on with");
+    if (cp->previous_own.empty()) return Status::Success();
+    const OnlineRunCheckpoint previous = *cp;
+    cp->own = own;
+    cp->previous_own.clear();
     const Status saved = store_ ? store_->Save(profile_) : Status::Success();
     if (!saved.ok()) *cp = previous;
     return saved;

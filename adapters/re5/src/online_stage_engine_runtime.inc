@@ -86,6 +86,7 @@ struct OnlineProfileWrite {
         std::string partner, resume, own;
     };
     std::optional<Continuation> resume;
+    bool replay = false;  // M11b B9: the arena a saved run went on at, played again (RecordOnlineEarnings' replay)
 };
 std::deque<OnlineProfileWrite> g_onlineProfileWrites;
 double g_onlineProfileRetryAt = 0;
@@ -100,7 +101,7 @@ void ServiceOnlineProfileWrites(double now) {
                                                 write.resume->own);
             if (status.ok()) RM_LOGI("online resume: the run's continuation is saved (arena %d next)", write.arena);
         } else if (write.award) {
-            status = g->run->RecordOnlineEarnings(write.firstEpoch, write.character, write.arena, *write.award);
+            status = g->run->RecordOnlineEarnings(write.firstEpoch, write.character, write.arena, *write.award, write.replay);
         } else {
             const auto receipt = g->run->BankOnlineEarnings(write.firstEpoch, write.complete);
             status = receipt.status();
@@ -139,7 +140,9 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
         }
     } else if (!startup.host) award = startup.bridge->GuestEarnings(exchange);
     if (!award) return;
-    g_onlineProfileWrites.push_back({startup.firstEpoch, startup.bridge->LocalCharacter(), arena, award, false});
+    OnlineProfileWrite write{startup.firstEpoch, startup.bridge->LocalCharacter(), arena, award, false};
+    write.replay = arena == startup.continuedArena;
+    g_onlineProfileWrites.push_back(std::move(write));
     startup.checkpointArena = arena;
     ServiceOnlineProfileWrites(Now());
     // A clear always has a rating. Only the core's two-seat failure or its
@@ -341,6 +344,12 @@ void ContinueOnlineArena(OnlineExperimentalStartup& startup, const netprobe::Are
         StopOnlineStage("The next arena could not bind to both players' inventories.");
         return;
     }
+    // M11b B9: the next arena reached, so the host's save holds the newest part too: a guest's part before it goes.
+    if (const auto& cp = g->run->profile().online_run; cp && cp->first_epoch == startup.firstEpoch && !cp->previous_own.empty()) {
+        const std::string newest = cp->own;
+        if (const auto kept = g->run->KeepOnlinePart(startup.firstEpoch, newest); !kept.ok())
+            RM_LOGW("online resume: the newest part could not be kept alone: %s", kept.message.c_str());
+    }
     wave.armedAt = now;
     wave.displayPhase = 0;
     wave.displayRemaining = static_cast<int>(preparing.target);
@@ -423,7 +432,10 @@ void BeginOnlineMapRematch(OnlineExperimentalStartup& startup, int stage, double
     if (startup.epoch == UINT64_MAX || !autopilot::ArmOnlineRematch(startup.host, stage, live)) {
         StopOnlineStage("The selected arena could not open in this Duo session."); return;
     }
-    SaveOnlineContinuation(startup, gear, stage);  // M11b B9: before the gear moves into the rematch
+    // M11b B9: the guest's part is saved before its ReadyForMap goes; the host's once that ready is in (TickOnlineMapRematch),
+    // so a host's save is never ahead of its guest's (2026-11-30: the host could not capture, the guest had saved arena 3,
+    // the host's save said arena 2, and CONTINUE ONLINE RUN could not go on). The guest keeps its part before too.
+    if (!startup.host) SaveOnlineContinuation(startup, gear, stage);
     g_onlineMapRematch.emplace(OnlineRematch{{live, startup.generation, stage, now + 95},
         std::move(gear), startup.epoch, a.localSlot, a.peerSlot, now});
     g->onlineWave.message = std::string("Traveling to ") + online_maps::Name(stage) + ".";
@@ -460,7 +472,11 @@ void TickOnlineMapRematch(double now) {
             if (now - transfer.startedAt > 18) StopOnlineStage("The other player did not confirm travel.");
             return;
         }
-        if (transfer.readyAt < 0) transfer.readyAt = now;
+        if (transfer.readyAt < 0) {
+            transfer.readyAt = now;
+            // M11b B9: the guest saved its part before sending the ready the host just took: the host saves now.
+            if (startup.host) SaveOnlineContinuation(startup, transfer.gear, destination);
+        }
         // Give the host's receipt time to arrive, then let its native time-up
         // lead. The guest can close a locally owned countdown on the fallback.
         if (now - transfer.readyAt < (startup.host ? 0.8 : 2.0)) return;

@@ -541,6 +541,8 @@ TEST_CASE("online session continues the same core run through shop route and a s
     REQUIRE(chosen);
     CHECK(chosen->phase == intermission::Phase::Chosen);
     CHECK(chosen->status.find("Public Assembly") != std::string::npos);
+    CHECK(chosen->status.rfind("You both voted for ", 0) == 0);  // the same pick goes
+    CHECK(chosen->partnerVote == 0);
     const auto fromPrison = intermission::RunView(host, 1, 204.0, 7);
     REQUIRE(fromPrison);
     CHECK(fromPrison->destination == 0);
@@ -909,10 +911,30 @@ TEST_CASE("online route votes are per seat, retried once and resolve a split to 
     CHECK_FALSE(host.ApplyCommand({0, 6, CommandKind::VoteRoute, 1}).status.ok());
     CHECK(host.RouteVoteForSeat(0) == 0);
     CHECK_FALSE(host.ResolvedRouteVote());
+    // 2026-11-30 (the user: "map vote online is not a vote, host always has last word"): the one still voting sees the
+    // partner's pick; the one who voted waits with none to show.
+    namespace oi = rmre5::online_intermission;
+    const auto guestVoting = oi::RunView(host, 1, 202.0);
+    REQUIRE(guestVoting);
+    CHECK(guestVoting->phase == oi::Phase::Route);
+    CHECK(guestVoting->partnerVote == 0);
+    const auto hostWaiting = oi::RunView(host, 0, 202.0);
+    REQUIRE(hostWaiting);
+    CHECK(hostWaiting->phase == oi::Phase::Waiting);
+    CHECK(hostWaiting->partnerVote == -1);
     REQUIRE(host.ApplyCommand({1, 4, CommandKind::VoteRoute, 1}).status.ok());
     REQUIRE(host.ResolvedRouteVote());
     const int picked = *host.ResolvedRouteVote();
     CHECK((picked == 0 || picked == 1));
+    // Two picks: one drawn at random, and each seat told whose it was.
+    for (int seat = 0; seat < 2; ++seat) {
+        const auto chosen = oi::RunView(host, seat, 202.0);
+        REQUIRE(chosen);
+        CHECK(chosen->phase == oi::Phase::Chosen);
+        CHECK(chosen->partnerVote == 1 - seat);
+        const bool mine = picked == seat;  // seat 0 voted 0, seat 1 voted 1
+        CHECK(chosen->status.rfind(mine ? "Split vote, drawn at random: your pick, " : "Split vote, drawn at random: your partner's pick, ", 0) == 0);
+    }
     CHECK(host.controller()->state().route_chosen);
     CHECK(host.controller()->PlannedMapKey() == choices[static_cast<std::size_t>(picked)].map_key);
     CHECK(host.ApplyCommand({1, 4, CommandKind::VoteRoute, 1}).duplicate);

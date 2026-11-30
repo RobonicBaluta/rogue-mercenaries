@@ -1,6 +1,7 @@
 #include <catch_amalgamated.hpp>
 
 #include "../adapters/re5/src/online_stage_ui.h"
+#include "../adapters/re5/src/online_intermission_codec.h"
 #include "../adapters/re5/src/online_lobby_browser.h"
 #include "../adapters/re5/src/online_lobby_screen.h"
 #include "../adapters/re5/src/intermission_view.h"
@@ -609,6 +610,72 @@ TEST_CASE("Online intermission preserves a choice through retransmissions and sh
 
 // The online vote as a map (2026-11-29, the user: "online map selection is the old one"): the road so far with its
 // letters, where the players are, the choices with their pictures.
+TEST_CASE("The online vote's map shows the partner's pick in the partner's colour", "[intermission][online_vote]") {
+    using Model = rmre5::online_stage_ui::Model;
+    namespace oi = rmre5::online_intermission;
+    std::vector<Model::Played> road(1);
+    road[0].stage = 0;
+    oi::View view;
+    view.phase = oi::Phase::Route;
+    view.count = 2;
+    view.rows[0] = {oi::Kind::VoteRoute, 0, true, "Ship Deck", "Choose this arena"};
+    view.rows[1] = {oi::Kind::VoteRoute, 1, true, "Prison", "Choose this arena"};
+    const auto mapFor = [&](const std::string& owner, int partner) {
+        view.owner = owner;
+        view.partnerVote = partner;
+        nativemenu::Screen screen = intermission::ArenaVote(true, owner);
+        for (std::size_t i = 0; i < 2; ++i) screen.items.push_back(intermission::ArenaOption(view.rows[i].title, view.rows[i].detail, static_cast<int>(i)));
+        Model::AddRoadMap(screen, view, road);
+        return screen.map;
+    };
+    const auto none = mapFor("P1 - Chris", -1);
+    CHECK(none.votes[0] == -1);
+    CHECK(none.votes[1] == -1);
+    const auto onHost = mapFor("P1 - Chris", 1);  // the guest (P2) voted Prison
+    CHECK(onHost.votes[0] == -1);
+    CHECK(onHost.votes[1] == 1);
+    const auto onGuest = mapFor("P2 - Sheva", 0);  // the host (P1) voted Ship Deck
+    CHECK(onGuest.votes[0] == 0);
+    CHECK(onGuest.votes[1] == -1);
+    const auto outOfRange = mapFor("P1 - Chris", 5);  // no such row: nothing marked
+    CHECK(outOfRange.votes[1] == -1);
+}
+
+TEST_CASE("The partner's vote rides in the view while the route is voted on or chosen", "[online][online_vote]") {
+    namespace oi = rmre5::online_intermission;
+    oi::View view;
+    view.epoch = 10;
+    view.revision = 3;
+    view.phase = oi::Phase::Route;
+    view.count = 2;
+    view.rows[0] = {oi::Kind::VoteRoute, 0, true, "Ship Deck", "Choose this arena"};
+    view.rows[1] = {oi::Kind::VoteRoute, 1, true, "Prison", "Choose this arena"};
+    view.partnerVote = 1;
+    REQUIRE(oi::wire::ValidView(view));
+    oi::wire::Body body{};
+    REQUIRE(oi::wire::EncodeBody(view, body));
+    CHECK(body[3] == 8);
+    CHECK(body[oi::wire::kPartnerVoteOffset] == 2);
+    oi::View back;
+    REQUIRE(oi::wire::DecodeBody(body, view.epoch, view.revision, back));
+    CHECK(back == view);
+    // Format 7 (without it) is refused, not misread.
+    auto old = body;
+    old[3] = 7;
+    CHECK_FALSE(oi::wire::DecodeBody(old, view.epoch, view.revision, back));
+    // Only while voting or chosen; never past the byte's range.
+    auto shop = view;
+    shop.phase = oi::Phase::Shop;
+    shop.count = 0;
+    shop.rows = {};
+    CHECK_FALSE(oi::wire::ValidView(shop));
+    shop.partnerVote = -1;
+    CHECK(oi::wire::ValidView(shop));
+    auto wild = view;
+    wild.partnerVote = -2;
+    CHECK_FALSE(oi::wire::ValidView(wild));
+}
+
 TEST_CASE("The online vote shows the road so far and the choices as a map", "[intermission][couch]") {
     using Model = rmre5::online_stage_ui::Model;
     using State = nativemenu::MapNode::State;

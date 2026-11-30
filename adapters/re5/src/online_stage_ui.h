@@ -107,6 +107,11 @@ public:
         map.layers.back().back().next.clear();
         for (std::size_t i = 0; i < choices.size(); ++i) map.layers.back().back().next.push_back(static_cast<int>(i));
         map.layers.push_back(std::move(choices));
+        // The partner's vote under its arena in the partner's colour (the owner line says this player's seat: "P1 - ...").
+        if (view.partnerVote >= 0 && static_cast<std::size_t>(view.partnerVote) < view.count) {
+            const int local = view.owner.size() > 1 && view.owner[0] == 'P' && view.owner[1] == '2' ? 1 : 0;
+            map.votes[1 - local] = view.partnerVote;
+        }
         screen.map = std::move(map);
     }
     bool ShowClear(std::uint64_t epoch, const netprobe::ArenaClear& result) {
@@ -618,6 +623,7 @@ private:
                 auto row = intermission::ArenaOption(offer.title, offer.detail, offer.choice);
                 row.locked = intermissionPending_.has_value() || !offer.enabled;
                 if (intermissionPending_ && intermissionPending_->choice == offer.choice) row.detail = "VOTE SENT";
+                else if (view.phase == online_intermission::Phase::Route && view.partnerVote == offer.choice) row.detail = "PARTNER VOTED";
                 if (intermissionRefused_ && !view.status.empty()) row.help = view.status;
                 screen.items.push_back(std::move(row));
             }

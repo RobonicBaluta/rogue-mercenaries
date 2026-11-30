@@ -14,6 +14,7 @@ struct OnlineExperimentalStartup {
     bool settlementQueued = false;
     bool confirmedWipe = false;
     bool continuationQueued = false;  // M11b B9: a map travel recorded where this run goes on from
+    int continuedArena = 0;           // M11b B9: the arena a saved run went on at (its earnings replace an earlier attempt's)
     bool refused = false;             // Begin refused this match for good: the stage stops with `message`
     std::uint32_t budget = 0;
     std::uint32_t sequence = 0;
@@ -214,8 +215,12 @@ struct OnlineExperimentalStartup {
             firstEpoch = going->id;
             continuationQueued = true;
             g->onlineWave.arenaNumber = std::max(1, ownInt("arena", 1));
+            continuedArena = g->onlineWave.arenaNumber;
             RM_LOGI("online resume: the saved run %llu goes on at arena %d on %s (budget %u)", static_cast<unsigned long long>(going->id),
                     g->onlineWave.arenaNumber, online_maps::Name(stage), budget);
+            // The part going on is the one kept: a guest's other part (an arena its host's save never reached) goes.
+            if (const auto kept = g->run->KeepOnlinePart(going->id, going->own); !kept.ok())
+                RM_LOGW("online resume: the part going on could not be kept: %s", kept.message.c_str());
             g->onlineContinue.reset();
         }
         // M11b B9: an online run kept to go on together, while another one starts, is banked first (its checkpoint would

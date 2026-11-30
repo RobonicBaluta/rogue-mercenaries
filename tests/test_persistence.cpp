@@ -630,6 +630,77 @@ TEST_CASE("online checkpoints and settlement retry atomically after disk failure
     }
 }
 
+// 2026-11-30 (the Deck's save said arena 3, the host's arena 2, and CONTINUE ONLINE RUN could not go on): a guest keeps its
+// part before the newest and goes on with the one its host's save is at, the other dropped.
+TEST_CASE("an online guest keeps its part before the newest until one goes on", "[persistence][online_resume]") {
+    test::TempDir dir("online-parts");
+    const auto content = test::LoadFixture();
+    test::Harness simulation(content);
+    REQUIRE(simulation.rc.StartRun("alpha", 42).ok());
+    const auto clear = test::ClearArena(simulation.rc, 0);
+    const auto award = OnlineArenaEarnings{clear.kills, clear.kills, clear.credits_accrued, clear.rating, clear.no_damage};
+    constexpr std::uint64_t epoch = 9100;
+    const std::string arena2 = R"({"arena":2})", arena3 = R"({"arena":3})";
+    ProfileStore store(dir.path() / "guest.json");
+    {
+        test::Harness h(content, {}, Capabilities::All(), &store);
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", 1, award).ok());
+        REQUIRE(h.rc.RecordOnlineResume(epoch, false, "Host", "", arena2).ok());
+        CHECK(h.rc.OnlineContinue()->previous_own.empty());
+        REQUIRE(h.rc.RecordOnlineResume(epoch, false, "Host", "", arena2).ok());  // the same part again: nothing kept twice
+        CHECK(h.rc.OnlineContinue()->previous_own.empty());
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", 2, award).ok());
+        REQUIRE(h.rc.RecordOnlineResume(epoch, false, "Host", "", arena3).ok());
+        CHECK(h.rc.OnlineContinue()->own == arena3);
+        CHECK(h.rc.OnlineContinue()->previous_own == arena2);
+    }
+    {
+        // Both parts through the profile file.
+        test::Harness h(content, store.Load().profile, Capabilities::All(), &store);
+        REQUIRE(h.rc.OnlineContinue() != nullptr);
+        CHECK(h.rc.OnlineContinue()->own == arena3);
+        CHECK(h.rc.OnlineContinue()->previous_own == arena2);
+        CHECK_FALSE(h.rc.KeepOnlinePart(epoch, R"({"arena":4})").ok());  // no such part
+        CHECK_FALSE(h.rc.KeepOnlinePart(epoch + 1, arena2).ok());        // another run's
+        // The host's save was at arena 2: that part goes on, arena 3's goes.
+        REQUIRE(h.rc.KeepOnlinePart(epoch, arena2).ok());
+        CHECK(h.rc.OnlineContinue()->own == arena2);
+        CHECK(h.rc.OnlineContinue()->previous_own.empty());
+    }
+    {
+        test::Harness h(content, store.Load().profile, Capabilities::All(), &store);
+        CHECK(h.rc.OnlineContinue()->own == arena2);
+        CHECK(h.rc.OnlineContinue()->previous_own.empty());
+        // The next arena reached with nothing before the newest: no change, no failure.
+        REQUIRE(h.rc.KeepOnlinePart(epoch, arena2).ok());
+    }
+}
+
+// A saved run that went on plays an arena again (it stopped after that arena's clear, before the next map's save): the
+// replay's earnings replace that arena's and any after it; without the replay a changed award is still refused.
+TEST_CASE("a replayed online arena's earnings replace it and the arenas after it", "[persistence][online_resume]") {
+    const auto content = test::LoadFixture();
+    test::Harness simulation(content);
+    REQUIRE(simulation.rc.StartRun("alpha", 42).ok());
+    const auto clear = test::ClearArena(simulation.rc, 0);
+    const auto award = OnlineArenaEarnings{clear.kills, clear.kills, clear.credits_accrued, clear.rating, clear.no_damage};
+    const auto wipe = OnlineArenaEarnings{clear.kills, 0, 0, std::nullopt, false};
+    test::Harness h(content);
+    constexpr std::uint64_t epoch = 9200;
+    for (int arena = 1; arena <= 3; ++arena) REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", arena, award).ok());
+    CHECK(h.rc.RecordOnlineEarnings(epoch, "alpha", 2, award).ok());                                // a retry: the same
+    CHECK(h.rc.RecordOnlineEarnings(epoch, "alpha", 2, wipe).code == ErrorCode::InvalidArgument);  // changed, no replay
+    REQUIRE(h.rc.profile().online_run->arenas.size() == 3);
+    // Arena 2 again: arenas 2 and 3 go, its new earnings stand.
+    REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", 2, wipe, true).ok());
+    REQUIRE(h.rc.profile().online_run);
+    REQUIRE(h.rc.profile().online_run->arenas.size() == 2);
+    CHECK(h.rc.profile().online_run->arenas[1] == wipe);
+    // Out of order even as a replay: nothing changes.
+    CHECK(h.rc.RecordOnlineEarnings(epoch, "alpha", 4, award, true).code == ErrorCode::WrongPhase);
+    CHECK(h.rc.profile().online_run->arenas.size() == 2);
+}
+
 // M11b B9 (2026-11-30, the user: "maybe a way to continue playing the same run together after someone dropped"): the online
 // checkpoint keeps where the run goes on from, through a save and a load, until the run is banked.
 TEST_CASE("an online run's continuation survives the profile file and goes with its banking", "[persistence][online_resume]") {

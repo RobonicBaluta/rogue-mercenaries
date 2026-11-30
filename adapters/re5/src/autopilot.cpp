@@ -101,6 +101,10 @@ std::atomic<bool> g_rogueReady{false};
 std::atomic<int> g_lobbyPartner{-1};
 std::atomic<int> g_lobbyPartnerCostume{-1};  // the partner seat's costume slot in RE5's ready lobby (Lobby B)
 std::atomic<int> g_wornCostume{-1};           // the costume slot this machine's READY wore (sent again when a partner comes)
+// The seat-rank function's own start (kFnLobbySeatCostume), read before LobbySeatRankDetour covers it with its jump: the
+// costume wear checks this, not the hooked bytes (2026-11-30: both machines' "costume change is not the known code" once
+// the hook went in, so the lobby's character never went on; da68ea1).
+std::atomic<bool> g_seatCostumeCode{false};
 // The ready lobby's thread only: when the partner came, when READY was pressed, the sends again since.
 thread_local int t_lastPartner = -1;
 thread_local DWORD t_partnerSince = 0, t_readyAt = 0;
@@ -993,8 +997,8 @@ bool Install() {
     }
     // The ready lobby's seat rank, safe for every costume slot (LobbySeatRankDetour): its start, the record lookup's call and
     // null read (0x00A433FE), and the lookup's bounds (0x00CEF23B).
-    if (g_onlineSetupHook.load() &&
-        BytesMatch(re5::off::kFnLobbySeatCostume, "A1 40 9C 24 01 53 55 8B 6C 24 0C 56 8B F1 3B AE 88 01 00 00") &&
+    g_seatCostumeCode = BytesMatch(re5::off::kFnLobbySeatCostume, "A1 40 9C 24 01 53 55 8B 6C 24 0C 56 8B F1 3B AE 88 01 00 00");
+    if (g_onlineSetupHook.load() && g_seatCostumeCode.load() &&
         BytesMatch(0x00A433FE, "E8 2D BE 2A 00 80 38 00 74 27") &&
         BytesMatch(0x00CEF23B, "83 7A 58 02 56 75 2F 8B 44 24 08 83 F8 02 77 55 8B 74 24 0C 83 FE 07 77 4C 8B 54 24 10 83 FA 09 77 43") &&
         QueueHook(re5::off::kFnLobbySeatCostume, reinterpret_cast<void*>(&LobbySeatRankDetour),
@@ -1206,10 +1210,11 @@ int WearLobbyCostume(int costume) {
     const std::uintptr_t lobby = t_lobbyMenu;
     if (!lobby || costume < 0 || costume > 31) return -1;
     // RE5's own change (0x00A43C30): the two writes, the seat's +0x610, then the message to the partner.
+    // kFnLobbySeatCostume's start is the hook's jump by now: its own bytes were checked before the hook (g_seatCostumeCode).
     static const bool verified =
         BytesMatch(0x00A43D2E, "89 84 BE 2C 06 00 00 8B 0D A4 40 23 01 8B 91 2C 04 01 00 57 8B CE 89 84 BA 00 06 00 00 E8 10 F6 FF FF "
                                "8B 0D 1C 9C 24 01 57 E8 D4 BD D4 FF") &&
-        BytesMatch(re5::off::kFnLobbySeatCostume, "A1 40 9C 24 01 53 55 8B 6C 24 0C 56 8B F1 3B AE 88 01 00 00") &&
+        g_seatCostumeCode.load() &&
         BytesMatch(re5::off::kFnSendSeatCostume, "83 EC 0C 8B 44 24 10 56 8B F1 8B 0D A4 40 23 01 C6 44 24 08 01") &&
         BytesMatch(0x0078F905, "0F B6 46 06 0F B6 56 05 89 84 91 00 06 00 00");
     if (!verified) {

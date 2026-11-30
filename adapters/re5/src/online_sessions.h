@@ -43,10 +43,12 @@ std::optional<int> HostLobbyStage();
 /// (0: endless), published with its lobby; and the lobby's as its host published it, if any.
 void SetHostRunArenas(int arenas);
 std::optional<int> HostLobbyRunArenas();
-// M11b B9: the saved run a host's lobby goes on with (its first epoch; 0 for a new run), published with the lobby, and the
-// one the joined lobby's host goes on with (empty when it starts a new run or cannot be read).
-void SetHostContinue(std::uint64_t run);
+// M11b B9: the saved run a host's lobby goes on with (its first epoch; 0 for a new run) and the arena it goes on at, published
+// with the lobby, and the ones the joined lobby's host goes on with (empty when it starts a new run or cannot be read). An
+// invite's guest reads them as captured from the invited lobby when the joined one answers nothing.
+void SetHostContinue(std::uint64_t run, int arena = 0);
 std::optional<std::uint64_t> HostLobbyContinue();
+std::optional<int> HostLobbyContinueArena();
 Status GetStatus();
 // Clear copied results before entering RE5's native join flow so an older search cannot be joined.
 void ResetSearchStatus();

@@ -165,6 +165,11 @@ private:
         // Capture the pending request before ShowIntermission clears its receipt.
         const auto pending = model.PendingIntermissionAction();
         if (!model.ShowIntermission(epoch_, local_, view)) return false;
+        // How the route vote went, once, on both screens (the couch vote's notice).
+        if (view.phase == online_intermission::Phase::Chosen && !toldChosen_ && !view.status.empty()) {
+            toldChosen_ = true;
+            g->toasts.Push(view.status);
+        }
         if (pending && TakesFromCell(pending->kind) && view.acknowledged == pending->request &&
             view.receipt == online_intermission::Receipt::Accepted) {
             TakeOutOfCell(pending->choice, pending->buyerGrid[pending->choice], pending->kind == online_intermission::Kind::Store);
@@ -379,7 +384,11 @@ private:
                 if (seat == 0 && def) g->toasts.Push(def->name + (action.choice == kRandomElement ? " (random)" : ""));
             }
             if (action.kind == Kind::VoteRoute && session_->ResolvedRouteVote()) {
-                RM_LOGI("online intermission: both route votes resolved, stage=%d", session_->controller()->PlannedMapKey());
+                // Both votes and how they settled (2026-11-30: the user's "host always has last word"; nothing said who chose what).
+                const auto p1 = session_->RouteVoteForSeat(0), p2 = session_->RouteVoteForSeat(1);
+                RM_LOGI("online intermission: both route votes resolved, stage=%d (P1 voted choice %d, P2 choice %d: %s, choice %d goes)",
+                        session_->controller()->PlannedMapKey(), p1 ? *p1 + 1 : 0, p2 ? *p2 + 1 : 0,
+                        p1 == p2 ? "agreed" : "split, drawn at random", *session_->ResolvedRouteVote() + 1);
             }
         }
         return true;
@@ -427,6 +436,7 @@ private:
     bool dirty_ = true;
     bool guestMapReady_ = false;
     bool hostTravelArmed_ = false;
+    bool toldChosen_ = false;
     std::uint32_t mapRequest_ = 0;
     double nextMapSend_ = 0;
 };

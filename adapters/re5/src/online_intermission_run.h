@@ -143,15 +143,30 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         view.phase = Phase::Chosen;
         view.status = MenuText((run->arena_name.empty() ? "Next arena" : run->arena_name) +
                                " / " + run->route_name, kStatusLimit);
+        // How the vote went, as couch co-op says it (2026-11-30, the user: "map vote online is not a vote, host always has
+        // last word"): the same pick goes; two picks, one drawn at random.
+        const auto mine = session.RouteVoteForSeat(seat), theirs = session.RouteVoteForSeat(1 - seat);
+        const int chosen = *session.ResolvedRouteVote();
+        const auto title = [&](int i) {
+            return i >= 0 && static_cast<std::size_t>(i) < run->route_offers.size() ? run->route_offers[static_cast<std::size_t>(i)].title
+                                                                                   : std::string("the next arena");
+        };
+        view.partnerVote = theirs ? *theirs : -1;
+        if (mine && theirs && *mine == *theirs) view.status = MenuText("You both voted for " + title(chosen) + ".", kStatusLimit);
+        else if (mine && theirs)
+            view.status = MenuText("Split vote, drawn at random: " + std::string(chosen == *mine ? "your pick, " : "your partner's pick, ") +
+                                   title(chosen) + ".", kStatusLimit);
         const int destination = session.controller()->PlannedMapKey();
         if (online_maps::Supported(destination) && (!loadedStage || online_maps::Supported(*loadedStage))) view.destination = destination;
         else if (loadedStage && destination != *loadedStage) {
             view.phase = Phase::Unavailable;
+            view.partnerVote = -1;
             view.status = MenuText("Travel to " + run->arena_name + " is unavailable in this online session.", kStatusLimit);
         }
     } else if ((run->phase == rm::Phase::RouteSelection || (hasShop && run->shop_done && !run->route_offers.empty())) &&
                !session.RouteVoteForSeat(seat)) {
         view.phase = Phase::Route;
+        if (const auto theirs = session.RouteVoteForSeat(1 - seat)) view.partnerVote = *theirs;  // marked on this player's map
         const auto& choices = session.controller()->RouteChoices();
         bool playable = false;
         for (std::size_t i = 0; i < run->route_offers.size(); ++i) {
@@ -171,6 +186,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             const bool bossOnly = std::all_of(run->route_offers.begin(), run->route_offers.end(),
                                               [](const auto& offer) { return offer.boss; });
             view.phase = hasShop ? Phase::Waiting : (bossOnly ? Phase::BossLimit : Phase::Unavailable);
+            if (view.phase != Phase::Waiting) view.partnerVote = -1;
             if (hasShop) view.status = "Your partner is finishing the shop.";
             else if (bossOnly) view.status = "You reached the boss route. Online boss arenas are still in development.";
             else view.status = "The next arena is outside the online map pool.";
