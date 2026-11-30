@@ -156,3 +156,51 @@ TEST_CASE("A resumed online run goes on only on the arena it was saved before", 
     REQUIRE(budget);
     CHECK(static_cast<int>(*budget) == there->remaining());
 }
+
+// The online combat stops an arena on an elite request (an unverified variant), and the online run's profile carries the
+// host's bosses beaten: Uroboros Wesker beaten would open elites from arena 2. Online runs have none until they are seen.
+TEST_CASE("Online runs have no elites, even for a host who opened them", "[online][online_resume]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& el = loaded.content->economy().elites;
+    REQUIRE(el.chance > 0.0);
+    Profile beaten;
+    beaten.stats.bosses_beaten.insert(el.unlock);
+    HostSession host(loaded.content, OnlineRunProfile(beaten), Capabilities::All());
+    REQUIRE(host.SetArenaPool(rmre5::online_maps::ArenaPool(*loaded.content)).ok());
+    REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+    REQUIRE(host.Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1.0, "short").ok());
+    double now = 2.0;
+    PlayToVote(host, now);
+    const auto saved = host.SaveResume();
+    REQUIRE(saved);
+    const int next = host.controller()->PlannedMapKey();
+    REQUIRE(host.BeginNextArena(next, now + 1.0).ok());
+    REQUIRE(host.controller()->state().arena_index >= el.from_arena);
+    REQUIRE(host.controller()->director());
+    CHECK(host.controller()->director()->elite_chance() == 0.0);
+    // A resumed one neither.
+    HostSession again(loaded.content, OnlineRunProfile(beaten), Capabilities::All());
+    REQUIRE(again.SetArenaPool(rmre5::online_maps::ArenaPool(*loaded.content)).ok());
+    REQUIRE(again.AllowOnlyClasses({"uEm10"}).ok());
+    REQUIRE(again.Resume(*saved, 600.0).ok());
+    REQUIRE(again.controller()->director());
+    CHECK(again.controller()->director()->elite_chance() == 0.0);
+    // The same profile offline: elites at that arena.
+    test::Harness offline(loaded.content, beaten);
+    REQUIRE(offline.rc.StartRun("chris", 5).ok());
+    double t = 0.0;
+    for (int arena = 1; arena < el.from_arena; ++arena) {
+        offline.rc.SetMapStage(-1);  // a plain arena to get through (no director)
+        test::ClearArena(offline.rc, t);
+        REQUIRE(offline.rc.ContinueToRewards().ok());
+        REQUIRE(offline.rc.ChooseReward(0).ok());
+        REQUIRE(offline.rc.LeaveShop().ok());
+        REQUIRE(offline.rc.ChooseRoute(0).ok());
+        t += 100.0;
+    }
+    offline.rc.SetMapStage(loaded.content->maps().front().stage);  // a Mercenaries map: its director
+    REQUIRE(offline.rc.BeginArena(t).ok());
+    REQUIRE(offline.rc.director());
+    CHECK(offline.rc.director()->elite_chance() > 0.0);
+}

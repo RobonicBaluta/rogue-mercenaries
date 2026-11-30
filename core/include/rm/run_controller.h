@@ -299,6 +299,9 @@ struct RunControllerOptions {
     /// With bosses false: the arenas where a boss would be fought are champion fights (EconomyConfig::Champions, the
     /// user's pick for online runs until their bosses are seen on both machines).
     bool champions = false;
+    /// False: no elites, whatever the profile has opened (online, until elites are seen on both machines: M11b B6; the
+    /// online combat stops an arena on an elite request).
+    bool elites = true;
 };
 
 /// Ephemeral online eligibility for a single seat. The adapter must bind the
@@ -919,6 +922,7 @@ private:
     int damage_sample_every_ = 50;
     bool bosses_ = true;  // RunControllerOptions::bosses
     bool champions_ = false;  // RunControllerOptions::champions
+    bool elites_ = true;      // RunControllerOptions::elites
     const EconomyConfig::Champions::Class* champion_ = nullptr;  // this arena's champion (a champion fight)
     std::size_t champion_adds_used_ = 0;                         // the add_at shares it fell past
     std::optional<MapEnemy> champion_add_;  // its adds: the map's most common regular enemy (the boss's director has none)
