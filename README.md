@@ -157,7 +157,7 @@ The mouse works on the mod's own screens (the mod menu, and the reward, SHOP, NE
 New in 0.2.0-alpha.28, made playable for both players in alpha.29 and alpha.30, its menus per player in alpha.31 (ROADMAP M10; played with two controllers on 2026-11-18). The Play menu's **PLAYERS** row switches between 1 and **2, SPLIT SCREEN**; with two, **PLAYER 1** and **PLAYER 2** take the place of CHARACTERS: each opens the same CHARACTERS and SKINS screens for that player (the header says whose; player 2 starts on another character than player 1's), and **PERKS** asks which player first. An outfit that would share the other player's costume slot while one of them is a mod's is red there, with the reason: the slot is one file of the game. **START RUN** goes through the game's own split-screen mode, the match with player 1 on the top half and player 2 on the bottom. When two controllers are connected, the game's READY lobby is skipped: the controller that confirms **START RUN** becomes player 1, and the other becomes player 2. If the keyboard confirms it, the keyboard remains player 1 and a controller takes player 2. If the input is not identified, the mod falls back to XInput order. With fewer controllers the lobby appears as before (player 2 joins with **START** on their controller, both press **Ready**). Player 1 can use the keyboard.
 - Each player is a seat of the run with their own character, skin build, perks, weapons, inventory, stats and health; supplies, keys, chests, the run map and route are shared. Hits, kills, damage and heals count for the player who made or took them.
 - An arena has 1.5 times the enemies, 1.3 times as many alive at once, and a boss 1.6 times the health (`economy.json` `coop`).
-- The pads come from the controller that confirms START RUN when the automatic lobby skip is used, or from the game's lobby (player 2's START, player 1's Ready, or the keyboard). Each skin special is on its player's own pad (LB+RB, both sticks), its rings on that player's half; the run's shared texts (arena, supplies, keys, notices such as PLAYER 2 IS DOWN) show once at the top, as in solo; each half has its own enemies-left count, under the game's counter.
+- The pads come from the controller that confirms START RUN when the automatic lobby skip is used, or from the game's lobby (player 2's START, player 1's Ready, or the keyboard). Each skin special is on its player's own pad (LB with RB; Wesker's others with LB too), its rings on that player's half; the run's shared texts (arena, supplies, keys, notices such as PLAYER 2 IS DOWN) show once at the top, as in solo; each half has its own enemies-left count, under the game's counter.
 - Dying (crawling) is not down: the other player can help them up the game's way. A player who dies is down: the game would end the match for both (and freeze the other player, their weapon rings and their inventory), the mod holds that back while the other player stands, who plays on as before. The fallen player lies there until the next arena, which they start with half their health; the run ends when both are down, and the game goes back to its Play menu with RUN OVER.
 - A chest is the nearest player's. The enemies are shared evenly (since 0.2.6): each one the director spawns goes to the standing player who has fewer of them, the other's turn when even, at a spawn point near that player and not right next to the other, and starts out after that player. Before, a whole wave could come around one player while the other had none.
 - Since 0.2.7 each player's rewards and SHOP leave out the guns, perks and items the other was offered, while anything else is left (the heal, the reroll and an upgrade of your own gun aside).
@@ -178,24 +178,32 @@ the game's item picture sheet that is loaded (the match's grid and ORGANIZE's ca
 counts the Virus's stacks like ammo (`VIRUS 17 / 30`, its bar filling; `ready` when Midnight can transform), and the top
 line does where the panel does not show (co-op, the panel off).
 
-**Uroboros.** Midnight Wesker with the Virus at 30 stacks: the burst button's ring turns into UROBOROS, and pressing it
-transforms him into Uroboros Wesker. Everyone else holds still for 4 s while the camera turns around him: he drops
+**Uroboros.** Midnight Wesker with the Virus at 30 stacks: hold LB and press L3 (C on the keyboard) and he turns into
+Uroboros Wesker; his third ring counts the Virus until then and turns red once it is full. Since 0.3.3a turning spends the
+Virus (no cooldown; no stacks while it lasts). Everyone else holds still for 4 s while the camera turns around him: he drops
 to a knee (the boss Wesker's kneel), then he is the boss himself: his model becomes Uroboros Wesker's body (the boss's
 own, `em8200`), the boss's tentacle mass (`em8c00`) grows from his shoulder, wraps him, rises and comes down, and where
 it lands a blast throws everyone within 6 m (1500 each). For 25 s he takes no damage, does not even flinch, and breaks
-out of every grab; his guns are out of sight. His other button is the **Uroboros Strike**, the boss's own attacks by
-turns: the lash (the mass thrown ahead: everyone within 7.5 m ahead of him, and anyone close, for 1400), the slam
-(the mass down on the floor: everyone within 6.5 m, 1680) and the javelin (the mass speared 15 m ahead in a narrow
-line, 2100), each with the boss's own effects for that attack. A hit lands with weight: the enemies it reaches hold
+out of every grab; his guns are out of sight. His buttons change with him, and the HUD shows them (the time left, each
+move's name, button and recharge): hold LB and press **A** for the lash (the mass thrown ahead: everyone within 7.5 m
+ahead of him, and anyone close, 1400), **X** for the javelin (speared 15 m ahead in a narrow line, 2100 to each as it
+reaches them), **B** for the ground slam (the mass down on the floor: everyone within 6.5 m, 1680) or **Y** for the
+tornado (the boss's own: the mass swept along the floor around him, five sweeps of 600 within 5 m, the last throwing
+them); **RB** surges (the mass drags him 6 m where he aims, 600 to everyone on the way), **R3** erupts (the wrap and
+burst again: 1500 within 6 m) and **L3** ends it early (each whole second that was left comes back as a stack); keys 1
+to 4 for the four attacks, Q, X and C for the other three. Each has its own recharge (the lash none, the javelin 2 s,
+the slam 3, the tornado 10, the surge 2, the eruption 8), counted from when its move ends. An attack started within
+0.6 s of the last one's end is a chain: the second 15 percent more, the third 30, the fourth and on 50 (a surge keeps
+the count); a press in the last half second of a move goes as it ends; every attack first turns him to where the camera
+looks. Each plays the boss's own effects for that attack. A hit lands with weight: the enemies it reaches hold
 their pose for a split second and his own swing stops for a shorter one, the controller rumbles, and a slam,
 javelin or blast shows the hand grenade's explosion on the first ones it reached. The arm stays on his shoulder the
-way the boss's does: seven of its joints follow his. The burst button still bursts. In its last 2.2 s the mass folds
-in and he rises as himself, still untouchable. The body and arm are the boss's files from the player's own game, loaded
-with the stages of a run whose Midnight Wesker carries the Virus; the body and arm play the boss's paired motions (each
-attack's pair read from the boss's code). Without them in memory (the Virus picked up during the arena) he keeps his
-own body and kicks. The transformation comes back 30 s after it ends; the burst works all the while. The stacks stay
-(nothing hits him), so he can transform again once it is back. Its numbers are the charm's `transform` in
-`configs/perks.json`.
+way the boss's does: seven of its joints follow his. In its last 2.2 s the mass folds in and he rises as himself,
+still untouchable. The body and arm are the boss's files from the player's own game, loaded with the stages of a run
+whose Midnight Wesker carries the Virus (online when either player is him: the other player sees him change and fight,
+his copy dressed and moved by that machine); the body and arm play the boss's paired motions (each attack's pair read
+from the boss's code). Without them in memory (the Virus picked up during the arena) he keeps his own body and his
+attacks land without the mass. Its numbers are the charm's `transform` in `configs/perks.json`.
 
 ### The pouches
 
@@ -259,7 +267,7 @@ the others are written and wait for a playtest (2026-11-03).
 | Barry | S.T.A.R.S. | Old Reliable | An S and W M29 that upgrades without limit; health x1.5. |
 | Rebecca | S.T.A.R.S. | Field Surgeon | Heals x1.3. A big heal (at least 60 percent of her health: a spray, a mixed herb) makes her untouchable for 4 s and 30 percent stronger for 12 s. |
 | Excella | Dress | Ambition | Every melee kill raises one stat for the rest of the run, up to its cap: damage (to +90 percent), defence (to +63), health (to +90), critical chance (to +27), movement speed (to +54), healing (to +45) or supplies (to +20). Every stat is full after 54 melee kills on a short run, 142 on a long one and 249 on a marathon, so each gain is bigger on a shorter run. |
-| Wesker | Midnight | Uroboros Speed | Special: a dash, or a lunge at an enemy ahead (below); a second special, the burst. Untouchable while they act. 70 percent of his health. |
+| Wesker | Midnight | Uroboros Speed | Hold LB: RB a dash, or a lunge at an enemy ahead (below); R3 the burst; L3 at 30 Virus Uroboros (Charms). Untouchable while they act. 70 percent of his health. |
 | Wesker | S.T.A.R.S. | Iron Fist | Melee hits three times as hard. Only his own Samurai Edge, Lightning Hawk and Hydra can be bought or used. |
 | Wesker | RE4 (mod) | Mastermind | Starts with a rare Lightning Hawk. Magnums hit 30 percent harder, melee twice as hard. Only his own Samurai Edge, Lightning Hawk and Hydra. |
 
@@ -348,16 +356,21 @@ hold up to 9 and the HUD's right side shows how many. A chest opened without a k
 the same spot a moment later.
 
 **Specials** (Twin Fury, Call for Backup, Uroboros Speed): press **Q** on the keyboard, or **LB and RB together** on a
-controller; a build's second special (Wesker's burst) is **X**, or **both sticks pressed together**. While a build with
-specials fights, those keys and buttons are the mod's: the game does not see them (no knife from LB), and a
-controller combo's first button waits a tenth of a second for the other before it reaches the game. A ring at the
-bottom left shows each special's icon and name with the binding under it (the second ring to the right): a dark
-sweep and the seconds left while it recovers (or *NEXT ARENA* for Josh), gold and pulsing when it is ready, green
-while it acts. Change the bindings in `RogueMercenaries\adapter.json`: `"special_key_scancode": 16` and
-`"special2_key_scancode": 45` (DirectInput scan codes; 16 is Q, 45 is X), `"special_pad": ["LB", "RB"]` and
-`"special2_pad": ["LS", "RS"]` (buttons held together: A, B, X, Y, LB, RB, BACK, START, LS, RS; XInput pads and,
-through the names in the game's own `config.ini` `[JOYPAD]`, DirectInput pads, where LT and RT work too). Twin Fury
-deals damage without shots on screen. Its kills count as yours.
+controller; a build's second special (Wesker's burst) is **X**, or **LB held with R3** (both sticks before 0.3.3a);
+Midnight Wesker's Uroboros is **C** or **LB with L3**, and while he is Uroboros **1** to **4** or LB with **A**, **X**,
+**B**, **Y** too. While a build with specials fights, those keys and buttons are the mod's: the game does not see them,
+and a controller combo's first button waits a tenth of a second for the other before it reaches the game (a quarter
+second for Wesker's: LB alone held a moment still brings out the knife, and a second button pressed later still makes
+the move). A ring at the bottom left shows each special's icon and name with the binding under it: a dark sweep and the
+seconds left while it recovers (from when its move ends; *NEXT ARENA* for Josh), gold and pulsing when a press will work,
+green while its move plays; a refused press says why (READY IN 2 S, VIRUS 22/30). Change the bindings in
+`RogueMercenaries\adapter.json`: `"special_key_scancode": 16`, `"special2_key_scancode": 45` and
+`"special3_key_scancode": 46` (DirectInput scan codes; 16 is Q, 45 is X, 46 is C, which is not checked against the game's
+own keys), `"special_pad": ["LB", "RB"]`, `"special2_pad": ["LB", "RS"]` and `"special3_pad": ["LB", "LS"]` (buttons held
+together: A, B, X, Y, LB, RB, BACK, START, LS, RS; XInput pads and, through the names in the game's own `config.ini`
+`[JOYPAD]`, DirectInput pads, where LT and RT work too), and for his Uroboros attacks `"form_keys": [2, 3, 4, 5]` and
+`"form_pads": [["LB", "A"], ["LB", "X"], ["LB", "B"], ["LB", "Y"]]`. Twin Fury deals damage without shots on screen. Its
+kills count as yours.
 
 **Weapons.** Switching guns during an arena shows a card at the bottom right for a few seconds: the gun, its rarity
 and level, its damage factor, what its level adds, and its traits.
@@ -478,11 +491,13 @@ the head, a knee, a stagger): he turns to face it the way the game turns charact
 Uroboros speed, ending in front of it, facing it, while it still reels. The screen says *MELEE*: the
 game's own melee button finishes it with his own melee move. (Should he end up not facing it, he
 strikes it for 650 instead and a Majini is blown away.) Or at an enemy lined up within 12 m: hit for
-300 and left reeling from a head hit, the state the game's melee prompt follows (*MELEE* again); 4.2 s
-to recover. Else **DASH** (5 m ahead,
-200 damage and a stagger to everyone he runs through; 3.5 s). Both play his own forward dodge, started
-the way the game starts its dodges. His second special, **BURST** (X or both sticks): 350 damage to
-everyone within 3.5 m on his level, a Majini is blown away; 7 s. Every move is checked against the
+300 and left reeling from a head hit, the state the game's melee prompt follows (*MELEE* again); 2.4 s
+to recover once he has arrived. Else **DASH** (5 m ahead, 200 damage and a stagger to everyone he runs
+through; 2 s once it ends). Both play the boss Wesker's own moves (his shift's stop, his knee), on the
+partner's screen too since 0.3.3a; without his files, his own forward dodge. His second special,
+**BURST** (X or LB with R3): 350 damage to everyone within 3.5 m on his level, a Majini is blown away,
+a red ring spreads on the floor (on both screens online) and the screen says how many it knocked down;
+the boss Wesker's kick plays it; 5 s once the kick ends. Every move is checked against the
 level with the game's own collision query, the one its dodges use: he stops short of walls and lands
 on a floor within a step of his own, or he does not move. Specials only work while he is on his feet
 and in control: not while grabbed, hit, down, using an item, in a story action, with the game paused

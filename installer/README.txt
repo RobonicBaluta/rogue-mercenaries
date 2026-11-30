@@ -338,6 +338,40 @@ PLAY
       partner's lobby and both HUDs show it (ARENA 3 / 8).
     - New in 0.3.3: online: ORGANIZE sells items for the shared Naira and combines
       herbs, stacks and rounds the way it does offline.
+    - New in 0.3.3a: Midnight Wesker plays differently: hold LB, then press RB to dash
+      or lunge, R3 to burst, and L3 to turn into Uroboros once the Virus is full.
+      Turning spends the Virus. Each move's recharge starts when the move ends, and its
+      ring is green while the move plays.
+    - New in 0.3.3a: as Uroboros, hold LB and press A, X, B or Y for the lash, the
+      javelin, the ground slam and a new tornado. RB surges forward, R3 erupts, and L3
+      ends it early, giving the seconds left back as Virus. Attacks in a row hit harder.
+      The HUD shows every move with its button.
+    - New in 0.3.3a: Wesker's burst shows: a red ring spreads on the floor, his kick
+      plays online too, and the screen says how many it knocked down. A card lists his
+      moves at a run's first arena.
+    - New in 0.3.3a: online: your partner sees Wesker's moves and his Uroboros form.
+    - New in 0.3.3a: the character select is a grid of portraits, the skins too, and a
+      pick takes you back to the menu. Twelve skins start with better gear; Business
+      Sheva has an Uncommon level 2 VZ61 and 80 rounds.
+    - New in 0.3.3a: one Reaper an arena at most; extra enemies join by your level; from
+      the third arena a big one may break in halfway, and some forks offer a champion
+      fight.
+    - New in 0.3.3a: ORGANIZE no longer replays its entrance when you pick an item. The
+      charms' pictures are made from your own game's pictures when it starts.
+    - New in 0.3.3a: enemies leave a fallen player for the one still standing, online,
+      in split screen and in champion fights, the Executioner too.
+    - New in 0.3.3a: online: CONTINUE ONLINE RUN goes on from the last arena for both
+      players, ABANDON SAVED RUN banks a saved one; a TEAM BOX in ORGANIZE holds ammo,
+      herbs and grenades either player can take; champion fights stand in for the
+      bosses.
+    - New in 0.3.3a: online: the next arena is a real vote, and a split vote is drawn at
+      random on the loading card; the lobby shows both picks, and perks are bought
+      there.
+    - New in 0.3.3a: online: the elements work and both screens show their statuses; the
+      guest's big heal counts; no elites for now. S.T.A.R.S. Rebecca can start, a map
+      change no longer stops halfway, and Wesker keeps his Virus through CONTINUE.
+    - New in 0.3.3a: split screen: smaller skill rings, and the vote's draw on the
+      loading card.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
