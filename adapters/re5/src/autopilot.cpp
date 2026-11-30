@@ -105,13 +105,14 @@ std::atomic<int> g_wornCostume{-1};           // the costume slot this machine's
 // costume wear checks this, not the hooked bytes (2026-11-30: both machines' "costume change is not the known code" once
 // the hook went in, so the lobby's character never went on; da68ea1).
 std::atomic<bool> g_seatCostumeCode{false};
-// The ready lobby's thread only: when the partner came, when READY was pressed, when the last pick was worn, the sends again
-// since.
-thread_local int t_lastPartner = -1;
-thread_local DWORD t_partnerSince = 0, t_readyAt = 0, t_wornAt = 0;
-thread_local int t_lastWorn = -1;
-thread_local int t_resends = 0;
-thread_local bool t_wasReady = false;
+// The ready lobby's update: when the partner came, when READY was pressed, when the last pick was worn, the sends again since.
+// Shared, not per thread: RE5 runs the lobby's update on whichever worker thread (2026-11-30: five threads each sent their own
+// four, `costume slot 17 sent again to the partner (1 of 4)` from t32600, t90472, t96396 and t78016 in one second).
+std::atomic<int> t_lastPartner{-1};
+std::atomic<DWORD> t_partnerSince{0}, t_readyAt{0}, t_wornAt{0};
+std::atomic<int> t_lastWorn{-1};
+std::atomic<int> t_resends{0};
+std::atomic<bool> t_wasReady{false};
 std::atomic<DWORD> g_returnLobbyAt{0};        // when a return first found RE5's ready lobby (0: not yet)
 std::atomic<bool> g_onlineBrowserWanted{false};
 std::atomic<bool> g_onlineQuick{false};
@@ -748,20 +749,21 @@ void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
         const int partner = g_lobbyPartner.load();
         const bool ready = g_rogueReady.load();
         const DWORD tick = GetTickCount();
-        if (partner >= 0 && t_lastPartner < 0) { t_partnerSince = tick; t_resends = 0; }
-        if (ready && !t_wasReady) { t_readyAt = tick; t_resends = 0; }
+        if (partner >= 0 && t_lastPartner.load() < 0) { t_partnerSince = tick; t_resends = 0; }
+        if (ready && !t_wasReady.load()) { t_readyAt = tick; t_resends = 0; }
         t_lastPartner = partner;
         t_wasReady = ready;
         const int worn = g_wornCostume.load();
-        if (worn != t_lastWorn) { t_lastWorn = worn; t_wornAt = tick; t_resends = 0; }
-        const DWORD from = std::max(t_partnerSince, std::max(t_readyAt, t_wornAt));
-        if (partner >= 0 && worn >= 0 && t_resends < 4 && RogueLobbyActive() &&
-            tick - from >= 1000u + 2000u * static_cast<DWORD>(t_resends)) {
-            ++t_resends;
+        if (worn != t_lastWorn.load()) { t_lastWorn = worn; t_wornAt = tick; t_resends = 0; }
+        const DWORD from = std::max(t_partnerSince.load(), std::max(t_readyAt.load(), t_wornAt.load()));
+        const int resends = t_resends.load();
+        if (partner >= 0 && worn >= 0 && resends < 4 && RogueLobbyActive() &&
+            tick - from >= 1000u + 2000u * static_cast<DWORD>(resends)) {
+            t_resends = resends + 1;
             t_lobbyMenu = self;
             const int seat = WearLobbyCostume(worn);
             t_lobbyMenu = 0;
-            RM_LOGI("online lobby: costume slot %d sent again to the partner (%d of 4%s)", worn, t_resends, seat >= 0 ? "" : ", NOT sent");
+            RM_LOGI("online lobby: costume slot %d sent again to the partner (%d of 4%s)", worn, resends + 1, seat >= 0 ? "" : ", NOT sent");
         }
     } else {
         g_origReadyLobby(self);

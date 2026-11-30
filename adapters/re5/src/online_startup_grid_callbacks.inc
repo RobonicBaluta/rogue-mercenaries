@@ -237,9 +237,10 @@ std::optional<online_inventory::Inventory> PlanOnlineStartingSeat(
     }
     OnlineStartingGridRules rules{&provisionalView, held->item, ammo};
     const char* why = nullptr;
+    std::uint16_t whyItem = 0;
     auto layout = online_inventory::MakeStartingLayout(current, additions, KeepOnlineStartingItem,
-                                                      OnlineStartingItemCapacity, &rules, &why);
-    if (!layout) return refuse(why ? why : "no layout");
+                                                      OnlineStartingItemCapacity, &rules, &why, &whyItem);
+    if (!layout) return refuse(why ? why : "no layout", whyItem);
     return layout;
 }
 

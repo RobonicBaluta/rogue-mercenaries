@@ -32,10 +32,37 @@ TEST_CASE("Online starting layout preserves the held weapon and local essential 
     CHECK(input == Initial());
 }
 
+// 2026-11-30 (S.T.A.R.S. Rebecca's kit, two green herbs, could not start online: `a starting item over its stack's size`):
+// a starting item over its stack's size fills its kept stack, then takes cells of its own, as offline.
+TEST_CASE("Online starting layout gives a starting item over its stack's size cells of its own", "[online][online_starting_layout]") {
+    const auto input = Initial();
+    // Two sprays, one to a cell: two cells.
+    const auto sprays = MakeStartingLayout(input, {{0x0304, 2}}, Keep, Capacity);
+    REQUIRE(sprays);
+    CHECK(std::count_if(sprays->begin(), sprays->end(), [](const Cell& c) { return c.item == 0x0304 && c.count == 1; }) == 2);
+    CHECK((*sprays)[0] == input[0]);
+    // Rounds past the kept stack: it fills to its 50, the rest in a cell of its own.
+    const auto rounds = MakeStartingLayout(input, {{0x0201, 21}}, Keep, Capacity);
+    REQUIRE(rounds);
+    CHECK((*rounds)[1].count == 50);
+    CHECK(std::count_if(rounds->begin(), rounds->end(), [](const Cell& c) { return c.item == 0x0201 && c.count == 1; }) == 1);
+    // A second addition of the item tops up the first one's new cell before it takes another.
+    const auto twice = MakeStartingLayout(input, {{0x0201, 30}, {0x0201, 25}}, Keep, Capacity);
+    REQUIRE(twice);
+    CHECK((*twice)[1].count == 50);
+    CHECK(std::count_if(twice->begin(), twice->end(), [](const Cell& c) { return c.item == 0x0201; }) == 2);
+    CHECK(std::count_if(twice->begin(), twice->end(), [](const Cell& c) { return c.item == 0x0201 && c.count == 35; }) == 1);
+    // More than the free cells hold: refused, naming the item.
+    const char* why = nullptr;
+    std::uint16_t item = 0;
+    CHECK_FALSE(MakeStartingLayout(input, {{0x0304, 7}}, Keep, Capacity, nullptr, &why, &item));
+    REQUIRE(why);
+    CHECK(std::string(why) == "no free cell");
+    CHECK(item == 0x0304);
+}
+
 TEST_CASE("Online starting layout refuses ambiguous or impossible proposals", "[online][online_starting_layout]") {
     const auto input = Initial();
-    CHECK_FALSE(MakeStartingLayout(input, {{0x0201, 21}}, Keep, Capacity));
-    CHECK_FALSE(MakeStartingLayout(input, {{0x0304, 2}}, Keep, Capacity));
     CHECK_FALSE(MakeStartingLayout(input, {{0xFFFF, 1}}, Keep, Capacity));
     CHECK_FALSE(MakeStartingLayout(input, {{0x0102, 1}}, Keep, Capacity));
     auto noHeld = input;
