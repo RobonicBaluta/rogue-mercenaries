@@ -131,6 +131,9 @@ struct InventoryExchangeStatus {
     std::uint64_t epoch = 0;
     std::uint32_t acknowledged = 0;
     std::uint32_t snapshotAcknowledged = 0;
+    // The last command revision answered, accepted or refused (M11b A2, 2026-11-30): a refused command no longer ends the
+    // exchange, so the next one is this plus one; `rejected` says the last answer was a refusal.
+    std::uint32_t settled = 0;
 };
 bool ArmInventoryExchange(std::uint64_t epoch);
 // First the guest sends its own observed inventory. The host validates it on

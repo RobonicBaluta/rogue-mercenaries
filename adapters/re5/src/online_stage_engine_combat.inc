@@ -271,6 +271,8 @@ struct OnlineStageCombat {
                 snapshot.hud->look = WeskerLocalLook();
                 // The arrows the guest has earned here (Krauser's, 2026-11-30): its game adds the new ones to its bow.
                 snapshot.hud->guestArrows = HostGuestArrows(*session, startup.epoch);
+                // The guest's rounds back from its headshots (M11b B3, 2026-11-30): its game adds the new ones to its magazine.
+                snapshot.hud->guestRounds = HostGuestRounds(startup.epoch);
             }
         }
         if (phase == netprobe::ArenaPhase::Cleared && startup.bridge) {

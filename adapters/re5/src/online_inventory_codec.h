@@ -169,8 +169,12 @@ public:
         if ((expected_ != Type::Snapshot && expected_ != Type::Command) ||
             (expected_ == Type::Command && (hostSlot_ != binding_.peerSlot || hostSlot_ == binding_.localSlot)) ||
             !FromPeer(binding_, m) || m.type != expected_) return Decision::Reject;
-        if (refusedRevision_ != 0)
+        if (refusedRevision_ != 0 && expected_ != Type::Command)
             return m.revision == refusedRevision_ && m.inventory == refused_ ? Decision::Refused : Decision::Reject;
+        // M11b A2 (2026-11-30): a refused command is used up: its copies get the same answer while it is the last one,
+        // and the next command follows it (a guest that refused a reward with nothing written goes on to the shop).
+        if (refusedRevision_ != 0 && m.revision == refusedRevision_)
+            return refusedRevision_ == revision_ && m.inventory == refused_ ? Decision::Refused : Decision::Reject;
         if (m.revision == revision_) return revision_ && m.inventory == last_ ? Decision::Duplicate : Decision::Reject;
         if (revision_ == UINT32_MAX || m.revision != revision_ + 1) return Decision::Reject;
         return Decision::New;
@@ -191,10 +195,12 @@ public:
     }
     // If local content/policy refuses a new snapshot, tell the sender without
     // committing it; retries receive the same rejection. The exchange stops.
+    // A refused command (M11b A2) does not stop it: the next revision follows.
     bool Reject(const Message& m, Message& ack) {
         if (Inspect(m) != Decision::New) return false;
         refusedRevision_ = m.revision;
         refused_ = m.inventory;
+        if (expected_ == Type::Command) revision_ = m.revision;
         ack = {binding_.localSlot, m.ownerSlot, Type::Rejected,
                binding_.localChallenge, binding_.peerChallenge, binding_.epoch, m.revision, {}, expected_ == Type::Command};
         return true;
@@ -210,7 +216,8 @@ private:
 };
 
 // The sender holds one immutable in-flight snapshot so retries preserve the
-// payload/revision. A rejection is terminal until the exchange is reset.
+// payload/revision. A rejected snapshot is terminal until the exchange is reset;
+// a rejected command (M11b A2, 2026-11-30) is not: the next one follows it.
 class Sender {
 public:
     explicit Sender(Binding binding, Type payloadType = Type::Snapshot, std::uint8_t hostSlot = 0xFF)
@@ -218,9 +225,9 @@ public:
     bool Begin(const Inventory& inventory) {
         if (!Valid(binding_) || (payloadType_ != Type::Snapshot && payloadType_ != Type::Command) ||
             (payloadType_ == Type::Command && (hostSlot_ != binding_.localSlot || hostSlot_ == binding_.peerSlot)) ||
-            pending_ || rejected_ || acknowledged_ == UINT32_MAX) return false;
+            pending_ || rejected_ || settled_ == UINT32_MAX) return false;
         Message candidate{binding_.localSlot, payloadType_ == Type::Command ? binding_.peerSlot : binding_.localSlot, payloadType_,
-                          binding_.localChallenge, binding_.peerChallenge, binding_.epoch, acknowledged_ + 1, inventory};
+                          binding_.localChallenge, binding_.peerChallenge, binding_.epoch, settled_ + 1, inventory};
         if (!Valid(candidate)) return false;
         pendingMessage_ = candidate;
         pending_ = true;
@@ -232,18 +239,28 @@ public:
             m.commandAck != (payloadType_ == Type::Command) ||
             m.revision != pendingMessage_.revision) return false;
         pending_ = false;
-        if (m.type == Type::Rejected) rejected_ = true;
-        else acknowledged_ = m.revision;
+        settled_ = m.revision;
+        if (m.type == Type::Rejected) {
+            refused_ = m.revision;
+            if (payloadType_ != Type::Command) rejected_ = true;
+        } else {
+            acknowledged_ = m.revision;
+        }
         return true;
     }
-    bool Rejected() const { return rejected_; }
+    // A refused snapshot (the end), or the last command answered was refused (the next may follow it).
+    bool Rejected() const { return rejected_ || (refused_ != 0 && refused_ == settled_); }
     std::uint32_t Acknowledged() const { return acknowledged_; }
+    // The last revision answered, accepted or refused: the next one follows it.
+    std::uint32_t Settled() const { return settled_; }
 private:
     Binding binding_;
     Type payloadType_ = Type::Snapshot;
     std::uint8_t hostSlot_ = 0xFF;
     Message pendingMessage_{};
     std::uint32_t acknowledged_ = 0;
+    std::uint32_t settled_ = 0;
+    std::uint32_t refused_ = 0;
     bool pending_ = false;
     bool rejected_ = false;
 };

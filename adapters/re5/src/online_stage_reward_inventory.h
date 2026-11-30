@@ -126,6 +126,8 @@ struct RewardGridCallbacks {
     // grants. Its owner-side callback rebases and verifies the live grid.
     std::function<RewardOwnerApply(const online_inventory::Inventory&, const online_inventory::Inventory&,
                                    std::uint32_t)> applyGuest;
+    // The guest refused the reward's items with nothing written (M11b A2): the host pays them as Naira. Optional.
+    std::function<void()> guestRefused;
     // True only when all non-grid effects have independently been applied and
     // verified for this owner. Never infer this from an inventory ACK.
     std::function<bool(int, const online_reward::Offer&, const rm::RunSnapshot&,
@@ -157,8 +159,15 @@ public:
     bool Tick(double now) {
         if (failed_ || !epoch_ || !std::isfinite(now)) return false;
         const auto status = port_.Status();
+        // M11b A2 (2026-11-30): the guest may refuse the reward's command with nothing written; the exchange goes on
+        // past it (the host pays those items as Naira, Poll; the shop's commands follow it). Any other refusal is the end.
+        const bool refusedClean = status.rejected && (host_ ? commandStarted_ || guestRefused_ : guestRefusedClean_);
         if (!status.armed || status.localIsHost != host_ || status.epoch != epoch_ ||
-            status.rejected || status.snapshotRejected) return Fail("inventory exchange is not ready");
+            (status.rejected && !refusedClean) || status.snapshotRejected) return Fail("inventory exchange is not ready");
+        if (host_ && status.rejected && !guestRefused_) {
+            guestRefused_ = true;
+            commandStarted_ = false;  // answered: nothing more to send
+        }
         if (host_) {
             if (const auto snapshot = port_.PendingSnapshot()) {
                 if (snapshot->revision != 3 || peerGrid_ ||
@@ -189,8 +198,13 @@ public:
                 const bool valid = applied == RewardOwnerApply::Applied;
                 if (!port_.ResolveCommand(command->revision, valid)) return Fail("guest reward response could not be recorded");
                 port_.SendAcknowledgement();
-                if (!valid) return Fail(applied == RewardOwnerApply::Pending ?
-                    "guest reward inventory did not settle in time" : "guest reward inventory was refused");
+                // M11b A2: refused before any change, or never settled: nothing was written, the host pays the items as
+                // Naira and the arena goes on. A write that stopped part way is the end.
+                if (applied == RewardOwnerApply::Partial) return Fail("guest reward inventory was written in part");
+                if (!valid) {
+                    guestRefusedClean_ = true;
+                    if (callbacks_.guestRefused) callbacks_.guestRefused();
+                }
             }
         }
         if (now >= nextSend_) {
@@ -200,7 +214,7 @@ public:
                 if (commandStarted_) port_.SendCommand();
             } else {
                 if (status.snapshotPending) port_.SendSnapshot();
-                if (status.acknowledged >= 2) port_.SendAcknowledgement();
+                if (status.settled >= 2) port_.SendAcknowledgement();  // the reward's answer, either way
             }
         }
         return true;
@@ -256,9 +270,10 @@ private:
             started_[seat] = true;
         }
         const auto status = port_.Status();
-        // A guest's rejection stays fatal: both machines' exchanges then count as rejected (Tick), and its write may
-        // have been partial (applyGuest reports both as Refused).
-        if (!status.armed || !status.localIsHost || status.epoch != epoch_ || status.rejected) return Delivery::Failed;
+        if (!status.armed || !status.localIsHost || status.epoch != epoch_) return Delivery::Failed;
+        // M11b A2: the guest refused it with nothing written (a write of its that stopped part way ends its own arena
+        // instead): its items are paid as Naira.
+        if (status.rejected) return Unapplied(seat);
         if (status.acknowledged != revision) return Delivery::Pending;
         confirmed_[seat] = true;
         return Delivery::Confirmed;
@@ -285,6 +300,8 @@ private:
     std::array<std::optional<online_run::GrantBatch>, 2> grants_{};
     std::array<std::optional<RewardGridPlan>, 2> plans_{};
     std::array<bool, 2> started_{}, confirmed_{}, unapplied_{};
+    bool guestRefused_ = false;       // the host: the guest refused its command (nothing written)
+    bool guestRefusedClean_ = false;  // the guest: it refused the command with nothing written
 };
 using RewardGridDelivery = BasicRewardGridDelivery<>;
 } // namespace rmre5::online_stage

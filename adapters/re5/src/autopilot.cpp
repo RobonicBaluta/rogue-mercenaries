@@ -1210,6 +1210,13 @@ bool RogueLobbyReady() { return g_rogueReady.load(); }
 void SetRogueLobbyReady() {
     if (!g_rogueReady.exchange(true)) RM_LOGI("online lobby: this player is READY (partner state %d)", g_lobbyPartner.load());
 }
+bool TakeBackRogueLobbyReady() {
+    if (!RogueLobbyActive()) return false;  // RE5 is starting the arena (or the lobby is gone): too late
+    if (g_rogueReady.exchange(false))
+        RM_LOGI("online lobby: this player took back READY (partner state %d); RE5's own ready or start prompt is cancelled",
+                g_lobbyPartner.load());
+    return true;
+}
 int RogueLobbyPartnerState() { return g_lobbyPartner.load(); }
 int RogueLobbyPartnerCostume() { return g_lobbyPartnerCostume.load(); }
 int WornLobbyCostume() { return g_wornCostume.load(); }

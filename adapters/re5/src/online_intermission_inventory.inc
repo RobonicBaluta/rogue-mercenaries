@@ -113,11 +113,13 @@ public:
         if (failed_ || !std::isfinite(now) || !Live()) return Fail("inventory session changed");
         if (ctx_.host && !guestShopping) return true; // guest's reward still owns the network inventory stream
         const auto status = netprobe::GetInventoryExchangeStatus();
+        // M11b A2 (2026-11-30): a refused command answers that command only (the reward's, paid as Naira, or a purchase,
+        // refunded): the exchange goes on, its next revision after the last answered one.
         if (!status.armed || status.localIsHost != ctx_.host || status.epoch != ctx_.epoch ||
-            status.rejected || status.snapshotRejected) return Fail("inventory exchange was rejected");
+            status.snapshotRejected) return Fail("inventory exchange was rejected");
         const auto command = !ctx_.host ? netprobe::PendingInventoryCommand() : std::nullopt;
         if (command) {
-            if (!ownGrid_ || !ownRequest_ || command->revision < 3 || command->revision != status.acknowledged + 1)
+            if (!ownGrid_ || !ownRequest_ || command->revision < 3 || command->revision != status.settled + 1)
                 return RejectCommand(command->revision, "shop command has no corresponding owner purchase");
             if (!guestCommandStarted_) guestCommandStarted_ = GetTickCount64();
             const auto applied = ApplyGuest(*ownGrid_, command->inventory, command->revision);
@@ -127,7 +129,9 @@ public:
             if (!netprobe::ResolveInventoryCommand(command->revision, accepted))
                 return Fail("shop inventory response could not be recorded");
             netprobe::SendInventoryAcknowledgement();
-            if (!accepted) return Fail("shop inventory could not be applied");
+            if (applied == online_stage::RewardOwnerApply::Partial) return Fail("shop inventory was written in part");
+            // M11b A2: refused with nothing written: the host refunds the purchase and the shop goes on.
+            if (!accepted) RM_LOGW("online shop: revision %u refused with nothing written; the host refunds it", command->revision);
             guestCommandStarted_ = 0;
         }
         if (now >= nextSend_) {
@@ -138,7 +142,7 @@ public:
                 netprobe::SendInventorySnapshotAcknowledgement();
                 if (deliveries_[1]) netprobe::SendInventoryCommand();
             } else {
-                if (status.acknowledged >= 2) netprobe::SendInventoryAcknowledgement();
+                if (status.settled >= 2) netprobe::SendInventoryAcknowledgement();  // the last answer, either way
             }
         }
         return true;
@@ -183,9 +187,9 @@ public:
             seat != prepared_->seat || snapshot != prepared_->snapshot || grants.items.size() != 1 ||
             grants.items[0].game_item != prepared_->item || grants.items[0].count != prepared_->count) return false;
         const auto status = netprobe::GetInventoryExchangeStatus();
-        if (!status.armed || !status.localIsHost || status.epoch != ctx_.epoch || status.rejected ||
-            (seat == 1 && (status.acknowledged < 2 || status.acknowledged == UINT32_MAX || status.commandPending))) return false;
-        const std::uint32_t revision = seat == 0 ? localRevision_ + 1 : status.acknowledged + 1;
+        if (!status.armed || !status.localIsHost || status.epoch != ctx_.epoch ||
+            (seat == 1 && (status.settled < 2 || status.settled == UINT32_MAX || status.commandPending))) return false;
+        const std::uint32_t revision = seat == 0 ? localRevision_ + 1 : status.settled + 1;  // after a refusal too (A2)
         if (revision < 3 || (seat == 0 && localRevision_ == UINT32_MAX)) return false;
         auto& delivery = deliveries_[seat];
         delivery = PendingDelivery{revision, GetTickCount64(), *prepared_};
@@ -208,9 +212,10 @@ public:
         if (seat == 1) {
             const auto status = netprobe::GetInventoryExchangeStatus();
             if (!status.armed || status.epoch != ctx_.epoch) { Fail("guest shop exchange was lost"); return Delivery::Failed; }
-            if (status.rejected) return Drop(seat, "guest shop delivery was rejected");
-            if (status.acknowledged < delivery->revision) return Delivery::Pending;
-            if (status.acknowledged != delivery->revision) return Drop(seat, "guest shop revision changed");
+            // An earlier refusal (the reward's) is not this one's: only the answer to this revision counts.
+            if (status.settled < delivery->revision) return Delivery::Pending;
+            if (status.settled != delivery->revision) return Drop(seat, "guest shop revision changed");
+            if (status.rejected || status.acknowledged != delivery->revision) return Drop(seat, "guest shop delivery was rejected");
             delivery.reset();
             return Delivery::Confirmed;
         }
@@ -334,7 +339,8 @@ private:
             return RewardOwnerApply::Applied;
         if (applied.status == OnlineInventoryApplyStatus::ChangedBeforeApply) return RewardOwnerApply::Pending;
         RM_LOGW("online shop: guest inventory revision %u refused: %s", revision, applied.reason);
-        return RewardOwnerApply::Refused;
+        return applied.status == OnlineInventoryApplyStatus::PartialOrInterrupted ? RewardOwnerApply::Partial
+                                                                                   : RewardOwnerApply::Refused;
     }
     bool RejectCommand(std::uint32_t revision, const char* reason) {
         if (netprobe::ResolveInventoryCommand(revision, false)) netprobe::SendInventoryAcknowledgement();

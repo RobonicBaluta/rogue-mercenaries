@@ -159,7 +159,7 @@ TEST_CASE("the host's look crosses in the heartbeat's last block", "[wesker][onl
     m.snapshot.hud = hud;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 320);  // 308 until the look, 316 until the guest's arrows (2026-11-30)
+    CHECK(packet.size() == 340);  // 308 until the look, 316 until the guest's arrows (2026-11-30), 320 until the rounds back
     CHECK(packet[aw::kLookAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
@@ -215,6 +215,64 @@ TEST_CASE("the guest's arrows cross in the heartbeat's own block, counted on as 
     stray = packet;
     stray[aw::kArrowsAt + 2] = 7;
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+}
+
+// M11b B3 (2026-11-30): a guest's rounds back from its headshots, by gun, counted on as they wrap.
+TEST_CASE("the guest's headshot rounds cross by gun in the heartbeat's own block", "[wesker][online][combat_hud]") {
+    aw::Message m;
+    m.slot = 0;
+    m.senderIsHost = true;
+    m.resourcesReady = true;
+    m.senderChallenge = 21;
+    m.recipientChallenge = 42;
+    m.snapshot.phase = rmre5::netprobe::ArenaPhase::Active;
+    m.snapshot.sequence = 1;
+    m.snapshot.epoch = 99;
+    m.snapshot.target = 30;
+    m.snapshot.remaining = 30;
+    rmre5::netprobe::ArenaHud hud;
+    rmre5::netprobe::ArenaRounds rounds;
+    rounds.count = 2;
+    rounds.list[0] = {0x0102, 0xFFFF};  // the M92F, about to wrap
+    rounds.list[1] = {0x0105, 3};       // the S75
+    hud.guestRounds = rounds;
+    m.snapshot.hud = hud;
+    aw::Packet packet{};
+    REQUIRE(aw::Encode(m, packet));
+    CHECK(packet[aw::kRoundsAt] == 1);
+    CHECK(packet[aw::kRoundsAt + 1] == 2);
+    aw::Message copy;
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud);
+    REQUIRE(copy.snapshot.hud->guestRounds);
+    CHECK(*copy.snapshot.hud->guestRounds == rounds);
+    CHECK(static_cast<std::uint16_t>(std::uint16_t{1} - copy.snapshot.hud->guestRounds->list[0].total) == 2);  // 1 heard next: 2 new
+    // A gun without its item, a third entry beyond the count, a count over four, a spare byte: refused.
+    auto stray = packet;
+    stray[aw::kRoundsAt + 4] = 0;
+    stray[aw::kRoundsAt + 5] = 0;
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    stray = packet;
+    stray[aw::kRoundsAt + 4 + 2 * 4] = 7;
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    stray = packet;
+    stray[aw::kRoundsAt + 1] = 5;
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    stray = packet;
+    stray[aw::kRoundsAt + 2] = 1;
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    // None yet: the block's flag with no guns (the guest starts listening); none at all: the block empty.
+    m.snapshot.hud->guestRounds = rmre5::netprobe::ArenaRounds{};
+    REQUIRE(aw::Encode(m, packet));
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud->guestRounds);
+    CHECK(copy.snapshot.hud->guestRounds->count == 0);
+    m.snapshot.hud->guestRounds.reset();
+    REQUIRE(aw::Encode(m, packet));
+    for (std::size_t i = aw::kRoundsAt; i < aw::kRoundsAt + aw::kRoundsSize; ++i) CHECK(packet[i] == 0);
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    CHECK_FALSE(copy.snapshot.hud->guestRounds);
+    CHECK(aw::kPacketSize == 340);
 }
 
 TEST_CASE("Krauser's arm crosses as its own move, the last one the host knows", "[wesker][online]") {

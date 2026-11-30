@@ -1451,14 +1451,17 @@ TEST_CASE("online stage components cooperate across a simulated bound session", 
         CHECK(current != target);
         CHECK(SerializeProfile(original) == savedProfile);
     }
-    SECTION("a guest rejection remains terminal on retransmission") {
+    SECTION("a guest's refusal gets the same answer on retransmission and the next command follows it (M11b A2)") {
         inv::Message ack;
         REQUIRE(receiver.Reject(command, ack));
         REQUIRE(sender.OnAck(TransmitInventory(ack)));
         CHECK(sender.Rejected());
-        CHECK_FALSE(sender.Begin(target));
+        CHECK(sender.Acknowledged() == 0);
         REQUIRE(receiver.Acknowledge(command, ack));
         CHECK(ack.type == inv::Type::Rejected);
+        REQUIRE(sender.Begin(target));
+        CHECK(sender.Pending()->revision == 2);
+        CHECK(receiver.Inspect(TransmitInventory(*sender.Pending())) == inv::Decision::New);
         CHECK(host.remaining() == 30);
         CHECK(SerializeProfile(original) == savedProfile);
     }

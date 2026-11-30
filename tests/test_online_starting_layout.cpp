@@ -181,7 +181,8 @@ struct RewardWire {
     bool ResolveCommand(std::uint32_t r, bool accepted) {
         if (!state->command || state->command->revision != r) return false;
         if (accepted) { ++state->commandAccepts; state->status.acknowledged = r; }
-        else ++state->commandRejects;
+        else { ++state->commandRejects; state->status.rejected = true; }  // as the real status: the last answer
+        state->status.settled = r;
         state->command.reset();
         return true;
     }
@@ -280,10 +281,57 @@ TEST_CASE("guest reward grid waits for settling and rejects a stuck command", "[
     REQUIRE(guest.Tick(3));
     CHECK(attempts == 1);
     CHECK(wire.commandAccepts == 0);
-    CHECK_FALSE(guest.Tick(8.1));
+    // M11b A2: it never settled, so nothing was written: refused, and the guest goes on (the host pays it as Naira),
+    // saying so again until the host hears it.
+    CHECK(guest.Tick(8.1));
     CHECK(wire.commandRejects == 1);
     CHECK(wire.commandAccepts == 0);
     CHECK(live == Initial());
+    const int acks = wire.ackSends;
+    CHECK(guest.Tick(9.5));
+    CHECK(wire.ackSends > acks);
+}
+
+TEST_CASE("a guest's reward write that stopped part way still ends the arena", "[online][online_reward_grid]") {
+    using namespace rmre5::online_stage;
+    RewardWireState wire;
+    wire.status.armed = true; wire.status.localIsHost = false;
+    wire.status.epoch = 55; wire.status.snapshotAcknowledged = 2;
+    Inventory live = Initial();
+    RewardGridCallbacks callbacks;
+    callbacks.readOwn = [&]() -> std::optional<Inventory> { return live; };
+    RewardOwnerApply answer = RewardOwnerApply::Partial;
+    int told = 0;
+    callbacks.applyGuest = [&](const Inventory&, const Inventory&, std::uint32_t) { return answer; };
+    callbacks.guestRefused = [&] { ++told; };
+    rmre5::online_inventory::Message command;
+    command.revision = 2; command.inventory = live;
+    SECTION("written in part") {
+        BasicRewardGridDelivery<RewardWire> guest(55, false, callbacks, RewardWire{&wire});
+        REQUIRE(guest.Tick(1));
+        wire.status.snapshotPending = false; wire.status.snapshotAcknowledged = 3;
+        wire.command = command;
+        CHECK_FALSE(guest.Tick(2));
+        CHECK(wire.commandRejects == 1);
+        CHECK(told == 0);
+    }
+    SECTION("refused before any change") {
+        answer = RewardOwnerApply::Refused;
+        BasicRewardGridDelivery<RewardWire> guest(55, false, callbacks, RewardWire{&wire});
+        REQUIRE(guest.Tick(1));
+        wire.status.snapshotPending = false; wire.status.snapshotAcknowledged = 3;
+        wire.command = command;
+        CHECK(guest.Tick(2));
+        CHECK(wire.commandRejects == 1);
+        CHECK(told == 1);
+        CHECK(guest.Tick(3));  // its own refusal on the exchange, the arena on
+    }
+    SECTION("a refusal it did not make is the end") {
+        BasicRewardGridDelivery<RewardWire> guest(55, false, callbacks, RewardWire{&wire});
+        REQUIRE(guest.Tick(1));
+        wire.status.rejected = true;
+        CHECK_FALSE(guest.Tick(2));
+    }
 }
 
 TEST_CASE("reward plans preserve inventory and record overflow per grant", "[online][online_reward_grid]") {
@@ -380,7 +428,7 @@ TEST_CASE("reward overflow is exposed only after verified owner delivery", "[onl
 }
 
 // M11b A2: a reward delivery that failed with nothing written says so (the results then pay it as Naira); a partial
-// write, or a guest's rejection, does not.
+// write does not. A guest's refusal says so too (2026-11-30): its own partial write ends its own arena instead.
 TEST_CASE("A reward delivery that wrote nothing is known as such, a partial one is not", "[online][online_reward_grid]") {
     using namespace rmre5::online_stage;
     RewardWireState wire;
@@ -430,7 +478,7 @@ TEST_CASE("A reward delivery that wrote nothing is known as such, a partial one 
         CHECK(delivery.unapplied(1, revision));
         CHECK_FALSE(wire.outgoingCommand);
     }
-    SECTION("the guest rejected a command it was sent") {
+    SECTION("the guest refused a command it was sent: paid as Naira, the arena on") {
         BasicRewardGridDelivery<RewardWire> host(55, true, callbacks, RewardWire{&wire});
         auto delivery = host.Bind();
         rmre5::online_inventory::Message snapshot; snapshot.revision = 3; snapshot.inventory = Initial();
@@ -440,8 +488,16 @@ TEST_CASE("A reward delivery that wrote nothing is known as such, a partial one 
         CHECK(delivery.poll(1, revision) == Delivery::Pending);
         REQUIRE(wire.outgoingCommand);
         wire.status.rejected = true;
+        wire.status.settled = revision;
+        CHECK(host.Tick(2));
         CHECK(delivery.poll(1, revision) == Delivery::Failed);
-        CHECK_FALSE(delivery.unapplied(1, revision));
+        CHECK(delivery.unapplied(1, revision));
+        CHECK(host.Tick(3));
+    }
+    SECTION("a refusal with no command of the host's out is still the end") {
+        BasicRewardGridDelivery<RewardWire> host(55, true, callbacks, RewardWire{&wire});
+        wire.status.rejected = true;
+        CHECK_FALSE(host.Tick(1));
     }
 }
 

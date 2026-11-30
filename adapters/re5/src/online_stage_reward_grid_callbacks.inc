@@ -55,6 +55,10 @@ auto OnlineItemAdditions(const online_inventory::Inventory& before, const online
 online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGridGuardContext* ctx) {
     online_stage::RewardGridCallbacks callbacks;
     callbacks.logFailure = [](const char* reason) { RM_LOGW("online reward: %s", reason); };
+    callbacks.guestRefused = [] {  // M11b A2: the host pays them as Naira
+        RM_LOGW("online reward: this guest's reward items could not be placed (nothing written); the host pays them as Naira, the results go on");
+        g->toasts.Push("Your reward could not be placed: paid as Naira");
+    };
     callbacks.readOwn = [ctx]() -> std::optional<online_inventory::Inventory> {
         const auto player = engine::LocalPlayer();
         if (!ctx || !OnlineRewardGridGuard(ctx, ctx->epoch, 2, ctx->generation, player)) return std::nullopt;
@@ -169,7 +173,10 @@ online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGrid
         if (applied.status == OnlineInventoryApplyStatus::ChangedBeforeApply)
             return RewardOwnerApply::Pending; // no journal entry or write yet
         RM_LOGW("online reward: guest inventory revision %u refused: %s", revision, applied.reason);
-        return RewardOwnerApply::Refused; // partial/journaled attempts are never retried
+        // Partial/journaled attempts are never retried. M11b A2: a write that began and stopped is the arena's end; one
+        // refused before any change is paid as Naira.
+        return applied.status == OnlineInventoryApplyStatus::PartialOrInterrupted ? RewardOwnerApply::Partial
+                                                                                   : RewardOwnerApply::Refused;
     };
     return callbacks;
 }

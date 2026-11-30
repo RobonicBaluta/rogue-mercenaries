@@ -70,11 +70,29 @@ TEST_CASE("RE5's ready and start wait for the player's READY in the Rogue lobby"
     CHECK(Input({Screen::Lobby, 3, 0, 1, 1, 1}, phase, false) == Button::None);  // the guest, choosing
     CHECK(Input({Screen::Lobby, 3, 0, 1, 1, 1}, phase, true) == Button::Confirm);
     CHECK(Input({Screen::Lobby, 3, 0, 0, 0, 2}, phase, false) == Button::None);  // the host, partner ready, choosing
-    CHECK(Input({Screen::Lobby, 10, 0, 0, 0, 2}, phase, false) == Button::None);
+    CHECK(Input({Screen::Lobby, 10, 0, 0, 0, 2}, phase, false) == Button::Back);  // READY taken back (2026-11-30)
     CHECK(Input({Screen::Lobby, 10, 0, 0, 0, 2}, phase, true) == Button::Confirm);
     CHECK(Input({Screen::Lobby, 10, 0, 0, 0, 1}, phase, true) == Button::None);   // the partner still choosing
     // Leaving still works while choosing.
     CHECK(Input({Screen::Lobby, 3, 0, 1}, OnlineEntryPhase::Returning, false) == Button::Back);
+}
+
+// Unready (2026-11-30, the user: "in online lobbies you cannot 'unready' yourself, that should be a feature"): READY
+// taken back takes back RE5's own with its cancel: the guest's ready (30; RE5 tells the host "not ready" and goes back to
+// choosing), the host's start prompt (10); choosing (3) gets nothing, B there being RE5's leave; a start is not undone.
+TEST_CASE("Taking back READY takes back RE5's ready and start prompt", "[online][online_lobby]") {
+    const auto phase = OnlineEntryPhase::WaitingForPartner;
+    CHECK(Input({Screen::Lobby, 30, 0, 1, 1, 1}, phase, true) == Button::None);    // the guest, ready, waits on the host
+    CHECK(Input({Screen::Lobby, 30, 0, 1, 1, 1}, phase, false) == Button::Back);   // ... takes it back
+    CHECK(Input({Screen::Lobby, 31, 0, 1, 1, 1}, phase, false) == Button::None);   // RE5 sends it, then back to 3
+    CHECK(Input({Screen::Lobby, 3, 0, 1, 1, 1}, phase, false) == Button::None);    // choosing again, never RE5's leave
+    CHECK(Input({Screen::Lobby, 3, 0, 1, 1, 1}, phase, true) == Button::Confirm);  // and READY again
+    CHECK(Input({Screen::Lobby, 10, 0, 0, 0, 2}, phase, false) == Button::Back);   // the host's start prompt
+    CHECK(Input({Screen::Lobby, 3, 0, 0, 0, 1}, phase, false) == Button::None);    // the host choosing
+    CHECK(Input({Screen::Lobby, 30, 0, 0, 0, 1}, phase, false) == Button::None);   // 30 is the guest's only
+    CHECK(Input({Screen::Lobby, 10, 0, 1, 1, 1}, phase, false) == Button::None);   // 10 the host's only
+    CHECK(Input({Screen::Lobby, 13, 0, 1, 1, 2}, OnlineEntryPhase::Starting, false) == Button::None);  // starting: too late
+    CHECK(Input({Screen::Lobby, 11, 0, 0, 0, 2}, OnlineEntryPhase::Starting, false) == Button::None);
 }
 
 // The way back after a match (2026-11-29): the guest left RE5's lobby 0.4 s after it came up and the host, still on its

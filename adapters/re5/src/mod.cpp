@@ -3053,6 +3053,8 @@ private:
                 const bool host = autopilot::OnlineEntryIsHost();
                 const bool ready = autopilot::RogueLobbyReady();
                 const int partner = autopilot::RogueLobbyPartnerState();
+                // RE5 is starting the arena: READY can no longer be taken back (2026-11-30).
+                const bool starting = autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::Starting;
                 screen.header = "ROGUE LOBBY";
                 screen.owner = "ONLINE CO-OP";
                 const std::optional<int> map = host ? std::optional<int>(autopilot::OnlineHostStage()) : online_sessions::HostLobbyStage();
@@ -3096,7 +3098,8 @@ private:
                             you.perks.push_back({Plain(perk->name), perk->icon, Upper(rarity), RarityColour(rarity)});
                         }
                     }
-                    you.footnote = ready ? "Locked in: this is who you play this run." :
+                    you.footnote = ready ? (starting || going == LobbyContinue::Continuing ? "Locked in: this is who you play this run."
+                                                                                           : "Ready. Y again to unready and change picks.") :
                                    you.perks.empty() ? "No perks chosen. X opens PERKS." : "Choose with A and X, then Y when you are set.";
                     lobby.cards.push_back(std::move(you));
                 }
@@ -3154,8 +3157,8 @@ private:
                     const PlayerRow you = PlayerRowOf(run, 0);
                     std::string label = you.label;
                     if (label.rfind("PLAYER 1", 0) == 0) label = "CHARACTER" + label.substr(8);
-                    Item character{label, you.who + (ready ? "\nYou are ready: this is who you play this run." :
-                                                     part ? "\nYour saved run goes on as this character." : "\nPress to choose who you play this run."),
+                    Item character{label, you.who + (part ? "\nYour saved run goes on as this character." :
+                                                     ready ? "\nYou are ready. Unready (Y) to change it." : "\nPress to choose who you play this run."),
                                    locked, 0, "person"};
                     character.portrait = you.portrait;
                     character.key = "lobby/character";
@@ -3163,8 +3166,8 @@ private:
                     character.button = "A";
                     screen.items.push_back(std::move(character));
                 }
-                Item perks{"PERKS", ready ? "You are ready: these perks go into the run." :
-                                    part ? "Your saved run keeps the perks it began with." :
+                Item perks{"PERKS", part ? "Your saved run keeps the perks it began with." :
+                                    ready ? "You are ready: these perks go into the run.\nUnready (Y) to change them." :
                                            "The perks you take into the run. Locked ones are\nbought with credits.",
                            locked, 0, "medal"};
                 perks.key = "lobby/perks";
@@ -3194,12 +3197,15 @@ private:
                     partnerRow.button = "RB";
                 }
                 screen.items.push_back(std::move(partnerRow));
-                const std::string readyLabel = !ready ? "READY" : host && partner == 2 ? "READY   STARTING" : "READY   WAITING FOR PARTNER";
-                Item readyRow{readyLabel, ready ? "The arena starts when both players are ready." :
-                                                  "Press when your character and perks are set.\nThe arena starts when both players are ready.",
-                              ready || going == LobbyContinue::Mismatch, 0, "crosshair"};
+                // Unready (2026-11-30): pressed again until RE5 starts the arena, READY goes back (Decide).
+                const std::string readyLabel = !ready ? "READY" : starting || (host && partner == 2) ? "READY   STARTING"
+                                                                                                   : "UNREADY   WAITING FOR PARTNER";
+                Item readyRow{readyLabel, !ready ? "Press when your character and perks are set.\nThe arena starts when both players are ready." :
+                                          starting ? "The arena is starting." :
+                                                     "You are ready. Press again to unready and change\nyour character or perks.",
+                              ready ? starting : going == LobbyContinue::Mismatch, 0, "crosshair"};
                 readyRow.key = "lobby/ready";
-                readyRow.label = "READY";
+                readyRow.label = ready && !starting ? "UNREADY" : "READY";
                 readyRow.button = "Y";
                 screen.items.push_back(std::move(readyRow));
                 Item leave{"LEAVE", "Leave this lobby and return to Online Co-op.", false, 0, ""};
@@ -4228,6 +4234,11 @@ private:
                            autopilot::RogueLobbyPartnerState() < 0) {
                     autopilot::RequestPartyOverlay();
                     d.outcome = Outcome::Stay;
+                } else if (index == 4 && ready) {
+                    // Unready (2026-11-30, the user: "in online lobbies you cannot 'unready' yourself, that should be a
+                    // feature"): until RE5 starts the arena READY goes back, RE5's own ready with it (autopilot), and the
+                    // character and perks open again.
+                    d.outcome = autopilot::TakeBackRogueLobbyReady() ? Outcome::Refresh : Outcome::Denied;
                 } else if (index == 4 && !ready && going == LobbyContinue::Mismatch) {
                     d.outcome = Outcome::Denied;  // not this player's saved run (the lobby's note says so)
                 } else if (index == 4 && !ready) {
@@ -5857,6 +5868,71 @@ void HearGuestArrows() {
     }
     g_onlineArrows.heard = true;
     g_onlineArrows.lastHeard = total;
+}
+
+// A guest's rounds back from its headshots (M11b B3, 2026-11-30; a pistol level's or its build's, Ada's rifles): its hits
+// land on the host, which sees the head reaction and rolls the round, but the guest's grid is its own: the host counts them
+// by gun this run (counted on) and sends the guns changed last in the arena packet (ArenaHud::guestRounds); the guest adds
+// what is new to its own magazine of that gun, up to its most.
+struct GuestRoundsState {
+    std::map<std::uint16_t, std::uint16_t> totals;  // the host: each gun's rounds back so far
+    std::vector<std::uint16_t> recent;              // the host: the guns, the last changed first
+    std::uint64_t epoch = 0;
+    bool listening = false;                         // the guest: the block heard once (its first totals are the start)
+    std::map<std::uint16_t, std::uint16_t> heard;   // the guest: each gun's total as last heard
+} g_guestRounds;
+
+void NoteGuestRound(std::uint16_t item) {
+    auto& total = g_guestRounds.totals[item];
+    total = static_cast<std::uint16_t>(total + 1);
+    auto& recent = g_guestRounds.recent;
+    recent.erase(std::remove(recent.begin(), recent.end(), item), recent.end());
+    recent.insert(recent.begin(), item);
+}
+
+// The host, as it fills the arena packet: the guns changed last and their totals (a new run's arenas start again).
+netprobe::ArenaRounds HostGuestRounds(std::uint64_t epoch) {
+    if (g_guestRounds.epoch != 0 && epoch < g_guestRounds.epoch) {
+        g_guestRounds.totals.clear();
+        g_guestRounds.recent.clear();
+    }
+    g_guestRounds.epoch = epoch;
+    netprobe::ArenaRounds out;
+    for (const std::uint16_t item : g_guestRounds.recent) {
+        if (out.count >= netprobe::ArenaRounds::kMax) break;
+        out.list[out.count++] = netprobe::ArenaRound{item, g_guestRounds.totals[item]};
+    }
+    return out;
+}
+
+// The guest: what is new in the host's packet goes into its magazine of that gun.
+void DriveGuestRounds() {
+    if (g->onlineWave.isHost || !InRogueOnlineMatch() || !engine::Caps().inventory) return;
+    const auto hud = OnlineCombatHud();
+    if (!hud || !hud->guestRounds) return;
+    const bool first = !g_guestRounds.listening;
+    g_guestRounds.listening = true;
+    const std::uintptr_t player = engine::LocalPlayer();
+    for (std::size_t i = 0; i < hud->guestRounds->count; ++i) {
+        const netprobe::ArenaRound& r = hud->guestRounds->list[i];
+        const auto known = g_guestRounds.heard.find(r.item);
+        const std::uint16_t before = known != g_guestRounds.heard.end() ? known->second : (first ? r.total : std::uint16_t{0});
+        g_guestRounds.heard[r.item] = r.total;
+        const int fresh = static_cast<std::uint16_t>(r.total - before);
+        if (fresh <= 0 || fresh >= 100 || !player) continue;  // nothing new, or a new run's count
+        const auto inv = player + re5::off::kPlayerInventory;
+        std::uintptr_t slot = 0;
+        for (int s = 0; s < re5::off::kInventorySlots && !slot; ++s) {
+            const auto at = inv + re5::off::kInventoryFirstSlot + s * re5::off::kInventorySlotSize;
+            if (ReadOr<std::uint8_t>(at + re5::off::kSlotValid, 0) == 1 && SlotItemId(at) == RecordItemId(r.item)) slot = at;
+        }
+        const int count = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0) : 0;
+        const int most = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0) : 0;
+        const int got = slot ? std::min(most, count + fresh) : count;
+        if (slot && got > count) SafeStore<std::int32_t>(slot + re5::off::kSlotCount, got);
+        RM_LOGI("level perks: the host says %d headshot round(s) back to %04X: %s", fresh, r.item,
+                !slot ? "that gun is not in the grid" : got > count ? (std::to_string(count) + " -> " + std::to_string(got)).c_str() : "its magazine is full");
+    }
 }
 
 bool ArrowsCounted(std::uint32_t id) { return id == kItemLongbow && ArrowsCountedHere(); }
@@ -13735,6 +13811,7 @@ struct HeadshotCheck {
     std::uintptr_t enemy = 0;
     std::uintptr_t slot = 0;       // the pistol's record
     std::uint32_t item = 0;        // and its item then
+    std::uint16_t remoteItem = 0;  // online (M11b B3): a guest's gun, its round back sent to its machine (no slot here)
     int actionAtHit = -1;
     double until = 0.0;
     double chance = 0.0;
@@ -13817,11 +13894,26 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
     }
     // A build's headshot refund (Ada's Separate Ways, 2026-11-24: "a rifle headshot gives its round back"), by its
     // gun's category; the same check as a pistol level's (its head reaction within kHeadshotWindow).
-    if (!melee && !boss && shooterHere) {
+    const auto queueRemote = [&](const rm::WeaponBaseDef* w, double chance) {
+        if (w == nullptr || w->game_item <= 0 || w->game_item > 0xFFFF) return;
+        HeadshotCheck c;
+        c.enemy = hit.enemy;
+        c.remoteItem = static_cast<std::uint16_t>(w->game_item);
+        c.actionAtHit = engine::CurrentActionId(hit.enemy);
+        c.until = now + kHeadshotWindow;
+        c.chance = chance;
+        c.gun = gun;
+        g_headshotChecks.erase(std::remove_if(g_headshotChecks.begin(), g_headshotChecks.end(),
+                                              [&](const HeadshotCheck& o) { return o.enemy == hit.enemy; }),
+                               g_headshotChecks.end());
+        g_headshotChecks.push_back(std::move(c));
+    };
+    if (!melee && !boss) {
         const rm::WeaponBaseDef* own = g->content->FindWeapon(gun);
         const auto& refunds = state.character.build.headshot_refund;
         const auto r = own != nullptr ? refunds.find(std::string(rm::WeaponCategoryName(own->category))) : refunds.end();
-        if (r != refunds.end() && r->second > 0.0) {
+        if (r != refunds.end() && r->second > 0.0 && !shooterHere) queueRemote(own, r->second);  // a guest's (M11b B3)
+        if (r != refunds.end() && r->second > 0.0 && shooterHere) {
             if (const std::uintptr_t slot = EquippedGunSlot()) {
                 HeadshotCheck c;
                 c.enemy = hit.enemy;
@@ -13912,7 +14004,9 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
             h.seconds = stunFor;
         }
     }
-    // A pistol's headshot gives its round back (its head reaction within kHeadshotWindow): to a shooter on this machine.
+    // A pistol's headshot gives its round back (its head reaction within kHeadshotWindow): to a shooter on this machine, or a
+    // guest's sent to its own (M11b B3).
+    if (pl.headshot_refund_pct > 0.0 && !boss && !shooterHere) queueRemote(lv.base, pl.headshot_refund_pct / 100.0 * lv.steps);
     if (pl.headshot_refund_pct > 0.0 && !boss && shooterHere) {
         if (const std::uintptr_t slot = EquippedGunSlot()) {
             HeadshotCheck c;
@@ -14949,6 +15043,16 @@ void DriveLevelHits(double now) {
         if (!head && LevelLog("headshot_miss")) {
             RM_LOGI("level perks: a %s hit on %s counted no headshot (no head reaction within %.1f s; it is in %s)", it->gun.c_str(),
                     engine::ClassName(it->enemy).c_str(), kHeadshotWindow, action.empty() ? "no action" : action.c_str());
+        }
+        if (head && it->remoteItem != 0) {
+            const bool refund = LevelChance(it->chance * 100.0, 1);
+            if (refund) NoteGuestRound(it->remoteItem);
+            if (LevelLog("headshot:guest")) {
+                RM_LOGI("level perks: the guest's %s headshot on %s (%s)%s", it->gun.c_str(), engine::ClassName(it->enemy).c_str(),
+                        action.c_str(), refund ? ", its round back sent to its game" : "");
+            }
+            it = g_headshotChecks.erase(it);
+            continue;
         }
         if (head) {
             const bool same = ReadOr<std::uint32_t>(it->slot + re5::off::kSlotItemId, 0) == it->item &&
@@ -22223,6 +22327,7 @@ private:
             ApplyHeals();
             WithSpecialsRun([&] { DriveSpecial(now); }, true);  // M11b B6: online, the host's seat 0 or the guest's shadow
             WithSpecialsRun([&] { DriveArrows(now); }, true);   // Krauser's (skins round 1), online too (2026-11-30)
+            DriveGuestRounds();  // a guest's headshot rounds back from the host (M11b B3)
             DriveGrabBreak(now);
             DriveJumpDown(now);
             WatchEquippedWeapon(now);

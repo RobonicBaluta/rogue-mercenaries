@@ -45,7 +45,11 @@ inline Button Input(const ScreenState& s, OnlineEntryPhase phase, bool localRead
     }
     if (s.screen != Screen::Lobby) return s.state == 2 ? Button::Confirm : Button::None;
     if (s.localSeat != s.role || (s.role != 0 && s.role != 1)) return Button::None;
-    if (!localReady) return Button::None;
+    // Unready (2026-11-30, the user: "in online lobbies you cannot 'unready' yourself, that should be a feature"): READY
+    // taken back takes back RE5's own with its cancel, as a player's B does: the guest's ready (30: its lobby sends seat
+    // status 1 and goes back to choosing, 3, once the host has it) and the host's start prompt (10, back to 3). Only this
+    // mod's Confirm reaches either state, so nothing else is undone; choosing (3) gets nothing (B there is RE5's leave).
+    if (!localReady) return (s.role == 1 && s.state == 30) || (s.role == 0 && s.state == 10) ? Button::Back : Button::None;
     if (s.role == 0 && s.partnerState == 2 && (s.state == 3 || s.state == 10)) return Button::Confirm;
     if (s.role == 1 && s.state == 3) return Button::Confirm;
     return Button::None;

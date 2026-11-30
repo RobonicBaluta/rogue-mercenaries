@@ -601,9 +601,11 @@ struct PairedStartupPort {
         if (commandSender) {
             s.commandPending = commandSender->Pending() != nullptr;
             s.acknowledged = commandSender->Acknowledged(); s.rejected = commandSender->Rejected();
+            s.settled = commandSender->Settled();
         } else if (commandAck) {
             s.acknowledged = commandAck->type == online_inventory::Type::Accepted ? commandAck->revision : 0;
             s.rejected = commandAck->type == online_inventory::Type::Rejected;
+            s.settled = commandAck->revision;
         } else s.commandPending = commandPending.has_value();
         if (snapshotSender) {
             s.snapshotPending = snapshotSender->Pending() != nullptr;

@@ -529,8 +529,9 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 **A. Stability: a run that does not end on small faults**
 - [x] A1 (2026-11-28: SpawnSetbacks; an unannounced enemy dies on the host, its ticket goes back; 6 in 30 s still end it) A refused spawn or a failed announcement skips that enemy and goes on (offline's way), not the run's end
   (online_stage_engine_combat.inc 296-311). Check: unit test of the combat state; a forced refusal in a dev run.
-- [~] A2 (2026-11-29: the shop's refunded and the shop goes on; the chest already paid its sale value; a reward that
-  wrote nothing is paid as Naira; open: a guest's rejection, which marks both machines' exchanges)
+- [x] A2 (2026-11-29: the shop's refunded and the shop goes on; the chest already paid its sale value; a reward that
+  wrote nothing is paid as Naira; 2026-11-30: a guest's refusal with nothing written goes on, the exchange's commands
+  going past a refusal, the reward paid as Naira and a purchase refunded; a write stopped part way still ends it)
   Deliveries (shop 30 s, reward, chest 5 s) retry and roll back instead of ending the stage; a stage that must stop
   says why and banks the run. Check: unit tests of the delivery state machines with a dropped acknowledgement.
 - [~] A3 Stuck enemies rescued and the last ones marked online, as offline. The markers are in (2026-11-28: the host's count on
@@ -565,8 +566,8 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   guest's big heal sent to the host's seat 1 so its window counts there; 2026-11-30: the gun levels' hit effects online,
   LevelPerksOnHitIn on the host for both seats' hits from the session's seat runs, their effects on the host's enemies and
   their kills credited to the seat, a headshot's round back only to the host's own player; and a guest's melee kills
-  counted as melee on the host; open: the guest's round back from a pistol level's headshot, and a two-machine check of
-  a death by direct damage (the elements' and specials' SubHp) on the guest's screen) The run's RunController active on both machines for their own player: the guest runs its player's perks, build,
+  counted as melee on the host; 2026-11-30: the guest's round back from a headshot, a pistol level's or its build's,
+  rolled on the host and sent by gun in the heartbeat to its magazine) The run's RunController active on both machines for their own player: the guest runs its player's perks, build,
   outgoing and incoming multipliers locally, the host stays the authority for the run's state (seeded from the host's
   messages). Check (2): a perk's damage seen in both logs, no double application (the damage authority question, research
   online-coop.md, answered first).
@@ -625,7 +626,8 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   +0x630, 1 public, 2 private) and the private host's game seats had stayed public; RequestHostDetour makes them private
   too. Check (2): the Deck joins from a PC invite.
 - [ ] C3 Quick Join ranks by the game's QoS result; Browse Hosts shows the host's map, character and ping. Check (2).
-- [~] C4 (2026-11-29: CHARACTER and PERKS rows in; CONTINUE and length with B1/B9) The online menu has the same rows as
+- [~] C4 (2026-11-29: CHARACTER and PERKS rows in; CONTINUE and length with B1/B9; 2026-11-30: READY can be taken back,
+  UNREADY, until the arena starts, RE5's own ready with it) The online menu has the same rows as
   the solo one (continue, character, perks, length). Check: menu tests.
 
 **D. Ship**

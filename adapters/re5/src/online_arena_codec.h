@@ -94,6 +94,20 @@ inline bool ValidStatuses(const ArenaStatuses& s) {
     }
     return true;
 }
+// A guest's rounds back from its headshots (M11b B3, 2026-11-30): its hits land on the host, which sees the head reaction
+// and rolls the round; the guest's grid is its own, so the host counts them by gun (the game item, counted on: it may wrap)
+// and sends the guns changed last; the guest adds what is new to its own magazine of that gun.
+struct ArenaRound {
+    std::uint16_t item = 0;   // the gun's game item
+    std::uint16_t total = 0;  // its rounds back this run so far
+    bool operator==(const ArenaRound&) const = default;
+};
+struct ArenaRounds {
+    static constexpr std::size_t kMax = 4;
+    std::uint8_t count = 0;
+    std::array<ArenaRound, kMax> list{};
+    bool operator==(const ArenaRounds&) const = default;
+};
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
     std::int32_t keys = 0;
@@ -111,6 +125,8 @@ struct ArenaHud {
     // 2026-11-30 (Krauser's arrows online, the user's pick): the arrows the guest's melee kills and clears have earned on the
     // host this run, counted on (it may wrap): the guest adds what is new to its own bow.
     std::optional<std::uint16_t> guestArrows;
+    // 2026-11-30 (M11b B3): the guest's rounds back from its headshots, by gun (ArenaRounds).
+    std::optional<ArenaRounds> guestRounds;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -160,7 +176,9 @@ constexpr std::size_t kLookAt = kStatusAt + kStatusSize;  // 308 until 2026-11-3
 constexpr std::size_t kLookSize = 8;                     // flag, form, move, serial, bursts, 0, 0, 0
 constexpr std::size_t kArrowsAt = kLookAt + kLookSize;   // 316 until 2026-11-30; then the guest's arrows:
 constexpr std::size_t kArrowsSize = 4;                   // flag, 0, the count so far 2
-constexpr std::size_t kPacketSize = kArrowsAt + kArrowsSize;
+constexpr std::size_t kRoundsAt = kArrowsAt + kArrowsSize;  // 320 until 2026-11-30; then the guest's rounds back:
+constexpr std::size_t kRoundsSize = 4 + ArenaRounds::kMax * 4;  // flag, count, 0, 0; each gun's item 2, its total 2
+constexpr std::size_t kPacketSize = kRoundsAt + kRoundsSize;
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -351,6 +369,21 @@ inline bool Encode(const Message& m, Packet& out) {
             p[2] = static_cast<std::uint8_t>(*h.guestArrows & 0xFF);
             p[3] = static_cast<std::uint8_t>(*h.guestArrows >> 8);
         }
+        if (h.guestRounds) {
+            if (h.guestRounds->count > ArenaRounds::kMax) return false;
+            auto* p = out.data() + kRoundsAt;
+            p[0] = 1;
+            p[1] = h.guestRounds->count;
+            for (std::size_t i = 0; i < h.guestRounds->count; ++i) {
+                const ArenaRound& r = h.guestRounds->list[i];
+                if (r.item == 0) return false;
+                auto* e = p + 4 + i * 4;
+                e[0] = static_cast<std::uint8_t>(r.item & 0xFF);
+                e[1] = static_cast<std::uint8_t>(r.item >> 8);
+                e[2] = static_cast<std::uint8_t>(r.total & 0xFF);
+                e[3] = static_cast<std::uint8_t>(r.total >> 8);
+            }
+        }
         if (h.look) {
             auto* p = out.data() + kLookAt;
             p[0] = 1;
@@ -491,6 +524,18 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         if (const auto* ap = bytes + kArrowsAt; ap[0] == 1 && !ap[1]) {
             h.guestArrows = static_cast<std::uint16_t>(ap[2] | (ap[3] << 8));
         } else if (std::any_of(ap, ap + kArrowsSize, [](std::uint8_t b) { return b != 0; })) {
+            return false;
+        }
+        if (const auto* rp = bytes + kRoundsAt; rp[0] == 1 && !rp[2] && !rp[3] && rp[1] <= ArenaRounds::kMax) {
+            auto& rounds = h.guestRounds.emplace();
+            rounds.count = rp[1];
+            for (std::size_t i = 0; i < ArenaRounds::kMax; ++i) {
+                const auto* e = rp + 4 + i * 4;
+                const ArenaRound r{static_cast<std::uint16_t>(e[0] | (e[1] << 8)), static_cast<std::uint16_t>(e[2] | (e[3] << 8))};
+                if (i < rounds.count ? r.item == 0 : (r.item != 0 || r.total != 0)) return false;  // a gun each, then nothing
+                if (i < rounds.count) rounds.list[i] = r;
+            }
+        } else if (std::any_of(rp, rp + kRoundsSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
         if (const auto* lp = bytes + kLookAt; lp[0] == 1 && !lp[5] && !lp[6] && !lp[7]) {

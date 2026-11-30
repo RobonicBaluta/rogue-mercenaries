@@ -128,6 +128,76 @@ TEST_CASE("Inventory rejection is terminal and retransmission stable", "[online]
     CHECK(receiver.Inspect(changed) == Decision::Reject);
 }
 
+// M11b A2 (2026-11-30): a refused command is used up, not the exchange's end: its copies get the same answer while it is
+// the last one, the next command follows it (the guest that refused a reward goes on to the shop), and a late copy can
+// never answer over a newer revision. A refused snapshot still ends the exchange (above).
+TEST_CASE("A refused command is answered the same and the next command follows it", "[online][online_inventory]") {
+    Sender host(Owner(), Type::Command, 0);
+    Receiver guest(Peer(), Type::Command, 0);
+    REQUIRE(host.Begin(Sample()));
+    const auto start = *host.Pending();
+    REQUIRE(guest.Commit(start));
+    Message ack;
+    REQUIRE(guest.Acknowledge(start, ack));
+    REQUIRE(host.OnAck(ack));
+    CHECK(host.Acknowledged() == 1);
+    CHECK(host.Settled() == 1);
+    // The reward's command, refused with nothing written.
+    auto reward = Sample();
+    reward[3].count = 49;
+    REQUIRE(host.Begin(reward));
+    const auto refused = *host.Pending();
+    CHECK(refused.revision == 2);
+    REQUIRE(guest.Reject(refused, ack));
+    CHECK(ack.type == Type::Rejected);
+    CHECK(guest.Inspect(refused) == Decision::Refused);
+    Message again;
+    REQUIRE(guest.Acknowledge(refused, again));
+    CHECK(again.type == Type::Rejected);
+    CHECK_FALSE(guest.Commit(refused));
+    auto forged = refused;
+    forged.inventory[3].count = 47;
+    CHECK(guest.Inspect(forged) == Decision::Reject);
+    REQUIRE(host.OnAck(again));
+    CHECK(host.Rejected());
+    CHECK(host.Acknowledged() == 1);
+    CHECK(host.Settled() == 2);
+    CHECK_FALSE(host.Pending());
+    // A purchase follows it.
+    auto shop = Sample();
+    shop[3].count = 48;
+    REQUIRE(host.Begin(shop));
+    const auto bought = *host.Pending();
+    CHECK(bought.revision == 3);
+    CHECK(guest.Inspect(bought) == Decision::New);
+    REQUIRE(guest.Commit(bought));
+    REQUIRE(guest.Acknowledge(bought, ack));
+    REQUIRE(host.OnAck(ack));
+    CHECK_FALSE(host.Rejected());
+    CHECK(host.Acknowledged() == 3);
+    CHECK(host.Settled() == 3);
+    // Late copies: the refused one and the first get no answer that could replace the newer one.
+    CHECK(guest.Inspect(refused) == Decision::Reject);
+    CHECK_FALSE(guest.Acknowledge(refused, again));
+    CHECK(guest.Inspect(start) == Decision::Reject);
+    CHECK(guest.Inspect(bought) == Decision::Duplicate);
+    // Two refusals in a row: the second is the one answered, and the exchange still goes on.
+    auto next = Sample();
+    next[3].count = 46;
+    REQUIRE(host.Begin(next));
+    const auto second = *host.Pending();
+    CHECK(second.revision == 4);
+    REQUIRE(guest.Reject(second, ack));
+    REQUIRE(host.OnAck(ack));
+    CHECK(host.Rejected());
+    CHECK(host.Acknowledged() == 3);
+    CHECK(host.Settled() == 4);
+    CHECK(guest.Inspect(second) == Decision::Refused);
+    REQUIRE(host.Begin(Sample()));
+    CHECK(host.Pending()->revision == 5);
+    CHECK(guest.Inspect(*host.Pending()) == Decision::New);
+}
+
 TEST_CASE("Inventory handshake binding and revisions reject stale or forged replies", "[online][online_inventory]") {
     Sender sender(Owner());
     Receiver receiver(Peer());
