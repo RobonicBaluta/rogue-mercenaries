@@ -230,6 +230,8 @@ struct PlayerSeat {
     int craft_kills = 0;
     int craft_next = 0;
     std::string starting_gun_replaced_by;
+    int overcharge_kills = 0;
+    bool overcharged = false;
 };
 
 /// Complete temporary state of one run. Rebuilt from scratch by StartRun.
@@ -317,6 +319,9 @@ struct RunState {
     int craft_next = 0;
     // A supply perk's gun that took the starting gun's place (RunController::StartingGunReplacedBy).
     std::string starting_gun_replaced_by;
+    // Overcharge (SkinBuild::overcharge): kills toward the next charge, and the next gun hit charged.
+    int overcharge_kills = 0;
+    bool overcharged = false;
     std::string end_reason;
 
     // M10 local co-op. One player: `seats` is empty. Two or more: seats[i] holds seat i's own
@@ -376,6 +381,8 @@ inline void SwapSeat(RunState& run, PlayerSeat& seat) {
     swap(run.craft_kills, seat.craft_kills);
     swap(run.craft_next, seat.craft_next);
     swap(run.starting_gun_replaced_by, seat.starting_gun_replaced_by);
+    swap(run.overcharge_kills, seat.overcharge_kills);
+    swap(run.overcharged, seat.overcharged);
 }
 
 struct PerkView {

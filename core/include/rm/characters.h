@@ -241,6 +241,34 @@ struct SkinBuild {
     // Weapons whose rounds never run out (the tester): the adapter marks them the way the game's own
     // Infinite Ammo bonus does, so no shot uses a round and a one-use gun is never thrown away.
     WeaponFilter infinite_ammo;
+    // The skins round of 2026-11-30 (the user's Skin Workshop picks, https://claude.ai/artifact/RYBnwMrPrJaHuRxi5cy7gz):
+    /// HUNK's Neck Snap: a melee hit on an enemy (no boss) under this share of its health kills it (the adapter); 0: none.
+    double melee_execute_below = 0.0;
+    /// Damnation Ada's Femme Fatale: a melee kill of the player's heals this share of their maximum health; 0: none.
+    double melee_kill_heal = 0.0;
+    /// RE6 Chris's Alpha Team: game items handed over on every arena clear (JSON keys may be hex).
+    std::vector<std::pair<std::int64_t, int>> clear_items;
+    /// Krauser's Soldier of Fortune: Naira for every kill of the player's besides the economy's, and the shop's prices times
+    /// shop_price_mult.
+    std::int64_t kill_supplies = 0;
+    double shop_price_mult = 1.0;
+    /// Mr. Death's kill chains (the user: "Kill chains get him goodies, the more he chains the better it is"): when the
+    /// arena's kill chain (the score climb's) reaches `at` with the player's kill, `amount` of `item`.
+    struct ChainItem {
+        int at = 0;
+        std::int64_t item = -1;
+        int amount = 1;
+    };
+    std::vector<ChainItem> chain_items;
+    /// Piers's Overcharge: every `every` kills of the player's charge the next gun hit, a bolt through everything in its line
+    /// (the adapter: `damage` to each enemy within `width_m` of the line from the player through the enemy hit, up to
+    /// `range_m` from them); every 0: none.
+    struct Overcharge {
+        int every = 0;
+        double damage = 0.0;
+        double width_m = 1.0;
+        double range_m = 30.0;
+    } overcharge;
     SkinSpecial special;
     SkinSpecial special_2;  // a second special on its own button (Wesker's burst)
     std::string special_charm;  // the charm whose special `special` is (ApplyCharmSpecial): usable while it is carried

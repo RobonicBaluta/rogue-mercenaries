@@ -164,6 +164,12 @@ std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
         o.price = e->price;
         out.push_back(std::move(o));
     }
+    // The build's prices (Krauser's Soldier of Fortune).
+    if (ctx.build != nullptr && ctx.build->shop_price_mult != 1.0) {
+        for (ShopOffer& o : out) {
+            if (o.price > 0) o.price = std::max<std::int64_t>(1, std::llround(static_cast<double>(o.price) * ctx.build->shop_price_mult));
+        }
+    }
     return out;
 }
 

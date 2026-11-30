@@ -1310,3 +1310,157 @@ TEST_CASE("the better starts as shipped: guns, rounds, items and Naira from the 
     }
     CHECK(HasError(LoadErrors(json{{"starting_supplies", -5}}), "starting_supplies"));
 }
+
+// ---- The skins round of 2026-11-30 (the user's Skin Workshop picks) ----
+TEST_CASE("the skins round's build rules are validated", "[builds]") {
+    CHECK(LoadErrors(json{{"melee_execute_below", 0.5}, {"melee_kill_heal", 0.05}, {"clear_items", {{"0x0106", 1}}},
+                          {"kill_supplies", 50}, {"shop_price_mult", 0.8},
+                          {"chain_items", json::array({json{{"at", 10}, {"item", "0x0106"}, {"amount", 1}}})},
+                          {"overcharge", {{"every", 10}, {"damage", 600}, {"width_m", 1.2}, {"range_m", 30}}}})
+              .empty());
+    CHECK(HasError(LoadErrors(json{{"melee_execute_below", 1.5}}), "melee_execute_below"));
+    CHECK(HasError(LoadErrors(json{{"melee_kill_heal", -0.1}}), "melee_kill_heal"));
+    CHECK(HasError(LoadErrors(json{{"clear_items", {{"grenade", 1}}}}), "clear_items"));
+    CHECK(HasError(LoadErrors(json{{"kill_supplies", -5}}), "kill_supplies"));
+    CHECK(HasError(LoadErrors(json{{"shop_price_mult", 0.0}}), "shop_price_mult"));
+    CHECK(HasError(LoadErrors(json{{"chain_items", json::array({json{{"at", 1}, {"item", "0x0106"}}})}}), "at"));
+    CHECK(HasError(LoadErrors(json{{"chain_items", json::array({json{{"at", 5}, {"item", "none"}}})}}), "chain_items"));
+    CHECK(HasError(LoadErrors(json{{"overcharge", {{"every", 0}, {"damage", 600}}}}), "every"));
+    CHECK(HasError(LoadErrors(json{{"overcharge", {{"every", 10}}}}), "damage"));
+}
+
+namespace {
+// The score climb on (its chain), for Mr. Death's chain items.
+ContentSources ScoreBuildSources(const json& build) {
+    return BuildSourcesWith(build, [](json&, json& economy) { economy["rating"]["score"] = {{"enabled", true}, {"chain_seconds", 3.5}}; });
+}
+int Granted(const RunController& rc, std::int64_t item) {
+    int n = 0;
+    for (const ItemGrant& g : rc.state().item_grants) n += g.game_item == item ? g.count : 0;
+    return n;
+}
+}  // namespace
+
+TEST_CASE("Mr. Death's kill chains pay their steps, once a chain", "[builds]") {
+    // The fixture's first arena has 5 kills.
+    test::Harness h(test::Load(ScoreBuildSources(
+        json{{"chain_items", json::array({json{{"at", 2}, {"item", "0x0106"}, {"amount", 2}}, json{{"at", 3}, {"item", "0x0304"}}})}})));
+    REQUIRE(h.rc.StartRun("alpha", 9, "alpha_build").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    test::KillN(h.rc, 1, 1.0);
+    CHECK(Granted(h.rc, 0x0106) == 0);
+    test::KillN(h.rc, 1, 1.1);  // the chain's second kill
+    CHECK(Granted(h.rc, 0x0106) == 2);
+    test::KillN(h.rc, 1, 1.2);  // its third
+    CHECK(Granted(h.rc, 0x0304) == 1);
+    test::KillN(h.rc, 2, 20.0);  // a new chain: its second pays again
+    CHECK(Granted(h.rc, 0x0106) == 4);
+    CHECK(Granted(h.rc, 0x0304) == 1);
+    // Without the score climb there is no chain, and nothing.
+    test::Harness off(test::Load(BuildSourcesWith(json{{"chain_items", json::array({json{{"at", 2}, {"item", "0x0106"}}})}},
+                                                  [](json&, json& economy) { economy["rating"]["score"] = {{"enabled", false}}; })));
+    REQUIRE(off.rc.StartRun("alpha", 9, "alpha_build").ok());
+    REQUIRE(off.rc.BeginArena(0.0).ok());
+    test::KillN(off.rc, 4, 1.0);
+    CHECK(Granted(off.rc, 0x0106) == 0);
+}
+
+TEST_CASE("Piers's Overcharge charges every so many kills and is spent by the next gun hit", "[builds]") {
+    test::Harness h(test::Load(BuildSources(json{{"overcharge", {{"every", 3}, {"damage", 500}}}})));
+    REQUIRE(h.rc.StartRun("alpha", 9, "alpha_build").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    test::KillN(h.rc, 2, 1.0);
+    CHECK_FALSE(h.rc.Overcharged());
+    test::KillN(h.rc, 1, 2.0);
+    CHECK(h.rc.Overcharged());
+    test::KillN(h.rc, 5, 3.0);  // charged: kills meanwhile do not count toward the next
+    CHECK(h.rc.Overcharged());
+    CHECK(h.rc.UseOvercharge(4.0));
+    CHECK_FALSE(h.rc.Overcharged());
+    CHECK_FALSE(h.rc.UseOvercharge(4.1));
+    test::KillN(h.rc, 3, 5.0);
+    CHECK(h.rc.Overcharged());
+}
+
+TEST_CASE("a melee kill heals Femme Fatale's share; Soldier of Fortune pays Naira a kill", "[builds]") {
+    test::Harness h(test::Load(BuildSources(json{{"melee_kill_heal", 0.05}})));
+    REQUIRE(h.rc.StartRun("alpha", 9, "alpha_build").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    KillEvent melee;
+    melee.now = 1.0;
+    melee.by_player = true;
+    melee.was_melee = true;
+    CHECK(h.rc.OnEnemyKilled(melee).heal_fraction_queued == Catch::Approx(0.05));
+    KillEvent gun = melee;
+    gun.now = 2.0;
+    gun.was_melee = false;
+    CHECK(h.rc.OnEnemyKilled(gun).heal_fraction_queued == 0.0);
+
+    auto paid = [](const json& build) {
+        test::Harness k(test::Load(BuildSources(build)));
+        REQUIRE(k.rc.StartRun("alpha", 9, "alpha_build").ok());
+        REQUIRE(k.rc.BeginArena(0.0).ok());
+        return test::KillN(k.rc, 1, 1.0).supplies_awarded;
+    };
+    CHECK(paid(json{{"kill_supplies", 50}}) == paid(json{{"summary", "none"}}) + 50);
+}
+
+TEST_CASE("RE6 Chris's clear items come on every arena clear", "[builds]") {
+    test::Harness h(test::Load(BuildSources(json{{"clear_items", {{"0x0106", 1}}}})));
+    REQUIRE(h.rc.StartRun("alpha", 9, "alpha_build").ok());
+    test::ClearArena(h.rc, 0.0);
+    CHECK(Granted(h.rc, 0x0106) == 1);
+}
+
+TEST_CASE("the shop's prices follow the build's shop_price_mult", "[builds]") {
+    auto prices = [](const json& build) {
+        test::Harness h(test::Load(BuildSources(build)));
+        REQUIRE(h.rc.StartRun("alpha", 9, "alpha_build").ok());
+        ToShop(h.rc, 0.0);
+        std::vector<std::int64_t> out;
+        for (const ShopOffer& o : h.rc.state().shop_offers) out.push_back(o.price);
+        return out;
+    };
+    const auto plain = prices(json{{"summary", "none"}});
+    const auto cheap = prices(json{{"shop_price_mult", 0.5}});
+    REQUIRE(plain.size() == cheap.size());
+    REQUIRE_FALSE(plain.empty());
+    for (std::size_t i = 0; i < plain.size(); ++i) {
+        if (plain[i] <= 0) continue;
+        CHECK(cheap[i] == std::max<std::int64_t>(1, std::llround(static_cast<double>(plain[i]) * 0.5)));
+    }
+}
+
+TEST_CASE("a style perk's new rules join the run's build, its special on the first free button", "[builds]") {
+    SkinBuild run;
+    SkinBuild perk;
+    perk.melee_execute_below = 0.5;
+    perk.melee_kill_heal = 0.05;
+    perk.kill_supplies = 50;
+    perk.shop_price_mult = 0.8;
+    perk.clear_items = {{0x0106, 1}};
+    perk.chain_items = {SkinBuild::ChainItem{10, 0x0106, 1}};
+    perk.overcharge.every = 10;
+    perk.overcharge.damage = 600;
+    perk.special.kind = "arm_sweep";
+    ApplyPerkBuild(run, perk);
+    CHECK(run.melee_execute_below == 0.5);
+    CHECK(run.melee_kill_heal == Catch::Approx(0.05));
+    CHECK(run.kill_supplies == 50);
+    CHECK(run.shop_price_mult == Catch::Approx(0.8));
+    CHECK(run.clear_items.size() == 1);
+    CHECK(run.chain_items.size() == 1);
+    CHECK(run.overcharge.every == 10);
+    CHECK(run.special.kind == "arm_sweep");
+    // A skin with its own special: the perk's goes on the second button; with both taken, nowhere.
+    SkinBuild dasher;
+    dasher.special.kind = "dash";
+    ApplyPerkBuild(dasher, perk);
+    CHECK(dasher.special.kind == "dash");
+    CHECK(dasher.special_2.kind == "arm_sweep");
+    SkinBuild full = dasher;
+    SkinBuild other;
+    other.special.kind = "burst";
+    ApplyPerkBuild(full, other);
+    CHECK(full.special_2.kind == "arm_sweep");
+}

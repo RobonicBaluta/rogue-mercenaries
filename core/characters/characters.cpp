@@ -172,6 +172,19 @@ void ApplyPerkBuild(SkinBuild& build, const SkinBuild& perk) {
             build.charms.push_back(charm);
         }
     }
+    // The skins round of 2026-11-30: HUNK's Neck Snap, Krauser's Mutated Arm, Piers's Overcharge are style perks.
+    build.melee_execute_below = std::max(build.melee_execute_below, perk.melee_execute_below);
+    build.melee_kill_heal += perk.melee_kill_heal;
+    for (const auto& item : perk.clear_items) build.clear_items.push_back(item);
+    build.kill_supplies += perk.kill_supplies;
+    build.shop_price_mult *= perk.shop_price_mult;
+    for (const auto& c : perk.chain_items) build.chain_items.push_back(c);
+    if (perk.overcharge.every > 0 && build.overcharge.every <= 0) build.overcharge = perk.overcharge;
+    // A perk's special (Krauser's Mutated Arm): the first free button.
+    if (perk.special.Any()) {
+        if (!build.special.Any()) build.special = perk.special;
+        else if (!build.special_2.Any()) build.special_2 = perk.special;
+    }
 }
 
 void ApplyCharmSpecial(SkinBuild& build) {

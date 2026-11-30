@@ -1700,6 +1700,22 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             ++a.seat_kills[static_cast<std::size_t>(ActiveSeat())];
             if (kill.was_melee.value_or(false)) run_.last_melee_time = kill.now;
             ApplyBuildKill(kill, out);
+            // The build's kill-chain items (Mr. Death): the arena's chain reaching a step pays it.
+            for (const SkinBuild::ChainItem& ci : run_.character.build.chain_items) {
+                if (a.chain != ci.at || !caps_.Has(cap::kInventory)) continue;
+                run_.item_grants.push_back(ItemGrant{ItemAsGameItem(run_.character.build, ci.item), ci.amount, "chain"});
+                Event ce = MakeEvent(EventType::PerkTriggered);
+                ce.Add("source", "build").Add("trigger", "chain").Add("chain", a.chain).Add("game_item", ci.item).Add("now", kill.now);
+                Emit(std::move(ce));
+            }
+            // Overcharge (Piers): every `every` kills charge the next gun hit.
+            if (const auto& oc = run_.character.build.overcharge; oc.every > 0 && !run_.overcharged && ++run_.overcharge_kills >= oc.every) {
+                run_.overcharge_kills = 0;
+                run_.overcharged = true;
+                Event oe = MakeEvent(EventType::PerkTriggered);
+                oe.Add("source", "build").Add("trigger", "overcharge").Add("now", kill.now);
+                Emit(std::move(oe));
+            }
             // A carried charm's crafting (the Reloading Tool): every n-th kill while carried makes the next of its items.
             for (const CharmDef* c : CarriedCharmDefs()) {
                 if (c->craft_every_kills <= 0 || c->craft_items.empty()) continue;
@@ -1806,6 +1822,19 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                             out.triggered.push_back(id);
                         }
                     }
+                }
+            }
+            // The build's own (Femme Fatale's melee heal, Soldier of Fortune's Naira), for the player's kills.
+            if (playerKill && kill.grant_seat_effects) {
+                const SkinBuild& own = run_.character.build;
+                if (own.melee_kill_heal > 0.0 && kill.was_melee.value_or(false) && caps_.Has(cap::kHeal)) {
+                    auto& heals = owner_heals ? *owner_heals : run_.heal_requests;
+                    heals.push_back(HealRequest{own.melee_kill_heal, "build"});
+                    out.heal_fraction_queued += own.melee_kill_heal;
+                }
+                if (own.kill_supplies > 0) {
+                    const std::int64_t amount = KillShare(static_cast<double>(own.kill_supplies), kill_index);
+                    if (CreditSupplies(ArenaTx(a.arena, kill_tx + ":build"), amount, "build", false)) out.supplies_awarded += amount;
                 }
             }
             if (weapon != nullptr) {
@@ -2241,6 +2270,11 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     CreditSupplies(ArenaTx(a.arena, "clear"),
                    RoundAmount(static_cast<double>(eco.supplies.per_arena_clear) * RewardMult(&route)), "arena_clear");
     ForEachSeat([&](int) {
+        // The build's own items on every clear (RE6 Chris's hand grenade).
+        if (caps_.Has(cap::kInventory)) {
+            for (const auto& [item, amount] : run_.character.build.clear_items)
+                run_.item_grants.push_back(ItemGrant{ItemAsGameItem(run_.character.build, item), amount, "build"});
+        }
         for (const auto& [id, stacks] : run_.perks) {
             const PerkDef* def = content_->FindPerk(id);
             if (def == nullptr) continue;
@@ -2842,6 +2876,15 @@ std::vector<std::string> RunController::PlannedGuests() const {
     const auto& layer = layers[static_cast<std::size_t>(run_.map_layer)];
     return static_cast<std::size_t>(run_.map_node) < layer.size() ? layer[static_cast<std::size_t>(run_.map_node)].guests
                                                                    : std::vector<std::string>{};
+}
+
+bool RunController::UseOvercharge(double now) {
+    if (!run_.active || !run_.overcharged) return false;
+    run_.overcharged = false;
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "build").Add("trigger", "overcharge_fired").Add("now", now);
+    Emit(std::move(e));
+    return true;
 }
 
 std::optional<MapEnemy> RunController::PlannedBreakIn() const {

@@ -661,6 +661,10 @@ public:
     /// That node's big one breaking in (EconomyConfig::BreakIns, RunMapNode::break_in): its guest roster entry, which the
     /// adapter loads with the stage when it is PlannedMapKey(); empty without one (or with break-ins off).
     [[nodiscard]] std::optional<MapEnemy> PlannedBreakIn() const;
+    /// Overcharge (SkinBuild::overcharge, Piers): the next gun hit of the seat now is charged; UseOvercharge spends it
+    /// (false when it was not charged). The adapter fires the bolt.
+    [[nodiscard]] bool Overcharged() const { return run_.active && run_.overcharged; }
+    bool UseOvercharge(double now);
     /// The map an arena on `stage` is fought on: its maps.json entry with the planned guests when
     /// `stage` is PlannedMapKey(), as it is otherwise (a dev pick); empty for an unknown stage.
     [[nodiscard]] std::optional<MapDef> ArenaMap(int stage) const;

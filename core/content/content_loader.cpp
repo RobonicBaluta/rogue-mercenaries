@@ -584,7 +584,8 @@ void ParsePerks(const Diag& file, const json& doc, std::vector<PerkDef>& out) {
                                    "pickup_as", "break_grabs", "grenade_damage", "grenade_blast_m", "grenade_blast_fraction",
                                    "cluster_bomblets", "cluster_damage_fraction", "cluster_radius_m", "incendiary_burns",
                                    "flash_masked", "flash_extra_seconds", "empty_ammo_regen", "charms", "kill_refill",
-                                   "headshot_refund"});
+                                   "headshot_refund", "melee_execute_below", "melee_kill_heal", "clear_items", "kill_supplies",
+                                   "shop_price_mult", "chain_items", "overcharge", "special"});
                 SkinBuild build;
                 ParseBuild(bd, *b, build);
                 p.build = std::move(build);
@@ -1111,7 +1112,8 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
                      "shop_weapon", "shop_weapon_price", "gun_elements", "arena_element", "refine_every_shop",
                      "refine_price_mult", "fuel_regen_mult", "pistol_in_hand", "more_starting_weapons", "infinite_ammo",
                      "only_build_weapons", "items_as", "mine_damage", "mine_blast_m", "mine_blast_fraction", "kill_item", "kill_item_every",
-                     "kill_item_amount", "explosion_damage_mult"});
+                     "kill_item_amount", "explosion_damage_mult", "melee_execute_below", "melee_kill_heal", "clear_items",
+                     "kill_supplies", "shop_price_mult", "chain_items", "overcharge"});
     GetString(d, b, "shop_weapon", out.shop_weapon, false);
     if (GetStringList(d, b, "gun_elements", out.gun_elements, false)) {
         for (const std::string& e : out.gun_elements) {
@@ -1489,6 +1491,68 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
     }
     if (GetNumber(d, b, "max_health_mult", out.max_health_mult, false)) {
         CheckRange(d, "max_health_mult", out.max_health_mult, 0.1, 5.0);
+    }
+    // The skins round of 2026-11-30.
+    if (GetNumber(d, b, "melee_execute_below", out.melee_execute_below, false)) {
+        CheckRange(d, "melee_execute_below", out.melee_execute_below, 0.0, 0.95);
+    }
+    if (GetNumber(d, b, "melee_kill_heal", out.melee_kill_heal, false)) CheckRange(d, "melee_kill_heal", out.melee_kill_heal, 0.0, 1.0);
+    if (GetInt(d, b, "kill_supplies", out.kill_supplies, false)) {
+        CheckRange(d, "kill_supplies", static_cast<double>(out.kill_supplies), 0, 100000);
+    }
+    if (GetNumber(d, b, "shop_price_mult", out.shop_price_mult, false)) CheckRange(d, "shop_price_mult", out.shop_price_mult, 0.1, 5.0);
+    if (const json* ci = Get(b, "clear_items")) {
+        if (!ci->is_object()) {
+            d.Error("field 'clear_items' must be an object of game item: count");
+        } else {
+            for (const auto& [key, v] : ci->items()) {
+                std::int64_t item = -1;
+                try {
+                    std::size_t used = 0;
+                    item = std::stoll(key, &used, 0);
+                    if (used != key.size()) item = -1;
+                } catch (...) {
+                    item = -1;
+                }
+                if (item <= 0 || item > 0xFFFF) {
+                    d.Error("clear_items key " + Q(key) + " is not a game item id");
+                } else if (!v.is_number_integer() || v.get<std::int64_t>() < 1 || v.get<std::int64_t>() > 99) {
+                    d.Error("clear_items " + Q(key) + " must be an integer in [1, 99]");
+                } else {
+                    out.clear_items.emplace_back(item, static_cast<int>(v.get<std::int64_t>()));
+                }
+            }
+        }
+    }
+    if (const json* ch = Get(b, "chain_items")) {
+        if (!ch->is_array()) {
+            d.Error("field 'chain_items' must be an array of {at, item, amount}");
+        } else {
+            for (const json& e : *ch) {
+                if (!e.is_object()) {
+                    d.Error("each chain_items entry must be an object of at, item and amount");
+                    continue;
+                }
+                CheckKeys(d, e, {"at", "item", "amount"});
+                SkinBuild::ChainItem one;
+                GetIntRange(d, e, "at", one.at, true, 2, 999);
+                if (const json* it = Get(e, "item")) one.item = ItemIdValue(*it);
+                if (one.item <= 0 || one.item > 0xFFFF) d.Error("chain_items item is not a game item id");
+                GetIntRange(d, e, "amount", one.amount, false, 1, 99);
+                out.chain_items.push_back(one);
+            }
+        }
+    }
+    if (const json* oc = Get(b, "overcharge")) {
+        if (!oc->is_object()) {
+            d.Error("field 'overcharge' must be an object of every, damage, width_m and range_m");
+        } else {
+            CheckKeys(d, *oc, {"every", "damage", "width_m", "range_m"});
+            GetIntRange(d, *oc, "every", out.overcharge.every, true, 1, 100);
+            if (GetNumber(d, *oc, "damage", out.overcharge.damage, true)) CheckRange(d, "overcharge damage", out.overcharge.damage, 1.0, 100000.0);
+            if (GetNumber(d, *oc, "width_m", out.overcharge.width_m, false)) CheckRange(d, "overcharge width_m", out.overcharge.width_m, 0.1, 10.0);
+            if (GetNumber(d, *oc, "range_m", out.overcharge.range_m, false)) CheckRange(d, "overcharge range_m", out.overcharge.range_m, 1.0, 100.0);
+        }
     }
 }
 

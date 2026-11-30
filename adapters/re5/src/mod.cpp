@@ -1433,29 +1433,41 @@ void ScanModSkins() {
                 const std::string tail = "Image\\Archive\\" + f.name;
                 redirects.push_back({std::wstring(tail.begin(), tail.end()), match->wstring()});
             }
-            // The mod's own folder: the one under mods that holds its (first) costume file.
+            // The mod's own folder: the one under mods that holds its (first) costume file; and that file's own version of
+            // the mod (the folder above its nativePC_MT), whose folders are taken first (a download of several versions,
+            // Jack Krauser Reimagined, has a sound folder each).
             std::filesystem::path modRoot = root;
+            std::filesystem::path versionRoot;
             if (!redirects.empty()) {
                 const auto rel = std::filesystem::path(redirects.front().target).lexically_relative(root);
                 if (!rel.empty() && std::distance(rel.begin(), rel.end()) > 1) modRoot = root / *rel.begin();
+                for (std::filesystem::path p = std::filesystem::path(redirects.front().target).parent_path();
+                     !p.empty() && p.has_parent_path() && p != root; p = p.parent_path()) {
+                    if (_wcsicmp(p.filename().c_str(), L"nativePC_MT") == 0) {
+                        versionRoot = p.parent_path();
+                        break;
+                    }
+                    if (p == p.parent_path()) break;
+                }
             }
             // Its folders of new files (a costume's voice lines): found by the end of their path.
             for (const std::string& folder : s.mod->folders) {
                 if (!missing.empty()) break;
                 std::string want = LowerAscii("nativePC_MT\\" + folder);
                 std::replace(want.begin(), want.end(), '/', '\\');
-                std::optional<std::filesystem::path> dir;
-                std::error_code walk;
-                for (auto it = std::filesystem::recursive_directory_iterator(modRoot, std::filesystem::directory_options::skip_permission_denied, walk);
-                     !walk && it != std::filesystem::recursive_directory_iterator(); it.increment(walk)) {
-                    if (!it->is_directory(walk)) continue;
-                    std::string have = LowerAscii(rm::PathText(it->path()));
-                    std::replace(have.begin(), have.end(), '/', '\\');
-                    if (have.size() >= want.size() && have.compare(have.size() - want.size(), want.size(), want) == 0) {
-                        dir = it->path();
-                        break;
+                const auto findIn = [&](const std::filesystem::path& base) -> std::optional<std::filesystem::path> {
+                    std::error_code walk;
+                    for (auto it = std::filesystem::recursive_directory_iterator(base, std::filesystem::directory_options::skip_permission_denied, walk);
+                         !walk && it != std::filesystem::recursive_directory_iterator(); it.increment(walk)) {
+                        if (!it->is_directory(walk)) continue;
+                        std::string have = LowerAscii(rm::PathText(it->path()));
+                        std::replace(have.begin(), have.end(), '/', '\\');
+                        if (have.size() >= want.size() && have.compare(have.size() - want.size(), want.size(), want) == 0) return it->path();
                     }
-                }
+                    return std::nullopt;
+                };
+                std::optional<std::filesystem::path> dir = versionRoot.empty() ? std::nullopt : findIn(versionRoot);
+                if (!dir) dir = findIn(modRoot);
                 if (!dir) {
                     // The game's own folders hold it (the mod put into them).
                     std::error_code own;
@@ -16137,6 +16149,13 @@ void StartSpecial(double now, int slot, const char* source) {
         if (g_move.borrowed) g_move.until = now + kBossMoveLimit;
         // Her two SMGs in her hands for it (they fire while the shots land), once the hold runs.
         g_move.twinWanted = g_twinGunsInSpecial && !SpecialsOnline();  // online the cone fires (M11b B6)
+    } else if (sp.kind == "arm_sweep") {
+        // Krauser's Mutated Arm (the user's Skin Workshop pick, 2026-11-30): one strike through everything in front of him
+        // (its power each, kArmReach and kArmCone), those it does not kill reeling, then the arm rests (its cooldown).
+        g_move.damage = static_cast<int>(sp.power > 0.0 ? sp.power : 900.0);
+        g_move.seconds = sp.duration_seconds > 0.0 ? sp.duration_seconds : 0.3;
+        g_move.until = now + g_move.seconds;
+        g_move.nextPulse = now;
     } else if (sp.kind == "backup") {
         // Sheva comes as a computer partner for the arena: the game's own partner, who follows,
         // shoots, reloads and heals herself (E22, seen in game 2026-11-03 with a Chris partner).
@@ -16286,6 +16305,30 @@ void StepSpecial(double now) {
                 g_move.staggered.insert(enemy);
             }
         }
+    } else if (g_move.kind == "arm_sweep") {
+        g_move.nextPulse = now + 1.0e9;  // one strike
+        ++g_move.pulses;
+        float fx = g_move.dirX, fz = g_move.dirZ;
+        PlayerFacing(local, fx, fz);
+        constexpr float kArmReach = 450.0f;  // 4.5 m before him
+        constexpr float kArmCone = 0.35f;    // about 140 degrees across
+        for (const auto& [enemy, d] : EnemiesAround(local, kArmReach, kArmCone, fx, fz)) {
+            (void)d;
+            const auto hp = engine::ReadHp(enemy);
+            if (!hp || hp->hp <= 0) continue;
+            const bool kills = g_move.damage >= hp->hp;
+            if (SpecialsOnline()) {
+                StrikeEnemy(enemy, g_move.damage, kills ? re5::off::kEm10DmgFlyoff : re5::off::kEm10DmgYoroke, now);
+                ++g_move.hits;
+                continue;
+            }
+            if (kills) engine::StartAction(enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
+            if (!director::Damage(enemy, g_move.damage)) continue;
+            ++g_move.hits;
+            g_specialVictims[enemy] = now;
+            if (!kills) engine::StartAction(enemy, re5::off::kEm10DmgYoroke, ReactionClass(re5::off::kEm10DmgYoroke));
+        }
+        RM_LOGI("special: arm_sweep struck %d (%d each)", g_move.hits, g_move.damage);
     } else if (g_move.kind == "backup") {
         g_move.nextPulse = now + kBackupPulse;
         ++g_move.pulses;
@@ -16300,6 +16343,59 @@ void StepSpecial(double now) {
                 g_specialVictims[nearest->first] = now;
             }
         }
+    }
+}
+
+// Piers's Overcharge (the build's overcharge; the user's Skin Workshop pick, 2026-11-30): a charged gun hit's bolt, along the
+// line from the shooter through the enemy hit, up to range_m: every enemy within width_m of it takes `damage` (the one hit
+// too) and a lightning arc from the gun. OVERCHARGED shows once a charge is ready.
+struct OverchargeBolt {
+    std::uintptr_t enemy = 0, attacker = 0;
+    double at = 0.0;
+};
+std::vector<OverchargeBolt> g_overchargeBolts;
+
+void DriveOvercharge(double now) {
+    static bool shown = false;
+    const bool charged = g->run->HasActiveRun() && g->run->Overcharged();
+    if (charged && !shown) {
+        g->notice = "OVERCHARGED";
+        g->noticeUntil = now + 1.5;
+    }
+    shown = charged;
+    if (g_overchargeBolts.empty()) return;
+    const std::vector<OverchargeBolt> bolts = std::exchange(g_overchargeBolts, {});
+    for (const OverchargeBolt& b : bolts) {
+        if (!b.attacker || !b.enemy || now - b.at > 1.0) continue;
+        SeatTurn turn(SeatTurn::OfUnit(b.attacker));
+        const auto& oc = g->run->state().character.build.overcharge;
+        if (oc.every <= 0) continue;
+        float from[3] = {}, through[3] = {};
+        UnitPosition(b.attacker, from);
+        UnitPosition(b.enemy, through);
+        const float dx = through[0] - from[0], dz = through[2] - from[2];
+        const float length = std::sqrt(dx * dx + dz * dz);
+        if (length < 1.0f) continue;
+        const float ux = dx / length, uz = dz / length;
+        const float range = static_cast<float>(oc.range_m * 100.0), width = static_cast<float>(oc.width_m * 100.0);
+        const int damage = static_cast<int>(std::lround(oc.damage));
+        int struck = 0;
+        for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+            if (e.hp <= 0) continue;
+            float at[3] = {};
+            UnitPosition(e.object, at);
+            const float ex = at[0] - from[0], ez = at[2] - from[2];
+            const float along = ex * ux + ez * uz;
+            if (along < 0.0f || along > range || std::fabs(ex * uz - ez * ux) > width) continue;
+            if (SpecialsOnline()) {
+                StrikeEnemy(e.object, damage, -1, now);
+            } else if (director::Damage(e.object, damage)) {
+                g_specialVictims[e.object] = now;
+            }
+            AddArc(0, e.object, now, 0.45);
+            ++struck;
+        }
+        RM_LOGI("overcharge: a bolt through %d enemies (%d each, %.0f m)", struck, damage, oc.range_m);
     }
 }
 
@@ -19912,7 +20008,20 @@ private:
         }
         // A developer's multiplier is this machine's alone: never in an online arena, where both players share the run (M11b A4).
         const double dev = OnlineArenaOwnsMatch() ? 1.0 : g->settings.devOutgoingMultiplier;
-        const double mult = result.multiplier * levelMult * explosiveShare * dev;
+        double mult = result.multiplier * levelMult * explosiveShare * dev;
+        const rm::SkinBuild& build = g->run->state().character.build;
+        // HUNK's Neck Snap (the build's melee_execute_below; the user's Skin Workshop pick, 2026-11-30): a melee hit on an
+        // enemy, no boss, under that share of its health takes all it has left.
+        if (*ctx.is_melee && build.melee_execute_below > 0.0 && !ctx.target_is_boss && hit.targetMaxHp > 0 && hit.targetHp > 0 &&
+            hit.damage > 0.0f && static_cast<double>(hit.targetHp) < build.melee_execute_below * hit.targetMaxHp) {
+            mult = std::max(mult, (hit.targetHp + 1.0) / hit.damage);
+            static int snaps = 0;
+            if (snaps++ < 40) RM_LOGI("neck snap: %s at %d of %d health", engine::ClassName(hit.enemy).c_str(), hit.targetHp, hit.targetMaxHp);
+        }
+        // Piers's Overcharge: a charged gun hit is a bolt through everything in its line (DriveOvercharge, next tick).
+        if (!*ctx.is_melee && hit.enemy != 0 && build.overcharge.every > 0 && g->run->UseOvercharge(ctx.now)) {
+            g_overchargeBolts.push_back({hit.enemy, hit.attacker, ctx.now});
+        }
         return static_cast<float>(mult * ArmoredShare(hit.enemy, hit.damage * mult, ctx.now));
     }
 
@@ -20301,6 +20410,7 @@ private:
         { ProfileScope p("tick:DriveMapPictures"); DriveMapPictures(now); }
         { ProfileScope p("tick:DriveLevelHits"); DriveLevelHits(now); }
         { ProfileScope p("tick:DriveElites"); DriveElites(now); }
+        { ProfileScope p("tick:DriveOvercharge"); DriveOvercharge(now); }
         { ProfileScope p("tick:DriveEnemyTints"); DriveEnemyTints(now); }
         {
             // The game's pause (its menu, a paused world) stops the arena's clock (the user, 2026-11-22:
