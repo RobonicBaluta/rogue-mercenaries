@@ -292,6 +292,19 @@ perks += [
          build={'gun_elements': ['shock'], 'melee_damage': 2.0, 'heal_mult': 0.5}),
     perk('piers_rifle', 'Sniper Kit', 'Piers starts with an S75 and 10 rounds.', 'supply', [item_start(S75), item_start(RIFLE_AMMO, 10)],
          ['piers'], cost=150, rarity='rare', tags=['weapon']),
+    # Sherry (the user added her three downloads, 2026-11-30): Regeneration as the page says, its cap the user's ("heals cap
+    # at 80%": her health comes back by itself only up to 80 percent); "Herbs heal half" as heals x0.5.
+    perk('sherry_regeneration', 'Regeneration', 'Sherry. Unhurt 5 seconds, her health comes back by itself to 80 percent, 2 percent a second. Heals half.',
+         'style', [], ['sherry'], tags=['heal'],
+         build={'regen': {'after_seconds': 5, 'per_second': 0.02, 'cap': 0.8}, 'heal_mult': 0.5}),
+    perk('sherry_g_virus', 'G-Virus', 'Sherry. Once per arena she gets up from a lethal hit with half her health. 80 percent health.',
+         'style', [{'kind': 'cheat_death', 'per_arena': 1, 'leave_hp_fraction': 0.5}], ['sherry'], cost=200, rarity='epic',
+         tags=['survival'], build={'max_health_mult': 0.8}),
+    perk('sherry_dso_agent', 'DSO Agent', 'Sherry. 15 percent of her hits are critical for double damage, handgun rounds stack twice as high.',
+         'style', [{'kind': 'crit', 'chance': 0.15, 'multiplier': 2.0}], ['sherry'], cost=150, rarity='rare', tags=['crit'],
+         build={'stack_mult': {hex(HANDGUN_AMMO_ITEM): 2}}),
+    perk('sherry_stun_rod', 'Stun Rod', 'Sherry starts with a stun rod.', 'supply', [item_start(0x0122)], ['sherry'], cost=150,
+         rarity='rare', tags=['weapon']),
 ]
 # ---- Skin traits: a skin's perk (granted by the skin, never listed). Skins with a build (BUILDS below,
 # ROADMAP M8) lose their old small trait; the remaining ones go as their builds land. ----
@@ -673,6 +686,25 @@ BUILDS = {
         'starting_weapon': 'ak74', 'starting_weapon_rarity': 'uncommon', 'starting_items': {hex(MG_AMMO_ITEM): 60},
         'stack_mult': {hex(MG_AMMO_ITEM): 1.5}, 'category_damage': {'handgun': -0.2},
     },
+    # Sherry's three looks (the forum's Sherry (RE6) by -IronSoul-, one download each): her builds are mine, the user picked
+    # her trait and unlock.
+    'sherry_asia': {
+        'name': 'Field Agent', 'icon': 'handgun',
+        'summary': 'A level 2 Px4 and 50 rounds. Handguns 25 percent harder. Health x0.9.',
+        'starting_weapon': 'px4', 'starting_weapon_level': 2, 'starting_items': {hex(HANDGUN_AMMO_ITEM): 50},
+        'category_damage': {'handgun': 0.25}, 'max_health_mult': 0.9,
+    },
+    'sherry_edonia': {
+        'name': 'Edonia Breakout', 'icon': 'smg',
+        'summary': 'An Uncommon MP5 and 60 rounds. Machine guns 20 percent harder. A flash grenade every clear.',
+        'starting_weapon': 'h_and_k_mp5', 'starting_weapon_rarity': 'uncommon', 'starting_items': {hex(MG_AMMO_ITEM): 60},
+        'category_damage': {'smg': 0.2, 'machine_gun': 0.2}, 'clear_items': {hex(FLASH): 1},
+    },
+    'sherry_monitor': {
+        'name': 'Under Watch', 'icon': 'medkit',
+        'summary': 'Heals 30 percent stronger; a spray or mixed herb, 3 s untouchable. Health x0.9.',
+        'heal_mult': 1.3, 'heal_buff_fraction': 0.6, 'heal_invulnerable_seconds': 3, 'max_health_mult': 0.9,
+    },
     'barry_stars': {
         'name': 'Old Reliable', 'icon': 'magnum',
         'summary': 'An S and W M29 that upgrades without limit and 12 more rounds. Half again as much health.',
@@ -710,6 +742,7 @@ ICONS = {
     'claire_redfield_grit': 'last_stand', 'claire_survivor_kit': 'herb', 'claire_escape_artist': 'key', 'claire_launcher': 'launcher',
     'krauser_mutated_arm': 'lunge', 'krauser_knife_master': 'fist', 'krauser_plaga_hunter': 'bow', 'krauser_flash': 'flash',
     'piers_overcharge': 'bolt', 'piers_marksman': 'crosshair', 'piers_mutation': 'bolt', 'piers_rifle': 'rifle',
+    'sherry_regeneration': 'heal', 'sherry_g_virus': 'syringe', 'sherry_dso_agent': 'crosshair', 'sherry_stun_rod': 'bolt',
 }
 for p in perks:
     if p['id'] in ICONS:
@@ -768,11 +801,12 @@ pools = {
     'claire': ['claire_survivor_kit', 'claire_escape_artist', 'claire_launcher'],
     'krauser': ['krauser_knife_master', 'krauser_plaga_hunter', 'krauser_flash'],
     'piers': ['piers_marksman', 'piers_mutation', 'piers_rifle'],
+    'sherry': ['sherry_g_virus', 'sherry_dso_agent', 'sherry_stun_rod'],
 }
 passives = {'chris': 'chris_veteran', 'sheva': 'sheva_field_training', 'jill': 'jill_battle_instinct', 'wesker': 'wesker_firestarter',
             'josh': 'josh_squad_tactics', 'barry': 'barry_demolition_man', 'rebecca': 'rebecca_combat_medic', 'excella': 'excella_executive_bonus',
             'leon': 'leon_roundhouse', 'ada': 'ada_butterfly', 'hunk': 'hunk_neck_snap', 'claire': 'claire_redfield_grit',
-            'krauser': 'krauser_mutated_arm', 'piers': 'piers_overcharge'}
+            'krauser': 'krauser_mutated_arm', 'piers': 'piers_overcharge', 'sherry': 'sherry_regeneration'}
 
 
 def help_lines(text, width=54):
@@ -822,6 +856,7 @@ CHARACTER_UNLOCKS = {
     'claire': _runs_as('chris', 'Chris', 3),
     'krauser': _boss('boss:uEm42', 'Beat Uroboros Aheri'),
     'piers': _runs_as('chris', 'Chris', 5),
+    'sherry': _stat('total_kills', 1000, 'Kill 1000 enemies in total'),
 }
 SKIN_UNLOCKS = {
     'chris_safari': _runs_as('chris', 'Chris', 2),
@@ -849,6 +884,9 @@ SKIN_UNLOCKS = {
     'claire_ultimate_two': _runs_as('claire', 'Claire', 4),
     'chris_gunslinger': _runs_as('chris', 'Chris', 4),
     'chris_re6': _runs_as('chris', 'Chris', 5),
+    # Sherry's other two looks (mine).
+    'sherry_edonia': _runs_as('sherry', 'Sherry', 2),
+    'sherry_monitor': _runs_as('sherry', 'Sherry', 4),
 }
 UNLOCK_FIELDS = ('unlock_kind', 'unlock_count', 'unlock_character', 'unlock_boss', 'unlock_text')
 # Supported third-party mods (2026-11-08, the user's list: "not mandatory", "you need to go to the
@@ -954,12 +992,15 @@ ROUND1_CHARACTERS = [
     {'id': 'claire', 'name': 'Claire Redfield', 'starting_weapons': ['m92f'], 'costume_index': 3},
     {'id': 'krauser', 'name': 'Jack Krauser', 'starting_weapons': ['h_and_k_p8'], 'costume_index': 5},
     {'id': 'piers', 'name': 'Piers Nivans', 'starting_weapons': ['samurai_edge'], 'costume_index': 9},
+    {'id': 'sherry', 'name': 'Sherry Birkin', 'starting_weapons': ['px4'], 'costume_index': 6},
 ]
 for rc in ROUND1_CHARACTERS:
     if not any(x['id'] == rc['id'] for x in c['characters']):
         c['characters'].append({'id': rc['id'], 'name': rc['name'], 'enabled': True, 'starting_weapons': rc['starting_weapons'],
                                 'exclusive_mechanic': '', 'unlock_cost_credits': 0, 'costume_index': rc['costume_index'],
                                 'skins': []})
+SHERRY_MOD = {'name': 'Sherry RE6', 'author': '-IronSoul-',
+              'url': 'https://residentevilmodding.boards.net/thread/11134/completed-sherry-asia-edonia-monitor'}
 CLAIRE_ULTIMATE = {'name': 'Claire Redfield Ultimate', 'author': 'Youmekko, IronSoul, JMM', 'url': NX + '131',
                    'folders': ['sound\\dlc_characters\\clredfield']}
 MOD_SKINS += [
@@ -967,11 +1008,15 @@ MOD_SKINS += [
     # each with 149 voice lines of new names in the game's own voice folder, which the mod's folder reads first).
     {'character': 'hunk', 'base': 'chris_stars', 'id': 'hunk_re2r', 'name': 'RE2 Remake',
      'mod': {'name': 'HUNK RE2 Remake', 'author': 'Ricardo Somoza', 'url': NX + '24',
-             'files': [{'name': 'uPl00ChrisCos2.arc', 'size': 12244277}]}},
+             'files': [{'name': 'uPl00ChrisCos2.arc', 'size': 12244277}],
+             # Its screenshot (1280 x 720): HUNK in front, Sheva behind.
+             'portrait': {'file': 'Screenshot.png', 'crop': [260, 210, 330, 330]}}},
     {'character': 'hunk', 'base': 'chris_warrior', 'id': 'hunk_death', 'name': 'Mr. Death',
      'mod': {'name': 'Mr. Death and Lady Hunk', 'author': 'Ironsoul, Cond3mned, Deere, Yumiko, Izacky, Freyr95', 'url': NX + '616',
              'files': [{'name': 'uPl00ChrisCos3.arc', 'sizes': [10141543, 10269463]}],
-             'folders': ['sound\\bgm\\oto\\emo_voice']}},
+             'folders': ['sound\\bgm\\oto\\emo_voice'],
+             # Its second screenshot (1100 x 793): the reaper facing us on his plinth.
+             'portrait': {'file': 'screenshot2.png', 'crop': [290, 140, 360, 360]}}},
     # Claire: Degeneration over BSAA Sheva (slot 3); Ultimate's two looks that a Mercenaries costume loads, over BSAA Jill
     # (slot 6) and Battle Suit Jill (slot 7), with her voice (its other two sit over Jill's story outfits).
     {'character': 'claire', 'base': 'sheva_bsaa', 'id': 'claire_degeneration', 'name': 'Degeneration',
@@ -992,7 +1037,9 @@ MOD_SKINS += [
     {'character': 'piers', 'base': 'wesker_stars', 'id': 'piers_super', 'name': 'Super Piers',
      'mod': {'name': 'Super Piers Nivans Revamped', 'author': 'Freyr95, Hater20', 'url': NX + '827',
              'files': [{'name': 'uPl03WeskerCos2.arc', 'size': 22415479}],
-             'folders': ['sound\\bgm\\oto\\emo_voice']}},
+             'folders': ['sound\\bgm\\oto\\emo_voice'],
+             # Its picture (1920 x 1080): Piers in front of the car.
+             'portrait': {'file': 'pi.png', 'crop': [500, 320, 400, 400]}}},
     # Ada's fourth: Damnation over Fairy Tale Sheva (slot 11), with her own 210 voice lines.
     {'character': 'ada', 'base': 'sheva_fairy_tale', 'id': 'ada_damnation', 'name': 'Damnation',
      'mod': {'name': 'Ada Wong Damnation Inspired Outfit', 'author': 'IronSoul', 'url': NX + '245',
@@ -1001,10 +1048,20 @@ MOD_SKINS += [
     # Chris: Western Gunslinger over Safari Chris (slot 1; version 1.1.2 or 1.0), RE6 over S.T.A.R.S. Chris (slot 2).
     {'character': 'chris', 'base': 'chris_safari', 'id': 'chris_gunslinger', 'name': 'Western Gunslinger',
      'mod': {'name': 'Chris Western Gunslinger', 'author': 'A Knight', 'url': NX + '148',
-             'files': [{'name': 'uPl00ChrisCos1.arc', 'sizes': [10267411, 10267413]}]}},
+             'files': [{'name': 'uPl00ChrisCos1.arc', 'sizes': [10267411, 10267413]}],
+             # Its screenshot (1280 x 720, letterboxed): Chris tipping his hat.
+             'portrait': {'file': 'screenshot.jpg', 'crop': [650, 88, 400, 400]}}},
     {'character': 'chris', 'base': 'chris_stars', 'id': 'chris_re6', 'name': 'RE6',
      'mod': {'name': 'Chris RE6 with other colors', 'author': 'Kalvin', 'url': NX + '90',
              'files': [{'name': 'uPl00ChrisCos2.arc', 'size': 31573734}]}},
+    # Sherry: the forum's three looks (Asia, Edonia, Monitor; each download covers all four of Jill's outfits): Asia over
+    # BSAA Jill (slot 6), Edonia over Battle Suit Jill (slot 7), Monitor over BSAA Jill. No voice lines, no pictures.
+    {'character': 'sherry', 'base': 'jill_bsaa', 'id': 'sherry_asia', 'name': 'Asia',
+     'mod': dict(SHERRY_MOD, files=[{'name': 'uPl02JillCos1.arc', 'size': 15533987}])},
+    {'character': 'sherry', 'base': 'jill_battle_suit', 'id': 'sherry_edonia', 'name': 'Edonia',
+     'mod': dict(SHERRY_MOD, files=[{'name': 'uPl02JillCos2.arc', 'size': 17840725}])},
+    {'character': 'sherry', 'base': 'jill_bsaa', 'id': 'sherry_monitor', 'name': 'Monitor',
+     'mod': dict(SHERRY_MOD, files=[{'name': 'uPl02JillCos1.arc', 'size': 20139390}])},
     # Sheva: National Defence Force over BSAA Sheva (slot 3), its file without camouflage (the user: "Use plain").
     {'character': 'sheva', 'base': 'sheva_bsaa', 'id': 'sheva_andf', 'name': 'Defence Force',
      'mod': {'name': 'Sheva African National Defence Force', 'author': 'KalvinCK', 'url': NX + '49',

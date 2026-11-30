@@ -302,6 +302,8 @@ the others are written and wait for a playtest (2026-11-03).
 | Claire: Ultimate, Ultimate II (mod) | Complete 2, 4 runs as Claire |
 | Jack Krauser (mod) | Beat Uroboros Aheri |
 | Piers Nivans (mod) | Complete 5 runs as Chris |
+| Sherry Birkin (mod) | Kill 1000 enemies in total |
+| Sherry: Edonia, Monitor (mod) | Complete 2, 4 runs as Sherry |
 | Chris: Western Gunslinger, RE6 (mod) | Complete 4, 5 runs as Chris |
 | Sheva: Defence Force, Ada: Damnation (mod) | With their character |
 
@@ -402,6 +404,19 @@ and pressing one opens the mod's page; their SKINS pictures come once the mods h
   harder, machine guns 20 percent less), **Mutation** (every gun hit carries Shock, melee three times as hard, heals half
   as strong) and the supply **Sniper Kit** (an S75 and 10 rounds). Skin **Super Piers** (Anti-Materiel: a rare PSG-1 and
   20 rounds alone, Wesker's dash as his special, health x0.9). A rifle in a Wesker slot's hands is untried.
+- **Sherry Birkin** ([Sherry (RE6)](https://residentevilmodding.boards.net/thread/11134/completed-sherry-asia-edonia-monitor) by
+  -IronSoul-, on the RE5 modding forum: three downloads, Asia, Edonia and Monitor, each over all four of Jill's outfits;
+  the MOD screen opens a Nexus Mods page or a thread of that forum, nothing else). Pistol: the Px4. Moves like Jill.
+  Trait **Regeneration**: 5 seconds without a hit, her health comes back by itself, 2 percent a second, up to 80 percent;
+  heals half as strong. Perks: **G-Virus** (once an arena she gets up from a lethal hit with half her health; health
+  x0.8), **DSO Agent** (15 percent of hits critical for double damage, handgun rounds stack twice as high) and the supply
+  **Stun Rod**. Skins: **Asia** over BSAA Jill (Field Agent: a level 2 Px4 and 50 rounds, handguns 25 percent harder,
+  health x0.9), **Edonia** over Battle Suit Jill (Edonia Breakout: an Uncommon MP5 and 60 rounds, machine guns 20 percent
+  harder, a flash grenade every clear) and **Monitor** over BSAA Jill (Under Watch: heals 30 percent stronger, a spray or
+  mixed herb makes her untouchable for 3 seconds, health x0.9).
+
+HUNK's two skins, Piers and Western Gunslinger show their download's own picture in SKINS; the others show the outfit they
+stand in for until a picture comes.
 
 **Keys.** Chests need a key (Jill's BSAA outfit excepted). A kill of a Majini drops one 8 percent of the time; you
 hold up to 9 and the HUD's right side shows how many. A chest opened without a key says *LOCKED* and stands again at

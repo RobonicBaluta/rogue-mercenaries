@@ -586,7 +586,7 @@ void ParsePerks(const Diag& file, const json& doc, std::vector<PerkDef>& out) {
                                    "flash_masked", "flash_extra_seconds", "empty_ammo_regen", "charms", "kill_refill",
                                    "headshot_refund", "melee_execute_below", "melee_kill_heal", "clear_items", "kill_supplies",
                                    "shop_price_mult", "chain_items", "overcharge", "special", "bow_arrows", "gun_elements",
-                                   "chest_keys_exempt"});
+                                   "chest_keys_exempt", "regen"});
                 SkinBuild build;
                 ParseBuild(bd, *b, build);
                 p.build = std::move(build);
@@ -1691,7 +1691,9 @@ void ParseSkins(const Diag& file, const json& e, CharacterDef& c) {
                 GetString(md, *m, "author", mod.author, false);
                 GetString(md, *m, "url", mod.url, true);
                 // Only a mod page: the menu opens it in the browser.
-                if (mod.url.rfind("https://www.nexusmods.com/", 0) != 0) md.Error("field 'url' must be a https://www.nexusmods.com/ page");
+                if (!AllowedModPage(mod.url)) {
+                    md.Error("field 'url' must be a https://www.nexusmods.com/ page or a https://residentevilmodding.boards.net/ thread");
+                }
                 const json* files = Get(*m, "files");
                 if (files == nullptr || !files->is_array() || files->empty()) {
                     md.Error("field 'files' must list the mod's archives");

@@ -187,6 +187,8 @@ void ApplyPerkBuild(SkinBuild& build, const SkinBuild& perk) {
     build.bow_arrows.per_clear += perk.bow_arrows.per_clear;
     // Claire's Escape Artist.
     build.chest_keys_exempt = build.chest_keys_exempt || perk.chest_keys_exempt;
+    // Sherry's Regeneration (her style trait): the stronger of the two.
+    if (perk.regen.per_second > build.regen.per_second) build.regen = perk.regen;
     // A perk's special (Krauser's Mutated Arm): the first free button.
     if (perk.special.Any()) {
         if (!build.special.Any()) build.special = perk.special;
@@ -202,6 +204,13 @@ void ApplyCharmSpecial(SkinBuild& build) {
         build.special_charm = charm.id;
         return;
     }
+}
+
+bool AllowedModPage(std::string_view url) {
+    for (const std::string_view host : {std::string_view("https://www.nexusmods.com/"), std::string_view("https://residentevilmodding.boards.net/")}) {
+        if (url.size() > host.size() && url.substr(0, host.size()) == host) return true;
+    }
+    return false;
 }
 
 double RegenHeal(const SkinBuild::Regen& regen, double unhurt_seconds, double dt, double health) {

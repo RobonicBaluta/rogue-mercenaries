@@ -147,7 +147,16 @@
                   10267413
                 ]
               }
-            ]
+            ],
+            "portrait": {
+              "file": "screenshot.jpg",
+              "crop": [
+                650,
+                88,
+                400,
+                400
+              ]
+            }
           },
           "build": {
             "name": "High Noon",
@@ -1304,7 +1313,16 @@
                 "name": "uPl00ChrisCos2.arc",
                 "size": 12244277
               }
-            ]
+            ],
+            "portrait": {
+              "file": "Screenshot.png",
+              "crop": [
+                260,
+                210,
+                330,
+                330
+              ]
+            }
           },
           "build": {
             "name": "Fourth Survivor",
@@ -1341,7 +1359,16 @@
             ],
             "folders": [
               "sound\\bgm\\oto\\emo_voice"
-            ]
+            ],
+            "portrait": {
+              "file": "screenshot2.png",
+              "crop": [
+                290,
+                140,
+                360,
+                360
+              ]
+            }
           },
           "build": {
             "name": "Grim Reaper",
@@ -1636,7 +1663,16 @@
             ],
             "folders": [
               "sound\\bgm\\oto\\emo_voice"
-            ]
+            ],
+            "portrait": {
+              "file": "pi.png",
+              "crop": [
+                500,
+                320,
+                400,
+                400
+              ]
+            }
           },
           "build": {
             "name": "Anti-Materiel",
@@ -1670,6 +1706,124 @@
       "unlock_character": "chris",
       "unlock_count": 5,
       "unlock_text": "Complete 5 runs as Chris"
+    },
+    {
+      "id": "sherry",
+      "name": "Sherry Birkin",
+      "enabled": true,
+      "starting_weapons": [
+        "px4"
+      ],
+      "exclusive_mechanic": "",
+      "unlock_cost_credits": 0,
+      "costume_index": 6,
+      "skins": [
+        {
+          "id": "sherry_asia",
+          "name": "Asia",
+          "costume_index": 6,
+          "mod": {
+            "name": "Sherry RE6",
+            "author": "-IronSoul-",
+            "url": "https://residentevilmodding.boards.net/thread/11134/completed-sherry-asia-edonia-monitor",
+            "files": [
+              {
+                "name": "uPl02JillCos1.arc",
+                "size": 15533987
+              }
+            ]
+          },
+          "build": {
+            "name": "Field Agent",
+            "icon": "handgun",
+            "summary": "A level 2 Px4 and 50 rounds. Handguns 25 percent harder. Health x0.9.",
+            "starting_weapon": "px4",
+            "starting_weapon_level": 2,
+            "starting_items": {
+              "0x201": 50
+            },
+            "category_damage": {
+              "handgun": 0.25
+            },
+            "max_health_mult": 0.9
+          }
+        },
+        {
+          "id": "sherry_edonia",
+          "name": "Edonia",
+          "costume_index": 7,
+          "mod": {
+            "name": "Sherry RE6",
+            "author": "-IronSoul-",
+            "url": "https://residentevilmodding.boards.net/thread/11134/completed-sherry-asia-edonia-monitor",
+            "files": [
+              {
+                "name": "uPl02JillCos2.arc",
+                "size": 17840725
+              }
+            ]
+          },
+          "build": {
+            "name": "Edonia Breakout",
+            "icon": "smg",
+            "summary": "An Uncommon MP5 and 60 rounds. Machine guns 20 percent harder. A flash grenade every clear.",
+            "starting_weapon": "h_and_k_mp5",
+            "starting_weapon_rarity": "uncommon",
+            "starting_items": {
+              "0x202": 60
+            },
+            "category_damage": {
+              "smg": 0.2,
+              "machine_gun": 0.2
+            },
+            "clear_items": {
+              "0x108": 1
+            }
+          },
+          "unlock_kind": "runs_completed_as",
+          "unlock_character": "sherry",
+          "unlock_count": 2,
+          "unlock_text": "Complete 2 runs as Sherry"
+        },
+        {
+          "id": "sherry_monitor",
+          "name": "Monitor",
+          "costume_index": 6,
+          "mod": {
+            "name": "Sherry RE6",
+            "author": "-IronSoul-",
+            "url": "https://residentevilmodding.boards.net/thread/11134/completed-sherry-asia-edonia-monitor",
+            "files": [
+              {
+                "name": "uPl02JillCos1.arc",
+                "size": 20139390
+              }
+            ]
+          },
+          "build": {
+            "name": "Under Watch",
+            "icon": "medkit",
+            "summary": "Heals 30 percent stronger; a spray or mixed herb, 3 s untouchable. Health x0.9.",
+            "heal_mult": 1.3,
+            "heal_buff_fraction": 0.6,
+            "heal_invulnerable_seconds": 3,
+            "max_health_mult": 0.9
+          },
+          "unlock_kind": "runs_completed_as",
+          "unlock_character": "sherry",
+          "unlock_count": 4,
+          "unlock_text": "Complete 4 runs as Sherry"
+        }
+      ],
+      "starting_passive": "sherry_regeneration",
+      "skill_pool": [
+        "sherry_g_virus",
+        "sherry_dso_agent",
+        "sherry_stun_rod"
+      ],
+      "unlock_kind": "total_kills",
+      "unlock_count": 1000,
+      "unlock_text": "Kill 1000 enemies in total"
     },
     {
       "id": "tester",

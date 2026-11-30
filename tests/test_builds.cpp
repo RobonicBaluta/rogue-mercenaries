@@ -1554,18 +1554,32 @@ TEST_CASE("the round's arrows, regeneration and refill guns are validated", "[bu
                    "unknown weapon category"));
 }
 
+TEST_CASE("a mod's page is a Nexus Mods page or a thread of the RE5 modding forum, nothing else", "[builds]") {
+    CHECK(AllowedModPage("https://www.nexusmods.com/residentevil5goldedition/mods/24"));
+    CHECK(AllowedModPage("https://residentevilmodding.boards.net/thread/11134/completed-sherry-asia-edonia-monitor"));
+    CHECK_FALSE(AllowedModPage("https://www.nexusmods.com/"));  // a page, not the site
+    CHECK_FALSE(AllowedModPage("http://www.nexusmods.com/residentevil5goldedition/mods/24"));
+    CHECK_FALSE(AllowedModPage("https://residentevilmodding.boards.net.example.com/thread/1"));
+    CHECK_FALSE(AllowedModPage("https://drive.google.com/file/d/1"));
+    CHECK_FALSE(AllowedModPage("file:///C:/Windows/System32/calc.exe"));
+}
+
 TEST_CASE("a perk's arrows and chest keys join the run's build", "[builds]") {
     SkinBuild run;
     run.bow_arrows = {30, 60, 2, 10};
     SkinBuild knife;
     knife.bow_arrows.per_melee_kill = 2;
     knife.chest_keys_exempt = true;
+    knife.regen.per_second = 0.02;
+    knife.regen.cap = 0.8;
     ApplyPerkBuild(run, knife);
     CHECK(run.bow_arrows.start == 30);
     CHECK(run.bow_arrows.max == 60);
     CHECK(run.bow_arrows.per_melee_kill == 4);
     CHECK(run.bow_arrows.per_clear == 10);
     CHECK(run.chest_keys_exempt);
+    CHECK(run.regen.per_second == Catch::Approx(0.02));  // Sherry's trait is a perk
+    CHECK(run.regen.cap == Catch::Approx(0.8));
 }
 
 TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more skins", "[builds]") {
@@ -1606,6 +1620,10 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
         {"chris", "chris_gunslinger", 1, "High Noon", "uPl00ChrisCos1.arc", 10267411},
         {"chris", "chris_re6", 2, "Alpha Team", "uPl00ChrisCos2.arc", 31573734},
         {"sheva", "sheva_andf", 3, "Home Guard", "uPl01ShebaNormal.arc", 9321471},
+        // Sherry's three looks (the user added the forum's downloads, 2026-11-30).
+        {"sherry", "sherry_asia", 6, "Field Agent", "uPl02JillCos1.arc", 15533987},
+        {"sherry", "sherry_edonia", 7, "Edonia Breakout", "uPl02JillCos2.arc", 17840725},
+        {"sherry", "sherry_monitor", 6, "Under Watch", "uPl02JillCos1.arc", 20139390},
     };
     for (const Want& w : wants) {
         INFO(w.skin);
@@ -1648,7 +1666,10 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
     CHECK(character("claire")->starting_passive == "claire_redfield_grit");
     CHECK(character("krauser")->starting_passive == "krauser_mutated_arm");
     CHECK(character("piers")->starting_passive == "piers_overcharge");
-    for (const char* id : {"hunk", "claire", "krauser", "piers"}) {
+    CHECK(character("sherry")->starting_passive == "sherry_regeneration");
+    CHECK(character("sherry")->unlock.kind == ChallengeKind::TotalKills);
+    CHECK(character("sherry")->unlock.count == 1000);
+    for (const char* id : {"hunk", "claire", "krauser", "piers", "sherry"}) {
         INFO(id);
         CHECK(character(id)->skill_pool.size() == 3);
     }
@@ -1679,4 +1700,23 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
     REQUIRE(arm->build);
     CHECK(arm->build->special.kind == "arm_sweep");
     CHECK(arm->build->special.cooldown_seconds == Catch::Approx(30.0));
+    // Sherry's Regeneration: up to 80 percent (the user's "heals cap at 80%"), heals half.
+    const PerkDef* regen = r.content->FindPerk("sherry_regeneration");
+    REQUIRE(regen != nullptr);
+    REQUIRE(regen->build);
+    CHECK(regen->build->regen.per_second == Catch::Approx(0.02));
+    CHECK(regen->build->regen.cap == Catch::Approx(0.8));
+    CHECK(regen->build->heal_mult == Catch::Approx(0.5));
+    // The four downloads' own pictures.
+    for (const char* id : {"hunk_re2r", "hunk_death", "piers_super", "chris_gunslinger"}) {
+        INFO(id);
+        const SkinDef* s = nullptr;
+        for (const CharacterDef& c : r.content->characters()) {
+            for (const SkinDef& k : c.skins) s = k.id == id ? &k : s;
+        }
+        REQUIRE(s != nullptr);
+        REQUIRE(s->mod->portrait);
+        CHECK(s->mod->portrait->crop.size() == 4);
+        CHECK(s->mod->portrait->crop[2] == s->mod->portrait->crop[3]);  // square busts
+    }
 }

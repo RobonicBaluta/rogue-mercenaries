@@ -2038,9 +2038,9 @@ void UpdateModRedirects() {
     }
 }
 
-// A mod's page in the browser (only a Nexus Mods page, as the content allows).
+// A mod's page in the browser (only a Nexus Mods page or a modding forum thread, as the content allows).
 void OpenModPage(const rm::SkinMod& mod) {
-    if (mod.url.rfind("https://www.nexusmods.com/", 0) != 0) return;
+    if (!rm::AllowedModPage(mod.url)) return;
     const std::wstring url(mod.url.begin(), mod.url.end());
     const auto result = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
     RM_LOGI("mods: opening %s (%s)", mod.url.c_str(), result > 32 ? "ok" : "failed");

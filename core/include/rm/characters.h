@@ -439,6 +439,9 @@ CharacterDef ApplySkin(const CharacterDef& def, const SkinDef& skin);
 void ApplyPerkBuild(SkinBuild& build, const SkinBuild& perk);
 /// A build without a special takes the first of its charms' (special_charm names that charm).
 void ApplyCharmSpecial(SkinBuild& build);
+/// A page the MOD screen may open in the browser: a Nexus Mods page, or a thread of the RE5 modding forum (Sherry's mod is
+/// there, 2026-11-30). Nothing else.
+bool AllowedModPage(std::string_view url);
 /// Regeneration's health over `dt` seconds, as a share of the maximum: none until `unhurt_seconds` reaches
 /// regen.after_seconds or while `health` (a share of the maximum) is at regen.cap; never past the cap.
 double RegenHeal(const SkinBuild::Regen& regen, double unhurt_seconds, double dt, double health);
