@@ -28,6 +28,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.map = screen.map;
     view.lobby = screen.lobby;
     view.loading = screen.loading;
+    view.draw = screen.draw;
     view.portraits = screen.portraits;
     for (const auto& item : screen.items) {
         if (!item.category.empty() && std::find(view.categories.begin(), view.categories.end(), item.category) == view.categories.end())

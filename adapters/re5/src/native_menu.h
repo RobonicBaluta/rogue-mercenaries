@@ -4,11 +4,22 @@
 // native_menu.cpp. The screens' content comes from a Model that mod.cpp
 // implements on top of the run controller.
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace rmre5::nativemenu {
+
+// The route vote's draw on an online loading card (2026-11-30, the user's pick C "Slant Split" on the canvas "Split Vote
+// Animation"): each seat's voted map and its name, this player's seat; a new id plays once (0: no draw). The card's own
+// stage is the winner. The same map twice: both voted for it.
+struct VoteDraw {
+    std::array<int, 2> stages{-1, -1};
+    std::array<std::string, 2> names;
+    int local = 0;
+    std::uint32_t id = 0;
+};
 
 enum class ScreenId {
     Main = 0, Characters, Perks, Credits, Skins, PerkList,
@@ -109,6 +120,7 @@ struct Screen {
     RunMap map;               // NEXT ROUTE's run map (no layers: none)
     Lobby lobby;              // the Rogue lobby's cards (no cards: none)
     bool loading = false;     // a loading card: `stage`'s picture across the panel, the header, the help and a tip
+    VoteDraw draw;            // a loading card's route vote draw (none: id 0)
     std::string motion;       // names the screen for the menus' entrance motion when its header carries live values
                               // (credits, a picked item); empty: the header names it
     // CHARACTERS and SKINS (the user's design, 2026-11-30, the canvas "Character Select Rework"): the items are portrait

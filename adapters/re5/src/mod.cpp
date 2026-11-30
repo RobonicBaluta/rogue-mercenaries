@@ -3049,28 +3049,34 @@ private:
                 {
                     nativemenu::LobbyCard other;
                     other.who = host ? "PARTNER" : "HOST";
+                    // The other player's pick as RE5's lobby holds it for their seat (each pick is worn as it is made and sent
+                    // again once both are here: WearLobbyPick); 2026-11-30, the user: "on the deck I couldn't see the selected
+                    // character from the host": the guest's HOST card had no character at all.
+                    const auto showPick = [&](nativemenu::LobbyCard& card) {
+                        const int costume = autopilot::RogueLobbyPartnerCostume();
+                        if (costume < 0) return;
+                        for (const auto& c : run.Characters()) {
+                            for (const auto& skin : c.skins) {
+                                if (skin.costume_index != costume) continue;
+                                card.character = Plain(c.name);
+                                if (c.skins.size() > 1) card.skin = Plain(skin.name);
+                            }
+                            if (card.character.empty() && c.costume_index == costume) card.character = Plain(c.name);
+                        }
+                        card.portrait = costume;
+                    };
                     if (!host) {
                         other.state = "HOSTING";
+                        showPick(other);
                         other.footnote = "The host starts the arena once you are both ready.";
                     } else if (partner == 2) {
                         other.state = "READY";
                         other.ready = true;
-                        // Their pick arrived with their READY: RE5's lobby holds their seat's costume slot.
-                        const int costume = autopilot::RogueLobbyPartnerCostume();
-                        if (costume >= 0) {
-                            for (const auto& c : run.Characters()) {
-                                for (const auto& skin : c.skins) {
-                                    if (skin.costume_index != costume) continue;
-                                    other.character = Plain(c.name);
-                                    if (c.skins.size() > 1) other.skin = Plain(skin.name);
-                                }
-                                if (other.character.empty() && c.costume_index == costume) other.character = Plain(c.name);
-                            }
-                            other.portrait = costume;
-                        }
+                        showPick(other);
                         other.footnote = "Your partner has chosen and is ready.";
                     } else if (partner >= 0) {
                         other.state = "CHOOSING";
+                        showPick(other);
                         other.footnote = "Your partner is choosing a character and perks.";
                     } else {
                         other.state = "NOT HERE YET";
@@ -8404,6 +8410,37 @@ bool OnlineSpawnableClass(const std::string& cls) {
 
 // M11b B6: the enemies the host's elements hold, for the heartbeat (defined with the element statuses).
 netprobe::ArenaStatuses OnlineElementStatuses(double now);
+
+// The route vote's draw for the next loading card (the user's pick C "Slant Split", 2026-11-30): set on the game thread
+// when a settled vote's view first shows, read by the overlay when it builds the map change's loading card.
+struct OnlineVoteDraw {
+    nativemenu::VoteDraw draw;
+    int winner = -1;
+    double at = 0.0;
+};
+std::mutex g_onlineVoteDrawMutex;
+OnlineVoteDraw g_onlineVoteDraw;
+
+void SetOnlineVoteDraw(const std::array<int, 2>& stages, int local, int winner) {
+    if (stages[0] < 0 || stages[1] < 0 || winner < 0) return;
+    std::lock_guard lock(g_onlineVoteDrawMutex);
+    static std::uint32_t ids = 0;
+    g_onlineVoteDraw.draw.stages = stages;
+    for (std::size_t i = 0; i < 2; ++i) g_onlineVoteDraw.draw.names[i] = online_maps::Name(stages[i]);
+    g_onlineVoteDraw.draw.local = local;
+    g_onlineVoteDraw.draw.id = ++ids;
+    g_onlineVoteDraw.winner = winner;
+    g_onlineVoteDraw.at = Now();
+    RM_LOGI("online vote draw: P1 voted %s, P2 %s, %s goes (%s)", online_maps::Name(stages[0]), online_maps::Name(stages[1]),
+            online_maps::Name(winner), stages[0] == stages[1] ? "agreed" : "the loading card draws it");
+}
+
+// The draw for a loading card of `stage`: the last settled vote's, when that vote chose this map in the last 90 s.
+nativemenu::VoteDraw OnlineVoteDrawFor(int stage) {
+    std::lock_guard lock(g_onlineVoteDrawMutex);
+    if (!g_onlineVoteDraw.draw.id || g_onlineVoteDraw.winner != stage || Now() - g_onlineVoteDraw.at > 90.0) return {};
+    return g_onlineVoteDraw.draw;
+}
 
 #include "online_arena_runtime.inc"
 #include "online_stage_engine_startup.inc"
@@ -21713,6 +21750,26 @@ struct RogueLobbyState {
 };
 RogueLobbyState g_rogueLobby;
 
+// This player's pick goes on its seat in RE5's lobby as the lobby opens and whenever it changes, not only at READY, so the
+// partner's card shows it (2026-11-30, the user: "on the deck I couldn't see the selected character from the host"); the
+// lobby's driver sends it again once both are there. Inside the lobby's driver (WearLobbyCostume needs its menu).
+void WearLobbyPick() {
+    int costume = -1;
+    {
+        std::lock_guard lock(g->mutex);
+        const auto characters = g->run->Characters();
+        if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size()))
+            costume = CostumeOf(characters, static_cast<std::size_t>(g->selectedCharacter));
+    }
+    static int tried = -1;
+    static double triedAt = -1.0e9;
+    const double now = Now();
+    if (costume < 0 || costume == autopilot::WornLobbyCostume() || (costume == tried && now - triedAt < 3.0)) return;
+    tried = costume;
+    triedAt = now;
+    if (autopilot::WearLobbyCostume(costume) < 0) RM_LOGW("online lobby: this player's pick (costume slot %d) could not be worn yet", costume);
+}
+
 void DriveRogueLobby(std::uintptr_t menu) {
     using nativemenu::Outcome;
     using nativemenu::ScreenId;
@@ -21731,6 +21788,7 @@ void DriveRogueLobby(std::uintptr_t menu) {
         pointerChoose = std::exchange(g_rogueLobby.pointerChoose, false);
         pointerBack = std::exchange(g_rogueLobby.pointerBack, false);
     }
+    WearLobbyPick();
     // The model takes g->mutex; the lobby's own lock is never held with it.
     nativemenu::Screen screen = g_menuModel.Build(level.id);
     const int n = static_cast<int>(screen.items.size());
@@ -21925,10 +21983,12 @@ bool DrawOnlineLobby() {
     nativemenu::Screen lobbyScreen;
     int lobbyCursor = 0;
     const bool rogueLobby = phase == OnlineEntryPhase::WaitingForPartner && RogueLobbyView(lobbyScreen, lobbyCursor);
-    const auto screen = rogueLobby ? lobbyScreen :
+    auto screen = rogueLobby ? lobbyScreen :
         online_lobby::LobbyScreen(phase, mode, autopilot::OnlineEntryIsHost(), autopilot::OnlineHostStage(),
                                   autopilot::OnlineRematchStage(), browser, online_sessions::InviteProgress(),
                                   online_sessions::HostLobbyStage().value_or(-1));
+    // A map change's loading card plays the route vote's draw first (the user's pick C "Slant Split", 2026-11-30).
+    if (screen.loading && autopilot::OnlineRematchStage() >= 0) screen.draw = OnlineVoteDrawFor(autopilot::OnlineRematchStage());
     const bool hosts = !rogueLobby && screen.panel == nativemenu::Panel::Menu;
     const bool browsing = phase == OnlineEntryPhase::Connecting && (mode == 1 || mode == 2) &&
                           browser.state == online_lobby::State::Browsing;

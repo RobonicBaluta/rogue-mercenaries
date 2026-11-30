@@ -13,6 +13,7 @@
 #include "run_map_layout.h"
 #include "ui_glyphs.h"
 #include "ui_prompts.h"
+#include "vote_draw.h"
 
 #include <algorithm>
 #include <cctype>
@@ -216,24 +217,47 @@ struct Canvas {
         glyphs::DrawRow(draw, Font(size), size * scale, At(r.left, 0).x, At(r.right, 0).x, At(0, (r.top + r.bottom) * 0.5f).y, row,
                         color, fromLeft);
     }
-    // A map's picture filling `r` (its uv cut to r's shape); false when it has none.
-    bool Picture(int stage, Rect r, ImU32 tint) const {
+    // A map's picture as it fills `r`: its texture and uv, cut to r's shape; false when it has none.
+    struct StageCut {
+        ImTextureID texture{};
+        float u0 = 0, u1 = 1, v0 = 0, v1 = 1;
+    };
+    bool CutStage(int stage, Rect r, StageCut& cut) const {
         if (stage < 0 || r.Width() <= 0.0f || r.Height() <= 0.0f) return false;
         const auto p = portraits::Stage(overlay::FrameDevice(), stage);
         if (!p.texture) return false;
         // The picture is kStageAspect wide; a box of another shape takes its middle.
         const float want = r.Width() / r.Height();
-        float u0 = p.u0, u1 = p.u1, v0 = p.v0, v1 = p.v1;
+        cut = {static_cast<ImTextureID>(p.texture), p.u0, p.u1, p.v0, p.v1};
         if (want < portraits::kStageAspect) {
-            const float keep = want / portraits::kStageAspect, mid = (u0 + u1) * 0.5f, half = (u1 - u0) * keep * 0.5f;
-            u0 = mid - half;
-            u1 = mid + half;
+            const float keep = want / portraits::kStageAspect, mid = (cut.u0 + cut.u1) * 0.5f, half = (cut.u1 - cut.u0) * keep * 0.5f;
+            cut.u0 = mid - half;
+            cut.u1 = mid + half;
         } else {
-            const float keep = portraits::kStageAspect / want, mid = (v0 + v1) * 0.5f, half = (v1 - v0) * keep * 0.5f;
-            v0 = mid - half;
-            v1 = mid + half;
+            const float keep = portraits::kStageAspect / want, mid = (cut.v0 + cut.v1) * 0.5f, half = (cut.v1 - cut.v0) * keep * 0.5f;
+            cut.v0 = mid - half;
+            cut.v1 = mid + half;
         }
-        draw->AddImage(static_cast<ImTextureID>(p.texture), At(r.left, r.top), At(r.right, r.bottom), {u0, v0}, {u1, v1}, tint);
+        return true;
+    }
+    // A map's picture filling `r` (its uv cut to r's shape); false when it has none.
+    bool Picture(int stage, Rect r, ImU32 tint) const {
+        StageCut cut;
+        if (!CutStage(stage, r, cut)) return false;
+        draw->AddImage(cut.texture, At(r.left, r.top), At(r.right, r.bottom), {cut.u0, cut.v0}, {cut.u1, cut.v1}, tint);
+        return true;
+    }
+    // The part of a map's picture (as it fills `r`) right of the slanted edge from (xTop, r.top) to (xBottom, r.bottom):
+    // the vote draw's second map. False when it has no picture.
+    bool PictureRightOf(int stage, Rect r, float xTop, float xBottom, ImU32 tint) const {
+        StageCut cut;
+        if (!CutStage(stage, r, cut)) return false;
+        xTop = std::clamp(xTop, r.left, r.right);
+        xBottom = std::clamp(xBottom, r.left, r.right);
+        if (xTop >= r.right && xBottom >= r.right) return true;  // all of it is left of the edge
+        const auto u = [&](float x) { return cut.u0 + (cut.u1 - cut.u0) * (x - r.left) / r.Width(); };
+        draw->AddImageQuad(cut.texture, At(xTop, r.top), At(r.right, r.top), At(r.right, r.bottom), At(xBottom, r.bottom),
+                           {u(xTop), cut.v0}, {cut.u1, cut.v0}, {cut.u1, cut.v1}, {u(xBottom), cut.v1}, tint);
         return true;
     }
 };
@@ -808,33 +832,145 @@ void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
     c.Line(v.lobby.note, {l.note.left + 8.0f, l.note.top, l.note.right, l.note.bottom}, small, kMuted, true);
 }
 
+// The route vote's draw on the loading card (votedraw; the user's pick C "Slant Split" on the canvas "Split Vote
+// Animation", 2026-11-30): where it is now. Played once a draw (its id), from the first frame the card shows it.
+struct VoteDrawNow {
+    bool active = false;      // a draw for this card (its stage is one of the two votes)
+    bool agreed = false;      // both voted for this map
+    bool done = false;        // the winner fills the card
+    int winner = 0;           // the seat whose vote won
+    float x = 0.5f;           // the divider, a share of the width (P2's map right of it)
+    float since = 0.0f;       // seconds since the draw began
+    float doneSince = -1.0f;  // seconds since the winner filled the card, or since an agreed draw's stamp is due
+};
+VoteDrawNow VoteDrawOf(const View& v) {
+    VoteDrawNow s;
+    const auto& d = v.draw;
+    if (!d.id || d.stages[0] < 0 || d.stages[1] < 0 || v.stage < 0 || (v.stage != d.stages[0] && v.stage != d.stages[1])) return s;
+    static std::uint32_t shownId = 0;
+    static double startedAt = 0.0;
+    const double now = ImGui::GetTime();
+    if (d.id != shownId) {
+        shownId = d.id;
+        startedAt = now;
+    }
+    s.active = true;
+    s.since = static_cast<float>(now - startedAt);
+    s.agreed = d.stages[0] == d.stages[1];
+    s.winner = v.stage == d.stages[1] && !s.agreed ? 1 : 0;
+    if (s.agreed) {
+        s.done = true;
+        s.doneSince = s.since - votedraw::kAgreedStampAt;
+        return s;
+    }
+    s.x = votedraw::Divider(s.since, s.winner == 1, s.done);
+    if (s.done) s.doneSince = s.since - votedraw::Length();
+    return s;
+}
+
+std::string UpperText(std::string text) {
+    for (auto& ch : text) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    return text;
+}
+
 // The loading card (2026-11-29): the arena's picture across the panel, its name over it, the help, a turning ring and a
-// tip about the run.
+// tip about the run. After a route vote online the card first plays its draw (VoteDrawOf).
 void DrawLoading(const Canvas& c, const Layout& panel, const View& v) {
     const float left = panel.list.left, right = panel.help.right, top = panel.list.top;
     const float pictureH = std::min((right - left) / portraits::kStageAspect, 360.0f);
     const Rect picture{left, top, right, top + pictureH};
+    const VoteDrawNow draw = VoteDrawOf(v);
+    const bool splitting = draw.active && !draw.done;
+    const ImU32 tint = IM_COL32(255, 255, 255, 235);
+    const float slant = pictureH * 0.088f;  // the divider's lean: half of it either side of its middle
+    const float divider = picture.left + draw.x * picture.Width();
     c.Fill(picture, kCell);
-    if (c.Picture(v.stage, picture, IM_COL32(255, 255, 255, 235))) {
+    bool pictured = false;
+    if (splitting) {
+        // Both votes: P1's map whole, P2's right of the slanted divider.
+        pictured = c.Picture(v.draw.stages[0], picture, tint);
+        pictured = c.PictureRightOf(v.draw.stages[1], picture, divider + slant, divider - slant, tint) || pictured;
+    } else {
+        pictured = c.Picture(v.stage, picture, tint);
+    }
+    if (pictured) {
         c.draw->AddRectFilledMultiColor(c.At(picture.left, picture.top + pictureH * 0.45f), c.At(picture.right, picture.bottom),
                                         IM_COL32(14, 9, 5, 0), IM_COL32(14, 9, 5, 0), IM_COL32(14, 9, 5, 235), IM_COL32(14, 9, 5, 235));
     }
-    c.Frame(picture, kRule);
-    // The arena's name over the picture's foot (the help's "Loading The Mines." names it).
-    std::string name = v.help;
-    if (name.rfind("Loading ", 0) == 0) name = name.substr(8);
-    if (name.rfind("Getting both players ready for ", 0) == 0) name = name.substr(31);
-    if (!name.empty() && name.back() == '.') name.pop_back();
-    for (auto& ch : name) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    if (splitting) {
+        // The divider: a glow and a hot bar along its lean.
+        constexpr float kGlow[3][2] = {{11.0f, 0.18f}, {6.0f, 0.35f}, {2.5f, 1.0f}};
+        c.draw->PushClipRect(c.At(picture.left, picture.top - 8.0f), c.At(picture.right, picture.bottom + 8.0f), true);
+        for (const auto& g : kGlow) {
+            const ImU32 col = g[1] < 1.0f ? Fade(kGold, g[1]) : IM_COL32(255, 208, 138, 255);
+            c.draw->AddQuadFilled(c.At(divider + slant - g[0], picture.top - 6.0f), c.At(divider + slant + g[0], picture.top - 6.0f),
+                                  c.At(divider - slant + g[0], picture.bottom + 6.0f), c.At(divider - slant - g[0], picture.bottom + 6.0f), col);
+        }
+        c.draw->PopClipRect();
+    }
+    c.Frame(picture, draw.active && draw.done ? (draw.agreed ? kGreen : kGold) : kRule, draw.active && draw.done ? 3.0f : 1.0f);
+    // A vote's chip: "P1 VOTED" in its seat's colour, from `x` (or ending at it).
+    const float chipSize = panel.detailSize * 0.8f;
+    const auto chip = [&](int seat, float x, float y, bool fromRight) {
+        const std::string text = seat == 0 ? "P1 VOTED" : "P2 VOTED";
+        const float w = c.Width(text, chipSize) + 24.0f, h = chipSize + 8.0f;
+        const Rect r = fromRight ? Rect{x - w, y, x, y + h} : Rect{x, y, x + w, y + h};
+        c.Slab(r, kSeatColour[seat], kChipSlant);
+        c.Centred(text, r, chipSize, kInk);
+        return w;
+    };
     const float nameSize = panel.titleSize * 1.1f;
-    c.Line(name, {picture.left + 22.0f, picture.bottom - nameSize - 22.0f, picture.right - 22.0f, picture.bottom - 18.0f}, nameSize, kPaper);
-    // The help and a turning ring.
+    if (splitting) {
+        chip(0, picture.left + 22.0f, picture.top + 14.0f, false);
+        chip(1, picture.right - 22.0f, picture.top + 14.0f, true);
+        // Each vote's name at its side's foot.
+        const float small = nameSize * 0.7f, foot = picture.bottom - small - 20.0f;
+        c.Line(UpperText(v.draw.names[0]), {picture.left + 22.0f, foot, picture.left + picture.Width() * 0.45f, picture.bottom - 16.0f}, small, kPaper);
+        c.Line(UpperText(v.draw.names[1]), {picture.right - picture.Width() * 0.45f, foot, picture.right - 22.0f, picture.bottom - 16.0f}, small,
+               kPaper, true);
+    } else {
+        if (draw.active) {
+            // The winner's vote (both, agreed) and the stamp: drawn at random, and whose pick; or YOU BOTH CHOSE.
+            const float w = chip(draw.agreed ? 0 : draw.winner, picture.left + 22.0f, picture.top + 14.0f, false);
+            if (draw.agreed) chip(1, picture.left + 22.0f + w + 8.0f, picture.top + 14.0f, false);
+            if (draw.doneSince >= 0.0f) {
+                const float s = votedraw::StampScale(draw.doneSince);
+                const float alpha = std::clamp(draw.doneSince / 0.2f, 0.0f, 1.0f);
+                const std::string big = draw.agreed ? "YOU BOTH CHOSE" : "DRAWN AT RANDOM";
+                const std::string small = draw.agreed ? "NO DRAW NEEDED" : draw.winner == v.draw.local ? "YOUR PICK" : "YOUR PARTNER'S PICK";
+                const float bigSize = panel.titleSize * 0.8f * s, smallSize = panel.detailSize * 0.8f * s;
+                const float bigWidth = c.Display(bigSize)->CalcTextSizeA(bigSize, FLT_MAX, 0, big.c_str()).x;
+                const float w2 = std::max(bigWidth, c.Width(small, smallSize)) + 44.0f * s, h = bigSize + smallSize + 24.0f * s;
+                const Rect r{picture.right - 24.0f - w2, picture.top + 16.0f, picture.right - 24.0f, picture.top + 16.0f + h};
+                c.Slab(r, Fade(draw.agreed ? kGreen : kGold, alpha), 12.0f * s);
+                c.Title(big, {r.left + 24.0f * s, r.top + 8.0f * s, r.right - 12.0f * s, r.top + 8.0f * s + bigSize}, bigSize, Fade(kInk, alpha));
+                c.Line(small, {r.left + 20.0f * s, r.top + 12.0f * s + bigSize, r.right - 20.0f * s, r.bottom - 6.0f * s}, smallSize,
+                       Fade(kInk, alpha), true);
+            }
+        }
+        // The arena's name over the picture's foot (the help's "Loading The Mines." names it).
+        std::string name = v.help;
+        if (name.rfind("Loading ", 0) == 0) name = name.substr(8);
+        if (name.rfind("Getting both players ready for ", 0) == 0) name = name.substr(31);
+        if (!name.empty() && name.back() == '.') name.pop_back();
+        c.Line(UpperText(name), {picture.left + 22.0f, picture.bottom - nameSize - 22.0f, picture.right - 22.0f, picture.bottom - 18.0f}, nameSize,
+               kPaper);
+    }
+    // The help (during a draw, how the vote goes) and a turning ring.
+    std::string help = v.help;
+    if (draw.active) {
+        const std::string winName = v.draw.names[static_cast<std::size_t>(draw.winner)];
+        if (draw.agreed && draw.since < votedraw::kAgreedStampAt + 2.0f) help = "You both voted for " + winName + ".";
+        else if (splitting) help = "Split vote: drawing between " + v.draw.names[0] + " and " + v.draw.names[1] + ".";
+        else if (!draw.agreed && draw.doneSince < 2.0f)
+            help = "Split vote, drawn at random: " + std::string(draw.winner == v.draw.local ? "your pick, " : "your partner's pick, ") + winName + ".";
+    }
     const float y = picture.bottom + 18.0f;
     const ImVec2 centre = c.At(left + 16.0f, y + 14.0f);
     const float turn = static_cast<float>(ImGui::GetTime() * 4.0);
     c.draw->PathArcTo(centre, 11.0f * c.scale, turn, turn + 4.4f, 24);
     c.draw->PathStroke(kGold, 0, 3.0f * c.scale);
-    c.Line(v.help, {left + 40.0f, y, right, y + 28.0f}, panel.rowSize, kPaper);
+    c.Line(help, {left + 40.0f, y, right, y + 28.0f}, panel.rowSize, kPaper);
     // A tip about the run, one for each few seconds.
     static constexpr const char* kTips[] = {
         "Kills in a row multiply their points, up to x2 at a chain of ten.",

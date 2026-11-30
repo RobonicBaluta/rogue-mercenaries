@@ -934,6 +934,11 @@ TEST_CASE("online route votes are per seat, retried once and resolve a split to 
         CHECK(chosen->partnerVote == 1 - seat);
         const bool mine = picked == seat;  // seat 0 voted 0, seat 1 voted 1
         CHECK(chosen->status.rfind(mine ? "Split vote, drawn at random: your pick, " : "Split vote, drawn at random: your partner's pick, ", 0) == 0);
+        // Each seat's voted map, P1's then P2's, for the loading card's draw (the user's pick C "Slant Split").
+        for (std::size_t s = 0; s < 2; ++s) {
+            const int key = choices[s].map_key;
+            CHECK(chosen->voteStages[s] == (rmre5::online_maps::Supported(key) ? key : -1));
+        }
     }
     CHECK(host.controller()->state().route_chosen);
     CHECK(host.controller()->PlannedMapKey() == choices[static_cast<std::size_t>(picked)].map_key);

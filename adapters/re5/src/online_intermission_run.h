@@ -152,6 +152,13 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                                                                                    : std::string("the next arena");
         };
         view.partnerVote = theirs ? *theirs : -1;
+        // Each seat's voted map, for the loading card's draw (both players' screens play it).
+        const auto& routeChoices = session.controller()->RouteChoices();
+        for (int s = 0; s < 2; ++s) {
+            const auto vote = session.RouteVoteForSeat(s);
+            if (vote && static_cast<std::size_t>(*vote) < routeChoices.size() && online_maps::Supported(routeChoices[*vote].map_key))
+                view.voteStages[static_cast<std::size_t>(s)] = routeChoices[*vote].map_key;
+        }
         if (mine && theirs && *mine == *theirs) view.status = MenuText("You both voted for " + title(chosen) + ".", kStatusLimit);
         else if (mine && theirs)
             view.status = MenuText("Split vote, drawn at random: " + std::string(chosen == *mine ? "your pick, " : "your partner's pick, ") +
@@ -161,6 +168,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         else if (loadedStage && destination != *loadedStage) {
             view.phase = Phase::Unavailable;
             view.partnerVote = -1;
+            view.voteStages = {-1, -1};
             view.status = MenuText("Travel to " + run->arena_name + " is unavailable in this online session.", kStatusLimit);
         }
     } else if ((run->phase == rm::Phase::RouteSelection || (hasShop && run->shop_done && !run->route_offers.empty())) &&

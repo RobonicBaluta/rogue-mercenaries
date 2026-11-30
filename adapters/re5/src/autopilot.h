@@ -101,12 +101,15 @@ void SetRogueLobbyReady();
 /// RE5's own value for the partner in the ready lobby (+0x670): -1 none seen, 2 ready.
 int RogueLobbyPartnerState();
 /// The partner seat's costume slot in RE5's ready lobby (game work +0x600 + 4 * that seat; -1 none). It is the partner's
-/// pick once they are READY (their READY sends it first); before that, the lobby's default.
+/// current pick once it reached this machine (each pick is worn as it is made, and sent again once both are here);
+/// before that, the lobby's default.
 int RogueLobbyPartnerCostume();
-/// The Rogue lobby's READY, inside the lobby's driver (game thread): this machine's seat wears costume slot `costume` the
-/// way RE5's lobby changes it (game work +0x600 + 4 * seat and the lobby's copy, the partner sent the change). The seat,
-/// or -1 when it could not.
+/// Inside the Rogue lobby's driver (game thread): this machine's seat wears costume slot `costume` the way RE5's lobby
+/// changes it (game work +0x600 + 4 * seat and the lobby's copy, the partner sent the change). The seat, or -1 when it
+/// could not.
 int WearLobbyCostume(int costume);
+/// The costume slot this machine's seat last wore in this lobby (-1: none yet).
+int WornLobbyCostume();
 online_lobby::Browser GetOnlineBrowser();
 void SubmitBrowserPointer(online_lobby::PointerRequest request);
 void CompleteOnlineBrowser();

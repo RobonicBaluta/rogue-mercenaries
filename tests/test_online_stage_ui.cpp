@@ -2,6 +2,7 @@
 
 #include "../adapters/re5/src/online_stage_ui.h"
 #include "../adapters/re5/src/online_intermission_codec.h"
+#include "../adapters/re5/src/vote_draw.h"
 #include "../adapters/re5/src/online_lobby_browser.h"
 #include "../adapters/re5/src/online_lobby_screen.h"
 #include "../adapters/re5/src/intermission_view.h"
@@ -654,15 +655,39 @@ TEST_CASE("The partner's vote rides in the view while the route is voted on or c
     REQUIRE(oi::wire::ValidView(view));
     oi::wire::Body body{};
     REQUIRE(oi::wire::EncodeBody(view, body));
-    CHECK(body[3] == 8);
+    CHECK(body[3] == 9);
     CHECK(body[oi::wire::kPartnerVoteOffset] == 2);
     oi::View back;
     REQUIRE(oi::wire::DecodeBody(body, view.epoch, view.revision, back));
     CHECK(back == view);
-    // Format 7 (without it) is refused, not misread.
+    // Formats 7 and 8 (without it or without the voted maps) are refused, not misread.
     auto old = body;
+    old[3] = 8;
+    CHECK_FALSE(oi::wire::DecodeBody(old, view.epoch, view.revision, back));
     old[3] = 7;
     CHECK_FALSE(oi::wire::DecodeBody(old, view.epoch, view.revision, back));
+    // The settled view: each seat's voted map, then the destination; voted maps are for that view only.
+    oi::View settled;
+    settled.epoch = 10;
+    settled.revision = 4;
+    settled.phase = oi::Phase::Chosen;
+    settled.destination = 7;
+    settled.partnerVote = 1;
+    settled.voteStages = {6, 7};
+    REQUIRE(oi::wire::ValidView(settled));
+    REQUIRE(oi::wire::EncodeBody(settled, body));
+    CHECK(body[oi::wire::kVoteStagesOffset] == 7);
+    CHECK(body[oi::wire::kVoteStagesOffset + 1] == 8);
+    REQUIRE(oi::wire::DecodeBody(body, settled.epoch, settled.revision, back));
+    CHECK(back == settled);
+    CHECK(back.voteStages[0] == 6);
+    CHECK(back.voteStages[1] == 7);
+    auto voting = view;
+    voting.voteStages = {6, 7};
+    CHECK_FALSE(oi::wire::ValidView(voting));
+    auto unknown = settled;
+    unknown.voteStages[0] = 200;
+    CHECK_FALSE(oi::wire::ValidView(unknown));
     // Only while voting or chosen; never past the byte's range.
     auto shop = view;
     shop.phase = oi::Phase::Shop;
@@ -674,6 +699,42 @@ TEST_CASE("The partner's vote rides in the view while the route is voted on or c
     auto wild = view;
     wild.partnerVote = -2;
     CHECK_FALSE(oi::wire::ValidView(wild));
+}
+
+// The loading card's draw (the user's pick C "Slant Split", 2026-11-30): the divider starts in the middle, swings to either
+// side, and sweeps past the loser's edge; the winner then fills the card and the stamp pops in.
+TEST_CASE("The vote draw swings the divider and sweeps it over the loser's side", "[intermission][online_vote]") {
+    namespace vd = rmre5::votedraw;
+    bool done = true;
+    CHECK(vd::Divider(0.0f, true, done) == Catch::Approx(0.5f));
+    CHECK_FALSE(done);
+    CHECK(vd::Divider(vd::kHold * 0.5f, false, done) == Catch::Approx(0.5f));
+    // Each swing ends on its own side of the middle, in turn, each nearer to it.
+    float at = vd::kHold;
+    float last = 0.5f;
+    int sides = 0;
+    for (const auto& s : vd::kSwings) {
+        at += s.seconds;
+        const float x = vd::Divider(at - 0.0001f, true, done);
+        CHECK_FALSE(done);
+        CHECK(x == Catch::Approx(s.x).margin(0.01f));
+        if ((x - 0.5f) * (last - 0.5f) < 0.0f) ++sides;
+        last = x;
+    }
+    CHECK(sides >= 5);
+    CHECK(std::fabs(vd::kSwings[sizeof(vd::kSwings) / sizeof(vd::kSwings[0]) - 1].x - 0.5f) < std::fabs(vd::kSwings[0].x - 0.5f));
+    // The sweep: past the left edge when P2's map won (it covers the card), past the right when P1's did.
+    CHECK(vd::Divider(vd::Length() - 0.001f, true, done) < 0.05f);
+    CHECK_FALSE(done);
+    CHECK(vd::Divider(vd::Length() + 0.01f, true, done) == Catch::Approx(-vd::kPastEdge));
+    CHECK(done);
+    CHECK(vd::Divider(vd::Length() + 5.0f, false, done) == Catch::Approx(1.0f + vd::kPastEdge));
+    CHECK(done);
+    CHECK(vd::Length() < 3.5f);  // over while the next map loads
+    // The stamp: big at first, its own size once popped.
+    CHECK(vd::StampScale(0.0f) == Catch::Approx(1.4f));
+    CHECK(vd::StampScale(vd::kStampPop) == Catch::Approx(1.0f));
+    CHECK(vd::StampScale(10.0f) == Catch::Approx(1.0f));
 }
 
 TEST_CASE("The online vote shows the road so far and the choices as a map", "[intermission][couch]") {

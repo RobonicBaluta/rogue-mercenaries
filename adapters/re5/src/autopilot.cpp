@@ -105,9 +105,11 @@ std::atomic<int> g_wornCostume{-1};           // the costume slot this machine's
 // costume wear checks this, not the hooked bytes (2026-11-30: both machines' "costume change is not the known code" once
 // the hook went in, so the lobby's character never went on; da68ea1).
 std::atomic<bool> g_seatCostumeCode{false};
-// The ready lobby's thread only: when the partner came, when READY was pressed, the sends again since.
+// The ready lobby's thread only: when the partner came, when READY was pressed, when the last pick was worn, the sends again
+// since.
 thread_local int t_lastPartner = -1;
-thread_local DWORD t_partnerSince = 0, t_readyAt = 0;
+thread_local DWORD t_partnerSince = 0, t_readyAt = 0, t_wornAt = 0;
+thread_local int t_lastWorn = -1;
 thread_local int t_resends = 0;
 thread_local bool t_wasReady = false;
 std::atomic<DWORD> g_returnLobbyAt{0};        // when a return first found RE5's ready lobby (0: not yet)
@@ -738,9 +740,11 @@ void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
             driver(self);
             t_lobbyMenu = 0;
         }
-        // A READY before the partner came went to nobody (2026-11-29, the user: "when I press ready before the other player
+        // A pick worn before the partner came went to nobody (2026-11-29, the user: "when I press ready before the other player
         // joins he doesn't see my character": each machine sends only its own seat, and a joining seat starts at its
-        // default): once both are here, this seat's costume goes again 1, 3, 5 and 7 s after the later of the two.
+        // default): once both are here, this seat's costume goes again 1, 3, 5 and 7 s after the latest of the partner's
+        // coming, READY and the last pick worn (each pick is worn as it is made since 2026-11-30, the user: "on the deck I
+        // couldn't see the selected character from the host").
         const int partner = g_lobbyPartner.load();
         const bool ready = g_rogueReady.load();
         const DWORD tick = GetTickCount();
@@ -749,8 +753,9 @@ void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
         t_lastPartner = partner;
         t_wasReady = ready;
         const int worn = g_wornCostume.load();
-        const DWORD from = std::max(t_partnerSince, t_readyAt);
-        if (partner >= 0 && ready && worn >= 0 && t_resends < 4 && RogueLobbyActive() &&
+        if (worn != t_lastWorn) { t_lastWorn = worn; t_wornAt = tick; t_resends = 0; }
+        const DWORD from = std::max(t_partnerSince, std::max(t_readyAt, t_wornAt));
+        if (partner >= 0 && worn >= 0 && t_resends < 4 && RogueLobbyActive() &&
             tick - from >= 1000u + 2000u * static_cast<DWORD>(t_resends)) {
             ++t_resends;
             t_lobbyMenu = self;
@@ -1205,6 +1210,7 @@ void SetRogueLobbyReady() {
 }
 int RogueLobbyPartnerState() { return g_lobbyPartner.load(); }
 int RogueLobbyPartnerCostume() { return g_lobbyPartnerCostume.load(); }
+int WornLobbyCostume() { return g_wornCostume.load(); }
 
 int WearLobbyCostume(int costume) {
     const std::uintptr_t lobby = t_lobbyMenu;

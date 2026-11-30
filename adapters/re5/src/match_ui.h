@@ -116,6 +116,7 @@ struct View {
     nativemenu::RunMap map;
     nativemenu::Lobby lobby;  // the Rogue lobby's cards and banner (no cards: not the lobby)
     bool loading = false;     // the loading card (nativemenu::Screen::loading)
+    nativemenu::VoteDraw draw;  // its route vote draw (nativemenu::Screen::draw)
     std::vector<std::string> categories;  // the shop's tabs in order (from its items); empty: no tabs
     bool portraits = false;  // nativemenu::Screen's portrait tiles: every item a row, firstListed the first row shown
     bool confirmIsB = false;               // the game's confirm is the B button (its own setting): the glyphs swap

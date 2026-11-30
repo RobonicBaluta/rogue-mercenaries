@@ -169,6 +169,8 @@ private:
         if (view.phase == online_intermission::Phase::Chosen && !toldChosen_ && !view.status.empty()) {
             toldChosen_ = true;
             g->toasts.Push(view.status);
+            // The loading card of the map change plays the draw (the host is P1, its guest P2).
+            SetOnlineVoteDraw(view.voteStages, session_ ? 0 : 1, view.destination);
         }
         if (pending && TakesFromCell(pending->kind) && view.acknowledged == pending->request &&
             view.receipt == online_intermission::Receipt::Accepted) {

@@ -97,6 +97,9 @@ struct View {
     // The other seat's route vote (its row's choice; -1: none yet), so each player sees the partner's pick on the vote's map
     // (2026-11-30, the user: "map vote online is not a vote, host always has last word").
     int partnerVote = -1;
+    // Once the vote is settled (Chosen): each seat's voted map, P1's then P2's (-1: none), for the loading card's draw (the
+    // user's pick C "Slant Split", 2026-11-30).
+    std::array<int, 2> voteStages{-1, -1};
     bool operator==(const View&) const = default;
 };
 
