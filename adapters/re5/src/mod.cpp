@@ -8398,6 +8398,7 @@ std::optional<rm::IncomingResult> OnlineIncoming(const rm::IncomingContext& ctx,
 
 // A heal online (M11b B3): the host's player through seat 0 of the session (its windows then count there); the guest's
 // with the numbers the host sends for seat 1, a big heal's untouchable seconds kept here. nullopt: not an online arena.
+void QueueOnlineGuestHeal(int amount);  // M11b B3: below, with the guest's specials outbox
 std::optional<int> OnlineHeal(std::uintptr_t player, int amount) {
     if (!OnlineArenaOwnsMatch() || !g_onlineStageStartup || amount <= 0) return std::nullopt;
     const auto hp = engine::ReadHp(player);
@@ -8423,6 +8424,8 @@ std::optional<int> OnlineHeal(std::uintptr_t player, int amount) {
             out.invulnerable_seconds = in.healUntouchable;
             if (g_onlineGuestCheatDeaths.generation != g->matchGeneration) g_onlineGuestCheatDeaths = {g->matchGeneration, 0, 0.0};
             g_onlineGuestCheatDeaths.untouchableUntil = std::max(g_onlineGuestCheatDeaths.untouchableUntil, ctx.now + in.healUntouchable);
+            // The window after it (Rebecca's +30 percent) is the host's to count: it computes this player's hits.
+            QueueOnlineGuestHeal(static_cast<int>(std::lround(out.amount)));
         }
     }
     const int applied = static_cast<int>(std::lround(out.amount));
@@ -11766,13 +11769,25 @@ online_specials::Move SpecialsMoveOf(const std::string& kind) {
     return Move::Other;
 }
 const char* SpecialsMoveName(online_specials::Move move) {
-    static const char* const kNames[] = {"special", "dash", "lunge", "burst", "flip", "dodge", "transformation", "strike", "smg", "cover"};
+    static const char* const kNames[] = {"special", "dash", "lunge", "burst", "flip", "dodge", "transformation", "strike", "smg", "cover",
+                                         "big heal"};
     const auto i = static_cast<std::size_t>(move);
     return i < std::size(kNames) ? kNames[i] : "special";
 }
 // The Majini reactions a use may ask for (the host plays them on its own enemy); anything else is none.
 int OnlineSpecialReaction(int reaction) {
     return reaction == re5::off::kEm10DmgHead || reaction == re5::off::kEm10DmgFlyoff || reaction == re5::off::kEm10DmgYoroke ? reaction : -1;
+}
+
+// M11b B3: the guest's big heal, sent to the host as a use of its own (the host's seat 1 takes it, OnlineHeal's window).
+void QueueOnlineGuestHeal(int amount) {
+    if (amount <= 0 || !OnlineGuestShadow(false)) return;
+    if (auto* use = g_onlineGuest.out.Open(online_specials::Move::Heal)) {
+        use->heal = static_cast<std::uint16_t>(std::clamp(amount, 1, 65535));
+        RM_LOGI("online heal: the big heal (%d) goes to the host for its window", amount);
+    } else {
+        RM_LOGW("online heal: the big heal could not be sent (the host has not answered the last uses)");
+    }
 }
 
 // The guest's: a hit of its own special, sent to the host in the use being played (a new use when that one was sent
@@ -11867,6 +11882,18 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             }
         }
         if (use.crits) session.WithSeatRun(1, [&](rm::RunController& run) { run.GrantSureCrits(use.crits); });
+        if (use.move == online_specials::Move::Heal && use.heal > 0) {
+            // M11b B3: the guest's big heal on its seat, for the build's window after it (its own health is its machine's).
+            rm::HealContext heal;
+            heal.now = now;
+            heal.amount = use.heal;
+            if (const auto hp = engine::ReadHp(combat.context.actors[1].object)) {
+                heal.hp = std::max(0, hp->hp - static_cast<int>(use.heal));
+                heal.hp_max = hp->max;
+            }
+            const auto healed = session.Healed(1, heal);
+            results = healed && healed->high_tier ? " its window opens" : " no window (not a big heal here)";
+        }
         netprobe::GuestSpecialApplied(epoch, use.revision);
         combat.nextSnapshot = 0.0;  // the acknowledgement and the stacks go out at once
         if (logged++ < 40) {

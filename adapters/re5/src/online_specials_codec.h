@@ -24,8 +24,9 @@ constexpr std::uint8_t kMaxCrits = 20;
 using Packet = std::array<std::uint8_t, kPacketSize>;
 using online_inventory::Binding;
 
-// What the use was (the host's log, and its rules: a transformation's scene holds every enemy).
-enum class Move : std::uint8_t { Other, Dash, Lunge, Burst, Flip, Dodge, Transform, Strike, Smg, Cover };
+// What the use was (the host's log, and its rules: a transformation's scene holds every enemy). Heal (M11b B3): a big heal
+// of the guest's, no hits, the health it gave in `heal`: the host's seat takes it for the build's windows after one.
+enum class Move : std::uint8_t { Other, Dash, Lunge, Burst, Flip, Dodge, Transform, Strike, Smg, Cover, Heal };
 constexpr std::uint8_t kHoldAll = 1;   // flags: every arena enemy is held for `holdTenths` (Uroboros's scene)
 constexpr std::uint8_t kHoldHits = 2;  // flags: the hits' enemies are held for `holdTenths` (a perfect dodge; damage may be 0)
 
@@ -42,6 +43,7 @@ struct Action {
     std::uint8_t holdTenths = 0;  // with a hold flag
     std::uint8_t count = 0;       // hits
     std::uint8_t crits = 0;       // sure crits for the guest's next shots (a perfect dodge's reward)
+    std::uint16_t heal = 0;       // Move::Heal: the health the big heal gave (1..65535), else 0
     std::array<Hit, kHits> hits{};
     bool operator==(const Action&) const = default;
 };
@@ -55,7 +57,9 @@ struct Message {
 };
 
 inline bool Valid(const Action& a) {
-    if (!a.revision || a.move > Move::Cover || a.flags > (kHoldAll | kHoldHits) ||
+    // A heal is that alone: its health, no hits, holds or crits; any other use has no heal.
+    if (a.move == Move::Heal ? (!a.heal || a.count || a.flags || a.holdTenths || a.crits) : a.heal != 0) return false;
+    if (!a.revision || a.move > Move::Heal || a.flags > (kHoldAll | kHoldHits) ||
         (!(a.flags & (kHoldAll | kHoldHits)) && a.holdTenths) || a.count > kHits || a.crits > kMaxCrits) return false;
     for (std::size_t i = 0; i < kHits; ++i) {
         const Hit& h = a.hits[i];
@@ -96,6 +100,7 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
         q[6] = a.holdTenths;
         q[7] = a.count;
         q[8] = a.crits;
+        online_inventory::Write16(q + 9, a.heal);  // the use's reserved bytes 9-10 (M11b B3)
         for (std::size_t k = 0; k < a.count; ++k) {
             auto* h = q + 12 + k * 6;
             online_inventory::Write16(h, a.hits[k].enemy);
@@ -124,6 +129,7 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
         a.holdTenths = q[6];
         a.count = q[7];
         a.crits = q[8];
+        a.heal = online_inventory::Read16(q + 9);
         if (a.count > kHits) return false;
         for (std::size_t k = 0; k < a.count; ++k) {
             const auto* h = q + 12 + k * 6;

@@ -355,3 +355,62 @@ TEST_CASE("an online arena's director spawns the classes it is allowed and drops
     CHECK(after == 0);
     CHECK(host.remaining() == 0);
 }
+
+// M11b B3 (2026-11-30): a guest's big heal reaches the host as a use of its own, and the host's seat takes it: the
+// build's window after it (Rebecca's +30 percent for 12 s) then counts on the host, which computes the guest's hits.
+TEST_CASE("a guest's big heal crosses the wire and opens its seat's window on the host", "[online][online_specials]") {
+    sp::Message m;
+    m.epoch = 77;
+    m.revision = 9;
+    m.count = 1;
+    m.actions[0] = Use(8, sp::Move::Heal, {});
+    CHECK_FALSE(sp::Valid(m));  // a heal names its health
+    m.actions[0].heal = 900;
+    REQUIRE(sp::Valid(m));
+    sp::Packet packet{};
+    REQUIRE(sp::Encode(kGuest, m, packet));
+    sp::Message back;
+    REQUIRE(sp::Decode(kHost, packet, back));
+    CHECK(back == m);
+    CHECK(back.actions[0].heal == 900);
+    auto bad = m;
+    bad.actions[0] = Use(8, sp::Move::Heal, {{0x0102, 100, -1}});
+    bad.actions[0].heal = 900;
+    CHECK_FALSE(sp::Valid(bad));  // a heal has no hits
+    bad = m;
+    bad.actions[0].move = sp::Move::Dash;
+    CHECK_FALSE(sp::Valid(bad));  // only a heal has a heal
+
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    rmre5::online_run::HostSession host(loaded.content, {}, Capabilities::All());
+    OnlineSeatContext rebecca;
+    rebecca.unlocked_characters = {"rebecca", "rebecca_stars"};
+    REQUIRE(host.SetSeatContext(1, rebecca).ok());
+    REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+    REQUIRE(host.Start({"chris", "chris_bsaa"}, {"rebecca", "rebecca_stars"}, 77, 0, 1.0).ok());
+    HitContext hit;
+    hit.now = 2.0;
+    hit.base_damage = 100;
+    hit.target_hp = 1000;
+    hit.target_hp_max = 1000;
+    const auto before = host.Outgoing(1, hit);
+    REQUIRE(before);
+    HealContext heal;
+    heal.now = 3.0;
+    heal.amount = 900;  // a spray: more than her build's 60 percent of 1000
+    heal.hp = 100;
+    heal.hp_max = 1000;
+    const auto healed = host.Healed(1, heal);
+    REQUIRE(healed);
+    CHECK(healed->high_tier);
+    hit.now = 4.0;
+    const auto after = host.Outgoing(1, hit);
+    const auto mine = host.Outgoing(0, hit);
+    REQUIRE(after);
+    REQUIRE(mine);
+    CHECK(after->multiplier == Catch::Approx(before->multiplier * 1.3));
+    CHECK(mine->multiplier == Catch::Approx(1.0));  // the host's own hits are not hers
+    hit.now = 16.0;  // past its 12 s
+    CHECK(host.Outgoing(1, hit)->multiplier == Catch::Approx(before->multiplier));
+}
