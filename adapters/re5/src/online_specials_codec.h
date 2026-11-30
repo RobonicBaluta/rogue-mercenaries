@@ -28,9 +28,10 @@ using online_inventory::Binding;
 // What the use was (the host's log, and its rules: a transformation's scene holds every enemy). Heal (M11b B3): a big heal
 // of the guest's, no hits, the health it gave in `heal`: the host's seat takes it for the build's windows after one.
 // 2026-11-30 (Midnight Wesker's rework): the form's own moves, and End (END IT: the stacks its seconds gave back in `stacks`).
-// ArmSweep (Krauser's Mutated Arm, 2026-11-30): its kills are melee kills (his arrows back).
+// ArmSweep (Krauser's Mutated Arm, 2026-11-30): its kills are melee kills (his arrows back). Vampire (M11b B6, 2026-11-30):
+// a vampiric mini-boss's hit on the guest, its one hit the mini-boss and the health it took: the host heals it with that.
 enum class Move : std::uint8_t { Other, Dash, Lunge, Burst, Flip, Dodge, Transform, Strike, Smg, Cover, Heal, End, Lash, Javelin, Slam,
-                                 Tornado, Surge, Eruption, ArmSweep };
+                                 Tornado, Surge, Eruption, ArmSweep, Vampire };
 constexpr std::uint8_t kHoldAll = 1;   // flags: every arena enemy is held for `holdTenths` (Uroboros's scene)
 constexpr std::uint8_t kHoldHits = 2;  // flags: the hits' enemies are held for `holdTenths` (a perfect dodge; damage may be 0)
 
@@ -66,7 +67,8 @@ inline bool Valid(const Action& a) {
     // A heal is that alone: its health, no hits, holds or crits; any other use has no heal.
     if (a.move == Move::Heal ? (!a.heal || a.count || a.flags || a.holdTenths || a.crits) : a.heal != 0) return false;
     if (a.stacks && a.move != Move::Transform && a.move != Move::End) return false;
-    if (!a.revision || a.move > Move::ArmSweep || a.flags > (kHoldAll | kHoldHits) ||
+    if (a.move == Move::Vampire && (a.count != 1 || a.flags || a.crits)) return false;  // one hit: the mini-boss, the health
+    if (!a.revision || a.move > Move::Vampire || a.flags > (kHoldAll | kHoldHits) ||
         (!(a.flags & (kHoldAll | kHoldHits)) && a.holdTenths) || a.count > kHits || a.crits > kMaxCrits) return false;
     for (std::size_t i = 0; i < kHits; ++i) {
         const Hit& h = a.hits[i];

@@ -150,6 +150,14 @@ public:
         return rm::Status::Success();
     }
 
+    // Elites online (M11b B6, 2026-11-30): RunControllerOptions::elites, so the host's profile (its bosses beaten, the
+    // online run's) opens them as offline's does; the adapter's arena plays them on both machines. Before Start.
+    rm::Status SetElites(bool on) {
+        if (run_) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set elites before starting");
+        elites_ = on;
+        return rm::Status::Success();
+    }
+
     // Optional per-player eligibility and equipped perks, supplied only after
     // validating each peer's session-bound claims against the live actor.
     rm::Status SetSeatContext(int seat, rm::OnlineSeatContext context) {
@@ -172,8 +180,7 @@ public:
         options.capabilities = capabilities_;
         options.bosses = false;
         options.champions = champions_;
-        // No elites online yet (the host's bosses beaten would open them from arena 2; the online combat stops on one).
-        options.elites = false;
+        options.elites = elites_;  // SetElites (M11b B6): off until the adapter's arena plays them
         options.break_ins = false;  // no big ones breaking in online yet
         // Intentionally do not accept a store or an event sink from the caller.
         auto candidate = std::make_unique<rm::RunController>(content_, profile_, options);
@@ -254,7 +261,7 @@ public:
         options.capabilities = capabilities_;
         options.bosses = false;
         options.champions = champions_;
-        options.elites = false;  // as Start
+        options.elites = elites_;  // as Start
         options.break_ins = false;
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
         for (int seat = 0; seat < 2; ++seat) {
@@ -1127,6 +1134,7 @@ private:
     std::vector<BoxItem> box_;
     std::uint8_t nextBoxId_ = 0;
     bool champions_ = false;
+    bool elites_ = false;  // SetElites
     std::pair<int, int> championHealth_{};  // the champion's health and its most, as the host last read them
     std::array<std::string, 2> observedWeapons_{};
     double arenaStartedAt_ = 0.0;
@@ -1142,10 +1150,11 @@ private:
 inline std::optional<std::uint32_t> ResumedArenaBudget(std::shared_ptr<const rm::Content> content, rm::Profile profile,
                                                        rm::Capabilities caps, std::vector<int> pool,
                                                        const std::vector<std::string>& classes, bool champions,
-                                                       std::string_view saved, int loaded, double now) {
+                                                       std::string_view saved, int loaded, double now, bool elites = false) {
     HostSession scratch(std::move(content), std::move(profile), std::move(caps));
     if ((!pool.empty() && !scratch.SetArenaPool(std::move(pool)).ok()) || !scratch.AllowOnlyClasses(classes).ok() ||
-        !scratch.SetChampions(champions).ok() || !scratch.Resume(saved, now, loaded).ok() || scratch.remaining() <= 0)
+        !scratch.SetChampions(champions).ok() || !scratch.SetElites(elites).ok() || !scratch.Resume(saved, now, loaded).ok() ||
+        scratch.remaining() <= 0)
         return std::nullopt;
     return static_cast<std::uint32_t>(scratch.remaining());
 }

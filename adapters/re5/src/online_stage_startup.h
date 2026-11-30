@@ -102,6 +102,8 @@ struct Callbacks {
     // Champion fights where an offline run fights its bosses (the user's pick until bosses are seen online; they are the
     // heavyweights of the wider class list, so they come with it).
     bool champions = false;
+    // Elites (M11b B6, 2026-11-30): the host's session makes them as offline's run does (its profile opens them).
+    bool elites = false;
     // M11b B9, CONTINUE ONLINE RUN: a saved run goes on. The host's session comes from `resume` (HostSession::SaveResume's
     // JSON; empty on the guest) instead of a new run, its first arena with the saved run's own budget (the host's from its
     // save, the guest's the host's Preparing target), its two seats the two players' characters and skins. Each owner puts
@@ -446,7 +448,8 @@ private:
             Abort("The online arena map pool could not be prepared."); return false;
         }
         if (!session_->SetSeatContext(0, profile->host).ok() || !session_->SetSeatContext(1, profile->guest).ok() ||
-            !session_->AllowOnlyClasses(callbacks_.enemyClasses).ok() || !session_->SetChampions(callbacks_.champions).ok()) {
+            !session_->AllowOnlyClasses(callbacks_.enemyClasses).ok() || !session_->SetChampions(callbacks_.champions).ok() ||
+            !session_->SetElites(callbacks_.elites).ok()) {
             Abort("Rogue run or advertised enemy budget is unsupported."); return false;
         }
         if (callbacks_.continued) {

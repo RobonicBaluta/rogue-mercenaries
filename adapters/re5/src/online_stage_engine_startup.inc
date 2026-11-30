@@ -142,7 +142,7 @@ struct OnlineExperimentalStartup {
             const auto resumed = online_run::ResumedArenaBudget(g->content, online_run::OnlineRunProfile(g->run->profile()), localCaps,
                                                                 pool ? online_maps::ArenaPool(*g->content) : std::vector<int>{},
                                                                 OnlineEnemyClasses(), g->settings.onlineMoreEnemies, going->resume,
-                                                                loadedStage, now);
+                                                                loadedStage, now, g->settings.onlineElites);
             if (!resumed) {
                 refused = true;
                 message = "Your saved online run could not go on here.";
@@ -174,6 +174,7 @@ struct OnlineExperimentalStartup {
         callbacks.runLength = OnlineRunLengthId(*g->run);  // M11b B1: the host's choice in ONLINE CO-OP, while open
         // Champion fights at the boss arenas (the user's pick until bosses are seen online) come with the wider classes.
         callbacks.champions = g->settings.onlineMoreEnemies;
+        callbacks.elites = g->settings.onlineElites;  // M11b B6: the host's profile opens them, as offline
         if (host) RM_LOGI("online run: length %s, no boss arenas online yet%s", callbacks.runLength.empty() ? "(the first)" : callbacks.runLength.c_str(),
                           callbacks.champions ? "; champion fights where the bosses would be" : "");
         if (host && callbacks.enemyClasses.size() > 1) {

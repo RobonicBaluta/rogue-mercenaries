@@ -159,7 +159,7 @@ TEST_CASE("the host's look crosses in the heartbeat's last block", "[wesker][onl
     m.snapshot.hud = hud;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 340);  // 308 until the look, 316 until the guest's arrows (2026-11-30), 320 until the rounds back
+    CHECK(packet.size() == 380);  // 308 until the look, 316 until the guest's arrows (2026-11-30), 320 until the rounds back, 340 until the elites
     CHECK(packet[aw::kLookAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
@@ -272,10 +272,10 @@ TEST_CASE("the guest's headshot rounds cross by gun in the heartbeat's own block
     for (std::size_t i = aw::kRoundsAt; i < aw::kRoundsAt + aw::kRoundsSize; ++i) CHECK(packet[i] == 0);
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
     CHECK_FALSE(copy.snapshot.hud->guestRounds);
-    CHECK(aw::kPacketSize == 340);
+    CHECK(aw::kPacketSize == 380);
 }
 
-TEST_CASE("Krauser's arm crosses as its own move, the last one the host knows", "[wesker][online]") {
+TEST_CASE("Krauser's arm crosses as its own move", "[wesker][online]") {
     sp::Message one;
     one.epoch = 77;
     one.revision = 1;
@@ -290,6 +290,6 @@ TEST_CASE("Krauser's arm crosses as its own move, the last one the host knows", 
     REQUIRE(sp::Decode(kHost, packet, back));
     CHECK(back.actions[0].move == sp::Move::ArmSweep);
     auto past = one;
-    past.actions[0].move = static_cast<sp::Move>(static_cast<int>(sp::Move::ArmSweep) + 1);
+    past.actions[0].move = static_cast<sp::Move>(static_cast<int>(sp::Move::Vampire) + 1);  // past the last the host knows
     CHECK_FALSE(sp::Encode(kGuest, past, packet));
 }

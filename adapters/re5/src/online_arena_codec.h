@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 #include "rm/economy.h"
+#include "online_elites.h"
 #include "online_maps.h"
 #include "wesker_moves.h"
 
@@ -108,6 +109,34 @@ struct ArenaRounds {
     std::array<ArenaRound, kMax> list{};
     bool operator==(const ArenaRounds&) const = default;
 };
+// M11b B6 (2026-11-30): the host's live elites, for the guest's copies (their looks, the mini-boss's tag, the threats to its
+// own player): each one's network id, its kind (online_elites: an element or a mini-boss's affix), and as the host reads
+// them its health and an armored one's armor left, as shares of 255 (online_elites::Share255; armor 0: none or broken).
+struct ArenaElite {
+    std::uint16_t enemy = 0;
+    std::uint8_t kind = 0;
+    std::uint8_t health = 0;
+    std::uint8_t armor = 0;
+    bool operator==(const ArenaElite&) const = default;
+};
+struct ArenaElites {
+    static constexpr std::size_t kMax = 6;
+    std::uint8_t count = 0;
+    std::array<ArenaElite, kMax> list{};
+    bool operator==(const ArenaElites&) const = default;
+};
+inline bool ValidElites(const ArenaElites& s) {
+    if (s.count > ArenaElites::kMax) return false;
+    for (std::size_t i = 0; i < ArenaElites::kMax; ++i) {
+        const auto& e = s.list[i];
+        if (i >= s.count ? !(e == ArenaElite{})
+                         : (!e.enemy || e.kind < 1 || e.kind > online_elites::kLastKind || !e.health ||
+                            (e.armor && online_elites::NameOf(e.kind) != "armored"))) return false;
+        for (std::size_t j = 0; j < i && i < s.count; ++j)
+            if (s.list[j].enemy == e.enemy) return false;  // each enemy once
+    }
+    return true;
+}
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
     std::int32_t keys = 0;
@@ -127,6 +156,8 @@ struct ArenaHud {
     std::optional<std::uint16_t> guestArrows;
     // 2026-11-30 (M11b B3): the guest's rounds back from its headshots, by gun (ArenaRounds).
     std::optional<ArenaRounds> guestRounds;
+    // 2026-11-30 (M11b B6): the host's live elites (ArenaElites).
+    std::optional<ArenaElites> elites;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -178,7 +209,9 @@ constexpr std::size_t kArrowsAt = kLookAt + kLookSize;   // 316 until 2026-11-30
 constexpr std::size_t kArrowsSize = 4;                   // flag, 0, the count so far 2
 constexpr std::size_t kRoundsAt = kArrowsAt + kArrowsSize;  // 320 until 2026-11-30; then the guest's rounds back:
 constexpr std::size_t kRoundsSize = 4 + ArenaRounds::kMax * 4;  // flag, count, 0, 0; each gun's item 2, its total 2
-constexpr std::size_t kPacketSize = kRoundsAt + kRoundsSize;
+constexpr std::size_t kElitesAt = kRoundsAt + kRoundsSize;  // 340 until 2026-11-30; then the host's elites (M11b B6):
+constexpr std::size_t kElitesSize = 4 + ArenaElites::kMax * 6;  // flag, count, 0, 0; each enemy 2, kind, health, armor, 0
+constexpr std::size_t kPacketSize = kElitesAt + kElitesSize;
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -259,6 +292,7 @@ inline bool Valid(const Message& m) {
         if (h.champion && (!h.champion->max || h.champion->hp > h.champion->max || !h.champion->phase ||
                            h.champion->phase > h.champion->phases || h.champion->phases > 8)) return false;
         if (h.statuses && !ValidStatuses(*h.statuses)) return false;
+        if (h.elites && !ValidElites(*h.elites)) return false;
         if (h.look && !wesker::Valid(*h.look)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
@@ -382,6 +416,19 @@ inline bool Encode(const Message& m, Packet& out) {
                 e[1] = static_cast<std::uint8_t>(r.item >> 8);
                 e[2] = static_cast<std::uint8_t>(r.total & 0xFF);
                 e[3] = static_cast<std::uint8_t>(r.total >> 8);
+            }
+        }
+        if (h.elites) {
+            auto* p = out.data() + kElitesAt;
+            p[0] = 1;
+            p[1] = h.elites->count;
+            for (std::size_t i = 0; i < h.elites->count; ++i) {
+                const ArenaElite& e = h.elites->list[i];
+                auto* q = p + 4 + i * 6;
+                Write16(q, e.enemy);
+                q[2] = e.kind;
+                q[3] = e.health;
+                q[4] = e.armor;
             }
         }
         if (h.look) {
@@ -536,6 +583,18 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
                 if (i < rounds.count) rounds.list[i] = r;
             }
         } else if (std::any_of(rp, rp + kRoundsSize, [](std::uint8_t b) { return b != 0; })) {
+            return false;
+        }
+        if (const auto* ep = bytes + kElitesAt; ep[0] == 1 && !ep[2] && !ep[3] && ep[1] <= ArenaElites::kMax) {
+            auto& elites = h.elites.emplace();
+            elites.count = ep[1];
+            for (std::size_t i = 0; i < ArenaElites::kMax; ++i) {
+                const auto* q = ep + 4 + i * 6;
+                if (q[5]) return false;
+                elites.list[i] = ArenaElite{Read16(q), q[2], q[3], q[4]};
+            }
+            if (!ValidElites(elites)) return false;
+        } else if (std::any_of(ep, ep + kElitesSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
         if (const auto* lp = bytes + kLookAt; lp[0] == 1 && !lp[5] && !lp[6] && !lp[7]) {

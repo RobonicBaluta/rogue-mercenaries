@@ -36,6 +36,16 @@ struct OnlineStageCombat {
     double championSpawnedAt = 0.0, championFellAt = -1.0;
     std::uintptr_t championKiller = 0;          // who the hit that felled it named (the scan that counts it later cannot)
     std::optional<rm::KillEvent> championKill;
+    // Elites (M11b B6, 2026-11-30): their tickets (CountDeath pays them as elites, a mini-boss's key with it) and a
+    // mini-boss's health, set while it settles as offline's director spawn sets it.
+    std::unordered_map<std::uint64_t, std::string> eliteTickets;
+    struct EliteHealth {
+        std::uintptr_t unit = 0;
+        std::uint64_t ticket = 0;
+        int hp = 0;
+        double spawnedAt = 0.0;
+    };
+    std::vector<EliteHealth> eliteHealth;
 
     // M11b A3 (2026-11-29): stuck and last enemies as offline (RescueStuckEnemies, lone_enemy.h). One standing still far from
     // both players (kStuckFar) for kStuckSeconds with no kill for kQuietBeforeMoves is moved near the nearer player out of
@@ -273,6 +283,8 @@ struct OnlineStageCombat {
                 snapshot.hud->guestArrows = HostGuestArrows(*session, startup.epoch);
                 // The guest's rounds back from its headshots (M11b B3, 2026-11-30): its game adds the new ones to its magazine.
                 snapshot.hud->guestRounds = HostGuestRounds(startup.epoch);
+                // The host's live elites (M11b B6, 2026-11-30): the guest's copies take their looks and threats from it.
+                snapshot.hud->elites = HostElites();
             }
         }
         if (phase == netprobe::ArenaPhase::Cleared && startup.bridge) {
@@ -468,6 +480,7 @@ struct OnlineStageCombat {
         RescueEnemies(*session, now);
         RetargetFromFallen(now);
         ObserveChampion(*session, now);
+        ObserveElites(now);
         if (!tracker->size() && now - lastActivity > 30.0) { Stop(startup, "The director could not spawn an enemy."); return; }
         if (now >= nextSpawn && !waitingForEnemies) {
             for (const auto& request : session->Tick(now, spots)) {
@@ -476,15 +489,16 @@ struct OnlineStageCombat {
                 const bool isChampion = request.boss && champion != nullptr && request.unit_class == champion->unit_class && request.hp > 0;
                 const bool isAdd = request.add && !request.boss && request.hp <= 0 && champion != nullptr;
                 if (g->settings.onlineMoreEnemies && request.unit_class != "uEm10" && !request.boss && !request.add && request.hp <= 0 &&
-                    request.elite.empty() && !OnlineSpawnableClass(request.unit_class)) {
+                    !OnlineSpawnableClass(request.unit_class)) {
                     // M11b B7: an allowed class this arena cannot make (not in memory here): gone from its director.
                     session->SpawnFailed(request.ticket);
                     session->ClassUnavailable(request.unit_class);
                     RM_LOGW("online combat: %s is not in memory on this stage; this arena spawns without it", request.unit_class.c_str());
                     continue;
                 }
+                // An elite (M11b B6) is a regular enemy only, as the director makes them.
                 if (!OnlineSpawnableClass(request.unit_class) || (request.boss && !isChampion) || (request.add && !isAdd) ||
-                    (request.hp > 0 && !isChampion) || !request.elite.empty()) {
+                    (request.hp > 0 && !isChampion) || (!request.elite.empty() && (request.boss || request.add || request.hp > 0))) {
                     session->SpawnFailed(request.ticket);
                     Stop(startup, isChampion ? "The champion's class is not in memory on this stage." : "The director requested an unverified enemy variant.");
                     return;
@@ -533,6 +547,21 @@ struct OnlineStageCombat {
                     continue;  // the batch's other enemies still come
                 }
                 lastActivity = now;
+                if (!request.elite.empty()) {
+                    // M11b B6 (2026-11-30): an elite as offline's director spawn makes it: a mini-boss's health hp_mult times its
+                    // class's (economy enemy_health, else its own) as it settles (ObserveElites), its looks and tricks
+                    // (RegisterElite: its arena's, listed to the guest in the heartbeat), its kill paid as an elite's.
+                    const double mult = EliteHpMult(request.elite);
+                    int own = 0;
+                    if (const auto it = g->content->economy().enemy_health.find(request.unit_class); it != g->content->economy().enemy_health.end())
+                        own = it->second;
+                    else if (const auto hp = engine::ReadHp(unit); hp && hp->max > 0)
+                        own = hp->max;
+                    const int want = own > 0 && mult != 1.0 ? static_cast<int>(std::clamp<long>(std::lround(own * mult), 1, 32000)) : 0;
+                    eliteTickets[request.ticket] = request.elite;
+                    if (want > 0) eliteHealth.push_back({unit, request.ticket, want, now});
+                    RegisterElite(unit, request.elite, now, want);
+                }
                 if (isChampion) {
                     championUnit = unit;
                     championTicket = request.ticket;
@@ -542,10 +571,11 @@ struct OnlineStageCombat {
                     RM_LOGI("online combat: champion %s (%s) ticket=%llu, health %d", request.unit_class.c_str(), champion->name.c_str(),
                             static_cast<unsigned long long>(request.ticket), request.hp);
                 }
-                RM_LOGI("online combat: spawned ticket=%llu unit=%08X id=%u%s%s", static_cast<unsigned long long>(request.ticket),
+                RM_LOGI("online combat: spawned ticket=%llu unit=%08X id=%u%s%s%s", static_cast<unsigned long long>(request.ticket),
                         static_cast<unsigned>(unit), static_cast<unsigned>(id),
                         request.unit_class == "uEm10" ? "" : (" " + request.unit_class + " (more enemies)").c_str(),
-                        isChampion ? " (the champion)" : isAdd ? " (the champion's add)" : "");
+                        isChampion ? " (the champion)" : isAdd ? " (the champion's add)" : "",
+                        request.elite.empty() ? "" : (" (an elite: " + request.elite + ")").c_str());
             }
         }
         RefreshActiveSnapshot(startup, *session, now);
@@ -569,6 +599,20 @@ struct OnlineStageCombat {
         }
         if (const int adds = session.ObserveChampion(std::max(0, hp->hp), hp->max, now); adds > 0)
             RM_LOGI("online combat: the champion at %d/%d calls %d adds", hp->hp, hp->max, adds);
+    }
+
+    // An elite's health (M11b B6): set while it settles (its first updates may still write its own), then left alone.
+    void ObserveElites(double now) {
+        for (auto it = eliteHealth.begin(); it != eliteHealth.end();) {
+            const auto* tracked = tracker ? tracker->Find(it->unit) : nullptr;
+            const bool same = tracked && tracked->ticket == it->ticket;
+            if (same) {
+                const auto hp = engine::ReadHp(it->unit);
+                if (hp && hp->hp > 0 && hp->max != it->hp && engine::SetHealth(it->unit, it->hp))
+                    RM_LOGI("online combat: elite ticket=%llu health %d/%d -> %d", static_cast<unsigned long long>(it->ticket), hp->hp, hp->max, it->hp);
+            }
+            it = !same || now - it->spawnedAt > 3.0 ? eliteHealth.erase(it) : std::next(it);
+        }
     }
 
     void RefreshActiveSnapshot(OnlineExperimentalStartup& startup, const online_run::HostSession& session, double now) {
@@ -650,6 +694,7 @@ struct OnlineStageCombat {
         event.by_player = decision.seat >= 0;
         event.grant_seat_effects = event.by_player;
         event.target_frozen = FrozenNow(enemy.object, event.now);  // M11b B6: a frozen one shatters, as solo's
+        event.elite = eliteTickets.count(enemy.ticket) != 0;        // M11b B6: an elite's pay, a mini-boss's key
         const auto result = session.Killed(enemy.ticket, decision.seat, event);
         if (!result.counted || !tracker->Complete(observation)) {
             Stop(startup, "The director could not confirm a kill."); return;
@@ -658,6 +703,7 @@ struct OnlineStageCombat {
         if (decision.seat >= 0 && !result.procs.empty()) QueueProcs(enemy.object, result.procs, decision.seat);
         if (decision.seat >= 0) personal[decision.seat].Kill(event.now);
         watches.erase(enemy.ticket);
+        eliteTickets.erase(enemy.ticket);
         lastActivity = event.now;
         nextSpawn = event.now + 1.5; // allow the native network manager to retire the dead ID
         nextSnapshot = 0.0;

@@ -157,9 +157,10 @@ TEST_CASE("A resumed online run goes on only on the arena it was saved before", 
     CHECK(static_cast<int>(*budget) == there->remaining());
 }
 
-// The online combat stops an arena on an elite request (an unverified variant), and the online run's profile carries the
-// host's bosses beaten: Uroboros Wesker beaten would open elites from arena 2. Online runs have none until they are seen.
-TEST_CASE("Online runs have no elites, even for a host who opened them", "[online][online_resume]") {
+// The online run's profile carries the host's bosses beaten: Uroboros Wesker beaten opens elites from arena 2. A session
+// makes them only when its arena plays them (HostSession::SetElites, M11b B6 2026-11-30: the adapter's online_elites);
+// without it none, as before.
+TEST_CASE("Online runs have elites only when the session plays them", "[online][online_resume]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
     const auto& el = loaded.content->economy().elites;
@@ -186,6 +187,28 @@ TEST_CASE("Online runs have no elites, even for a host who opened them", "[onlin
     REQUIRE(again.Resume(*saved, 600.0).ok());
     REQUIRE(again.controller()->director());
     CHECK(again.controller()->director()->elite_chance() == 0.0);
+    // With them on: the same profile, the same arena, elites by its chance; resumed too, and the budget's scratch session.
+    HostSession on(loaded.content, OnlineRunProfile(beaten), Capabilities::All());
+    REQUIRE(on.SetArenaPool(rmre5::online_maps::ArenaPool(*loaded.content)).ok());
+    REQUIRE(on.AllowOnlyClasses({"uEm10"}).ok());
+    REQUIRE(on.SetElites(true).ok());
+    REQUIRE(on.Resume(*saved, 600.0).ok());
+    REQUIRE(on.controller()->director());
+    CHECK(on.controller()->director()->elite_chance() > 0.0);
+    CHECK_FALSE(on.SetElites(false).ok());  // not once started
+    CHECK(ResumedArenaBudget(loaded.content, OnlineRunProfile(beaten), Capabilities::All(),
+                             rmre5::online_maps::ArenaPool(*loaded.content), {"uEm10"}, false, *saved, -1, 600.0, true)
+              .has_value());
+    HostSession fresh(loaded.content, OnlineRunProfile(beaten), Capabilities::All());
+    REQUIRE(fresh.SetArenaPool(rmre5::online_maps::ArenaPool(*loaded.content)).ok());
+    REQUIRE(fresh.AllowOnlyClasses({"uEm10"}).ok());
+    REQUIRE(fresh.SetElites(true).ok());
+    REQUIRE(fresh.Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1.0, "short").ok());
+    double later = 2.0;
+    PlayToVote(fresh, later);
+    REQUIRE(fresh.BeginNextArena(fresh.controller()->PlannedMapKey(), later + 1.0).ok());
+    REQUIRE(fresh.controller()->director());
+    CHECK(fresh.controller()->director()->elite_chance() > 0.0);
     // The same profile offline: elites at that arena.
     test::Harness offline(loaded.content, beaten);
     REQUIRE(offline.rc.StartRun("chris", 5).ok());

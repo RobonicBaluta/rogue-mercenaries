@@ -8533,7 +8533,8 @@ std::map<int, std::uint32_t> g_coopGw;
 std::string g_coopPlayersLast, g_coopViewsLast, g_coopPadsLast;
 bool g_devSaveGuard = false;
 unsigned g_devMortalSeats = 0;
-void RegisterElite(std::uintptr_t unit, const std::string& element, double now, int health);  // with the elites, below
+void RegisterElite(std::uintptr_t unit, const std::string& element, double now, int health, bool remote = false);  // with the elites, below
+netprobe::ArenaElites HostElites();  // the host's live elites for its heartbeat (M11b B6), with the elites below
 double EliteHpMult(const std::string& elite);  // a mini-boss's health multiplier (economy elites.hp_mult), else 1  // "mortal <seat> on|off": dev invulnerability spares that player (M10 tests)
 double g_padRelease[4] = {0.0, 0.0, 0.0, 0.0};
 unsigned short g_padReleaseButtons[4] = {0, 0, 0, 0};
@@ -12655,7 +12656,8 @@ online_specials::Move SpecialsMoveOf(const std::string& kind) {
 }
 const char* SpecialsMoveName(online_specials::Move move) {
     static const char* const kNames[] = {"special", "dash", "lunge", "burst", "flip", "dodge", "transformation", "strike", "smg", "cover",
-                                         "big heal", "end it", "lash", "javelin", "slam", "tornado", "surge", "eruption", "arm sweep"};
+                                         "big heal", "end it", "lash", "javelin", "slam", "tornado", "surge", "eruption", "arm sweep",
+                                         "vampiric heal"};
     const auto i = static_cast<std::size_t>(move);
     return i < std::size(kNames) ? kNames[i] : "special";
 }
@@ -12673,6 +12675,22 @@ void QueueOnlineGuestHeal(int amount) {
     } else {
         RM_LOGW("online heal: the big heal could not be sent (the host has not answered the last uses)");
     }
+}
+
+// M11b B6 (2026-11-30): a vampiric mini-boss's hit on the guest (its copy here took `taken` of this player's health): the host
+// heals its own mini-boss by it, as offline's VampiricHit does.
+void QueueOnlineVampiricHit(std::uintptr_t enemy, double taken) {
+    const auto id = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(enemy + 0xD80, 0) & 0xFFFFu);
+    if (!id || !(taken > 0.0) || !OnlineGuestShadow(false) || !g_onlineGuest.out.epoch) return;
+    auto* use = g_onlineGuest.out.Open(online_specials::Move::Vampire);
+    if (!use) {
+        RM_LOGW("elites: a vampiric hit not sent (the host has not answered the last uses)");
+        return;
+    }
+    use->hits[use->count++] = {id, static_cast<std::uint16_t>(std::clamp<long>(std::lround(taken), 1, online_specials::kMaxDamage)), -1};
+    if (g_onlineGuest.waitingSince < 0.0) g_onlineGuest.waitingSince = Now();
+    static int logged = 0;
+    if (logged++ < 8) RM_LOGI("elites: the vampiric mini-boss (enemy %u) took %.0f of this player's health; the host heals it", id, taken);
 }
 
 // The guest's: a hit of its own special, sent to the host in the use being played (a new use when that one was sent
@@ -12694,6 +12712,8 @@ std::string QueueOnlineSpecialHit(std::uintptr_t enemy, int damage, int reaction
     if (gs.waitingSince < 0.0) gs.waitingSince = now;
     return "sent";
 }
+
+void VampiricHit(std::uintptr_t attacker, double taken);  // with the elites, below
 
 // The host's: the charms in the guest's grid that the online run plays (seat 1's kill stacks), then the guest's next
 // uses, each once: its hits on the host's own enemies (a killing one blown away first), seat 1's credit for the kills.
@@ -12736,6 +12756,13 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             if (!unit || !tracked || !hp || hp->hp <= 0) {
                 ++refused;
                 why = !unit ? "no such enemy" : !tracked ? "not an arena enemy" : "already dead";
+                continue;
+            }
+            if (use.move == online_specials::Move::Vampire) {
+                // M11b B6: a vampiric mini-boss's hit on the guest (the health it took) heals it here, where it lives.
+                VampiricHit(*unit, hit.damage);
+                ++applied;
+                if (results.size() < 120) results += " " + std::to_string(hit.enemy) + " fed " + std::to_string(hit.damage);
                 continue;
             }
             if (use.flags & online_specials::kHoldHits) {
@@ -14276,6 +14303,13 @@ struct EliteState {
     double lastTick = -1.0;
     std::array<float, 3> swiftBase{}, swiftWrote{-1.0f, -1.0f, -1.0f};  // swift: each layer's speed, the game's and ours
     bool swiftLogged = false;
+    // Online (M11b B6, 2026-11-30): the host's elites are its own, as offline's; the guest's are its copies of them, made from
+    // the heartbeat (DriveGuestElites): their health, armor and heals stay the host's, their looks, the mini-boss's tag and the
+    // threats to this machine's own player are played here.
+    bool remote = false;
+    std::uint16_t netId = 0;     // its network id (read when registered; a copy's is the heartbeat's)
+    std::uint8_t health255 = 0;  // a copy: its health as the host last read it (255ths) ...
+    std::uint8_t armor255 = 0;   // ... and an armored one's armor left
 };
 std::map<std::uintptr_t, EliteState> g_elites;
 
@@ -14391,7 +14425,11 @@ void DriveEnemyTints(double now) {
         const auto st = g_elementStatus.find(e.object);
         if (hud) {
             const auto it = remote.find(static_cast<std::uint16_t>(ReadOr<std::uint32_t>(e.object + 0xD80, 0) & 0xFFFFu));
-            if (it != remote.end()) want[e.object] = it->second == 3 ? "frozen" : it->second == 1 ? "burn" : "poison";
+            if (it != remote.end()) {
+                want[e.object] = it->second == 3 ? "frozen" : it->second == 1 ? "burn" : "poison";
+            } else if (const auto elite = g_elites.find(e.object); elite != g_elites.end() && !elite->second.dead) {
+                want[e.object] = "elite_" + (elite->second.affix.empty() ? elite->second.element : elite->second.affix);  // the host's (M11b B6)
+            }
             continue;
         }
         if (FrozenNow(e.object, now)) {
@@ -14436,7 +14474,7 @@ void ResetElitesFor(int generation) {
     g_playerElements = {};
 }
 
-void RegisterElite(std::uintptr_t unit, const std::string& element, double now, int health) {
+void RegisterElite(std::uintptr_t unit, const std::string& element, double now, int health, bool remote) {
     if (!unit) return;
     ResetElitesFor(g->matchGeneration);
     const auto& el = g->content->economy().elites;
@@ -14444,9 +14482,13 @@ void RegisterElite(std::uintptr_t unit, const std::string& element, double now, 
     st.nextAura = now;
     st.nextShock = now + el.shock_every * 0.5;
     st.lastHurt = now;
+    st.remote = remote;
+    st.netId = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(unit + 0xD80, 0) & 0xFFFFu);
     UnitPosition(unit, st.at);
+    const char* side = remote ? ", the host's (its copy here)" : "";
     if (IsEliteAffix(element)) {
-        // A mini-boss: its affix, its size (uCoord's scale), its armor from the health it will have.
+        // A mini-boss: its affix, its size (uCoord's scale; a copy's too, so both machines show it alike), its armor from the
+        // health it will have (a copy's armor is the host's, from the heartbeat).
         st.affix = element;
         st.element = element == "volatile" ? "explosive" : "";
         float own[3];
@@ -14458,25 +14500,30 @@ void RegisterElite(std::uintptr_t unit, const std::string& element, double now, 
         if (sane && el.scale != 1.0) {
             for (int k = 0; k < 3; ++k) SafeStore<float>(unit + re5::off::kUnitScale + k * 4, static_cast<float>(own[k] * el.scale));
         }
-        if (element == "armored") {
+        if (element == "armored" && !remote) {
             const auto hp = engine::ReadHp(unit);
             const int full = health > 0 ? health : hp ? hp->max : 0;
             st.armorMax = st.armorLeft = std::max(1.0, full * el.armor_fraction);
         }
         g_elites[unit] = st;
         g->toasts.Push(std::string("MINI-BOSS: ") + AffixTitle(element) + ", " + AffixHint(element) + (el.key ? ". A key on its kill." : "."));
-        RM_LOGI("elites: %s %08X is a mini-boss (%s), health %d, scale %.2f (its own %.2f), armor %.0f", engine::ClassName(unit).c_str(),
-                static_cast<unsigned>(unit), element.c_str(), health, sane ? own[0] * el.scale : -1.0, sane ? own[0] : -1.0, st.armorMax);
+        RM_LOGI("elites: %s %08X is a mini-boss (%s)%s, health %d, scale %.2f (its own %.2f), armor %.0f, enemy %u", engine::ClassName(unit).c_str(),
+                static_cast<unsigned>(unit), element.c_str(), side, health, sane ? own[0] * el.scale : -1.0, sane ? own[0] : -1.0, st.armorMax,
+                static_cast<unsigned>(st.netId));
         return;
     }
     st.element = element;
     g_elites[unit] = st;
+    // Once a run (online: once an online run, by its first arena's epoch).
     static std::string toldRun;
-    if (toldRun != g->run->state().run_id) {
-        toldRun = g->run->state().run_id;
+    const std::string run = OnlineArenaOwnsMatch() && g_onlineStageStartup ? "online:" + std::to_string(g_onlineStageStartup->firstEpoch)
+                                                                            : g->run->state().run_id;
+    if (toldRun != run) {
+        toldRun = run;
         g->toasts.Push("Elites: a glow marks each one's element and its trick");
     }
-    RM_LOGI("elites: %s %08X is an elite (%s)", engine::ClassName(unit).c_str(), static_cast<unsigned>(unit), element.c_str());
+    RM_LOGI("elites: %s %08X is an elite (%s)%s, enemy %u", engine::ClassName(unit).c_str(), static_cast<unsigned>(unit), element.c_str(), side,
+            static_cast<unsigned>(st.netId));
 }
 
 void PlayEliteLook(const std::string& element, std::uintptr_t unit);  // below
@@ -14486,7 +14533,7 @@ void PlayEliteLook(const std::string& element, std::uintptr_t unit);  // below
 // 1 for anything else. Under g->mutex.
 double ArmoredShare(std::uintptr_t enemy, double damage, double now) {
     const auto it = g_elites.find(enemy);
-    if (it == g_elites.end() || it->second.dead || it->second.affix != "armored" || it->second.armorLeft <= 0.0) return 1.0;
+    if (it == g_elites.end() || it->second.dead || it->second.remote || it->second.affix != "armored" || it->second.armorLeft <= 0.0) return 1.0;
     EliteState& e = it->second;
     e.armorLeft -= std::max(0.0, damage);
     if (e.armorLeft <= 0.0) {
@@ -14504,6 +14551,11 @@ double ArmoredShare(std::uintptr_t enemy, double damage, double now) {
 void VampiricHit(std::uintptr_t attacker, double taken) {
     const auto it = g_elites.find(attacker);
     if (it == g_elites.end() || it->second.dead || it->second.affix != "vampiric" || taken <= 0.0) return;
+    if (it->second.remote) {  // the guest's copy (M11b B6): the host heals its own by the health this hit took
+        QueueOnlineVampiricHit(attacker, taken);
+        PlayEliteLook("incendiary", attacker);
+        return;
+    }
     const auto hp = engine::ReadHp(attacker);
     if (!hp || hp->hp <= 0 || hp->hp >= hp->max) return;
     const int heal = std::max(1, static_cast<int>(std::lround(taken * g->content->economy().elites.vampiric_heal)));
@@ -14568,12 +14620,38 @@ void PlayEliteLook(const std::string& element, std::uintptr_t unit) {
     }
 }
 
+// Online (M11b B6, 2026-11-30): this machine's own player's untouchable windows as its incoming hits see them (a dash, a
+// burst, a transformation, a big heal's seconds): the host's on its session's seat 0, the guest's on its shadow run.
+bool OnlineLocalUntouchable(double now) {
+    if (auto* session = OnlineHostSpecialsSession()) {
+        bool untouchable = false;
+        session->WithSeatRun(0, [&](rm::RunController& run) { untouchable = run.Invulnerable(now) || run.Transformed(now); });
+        return untouchable;
+    }
+    if (g_onlineGuestCheatDeaths.generation == g->matchGeneration && now < g_onlineGuestCheatDeaths.untouchableUntil) return true;
+    auto* shadow = OnlineGuestShadow(false);
+    return shadow && shadow->HasActiveRun() && (shadow->Invulnerable(now) || shadow->Transformed(now));
+}
+// ... and its build's share of explosions (Safari Chris): the host's seat 0, the guest's as the host sends it.
+double OnlineLocalExplosionShare() {
+    if (auto* session = OnlineHostSpecialsSession()) {
+        double share = 1.0;
+        session->WithSeatRun(0, [&](rm::RunController& run) { share = run.state().character.build.explosion_damage_mult; });
+        return share;
+    }
+    const auto hud = OnlineCombatHud();
+    return hud && hud->guestIncoming ? static_cast<double>(hud->guestIncoming->explosion) : 1.0;
+}
+
 // The elites' threats take this much of a player's health (never their last point: they wear you down, they do not
 // end a run on their own), as the developer's invulnerability allows.
 void HurtPlayerBy(std::uintptr_t player, int seat, double fraction, const char* why) {
     if (!player || fraction <= 0.0 || OnlineTestProtectsPlayer(player)) return;
-    // Not while the run keeps that player untouchable (a dodge, a big heal, Wesker's transformation).
-    {
+    // Not while the run keeps that player untouchable (a dodge, a big heal, Wesker's transformation); online, this machine's
+    // own player's windows (M11b B6).
+    if (OnlineArenaOwnsMatch()) {
+        if (OnlineLocalUntouchable(Now())) return;
+    } else {
         SeatTurn turn(seat);
         if (g->run->HasActiveRun() && (g->run->Invulnerable(Now()) || g->run->Transformed(Now()))) return;
     }
@@ -14608,13 +14686,23 @@ double EliteChill(int seat, double now) {
     return now < g_playerElements[static_cast<std::size_t>(seat)].chillUntil ? g->content->economy().elites.chill_slow : 0.0;
 }
 
+void DriveGuestElites(double now);  // below
+
 void DriveElites(double now) {
     if (g_eliteGeneration != g->matchGeneration) {
         ResetElitesFor(g->matchGeneration);
         return;
     }
+    // Online (M11b B6, 2026-11-30): the host's arena plays its own elites as offline's run does (it is the damage authority:
+    // their health, armor, heals and blasts on enemies are its); the guest's copies come from the heartbeat (DriveGuestElites)
+    // for their looks, the tag and the threats to its own player. Each machine's threats reach its own player only, and
+    // online the world never pauses.
+    const bool onlineHost = OnlineHostSpecialsSession() != nullptr && g_onlineStageCombat.started && !g_onlineStageCombat.cleared;
+    const bool onlineGuest = !onlineHost && OnlineArenaOwnsMatch() && !g->onlineWave.isHost && OnlineCombatHud().has_value();
+    if (onlineGuest) DriveGuestElites(now);
     if (g_elites.empty() && std::all_of(g_playerElements.begin(), g_playerElements.end(), [&](const PlayerElementState& s) { return now >= s.burnUntil; })) return;
-    if (!g->match.inMatch || !g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive || GamePaused() || ItemScreenOpen()) return;
+    const bool offline = g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && !GamePaused() && !ItemScreenOpen();
+    if (!g->match.inMatch || !(offline || onlineHost || onlineGuest)) return;
     const auto& el = g->content->economy().elites;
     struct Standing {
         int seat = 0;
@@ -14631,7 +14719,7 @@ void DriveElites(double now) {
         p.seat = g_adapterSeat;
         p.unit = unit;
         UnitPosition(unit, p.at);
-        p.blastMult = g->run->state().character.build.explosion_damage_mult;
+        p.blastMult = offline ? g->run->state().character.build.explosion_damage_mult : OnlineLocalExplosionShare();
         players.push_back(p);
     });
     const auto within = [](const float a[3], const float b[3], double r) {
@@ -14651,7 +14739,7 @@ void DriveElites(double now) {
             const double dt = e.lastTick < 0.0 ? 0.0 : std::clamp(now - e.lastTick, 0.0, 0.25);
             e.lastTick = now;
             if (e.affix == "swift" && !FrozenNow(unit, now)) SpeedUpElite(unit, e, el.swift_speed);
-            if (e.affix == "regenerating") {
+            if (e.affix == "regenerating" && !e.remote) {  // its health is the host's (M11b B6)
                 if (e.lastHp >= 0 && hp->hp < e.lastHp) e.lastHurt = now;
                 if (now - e.lastHurt >= el.regen_after && hp->hp < hp->max && dt > 0.0) {
                     e.regenOwed += el.regen_per_second * hp->max * dt;
@@ -14702,14 +14790,16 @@ void DriveElites(double now) {
                 HurtPlayerBy(p.unit, p.seat, el.blast_fraction * p.blastMult, "a volatile elite's blast");
                 ++hurt;
             }
-            for (const auto& [enemy, d] : EnemiesNear(e.at, static_cast<float>(el.blast_radius), unit)) {
-                (void)d;
-                DotDamage(enemy, el.blast_enemy_damage, now, Reaction::Flyoff);
-                const auto ehp = engine::ReadHp(enemy);
-                if (ehp && ehp->hp > 0) React(enemy, Reaction::Flyoff, now, true);
-                ++reached;
+            if (!e.remote) {  // the enemies around are the host's to hurt (M11b B6); each machine's own player above
+                for (const auto& [enemy, d] : EnemiesNear(e.at, static_cast<float>(el.blast_radius), unit)) {
+                    (void)d;
+                    DotDamage(enemy, el.blast_enemy_damage, now, Reaction::Flyoff);
+                    const auto ehp = engine::ReadHp(enemy);
+                    if (ehp && ehp->hp > 0) React(enemy, Reaction::Flyoff, now, true);
+                    ++reached;
+                }
+                if (hp) React(unit, Reaction::HeadBurst, now, true, true);  // the body bursts, if it is still there
             }
-            if (hp) React(unit, Reaction::HeadBurst, now, true, true);  // the body bursts, if it is still there
             RM_LOGI("elites: a volatile elite blew up (%d players, %d enemies within %.1f m)", hurt, reached, el.blast_radius / 100.0);
         }
         if (e.element == "toxic" && now < e.cloudUntil) {
@@ -14736,6 +14826,69 @@ void DriveElites(double now) {
             PlayEliteLook("incendiary", p.unit);
         }
     }
+}
+
+// The guest's copies of the host's elites (M11b B6, 2026-11-30): each one the heartbeat lists (by its network id) is
+// registered on the enemy that has that id here, its health and armor the host's as last heard; a copy whose unit now
+// carries another enemy's id is dropped. The dead ones run out as offline's (the blast, the cloud) in DriveElites.
+void DriveGuestElites(double now) {
+    for (auto it = g_elites.begin(); it != g_elites.end();) {
+        const auto id = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(it->first + 0xD80, 0) & 0xFFFFu);
+        const bool reused = it->second.remote && id != 0 && id != it->second.netId;
+        it = reused ? g_elites.erase(it) : std::next(it);
+    }
+    const auto hud = OnlineCombatHud();
+    if (!hud || !hud->elites || !hud->elites->count) return;
+    std::map<std::uint16_t, std::uintptr_t> here;  // network id -> this machine's enemy
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (e.hp <= 0) continue;
+        if (const auto id = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(e.object + 0xD80, 0) & 0xFFFFu)) here[id] = e.object;
+    }
+    for (std::size_t i = 0; i < hud->elites->count; ++i) {
+        const netprobe::ArenaElite& h = hud->elites->list[i];
+        const auto unit = here.find(h.enemy);
+        if (unit == here.end()) continue;  // not here yet
+        auto it = g_elites.find(unit->second);
+        if (it == g_elites.end()) {
+            RegisterElite(unit->second, std::string(online_elites::NameOf(h.kind)), now, 0, true);
+            it = g_elites.find(unit->second);
+            if (it == g_elites.end()) continue;
+        }
+        EliteState& e = it->second;
+        if (!e.remote) continue;
+        const bool broke = e.affix == "armored" && e.armor255 > 0 && h.armor == 0;
+        e.health255 = h.health;
+        e.armor255 = h.armor;
+        if (broke) {
+            g->notice = "ARMOR BROKEN";
+            g->noticeUntil = now + 2.5;
+            PlayEliteLook("explosive", unit->second);
+            RM_LOGI("elites: the host's armored mini-boss (enemy %u) lost its armor", static_cast<unsigned>(h.enemy));
+        }
+    }
+}
+
+// The host's live elites for its heartbeat (M11b B6): each one's network id, kind, health and an armored one's armor. At
+// most ArenaElites::kMax (the rest are said in the log); never two with one id, so the block is always valid.
+netprobe::ArenaElites HostElites() {
+    netprobe::ArenaElites out;
+    int over = 0;
+    for (const auto& [unit, e] : g_elites) {
+        if (e.remote || e.dead || !e.netId) continue;
+        const auto hp = engine::ReadHp(unit);
+        const std::uint8_t kind = online_elites::KindOf(e.affix.empty() ? e.element : e.affix);
+        if (!hp || hp->hp <= 0 || hp->max <= 0 || !kind) continue;
+        if (std::any_of(out.list.begin(), out.list.begin() + out.count, [&](const netprobe::ArenaElite& o) { return o.enemy == e.netId; })) continue;
+        if (out.count >= netprobe::ArenaElites::kMax) {
+            ++over;
+            continue;
+        }
+        out.list[out.count++] = {e.netId, kind, online_elites::Share255(hp->hp, hp->max),
+                                 e.affix == "armored" ? online_elites::Share255(e.armorLeft, e.armorMax) : std::uint8_t{0}};
+    }
+    static int told = 0;
+    if (over && told++ < 6) RM_LOGW("elites: %d more alive than the heartbeat carries (%zu); the guest sees the first", over, netprobe::ArenaElites::kMax);
+    return out;
 }
 
 // Each tick: the hits' queued perks, the launchers' wider blasts, the pistols' headshots, the rod's stuns.
@@ -23362,7 +23515,7 @@ void DrawMiniBossTagsIn(const engine::CameraView& cam, float x0, float y0, float
                                rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     for (const auto& [unit, e] : g_elites) {
-        if (e.affix.empty() || e.dead) continue;
+        if (e.affix.empty() || e.dead || (e.remote && !e.health255)) continue;
         const auto hp = engine::ReadHp(unit);
         if (!hp || hp->hp <= 0 || hp->max <= 0) continue;
         float at[3];
@@ -23381,11 +23534,13 @@ void DrawMiniBossTagsIn(const engine::CameraView& cam, float x0, float y0, float
         list->AddText(ImVec2(c.x - size.x * 0.5f + 1.0f, c.y - 25.0f + 1.0f), dark, title);
         list->AddText(ImVec2(c.x - size.x * 0.5f, c.y - 25.0f), colour, title);
         const float w = 96.0f, h = 6.0f;
-        const float health = std::clamp(static_cast<float>(hp->hp) / static_cast<float>(hp->max), 0.0f, 1.0f);
+        // A copy's health and armor are the host's, as its heartbeat last said (M11b B6).
+        const float health = e.remote ? e.health255 / 255.0f : std::clamp(static_cast<float>(hp->hp) / static_cast<float>(hp->max), 0.0f, 1.0f);
         list->AddRectFilled(ImVec2(c.x - w * 0.5f - 1.0f, c.y - 6.0f), ImVec2(c.x + w * 0.5f + 1.0f, c.y + 1.0f), dark);
         list->AddRectFilled(ImVec2(c.x - w * 0.5f, c.y - 5.0f), ImVec2(c.x - w * 0.5f + w * health, c.y), IM_COL32(220, 40, 40, 240));
-        if (e.affix == "armored" && e.armorLeft > 0.0 && e.armorMax > 0.0) {
-            const float armor = std::clamp(static_cast<float>(e.armorLeft / e.armorMax), 0.0f, 1.0f);
+        const float armorShare = e.remote ? e.armor255 / 255.0f : e.armorMax > 0.0 ? static_cast<float>(e.armorLeft / e.armorMax) : 0.0f;
+        if (e.affix == "armored" && armorShare > 0.0f) {
+            const float armor = std::clamp(armorShare, 0.0f, 1.0f);
             list->AddRectFilled(ImVec2(c.x - w * 0.5f - 1.0f, c.y - 12.0f), ImVec2(c.x + w * 0.5f + 1.0f, c.y - 6.0f), dark);
             list->AddRectFilled(ImVec2(c.x - w * 0.5f, c.y - 11.0f), ImVec2(c.x - w * 0.5f + w * armor, c.y - 7.0f), IM_COL32(170, 190, 230, 240));
         }
@@ -23394,7 +23549,9 @@ void DrawMiniBossTagsIn(const engine::CameraView& cam, float x0, float y0, float
 }
 
 void DrawMiniBossTags() {
-    if (!g->match.inMatch || !g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive) return;
+    // Online (M11b B6): while the online arena runs, on both machines.
+    const bool online = OnlineArenaOwnsMatch() && g->onlineWave.displayPhase == 1;
+    if (!g->match.inMatch || (!online && (!g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive))) return;
     if (std::none_of(g_elites.begin(), g_elites.end(), [](const auto& kv) { return !kv.second.affix.empty() && !kv.second.dead; })) return;
     const auto views = engine::ReadCameraViews();
     const ImVec2 display = ImGui::GetIO().DisplaySize;

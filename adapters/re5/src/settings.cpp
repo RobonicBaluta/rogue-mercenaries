@@ -162,6 +162,7 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
         settings.everythingUnlocked = json.value("everything_unlocked", settings.everythingUnlocked);
         settings.mapEditor = json.value("map_editor", settings.mapEditor);
         settings.onlineMoreEnemies = json.value("online_more_enemies", settings.onlineMoreEnemies);
+        settings.onlineElites = json.value("online_elites", settings.onlineElites);
         settings.onlineBossProbe = json.value("online_boss_probe", settings.onlineBossProbe);
         settings.testCharacter = json.value("test_character", settings.testCharacter);
         settings.infoPanel = json.value("info_panel", settings.infoPanel);

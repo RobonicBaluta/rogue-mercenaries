@@ -588,7 +588,9 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 - [~] B6 (2026-11-29, first step: the specials and the charms' stacks and transformation on both machines: the host's on
   its session's seat 0, the guest's on a shadow run of its own selection with its hits sent to the host, "RMP1"; 2026-11-30,
   second step: both seats' element procs applied on the host, their deaths credited to the seat; their looks host-only;
-  elites held off online, RunControllerOptions::elites) Specials,
+  third step: elites and mini-bosses online, made by the host's session once its profile opens them (online_elites),
+  driven by its arena and listed in its heartbeat for the guest's copies: their looks, the tag, the threats to each player
+  on its own machine; a vampiric hit on the guest heals the host's) Specials,
   elements and procs, elites and mini-bosses online (their effects played on both, damage on the host). Check (2).
 - [~] B7 (2026-11-29, first step: adapter.json "online_more_enemies" lets the host's director spawn the five maps' other
   regular classes; off by default until each is seen on both machines) More enemies than uEm10: each class replicated and
