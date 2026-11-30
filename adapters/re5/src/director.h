@@ -20,6 +20,11 @@ namespace rmre5::director {
 bool Install();
 bool Available();
 
+/// The Executioner's target search (re5::addr::kFnEm20FindTarget, hooked by Install when its bytes match): `filter` gets its
+/// AI object and the player it picked, and returns the player to go for (the same one to leave it). nullptr: none.
+using TargetFilter = std::uintptr_t (*)(std::uintptr_t ai, std::uintptr_t picked);
+void SetTargetFilter(TargetFilter filter);
+
 /// E2: while blocked, the game's own set spawns (Mercenaries waves, scripts) create nothing.
 void BlockNativeSpawns(bool blocked);
 bool NativeSpawnsBlocked();

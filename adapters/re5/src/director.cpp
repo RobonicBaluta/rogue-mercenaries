@@ -75,6 +75,17 @@ EnemyCreateReceiveFn g_origEnemyCreateReceive = nullptr;
 std::atomic<bool> g_enemyCreateReceiveHook{false};
 std::atomic<unsigned> g_enemyCreateReceiveLogged{0};
 thread_local bool t_ownSpawn = false;
+// The Executioner's target search (re5::addr::kFnEm20FindTarget) and the mod's say over its pick (2026-11-30, the user:
+// "executioners, for example, still focus dead players").
+using FindTargetFn = std::uintptr_t(__fastcall*)(std::uintptr_t ai, void* edx);
+FindTargetFn g_origEm20FindTarget = nullptr;
+std::atomic<TargetFilter> g_targetFilter{nullptr};
+
+std::uintptr_t __fastcall Em20FindTargetDetour(std::uintptr_t ai, void* edx) {
+    const std::uintptr_t picked = g_origEm20FindTarget(ai, edx);
+    const TargetFilter filter = g_targetFilter.load();
+    return filter ? filter(ai, picked) : picked;
+}
 
 // The game's set spawn: refused while the mod owns the arena.
 std::uintptr_t __fastcall SetSpawnDetour(std::uintptr_t self, void*, int group, int id, int flag) {
@@ -474,12 +485,22 @@ bool Install() {
         Queue(re5::addr::kFnSetInfoEm10Apply, reinterpret_cast<void*>(&ApplyEm10Detour), reinterpret_cast<void**>(&g_origApplyEm10),
               "cSetInfoEm10 apply");
     }
+    // The Executioner's target search, where its prologue is the known one (its filter decides nothing until one is set).
+    if (BytesMatch(re5::addr::kFnEm20FindTarget, "55 8B EC 83 E4 F0 83 EC 54 53 56 8B F1 8B 8E 80 02 00 00") &&
+        Queue(re5::addr::kFnEm20FindTarget, reinterpret_cast<void*>(&Em20FindTargetDetour),
+              reinterpret_cast<void**>(&g_origEm20FindTarget), "the Executioner's target search")) {
+        RM_LOGI("director: the Executioner's target search hooked (a fallen co-op player gives way to the one standing)");
+    } else {
+        RM_LOGW("director: the Executioner's target search is not the known code; it may stay on a fallen co-op player");
+    }
     g_installed = gate;
     if (gate) RM_LOGI("director: hooks on the set spawn and sEnemy::Create queued");
     return gate;
 }
 
 bool Available() { return g_installed.load(); }
+
+void SetTargetFilter(TargetFilter filter) { g_targetFilter.store(filter); }
 
 void BlockNativeSpawns(bool blocked) {
     if (g_blocked.exchange(blocked) != blocked) RM_LOGI("director: native spawns %s", blocked ? "blocked" : "allowed");

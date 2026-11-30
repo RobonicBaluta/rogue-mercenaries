@@ -7244,6 +7244,47 @@ void RetargetFromFallen(double now) {
     }
 }
 
+// The Executioner's own search (director::SetTargetFilter on re5::addr::kFnEm20FindTarget) takes the nearest player with no
+// health check, so RetargetFromFallen's turn did not hold it: on the Deck's 10:59 split-screen run the same uEm20 was turned
+// from the fallen player twelve times in 28 s (2026-11-30, the user: "executioners, for example, still focus dead players").
+// During a Rogue co-op match a fallen player it picks gives way to the one standing. It runs inside the enemy's update on the
+// game thread: engine reads only, the player list only once the pick is a fallen player.
+bool OnlineArenaOwnsMatch();
+std::atomic<bool> g_fallenPickFilterOn{false};
+std::uintptr_t FallenPickFilter(std::uintptr_t ai, std::uintptr_t picked) {
+    if (!picked || !g_fallenPickFilterOn.load(std::memory_order_relaxed)) return picked;
+    const auto down = [](std::uintptr_t p) {
+        const auto hp = engine::ReadHp(p);
+        return !hp || hp->hp <= 0 || (ReadOr<std::uint32_t>(p + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
+    };
+    if (!down(picked)) return picked;
+    std::uintptr_t standing = 0;
+    for (const auto& actor : engine::ReadPlayers().players) {
+        if (actor.object && actor.object != picked && !down(actor.object)) {
+            standing = actor.object;
+            break;
+        }
+    }
+    if (!standing) return picked;  // nobody stands: the game's own way
+    static std::atomic<int> told{0};
+    if (told.fetch_add(1) < 12) {
+        const auto unit = ReadOr<std::uintptr_t>(ai + re5::off::kEnemyAiUnit, 0);
+        RM_LOGI("co-op: %s's search picked the fallen player; it goes for the one standing", unit ? engine::ClassName(unit).c_str() : "an enemy");
+    }
+    return standing;
+}
+
+// Once a frame: the filter is set, and it acts only in a Rogue co-op match (a split-screen run, an online arena the mod owns).
+void UpdateFallenPickFilter() {
+    static bool registered = false;
+    if (!registered) {
+        director::SetTargetFilter(&FallenPickFilter);
+        registered = true;
+    }
+    const bool on = g->match.inMatch && ((g->run->HasActiveRun() && g->run->SeatCount() > 1) || OnlineArenaOwnsMatch());
+    g_fallenPickFilterOn.store(on, std::memory_order_relaxed);
+}
+
 void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& player) {
     rm::RunController& run = *g->run;
     if (!player || now < g_stuckCheckAt) return;
@@ -20505,6 +20546,7 @@ private:
         { ProfileScope p("tick:DriveLevelHits"); DriveLevelHits(now); }
         { ProfileScope p("tick:DriveElites"); DriveElites(now); }
         { ProfileScope p("tick:DriveOvercharge"); DriveOvercharge(now); }
+        UpdateFallenPickFilter();
         { ProfileScope p("tick:DriveEnemyTints"); DriveEnemyTints(now); }
         {
             // The game's pause (its menu, a paused world) stops the arena's clock (the user, 2026-11-22:

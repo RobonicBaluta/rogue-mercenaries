@@ -624,6 +624,15 @@ constexpr int kEnemyUnitGroup = 9;
 // cSetInfoEm10 vtable (dump: slot 6 = apply 0x00CC70E0, the descriptor's "Apply to Pawn").
 constexpr std::uintptr_t kSetInfoEm10Vtable = 0x01049C94;
 constexpr std::uintptr_t kFnSetInfoEm10Apply = 0x00CC70E0;
+// The Executioner's (uEm20, its code 0x009D..0x009E: vtable 0x00F748A8) target search, verified-static 2026-11-30: thiscall
+// on its AI object (whose +0x280 is the unit), no stack arguments (plain RET); returns the nearest player of the player
+// manager's four ([0x011B27DC] +0x24 + 4 * i, as 0x007E6220 reads them) passing the AI's own per-player flags, with no
+// health check, so
+// a fallen co-op player's body nearer than the one standing is picked again and again (the Deck's 10:59 split-screen log:
+// `co-op: uEm20 (cEm20ActWalk) left the fallen player 2 for player 1` twelve times in 28 s). Called by 0x009D0190 (its
+// periodic re-search, the result through vtable +0x44) and 0x009D0F80. The Majini's own search (0x00973920) is another:
+// a player's aggro (unit +0x1BEC + 4 * i, over 99) first, unchecked, then the nearest with health (player +0x1364) above 0.
+constexpr std::uintptr_t kFnEm20FindTarget = 0x009CDF80;
 // Campaign shop screen uIdShop00 (vtable 0x00FA8878): the title-flow step FUN_00BF24D0 creates
 // it with kFnShopCreate (ECX = kShopCreateThis), sets obj+4 |= 0x2000, registers it with
 // kFnUnitRegister(this = [kUnitManager], group 0x1A, obj), waits for obj+0x3C (closed) and
@@ -745,6 +754,10 @@ constexpr std::size_t kCharYaw = 0x1904;
 // uEnemy: its target (a player; cleared by uEm40's update 0x008AE2B0 when it is no unit, read by
 // uEm40's far grab 0x008A85E0 to pick its attack). Majini code sets it widely (their search).
 constexpr std::size_t kEnemyTarget = 0x1BA4;
+// An enemy's AI object: its unit (verified-static 2026-11-30: the Majini search 0x00973920 and the Executioner's
+// 0x009CDF80 read [ai + 0x280] as the unit whose +0x1BA4 they write; the AI keeps its own copy of the target at +0x2C).
+constexpr std::size_t kEnemyAiUnit = 0x280;
+constexpr std::size_t kEnemyAiTarget = 0x2C;
 // uEm40: the story's waiting mode (byte, 1 from its constructor): its brain (uEmIntel40) walks it and
 // never attacks until story flag 9 clears it (0x0099C39F), and asks for a roar (kEm40WakeRoar) then.
 constexpr std::size_t kEm40StoryWait = 0x20C0;
@@ -1102,6 +1115,8 @@ struct Signature {
 // Expected bytes at every site we hook, call or rely on for a layout fact.
 inline constexpr Signature kSignatures[] = {
     {"enemy_on_hit", addr::kFnEnemyOnHit, "56 57 8B 7C 24 0C 85 FF 8B F1"},
+    // `push ebp; mov ebp, esp; and esp, -16; sub esp, 0x54; push ebx; push esi; mov esi, ecx; mov ecx, [esi+0x280]`.
+    {"em20_find_target", addr::kFnEm20FindTarget, "55 8B EC 83 E4 F0 83 EC 54 53 56 8B F1 8B 8E 80 02 00 00"},
     {"character_sub_hp", addr::kFnCharacterSubHp, "66 8B 44 24 04 66 29 81 64 13 00 00"},
     {"player_sub_hp", addr::kFnPlayerSubHp, "56 8B F1 66 8B 4C 24 08 57 0F BF BE 64 13 00 00"},
     {"player_add_hp", addr::kFnPlayerAddHp, "66 8B 44 24 04 56 8B F1 57 0F BF BE 64 13 00 00 66 01 86 64 13 00 00"},
