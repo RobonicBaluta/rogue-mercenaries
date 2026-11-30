@@ -1679,6 +1679,48 @@ int UiSeat(rm::RunController& run) {
     return 0;
 }
 
+// The route vote's draws (the loading card's slant split, the user's pick C): one id for each, online's and split screen's
+// alike, so the card never takes a new draw for one it played.
+std::uint32_t NextVoteDrawId() {
+    static std::atomic<std::uint32_t> ids{0};
+    return ++ids;
+}
+
+// Split screen's draw (2026-11-30, the user: "I don't see the cards for the map selector playing splitscreen": online's card
+// was its only place): set when the vote settles, its card shown (DrawCouchVoteDraw) until the next match is in.
+struct CouchVoteDraw {
+    nativemenu::VoteDraw draw;
+    int winner = -1;
+    std::string winnerName;
+    int generation = -1;  // the match the vote was in: the card goes once a newer one is in
+    double at = 0.0;
+};
+std::mutex g_couchVoteDrawMutex;
+std::optional<CouchVoteDraw> g_couchVoteDraw;
+
+void SetCouchVoteDraw(rm::RunController& run, std::span<const int> picks, int chosen) {
+    const auto choices = run.RouteChoices();
+    const auto offers = run.Snapshot(Now()).route_offers;
+    const auto stageOf = [&](int i) { return i >= 0 && static_cast<std::size_t>(i) < choices.size() ? choices[static_cast<std::size_t>(i)].map_key : -1; };
+    const auto nameOf = [&](int i) {
+        return i >= 0 && static_cast<std::size_t>(i) < offers.size() ? Plain(offers[static_cast<std::size_t>(i)].title) : std::string();
+    };
+    if (picks.size() < 2 || stageOf(picks[0]) < 0 || stageOf(picks[1]) < 0 || stageOf(chosen) < 0) return;
+    CouchVoteDraw d;
+    d.draw.stages = {stageOf(picks[0]), stageOf(picks[1])};
+    d.draw.names = {nameOf(picks[0]), nameOf(picks[1])};
+    d.draw.shared = true;
+    d.draw.id = NextVoteDrawId();
+    d.winner = stageOf(chosen);
+    d.winnerName = nameOf(chosen);
+    d.generation = g->matchGeneration;
+    d.at = Now();
+    RM_LOGI("split screen: the vote's draw on the next arena's card (P1 voted %s, P2 %s; %s goes)", d.draw.names[0].c_str(),
+            d.draw.names[1].c_str(), d.winnerName.c_str());
+    std::lock_guard lock(g_couchVoteDrawMutex);
+    g_couchVoteDraw = std::move(d);
+}
+
 // M10: the players' route picks settled: the route they all chose, or one player's pick at random
 // (a notice names each pick). -1 while a player has not voted.
 int SettleRouteVote(rm::RunController& run) {
@@ -1699,6 +1741,7 @@ int SettleRouteVote(rm::RunController& run) {
     RM_LOGI("route: vote %s: choice %d", same ? "agreed" : "split, drawn at random", chosen + 1);
     g->toasts.Push(same ? "Both players chose " + title(chosen)
                         : line + ". Drawn at random: " + title(chosen));
+    SetCouchVoteDraw(run, picks, chosen);  // the card plays it while the next arena loads
     return chosen;
 }
 
@@ -8471,11 +8514,10 @@ OnlineVoteDraw g_onlineVoteDraw;
 void SetOnlineVoteDraw(const std::array<int, 2>& stages, int local, int winner) {
     if (stages[0] < 0 || stages[1] < 0 || winner < 0) return;
     std::lock_guard lock(g_onlineVoteDrawMutex);
-    static std::uint32_t ids = 0;
     g_onlineVoteDraw.draw.stages = stages;
     for (std::size_t i = 0; i < 2; ++i) g_onlineVoteDraw.draw.names[i] = online_maps::Name(stages[i]);
     g_onlineVoteDraw.draw.local = local;
-    g_onlineVoteDraw.draw.id = ++ids;
+    g_onlineVoteDraw.draw.id = NextVoteDrawId();
     g_onlineVoteDraw.winner = winner;
     g_onlineVoteDraw.at = Now();
     RM_LOGI("online vote draw: P1 voted %s, P2 %s, %s goes (%s)", online_maps::Name(stages[0]), online_maps::Name(stages[1]),
@@ -22081,6 +22123,46 @@ bool DrawOnlineLobby() {
     return true;
 }
 
+// Split screen's draw (SetCouchVoteDraw): its card over the stage change, as online's map change shows it, from the vote until
+// the next match is in (30 s at most); the draw takes under 3 s and its stamp a little more.
+bool DrawCouchVoteDraw() {
+    std::optional<CouchVoteDraw> d;
+    {
+        std::lock_guard lock(g_couchVoteDrawMutex);
+        d = g_couchVoteDraw;
+    }
+    if (!d) return false;
+    int generation = 0;
+    bool inMatch = false;
+    {
+        std::lock_guard lock(g->mutex);
+        generation = g->matchGeneration;
+        inMatch = g->match.inMatch;
+    }
+    if ((inMatch && generation != d->generation) || Now() - d->at > 30.0) {
+        std::lock_guard lock(g_couchVoteDrawMutex);
+        if (g_couchVoteDraw && g_couchVoteDraw->draw.id == d->draw.id) g_couchVoteDraw.reset();
+        return false;
+    }
+    if (!overlay::MenuSurfaceReady()) return false;
+    nativemenu::Screen screen;
+    screen.panel = nativemenu::Panel::Waiting;
+    screen.owner = "SPLIT SCREEN";
+    screen.header = "NEXT ARENA";
+    screen.empty_help = "Loading " + d->winnerName + ".";
+    screen.stage = d->winner;
+    screen.loading = true;
+    screen.draw = d->draw;
+    const auto* viewport = ImGui::GetMainViewport();
+    ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->Pos, ImVec2(viewport->Pos.x + viewport->Size.x,
+                                                 viewport->Pos.y + viewport->Size.y), IM_COL32(8, 10, 9, 255));
+    int offset = 0;
+    matchui::View view = matchui::MenuView(screen, 0, offset, false, matchui::MenuTextSize());
+    matchui::ApplyControlHints(view);
+    matchui::DrawIntermissionPanel(view, 0);
+    return true;
+}
+
 void DrawUnguarded() {
     if (!g->run) {
         ImGui::Begin("Rogue Mercenaries - disabled");
@@ -22090,6 +22172,7 @@ void DrawUnguarded() {
         return;
     }
     if (DrawOnlineLobby()) return;
+    if (DrawCouchVoteDraw()) return;
     menumouse::OnDraw();  // the mouse on the mod's screens: this frame's pointer
     DrawMenuPortrait();
     DrawMenuStage();

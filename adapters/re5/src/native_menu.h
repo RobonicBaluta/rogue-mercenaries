@@ -19,6 +19,7 @@ struct VoteDraw {
     std::array<std::string, 2> names;
     int local = 0;
     std::uint32_t id = 0;
+    bool shared = false;  // split screen: both players on one screen, so its words name P1's or P2's pick, not "yours"
 };
 
 enum class ScreenId {

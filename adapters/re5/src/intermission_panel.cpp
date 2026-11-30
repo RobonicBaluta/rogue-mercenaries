@@ -937,7 +937,9 @@ void DrawLoading(const Canvas& c, const Layout& panel, const View& v) {
                 const float s = votedraw::StampScale(draw.doneSince);
                 const float alpha = std::clamp(draw.doneSince / 0.2f, 0.0f, 1.0f);
                 const std::string big = draw.agreed ? "YOU BOTH CHOSE" : "DRAWN AT RANDOM";
-                const std::string small = draw.agreed ? "NO DRAW NEEDED" : draw.winner == v.draw.local ? "YOUR PICK" : "YOUR PARTNER'S PICK";
+                const std::string small = draw.agreed ? "NO DRAW NEEDED"
+                                          : v.draw.shared ? (draw.winner == 0 ? "P1'S PICK" : "P2'S PICK")
+                                          : draw.winner == v.draw.local ? "YOUR PICK" : "YOUR PARTNER'S PICK";
                 const float bigSize = panel.titleSize * 0.8f * s, smallSize = panel.detailSize * 0.8f * s;
                 const float bigWidth = c.Display(bigSize)->CalcTextSizeA(bigSize, FLT_MAX, 0, big.c_str()).x;
                 const float w2 = std::max(bigWidth, c.Width(small, smallSize)) + 44.0f * s, h = bigSize + smallSize + 24.0f * s;
@@ -960,10 +962,11 @@ void DrawLoading(const Canvas& c, const Layout& panel, const View& v) {
     std::string help = v.help;
     if (draw.active) {
         const std::string winName = v.draw.names[static_cast<std::size_t>(draw.winner)];
+        const std::string whose = v.draw.shared ? (draw.winner == 0 ? "player 1's pick, " : "player 2's pick, ")
+                                  : draw.winner == v.draw.local ? "your pick, " : "your partner's pick, ";
         if (draw.agreed && draw.since < votedraw::kAgreedStampAt + 2.0f) help = "You both voted for " + winName + ".";
         else if (splitting) help = "Split vote: drawing between " + v.draw.names[0] + " and " + v.draw.names[1] + ".";
-        else if (!draw.agreed && draw.doneSince < 2.0f)
-            help = "Split vote, drawn at random: " + std::string(draw.winner == v.draw.local ? "your pick, " : "your partner's pick, ") + winName + ".";
+        else if (!draw.agreed && draw.doneSince < 2.0f) help = "Split vote, drawn at random: " + whose + winName + ".";
     }
     const float y = picture.bottom + 18.0f;
     const ImVec2 centre = c.At(left + 16.0f, y + 14.0f);
