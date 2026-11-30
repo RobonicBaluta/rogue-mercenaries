@@ -9253,12 +9253,27 @@ bool SetPlayerEventMode(std::uintptr_t player, int index, bool on) {
 
 // M11b B8's probe stage on this machine (2026-11-30): its own adapter.json "online_boss_probe" or the host's panel, else (a
 // guest) the boss arena its host's lobby published, so the host alone turns the probe on for both. -1: none. The lobby is
-// read at most once a second.
+// read at most once a second while the guest is in it; the answer stays through the session's matches (RE5's entry ends,
+// role -1, as a match begins: the watcher and the next map's loads still need it) and goes when online play ends or this
+// machine hosts.
 int OnlineBossProbeStage() {
     if (g->settings.onlineBossProbe >= 0) return g->settings.onlineBossProbe;
-    if (autopilot::OnlineEntryRole() != 1) return -1;
     static double readAt = -10.0;
     static int fromLobby = -1;
+    const auto forget = [&](const char* why) {
+        if (fromLobby >= 0) RM_LOGI("online boss probe: the host's stage %d forgotten (%s)", fromLobby, why);
+        fromLobby = -1;
+    };
+    const int role = autopilot::OnlineEntryRole();
+    if (g->onlineMenuMode < 1 || g->onlineMenuMode > 6) {
+        forget("online play ended");
+        return -1;
+    }
+    if (role == 0) {
+        forget("this machine hosts");
+        return -1;
+    }
+    if (role != 1) return fromLobby;  // in the session's match: the lobby's answer stays
     const double now = Now();
     if (now - readAt < 1.0) return fromLobby;
     readAt = now;
