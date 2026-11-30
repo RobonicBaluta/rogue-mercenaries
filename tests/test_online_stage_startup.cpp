@@ -23,6 +23,26 @@ TEST_CASE("native replay binds one fresh match in the same party before its dead
     CHECK(replay.Observe(0, false, 7, -1, 95) == Transfer::TimedOut);
 }
 
+// 2026-11-30 11:56:44: the Prison match came back as it ended (its countdown read again, its players still there) and the
+// change to Public Assembly stopped. A newer match on the stage being left is that match: the change waits on.
+TEST_CASE("A map change waits on when the match it leaves comes back as it ends", "[online][online_continuation]") {
+    using online_maps::Transfer;
+    online_maps::Replay replay{1234, 7, 0, 95, 7};  // from Prison (7) to Public Assembly (0)
+    CHECK(replay.Observe(1234, true, 8, 7, 10) == Transfer::WrongStage);
+    REQUIRE(replay.StaleOrigin(8, 7));
+    CHECK(replay.previousGeneration == 8);
+    CHECK(replay.Observe(1234, true, 8, 7, 11) == Transfer::OldMatch);      // still that match
+    CHECK(replay.Observe(0, false, 8, -1, 15) == Transfer::Loading);        // it ends
+    CHECK(replay.Observe(1234, true, 9, 0, 20) == Transfer::NewMatch);      // the voted map
+    // Another stage than the one left is still wrong; so is the one left when it is the destination too.
+    online_maps::Replay other{1234, 7, 0, 95, 7};
+    CHECK_FALSE(other.StaleOrigin(8, 3));
+    online_maps::Replay same{1234, 7, 7, 95, 7};
+    CHECK_FALSE(same.StaleOrigin(8, 7));
+    online_maps::Replay unknown{1234, 7, 0, 95};
+    CHECK_FALSE(unknown.StaleOrigin(8, 7));
+}
+
 TEST_CASE("The first online wave can use an enemy manager with no allocated list", "[online_startup]") {
     const auto canReadZeroCount = [](std::uintptr_t, std::uint32_t& count) { count = 0; return true; };
     const auto canReadTwoEnemies = [](std::uintptr_t, std::uint32_t& count) { count = 2; return true; };

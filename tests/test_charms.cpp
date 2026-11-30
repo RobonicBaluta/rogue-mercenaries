@@ -176,6 +176,32 @@ TEST_CASE("the Uroboros Virus stacks with kills while carried, adds its stats, a
     CHECK(h.rc.CharmStats().damage == 0.0);
 }
 
+// 2026-11-30 (the user: "Wesker virus progress gets reset then continuing online match"): the stacks go on with the run's
+// resume point, as everything else of the player's does.
+TEST_CASE("the Uroboros Virus's stacks go on with a resumed run", "[charms]") {
+    test::TempDir dir("virus-resume");
+    ProfileStore store(dir.path() / "profile.json");
+    const auto content = test::Load(Sources(json{{"charms", {kVirus}}}));
+    int stacks = 0;
+    {
+        test::Harness h(content, {}, Capabilities::All(), &store);
+        REQUIRE(h.rc.StartRun("alpha", 3, "alpha_build").ok());
+        h.rc.SetCarriedCharms({"uroboros_virus"});
+        test::ClearArena(h.rc, 0.0);
+        stacks = h.rc.CharmStacks();
+        REQUIRE(stacks > 0);
+        REQUIRE(h.rc.ContinueToRewards().ok());
+        REQUIRE(h.rc.ChooseReward(0).ok());
+        REQUIRE(h.rc.LeaveShop().ok());
+        REQUIRE(h.rc.ChooseRoute(0).ok());
+        REQUIRE(h.rc.SaveResumePoint("{}").ok());
+    }
+    test::Harness h(content, store.Load().profile, Capabilities::All(), &store);
+    REQUIRE(h.rc.CanResumeRun());
+    REQUIRE(h.rc.ResumeRun().ok());
+    CHECK(h.rc.CharmStacks() == stacks);
+}
+
 TEST_CASE("a charm's special and grab escape work only while it is carried", "[charms]") {
     test::Harness h(test::Load(Sources(json{{"charms", {kGrapple}}})));
     REQUIRE(h.rc.StartRun("alpha", 3, "alpha_build").ok());

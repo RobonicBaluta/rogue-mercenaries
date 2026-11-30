@@ -16805,9 +16805,12 @@ void DrawSpecialWidget(int slot) {
     const bool laidOut = g_drawShiftY == 0.0f && !(run.SeatCount() > 1 && !SpecialsOnline());
     const hudlayout::Specials& lay = g_hudLayout.specials;
     if (laidOut && !lay.on) return;
-    const float sc = laidOut ? lay.scale : 1.0f, op = laidOut ? lay.opacity : 1.0f;
+    // Split screen's halves are half as tall: the rings at 65 percent there (2026-11-30, the user: "Split screen skill icons are
+    // maybe too big, make them smaller"), in the same corner of each half.
+    constexpr float kSplitRingScale = 0.65f;
+    const float sc = laidOut ? lay.scale : kSplitRingScale, op = laidOut ? lay.opacity : 1.0f;
     const bool labels = !laidOut || lay.labels;
-    ImVec2 c(ox + (96.0f + 104.0f * static_cast<float>(slot)) * base, oy + (596.0f + g_drawShiftY) * base);
+    ImVec2 c(ox + (62.0f + 70.0f * static_cast<float>(slot)) * base, oy + (622.0f + g_drawShiftY) * base);
     if (laidOut) {
         const hudlayout::Point at = hudlayout::Place(lay, 204.0f * sc, (lay.labels ? 114.0f : 76.0f) * sc);
         c = ImVec2(ox + (at.x + (50.0f + 104.0f * static_cast<float>(slot)) * sc) * base, oy + (at.y + 38.0f * sc) * base);

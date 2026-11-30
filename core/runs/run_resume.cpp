@@ -195,6 +195,9 @@ void PlayerToJson(const RunState& run, json& j) {
     j["weapons"] = std::move(weapons);
     j["reroll_tokens"] = run.reroll_tokens;
     j["cheat_death_used_total"] = run.cheat_death_used_total;
+    // A charm's stacks (Wesker's virus) go on with the run (2026-11-30, the user: "Wesker virus progress gets reset then
+    // continuing online match").
+    j["charm_stacks"] = run.charm_stacks;
     if (run.player_hp) j["player_hp"] = Fin(*run.player_hp);
     if (run.player_hp_max) j["player_hp_max"] = Fin(*run.player_hp_max);
 }
@@ -232,6 +235,7 @@ void PlayerFromJson(const json& j, RunState& r) {
     for (const json& w : Get(j, "weapons", json::array())) r.weapons.push_back(WeaponFromJson(w));
     r.reroll_tokens = Get(j, "reroll_tokens", 0);
     r.cheat_death_used_total = Get(j, "cheat_death_used_total", 0);
+    r.charm_stacks = std::clamp(Get(j, "charm_stacks", 0), 0, 1000);
     if (j.contains("player_hp") && j.at("player_hp").is_number()) r.player_hp = j.at("player_hp").get<double>();
     if (j.contains("player_hp_max") && j.at("player_hp_max").is_number()) r.player_hp_max = j.at("player_hp_max").get<double>();
 }

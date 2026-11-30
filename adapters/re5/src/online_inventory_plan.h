@@ -113,23 +113,36 @@ inline InventoryPlan PlanInventory(const Inventory& current, const Inventory& ta
         if (current[i].equipped != target[i].equipped ||
             (current[i].equipped && current[i].item != target[i].item)) return fail(PlanError::EquippedWeaponChange);
     }
-    // The game's creation helper may merge an item into another stack instead
-    // of creating the requested cell. Do not promise an exact grid in that case.
+    // Clears, then updates, then creates: an update makes no record, so every stack a create could meet holds its final
+    // count by then. The game's creation helper may merge an item into another stack of it with room instead of creating
+    // the requested cell, so a create is promised only where every other stack of its item is full at that point: two
+    // herbs (a herb stacks to one) are two creates, and the rest of a stack topped to its size a cell of its own
+    // (2026-11-30: S.T.A.R.S. Rebecca's two herbs, `host inventory plan refused (code=8)`).
+    Inventory state = current;
+    for (std::size_t i = 0; i < kCells; ++i) {
+        if (current[i].item && current[i].item != target[i].item) state[i] = {};
+        else if (target[i].item && target[i].item == current[i].item) state[i] = target[i];
+    }
     for (std::size_t i = 0; i < kCells; ++i) {
         if (!target[i].item || target[i].item == current[i].item) continue;
+        const auto rule = lookup ? lookup(context, target[i].item) : std::nullopt;
         for (std::size_t j = 0; j < kCells; ++j) {
-            if (i != j && target[j].item == target[i].item) return fail(PlanError::AmbiguousStack);
+            if (i != j && state[j].item == target[i].item && (!rule || state[j].count < rule->maxCount))
+                return fail(PlanError::AmbiguousStack);
         }
+        state[i] = target[i];
     }
     for (std::size_t i = 0; i < kCells; ++i) {
         if (current[i].item && current[i].item != target[i].item)
             plan.operations[plan.count++] = {OperationKind::Clear, static_cast<std::uint8_t>(i), current[i], {}};
     }
     for (std::size_t i = 0; i < kCells; ++i) {
-        if (!target[i].item || target[i] == current[i]) continue;
-        const bool update = target[i].item == current[i].item;
-        plan.operations[plan.count++] = {update ? OperationKind::Update : OperationKind::Create,
-                                         static_cast<std::uint8_t>(i), update ? current[i] : Cell{}, target[i]};
+        if (!target[i].item || target[i] == current[i] || target[i].item != current[i].item) continue;
+        plan.operations[plan.count++] = {OperationKind::Update, static_cast<std::uint8_t>(i), current[i], target[i]};
+    }
+    for (std::size_t i = 0; i < kCells; ++i) {
+        if (!target[i].item || target[i].item == current[i].item) continue;
+        plan.operations[plan.count++] = {OperationKind::Create, static_cast<std::uint8_t>(i), Cell{}, target[i]};
     }
     return plan;
 }

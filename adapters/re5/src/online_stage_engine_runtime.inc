@@ -436,7 +436,7 @@ void BeginOnlineMapRematch(OnlineExperimentalStartup& startup, int stage, double
     // so a host's save is never ahead of its guest's (2026-11-30: the host could not capture, the guest had saved arena 3,
     // the host's save said arena 2, and CONTINUE ONLINE RUN could not go on). The guest keeps its part before too.
     if (!startup.host) SaveOnlineContinuation(startup, gear, stage);
-    g_onlineMapRematch.emplace(OnlineRematch{{live, startup.generation, stage, now + 95},
+    g_onlineMapRematch.emplace(OnlineRematch{{live, startup.generation, stage, now + 95, static_cast<int>(startup.stage)},
         std::move(gear), startup.epoch, a.localSlot, a.peerSlot, now});
     g->onlineWave.message = std::string("Traveling to ") + online_maps::Name(stage) + ".";
     if (startup.host && g_onlineStageIntermission) g_onlineStageIntermission->HostTravelArmed();  // the guest's receipt can go now
@@ -451,6 +451,15 @@ void TickOnlineMapRematch(double now) {
     const int destination = transfer.replay.destination;
     const auto state = transfer.replay.Observe(netprobe::LiveSessionHandle(), g->match.inMatch, g->matchGeneration,
                                                host::OnlineStageKey(), now);
+    // The match being left coming back for a moment as it ends is not the next map (Replay::StaleOrigin).
+    if (state == Transfer::WrongStage && transfer.replay.StaleOrigin(g->matchGeneration, host::OnlineStageKey())) {
+        static int told = 0;
+        if (told++ < 6) {
+            RM_LOGI("online map: the match on %s came back as it ended; still waiting for %s", online_maps::Name(transfer.replay.origin),
+                    online_maps::Name(destination));
+        }
+        return;
+    }
     if (state == Transfer::WrongSession || state == Transfer::WrongStage || state == Transfer::TimedOut ||
         autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::Failed ||
         autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::Returning) {
