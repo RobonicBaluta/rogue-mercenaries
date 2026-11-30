@@ -152,9 +152,12 @@ struct SpecialState {
     std::string name;
     std::string icon;
     bool ready = false;          // usable now (an arena is running, cooled down, its arena allowed)
-    double cooldown_left = 0.0;  // seconds
+    bool active = false;         // its move plays: its recharge starts when the move ends
+    double cooldown_left = 0.0;  // seconds (the whole recharge while its move plays)
     double cooldown_total = 0.0;
     int arenas_left = 0;         // every_arenas: arenas until it can be used again
+    int stacks = 0;              // a transformation's button: the kill stacks it has ...
+    int stacks_needed = 0;       // ... and needs
 };
 
 struct DamageEvent {
@@ -550,14 +553,19 @@ public:
     /// A healing item's heal: scaled by the build's heal_mult; one of at least heal_buff_fraction
     /// of max health starts the build's invulnerability and damage buff. Needs an active run.
     HealOutcome OnPlayerHealed(const HealContext& heal);
-    /// The build's special (cooldown, arena limit) for the HUD.
+    /// The build's special (cooldown, arena limit) for the HUD: the button `slot` (0..kFormSlots-1; 3 and up only while
+    /// transformed).
     [[nodiscard]] SpecialState Special(double now, int slot = 0) const;
     /// Uses the build's special during an arena: NotEligible without one, while it cools down or
     /// before its arena limit allows it; a dash also starts its invulnerability. The adapter
     /// performs the move itself; `cooldown_scale` (> 0) lengthens or shortens this use's cooldown
     /// (a dash build's stronger moves recover longer). `slot` 1 is the build's special_2, with
-    /// its own cooldown and arena limit.
-    Status UseSpecial(double now, double cooldown_scale = 1.0, int slot = 0);
+    /// its own cooldown and arena limit; 2 a charm's transformation of its own; while transformed, its moves on 0..6.
+    /// `busy_seconds`: how long the move plays (the adapter's estimate): its recharge starts after it, or when
+    /// SpecialMoveOver says it ended. A transformation that spends its stacks takes them; an "end" move ends it.
+    Status UseSpecial(double now, double cooldown_scale = 1.0, int slot = 0, double busy_seconds = 0.0);
+    /// The move UseSpecial started on `slot` (`form`: a transformation's move) is over now: its recharge starts.
+    void SpecialMoveOver(double now, int slot, bool form);
 
     // ---- Charms (CharmDef; the Perk Workshop's picks, 2026-11-24) ----
     /// The adapter's report: the charms (CharmDef ids) the active seat's player carries now.
@@ -571,6 +579,9 @@ public:
     /// charm stacks are the host's count for that seat (kills and hits count there). NotEligible for a run with a store.
     Status MirrorOnlineArena(int arena, bool active);
     void MirrorCharmStacks(int stacks);
+    /// M11b B6: the active seat's player (an online guest) transformed, or ended it, on its own machine: its stacks are
+    /// `stacks` now and none are gained until `until`.
+    void MirrorTransformation(int stacks, double until);
     /// A grab is broken at once: the build's own rule, or a carried charm's (at `now`: a transformation's too).
     [[nodiscard]] bool BreaksGrabs() const;
     [[nodiscard]] bool BreaksGrabs(double now) const { return BreaksGrabs() || Transformed(now); }

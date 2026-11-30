@@ -766,13 +766,13 @@
           "build": {
             "name": "Uroboros Speed",
             "icon": "dash",
-            "summary": "A level 2 H&K P8, 50 rounds. Dash, or lunge to finish in melee; a second button bursts. Health x0.7.",
+            "summary": "A level 2 H&K P8, 50 rounds. Hold LB: RB dash or lunge, R3 burst, L3 Uroboros at 30 virus. Health x0.7.",
             "max_health_mult": 0.7,
             "special": {
               "kind": "dash",
               "name": "Dash",
               "icon": "dash",
-              "cooldown_seconds": 3.5,
+              "cooldown_seconds": 2,
               "power": 5,
               "duration_seconds": 0.5
             },
@@ -780,7 +780,7 @@
               "kind": "burst",
               "name": "Burst",
               "icon": "shockwave",
-              "cooldown_seconds": 7,
+              "cooldown_seconds": 5,
               "power": 350,
               "duration_seconds": 0.4
             },

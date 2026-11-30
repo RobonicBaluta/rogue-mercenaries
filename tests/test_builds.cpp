@@ -512,8 +512,10 @@ TEST_CASE("a special keeps its cooldown, its arena limit and a dash's invulnerab
     CHECK(w.rc.Special(4.5).ready);
     CHECK_FALSE(w.rc.Special(4.5, 1).ready);
     CHECK(w.rc.Special(4.5, 1).cooldown_left == Catch::Approx(3.0));
-    CHECK(w.rc.UseSpecial(4.5, 1.0, 2).code == ErrorCode::InvalidArgument);
+    // A third button is a charm's transformation's own (none here); past the form's seven there is none.
+    CHECK(w.rc.UseSpecial(4.5, 1.0, 2).code == ErrorCode::NotEligible);
     CHECK(w.rc.Special(4.5, 2).kind.empty());
+    CHECK(w.rc.UseSpecial(4.5, 1.0, kFormSlots).code == ErrorCode::InvalidArgument);
 
     const json backup = {{"special", {{"kind", "backup"}, {"name", "Backup"}, {"every_arenas", 2}}}};
     test::Harness josh(test::Load(BuildSources(backup)));

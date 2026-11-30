@@ -188,7 +188,7 @@ TEST_CASE("the heartbeat carries both seats' charm stacks and the guest's applie
     aw::Packet packet{};
     aw::Message copy;
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 308);  // 232 until a champion fight's block (2026-11-29), 244 until the statuses
+    CHECK(packet.size() == 316);  // 232 until a champion fight's block (2026-11-29), 244 until the statuses, 308 until his look
     CHECK(packet[aw::kSpecialsAt] == 1);
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
     REQUIRE(copy.snapshot.hud);
@@ -231,16 +231,19 @@ TEST_CASE("an online guest's shadow run plays its own specials in the host's are
     hit.hp_max = 1000;
     CHECK(shadow.ComputeIncoming(hit).multiplier == 0.0);
     CHECK_FALSE(shadow.Invulnerable(11.0));
-    // The virus in its grid and the host's 30 stacks: Uroboros on the burst's button.
+    // The virus in its grid and the host's 30 stacks: Uroboros on its own button (hold LB + L3, 2026-11-30), spending them.
     shadow.SetCarriedCharms({"uroboros_virus"});
     shadow.MirrorCharmStacks(29);
     CHECK_FALSE(shadow.TransformReady(20.0));
     shadow.MirrorCharmStacks(30);
     CHECK(shadow.CharmStacks() == 30);
     REQUIRE(shadow.TransformReady(20.0));
-    CHECK(shadow.ActiveSpecial(20.0, 1).kind == "transform");
-    REQUIRE(shadow.UseSpecial(20.0, 1.0, 1).ok());
+    CHECK(shadow.ActiveSpecial(20.0, 2).kind == "transform");
+    CHECK(shadow.ActiveSpecial(20.0, 1).kind == "burst");
+    REQUIRE(shadow.UseSpecial(20.0, 1.0, 2).ok());
+    CHECK(shadow.CharmStacks() == 0);
     CHECK(shadow.Transformed(30.0));
+    CHECK(shadow.ActiveSpecial(30.0, 3).kind == "lash");
     CHECK(shadow.Invulnerable(30.0));
     hit.now = 30.0;
     const auto transformed = shadow.ComputeIncoming(hit);

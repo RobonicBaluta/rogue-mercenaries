@@ -973,11 +973,22 @@ std::int64_t ItemIdValue(const json& v) {
     }
 }
 
-// `only`: the one kind allowed (a charm's transformation's "transform" and "uroboros_strike"); else a build's kinds.
-void ParseSpecial(const Diag& d, const json& sp, SkinSpecial& out, std::string_view only = {}) {
-    CheckKeys(d, sp, {"kind", "name", "icon", "cooldown_seconds", "every_arenas", "power", "duration_seconds"});
+// A transformation's own moves' kinds (FormMove).
+bool KnownFormMove(const std::string& kind) {
+    return kind == "lash" || kind == "javelin" || kind == "slam" || kind == "tornado" || kind == "surge" || kind == "eruption" ||
+           kind == "end";
+}
+
+// `only`: the one kind allowed (a charm's transformation's "transform" and "uroboros_strike"); `form`: a transformation's
+// own move (KnownFormMove); else a build's kinds.
+void ParseSpecial(const Diag& d, const json& sp, SkinSpecial& out, std::string_view only = {}, bool form = false) {
+    CheckKeys(d, sp, {"kind", "name", "icon", "cooldown_seconds", "every_arenas", "power", "duration_seconds", "slot"});
     GetString(d, sp, "kind", out.kind, true);
-    if (!only.empty()) {
+    if (form) {
+        if (!KnownFormMove(out.kind)) d.Error("unknown move kind " + Q(out.kind) + " (lash, javelin, slam, tornado, surge, eruption, end)");
+    } else if (Get(sp, "slot") != nullptr) {
+        d.Error("field 'slot' belongs to a transformation's moves");
+    } else if (!only.empty()) {
         if (out.kind != only) d.Error("special kind " + Q(out.kind) + " must be " + Q(std::string(only)) + " here");
     } else if (!out.kind.empty() && out.kind != "dash" && out.kind != "dual_smg" && out.kind != "backup" && out.kind != "burst" &&
                out.kind != "element_pick" && out.kind != "flip" && out.kind != "perfect_dodge") {
@@ -1003,10 +1014,11 @@ bool KnownRunStat(const std::string& stat) {
 constexpr const char* kRunStatNames = "damage, defense, max_health, crit, move_speed, heal, supplies";
 
 void ParseTransform(const Diag& d, const json& t, CharmTransform& out) {
-    CheckKeys(d, t, {"skin", "stacks", "slot", "special", "cinematic_seconds", "attack"});
+    CheckKeys(d, t, {"skin", "stacks", "slot", "special", "cinematic_seconds", "attack", "moves", "spends_stacks"});
     if (GetString(d, t, "skin", out.skin, true) && !IsValidId(out.skin)) d.Error("transform skin " + Q(out.skin) + " is not a valid id");
     GetIntRange(d, t, "stacks", out.stacks, false, 1, 100);
-    GetIntRange(d, t, "slot", out.slot, false, 0, 1);
+    GetIntRange(d, t, "slot", out.slot, false, 0, kSpecialSlots - 1);
+    GetBool(d, t, "spends_stacks", out.spends_stacks, false);
     if (GetNumber(d, t, "cinematic_seconds", out.cinematic_seconds, false)) CheckRange(d, "cinematic_seconds", out.cinematic_seconds, 0.0, 6.0);
     if (const json* sp = Get(t, "special"); sp != nullptr && sp->is_object()) {
         ParseSpecial(d.Sub(" special"), *sp, out.special, "transform");
@@ -1022,6 +1034,28 @@ void ParseTransform(const Diag& d, const json& t, CharmTransform& out) {
             ParseSpecial(d.Sub(" attack"), *at, out.attack, "uroboros_strike");
         } else {
             d.Error("field 'attack' must be an object");
+        }
+    }
+    // Its own moves (FormMove, 2026-11-30): each on a button of its own, 0..kFormSlots-1.
+    if (const json* moves = Get(t, "moves")) {
+        if (!moves->is_array()) {
+            d.Error("field 'moves' must be an array");
+        } else {
+            for (std::size_t i = 0; i < moves->size(); ++i) {
+                const json& m = (*moves)[i];
+                const Diag md = d.Sub(" moves[" + std::to_string(i) + "]");
+                if (!m.is_object()) {
+                    md.Error("a move must be an object");
+                    continue;
+                }
+                FormMove fm;
+                GetIntRange(md, m, "slot", fm.slot, true, 0, kFormSlots - 1);
+                ParseSpecial(md, m, fm.move, {}, true);
+                if (fm.move.kind == "end" && fm.move.duration_seconds <= 0.0) md.Error("an end move needs duration_seconds (the end's own length)");
+                if (out.MoveOn(fm.slot) != nullptr) md.Error("two moves on button " + std::to_string(fm.slot));
+                out.moves.push_back(std::move(fm));
+            }
+            if (!out.moves.empty() && out.attack.Any()) d.Error("a transformation has 'moves' or an 'attack', not both");
         }
     }
 }

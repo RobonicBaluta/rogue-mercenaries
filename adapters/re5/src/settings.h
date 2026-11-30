@@ -81,9 +81,17 @@ struct Settings {
     // and DirectInput pads through the game's config.ini [JOYPAD] numbers).
     int specialKey = 0x10;
     std::vector<std::string> specialPad = {"LB", "RB"};
-    // A build's second special (Wesker's burst): X, and both sticks pressed together.
+    // A build's second special (Wesker's burst): X, and LB held with the right stick's click (the user, 2026-11-30: option
+    // A, "hold LB, then RB, R3 or L3"; both sticks together before).
     int special2Key = 0x2D;
-    std::vector<std::string> special2Pad = {"LS", "RS"};
+    std::vector<std::string> special2Pad = {"LB", "RS"};
+    // The third button, a charm's transformation of its own (Midnight Wesker's Uroboros): C, and LB with the left stick's
+    // click. C is not checked against the game's own keys; adapter.json "special3_key_scancode" moves it.
+    int special3Key = 0x2E;
+    std::vector<std::string> special3Pad = {"LB", "LS"};
+    // While transformed, four buttons more (his Uroboros attacks, slots 3..6): 1, 2, 3, 4 and LB with A, X, B, Y.
+    std::vector<int> formKeys = {0x02, 0x03, 0x04, 0x05};
+    std::vector<std::vector<std::string>> formPads = {{"LB", "A"}, {"LB", "X"}, {"LB", "B"}, {"LB", "Y"}};
     // Sniper rifles aim over the shoulder like any gun in a run; the scope is one button away while
     // aiming: this key (DirectInput scancode, default Z) or the right stick's click.
     bool sniperNormalAim = true;

@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include "online_inventory_codec.h"
+#include "wesker_moves.h"
 
 namespace rmre5::online_specials {
 
@@ -26,7 +27,9 @@ using online_inventory::Binding;
 
 // What the use was (the host's log, and its rules: a transformation's scene holds every enemy). Heal (M11b B3): a big heal
 // of the guest's, no hits, the health it gave in `heal`: the host's seat takes it for the build's windows after one.
-enum class Move : std::uint8_t { Other, Dash, Lunge, Burst, Flip, Dodge, Transform, Strike, Smg, Cover, Heal };
+// 2026-11-30 (Midnight Wesker's rework): the form's own moves, and End (END IT: the stacks its seconds gave back in `stacks`).
+enum class Move : std::uint8_t { Other, Dash, Lunge, Burst, Flip, Dodge, Transform, Strike, Smg, Cover, Heal, End, Lash, Javelin, Slam,
+                                 Tornado, Surge, Eruption };
 constexpr std::uint8_t kHoldAll = 1;   // flags: every arena enemy is held for `holdTenths` (Uroboros's scene)
 constexpr std::uint8_t kHoldHits = 2;  // flags: the hits' enemies are held for `holdTenths` (a perfect dodge; damage may be 0)
 
@@ -44,6 +47,7 @@ struct Action {
     std::uint8_t count = 0;       // hits
     std::uint8_t crits = 0;       // sure crits for the guest's next shots (a perfect dodge's reward)
     std::uint16_t heal = 0;       // Move::Heal: the health the big heal gave (1..65535), else 0
+    std::uint8_t stacks = 0;      // Move::Transform: the guest's stacks once it began; Move::End: once its seconds came back
     std::array<Hit, kHits> hits{};
     bool operator==(const Action&) const = default;
 };
@@ -51,6 +55,7 @@ struct Message {
     std::uint64_t epoch = 0;
     std::uint32_t revision = 0;  // the message's own, strictly rising
     std::uint8_t carried = 0;    // bit n: the guest's build charm n is in its grid
+    wesker::Look look{};         // how the guest's player looks (its form, its borrowed move, its bursts) for the host's copy
     std::uint8_t count = 0;      // uses, oldest first, their revisions consecutive
     std::array<Action, kActions> actions{};
     bool operator==(const Message&) const = default;
@@ -59,7 +64,8 @@ struct Message {
 inline bool Valid(const Action& a) {
     // A heal is that alone: its health, no hits, holds or crits; any other use has no heal.
     if (a.move == Move::Heal ? (!a.heal || a.count || a.flags || a.holdTenths || a.crits) : a.heal != 0) return false;
-    if (!a.revision || a.move > Move::Heal || a.flags > (kHoldAll | kHoldHits) ||
+    if (a.stacks && a.move != Move::Transform && a.move != Move::End) return false;
+    if (!a.revision || a.move > Move::Eruption || a.flags > (kHoldAll | kHoldHits) ||
         (!(a.flags & (kHoldAll | kHoldHits)) && a.holdTenths) || a.count > kHits || a.crits > kMaxCrits) return false;
     for (std::size_t i = 0; i < kHits; ++i) {
         const Hit& h = a.hits[i];
@@ -69,7 +75,7 @@ inline bool Valid(const Action& a) {
     return true;
 }
 inline bool Valid(const Message& m) {
-    if (!m.epoch || !m.revision || m.count > kActions) return false;
+    if (!m.epoch || !m.revision || m.count > kActions || !wesker::Valid(m.look)) return false;
     for (std::size_t i = 0; i < kActions; ++i) {
         if (i >= m.count) {
             if (!(m.actions[i] == Action{})) return false;
@@ -91,6 +97,10 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     online_inventory::Write32(p.data() + 32, m.revision);
     p[36] = m.count;
     p[37] = m.carried;
+    p[38] = m.look.form;  // the header's reserved bytes 38-41 (2026-11-30)
+    p[39] = static_cast<std::uint8_t>(m.look.move);
+    p[40] = m.look.serial;
+    p[41] = m.look.bursts;
     for (std::size_t i = 0; i < m.count; ++i) {
         const Action& a = m.actions[i];
         auto* q = p.data() + kHeader + i * kActionSize;
@@ -101,6 +111,7 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
         q[7] = a.count;
         q[8] = a.crits;
         online_inventory::Write16(q + 9, a.heal);  // the use's reserved bytes 9-10 (M11b B3)
+        q[11] = a.stacks;                          // ... and 11 (2026-11-30)
         for (std::size_t k = 0; k < a.count; ++k) {
             auto* h = q + 12 + k * 6;
             online_inventory::Write16(h, a.hits[k].enemy);
@@ -119,6 +130,7 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
     m.revision = online_inventory::Read32(p.data() + 32);
     m.count = p[36];
     m.carried = p[37];
+    m.look = {p[38], static_cast<wesker::Move>(p[39]), p[40], p[41]};
     if (m.count > kActions) return false;
     for (std::size_t i = 0; i < m.count; ++i) {
         Action& a = m.actions[i];
@@ -130,6 +142,7 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
         a.count = q[7];
         a.crits = q[8];
         a.heal = online_inventory::Read16(q + 9);
+        a.stacks = q[11];
         if (a.count > kHits) return false;
         for (std::size_t k = 0; k < a.count; ++k) {
             const auto* h = q + 12 + k * 6;

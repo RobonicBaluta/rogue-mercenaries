@@ -96,7 +96,7 @@ TEST_CASE("The heartbeat carries a champion fight's champion for both players' b
     m.snapshot.hud = hud;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 308);  // 244 until the statuses (2026-11-30)
+    CHECK(packet.size() == 316);  // 244 until the statuses (2026-11-30), 308 until his look
     CHECK(packet[aw::kChampionAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
@@ -217,7 +217,7 @@ TEST_CASE("The heartbeat carries the enemies the host's elements hold for the gu
     m.snapshot.hud = hud;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 308);
+    CHECK(packet.size() == 316);
     CHECK(packet[aw::kStatusAt] == 1);
     CHECK(packet[aw::kStatusAt + 1] == 3);
     aw::Message copy;

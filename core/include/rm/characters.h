@@ -47,6 +47,11 @@ struct WeaponFilter {
     [[nodiscard]] bool Allows(std::string_view base_id, std::string_view category) const;
 };
 
+/// The special buttons: a build's special (0), its special_2 (1) and a charm's transformation of its own (2); while
+/// transformed, its moves (CharmTransform::moves) on those three and four more (3..6: Midnight Wesker's face buttons).
+constexpr int kSpecialSlots = 3;
+constexpr int kFormSlots = 7;
+
 /// A build's special move, used with a button combo during an arena (the adapter reads the
 /// input and performs it; the core keeps its cooldown and availability).
 struct SkinSpecial {
@@ -61,6 +66,16 @@ struct SkinSpecial {
     double power = 0.0;            // dash: metres; dual_smg, burst: damage per enemy (per pulse)
     double duration_seconds = 0.0; // dash, burst: invulnerability; dual_smg: burst length
     [[nodiscard]] bool Any() const { return !kind.empty(); }
+};
+
+/// One of a transformation's own moves (the user, 2026-11-30: "while wesker is in uroboros form the buttons don't change
+/// names and you don't have stuff to do ... the LB combo option with the face buttons when he's in uroboros form for
+/// extra attacks"): on the special button `slot` (0..kFormSlots-1) while transformed, with its own recharge. Kinds:
+/// "lash", "javelin", "slam", "tornado", "surge", "eruption", and "end" (the transformation ends now: its
+/// duration_seconds the end's own length, each whole second left before it back as a kill stack).
+struct FormMove {
+    int slot = 0;
+    SkinSpecial move;
 };
 
 /// A charm's transformation (the user, 2026-11-24: "at 30 if you have midnight wesker the burst button combo
@@ -78,7 +93,19 @@ struct CharmTransform {
     SkinSpecial special;             // kind "transform"; power: the blast as it starts
     double cinematic_seconds = 0.0;  // its start's scene: the enemies held, the camera on the player
     SkinSpecial attack;              // kind "uroboros_strike": the other button's while transformed
+    /// Its own moves while it lasts (FormMove), in place of `attack`: every button its move, none else. With a slot the
+    /// build has no special on (2), the button is the transformation's alone: its special shows there while not ready.
+    std::vector<FormMove> moves;
+    /// The transformation spends the stacks it needs (the virus is its price; 2026-11-30), and none are gained while it
+    /// lasts.
+    bool spends_stacks = false;
     [[nodiscard]] bool Any() const { return special.Any(); }
+    [[nodiscard]] const FormMove* MoveOn(int button) const {
+        for (const FormMove& m : moves) {
+            if (m.slot == button) return &m;
+        }
+        return nullptr;
+    }
 };
 
 /// A charm (the user's Perk Workshop picks, 2026-11-24): an item that takes a cell of the grid and
@@ -272,7 +299,10 @@ struct SkinBuild {
     SkinSpecial special;
     SkinSpecial special_2;  // a second special on its own button (Wesker's burst)
     std::string special_charm;  // the charm whose special `special` is (ApplyCharmSpecial): usable while it is carried
-    [[nodiscard]] const SkinSpecial& Special(int slot) const { return slot == 1 ? special_2 : special; }
+    [[nodiscard]] const SkinSpecial& Special(int slot) const {
+        static const SkinSpecial kNone;
+        return slot == 0 ? special : slot == 1 ? special_2 : kNone;
+    }
     [[nodiscard]] bool Uncapped(std::string_view base_id, std::string_view category) const {
         return !uncapped_upgrades.Empty() && uncapped_upgrades.Allows(base_id, category);
     }

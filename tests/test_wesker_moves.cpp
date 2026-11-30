@@ -1,0 +1,180 @@
+// Midnight Wesker's rework (2026-11-30, the user: "A and end it early stays"): the chain of his Uroboros attacks, a press kept
+// for a move's end, the moves' lengths, his look to the other machine and its codecs both ways.
+#include <catch_amalgamated.hpp>
+
+#include "../adapters/re5/src/online_arena_codec.h"
+#include "../adapters/re5/src/online_specials_codec.h"
+#include "../adapters/re5/src/wesker_moves.h"
+
+namespace wk = rmre5::wesker;
+namespace sp = rmre5::online_specials;
+namespace aw = rmre5::netprobe::arena_wire;
+using rmre5::online_inventory::Binding;
+
+TEST_CASE("a chain of the form's attacks: each within 0.6 s of the last one's end counts on, a surge keeps it", "[wesker]") {
+    wk::Chain c;
+    CHECK(c.Start(10.0, false) == Catch::Approx(1.0));  // the first: no chain
+    CHECK(c.Shown(10.5) == 0);
+    c.Ended(11.7);
+    CHECK(c.Start(12.2, false) == Catch::Approx(1.15));  // 0.5 s after: the second, 15 percent more
+    CHECK(c.Shown(12.3) == 2);
+    c.Ended(14.4);
+    CHECK(c.Start(14.5, true) == Catch::Approx(1.15));  // a surge keeps the count as it is
+    c.Ended(15.0);
+    CHECK(c.Start(15.5, false) == Catch::Approx(1.30));  // the third
+    c.Ended(17.0);
+    CHECK(c.Start(17.2, false) == Catch::Approx(1.5));  // the fourth
+    c.Ended(19.0);
+    CHECK(c.Start(19.1, false) == Catch::Approx(1.5));  // and on: no more than half again
+    CHECK(c.count == 5);
+    c.Ended(20.0);
+    CHECK(c.Shown(21.4) == 5);
+    CHECK(c.Shown(21.6) == 0);  // shown 1.5 s after the last
+    CHECK(c.Start(20.7, false) == Catch::Approx(1.0));  // 0.7 s after: a new chain
+    CHECK(c.count == 1);
+}
+
+TEST_CASE("a press during a move is kept only in its last half second, and taken once", "[wesker]") {
+    wk::Kept k;
+    CHECK_FALSE(k.Keep(3, 1.0, 0.8));
+    CHECK(k.Take() == -1);
+    CHECK(k.Keep(4, 1.0, 0.4));
+    CHECK(k.Keep(5, 1.1, 0.3));  // the last press counts
+    CHECK(k.at == Catch::Approx(1.1));
+    CHECK(k.Take() == 5);
+    CHECK(k.Take() == -1);
+    CHECK_FALSE(k.Keep(-1, 2.0, 0.1));
+}
+
+TEST_CASE("his moves' lengths come from their motions' frames and rates", "[wesker]") {
+    CHECK(wk::MotionSeconds(319, 2.2, 0.70) == Catch::Approx(1.69).margin(0.01));  // the lash, cut once the mass is back
+    CHECK(wk::MotionSeconds(296, 2.2) == Catch::Approx(2.24).margin(0.01));        // the javelin
+    CHECK(wk::MotionSeconds(340, 3.3) + wk::MotionSeconds(231, 3.0) == Catch::Approx(3.0).margin(0.05));  // the slam
+    CHECK(wk::MotionSeconds(750, 3.0) == Catch::Approx(4.17).margin(0.01));        // the tornado
+    CHECK(wk::MotionSeconds(100, 0.0) == 0.0);
+    CHECK(wk::ShownButton("LS") == "L3");
+    CHECK(wk::ShownButton("RS") == "R3");
+    CHECK(wk::ShownButton("LB") == "LB");
+}
+
+TEST_CASE("his look: the borrowed moves by name, and what a new look asks of the copy", "[wesker]") {
+    for (std::uint8_t m = 1; m <= wk::kLastMove; ++m) {
+        const auto move = static_cast<wk::Move>(m);
+        CHECK(wk::MoveOf(wk::BossMoveName(move)) == move);
+    }
+    CHECK(wk::MoveOf("dual_smg") == wk::Move::None);
+    CHECK(wk::MoveOf("uroboros_tornado") == wk::Move::Tornado);
+    CHECK(wk::Valid(wk::Look{wk::kFormAll, wk::Move::Eruption, 3, 9}));
+    CHECK_FALSE(wk::Valid(wk::Look{8, wk::Move::None, 0, 0}));
+    CHECK_FALSE(wk::Valid(wk::Look{0, static_cast<wk::Move>(wk::kLastMove + 1), 0, 0}));
+
+    // The first look heard only teaches: a move half played is not started, bursts already made are not drawn.
+    const wk::Look first{0, wk::Move::Dash, 4, 2};
+    wk::LookChange c = wk::Compare(nullptr, first);
+    CHECK_FALSE(c.play);
+    CHECK(c.rings == 0);
+    // A new serial plays its move (the same move twice too), a burst draws its ring, Uroboros on and off.
+    c = wk::Compare(&first, wk::Look{0, wk::Move::Burst, 5, 3});
+    CHECK(c.play);
+    CHECK(c.rings == 1);
+    c = wk::Compare(&first, wk::Look{0, wk::Move::Dash, 5, 2});
+    CHECK(c.play);
+    const wk::Look turned{wk::kFormWorn | wk::kFormScene, wk::Move::Transform, 6, 3};
+    c = wk::Compare(&first, turned);
+    CHECK(c.wear);
+    CHECK_FALSE(c.shed);
+    c = wk::Compare(&turned, wk::Look{0, wk::Move::Revert, 7, 3});
+    CHECK(c.shed);
+    // The bursts count through 255; a gap of many is drawn as three.
+    c = wk::Compare(&first, wk::Look{0, wk::Move::Dash, 4, 1});
+    CHECK(c.rings == 3);
+    CHECK_FALSE(c.play);
+}
+
+namespace {
+const Binding kGuest{1, 0, 0x2222, 0x1111, 77};
+const Binding kHost{0, 1, 0x1111, 0x2222, 77};
+}  // namespace
+
+TEST_CASE("the guest's look and its transformation's stacks cross in its specials message", "[wesker][online]") {
+    sp::Message m;
+    m.epoch = 77;
+    m.revision = 4;
+    m.look = wk::Look{wk::kFormWorn, wk::Move::Lash, 9, 2};
+    m.count = 2;
+    m.actions[0].revision = 1;
+    m.actions[0].move = sp::Move::Transform;
+    m.actions[0].flags = sp::kHoldAll;
+    m.actions[0].holdTenths = 40;
+    m.actions[0].stacks = 0;
+    m.actions[1].revision = 2;
+    m.actions[1].move = sp::Move::End;
+    m.actions[1].stacks = 12;
+    sp::Packet packet{};
+    REQUIRE(sp::Encode(kGuest, m, packet));
+    CHECK(packet[38] == wk::kFormWorn);
+    CHECK(packet[39] == static_cast<std::uint8_t>(wk::Move::Lash));
+    sp::Message back;
+    REQUIRE(sp::Decode(kHost, packet, back));
+    CHECK(back == m);
+    // Stacks only with a transformation or its end; a look out of range is refused.
+    auto wrong = m;
+    wrong.actions[0].move = sp::Move::Burst;
+    wrong.actions[0].flags = 0;
+    wrong.actions[0].holdTenths = 0;
+    wrong.actions[0].stacks = 3;
+    CHECK_FALSE(sp::Encode(kGuest, wrong, packet));
+    auto stray = packet;
+    REQUIRE(sp::Encode(kGuest, m, stray));
+    stray[39] = wk::kLastMove + 1;
+    CHECK_FALSE(sp::Decode(kHost, stray, back));
+    // The form's moves are moves the host knows.
+    for (const sp::Move move : {sp::Move::Lash, sp::Move::Javelin, sp::Move::Slam, sp::Move::Tornado, sp::Move::Surge, sp::Move::Eruption}) {
+        sp::Message one;
+        one.epoch = 77;
+        one.revision = 1;
+        one.count = 1;
+        one.actions[0].revision = 1;
+        one.actions[0].move = move;
+        one.actions[0].count = 1;
+        one.actions[0].hits[0] = {5, 1400, -1};
+        CHECK(sp::Encode(kGuest, one, packet));
+    }
+}
+
+TEST_CASE("the host's look crosses in the heartbeat's last block", "[wesker][online][combat_hud]") {
+    aw::Message m;
+    m.slot = 0;
+    m.senderIsHost = true;
+    m.resourcesReady = true;
+    m.senderChallenge = 21;
+    m.recipientChallenge = 42;
+    m.snapshot.phase = rmre5::netprobe::ArenaPhase::Active;
+    m.snapshot.sequence = 1;
+    m.snapshot.epoch = 99;
+    m.snapshot.target = 30;
+    m.snapshot.remaining = 30;
+    rmre5::netprobe::ArenaHud hud;
+    hud.look = wk::Look{wk::kFormWorn | wk::kFormEnding, wk::Move::Revert, 200, 255};
+    m.snapshot.hud = hud;
+    aw::Packet packet{};
+    REQUIRE(aw::Encode(m, packet));
+    CHECK(packet.size() == 316);  // 308 until the look (2026-11-30)
+    CHECK(packet[aw::kLookAt] == 1);
+    aw::Message copy;
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud);
+    REQUIRE(copy.snapshot.hud->look);
+    CHECK(*copy.snapshot.hud->look == *hud.look);
+    auto stray = packet;
+    stray[aw::kLookAt + 6] = 1;
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    stray = packet;
+    stray[aw::kLookAt + 1] = 0x80;  // no such form bit
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    m.snapshot.hud->look.reset();
+    REQUIRE(aw::Encode(m, packet));
+    for (std::size_t i = aw::kLookAt; i < aw::kPacketSize; ++i) CHECK(packet[i] == 0);
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    CHECK_FALSE(copy.snapshot.hud->look);
+}

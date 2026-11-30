@@ -136,7 +136,7 @@
             "name": "Uroboros Virus",
             "game_item": "0x0422",
             "picture": "uroboros_virus.png",
-            "description": "While it is in his grid, every kill adds a stack, up to 30: 1 percent more damage, 0.7 percent less damage taken, 0.3 percent more critical chance and 0.5 percent more speed each. A hit he takes clears them. Midnight Wesker at 30: the burst button turns him into Uroboros for 25 seconds.",
+            "description": "While it is in his grid, every kill adds a stack, up to 30: 1 percent more damage, 0.7 percent less damage taken, 0.3 percent more critical chance and 0.5 percent more speed each. A hit he takes clears them. Midnight Wesker at 30: hold LB and press L3 to turn into Uroboros for 25 seconds, which spends them.",
             "kill_stack_stats": {
               "damage": 0.01,
               "defense": 0.007,
@@ -147,24 +147,74 @@
             "stacks_end_on_hit": true,
             "transform": {
               "skin": "wesker_midnight",
-              "slot": 1,
+              "slot": 2,
               "cinematic_seconds": 4.0,
+              "spends_stacks": true,
               "special": {
                 "kind": "transform",
                 "name": "Uroboros",
                 "icon": "syringe",
-                "cooldown_seconds": 30,
+                "cooldown_seconds": 0,
                 "duration_seconds": 25,
                 "power": 1500
               },
-              "attack": {
-                "kind": "uroboros_strike",
-                "name": "Uroboros Strike",
-                "icon": "fist",
-                "cooldown_seconds": 1.2,
-                "power": 1400,
-                "duration_seconds": 0.6
-              }
+              "moves": [
+                {
+                  "slot": 3,
+                  "kind": "lash",
+                  "name": "Lash",
+                  "icon": "fist",
+                  "cooldown_seconds": 0,
+                  "power": 1400
+                },
+                {
+                  "slot": 4,
+                  "kind": "javelin",
+                  "name": "Javelin",
+                  "icon": "crosshair",
+                  "cooldown_seconds": 2,
+                  "power": 2100
+                },
+                {
+                  "slot": 5,
+                  "kind": "slam",
+                  "name": "Ground Slam",
+                  "icon": "explosion",
+                  "cooldown_seconds": 3,
+                  "power": 1680
+                },
+                {
+                  "slot": 6,
+                  "kind": "tornado",
+                  "name": "Tornado",
+                  "icon": "tornado",
+                  "cooldown_seconds": 10,
+                  "power": 600
+                },
+                {
+                  "slot": 0,
+                  "kind": "surge",
+                  "name": "Surge",
+                  "icon": "dash",
+                  "cooldown_seconds": 2,
+                  "power": 600
+                },
+                {
+                  "slot": 1,
+                  "kind": "eruption",
+                  "name": "Eruption",
+                  "icon": "shockwave",
+                  "cooldown_seconds": 8,
+                  "power": 1500
+                },
+                {
+                  "slot": 2,
+                  "kind": "end",
+                  "name": "End It",
+                  "icon": "syringe",
+                  "duration_seconds": 2.2
+                }
+              ]
             }
           }
         ]

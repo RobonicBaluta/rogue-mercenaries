@@ -23,15 +23,24 @@ UROBOROS_VIRUS = {
     'id': 'uroboros_virus', 'name': 'Uroboros Virus', 'game_item': '0x0422', 'picture': 'uroboros_virus.png',
     'description': 'While it is in his grid, every kill adds a stack, up to 30: 1 percent more damage, 0.7 percent less '
                    'damage taken, 0.3 percent more critical chance and 0.5 percent more speed each. A hit he takes clears '
-                   'them. Midnight Wesker at 30: the burst button turns him into Uroboros for 25 seconds.',
+                   'them. Midnight Wesker at 30: hold LB and press L3 to turn into Uroboros for 25 seconds, which spends them.',
     'kill_stack_stats': {'damage': 0.01, 'defense': 0.007, 'crit': 0.003, 'move_speed': 0.005},
     'kill_stack_max': 30, 'stacks_end_on_hit': True,
+    # The user, 2026-11-30 ("A and end it early stays"): its own button (hold LB + L3), the virus spent on turning, and
+    # its own moves: hold LB + A, X, B, Y the lash, javelin, ground slam and tornado; RB, R3, L3 surge, erupt, end it.
     'transform': {
-        'skin': 'wesker_midnight', 'slot': 1, 'cinematic_seconds': 4.0,
-        'special': {'kind': 'transform', 'name': 'Uroboros', 'icon': 'syringe', 'cooldown_seconds': 30,
+        'skin': 'wesker_midnight', 'slot': 2, 'cinematic_seconds': 4.0, 'spends_stacks': True,
+        'special': {'kind': 'transform', 'name': 'Uroboros', 'icon': 'syringe', 'cooldown_seconds': 0,
                     'duration_seconds': 25, 'power': 1500},
-        'attack': {'kind': 'uroboros_strike', 'name': 'Uroboros Strike', 'icon': 'fist', 'cooldown_seconds': 1.2,
-                   'power': 1400, 'duration_seconds': 0.6},
+        'moves': [
+            {'slot': 3, 'kind': 'lash', 'name': 'Lash', 'icon': 'fist', 'cooldown_seconds': 0, 'power': 1400},
+            {'slot': 4, 'kind': 'javelin', 'name': 'Javelin', 'icon': 'crosshair', 'cooldown_seconds': 2, 'power': 2100},
+            {'slot': 5, 'kind': 'slam', 'name': 'Ground Slam', 'icon': 'explosion', 'cooldown_seconds': 3, 'power': 1680},
+            {'slot': 6, 'kind': 'tornado', 'name': 'Tornado', 'icon': 'tornado', 'cooldown_seconds': 10, 'power': 600},
+            {'slot': 0, 'kind': 'surge', 'name': 'Surge', 'icon': 'dash', 'cooldown_seconds': 2, 'power': 600},
+            {'slot': 1, 'kind': 'eruption', 'name': 'Eruption', 'icon': 'shockwave', 'cooldown_seconds': 8, 'power': 1500},
+            {'slot': 2, 'kind': 'end', 'name': 'End It', 'icon': 'syringe', 'duration_seconds': 2.2},
+        ],
     },
 }
 # Classic Jill's Reloading Tool (the user's pick for her rework, 2026-11-24: RE3's gunpowder): the grenade launcher's
@@ -320,11 +329,11 @@ BUILDS = {
     },
     'wesker_midnight': {
         'name': 'Uroboros Speed', 'icon': 'dash',
-        'summary': 'Dash, or lunge at an enemy ahead to finish it in melee; a second button bursts. 70 percent health.',
+        'summary': 'A level 2 H&K P8, 50 rounds. Hold LB: RB dash or lunge, R3 burst, L3 Uroboros at 30 virus. Health x0.7.',
         'max_health_mult': 0.7,
-        'special': {'kind': 'dash', 'name': 'Dash', 'icon': 'dash', 'cooldown_seconds': 3.5, 'power': 5,
+        'special': {'kind': 'dash', 'name': 'Dash', 'icon': 'dash', 'cooldown_seconds': 2, 'power': 5,
                     'duration_seconds': 0.5},
-        'special_2': {'kind': 'burst', 'name': 'Burst', 'icon': 'shockwave', 'cooldown_seconds': 7, 'power': 350,
+        'special_2': {'kind': 'burst', 'name': 'Burst', 'icon': 'shockwave', 'cooldown_seconds': 5, 'power': 350,
                       'duration_seconds': 0.4},
     },
     'rebecca_stars': {

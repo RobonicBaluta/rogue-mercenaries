@@ -11,6 +11,7 @@
 #include <optional>
 #include "rm/economy.h"
 #include "online_maps.h"
+#include "wesker_moves.h"
 
 namespace rmre5::netprobe {
 
@@ -104,6 +105,9 @@ struct ArenaHud {
     std::optional<ArenaSpecials> specials;
     std::optional<ArenaChampion> champion;
     std::optional<ArenaStatuses> statuses;
+    // 2026-11-30 (Midnight Wesker's rework): how the host's own player looks, for the guest's copy of him (his form, his
+    // borrowed move, his bursts); the guest's goes the other way in its specials message.
+    std::optional<wesker::Look> look;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -149,7 +153,9 @@ constexpr std::size_t kChampionAt = kSpecialsAt + kSpecialsSize;  // 232 until 2
 constexpr std::size_t kChampionSize = 12;                         // flag, kind, phase, phases; health 4, its most 4
 constexpr std::size_t kStatusAt = kChampionAt + kChampionSize;  // 244 until 2026-11-30; then the elements' statuses:
 constexpr std::size_t kStatusSize = 4 + ArenaStatuses::kMax * 4;  // flag, count, 0, 0; each enemy 2, kind, tenths
-constexpr std::size_t kPacketSize = kStatusAt + kStatusSize;
+constexpr std::size_t kLookAt = kStatusAt + kStatusSize;  // 308 until 2026-11-30; then the host player's look:
+constexpr std::size_t kLookSize = 8;                     // flag, form, move, serial, bursts, 0, 0, 0
+constexpr std::size_t kPacketSize = kLookAt + kLookSize;
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -230,6 +236,7 @@ inline bool Valid(const Message& m) {
         if (h.champion && (!h.champion->max || h.champion->hp > h.champion->max || !h.champion->phase ||
                            h.champion->phase > h.champion->phases || h.champion->phases > 8)) return false;
         if (h.statuses && !ValidStatuses(*h.statuses)) return false;
+        if (h.look && !wesker::Valid(*h.look)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
             static_cast<std::uint64_t>(h.seats[0].creditedKills) + h.seats[1].creditedKills >
@@ -332,6 +339,14 @@ inline bool Encode(const Message& m, Packet& out) {
             p[3] = h.champion->phases;
             Write32(p + 4, h.champion->hp);
             Write32(p + 8, h.champion->max);
+        }
+        if (h.look) {
+            auto* p = out.data() + kLookAt;
+            p[0] = 1;
+            p[1] = h.look->form;
+            p[2] = static_cast<std::uint8_t>(h.look->move);
+            p[3] = h.look->serial;
+            p[4] = h.look->bursts;
         }
         if (h.statuses) {
             auto* p = out.data() + kStatusAt;
@@ -460,6 +475,12 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             }
             if (!ValidStatuses(statuses)) return false;
         } else if (std::any_of(st, st + kStatusSize, [](std::uint8_t b) { return b != 0; })) {
+            return false;
+        }
+        if (const auto* lp = bytes + kLookAt; lp[0] == 1 && !lp[5] && !lp[6] && !lp[7]) {
+            h.look = wesker::Look{lp[1], static_cast<wesker::Move>(lp[2]), lp[3], lp[4]};
+            if (!wesker::Valid(*h.look)) return false;
+        } else if (std::any_of(lp, lp + kLookSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
         if (const auto* sp = bytes + kScoreAt; sp[0] == 1) {

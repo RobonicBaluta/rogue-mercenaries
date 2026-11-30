@@ -23,6 +23,9 @@ bool PictureShips(const std::string& picture) {
     return std::filesystem::exists(test::ConfigDir() / "charms" / picture);
 }
 
+// An icon ships as configs/icons/<icon>.png.
+bool IconShips(const std::string& icon) { return !icon.empty() && std::filesystem::exists(test::ConfigDir() / "icons" / (icon + ".png")); }
+
 const json kCard = {{"id", "fidelity_card"}, {"name", "Fidelity Card"}, {"game_item", "0x0419"},
                     {"picture", "fidelity_card.png"}, {"chest_weapon_every", 3}, {"chest_weapon_rarity", "rare"}};
 const json kVirus = {{"id", "uroboros_virus"}, {"name", "Uroboros Virus"}, {"game_item", "0x0422"},
@@ -342,20 +345,36 @@ TEST_CASE("the shipped picks: the charms, the pouches, Scavenger's rounds and th
     CHECK(virus->kill_stack_max == 30);
     CHECK(virus->stacks_end_on_hit);
     CHECK(perfection->rarity == Rarity::Epic);  // not common, though it is his own trait
-    // At 30, Midnight Wesker's burst button transforms: 25 s (the user, 2026-11-24: "it should have more time, is too little
-    // for him"), back 30 s after it ends ("it should be like idk 30 seconds"), the other button's strike.
+    // At 30, Midnight Wesker turns on a button of its own (the user, 2026-11-30, option A: hold LB, then L3): 25 s (the
+    // user, 2026-11-24: "it should have more time, is too little for him"), the virus spent on it in place of a
+    // cooldown, and its own moves on seven buttons ("the LB combo option with the face buttons when he's in uroboros
+    // form for extra attacks"), END IT among them ("end it early stays").
     CHECK(virus->transform.skin == "wesker_midnight");
-    CHECK(virus->transform.slot == 1);
+    CHECK(virus->transform.slot == 2);
+    CHECK(virus->transform.spends_stacks);
     CHECK(virus->TransformStacks() == 30);
     CHECK(virus->transform.special.kind == "transform");
     CHECK(virus->transform.special.duration_seconds == Catch::Approx(25.0));
-    CHECK(virus->transform.special.cooldown_seconds == Catch::Approx(30.0));
+    CHECK(virus->transform.special.cooldown_seconds == Catch::Approx(0.0));
     CHECK(virus->transform.cinematic_seconds < virus->transform.special.duration_seconds);
     CHECK(virus->transform.cinematic_seconds > 0.0);
-    CHECK(virus->transform.attack.kind == "uroboros_strike");
+    CHECK_FALSE(virus->transform.attack.Any());
+    REQUIRE(virus->transform.moves.size() == 7);
+    const char* const kinds[kFormSlots] = {"surge", "eruption", "end", "lash", "javelin", "slam", "tornado"};
+    for (int b = 0; b < kFormSlots; ++b) {
+        const FormMove* m = virus->transform.MoveOn(b);
+        REQUIRE(m != nullptr);
+        CHECK(m->move.kind == kinds[b]);
+        CHECK(IconShips(m->move.icon));
+    }
+    CHECK(virus->transform.MoveOn(2)->move.duration_seconds > 0.0);  // the end's own length
     const SkinDef* midnight = FindSkin(*r.content->FindCharacter("wesker"), "wesker_midnight");
     REQUIRE(midnight != nullptr);
     CHECK(midnight->build.special_2.kind == "burst");
+    // Their recharges start when the move ends (the user, 2026-11-30: "weird cooldowns for skills taking into account the
+    // animations"): 2 s after the dash-strike's 1.5 s, 5 s after the kick's 1.1 s.
+    CHECK(midnight->build.special.cooldown_seconds == Catch::Approx(2.0));
+    CHECK(midnight->build.special_2.cooldown_seconds == Catch::Approx(5.0));
     // Squad Tactics' cluster grenades and its grenade every 8 kills.
     const PerkDef* squad = r.content->FindPerk("josh_squad_tactics");
     REQUIRE(squad != nullptr);
@@ -414,6 +433,22 @@ json VirusWithTransform() {
     return virus;
 }
 
+// The same with its own button (2) and moves (FormMove): spent on turning, a lash on 3, a javelin on 4 (2 s after), a
+// surge on 0 (2 s after) and an end on 2 (1 s long).
+json VirusWithForm() {
+    json virus = VirusWithTransform();
+    virus["transform"].erase("attack");
+    virus["transform"]["slot"] = 2;
+    virus["transform"]["spends_stacks"] = true;
+    virus["transform"]["special"]["cooldown_seconds"] = 0.0;
+    virus["transform"]["moves"] = json::array({
+        {{"slot", 3}, {"kind", "lash"}, {"name", "Lash"}, {"icon", "fist"}, {"cooldown_seconds", 0.0}, {"power", 1400}},
+        {{"slot", 4}, {"kind", "javelin"}, {"name", "Javelin"}, {"cooldown_seconds", 2.0}, {"power", 2100}},
+        {{"slot", 0}, {"kind", "surge"}, {"name", "Surge"}, {"cooldown_seconds", 2.0}, {"power", 600}},
+        {{"slot", 2}, {"kind", "end"}, {"name", "End It"}, {"duration_seconds", 1.0}}});
+    return virus;
+}
+
 json TransformBuild(const json& virus) {
     return {{"charms", {virus}},
             {"special", {{"kind", "dash"}, {"name", "Dash"}, {"cooldown_seconds", 3.0}, {"power", 5}}},
@@ -445,6 +480,139 @@ TEST_CASE("a charm's transformation is checked when loaded", "[charms]") {
     json build = TransformBuild(kVirus);
     build["special"]["kind"] = "transform";
     CHECK(HasError(LoadErrors(build), "unknown special kind"));
+    // Its own moves (FormMove): known kinds, one a button, buttons 0..6, an end with its length, not with an attack.
+    CHECK(LoadErrors(TransformBuild(VirusWithForm())).empty());
+    json unknownMove = VirusWithForm();
+    unknownMove["transform"]["moves"][0]["kind"] = "dash";
+    CHECK(HasError(LoadErrors(TransformBuild(unknownMove)), "unknown move kind"));
+    json twice = VirusWithForm();
+    twice["transform"]["moves"][1]["slot"] = 3;
+    CHECK(HasError(LoadErrors(TransformBuild(twice)), "two moves on button 3"));
+    json farButton = VirusWithForm();
+    farButton["transform"]["moves"][0]["slot"] = 7;
+    CHECK_FALSE(LoadErrors(TransformBuild(farButton)).empty());
+    json endless = VirusWithForm();
+    endless["transform"]["moves"][3].erase("duration_seconds");
+    CHECK(HasError(LoadErrors(TransformBuild(endless)), "an end move needs duration_seconds"));
+    json both = VirusWithForm();
+    both["transform"]["attack"] = VirusWithTransform()["transform"]["attack"];
+    CHECK(HasError(LoadErrors(TransformBuild(both)), "'moves' or an 'attack'"));
+    json slotted = TransformBuild(kVirus);
+    slotted["special"]["slot"] = 1;
+    CHECK(HasError(LoadErrors(slotted), "belongs to a transformation's moves"));
+}
+
+TEST_CASE("a recharge starts when its move ends: the whole of it while the move plays, a fallback without the end", "[charms]") {
+    test::Harness h(test::Load(Sources(TransformBuild(kVirus))));
+    REQUIRE(h.rc.StartRun("alpha", 3, "alpha_build").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    // The dash (3 s), its move 1.5 s long: active and its whole recharge ahead until it ends.
+    REQUIRE(h.rc.UseSpecial(1.0, 1.0, 0, 1.5).ok());
+    SpecialState s = h.rc.Special(1.2, 0);
+    CHECK(s.active);
+    CHECK_FALSE(s.ready);
+    CHECK(s.cooldown_left == Catch::Approx(3.0));
+    CHECK(h.rc.UseSpecial(1.3, 1.0, 0).code == ErrorCode::NotEligible);  // still plays
+    // Over sooner than thought (at 2.0): the recharge from there, ready at 5.0.
+    h.rc.SpecialMoveOver(2.0, 0, false);
+    s = h.rc.Special(2.1, 0);
+    CHECK_FALSE(s.active);
+    CHECK(s.cooldown_left == Catch::Approx(2.9));
+    CHECK_FALSE(h.rc.Special(4.9, 0).ready);
+    CHECK(h.rc.Special(5.05, 0).ready);
+    // Never said over: the estimate's end, then the recharge (ready at 5.1 + 1.5 + 3).
+    REQUIRE(h.rc.UseSpecial(5.1, 1.0, 0, 1.5).ok());
+    CHECK(h.rc.Special(6.0, 0).active);
+    CHECK_FALSE(h.rc.Special(6.7, 0).active);
+    CHECK_FALSE(h.rc.Special(9.5, 0).ready);
+    CHECK(h.rc.Special(9.7, 0).ready);
+    // A late "over" for a move long done changes nothing; another button's is its own.
+    h.rc.SpecialMoveOver(9.8, 0, false);
+    CHECK(h.rc.Special(9.8, 0).ready);
+    CHECK(h.rc.UseSpecial(9.8, 1.0, 0, -1.0).code == ErrorCode::InvalidArgument);
+    CHECK(h.rc.UseSpecial(9.8, 1.0, 7).code == ErrorCode::InvalidArgument);
+}
+
+TEST_CASE("a transformation on its own button: spent on turning, its moves on every button, END IT's seconds back", "[charms]") {
+    test::Harness h(test::Load(Sources(TransformBuild(VirusWithForm()))));
+    REQUIRE(h.rc.StartRun("alpha", 3, "alpha_build").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    h.rc.SetCarriedCharms({"uroboros_virus"});
+    // Its button shows it from the start, not ready, with the stacks it has and needs; the burst keeps its own.
+    SpecialState u = h.rc.Special(0.5, 2);
+    CHECK(u.kind == "transform");
+    CHECK_FALSE(u.ready);
+    CHECK(u.stacks == 0);
+    CHECK(u.stacks_needed == 3);
+    CHECK(h.rc.UseSpecial(0.5, 1.0, 2).code == ErrorCode::NotEligible);
+    CHECK(h.rc.Special(0.5, 3).kind.empty());  // the form's buttons are nothing yet
+    for (int i = 0; i < 3; ++i) h.rc.OnEnemyKilled(Kill(("k" + std::to_string(i)).c_str(), 1.0 + i * 0.1));
+    REQUIRE(h.rc.CharmStacks() == 3);
+    CHECK(h.rc.Special(1.5, 1).kind == "burst");  // at its stacks too
+    u = h.rc.Special(1.5, 2);
+    CHECK(u.ready);
+    CHECK(u.stacks == 3);
+    REQUIRE(h.rc.UseSpecial(2.0, 1.0, 2).ok());
+    CHECK(h.rc.Transformed(2.0));
+    CHECK(h.rc.CharmStacks() == 0);  // spent
+    // No stacks while it lasts.
+    h.rc.OnEnemyKilled(Kill("during", 2.5));
+    CHECK(h.rc.CharmStacks() == 0);
+    // Its moves after the scene (1 s), each on its button; a button without one is nothing; the dash's record untouched.
+    CHECK_FALSE(h.rc.Special(2.5, 3).ready);
+    CHECK(h.rc.Special(3.1, 3).kind == "lash");
+    CHECK(h.rc.Special(3.1, 3).ready);
+    CHECK(h.rc.Special(3.1, 0).kind == "surge");
+    CHECK(h.rc.Special(3.1, 2).kind == "end");
+    CHECK(h.rc.Special(3.1, 1).kind.empty());
+    CHECK(h.rc.UseSpecial(3.1, 1.0, 1).code == ErrorCode::NotEligible);
+    // The javelin: 1.5 s of move, its 2 s after it ends.
+    REQUIRE(h.rc.UseSpecial(3.1, 1.0, 4, 1.5).ok());
+    CHECK(h.rc.Special(3.5, 4).active);
+    CHECK(h.rc.Special(3.5, 4).cooldown_left == Catch::Approx(2.0));
+    h.rc.SpecialMoveOver(4.0, 4, true);
+    CHECK_FALSE(h.rc.Special(5.9, 4).ready);
+    CHECK(h.rc.Special(6.05, 4).ready);
+    // The lash has none: again as soon as it is over.
+    REQUIRE(h.rc.UseSpecial(6.1, 1.0, 3, 1.0).ok());
+    h.rc.SpecialMoveOver(6.8, 3, true);
+    CHECK(h.rc.Special(6.8, 3).ready);
+    REQUIRE(h.rc.UseSpecial(6.9, 1.0, 0, 0.5).ok());  // a surge
+    CHECK(h.rc.state().specials[0].uses == 0);
+    // END IT at 9.0 (it would last to 12.0, its end 1 s): over at 10.0, the 2 whole seconds before the end back as stacks.
+    REQUIRE(h.rc.UseSpecial(9.0, 1.0, 2).ok());
+    CHECK(h.rc.CharmStacks() == 2);
+    CHECK(h.rc.TransformedLeft(9.0) == Catch::Approx(1.0));
+    CHECK(h.rc.Transformed(9.9));
+    CHECK(h.rc.Invulnerable(9.9));
+    CHECK(h.rc.UseSpecial(9.5, 1.0, 2).code == ErrorCode::NotEligible);  // already ending
+    CHECK_FALSE(h.rc.Transformed(10.1));
+    CHECK_FALSE(h.rc.Invulnerable(10.1));
+    // Himself again: the dash, and the button shows it, short of its stacks; one more kill and it is ready.
+    CHECK(h.rc.Special(10.5, 0).kind == "dash");
+    CHECK_FALSE(h.rc.Special(10.5, 2).ready);
+    h.rc.OnEnemyKilled(Kill("after", 10.6));
+    CHECK(h.rc.CharmStacks() == 3);
+    CHECK(h.rc.Special(10.7, 2).ready);
+}
+
+TEST_CASE("an online guest's transformation held on the host's seat: its stacks as the guest says, none until it ends", "[charms]") {
+    test::Harness h(test::Load(Sources(TransformBuild(VirusWithForm()))));
+    REQUIRE(h.rc.StartRun("alpha", 3, "alpha_build").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    h.rc.SetCarriedCharms({"uroboros_virus"});
+    for (int i = 0; i < 3; ++i) h.rc.OnEnemyKilled(Kill(("k" + std::to_string(i)).c_str(), 1.0 + i * 0.1));
+    REQUIRE(h.rc.CharmStacks() == 3);
+    h.rc.MirrorTransformation(0, 30.0);
+    CHECK(h.rc.CharmStacks() == 0);
+    h.rc.OnEnemyKilled(Kill("held", 5.0));
+    CHECK(h.rc.CharmStacks() == 0);
+    h.rc.MirrorTransformation(2, 12.0);  // its END IT: 2 back, over at 12
+    CHECK(h.rc.CharmStacks() == 2);
+    h.rc.OnEnemyKilled(Kill("still", 11.0));
+    CHECK(h.rc.CharmStacks() == 2);
+    h.rc.OnEnemyKilled(Kill("after", 12.5));
+    CHECK(h.rc.CharmStacks() == 3);
 }
 
 TEST_CASE("at its stacks the burst button transforms: untouchable, no reaction, grabs broken, the other button strikes", "[charms]") {

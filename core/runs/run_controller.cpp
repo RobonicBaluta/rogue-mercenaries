@@ -1731,12 +1731,15 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                                                            (b.kill_refill_chance >= 1.0 || streams_->combat.NextDouble() < b.kill_refill_chance)) {
                 out.refill_fraction = b.kill_refill_fraction;
             }
-            // A carried charm's kill stacks (the Uroboros Virus): one more, up to its most.
+            // A carried charm's kill stacks (the Uroboros Virus): one more, up to its most; none while a transformation
+            // that spends them lasts (the virus is in use, 2026-11-30).
             int most = 0;
             for (const CharmDef* c : CarriedCharmDefs()) {
                 if (!c->kill_stack_stats.empty()) most = std::max(most, c->kill_stack_max);
             }
-            if (run_.charm_stacks < most) {
+            const CharmDef* form = TransformCharm();
+            const bool held = kill.now < run_.stacks_held_until || (form != nullptr && form->transform.spends_stacks && Transformed(kill.now));
+            if (run_.charm_stacks < most && !held) {
                 ++run_.charm_stacks;
                 Event st = MakeEvent(EventType::PerkTriggered, EventLevel::Debug);
                 st.Add("source", "charm").Add("trigger", "kill_stack").Add("stacks", run_.charm_stacks).Add("now", kill.now);
@@ -2623,7 +2626,7 @@ HealOutcome RunController::OnPlayerHealed(const HealContext& heal) {
 
 SpecialState RunController::Special(double now, int slot) const {
     SpecialState s;
-    if (slot < 0 || slot > 1 || !run_.active) return s;
+    if (slot < 0 || slot >= kFormSlots || !run_.active) return s;
     const SkinSpecial& sp = ActiveSpecial(now, slot);
     if (!sp.Any()) return s;
     const RunState::SpecialUse& use = UseOf(now, slot);
@@ -2631,11 +2634,19 @@ SpecialState RunController::Special(double now, int slot) const {
     s.name = sp.name;
     s.icon = sp.icon;
     s.cooldown_total = use.cooldown > 0.0 ? use.cooldown : sp.cooldown_seconds;
-    s.cooldown_left = std::max(0.0, use.ready_at - now);
+    // While its move plays its recharge has not begun (the user, 2026-11-30: "weird cooldowns for skills taking into
+    // account the animations"): the whole of it is still ahead.
+    s.active = now < use.active_until;
+    s.cooldown_left = s.active ? use.cooldown : std::max(0.0, use.ready_at - now);
     if (sp.every_arenas > 0 && use.used_arena > 0) {
         s.arenas_left = std::max(0, use.used_arena + sp.every_arenas - run_.arena_index);
     }
-    s.ready = run_.phase == Phase::ArenaActive && s.cooldown_left <= 0.0 && s.arenas_left == 0;
+    s.ready = run_.phase == Phase::ArenaActive && !s.active && s.cooldown_left <= 0.0 && s.arenas_left == 0;
+    if (const CharmDef* c = TransformCharm(); c != nullptr && &sp == &c->transform.special) {
+        s.stacks = run_.charm_stacks;
+        s.stacks_needed = c->TransformStacks();
+        s.ready = TransformReady(now);
+    }
     return s;
 }
 
@@ -2644,43 +2655,84 @@ const RunState::SpecialUse& RunController::UseOf(double now, int slot) const {
     if (const CharmDef* c = TransformCharm()) {
         if (&sp == &c->transform.special) return run_.transform_use;
         if (&sp == &c->transform.attack) return run_.transform_attack_use;
+        for (const FormMove& m : c->transform.moves) {
+            if (&sp == &m.move && m.slot >= 0 && m.slot < kFormSlots) return run_.form_uses[static_cast<std::size_t>(m.slot)];
+        }
     }
-    return run_.specials[static_cast<std::size_t>(slot)];
+    if (slot >= 0 && slot < kSpecialSlots) return run_.specials[static_cast<std::size_t>(slot)];
+    static const RunState::SpecialUse kNone{};
+    return kNone;
 }
 
-Status RunController::UseSpecial(double now, double cooldown_scale, int slot) {
+Status RunController::UseSpecial(double now, double cooldown_scale, int slot, double busy_seconds) {
     constexpr std::string_view op = "use_special";
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
-    if (slot < 0 || slot > 1) return Fail(op, ErrorCode::InvalidArgument, "no special slot " + std::to_string(slot));
+    if (slot < 0 || slot >= kFormSlots) return Fail(op, ErrorCode::InvalidArgument, "no special slot " + std::to_string(slot));
     const SkinSpecial& sp = ActiveSpecial(now, slot);
-    RunState::SpecialUse* usep = &run_.specials[static_cast<std::size_t>(slot)];
-    if (const CharmDef* c = TransformCharm()) {
-        if (&sp == &c->transform.special) usep = &run_.transform_use;
-        if (&sp == &c->transform.attack) usep = &run_.transform_attack_use;
+    if (!sp.Any()) return Fail(op, ErrorCode::NotEligible, slot < kSpecialSlots ? "this build has no special" : "no move on this button now");
+    // UseOf names a record of this run here (sp is one of its specials, never the static none's case).
+    RunState::SpecialUse& use = const_cast<RunState::SpecialUse&>(UseOf(now, slot));
+    const CharmDef* charm = TransformCharm();
+    const bool transform = charm != nullptr && &sp == &charm->transform.special;
+    if (transform && !TransformReady(now)) {
+        return Fail(op, ErrorCode::NotEligible, sp.name + " needs " + std::to_string(charm->TransformStacks()) + " stacks, has " +
+                                                    std::to_string(run_.charm_stacks));
     }
-    RunState::SpecialUse& use = *usep;
-    if (!sp.Any()) return Fail(op, ErrorCode::NotEligible, "this build has no special");
     if (slot == 0 && &sp == &run_.character.build.special && !run_.character.build.special_charm.empty() &&
         !CharmCarried(run_.character.build.special_charm)) {
         return Fail(op, ErrorCode::NotEligible, sp.name + " needs its charm in the grid");
     }
     if (run_.phase != Phase::ArenaActive) return Fail(op, ErrorCode::WrongPhase, "phase is " + std::string(PhaseName(run_.phase)));
     const SpecialState state = Special(now, slot);
-    if (state.cooldown_left > 0.0) return Fail(op, ErrorCode::NotEligible, sp.name + " is cooling down");
+    if (state.active) return Fail(op, ErrorCode::NotEligible, sp.name + " still plays");
+    if (!transform && state.cooldown_left > 0.0) return Fail(op, ErrorCode::NotEligible, sp.name + " is cooling down");
     if (state.arenas_left > 0) return Fail(op, ErrorCode::NotEligible, sp.name + " is used up for this arena");
     if (!(cooldown_scale > 0.0) || cooldown_scale > 100.0) return Fail(op, ErrorCode::InvalidArgument, "cooldown scale out of range");
+    if (!(busy_seconds >= 0.0) || busy_seconds > 60.0) return Fail(op, ErrorCode::InvalidArgument, "busy seconds out of range");
+    if (sp.kind == "end") {
+        // Back to himself now (the user, 2026-11-30: "end it early stays"): the end plays its own length, still untouchable,
+        // and each whole second that was left before it is a kill stack again.
+        const double left = run_.transformed_until - now;
+        const double ending = std::max(0.0, sp.duration_seconds);
+        if (!Transformed(now) || left <= ending) return Fail(op, ErrorCode::NotEligible, "the transformation is already ending");
+        const int back = static_cast<int>(std::floor(left - ending));
+        const int most = charm != nullptr ? std::max(charm->kill_stack_max, charm->TransformStacks()) : 0;
+        const int before = run_.charm_stacks;
+        run_.charm_stacks = std::clamp(run_.charm_stacks + back, 0, std::max(most, run_.charm_stacks));
+        if (run_.invulnerable_until <= run_.transformed_until + 1e-9) run_.invulnerable_until = now + ending;
+        run_.transformed_until = now + ending;
+        run_.transform_use.ready_at = run_.transformed_until + run_.transform_use.cooldown;  // its cooldown from the new end
+        ++use.uses;
+        Event e = MakeEvent(EventType::PerkTriggered);
+        e.Add("source", "build").Add("trigger", "special").Add("kind", sp.kind).Add("slot", slot).Add("left", left)
+            .Add("stacks_back", run_.charm_stacks - before).Add("stacks", run_.charm_stacks).Add("now", now);
+        Emit(std::move(e));
+        return Status::Success();
+    }
     use.cooldown = sp.cooldown_seconds * cooldown_scale;
-    use.ready_at = now + use.cooldown;
+    use.active_until = now + busy_seconds;
+    use.ready_at = use.active_until + use.cooldown;
     use.used_arena = run_.arena_index;
     ++use.uses;
-    if (sp.kind == "transform") {
-        // Its cooldown runs from its end; untouchable while it lasts; its attack once its scene is over.
-        const CharmDef* c = TransformCharm();
+    int spent = 0;
+    if (transform) {
+        // Untouchable while it lasts; its moves once its scene is over; its cooldown from its end. A transformation that
+        // spends its stacks takes them now (the virus is its price).
         run_.transformed_until = now + sp.duration_seconds;
+        use.active_until = 0.0;
         use.ready_at = run_.transformed_until + use.cooldown;
         run_.invulnerable_until = std::max(run_.invulnerable_until, run_.transformed_until);
-        run_.transform_attack_use.ready_at = now + (c != nullptr ? c->transform.cinematic_seconds : 0.0);
+        const double scene = now + charm->transform.cinematic_seconds;
+        run_.transform_attack_use.ready_at = scene;
         run_.transform_attack_use.cooldown = 0.0;
+        for (RunState::SpecialUse& f : run_.form_uses) {
+            f = {};
+            f.ready_at = scene;
+        }
+        if (charm->transform.spends_stacks) {
+            spent = std::min(run_.charm_stacks, charm->TransformStacks());
+            run_.charm_stacks -= spent;
+        }
     } else if ((sp.kind == "dash" || sp.kind == "burst" || sp.kind == "flip" || sp.kind == "perfect_dodge") && sp.duration_seconds > 0.0) {
         run_.invulnerable_until = std::max(run_.invulnerable_until, now + sp.duration_seconds);
         // A dodge is not even a flinch: the hit it slips leaves her in her dodge.
@@ -2689,9 +2741,20 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot) {
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "build").Add("trigger", "special").Add("kind", sp.kind).Add("slot", slot).Add("uses", use.uses)
         .Add("arena", run_.arena_index).Add("cooldown", use.cooldown).Add("now", now);
-    if (sp.kind == "transform") e.Add("stacks", run_.charm_stacks).Add("until", run_.transformed_until);
+    if (busy_seconds > 0.0) e.Add("busy", busy_seconds);
+    if (transform) e.Add("stacks", run_.charm_stacks).Add("spent", spent).Add("until", run_.transformed_until);
     Emit(std::move(e));
     return Status::Success();
+}
+
+void RunController::SpecialMoveOver(double now, int slot, bool form) {
+    if (!run_.active || slot < 0) return;
+    RunState::SpecialUse* use = nullptr;
+    if (form && slot < kFormSlots) use = &run_.form_uses[static_cast<std::size_t>(slot)];
+    if (!form && slot < kSpecialSlots) use = &run_.specials[static_cast<std::size_t>(slot)];
+    if (use == nullptr || use->active_until <= now) return;
+    use->active_until = now;
+    use->ready_at = now + use->cooldown;
 }
 
 bool RunController::CanShop() const {
@@ -3215,6 +3278,12 @@ Status RunController::MirrorOnlineArena(int arena, bool active) {
     return Status::Success();
 }
 
+void RunController::MirrorTransformation(int stacks, double until) {
+    if (!run_.active) return;
+    run_.charm_stacks = std::clamp(stacks, 0, 1000);
+    run_.stacks_held_until = until;
+}
+
 void RunController::MirrorCharmStacks(int stacks) {
     if (run_.active && store_ == nullptr) run_.charm_stacks = std::clamp(stacks, 0, 1000);
 }
@@ -3270,11 +3339,21 @@ bool RunController::Transformed(double now) const {
 double RunController::TransformedLeft(double now) const { return Transformed(now) ? run_.transformed_until - now : 0.0; }
 
 const SkinSpecial& RunController::ActiveSpecial(double now, int slot) const {
+    static const SkinSpecial kNone;
     const SkinSpecial& own = run_.character.build.Special(slot);
     const CharmDef* c = TransformCharm();
     if (c == nullptr) return own;
-    if (Transformed(now)) return slot != c->transform.slot && c->transform.attack.Any() ? c->transform.attack : own;
-    return slot == c->transform.slot && TransformReady(now) ? c->transform.special : own;
+    if (Transformed(now)) {
+        // Its own moves on every button (2026-11-30), none on a button without one; else its attack on the other button.
+        if (!c->transform.moves.empty()) {
+            const FormMove* m = c->transform.MoveOn(slot);
+            return m != nullptr ? m->move : kNone;
+        }
+        return slot != c->transform.slot && c->transform.attack.Any() ? c->transform.attack : own;
+    }
+    if (slot != c->transform.slot) return own;
+    // A button of its own (the build has no special there) shows it while it is not ready; a shared one once it is.
+    return !own.Any() || TransformReady(now) ? c->transform.special : own;
 }
 
 std::vector<std::int64_t> RunController::RestockWeaponItems() const {

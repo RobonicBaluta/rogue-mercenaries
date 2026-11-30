@@ -267,6 +267,8 @@ struct OnlineStageCombat {
                 snapshot.hud->specials = specials;
                 // The enemies its elements hold, for the guest's tints (M11b B6).
                 if (auto statuses = OnlineElementStatuses(now); statuses.count) snapshot.hud->statuses = statuses;
+                // How the host's own player looks, for the guest's copy of him (2026-11-30: his Uroboros, his moves, his bursts).
+                snapshot.hud->look = WeskerLocalLook();
             }
         }
         if (phase == netprobe::ArenaPhase::Cleared && startup.bridge) {

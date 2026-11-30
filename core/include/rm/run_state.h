@@ -177,8 +177,12 @@ struct RunStats {
 
 /// The build's specials (slot 0 the special, 1 special_2): when each is usable again, the
 /// cooldown its last use started (scaled per move), the arena of its last use (0 = never).
+/// active_until: its move plays until then (the adapter's own estimate, or when it said the move was over), and its
+/// recharge (`cooldown`) runs from that end (the user, 2026-11-30: "weird cooldowns for skills taking into account the
+/// animations").
 struct SpecialUse {
     double ready_at = 0.0;
+    double active_until = 0.0;
     double cooldown = 0.0;
     int used_arena = 0;
     int uses = 0;
@@ -199,7 +203,7 @@ struct PlayerSeat {
     double invulnerable_until = -1.0;
     double damage_buff = 0.0;
     double damage_buff_until = -1.0;
-    std::array<SpecialUse, 2> specials{};
+    std::array<SpecialUse, kSpecialSlots> specials{};
     StringMap<int> perks;
     std::vector<WeaponInstance> weapons;
     int reroll_tokens = 0;
@@ -224,7 +228,9 @@ struct PlayerSeat {
     int charm_stacks = 0;
     SpecialUse transform_use{};
     SpecialUse transform_attack_use{};
+    std::array<SpecialUse, kFormSlots> form_uses{};
     double transformed_until = -1.0;
+    double stacks_held_until = -1.0;
     int sure_crits = 0;
     double no_reaction_until = -1.0;
     int craft_kills = 0;
@@ -255,7 +261,7 @@ struct RunState {
     double damage_buff = 0.0;          // a build's heal: extra outgoing damage until damage_buff_until
     double damage_buff_until = -1.0;
     using SpecialUse = rm::SpecialUse;
-    std::array<SpecialUse, 2> specials{};
+    std::array<SpecialUse, kSpecialSlots> specials{};
     Phase phase = Phase::Idle;
     int arena_index = 0;  // arenas begun so far; the current arena number while active
     int arena_count = 3;
@@ -310,7 +316,12 @@ struct RunState {
     // until when it lasts.
     SpecialUse transform_use{};
     SpecialUse transform_attack_use{};
+    // Its own moves' recharges (CharmTransform::moves), by button.
+    std::array<SpecialUse, kFormSlots> form_uses{};
     double transformed_until = -1.0;
+    // No kill stacks until then: the seat's player (an online guest) is transformed on its own machine
+    // (RunController::MirrorTransformation).
+    double stacks_held_until = -1.0;
     // A perfect dodge's (Classic Jill): the next shots that are sure to crit, and until when a hit has no reaction.
     int sure_crits = 0;
     double no_reaction_until = -1.0;
@@ -375,7 +386,9 @@ inline void SwapSeat(RunState& run, PlayerSeat& seat) {
     swap(run.charm_stacks, seat.charm_stacks);
     swap(run.transform_use, seat.transform_use);
     swap(run.transform_attack_use, seat.transform_attack_use);
+    swap(run.form_uses, seat.form_uses);
     swap(run.transformed_until, seat.transformed_until);
+    swap(run.stacks_held_until, seat.stacks_held_until);
     swap(run.sure_crits, seat.sure_crits);
     swap(run.no_reaction_until, seat.no_reaction_until);
     swap(run.craft_kills, seat.craft_kills);
