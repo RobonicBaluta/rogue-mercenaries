@@ -308,7 +308,8 @@ the others are written and wait for a playtest (2026-11-03).
 | Sheva: Defence Force, Ada: Damnation (mod) | With their character |
 
 **Mod skins (optional).** Some skins wear a costume mod made by someone else, from its creator's page on Nexus Mods.
-None of it comes with ROGUE MERCENARIES: without the mod the game plays as always, and SKINS lists the skin in red,
+None of it comes with ROGUE MERCENARIES: every mod skin, and every character made only of mod skins, carries a MOD chip
+on its picture; without the mod the game plays as always, and SKINS lists the skin in red,
 saying whose mod it is; pressing it opens its MOD screen (since 0.2.71): OPEN ITS PAGE (get it there, and endorse it), OPEN THE MODS FOLDER
 and CHECK AGAIN, with what is still missing; a skin or character still locked opens it too, so the mod is ready when it
 opens. Put the download into `Resident Evil 5\RogueMercenaries\mods` as it is (a `.zip`, `.7z` or `.rar` there is

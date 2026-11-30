@@ -3287,6 +3287,13 @@ private:
                         const auto pic = worn != nullptr && ModReady(worn->id) ? g_modPortraits.find(worn->id) : g_modPortraits.end();
                         if (pic != g_modPortraits.end()) item.portrait = pic->second;
                     }
+                    // A character of a mod's (every skin a mod's: Leon, Ada, HUNK...) carries the MOD chip in every state (the
+                    // user, 2026-11-30: "there's a couple of them with a "mod" mini banner but not all mod skins and characters
+                    // have them, why?": only a missing mod had it); the line under the name says the state.
+                    if (def != nullptr && !def->skins.empty() &&
+                        std::all_of(def->skins.begin(), def->skins.end(), [](const rm::SkinDef& sk) { return sk.mod.has_value(); })) {
+                        item.badge = "MOD";
+                    }
                     if (c.gate == rm::CharacterGate::NotInstalled && firstMod != nullptr) {
                         item.locked = true;
                         item.badge = "MOD";
@@ -3857,7 +3864,9 @@ private:
                         if (const rm::PerkDef* trait = run.content().FindPerk(skinDef->starting_passive)) summary = trait->description;
                     }
                     if (skinDef != nullptr && skinDef->mod) {
-                        item.detail = "MOD";
+                        // Every mod skin carries the MOD chip, worn, locked or missing (it was a detail the state's text
+                        // replaced, 2026-11-30).
+                        item.badge = "MOD";
                         // Its mod's own picture once its mod is found, locked or not (the user on the Deck, 2026-11-23: "sheva
                         // doesn't show its mod picture, shows fairy tale is that because its not recognized?": it was locked).
                         const auto pic = g_modPortraits.find(s.id);
