@@ -25,6 +25,7 @@ inline constexpr std::string_view kDirector = "director";
 inline constexpr std::string_view kRoster = "roster";  // the run map's planned guests (M3.3)
 inline constexpr std::string_view kBreakIn = "break_in";  // the big ones planned to break in (EconomyConfig::BreakIns)
 inline constexpr std::string_view kChampionRoute = "champion_route";  // offline route champions (Champions::route_chance)
+inline constexpr std::string_view kDaily = "daily";  // the day's character, outfit and length (rm/daily.h), from the day's seed
 }  // namespace streams
 
 std::uint64_t SplitMix64(std::uint64_t& state);

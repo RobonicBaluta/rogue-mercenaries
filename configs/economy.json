@@ -475,5 +475,20 @@
     "regen_per_second": 0.02,
     "regen_after": 3.0,
     "vampiric_heal": 2.0
+  },
+  "daily": {
+    "_comment": "The daily run (EconomyConfig::Daily, rm/daily.h; the user's pick on the Content Roadmap, 2026-11-30: \"one seed a day for everyone, its character and route fixed, your best score kept\"). The day (UTC) is the seed; it draws a character (none in exclude: Wesker's outfits are secret unlocks), one of its own outfits (never a mod's, which not every player has) and a length of lengths by weight, whatever the profile has opened, so everyone gets the same character, outfit and run map. fixed_character false: the player picks who as for START RUN. retries false: one attempt a day (a started one counts); true: as often as you like, the best score counts. ladder false: its boss wins open nothing on the ladder (a new player's daily would skip it); its boss arenas offer every boss of their tier. keep_days: the days the profile keeps.",
+    "enabled": true,
+    "fixed_character": true,
+    "retries": false,
+    "ladder": false,
+    "lengths": {
+      "short": 2,
+      "long": 1
+    },
+    "exclude": [
+      "wesker"
+    ],
+    "keep_days": 30
   }
 }

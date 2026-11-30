@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "rm/common.h"
@@ -359,6 +360,23 @@ struct EconomyConfig {
         double hp_mult = 1.0;
         std::vector<std::string> classes;
     } break_ins;
+
+    /// The daily run (rm/daily.h; the user, 2026-11-30, on the Content Roadmap: "one seed a day for everyone, its character
+    /// and route fixed, your best score kept"). A day's seed draws a character (none in `exclude`, no tester's or disabled
+    /// one), one of its own outfits (no mod's, none in `exclude`) and a length of `lengths` (by weight), whatever the
+    /// profile has opened: everyone gets the same. `fixed_character` false: the player picks who as for START RUN (the
+    /// day still fixes the length and the run map). `retries` false: one attempt a day (a started one counts). A daily's
+    /// boss wins open nothing on the ladder unless `ladder` (a new player's daily would skip it); its boss arenas offer
+    /// every boss of their tier, easy and hard, the same for everyone, and no finale. The profile keeps `keep_days` days.
+    struct Daily {
+        bool enabled = false;
+        bool fixed_character = true;
+        bool retries = false;
+        bool ladder = false;
+        std::vector<std::pair<std::string, double>> lengths;  // a ladder length's id and its weight
+        StringSet exclude;  // character or skin ids never drawn
+        int keep_days = 30;
+    } daily;
 
     struct Coop {
         double enemy_mult = 1.5;

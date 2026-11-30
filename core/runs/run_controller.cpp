@@ -417,6 +417,12 @@ std::vector<int> RunController::BossChoices(const EconomyConfig::Ladder::Length&
     return out;
 }
 
+std::vector<int> RunController::DailyBossChoices(const EconomyConfig::Ladder::Length& length) {
+    std::vector<int> out{length.easy_boss};
+    out.insert(out.end(), length.hard_bosses.begin(), length.hard_bosses.end());
+    return out;
+}
+
 namespace {
 // The length a ladder boss beaten (or fought) at the run's current arena belongs to: the one whose
 // arena it is (a shorter length's boss inside a longer run), else the run's own.
@@ -444,7 +450,8 @@ void RunController::RecordBossBeaten(int map_key) {
     if (map == nullptr || !map->boss) return;
     std::vector<std::string> keys{"boss:" + map->boss->unit_class};
     const EconomyConfig::Ladder& ladder = content_->economy().ladder;
-    if (const auto* length = ladder.enabled ? ladder.Find(run_.length_id) : nullptr) {
+    const bool ladderCounts = run_.daily_date.empty() || content_->economy().daily.ladder;
+    if (const auto* length = ladder.enabled && ladderCounts ? ladder.Find(run_.length_id) : nullptr) {
         std::string key;
         if (run_.arena_index > length->arenas && map_key == ladder.finale.boss) {
             key = "finale";
@@ -1051,21 +1058,87 @@ Status RunController::StartRun(std::string_view character_id, std::uint64_t seed
 
 Status RunController::StartRun(std::string_view character_id, std::uint64_t seed, std::string_view skin_id,
                                std::string_view length_id) {
-    constexpr std::string_view op = "start_run";
+    return StartRunWith("start_run", character_id, seed, skin_id, length_id, nullptr);
+}
+
+DailyPlan RunController::Daily(std::string_view date) const { return PlanDaily(*content_, date); }
+
+bool RunController::DailyOpen(std::string_view date) const {
+    if (run_.active || !Daily(date).valid()) return false;
+    const DailyRecord* played = profile_.DailyFor(date);
+    return played == nullptr || played->attempts == 0 || content_->economy().daily.retries;
+}
+
+Status RunController::StartDailyRun(std::string_view date, std::string_view character_id, std::string_view skin_id) {
+    constexpr std::string_view op = "start_daily_run";
+    if (run_.active) return Fail(op, ErrorCode::RunInProgress, "run " + run_.run_id + " has not ended");
+    const DailyPlan plan = Daily(date);
+    if (!plan.valid()) return Fail(op, ErrorCode::NotEligible, "no daily run for '" + std::string(date) + "'");
+    if (!DailyOpen(date)) return Fail(op, ErrorCode::NotEligible, "the daily run of " + plan.date + " was played already");
+    const EconomyConfig::Daily& daily = content_->economy().daily;
+    std::string_view who = character_id, outfit = skin_id;
+    if (daily.fixed_character) {
+        if ((!who.empty() && who != plan.character_id) || (!outfit.empty() && outfit != plan.skin_id)) {
+            return Fail(op, ErrorCode::NotEligible, "the daily run of " + plan.date + " is played as " + plan.character_id + " (" + plan.skin_id + ")");
+        }
+        who = plan.character_id;
+        outfit = plan.skin_id;
+    }
+    if (Status s = StartRunWith(op, who, plan.seed, outfit, plan.length_id, &plan); !s.ok()) return s;
+    // The attempt counts as it starts (one a day unless retries): a record for the day, its best score kept.
+    DailyRecord* record = nullptr;
+    for (DailyRecord& r : profile_.daily) {
+        if (r.date == plan.date) record = &r;
+    }
+    if (record == nullptr) {
+        profile_.daily.push_back(DailyRecord{});
+        record = &profile_.daily.back();
+        record->date = plan.date;
+    }
+    ++record->attempts;
+    if (!record->finished) {
+        record->character_id = run_.character_id;
+        record->skin_id = run_.skin_id;
+        record->length_id = run_.length_id;
+        record->arena_count = run_.arena_count;
+    }
+    // The days kept: the newest keep_days (by date; the day started stays).
+    std::sort(profile_.daily.begin(), profile_.daily.end(), [](const DailyRecord& a, const DailyRecord& b) { return a.date < b.date; });
+    const auto keep = static_cast<std::size_t>(std::max(1, daily.keep_days));
+    if (profile_.daily.size() > keep) profile_.daily.erase(profile_.daily.begin(), profile_.daily.end() - static_cast<std::ptrdiff_t>(keep));
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "daily").Add("trigger", "daily_started").Add("date", plan.date).Add("character", run_.character_id)
+        .Add("skin", run_.skin_id).Add("length", run_.length_id).Add("seed", std::to_string(plan.seed));
+    Emit(std::move(e));
+    (void)SaveProfile("start_daily_run");
+    return Status::Success();
+}
+
+Status RunController::StartRunWith(std::string_view op, std::string_view character_id, std::uint64_t seed,
+                                   std::string_view skin_id, std::string_view length_id, const DailyPlan* daily) {
     if (run_.active) return Fail(op, ErrorCode::RunInProgress, "run " + run_.run_id + " has not ended");
     const CharacterDef* ch = nullptr;
     const SkinDef* skin = nullptr;
-    if (Status s = CheckPlayable(op, character_id, skin_id, ch, skin, 0); !s.ok()) return s;
     const EconomyConfig& eco = content_->economy();
-    // The ladder's length (EconomyConfig::Ladder): the first one unless named.
+    if (daily != nullptr && eco.daily.fixed_character) {
+        // The day's character and outfit, open or not: everyone plays the same (a tester's or a mod's is never drawn).
+        ch = content_->FindCharacter(character_id);
+        skin = ch != nullptr ? FindSkin(*ch, skin_id) : nullptr;
+        if (ch == nullptr || skin == nullptr || !ch->enabled || ch->tester_only || skin->mod) {
+            return Fail(op, ErrorCode::UnknownId, "the daily run's character '" + std::string(character_id) + "' (" + std::string(skin_id) + ") is not playable");
+        }
+    } else if (Status s = CheckPlayable(op, character_id, skin_id, ch, skin, 0); !s.ok()) {
+        return s;
+    }
+    // The ladder's length (EconomyConfig::Ladder): the first one unless named; a daily's whatever the profile opened.
     const EconomyConfig::Ladder::Length* length = nullptr;
-    const bool endless = eco.ladder.enabled && eco.ladder.endless.Is(length_id);
+    const bool endless = daily == nullptr && eco.ladder.enabled && eco.ladder.endless.Is(length_id);
     if (endless) {
         if (!EndlessOpen()) return Fail(op, ErrorCode::Locked, "run length '" + eco.ladder.endless.id + "' is locked");
     } else if (eco.ladder.enabled) {
         length = length_id.empty() ? &eco.ladder.lengths.front() : eco.ladder.Find(length_id);
         if (length == nullptr) return Fail(op, ErrorCode::UnknownId, "unknown run length '" + std::string(length_id) + "'");
-        if (!LengthOpen(*length)) return Fail(op, ErrorCode::Locked, "run length '" + length->id + "' is locked");
+        if (daily == nullptr && !LengthOpen(*length)) return Fail(op, ErrorCode::Locked, "run length '" + length->id + "' is locked");
     }
     const RouteDef* start = content_->FindRoute(eco.run.starting_route);
     if (start == nullptr || !start->enabled || start->enemy_budget <= 0) {
@@ -1082,6 +1155,7 @@ Status RunController::StartRun(std::string_view character_id, std::uint64_t seed
     // Endless: its map reaches its first boss; it grows as the run goes (ExtendEndless).
     fresh.arena_count = endless ? std::max(1, eco.ladder.endless.boss_every) : length != nullptr ? length->arenas : eco.run.arena_count;
     fresh.length_id = endless ? eco.ladder.endless.id : length != nullptr ? length->id : std::string();
+    if (daily != nullptr) fresh.daily_date = daily->date;
     fresh.route_id = start->id;
     fresh.route_chosen = true;  // the first arena uses the starting route
     run_ = std::move(fresh);
@@ -1105,12 +1179,17 @@ Status RunController::StartRun(std::string_view character_id, std::uint64_t seed
         RunMapPlan plan;
         plan.layers = run_.arena_count;
         if (bosses_) {
-            plan.layers += FinalePossible(*length) ? 1 : 0;
+            // A daily run: every tier's bosses, easy and hard, and no finale: the same map for everyone.
+            const bool finale = daily == nullptr && FinalePossible(*length);
+            const auto choices = [&](const EconomyConfig::Ladder::Length& tier) {
+                return daily != nullptr ? DailyBossChoices(tier) : BossChoices(tier);
+            };
+            plan.layers += finale ? 1 : 0;
             for (const auto* tier : eco.ladder.BossTiers(length->id)) {
-                if (tier != length) plan.earlier_bosses[tier->arenas] = BossChoices(*tier);
+                if (tier != length) plan.earlier_bosses[tier->arenas] = choices(*tier);
             }
-            plan.bosses = BossChoices(*length);
-            plan.finale = FinalePossible(*length) ? eco.ladder.finale.boss : -1;
+            plan.bosses = choices(*length);
+            plan.finale = finale ? eco.ladder.finale.boss : -1;
         }
         run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_, plan);
     } else {
@@ -1134,6 +1213,7 @@ Status RunController::StartRun(std::string_view character_id, std::uint64_t seed
         .Add("weapon_mode", WeaponIdMode() ? std::string_view("by_weapon_id") : kSidearmSlot)
         .Add("skin", skin->id).Add("length", run_.length_id).Add("loadout_weapon", run_.loadout.weapon_id)
         .Add("loadout", FormatLoadout(run_.loadout, *content_)).Add("loadout_spent", run_.loadout.spent);
+    if (daily != nullptr) e.Add("daily", daily->date);
     for (const auto& [key, value] : environment_) e.Add(key, value);
     Emit(std::move(e));
     EquipSeat(*ch);
@@ -1341,6 +1421,7 @@ Status RunController::ActivateSeat(int seat) {
 Status RunController::AddSeat(std::string_view character_id, std::string_view skin_id) {
     constexpr std::string_view op = "add_seat";
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
+    if (!run_.daily_date.empty()) return Fail(op, ErrorCode::NotEligible, "a daily run is played alone");
     if (run_.phase != Phase::Idle || run_.arena_index != 0) {
         return Fail(op, ErrorCode::WrongPhase, "a player joins before the run's first arena");
     }
@@ -3599,6 +3680,49 @@ Status RunController::AdjustSupplies(std::int64_t delta, std::string_view reason
     return Status::Success();
 }
 
+void RunController::RecordDaily(RunSummary& s) {
+    if (run_.daily_date.empty()) return;
+    // The run's score: its arenas' scores (bonuses in) and the points of the arena it ended in.
+    std::int64_t score = 0;
+    for (const ArenaResult& a : run_.results) score += a.score;
+    for (const ArenaMetrics& a : run_.arenas) {
+        if (!a.completed) score += a.score;
+    }
+    s.daily_date = run_.daily_date;
+    s.daily_score = score;
+    s.daily_best_before = profile_.daily_best ? profile_.daily_best->score : 0;
+    DailyRecord* record = nullptr;
+    for (DailyRecord& r : profile_.daily) {
+        if (r.date == run_.daily_date) record = &r;
+    }
+    if (record == nullptr) {  // its day trimmed away meanwhile (a run resumed long after it): kept again
+        DailyRecord fresh;
+        fresh.date = run_.daily_date;
+        fresh.attempts = 1;
+        profile_.daily.push_back(std::move(fresh));
+        std::sort(profile_.daily.begin(), profile_.daily.end(), [](const DailyRecord& a, const DailyRecord& b) { return a.date < b.date; });
+        for (DailyRecord& r : profile_.daily) {
+            if (r.date == run_.daily_date) record = &r;
+        }
+    }
+    s.daily_day_best_before = record->finished ? record->score : 0;
+    if (!record->finished || score > record->score) {
+        record->character_id = run_.character_id;
+        record->skin_id = run_.skin_id;
+        record->length_id = run_.length_id;
+        record->score = score;
+        record->arenas_cleared = s.arenas_cleared;
+        record->arena_count = run_.arena_count;
+        record->completed = s.completed;
+    }
+    record->finished = true;
+    if (!profile_.daily_best || score > profile_.daily_best->score) profile_.daily_best = *record;
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "daily").Add("trigger", "daily_ended").Add("date", run_.daily_date).Add("score", score)
+        .Add("day_best", record->score).Add("best", profile_.daily_best->score).Add("completed", s.completed);
+    Emit(std::move(e));
+}
+
 Result<RunSummary> RunController::EndRun() {
     constexpr std::string_view op = "end_run";
     if (!run_.active) {
@@ -3639,6 +3763,7 @@ Result<RunSummary> RunController::EndRun() {
     s.previous_best_arena = static_cast<int>(profile_.stats.best_arena);
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) s.final_arena = map->name;
     s.endless = EndlessRun();
+    RecordDaily(s);
 
     const TxResult r = BankRunCredits(profile_, run_.run_id, amount);
     s.already_banked = r == TxResult::AlreadyApplied;

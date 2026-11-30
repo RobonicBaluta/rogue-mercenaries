@@ -44,6 +44,54 @@ json SetToJson(const StringSet& s) {
     return arr;
 }
 
+json DailyToJson(const DailyRecord& r) {
+    return {{"date", r.date},
+            {"character", r.character_id},
+            {"skin", r.skin_id},
+            {"length", r.length_id},
+            {"score", r.score},
+            {"arenas_cleared", r.arenas_cleared},
+            {"arena_count", r.arena_count},
+            {"completed", r.completed},
+            {"finished", r.finished},
+            {"attempts", r.attempts}};
+}
+
+// A daily record as DailyToJson writes it; false (and `err`) when it is not one.
+bool DailyFromJson(const json& j, DailyRecord& r, std::string& err) {
+    const auto text = [&](const char* key, std::string& out) {
+        const auto it = j.find(key);
+        if (it == j.end() || !it->is_string()) return false;
+        out = it->get<std::string>();
+        return true;
+    };
+    const auto number = [&](const char* key, std::int64_t& out) {
+        const auto it = j.find(key);
+        if (it == j.end() || !it->is_number_integer() || it->get<std::int64_t>() < 0) return false;
+        out = it->get<std::int64_t>();
+        return true;
+    };
+    const auto flag = [&](const char* key, bool& out) {
+        const auto it = j.find(key);
+        if (it == j.end() || !it->is_boolean()) return false;
+        out = it->get<bool>();
+        return true;
+    };
+    std::int64_t cleared = 0, count = 0, attempts = 0;
+    if (!j.is_object() || !text("date", r.date) || r.date.empty() || !text("character", r.character_id) ||
+        !text("skin", r.skin_id) || !text("length", r.length_id) || !number("score", r.score) ||
+        !number("arenas_cleared", cleared) || !number("arena_count", count) || !flag("completed", r.completed) ||
+        !flag("finished", r.finished) || !number("attempts", attempts) || cleared > 1000 || count > 1000 ||
+        attempts > 1000000) {
+        err = "invalid daily run record";
+        return false;
+    }
+    r.arenas_cleared = static_cast<int>(cleared);
+    r.arena_count = static_cast<int>(count);
+    r.attempts = static_cast<int>(attempts);
+    return true;
+}
+
 json Body(const Profile& p) {
     json j;
     j["schema_version"] = kProfileSchemaVersion;
@@ -111,6 +159,13 @@ json Body(const Profile& p) {
             j["online_run"]["continue"] = {{"host", cp.host}, {"partner", cp.partner}, {"resume", cp.resume}, {"own", cp.own}};
             if (!cp.previous_own.empty()) j["online_run"]["continue"]["previous_own"] = cp.previous_own;
         }
+    }
+    // The daily runs (rm/daily.h), written once one was played.
+    if (!p.daily.empty() || p.daily_best) {
+        json days = json::array();
+        for (const DailyRecord& r : p.daily) days.push_back(DailyToJson(r));
+        j["daily"] = {{"days", std::move(days)}};
+        if (p.daily_best) j["daily"]["best"] = DailyToJson(*p.daily_best);
     }
     return j;
 }
@@ -336,6 +391,23 @@ Result<ParsedProfile> ParseV1(const json& doc) {
         }
         p.online_run = std::move(cp);
     }
+    if (const auto daily = doc.find("daily"); daily != doc.end()) {
+        const auto days = daily->is_object() ? daily->find("days") : daily->end();
+        if (!daily->is_object() || days == daily->end() || !days->is_array()) {
+            err = "field 'daily' must be an object with its days";
+            return fail();
+        }
+        for (const json& day : *days) {
+            DailyRecord r;
+            if (!DailyFromJson(day, r, err)) return fail();
+            p.daily.push_back(std::move(r));
+        }
+        if (const auto best = daily->find("best"); best != daily->end()) {
+            DailyRecord r;
+            if (!DailyFromJson(*best, r, err)) return fail();
+            p.daily_best = std::move(r);
+        }
+    }
     return out;
 }
 
@@ -422,6 +494,13 @@ bool WriteDurable(const fs::path& path, const std::string& data) {
 std::string BankTxId(std::string_view run_id) { return std::string(kBankPrefix) + std::string(run_id); }
 
 bool Profile::IsRunBanked(std::string_view run_id) const { return credits.Contains(BankTxId(run_id)); }
+
+const DailyRecord* Profile::DailyFor(std::string_view date) const {
+    for (const DailyRecord& r : daily) {
+        if (r.date == date) return &r;
+    }
+    return nullptr;
+}
 
 std::vector<std::string> Profile::BankedRunIds() const {
     std::vector<std::string> ids;

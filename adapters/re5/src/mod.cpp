@@ -16,6 +16,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <ctime>
 #include <deque>
 #include <exception>
 #include <filesystem>
@@ -294,6 +295,7 @@ struct ModState {
     int selectedCharacter = 0;
     std::string selectedSkin;  // skin id for the selected character (empty = default)
     std::string selectedLength;  // the ladder length of the next run (empty = the first)
+    std::string dailyPending;    // DAILY RUN armed (rm/daily.h): its day; the run starts as the day's with the match
     std::string onlineRunLength;  // M11b B1: the length of the online runs this player hosts (empty = the first)
     // M11b B9: CONTINUE ONLINE RUN armed (the menu on either machine, or a guest's lobby finding its saved run): the run's
     // id (its first epoch), this player's own part and, the host, its session's save, all from the profile's checkpoint.
@@ -1046,8 +1048,7 @@ int FirstArenaLevel() {
 // map draws its own (rm::GenerateRunMap); the run map takes the menu's first map as given, and
 // Experimental Facility (only uEm14 with level-3 arms) opened a run at level 1 with six of them
 // (user playtest 2026-11-07, Excella).
-int PickMap(int avoid, int level = 0) {
-    if (g_forcedNextMap >= 0) return std::exchange(g_forcedNextMap, -1);
+std::vector<int> MapCandidates(int level) {
     std::vector<int> keys = RotationMaps();
     std::erase_if(keys, [](int key) {
         const rm::MapDef* m = g->content->FindMapByStage(key);
@@ -1062,6 +1063,12 @@ int PickMap(int avoid, int level = 0) {
         }
         if (!fitting.empty()) keys = std::move(fitting);
     }
+    return keys;
+}
+
+int PickMap(int avoid, int level = 0) {
+    if (g_forcedNextMap >= 0) return std::exchange(g_forcedNextMap, -1);
+    std::vector<int> keys = MapCandidates(level);
     if (keys.size() > 1) std::erase(keys, avoid);
     LARGE_INTEGER counter{};
     QueryPerformanceCounter(&counter);
@@ -2541,6 +2548,149 @@ nativemenu::Screen RunLengthScreen(rm::RunController& run) {
     return screen;
 }
 
+// DAILY RUN (rm/daily.h; the user's pick on the Content Roadmap, 2026-11-30: "one seed a day for everyone, its character
+// and route fixed, your best score kept"). The day is the UTC date.
+std::string DailyToday() { return rm::DailyDate(static_cast<std::int64_t>(std::time(nullptr))); }
+
+// "Chris Redfield, Safari" (the outfit's name when the character has more than one).
+std::string DailyWho(const std::string& characterId, const std::string& skinId) {
+    const rm::CharacterDef* c = g->content->FindCharacter(characterId);
+    if (c == nullptr) return characterId;
+    const rm::SkinDef* s = rm::FindSkin(*c, skinId);
+    return s != nullptr && c->skins.size() > 1 ? Plain(c->name) + ", " + Plain(s->name) : Plain(c->name);
+}
+
+// "Short, 4 arenas".
+std::string DailyLength(const std::string& lengthId) {
+    const auto* l = g->content->economy().ladder.Find(lengthId);
+    return l != nullptr ? Plain(l->name) + ", " + Plural(l->arenas, "arena") : lengthId;
+}
+
+// The day's outfit's bust (-1: none).
+int DailyPortrait(const rm::DailyPlan& plan) {
+    const rm::CharacterDef* c = g->content->FindCharacter(plan.character_id);
+    const rm::SkinDef* s = c != nullptr ? rm::FindSkin(*c, plan.skin_id) : nullptr;
+    if (s == nullptr) return -1;
+    return PortraitOf(s->id, static_cast<int>(s->costume_index >= 0 ? s->costume_index : c->costume_index));
+}
+
+// The run CONTINUE RUN would go on with is a daily run of `day`.
+bool DailyResumable(rm::RunController& run, const std::string& day) {
+    const auto& cp = run.interrupted_run();
+    if (!run.CanResumeRun() || !cp) return false;
+    const nlohmann::json resume = nlohmann::json::parse(cp->resume, nullptr, false);
+    return resume.is_object() && resume.value("daily_date", std::string()) == day;
+}
+
+// A record's line: "4 of 8 arenas, run complete" / "3 of 8 arenas".
+std::string DailyReach(const rm::DailyRecord& r) {
+    return std::to_string(r.arenas_cleared) + " of " + Plural(r.arena_count, "arena") + (r.completed ? ", run complete" : "");
+}
+
+nativemenu::Screen DailyScreen(rm::RunController& run) {
+    nativemenu::Screen screen;
+    const std::string today = DailyToday();
+    const rm::DailyPlan plan = run.Daily(today);
+    const rm::EconomyConfig::Daily& daily = g->content->economy().daily;
+    const rm::Profile& profile = run.profile();
+    const rm::DailyRecord* played = profile.DailyFor(today);
+    screen.header = "DAILY RUN   " + rm::DailyLabel(today);
+    screen.portrait = daily.fixed_character ? DailyPortrait(plan) : SelectedPortrait(run);
+    nativemenu::Item go;
+    go.key = "daily:play";
+    go.icon = "clock";
+    go.portrait = screen.portrait;
+    if (!plan.valid()) {
+        go.label = "NO DAILY RUN";
+        go.locked = true;
+        go.help = "The daily run is off in this install's\neconomy.json.";
+    } else if (!run.DailyOpen(today)) {
+        go.label = "PLAYED TODAY";
+        go.locked = true;
+        go.help = DailyResumable(run, today) ? "Today's run can go on: CONTINUE RUN\non the Rogue Mercenaries menu."
+                                             : "A new daily run comes at midnight UTC.\nEveryone plays the same one.";
+    } else {
+        go.label = played != nullptr && played->attempts > 0 ? "PLAY AGAIN" : "PLAY TODAY'S RUN";
+        go.detail = Upper(DailyLength(plan.length_id));
+        const std::string who = daily.fixed_character ? DailyWho(plan.character_id, plan.skin_id) : std::string("Your pick in CHARACTERS");
+        go.help = who + ".\n" + (run.CanResumeRun() ? std::string("Banks the run you can continue.")
+                                  : daily.retries   ? std::string("As often as you like: your best counts.")
+                                                    : std::string("One try a day: it counts once it starts."));
+    }
+    screen.items.push_back(std::move(go));
+    const auto row = [&](std::string label, std::string detail, std::string help, const char* icon, int portrait) {
+        nativemenu::Item item;
+        item.label = std::move(label);
+        item.detail = std::move(detail);
+        item.help = std::move(help);
+        item.icon = icon;
+        item.portrait = portrait;
+        screen.items.push_back(std::move(item));
+    };
+    const auto portraitOf = [](const rm::DailyRecord& r) {
+        rm::DailyPlan p;
+        p.character_id = r.character_id;
+        p.skin_id = r.skin_id;
+        return DailyPortrait(p);
+    };
+    if (played != nullptr && played->finished) {
+        row("TODAY", rm::score::FormatPoints(played->score), DailyWho(played->character_id, played->skin_id) + ".\n" + DailyReach(*played) + ".",
+            "star", portraitOf(*played));
+    } else if (played != nullptr && played->attempts > 0) {
+        row("TODAY", "UNDER WAY", DailyResumable(run, today) ? "Started, not finished: CONTINUE RUN\ngoes on with it." : "Started, not finished.",
+            "star", portraitOf(*played));
+    } else {
+        row("TODAY", "NOT PLAYED", "Everyone gets the same character, outfit,\nlength and arenas today.", "star", screen.portrait);
+    }
+    if (profile.daily_best) {
+        const rm::DailyRecord& b = *profile.daily_best;
+        row("BEST", rm::score::FormatPoints(b.score), rm::DailyLabel(b.date) + ": " + DailyWho(b.character_id, b.skin_id) + ".\n" + DailyReach(b) + ".",
+            "trophy", portraitOf(b));
+    }
+    // The days before, newest first (five).
+    int shown = 0;
+    for (auto it = profile.daily.rbegin(); it != profile.daily.rend() && shown < 5; ++it) {
+        if (it->date == today || !it->finished) continue;
+        row(rm::DailyLabel(it->date), rm::score::FormatPoints(it->score), DailyWho(it->character_id, it->skin_id) + ".\n" + DailyReach(*it) + ".",
+            "flag", portraitOf(*it));
+        ++shown;
+    }
+    screen.items.push_back(nativemenu::Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
+    return screen;
+}
+
+// PLAY TODAY'S RUN: the day's first map (drawn by the day's seed from the maps START RUN draws from) armed in the day's
+// outfit (the menu's pick when the day does not fix who); the run starts as the day's with the match (HandleNativeMenu).
+bool ArmDaily(rm::RunController& run, const std::string& day) {
+    const rm::DailyPlan plan = run.Daily(day);
+    if (!plan.valid() || !run.DailyOpen(day)) return false;
+    if (!g->settings.directStart || !autopilot::Available() || autopilot::Armed()) {
+        RM_LOGW("daily: %s not armed (direct start %d, autopilot %s)", day.c_str(), g->settings.directStart ? 1 : 0,
+                !autopilot::Available() ? "unavailable" : "busy");
+        g->toasts.Push("Rogue Mercenaries: the daily run needs the mod's direct start");
+        return false;
+    }
+    const std::vector<int> keys = MapCandidates(FirstArenaLevel());
+    if (keys.empty()) return false;
+    rm::Rng draw = rm::Rng::Derive(plan.seed, "daily_first_map");
+    const int first = keys[draw.Index(keys.size())];
+    int costume = 0;
+    if (g->content->economy().daily.fixed_character) {
+        const rm::CharacterDef* c = g->content->FindCharacter(plan.character_id);
+        const rm::SkinDef* s = c != nullptr ? rm::FindSkin(*c, plan.skin_id) : nullptr;
+        if (s == nullptr) return false;
+        costume = static_cast<int>(std::max<std::int64_t>(0, s->costume_index >= 0 ? s->costume_index : c->costume_index));
+    } else {
+        costume = std::max(0, SelectedCostume(run));
+    }
+    g->dailyPending = plan.date;
+    ArmMap(first, costume);
+    RM_LOGI("daily: %s armed: %s (%s), %s, seed %016llx; first map %d of %zu, costume slot %d", plan.date.c_str(),
+            plan.character_id.c_str(), plan.skin_id.c_str(), plan.length_id.c_str(), static_cast<unsigned long long>(plan.seed),
+            first, keys.size(), costume);
+    return true;
+}
+
 // START RUN: the first arena's map armed for the selected character (the game's flow then starts
 // its match and the run with it, HandleNativeMenu).
 void ArmFirstArena(rm::RunController& run) {
@@ -2592,6 +2742,15 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
             std::string(s.end_reason == "died" ? "Killed" : "Ended") + " in arena " + std::to_string(reached) +
                 (s.final_arena.empty() ? "." : ", " + Plain(s.final_arena) + "."),
             "last_stand");
+    }
+    // A daily run (rm/daily.h): its score, and whether it is the best daily run yet.
+    if (!s.daily_date.empty()) {
+        const bool best = s.daily_score > s.daily_best_before;
+        add("DAILY RUN   " + rm::score::FormatPoints(s.daily_score) + (best ? "   NEW BEST" : ""),
+            "The daily run of " + rm::DailyLabel(s.daily_date) + ".\n" +
+                (best ? std::string("Your best daily run yet.")
+                      : "Your best daily run: " + rm::score::FormatPoints(s.daily_best_before) + "."),
+            "clock");
     }
     // What the run's boss wins opened on the ladder: right under the first row, seen without scrolling.
     for (const rm::LadderUnlock& u : s.ladder_unlocks) {
@@ -2727,12 +2886,13 @@ void CaptureStartRunInput() {
     RM_LOGI("co-op: START RUN input was %s", keyboard ? "the keyboard" : pad >= 0 ? ("XInput user " + std::to_string(pad)).c_str() : "not identified");
 }
 
-enum class MainRow { Continue, Start, Players, PlayerOne, PlayerTwo, Characters, Perks, MapEditor, OnlineCoop, Settings, Credits };
+enum class MainRow { Continue, Start, Daily, Players, PlayerOne, PlayerTwo, Characters, Perks, MapEditor, OnlineCoop, Settings, Credits };
 std::vector<MainRow> MainRows(rm::RunController& run) {
     std::vector<MainRow> rows;
     if (run.CanResumeRun()) rows.push_back(MainRow::Continue);
     rows.push_back(MainRow::Start);
     const bool two = engine::Caps().splitScreen && g->coopPlayers == 2;
+    if (g->content->economy().daily.enabled && !two) rows.push_back(MainRow::Daily);  // the daily run is played alone
     if (engine::Caps().splitScreen) rows.push_back(MainRow::Players);
     if (two) {
         rows.push_back(MainRow::PlayerOne);
@@ -2895,6 +3055,36 @@ private:
                                                             Plural(cp.arenas_cleared, "arena") + " cleared.\n" +
                                                             (second.empty() ? "The arena you left starts again." : "After the lobby the arena you left starts again."),
                                                         false, 0, "flag"});
+                            // A daily run (rm/daily.h) goes on as its day's.
+                            if (const std::string day = resume.is_object() ? resume.value("daily_date", std::string()) : std::string(); !day.empty()) {
+                                screen.items.back().detail = "DAILY " + Upper(rm::DailyLabel(day).substr(0, rm::DailyLabel(day).size() - 5));
+                            }
+                            break;
+                        }
+                        case MainRow::Daily: {
+                            const std::string today = DailyToday();
+                            const rm::DailyPlan plan = run.Daily(today);
+                            const rm::DailyRecord* played = profile.DailyFor(today);
+                            Item item{"DAILY RUN", "", false, 0, "clock"};
+                            item.key = "daily";
+                            if (played != nullptr && played->finished) {
+                                item.detail = rm::score::FormatPoints(played->score);
+                                item.help = "Today: " + rm::score::FormatPoints(played->score) + " points, " + DailyReach(*played) + ".";
+                                if (profile.daily_best) {
+                                    item.help += "\nBest: " + rm::score::FormatPoints(profile.daily_best->score) + " on " +
+                                                 rm::DailyLabel(profile.daily_best->date) + ".";
+                                }
+                            } else if (plan.valid()) {
+                                item.detail = Upper(rm::DailyLabel(today).substr(0, rm::DailyLabel(today).size() - 5));  // "30 NOV"
+                                item.help = (g->content->economy().daily.fixed_character ? DailyWho(plan.character_id, plan.skin_id)
+                                                                                         : std::string("Your character")) +
+                                            ".\n" + DailyLength(plan.length_id) + ": the same for everyone.";
+                                if (g->content->economy().daily.fixed_character) item.portrait = DailyPortrait(plan);
+                            } else {
+                                item.locked = true;
+                                item.help = "No daily run in this install.";
+                            }
+                            screen.items.push_back(std::move(item));
                             break;
                         }
                         case MainRow::Start:
@@ -3264,6 +3454,9 @@ private:
                 break;
             case ScreenId::RunLength:
                 screen = RunLengthScreen(run);
+                break;
+            case ScreenId::Daily:
+                screen = DailyScreen(run);
                 break;
             case ScreenId::Characters: {
                 screen.header = "CHARACTERS";
@@ -4025,6 +4218,11 @@ private:
                     d.next = ScreenId::MapEditor;
                     break;
                 }
+                if (row == MainRow::Daily) {
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::Daily;
+                    break;
+                }
                 if (row == MainRow::Start) {
                     CaptureStartRunInput();
                     // The ladder: with more than one length open, RUN LENGTH picks it.
@@ -4316,6 +4514,22 @@ private:
                 g->menuPlayer = index;
                 d.outcome = Outcome::Push;
                 d.next = ScreenId::Perks;
+                break;
+            }
+            case ScreenId::Daily: {
+                // PLAY first, BACK last; the rows between are the day's and the best scores.
+                const int count = static_cast<int>(DailyScreen(run).items.size());
+                if (index == 0) {
+                    const std::string today = DailyToday();
+                    CaptureStartRunInput();
+                    if (!run.DailyOpen(today) || !ArmDaily(run, today)) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    d.outcome = Outcome::StartRun;
+                } else if (index == count - 1) {
+                    d.outcome = Outcome::Back;
+                }
                 break;
             }
             case ScreenId::RunLength: {
@@ -4915,6 +5129,8 @@ void HandleNativeMenu(double now) {
     rm::RunController& run = *g->run;
     if (nativemenu::MenuAtInput() && run.phase() == rm::Phase::Idle && run.state().arena_index == 0) {
         g->rogueModePending = false;  // backed out to the Play menu
+        if (!g->dailyPending.empty()) RM_LOGI("daily: %s left before its match", g->dailyPending.c_str());
+        g->dailyPending.clear();
         autopilot::Disarm("back at the Play menu");
         host::SetStageOverride(-1);
         return;
@@ -4945,9 +5161,23 @@ void HandleNativeMenu(double now) {
     QueryPerformanceCounter(&counter);
     const auto seed = static_cast<std::uint64_t>(counter.QuadPart) ^ 0x9E3779B97F4A7C15ull;
     run.SetArenaPool(RotationMaps(), CurrentMapKey());  // the run map starts where the match is
-    const std::string runCharacter = MatchRunCharacter(g->match.localCharacter);  // Leon in Chris's costume
-    const rm::Status status = run.StartRun(runCharacter, seed, SkinForRun(run.Characters(), runCharacter), g->selectedLength);
-    Report(status, ("start run (" + runCharacter + ")").c_str());
+    std::string runCharacter = MatchRunCharacter(g->match.localCharacter);  // Leon in Chris's costume
+    rm::Status status;
+    if (const std::string day = std::exchange(g->dailyPending, std::string()); !day.empty()) {
+        // The daily run (rm/daily.h): the day's seed and length; its character and outfit when the day fixes them.
+        const rm::DailyPlan plan = run.Daily(day);
+        const bool fixed = g->content->economy().daily.fixed_character;
+        if (fixed && !PlaysAs(g->match.localCharacter, plan.character_id, plan.skin_id)) {
+            status = rm::Status::Error(rm::ErrorCode::NotEligible, "the daily run is played as " + DailyWho(plan.character_id, plan.skin_id));
+        } else {
+            if (fixed) runCharacter = plan.character_id;
+            status = run.StartDailyRun(day, runCharacter, fixed ? plan.skin_id : SkinForRun(run.Characters(), runCharacter));
+        }
+        Report(status, ("start daily run " + day + " (" + runCharacter + ", map " + std::to_string(CurrentMapKey()) + ")").c_str());
+    } else {
+        status = run.StartRun(runCharacter, seed, SkinForRun(run.Characters(), runCharacter), g->selectedLength);
+        Report(status, ("start run (" + runCharacter + ")").c_str());
+    }
     if (!status.ok()) {
         g->toasts.Push("Rogue Mercenaries: " + status.message);
         return;

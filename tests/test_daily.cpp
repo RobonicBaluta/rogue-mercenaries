@@ -1,0 +1,387 @@
+// The daily run (rm/daily.h; the user's pick on the Content Roadmap, 2026-11-30: "one seed a day for everyone, its
+// character and route fixed, your best score kept"): the day and its seed, the plan the seed draws, one attempt a day,
+// the day's record and the best, the ladder left alone, solo only, kept across a resume and in the profile file.
+#include <set>
+#include <string>
+#include <vector>
+
+#include <catch_amalgamated.hpp>
+#include <nlohmann/json.hpp>
+
+#include "rm/daily.h"
+#include "rm/profile.h"
+#include "test_support.h"
+
+using namespace rm;
+
+namespace {
+
+constexpr const char* kMaps = R"({"schema_version": 1, "maps": [
+  {"id": "a0", "name": "Arena Zero", "stage": 0, "points": [[0, 0, 0]], "roster": [{"class": "uEm10"}]},
+  {"id": "a1", "name": "Arena One", "stage": 1, "points": [[0, 0, 0]], "roster": [{"class": "uEm10"}]},
+  {"id": "a2", "name": "Arena Two", "stage": 2, "points": [[0, 0, 0]], "roster": [{"class": "uEm10"}]},
+  {"id": "a3", "name": "Arena Three", "stage": 103, "points": [[0, 0, 0]], "roster": [{"class": "uEm10"}]},
+  {"id": "lair", "name": "Lair", "stage": 200, "points": [[0, 0, 0]], "boss": {"class": "uEm40", "name": "Beast", "hp": 5000}},
+  {"id": "dome", "name": "Dome", "stage": 201, "points": [[0, 0, 0]], "boss": {"class": "uEm43", "name": "Giant", "hp": 8000}}]})";
+
+struct Options {
+    bool fixed = true;
+    bool retries = false;
+    bool ladder = false;
+    int keep_days = 30;
+    std::vector<std::string> exclude;
+};
+
+// The ladder of test_ladder (short: 3 arenas, the Beast, then the Beast or the Giant; long: 4, opened by short's hard
+// boss) with a daily drawing either length; alpha and beta are open, gamma is locked, delta disabled. Alpha also has a
+// mod's outfit, which a day never draws.
+ContentSources DailySources(const Options& o = {}) {
+    ContentSources src = test::EditFixture([&](nlohmann::json&, nlohmann::json&, nlohmann::json& characters, nlohmann::json&,
+                                               nlohmann::json& economy) {
+        for (auto& c : characters["characters"]) {
+            if (c["id"] == "alpha") {
+                c["skins"] = nlohmann::json::array(
+                    {{{"id", "alpha_plain"}, {"name", "Plain"}, {"costume_index", 0}},
+                     {{"id", "alpha_mod"},
+                      {"name", "Modded"},
+                      {"costume_index", 0},
+                      {"mod", {{"name", "A Mod"}, {"url", "https://www.nexusmods.com/residentevil5/mods/1"},
+                               {"files", {{{"name", "a.arc"}, {"sizes", {1}}}}}}}}});
+            }
+        }
+        economy["ladder"] = {
+            {"enabled", true},
+            {"lengths",
+             {{{"id", "short"}, {"name", "Short"}, {"arenas", 3}, {"easy_boss", 200}, {"hard_boss", 201}},
+              {{"id", "long"}, {"name", "Long"}, {"arenas", 4}, {"easy_boss", 200}, {"hard_boss", 201}, {"unlocked_by", "short:hard"}}}}};
+        economy["daily"] = {{"enabled", true},       {"fixed_character", o.fixed}, {"retries", o.retries},
+                            {"ladder", o.ladder},    {"lengths", {{"short", 1}, {"long", 1}}},
+                            {"exclude", o.exclude},  {"keep_days", o.keep_days}};
+    });
+    src.maps = kMaps;
+    return src;
+}
+
+// The first day from 2026-11-30 on whose plan `pick` accepts.
+std::string DayWhere(const RunController& rc, const std::function<bool(const DailyPlan&)>& pick) {
+    for (std::int64_t day = 0; day < 4000; ++day) {
+        const std::string date = DailyDate(1796042096 + day * 86400);
+        if (pick(rc.Daily(date))) return date;
+    }
+    FAIL("no day found");
+    return {};
+}
+
+// Plays the active run to its end: regular arenas cleared at once, the boss killed; returns the summary.
+RunSummary PlayDaily(test::Harness& h, double& t) {
+    while (true) {
+        const int planned = h.rc.PlannedMapKey();
+        const MapDef* m = h.rc.content().FindMapByStage(planned);
+        if (m != nullptr && m->boss) {
+            h.rc.SetMapStage(planned);
+            REQUIRE(h.rc.BeginArena(t).ok());
+            const auto spawns = h.rc.DirectorTick(t + 1.0, std::array<double, 3>{0, 0, 0});
+            REQUIRE(spawns.size() == 1);
+            h.rc.DirectorSpawned(spawns[0].ticket, "boss");
+            KillEvent kill;
+            kill.now = t + 2.0;
+            kill.by_player = true;
+            kill.enemy_id = "boss";
+            REQUIRE(h.rc.OnEnemyKilled(kill).counted);
+            REQUIRE(h.rc.CompleteArena(t + 30.0).ok());
+        } else {
+            h.rc.SetMapStage(-1);
+            test::ClearArena(h.rc, t);
+        }
+        t += 100.0;
+        REQUIRE(h.rc.ContinueToRewards().ok());
+        if (h.rc.state().phase == Phase::RunComplete) break;
+        REQUIRE(h.rc.ChooseReward(0).ok());
+        REQUIRE(h.rc.LeaveShop().ok());
+        REQUIRE(h.rc.ChooseRoute(0).ok());
+    }
+    const auto summary = h.rc.EndRun();
+    REQUIRE(summary.ok());
+    return summary.value();
+}
+
+}  // namespace
+
+TEST_CASE("the daily run's day is the UTC date, its seed the same everywhere", "[daily]") {
+    CHECK(DailyDate(0) == "1970-01-01");
+    CHECK(DailyDate(-1) == "1969-12-31");
+    CHECK(DailyDate(951782400) == "2000-02-29");
+    CHECK(DailyDate(1709251199) == "2024-02-29");
+    CHECK(DailyDate(1796042096) == "2026-11-30");
+    CHECK(DailyDate(1798761599) == "2026-12-31");
+    CHECK(DailyDate(1798761600) == "2027-01-01");
+    CHECK(ValidDailyDate("2026-11-30"));
+    CHECK(ValidDailyDate("2028-02-29"));
+    CHECK_FALSE(ValidDailyDate("2026-02-29"));
+    CHECK_FALSE(ValidDailyDate("2026-13-01"));
+    CHECK_FALSE(ValidDailyDate("2026-11-31"));
+    CHECK_FALSE(ValidDailyDate("2026-1-01"));
+    CHECK_FALSE(ValidDailyDate("1969-12-31"));
+    CHECK_FALSE(ValidDailyDate("2026/11/30"));
+    // Pinned: a day's seed must never change between versions (players compare the same day).
+    CHECK(DailySeed("2026-11-30") == 0xbc93d80769b032bdull);
+    CHECK(DailySeed("2026-12-01") == 0x5403136cde1a2252ull);
+    CHECK(DailyLabel("2026-11-30") == "30 NOV 2026");
+    CHECK(DailyLabel("2027-01-05") == "5 JAN 2027");
+    CHECK(DailyLabel("nonsense") == "nonsense");
+}
+
+TEST_CASE("a day draws the same character, outfit and length on every machine, never a mod's or a disabled one", "[daily]") {
+    const auto content = test::Load(DailySources());
+    const DailyPlan a = PlanDaily(*content, "2026-11-30");
+    const DailyPlan b = PlanDaily(*content, "2026-11-30");
+    REQUIRE(a.valid());
+    CHECK(a.seed == DailySeed("2026-11-30"));
+    CHECK(a.character_id == b.character_id);
+    CHECK(a.skin_id == b.skin_id);
+    CHECK(a.length_id == b.length_id);
+    CHECK_FALSE(PlanDaily(*content, "2026-02-30").valid());
+    std::set<std::string> who, outfits, lengths;
+    for (std::int64_t day = 0; day < 400; ++day) {
+        const DailyPlan p = PlanDaily(*content, DailyDate(1796042096 + day * 86400));
+        REQUIRE(p.valid());
+        who.insert(p.character_id);
+        outfits.insert(p.skin_id);
+        lengths.insert(p.length_id);
+    }
+    // Locked gamma too (everyone gets the same); disabled delta and alpha's mod outfit never.
+    CHECK(who == std::set<std::string>{"alpha", "beta", "gamma"});
+    CHECK(outfits.count("alpha_plain") == 1);
+    CHECK(outfits.count("alpha_mod") == 0);
+    CHECK(lengths == std::set<std::string>{"long", "short"});
+
+    Options o;
+    o.exclude = {"gamma", "alpha_plain"};  // alpha keeps only its mod's outfit: alpha goes too
+    const auto excluded = test::Load(DailySources(o));
+    for (std::int64_t day = 0; day < 100; ++day) {
+        CHECK(PlanDaily(*excluded, DailyDate(1796042096 + day * 86400)).character_id == "beta");
+    }
+}
+
+TEST_CASE("the content checks the daily's lengths and that it has someone to draw", "[daily]") {
+    ContentSources src = DailySources();
+    nlohmann::json eco = nlohmann::json::parse(src.economy);
+    eco["daily"]["lengths"] = {{"short", 1}, {"endless", 1}};
+    src.economy = eco.dump();
+    CHECK_FALSE(Content::LoadFromStrings(src).ok());
+    eco["daily"]["lengths"] = {{"short", 1}};
+    eco["daily"]["exclude"] = {"alpha", "beta", "gamma"};
+    src.economy = eco.dump();
+    CHECK_FALSE(Content::LoadFromStrings(src).ok());
+    // Without the ladder the content loads (other tests turn it off) and no day can be drawn.
+    eco["daily"]["exclude"] = nlohmann::json::array();
+    eco["ladder"]["enabled"] = false;
+    src.economy = eco.dump();
+    const ContentLoadResult noLadder = Content::LoadFromStrings(src);
+    REQUIRE(noLadder.ok());
+    CHECK_FALSE(PlanDaily(*noLadder.content, "2026-11-30").valid());
+    // The shipped configs carry a daily that loads.
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    for (const std::string& e : shipped.errors) UNSCOPED_INFO(e);
+    REQUIRE(shipped.ok());
+    CHECK(shipped.content->economy().daily.enabled);
+    CHECK(PlanDaily(*shipped.content, "2026-11-30").valid());
+}
+
+TEST_CASE("the daily run plays the day's character and length, open or not, once a day", "[daily]") {
+    test::Harness h(test::Load(DailySources()));
+    h.rc.SetArenaPool({0, 1, 2, 103, 200, 201}, 0);
+    const std::string day = DayWhere(h.rc, [](const DailyPlan& p) { return p.character_id == "gamma" && p.length_id == "long"; });
+    const DailyPlan plan = h.rc.Daily(day);
+    CHECK(h.rc.StartRun("gamma", 1).code == ErrorCode::Locked);
+    CHECK(h.rc.StartRun("alpha", 1, "", "long").code == ErrorCode::Locked);
+    REQUIRE(h.rc.DailyOpen(day));
+    // Another character is refused while the day fixes who.
+    CHECK(h.rc.StartDailyRun(day, "alpha").code == ErrorCode::NotEligible);
+    REQUIRE(h.rc.StartDailyRun(day).ok());
+    CHECK(h.rc.DailyRun());
+    CHECK(h.rc.state().daily_date == day);
+    CHECK(h.rc.state().seed == plan.seed);
+    CHECK(h.rc.state().character_id == "gamma");
+    CHECK(h.rc.state().length_id == "long");
+    CHECK(h.rc.state().arena_count == 4);
+    // The run map offers every boss of each tier, whatever this profile beat, and no finale.
+    const RunMap& map = h.rc.state().run_map;
+    REQUIRE(map.layers.size() == 4);
+    std::set<int> last;
+    for (const auto& node : map.layers.back()) last.insert(node.map_key);
+    CHECK(last == std::set<int>{200, 201});
+    // Solo only.
+    CHECK(h.rc.AddSeat("beta", "").code == ErrorCode::NotEligible);
+    // The attempt counts at once.
+    const DailyRecord* record = h.rc.profile().DailyFor(day);
+    REQUIRE(record != nullptr);
+    CHECK(record->attempts == 1);
+    CHECK_FALSE(record->finished);
+    CHECK(record->character_id == "gamma");
+
+    double t = 0.0;
+    const RunSummary s = PlayDaily(h, t);
+    CHECK(s.completed);
+    CHECK(s.daily_date == day);
+    CHECK(s.daily_score > 0);
+    CHECK(s.daily_day_best_before == 0);
+    CHECK(s.daily_best_before == 0);
+    // The boss counts as beaten; the ladder opens nothing.
+    CHECK(h.rc.profile().stats.bosses_beaten.count("boss:uEm40") == 1);
+    CHECK(h.rc.profile().stats.bosses_beaten.count("short:easy") == 0);
+    CHECK(h.rc.profile().stats.bosses_beaten.count("long:easy") == 0);
+    CHECK(s.ladder_unlocks.empty());
+    record = h.rc.profile().DailyFor(day);
+    REQUIRE(record != nullptr);
+    CHECK(record->finished);
+    CHECK(record->completed);
+    CHECK(record->score == s.daily_score);
+    CHECK(record->arenas_cleared == 4);
+    REQUIRE(h.rc.profile().daily_best.has_value());
+    CHECK(h.rc.profile().daily_best->date == day);
+    CHECK(h.rc.profile().daily_best->score == s.daily_score);
+    // Once a day.
+    CHECK_FALSE(h.rc.DailyOpen(day));
+    CHECK(h.rc.StartDailyRun(day).code == ErrorCode::NotEligible);
+    // Gamma is still locked outside the daily.
+    CHECK(h.rc.StartRun("gamma", 2).code == ErrorCode::Locked);
+}
+
+TEST_CASE("with the daily's ladder on, its boss wins open the ladder as a run's do", "[daily]") {
+    Options o;
+    o.ladder = true;
+    test::Harness h(test::Load(DailySources(o)));
+    h.rc.SetArenaPool({0, 1, 2, 103, 200, 201}, 0);
+    const std::string day = DayWhere(h.rc, [](const DailyPlan& p) { return p.length_id == "short" && p.character_id != "gamma"; });
+    REQUIRE(h.rc.StartDailyRun(day).ok());
+    double t = 0.0;
+    (void)PlayDaily(h, t);
+    CHECK(h.rc.profile().stats.bosses_beaten.count("short:easy") == 1);
+}
+
+TEST_CASE("with retries the day can be played again; its best attempt is the day's record", "[daily]") {
+    Options o;
+    o.retries = true;
+    test::Harness h(test::Load(DailySources(o)));
+    h.rc.SetArenaPool({0, 1, 2, 103, 200, 201}, 0);
+    const std::string day = DayWhere(h.rc, [](const DailyPlan& p) { return p.length_id == "short"; });
+    REQUIRE(h.rc.StartDailyRun(day).ok());
+    double t = 0.0;
+    const RunSummary first = PlayDaily(h, t);
+    REQUIRE(first.daily_score > 0);
+    REQUIRE(h.rc.DailyOpen(day));
+    // The second attempt dies in its first arena with nothing scored: the first stays the day's.
+    REQUIRE(h.rc.StartDailyRun(day).ok());
+    REQUIRE(h.rc.BeginArena(t).ok());
+    REQUIRE(h.rc.OnPlayerDied(t + 1.0).ok());
+    const auto second = h.rc.EndRun();
+    REQUIRE(second.ok());
+    CHECK(second.value().daily_score < first.daily_score);
+    CHECK(second.value().daily_day_best_before == first.daily_score);
+    CHECK(second.value().daily_best_before == first.daily_score);
+    const DailyRecord* record = h.rc.profile().DailyFor(day);
+    REQUIRE(record != nullptr);
+    CHECK(record->attempts == 2);
+    CHECK(record->score == first.daily_score);
+    CHECK(record->completed);
+    CHECK(h.rc.profile().daily_best->score == first.daily_score);
+}
+
+TEST_CASE("without a fixed character the player picks who, gated as START RUN gates it", "[daily]") {
+    Options o;
+    o.fixed = false;
+    test::Harness h(test::Load(DailySources(o)));
+    h.rc.SetArenaPool({0, 1, 2, 103, 200, 201}, 0);
+    const std::string day = DayWhere(h.rc, [](const DailyPlan& p) { return p.length_id == "long"; });
+    CHECK(h.rc.StartDailyRun(day, "gamma").code == ErrorCode::Locked);
+    REQUIRE(h.rc.StartDailyRun(day, "beta").ok());
+    CHECK(h.rc.state().character_id == "beta");
+    CHECK(h.rc.state().length_id == "long");  // the day's, though long is locked
+    CHECK(h.rc.state().seed == DailySeed(day));
+}
+
+TEST_CASE("a daily run is the same run map on two profiles", "[daily]") {
+    Profile veteran;
+    veteran.stats.bosses_beaten = {"short:easy", "short:hard", "long:easy"};
+    test::Harness fresh(test::Load(DailySources()));
+    test::Harness old(test::Load(DailySources()), veteran);
+    fresh.rc.SetArenaPool({0, 1, 2, 103, 200, 201}, 0);
+    old.rc.SetArenaPool({0, 1, 2, 103, 200, 201}, 0);
+    const std::string day = DayWhere(fresh.rc, [](const DailyPlan& p) { return p.length_id == "long" && p.character_id != "gamma"; });
+    REQUIRE(fresh.rc.StartDailyRun(day).ok());
+    REQUIRE(old.rc.StartDailyRun(day).ok());
+    const RunMap& a = fresh.rc.state().run_map;
+    const RunMap& b = old.rc.state().run_map;
+    REQUIRE(a.layers.size() == b.layers.size());
+    for (std::size_t i = 0; i < a.layers.size(); ++i) {
+        REQUIRE(a.layers[i].size() == b.layers[i].size());
+        for (std::size_t j = 0; j < a.layers[i].size(); ++j) CHECK(a.layers[i][j].map_key == b.layers[i][j].map_key);
+    }
+}
+
+TEST_CASE("a daily run keeps its day through a resume; the profile file keeps the days and the best", "[daily][persistence]") {
+    test::Harness h(test::Load(DailySources()));
+    h.rc.SetArenaPool({0, 1, 2, 103, 200, 201}, 0);
+    const std::string day = DayWhere(h.rc, [](const DailyPlan& p) { return p.length_id == "long"; });
+    REQUIRE(h.rc.StartDailyRun(day).ok());
+    test::ClearArena(h.rc, 0.0);
+    REQUIRE(h.rc.ContinueToRewards().ok());
+    REQUIRE(h.rc.ChooseReward(0).ok());
+    REQUIRE(h.rc.LeaveShop().ok());
+    REQUIRE(h.rc.ChooseRoute(0).ok());
+    REQUIRE(h.rc.SaveResumePoint("{}").ok());
+    REQUIRE(h.rc.BeginArena(10.0).ok());
+    REQUIRE(h.rc.SuspendRun(11.0).ok());
+    REQUIRE(h.rc.ResumeRun().ok());
+    CHECK(h.rc.DailyRun());
+    CHECK(h.rc.state().daily_date == day);
+
+    Profile p = h.rc.profile();
+    DailyRecord best;
+    best.date = "2026-11-29";
+    best.character_id = "beta";
+    best.skin_id = "beta";
+    best.length_id = "short";
+    best.score = 12345;
+    best.arenas_cleared = 3;
+    best.arena_count = 3;
+    best.completed = true;
+    best.finished = true;
+    best.attempts = 1;
+    p.daily.insert(p.daily.begin(), best);
+    p.daily_best = best;
+    const auto parsed = ParseProfile(SerializeProfile(p));
+    INFO(parsed.status().message);
+    REQUIRE(parsed.ok());
+    CHECK(parsed.value().profile.daily == p.daily);
+    REQUIRE(parsed.value().profile.daily_best.has_value());
+    CHECK(*parsed.value().profile.daily_best == best);
+    // A profile without daily runs writes none and reads back none.
+    const auto plain = ParseProfile(SerializeProfile(Profile{}));
+    REQUIRE(plain.ok());
+    CHECK(plain.value().profile.daily.empty());
+    CHECK_FALSE(plain.value().profile.daily_best.has_value());
+}
+
+TEST_CASE("the profile keeps the newest keep_days days", "[daily]") {
+    Options o;
+    o.keep_days = 2;
+    test::Harness h(test::Load(DailySources(o)));
+    h.rc.SetArenaPool({0, 1, 2, 103, 200, 201}, 0);
+    std::vector<std::string> days;
+    for (std::int64_t day = 0; day < 30 && days.size() < 3; ++day) {
+        const std::string date = DailyDate(1796042096 + day * 86400);
+        if (h.rc.Daily(date).character_id != "gamma") days.push_back(date);
+    }
+    REQUIRE(days.size() == 3);
+    for (const std::string& date : days) {
+        REQUIRE(h.rc.StartDailyRun(date).ok());
+        REQUIRE(h.rc.AbandonRun(0.0).ok());
+        REQUIRE(h.rc.EndRun().ok());
+    }
+    REQUIRE(h.rc.profile().daily.size() == 2);
+    CHECK(h.rc.profile().daily[0].date == days[1]);
+    CHECK(h.rc.profile().daily[1].date == days[2]);
+    CHECK(h.rc.profile().DailyFor(days[0]) == nullptr);
+}

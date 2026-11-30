@@ -1,0 +1,118 @@
+// The daily run's plan (rm/daily.h): the day, its seed, and what the seed draws.
+#include "rm/daily.h"
+
+#include <array>
+#include <cstdio>
+#include <vector>
+
+#include "rm/content.h"
+#include "rm/rng.h"
+
+namespace rm {
+namespace {
+
+// Days since 1970-01-01 to the civil year, month and day (Howard Hinnant's civil_from_days).
+void CivilFromDays(std::int64_t z, std::int64_t& y, unsigned& m, unsigned& d) {
+    z += 719468;
+    const std::int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+    const auto doe = static_cast<unsigned>(z - era * 146097);
+    const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    y = static_cast<std::int64_t>(yoe) + era * 400;
+    const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    const unsigned mp = (5 * doy + 2) / 153;
+    d = doy - (153 * mp + 2) / 5 + 1;
+    m = mp < 10 ? mp + 3 : mp - 9;
+    if (m <= 2) ++y;
+}
+
+bool Leap(int y) { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0; }
+
+int DaysIn(int y, int m) {
+    static constexpr std::array<int, 12> kDays{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    return m == 2 && Leap(y) ? 29 : kDays[static_cast<std::size_t>(m - 1)];
+}
+
+int Digits(std::string_view text) {
+    int v = 0;
+    for (const char c : text) {
+        if (c < '0' || c > '9') return -1;
+        v = v * 10 + (c - '0');
+    }
+    return v;
+}
+
+}  // namespace
+
+std::string DailyDate(std::int64_t unix_seconds) {
+    std::int64_t days = unix_seconds / 86400;
+    if (unix_seconds % 86400 < 0) --days;  // the day a time before 1970 falls in
+    std::int64_t y = 0;
+    unsigned m = 0, d = 0;
+    CivilFromDays(days, y, m, d);
+    char buf[24];
+    std::snprintf(buf, sizeof(buf), "%04lld-%02u-%02u", static_cast<long long>(y), m, d);
+    return buf;
+}
+
+bool ValidDailyDate(std::string_view date) {
+    if (date.size() != 10 || date[4] != '-' || date[7] != '-') return false;
+    const int y = Digits(date.substr(0, 4)), m = Digits(date.substr(5, 2)), d = Digits(date.substr(8, 2));
+    if (y < 1970 || m < 1 || m > 12 || d < 1) return false;
+    return d <= DaysIn(y, m);
+}
+
+std::uint64_t DailySeed(std::string_view date) {
+    std::uint64_t state = Fnv1a64(std::string("rogue-daily:") + std::string(date));
+    return SplitMix64(state);
+}
+
+DailyPlan PlanDaily(const Content& content, std::string_view date) {
+    const EconomyConfig& eco = content.economy();
+    const EconomyConfig::Daily& daily = eco.daily;
+    if (!daily.enabled || !ValidDailyDate(date)) return {};
+    DailyPlan plan;
+    plan.date = std::string(date);
+    plan.seed = DailySeed(date);
+    // Who: every playable character outside `exclude` with one of the game's own outfits outside it; the character
+    // first, so each has the same chance whatever its number of outfits.
+    struct Who {
+        const CharacterDef* character;
+        std::vector<const SkinDef*> skins;
+    };
+    std::vector<Who> pool;
+    for (const CharacterDef& c : content.characters()) {
+        if (!c.enabled || c.tester_only || daily.exclude.count(c.id) != 0) continue;
+        Who who{&c, {}};
+        for (const SkinDef& s : c.skins) {
+            if (!s.mod && daily.exclude.count(s.id) == 0) who.skins.push_back(&s);
+        }
+        if (!who.skins.empty()) pool.push_back(std::move(who));
+    }
+    std::vector<double> weights;
+    for (const auto& [id, weight] : daily.lengths) {
+        const auto* length = eco.ladder.enabled ? eco.ladder.Find(id) : nullptr;
+        weights.push_back(length != nullptr ? weight : 0.0);
+    }
+    if (pool.empty()) return {};
+    // Its own stream, drawn in this order: who, the outfit, the length.
+    Rng rng = Rng::Derive(plan.seed, streams::kDaily);
+    const Who& who = pool[rng.Index(pool.size())];
+    const SkinDef* skin = who.skins[rng.Index(who.skins.size())];
+    const std::size_t length = rng.WeightedIndex(weights);
+    if (length >= weights.size()) return {};
+    plan.character_id = who.character->id;
+    plan.skin_id = skin->id;
+    plan.length_id = daily.lengths[length].first;
+    return plan;
+}
+
+std::string DailyLabel(std::string_view date) {
+    if (!ValidDailyDate(date)) return std::string(date);
+    static constexpr std::array<const char*, 12> kMonths{"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                                                         "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+    const int m = Digits(date.substr(5, 2));
+    const int d = Digits(date.substr(8, 2));
+    return std::to_string(d) + " " + kMonths[static_cast<std::size_t>(m - 1)] + " " + std::string(date.substr(0, 4));
+}
+
+}  // namespace rm

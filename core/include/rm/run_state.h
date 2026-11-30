@@ -159,6 +159,12 @@ struct RunSummary {
     std::vector<LadderUnlock> ladder_unlocks;  // what the run's boss wins opened, in ladder order
     std::string final_arena;  // the map the run ended on (where the player died), empty when unknown
     bool endless = false;     // the endless length's run (no last arena: arena_count is its map's)
+    // A daily run (rm/daily.h): its day, its score (the arenas' scores and the points of the one it ended in), the day's
+    // best before it and the best ever before it (0: none).
+    std::string daily_date;
+    std::int64_t daily_score = 0;
+    std::int64_t daily_day_best_before = 0;
+    std::int64_t daily_best_before = 0;
 };
 
 /// Stats a run gains as it goes (a build's melee_kill_stats): additive fractions.
@@ -249,6 +255,7 @@ struct RunState {
     std::string character_id;
     std::string skin_id;
     std::string length_id;   // the ladder length (EconomyConfig::Ladder; empty without one)
+    std::string daily_date;  // a daily run's day ("2026-11-30", rm/daily.h); empty for any other run
     std::vector<std::string> bosses_beaten_new;  // ladder keys this run beat for the first time
     std::vector<std::string> ladder_beaten;      // ladder keys this run beat ("short:hard"): the finale's needs_hard
     CharacterDef character;  // the character with the skin applied

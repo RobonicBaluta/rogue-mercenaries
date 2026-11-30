@@ -11,6 +11,7 @@
 
 #include "rm/capabilities.h"
 #include "rm/content.h"
+#include "rm/daily.h"
 #include "rm/events.h"
 #include "rm/map_edits.h"
 #include "rm/profile.h"
@@ -474,6 +475,20 @@ public:
     /// With a ladder length (EconomyConfig::Ladder; empty = the first): locked lengths are refused.
     Status StartRun(std::string_view character_id, std::uint64_t seed, std::string_view skin_id, std::string_view length_id);
 
+    // --- the daily run (rm/daily.h; the user's pick on the Content Roadmap, 2026-11-30) ----------------------------------
+    /// The day's plan: its seed, character, outfit and length (invalid without a daily in the content or for a bad date).
+    [[nodiscard]] DailyPlan Daily(std::string_view date) const;
+    /// The day can be started now: its plan is valid, no run is active, and it was not played yet that day (or
+    /// EconomyConfig::Daily::retries).
+    [[nodiscard]] bool DailyOpen(std::string_view date) const;
+    /// Starts that day's daily run, alone, on the plan's seed and length (open or not). With
+    /// EconomyConfig::Daily::fixed_character the plan's character and outfit, open or not (`character_id` and `skin_id`
+    /// empty or naming them); else the player's, gated as StartRun gates them. The day's record counts the attempt at
+    /// once (the profile is saved).
+    Status StartDailyRun(std::string_view date, std::string_view character_id = {}, std::string_view skin_id = {});
+    /// The active run is a daily run.
+    [[nodiscard]] bool DailyRun() const { return run_.active && !run_.daily_date.empty(); }
+
     // --- local co-op (ROADMAP M10) -------------------------------------------------------------
     // A run has one seat per player; seat 0 is the player StartRun was called for. Each seat has
     // its own character, skin, build, loadout, perks, weapons, stats, rewards, shop and health
@@ -822,6 +837,15 @@ private:
     [[nodiscard]] bool FinaleEarned() const;
     /// A length's boss arena choices: its easy boss, then its hard ones once the easy one is beaten.
     [[nodiscard]] std::vector<int> BossChoices(const EconomyConfig::Ladder::Length& length) const;
+    /// A daily run's boss arena choices for a length's tier: its easy boss and every hard one, whatever the profile beat
+    /// (the same run map for everyone).
+    [[nodiscard]] static std::vector<int> DailyBossChoices(const EconomyConfig::Ladder::Length& length);
+    /// StartRun's work; `daily` set: that day's run (the length unchecked, the character and outfit as given when the
+    /// daily fixes them, its boss choices for everyone, no finale).
+    Status StartRunWith(std::string_view op, std::string_view character_id, std::uint64_t seed, std::string_view skin_id,
+                        std::string_view length_id, const DailyPlan* daily);
+    /// A daily run's end into the day's record and the best (EndRun), filling the summary's daily fields.
+    void RecordDaily(RunSummary& summary);
     /// What these first-time ladder keys opened (the run's results).
     [[nodiscard]] std::vector<LadderUnlock> LadderUnlocksFor(const std::vector<std::string>& fresh_keys) const;
     [[nodiscard]] double BossHpMult(int map_key) const;

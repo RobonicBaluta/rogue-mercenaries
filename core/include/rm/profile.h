@@ -76,6 +76,22 @@ struct OnlineRunCheckpoint {
     std::string previous_own;
 };
 
+/// A day's daily run (rm/daily.h), as the profile keeps it: who it was, its best score (bonuses in), and how far that
+/// attempt went. `attempts` counts the starts (one a day unless EconomyConfig::Daily::retries).
+struct DailyRecord {
+    std::string date;  // "2026-11-30"
+    std::string character_id;
+    std::string skin_id;
+    std::string length_id;
+    std::int64_t score = 0;
+    int arenas_cleared = 0;
+    int arena_count = 0;
+    bool completed = false;
+    bool finished = false;  // a run of that day has ended (score set); false while it goes on or was cut off
+    int attempts = 0;
+    bool operator==(const DailyRecord&) const = default;
+};
+
 /// Persistent meta-progression; the only state that survives a run. Mod-owned file, never
 /// the game's save.
 struct Profile {
@@ -95,8 +111,14 @@ struct Profile {
     std::int64_t next_run_number = 1;
     std::optional<ActiveRunCheckpoint> active_run;
     std::optional<OnlineRunCheckpoint> online_run;
+    /// The daily runs (rm/daily.h): the days played, oldest first (EconomyConfig::Daily::keep_days of them), and the best
+    /// score ever with its day.
+    std::vector<DailyRecord> daily;
+    std::optional<DailyRecord> daily_best;
 
     [[nodiscard]] bool IsRunBanked(std::string_view run_id) const;
+    /// That day's daily record; nullptr when it was not played.
+    [[nodiscard]] const DailyRecord* DailyFor(std::string_view date) const;
     [[nodiscard]] std::vector<std::string> BankedRunIds() const;
 };
 

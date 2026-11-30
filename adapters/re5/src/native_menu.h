@@ -38,7 +38,8 @@ enum class ScreenId {
     OnlinePrivate,
     OnlineStatus, OnlineHostArena,
     OnlineRunLength,  // M11b B1: the length of the online runs this player hosts (2026-11-29)
-    OnlineLobby  // both players connected: character, perks and READY before RE5 starts the arena (2026-11-29)
+    OnlineLobby,  // both players connected: character, perks and READY before RE5 starts the arena (2026-11-29)
+    Daily  // DAILY RUN (rm/daily.h, 2026-11-30): the day's character, outfit and length, today's score, the best, the days before
 };
 
 struct Item {

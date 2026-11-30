@@ -2276,7 +2276,43 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     CheckKeys(d, doc, {"schema_version", "run", "rewards", "weapon_rarity", "upgrades", "supplies",
                        "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "enemy_threat",
                        "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins",
-                       "_comment"});
+                       "daily", "_comment"});
+    if (Get(doc, "daily") != nullptr) {
+        // The daily run (EconomyConfig::Daily); its lengths and ids are checked against the ladder and characters later.
+        if (const json* s = Section(d, doc, "daily")) {
+            const Diag dd = d.Sub(": daily");
+            auto& daily = eco.daily;
+            CheckKeys(dd, *s, {"_comment", "enabled", "fixed_character", "retries", "ladder", "lengths", "exclude", "keep_days"});
+            GetBool(dd, *s, "enabled", daily.enabled, false);
+            GetBool(dd, *s, "fixed_character", daily.fixed_character, false);
+            GetBool(dd, *s, "retries", daily.retries, false);
+            GetBool(dd, *s, "ladder", daily.ladder, false);
+            GetIntRange(dd, *s, "keep_days", daily.keep_days, false, 1, 400);
+            if (const json* lengths = Get(*s, "lengths")) {
+                if (!lengths->is_object()) {
+                    dd.Error("field \"lengths\" must be an object of length id: weight");
+                } else {
+                    for (const auto& [id, weight] : lengths->items()) {
+                        if (!weight.is_number() || weight.get<double>() <= 0.0 || weight.get<double>() > 1000.0) {
+                            dd.Error("lengths." + id + " must be a weight above 0 (up to 1000)");
+                        } else {
+                            daily.lengths.emplace_back(id, weight.get<double>());
+                        }
+                    }
+                }
+            }
+            if (const json* list = Get(*s, "exclude")) {
+                if (!list->is_array()) {
+                    dd.Error("field \"exclude\" must be an array of character or skin ids");
+                } else {
+                    for (const json& id : *list) {
+                        if (!id.is_string() || id.get<std::string>().empty()) dd.Error("each exclude entry must be a character or skin id");
+                        else daily.exclude.insert(id.get<std::string>());
+                    }
+                }
+            }
+        }
+    }
     if (Get(doc, "champions") != nullptr) {
         // Online runs' champion fights (EconomyConfig::Champions).
         if (const json* s = Section(d, doc, "champions")) {
@@ -3332,6 +3368,25 @@ private:
                 for (const int hard : len.hard_bosses) bossMap(hard, len.id + ".hard_boss");
             }
             bossMap(c.economy_.ladder.finale.boss, "finale.boss");
+        }
+        // The daily run draws ladder lengths and the game's own outfits (rm::PlanDaily).
+        if (const auto& daily = c.economy_.daily; daily.enabled) {
+            if (!c.economy_.ladder.enabled) eco_d.Warn("daily needs the ladder (its lengths): no daily run without it");
+            if (daily.lengths.empty()) eco_d.Error("daily.lengths needs at least one ladder length");
+            for (const auto& [id, weight] : daily.lengths) {
+                if (c.economy_.ladder.Find(id) == nullptr) eco_d.Error("daily.lengths " + Q(id) + " is no ladder length (endless is not one)");
+            }
+            for (const std::string& id : daily.exclude) {
+                const bool known = std::any_of(c.characters_.begin(), c.characters_.end(), [&](const CharacterDef& ch) {
+                    return ch.id == id || std::any_of(ch.skins.begin(), ch.skins.end(), [&](const SkinDef& s) { return s.id == id; });
+                });
+                if (!known) eco_d.Warn("daily.exclude " + Q(id) + " is no character or skin");
+            }
+            const bool drawable = std::any_of(c.characters_.begin(), c.characters_.end(), [&](const CharacterDef& ch) {
+                return ch.enabled && !ch.tester_only && daily.exclude.count(ch.id) == 0 &&
+                       std::any_of(ch.skins.begin(), ch.skins.end(), [&](const SkinDef& s) { return !s.mod && daily.exclude.count(s.id) == 0; });
+            });
+            if (!drawable) eco_d.Error("daily has no character with one of the game's own outfits to draw");
         }
         if (c.weapons_.empty()) weapons_d.Error("at least one weapon is required");
         if (c.affixes_.empty()) weapons_d.Warn("no regular affixes defined; weapons above common rarity will be plain");
