@@ -8812,6 +8812,10 @@ nativemenu::VoteDraw OnlineVoteDrawFor(int stage) {
 // there each player hit takes its attacker's run multiplier from the host session: seat 0 the host's own, seat 1 a hit by
 // the other player's character. Grenades, bombs and barrels keep their own rules; the guest's own hook leaves its copy's
 // hits alone (its run is not active, x1). nullopt: not the host of a running online arena, or no player's hit.
+struct LevelSeatState;
+LevelSeatState& LevelSeatOf(int seat);
+double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, double multiplier, const rm::RunState& state,
+                         LevelSeatState& seat, bool shooterHere);
 std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     if (!g_onlineStageStartup || !g_onlineStageCombat.started || g_onlineStageCombat.cleared || !g->onlineWave.isHost) return std::nullopt;
     auto* session = g_onlineStageStartup->bridge ? g_onlineStageStartup->bridge->Session() : nullptr;
@@ -8841,12 +8845,18 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     if (!result) return std::nullopt;
     // Its gun's elements and legendary effects: applied here, on the host's enemies, for either player (DriveElements).
     if (!result->procs.empty()) QueueProcs(hit.enemy, result->procs, seat);
-    const double mult = std::clamp(result->multiplier, 0.0, 10.0);
+    // Its gun's levels (M11b B3, 2026-11-30): the seat's own levels, their hit effects on the host's enemies (the guest's round
+    // back from a headshot stays its own machine's: not here).
+    double levels = 1.0;
+    session->WithSeatRun(seat, [&](rm::RunController& run) {
+        levels = LevelPerksOnHitIn(hit, ctx, result->multiplier, run.state(), LevelSeatOf(seat), seat == 0);
+    });
+    const double mult = std::clamp(result->multiplier * levels, 0.0, 10.0);
     static std::array<int, 2> logged{};
     if (logged[static_cast<std::size_t>(seat)]++ < 12) {
-        RM_LOGI("online combat: seat %d's hit (%s, %s%s) x%.2f%s, %d damage", seat, engine::ClassName(hit.attacker).c_str(),
+        RM_LOGI("online combat: seat %d's hit (%s, %s%s) x%.2f%s%s, %d damage", seat, engine::ClassName(hit.attacker).c_str(),
                 ctx.weapon_id ? ctx.weapon_id->c_str() : "no gun known", ctx.is_melee.value_or(false) ? ", melee" : "", mult,
-                result->crit ? " crit" : "", hit.damage);
+                result->crit ? " crit" : "", levels != 1.0 ? " (its levels too)" : "", hit.damage);
     }
     return mult;
 }
@@ -13546,14 +13556,15 @@ struct GunLevel {
         return base != nullptr ? base->per_level : none;
     }
 };
-GunLevel RunGunLevel(const std::string& baseId) {
+GunLevel GunLevelIn(const rm::RunState& state, const std::string& baseId) {
     GunLevel out;
     out.base = g->content->FindWeapon(baseId);
-    for (const rm::WeaponInstance& w : g->run->state().weapons) {
+    for (const rm::WeaponInstance& w : state.weapons) {
         if (w.base_id == baseId) out.steps = std::max(out.steps, w.level - 1);
     }
     return out;
 }
+GunLevel RunGunLevel(const std::string& baseId) { return GunLevelIn(g->run->state(), baseId); }
 
 int MagazineBonus(std::uint32_t recordId) {
     const rm::WeaponBaseDef* w = WeaponForItem(recordId);
@@ -13597,6 +13608,8 @@ struct LevelSeatState {
 };
 std::array<LevelSeatState, 4> g_levelSeats;
 LevelSeatState& LevelSeat() { return g_levelSeats[static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 3))]; }
+// Online (M11b B3): the host's seats, by the session's seat (0 its own player, 1 the guest's).
+LevelSeatState& LevelSeatOf(int seat) { return g_levelSeats[static_cast<std::size_t>(std::clamp(seat, 0, 3))]; }
 
 enum class LevelHitKind { Stagger, Status, Pierce, ArrowBlast, StunChain };
 struct LevelHit {
@@ -13610,6 +13623,7 @@ struct LevelHit {
     int count = 0;
     bool poison = false;
     std::string gun;
+    int seat = -1;  // online (M11b B3): the shooter's seat on the host, whose kills these are (g_procSeat)
 };
 std::vector<LevelHit> g_levelHits;
 
@@ -13648,14 +13662,23 @@ bool StunnedNow(std::uintptr_t enemy, double now) {
 
 // In the game's damage call: the hit's extra damage (the Gatling's ramp; a stunned target's, with a
 // levelled stun rod in the run), and what plays on the next tick.
+// The levels' hit effects for the shooter whose run `state` is (solo and couch the local run's seat; online the host
+// session's seat, M11b B3): what they do to enemies is queued here (DriveLevelHits plays it on this machine's enemies, the
+// host's online); a headshot's round back only for a shooter on this machine (`shooterHere`: its own grid).
+double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, double multiplier, const rm::RunState& state,
+                         LevelSeatState& seat, bool shooterHere);
 double LevelPerksOnHit(const OutgoingHit& hit, const rm::HitContext& ctx, double multiplier) {
     if (hit.enemy == 0 || !g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive) return 1.0;
+    return LevelPerksOnHitIn(hit, ctx, multiplier, g->run->state(), LevelSeat(), true);
+}
+double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, double multiplier, const rm::RunState& state,
+                         LevelSeatState& seat, bool shooterHere) {
+    if (hit.enemy == 0) return 1.0;
     const double now = ctx.now;
-    LevelSeatState& seat = LevelSeat();
     const bool boss = hit.enemy == g->boss.unit;
     double mult = 1.0;
     {
-        const GunLevel rod = RunGunLevel("stun_rod");
+        const GunLevel rod = GunLevelIn(state, "stun_rod");
         if (rod.steps > 0 && rod.perks().stunned_damage_pct > 0.0 && !boss && StunnedNow(hit.enemy, now)) {
             mult *= 1.0 + rod.perks().stunned_damage_pct / 100.0 * rod.steps;
             if (LevelLog("stunned")) RM_LOGI("level perks: a stunned %s takes x%.2f", engine::ClassName(hit.enemy).c_str(), mult);
@@ -13678,7 +13701,7 @@ double LevelPerksOnHit(const OutgoingHit& hit, const rm::HitContext& ctx, double
     // and chance, a regular enemy is blown back (a Majini's own reaction; another class's table has no such action).
     if (!melee && !boss) {
         const rm::WeaponBaseDef* own = g->content->FindWeapon(gun);
-        const auto& pushes = g->run->state().character.build.knockback;
+        const auto& pushes = state.character.build.knockback;
         const auto push = own != nullptr ? pushes.find(std::string(rm::WeaponCategoryName(own->category))) : pushes.end();
         if (push != pushes.end() && push->second > 0.0 && LevelChance(push->second * 100.0, 1)) {
             const bool blown = engine::StartAction(hit.enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
@@ -13690,9 +13713,9 @@ double LevelPerksOnHit(const OutgoingHit& hit, const rm::HitContext& ctx, double
     }
     // A build's headshot refund (Ada's Separate Ways, 2026-11-24: "a rifle headshot gives its round back"), by its
     // gun's category; the same check as a pistol level's (its head reaction within kHeadshotWindow).
-    if (!melee && !boss) {
+    if (!melee && !boss && shooterHere) {
         const rm::WeaponBaseDef* own = g->content->FindWeapon(gun);
-        const auto& refunds = g->run->state().character.build.headshot_refund;
+        const auto& refunds = state.character.build.headshot_refund;
         const auto r = own != nullptr ? refunds.find(std::string(rm::WeaponCategoryName(own->category))) : refunds.end();
         if (r != refunds.end() && r->second > 0.0) {
             if (const std::uintptr_t slot = EquippedGunSlot()) {
@@ -13711,7 +13734,7 @@ double LevelPerksOnHit(const OutgoingHit& hit, const rm::HitContext& ctx, double
             }
         }
     }
-    const GunLevel lv = RunGunLevel(gun);
+    const GunLevel lv = GunLevelIn(state, gun);
     if (lv.base == nullptr || lv.steps <= 0 || !lv.perks().Any()) return mult;
     if (melee && gun != "stun_rod") return mult;  // a kick is no shot
     const rm::WeaponLevelPerks& pl = lv.perks();
@@ -13725,9 +13748,11 @@ double LevelPerksOnHit(const OutgoingHit& hit, const rm::HitContext& ctx, double
     const double damage = hit.damage * multiplier * mult;
     float at[3];
     UnitPosition(hit.enemy, at);
+    const int seatIndex = OnlineHostSpecialsSession() != nullptr ? static_cast<int>(&seat - g_levelSeats.data()) : -1;
     const auto queue = [&](LevelHitKind kind) -> LevelHit& {
         LevelHit h;
         h.kind = kind;
+        h.seat = seatIndex;
         h.enemy = hit.enemy;
         std::copy(at, at + 3, h.at);
         h.damage = damage;
@@ -13783,8 +13808,8 @@ double LevelPerksOnHit(const OutgoingHit& hit, const rm::HitContext& ctx, double
             h.seconds = stunFor;
         }
     }
-    // A pistol's headshot gives its round back (its head reaction within kHeadshotWindow).
-    if (pl.headshot_refund_pct > 0.0 && !boss) {
+    // A pistol's headshot gives its round back (its head reaction within kHeadshotWindow): to a shooter on this machine.
+    if (pl.headshot_refund_pct > 0.0 && !boss && shooterHere) {
         if (const std::uintptr_t slot = EquippedGunSlot()) {
             HeadshotCheck c;
             c.enemy = hit.enemy;
@@ -14466,7 +14491,8 @@ void DriveElites(double now) {
 
 // Each tick: the hits' queued perks, the launchers' wider blasts, the pistols' headshots, the rod's stuns.
 void DriveLevelHits(double now) {
-    if (!g->match.inMatch || g->run->phase() != rm::Phase::ArenaActive) {
+    // Online (M11b B3) the host's arena runs on its session: its seats' level effects play here, on its enemies.
+    if (!g->match.inMatch || (g->run->phase() != rm::Phase::ArenaActive && !OnlineHostSpecialsSession())) {
         g_levelHits.clear();
         g_headshotChecks.clear();
         g_rodStuns.clear();
@@ -14482,6 +14508,11 @@ void DriveLevelHits(double now) {
     std::vector<LevelHit> queued;
     queued.swap(g_levelHits);
     for (const LevelHit& h : queued) {
+        struct SeatOfHit {
+            int before;
+            explicit SeatOfHit(int seat) : before(g_procSeat) { g_procSeat = seat; }
+            ~SeatOfHit() { g_procSeat = before; }
+        } seatOfHit(h.seat);  // online: its damage's kills are its shooter's (ElementDamage)
         switch (h.kind) {
             case LevelHitKind::Stagger:
                 if (alive(h.enemy) && React(h.enemy, Reaction::Yoroke, now) && LevelLog("stagger")) {
@@ -14571,6 +14602,9 @@ void DriveLevelHits(double now) {
     for (LevelSeatState& s : g_levelSeats) {
         if (!s.blastOpen || now - s.blastAt < kBlastWindow) continue;
         s.blastOpen = false;
+        const int blastSeat = OnlineHostSpecialsSession() != nullptr ? static_cast<int>(&s - g_levelSeats.data()) : -1;
+        const int procBefore = g_procSeat;
+        g_procSeat = blastSeat;  // online: the blast's kills are its shooter's
         std::set<std::uintptr_t> taken;
         for (const auto& v : s.blastVictims) taken.insert(v.first);
         int reached = 0;
@@ -14584,6 +14618,7 @@ void DriveLevelHits(double now) {
                 ++reached;
             }
         }
+        g_procSeat = procBefore;
         if (LevelLog("blast:" + s.blastGun)) {
             RM_LOGI("level perks: %s's blast hit %zu, %.1f m wider reached %d more (%.0f each)", s.blastGun.c_str(), s.blastVictims.size(),
                     s.blastRadius / 100.0, reached, s.blastDamage * s.blastFraction);

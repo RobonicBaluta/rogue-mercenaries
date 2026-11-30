@@ -562,9 +562,11 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   multiplier from the host session, seat 0 its own, seat 1 the other player's; guns known only where the host can read the
   attacker's equipped record; 2026-11-29 incoming damage: the host's seat from the session, the guest's from the host's
   heartbeat (rm::IncomingProfile), heals the same way; 2026-11-30: both seats' procs applied on the host (B6), the
-  guest's big heal sent to the host's seat 1 so its window counts there; open: the gun levels' hit effects online
-  (LevelPerksOnHit reads the local run), and a two-machine check of a death by direct damage (the elements' and
-  specials' SubHp) on the guest's screen) The run's RunController active on both machines for their own player: the guest runs its player's perks, build,
+  guest's big heal sent to the host's seat 1 so its window counts there; 2026-11-30: the gun levels' hit effects online,
+  LevelPerksOnHitIn on the host for both seats' hits from the session's seat runs, their effects on the host's enemies and
+  their kills credited to the seat, a headshot's round back only to the host's own player; and a guest's melee kills
+  counted as melee on the host; open: the guest's round back from a pistol level's headshot, and a two-machine check of
+  a death by direct damage (the elements' and specials' SubHp) on the guest's screen) The run's RunController active on both machines for their own player: the guest runs its player's perks, build,
   outgoing and incoming multipliers locally, the host stays the authority for the run's state (seeded from the host's
   messages). Check (2): a perk's damage seen in both logs, no double application (the damage authority question, research
   online-coop.md, answered first).
