@@ -245,6 +245,9 @@ NAMES = {
     700: 'Spencer Mansion', 103: 'Furnace Facility', 304: 'Experimental Facility (Campaign)',
     309: 'Monarch Room', 108: 'Mining Area', 308: 'Uroboros Research Facility', 511: 'Bridge Deck',
     704: 'Last Platform',
+    # The four out of the rotation until the user checks them with the map editor (2026-11-30, the Content Roadmap):
+    # s109, s119 and s313 from the game's table; s702 is Desperate Escape's first area.
+    109: 'Savanna', 119: 'Train Station', 313: 'Caves', 702: 'Desperate Escape',
 }
 
 

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <functional>
 #include <set>
 #include <string>
 
@@ -350,7 +351,7 @@ TEST_CASE("the shipped rosters plan guests from across the game for every later 
     }
     const std::vector<int> pool = Rotation(c);
     std::set<std::string> seen;
-    int nodes = 0, withGuests = 0;
+    int nodes = 0, withGuests = 0, twoNormal = 0;
     for (std::uint64_t seed = 0; seed < 300; ++seed) {
         Rng route = Rng::Derive(seed, streams::kRoute);
         RunMap map = GenerateRunMap(c, route, pool, -1);
@@ -365,7 +366,13 @@ TEST_CASE("the shipped rosters plan guests from across the game for every later 
                 }
                 ++nodes;
                 withGuests += n.guests.empty() ? 0 : 1;
-                CHECK(static_cast<int>(m.roster.size() + n.guests.size()) <= std::max(cfg.max_classes, static_cast<int>(m.roster.size())));
+                // The class cap of the arena's threat level (run_rosters max_classes_by_level).
+                const RouteDef* rt = c.FindRoute(n.route_id);
+                const int level = c.economy().enemy_threat.Level(static_cast<int>(l) + 1, rt != nullptr ? rt->difficulty_tier : 1);
+                CHECK(static_cast<int>(m.roster.size() + n.guests.size()) <= std::max(cfg.MaxClasses(level), static_cast<int>(m.roster.size())));
+                int normal = 0;
+                for (const std::string& g : n.guests) normal += (GuestEntry(c, g) && !GuestEntry(c, g)->special && g != "uEm30") ? 1 : 0;
+                if (level >= 3 && normal >= 2) ++twoNormal;
                 for (const std::string& g : n.guests) {
                     CHECK_FALSE(Has(m, g));
                     seen.insert(g);
@@ -374,6 +381,7 @@ TEST_CASE("the shipped rosters plan guests from across the game for every later 
         }
     }
     CHECK(withGuests * 10 >= nodes * 9);  // nearly every later arena brings someone new
+    CHECK(twoNormal > 0);                 // from level 3 two normal guests where there is room (by level)
     CHECK(seen.size() >= cfg.guests.size() - 1);
 }
 
@@ -549,3 +557,233 @@ TEST_CASE("the shipped dogs: a guest from the Bridge, from level 2, in every are
     }
 }
 
+
+TEST_CASE("run_rosters by level: the counts of the arena's threat level, the flat ones without", "[rosters]") {
+    EconomyConfig::RunRosters r;
+    r.normal_guests = 1;
+    r.special_guests = 1;
+    r.max_classes = 5;
+    r.normal_guests_by_level = {1, 1, 2, 2};
+    r.max_classes_by_level = {5, 5, 6, 7};
+    CHECK(r.NormalGuests(0) == 1);   // threat off: the flat count
+    CHECK(r.NormalGuests(2) == 1);
+    CHECK(r.NormalGuests(3) == 2);
+    CHECK(r.NormalGuests(9) == 2);   // past the list: its last
+    CHECK(r.SpecialGuests(4) == 1);  // no list: the flat count
+    CHECK(r.MaxClasses(3) == 6);
+    CHECK(r.MaxClasses(4) == 7);
+}
+
+namespace {
+MapDef CapMap() {
+    MapDef map;
+    map.id = "mines";
+    map.name = "Mines";
+    map.stage = 1;
+    map.max_alive = 4;
+    map.max_specials = 3;
+    map.min_player_distance = 0.0;
+    map.special_after = 0.0;
+    map.points = {{0, 0, 0}, {1000, 0, 0}, {0, 0, 1000}};
+    map.roster = {MapEnemy{"uEm10", {}, {}, 1, 1.0}};
+    MapEnemy reaper{"uEm34", {}, {}, 1, 50.0};
+    reaper.special = true;
+    map.roster.push_back(reaper);
+    return map;
+}
+// The classes a director asks for over a whole arena, every unit killed at once; the first `fail` requests of
+// `failing` fail.
+std::vector<std::string> PlayOut(Director& d, const std::string& failing = "", int fail = 0) {
+    std::vector<std::string> asked;
+    double now = 0.0;
+    int unit = 0;
+    while (!d.complete() && now < 600.0) {
+        for (const SpawnRequest& r : d.Tick(now, std::nullopt)) {
+            asked.push_back(r.unit_class);
+            if (r.unit_class == failing && fail > 0) {
+                --fail;
+                d.SpawnFailed(r.ticket);
+                continue;
+            }
+            const std::string id = "u" + std::to_string(++unit);
+            d.Spawned(r.ticket, id);
+            d.Died(id);
+        }
+        now += 1.0;
+    }
+    return asked;
+}
+}  // namespace
+
+TEST_CASE("max_per_arena keeps a class to that many in one arena (the Reapers' one), failed spawns aside", "[rosters]") {
+    // Without the cap the special comes back every time it dies.
+    Director free(CapMap(), 40, 3, 11);
+    const std::vector<std::string> before = PlayOut(free);
+    CHECK(std::count(before.begin(), before.end(), "uEm34") > 1);
+    // With it: one Reaper in the whole arena, and the arena still clears on its budget.
+    ArenaThreat threat;
+    threat.table.max_per_arena["uEm34"] = 1;
+    Director capped(CapMap(), 40, 3, 11, threat);
+    const std::vector<std::string> after = PlayOut(capped);
+    CHECK(capped.complete());
+    CHECK(std::count(after.begin(), after.end(), "uEm34") == 1);
+    // A Reaper whose spawn fails is given back: the one that comes is still one.
+    Director retried(CapMap(), 40, 3, 11, threat);
+    const std::vector<std::string> again = PlayOut(retried, "uEm34", 1);
+    CHECK(retried.complete());
+    CHECK(std::count(again.begin(), again.end(), "uEm34") == 2);  // asked twice: once failed, once spawned
+}
+
+TEST_CASE("the shipped Reapers come once an arena at most", "[rosters]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    for (const std::string& e : r.errors) UNSCOPED_INFO(e);
+    REQUIRE(r.ok());
+    CHECK(r.content->economy().enemy_threat.table.MaxPerArena("uEm34") == 1);
+    CHECK(r.content->economy().enemy_threat.table.MaxPerArena("uEm10") == 0);
+    // The Mines at the highest level, over its whole budget: one Reaper.
+    const MapDef* mines = r.content->FindMapByStage(1);
+    REQUIRE(mines != nullptr);
+    Director d(*mines, 60, 4, 5, r.content->economy().enemy_threat.ForArena(6, 4));
+    const std::vector<std::string> asked = PlayOut(d);
+    CHECK(d.complete());
+    CHECK(std::count(asked.begin(), asked.end(), "uEm34") == 1);
+}
+
+TEST_CASE("a big one breaks in as soon as its share of the budget is dead, with its health and name", "[rosters]") {
+    MapDef map = CapMap();
+    map.roster.resize(1);  // the Majini alone
+    map.max_alive = 2;
+    ArenaThreat threat;
+    MapEnemy chainsaw{"uEm22", {0x7015B}, {}, 1, 1.0};
+    chainsaw.special = true;
+    threat.break_in = ArenaThreat::BreakIn{chainsaw, 7000, 0.5, "Chainsaw Majini"};
+    Director d(map, 10, 1, 21, threat);
+    double now = 0.0;
+    int unit = 0, breakIns = 0, deadAtBreakIn = -1, aliveAfter = -1;
+    std::vector<std::string> alive;
+    while (!d.complete() && now < 300.0) {
+        for (const SpawnRequest& r : d.Tick(now, std::nullopt)) {
+            const std::string id = "u" + std::to_string(++unit);
+            d.Spawned(r.ticket, id);
+            if (r.break_in) {
+                ++breakIns;
+                deadAtBreakIn = d.dead();
+                aliveAfter = d.alive() + d.pending();
+                CHECK(r.unit_class == "uEm22");
+                CHECK(r.hp == 7000);
+                CHECK(r.break_in_name == "Chainsaw Majini");
+                CHECK(r.arm == 0x7015B);
+            }
+            alive.push_back(id);
+        }
+        // One dies a second (the big one last of all).
+        if (!alive.empty()) {
+            d.Died(alive.front());
+            alive.erase(alive.begin());
+        }
+        now += 1.0;
+    }
+    CHECK(d.complete());
+    CHECK(breakIns == 1);
+    CHECK(deadAtBreakIn == 5);  // at once when half of the budget of 10 is dead, no refill pause
+    CHECK(aliveAfter <= 3);
+    CHECK(d.break_in_done());
+}
+
+TEST_CASE("a big one not loaded on the stage is dropped; one that fails tries again, three times at most", "[rosters]") {
+    MapDef map = CapMap();
+    map.roster.resize(1);
+    ArenaThreat threat;
+    threat.break_in = ArenaThreat::BreakIn{MapEnemy{"uEm22", {}, {}, 1, 1.0}, 7000, 0.3, "Chainsaw Majini"};
+    Director missing(map, 12, 1, 3, threat);
+    missing.Unavailable("uEm22");
+    const std::vector<std::string> asked = PlayOut(missing);
+    CHECK(missing.complete());
+    CHECK(std::count(asked.begin(), asked.end(), "uEm22") == 0);
+    CHECK(missing.break_in_done());
+    Director failing(map, 12, 1, 3, threat);
+    const std::vector<std::string> tried = PlayOut(failing, "uEm22", 5);
+    CHECK(failing.complete());
+    CHECK(std::count(tried.begin(), tried.end(), "uEm22") == 3);  // three failed tries, then dropped
+}
+
+TEST_CASE("the shipped big ones break into some later arenas: a class the arena does not hold, at its level", "[rosters]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    for (const std::string& e : r.errors) UNSCOPED_INFO(e);
+    REQUIRE(r.ok());
+    const Content& c = *r.content;
+    const auto& cfg = c.economy().break_ins;
+    REQUIRE(cfg.enabled);
+    const std::vector<int> pool = Rotation(c);
+    int eligible = 0, planned = 0;
+    std::set<std::string> seen;
+    for (std::uint64_t seed = 0; seed < 300; ++seed) {
+        Rng route = Rng::Derive(seed, streams::kRoute);
+        RunMap map = GenerateRunMap(c, route, pool, -1);
+        Rng roster = Rng::Derive(seed, streams::kRoster);
+        PlanRunRosters(c, roster, map);
+        std::vector<std::vector<std::string>> guests;
+        for (const auto& layer : map.layers)
+            for (const RunMapNode& n : layer) guests.push_back(n.guests);
+        Rng big = Rng::Derive(seed, streams::kBreakIn);
+        PlanBreakIns(c, big, map);
+        RunMap again = map;
+        Rng big2 = Rng::Derive(seed, streams::kBreakIn);
+        PlanBreakIns(c, big2, again);  // the same seed plans the same
+        std::size_t k = 0;
+        for (std::size_t l = 0; l < map.layers.size(); ++l) {
+            for (std::size_t i = 0; i < map.layers[l].size(); ++i) {
+                const RunMapNode& n = map.layers[l][i];
+                CHECK(n.guests == guests[k++]);  // planning them never touches the guests
+                CHECK(n.break_in == again.layers[l][i].break_in);
+                const MapDef& m = *c.FindMapByStage(n.map_key);
+                const RouteDef* rt = c.FindRoute(n.route_id);
+                const int arena = static_cast<int>(l) + 1;
+                const int level = c.economy().enemy_threat.Level(arena, rt != nullptr ? rt->difficulty_tier : 1);
+                const bool can = arena >= cfg.from_arena && !m.boss && level >= cfg.from_level;
+                if (can) ++eligible;
+                if (n.break_in.empty()) continue;
+                ++planned;
+                seen.insert(n.break_in);
+                INFO(m.name << " arena " << arena << " level " << level << " " << n.break_in);
+                CHECK(can);
+                CHECK(std::find(cfg.classes.begin(), cfg.classes.end(), n.break_in) != cfg.classes.end());
+                CHECK_FALSE(Has(m, n.break_in));
+                CHECK(std::find(n.guests.begin(), n.guests.end(), n.break_in) == n.guests.end());
+                const std::optional<MapEnemy> e = GuestEntry(c, n.break_in);
+                REQUIRE(e);
+                CHECK(c.economy().enemy_threat.table.Lowest(*e) <= level);
+            }
+        }
+    }
+    REQUIRE(eligible > 0);
+    // About its chance of the arenas that may have one (some have no class left to send).
+    CHECK(planned * 100 >= eligible * 20);
+    CHECK(planned * 100 <= eligible * 40);
+    CHECK(seen.size() >= 3);
+}
+
+TEST_CASE("economy break_ins, max_per_arena and the by-level counts are validated", "[rosters]") {
+    auto errors = [](const std::function<void(json&)>& change) {
+        ContentSources src = test::EditFixture([&](auto&, auto&, auto&, auto&, json& economy) {
+            economy["run_rosters"] = Rosters();
+            economy["champions"] = {{"classes", json::array({{{"class", "uEm22"}, {"name", "Chainsaw Majini"}, {"hp", 7000}}})}};
+            economy["break_ins"] = {{"enabled", true}, {"classes", json::array({"uEm22"})}};
+            change(economy);
+        });
+        src.maps = kMaps;
+        return Content::LoadFromStrings(src).errors;
+    };
+    CHECK(errors([](json&) {}).empty());
+    CHECK_FALSE(errors([](json& e) { e["break_ins"]["classes"] = json::array({"uEm14"}); }).empty());  // no champion
+    CHECK_FALSE(errors([](json& e) { e["run_rosters"]["guests"].erase("uEm22"); }).empty());          // does not travel
+    CHECK_FALSE(errors([](json& e) { e["break_ins"]["classes"] = json::array(); }).empty());          // enabled, none
+    CHECK_FALSE(errors([](json& e) { e["break_ins"]["at"] = 1.0; }).empty());
+    CHECK_FALSE(errors([](json& e) { e["break_ins"]["chance"] = -0.1; }).empty());
+    CHECK_FALSE(errors([](json& e) { e["break_ins"]["when"] = 1; }).empty());
+    CHECK_FALSE(errors([](json& e) { e["champions"]["route_chance"] = 1.5; }).empty());
+    CHECK_FALSE(errors([](json& e) { e["champions"]["route_reward_mult"] = 0.5; }).empty());
+    CHECK_FALSE(errors([](json& e) { e["run_rosters"]["normal_guests_by_level"] = json::array({1, 4}); }).empty());
+    CHECK_FALSE(errors([](json& e) { e["run_rosters"]["max_classes_by_level"] = json::array(); }).empty());
+    CHECK(errors([](json& e) { e["run_rosters"]["special_guests_by_level"] = json::array({0, 1, 2}); }).empty());
+}

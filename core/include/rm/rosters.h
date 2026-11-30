@@ -23,6 +23,12 @@ class Content;
 /// those, harder classes are likelier. Does nothing when run_rosters is disabled.
 void PlanRunRosters(const Content& content, Rng& rng, RunMap& map);
 
+/// Big ones breaking in (EconomyConfig::BreakIns): each node from break_ins.from_arena on, at threat level from_level or
+/// more (threat off: any), that is no boss arena or champion fight, has break_ins.chance (one draw each, in layer order)
+/// of RunMapNode::break_in: a class of break_ins.classes that travels (a run_rosters guest), that neither its map nor
+/// its guests hold, and at or under its level; empty otherwise. Plan the guests first. Clears every node when off.
+void PlanBreakIns(const Content& content, Rng& rng, RunMap& map);
+
 /// The guest's roster entry: its home map's entry for the class (economy run_rosters.guests),
 /// with `home` set; empty for a class that does not travel.
 std::optional<MapEnemy> GuestEntry(const Content& content, const std::string& unit_class);

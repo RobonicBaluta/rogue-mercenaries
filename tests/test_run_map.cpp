@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstdio>
 #include <set>
 #include <string>
 
@@ -348,4 +349,154 @@ TEST_CASE("a run ends on the boss: offered by name, its death alone clears the a
     REQUIRE(summary.ok());
     CHECK(summary->final_arena == result->arena_name);
     CHECK(summary->arenas.back().boss);
+}
+
+TEST_CASE("offline route champions: some forks offer a champion arena, never two in a row, never a boss layer", "[routes]") {
+    ContentLoadResult loaded = Content::LoadFromDirectory(test::ConfigDir());
+    for (const std::string& e : loaded.errors) UNSCOPED_INFO(e);
+    REQUIRE(loaded.ok());
+    const Content& c = *loaded.content;
+    const auto& ch = c.economy().champions;
+    REQUIRE(ch.route_chance > 0.0);
+    std::vector<int> pool;
+    for (const MapDef& m : c.maps()) {
+        if (m.rotation) pool.push_back(m.stage);
+    }
+    test::Harness h(loaded.content);
+    int layersSeen = 0, marked = 0;
+    for (std::uint64_t seed = 1; seed <= 80; ++seed) {
+        h.rc.SetArenaPool(pool, pool[seed % pool.size()]);
+        REQUIRE(h.rc.StartRun("chris", seed).ok());
+        const auto& layers = h.rc.state().run_map.layers;
+        bool last = false;
+        for (std::size_t l = 0; l < layers.size(); ++l) {
+            int here = 0;
+            bool bossLayer = false;
+            for (const RunMapNode& n : layers[l]) {
+                const MapDef* m = c.FindMapByStage(n.map_key);
+                bossLayer = bossLayer || (m != nullptr && m->boss);
+                if (!n.champion) continue;
+                ++here;
+                REQUIRE(m != nullptr);
+                CHECK(ch.For(*m) != nullptr);  // its map has a champion
+                CHECK(n.break_in.empty());     // a champion arena has no big one breaking in
+            }
+            CHECK(here <= 1);
+            if (here == 1) {
+                CHECK_FALSE(bossLayer);
+                CHECK_FALSE(last);
+                CHECK(static_cast<int>(l) + 1 >= ch.route_from_arena);
+                CHECK(layers[l].size() > 1);  // a fork
+            }
+            last = here == 1;
+            marked += here;
+            ++layersSeen;
+        }
+        REQUIRE(h.rc.AbandonRun(0.0).ok());
+        REQUIRE(h.rc.EndRun().ok());
+    }
+    CHECK(marked > 0);
+    CHECK(marked * 4 < layersSeen);  // some forks, not most
+}
+
+TEST_CASE("an offline route champion: its offer names it, the arena is its fight, its rewards x1.5, no boss beaten", "[routes]") {
+    ContentLoadResult loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const Content& c = *loaded.content;
+    std::vector<int> pool;
+    for (const MapDef& m : c.maps()) {
+        if (m.rotation) pool.push_back(m.stage);
+    }
+    test::Harness h(loaded.content);
+    // A run whose second arena may be a champion fight.
+    std::uint64_t seed = 0;
+    int node = -1;
+    for (std::uint64_t s = 1; s <= 400 && node < 0; ++s) {
+        h.rc.SetArenaPool(pool, pool[s % pool.size()]);
+        REQUIRE(h.rc.StartRun("chris", s).ok());
+        const auto& layer = h.rc.state().run_map.layers[1];
+        for (std::size_t n = 0; n < layer.size(); ++n) {
+            if (layer[n].champion) node = static_cast<int>(n);
+        }
+        if (node >= 0) {
+            seed = s;
+        } else {
+            REQUIRE(h.rc.AbandonRun(0.0).ok());
+            REQUIRE(h.rc.EndRun().ok());
+        }
+    }
+    REQUIRE(node >= 0);
+    INFO("seed " << seed);
+    test::ClearArena(h.rc, 0.0);
+    REQUIRE(h.rc.ContinueToRewards().ok());
+    REQUIRE(h.rc.ChooseReward(0).ok());
+    REQUIRE(h.rc.LeaveShop().ok());
+    const auto choices = h.rc.RouteChoices();
+    std::size_t pick = choices.size();
+    for (std::size_t i = 0; i < choices.size(); ++i) {
+        if (choices[i].node == node) pick = i;
+    }
+    REQUIRE(pick < choices.size());
+    const RunMapNode& planned = h.rc.state().run_map.layers[1][static_cast<std::size_t>(node)];
+    const MapDef* map = c.FindMapByStage(planned.map_key);
+    REQUIRE(map != nullptr);
+    const auto* champion = c.economy().champions.For(*map);
+    REQUIRE(champion != nullptr);
+    const RouteDef* route = c.FindRoute(planned.route_id);
+    REQUIRE(route != nullptr);
+    char want[64];
+    std::snprintf(want, sizeof(want), "rewards x%.2f", route->reward_mult * c.economy().champions.route_reward_mult);
+    bool offered = false;
+    for (const OfferView& o : h.rc.Snapshot(30.0).route_offers) {
+        if (o.map_key != planned.map_key || o.detail.find("Champion fight, the " + champion->name) == std::string::npos) continue;
+        offered = true;
+        CHECK(o.detail.find(want) != std::string::npos);
+        CHECK(o.detail.find("credits") == std::string::npos);
+    }
+    CHECK(offered);
+    REQUIRE(h.rc.ChooseRoute(pick).ok());
+    const auto bossesBefore = h.rc.profile().stats.bosses_beaten;
+    h.rc.SetMapStage(planned.map_key);
+    REQUIRE(h.rc.BeginArena(40.0).ok());
+    REQUIRE(h.rc.DirectorActive());
+    REQUIRE(h.rc.director()->map().boss.has_value());
+    CHECK(h.rc.director()->map().boss->name == champion->name);
+    REQUIRE(h.rc.Champion() != nullptr);
+    CHECK(h.rc.Champion()->unit_class == champion->unit_class);
+    // Its adds come as its health falls.
+    CHECK(h.rc.ChampionHealth(0.5, 41.0) > 0);
+    // Beating it opens no boss.
+    double now = 42.0;
+    int unit = 0;
+    while (!h.rc.IsArenaComplete() && now < 200.0) {
+        for (const SpawnRequest& r : h.rc.DirectorTick(now, std::nullopt)) {
+            const std::string id = "c" + std::to_string(++unit);
+            h.rc.DirectorSpawned(r.ticket, id);
+            if (!r.boss) continue;
+            KillEvent k;
+            k.now = now;
+            k.by_player = true;
+            k.enemy_id = id;
+            k.target_is_boss = true;
+            h.rc.OnEnemyKilled(k);
+        }
+        now += 1.0;
+    }
+    CHECK(h.rc.IsArenaComplete());
+    h.sink.Clear();
+    REQUIRE(h.rc.CompleteArena(now).ok());
+    CHECK(h.rc.profile().stats.bosses_beaten == bossesBefore);
+    // Its clear pays route_reward_mult times the route's.
+    std::int64_t clear = -1;
+    for (const Event& e : h.sink.events) {
+        if (e.type != EventType::CurrencyChanged) continue;
+        const FieldValue* why = e.Find("reason");
+        const std::string* reason = why != nullptr ? std::get_if<std::string>(why) : nullptr;
+        if (reason == nullptr || *reason != "arena_clear") continue;
+        if (const FieldValue* delta = e.Find("delta")) {
+            if (const auto* v = std::get_if<std::int64_t>(delta)) clear = *v;
+        }
+    }
+    const double expected = static_cast<double>(c.economy().supplies.per_arena_clear) * route->reward_mult * c.economy().champions.route_reward_mult;
+    CHECK(static_cast<double>(clear) == Catch::Approx(expected).margin(1.0));
 }

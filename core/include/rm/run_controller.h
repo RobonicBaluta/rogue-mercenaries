@@ -302,6 +302,8 @@ struct RunControllerOptions {
     /// False: no elites, whatever the profile has opened (online, until elites are seen on both machines: M11b B6; the
     /// online combat stops an arena on an elite request).
     bool elites = true;
+    /// False: no big ones breaking in (EconomyConfig::BreakIns; online, until they are seen on both machines).
+    bool break_ins = true;
 };
 
 /// Ephemeral online eligibility for a single seat. The adapter must bind the
@@ -656,6 +658,9 @@ public:
     /// That node's guests (ROADMAP M3.3): enemy classes of other maps its arena adds to its
     /// map's own; the arena fields them when it is played on PlannedMapKey(). Empty without a plan.
     [[nodiscard]] std::vector<std::string> PlannedGuests() const;
+    /// That node's big one breaking in (EconomyConfig::BreakIns, RunMapNode::break_in): its guest roster entry, which the
+    /// adapter loads with the stage when it is PlannedMapKey(); empty without one (or with break-ins off).
+    [[nodiscard]] std::optional<MapEnemy> PlannedBreakIn() const;
     /// The map an arena on `stage` is fought on: its maps.json entry with the planned guests when
     /// `stage` is PlannedMapKey(), as it is otherwise (a dev pick); empty for an unknown stage.
     [[nodiscard]] std::optional<MapDef> ArenaMap(int stage) const;
@@ -923,6 +928,7 @@ private:
     bool bosses_ = true;  // RunControllerOptions::bosses
     bool champions_ = false;  // RunControllerOptions::champions
     bool elites_ = true;      // RunControllerOptions::elites
+    bool break_ins_ = true;   // RunControllerOptions::break_ins
     const EconomyConfig::Champions::Class* champion_ = nullptr;  // this arena's champion (a champion fight)
     std::size_t champion_adds_used_ = 0;                         // the add_at shares it fell past
     std::optional<MapEnemy> champion_add_;  // its adds: the map's most common regular enemy (the boss's director has none)
@@ -931,6 +937,14 @@ private:
     /// Without bosses and with champions: the nodes of the layers from `from_layer` on that stand where a boss arena
     /// would be (the ladder's boss arenas; endless every boss_every) are champion fights, where their map has one.
     void MarkChampions(std::size_t from_layer);
+    /// Offline (bosses on) with Champions::route_chance: each fork layer from route_from_arena on that is no boss layer
+    /// and does not follow a layer that held one gets one champion node by that chance (two draws a layer from the
+    /// run's own stream, so a grown endless map keeps the earlier layers' marks).
+    void MarkRouteChampions(std::uint64_t seed);
+    /// The arena now is an offline route champion's (its supplies and rewards Champions::route_reward_mult times).
+    [[nodiscard]] bool RouteChampionNow() const;
+    /// A route's reward_mult for the arena now (a route champion's times route_reward_mult); 1 without a route.
+    [[nodiscard]] double RewardMult(const RouteDef* route) const;
     /// A champion's health multiplier at the current arena: the boss's of its ladder arena (endless: of its depth).
     [[nodiscard]] double ChampionHpMult() const;
 

@@ -80,7 +80,7 @@ void PlanRunRosters(const Content& content, Rng& rng, RunMap& map) {
             const RouteDef* route = content.FindRoute(node.route_id);
             const int level = threat.Level(arena, route != nullptr ? route->difficulty_tier : 1);  // 0: threat off
             const bool specials_join = level <= 0 || level >= threat.specials_from_level;
-            int room = cfg.max_classes - static_cast<int>(classes.size());
+            int room = cfg.MaxClasses(level) - static_cast<int>(classes.size());
             // The ones that come to every arena from their level (the dogs), first.
             if (level > 0) {
                 for (const auto& [unit_class, from] : cfg.always_from_level) {
@@ -95,7 +95,7 @@ void PlanRunRosters(const Content& content, Rng& rng, RunMap& map) {
                 }
             }
             for (const bool special : {false, true}) {
-                const int want = special ? (specials_join ? cfg.special_guests : 0) : cfg.normal_guests;
+                const int want = special ? (specials_join ? cfg.SpecialGuests(level) : 0) : cfg.NormalGuests(level);
                 for (int k = 0; k < want && room > 0; ++k) {
                     // The least fielded candidates (then the least given in this layer).
                     std::vector<const MapEnemy*> picks;
@@ -127,6 +127,34 @@ void PlanRunRosters(const Content& content, Rng& rng, RunMap& map) {
                     --room;
                 }
             }
+        }
+    }
+}
+
+void PlanBreakIns(const Content& content, Rng& rng, RunMap& map) {
+    const EconomyConfig& eco = content.economy();
+    const EconomyConfig::BreakIns& cfg = eco.break_ins;
+    for (std::size_t d = 0; d < map.layers.size(); ++d) {
+        for (RunMapNode& node : map.layers[d]) {
+            node.break_in.clear();
+            if (!cfg.enabled || cfg.classes.empty()) continue;
+            const int arena = static_cast<int>(d) + 1;
+            const MapDef* m = content.FindMapByStage(node.map_key);
+            if (arena < cfg.from_arena || m == nullptr || m->boss || node.champion) continue;
+            const RouteDef* route = content.FindRoute(node.route_id);
+            const int level = eco.enemy_threat.Level(arena, route != nullptr ? route->difficulty_tier : 1);  // 0: threat off
+            if (level > 0 && level < cfg.from_level) continue;
+            if (!rng.Chance(cfg.chance)) continue;
+            std::vector<std::string> picks;
+            for (const std::string& c : cfg.classes) {
+                const bool held = std::any_of(m->roster.begin(), m->roster.end(), [&](const MapEnemy& e) { return e.unit_class == c; }) ||
+                                  std::find(node.guests.begin(), node.guests.end(), c) != node.guests.end();
+                if (held) continue;
+                const std::optional<MapEnemy> e = GuestEntry(content, c);
+                if (!e || (level > 0 && eco.enemy_threat.table.Lowest(*e) > level)) continue;
+                picks.push_back(c);
+            }
+            if (!picks.empty()) node.break_in = picks[rng.Index(picks.size())];
         }
     }
 }

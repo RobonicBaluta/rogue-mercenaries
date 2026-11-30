@@ -174,6 +174,7 @@ public:
         options.champions = champions_;
         // No elites online yet (the host's bosses beaten would open them from arena 2; the online combat stops on one).
         options.elites = false;
+        options.break_ins = false;  // no big ones breaking in online yet
         // Intentionally do not accept a store or an event sink from the caller.
         auto candidate = std::make_unique<rm::RunController>(content_, profile_, options);
         for (int seat = 0; seat < 2; ++seat) {
@@ -254,6 +255,7 @@ public:
         options.bosses = false;
         options.champions = champions_;
         options.elites = false;  // as Start
+        options.break_ins = false;
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];

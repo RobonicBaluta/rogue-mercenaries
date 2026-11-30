@@ -218,6 +218,19 @@ struct EconomyConfig {
         int normal_guests = 1;
         int special_guests = 1;
         int max_classes = 5;
+        /// By threat level (index level - 1; the user, 2026-11-30: "more guests per arena ... by threat level"): these
+        /// counts in place of normal_guests, special_guests and max_classes; a level past a list keeps its last; an empty
+        /// list, or threat levels off, keeps the flat count.
+        std::vector<int> normal_guests_by_level;
+        std::vector<int> special_guests_by_level;
+        std::vector<int> max_classes_by_level;
+        [[nodiscard]] static int ByLevel(const std::vector<int>& by, int level, int flat) {
+            if (by.empty() || level <= 0) return flat;
+            return by[std::min(by.size(), static_cast<std::size_t>(level)) - 1];
+        }
+        [[nodiscard]] int NormalGuests(int level) const { return ByLevel(normal_guests_by_level, level, normal_guests); }
+        [[nodiscard]] int SpecialGuests(int level) const { return ByLevel(special_guests_by_level, level, special_guests); }
+        [[nodiscard]] int MaxClasses(int level) const { return ByLevel(max_classes_by_level, level, max_classes); }
         double normal_share = 0.35;
         double special_share = 0.5;
         /// Guests that join every arena from this threat level on (class -> level), ahead of the others and
@@ -312,6 +325,14 @@ struct EconomyConfig {
         double hp_mult = 1.5;
         std::vector<double> add_at;  // falling shares of its health (each once)
         int adds = 4;
+        /// Offline route champions (the user, 2026-11-30, on the Content Roadmap: champion fights as a route choice, "some
+        /// route forks offer a champion arena for better rewards"): from arena `route_from_arena` on, each fork layer that
+        /// is no boss layer and does not follow one that held a champion has this chance of one champion node (a map with a
+        /// champion), whose supplies and rewards are `route_reward_mult` times. 0: none. Online runs keep theirs where a
+        /// boss would be.
+        double route_chance = 0.0;
+        int route_from_arena = 2;
+        double route_reward_mult = 1.5;
         /// The champion of a map; nullptr when its roster holds none of the classes.
         [[nodiscard]] const Class* For(const MapDef& map) const {
             for (const Class& c : classes) {
@@ -322,6 +343,22 @@ struct EconomyConfig {
             return nullptr;
         }
     } champions;
+
+    /// Big ones breaking in (the user, 2026-11-30, on the Content Roadmap: "the big ones as events", "A Giant Majini or
+    /// Chainsaw Majini breaking into an arena midway"): planned with the run (rm::PlanBreakIns), each arena from
+    /// `from_arena` on at threat level `from_level` or more (no boss or champion arena) has `chance` of one: a class of
+    /// `classes` (champions' classes, for their names and health; each a travelling guest) that neither its map nor its
+    /// guests hold, at or under its level. It loads with the stage and comes once `at` of the arena's budget is dead,
+    /// past the alive cap, with its champion's hp times `hp_mult`; it is one of the arena's kills. Offline runs only.
+    struct BreakIns {
+        bool enabled = false;
+        int from_arena = 3;
+        int from_level = 3;
+        double chance = 0.35;
+        double at = 0.5;
+        double hp_mult = 1.0;
+        std::vector<std::string> classes;
+    } break_ins;
 
     struct Coop {
         double enemy_mult = 1.5;

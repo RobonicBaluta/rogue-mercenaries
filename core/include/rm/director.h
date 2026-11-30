@@ -167,6 +167,14 @@ struct ThreatTable {
     /// stages get them to appear more ... like bigger tiers"). A class not listed, or a level past the list: 1.
     StringMap<std::vector<double>> class_weight;
     [[nodiscard]] double ClassWeight(const std::string& unit_class, int level) const;
+    /// The most of a class one arena fields (economy enemy_threat "max_per_arena"; the user, 2026-11-30, of the Reapers:
+    /// "keep their existence a bit on the low side, only one per arena, no more"): once that many have come (failed
+    /// spawns aside) it is not picked again that arena. A class not listed: no cap.
+    StringMap<int> max_per_arena;
+    [[nodiscard]] int MaxPerArena(const std::string& unit_class) const {
+        const auto it = max_per_arena.find(unit_class);
+        return it != max_per_arena.end() ? it->second : 0;
+    }
 
     [[nodiscard]] int Weapon(std::int64_t arm) const;
     [[nodiscard]] int Class(const std::string& unit_class) const;
@@ -194,6 +202,16 @@ struct ArenaThreat {
     std::vector<std::string> elite_elements;
     std::vector<std::string> elite_affixes;  // not empty: an elite rolls one of these (a mini-boss) instead of an element
     int elite_max_alive = 0;                 // > 0: at most this many elites alive (or asked for) at once
+    /// A big one breaking in midway (EconomyConfig::BreakIns, planned with the run: RunMapNode::break_in; the user,
+    /// 2026-11-30: "the big ones as events"): once `at` of the budget is dead it is the next spawn, past the alive cap,
+    /// with `hp` (> 0) and its `name` for the adapter's banner. It is one of the budget's kills.
+    struct BreakIn {
+        MapEnemy enemy;
+        int hp = 0;
+        double at = 0.5;
+        std::string name;
+    };
+    std::optional<BreakIn> break_in;
 };
 
 /// What the adapter must create now. `ticket` identifies the request until it is answered.
@@ -209,6 +227,8 @@ struct SpawnRequest {
     std::optional<double> facing;  // a boss's story turn (MapBoss::facing); else the adapter's choice
     int seat = -1;       // the player it was placed for (PlayerSpot::seat); -1: no player known
     std::string elite;   // an elite's element (ArenaThreat::elite_chance); empty: a regular enemy
+    bool break_in = false;      // ArenaThreat::break_in: the big one breaking in
+    std::string break_in_name;  // ... its name for the banner ("Chainsaw Majini")
 };
 
 /// A standing player the spawns are shared between (co-op: each standing one; solo: the one).
@@ -304,10 +324,15 @@ public:
     [[nodiscard]] int threat_level() const { return threat_.level; }
     [[nodiscard]] double elite_chance() const { return threat_.elite_chance; }
     [[nodiscard]] int pick_level() const { return pick_level_; }
+    /// ArenaThreat::break_in asked for (or dropped: its class not loaded here, or three failed spawns).
+    [[nodiscard]] bool break_in_done() const { return break_in_done_; }
 
 private:
     const MapEnemy* PickEnemy();
     const MapEnemy* PickSpecial();
+    [[nodiscard]] bool AtClassCap(const std::string& unit_class) const;  // ThreatTable::max_per_arena reached
+    void Uncount(std::uint64_t ticket);                                // a request given back: its class counts one less
+    void FillVariant(const MapEnemy& enemy, SpawnRequest& r);          // its arm and profile, within the arena's threat
     [[nodiscard]] double Share(const MapEnemy& enemy) const;  // the part of an entry this arena may field
     [[nodiscard]] bool Fits(int threat) const { return pick_level_ <= 0 || threat <= pick_level_; }
     [[nodiscard]] int Active(const MapEnemy* enemy) const;  // alive + pending of that roster entry
@@ -343,6 +368,10 @@ private:
     int relocations_ = 0;
     std::vector<std::array<double, 3>> chests_;
     StringSet unavailable_;  // classes the adapter cannot create on this stage
+    StringMap<int> class_requested_;  // class -> spawns asked for and not given back this arena (max_per_arena)
+    bool break_in_done_ = false;      // ArenaThreat::break_in asked for, or dropped
+    int break_in_tries_ = 0;          // its failed spawns (the third drops it)
+    std::uint64_t break_in_ticket_ = 0;
     struct QueuedAdd {
         AddSpec spec;
         double at = 0.0;

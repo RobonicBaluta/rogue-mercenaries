@@ -383,7 +383,7 @@ void DrawHudModules(const PanelReading& s, double now) {
             bossBar = BossBar{static_cast<float>(std::clamp(static_cast<double>(hp->hp) / hp->max, 0.0, 1.0)),
                               std::min(phases, 1 + (g_bossDown.unit == g->boss.unit ? g_bossDown.index + (g_bossDown.down ? 0 : 1) : 0)), phases};
         }
-    } else if (s.online && s.champion && s.champion->max > 0) {
+    } else if (s.champion && s.champion->max > 0) {  // online the host's reading, offline a route champion's
         bossBar = BossBar{static_cast<float>(std::clamp(static_cast<double>(s.champion->hp) / s.champion->max, 0.0, 1.0)),
                           std::max(1, static_cast<int>(s.champion->phase)), std::max(1, static_cast<int>(s.champion->phases))};
     }

@@ -60,6 +60,8 @@ struct RunMapNode {
     /// A champion fight (EconomyConfig::Champions; online runs made with RunControllerOptions::champions): the map's own
     /// heavyweight alone, where an offline run would fight a boss.
     bool champion = false;
+    /// A big one breaking in midway (EconomyConfig::BreakIns, rm::PlanBreakIns): its class; empty: none.
+    std::string break_in;
 };
 
 /// The arenas of a run, generated when it starts: one layer per arena, the first holding only

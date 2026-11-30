@@ -5648,7 +5648,7 @@
     },
     {
       "id": "campaign_s109",
-      "name": "Campaign s109",
+      "name": "Savanna",
       "stage": 109,
       "rotation": false,
       "start": [100542.2, 0.0, 221619.7],
@@ -5920,7 +5920,7 @@
     },
     {
       "id": "campaign_s119",
-      "name": "Campaign s119",
+      "name": "Train Station",
       "stage": 119,
       "rotation": false,
       "start": [9993.5, 266.1, -9387.6],
@@ -6262,7 +6262,7 @@
     },
     {
       "id": "campaign_s313",
-      "name": "Campaign s313",
+      "name": "Caves",
       "stage": 313,
       "rotation": false,
       "start": [-8744.8, 4102.0, 47538.5],
@@ -6519,7 +6519,7 @@
     },
     {
       "id": "campaign_s702",
-      "name": "Campaign s702",
+      "name": "Desperate Escape",
       "stage": 702,
       "rotation": false,
       "start": [10681.2, -603.0, -17684.4],

@@ -2112,15 +2112,20 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     const Diag d = file.Sub("");
     CheckKeys(d, doc, {"schema_version", "run", "rewards", "weapon_rarity", "upgrades", "supplies",
                        "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "enemy_threat",
-                       "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "_comment"});
+                       "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins",
+                       "_comment"});
     if (Get(doc, "champions") != nullptr) {
         // Online runs' champion fights (EconomyConfig::Champions).
         if (const json* s = Section(d, doc, "champions")) {
             const Diag cd = d.Sub(": champions");
             auto& ch = eco.champions;
-            CheckKeys(cd, *s, {"_comment", "hp_mult", "add_at", "adds", "classes"});
+            CheckKeys(cd, *s, {"_comment", "hp_mult", "add_at", "adds", "classes", "route_chance", "route_from_arena", "route_reward_mult"});
             if (GetNumber(cd, *s, "hp_mult", ch.hp_mult, false)) CheckRange(cd, "hp_mult", ch.hp_mult, 0.1, 20.0);
             GetIntRange(cd, *s, "adds", ch.adds, false, 0, 12);
+            if (GetNumber(cd, *s, "route_chance", ch.route_chance, false)) CheckRange(cd, "route_chance", ch.route_chance, 0.0, 1.0);
+            GetIntRange(cd, *s, "route_from_arena", ch.route_from_arena, false, 2, 50);
+            if (GetNumber(cd, *s, "route_reward_mult", ch.route_reward_mult, false))
+                CheckRange(cd, "route_reward_mult", ch.route_reward_mult, 1.0, 5.0);
             if (const json* at = Get(*s, "add_at")) {
                 if (!at->is_array()) {
                     cd.Error("field \"add_at\" must be an array of falling shares in (0, 1)");
@@ -2157,6 +2162,30 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
                         } else if (!one.name.empty() && one.hp > 0) {
                             ch.classes.push_back(std::move(one));
                         }
+                    }
+                }
+            }
+        }
+    }
+    if (Get(doc, "break_ins") != nullptr) {
+        // Big ones breaking in (EconomyConfig::BreakIns); each class is checked against champions and run_rosters later.
+        if (const json* s = Section(d, doc, "break_ins")) {
+            const Diag bd = d.Sub(": break_ins");
+            auto& b = eco.break_ins;
+            CheckKeys(bd, *s, {"_comment", "enabled", "from_arena", "from_level", "chance", "at", "hp_mult", "classes"});
+            GetBool(bd, *s, "enabled", b.enabled, false);
+            GetIntRange(bd, *s, "from_arena", b.from_arena, false, 2, 50);
+            GetIntRange(bd, *s, "from_level", b.from_level, false, 1, 10);
+            if (GetNumber(bd, *s, "chance", b.chance, false)) CheckRange(bd, "chance", b.chance, 0.0, 1.0);
+            if (GetNumber(bd, *s, "at", b.at, false)) CheckRange(bd, "at", b.at, 0.05, 0.95);
+            if (GetNumber(bd, *s, "hp_mult", b.hp_mult, false)) CheckRange(bd, "hp_mult", b.hp_mult, 0.1, 10.0);
+            if (const json* list = Get(*s, "classes")) {
+                if (!list->is_array()) {
+                    bd.Error("field \"classes\" must be an array of enemy classes");
+                } else {
+                    for (const json& c : *list) {
+                        if (!c.is_string() || c.get<std::string>().rfind("uEm", 0) != 0) bd.Error("each class must be an enemy class (uEm..)");
+                        else b.classes.push_back(c.get<std::string>());
                     }
                 }
             }
@@ -2563,7 +2592,7 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
         if (const json* s = Section(d, doc, "enemy_threat")) {
             const Diag td = d.Sub(": enemy_threat");
             CheckKeys(td, *s, {"enabled", "later_arena_bonus", "max_level", "max_alive_by_level", "specials_from_level",
-                               "default", "weapons", "classes", "class_weight_by_level"});
+                               "default", "weapons", "classes", "class_weight_by_level", "max_per_arena"});
             EconomyConfig::EnemyThreat& t = eco.enemy_threat;
             GetBool(td, *s, "enabled", t.enabled, false);
             GetIntRange(td, *s, "max_level", t.max_level, false, 1, 9);
@@ -2638,6 +2667,17 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
                     }
                 }
             }
+            if (const json* mp = Get(*s, "max_per_arena")) {
+                if (!mp->is_object()) {
+                    td.Error("max_per_arena must be an object (enemy class -> the most one arena fields)");
+                } else {
+                    for (const auto& [key, value] : mp->items()) {
+                        if (key.rfind("uEm", 0) != 0 || !value.is_number_integer() || value.get<std::int64_t>() < 1 || value.get<std::int64_t>() > 99)
+                            td.Error("max_per_arena " + Q(key) + " must be an enemy class with a count of 1..99");
+                        else t.table.max_per_arena[key] = value.get<int>();
+                    }
+                }
+            }
             if (t.specials_from_level > t.max_level + 1) td.Error("specials_from_level must be at most max_level + 1");
         }
     }
@@ -2645,13 +2685,33 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
         if (const json* s = Section(d, doc, "run_rosters")) {
             const Diag rd = d.Sub(": run_rosters");
             CheckKeys(rd, *s, {"enabled", "from_arena", "normal_guests", "special_guests", "max_classes", "normal_share",
-                               "special_share", "guests", "always_from_level"});
+                               "special_share", "guests", "always_from_level", "normal_guests_by_level",
+                               "special_guests_by_level", "max_classes_by_level"});
             EconomyConfig::RunRosters& r = eco.run_rosters;
             GetBool(rd, *s, "enabled", r.enabled, false);
             GetIntRange(rd, *s, "from_arena", r.from_arena, false, 1, 9);
             GetIntRange(rd, *s, "normal_guests", r.normal_guests, false, 0, 3);
             GetIntRange(rd, *s, "special_guests", r.special_guests, false, 0, 3);
             GetIntRange(rd, *s, "max_classes", r.max_classes, false, 1, 12);
+            auto byLevel = [&](const char* key, std::vector<int>& out, int lo, int hi) {
+                const json* a = Get(*s, key);
+                if (a == nullptr) return;
+                if (!a->is_array() || a->empty() || a->size() > 10) {
+                    rd.Error(std::string(key) + " must hold one count per threat level (1..10 of them)");
+                    return;
+                }
+                for (const json& v : *a) {
+                    if (!v.is_number_integer() || v.get<std::int64_t>() < lo || v.get<std::int64_t>() > hi) {
+                        rd.Error(std::string(key) + " entries must be " + std::to_string(lo) + ".." + std::to_string(hi));
+                        out.clear();
+                        return;
+                    }
+                    out.push_back(v.get<int>());
+                }
+            };
+            byLevel("normal_guests_by_level", r.normal_guests_by_level, 0, 3);
+            byLevel("special_guests_by_level", r.special_guests_by_level, 0, 3);
+            byLevel("max_classes_by_level", r.max_classes_by_level, 1, 12);
             // Below 1: a share of 1 would leave the map's own enemies no picks at all.
             if (GetNumber(rd, *s, "normal_share", r.normal_share, false)) CheckRange(rd, "normal_share", r.normal_share, 0.0, 0.9);
             if (GetNumber(rd, *s, "special_share", r.special_share, false)) CheckRange(rd, "special_share", r.special_share, 0.0, 0.9);
@@ -3055,6 +3115,15 @@ private:
                 eco_d.Error(what + ": map " + std::to_string(home) + " (" + m->name + ") has no " + unit_class + " in its roster");
             }
         }
+        // A big one breaking in travels as a guest, named and sized by champions.
+        for (const std::string& unit_class : c.economy_.break_ins.classes) {
+            const std::string what = "break_ins.classes " + unit_class;
+            const auto& champs = c.economy_.champions.classes;
+            if (c.economy_.run_rosters.guests.count(unit_class) == 0) eco_d.Error(what + " must be one of run_rosters.guests");
+            if (std::none_of(champs.begin(), champs.end(), [&](const auto& ch) { return ch.unit_class == unit_class; }))
+                eco_d.Error(what + " must be one of champions.classes (its name and health)");
+        }
+        if (c.economy_.break_ins.enabled && c.economy_.break_ins.classes.empty()) eco_d.Error("enabled break_ins need at least one class");
         // A boss's adds (MapBoss phases) come from some map: a roster entry or another map's boss.
         for (const MapDef& m : c.maps_) {
             if (!m.boss) continue;

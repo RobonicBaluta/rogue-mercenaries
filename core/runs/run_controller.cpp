@@ -60,7 +60,8 @@ RunController::RunController(std::shared_ptr<const Content> content, Profile pro
       damage_sample_every_(options.damage_sample_every),
       bosses_(options.bosses),
       champions_(options.champions),
-      elites_(options.elites) {
+      elites_(options.elites),
+      break_ins_(options.break_ins) {
     if (content_ == nullptr) throw std::invalid_argument("RunController requires loaded content");
     // Challenges added after a profile was written, or met by an older build, unlock on load.
     if (!EvaluateCharacterUnlocks().empty()) (void)SaveProfile("character_unlocks");
@@ -177,7 +178,7 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
     ctx.build = &run_.character.build;
     ctx.rewards_ahead = RewardsAfterNextArena();
     const RouteDef* route = Route();
-    ctx.reward_mult = (route != nullptr ? route->reward_mult : 1.0) * run_.character.build.supplies_mult;
+    ctx.reward_mult = RewardMult(route) * run_.character.build.supplies_mult;
     // M10: what the other players were offered, their shop and their rewards (the user, 2026-11-22: "stores
     // and rewards should be separated for each player"): left out while anything else is left.
     offer_avoid_.clear();
@@ -543,9 +544,12 @@ void RunController::ExtendEndless() {
     for (int d = from; d < to; ++d) layers.push_back(std::move(grown.layers[static_cast<std::size_t>(d)]));
     run_.arena_count = to;
     MarkChampions(static_cast<std::size_t>(from));
+    MarkRouteChampions(run_.seed);
     // The guests again from the start of their own stream: the arenas already planned keep theirs.
     Rng rosters = Rng::Derive(run_.seed, streams::kRoster);
     PlanRunRosters(*content_, rosters, run_.run_map);
+    Rng breakIns = Rng::Derive(run_.seed, streams::kBreakIn);
+    if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map);
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "ladder").Add("trigger", "endless_grown").Add("arenas", to);
     Emit(std::move(e));
@@ -1113,9 +1117,12 @@ Status RunController::StartRun(std::string_view character_id, std::uint64_t seed
         run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_);
     }
     MarkChampions(0);
+    MarkRouteChampions(seed);
     // Its own stream: planning the guests never shifts the run map or anything else.
     Rng rosters = Rng::Derive(seed, streams::kRoster);
     PlanRunRosters(*content_, rosters, run_.run_map);
+    Rng breakIns = Rng::Derive(seed, streams::kBreakIn);
+    if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map);
     last_summary_.reset();
     ++profile_.next_run_number;
     ++profile_.stats.runs_started;
@@ -1536,6 +1543,7 @@ Status RunController::BeginArena(double now) {
     champion_adds_used_ = 0;
     champion_add_.reset();
     std::string guests;
+    std::string breakIn;
     if (caps_.Has(cap::kDirector)) {
         if (const std::optional<MapDef> map = ArenaMap(map_stage_)) {
             for (const MapEnemy& e : map->roster) {
@@ -1565,8 +1573,9 @@ Status RunController::BeginArena(double now) {
             const auto& layers = run_.run_map.layers;
             const auto layer = static_cast<std::size_t>(run_.map_layer);
             const auto nodeIndex = static_cast<std::size_t>(run_.map_node);
-            const bool championNode = !bosses_ && champions_ && layer < layers.size() && nodeIndex < layers[layer].size() &&
-                                      layers[layer][nodeIndex].champion;
+            // Online where a boss would be (MarkChampions); offline a route champion (MarkRouteChampions).
+            const bool championNode = ((!bosses_ && champions_) || (bosses_ && content_->economy().champions.route_chance > 0.0)) &&
+                                      layer < layers.size() && nodeIndex < layers[layer].size() && layers[layer][nodeIndex].champion;
             if (championNode && !arena.boss) {
                 if (const auto* champion = content_->economy().champions.For(arena)) {
                     MapBoss boss;
@@ -1585,6 +1594,22 @@ Status RunController::BeginArena(double now) {
                     champion_ = champion;
                 }
             }
+            // A big one breaking in midway (EconomyConfig::BreakIns, planned with the run): never in a boss or champion arena.
+            if (const std::optional<MapEnemy> big = map_stage_ == PlannedMapKey() ? PlannedBreakIn() : std::nullopt; big && !arena.boss) {
+                const auto& classes = content_->economy().champions.classes;
+                const auto named = std::find_if(classes.begin(), classes.end(), [&](const auto& c) { return c.unit_class == big->unit_class; });
+                if (named != classes.end()) {
+                    ArenaThreat::BreakIn b;
+                    b.enemy = *big;
+                    b.enemy.max_alive = 0;
+                    const double hp = named->hp * content_->economy().break_ins.hp_mult * (together ? coop.boss_hp_mult : 1.0);
+                    b.hp = std::clamp(static_cast<int>(std::lround(hp)), 1, 32000);
+                    b.at = content_->economy().break_ins.at;
+                    b.name = named->name;
+                    threat.break_in = std::move(b);
+                    breakIn = big->unit_class;
+                }
+            }
             director_.emplace(arena, budget, route->difficulty_tier, streams_->director.Next(), threat);
             director_->PickChests(content_->economy().chests.per_arena + run_.character.build.extra_chests);
             run_.arenas.back().budget = director_->budget();  // a boss arena: the boss alone
@@ -1597,6 +1622,7 @@ Status RunController::BeginArena(double now) {
         .Add("boss", director_ && director_->map().boss ? director_->map().boss->unit_class : std::string())
         .Add("champion", champion_ != nullptr)
         .Add("guests", guests)
+        .Add("break_in", breakIn)
         .Add("par_time_seconds", route->modifiers.par_time_seconds)
         .Add("incoming_mult", route->modifiers.incoming_damage_mult)
         .Add("outgoing_mult", route->modifiers.outgoing_damage_mult).Add("now", now);
@@ -1616,7 +1642,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
     ArenaMetrics& a = *CurrentArena();
     const EconomyConfig& eco = content_->economy();
     const RouteDef* route = Route();
-    const double reward_mult = route != nullptr ? route->reward_mult : 1.0;
+    const double reward_mult = RewardMult(route);
 
     // With the director, only its own units exist and count; anything else is ignored.
     // Director ids are unique per spawn and counted once by the director itself, so they skip
@@ -2130,6 +2156,44 @@ void RunController::MarkChampions(std::size_t from_layer) {
     }
 }
 
+void RunController::MarkRouteChampions(std::uint64_t seed) {
+    const EconomyConfig::Champions& c = content_->economy().champions;
+    if (!bosses_ || c.route_chance <= 0.0) return;
+    Rng rng = Rng::Derive(seed, streams::kChampionRoute);
+    auto& layers = run_.run_map.layers;
+    bool last = false;  // the layer before held one
+    for (std::size_t d = 0; d < layers.size(); ++d) {
+        const int arena = static_cast<int>(d) + 1;
+        std::vector<std::size_t> eligible;
+        bool bossLayer = false;
+        for (std::size_t n = 0; n < layers[d].size(); ++n) {
+            layers[d][n].champion = false;
+            const MapDef* m = content_->FindMapByStage(layers[d][n].map_key);
+            if (m != nullptr && m->boss) bossLayer = true;
+            if (m != nullptr && !m->boss && c.For(*m) != nullptr) eligible.push_back(n);
+        }
+        // Two draws a layer whatever it holds: a layer's marks never depend on another's draws.
+        const bool hit = rng.Chance(c.route_chance);
+        const std::size_t which = rng.Index(std::max<std::size_t>(1, eligible.size()));
+        const bool fork = layers[d].size() > 1;
+        last = hit && fork && !last && !bossLayer && arena >= c.route_from_arena && which < eligible.size();
+        if (last) layers[d][eligible[which]].champion = true;
+    }
+}
+
+bool RunController::RouteChampionNow() const {
+    if (!bosses_ || content_->economy().champions.route_chance <= 0.0) return false;
+    const auto& layers = run_.run_map.layers;
+    const auto layer = static_cast<std::size_t>(run_.map_layer);
+    const auto node = static_cast<std::size_t>(run_.map_node);
+    return run_.active && layer < layers.size() && node < layers[layer].size() && layers[layer][node].champion;
+}
+
+double RunController::RewardMult(const RouteDef* route) const {
+    const double base = route != nullptr ? route->reward_mult : 1.0;
+    return RouteChampionNow() ? base * content_->economy().champions.route_reward_mult : base;
+}
+
 double RunController::ChampionHpMult() const {
     if (EndlessRun()) return EndlessBossHpMult(run_.arena_index);
     const EconomyConfig::Ladder& ladder = content_->economy().ladder;
@@ -2175,7 +2239,7 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     }
 
     CreditSupplies(ArenaTx(a.arena, "clear"),
-                   RoundAmount(static_cast<double>(eco.supplies.per_arena_clear) * route.reward_mult), "arena_clear");
+                   RoundAmount(static_cast<double>(eco.supplies.per_arena_clear) * RewardMult(&route)), "arena_clear");
     ForEachSeat([&](int) {
         for (const auto& [id, stacks] : run_.perks) {
             const PerkDef* def = content_->FindPerk(id);
@@ -2778,6 +2842,17 @@ std::vector<std::string> RunController::PlannedGuests() const {
     const auto& layer = layers[static_cast<std::size_t>(run_.map_layer)];
     return static_cast<std::size_t>(run_.map_node) < layer.size() ? layer[static_cast<std::size_t>(run_.map_node)].guests
                                                                    : std::vector<std::string>{};
+}
+
+std::optional<MapEnemy> RunController::PlannedBreakIn() const {
+    if (!break_ins_ || !content_->economy().break_ins.enabled) return std::nullopt;
+    const auto& layers = run_.run_map.layers;
+    if (!run_.active || static_cast<std::size_t>(run_.map_layer) >= layers.size()) return std::nullopt;
+    const auto& layer = layers[static_cast<std::size_t>(run_.map_layer)];
+    if (static_cast<std::size_t>(run_.map_node) >= layer.size()) return std::nullopt;
+    const std::string& unit_class = layer[static_cast<std::size_t>(run_.map_node)].break_in;
+    if (unit_class.empty()) return std::nullopt;
+    return GuestEntry(*content_, unit_class);
 }
 
 std::optional<MapDef> RunController::ArenaMap(int stage) const {

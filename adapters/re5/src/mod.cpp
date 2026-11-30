@@ -8719,11 +8719,22 @@ void DriveDirector(double now) {
         }
         it = now - it->spawnedAt > 3.0 ? g_addHealth.erase(it) : it + 1;
     }
+    // An offline champion fight (a route champion, economy champions route_chance): its adds come as its health falls
+    // past add_at, as online's host calls them (RunController::ChampionHealth); its health is set in its first 3 s.
+    if (g->boss.unit && run.Champion() != nullptr && now - g->boss.spawnedAt >= 3.0) {
+        if (const auto hp = engine::ReadHp(g->boss.unit); hp && hp->max > 0 && hp->hp > 0) {
+            if (const int called = run.ChampionHealth(static_cast<double>(hp->hp) / hp->max, now); called > 0) {
+                RM_LOGI("champion: the %s at %d of %d health calls in %d (phase %d of %d)", run.Champion()->name.c_str(), hp->hp, hp->max,
+                        called, run.ChampionPhase(), run.ChampionPhases());
+            }
+        }
+    }
     // A moment before the first enemies: the arena's inventory, chests and carried state are
     // set up first, and the player gets their bearings.
     // A boss waits longer, counted down on screen (it came too soon, user playtest 2026-11-03).
     constexpr double kBossGraceSeconds = 8.0;
-    const rm::MapDef* arenaMap = CurrentMap();
+    // The director's own map: a champion fight's champion stands as its boss there (CurrentMap() is the maps.json entry).
+    const rm::MapDef* arenaMap = run.director() != nullptr ? &run.director()->map() : CurrentMap();
     const bool bossArena = arenaMap != nullptr && arenaMap->boss.has_value();
     const double grace = bossArena ? kBossGraceSeconds : kDirectorGraceSeconds;
     // A boss waiting at its story spot for the player (Uroboros Mkono in its room) is found, not
@@ -8814,10 +8825,18 @@ void DriveDirector(double now) {
             if (r.hp > 0) g_addHealth.push_back({unit, r.hp, now});
             RM_LOGI("director: the boss's add %s%s", r.unit_class.c_str(), r.hp > 0 ? (", health " + std::to_string(r.hp)).c_str() : "");
         }
+        // A big one breaking in (economy break_ins): its champion's health as it settles, and its banner.
+        if (r.break_in) {
+            if (r.hp > 0) g_addHealth.push_back({unit, r.hp, now});
+            g->notice = Upper(Plain(r.break_in_name)) + " BREAKS IN";
+            g->noticeUntil = now + 4.0;
+            RM_LOGI("break-in: the %s (%s, health %d) breaks into arena %d", r.break_in_name.c_str(), r.unit_class.c_str(), r.hp,
+                    run.state().arena_index);
+        }
         // Its class's own health (economy.json enemy_health: the game's Mercenaries values), as it settles.
         // A mini-boss (an elite with an affix) takes hp_mult times it (economy elites), as it settles too.
         int eliteHealth = 0;
-        if (!r.boss && !(r.add && r.hp > 0)) {
+        if (!r.boss && !(r.add && r.hp > 0) && !(r.break_in && r.hp > 0)) {
             const auto& health = g->content->economy().enemy_health;
             const double mult = r.elite.empty() ? 1.0 : EliteHpMult(r.elite);
             int own = 0;
@@ -8837,7 +8856,7 @@ void DriveDirector(double now) {
             g->boss = {unit, r.hp, now};
             StartBossWatch(r.unit_class);
             RM_LOGI("director: boss %s (%s) spawned, health %d", r.unit_class.c_str(),
-                    CurrentMap() && CurrentMap()->boss ? CurrentMap()->boss->name.c_str() : "?", r.hp);
+                    arenaMap && arenaMap->boss ? arenaMap->boss->name.c_str() : "?", r.hp);
         }
         const rm::Director* d = run.director();
         char forWhom[48] = "";
@@ -9052,7 +9071,10 @@ void UpdatePreloads() {
     const bool onlineLoads = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
     const bool runLoads = g->run->HasActiveRun() || g->rogueModePending || autopilot::Armed() || onlineLoads;
     const bool planned = g->run->HasActiveRun() && CurrentMapKey() == g->run->PlannedMapKey();
-    const std::vector<std::string> guests = planned ? g->run->PlannedGuests() : std::vector<std::string>{};
+    std::vector<std::string> guests = planned ? g->run->PlannedGuests() : std::vector<std::string>{};
+    // The big one planned to break in loads with them (a change of it loads the stage's extras again).
+    const std::optional<rm::MapEnemy> breakIn = planned ? g->run->PlannedBreakIn() : std::nullopt;
+    if (breakIn) guests.push_back(breakIn->unit_class + " (to break in)");
     const char* bossArchive = runLoads ? BossArchiveForRun() : nullptr;
     const char* partnerClass = runLoads ? PartnerClassForRun() : nullptr;
     const bool uroboros = runLoads && UroborosFormPossible();
@@ -9199,6 +9221,7 @@ void UpdatePreloads() {
                     }
                 }
             }
+            if (breakIn) enemies.push_back(*breakIn);
             for (const rm::MapEnemy& e : enemies) {
                 addClass(e.unit_class);
                 for (const std::int64_t arm : e.arms) addArm(arm);
@@ -10298,6 +10321,24 @@ std::optional<PanelReading> ReadPanel(double now) {
         data.par = s.par_seconds;
         data.rating = s.rating_now;
         data.split = run.SeatCount() > 1;
+        // An offline champion fight (a route champion): its bar from the champion's own health, and its name once an arena.
+        if (const auto* champion = run.Champion(); champion != nullptr && g->boss.unit) {
+            if (const auto hp = engine::ReadHp(g->boss.unit); hp && hp->max > 0) {
+                const auto& classes = g->content->economy().champions.classes;
+                const auto kind = static_cast<std::size_t>(champion - classes.data());
+                data.champion = netprobe::ArenaChampion{static_cast<std::uint8_t>(kind < classes.size() ? kind : 0),
+                                                        static_cast<std::uint8_t>(std::clamp(run.ChampionPhase(), 1, 8)),
+                                                        static_cast<std::uint8_t>(std::clamp(run.ChampionPhases(), 1, 8)),
+                                                        static_cast<std::uint32_t>(std::max(0, hp->hp)), static_cast<std::uint32_t>(hp->max)};
+                static std::pair<int, int> named{-1, -1};
+                const std::pair<int, int> arena{g->matchGeneration, run.state().arena_index};
+                if (named != arena) {
+                    named = arena;
+                    g->toasts.Push("Champion: " + champion->name);
+                    RM_LOGI("champion: champion fight, the %s", champion->name.c_str());
+                }
+            }
+        }
         data.scoreOn = s.score_enabled;
         data.score = s.score;
         data.scorePar = s.score_par;

@@ -115,6 +115,7 @@ const MapEnemy* Director::PickEnemy() {
             if ((tierGate && e.min_tier > tier_) || e.weight <= 0.0 || (e.special && !withSpecial)) continue;
             if (unavailable_.count(e.unit_class) != 0) continue;
             if (!e.special && e.max_alive > 0 && Active(&e) >= e.max_alive) continue;  // its cap alive already
+            if (AtClassCap(e.unit_class)) continue;  // its most this arena (the Reapers' one)
             const double share = Share(e);
             if (share <= 0.0) continue;
             pool.push_back(&e);
@@ -147,7 +148,7 @@ const MapEnemy* Director::PickSpecial() {
     for (const MapEnemy& e : map_.roster) {
         if (!e.special || e.min_tier > tier_ || Active(&e) >= std::max(1, e.max_alive)) continue;
         if (byThreat && threat_.table.Lowest(e) > threat_.level) continue;
-        if (unavailable_.count(e.unit_class) != 0) continue;
+        if (unavailable_.count(e.unit_class) != 0 || AtClassCap(e.unit_class)) continue;
         pool.push_back(&e);
         weights.push_back(std::max(e.weight, 0.001) * threat_.table.ClassWeight(e.unit_class, threat_.level));
     }
@@ -289,6 +290,39 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
     const bool storySpot = map_.boss && map_.boss->spawn.has_value();
     int cap = std::max(1, map_.max_alive);
     if (threat_.max_alive > 0) cap = std::min(cap, threat_.max_alive);
+    // A big one breaking in (ArenaThreat::break_in): once its share of the budget is dead, the next spawn, past the alive
+    // cap and the refill pause.
+    if (threat_.break_in && !break_in_done_ && !map_.boss && requested_ < budget_ &&
+        static_cast<double>(dead_) >= threat_.break_in->at * static_cast<double>(budget_)) {
+        const ArenaThreat::BreakIn& b = *threat_.break_in;
+        if (unavailable_.count(b.enemy.unit_class) != 0) {
+            break_in_done_ = true;
+        } else {
+            const std::size_t who = PickSeat(players);
+            const int point = PickPointFor(players, who, prefer, true);
+            if (point >= 0) {
+                SpawnRequest r;
+                r.ticket = next_ticket_++;
+                r.unit_class = b.enemy.unit_class;
+                r.seat = who < players.size() ? players[who].seat : -1;
+                FillVariant(b.enemy, r);
+                r.pos = map_.points[static_cast<std::size_t>(point)];
+                r.hp = b.hp;
+                r.break_in = true;
+                r.break_in_name = b.name;
+                pending_.emplace_back(r.ticket, point);
+                ticket_enemy_[r.ticket] = &b.enemy;  // threat_ lives as long as the director
+                ++class_requested_[b.enemy.unit_class];
+                if (r.seat >= 0) ticket_seat_[r.ticket] = r.seat;
+                last_seat_ = r.seat;
+                last_point_ = point;
+                ++requested_;
+                break_in_done_ = true;
+                break_in_ticket_ = r.ticket;
+                out.push_back(std::move(r));
+            }
+        }
+    }
     while (!boss_waiting_ && requested_ < budget_ && alive() + pending() < cap && now >= next_spawn_time_) {
         const MapEnemy* enemy = PickSpecial();
         if (enemy == nullptr) enemy = PickEnemy();
@@ -301,35 +335,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
         r.ticket = next_ticket_++;
         r.unit_class = enemy->unit_class;
         r.seat = who < players.size() ? players[who].seat : -1;
-        // The weapon and profile: only variants within the arena's threat (all of them when none fits).
-        if (!enemy->arms.empty()) {
-            std::vector<std::int64_t> arms;
-            for (const std::int64_t arm : enemy->arms) {
-                if (Fits(threat_.table.Of(*enemy, arm))) arms.push_back(arm);
-            }
-            if (arms.empty()) arms = enemy->arms;
-            r.arm = arms[rng_.Index(arms.size())];
-        } else {
-            r.arm = -1;
-        }
-        if (!enemy->profiles.empty()) {
-            std::vector<double> weights;
-            bool any = false;
-            for (const EnemyProfile& p : enemy->profiles) {
-                const bool fits = Fits(threat_.table.Of(*enemy, ProfileArm(p)));
-                weights.push_back(fits ? std::max(0.0, p.weight) : 0.0);
-                any = any || (fits && p.weight > 0.0);
-            }
-            if (!any) {
-                weights.clear();
-                for (const EnemyProfile& p : enemy->profiles) weights.push_back(std::max(0.0, p.weight));
-            }
-            const std::size_t i = rng_.WeightedIndex(weights);
-            r.fields = enemy->profiles[i < enemy->profiles.size() ? i : 0].fields;
-            for (const auto& [name, value] : r.fields) {
-                if (name == "arm") r.arm = static_cast<std::int64_t>(value);
-            }
-        }
+        FillVariant(*enemy, r);
         r.pos = storySpot ? *map_.boss->spawn : map_.points[static_cast<std::size_t>(point)];
         if (map_.boss) {
             r.boss = true;
@@ -351,6 +357,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
         }
         pending_.emplace_back(r.ticket, point);
         ticket_enemy_[r.ticket] = enemy;
+        ++class_requested_[enemy->unit_class];
         if (r.seat >= 0) ticket_seat_[r.ticket] = r.seat;
         last_seat_ = r.seat;
         last_point_ = point;
@@ -481,8 +488,14 @@ void Director::SpawnFailed(std::uint64_t ticket) {
     if (it == pending_.end()) return;
     if (it->second >= 0 && it->second < static_cast<int>(point_failures_.size())) ++point_failures_[static_cast<std::size_t>(it->second)];
     pending_.erase(it);
+    Uncount(ticket);
     ticket_enemy_.erase(ticket);
     --requested_;
+    // The big one breaking in tries again, three times at most.
+    if (ticket == break_in_ticket_ && break_in_ticket_ != 0) {
+        break_in_ticket_ = 0;
+        if (++break_in_tries_ < 3) break_in_done_ = false;
+    }
     // No retry in the same frame: a refused spawn waits like a refill.
     next_spawn_time_ = std::max(next_spawn_time_, last_now_ + kSpawnInterval);
 }
@@ -493,6 +506,7 @@ bool Director::RetireMissing(const std::string& unit_id) {
     if (it == alive_.end()) return false;
     const auto ticket = it->second;
     ticket_seat_.erase(ticket);
+    Uncount(ticket);
     ticket_enemy_.erase(ticket);
     ticket_point_.erase(ticket);
     alive_.erase(it);
@@ -500,6 +514,52 @@ bool Director::RetireMissing(const std::string& unit_id) {
     // Like a failed spawn, do not replace it in the same director tick.
     next_spawn_time_ = std::max(next_spawn_time_, last_now_ + kSpawnInterval);
     return true;
+}
+
+void Director::FillVariant(const MapEnemy& enemy, SpawnRequest& r) {
+    // The weapon and profile: only variants within the arena's threat (all of them when none fits).
+    if (!enemy.arms.empty()) {
+        std::vector<std::int64_t> arms;
+        for (const std::int64_t arm : enemy.arms) {
+            if (Fits(threat_.table.Of(enemy, arm))) arms.push_back(arm);
+        }
+        if (arms.empty()) arms = enemy.arms;
+        r.arm = arms[rng_.Index(arms.size())];
+    } else {
+        r.arm = -1;
+    }
+    if (!enemy.profiles.empty()) {
+        std::vector<double> weights;
+        bool any = false;
+        for (const EnemyProfile& p : enemy.profiles) {
+            const bool fits = Fits(threat_.table.Of(enemy, ProfileArm(p)));
+            weights.push_back(fits ? std::max(0.0, p.weight) : 0.0);
+            any = any || (fits && p.weight > 0.0);
+        }
+        if (!any) {
+            weights.clear();
+            for (const EnemyProfile& p : enemy.profiles) weights.push_back(std::max(0.0, p.weight));
+        }
+        const std::size_t i = rng_.WeightedIndex(weights);
+        r.fields = enemy.profiles[i < enemy.profiles.size() ? i : 0].fields;
+        for (const auto& [name, value] : r.fields) {
+            if (name == "arm") r.arm = static_cast<std::int64_t>(value);
+        }
+    }
+}
+
+bool Director::AtClassCap(const std::string& unit_class) const {
+    const int most = threat_.table.MaxPerArena(unit_class);
+    if (most <= 0) return false;
+    const auto it = class_requested_.find(unit_class);
+    return it != class_requested_.end() && it->second >= most;
+}
+
+void Director::Uncount(std::uint64_t ticket) {
+    const auto te = ticket_enemy_.find(ticket);
+    if (te == ticket_enemy_.end() || te->second == nullptr) return;
+    const auto it = class_requested_.find(te->second->unit_class);
+    if (it != class_requested_.end() && it->second > 0) --it->second;
 }
 
 void Director::Unavailable(const std::string& unit_class) { unavailable_.insert(unit_class); }

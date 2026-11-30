@@ -392,14 +392,17 @@ RunSnapshot RunController::Snapshot(double now) const {
             if (v.boss) {
                 std::snprintf(buf, sizeof(buf), "Boss fight, rewards x%.2f", r->reward_mult);
             } else if (!champion.empty()) {
-                std::snprintf(buf, sizeof(buf), "Champion fight, the %s, rewards x%.2f", champion.c_str(), r->reward_mult);
+                // Offline a route champion's rewards are route_reward_mult times (online they stand where a boss would).
+                const double mult = r->reward_mult * (bosses_ ? c.economy().champions.route_reward_mult : 1.0);
+                std::snprintf(buf, sizeof(buf), "Champion fight, the %s, rewards x%.2f", champion.c_str(), mult);
             } else {
                 std::snprintf(buf, sizeof(buf), "%s, %d enemies, rewards x%.2f",
                               arena.empty() ? ("Tier " + std::to_string(r->difficulty_tier)).c_str() : r->name.c_str(),
                               r->enemy_budget, r->reward_mult);
             }
             v.detail = buf;
-            if (rc.curse_perk_id.empty()) {
+            // The credits, unless a curse or a champion's name takes their room (the help box holds 56).
+            if (rc.curse_perk_id.empty() && champion.empty()) {
                 std::snprintf(buf, sizeof(buf), ", credits x%.2f", r->credit_mult);
                 v.detail += buf;
             }

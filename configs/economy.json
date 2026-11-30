@@ -294,6 +294,9 @@
         0.9,
         1.4
       ]
+    },
+    "max_per_arena": {
+      "uEm34": 1
     }
   },
   "enemy_health": {
@@ -309,10 +312,13 @@
     "uEm30": 0.6
   },
   "champions": {
-    "_comment": "Online runs' champion fights (2026-11-29, the user's pick on the Online Co-op Decisions page: real bosses online once they are seen on both machines, champion fights until then). Where an offline run fights a boss (arenas 4, 8 and 12; endless every 4), an online run fights its arena's own heavyweight alone: the first class of this list its map holds (Public Assembly the Executioner, The Mines the Big Man, Missile Area the Gatling, Ship Deck the Chainsaw, Prison the hooded Executioner), its hp times hp_mult, the ladder's boss multiplier and co-op's. As its health falls past each share of add_at it calls in adds of the map's regular enemies. hp is the game's own Mercenaries health for the class where the set data has one (uEm26's 20000 halved). Only with adapter.json online_more_enemies, until the heavyweights are seen on both machines.",
+    "_comment": "Online runs' champion fights (2026-11-29, the user's pick on the Online Co-op Decisions page: real bosses online once they are seen on both machines, champion fights until then). Where an offline run fights a boss (arenas 4, 8 and 12; endless every 4), an online run fights its arena's own heavyweight alone: the first class of this list its map holds (Public Assembly the Executioner, The Mines the Big Man, Missile Area the Gatling, Ship Deck the Chainsaw, Prison the hooded Executioner), its hp times hp_mult, the ladder's boss multiplier and co-op's. As its health falls past each share of add_at it calls in adds of the map's regular enemies. hp is the game's own Mercenaries health for the class where the set data has one (uEm26's 20000 halved). Only with adapter.json online_more_enemies, until the heavyweights are seen on both machines. Offline (the user's pick on the Content Roadmap, 2026-11-30: \"as a route choice\", \"some route forks offer a champion arena for better rewards\"): from arena route_from_arena on, each fork layer that is no boss layer and does not follow one that held a champion has route_chance of one champion node (a map whose roster holds one of these classes); its supplies and rewards are route_reward_mult times, and NEXT ROUTE names it.",
     "hp_mult": 1.5,
     "add_at": [0.66, 0.33],
     "adds": 4,
+    "route_chance": 0.3,
+    "route_from_arena": 2,
+    "route_reward_mult": 1.5,
     "classes": [
       {"class": "uEm26", "name": "Hooded Executioner", "hp": 10000},
       {"class": "uEm22", "name": "Chainsaw Majini", "hp": 7000},
@@ -321,14 +327,27 @@
       {"class": "uEm13", "name": "Big Man Majini", "hp": 4000}
     ]
   },
+  "break_ins": {
+    "_comment": "Big ones breaking in (the user's pick on the Content Roadmap, 2026-11-30: more guests and \"the big ones as events\"; the card: \"A Giant Majini or Chainsaw Majini breaking into an arena midway\"). Planned when the run starts (rm::PlanBreakIns): each arena from from_arena on at threat level from_level or more (no boss arena, no champion fight) has chance of one: a class of classes (each a run_rosters guest, named and sized by champions) that neither its map nor its guests hold, at or under its level. It loads with the stage and comes once at of the arena's budget is dead, past the alive cap, with its champion hp times hp_mult (co-op's boss multiplier with two players), and the banner names it. It is one of the arena's kills. Offline runs only, until it is seen online.",
+    "enabled": true,
+    "from_arena": 3,
+    "from_level": 3,
+    "chance": 0.35,
+    "at": 0.5,
+    "hp_mult": 1.0,
+    "classes": ["uEm22", "uEm20", "uEm26", "uEm23", "uEm13"]
+  },
   "run_rosters": {
-    "_comment": "Run-planned rosters (ROADMAP M3.3, rm::PlanRunRosters). When a run starts, every arena of its map from from_arena on (boss arenas aside) adds enemy classes of other maps to its map's own: up to normal_guests normal ones and, once the arena's threat level lets specials in, special_guests specials, within max_classes classes in all, at or under the arena's threat level, preferring classes the run has not fielded yet. A guest is its home map's roster entry (guests: class -> home map key; only listed classes travel). Guests take normal_share of the normal picks and special_share of the special ones. The first arena keeps its map's own enemies: its stage loads before the run exists. The adapter loads each arena's classes with its stage, with their weapons and plagas. always_from_level: guests that join every arena from that threat level on, ahead of the others and whatever max_classes (the dogs from level 4; the user, 2026-11-24: \"specially for the later stages get them to appear more\", then \"dogs too agressive\").",
+    "_comment": "Run-planned rosters (ROADMAP M3.3, rm::PlanRunRosters). When a run starts, every arena of its map from from_arena on (boss arenas aside) adds enemy classes of other maps to its map's own: up to normal_guests normal ones and, once the arena's threat level lets specials in, special_guests specials, within max_classes classes in all, at or under the arena's threat level, preferring classes the run has not fielded yet. A guest is its home map's roster entry (guests: class -> home map key; only listed classes travel). Guests take normal_share of the normal picks and special_share of the special ones. The first arena keeps its map's own enemies: its stage loads before the run exists. The adapter loads each arena's classes with its stage, with their weapons and plagas. always_from_level: guests that join every arena from that threat level on, ahead of the others and whatever max_classes (the dogs from level 4; the user, 2026-11-24: \"specially for the later stages get them to appear more\", then \"dogs too agressive\"). normal_guests_by_level, special_guests_by_level and max_classes_by_level (index level - 1) replace the flat counts (the user, 2026-11-30, on the Content Roadmap: more guests per arena, \"Lickers, Reapers and soldiers turning up beyond their own maps, by threat level\"); the Reapers come once an arena at most (enemy_threat max_per_arena).",
     "enabled": true,
     "from_arena": 2,
     "normal_guests": 1,
     "special_guests": 1,
     "max_classes": 5,
-    "normal_share": 0.35,
+    "normal_guests_by_level": [1, 1, 2, 2],
+    "special_guests_by_level": [1, 1, 1, 1],
+    "max_classes_by_level": [5, 5, 6, 7],
+    "normal_share": 0.45,
     "special_share": 0.5,
     "guests": {
       "uEm10": 0,

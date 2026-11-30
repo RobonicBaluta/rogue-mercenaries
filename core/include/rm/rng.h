@@ -23,6 +23,8 @@ inline constexpr std::string_view kCombat = "combat";
 inline constexpr std::string_view kLoadout = "loadout";
 inline constexpr std::string_view kDirector = "director";
 inline constexpr std::string_view kRoster = "roster";  // the run map's planned guests (M3.3)
+inline constexpr std::string_view kBreakIn = "break_in";  // the big ones planned to break in (EconomyConfig::BreakIns)
+inline constexpr std::string_view kChampionRoute = "champion_route";  // offline route champions (Champions::route_chance)
 }  // namespace streams
 
 std::uint64_t SplitMix64(std::uint64_t& state);

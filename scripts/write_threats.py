@@ -114,6 +114,8 @@ def main():
         'weapons': weapons,
         'classes': CLASSES,
         'class_weight_by_level': CLASS_WEIGHT_BY_LEVEL,
+        # The Reapers once an arena at most (the user, 2026-11-30: "only one per arena, no more").
+        'max_per_arena': {'uEm34': 1},
     }
     with open('configs/economy.json', 'w', encoding='utf-8', newline='\n') as f:
         json.dump(e, f, indent=2)
