@@ -372,6 +372,24 @@ PLAY
       change no longer stops halfway, and Wesker keeps his Virus through CONTINUE.
     - New in 0.3.3a: split screen: smaller skill rings, and the vote's draw on the
       loading card.
+    - New in 0.3.3b: five new characters, each from a mod you download (links in the
+      README): HUNK, Claire, Krauser, Piers and Sherry, and four more skins: Ada's
+      Damnation, Chris's Western Gunslinger and RE6, and Sheva's Defence Force. Each has
+      its own build, perks, picture, and its name on the HUD.
+    - New in 0.3.3b: Krauser's special is his mutated arm: he lunges 8 m through
+      everyone in his way for heavy damage, and its kills give arrows. His bow has a
+      laser sight, and his supply is a spare quiver.
+    - New in 0.3.3b: HUNK's and Josh's cluster grenades throw four more grenades out of
+      each blast, which land around it and go off one after another.
+    - New in 0.3.3b: every character's HUD is at the bottom right, where Chris's is.
+    - New in 0.3.3b: two mod skins over the same outfit each wear their own: HUNK no
+      longer turns into RE6 Chris, nor Sherry into Claire. CHARACTERS and SKINS mark
+      every mod character and skin with a MOD chip.
+    - New in 0.3.3b: online: both players' gun levels work, the guest's headshots give
+      rounds back, a reward that does not fit is paid as Naira instead of ending the
+      arena, and READY can be taken back in the lobby.
+    - New in 0.3.3b: online: elites and mini-bosses, once the host has unlocked them, on
+      both screens with their tricks.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
