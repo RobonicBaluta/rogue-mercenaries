@@ -1,5 +1,5 @@
 {
-  "about": "The HUD names of characters that wear another one's costume slots, written over the game's \"Chris\" and \"Sheva\" in the cockpit texture cp03 (scripts/hud_names.py).",
+  "about": "The HUD names of characters that wear another one's costume slots, written over the game's \"Chris\" and \"Sheva\" in the cockpit texture cp03 and \"Jill\" and \"Wesker\" in the item picture sheet cp05 (scripts/hud_names.py).",
   "boxes": {
     "chris": [
       0,
@@ -12,6 +12,18 @@
       0,
       264,
       56
+    ],
+    "jill": [
+      800,
+      916,
+      920,
+      972
+    ],
+    "wesker": [
+      816,
+      972,
+      976,
+      1024
     ]
   },
   "fingerprints": {
@@ -22,6 +34,9 @@
     "b87feab8fc08320e": "latin",
     "ebb0b7378895de33": "rus",
     "e6360d2930b19eac": "latin"
+  },
+  "item_fingerprints": {
+    "bbb18f8b057ebbe2": "latin"
   },
   "names": {
     "leon": {
@@ -67,11 +82,22 @@
     "claire": {
       "latin": {
         "chris": "claire_chris.png",
-        "sheva": "claire_sheva.png"
+        "sheva": "claire_sheva.png",
+        "jill": "claire_jill.png"
       },
       "rus": {
         "chris": "claire_chris_rus.png",
         "sheva": "claire_sheva_rus.png"
+      }
+    },
+    "sherry": {
+      "latin": {
+        "jill": "sherry_jill.png"
+      }
+    },
+    "piers": {
+      "latin": {
+        "wesker": "piers_wesker.png"
       }
     }
   },

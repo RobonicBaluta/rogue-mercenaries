@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The HUD's character names (the weapon rings and the inventory tabs) for characters that wear
 another one's costume slots: the game draws "Chris" and "Sheva" from the cockpit texture
-id\\eng\\cockpit\\cp03 (top left strip), so Leon and Ada need their own art in the same style
-(a flared serif in brushed silver, bevelled, with a dark outline). The adapter writes a name's
+id\\eng\\cockpit\\cp03 (top left strip) and "Jill" and "Wesker" from the item picture sheet
+id\\jpn\\cockpit\\cp05, so Leon, Ada, Sherry, Piers and the others need their own art in the same
+style (a flared serif in brushed silver, bevelled, with a dark outline). The adapter writes a name's
 tile over the game's while a run plays as that character (hud_names.cpp).
 
   python scripts/hud_names.py compare CP03_PNG OUT_PNG      fonts side by side with the original
@@ -26,9 +27,21 @@ SLOTS = {
 # Characters that wear Chris's or Sheva's costume slots (configs/characters.json), and their names (2026-11-30, the user:
 # "Krauser is named sheva and hunk chris in game menu and all that, we did it for ada and leon, make it for all the others").
 NAMES = {'leon': 'Leon', 'ada': 'Ada', 'hunk': 'HUNK', 'krauser': 'Krauser', 'claire': 'Claire'}
-# Characters on Jill's or Wesker's slots only (Claire's Ultimate skins are Jill's too): cp03 draws no picture of those two,
-# so their name goes only into the text tables.
+# Characters on Jill's or Wesker's slots only (Claire's Ultimate skins are Jill's too): their text names (LABELS_ONLY), and
+# their pictures in cp05's boxes (ITEM_NAMES, below).
 LABELS_ONLY = {'sherry': 'Sherry', 'piers': 'Piers'}
+# cp05, the item picture sheet (1024 x 1760, the same in every language): "Jill" and "Wesker", which the life HUD's sprites
+# 1p_jill_birth and 1p_wesker_birth (cp_life_360(_dc).lsp, every language's) draw centred from its image rects
+# (800, 918)-(920, 970) and (816, 972)-(976, 1022). 2026-11-30, the user: "sherry appears as Jill": cp03 has only Chris's
+# and Sheva's names, so Sherry, Piers and Claire over Jill kept the game's. The boxes are those rects grown to whole 4x4
+# blocks; the game's glyphs stand 42 px tall on baselines 44 and 45 px into them.
+ITEM_SLOTS = {'jill': (800, 916, 920, 972), 'wesker': (816, 972, 976, 1024)}
+ITEM_BASELINES = {'jill': 44, 'wesker': 45}
+# The rows of each box the game draws (its image rect's, in box rows): a name stays inside them, its baseline moved from
+# the game's only as far as it must (Sherry's y, Claire's l).
+ITEM_ROWS = {'jill': (2, 53), 'wesker': (0, 49)}
+# The characters over Jill's or Wesker's slots and their box (Latin in every language, as the game's own there).
+ITEM_NAMES = {'sherry': ('Sherry', 'jill'), 'claire': ('Claire', 'jill'), 'piers': ('Piers', 'wesker')}
 FONT = 'pala.ttf'
 SIZE = 55          # Palatino's ascenders then stand as tall as the game's (about 40 px)
 CONDENSE = 0.85    # the game's face is narrower
@@ -36,9 +49,11 @@ BASELINE = 47
 SCALE = 4  # supersampling
 
 
-def render(text, size, font_file, box_w, box_h, baseline, condense=CONDENSE):
+def render(text, size, font_file, box_w, box_h, baseline, condense=CONDENSE, center=False, rows=None):
     """The name as RGBA in the game's style, its baseline at `baseline` px, left-aligned with a
-    4 px margin like the game's, condensed like its face and shrunk to fit the box."""
+    4 px margin like the game's (`center`: centred, as cp05's names are), condensed like its face
+    and shrunk to fit the box. `rows` (first, last): the glyphs and their outline stay inside
+    those rows, the baseline moved only as far as needed."""
     S = SCALE
     font = ImageFont.truetype(os.path.join(FONTS, font_file), size * S)
     left, top, right, bottom = font.getbbox(text, anchor='ls')
@@ -48,8 +63,14 @@ def render(text, size, font_file, box_w, box_h, baseline, condense=CONDENSE):
         font = ImageFont.truetype(os.path.join(FONTS, font_file), int(size * S * room / width))
         left, top, right, bottom = font.getbbox(text, anchor='ls')
     # Drawn wide, then squeezed to the box: the glyphs come out `condense` as wide.
+    if rows is not None:
+        margin = 3  # the outline and its blur
+        lowest = rows[0] + margin - top / S      # the baseline at least this low (the top inside)
+        highest = rows[1] - margin - bottom / S  # ... and at most this (the descenders inside)
+        baseline = min(max(baseline, lowest), highest)
     wide = Image.new('L', (int(box_w * S / condense), box_h * S), 0)
-    ImageDraw.Draw(wide).text((5 * S / condense - left, baseline * S), text, fill=255, font=font, anchor='ls')
+    x = ((box_w * S / condense) - (right - left)) / 2 - left if center else 5 * S / condense - left
+    ImageDraw.Draw(wide).text((x, baseline * S), text, fill=255, font=font, anchor='ls')
     mask = wide.resize((box_w * S, box_h * S), Image.LANCZOS)
     m = np.asarray(mask, dtype=np.float32) / 255.0
     # Bevel: light from the upper left on the blurred glyphs' slope.
@@ -120,19 +141,39 @@ def fingerprint(tex):
     return f'{h:016x}'
 
 
+def item_fingerprint(tex):
+    """FNV-1a 64 of cp05's raw DXT5 blocks under Jill's box, then Wesker's (block rows by block
+    rows), as the adapter reads them: only these, the mod writing its charms' pictures elsewhere
+    in the sheet."""
+    width = struct.unpack_from('<H', tex, 0x0C)[0]
+    pitch = width // 4 * 16
+    h = 0xcbf29ce484222325
+    for x0, y0, x1, y1 in ITEM_SLOTS.values():
+        for by in range(y0 // 4, y1 // 4):
+            row = tex[0x2C + by * pitch + x0 // 4 * 16: 0x2C + by * pitch + x1 // 4 * 16]
+            for b in row:
+                h = ((h ^ b) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return f'{h:016x}'
+
+
 # The Russian HUD names its characters in Cyrillic.
 NAMES_RUS = {'leon': 'Леон', 'ada': 'Ада', 'hunk': 'ХАНК', 'krauser': 'Краузер', 'claire': 'Клэр'}
 
 
 def build(tex_dir, out_dir):
-    """tex_dir: every language's cp03 extracted by arc_extract.py (id_<lang>_cockpit_cp03_...)."""
+    """tex_dir: every language's cp03 and the cp05 extracted by arc_extract.py (id_<lang>_cockpit_cp03_...,
+    id_jpn_cockpit_cp05_...)."""
     os.makedirs(out_dir, exist_ok=True)
     fingerprints = {}
+    item_fingerprints = {}
     for f in sorted(os.listdir(tex_dir)):
+        if 'cockpit_cp05_360' in f:
+            item_fingerprints[item_fingerprint(open(os.path.join(tex_dir, f), 'rb').read())] = 'latin'
         if 'cockpit_cp03_360' not in f:
             continue
         lang = f.split('_')[1]
         fingerprints[fingerprint(open(os.path.join(tex_dir, f), 'rb').read())] = 'rus' if lang == 'rus' else 'latin'
+    assert item_fingerprints, 'no cp05 in ' + tex_dir
     names = {}
     for script, table in (('latin', NAMES), ('rus', NAMES_RUS)):
         for cid, name in table.items():
@@ -141,11 +182,19 @@ def build(tex_dir, out_dir):
                 file = f'{cid}_{slot}' + ('' if script == 'latin' else f'_{script}') + '.png'
                 tile.save(os.path.join(out_dir, file))
                 names.setdefault(cid, {}).setdefault(script, {})[slot] = file
+    for cid, (name, slot) in ITEM_NAMES.items():
+        x0, y0, x1, y1 = ITEM_SLOTS[slot]
+        tile = render(name, SIZE, FONT, x1 - x0, y1 - y0, ITEM_BASELINES[slot], center=True, rows=ITEM_ROWS[slot])
+        file = f'{cid}_{slot}.png'
+        tile.save(os.path.join(out_dir, file))
+        names.setdefault(cid, {}).setdefault('latin', {})[slot] = file
     meta = {
         'about': 'The HUD names of characters that wear another one\'s costume slots, written over the game\'s '
-                 '"Chris" and "Sheva" in the cockpit texture cp03 (scripts/hud_names.py).',
-        'boxes': {k: list(v) for k, v in SLOTS.items()},
+                 '"Chris" and "Sheva" in the cockpit texture cp03 and "Jill" and "Wesker" in the item picture sheet '
+                 'cp05 (scripts/hud_names.py).',
+        'boxes': {**{k: list(v) for k, v in SLOTS.items()}, **{k: list(v) for k, v in ITEM_SLOTS.items()}},
         'fingerprints': fingerprints,
+        'item_fingerprints': item_fingerprints,
         'names': names,
         # The inventory tabs and a cockpit label print the name as text (the executable's ASCII tables
         # at 0x011341E8 and 0x01123460); these stand in for "Chris" and "Sheva" there.

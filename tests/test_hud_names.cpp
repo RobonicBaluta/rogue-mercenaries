@@ -7,6 +7,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -35,11 +36,19 @@ TEST_CASE("Every character on another one's costumes has its own name on the HUD
         for (const auto& s : c.at("skins")) {
             const auto slot = base.find(s.at("costume_index").get<int>());
             REQUIRE(slot != base.end());
-            if (slot->second != "chris" && slot->second != "sheva") continue;  // cp03 draws only these two names
-            // ... and as the picture over the game's on the weapon rings, in both scripts.
+            INFO(s.at("id").get<std::string>() << " over " << slot->second << "'s slot");
+            // ... and as the picture over the game's on the weapon rings: Chris's and Sheva's in cp03 (each language's, both
+            // scripts), Jill's and Wesker's in cp05 (one for every language, Latin; 2026-11-30, the user: "sherry appears as
+            // Jill"). The Reunion four's names are in cp26, which no character here may wear yet without its pictures.
+            const bool cp03 = slot->second == "chris" || slot->second == "sheva";
+            const bool cp05 = slot->second == "jill" || slot->second == "wesker";
+            REQUIRE((cp03 || cp05));
             REQUIRE(names.at("names").contains(id));
-            for (const char* script : {"latin", "rus"}) {
+            REQUIRE(names.at("boxes").contains(slot->second));
+            const std::vector<const char*> scripts = cp03 ? std::vector<const char*>{"latin", "rus"} : std::vector<const char*>{"latin"};
+            for (const char* script : scripts) {
                 INFO(script);
+                REQUIRE(names.at("names").at(id).contains(script));
                 const std::string file = names.at("names").at(id).at(script).value(slot->second, std::string());
                 CHECK_FALSE(file.empty());
                 CHECK(std::filesystem::exists(configs / "hud_names" / file));
@@ -48,4 +57,6 @@ TEST_CASE("Every character on another one's costumes has its own name on the HUD
         ++checked;
     }
     CHECK(checked >= 7);  // Leon, Ada, HUNK, Claire, Krauser, Piers, Sherry
+    // The item sheet's boxes are known by their own fingerprint.
+    CHECK_FALSE(names.at("item_fingerprints").empty());
 }

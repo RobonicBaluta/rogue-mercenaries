@@ -29,10 +29,19 @@
 namespace rmre5::hudnames {
 namespace {
 
-constexpr int kBoxes = 2;  // 0 "Chris" (player 1's base character), 1 "Sheva"
-constexpr const char* kBoxNames[kBoxes] = {"chris", "sheva"};
-// The texture: 512x512 DXT5 (cp03 in every language).
-constexpr UINT kTextureSize = 512;
+// The picture boxes: 0 "Chris" (player 1's base character) and 1 "Sheva" in cp03, 2 "Jill" and 3 "Wesker" in cp05.
+constexpr int kBoxes = 4;
+static_assert(kBoxes == kNameEntries, "a picture box for each name entry");
+constexpr const char* kBoxNames[kBoxes] = {"chris", "sheva", "jill", "wesker"};
+// The textures the boxes are in: cp03 (512x512 DXT5, each language's own) and cp05, the item picture sheet (1024x1760
+// DXT5, one for every language; the mod's charms draw their pictures elsewhere in it), each known by its fingerprint.
+constexpr int kSheets = 2;
+struct SheetDef {
+    const char* tail;
+    UINT width, height;
+};
+constexpr SheetDef kSheetDefs[kSheets] = {{"\\cockpit\\cp03_360_NOMIP_BM", 512, 512}, {"\\cockpit\\cp05_360_NOMIP_BM", 1024, 1760}};
+constexpr int kSheetOfBox[kBoxes] = {0, 0, 1, 1};
 // The search from the HUD objects: pointers followed this deep, objects read this far.
 constexpr int kSearchDepth = 4;
 constexpr std::size_t kObjectBytes = 0x300;
@@ -47,12 +56,12 @@ std::filesystem::path g_dir;
 bool g_loaded = false;
 bool g_configOk = false;
 std::array<Box, kBoxes> g_boxes;
-std::map<std::uint64_t, std::string> g_fingerprints;                        // -> "latin" / "rus"
+std::array<std::map<std::uint64_t, std::string>, kSheets> g_fingerprints;   // per sheet -> "latin" / "rus"
 std::map<std::string, std::map<std::string, std::array<std::string, kBoxes>>> g_names;  // id -> script -> files
 std::map<std::string, std::vector<unsigned char>> g_tiles;                 // file -> DXT5 blocks ({} failed)
 std::map<std::string, std::string> g_labels;                                // id -> its name as text ("Leon")
 
-std::array<std::string, kBoxes> g_wanted;                  // the picture boxes (Chris, Sheva)
+std::array<std::string, kBoxes> g_wanted;                  // the picture boxes (Chris, Sheva, Jill, Wesker)
 std::array<std::string, kNameEntries> g_wantedLabels;      // the text names (Chris, Sheva, Jill, Wesker)
 std::uintptr_t g_roots[2] = {0, 0};
 bool g_probe = false;
@@ -74,7 +83,12 @@ void LoadConfig() {
             g_boxes[static_cast<std::size_t>(b)] = {v.at(0).get<int>(), v.at(1).get<int>(), v.at(2).get<int>(), v.at(3).get<int>()};
         }
         for (const auto& [hash, script] : j.at("fingerprints").items()) {
-            g_fingerprints[std::stoull(hash, nullptr, 16)] = script.get<std::string>();
+            g_fingerprints[0][std::stoull(hash, nullptr, 16)] = script.get<std::string>();
+        }
+        if (j.contains("item_fingerprints")) {
+            for (const auto& [hash, script] : j.at("item_fingerprints").items()) {
+                g_fingerprints[1][std::stoull(hash, nullptr, 16)] = script.get<std::string>();
+            }
         }
         for (const auto& [id, scripts] : j.at("names").items()) {
             for (const auto& [script, boxes] : scripts.items()) {
@@ -85,15 +99,18 @@ void LoadConfig() {
         if (j.contains("labels")) {
             for (const auto& [id, label] : j.at("labels").items()) g_labels[id] = label.get<std::string>();
         }
-        for (const Box& box : g_boxes) {
-            if (box.x0 < 0 || box.y0 < 0 || box.x1 > static_cast<int>(kTextureSize) || box.y1 > static_cast<int>(kTextureSize) ||
+        for (int b = 0; b < kBoxes; ++b) {
+            const Box& box = g_boxes[static_cast<std::size_t>(b)];
+            const SheetDef& sheet = kSheetDefs[kSheetOfBox[b]];
+            if (box.x0 < 0 || box.y0 < 0 || box.x1 > static_cast<int>(sheet.width) || box.y1 > static_cast<int>(sheet.height) ||
                 box.x0 % 4 || box.y0 % 4 || box.x1 % 4 || box.y1 % 4 || box.x1 <= box.x0 || box.y1 <= box.y0) {
-                RM_LOGW("hud names: a box is not whole 4x4 blocks inside the texture");
+                RM_LOGW("hud names: the %s box is not whole 4x4 blocks inside its texture", kBoxNames[b]);
                 return;
             }
         }
         g_configOk = true;
-        RM_LOGI("hud names: %zu characters, %zu texture fingerprints", g_names.size(), g_fingerprints.size());
+        RM_LOGI("hud names: %zu characters, %zu texture fingerprints and %zu of the item sheet", g_names.size(), g_fingerprints[0].size(),
+                g_fingerprints[1].size());
     } catch (const std::exception& e) {
         RM_LOGW("hud names: hud_names.json: %s", e.what());
     }
@@ -248,25 +265,39 @@ bool WriteBox(IDirect3DTexture9* t, const Box& box, const std::vector<unsigned c
     return ok;
 }
 
-// The fingerprint of the boxes' bytes: FNV-1a 64 over the block rows from the texture's top left
-// to the boxes' right and bottom (scripts/hud_names.py fingerprint).
-std::uint64_t Fingerprint(IDirect3DTexture9* t) {
-    Box all{0, 0, 0, 0};
-    for (const Box& b : g_boxes) {
-        all.x1 = std::max(all.x1, b.x1);
-        all.y1 = std::max(all.y1, b.y1);
-    }
-    std::vector<unsigned char> bytes;
-    if (!ReadBox(t, all, bytes)) return 0;
+// The fingerprint of a sheet's boxes' bytes, FNV-1a 64: cp03's over the block rows from the texture's top left to its
+// boxes' right and bottom (scripts/hud_names.py fingerprint), cp05's over its boxes alone, Jill's then Wesker's
+// (item_fingerprint: the rest of that sheet is the charms' pictures').
+std::uint64_t Fingerprint(IDirect3DTexture9* t, int sheet) {
     std::uint64_t h = 0xcbf29ce484222325ull;
-    for (unsigned char c : bytes) h = (h ^ c) * 0x100000001b3ull;
+    std::vector<unsigned char> bytes;
+    const auto add = [&] {
+        for (unsigned char c : bytes) h = (h ^ c) * 0x100000001b3ull;
+    };
+    if (sheet == 0) {
+        Box all{0, 0, 0, 0};
+        for (int b = 0; b < kBoxes; ++b) {
+            if (kSheetOfBox[b] != 0) continue;
+            all.x1 = std::max(all.x1, g_boxes[static_cast<std::size_t>(b)].x1);
+            all.y1 = std::max(all.y1, g_boxes[static_cast<std::size_t>(b)].y1);
+        }
+        if (!ReadBox(t, all, bytes)) return 0;
+        add();
+        return h;
+    }
+    for (int b = 0; b < kBoxes; ++b) {
+        if (kSheetOfBox[b] != sheet) continue;
+        if (!ReadBox(t, g_boxes[static_cast<std::size_t>(b)], bytes)) return 0;
+        add();
+    }
     return h;
 }
 
-// A cp03 the names are written in.
+// A cp03 or cp05 the names are written in.
 struct Target {
     std::uintptr_t resource = 0;
     std::string path;
+    int sheet = 0;                         // kSheetDefs
     IDirect3DTexture9* texture = nullptr;  // held (AddRef)
     std::string script;
     std::array<std::vector<unsigned char>, kBoxes> original;
@@ -275,9 +306,14 @@ struct Target {
 std::vector<Target> g_targets;
 std::set<std::uintptr_t> g_rejected;  // rTextures looked at and not taken
 
-bool IsNamesPath(const std::string& path) {
-    const std::string tail = "\\cockpit\\cp03_360_NOMIP_BM";
-    return path.size() > tail.size() && path.compare(0, 3, "id\\") == 0 && path.compare(path.size() - tail.size(), tail.size(), tail) == 0;
+// The sheet a texture's path is (-1: none of them).
+int SheetOfPath(const std::string& path) {
+    if (path.compare(0, 3, "id\\") != 0) return -1;
+    for (int s = 0; s < kSheets; ++s) {
+        const std::string tail = kSheetDefs[s].tail;
+        if (path.size() > tail.size() && path.compare(path.size() - tail.size(), tail.size(), tail) == 0) return s;
+    }
+    return -1;
 }
 
 // ---- the search (a worker thread: it only reads memory) --------------------------------------
@@ -303,7 +339,7 @@ std::vector<LabRequest> g_labRequests;
 std::vector<LabUndo> g_labUndo;
 bool g_labRestore = false;
 
-// From the HUD objects, the rTextures within kSearchDepth pointers whose path is a cp03.
+// From the HUD objects, the rTextures within kSearchDepth pointers whose path is a cp03 or the cp05.
 void Search(std::array<std::uintptr_t, 2> roots, bool log) {
     static std::uintptr_t textureDti = 0;
     std::vector<std::pair<std::uintptr_t, int>> queue;
@@ -329,7 +365,7 @@ void Search(std::array<std::uintptr_t, 2> roots, bool log) {
                 visited.insert(p);
                 const std::string path = ReadCString(p + 4, 64);
                 if (log) RM_LOGW("hud names probe: rTexture %08X %s", static_cast<unsigned>(p), path.c_str());
-                if (IsNamesPath(path)) found.push_back(p);
+                if (SheetOfPath(path) >= 0) found.push_back(p);
                 seen.emplace(path, p);
             } else if (depth + 1 < kSearchDepth) {
                 queue.emplace_back(p, depth + 1);
@@ -394,7 +430,7 @@ void Forget(Target& t) {
     t.texture = nullptr;
 }
 
-// Render thread: the found rTextures that are a known cp03 become targets.
+// Render thread: the found rTextures that are a known cp03 or cp05 become targets.
 void TakeFound() {
     for (std::uintptr_t resource : g_found) {
         if (g_rejected.count(resource) ||
@@ -404,16 +440,25 @@ void TakeFound() {
         Target target;
         target.resource = resource;
         target.path = ReadCString(resource + 4, 64);
+        target.sheet = SheetOfPath(target.path);
+        if (target.sheet < 0) {
+            g_rejected.insert(resource);
+            continue;
+        }
+        const SheetDef& def = kSheetDefs[target.sheet];
         IDirect3DTexture9* t = D3DTextureOf(resource);
         D3DSURFACE_DESC desc{};
-        const bool shape = t && LevelDesc(t, desc) && desc.Width == kTextureSize && desc.Height == kTextureSize && desc.Format == D3DFMT_DXT5;
-        const std::uint64_t print = shape ? Fingerprint(t) : 0;
-        const auto known = g_fingerprints.find(print);
-        bool read = known != g_fingerprints.end();
-        for (int b = 0; b < kBoxes && read; ++b) read = ReadBox(t, g_boxes[static_cast<std::size_t>(b)], target.original[static_cast<std::size_t>(b)]);
+        const bool shape = t && LevelDesc(t, desc) && desc.Width == def.width && desc.Height == def.height && desc.Format == D3DFMT_DXT5;
+        const std::uint64_t print = shape ? Fingerprint(t, target.sheet) : 0;
+        const auto& prints = g_fingerprints[static_cast<std::size_t>(target.sheet)];
+        const auto known = prints.find(print);
+        bool read = known != prints.end();
+        for (int b = 0; b < kBoxes && read; ++b) {
+            if (kSheetOfBox[b] == target.sheet) read = ReadBox(t, g_boxes[static_cast<std::size_t>(b)], target.original[static_cast<std::size_t>(b)]);
+        }
         if (!read) {
-            RM_LOGW("hud names: %s not taken (texture %s, fingerprint %016llX)", target.path.c_str(), t ? (shape ? "512x512 DXT5" : "of another shape") : "not found",
-                    static_cast<unsigned long long>(print));
+            RM_LOGW("hud names: %s not taken (texture %s, fingerprint %016llX)", target.path.c_str(),
+                    t ? (shape ? "of the expected shape" : "of another shape") : "not found", static_cast<unsigned long long>(print));
             g_rejected.insert(resource);
             continue;
         }
@@ -428,6 +473,7 @@ void TakeFound() {
 
 void Apply(Target& target, const std::array<std::string, kBoxes>& want) {
     for (int b = 0; b < kBoxes; ++b) {
+        if (kSheetOfBox[b] != target.sheet) continue;  // the other texture's
         const auto i = static_cast<std::size_t>(b);
         std::string desired = want[i];
         const std::vector<unsigned char>* blocks = &target.original[i];
@@ -510,7 +556,7 @@ void ApplyLabels() {
 void SetWanted(const std::array<std::string, kNameEntries>& wanted, std::uintptr_t cockpit0, std::uintptr_t cockpit1) {
     std::lock_guard lock(g_mutex);
     if (!g_loaded) LoadConfig();
-    g_wanted = {wanted[0], wanted[1]};
+    g_wanted = wanted;
     g_wantedLabels = wanted;
     g_roots[0] = cockpit0;
     g_roots[1] = cockpit1;
@@ -535,7 +581,8 @@ void Probe() {
     g_probe = true;
     g_lastSearch = 0;
     for (const Target& t : g_targets) {
-        RM_LOGW("hud names probe: target %s, boxes %s / %s", t.path.c_str(), t.applied[0].c_str(), t.applied[1].c_str());
+        RM_LOGW("hud names probe: target %s, boxes %s / %s / %s / %s", t.path.c_str(), t.applied[0].c_str(), t.applied[1].c_str(),
+                t.applied[2].c_str(), t.applied[3].c_str());
     }
 }
 
@@ -579,7 +626,7 @@ void OnDraw(IDirect3DDevice9* device) {
         }
     }
     RunLab();
-    const bool any = !g_wanted[0].empty() || !g_wanted[1].empty() || !g_labRequests.empty();
+    const bool any = std::any_of(g_wanted.begin(), g_wanted.end(), [](const std::string& w) { return !w.empty(); }) || !g_labRequests.empty();
     // Looked for (on a worker) while a name is wanted and none is found, at most every 10 s.
     const bool labWaits = !g_labRequests.empty();
     if ((any || g_probe) && (g_targets.empty() || labWaits) && !g_searching.load() && (g_roots[0] || g_roots[1])) {
