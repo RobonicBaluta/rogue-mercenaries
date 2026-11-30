@@ -238,6 +238,7 @@ struct PlayerSeat {
     std::string starting_gun_replaced_by;
     int overcharge_kills = 0;
     bool overcharged = false;
+    int arrows_owed = 0;
 };
 
 /// Complete temporary state of one run. Rebuilt from scratch by StartRun.
@@ -333,6 +334,9 @@ struct RunState {
     // Overcharge (SkinBuild::overcharge): kills toward the next charge, and the next gun hit charged.
     int overcharge_kills = 0;
     bool overcharged = false;
+    // Krauser's arrows (SkinBuild::bow_arrows) earned by melee kills and clears, not yet put on the bow by the adapter
+    // (RunController::ConsumeArrows).
+    int arrows_owed = 0;
     std::string end_reason;
 
     // M10 local co-op. One player: `seats` is empty. Two or more: seats[i] holds seat i's own
@@ -396,6 +400,7 @@ inline void SwapSeat(RunState& run, PlayerSeat& seat) {
     swap(run.starting_gun_replaced_by, seat.starting_gun_replaced_by);
     swap(run.overcharge_kills, seat.overcharge_kills);
     swap(run.overcharged, seat.overcharged);
+    swap(run.arrows_owed, seat.arrows_owed);
 }
 
 struct PerkView {

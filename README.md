@@ -296,6 +296,14 @@ the others are written and wait for a playtest (2026-11-03).
 | Wesker: RE4 (mod) | Complete 3 runs as Wesker |
 | Ada Wong (mod) | Beat Jill |
 | Ada: Assignment, Red Dress (mod) | Complete 2, 4 runs as Ada |
+| HUNK (mod) | Kill 1000 enemies in total |
+| HUNK: Mr. Death (mod) | Complete 3 runs as HUNK |
+| Claire Redfield (mod) | Complete 3 runs as Chris |
+| Claire: Ultimate, Ultimate II (mod) | Complete 2, 4 runs as Claire |
+| Jack Krauser (mod) | Beat Uroboros Aheri |
+| Piers Nivans (mod) | Complete 5 runs as Chris |
+| Chris: Western Gunslinger, RE6 (mod) | Complete 4, 5 runs as Chris |
+| Sheva: Defence Force, Ada: Damnation (mod) | With their character |
 
 **Mod skins (optional).** Some skins wear a costume mod made by someone else, from its creator's page on Nexus Mods.
 None of it comes with ROGUE MERCENARIES: without the mod the game plays as always, and SKINS lists the skin in red,
@@ -319,6 +327,10 @@ Use this folder, not a mod manager: one that installs the mod into the game repl
 | Sheva | Hound Wolf Squad | [Hound Wolf Squad Sheva](https://www.nexusmods.com/residentevil5goldedition/mods/1177) (Angeltitilxyz) | Scorched Earth | Starts with a pistol in hand (not her costume's M3) and a rare flamethrower, whose fuel comes back 50 percent faster. Her flamethrower and launchers are Incendiary; her other guns keep the element they rolled. Supplies x0.75. |
 
 | Wesker | RE4 | [RE4 Wesker Reimagined](https://www.nexusmods.com/residentevil5goldedition/mods/1019) (izacky, kreed, Freyr95, Cixon64, DimensionalBoy, nealktorce) | Mastermind | RE4's Mercenaries Wesker: starts with a rare Lightning Hawk (his silenced magnum), magnums hit 30 percent harder and his melee twice as hard. It wears S.T.A.R.S. Wesker's slot (that outfit keeps its look), so only his own Samurai Edge, Lightning Hawk and Hydra are for him. Unzip all of it: his new voice lines too. |
+| Ada | Damnation | [Ada Wong Damnation Inspired Outfit](https://www.nexusmods.com/residentevil5goldedition/mods/245) (IronSoul) | Femme Fatale | Melee hits twice as hard and a melee kill heals 5 percent; a pistol in hand. Health x0.85. Over Fairy Tale Sheva's slot, with her own voice lines (unzip all of it). |
+| Chris | Western Gunslinger | [Chris Western Gunslinger](https://www.nexusmods.com/residentevil5goldedition/mods/148) (A Knight) | High Noon | A level 2 S and W M29 and 12 rounds; only handguns and magnums are his, and a headshot with one gives its round back. Over Safari Chris's slot (version 1.1.2 or 1.0). |
+| Chris | RE6 | [Chris RE6 with other colors](https://www.nexusmods.com/residentevil5goldedition/mods/90) (Kalvin) | Alpha Team | An Uncommon SIG 556 and 60 rounds, machine guns 25 percent harder, a hand grenade every arena clear; handguns 20 percent less. Over S.T.A.R.S. Chris's slot. |
+| Sheva | Defence Force | [Sheva African National Defence Force](https://www.nexusmods.com/residentevil5goldedition/mods/49) (KalvinCK) | Home Guard | An Uncommon AK-74 and 60 rounds, machine-gun rounds stack 50 percent higher; handguns 20 percent less. Over BSAA Sheva's slot: its file without camouflage. |
 
 Only the costume file of a mod is used: the Excella mod's other files (her weapons, items, menus and music) are not.
 
@@ -350,6 +362,46 @@ percent less), **Agent Training** (20 percent of hits critical for double damage
 supply **Matilda** (an M93R and 30 rounds). His skins: **Darkside Chronicles** (Lucky Rookie: once per arena he survives
 a lethal hit at 30 percent health, handguns 25 percent harder, health x0.85) and **Jacket** (Best Customer: every shop
 has a refine at half price and a free NEW STOCK, better rarities, supplies x0.8).
+
+**Skins round 1** (after 0.3.3a; the picks on the Skin Workshop): four more characters of their own, each
+from its mod, each moving like the character whose costume slot it wears. Without the mod CHARACTERS lists them in red
+and pressing one opens the mod's page; their SKINS pictures come once the mods have been looked at.
+
+- **HUNK** ([HUNK RE2 Remake](https://www.nexusmods.com/residentevil5goldedition/mods/24) by Ricardo Somoza, over S.T.A.R.S. Chris; [Mr. Death and Lady Hunk](https://www.nexusmods.com/residentevil5goldedition/mods/616) by
+  Ironsoul and others, its Mr. Death or its retexture over Warrior Chris, with its voice lines). Pistol: the M92F. Trait
+  **Neck Snap**: a melee hit on an enemy (no boss) under half its health kills it; heals 25 percent smaller. Perks:
+  **Sole Survivor** (once an arena a lethal hit leaves him at 10 percent; Naira x0.8), **Umbrella Cleaner** (a hand grenade
+  every 6 kills, bursting into four bomblets; guns 10 percent less) and the supply **Demolition Kit** (two hand and two flash
+  grenades). Skins: **RE2 Remake** (Fourth Survivor: an MP5 and 90 rounds alone, one kill in four refills a third of it,
+  health x0.9) and **Mr. Death** (Grim Reaper: every melee kill adds damage, defence, health or crit for the run, to a cap;
+  the arena's kill chain pays a hand grenade at 5, a green herb at 10, two incendiary grenades at 15, a first aid spray at
+  20 and three hand grenades at 30; heals x0.75).
+- **Claire Redfield** ([Claire Redfield Degeneration](https://www.nexusmods.com/residentevil5goldedition/mods/73) by Stevebg23 and Drawnyel, over BSAA Sheva;
+  [Claire Redfield Ultimate](https://www.nexusmods.com/residentevil5goldedition/mods/131) by Youmekko, its two looks a Mercenaries costume loads, over BSAA Jill and Battle
+  Suit Jill, with her voice). Pistol: the M92F. Trait **Redfield Grit**: under a third of her health her shots deal 40
+  percent more. Perks: **Survivor Kit** (a green herb and 15 handgun rounds every arena clear), **Escape Artist** (no grab
+  holds her, chests without keys; Naira x0.8) and the supply **Grenadier** (a grenade launcher and 3 explosive rounds).
+  Skins: **Degeneration** (Harvardville: a level 2 M92F, handguns 30 percent harder and their rounds stacking twice as high,
+  shotguns 20 percent less), **Ultimate** (Rockfort Island: a grenade launcher whose hits burn, a flame round every 8 kills,
+  health x0.9) and **Ultimate II** (Shotgun Rush: an Ithaca M37 and 12 shells, shotguns 30 percent harder, a shotgun kill
+  gives a shell back half the time, handguns 20 percent less). She moves like Sheva in Degeneration and like Jill in the
+  other two.
+- **Jack Krauser** ([Jack Krauser Reimagined](https://www.nexusmods.com/residentevil5goldedition/mods/112) by Knabsi, its face paint and beret version over Tribal
+  Sheva, with his knife and his bow over the longbow and his own sounds; unzip all of it). Pistol: the H&K P8. Trait
+  **Mutated Arm**: his special, one strike of his arm through everything in front of him, every 30 seconds. Perks: **Knife
+  Master** (melee three times as hard, 2 more arrows a melee kill), **Plaga Hunter** (a bow headshot gives the arrow back,
+  arrows 30 percent harder, heals x0.8) and the supply **Flashbang Pouch** (three flash grenades). Skin **Face Paint**
+  (Soldier of Fortune: his longbow with **30 arrows**, at most 60; 50 Naira a kill, the shop 20 percent cheaper; health
+  x0.9). His bow uses an arrow a shot (the game's longbow never runs out: its weapon record says so, and the mod turns that
+  off while he plays, every other player's bow keeping its endless arrows); a melee kill gives 2 back, his arm's kills
+  too, and every arena clear 10. *ARROWS n OF 60* shows above his special's ring. Online his bow is the game's (endless)
+  for now.
+- **Piers Nivans** ([Super Piers Nivans Revamped](https://www.nexusmods.com/residentevil5goldedition/mods/827) by Freyr95 and Hater20, over S.T.A.R.S. Wesker, with his
+  voice lines). Pistol: the Samurai Edge. Trait **Overcharge**: every 10 kills his next gun hit is a bolt through
+  everything in its line (1500 each, 30 m). Perks: **Marksman** (a rifle headshot gives its round back, rifles 30 percent
+  harder, machine guns 20 percent less), **Mutation** (every gun hit carries Shock, melee three times as hard, heals half
+  as strong) and the supply **Sniper Kit** (an S75 and 10 rounds). Skin **Super Piers** (Anti-Materiel: a rare PSG-1 and
+  20 rounds alone, Wesker's dash as his special, health x0.9). A rifle in a Wesker slot's hands is untried.
 
 **Keys.** Chests need a key (Jill's BSAA outfit excepted). A kill of a Majini drops one 8 percent of the time; you
 hold up to 9 and the HUD's right side shows how many. A chest opened without a key says *LOCKED* and stands again at

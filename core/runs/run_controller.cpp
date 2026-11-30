@@ -1727,9 +1727,19 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                 Emit(std::move(cr));
             }
             // The build's kill refill (Scavenger): by its chance, a share of the gun in hand's magazine.
-            if (const SkinBuild& b = run_.character.build; b.kill_refill_chance > 0.0 && b.kill_refill_fraction > 0.0 &&
-                                                           (b.kill_refill_chance >= 1.0 || streams_->combat.NextDouble() < b.kill_refill_chance)) {
-                out.refill_fraction = b.kill_refill_fraction;
+            // With categories (Claire's Shotgun Rush) only a kill with one of those guns, no roll otherwise.
+            const SkinBuild& refill = run_.character.build;
+            bool refillGun = refill.kill_refill_categories.empty();
+            if (!refillGun && weapon != nullptr) {
+                if (const WeaponBaseDef* gun = content_->FindWeapon(weapon->base_id)) {
+                    const std::string_view category = WeaponCategoryName(gun->category);
+                    refillGun = std::find(refill.kill_refill_categories.begin(), refill.kill_refill_categories.end(), category) !=
+                                refill.kill_refill_categories.end();
+                }
+            }
+            if (refillGun && refill.kill_refill_chance > 0.0 && refill.kill_refill_fraction > 0.0 &&
+                (refill.kill_refill_chance >= 1.0 || streams_->combat.NextDouble() < refill.kill_refill_chance)) {
+                out.refill_fraction = refill.kill_refill_fraction;
             }
             // A carried charm's kill stacks (the Uroboros Virus): one more, up to its most; none while a transformation
             // that spends them lasts (the virus is in use, 2026-11-30).
@@ -1838,6 +1848,11 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                 if (own.kill_supplies > 0) {
                     const std::int64_t amount = KillShare(static_cast<double>(own.kill_supplies), kill_index);
                     if (CreditSupplies(ArenaTx(a.arena, kill_tx + ":build"), amount, "build", false)) out.supplies_awarded += amount;
+                }
+                // Krauser's arrows back from a melee kill (the user: "including mutated arm": the adapter reports its kills as melee).
+                if (own.bow_arrows.Any() && own.bow_arrows.per_melee_kill > 0 && kill.was_melee.value_or(false)) {
+                    run_.arrows_owed += own.bow_arrows.per_melee_kill;
+                    out.arrows += own.bow_arrows.per_melee_kill;
                 }
             }
             if (weapon != nullptr) {
@@ -2278,6 +2293,8 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
             for (const auto& [item, amount] : run_.character.build.clear_items)
                 run_.item_grants.push_back(ItemGrant{ItemAsGameItem(run_.character.build, item), amount, "build"});
         }
+        // Krauser's arrows on every clear.
+        if (const auto& bow = run_.character.build.bow_arrows; bow.Any() && bow.per_clear > 0) run_.arrows_owed += bow.per_clear;
         for (const auto& [id, stacks] : run_.perks) {
             const PerkDef* def = content_->FindPerk(id);
             if (def == nullptr) continue;
@@ -2948,6 +2965,13 @@ bool RunController::UseOvercharge(double now) {
     e.Add("source", "build").Add("trigger", "overcharge_fired").Add("now", now);
     Emit(std::move(e));
     return true;
+}
+
+int RunController::ConsumeArrows() {
+    if (!run_.active) return 0;
+    const int owed = run_.arrows_owed;
+    run_.arrows_owed = 0;
+    return owed;
 }
 
 std::optional<MapEnemy> RunController::PlannedBreakIn() const {

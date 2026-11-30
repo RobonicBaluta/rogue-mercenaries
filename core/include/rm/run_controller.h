@@ -128,6 +128,7 @@ struct KillOutcome {
     double refill_fraction = 0.0;        // the build's kill refill came up: this share of the gun in hand's magazine
     std::int64_t score_gained = 0;       // Score climb: what the kill added to the arena's score
     int score_chain = 0;                 // the chain it made
+    int arrows = 0;                      // Krauser's arrows the kill earned (SkinBuild::bow_arrows; ConsumeArrows hands them over)
 };
 
 /// A healing item's heal as the game applies it (the adapter's hook on the player's health add).
@@ -680,6 +681,9 @@ public:
     /// (false when it was not charged). The adapter fires the bolt.
     [[nodiscard]] bool Overcharged() const { return run_.active && run_.overcharged; }
     bool UseOvercharge(double now);
+    /// Krauser's arrows (SkinBuild::bow_arrows) the seat now earned since the last call: its melee kills' and clears'.
+    /// The adapter puts them on the bow, up to its most.
+    int ConsumeArrows();
     /// The map an arena on `stage` is fought on: its maps.json entry with the planned guests when
     /// `stage` is PlannedMapKey(), as it is otherwise (a dev pick); empty for an unknown stage.
     [[nodiscard]] std::optional<MapDef> ArenaMap(int stage) const;

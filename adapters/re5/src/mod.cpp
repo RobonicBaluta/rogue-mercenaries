@@ -782,9 +782,11 @@ int MagazineBonus(std::uint32_t recordId);  // its levels' rounds more (weapons.
 // when I inventory reload it went to 65"), so the max follows the level the run gave it.
 // A gun the game gives no levels has its levels' bonus rounds on top (per_level magazine: the slot's
 // max is raised, and DriveGunLevelPerks moves them in from the stock after the game's own reload).
+bool ArrowsCounted(std::uint32_t id);  // Krauser's bow (below): its slot's count and maximum are the arrows
+
 void SyncGunMax(const GridCell& c) {
     const std::uint32_t raw = ReadOr<std::uint32_t>(c.record + re5::off::kSlotItemId, 0);
-    if ((raw & 0xFF00) != 0x100 || raw >= 0x150 || ItemStackMax(c.id) != 0) return;
+    if ((raw & 0xFF00) != 0x100 || raw >= 0x150 || ItemStackMax(c.id) != 0 || ArrowsCounted(c.id)) return;
     if (raw == 0x0121) return;  // the flamethrower: its fuel's maximum is RefuelFlamethrower's (its levels)
     const int level = ReadOr<std::uint8_t>(c.record + re5::off::kSlotUpgrades + 3, 0);
     if (level >= rm::kGunStatLevels) return;
@@ -827,7 +829,7 @@ void ApplyWeaponLevels() {
         if (gun && engine::Caps().weaponLevels) SyncGunMax(c);
         // A fresh upgrade fills the magazine to its new size (the user, 2026-11-28: "the max ammo is shown as green, but when
         // we upgrade it is not anymore"): the campaign's upgrades do, and a full magazine's count is the game's green.
-        if (upgraded) {
+        if (upgraded && !ArrowsCounted(c.id)) {
             const int max = ReadOr<std::int32_t>(c.record + re5::off::kSlotMax, 0);
             const int count = ReadOr<std::int32_t>(c.record + re5::off::kSlotCount, 0);
             const bool infinite = (ReadOr<std::uint8_t>(c.record + re5::off::kSlotLevelCapacity, 0) & re5::off::kSlotInfiniteBit) != 0;
@@ -5022,6 +5024,9 @@ std::string EnemyKillId(std::uintptr_t enemy, int maxHp) {
 // hit, and when: a death within kSpecialKillCredit is the player's (a Majini the flamethrower set
 // burning dies of the game's own fire, outside any hit, about 4 s later).
 std::map<std::uintptr_t, double> g_specialVictims;
+// Of those, the ones a melee move of a special hurt (Krauser's Mutated Arm): their deaths are the player's melee kills (his
+// arrows back, the user 2026-11-30: "he can get them back also by kiling melee (including mutated arm)").
+std::map<std::uintptr_t, double> g_meleeSpecialVictims;
 // M11b B6 (2026-11-29): online, whose special last hit an arena enemy on the host (seat, when): the host's death scan
 // credits that seat's kill, as solo's g_specialVictims credits the player.
 std::map<std::uintptr_t, std::pair<int, double>> g_onlineSpecialCredit;
@@ -5070,7 +5075,8 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
     const auto victim = g_specialVictims.find(enemy);
     kill.by_player = victim != g_specialVictims.end() && now - victim->second < kSpecialKillCredit;
     if (kill.by_player) {
-        kill.was_melee = false;
+        const auto arm = g_meleeSpecialVictims.find(enemy);
+        kill.was_melee = arm != g_meleeSpecialVictims.end() && now - arm->second < kSpecialKillCredit;
         kill.enemy_class = engine::ClassName(enemy);
         kill.target_hp_max = maxHp;
         kill.target_frozen = FrozenNow(enemy, now);  // a frozen one shatters (rm::ProcKind::Shatter)
@@ -5758,6 +5764,215 @@ void RefuelFlamethrower(double now) {
         return;
     }
     lastCount = -1;
+}
+
+// ---- Krauser's arrows (SkinBuild::bow_arrows; the user, 2026-11-30: "Use his bow, and add arrows, right now bows are
+// infinite, check that, so he needs arrows to play and he can get them back also by kiling melee (including mutated arm)") ----
+// The game's longbow never uses a round: its weapon record's "never uses a round" (re5::addr::kWeaponRecordNoRounds) is 1.
+// While a player of this machine plays a build that counts arrows it is 0 (and 1 again after): the fire action then takes
+// one from the bow's slot count as a gun's round and an empty bow does not fire. Every other player's bow keeps never running
+// out by its slot's infinite bit (re5::off::kSlotInfiniteBit, checked first). The bow's slot count is its arrows, its maximum
+// the build's; the run's melee kills and clears add theirs (RunController::ConsumeArrows). Online: the game's bow (its kills
+// are counted on the host).
+constexpr std::uint32_t kItemLongbow = 0x010F;
+struct ArrowsState {
+    bool cleared = false;     // the record's flag is ours (0)
+    std::string givenRun;     // the run whose starting arrows a fresh bow took
+    std::array<int, 4> lastCount{-1, -1, -1, -1};
+    std::set<std::uintptr_t> marked;  // other players' bow slots given the infinite bit
+} g_arrows;
+
+std::uintptr_t BowNoRoundsFlag() {
+    return re5::addr::kWeaponRecords + (kItemLongbow & 0xFF) * re5::addr::kWeaponRecordSize + re5::addr::kWeaponRecordNoRounds;
+}
+
+// The bow's slot of `player` (0: none).
+std::uintptr_t BowSlotOf(std::uintptr_t player) {
+    if (!player) return 0;
+    const auto inv = player + re5::off::kPlayerInventory;
+    for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+        const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
+        if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) == 1 && SlotItemId(slot) == kItemLongbow) return slot;
+    }
+    return 0;
+}
+
+bool ArrowsCountedHere() {
+    if (!g->run->HasActiveRun() || !g->match.inMatch || InRogueOnlineMatch() || !engine::Caps().inventory) return false;
+    return g->run->state().character.build.bow_arrows.Any();
+}
+
+bool ArrowsCounted(std::uint32_t id) { return id == kItemLongbow && ArrowsCountedHere(); }
+
+// The record's flag: 0 while some player here counts arrows, the game's 1 otherwise. Written only over the values the game
+// holds (0 or 1: another version's table is left alone).
+void SetBowCounts(bool count) {
+    if (count == g_arrows.cleared) return;
+    const std::uintptr_t at = BowNoRoundsFlag();
+    const int now = ReadOr<std::int32_t>(at, -1);
+    if (now != 0 && now != 1) {
+        static bool warned = false;
+        if (!warned) RM_LOGW("arrows: the longbow's record holds %d, not the game's 0 or 1: its arrows are not counted", now);
+        warned = true;
+        return;
+    }
+    if (!SafeStore<std::int32_t>(at, count ? 0 : 1)) return;
+    g_arrows.cleared = count;
+    RM_LOGI("arrows: the longbow %s (its record's flag %d -> %d)", count ? "uses an arrow a shot" : "never runs out again", now, count ? 0 : 1);
+    if (!count) {
+        // The other players' bows marked meanwhile go back to the record's say.
+        for (const std::uintptr_t slot : g_arrows.marked) {
+            const std::uintptr_t level = slot + re5::off::kSlotLevelCapacity;
+            const std::uint8_t v = ReadOr<std::uint8_t>(level, 0);
+            if (SlotItemId(slot) == kItemLongbow && (v & re5::off::kSlotInfiniteBit)) {
+                SafeStore<std::uint8_t>(level, static_cast<std::uint8_t>(v & ~re5::off::kSlotInfiniteBit));
+            }
+        }
+        g_arrows.marked.clear();
+    }
+}
+
+// Each player in turn (ForEachSeatTurn): this seat's bow and arrows; seat 0's turn also decides the record's flag for the
+// match and marks the bows of players who are no seat (a computer partner) to never run out.
+void DriveArrows(double now) {
+    (void)now;
+    rm::RunController& run = *g->run;
+    const int seat = run.SeatCount() > 1 ? run.ActiveSeat() : 0;
+    if (seat == 0) {
+        bool any = false;
+        if (run.HasActiveRun() && g->match.inMatch && !InRogueOnlineMatch() && engine::Caps().inventory) {
+            if (run.SeatCount() > 1) {
+                // The active seat's build is in the run's fields, the others' in their seats (RunState::seats).
+                const rm::RunState& rs = run.state();
+                for (int s = 0; s < run.SeatCount(); ++s) {
+                    const bool active = s == rs.active_seat || static_cast<std::size_t>(s) >= rs.seats.size();
+                    any = any || (active ? rs.character.build : rs.seats[static_cast<std::size_t>(s)].character.build).bow_arrows.Any();
+                }
+            } else {
+                any = run.state().character.build.bow_arrows.Any();
+            }
+        }
+        SetBowCounts(any);
+        if (any) {
+            const engine::PlayersSnapshot players = engine::ReadPlayers();
+            for (int i = 0; i < players.count; ++i) {
+                const std::uintptr_t unit = players.players[static_cast<std::size_t>(i)].object;
+                if (!unit || engine::HumanPlayerSlot(unit) >= 0) continue;  // a seat's own: its turn below
+                if (const std::uintptr_t slot = BowSlotOf(unit)) {
+                    const std::uintptr_t level = slot + re5::off::kSlotLevelCapacity;
+                    const std::uint8_t v = ReadOr<std::uint8_t>(level, 0);
+                    if (!(v & re5::off::kSlotInfiniteBit) && SafeStore<std::uint8_t>(level, static_cast<std::uint8_t>(v | re5::off::kSlotInfiniteBit))) {
+                        g_arrows.marked.insert(slot);
+                        RM_LOGI("arrows: player slot %d's longbow keeps never running out", players.players[static_cast<std::size_t>(i)].slot);
+                    }
+                }
+            }
+        }
+    }
+    const int owed = run.ConsumeArrows();
+    if (!g_arrows.cleared) return;
+    const std::uintptr_t player = engine::LocalPlayer();
+    const std::uintptr_t slot = BowSlotOf(player);
+    if (!slot) return;
+    const rm::SkinBuild::BowArrows& bow = run.state().character.build.bow_arrows;
+    const std::uintptr_t level = slot + re5::off::kSlotLevelCapacity;
+    if (!bow.Any()) {
+        // This seat's build counts none (its partner's does): its bow never runs out.
+        const std::uint8_t v = ReadOr<std::uint8_t>(level, 0);
+        if (!(v & re5::off::kSlotInfiniteBit) && SafeStore<std::uint8_t>(level, static_cast<std::uint8_t>(v | re5::off::kSlotInfiniteBit))) {
+            g_arrows.marked.insert(slot);
+            RM_LOGI("arrows: seat %d's longbow keeps never running out (its build counts none)", seat);
+        }
+        return;
+    }
+    const int cap = std::max(bow.max, bow.start);
+    int count = ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0);
+    const int max = ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0);
+    if (max != cap) {
+        // A bow the game just made (a fresh one holds 1, at most 1), or made again for the next stage (its count carried).
+        SafeStore<std::int32_t>(slot + re5::off::kSlotMax, cap);
+        const std::string& runId = run.state().run_id;
+        if (count <= 1 && g_arrows.givenRun != runId + "#" + std::to_string(seat)) {
+            g_arrows.givenRun = runId + "#" + std::to_string(seat);
+            count = bow.start;
+            SafeStore<std::int32_t>(slot + re5::off::kSlotCount, count);
+            RM_LOGI("arrows: seat %d's longbow takes %d arrows to start (at most %d)", seat, count, cap);
+        } else {
+            RM_LOGI("arrows: seat %d's longbow holds %d arrows (at most %d; it held %d at most)", seat, count, cap, max);
+        }
+    }
+    if (owed > 0) {
+        const int got = std::min(cap, count + owed);
+        if (got != count && SafeStore<std::int32_t>(slot + re5::off::kSlotCount, got)) {
+            RM_LOGI("arrows: +%d from melee kills and clears, %d -> %d", got - count, count, got);
+            count = got;
+        }
+    }
+    int& last = g_arrows.lastCount[static_cast<std::size_t>(std::clamp(seat, 0, 3))];
+    if (count != last && (count == 0 || last < 0 || count % 10 == 0)) RM_LOGI("arrows: seat %d has %d left", seat, count);
+    last = count;
+}
+
+// The arrows the local player's bow holds and can hold, for the HUD; nullopt when this build counts none.
+std::optional<std::pair<int, int>> ArrowsForHud() {
+    if (!g_arrows.cleared || !SpecialsRun().state().character.build.bow_arrows.Any()) return std::nullopt;
+    const std::uintptr_t slot = BowSlotOf(engine::LocalPlayer());
+    if (!slot) return std::nullopt;
+    return std::make_pair(ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0), ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0));
+}
+
+// ---- Sherry's Regeneration (SkinBuild::regen; the user's pick, with "heals cap at 80%") ----
+// Each player in turn: once unhurt for its quiet time, health comes back by itself up to its cap (rm::RegenHeal). Offline
+// (online health is the host's).
+struct RegenState {
+    std::uintptr_t player = 0;
+    int lastHp = -1;
+    double hurtAt = 0.0;
+    double lastAt = 0.0;
+    double owed = 0.0;
+};
+std::array<RegenState, 4> g_regen;
+
+void DriveRegen(double now) {
+    rm::RunController& run = *g->run;
+    const int seat = std::clamp(run.SeatCount() > 1 ? run.ActiveSeat() : 0, 0, 3);
+    RegenState& st = g_regen[static_cast<std::size_t>(seat)];
+    const rm::SkinBuild::Regen& rg = run.state().character.build.regen;
+    const std::uintptr_t player = engine::LocalPlayer();
+    if (rg.per_second <= 0.0 || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || !g->match.inMatch || !player ||
+        InRogueOnlineMatch()) {
+        st = {};
+        return;
+    }
+    const auto hp = engine::ReadHp(player);
+    if (!hp || hp->max <= 0 || hp->hp <= 0) {
+        st.lastHp = -1;
+        return;
+    }
+    if (st.player != player || st.lastHp < 0) {
+        st = {};
+        st.player = player;
+        st.lastHp = hp->hp;
+        st.hurtAt = now;
+        st.lastAt = now;
+        return;
+    }
+    if (hp->hp < st.lastHp) st.hurtAt = now;
+    const double dt = std::clamp(now - st.lastAt, 0.0, 0.5);
+    st.lastAt = now;
+    st.owed += rm::RegenHeal(rg, now - st.hurtAt, dt, static_cast<double>(hp->hp) / hp->max) * hp->max;
+    const int add = static_cast<int>(st.owed);
+    if (add >= 1 && engine::WriteHp(player, hp->hp + add)) {
+        st.owed -= add;
+        st.lastHp = hp->hp + add;
+        static double loggedAt = -100.0;
+        if (now - loggedAt > 10.0) {
+            loggedAt = now;
+            RM_LOGI("regen: seat %d heals by itself, %d -> %d of %d (up to %.0f percent)", seat, hp->hp, hp->hp + add, hp->max, rg.cap * 100.0);
+        }
+    } else {
+        st.lastHp = hp->hp;
+    }
 }
 
 // The rounds in a held gun (its record's count).
@@ -9415,12 +9630,18 @@ void UpdatePreloads() {
                 }
             }
         }
-        // The charms' crafted items (Classic Jill's Reloading Tool: the launcher's flame, acid and freeze rounds).
+        // The charms' crafted items (Classic Jill's Reloading Tool: the launcher's flame, acid and freeze rounds), and each
+        // build's own: its kill item (Rockfort Island's flame round), clear items, chain items and starting items.
         for (const rm::CharacterDef& ch : g->content->characters()) {
             for (const rm::SkinDef& skin : ch.skins) {
                 for (const rm::CharmDef& c : skin.build.charms) {
                     for (const std::int64_t item : c.craft_items) addItem(item);
                 }
+                const rm::SkinBuild& b = skin.build;
+                addItem(b.kill_item);
+                for (const auto& [item, count] : b.clear_items) addItem(item);
+                for (const auto& [item, count] : b.starting_items) addItem(item);
+                for (const rm::SkinBuild::ChainItem& ci : b.chain_items) addItem(ci.item);
             }
         }
         auto addWeapon = [&](std::int64_t arm) {
@@ -17066,6 +17287,7 @@ void StepSpecial(double now) {
             if (!director::Damage(enemy, g_move.damage)) continue;
             ++g_move.hits;
             g_specialVictims[enemy] = now;
+            g_meleeSpecialVictims[enemy] = now;  // a melee kill (his arrows back)
             if (!kills) engine::StartAction(enemy, re5::off::kEm10DmgYoroke, ReactionClass(re5::off::kEm10DmgYoroke));
         }
         RM_LOGI("special: arm_sweep struck %d (%d each)", g_move.hits, g_move.damage);
@@ -17375,6 +17597,7 @@ void DriveSpecial(double now) {
         EndBossMove(engine::LocalPlayer(), "arena over");
         EndSpecialMove("arena over");
         g_specialVictims.clear();
+        g_meleeSpecialVictims.clear();
         for (int slot = 0; slot < rm::kFormSlots; ++slot) g_comboHeld[slot] = SpecialComboDown(slot);
         g_busy = {};
         g_kept = {};
@@ -17538,6 +17761,13 @@ void DrawSpecialWidget(int slot, int count) {
     else if (virus && !ready) middle = std::to_string(st.stacks);
     else if (st.cooldown_left > 0.0) middle = std::to_string(static_cast<int>(std::ceil(st.cooldown_left)));
     if (!middle.empty()) centred(middle, (middle.size() > 3 ? 13.0f : 26.0f) * k, c.y - (middle.size() > 3 ? 7.0f : 14.0f) * k, IM_COL32(255, 255, 255, 255));
+    // Krauser's arrows, above his first ring (skins round 1): red when none are left.
+    if (slot == 0) {
+        if (const auto arrows = ArrowsForHud()) {
+            const std::string text = "ARROWS " + std::to_string(arrows->first) + " OF " + std::to_string(arrows->second);
+            centred(text, 13.0f * k, c.y - r - 18.0f * k, arrows->first > 0 ? IM_COL32(251, 238, 221, 235) : IM_COL32(224, 65, 44, 255));
+        }
+    }
     if (!labels) return;
     centred(name, 15.0f * k, c.y + r + 4.0f * k, ready ? IM_COL32(240, 138, 36, 255) : IM_COL32(251, 238, 221, 230));
     centred(SpecialBindingText(slot), 12.0f * k, c.y + r + 20.0f * k, IM_COL32(201, 167, 138, 210));
@@ -21457,6 +21687,8 @@ private:
             WatchEquippedWeapon(now);
             ApplyMoveSpeed();
             RefuelFlamethrower(now);
+            DriveArrows(now);  // Krauser's (skins round 1)
+            DriveRegen(now);   // Sherry's Regeneration (skins round 1)
             SyncBuildStackSlots();
             HideHolsteredFlamethrower(now);
             UpdateFlameStreamLook(now);

@@ -130,6 +130,93 @@
           "unlock_kind": "total_kills",
           "unlock_count": 1500,
           "unlock_text": "Kill 1500 enemies in total"
+        },
+        {
+          "id": "chris_gunslinger",
+          "name": "Western Gunslinger",
+          "costume_index": 1,
+          "mod": {
+            "name": "Chris Western Gunslinger",
+            "author": "A Knight",
+            "url": "https://www.nexusmods.com/residentevil5goldedition/mods/148",
+            "files": [
+              {
+                "name": "uPl00ChrisCos1.arc",
+                "sizes": [
+                  10267411,
+                  10267413
+                ]
+              }
+            ]
+          },
+          "build": {
+            "name": "High Noon",
+            "icon": "magnum",
+            "summary": "A level 2 S and W M29, 12 rounds. Handguns and magnums only; a headshot gives its round back.",
+            "starting_weapon": "m29",
+            "starting_weapon_level": 2,
+            "starting_items": {
+              "0x209": 12
+            },
+            "offered_weapons": {
+              "categories": [
+                "handgun",
+                "magnum"
+              ]
+            },
+            "usable_weapons": {
+              "categories": [
+                "handgun",
+                "magnum"
+              ]
+            },
+            "headshot_refund": {
+              "handgun": 1.0,
+              "magnum": 1.0
+            }
+          },
+          "unlock_kind": "runs_completed_as",
+          "unlock_character": "chris",
+          "unlock_count": 4,
+          "unlock_text": "Complete 4 runs as Chris"
+        },
+        {
+          "id": "chris_re6",
+          "name": "RE6",
+          "costume_index": 2,
+          "mod": {
+            "name": "Chris RE6 with other colors",
+            "author": "Kalvin",
+            "url": "https://www.nexusmods.com/residentevil5goldedition/mods/90",
+            "files": [
+              {
+                "name": "uPl00ChrisCos2.arc",
+                "size": 31573734
+              }
+            ]
+          },
+          "build": {
+            "name": "Alpha Team",
+            "icon": "flag",
+            "summary": "An Uncommon SIG 556, 60 rounds. Machine guns 25 percent harder, a grenade every clear. Handguns x0.8.",
+            "starting_weapon": "sig556",
+            "starting_weapon_rarity": "uncommon",
+            "starting_items": {
+              "0x202": 60
+            },
+            "category_damage": {
+              "smg": 0.25,
+              "machine_gun": 0.25,
+              "handgun": -0.2
+            },
+            "clear_items": {
+              "0x106": 1
+            }
+          },
+          "unlock_kind": "runs_completed_as",
+          "unlock_character": "chris",
+          "unlock_count": 5,
+          "unlock_text": "Complete 5 runs as Chris"
         }
       ]
     },
@@ -307,6 +394,38 @@
           "unlock_kind": "best_arena",
           "unlock_count": 8,
           "unlock_text": "Clear 8 arenas in one run"
+        },
+        {
+          "id": "sheva_andf",
+          "name": "Defence Force",
+          "costume_index": 3,
+          "mod": {
+            "name": "Sheva African National Defence Force",
+            "author": "KalvinCK",
+            "url": "https://www.nexusmods.com/residentevil5goldedition/mods/49",
+            "files": [
+              {
+                "name": "uPl01ShebaNormal.arc",
+                "size": 9321471
+              }
+            ]
+          },
+          "build": {
+            "name": "Home Guard",
+            "icon": "shield",
+            "summary": "An Uncommon AK-74, 60 rounds. Machine gun rounds stack 50 percent higher. Handguns x0.8.",
+            "starting_weapon": "ak74",
+            "starting_weapon_rarity": "uncommon",
+            "starting_items": {
+              "0x202": 60
+            },
+            "stack_mult": {
+              "0x202": 1.5
+            },
+            "category_damage": {
+              "handgun": -0.2
+            }
+          }
         }
       ]
     },
@@ -1119,6 +1238,34 @@
           "unlock_character": "ada",
           "unlock_count": 4,
           "unlock_text": "Complete 4 runs as Ada"
+        },
+        {
+          "id": "ada_damnation",
+          "name": "Damnation",
+          "costume_index": 11,
+          "mod": {
+            "name": "Ada Wong Damnation Inspired Outfit",
+            "author": "IronSoul",
+            "url": "https://www.nexusmods.com/residentevil5goldedition/mods/245",
+            "files": [
+              {
+                "name": "uPl01ShebaCos4.arc",
+                "size": 78571440
+              }
+            ],
+            "folders": [
+              "sound\\dlc_characters\\adawong"
+            ]
+          },
+          "build": {
+            "name": "Femme Fatale",
+            "icon": "star",
+            "summary": "Melee hits twice as hard, a melee kill heals 5 percent. Health x0.85.",
+            "melee_damage": 1.0,
+            "melee_kill_heal": 0.05,
+            "max_health_mult": 0.85,
+            "pistol_in_hand": true
+          }
         }
       ],
       "starting_passive": "ada_butterfly",
@@ -1132,6 +1279,397 @@
       "unlock_boss": "boss:uEm84",
       "unlock_count": 1,
       "unlock_text": "Beat Jill"
+    },
+    {
+      "id": "hunk",
+      "name": "HUNK",
+      "enabled": true,
+      "starting_weapons": [
+        "m92f"
+      ],
+      "exclusive_mechanic": "",
+      "unlock_cost_credits": 0,
+      "costume_index": 2,
+      "skins": [
+        {
+          "id": "hunk_re2r",
+          "name": "RE2 Remake",
+          "costume_index": 2,
+          "mod": {
+            "name": "HUNK RE2 Remake",
+            "author": "Ricardo Somoza",
+            "url": "https://www.nexusmods.com/residentevil5goldedition/mods/24",
+            "files": [
+              {
+                "name": "uPl00ChrisCos2.arc",
+                "size": 12244277
+              }
+            ]
+          },
+          "build": {
+            "name": "Fourth Survivor",
+            "icon": "smg",
+            "summary": "An MP5 and 90 rounds alone. One kill in four refills a third of it. Health x0.9.",
+            "starting_weapon": "h_and_k_mp5",
+            "only_build_weapons": true,
+            "starting_items": {
+              "0x0202": 90
+            },
+            "kill_refill": {
+              "chance": 0.25,
+              "fraction": 0.34
+            },
+            "max_health_mult": 0.9
+          }
+        },
+        {
+          "id": "hunk_death",
+          "name": "Mr. Death",
+          "costume_index": 14,
+          "mod": {
+            "name": "Mr. Death and Lady Hunk",
+            "author": "Ironsoul, Cond3mned, Deere, Yumiko, Izacky, Freyr95",
+            "url": "https://www.nexusmods.com/residentevil5goldedition/mods/616",
+            "files": [
+              {
+                "name": "uPl00ChrisCos3.arc",
+                "sizes": [
+                  10141543,
+                  10269463
+                ]
+              }
+            ],
+            "folders": [
+              "sound\\bgm\\oto\\emo_voice"
+            ]
+          },
+          "build": {
+            "name": "Grim Reaper",
+            "icon": "skull",
+            "summary": "Melee kills add damage, defence, health or crit to a cap. Kill chains pay items. Heals x0.75.",
+            "melee_kill_stats": {
+              "damage": 0.05,
+              "defense": 0.035,
+              "max_health": 0.05,
+              "crit": 0.015
+            },
+            "melee_kill_caps": {
+              "damage": 0.5,
+              "defense": 0.35,
+              "max_health": 0.5,
+              "crit": 0.15
+            },
+            "heal_mult": 0.75,
+            "chain_items": [
+              {
+                "at": 5,
+                "item": "0x106",
+                "amount": 1
+              },
+              {
+                "at": 10,
+                "item": "0x305",
+                "amount": 1
+              },
+              {
+                "at": 15,
+                "item": "0x107",
+                "amount": 2
+              },
+              {
+                "at": 20,
+                "item": "0x304",
+                "amount": 1
+              },
+              {
+                "at": 30,
+                "item": "0x106",
+                "amount": 3
+              }
+            ]
+          },
+          "unlock_kind": "runs_completed_as",
+          "unlock_character": "hunk",
+          "unlock_count": 3,
+          "unlock_text": "Complete 3 runs as HUNK"
+        }
+      ],
+      "starting_passive": "hunk_neck_snap",
+      "skill_pool": [
+        "hunk_sole_survivor",
+        "hunk_umbrella_cleaner",
+        "hunk_grenades"
+      ],
+      "unlock_kind": "total_kills",
+      "unlock_count": 1000,
+      "unlock_text": "Kill 1000 enemies in total"
+    },
+    {
+      "id": "claire",
+      "name": "Claire Redfield",
+      "enabled": true,
+      "starting_weapons": [
+        "m92f"
+      ],
+      "exclusive_mechanic": "",
+      "unlock_cost_credits": 0,
+      "costume_index": 3,
+      "skins": [
+        {
+          "id": "claire_degeneration",
+          "name": "Degeneration",
+          "costume_index": 3,
+          "mod": {
+            "name": "Claire Redfield Degeneration",
+            "author": "Stevebg23, Drawnyel",
+            "url": "https://www.nexusmods.com/residentevil5goldedition/mods/73",
+            "files": [
+              {
+                "name": "uPl01ShebaNormal.arc",
+                "size": 30732563
+              }
+            ]
+          },
+          "build": {
+            "name": "Harvardville",
+            "icon": "handgun",
+            "summary": "A level 2 M92F. Handguns 30 percent harder, their rounds stack twice as high. Shotguns x0.8.",
+            "starting_weapon": "m92f",
+            "starting_weapon_level": 2,
+            "category_damage": {
+              "handgun": 0.3,
+              "shotgun": -0.2
+            },
+            "stack_mult": {
+              "0x201": 2
+            }
+          }
+        },
+        {
+          "id": "claire_ultimate",
+          "name": "Ultimate",
+          "costume_index": 6,
+          "mod": {
+            "name": "Claire Redfield Ultimate",
+            "author": "Youmekko, IronSoul, JMM",
+            "url": "https://www.nexusmods.com/residentevil5goldedition/mods/131",
+            "folders": [
+              "sound\\dlc_characters\\clredfield"
+            ],
+            "files": [
+              {
+                "name": "uPl02JillCos1.arc",
+                "size": 30230715
+              }
+            ]
+          },
+          "build": {
+            "name": "Rockfort Island",
+            "icon": "fire",
+            "summary": "A grenade launcher, its hits burn. A flame round every 8 kills. Health x0.9.",
+            "starting_weapon": "grenade_launcher",
+            "gun_elements": [
+              "incendiary"
+            ],
+            "gun_elements_categories": [
+              "launcher"
+            ],
+            "kill_item": "0x020E",
+            "kill_item_every": 8,
+            "max_health_mult": 0.9
+          },
+          "unlock_kind": "runs_completed_as",
+          "unlock_character": "claire",
+          "unlock_count": 2,
+          "unlock_text": "Complete 2 runs as Claire"
+        },
+        {
+          "id": "claire_ultimate_two",
+          "name": "Ultimate II",
+          "costume_index": 7,
+          "mod": {
+            "name": "Claire Redfield Ultimate",
+            "author": "Youmekko, IronSoul, JMM",
+            "url": "https://www.nexusmods.com/residentevil5goldedition/mods/131",
+            "folders": [
+              "sound\\dlc_characters\\clredfield"
+            ],
+            "files": [
+              {
+                "name": "uPl02JillCos2.arc",
+                "size": 28805647
+              }
+            ]
+          },
+          "build": {
+            "name": "Shotgun Rush",
+            "icon": "shotgun",
+            "summary": "An Ithaca M37, 12 shells. Shotguns 30 percent harder, a kill may give a shell back. Handguns x0.8.",
+            "starting_weapon": "ithaca_m37",
+            "starting_items": {
+              "0x0203": 12
+            },
+            "category_damage": {
+              "shotgun": 0.3,
+              "handgun": -0.2
+            },
+            "kill_refill": {
+              "chance": 0.5,
+              "fraction": 0.05,
+              "categories": [
+                "shotgun"
+              ]
+            }
+          },
+          "unlock_kind": "runs_completed_as",
+          "unlock_character": "claire",
+          "unlock_count": 4,
+          "unlock_text": "Complete 4 runs as Claire"
+        }
+      ],
+      "starting_passive": "claire_redfield_grit",
+      "skill_pool": [
+        "claire_survivor_kit",
+        "claire_escape_artist",
+        "claire_launcher"
+      ],
+      "unlock_kind": "runs_completed_as",
+      "unlock_character": "chris",
+      "unlock_count": 3,
+      "unlock_text": "Complete 3 runs as Chris"
+    },
+    {
+      "id": "krauser",
+      "name": "Jack Krauser",
+      "enabled": true,
+      "starting_weapons": [
+        "h_and_k_p8"
+      ],
+      "exclusive_mechanic": "",
+      "unlock_cost_credits": 0,
+      "costume_index": 5,
+      "skins": [
+        {
+          "id": "krauser_face_paint",
+          "name": "Face Paint",
+          "costume_index": 5,
+          "mod": {
+            "name": "Jack Krauser Reimagined",
+            "author": "Knabsi, izacky, Alister",
+            "url": "https://www.nexusmods.com/residentevil5goldedition/mods/112",
+            "files": [
+              {
+                "name": "uPl01ShebaCos1.arc",
+                "sizes": [
+                  52204007,
+                  52203751
+                ]
+              },
+              {
+                "name": "uWp0e.arc",
+                "size": 6095220
+              },
+              {
+                "name": "uWp0f.arc",
+                "size": 2787799
+              }
+            ],
+            "folders": [
+              "sound\\dlc_characters\\krauser"
+            ]
+          },
+          "build": {
+            "name": "Soldier of Fortune",
+            "icon": "credits",
+            "summary": "His longbow, 30 arrows, more from melee kills and clears. 50 Naira a kill, shop x0.8. Health x0.9.",
+            "starting_weapon": "longbow",
+            "extra_weapons": [
+              "longbow"
+            ],
+            "bow_arrows": {
+              "start": 30,
+              "max": 60,
+              "per_melee_kill": 2,
+              "per_clear": 10
+            },
+            "kill_supplies": 50,
+            "shop_price_mult": 0.8,
+            "max_health_mult": 0.9
+          }
+        }
+      ],
+      "starting_passive": "krauser_mutated_arm",
+      "skill_pool": [
+        "krauser_knife_master",
+        "krauser_plaga_hunter",
+        "krauser_flash"
+      ],
+      "unlock_kind": "boss_beaten",
+      "unlock_boss": "boss:uEm42",
+      "unlock_count": 1,
+      "unlock_text": "Beat Uroboros Aheri"
+    },
+    {
+      "id": "piers",
+      "name": "Piers Nivans",
+      "enabled": true,
+      "starting_weapons": [
+        "samurai_edge"
+      ],
+      "exclusive_mechanic": "",
+      "unlock_cost_credits": 0,
+      "costume_index": 9,
+      "skins": [
+        {
+          "id": "piers_super",
+          "name": "Super Piers",
+          "costume_index": 9,
+          "mod": {
+            "name": "Super Piers Nivans Revamped",
+            "author": "Freyr95, Hater20",
+            "url": "https://www.nexusmods.com/residentevil5goldedition/mods/827",
+            "files": [
+              {
+                "name": "uPl03WeskerCos2.arc",
+                "size": 22415479
+              }
+            ],
+            "folders": [
+              "sound\\bgm\\oto\\emo_voice"
+            ]
+          },
+          "build": {
+            "name": "Anti-Materiel",
+            "icon": "rifle",
+            "summary": "A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.",
+            "starting_weapon": "psg1",
+            "starting_weapon_rarity": "rare",
+            "only_build_weapons": true,
+            "starting_items": {
+              "0x0204": 20
+            },
+            "special": {
+              "kind": "dash",
+              "name": "Dash",
+              "icon": "dash",
+              "cooldown_seconds": 2,
+              "power": 5,
+              "duration_seconds": 0.5
+            },
+            "max_health_mult": 0.9
+          }
+        }
+      ],
+      "starting_passive": "piers_overcharge",
+      "skill_pool": [
+        "piers_marksman",
+        "piers_mutation",
+        "piers_rifle"
+      ],
+      "unlock_kind": "runs_completed_as",
+      "unlock_character": "chris",
+      "unlock_count": 5,
+      "unlock_text": "Complete 5 runs as Chris"
     },
     {
       "id": "tester",

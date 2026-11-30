@@ -217,9 +217,11 @@ if(RM_BUILD_SIM)
     rm_project_warnings(rm_sim)
     # Its invariants (exit 0) over a few runs, solo and in local co-op, on the shipped configs.
     if(RM_BUILD_TESTS)
-        add_test(NAME rm_sim_solo COMMAND rm_sim --runs 300 --seed 3 --config ${CMAKE_SOURCE_DIR}/configs
+        # 500 runs: the rarest content (two unique affixes, a pool perk bought late) comes up by about 400; at 300 the
+        # coverage check flipped whenever new content reshuffled the runs (skins round 1, 2026-11-30).
+        add_test(NAME rm_sim_solo COMMAND rm_sim --runs 500 --seed 3 --config ${CMAKE_SOURCE_DIR}/configs
                  --out ${CMAKE_BINARY_DIR}/sim-test-solo --length long)
-        add_test(NAME rm_sim_coop COMMAND rm_sim --runs 300 --seed 3 --config ${CMAKE_SOURCE_DIR}/configs
+        add_test(NAME rm_sim_coop COMMAND rm_sim --runs 500 --seed 3 --config ${CMAKE_SOURCE_DIR}/configs
                  --out ${CMAKE_BINARY_DIR}/sim-test-coop --length long --players 2)
     endif()
     # The mod's effects archive from a game's archives, as the adapter builds it (to check by hand).

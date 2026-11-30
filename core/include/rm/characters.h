@@ -296,6 +296,28 @@ struct SkinBuild {
         double width_m = 1.0;
         double range_m = 30.0;
     } overcharge;
+    /// Krauser's arrows (the user, 2026-11-30: "add arrows, right now bows are infinite ... so he needs arrows to play and
+    /// he can get them back also by kiling melee (including mutated arm)"). The game's longbow never uses a round (its
+    /// weapon record, research/re5-engine-map.md): with `start` above 0 the adapter makes the player's bow use one an
+    /// arrow, `start` of them when it first comes and at most `max` carried; `per_melee_kill` more for each melee kill of
+    /// the player's (the Mutated Arm's too) and `per_clear` for each arena cleared. start 0: the game's own bow.
+    struct BowArrows {
+        int start = 0;
+        int max = 0;
+        int per_melee_kill = 0;
+        int per_clear = 0;
+        [[nodiscard]] bool Any() const { return start > 0; }
+    } bow_arrows;
+    /// Sherry's Regeneration (the user's pick, with "heals cap at 80%"): `after_seconds` without a hit, health comes back
+    /// by `per_second` of the maximum a second, up to `cap` of it (the adapter); per_second 0: none.
+    struct Regen {
+        double after_seconds = 5.0;
+        double per_second = 0.0;
+        double cap = 1.0;
+    } regen;
+    /// kill_refill only for kills with a gun of these categories (Claire's Shotgun Rush: "a shotgun kill may give a shell
+    /// back"); empty: any gun in hand.
+    std::vector<std::string> kill_refill_categories;
     SkinSpecial special;
     SkinSpecial special_2;  // a second special on its own button (Wesker's burst)
     std::string special_charm;  // the charm whose special `special` is (ApplyCharmSpecial): usable while it is carried
@@ -417,5 +439,8 @@ CharacterDef ApplySkin(const CharacterDef& def, const SkinDef& skin);
 void ApplyPerkBuild(SkinBuild& build, const SkinBuild& perk);
 /// A build without a special takes the first of its charms' (special_charm names that charm).
 void ApplyCharmSpecial(SkinBuild& build);
+/// Regeneration's health over `dt` seconds, as a share of the maximum: none until `unhurt_seconds` reaches
+/// regen.after_seconds or while `health` (a share of the maximum) is at regen.cap; never past the cap.
+double RegenHeal(const SkinBuild::Regen& regen, double unhurt_seconds, double dt, double health);
 
 }  // namespace rm

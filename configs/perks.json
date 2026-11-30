@@ -1486,6 +1486,424 @@
       "icon": "supplies"
     },
     {
+      "id": "hunk_neck_snap",
+      "name": "Neck Snap",
+      "description": "HUNK. A melee hit on an enemy under half its health kills it. Heals 25 percent smaller.",
+      "category": "style",
+      "rarity": "common",
+      "tags": [
+        "melee"
+      ],
+      "max_stacks": 1,
+      "effects": [],
+      "characters": [
+        "hunk"
+      ],
+      "build": {
+        "melee_execute_below": 0.5,
+        "heal_mult": 0.75
+      },
+      "icon": "fist"
+    },
+    {
+      "id": "hunk_sole_survivor",
+      "name": "Sole Survivor",
+      "description": "HUNK. Once per arena he survives a lethal hit with 10 percent health. 20 percent fewer Naira.",
+      "category": "style",
+      "rarity": "epic",
+      "tags": [
+        "survival"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "cheat_death",
+          "per_arena": 1,
+          "leave_hp_fraction": 0.1
+        }
+      ],
+      "characters": [
+        "hunk"
+      ],
+      "unlock_cost_credits": 200,
+      "build": {
+        "supplies_mult": 0.8
+      },
+      "icon": "second_wind"
+    },
+    {
+      "id": "hunk_umbrella_cleaner",
+      "name": "Umbrella Cleaner",
+      "description": "HUNK. A hand grenade every 6 kills, bursting into four bomblets. Guns 10 percent less.",
+      "category": "style",
+      "rarity": "rare",
+      "tags": [
+        "items"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "item_on_kill",
+          "game_item": 262,
+          "amount": 1,
+          "every_kills": 6
+        }
+      ],
+      "characters": [
+        "hunk"
+      ],
+      "unlock_cost_credits": 150,
+      "build": {
+        "cluster_bomblets": 4,
+        "cluster_damage_fraction": 0.5,
+        "cluster_radius_m": 2.5,
+        "category_damage": {
+          "handgun": -0.1,
+          "shotgun": -0.1,
+          "smg": -0.1,
+          "machine_gun": -0.1,
+          "rifle": -0.1,
+          "magnum": -0.1,
+          "bow": -0.1,
+          "launcher": -0.1,
+          "flamethrower": -0.1
+        }
+      },
+      "icon": "grenade"
+    },
+    {
+      "id": "hunk_grenades",
+      "name": "Demolition Kit",
+      "description": "HUNK starts with two hand grenades and two flash grenades.",
+      "category": "supply",
+      "rarity": "rare",
+      "tags": [
+        "items"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "item_on_start",
+          "game_item": 262,
+          "amount": 2
+        },
+        {
+          "kind": "item_on_start",
+          "game_item": 264,
+          "amount": 2
+        }
+      ],
+      "characters": [
+        "hunk"
+      ],
+      "unlock_cost_credits": 150,
+      "icon": "explosion"
+    },
+    {
+      "id": "claire_redfield_grit",
+      "name": "Redfield Grit",
+      "description": "Claire. Under a third of her health her shots deal 40 percent more.",
+      "category": "style",
+      "rarity": "common",
+      "tags": [
+        "damage"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "outgoing_damage_mult",
+          "value": 0.4,
+          "condition": {
+            "type": "player_hp_below",
+            "fraction": 0.34
+          }
+        }
+      ],
+      "characters": [
+        "claire"
+      ],
+      "icon": "last_stand"
+    },
+    {
+      "id": "claire_survivor_kit",
+      "name": "Survivor Kit",
+      "description": "Claire. Every arena clear hands her a green herb and 15 handgun rounds.",
+      "category": "style",
+      "rarity": "uncommon",
+      "tags": [
+        "items"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "item_on_arena_clear",
+          "game_item": 773,
+          "amount": 1
+        },
+        {
+          "kind": "item_on_arena_clear",
+          "game_item": 513,
+          "amount": 15
+        }
+      ],
+      "characters": [
+        "claire"
+      ],
+      "unlock_cost_credits": 120,
+      "icon": "herb"
+    },
+    {
+      "id": "claire_escape_artist",
+      "name": "Escape Artist",
+      "description": "Claire. No grab holds her, she opens chests without keys. 20 percent fewer Naira.",
+      "category": "style",
+      "rarity": "rare",
+      "tags": [
+        "survival"
+      ],
+      "max_stacks": 1,
+      "effects": [],
+      "characters": [
+        "claire"
+      ],
+      "unlock_cost_credits": 150,
+      "build": {
+        "break_grabs": true,
+        "chest_keys_exempt": true,
+        "supplies_mult": 0.8
+      },
+      "icon": "key"
+    },
+    {
+      "id": "claire_launcher",
+      "name": "Grenadier",
+      "description": "Claire starts with a grenade launcher and 3 explosive rounds.",
+      "category": "supply",
+      "rarity": "rare",
+      "tags": [
+        "weapon"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "item_on_start",
+          "game_item": 293,
+          "amount": 1
+        },
+        {
+          "kind": "item_on_start",
+          "game_item": 518,
+          "amount": 3
+        }
+      ],
+      "characters": [
+        "claire"
+      ],
+      "unlock_cost_credits": 150,
+      "icon": "launcher"
+    },
+    {
+      "id": "krauser_mutated_arm",
+      "name": "Mutated Arm",
+      "description": "Krauser. His arm special cuts through everything in front of him, every 30 seconds.",
+      "category": "style",
+      "rarity": "common",
+      "tags": [
+        "melee"
+      ],
+      "max_stacks": 1,
+      "effects": [],
+      "characters": [
+        "krauser"
+      ],
+      "build": {
+        "special": {
+          "kind": "arm_sweep",
+          "name": "Mutated Arm",
+          "icon": "lunge",
+          "cooldown_seconds": 30,
+          "power": 900,
+          "duration_seconds": 0.3
+        }
+      },
+      "icon": "lunge"
+    },
+    {
+      "id": "krauser_knife_master",
+      "name": "Knife Master",
+      "description": "Krauser. Melee hits three times as hard, a melee kill gives 2 more arrows.",
+      "category": "style",
+      "rarity": "rare",
+      "tags": [
+        "melee"
+      ],
+      "max_stacks": 1,
+      "effects": [],
+      "characters": [
+        "krauser"
+      ],
+      "unlock_cost_credits": 150,
+      "build": {
+        "melee_damage": 2.0,
+        "bow_arrows": {
+          "per_melee_kill": 2
+        }
+      },
+      "icon": "fist"
+    },
+    {
+      "id": "krauser_plaga_hunter",
+      "name": "Plaga Hunter",
+      "description": "Krauser. A bow headshot gives the arrow back, arrows 30 percent harder. Heals x0.8.",
+      "category": "style",
+      "rarity": "rare",
+      "tags": [
+        "weapon"
+      ],
+      "max_stacks": 1,
+      "effects": [],
+      "characters": [
+        "krauser"
+      ],
+      "unlock_cost_credits": 150,
+      "build": {
+        "headshot_refund": {
+          "bow": 1.0
+        },
+        "category_damage": {
+          "bow": 0.3
+        },
+        "heal_mult": 0.8
+      },
+      "icon": "bow"
+    },
+    {
+      "id": "krauser_flash",
+      "name": "Flashbang Pouch",
+      "description": "Krauser starts with three flash grenades.",
+      "category": "supply",
+      "rarity": "uncommon",
+      "tags": [
+        "items"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "item_on_start",
+          "game_item": 264,
+          "amount": 3
+        }
+      ],
+      "characters": [
+        "krauser"
+      ],
+      "unlock_cost_credits": 100,
+      "icon": "flash"
+    },
+    {
+      "id": "piers_overcharge",
+      "name": "Overcharge",
+      "description": "Piers. Every 10 kills his next shot is a bolt through everything in line.",
+      "category": "style",
+      "rarity": "common",
+      "tags": [
+        "damage"
+      ],
+      "max_stacks": 1,
+      "effects": [],
+      "characters": [
+        "piers"
+      ],
+      "build": {
+        "overcharge": {
+          "every": 10,
+          "damage": 1500,
+          "width_m": 1.0,
+          "range_m": 30
+        }
+      },
+      "icon": "bolt"
+    },
+    {
+      "id": "piers_marksman",
+      "name": "Marksman",
+      "description": "Piers. A rifle headshot gives its round back, rifles 30 percent harder. Machine guns x0.8.",
+      "category": "style",
+      "rarity": "rare",
+      "tags": [
+        "weapon"
+      ],
+      "max_stacks": 1,
+      "effects": [],
+      "characters": [
+        "piers"
+      ],
+      "unlock_cost_credits": 150,
+      "build": {
+        "headshot_refund": {
+          "rifle": 1.0
+        },
+        "category_damage": {
+          "rifle": 0.3,
+          "smg": -0.2,
+          "machine_gun": -0.2
+        }
+      },
+      "icon": "crosshair"
+    },
+    {
+      "id": "piers_mutation",
+      "name": "Mutation",
+      "description": "Piers. Every gun hit carries Shock, melee hits three times as hard. Heals half as strong.",
+      "category": "style",
+      "rarity": "epic",
+      "tags": [
+        "damage"
+      ],
+      "max_stacks": 1,
+      "effects": [],
+      "characters": [
+        "piers"
+      ],
+      "unlock_cost_credits": 200,
+      "build": {
+        "gun_elements": [
+          "shock"
+        ],
+        "melee_damage": 2.0,
+        "heal_mult": 0.5
+      },
+      "icon": "bolt"
+    },
+    {
+      "id": "piers_rifle",
+      "name": "Sniper Kit",
+      "description": "Piers starts with an S75 and 10 rounds.",
+      "category": "supply",
+      "rarity": "rare",
+      "tags": [
+        "weapon"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "item_on_start",
+          "game_item": 261,
+          "amount": 1
+        },
+        {
+          "kind": "item_on_start",
+          "game_item": 516,
+          "amount": 10
+        }
+      ],
+      "characters": [
+        "piers"
+      ],
+      "unlock_cost_credits": 150,
+      "icon": "rifle"
+    },
+    {
       "id": "leon_dsc_trait",
       "name": "Lucky Rookie",
       "description": "Once per arena Leon survives a lethal hit with 30 percent health.",

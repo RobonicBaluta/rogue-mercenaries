@@ -585,7 +585,8 @@ void ParsePerks(const Diag& file, const json& doc, std::vector<PerkDef>& out) {
                                    "cluster_bomblets", "cluster_damage_fraction", "cluster_radius_m", "incendiary_burns",
                                    "flash_masked", "flash_extra_seconds", "empty_ammo_regen", "charms", "kill_refill",
                                    "headshot_refund", "melee_execute_below", "melee_kill_heal", "clear_items", "kill_supplies",
-                                   "shop_price_mult", "chain_items", "overcharge", "special"});
+                                   "shop_price_mult", "chain_items", "overcharge", "special", "bow_arrows", "gun_elements",
+                                   "chest_keys_exempt"});
                 SkinBuild build;
                 ParseBuild(bd, *b, build);
                 p.build = std::move(build);
@@ -991,8 +992,8 @@ void ParseSpecial(const Diag& d, const json& sp, SkinSpecial& out, std::string_v
     } else if (!only.empty()) {
         if (out.kind != only) d.Error("special kind " + Q(out.kind) + " must be " + Q(std::string(only)) + " here");
     } else if (!out.kind.empty() && out.kind != "dash" && out.kind != "dual_smg" && out.kind != "backup" && out.kind != "burst" &&
-               out.kind != "element_pick" && out.kind != "flip" && out.kind != "perfect_dodge") {
-        d.Error("unknown special kind " + Q(out.kind) + " (dash, dual_smg, backup, burst, element_pick, flip, perfect_dodge)");
+               out.kind != "element_pick" && out.kind != "flip" && out.kind != "perfect_dodge" && out.kind != "arm_sweep") {
+        d.Error("unknown special kind " + Q(out.kind) + " (dash, dual_smg, backup, burst, element_pick, flip, perfect_dodge, arm_sweep)");
     }
     GetString(d, sp, "name", out.name, true);
     if (GetString(d, sp, "icon", out.icon, false) && !IsValidId(out.icon)) d.Error("special icon " + Q(out.icon) + " is not a valid name");
@@ -1147,7 +1148,7 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
                      "refine_price_mult", "fuel_regen_mult", "pistol_in_hand", "more_starting_weapons", "infinite_ammo",
                      "only_build_weapons", "items_as", "mine_damage", "mine_blast_m", "mine_blast_fraction", "kill_item", "kill_item_every",
                      "kill_item_amount", "explosion_damage_mult", "melee_execute_below", "melee_kill_heal", "clear_items",
-                     "kill_supplies", "shop_price_mult", "chain_items", "overcharge"});
+                     "kill_supplies", "shop_price_mult", "chain_items", "overcharge", "bow_arrows", "regen"});
     GetString(d, b, "shop_weapon", out.shop_weapon, false);
     if (GetStringList(d, b, "gun_elements", out.gun_elements, false)) {
         for (const std::string& e : out.gun_elements) {
@@ -1355,13 +1356,19 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
         CheckRange(d, "flash_extra_seconds", out.flash_extra_seconds, 0.0, 30.0);
     }
     if (const json* kr = Get(b, "kill_refill")) {
-        if (kr->is_object()) CheckKeys(d, *kr, {"chance", "fraction"});
+        if (kr->is_object()) CheckKeys(d, *kr, {"chance", "fraction", "categories"});
         if (!kr->is_object() || !GetNumber(d, *kr, "chance", out.kill_refill_chance, true) ||
             !GetNumber(d, *kr, "fraction", out.kill_refill_fraction, true)) {
             d.Error("field 'kill_refill' must be {chance, fraction}");
         } else {
             CheckRange(d, "kill_refill chance", out.kill_refill_chance, 0.0, 1.0);
             CheckRange(d, "kill_refill fraction", out.kill_refill_fraction, 0.05, 1.0);
+            // Only for kills with these guns (Claire's Shotgun Rush, 2026-11-30).
+            if (GetStringList(d, *kr, "categories", out.kill_refill_categories, false)) {
+                for (const std::string& c : out.kill_refill_categories) {
+                    if (!ParseWeaponCategory(c)) d.Error("kill_refill categories: unknown weapon category " + Q(c));
+                }
+            }
         }
     }
     if (const json* hr = Get(b, "headshot_refund")) {
@@ -1586,6 +1593,37 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
             if (GetNumber(d, *oc, "damage", out.overcharge.damage, true)) CheckRange(d, "overcharge damage", out.overcharge.damage, 1.0, 100000.0);
             if (GetNumber(d, *oc, "width_m", out.overcharge.width_m, false)) CheckRange(d, "overcharge width_m", out.overcharge.width_m, 0.1, 10.0);
             if (GetNumber(d, *oc, "range_m", out.overcharge.range_m, false)) CheckRange(d, "overcharge range_m", out.overcharge.range_m, 1.0, 100.0);
+        }
+    }
+    // Krauser's arrows: a start and a cap (a perk may only add per kill or clear), more a melee kill and a clear.
+    if (const json* ba = Get(b, "bow_arrows")) {
+        if (!ba->is_object()) {
+            d.Error("field 'bow_arrows' must be an object of start, max, per_melee_kill and per_clear");
+        } else {
+            CheckKeys(d, *ba, {"start", "max", "per_melee_kill", "per_clear"});
+            GetIntRange(d, *ba, "start", out.bow_arrows.start, false, 0, 999);
+            GetIntRange(d, *ba, "max", out.bow_arrows.max, false, 0, 999);
+            GetIntRange(d, *ba, "per_melee_kill", out.bow_arrows.per_melee_kill, false, 0, 99);
+            GetIntRange(d, *ba, "per_clear", out.bow_arrows.per_clear, false, 0, 999);
+            if (out.bow_arrows.start > 0 && out.bow_arrows.max < out.bow_arrows.start) {
+                d.Error("bow_arrows max must be at least its start");
+            }
+            if (out.bow_arrows.max > 0 && out.bow_arrows.start <= 0 && out.bow_arrows.per_melee_kill <= 0 && out.bow_arrows.per_clear <= 0) {
+                d.Error("bow_arrows with a max needs a start or a way to get arrows");
+            }
+        }
+    }
+    // Sherry's Regeneration.
+    if (const json* rg = Get(b, "regen")) {
+        if (!rg->is_object()) {
+            d.Error("field 'regen' must be an object of after_seconds, per_second and cap");
+        } else {
+            CheckKeys(d, *rg, {"after_seconds", "per_second", "cap"});
+            if (GetNumber(d, *rg, "per_second", out.regen.per_second, true)) CheckRange(d, "regen per_second", out.regen.per_second, 0.001, 0.5);
+            if (GetNumber(d, *rg, "after_seconds", out.regen.after_seconds, false)) {
+                CheckRange(d, "regen after_seconds", out.regen.after_seconds, 0.0, 60.0);
+            }
+            if (GetNumber(d, *rg, "cap", out.regen.cap, false)) CheckRange(d, "regen cap", out.regen.cap, 0.1, 1.0);
         }
     }
 }
@@ -3121,8 +3159,27 @@ private:
             }
             if (b.kill_item >= 0) {
                 const auto& eq = c.loadouts().equipment;
-                if (std::none_of(eq.begin(), eq.end(), [&b](const EquipmentDef& e) { return e.game_item == b.kill_item; })) {
-                    d.Error("kill_item names a game item no loadouts.json equipment hands out");
+                // Or one a charm crafts (the grenade launcher's flame rounds, Classic Jill's Reloading Tool): those load
+                // with every run too (Rockfort Island's flame round, 2026-11-30).
+                const auto crafted = [&c](std::int64_t item) {
+                    const auto crafts = [item](const std::vector<CharmDef>& charms) {
+                        return std::any_of(charms.begin(), charms.end(), [item](const CharmDef& ch) {
+                            return std::find(ch.craft_items.begin(), ch.craft_items.end(), item) != ch.craft_items.end();
+                        });
+                    };
+                    for (const CharacterDef& other : c.characters()) {
+                        for (const SkinDef& sk : other.skins) {
+                            if (crafts(sk.build.charms)) return true;
+                        }
+                    }
+                    for (const PerkDef& perk : c.perks()) {
+                        if (perk.build && crafts(perk.build->charms)) return true;
+                    }
+                    return false;
+                };
+                if (std::none_of(eq.begin(), eq.end(), [&b](const EquipmentDef& e) { return e.game_item == b.kill_item; }) &&
+                    !crafted(b.kill_item)) {
+                    d.Error("kill_item names a game item no loadouts.json equipment or charm hands out");
                 }
             }
             for (const auto& [from, to] : b.items_as) {

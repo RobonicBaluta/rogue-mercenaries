@@ -241,6 +241,58 @@ perks += [
     perk('clean_sweep', 'Clean Sweep', '1500 extra Naira for clearing an arena without taking damage.', 'support',
          [{'kind': 'supplies_on_arena_clear', 'amount': 1500, 'require_no_damage': True}], cost=90, rarity='uncommon', tags=['supplies']),
 ]
+# ---- Skins round 1 (the user's Skin Workshop answers, 2026-11-30, https://claude.ai/artifact/RYBnwMrPrJaHuRxi5cy7gz): HUNK,
+# Claire, Krauser and Piers, characters of their own, each with the style trait the user picked and three perks of their own
+# made of the page's other options (the user did not pick these; they are mine, to change). ----
+GREEN_HERB_ITEM, LAUNCHER_EXPLOSIVE_ITEM, LAUNCHER_ROUNDS_ITEM, S75 = 0x0305, 0x0125, 0x0206, 0x0105
+perks += [
+    perk('hunk_neck_snap', 'Neck Snap', 'HUNK. A melee hit on an enemy under half its health kills it. Heals 25 percent smaller.',
+         'style', [], ['hunk'], tags=['melee'], build={'melee_execute_below': 0.5, 'heal_mult': 0.75}),
+    perk('hunk_sole_survivor', 'Sole Survivor', 'HUNK. Once per arena he survives a lethal hit with 10 percent health. 20 percent fewer Naira.',
+         'style', [{'kind': 'cheat_death', 'per_arena': 1, 'leave_hp_fraction': 0.1}], ['hunk'], cost=200, rarity='epic',
+         tags=['survival'], build={'supplies_mult': 0.8}),
+    perk('hunk_umbrella_cleaner', 'Umbrella Cleaner', 'HUNK. A hand grenade every 6 kills, bursting into four bomblets. Guns 10 percent less.',
+         'style', [{'kind': 'item_on_kill', 'game_item': HAND, 'amount': 1, 'every_kills': 6}], ['hunk'], cost=150, rarity='rare',
+         tags=['items'], build={'cluster_bomblets': 4, 'cluster_damage_fraction': 0.5, 'cluster_radius_m': 2.5,
+                                'category_damage': {g: -0.1 for g in GUNS}}),
+    perk('hunk_grenades', 'Demolition Kit', 'HUNK starts with two hand grenades and two flash grenades.', 'supply',
+         [item_start(HAND, 2), item_start(FLASH, 2)], ['hunk'], cost=150, rarity='rare', tags=['items']),
+    perk('claire_redfield_grit', 'Redfield Grit', 'Claire. Under a third of her health her shots deal 40 percent more.', 'style',
+         [{'kind': 'outgoing_damage_mult', 'value': 0.4, 'condition': {'type': 'player_hp_below', 'fraction': 0.34}}], ['claire'],
+         tags=['damage']),
+    perk('claire_survivor_kit', 'Survivor Kit', 'Claire. Every arena clear hands her a green herb and 15 handgun rounds.', 'style',
+         [{'kind': 'item_on_arena_clear', 'game_item': GREEN_HERB_ITEM, 'amount': 1},
+          {'kind': 'item_on_arena_clear', 'game_item': HANDGUN_AMMO, 'amount': 15}], ['claire'], cost=120, rarity='uncommon',
+         tags=['items']),
+    perk('claire_escape_artist', 'Escape Artist', 'Claire. No grab holds her, she opens chests without keys. 20 percent fewer Naira.',
+         'style', [], ['claire'], cost=150, rarity='rare', tags=['survival'],
+         build={'break_grabs': True, 'chest_keys_exempt': True, 'supplies_mult': 0.8}),
+    perk('claire_launcher', 'Grenadier', 'Claire starts with a grenade launcher and 3 explosive rounds.', 'supply',
+         [item_start(LAUNCHER_EXPLOSIVE_ITEM), item_start(LAUNCHER_ROUNDS_ITEM, 3)], ['claire'], cost=150, rarity='rare',
+         tags=['weapon']),
+    # Krauser's arm (the user's pick): the build special kind arm_sweep, one strike through everything in front of him.
+    perk('krauser_mutated_arm', 'Mutated Arm', 'Krauser. His arm special cuts through everything in front of him, every 30 seconds.',
+         'style', [], ['krauser'], tags=['melee'],
+         build={'special': {'kind': 'arm_sweep', 'name': 'Mutated Arm', 'icon': 'lunge', 'cooldown_seconds': 30, 'power': 900,
+                            'duration_seconds': 0.3}}),
+    perk('krauser_knife_master', 'Knife Master', 'Krauser. Melee hits three times as hard, a melee kill gives 2 more arrows.', 'style',
+         [], ['krauser'], cost=150, rarity='rare', tags=['melee'], build={'melee_damage': 2.0, 'bow_arrows': {'per_melee_kill': 2}}),
+    perk('krauser_plaga_hunter', 'Plaga Hunter', 'Krauser. A bow headshot gives the arrow back, arrows 30 percent harder. Heals x0.8.',
+         'style', [], ['krauser'], cost=150, rarity='rare', tags=['weapon'],
+         build={'headshot_refund': {'bow': 1.0}, 'category_damage': {'bow': 0.3}, 'heal_mult': 0.8}),
+    perk('krauser_flash', 'Flashbang Pouch', 'Krauser starts with three flash grenades.', 'supply', [item_start(FLASH, 3)], ['krauser'],
+         cost=100, rarity='uncommon', tags=['items']),
+    perk('piers_overcharge', 'Overcharge', 'Piers. Every 10 kills his next shot is a bolt through everything in line.', 'style',
+         [], ['piers'], tags=['damage'], build={'overcharge': {'every': 10, 'damage': 1500, 'width_m': 1.0, 'range_m': 30}}),
+    perk('piers_marksman', 'Marksman', 'Piers. A rifle headshot gives its round back, rifles 30 percent harder. Machine guns x0.8.',
+         'style', [], ['piers'], cost=150, rarity='rare', tags=['weapon'],
+         build={'headshot_refund': {'rifle': 1.0}, 'category_damage': {'rifle': 0.3, 'smg': -0.2, 'machine_gun': -0.2}}),
+    perk('piers_mutation', 'Mutation', 'Piers. Every gun hit carries Shock, melee hits three times as hard. Heals half as strong.',
+         'style', [], ['piers'], cost=200, rarity='epic', tags=['damage'],
+         build={'gun_elements': ['shock'], 'melee_damage': 2.0, 'heal_mult': 0.5}),
+    perk('piers_rifle', 'Sniper Kit', 'Piers starts with an S75 and 10 rounds.', 'supply', [item_start(S75), item_start(RIFLE_AMMO, 10)],
+         ['piers'], cost=150, rarity='rare', tags=['weapon']),
+]
 # ---- Skin traits: a skin's perk (granted by the skin, never listed). Skins with a build (BUILDS below,
 # ROADMAP M8) lose their old small trait; the remaining ones go as their builds land. ----
 skin_traits = {
@@ -313,8 +365,10 @@ BUILDS = {
     },
     'sheva_tribal': {
         'name': 'Hunter', 'icon': 'bow',
-        'summary': 'Starts with her longbow. Arrows hit 50 percent harder.',
+        'summary': 'Her longbow alone, at level 2. Arrows hit 50 percent harder.',
         'starting_weapon': 'longbow', 'extra_weapons': ['longbow'], 'category_damage': {'bow': 0.5},
+    # The better starts (the user, 2026-11-30, the Character Workshop's picks).
+        'starting_weapon_level': 2, 'only_build_weapons': True,
     },
     'jill_bsaa': {
         'name': 'Locksmith', 'icon': 'key',
@@ -335,17 +389,24 @@ BUILDS = {
                     'duration_seconds': 0.5},
         'special_2': {'kind': 'burst', 'name': 'Burst', 'icon': 'shockwave', 'cooldown_seconds': 5, 'power': 350,
                       'duration_seconds': 0.4},
+    # The better starts (the user, 2026-11-30, the Character Workshop's picks).
+        'starting_weapon': 'h_and_k_p8', 'starting_weapon_level': 2, 'starting_items': {'0x0201': 50},
     },
     'rebecca_stars': {
         'name': 'Field Surgeon', 'icon': 'heal',
-        'summary': 'Stronger heals. A spray or mixed herb gives 4 seconds untouchable and 12 seconds of 30 percent more damage.',
+        'summary': 'A spray and two green herbs. Stronger heals; a spray or mixed herb: 4 s untouchable, 12 s +30 percent.',
         'heal_mult': 1.3, 'heal_buff_fraction': 0.6, 'heal_invulnerable_seconds': 4, 'heal_damage_bonus': 0.3,
         'heal_damage_seconds': 12,
+    # The better starts (the user, 2026-11-30, the Character Workshop's picks).
+        'starting_items': {'0x0304': 1, '0x0305': 2},
     },
     'josh_bsaa': {
         'name': 'Call for Backup', 'icon': 'radio',
-        'summary': 'The special button calls in Sheva to fight by your side for the arena, once every two arenas.',
+        'summary': 'An Uncommon level 2 SIG 556, 80 rounds. His special calls in Sheva for an arena, every two arenas.',
         'special': {'kind': 'backup', 'name': 'Backup', 'icon': 'radio', 'every_arenas': 2},
+    # The better starts (the user, 2026-11-30, the Character Workshop's picks).
+        'starting_weapon': 'sig556', 'starting_weapon_rarity': 'uncommon', 'starting_weapon_level': 2,
+        'starting_items': {'0x0202': 80},
     },
     'excella_dress': {
         'name': 'Ambition', 'icon': 'crown',
@@ -358,22 +419,31 @@ BUILDS = {
     },
     'chris_warrior': {
         'name': 'Brute Force', 'icon': 'shotgun',
-        'summary': 'Only shotguns, handguns and magnums come his way, and they hit 25 percent harder.',
+        'summary': 'An Uncommon Ithaca M37 and 20 shells, no pistol. Only shotguns, handguns, magnums: 25 percent harder.',
         'offered_weapons': {'categories': ['shotgun', 'handgun', 'magnum']},
         'category_damage': {'shotgun': 0.25, 'handgun': 0.25, 'magnum': 0.25},
+    # The better starts (the user, 2026-11-30, the Character Workshop's picks).
+        'starting_weapon': 'ithaca_m37', 'starting_weapon_rarity': 'uncommon', 'starting_items': {'0x0203': 20},
+        'only_build_weapons': True,
     },
     'sheva_clubbin': {
         'name': 'Night Shopper', 'icon': 'supplies',
-        'summary': '20 percent more supplies, a free shop reroll, and a Fidelity Card, every third chest a weapon.',
+        'summary': '200 Naira to start, 20 percent more after, a free reroll, a Fidelity Card: every third chest a weapon.',
         'supplies_mult': 1.2, 'free_shop_rerolls': 1,  # 1.5 until 2026-11-11 (the economy by the numbers)
         'charms': [FIDELITY_CARD],  # the Perk Workshop, 2026-11-24
+    # The better starts (the user, 2026-11-30, the Character Workshop's picks).
+        'starting_supplies': 200,
     },
     'sheva_business': {
         'name': 'Expense Account', 'icon': 'credits',
         # Her own VZ61 from the start: the build is about submachine guns (the user, 2026-11-28: "shouldn't she start with an
         # smg? seen that, that is what she can upgrade").
-        'summary': 'Starts with a VZ61. Better loot and shop stock. SMGs hit 30 percent harder, no upgrade limit.',
+        'summary': 'An Uncommon level 2 VZ61, 80 rounds, no pistol. Better loot and shop. SMGs hit 30 percent harder, uncapped.',
         'starting_weapon': 'vz61',
+        # The user, 2026-11-30: "sheva business starts with a horrible pistol and the worst VZ ever, get her a better kickstart
+        # and more ammo for the smg, she should only start with the SMG by default, but an upgraded one for starters".
+        'starting_weapon_rarity': 'uncommon', 'starting_weapon_level': 2, 'starting_items': {'0x0202': 80},
+        'only_build_weapons': True,
         'rarity_shift': 0.8, 'category_damage': {'smg': 0.3}, 'uncapped_upgrades': {'categories': ['smg']},
         # Her costume (Mercenaries slot 15) starts with a gun other than a handgun in her hands, which the run's start cannot
         # take away (the hands' gun stays, StripToPistol): the hands take a pistol (the user, 2026-11-28: "Sheva business
@@ -419,13 +489,17 @@ BUILDS = {
     # Leon's two (Leon Definitive Edition): Darkside Chronicles' rookie, RE4's jacket and its merchant.
     'leon_dsc': {
         'name': 'Lucky Rookie', 'icon': 'badge',
-        'summary': 'Survives one lethal hit an arena at 30 percent health. Handguns 25 percent harder. Health x0.85.',
+        'summary': 'A level 2 M92F, 50 rounds. Survives one lethal hit an arena at 30 percent. Handguns +25 percent.',
         'category_damage': {'handgun': 0.25}, 'max_health_mult': 0.85,
+    # The better starts (the user, 2026-11-30, the Character Workshop's picks).
+        'starting_weapon': 'm92f', 'starting_weapon_level': 2, 'starting_items': {'0x0201': 50},
     },
     'leon_jacket': {
         'name': 'Best Customer', 'icon': 'credits',
-        'summary': 'Every shop has a refine at half price and a free NEW STOCK. Better rarities. Supplies x0.8.',
+        'summary': '200 Naira to start. Every shop: a refine at half price, a free NEW STOCK. Better rarities. Naira x0.8.',
         'refine_every_shop': True, 'refine_price_mult': 0.5, 'free_shop_rerolls': 1, 'rarity_shift': 0.3, 'supplies_mult': 0.8,
+    # The better starts (the user, 2026-11-30, the Character Workshop's picks).
+        'starting_supplies': 200,
     },
     # Ada's three (the Ada Bundle in Sheva's Default, Clubbin and Tribal slots, 2026-11-17): a red-topped
     # agent with her network, RE4's Assignment Ada in black, and RE4's red dress (Separate Ways) with the
@@ -448,10 +522,12 @@ BUILDS = {
     'ada_red_dress': {
         'name': 'Separate Ways', 'icon': 'rifle',
         # Its pickups-into-ammo rule went (the user's pick, 2026-11-24: headshot refunds).
-        'summary': 'Starts with a rare PSG-1. Rifles hit 40 percent harder, and a rifle headshot gives its round back.',
+        'summary': 'A rare PSG-1 alone, 20 rounds. Rifles 40 percent harder; a rifle headshot gives its round back.',
         'starting_weapon': 'psg1', 'starting_weapon_rarity': 'rare', 'category_damage': {'rifle': 0.4},
         'headshot_refund': {'rifle': 1.0},
         'pistol_in_hand': True,
+    # The better starts (the user, 2026-11-30, the Character Workshop's picks).
+        'starting_items': {'0x0204': 20}, 'only_build_weapons': True,
     },
     # The tester (the user, 2026-11-22: "can you give me a character just for me, who has infinite
     # rocket launcher and infinite machinegun to test bosses and stuff myself"): both never run out
@@ -475,14 +551,18 @@ BUILDS = {
     'rebecca_winter': {
         'name': 'Cold Snap', 'icon': 'snowflake',
         # Cryo only on her rifles and handguns (the user, 2026-11-24: "only their category").
-        'summary': 'Her rifles and handguns are Cryo, and rifles hit 25 percent harder. Heals 20 percent weaker.',
+        'summary': 'An Uncommon PSG-1, 20 rounds. Rifles and handguns Cryo, rifles 25 percent harder. Heals x0.8.',
         'gun_elements': ['cryo'], 'gun_elements_categories': ['rifle', 'handgun'], 'category_damage': {'rifle': 0.25},
         'heal_mult': 0.8,
+    # The better starts (the user, 2026-11-30, the Character Workshop's picks).
+        'starting_weapon': 'psg1', 'starting_weapon_rarity': 'uncommon', 'starting_items': {'0x0204': 20},
     },
     'sheva_fairy_tale': {
         'name': 'Enchanted Arms', 'icon': 'star',
-        'summary': 'Starts with a legendary M3 that upgrades without limit.',
+        'summary': 'A legendary M3 alone with 30 shells, upgrading without limit.',
         'starting_weapon': 'm3', 'starting_weapon_rarity': 'legendary', 'uncapped_upgrades': {'ids': ['m3']},
+    # The better starts (the user, 2026-11-30, the Character Workshop's picks).
+        'starting_items': {'0x0203': 30}, 'only_build_weapons': True,
     },
     'wesker_stars': {
         'name': 'Iron Fist', 'icon': 'fist',
@@ -503,10 +583,102 @@ BUILDS = {
         'starting_weapon': 'l_hawk', 'starting_weapon_rarity': 'rare',
         'category_damage': {'magnum': 0.3}, 'melee_damage': 1.0,
     },
+    # ---- Skins round 1 (the user's Skin Workshop picks, 2026-11-30) ----
+    # HUNK, RE2 Remake: RE2's fourth survivor, his MP5 alone ("Fourth Survivor").
+    'hunk_re2r': {
+        'name': 'Fourth Survivor', 'icon': 'smg',
+        'summary': 'An MP5 and 90 rounds alone. One kill in four refills a third of it. Health x0.9.',
+        'starting_weapon': 'h_and_k_mp5', 'only_build_weapons': True, 'starting_items': {'0x0202': 90},
+        'kill_refill': {'chance': 0.25, 'fraction': 0.34}, 'max_health_mult': 0.9,
+    },
+    # HUNK, Mr. Death: Grim Reaper, and the user's note "Kill chains get him goodies, the more he chains the better it is".
+    # Each melee kill raises one of four stats (Excella's Ambition's rule, smaller caps: ten gains each).
+    'hunk_death': {
+        'name': 'Grim Reaper', 'icon': 'skull',
+        'summary': 'Melee kills add damage, defence, health or crit to a cap. Kill chains pay items. Heals x0.75.',
+        'melee_kill_stats': {'damage': 0.05, 'defense': 0.035, 'max_health': 0.05, 'crit': 0.015},
+        'melee_kill_caps': {'damage': 0.5, 'defense': 0.35, 'max_health': 0.5, 'crit': 0.15},
+        'heal_mult': 0.75,
+        'chain_items': [{'at': 5, 'item': hex(HAND), 'amount': 1}, {'at': 10, 'item': hex(GREEN_HERB_ITEM), 'amount': 1},
+                        {'at': 15, 'item': hex(INCENDIARY), 'amount': 2}, {'at': 20, 'item': hex(SPRAY), 'amount': 1},
+                        {'at': 30, 'item': hex(HAND), 'amount': 3}],
+    },
+    # Claire: Degeneration's Harvardville; Ultimate's two looks, Rockfort Island and Shotgun Rush. Each starts with the gun
+    # its rule is about (my addition: the picks name the rule, not the gun; the user, 2026-11-30, on Claire: "We need to
+    # refine and find something more fun and imaginative than this").
+    'claire_degeneration': {
+        'name': 'Harvardville', 'icon': 'handgun',
+        'summary': 'A level 2 M92F. Handguns 30 percent harder, their rounds stack twice as high. Shotguns x0.8.',
+        'starting_weapon': 'm92f', 'starting_weapon_level': 2,
+        'category_damage': {'handgun': 0.3, 'shotgun': -0.2}, 'stack_mult': {hex(HANDGUN_AMMO_ITEM): 2},
+    },
+    'claire_ultimate': {
+        'name': 'Rockfort Island', 'icon': 'fire',
+        'summary': 'A grenade launcher, its hits burn. A flame round every 8 kills. Health x0.9.',
+        'starting_weapon': 'grenade_launcher', 'gun_elements': ['incendiary'], 'gun_elements_categories': ['launcher'],
+        'kill_item': '0x020E', 'kill_item_every': 8, 'max_health_mult': 0.9,
+    },
+    'claire_ultimate_two': {
+        'name': 'Shotgun Rush', 'icon': 'shotgun',
+        'summary': 'An Ithaca M37, 12 shells. Shotguns 30 percent harder, a kill may give a shell back. Handguns x0.8.',
+        'starting_weapon': 'ithaca_m37', 'starting_items': {'0x0203': 12},
+        'category_damage': {'shotgun': 0.3, 'handgun': -0.2},
+        'kill_refill': {'chance': 0.5, 'fraction': 0.05, 'categories': ['shotgun']},
+    },
+    # Krauser: Soldier of Fortune, with his bow and arrows (the user: "Use his bow, and add arrows, right now bows are
+    # infinite, check that, so he needs arrows to play and he can get them back also by kiling melee (including mutated
+    # arm)"). The game's longbow never uses a round (its weapon record's flag, research/re5-engine-map.md); his does.
+    'krauser_face_paint': {
+        'name': 'Soldier of Fortune', 'icon': 'credits',
+        'summary': 'His longbow, 30 arrows, more from melee kills and clears. 50 Naira a kill, shop x0.8. Health x0.9.',
+        'starting_weapon': 'longbow', 'extra_weapons': ['longbow'],
+        'bow_arrows': {'start': 30, 'max': 60, 'per_melee_kill': 2, 'per_clear': 10},
+        'kill_supplies': 50, 'shop_price_mult': 0.8, 'max_health_mult': 0.9,
+    },
+    # Piers, Super Piers Nivans Revamped over S.T.A.R.S. Wesker: Anti-Materiel, Wesker's dash as his special. A rifle in a
+    # Wesker slot's hands is untried (the M500 sat sideways on S.T.A.R.S. Wesker, 2026-11-07): the first run shows it.
+    'piers_super': {
+        'name': 'Anti-Materiel', 'icon': 'rifle',
+        'summary': 'A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.',
+        'starting_weapon': 'psg1', 'starting_weapon_rarity': 'rare', 'only_build_weapons': True, 'starting_items': {'0x0204': 20},
+        'special': {'kind': 'dash', 'name': 'Dash', 'icon': 'dash', 'cooldown_seconds': 2, 'power': 5, 'duration_seconds': 0.5},
+        'max_health_mult': 0.9,
+    },
+    # Ada, Damnation (over Fairy Tale Sheva, whose costume holds the M3: a pistol in hand).
+    'ada_damnation': {
+        'name': 'Femme Fatale', 'icon': 'star',
+        'summary': 'Melee hits twice as hard, a melee kill heals 5 percent. Health x0.85.',
+        'melee_damage': 1.0, 'melee_kill_heal': 0.05, 'max_health_mult': 0.85, 'pistol_in_hand': True,
+    },
+    # Chris, Western Gunslinger (over Safari Chris): High Noon. The user's note: "we need to find more magnum or whatever
+    # revolver models to be able to add to the game".
+    'chris_gunslinger': {
+        'name': 'High Noon', 'icon': 'magnum',
+        'summary': 'A level 2 S and W M29, 12 rounds. Handguns and magnums only; a headshot gives its round back.',
+        'starting_weapon': 'm29', 'starting_weapon_level': 2, 'starting_items': {hex(MAGNUM_AMMO_ITEM): 12},
+        'offered_weapons': {'categories': ['handgun', 'magnum']}, 'usable_weapons': {'categories': ['handgun', 'magnum']},
+        'headshot_refund': {'handgun': 1.0, 'magnum': 1.0},
+    },
+    # Chris, RE6 (over S.T.A.R.S. Chris): Alpha Team.
+    'chris_re6': {
+        'name': 'Alpha Team', 'icon': 'flag',
+        'summary': 'An Uncommon SIG 556, 60 rounds. Machine guns 25 percent harder, a grenade every clear. Handguns x0.8.',
+        'starting_weapon': 'sig556', 'starting_weapon_rarity': 'uncommon', 'starting_items': {hex(MG_AMMO_ITEM): 60},
+        'category_damage': {'smg': 0.25, 'machine_gun': 0.25, 'handgun': -0.2}, 'clear_items': {hex(HAND): 1},
+    },
+    # Sheva, National Defence Force (over BSAA Sheva, the no-camouflage file: the user's "Use plain"): Home Guard.
+    'sheva_andf': {
+        'name': 'Home Guard', 'icon': 'shield',
+        'summary': 'An Uncommon AK-74, 60 rounds. Machine gun rounds stack 50 percent higher. Handguns x0.8.',
+        'starting_weapon': 'ak74', 'starting_weapon_rarity': 'uncommon', 'starting_items': {hex(MG_AMMO_ITEM): 60},
+        'stack_mult': {hex(MG_AMMO_ITEM): 1.5}, 'category_damage': {'handgun': -0.2},
+    },
     'barry_stars': {
         'name': 'Old Reliable', 'icon': 'magnum',
-        'summary': 'Starts with an S and W M29 that upgrades without limit, and half again as much health.',
+        'summary': 'An S and W M29 that upgrades without limit and 12 more rounds. Half again as much health.',
         'starting_weapon': 'm29', 'uncapped_upgrades': {'ids': ['m29']}, 'max_health_mult': 1.5,
+    # The better starts (the user, 2026-11-30, the Character Workshop's picks).
+        'starting_items': {'0x0209': 12},
     },
 }
 for pid, (name, desc, effects) in skin_traits.items():
@@ -534,6 +706,10 @@ ICONS = {
     'excella_golden_parachute': 'parachute',
     'leon_roundhouse': 'boot', 'leon_suplex': 'fist', 'leon_agent_training': 'crosshair', 'leon_matilda': 'handgun',
     'ada_butterfly': 'star', 'ada_grapple': 'chain', 'ada_double_agent': 'credits', 'ada_assassin': 'crosshair', 'ada_bowgun': 'smg',
+    'hunk_neck_snap': 'fist', 'hunk_sole_survivor': 'second_wind', 'hunk_umbrella_cleaner': 'grenade', 'hunk_grenades': 'explosion',
+    'claire_redfield_grit': 'last_stand', 'claire_survivor_kit': 'herb', 'claire_escape_artist': 'key', 'claire_launcher': 'launcher',
+    'krauser_mutated_arm': 'lunge', 'krauser_knife_master': 'fist', 'krauser_plaga_hunter': 'bow', 'krauser_flash': 'flash',
+    'piers_overcharge': 'bolt', 'piers_marksman': 'crosshair', 'piers_mutation': 'bolt', 'piers_rifle': 'rifle',
 }
 for p in perks:
     if p['id'] in ICONS:
@@ -588,10 +764,15 @@ pools = {
     'excella': ['excella_hostile_takeover', 'excella_golden_parachute', 'excella_rifle'],
     'leon': ['leon_suplex', 'leon_agent_training', 'leon_matilda'],
     'ada': ['ada_grapple', 'ada_double_agent', 'ada_assassin', 'ada_bowgun'],
+    'hunk': ['hunk_sole_survivor', 'hunk_umbrella_cleaner', 'hunk_grenades'],
+    'claire': ['claire_survivor_kit', 'claire_escape_artist', 'claire_launcher'],
+    'krauser': ['krauser_knife_master', 'krauser_plaga_hunter', 'krauser_flash'],
+    'piers': ['piers_marksman', 'piers_mutation', 'piers_rifle'],
 }
 passives = {'chris': 'chris_veteran', 'sheva': 'sheva_field_training', 'jill': 'jill_battle_instinct', 'wesker': 'wesker_firestarter',
             'josh': 'josh_squad_tactics', 'barry': 'barry_demolition_man', 'rebecca': 'rebecca_combat_medic', 'excella': 'excella_executive_bonus',
-            'leon': 'leon_roundhouse', 'ada': 'ada_butterfly'}
+            'leon': 'leon_roundhouse', 'ada': 'ada_butterfly', 'hunk': 'hunk_neck_snap', 'claire': 'claire_redfield_grit',
+            'krauser': 'krauser_mutated_arm', 'piers': 'piers_overcharge'}
 
 
 def help_lines(text, width=54):
@@ -636,6 +817,11 @@ CHARACTER_UNLOCKS = {
     'excella': _stat('credits_earned', 1500, 'Earn 1500 credits in total'),
     'leon': _boss('boss:uEm41', 'Beat Uroboros Mkono'),
     'ada': _boss('boss:uEm84', 'Beat Jill'),
+    # Skins round 1 (the user's picks).
+    'hunk': _stat('total_kills', 1000, 'Kill 1000 enemies in total'),
+    'claire': _runs_as('chris', 'Chris', 3),
+    'krauser': _boss('boss:uEm42', 'Beat Uroboros Aheri'),
+    'piers': _runs_as('chris', 'Chris', 5),
 }
 SKIN_UNLOCKS = {
     'chris_safari': _runs_as('chris', 'Chris', 2),
@@ -655,6 +841,14 @@ SKIN_UNLOCKS = {
     'wesker_re4': _runs_as('wesker', 'Wesker', 3),
     'ada_assignment': _runs_as('ada', 'Ada', 2),
     'ada_red_dress': _runs_as('ada', 'Ada', 4),
+    # Skins round 1: Mr. Death after 3 runs as HUNK (the page's card); Claire's Ultimate looks after 2 and 4 runs as her (mine:
+    # the page did not ask); Western Gunslinger after 4 runs as Chris and RE6 after 5 (the user's); Damnation Ada and the
+    # National Defence Force Sheva with their character (the user's).
+    'hunk_death': _runs_as('hunk', 'HUNK', 3),
+    'claire_ultimate': _runs_as('claire', 'Claire', 2),
+    'claire_ultimate_two': _runs_as('claire', 'Claire', 4),
+    'chris_gunslinger': _runs_as('chris', 'Chris', 4),
+    'chris_re6': _runs_as('chris', 'Chris', 5),
 }
 UNLOCK_FIELDS = ('unlock_kind', 'unlock_count', 'unlock_character', 'unlock_boss', 'unlock_text')
 # Supported third-party mods (2026-11-08, the user's list: "not mandatory", "you need to go to the
@@ -750,6 +944,71 @@ MOD_SKINS += [
      'mod': dict(ADA_MOD, files=[{'name': 'uPl01ShebaCos1.arc', 'size': 100704300}, ADA_GUN], portrait={'file': 'ada_assignment.png'})},
     {'character': 'ada', 'base': 'sheva_clubbin', 'id': 'ada_red_dress', 'name': 'Red Dress',
      'mod': dict(ADA_MOD, files=[{'name': 'uPl01ShebaCos2.arc', 'size': 25572120}, ADA_GUN], portrait={'file': 'ada_red_dress.png'})},
+]
+# Skins round 1 (the user's Skin Workshop answers, 2026-11-30): four characters of their own in the game's costumes, and four
+# more skins. Archive names, sizes and voice folders are from each mod's Nexus file listing (2026-11-30); nothing of a mod
+# ships. Pictures for the SKINS screen wait until the mods are in the user's mods folder (their files' crops).
+NX = 'https://www.nexusmods.com/residentevil5goldedition/mods/'
+ROUND1_CHARACTERS = [
+    {'id': 'hunk', 'name': 'HUNK', 'starting_weapons': ['m92f'], 'costume_index': 2},
+    {'id': 'claire', 'name': 'Claire Redfield', 'starting_weapons': ['m92f'], 'costume_index': 3},
+    {'id': 'krauser', 'name': 'Jack Krauser', 'starting_weapons': ['h_and_k_p8'], 'costume_index': 5},
+    {'id': 'piers', 'name': 'Piers Nivans', 'starting_weapons': ['samurai_edge'], 'costume_index': 9},
+]
+for rc in ROUND1_CHARACTERS:
+    if not any(x['id'] == rc['id'] for x in c['characters']):
+        c['characters'].append({'id': rc['id'], 'name': rc['name'], 'enabled': True, 'starting_weapons': rc['starting_weapons'],
+                                'exclusive_mechanic': '', 'unlock_cost_credits': 0, 'costume_index': rc['costume_index'],
+                                'skins': []})
+CLAIRE_ULTIMATE = {'name': 'Claire Redfield Ultimate', 'author': 'Youmekko, IronSoul, JMM', 'url': NX + '131',
+                   'folders': ['sound\\dlc_characters\\clredfield']}
+MOD_SKINS += [
+    # HUNK: RE2 Remake over S.T.A.R.S. Chris (slot 2), Mr. Death over Warrior Chris (slot 14; its Mr. Death or its retexture,
+    # each with 149 voice lines of new names in the game's own voice folder, which the mod's folder reads first).
+    {'character': 'hunk', 'base': 'chris_stars', 'id': 'hunk_re2r', 'name': 'RE2 Remake',
+     'mod': {'name': 'HUNK RE2 Remake', 'author': 'Ricardo Somoza', 'url': NX + '24',
+             'files': [{'name': 'uPl00ChrisCos2.arc', 'size': 12244277}]}},
+    {'character': 'hunk', 'base': 'chris_warrior', 'id': 'hunk_death', 'name': 'Mr. Death',
+     'mod': {'name': 'Mr. Death and Lady Hunk', 'author': 'Ironsoul, Cond3mned, Deere, Yumiko, Izacky, Freyr95', 'url': NX + '616',
+             'files': [{'name': 'uPl00ChrisCos3.arc', 'sizes': [10141543, 10269463]}],
+             'folders': ['sound\\bgm\\oto\\emo_voice']}},
+    # Claire: Degeneration over BSAA Sheva (slot 3); Ultimate's two looks that a Mercenaries costume loads, over BSAA Jill
+    # (slot 6) and Battle Suit Jill (slot 7), with her voice (its other two sit over Jill's story outfits).
+    {'character': 'claire', 'base': 'sheva_bsaa', 'id': 'claire_degeneration', 'name': 'Degeneration',
+     'mod': {'name': 'Claire Redfield Degeneration', 'author': 'Stevebg23, Drawnyel', 'url': NX + '73',
+             'files': [{'name': 'uPl01ShebaNormal.arc', 'size': 30732563}]}},
+    {'character': 'claire', 'base': 'jill_bsaa', 'id': 'claire_ultimate', 'name': 'Ultimate',
+     'mod': dict(CLAIRE_ULTIMATE, files=[{'name': 'uPl02JillCos1.arc', 'size': 30230715}])},
+    {'character': 'claire', 'base': 'jill_battle_suit', 'id': 'claire_ultimate_two', 'name': 'Ultimate II',
+     'mod': dict(CLAIRE_ULTIMATE, files=[{'name': 'uPl02JillCos2.arc', 'size': 28805647}])},
+    # Krauser: the face paint and beret version over Tribal Sheva (slot 5; its 1.05 file and the one before), his knife
+    # (Sheva's, uWp0e) and his bow over the longbow (uWp0f), and his sounds from that version's own folder.
+    {'character': 'krauser', 'base': 'sheva_tribal', 'id': 'krauser_face_paint', 'name': 'Face Paint',
+     'mod': {'name': 'Jack Krauser Reimagined', 'author': 'Knabsi, izacky, Alister', 'url': NX + '112',
+             'files': [{'name': 'uPl01ShebaCos1.arc', 'sizes': [52204007, 52203751]}, {'name': 'uWp0e.arc', 'size': 6095220},
+                       {'name': 'uWp0f.arc', 'size': 2787799}],
+             'folders': ['sound\\dlc_characters\\krauser']}},
+    # Piers over S.T.A.R.S. Wesker (slot 9), with 88 voice lines of new names in the game's voice folder.
+    {'character': 'piers', 'base': 'wesker_stars', 'id': 'piers_super', 'name': 'Super Piers',
+     'mod': {'name': 'Super Piers Nivans Revamped', 'author': 'Freyr95, Hater20', 'url': NX + '827',
+             'files': [{'name': 'uPl03WeskerCos2.arc', 'size': 22415479}],
+             'folders': ['sound\\bgm\\oto\\emo_voice']}},
+    # Ada's fourth: Damnation over Fairy Tale Sheva (slot 11), with her own 210 voice lines.
+    {'character': 'ada', 'base': 'sheva_fairy_tale', 'id': 'ada_damnation', 'name': 'Damnation',
+     'mod': {'name': 'Ada Wong Damnation Inspired Outfit', 'author': 'IronSoul', 'url': NX + '245',
+             'files': [{'name': 'uPl01ShebaCos4.arc', 'size': 78571440}],
+             'folders': ['sound\\dlc_characters\\adawong']}},
+    # Chris: Western Gunslinger over Safari Chris (slot 1; version 1.1.2 or 1.0), RE6 over S.T.A.R.S. Chris (slot 2).
+    {'character': 'chris', 'base': 'chris_safari', 'id': 'chris_gunslinger', 'name': 'Western Gunslinger',
+     'mod': {'name': 'Chris Western Gunslinger', 'author': 'A Knight', 'url': NX + '148',
+             'files': [{'name': 'uPl00ChrisCos1.arc', 'sizes': [10267411, 10267413]}]}},
+    {'character': 'chris', 'base': 'chris_stars', 'id': 'chris_re6', 'name': 'RE6',
+     'mod': {'name': 'Chris RE6 with other colors', 'author': 'Kalvin', 'url': NX + '90',
+             'files': [{'name': 'uPl00ChrisCos2.arc', 'size': 31573734}]}},
+    # Sheva: National Defence Force over BSAA Sheva (slot 3), its file without camouflage (the user: "Use plain").
+    {'character': 'sheva', 'base': 'sheva_bsaa', 'id': 'sheva_andf', 'name': 'Defence Force',
+     'mod': {'name': 'Sheva African National Defence Force', 'author': 'KalvinCK', 'url': NX + '49',
+             'files': [{'name': 'uPl01ShebaNormal.arc', 'size': 9321471}]}},
 ]
 # The tester: listed only on an install whose adapter.json says "test_character": true (never shipped
 # on); Heavy Metal Chris's slot, whose back carries the Gatling. Last in the list.
@@ -891,6 +1150,7 @@ open('configs/weapons.json', 'a').write('\n')
 # economy.json: chest keys (M8; Jill BSAA's build opens chests without them). 8 percent of Majini
 # kills: at 15 two sessions dropped 50 keys for 17 chests (the user, 2026-11-07: too many).
 e = json.load(open('configs/economy.json'))
+e_before = json.loads(json.dumps(e))
 e['keys'] = {
     '_comment': 'A key opens one chest. Few, so a chest is a choice (the user, 2026-11-28: "make keys less easy to get, as you can see '
                 'I end up with a bunch of them, it should be a choice to open chests"): a kill of a listed class drops one by '
@@ -932,6 +1192,7 @@ e['ladder'] = {
     'toughness_per_arena': 0.05,
     'budget_per_arena': 2,
 }
-json.dump(e, open('configs/economy.json', 'w'), indent=2)
-open('configs/economy.json', 'a').write('\n')
+if e != e_before:
+    json.dump(e, open('configs/economy.json', 'w'), indent=2)
+    open('configs/economy.json', 'a').write('\n')
 print('perks', len(perks), 'written; characters, loadouts, weapons, economy aligned')

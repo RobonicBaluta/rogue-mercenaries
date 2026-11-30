@@ -270,6 +270,12 @@ constexpr std::uintptr_t kFnPlayerAdd = 0x007E9A50;
 constexpr std::uintptr_t kWeaponRecords = 0x011B5170;       // 0x140 bytes each (0x00770380)
 constexpr std::size_t kWeaponRecordSize = 0x140;
 constexpr int kWeaponRecordCount = 0x50;
+// A weapon record's "never uses a round" (int32): 1 makes the may-use-a-round check 0x00C4C200 say yes before anything of
+// the slot but its infinite bit; the longbow's (0x0F) and the Gatling's (0x15) are 1 in the dump, every gun's 0 (2026-11-30).
+// The fire action's update (cPlAction_pl_act_weapon_fire, 0x00C89F30) calls the check, else takes a round (0x00C4C1E0, its
+// only caller) and asks the has-rounds check 0x00C4C2F0; the longbow fires through that action too (no other player
+// action fires a weapon).
+constexpr std::size_t kWeaponRecordNoRounds = 0x14;
 constexpr std::uintptr_t kWeaponCapacityLevels = 0x011C06A0;  // int32 rounds by LvBulletMax
 constexpr std::uintptr_t kWeaponReloadLevels = 0x011C0664;    // float time multiplier by LvReloadSpeed
 constexpr std::size_t kWeaponLevelStride = 0x1E8;

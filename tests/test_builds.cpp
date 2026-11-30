@@ -1466,3 +1466,217 @@ TEST_CASE("a style perk's new rules join the run's build, its special on the fir
     ApplyPerkBuild(full, other);
     CHECK(full.special_2.kind == "arm_sweep");
 }
+
+// ---- Skins round 1, its characters and skins (the user's Skin Workshop answers, 2026-11-30) ----
+
+TEST_CASE("Krauser's arrows come back by melee kills and arena clears, not by gun kills", "[builds]") {
+    test::Harness h(test::Load(BuildSources(json{{"bow_arrows", {{"start", 30}, {"max", 60}, {"per_melee_kill", 2}, {"per_clear", 10}}}})));
+    REQUIRE(h.rc.StartRun("alpha", 9, "alpha_build").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    CHECK(h.rc.state().character.build.bow_arrows.start == 30);
+    KillEvent melee;
+    melee.now = 1.0;
+    melee.by_player = true;
+    melee.was_melee = true;
+    CHECK(h.rc.OnEnemyKilled(melee).arrows == 2);
+    KillEvent gun = melee;
+    gun.now = 2.0;
+    gun.was_melee = false;
+    CHECK(h.rc.OnEnemyKilled(gun).arrows == 0);
+    KillEvent theirs = melee;  // the partner's or the arena's own: none
+    theirs.now = 3.0;
+    theirs.by_player = false;
+    CHECK(h.rc.OnEnemyKilled(theirs).arrows == 0);
+    CHECK(h.rc.ConsumeArrows() == 2);
+    CHECK(h.rc.ConsumeArrows() == 0);
+    // A clear (its kills by gun): the clear's arrows only.
+    test::Harness clear(test::Load(BuildSources(json{{"bow_arrows", {{"start", 30}, {"max", 60}, {"per_melee_kill", 2}, {"per_clear", 10}}}})));
+    REQUIRE(clear.rc.StartRun("alpha", 9, "alpha_build").ok());
+    test::ClearArena(clear.rc, 0.0);
+    CHECK(clear.rc.ConsumeArrows() == 10);
+    // A build without arrows earns none.
+    test::Harness plain(test::Load(BuildSources(json{{"summary", "none"}})));
+    REQUIRE(plain.rc.StartRun("alpha", 9, "alpha_build").ok());
+    REQUIRE(plain.rc.BeginArena(0.0).ok());
+    CHECK(plain.rc.OnEnemyKilled(melee).arrows == 0);
+    test::Harness plainClear(test::Load(BuildSources(json{{"summary", "none"}})));
+    REQUIRE(plainClear.rc.StartRun("alpha", 9, "alpha_build").ok());
+    test::ClearArena(plainClear.rc, 0.0);
+    CHECK(plainClear.rc.ConsumeArrows() == 0);
+}
+
+TEST_CASE("a kill refill with categories comes only from those guns' kills", "[builds]") {
+    auto refill = [](const json& categories) {
+        json kr = {{"chance", 1.0}, {"fraction", 0.05}};
+        if (!categories.is_null()) kr["categories"] = categories;
+        test::Harness h(test::Load(BuildSources(json{{"kill_refill", kr}})));
+        REQUIRE(h.rc.StartRun("alpha", 9, "alpha_build").ok());
+        REQUIRE(h.rc.BeginArena(0.0).ok());
+        KillEvent kill;
+        kill.now = 1.0;
+        kill.by_player = true;
+        kill.was_melee = false;
+        kill.weapon_id = "pistol";  // every run's first gun, a handgun
+        return h.rc.OnEnemyKilled(kill).refill_fraction;
+    };
+    CHECK(refill(json()) == Catch::Approx(0.05));
+    CHECK(refill(json::array({"handgun"})) == Catch::Approx(0.05));
+    CHECK(refill(json::array({"shotgun"})) == 0.0);
+}
+
+TEST_CASE("Regeneration heals after the quiet time, never past its cap", "[builds]") {
+    SkinBuild::Regen r;
+    r.after_seconds = 5.0;
+    r.per_second = 0.02;
+    r.cap = 0.8;
+    CHECK(RegenHeal(r, 4.9, 1.0, 0.5) == 0.0);                   // hurt too lately
+    CHECK(RegenHeal(r, 5.0, 1.0, 0.5) == Catch::Approx(0.02));   // 2 percent a second
+    CHECK(RegenHeal(r, 9.0, 0.5, 0.5) == Catch::Approx(0.01));
+    CHECK(RegenHeal(r, 9.0, 1.0, 0.79) == Catch::Approx(0.01));  // up to the cap only
+    CHECK(RegenHeal(r, 9.0, 1.0, 0.8) == 0.0);
+    CHECK(RegenHeal(r, 9.0, 1.0, 0.95) == 0.0);  // above it (a herb): nothing taken away
+    SkinBuild::Regen none;
+    CHECK(RegenHeal(none, 60.0, 1.0, 0.1) == 0.0);
+}
+
+TEST_CASE("the round's arrows, regeneration and refill guns are validated", "[builds]") {
+    CHECK(LoadErrors(json{{"bow_arrows", {{"start", 30}, {"max", 60}, {"per_melee_kill", 2}, {"per_clear", 10}}},
+                          {"regen", {{"after_seconds", 5}, {"per_second", 0.02}, {"cap", 0.8}}},
+                          {"kill_refill", {{"chance", 0.5}, {"fraction", 0.05}, {"categories", {"shotgun"}}}}})
+              .empty());
+    CHECK(HasError(LoadErrors(json{{"bow_arrows", {{"start", 30}, {"max", 10}}}}), "at least its start"));
+    CHECK(HasError(LoadErrors(json{{"bow_arrows", {{"start", -1}}}}), "start"));
+    CHECK(HasError(LoadErrors(json{{"bow_arrows", {{"max", 20}}}}), "a way to get arrows"));
+    CHECK(HasError(LoadErrors(json{{"bow_arrows", {{"quiver", 3}}}}), "quiver"));
+    CHECK(HasError(LoadErrors(json{{"regen", {{"after_seconds", 5}}}}), "per_second"));
+    CHECK(HasError(LoadErrors(json{{"regen", {{"per_second", 0.02}, {"cap", 1.5}}}}), "regen cap"));
+    CHECK(HasError(LoadErrors(json{{"kill_refill", {{"chance", 0.5}, {"fraction", 0.05}, {"categories", {"lasers"}}}}}),
+                   "unknown weapon category"));
+}
+
+TEST_CASE("a perk's arrows and chest keys join the run's build", "[builds]") {
+    SkinBuild run;
+    run.bow_arrows = {30, 60, 2, 10};
+    SkinBuild knife;
+    knife.bow_arrows.per_melee_kill = 2;
+    knife.chest_keys_exempt = true;
+    ApplyPerkBuild(run, knife);
+    CHECK(run.bow_arrows.start == 30);
+    CHECK(run.bow_arrows.max == 60);
+    CHECK(run.bow_arrows.per_melee_kill == 4);
+    CHECK(run.bow_arrows.per_clear == 10);
+    CHECK(run.chest_keys_exempt);
+}
+
+TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more skins", "[builds]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const auto character = [&](std::string_view id) -> const CharacterDef* {
+        for (const CharacterDef& c : r.content->characters()) {
+            if (c.id == id) return &c;
+        }
+        return nullptr;
+    };
+    const auto skin = [&](std::string_view cid, std::string_view sid) -> const SkinDef* {
+        const CharacterDef* c = character(cid);
+        if (c == nullptr) return nullptr;
+        for (const SkinDef& s : c->skins) {
+            if (s.id == sid) return &s;
+        }
+        return nullptr;
+    };
+    // Each skin: its costume slot, its build's name, its mod's archive and size.
+    struct Want {
+        const char* character;
+        const char* skin;
+        int costume;
+        const char* build;
+        const char* file;
+        std::int64_t size;
+    };
+    const Want wants[] = {
+        {"hunk", "hunk_re2r", 2, "Fourth Survivor", "uPl00ChrisCos2.arc", 12244277},
+        {"hunk", "hunk_death", 14, "Grim Reaper", "uPl00ChrisCos3.arc", 10141543},
+        {"claire", "claire_degeneration", 3, "Harvardville", "uPl01ShebaNormal.arc", 30732563},
+        {"claire", "claire_ultimate", 6, "Rockfort Island", "uPl02JillCos1.arc", 30230715},
+        {"claire", "claire_ultimate_two", 7, "Shotgun Rush", "uPl02JillCos2.arc", 28805647},
+        {"krauser", "krauser_face_paint", 5, "Soldier of Fortune", "uPl01ShebaCos1.arc", 52204007},
+        {"piers", "piers_super", 9, "Anti-Materiel", "uPl03WeskerCos2.arc", 22415479},
+        {"ada", "ada_damnation", 11, "Femme Fatale", "uPl01ShebaCos4.arc", 78571440},
+        {"chris", "chris_gunslinger", 1, "High Noon", "uPl00ChrisCos1.arc", 10267411},
+        {"chris", "chris_re6", 2, "Alpha Team", "uPl00ChrisCos2.arc", 31573734},
+        {"sheva", "sheva_andf", 3, "Home Guard", "uPl01ShebaNormal.arc", 9321471},
+    };
+    for (const Want& w : wants) {
+        INFO(w.skin);
+        const SkinDef* s = skin(w.character, w.skin);
+        REQUIRE(s != nullptr);
+        CHECK(s->costume_index == w.costume);
+        CHECK(s->build.name == w.build);
+        REQUIRE(s->mod);
+        REQUIRE_FALSE(s->mod->files.empty());
+        CHECK(s->mod->files.front().name == w.file);
+        CHECK(s->mod->files.front().Accepts(w.size));
+    }
+    // The variants each mod page offers.
+    CHECK(skin("hunk", "hunk_death")->mod->files.front().Accepts(10269463));
+    CHECK(skin("chris", "chris_gunslinger")->mod->files.front().Accepts(10267413));
+    CHECK(skin("krauser", "krauser_face_paint")->mod->files.front().Accepts(52203751));
+    CHECK(skin("krauser", "krauser_face_paint")->mod->files.size() == 3);  // his knife and bow too
+    // The voices each brings, read from its own folder.
+    CHECK(skin("krauser", "krauser_face_paint")->mod->folders == std::vector<std::string>{"sound\\dlc_characters\\krauser"});
+    CHECK(skin("claire", "claire_ultimate")->mod->folders == std::vector<std::string>{"sound\\dlc_characters\\clredfield"});
+    CHECK(skin("ada", "ada_damnation")->mod->folders == std::vector<std::string>{"sound\\dlc_characters\\adawong"});
+    CHECK(skin("hunk", "hunk_death")->mod->folders == std::vector<std::string>{"sound\\bgm\\oto\\emo_voice"});
+    // How each is earned (the user's picks; Claire's Ultimate and Mr. Death's runs were left to me).
+    CHECK(character("hunk")->unlock.kind == ChallengeKind::TotalKills);
+    CHECK(character("hunk")->unlock.count == 1000);
+    CHECK(character("claire")->unlock.kind == ChallengeKind::RunsCompletedAs);
+    CHECK(character("claire")->unlock.character == "chris");
+    CHECK(character("claire")->unlock.count == 3);
+    CHECK(character("krauser")->unlock.kind == ChallengeKind::BossBeaten);
+    CHECK(character("krauser")->unlock.boss == "boss:uEm42");
+    CHECK(character("piers")->unlock.character == "chris");
+    CHECK(character("piers")->unlock.count == 5);
+    CHECK(skin("chris", "chris_gunslinger")->unlock.count == 4);
+    CHECK(skin("chris", "chris_re6")->unlock.count == 5);
+    CHECK(skin("hunk", "hunk_death")->unlock.character == "hunk");
+    CHECK(skin("sheva", "sheva_andf")->unlock.kind == ChallengeKind::None);
+    CHECK(skin("ada", "ada_damnation")->unlock.kind == ChallengeKind::None);
+    // Their style traits and perks.
+    CHECK(character("hunk")->starting_passive == "hunk_neck_snap");
+    CHECK(character("claire")->starting_passive == "claire_redfield_grit");
+    CHECK(character("krauser")->starting_passive == "krauser_mutated_arm");
+    CHECK(character("piers")->starting_passive == "piers_overcharge");
+    for (const char* id : {"hunk", "claire", "krauser", "piers"}) {
+        INFO(id);
+        CHECK(character(id)->skill_pool.size() == 3);
+    }
+    // Their rules, as the picks say.
+    const SkinBuild& fourth = skin("hunk", "hunk_re2r")->build;
+    CHECK(fourth.starting_weapon == "h_and_k_mp5");
+    CHECK(fourth.only_build_weapons);
+    CHECK(fourth.kill_refill_chance == Catch::Approx(0.25));
+    const SkinBuild& reaper = skin("hunk", "hunk_death")->build;
+    CHECK(reaper.melee_kill_stats.size() == 4);
+    CHECK(reaper.chain_items.size() >= 3);
+    const SkinBuild& fortune = skin("krauser", "krauser_face_paint")->build;
+    CHECK(fortune.starting_weapon == "longbow");
+    CHECK(fortune.bow_arrows.start == 30);
+    CHECK(fortune.bow_arrows.per_melee_kill > 0);
+    CHECK(fortune.kill_supplies == 50);
+    CHECK(fortune.shop_price_mult == Catch::Approx(0.8));
+    const SkinBuild& rush = skin("claire", "claire_ultimate_two")->build;
+    CHECK(rush.kill_refill_categories == std::vector<std::string>{"shotgun"});
+    const SkinBuild& noon = skin("chris", "chris_gunslinger")->build;
+    CHECK(noon.headshot_refund.count("magnum") == 1);
+    CHECK(noon.usable_weapons.Allows("m29", "magnum"));
+    CHECK_FALSE(noon.usable_weapons.Allows("ithaca_m37", "shotgun"));
+    CHECK(skin("piers", "piers_super")->build.special.kind == "dash");
+    // Krauser's trait is his Mutated Arm, a special on the first free button.
+    const PerkDef* arm = r.content->FindPerk("krauser_mutated_arm");
+    REQUIRE(arm != nullptr);
+    REQUIRE(arm->build);
+    CHECK(arm->build->special.kind == "arm_sweep");
+    CHECK(arm->build->special.cooldown_seconds == Catch::Approx(30.0));
+}

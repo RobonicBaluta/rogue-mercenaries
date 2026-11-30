@@ -180,6 +180,13 @@ void ApplyPerkBuild(SkinBuild& build, const SkinBuild& perk) {
     build.shop_price_mult *= perk.shop_price_mult;
     for (const auto& c : perk.chain_items) build.chain_items.push_back(c);
     if (perk.overcharge.every > 0 && build.overcharge.every <= 0) build.overcharge = perk.overcharge;
+    // Krauser's Knife Master: more arrows a melee kill; a perk's own start and cap only raise the build's.
+    build.bow_arrows.start = std::max(build.bow_arrows.start, perk.bow_arrows.start);
+    build.bow_arrows.max = std::max(build.bow_arrows.max, perk.bow_arrows.max);
+    build.bow_arrows.per_melee_kill += perk.bow_arrows.per_melee_kill;
+    build.bow_arrows.per_clear += perk.bow_arrows.per_clear;
+    // Claire's Escape Artist.
+    build.chest_keys_exempt = build.chest_keys_exempt || perk.chest_keys_exempt;
     // A perk's special (Krauser's Mutated Arm): the first free button.
     if (perk.special.Any()) {
         if (!build.special.Any()) build.special = perk.special;
@@ -195,6 +202,11 @@ void ApplyCharmSpecial(SkinBuild& build) {
         build.special_charm = charm.id;
         return;
     }
+}
+
+double RegenHeal(const SkinBuild::Regen& regen, double unhurt_seconds, double dt, double health) {
+    if (regen.per_second <= 0.0 || dt <= 0.0 || unhurt_seconds < regen.after_seconds || health >= regen.cap) return 0.0;
+    return std::min(regen.per_second * dt, regen.cap - health);
 }
 
 bool WeaponFilter::Allows(std::string_view base_id, std::string_view category) const {

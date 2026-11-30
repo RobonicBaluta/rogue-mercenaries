@@ -131,7 +131,7 @@ TEST_CASE("shipped configs load without errors and meet content requirements", "
         for (const char ch : u.text) CHECK((std::isalnum(static_cast<unsigned char>(ch)) || ch == ' ' || ch == ',' || ch == '.' || ch == '-'));
         if (u.kind == ChallengeKind::RunsCompletedAs) CHECK(c.FindCharacter(u.character) != nullptr);
         if (u.kind == ChallengeKind::BossBeaten) {
-            // A boss of the ladder, one a run really fights; Uroboros Mkono's end is not known yet.
+            // A boss of the ladder, one a run really fights.
             bool reachable = false;
             const auto& ladder = c.economy().ladder;
             std::vector<int> keys{ladder.finale.boss};
@@ -144,7 +144,6 @@ TEST_CASE("shipped configs load without errors and meet content requirements", "
                 reachable = reachable || (m != nullptr && m->boss && "boss:" + m->boss->unit_class == u.boss);
             }
             CHECK(reachable);
-            CHECK(u.boss != "boss:uEm42");
         }
     };
     for (const CharacterDef& ch : c.characters()) {
@@ -169,6 +168,11 @@ TEST_CASE("shipped configs load without errors and meet content requirements", "
             INFO(skin.id);
             if (k == 0 && ch.id != "wesker") {
                 CHECK(skin.unlock.kind == ChallengeKind::None);  // it comes with the character
+                continue;
+            }
+            // Skins the user chose to come with their character (the Skin Workshop, 2026-11-30: "With Sheva", "With Ada").
+            if (skin.id == "sheva_andf" || skin.id == "ada_damnation") {
+                CHECK(skin.unlock.kind == ChallengeKind::None);
                 continue;
             }
             CHECK(skin.unlock.kind != ChallengeKind::None);

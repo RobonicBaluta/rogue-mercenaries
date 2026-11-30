@@ -859,9 +859,12 @@ void Simulator::PlayRun(RunController& rc, int index, Policy policy) {
     const std::string& character = b.character;
     Rng loadout = Rng::Derive(run_seed, "sim_loadout");
     for (const PerkCategory category : {PerkCategory::Style, PerkCategory::Supply, PerkCategory::Support}) {
+        // Only the perks this character may wear (another character's would be skipped anyway): a new character's perks
+        // leave every other build's runs as they were (skins round 1, 2026-11-30, reshuffled the whole solo sim).
         std::vector<const PerkDef*> pool;
         for (const PerkDef& p : content_->perks()) {
-            if (p.category == category && p.enabled) pool.push_back(&p);
+            const bool theirs = p.characters.empty() || std::find(p.characters.begin(), p.characters.end(), character) != p.characters.end();
+            if (p.category == category && p.enabled && theirs) pool.push_back(&p);
         }
         loadout.Shuffle(pool);
         for (const PerkDef* p : pool) {
