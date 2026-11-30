@@ -7312,15 +7312,17 @@ std::atomic<ULONGLONG> g_onlineStartupHoldDeadline{0};
 // Online co-op's slowdown (the user, 2026-11-28: "after 2 rounds or so both characters stop working like you can barely
 // move"): the PC's own log showed no slowdown of its own; the button hold and the players' motion are logged so the next
 // run (and the Deck's log) shows what holds them. The hold's switches, a warning when it stays on 10 s into an arena, and
-// every 5 s while an online arena runs: each human player's metres moved, action, motion layer speeds, the app flags, the
-// hold, the overlay's input block, frames since the last sample. At most 240 sample lines a match.
+// every 5 s while an online arena runs: each player's metres moved, action, motion layer speeds, the app flags, the
+// hold, the overlay's input block, frames since the last sample. At most 240 sample lines a match. 2026-11-30: every
+// player of the match (sPlayer's list: the partner's copy too, which no human slot holds: the host's samples had only its
+// own player and the guest's its own twice) and the partner's messages (its readiness heard recently, the host's
+// heartbeat's age on the guest), so a stall of the partner's copy or of the link shows beside the local one's.
 struct OnlinePlayerSample {
     int generation = -1;
     double nextAt = 0.0;
     int lines = 0;
     int frames = 0;
-    std::array<std::array<float, 3>, 2> last{};
-    std::array<bool, 2> seen{};
+    std::map<std::uintptr_t, std::array<float, 3>> last;  // each player's position at the last sample
     bool holdOn = false;
     double holdSince = 0.0;
     bool holdWarned = false;
@@ -7352,25 +7354,36 @@ void WatchOnlinePlayers(double now) {
     w.nextAt = now + 5.0;
     const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
     const std::uint32_t appFlags = app ? ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) : 0;
-    for (int slot = 0; slot < 2; ++slot) {
-        const auto unit = engine::HumanPlayerInSlot(slot);
-        const std::uintptr_t player = unit ? unit : (slot == 0 ? engine::LocalPlayer() : 0);
+    const auto arena = netprobe::GetArenaExchangeStatus();
+    char link[96];
+    if (wave.isHost) {
+        std::snprintf(link, sizeof(link), "the guest's readiness %s", arena.peerReady ? "heard" : "NOT HEARD");
+    } else {
+        std::snprintf(link, sizeof(link), "the host's heartbeat %.1f s old%s", std::max(0.0, now - wave.hudReceivedAt),
+                      arena.snapshotStale ? " (stale)" : "");
+    }
+    const std::uintptr_t local = engine::LocalPlayer();
+    const engine::PlayersSnapshot players = engine::ReadPlayers();
+    for (int k = 0; k < players.count && k < static_cast<int>(players.players.size()); ++k) {
+        const engine::PlayerInfo& p = players.players[static_cast<std::size_t>(k)];
+        const std::uintptr_t player = p.object;
         if (!player) continue;
         float at[3];
         UnitPosition(player, at);
-        const auto i = static_cast<std::size_t>(slot);
-        const float moved = w.seen[i] ? std::sqrt((at[0] - w.last[i][0]) * (at[0] - w.last[i][0]) + (at[2] - w.last[i][2]) * (at[2] - w.last[i][2])) / 100.0f : 0.0f;
-        w.last[i] = {at[0], at[1], at[2]};
-        w.seen[i] = true;
+        const auto before = w.last.find(player);
+        const float moved = before != w.last.end()
+            ? std::sqrt((at[0] - before->second[0]) * (at[0] - before->second[0]) + (at[2] - before->second[2]) * (at[2] - before->second[2])) / 100.0f
+            : 0.0f;
+        w.last[player] = {at[0], at[1], at[2]};
         float speeds[3];
         for (int n = 0; n < 3; ++n) speeds[n] = ReadOr<float>(player + re5::off::kMotionLayer0Speed + static_cast<std::size_t>(n) * re5::off::kMotionLayerStride, -1.0f);
         const auto hp = engine::ReadHp(player);
         ++w.lines;
-        RM_LOGI("online sample: arena %d phase %d, player %d %s: moved %.1f m in 5 s, %s, layer speeds %.2f %.2f %.2f, health %d; app flags "
-                "%08X, hold %s, input block %s, %d frames",
-                wave.arenaNumber, wave.displayPhase, slot + 1, engine::ClassName(player).c_str(), moved,
-                engine::CurrentActionName(player).c_str(), speeds[0], speeds[1], speeds[2], hp ? hp->hp : -1, appFlags,
-                hold ? "on" : "off", overlay::IsFocused() ? "on" : "off", w.frames);
+        RM_LOGI("online sample: arena %d phase %d, player %d %s (%s, control %d): moved %.1f m in 5 s, %s, layer speeds %.2f %.2f %.2f, "
+                "health %d; app flags %08X, hold %s, input block %s, %d frames, %s",
+                wave.arenaNumber, wave.displayPhase, p.slot + 1, engine::ClassName(player).c_str(), player == local ? "this machine's" : "the partner's",
+                p.control, moved, engine::CurrentActionName(player).c_str(), speeds[0], speeds[1], speeds[2], hp ? hp->hp : -1, appFlags,
+                hold ? "on" : "off", overlay::IsFocused() ? "on" : "off", w.frames, link);
     }
     w.frames = 0;
 }

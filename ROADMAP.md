@@ -542,7 +542,11 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 - [x] A4 (2026-11-28: the DLL's bytes in the identity; dev multipliers off in an online arena) The compatibility tag carries the DLL's own hash, not only the version string (test builds keep "0.3.2l"), and the
   per-machine damage multipliers stay off online. Check: unit test of the tag; two different DLLs refuse each other.
 - [ ] A5 The slowdown after two rounds ("both characters stop working like you can barely move"): read the `online hold:`
-  and `online sample:` lines of the next run and fix its cause. Check (2): five arenas without it.
+  and `online sample:` lines of the next run and fix its cause. Check (2): five arenas without it. 2026-11-30: the 29 and
+  30 Nov sessions' logs (PC and Deck, up to arena 3) show none: about 64 frames a second on the PC, 60 to 98 on the Deck,
+  motion at the game's speeds (Wesker's moves aside), the start's hold released in 1 to 2 s, no input block; the samples
+  had only each machine's own player, so they now take every player of the match (the partner's copy too) and the link
+  (the guest's readiness heard, the host's heartbeat's age).
 - [~] A6 Disconnects and quits: the run banks for both, the survivor gets a clear screen and the way back. 2026-11-29: a
   stopped arena banked already (SettleOnlineProfile) but left the player in RE5's own Mercenaries, its enemies spawning
   (the PC's 0.3.2m test); now the stop shows its reason and "The run is banked. Back to the online menu in N s", then ends
@@ -628,7 +632,8 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   +0x630, 1 public, 2 private) and the private host's game seats had stayed public; RequestHostDetour makes them private
   too. Check (2): the Deck joins from a PC invite.
 - [~] C3 (2026-11-30, first step: RE5's rows and their QoS read statically; each row's fields logged when a search settles,
-  to tell the ping and match rows to their lobbies) Quick Join ranks by the game's QoS result; Browse Hosts shows the
+  to tell the ping and match rows to their lobbies; then the session manager's sorted records and each Steam result's
+  payload beside them) Quick Join ranks by the game's QoS result; Browse Hosts shows the
   host's map, character and ping. Check (2).
 - [~] C4 (2026-11-29: CHARACTER and PERKS rows in; CONTINUE and length with B1/B9; 2026-11-30: READY can be taken back,
   UNREADY, until the arena starts, RE5's own ready with it) The online menu has the same rows as

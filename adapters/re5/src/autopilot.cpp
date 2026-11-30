@@ -901,6 +901,25 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
                     ReadOr<std::uint8_t>(a + 0x23, 0), ReadOr<std::uint8_t>(a + 0x24, 0), ReadOr<std::uint8_t>(a + 0x25, 0),
                     ReadOr<std::uint16_t>(a + 0x26, 0), ReadOr<std::int32_t>(a + 0x28, 0), ReadOr<float>(a + 0x2C, 0.0f));
         }
+        // ... and what stands behind them (2026-11-30, the same run): the session manager's records in their sorted order
+        // (the byte table at +0x9A8, its count +0x9A0, as 0x00794250..0x007944B0 read them) and each Steam result the
+        // search's callback handed over (its index and its payload's first bytes), to match the rows to their lobbies.
+        const auto sessions = online_sessions::GetStatus();
+        if (sessions.manager) {
+            const int records = ReadOr<int>(sessions.manager + 0x9A0, -1);
+            std::string order;
+            for (int i = 0; i < std::clamp(records, 0, 32); ++i) order += " " + std::to_string(ReadOr<std::uint8_t>(sessions.manager + 0x9A8 + i, 0));
+            RM_LOGI("online lobby: manager %08X: %d records, sorted%s", static_cast<unsigned>(sessions.manager), records, order.c_str());
+        }
+        for (const auto& c : sessions.candidates) {
+            std::string hex;
+            for (std::size_t b = 0; b < c.payload.size() && b < 64; ++b) {
+                char two[4];
+                std::snprintf(two, sizeof(two), "%02X", c.payload[b]);
+                hex += two;
+            }
+            RM_LOGI("online lobby: result %u, %zu bytes: %s", c.index, c.payload.size(), hex.c_str());
+        }
     }
     if (before == 3 && state == 4) {
         RM_LOGI("online lobby: %s selected filtered row %d", g_onlineQuick.exchange(false) ? "Quick Join" : "Browse",
