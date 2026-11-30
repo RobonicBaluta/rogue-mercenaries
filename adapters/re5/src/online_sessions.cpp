@@ -133,6 +133,9 @@ std::atomic<std::uint64_t> g_hostContinue{0};
 // That saved run's arena (2026-11-30): the guest goes on with its own part for it (it may hold the arena after it too).
 constexpr char kLobbyContinueArenaKey[] = "RogueMercenariesContinueArena";
 std::atomic<int> g_hostContinueArena{0};
+// The developer's boss probe (M11b B8, 2026-11-30): its boss arena's stage key, so the guest loads that boss with its stage.
+constexpr char kLobbyBossProbeKey[] = "RogueMercenariesBossProbe";
+std::atomic<int> g_hostBossProbe{-1};
 
 bool AdvertiseRogueLobby(std::uint64_t lobby) {
     const auto tag = DiscoveryTag();
@@ -144,6 +147,11 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
     if (!set(matchmaking, lobby, kLobbyMapKey, map.c_str())) RM_LOGW("online lobby: the arena could not be published (%s)", map.c_str());
     const std::string arenas = std::to_string(g_hostRunArenas.load());
     if (!set(matchmaking, lobby, kLobbyArenasKey, arenas.c_str())) RM_LOGW("online lobby: the run length could not be published (%s)", arenas.c_str());
+    if (const int probe = g_hostBossProbe.load(); probe >= 0) {
+        const std::string stage = std::to_string(probe);
+        if (set(matchmaking, lobby, kLobbyBossProbeKey, stage.c_str())) RM_LOGI("online lobby: the boss probe %s published for the guest", stage.c_str());
+        else RM_LOGW("online lobby: the boss probe could not be published (%s)", stage.c_str());
+    }
     if (const auto run = g_hostContinue.load()) {
         const std::string id = std::to_string(run);
         const std::string arena = std::to_string(g_hostContinueArena.load());
@@ -172,7 +180,7 @@ std::string ReadLobbyDigits(std::uint64_t lobby, const char* key) {
     return {};
 }
 
-constexpr const char* kInviteValueKeys[] = {kLobbyMapKey, kLobbyArenasKey, kLobbyContinueKey, kLobbyContinueArenaKey};
+constexpr const char* kInviteValueKeys[] = {kLobbyMapKey, kLobbyArenasKey, kLobbyContinueKey, kLobbyContinueArenaKey, kLobbyBossProbeKey};
 
 std::string ReadLobbyTag(std::uint64_t lobby) {
     const auto matchmaking = Matchmaking();
@@ -725,6 +733,13 @@ std::optional<std::uint64_t> HostLobbyContinue() {
 std::optional<int> HostLobbyContinueArena() {
     const auto arena = Digits(HostLobbyValue(kLobbyContinueArenaKey), 3);
     return arena && *arena ? std::optional<int>(static_cast<int>(*arena)) : std::nullopt;
+}
+
+void SetHostBossProbe(int stage) { g_hostBossProbe = stage >= 0 && stage <= 9999 ? stage : -1; }
+
+std::optional<int> HostLobbyBossProbe() {
+    const auto stage = Digits(HostLobbyValue(kLobbyBossProbeKey), 4);
+    return stage ? std::optional<int>(static_cast<int>(*stage)) : std::nullopt;
 }
 
 std::uint64_t RoguePrivateLobbyId() {

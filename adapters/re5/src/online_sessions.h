@@ -49,6 +49,10 @@ std::optional<int> HostLobbyRunArenas();
 void SetHostContinue(std::uint64_t run, int arena = 0);
 std::optional<std::uint64_t> HostLobbyContinue();
 std::optional<int> HostLobbyContinueArena();
+// M11b B8's probe (2026-11-30): the boss arena (its stage key; -1 none) this player's hosted lobbies publish, and the joined
+// lobby's as its host published it, so the guest loads the probe's boss with its stage too and only the host turns it on.
+void SetHostBossProbe(int stage);
+std::optional<int> HostLobbyBossProbe();
 Status GetStatus();
 // Clear copied results before entering RE5's native join flow so an older search cannot be joined.
 void ResetSearchStatus();

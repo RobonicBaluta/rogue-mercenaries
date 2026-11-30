@@ -597,12 +597,12 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   on its own machine; a vampiric hit on the guest heals the host's) Specials,
   elements and procs, elites and mini-bosses online (their effects played on both, damage on the host). Check (2).
 - [~] B7 (2026-11-29, first step: adapter.json "online_more_enemies" lets the host's director spawn the five maps' other
-  regular classes; off by default until each is seen on both machines) More enemies than uEm10: each class replicated and
+  regular classes; off by default until each is seen on both machines; 2026-11-30: or the host's F7 panel, until the game closes) More enemies than uEm10: each class replicated and
   checked on both machines, the enemy_health table applied. Check (2): every class of the five maps.
 - [ ] B8 (2026-11-29, the user's pick: real bosses once the probe shows them on both machines, champion fights at arenas
   4/8/12 until then: done in code with online_more_enemies, EconomyConfig::Champions, RunControllerOptions::champions, the
   arena heartbeat's champion block for both boss bars; first step: a developer probe, adapter.json "online_boss_probe": a boss arena's stage key on both
-  machines loads that boss with every online stage, the host's online test panel spawns it 4 m ahead announced as the
+  machines loads that boss with every online stage (2026-11-30: or the host's F7 panel picks it, and its lobby carries it to the guest, RogueMercenariesBossProbe), the host's online test panel spawns it 4 m ahead announced as the
   Majini are (dynamic network placement), and both logs follow it every 2 s: whether the guest gets it, moves and takes
   hits as on the host) Bosses and the finale online: the boss arena every 4 arenas, its phases and adds, the run completed and banked with
   its bonus and the bosses beaten. Check (2): a Short run completed online. 2026-11-29: the bosses' arenas are campaign

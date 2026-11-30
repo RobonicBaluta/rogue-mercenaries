@@ -3006,6 +3006,7 @@ private:
                 screen.items.back().stage = autopilot::OnlineHostStage();
                 // M11b B1 (2026-11-29): the length of the runs this player hosts, as START RUN's RUN LENGTH; its lobby publishes it.
                 online_sessions::SetHostRunArenas(OnlineRunArenas(run));
+                online_sessions::SetHostBossProbe(g->settings.onlineBossProbe);  // M11b B8's probe, for the guest's loads
                 screen.items.push_back(Item{"RUN LENGTH   " + OnlineRunLengthLabel(run),
                                             "Choose how many arenas your hosted runs have.\nOnline arenas have no boss yet.", !available, 0,
                                             "badge"});
@@ -9250,15 +9251,40 @@ bool SetPlayerEventMode(std::uintptr_t player, int index, bool on) {
     return CallPlayerEventMode(index, on);
 }
 
+// M11b B8's probe stage on this machine (2026-11-30): its own adapter.json "online_boss_probe" or the host's panel, else (a
+// guest) the boss arena its host's lobby published, so the host alone turns the probe on for both. -1: none. The lobby is
+// read at most once a second.
+int OnlineBossProbeStage() {
+    if (g->settings.onlineBossProbe >= 0) return g->settings.onlineBossProbe;
+    if (autopilot::OnlineEntryRole() != 1) return -1;
+    static double readAt = -10.0;
+    static int fromLobby = -1;
+    const double now = Now();
+    if (now - readAt < 1.0) return fromLobby;
+    readAt = now;
+    const auto stage = online_sessions::HostLobbyBossProbe();
+    const int value = stage ? *stage : -1;
+    if (value != fromLobby) {
+        const rm::MapDef* map = value >= 0 && g->content ? g->content->FindMapByStage(value) : nullptr;
+        std::string what = value >= 0 ? "asks for stage " + std::to_string(value) : std::string("no longer asks for it");
+        if (map && map->boss) what += " (" + map->boss->name + ")";
+        RM_LOGI("online boss probe: the host's lobby %s", what.c_str());
+        fromLobby = value;
+    }
+    return fromLobby;
+}
+
 // M11b B8, first step (2026-11-29): the boss probe on both machines. Every unit of the probe's class in the enemy list is
 // logged every 2 s for its first 2 minutes (position, health, action), so the host's and the guest's logs show whether the
 // guest got it, whether it moves and fights there as on the host, and whether hits land on both.
 void OnlineBossProbeWatch(double now) {
-    if (g->settings.onlineBossProbe < 0 || !g->match.inMatch || !IsOnlineMercenaries() || !g->content) return;
+    if (!g->match.inMatch || !IsOnlineMercenaries() || !g->content) return;
     static double nextLook = 0.0;
     if (now < nextLook) return;
     nextLook = now + 2.0;
-    const rm::MapDef* probe = g->content->FindMapByStage(g->settings.onlineBossProbe);
+    const int stage = OnlineBossProbeStage();
+    if (stage < 0) return;
+    const rm::MapDef* probe = g->content->FindMapByStage(stage);
     if (!probe || !probe->boss) return;
     static std::map<std::uintptr_t, double> firstSeen;
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
@@ -9830,6 +9856,9 @@ void UpdatePreloads() {
     // Online, the partner's Midnight Wesker: his moves' archive and his Uroboros's here too, for this machine's copy of him.
     const bool partnerTurns = runLoads && PartnerPlaysTurningSkin();
     const bool uroboros = runLoads && (UroborosFormPossible() || partnerTurns);
+    // M11b B8's probe (the host's own; a guest's from its host's lobby): its boss with every online stage.
+    const int bossProbe = onlineLoads ? OnlineBossProbeStage() : -1;
+    static int lastProbe = -2;
     static int lastStage = -2;
     static bool lastUroboros = false;
     static bool lastPartnerTurns = false;
@@ -9844,9 +9873,10 @@ void UpdatePreloads() {
     const bool effects = runLoads && !effectspack::Ready().empty();
     if (runLoads == lastRun && onlineLoads == lastOnline && CurrentMapKey() == lastStage && guests == lastGuests && bossArchive == lastBoss &&
         partnerClass == lastPartner && effects == lastEffects && mapeditor::Serial() == lastEdits && uroboros == lastUroboros &&
-        partnerTurns == lastPartnerTurns) {
+        partnerTurns == lastPartnerTurns && bossProbe == lastProbe) {
         return;
     }
+    lastProbe = bossProbe;
     lastUroboros = uroboros;
     lastPartnerTurns = partnerTurns;
     lastEdits = mapeditor::Serial();
@@ -10002,15 +10032,16 @@ void UpdatePreloads() {
         if (!guestLine.empty()) RM_LOGI("resources: stage %d brings the run's guests:%s", CurrentMapKey(), guestLine.c_str());
     }
     if (effects) extras.enemyArchives.push_back(rm::fx::kEffectsArchive);
-    // M11b B8, first step: the developer's boss probe loads with every online stage on this machine (both must set it).
-    if (onlineLoads && g->settings.onlineBossProbe >= 0) {
-        if (const rm::MapDef* probe = g->content->FindMapByStage(g->settings.onlineBossProbe); probe && probe->boss) {
+    // M11b B8, first step: the developer's boss probe loads with every online stage on this machine (the host's own setting or
+    // panel; a guest's from its host's lobby, OnlineBossProbeStage).
+    if (onlineLoads && bossProbe >= 0) {
+        if (const rm::MapDef* probe = g->content->FindMapByStage(bossProbe); probe && probe->boss) {
             extras.enemyClasses.push_back(probe->boss->unit_class);
             for (const std::string& archive : probe->preload) extras.enemyArchives.push_back(archive);
             RM_LOGI("resources: online boss probe %s (%s) and %zu archives go with online stages", probe->boss->unit_class.c_str(),
                     probe->boss->name.c_str(), probe->preload.size());
         } else {
-            RM_LOGW("resources: online_boss_probe %d is not a boss arena", g->settings.onlineBossProbe);
+            RM_LOGW("resources: online boss probe %d is not a boss arena", bossProbe);
         }
     }
     world::SetStageLayouts(layouts);
@@ -23153,10 +23184,39 @@ void DrawOnlineTest() {
         g->onlineSpawnProbePending = true;
         g->onlineSpawnProbeResult = "Queued for the game thread.";
     }
+    // M11b B7 and B8's tests from the host's panel (2026-11-30): neither machine's adapter.json changes; until the game closes.
+    // The probe goes to the guest with the host's lobby (RogueMercenariesBossProbe), so set both before hosting.
+    ImGui::Separator();
+    ImGui::TextWrapped("Tests, set on the HOST before HOST PUBLIC or PRIVATE PARTY (until the game closes; the guest needs nothing):");
+    if (ImGui::Checkbox("More enemy types and champion fights (B7)", &g->settings.onlineMoreEnemies))
+        RM_LOGI("online test: more enemy types %s from the panel", g->settings.onlineMoreEnemies ? "on" : "off");
+    {
+        const rm::MapDef* chosen = g->content && g->settings.onlineBossProbe >= 0 ? g->content->FindMapByStage(g->settings.onlineBossProbe) : nullptr;
+        const std::string shown = g->settings.onlineBossProbe < 0 ? std::string("off")
+                                  : chosen && chosen->boss ? chosen->boss->name + " (stage " + std::to_string(chosen->stage) + ")"
+                                                           : "stage " + std::to_string(g->settings.onlineBossProbe);
+        if (ImGui::BeginCombo("Boss probe (B8)", shown.c_str())) {
+            int pick = g->settings.onlineBossProbe;
+            if (ImGui::Selectable("off", pick < 0)) pick = -1;
+            if (g->content) {
+                for (const rm::MapDef& m : g->content->maps()) {
+                    if (!m.boss) continue;
+                    const std::string item = m.boss->name + " (" + m.name + ", stage " + std::to_string(m.stage) + ")";
+                    if (ImGui::Selectable(item.c_str(), pick == m.stage)) pick = m.stage;
+                }
+            }
+            ImGui::EndCombo();
+            if (pick != g->settings.onlineBossProbe) {
+                g->settings.onlineBossProbe = pick;
+                RM_LOGI("online test: the boss probe is stage %d from the panel (its lobby publishes it)", pick);
+            }
+        }
+        online_sessions::SetHostBossProbe(g->settings.onlineBossProbe);
+    }
     if (g->settings.onlineBossProbe >= 0) {
         const rm::MapDef* probe = g->content ? g->content->FindMapByStage(g->settings.onlineBossProbe) : nullptr;
         const std::string label = "Host: spawn boss probe (" + (probe && probe->boss ? probe->boss->name : std::string("not a boss arena")) + ")";
-        ImGui::TextWrapped("Boss probe (online_boss_probe on both machines): spawns the boss 4 m in front of the HOST. Both logs follow it every 2 s.");
+        ImGui::TextWrapped("Boss probe: spawns the boss 4 m in front of the HOST. Both logs follow it every 2 s.");
         if (ImGui::Button(label.c_str())) {
             g->onlineBossProbePending = true;
             g->onlineSpawnProbeResult = "Queued for the game thread.";
