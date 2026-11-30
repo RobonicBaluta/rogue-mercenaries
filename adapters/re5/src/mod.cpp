@@ -2548,6 +2548,62 @@ nativemenu::Screen RunLengthScreen(rm::RunController& run) {
     return screen;
 }
 
+int SpecialKey(int slot);
+const std::vector<std::string>& SpecialPad(int slot);
+
+// A skin's moves for the SKINS screen (the Wesker rework canvas, 2026-11-30: "his moves under the build"): its build's
+// specials, then a charm's transformation of its own on this skin and its form's attacks in one line, each with its
+// buttons and its content's text. Specials without a text are left out (the tester's).
+std::vector<nativemenu::MoveLine> SkinMoves(const rm::Content& content, const rm::CharacterDef& character, const rm::SkinDef& skin) {
+    std::vector<nativemenu::MoveLine> out;
+    const auto keyName = [](int slot) {
+        char key[32] = {};
+        return GetKeyNameTextA(SpecialKey(slot) << 16, key, sizeof(key)) > 0 ? Upper(key) : std::string();
+    };
+    const auto add = [&](const rm::SkinSpecial& sp, int slot) {
+        if (!sp.Any() || sp.text.empty()) return;
+        out.push_back({sp.icon, Upper(Plain(sp.name)), sp.text, SpecialPad(slot), keyName(slot)});
+    };
+    add(skin.build.special, 0);
+    add(skin.build.special_2, 1);
+    // A trait's special when the build has none (Krauser's arm, Claire's ride): the skin's own trait, else the character's.
+    if (!skin.build.special.Any()) {
+        const std::string& traitId = !skin.starting_passive.empty() ? skin.starting_passive : character.starting_passive;
+        if (const rm::PerkDef* trait = content.FindPerk(traitId); trait != nullptr && trait->build) {
+            add(trait->build->special, 0);
+            add(trait->build->special_2, 1);
+        }
+    }
+    const rm::CharmTransform* transform = nullptr;
+    for (const rm::PerkDef& p : content.perks()) {
+        if (!p.build) continue;
+        for (const rm::CharmDef& charm : p.build->charms) {
+            if (transform == nullptr && charm.transform.Any() && charm.transform.skin == skin.id) transform = &charm.transform;
+        }
+    }
+    if (transform != nullptr) {
+        add(transform->special, transform->slot);
+        // The form's attacks on the four buttons of their own: one line, "LB" and the face buttons, the keys 1 to 4.
+        std::vector<std::string> names, pad{"LB"};
+        std::string keys;
+        for (int slot = 3; slot < rm::kFormSlots; ++slot) {
+            const rm::FormMove* m = transform->MoveOn(slot);
+            if (m == nullptr) continue;
+            names.push_back(Plain(m->move.name));
+            const auto& combo = SpecialPad(slot);
+            if (!combo.empty()) pad.push_back(combo.back());
+            const std::string k = keyName(slot);
+            if (!k.empty()) keys += (keys.empty() ? "" : " ") + k;
+        }
+        if (!names.empty()) {
+            std::string text = "While " + Plain(transform->special.name) + ": ";
+            for (std::size_t i = 0; i < names.size(); ++i) text += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
+            out.push_back({"fist", "IN THE FORM", text + ".", pad, keys});
+        }
+    }
+    return out;
+}
+
 // DAILY RUN (rm/daily.h; the user's pick on the Content Roadmap, 2026-11-30: "one seed a day for everyone, its character
 // and route fixed, your best score kept"). The day is the UTC date.
 std::string DailyToday() { return rm::DailyDate(static_cast<std::int64_t>(std::time(nullptr))); }
@@ -4111,6 +4167,7 @@ private:
                         if (!progress.empty() || !mod.empty()) item.help += "\n" + progress + (progress.empty() || mod.empty() ? "" : " ") + mod;
                     }
                     item.help = title + "\n" + item.help;  // the strip's title: the skin and its build
+                    if (skinDef != nullptr && def != nullptr) item.moves = SkinMoves(run.content(), *def, *skinDef);  // under the tiles
                     screen.items.push_back(std::move(item));
                 }
                 break;

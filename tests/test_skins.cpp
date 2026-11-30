@@ -291,3 +291,34 @@ TEST_CASE("a mod character is not installed until one of its mods is", "[charact
     REQUIRE(h.rc.StartRun("agent", 3, "agent_b").ok());
     CHECK(h.rc.state().character_id == "agent");
 }
+
+// The SKINS screen's moves (the Wesker rework canvas, 2026-11-30: "his moves under the build"): each special says what it
+// does in one line of the content; Midnight Wesker's dash, burst, Uroboros and the form's attacks all do.
+TEST_CASE("a special's one line is read from the content, and a long one refused", "[skins][moves]") {
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    for (const std::string& e : shipped.errors) UNSCOPED_INFO(e);
+    REQUIRE(shipped.ok());
+    const CharacterDef* wesker = shipped.content->FindCharacter("wesker");
+    REQUIRE(wesker != nullptr);
+    const SkinDef* midnight = FindSkin(*wesker, "wesker_midnight");
+    REQUIRE(midnight != nullptr);
+    CHECK(midnight->build.special.text == "Through them, or a lunge at the one lined up.");
+    CHECK(midnight->build.special_2.text == "Knocks down everyone close.");
+    const CharmTransform* form = nullptr;
+    for (const PerkDef& p : shipped.content->perks()) {
+        if (!p.build) continue;
+        for (const CharmDef& c : p.build->charms) {
+            if (c.transform.Any() && c.transform.skin == "wesker_midnight") form = &c.transform;
+        }
+    }
+    REQUIRE(form != nullptr);
+    CHECK_FALSE(form->special.text.empty());
+    for (const FormMove& m : form->moves) CHECK_FALSE(m.move.text.empty());
+
+    ContentSources src = test::EditFixture([](json&, json&, json& characters, json&, json&) {
+        characters["characters"][0]["skins"] = json::array(
+            {{{"id", "alpha_plain"}, {"name", "Plain"},
+              {"build", {{"name", "Quick"}, {"special", {{"kind", "dash"}, {"name", "Dash"}, {"text", std::string(81, 'x')}}}}}}});
+    });
+    CHECK_FALSE(Content::LoadFromStrings(src).ok());
+}

@@ -984,7 +984,7 @@ bool KnownFormMove(const std::string& kind) {
 // `only`: the one kind allowed (a charm's transformation's "transform" and "uroboros_strike"); `form`: a transformation's
 // own move (KnownFormMove); else a build's kinds.
 void ParseSpecial(const Diag& d, const json& sp, SkinSpecial& out, std::string_view only = {}, bool form = false) {
-    CheckKeys(d, sp, {"kind", "name", "icon", "cooldown_seconds", "every_arenas", "power", "duration_seconds", "slot"});
+    CheckKeys(d, sp, {"kind", "name", "icon", "cooldown_seconds", "every_arenas", "power", "duration_seconds", "slot", "text"});
     GetString(d, sp, "kind", out.kind, true);
     if (form) {
         if (!KnownFormMove(out.kind)) d.Error("unknown move kind " + Q(out.kind) + " (lash, javelin, slam, tornado, surge, eruption, end)");
@@ -1007,6 +1007,8 @@ void ParseSpecial(const Diag& d, const json& sp, SkinSpecial& out, std::string_v
     }
     if (GetNumber(d, sp, "power", out.power, false)) CheckRange(d, "power", out.power, 0.0, 100000.0);
     if (GetNumber(d, sp, "duration_seconds", out.duration_seconds, false)) CheckRange(d, "duration_seconds", out.duration_seconds, 0.0, 60.0);
+    // One line on the SKINS screen's moves list.
+    if (GetString(d, sp, "text", out.text, false) && out.text.size() > 80) d.Error("special text is longer than 80 characters");
 }
 
 // The run stats a build or a charm can raise.

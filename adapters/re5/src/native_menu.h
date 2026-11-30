@@ -42,6 +42,17 @@ enum class ScreenId {
     Daily  // DAILY RUN (rm/daily.h, 2026-11-30): the day's character, outfit and length, today's score, the best, the days before
 };
 
+// A SKINS tile's move (the Wesker rework canvas, 2026-11-30: "his moves under the build"): its icon, name, what it does,
+// and its buttons: the pad's (a combo, "LB" "RB") and the keyboard's key.
+struct MoveLine {
+    std::string icon;
+    std::string name;
+    std::string text;
+    std::vector<std::string> pad;
+    std::string key;
+    bool operator==(const MoveLine&) const = default;
+};
+
 struct Item {
     std::string label;
     std::string help;   // full description shown when focused
@@ -61,6 +72,7 @@ struct Item {
     // `icon` (2026-11-29, the user: "the icons in inventory have to be the game ones"); 0: the icon.
     std::uint32_t gameItem = 0;
     std::string badge;  // a portrait tile's tag ("MOD"; Screen::portraits)
+    std::vector<MoveLine> moves;  // a portrait tile's moves, listed under the tiles while the cursor is on it
 };
 
 // NEXT ROUTE's run map (Route C): every arena of the run by layer, the road taken, the choices now.

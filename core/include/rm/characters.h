@@ -66,6 +66,7 @@ struct SkinSpecial {
     int every_arenas = 0;          // > 0: once per this many arenas (Josh: 2)
     double power = 0.0;            // dash: metres; dual_smg, burst: damage per enemy (per pulse)
     double duration_seconds = 0.0; // dash, burst: invulnerability; dual_smg: burst length
+    std::string text;              // what it does, one line: the SKINS screen's moves (2026-11-30); empty: none shown
     [[nodiscard]] bool Any() const { return !kind.empty(); }
 };
 

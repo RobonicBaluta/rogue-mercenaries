@@ -488,7 +488,8 @@
               "icon": "dual_smg",
               "cooldown_seconds": 25,
               "power": 90,
-              "duration_seconds": 1.5
+              "duration_seconds": 1.5,
+              "text": "Two submachine guns on everything in front of her."
             }
           },
           "unlock_kind": "runs_completed_as",
@@ -551,7 +552,8 @@
               "icon": "dash",
               "cooldown_seconds": 4,
               "duration_seconds": 0.7,
-              "power": 3
+              "power": 3,
+              "text": "Dodge a blow as it lands: those near freeze, 3 shots crit."
             },
             "charms": [
               {
@@ -611,7 +613,8 @@
               "kind": "backup",
               "name": "Backup",
               "icon": "radio",
-              "every_arenas": 2
+              "every_arenas": 2,
+              "text": "Sheva fights beside him for an arena, every two arenas."
             },
             "starting_weapon": "sig556",
             "starting_weapon_rarity": "uncommon",
@@ -908,7 +911,8 @@
               "icon": "dash",
               "cooldown_seconds": 2,
               "power": 5,
-              "duration_seconds": 0.5
+              "duration_seconds": 0.5,
+              "text": "Through them, or a lunge at the one lined up."
             },
             "special_2": {
               "kind": "burst",
@@ -916,7 +920,8 @@
               "icon": "shockwave",
               "cooldown_seconds": 5,
               "power": 350,
-              "duration_seconds": 0.4
+              "duration_seconds": 0.4,
+              "text": "Knocks down everyone close."
             },
             "starting_weapon": "h_and_k_p8",
             "starting_weapon_level": 2,
@@ -1716,7 +1721,8 @@
               "icon": "dash",
               "cooldown_seconds": 2,
               "power": 5,
-              "duration_seconds": 0.5
+              "duration_seconds": 0.5,
+              "text": "Through them, or a lunge at the one lined up."
             },
             "max_health_mult": 0.9
           }

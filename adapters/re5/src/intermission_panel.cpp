@@ -1294,6 +1294,58 @@ void DrawPortraitStrip(const Canvas& c, const Layout& layout, const intermission
     }
 }
 
+// The cursor tile's moves under the tiles shown (the Wesker rework canvas, 2026-11-30: "his moves under the build"): each
+// its icon, its name, its buttons as the player's device shows them (a pad's combo, or the keyboard's key) and what it
+// does; as many as the room under the tiles holds.
+void DrawPortraitMoves(const Canvas& c, const Layout& layout, const intermissionlayout::PortraitGrid& g, const View& v) {
+    if (v.moves.empty()) return;
+    const int shownRows = std::clamp(g.TotalRows() - v.firstListed, 1, g.rows);
+    const float top = g.area.top + static_cast<float>(shownRows) * g.pitch;
+    const float size = layout.helpSize * 0.92f;
+    const float head = layout.detailSize * 1.7f;
+    const float rowH = std::max(size * 1.75f, 28.0f);
+    const int fit = std::min(static_cast<int>((g.area.bottom - top - head) / rowH), static_cast<int>(v.moves.size()));
+    if (fit < 1) return;
+    const float left = g.area.left + 24.0f, right = g.area.right - 24.0f;
+    c.Line("MOVES", {left, top, right, top + head}, layout.detailSize, kDust);
+    c.Fill({left, top + head - 3.0f, right, top + head - 1.0f}, kRule);
+    const float iconSize = rowH * 0.78f;
+    const float nameLeft = left + iconSize + 12.0f;
+    const float nameWidth = std::max(150.0f, (right - left) * 0.2f);
+    const float chipsLeft = nameLeft + nameWidth;
+    const float chip = size * 1.05f;
+    const float textLeft = chipsLeft + std::max(150.0f, (right - left) * 0.18f);
+    for (int i = 0; i < fit; ++i) {
+        const nativemenu::MoveLine& m = v.moves[static_cast<std::size_t>(i)];
+        const float y = top + head + static_cast<float>(i) * rowH;
+        c.Icon(m.icon, left, y + (rowH - iconSize) * 0.5f, iconSize, kPaper);
+        c.Line(m.name, {nameLeft, y, chipsLeft - 8.0f, y + rowH}, size, kPaper);
+        // Its buttons: the pad's combo ("LB" "+" "RB"; a stick's click as a cap), or its key.
+        float x = chipsLeft;
+        const float chipTop = y + (rowH - chip) * 0.5f;
+        if (v.input == prompts::Input::Pad) {
+            for (std::size_t b = 0; b < m.pad.size(); ++b) {
+                if (b > 0) {
+                    c.Line("+", {x, y, x + size, y + rowH}, size * 0.9f, kMuted);
+                    x += size * 0.7f;
+                }
+                const prompts::Glyph glyph = prompts::ButtonGlyph(m.pad[b], v.confirmIsB);
+                if (glyph != prompts::Glyph::None) {
+                    glyphs::Draw(c.draw, c.At(x, chipTop), chip * c.scale, glyph);
+                    x += glyphs::Width(glyph, chip) + 4.0f;
+                } else {
+                    glyphs::DrawKey(c.draw, c.At(x, chipTop), chip * c.scale, m.pad[b]);
+                    x += glyphs::KeyWidth(m.pad[b], chip * c.scale) / c.scale + 4.0f;
+                }
+            }
+        } else if (!m.key.empty()) {
+            glyphs::DrawKey(c.draw, c.At(x, chipTop), chip * c.scale, m.key);
+        }
+        c.Line(m.text, {textLeft, y, right, y + rowH}, size * 0.95f, kMuted);
+        if (i + 1 < fit) c.Fill({nameLeft, y + rowH - 1.0f, right, y + rowH}, IM_COL32(58, 38, 24, 200));
+    }
+}
+
 void DrawPortraits(const Canvas& c, const Layout& layout, const View& v, const Motion& motion, double now) {
     const auto g = intermissionlayout::MakePortraitGrid(layout, v.textSize, v.totalItems, v.compact);
     const ViewRow* selected = nullptr;
@@ -1314,6 +1366,7 @@ void DrawPortraits(const Canvas& c, const Layout& layout, const View& v, const M
                 g.area.top + static_cast<float>(v.firstListed + g.rows) * unit}, kGold);
     }
     const int start = c.draw->VtxBuffer.Size;
+    DrawPortraitMoves(c, layout, g, v);
     DrawPortraitStrip(c, layout, g, v, selected);
     Rise(c, start, motion, now, 2, 18.0f);
 }

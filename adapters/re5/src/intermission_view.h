@@ -36,6 +36,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     }
     cursor = std::clamp(cursor, 0, std::max(0, view.totalItems - 1));
     view.help = view.totalItems ? screen.items[cursor].help : screen.empty_help;
+    if (view.totalItems) view.moves = screen.items[cursor].moves;
     if (view.totalItems && screen.items[cursor].portrait >= 0) view.portrait = screen.items[cursor].portrait;
     view.stage = view.totalItems && screen.items[cursor].stage >= 0 ? screen.items[cursor].stage : screen.stage;
     const auto layout = intermissionlayout::Make(compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
