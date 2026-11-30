@@ -1624,6 +1624,7 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
         {"sherry", "sherry_asia", 6, "Field Agent", "uPl02JillCos1.arc", 15533987},
         {"sherry", "sherry_edonia", 7, "Edonia Breakout", "uPl02JillCos2.arc", 17840725},
         {"sherry", "sherry_monitor", 6, "Under Watch", "uPl02JillCos1.arc", 20139390},
+        {"sherry", "sherry_schoolgirl", 7, "Hall Pass", "uPl02JillCos2.arc", 13569666},
     };
     for (const Want& w : wants) {
         INFO(w.skin);
@@ -1721,7 +1722,7 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
     }
 }
 
-TEST_CASE("the shipped pictures are the skins' own: Ada's three, Claire's three, Krauser's", "[builds]") {
+TEST_CASE("the shipped pictures are the skins' own: Ada's three, Claire's three, Krauser's, Sherry's four", "[builds]") {
     const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(r.ok());
     std::set<std::string> named;
@@ -1736,7 +1737,8 @@ TEST_CASE("the shipped pictures are the skins' own: Ada's three, Claire's three,
         CHECK(named.count(e.path().filename().string()) == 1);
     }
     for (const char* file : {"ada_agent.png", "ada_assignment.png", "ada_red_dress.png", "claire_degeneration.png", "claire_ultimate.png",
-                             "claire_ultimate_two.png", "krauser_face_paint.png"}) {
+                             "claire_ultimate_two.png", "krauser_face_paint.png", "sherry_asia.png", "sherry_edonia.png", "sherry_monitor.png",
+                             "sherry_schoolgirl.png"}) {
         INFO(file);
         CHECK(named.count(file) == 1);
         CHECK(std::filesystem::is_regular_file(test::ConfigDir() / "portraits" / file));

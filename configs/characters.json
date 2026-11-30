@@ -1743,7 +1743,10 @@
                 "name": "uPl02JillCos1.arc",
                 "size": 15533987
               }
-            ]
+            ],
+            "portrait": {
+              "file": "sherry_asia.png"
+            }
           },
           "build": {
             "name": "Field Agent",
@@ -1773,7 +1776,10 @@
                 "name": "uPl02JillCos2.arc",
                 "size": 17840725
               }
-            ]
+            ],
+            "portrait": {
+              "file": "sherry_edonia.png"
+            }
           },
           "build": {
             "name": "Edonia Breakout",
@@ -1810,7 +1816,10 @@
                 "name": "uPl02JillCos1.arc",
                 "size": 20139390
               }
-            ]
+            ],
+            "portrait": {
+              "file": "sherry_monitor.png"
+            }
           },
           "build": {
             "name": "Under Watch",
@@ -1825,6 +1834,49 @@
           "unlock_character": "sherry",
           "unlock_count": 4,
           "unlock_text": "Complete 4 runs as Sherry"
+        },
+        {
+          "id": "sherry_schoolgirl",
+          "name": "Schoolgirl",
+          "costume_index": 7,
+          "mod": {
+            "name": "Sherry RE6",
+            "author": "-IronSoul-",
+            "url": "https://residentevilmodding.boards.net/thread/11134/completed-sherry-asia-edonia-monitor",
+            "files": [
+              {
+                "name": "uPl02JillCos2.arc",
+                "size": 13569666
+              }
+            ],
+            "portrait": {
+              "file": "sherry_schoolgirl.png"
+            }
+          },
+          "build": {
+            "name": "Hall Pass",
+            "icon": "flash",
+            "summary": "A flash grenade every 4 kills; flashes stun masked Majini, 3 s longer. Guns x0.9.",
+            "kill_item": "0x108",
+            "kill_item_every": 4,
+            "flash_masked": true,
+            "flash_extra_seconds": 3,
+            "category_damage": {
+              "handgun": -0.1,
+              "shotgun": -0.1,
+              "smg": -0.1,
+              "machine_gun": -0.1,
+              "rifle": -0.1,
+              "magnum": -0.1,
+              "bow": -0.1,
+              "launcher": -0.1,
+              "flamethrower": -0.1
+            }
+          },
+          "unlock_kind": "runs_completed_as",
+          "unlock_character": "sherry",
+          "unlock_count": 6,
+          "unlock_text": "Complete 6 runs as Sherry"
         }
       ],
       "starting_passive": "sherry_regeneration",

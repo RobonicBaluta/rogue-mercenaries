@@ -700,6 +700,12 @@ BUILDS = {
         'starting_weapon': 'h_and_k_mp5', 'starting_weapon_rarity': 'uncommon', 'starting_items': {hex(MG_AMMO_ITEM): 60},
         'category_damage': {'smg': 0.2, 'machine_gun': 0.2}, 'clear_items': {hex(FLASH): 1},
     },
+    'sherry_schoolgirl': {
+        'name': 'Hall Pass', 'icon': 'flash',
+        'summary': 'A flash grenade every 4 kills; flashes stun masked Majini, 3 s longer. Guns x0.9.',
+        'kill_item': hex(FLASH), 'kill_item_every': 4, 'flash_masked': True, 'flash_extra_seconds': 3,
+        'category_damage': {g: -0.1 for g in GUNS},
+    },
     'sherry_monitor': {
         'name': 'Under Watch', 'icon': 'medkit',
         'summary': 'Heals 30 percent stronger; a spray or mixed herb, 3 s untouchable. Health x0.9.',
@@ -887,6 +893,7 @@ SKIN_UNLOCKS = {
     # Sherry's other two looks (mine).
     'sherry_edonia': _runs_as('sherry', 'Sherry', 2),
     'sherry_monitor': _runs_as('sherry', 'Sherry', 4),
+    'sherry_schoolgirl': _runs_as('sherry', 'Sherry', 6),
 }
 UNLOCK_FIELDS = ('unlock_kind', 'unlock_count', 'unlock_character', 'unlock_boss', 'unlock_text')
 # Supported third-party mods (2026-11-08, the user's list: "not mandatory", "you need to go to the
@@ -1038,7 +1045,7 @@ MOD_SKINS += [
              'files': [{'name': 'uPl01ShebaCos1.arc', 'sizes': [52204007, 52203751]}, {'name': 'uWp0e.arc', 'size': 6095220},
                        {'name': 'uWp0f.arc', 'size': 2787799}],
              'folders': ['sound\\dlc_characters\\krauser'],
-             # The page's preview shows his default look (no face paint or beret).
+             # The user's picture of this version (the beret and face paint), from the mod's page.
              'portrait': {'file': 'krauser_face_paint.png'}}},
     # Piers over S.T.A.R.S. Wesker (slot 9), with 88 voice lines of new names in the game's voice folder.
     {'character': 'piers', 'base': 'wesker_stars', 'id': 'piers_super', 'name': 'Super Piers',
@@ -1061,14 +1068,19 @@ MOD_SKINS += [
     {'character': 'chris', 'base': 'chris_stars', 'id': 'chris_re6', 'name': 'RE6',
      'mod': {'name': 'Chris RE6 with other colors', 'author': 'Kalvin', 'url': NX + '90',
              'files': [{'name': 'uPl00ChrisCos2.arc', 'size': 31573734}]}},
-    # Sherry: the forum's three looks (Asia, Edonia, Monitor; each download covers all four of Jill's outfits): Asia over
-    # BSAA Jill (slot 6), Edonia over Battle Suit Jill (slot 7), Monitor over BSAA Jill. No voice lines, no pictures.
+    # Sherry: the forum's four looks (Asia, Edonia, Monitor, SchoolGirl Blue; each download covers all four of Jill's
+    # outfits): Asia over BSAA Jill (slot 6), Edonia over Battle Suit Jill (slot 7), Monitor over BSAA Jill, SchoolGirl over
+    # Battle Suit Jill. No voice lines. Their pictures are the user's (figure viewer shots they saved, 2026-11-30), told
+    # apart by each archive's textures: Asia the white shirt with straps (and her blue scarf), Edonia the fur-collared coat,
+    # Monitor the gown.
     {'character': 'sherry', 'base': 'jill_bsaa', 'id': 'sherry_asia', 'name': 'Asia',
-     'mod': dict(SHERRY_MOD, files=[{'name': 'uPl02JillCos1.arc', 'size': 15533987}])},
+     'mod': dict(SHERRY_MOD, files=[{'name': 'uPl02JillCos1.arc', 'size': 15533987}], portrait={'file': 'sherry_asia.png'})},
     {'character': 'sherry', 'base': 'jill_battle_suit', 'id': 'sherry_edonia', 'name': 'Edonia',
-     'mod': dict(SHERRY_MOD, files=[{'name': 'uPl02JillCos2.arc', 'size': 17840725}])},
+     'mod': dict(SHERRY_MOD, files=[{'name': 'uPl02JillCos2.arc', 'size': 17840725}], portrait={'file': 'sherry_edonia.png'})},
     {'character': 'sherry', 'base': 'jill_bsaa', 'id': 'sherry_monitor', 'name': 'Monitor',
-     'mod': dict(SHERRY_MOD, files=[{'name': 'uPl02JillCos1.arc', 'size': 20139390}])},
+     'mod': dict(SHERRY_MOD, files=[{'name': 'uPl02JillCos1.arc', 'size': 20139390}], portrait={'file': 'sherry_monitor.png'})},
+    {'character': 'sherry', 'base': 'jill_battle_suit', 'id': 'sherry_schoolgirl', 'name': 'Schoolgirl',
+     'mod': dict(SHERRY_MOD, files=[{'name': 'uPl02JillCos2.arc', 'size': 13569666}], portrait={'file': 'sherry_schoolgirl.png'})},
     # Sheva: National Defence Force over BSAA Sheva (slot 3), its file without camouflage (the user: "Use plain").
     {'character': 'sheva', 'base': 'sheva_bsaa', 'id': 'sheva_andf', 'name': 'Defence Force',
      'mod': {'name': 'Sheva African National Defence Force', 'author': 'KalvinCK', 'url': NX + '49',
