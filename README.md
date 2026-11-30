@@ -415,8 +415,11 @@ and pressing one opens the mod's page; their SKINS pictures come once the mods h
   harder, a flash grenade every clear) and **Monitor** over BSAA Jill (Under Watch: heals 30 percent stronger, a spray or
   mixed herb makes her untouchable for 3 seconds, health x0.9).
 
-HUNK's two skins, Piers and Western Gunslinger show their download's own picture in SKINS; the others show the outfit they
-stand in for until a picture comes.
+HUNK's two skins, Piers and Western Gunslinger show their download's own picture in SKINS. Claire's three and Krauser's,
+whose downloads have none, come with this package (`configs/portraits`): square busts cut from the previews on their mods'
+Nexus pages (by Stevebg23 and Drawnyel, Youmekko, Knabsi; Krauser's shows his default look, without the face paint and
+beret). As with every mod skin, a picture shows once its mod is found. The rest show the outfit they stand in for until a
+picture comes.
 
 **Keys.** Chests need a key (Jill's BSAA outfit excepted). A kill of a Majini drops one 8 percent of the time; you
 hold up to 9 and the HUD's right side shows how many. A chest opened without a key says *LOCKED* and stands again at

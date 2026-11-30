@@ -1001,6 +1001,10 @@ for rc in ROUND1_CHARACTERS:
                                 'skins': []})
 SHERRY_MOD = {'name': 'Sherry RE6', 'author': '-IronSoul-',
               'url': 'https://residentevilmodding.boards.net/thread/11134/completed-sherry-asia-edonia-monitor'}
+# Pictures for the downloads that bring none (the user, 2026-11-30: "portraits for krauser claire sherry are not in"; their
+# go to download the mod pages' previews and to ship them, as Ada's): square busts cut from each mod's Nexus preview, in
+# configs/portraits (shown once the mod is found). Claire Ultimate's preview shows three of its four looks: uPl02JillCos1's
+# textures are the red vest and jeans (the left one), uPl02JillCos2's the black top and straps (the middle one).
 CLAIRE_ULTIMATE = {'name': 'Claire Redfield Ultimate', 'author': 'Youmekko, IronSoul, JMM', 'url': NX + '131',
                    'folders': ['sound\\dlc_characters\\clredfield']}
 MOD_SKINS += [
@@ -1021,18 +1025,21 @@ MOD_SKINS += [
     # (slot 6) and Battle Suit Jill (slot 7), with her voice (its other two sit over Jill's story outfits).
     {'character': 'claire', 'base': 'sheva_bsaa', 'id': 'claire_degeneration', 'name': 'Degeneration',
      'mod': {'name': 'Claire Redfield Degeneration', 'author': 'Stevebg23, Drawnyel', 'url': NX + '73',
-             'files': [{'name': 'uPl01ShebaNormal.arc', 'size': 30732563}]}},
+             'files': [{'name': 'uPl01ShebaNormal.arc', 'size': 30732563}],
+             'portrait': {'file': 'claire_degeneration.png'}}},
     {'character': 'claire', 'base': 'jill_bsaa', 'id': 'claire_ultimate', 'name': 'Ultimate',
-     'mod': dict(CLAIRE_ULTIMATE, files=[{'name': 'uPl02JillCos1.arc', 'size': 30230715}])},
+     'mod': dict(CLAIRE_ULTIMATE, files=[{'name': 'uPl02JillCos1.arc', 'size': 30230715}], portrait={'file': 'claire_ultimate.png'})},
     {'character': 'claire', 'base': 'jill_battle_suit', 'id': 'claire_ultimate_two', 'name': 'Ultimate II',
-     'mod': dict(CLAIRE_ULTIMATE, files=[{'name': 'uPl02JillCos2.arc', 'size': 28805647}])},
+     'mod': dict(CLAIRE_ULTIMATE, files=[{'name': 'uPl02JillCos2.arc', 'size': 28805647}], portrait={'file': 'claire_ultimate_two.png'})},
     # Krauser: the face paint and beret version over Tribal Sheva (slot 5; its 1.05 file and the one before), his knife
     # (Sheva's, uWp0e) and his bow over the longbow (uWp0f), and his sounds from that version's own folder.
     {'character': 'krauser', 'base': 'sheva_tribal', 'id': 'krauser_face_paint', 'name': 'Face Paint',
      'mod': {'name': 'Jack Krauser Reimagined', 'author': 'Knabsi, izacky, Alister', 'url': NX + '112',
              'files': [{'name': 'uPl01ShebaCos1.arc', 'sizes': [52204007, 52203751]}, {'name': 'uWp0e.arc', 'size': 6095220},
                        {'name': 'uWp0f.arc', 'size': 2787799}],
-             'folders': ['sound\\dlc_characters\\krauser']}},
+             'folders': ['sound\\dlc_characters\\krauser'],
+             # The page's preview shows his default look (no face paint or beret).
+             'portrait': {'file': 'krauser_face_paint.png'}}},
     # Piers over S.T.A.R.S. Wesker (slot 9), with 88 voice lines of new names in the game's voice folder.
     {'character': 'piers', 'base': 'wesker_stars', 'id': 'piers_super', 'name': 'Super Piers',
      'mod': {'name': 'Super Piers Nivans Revamped', 'author': 'Freyr95, Hater20', 'url': NX + '827',

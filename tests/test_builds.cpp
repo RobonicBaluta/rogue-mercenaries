@@ -1720,3 +1720,25 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
         CHECK(s->mod->portrait->crop[2] == s->mod->portrait->crop[3]);  // square busts
     }
 }
+
+TEST_CASE("the shipped pictures are the skins' own: Ada's three, Claire's three, Krauser's", "[builds]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    std::set<std::string> named;
+    for (const CharacterDef& c : r.content->characters()) {
+        for (const SkinDef& s : c.skins) {
+            if (s.mod && s.mod->portrait && s.mod->portrait->entry.empty()) named.insert(s.mod->portrait->file);
+        }
+    }
+    // Every picture shipped is a skin's (none left over), and the ones the downloads lack are there.
+    for (const auto& e : std::filesystem::directory_iterator(test::ConfigDir() / "portraits")) {
+        INFO(e.path().filename().string());
+        CHECK(named.count(e.path().filename().string()) == 1);
+    }
+    for (const char* file : {"ada_agent.png", "ada_assignment.png", "ada_red_dress.png", "claire_degeneration.png", "claire_ultimate.png",
+                             "claire_ultimate_two.png", "krauser_face_paint.png"}) {
+        INFO(file);
+        CHECK(named.count(file) == 1);
+        CHECK(std::filesystem::is_regular_file(test::ConfigDir() / "portraits" / file));
+    }
+}
