@@ -703,10 +703,65 @@ void ParseElementNumbers(const Diag& d, const json& e, ElementDef& el, bool evol
     if (el.cloud_dps_fraction > 0.0 && !(el.radius > 0.0)) d.Error("a cloud needs 'radius' above 0");
 }
 
+// The named guns (weapons.json "named", rm::NamedWeaponDef): each a gun of the list with its own name and trait; their bases
+// and uniques are checked against the list later (CrossCheck).
+void ParseNamedWeapons(const Diag& file, const json& doc, std::vector<NamedWeaponDef>& named) {
+    const json* list = Get(doc, "named");
+    if (list == nullptr) return;
+    if (!list->is_array()) {
+        file.Error("field \"named\" must be an array of named guns");
+        return;
+    }
+    for (std::size_t i = 0; i < list->size(); ++i) {
+        const json& e = (*list)[i];
+        Diag d = file.Sub(": named[" + std::to_string(i) + "]");
+        NamedWeaponDef n;
+        if (!ReadId(d, e, n.id)) continue;
+        d = file.Sub(": named gun " + Q(n.id));
+        CheckKeys(d, e, {"id", "name", "base", "description", "rarity", "uniques", "damage_pct", "pierce_pct", "pierce_count",
+                         "knockdown", "magazine", "reload_on_kill", "headshot_kill", "infinite_ammo", "bomblets", "bomblet_fraction",
+                         "bomblet_radius_m"});
+        GetString(d, e, "name", n.name, true);
+        GetString(d, e, "base", n.base, true);
+        GetString(d, e, "description", n.description, true);
+        std::string rarity = "legendary";
+        GetString(d, e, "rarity", rarity, false);
+        if (const auto r = ParseRarity(rarity); r && RarityIndex(*r) >= RarityIndex(Rarity::Legendary)) {
+            n.rarity = *r;
+        } else {
+            d.Error("rarity must be legendary or exotic");
+        }
+        if (const json* u = Get(e, "uniques")) {
+            if (!u->is_array()) {
+                d.Error("field \"uniques\" must be an array of unique affix ids");
+            } else {
+                for (const json& id : *u) {
+                    if (!id.is_string() || id.get<std::string>().empty()) d.Error("each unique must be a unique affix id");
+                    else n.uniques.push_back(id.get<std::string>());
+                }
+            }
+        }
+        if (GetNumber(d, e, "damage_pct", n.damage_pct, false)) CheckRange(d, "damage_pct", n.damage_pct, -90.0, 500.0);
+        if (GetNumber(d, e, "pierce_pct", n.pierce_pct, false)) CheckRange(d, "pierce_pct", n.pierce_pct, 0.0, 200.0);
+        GetIntRange(d, e, "pierce_count", n.pierce_count, false, 0, 10);
+        GetBool(d, e, "knockdown", n.knockdown, false);
+        GetIntRange(d, e, "magazine", n.magazine, false, 0, 200);
+        GetIntRange(d, e, "reload_on_kill", n.reload_on_kill, false, 0, 50);
+        GetBool(d, e, "headshot_kill", n.headshot_kill, false);
+        GetBool(d, e, "infinite_ammo", n.infinite_ammo, false);
+        GetIntRange(d, e, "bomblets", n.bomblets, false, 0, 8);
+        if (GetNumber(d, e, "bomblet_fraction", n.bomblet_fraction, false)) CheckRange(d, "bomblet_fraction", n.bomblet_fraction, 0.0, 2.0);
+        if (GetNumber(d, e, "bomblet_radius_m", n.bomblet_radius_m, false)) CheckRange(d, "bomblet_radius_m", n.bomblet_radius_m, 0.0, 10.0);
+        if (n.bomblets > 0 && (n.bomblet_fraction <= 0.0 || n.bomblet_radius_m <= 0.0)) d.Error("bomblets need bomblet_fraction and bomblet_radius_m");
+        if (n.pierce_count > 0 && n.pierce_pct <= 0.0) d.Error("pierce_count needs pierce_pct");
+        named.push_back(std::move(n));
+    }
+}
+
 void ParseWeapons(const Diag& file, const json& doc, std::vector<WeaponBaseDef>& weapons,
                   std::vector<AffixDef>& affixes, std::vector<UniqueAffixDef>& uniques,
                   std::vector<ElementDef>& elements, std::vector<ElementDef>& evolved_elements) {
-    CheckKeys(file, doc, {"_comment", "schema_version", "weapons", "affixes", "unique_affixes", "elements"});
+    CheckKeys(file, doc, {"_comment", "schema_version", "weapons", "affixes", "unique_affixes", "elements", "named"});
     if (const json* list = ListField(file, doc, "weapons")) {
         for (std::size_t i = 0; i < list->size(); ++i) {
             const json& e = (*list)[i];
@@ -2440,7 +2495,15 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     }
     if (const json* s = Section(d, doc, "rewards")) {
         const Diag sd = d.Sub(": rewards");
-        CheckKeys(sd, *s, {"choices", "rarity_weights", "rating_rarity_bonus", "kind_weights", "supplies_bundle"});
+        CheckKeys(sd, *s, {"choices", "rarity_weights", "rating_rarity_bonus", "kind_weights", "supplies_bundle", "named"});
+        if (const json* n = Get(*s, "named")) {
+            const Diag nd = sd.Sub(".named");
+            CheckKeys(nd, *n, {"_comment", "boss", "champion", "other"});
+            auto& named = eco.rewards.named;
+            if (GetNumber(nd, *n, "boss", named.boss, false)) CheckRange(nd, "boss", named.boss, 0.0, 1.0);
+            if (GetNumber(nd, *n, "champion", named.champion, false)) CheckRange(nd, "champion", named.champion, 0.0, 1.0);
+            if (GetNumber(nd, *n, "other", named.other, false)) CheckRange(nd, "other", named.other, 0.0, 1.0);
+        }
         GetIntRange(sd, *s, "choices", eco.rewards.choices, true, 2, 5);
         ReadRarityTable(sd, *s, "rarity_weights", eco.rewards.rarity_weights);
         double total = 0.0;
@@ -3077,6 +3140,7 @@ public:
         if (auto doc = ParseDocument(file("weapons.json"), src.weapons)) {
             ParseWeapons(file("weapons.json"), *doc, content->weapons_, content->affixes_, content->uniques_,
                          content->elements_, content->evolved_elements_);
+            ParseNamedWeapons(file("weapons.json"), *doc, content->named_);
         }
         if (auto doc = ParseDocument(file("characters.json"), src.characters)) {
             ParseCharacters(file("characters.json"), *doc, content->characters_);
@@ -3093,6 +3157,7 @@ public:
         IndexById(file("perks.json"), content->perks_, content->perk_index_, "perk");
         IndexById(file("weapons.json"), content->weapons_, content->weapon_index_, "weapon");
         IndexById(file("weapons.json"), content->uniques_, content->unique_index_, "unique affix");
+        IndexById(file("weapons.json"), content->named_, content->named_index_, "named gun");
         IndexById(file("characters.json"), content->characters_, content->character_index_, "character");
         IndexById(file("routes.json"), content->routes_, content->route_index_, "route");
 
@@ -3390,6 +3455,12 @@ private:
             });
             if (!drawable) eco_d.Error("daily has no character with one of the game's own outfits to draw");
         }
+        for (const NamedWeaponDef& n : c.named_) {
+            if (c.FindWeapon(n.base) == nullptr) weapons_d.Error("named gun " + Q(n.id) + ": unknown base " + Q(n.base));
+            for (const std::string& u : n.uniques) {
+                if (c.FindUnique(u) == nullptr) weapons_d.Error("named gun " + Q(n.id) + ": unknown unique affix " + Q(u));
+            }
+        }
         if (c.weapons_.empty()) weapons_d.Error("at least one weapon is required");
         if (c.affixes_.empty()) weapons_d.Warn("no regular affixes defined; weapons above common rarity will be plain");
         const int affix_kinds = static_cast<int>(c.affixes_.size());
@@ -3459,6 +3530,11 @@ const RouteDef* Content::FindRoute(std::string_view id) const {
 const UniqueAffixDef* Content::FindUnique(std::string_view id) const {
     const auto it = unique_index_.find(id);
     return it == unique_index_.end() ? nullptr : &uniques_[it->second];
+}
+
+const NamedWeaponDef* Content::FindNamedWeapon(std::string_view id) const {
+    const auto it = named_index_.find(id);
+    return it == named_index_.end() ? nullptr : &named_[it->second];
 }
 
 int Content::MaxRouteTier() const {

@@ -1,0 +1,185 @@
+// The named guns (weapons.json "named"; the user's round-1 pick on the Content Roadmap, 2026-11-30: "Named legendaries ...
+// each with a trait"): the content and its checks, a named gun made from its base, its name, the offer that holds one
+// (mostly after a boss or a champion), never one the run holds, its kill reload and its place in a resume.
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include <catch_amalgamated.hpp>
+#include <nlohmann/json.hpp>
+
+#include "rm/rewards.h"
+#include "rm/run_resume.h"
+#include "test_support.h"
+
+using namespace rm;
+using nlohmann::json;
+
+namespace {
+
+// The fixture with two named guns: Sting (a pistol: a kill loads two back, Executioner Rounds, 25 percent less damage) and
+// Hammer (a shotgun: knocks down); every reward offer `chance` of one.
+ContentSources NamedSources(double chance) {
+    return test::EditFixture([chance](json&, json& weapons, json&, json&, json& economy) {
+        weapons["named"] = json::array(
+            {{{"id", "sting"}, {"name", "Sting"}, {"base", "pistol"}, {"description", "A kill loads two back."}, {"reload_on_kill", 2},
+              {"uniques", {"executioner_rounds"}}, {"damage_pct", -25}},
+             {{"id", "hammer"}, {"name", "Hammer"}, {"base", "shotgun"}, {"description", "Every hit knocks down."}, {"knockdown", true},
+              {"reload_on_kill", 1}}});
+        economy["rewards"]["named"] = {{"boss", chance}, {"champion", chance}, {"other", chance}};
+    });
+}
+
+const WeaponInstance* Held(const RunState& s, std::string_view base) {
+    for (const WeaponInstance& w : s.weapons) {
+        if (w.base_id == base) return &w;
+    }
+    return nullptr;
+}
+
+// The run's first reward offer, after its first arena.
+const std::vector<RewardChoice>& FirstOffer(test::Harness& h) {
+    test::ClearArena(h.rc, 0.0);
+    REQUIRE(h.rc.ContinueToRewards().ok());
+    return h.rc.state().reward_offer;
+}
+
+}  // namespace
+
+TEST_CASE("the shipped named guns load, each on a gun of the list", "[named]") {
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    for (const std::string& e : shipped.errors) UNSCOPED_INFO(e);
+    REQUIRE(shipped.ok());
+    const Content& c = *shipped.content;
+    REQUIRE(c.named_weapons().size() == 8);
+    for (const NamedWeaponDef& n : c.named_weapons()) {
+        INFO(n.id);
+        CHECK(c.FindWeapon(n.base) != nullptr);
+        CHECK_FALSE(n.description.empty());
+        CHECK(n.rarity == Rarity::Legendary);
+    }
+    CHECK(c.FindNamedWeapon("blacktail")->uniques == std::vector<std::string>{"bloodthirst"});
+    CHECK(c.FindNamedWeapon("chicago_typewriter")->infinite_ammo);
+    CHECK(c.FindNamedWeapon("longshot")->pierce_count == 6);
+    CHECK(c.economy().rewards.named.boss > c.economy().rewards.named.other);
+}
+
+TEST_CASE("the content refuses a named gun on an unknown gun, a pierce without its share, a lower rarity", "[named]") {
+    const auto with = [](json named) {
+        return Content::LoadFromStrings(test::EditFixture([&named](json&, json& weapons, json&, json&, json&) {
+            weapons["named"] = json::array({named});
+        }));
+    };
+    CHECK(with({{"id", "x"}, {"name", "X"}, {"base", "pistol"}, {"description", "Fine."}}).ok());
+    CHECK_FALSE(with({{"id", "x"}, {"name", "X"}, {"base", "laser"}, {"description", "No such gun."}}).ok());
+    CHECK_FALSE(with({{"id", "x"}, {"name", "X"}, {"base", "pistol"}, {"description", "D."}, {"pierce_count", 2}}).ok());
+    CHECK_FALSE(with({{"id", "x"}, {"name", "X"}, {"base", "pistol"}, {"description", "D."}, {"rarity", "rare"}}).ok());
+    CHECK_FALSE(with({{"id", "x"}, {"name", "X"}, {"base", "pistol"}, {"description", "D."}, {"uniques", {"nothing"}}}).ok());
+    CHECK_FALSE(with({{"id", "x"}, {"name", "X"}, {"base", "pistol"}, {"description", "D."}, {"bomblets", 4}}).ok());
+}
+
+TEST_CASE("a named gun is its base's legendary roll with its name, its uniques once and its own damage", "[named]") {
+    const auto content = test::Load(NamedSources(0.0));
+    const NamedWeaponDef* sting = content->FindNamedWeapon("sting");
+    REQUIRE(sting != nullptr);
+    Rng rng(7);
+    const WeaponInstance w = MakeNamedWeapon(rng, *content, Capabilities::All(), *sting, "w1");
+    CHECK(w.base_id == "pistol");
+    CHECK(w.named_id == "sting");
+    CHECK(w.rarity == Rarity::Legendary);
+    CHECK(std::count_if(w.affixes.begin(), w.affixes.end(), [](const Affix& a) { return a.unique_id == "executioner_rounds"; }) == 1);
+    CHECK(std::any_of(w.affixes.begin(), w.affixes.end(), [](const Affix& a) { return a.kind == AffixKind::DamagePct && a.value == -25.0; }));
+    CHECK(NamedOf(*content, w) == sting);
+    CHECK(WeaponDisplayName(*content, w) == "Sting");
+    WeaponInstance plain = w;
+    plain.named_id.clear();
+    CHECK(NamedOf(*content, plain) == nullptr);
+    CHECK(WeaponDisplayName(*content, plain) == "Pistol");
+    Affix less;
+    less.kind = AffixKind::DamagePct;
+    less.value = -25.0;
+    CHECK(DescribeAffix(less) == "-25% damage");
+}
+
+TEST_CASE("a reward offer holds a named gun by its chance, never one of a gun the run holds", "[named]") {
+    test::Harness h(test::Load(NamedSources(1.0)));
+    REQUIRE(h.rc.StartRun("alpha", 11).ok());
+    const std::string started = h.rc.state().loadout.weapon_id;  // pistol or shotgun
+    const auto& offer = FirstOffer(h);
+    const auto named = std::find_if(offer.begin(), offer.end(), [](const RewardChoice& c) { return !c.weapon.named_id.empty(); });
+    REQUIRE(named != offer.end());
+    CHECK(named->kind == RewardKind::Weapon);
+    CHECK(named->rarity == Rarity::Legendary);
+    CHECK(named->weapon.base_id != started);  // the run holds that gun: its named one is never offered
+    // Its name in the views.
+    const RunSnapshot snap = h.rc.Snapshot(1.0);
+    const bool titled = std::any_of(snap.reward_offers.begin(), snap.reward_offers.end(), [](const OfferView& o) {
+        return o.title.rfind("Sting", 0) == 0 || o.title.rfind("Hammer", 0) == 0;
+    });
+    CHECK(titled);
+}
+
+TEST_CASE("without a chance no named gun, and the offer is the same as before named guns", "[named]") {
+    test::Harness with(test::Load(NamedSources(0.0)));
+    test::Harness without(test::LoadFixture());
+    REQUIRE(with.rc.StartRun("alpha", 5).ok());
+    REQUIRE(without.rc.StartRun("alpha", 5).ok());
+    const auto& a = FirstOffer(with);
+    const auto& b = FirstOffer(without);
+    REQUIRE(a.size() == b.size());
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        CHECK(a[i].kind == b[i].kind);
+        CHECK(a[i].weapon.base_id == b[i].weapon.base_id);
+        CHECK(a[i].weapon.named_id.empty());
+        CHECK(a[i].perk_id == b[i].perk_id);
+    }
+}
+
+TEST_CASE("online runs never offer one", "[named][online]") {
+    RunControllerOptions options;
+    options.capabilities = Capabilities::All();
+    options.named_guns = false;
+    RunController rc(test::Load(NamedSources(1.0)), Profile{}, options);
+    REQUIRE(rc.StartRun("alpha", 11).ok());
+    test::ClearArena(rc, 0.0);
+    REQUIRE(rc.ContinueToRewards().ok());
+    for (const RewardChoice& c : rc.state().reward_offer) CHECK(c.weapon.named_id.empty());
+}
+
+TEST_CASE("a named gun chosen: its kill reload, and its name kept through a resume", "[named]") {
+    test::Harness h(test::Load(NamedSources(1.0)));
+    REQUIRE(h.rc.StartRun("alpha", 11).ok());
+    const std::string started = h.rc.state().loadout.weapon_id;
+    const auto& offer = FirstOffer(h);
+    const auto it = std::find_if(offer.begin(), offer.end(), [](const RewardChoice& c) { return !c.weapon.named_id.empty(); });
+    REQUIRE(it != offer.end());
+    const std::string base = it->weapon.base_id, id = it->weapon.named_id;
+    const NamedWeaponDef* def = h.rc.content().FindNamedWeapon(id);
+    REQUIRE(def != nullptr);
+    REQUIRE(h.rc.ChooseReward(static_cast<std::size_t>(it - offer.begin())).ok());
+    const WeaponInstance* held = Held(h.rc.state(), base);
+    REQUIRE(held != nullptr);
+    CHECK(held->named_id == id);
+    REQUIRE(h.rc.LeaveShop().ok());
+    REQUIRE(h.rc.ChooseRoute(0).ok());
+    REQUIRE(h.rc.SaveResumePoint("{}").ok());
+    // Its name in the resume point.
+    RunState parsed;
+    REQUIRE(ParseRunResume(h.rc.profile().active_run->resume, parsed).ok());
+    const WeaponInstance* kept = Held(parsed, base);
+    REQUIRE(kept != nullptr);
+    CHECK(kept->named_id == id);
+    // A kill with it loads its rounds back; a kill with the gun the run started with does not.
+    REQUIRE(h.rc.BeginArena(10.0).ok());
+    KillEvent kill;
+    kill.now = 11.0;
+    kill.by_player = true;
+    kill.weapon_id = base;
+    kill.enemy_id = "e1";
+    CHECK(h.rc.OnEnemyKilled(kill).refill_rounds == def->reload_on_kill);
+    CHECK(def->reload_on_kill > 0);
+    kill.weapon_id = started;
+    kill.enemy_id = "e2";
+    kill.now = 12.0;
+    CHECK(h.rc.OnEnemyKilled(kill).refill_rounds == 0);
+}

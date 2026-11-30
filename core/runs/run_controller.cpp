@@ -61,7 +61,8 @@ RunController::RunController(std::shared_ptr<const Content> content, Profile pro
       bosses_(options.bosses),
       champions_(options.champions),
       elites_(options.elites),
-      break_ins_(options.break_ins) {
+      break_ins_(options.break_ins),
+      named_guns_(options.named_guns) {
     if (content_ == nullptr) throw std::invalid_argument("RunController requires loaded content");
     // Challenges added after a profile was written, or met by an older build, unlock on load.
     if (!EvaluateCharacterUnlocks().empty()) (void)SaveProfile("character_unlocks");
@@ -177,6 +178,12 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
     ctx.rarity_shift = rarity_shift + run_.character.build.rarity_shift;
     ctx.build = &run_.character.build;
     ctx.rewards_ahead = RewardsAfterNextArena();
+    // Named guns (EconomyConfig::Rewards::named): likelier after a boss and a champion.
+    if (named_guns_ && !content_->named_weapons().empty()) {
+        const auto& named = content_->economy().rewards.named;
+        const bool boss = !run_.results.empty() && run_.results.back().boss;
+        ctx.named_chance = boss ? named.boss : RouteChampionNow() ? named.champion : named.other;
+    }
     const RouteDef* route = Route();
     ctx.reward_mult = RewardMult(route) * run_.character.build.supplies_mult;
     // M10: what the other players were offered, their shop and their rewards (the user, 2026-11-22: "stores
@@ -1825,6 +1832,12 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             if (refillGun && refill.kill_refill_chance > 0.0 && refill.kill_refill_fraction > 0.0 &&
                 (refill.kill_refill_chance >= 1.0 || streams_->combat.NextDouble() < refill.kill_refill_chance)) {
                 out.refill_fraction = refill.kill_refill_fraction;
+            }
+            // A named gun's kill reload (Striker's): rounds back to it.
+            if (weapon != nullptr) {
+                if (const NamedWeaponDef* named = NamedOf(*content_, *weapon); named != nullptr && named->reload_on_kill > 0) {
+                    out.refill_rounds = named->reload_on_kill;
+                }
             }
             // A carried charm's kill stacks (the Uroboros Virus): one more, up to its most; none while a transformation
             // that spends them lasts (the virus is in use, 2026-11-30).

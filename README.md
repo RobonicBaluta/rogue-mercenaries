@@ -563,6 +563,16 @@ refill the magazine), **Overkill** (damage past a kill hits the nearest enemy wi
 round of a magazine kills any enemy; a boss takes triple damage), **Bloodthirst** (kills heal 3 percent of your
 health). Dragons Breath and Chain Lightning are Inferno and Storm now.
 
+**Named guns** (2026-11-30, `weapons.json` `named`): a Legendary gun with its own name and a trait of its own, rarely a
+reward choice and mostly after a boss (half the time) or a route champion (about a third); never sold in the shop, never
+offered for a gun you already hold, and not online yet (`economy.json` `rewards.named`). **Red9** (M92F: its shots go
+through one enemy into the next, at 60 percent), **Broken Butterfly** (S&W M29: every hit knocks a regular enemy down),
+**Striker** (Jail Breaker: 8 more shells, a kill loads one back), **Killer7** (Lightning Hawk: a headshot kills any
+regular enemy), **Blacktail** (H&K P8: each kill heals 3 percent of your health), **Chicago Typewriter** (H&K MP5: never
+runs out, 25 percent less damage), **Longshot** (PSG-1: its round goes through everyone in line) and **Thunderclap**
+(grenade launcher: every blast lets out four bomblets). The first six are RE4's guns' names. They refine to Exotic as
+any Legendary does.
+
 **Refining** raises a gun one rarity: it keeps everything it has, its bonuses grow to the new rarity's size, and it
 gains what that rarity adds (its help line lists it). A reward's or the shop's refine is for any of your guns that can
 still go up, each as likely (NEW STOCK can bring another), so every gun gets its chances. A refine is one of the reward

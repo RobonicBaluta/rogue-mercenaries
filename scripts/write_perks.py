@@ -1263,6 +1263,29 @@ GAME_PRICE = {'m92f': 2000, 'h_and_k_p8': 4000, 'sig_p226': 4000, 'm93r': 30000,
 for wd in w['weapons']:
     if wd['id'] in GAME_PRICE:
         wd['game_price'] = GAME_PRICE[wd['id']]
+# The named guns (the user's round-1 pick on the Content Roadmap, 2026-11-30: "Named legendaries ... each with a trait"; my
+# eight of the round-2 card, which the user may rename or swap): legendary rolls of their base with a name and a trait,
+# rarely among the rewards, mostly after a boss or a champion (economy.json rewards.named); never sold in the shop, never
+# online yet. The names of the first six are RE4's guns.
+w['named'] = [
+    {'id': 'red9', 'name': 'Red9', 'base': 'm92f', 'pierce_pct': 60, 'pierce_count': 1,
+     'description': 'Its shots go through one enemy into the next, at 60 percent.'},
+    {'id': 'broken_butterfly', 'name': 'Broken Butterfly', 'base': 'm29', 'knockdown': True,
+     'description': 'Every hit knocks a regular enemy down.'},
+    {'id': 'striker', 'name': 'Striker', 'base': 'jail_breaker', 'magazine': 8, 'reload_on_kill': 1,
+     'description': '8 more shells; a kill loads one back.'},
+    {'id': 'killer7', 'name': 'Killer7', 'base': 'l_hawk', 'headshot_kill': True,
+     'description': 'A headshot kills any regular enemy.'},
+    {'id': 'blacktail', 'name': 'Blacktail', 'base': 'h_and_k_p8', 'uniques': ['bloodthirst'],
+     'description': 'Each kill heals 3 percent of your health.'},
+    {'id': 'chicago_typewriter', 'name': 'Chicago Typewriter', 'base': 'h_and_k_mp5', 'infinite_ammo': True, 'damage_pct': -25,
+     'description': 'It never runs out; 25 percent less damage.'},
+    {'id': 'longshot', 'name': 'Longshot', 'base': 'psg1', 'pierce_pct': 100, 'pierce_count': 6,
+     'description': 'Its round goes through everyone in line.'},
+    {'id': 'thunderclap', 'name': 'Thunderclap', 'base': 'grenade_launcher', 'bomblets': 4, 'bomblet_fraction': 0.35,
+     'bomblet_radius_m': 3,
+     'description': 'Every blast lets out four bomblets.'},
+]
 json.dump(w, open('configs/weapons.json', 'w'), indent=2)
 open('configs/weapons.json', 'a').write('\n')
 # economy.json: chest keys (M8; Jill BSAA's build opens chests without them). 8 percent of Majini

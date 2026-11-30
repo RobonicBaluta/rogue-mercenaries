@@ -995,15 +995,35 @@ std::string GridItemName(std::uint32_t id) {
 // 2026-11-22: "infinite rocket launcher and infinite machinegun"): each one in the player's grid gets
 // the game's own infinite mark, full. Every tick in each player's turn: a gun made at a stage change
 // or handed over comes without it, and the rocket launcher must have it before its one shot.
+// The run's named gun of `base` (weapons.json "named", the user's round-1 pick on the Content Roadmap, 2026-11-30); nullptr
+// when its gun of that base is no named one (a run holds one gun of each base).
+const rm::NamedWeaponDef* RunNamedGun(const rm::RunState& state, std::string_view base) {
+    for (const rm::WeaponInstance& w : state.weapons) {
+        if (w.base_id == base) return rm::NamedOf(*g->content, w);
+    }
+    return nullptr;
+}
+
+// A named gun that never runs out (Chicago Typewriter) is in the run.
+bool AnyNamedInfinite() {
+    for (const rm::WeaponInstance& w : g->run->state().weapons) {
+        if (const rm::NamedWeaponDef* n = rm::NamedOf(*g->content, w); n != nullptr && n->infinite_ammo) return true;
+    }
+    return false;
+}
+
 bool InfiniteForBuild(std::uint32_t id) {
+    const rm::WeaponBaseDef* w = WeaponForItem(id);
+    if (w == nullptr) return false;
+    if (const rm::NamedWeaponDef* n = RunNamedGun(g->run->state(), w->id); n != nullptr && n->infinite_ammo) return true;
     const rm::SkinBuild& build = g->run->state().character.build;
     if (build.infinite_ammo.Empty()) return false;  // an empty filter would allow every gun
-    const rm::WeaponBaseDef* w = WeaponForItem(id);
-    return w != nullptr && build.infinite_ammo.Allows(w->id, rm::WeaponCategoryName(w->category));
+    return build.infinite_ammo.Allows(w->id, rm::WeaponCategoryName(w->category));
 }
 
 void KeepInfiniteGuns() {
-    if (!engine::Caps().infiniteAmmo || !g->run->HasActiveRun() || g->run->state().character.build.infinite_ammo.Empty() || RunInItemBox()) return;
+    if (!engine::Caps().infiniteAmmo || !g->run->HasActiveRun() || RunInItemBox()) return;
+    if (g->run->state().character.build.infinite_ammo.Empty() && !AnyNamedInfinite()) return;
     for (const GridCell& c : ReadGrid()) {
         if (!c.record || !InfiniteForBuild(c.id)) continue;
         const std::uintptr_t at = c.record + re5::off::kSlotLevelCapacity;
@@ -5382,6 +5402,19 @@ void RefillHeldGun(double fraction) {
     }
 }
 
+// A named gun's kill reload (Striker's, KillOutcome::refill_rounds): rounds back to the gun in hand, at most to full.
+void RefillHeldRounds(int rounds) {
+    if (rounds <= 0) return;
+    const std::uintptr_t slot = EquippedGunSlot();
+    const int max = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0) : 0;
+    const int count = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0) : 0;
+    if (!slot || max <= 1 || count >= max) return;
+    const int now = std::min(max, count + rounds);
+    if (SafeStore<std::int32_t>(slot + re5::off::kSlotCount, now) && LevelLog("named_reload")) {
+        RM_LOGI("named: a kill loads %04X %d -> %d of %d", ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0), count, now, max);
+    }
+}
+
 bool IsEliteUnit(std::uintptr_t unit);  // below
 void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* how) {
     rm::KillEvent kill;
@@ -5405,6 +5438,7 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
     const rm::KillOutcome out = g->run->OnEnemyKilled(kill);
     if (!out.procs.empty()) QueueProcs(enemy, out.procs);
     RefillHeldGun(out.refill_fraction);
+    RefillHeldRounds(out.refill_rounds);
     if (out.counted) {
         RM_LOGI("enemy %08X died (%s): counted, %d remain%s", static_cast<unsigned>(enemy), how, out.remaining,
                 kill.by_player ? " (by the special)" : "");
@@ -9439,6 +9473,7 @@ rm::RunController* OnlineGuestShadow(bool make) {
     const auto context = OnlineStartupSeatContext(selection, startup.catalog);
     rm::RunControllerOptions options;
     options.capabilities = startup.bridge->SharedCapabilities();
+    options.named_guns = false;  // online: the host's rewards, and no named guns there yet
     auto shadow = std::make_unique<rm::RunController>(g->content, rm::Profile{}, options);
     rm::Status made = context ? shadow->SetOnlineSeatContext(0, *context)
                               : rm::Status::Error(rm::ErrorCode::NotEligible, "its selection does not match the catalog");
@@ -14121,10 +14156,17 @@ GunLevel GunLevelIn(const rm::RunState& state, const std::string& baseId) {
 }
 GunLevel RunGunLevel(const std::string& baseId) { return GunLevelIn(g->run->state(), baseId); }
 
+// A named gun's rounds more (Striker's), on top of its levels'.
+int NamedMagazine(std::string_view base) {
+    const rm::NamedWeaponDef* n = g->run->HasActiveRun() ? RunNamedGun(g->run->state(), base) : nullptr;
+    return n != nullptr ? n->magazine : 0;
+}
+
 int MagazineBonus(std::uint32_t recordId) {
     const rm::WeaponBaseDef* w = WeaponForItem(recordId);
-    if (w == nullptr || w->per_level.magazine <= 0 || !g->run->HasActiveRun()) return 0;
-    return w->per_level.magazine * RunGunLevel(w->id).steps;
+    if (w == nullptr || !g->run->HasActiveRun()) return 0;
+    const int levels = w->per_level.magazine > 0 ? w->per_level.magazine * RunGunLevel(w->id).steps : 0;
+    return levels + NamedMagazine(w->id);
 }
 
 bool LevelChance(double pctPerLevel, int steps) {
@@ -14183,6 +14225,7 @@ struct LevelHit {
 std::vector<LevelHit> g_levelHits;
 
 struct HeadshotCheck {
+    bool kill = false;  // a named gun's headshot kills (Killer7): no round back, the enemy dies
     std::uintptr_t enemy = 0;
     std::uintptr_t slot = 0;       // the pistol's record
     std::uint32_t item = 0;        // and its item then
@@ -14227,6 +14270,8 @@ double LevelPerksOnHit(const OutgoingHit& hit, const rm::HitContext& ctx, double
     if (hit.enemy == 0 || !g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive) return 1.0;
     return LevelPerksOnHitIn(hit, ctx, multiplier, g->run->state(), LevelSeat(), true);
 }
+void NoteLauncherBlast(const rm::NamedWeaponDef& named, std::uintptr_t enemy, const float at[3], double damage, double now);  // below
+
 double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, double multiplier, const rm::RunState& state,
                          LevelSeatState& seat, bool shooterHere) {
     if (hit.enemy == 0) return 1.0;
@@ -14304,6 +14349,43 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
                 g_headshotChecks.push_back(std::move(c));
             }
         }
+    }
+    // A named gun's traits (weapons.json "named"): its pierce, its knock-down, its headshot that kills, a launcher's bomblets.
+    if (const rm::NamedWeaponDef* named = !melee ? RunNamedGun(state, gun) : nullptr) {
+        const double hitDamage = hit.damage * multiplier * mult;
+        float where[3];
+        UnitPosition(hit.enemy, where);
+        if (named->knockdown && !boss) {
+            const bool down = engine::StartAction(hit.enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
+            if (LevelLog("named_knockdown")) {
+                RM_LOGI("named: %s knocks %s down (%s)", named->name.c_str(), engine::ClassName(hit.enemy).c_str(),
+                        down ? "down" : "no such reaction for its class");
+            }
+        }
+        if (named->pierce_pct > 0.0 && hit.attacker) {
+            LevelHit h;
+            h.kind = LevelHitKind::Pierce;
+            h.enemy = hit.enemy;
+            std::copy(where, where + 3, h.at);
+            UnitPosition(hit.attacker, h.from);
+            h.damage = hitDamage * named->pierce_pct / 100.0;
+            h.count = std::max(1, named->pierce_count);
+            h.gun = gun;
+            g_levelHits.push_back(std::move(h));
+        }
+        if (named->headshot_kill && !boss && shooterHere) {
+            HeadshotCheck c;
+            c.kill = true;
+            c.enemy = hit.enemy;
+            c.actionAtHit = engine::CurrentActionId(hit.enemy);
+            c.until = now + kHeadshotWindow;
+            c.gun = gun;
+            g_headshotChecks.erase(std::remove_if(g_headshotChecks.begin(), g_headshotChecks.end(),
+                                                  [&](const HeadshotCheck& o) { return o.enemy == hit.enemy; }),
+                                   g_headshotChecks.end());
+            g_headshotChecks.push_back(std::move(c));
+        }
+        if (named->bomblets > 0 && (gun == "grenade_launcher" || gun == "rocket_launcher")) NoteLauncherBlast(*named, hit.enemy, where, hitDamage, now);
     }
     const GunLevel lv = GunLevelIn(state, gun);
     if (lv.base == nullptr || lv.steps <= 0 || !lv.perks().Any()) return mult;
@@ -14412,6 +14494,22 @@ struct MineBlast {
 };
 MineBlast g_mineBlast;
 MineBlast g_grenadeBlast;
+MineBlast g_launcherBlast;  // a named launcher's (Thunderclap): its bomblets let out where the blast landed
+
+// A named launcher's hit (Thunderclap): its blast's enemies and biggest hit, the bomblets it lets out (DriveLevelHits lands it).
+void NoteLauncherBlast(const rm::NamedWeaponDef& named, std::uintptr_t enemy, const float at[3], double damage, double now) {
+    if (!g_launcherBlast.open) {
+        g_launcherBlast = {};
+        g_launcherBlast.open = true;
+        g_launcherBlast.at = now;
+        g_launcherBlast.bomblets = named.bomblets;
+        g_launcherBlast.bombletFraction = named.bomblet_fraction;
+        g_launcherBlast.bombletRadius = named.bomblet_radius_m * 100.0;
+    }
+    g_launcherBlast.damage = std::max(g_launcherBlast.damage, damage);
+    const bool known = std::any_of(g_launcherBlast.victims.begin(), g_launcherBlast.victims.end(), [&](const auto& v) { return v.first == enemy; });
+    if (!known) g_launcherBlast.victims.push_back({enemy, {at[0], at[1], at[2]}});
+}
 // A cluster grenade's bomblets (Squad Tactics; the Perk Workshop, 2026-11-24: "The grenade explodes in several
 // other grenades that detonate a bit after (player shouldn't take damage from all of them but enemies should)"):
 // each goes off at its time and hurts the enemies around it (the mod's damage: never a player's).
@@ -15293,8 +15391,8 @@ void DriveLevelHits(double now) {
                 if (len < 1.0f) break;
                 dir[0] /= len;
                 dir[2] /= len;
-                std::uintptr_t best = 0;
-                float bestT = 1.0e9f;
+                // Those behind the target on its line, nearest first: the bow's one, a named gun's count (Longshot's all).
+                std::vector<std::pair<float, std::uintptr_t>> behind;
                 for (const auto& [enemy, d] : EnemiesNear(h.at, kPierceReach, h.enemy)) {
                     (void)d;
                     float p[3];
@@ -15303,13 +15401,17 @@ void DriveLevelHits(double now) {
                     const float t = rx * dir[0] + rz * dir[2];
                     if (t <= len + 10.0f || t > len + kPierceReach || std::fabs(p[1] - h.at[1]) > 200.0f) continue;
                     const float px = rx - dir[0] * t, pz = rz - dir[2] * t;
-                    if (std::sqrt(px * px + pz * pz) > kPierceWidth || t >= bestT) continue;
-                    best = enemy;
-                    bestT = t;
+                    if (std::sqrt(px * px + pz * pz) > kPierceWidth) continue;
+                    behind.emplace_back(t, enemy);
                 }
-                if (best != 0) {
-                    DotDamage(best, h.damage, now, Reaction::Flyoff);
-                    if (LevelLog("pierce")) RM_LOGI("level perks: the arrow goes through to %s, %.0f damage", engine::ClassName(best).c_str(), h.damage);
+                std::sort(behind.begin(), behind.end());
+                const std::size_t reach = std::min(behind.size(), static_cast<std::size_t>(std::max(1, h.count)));
+                for (std::size_t k = 0; k < reach; ++k) {
+                    DotDamage(behind[k].second, h.damage, now, Reaction::Flyoff);
+                    if (LevelLog("pierce:" + h.gun)) {
+                        RM_LOGI("level perks: the %s's shot goes through to %s, %.0f damage (%zu behind)", h.gun.c_str(),
+                                engine::ClassName(behind[k].second).c_str(), h.damage, behind.size());
+                    }
                 }
                 break;
             }
@@ -15448,6 +15550,7 @@ void DriveLevelHits(double now) {
     };
     land(g_mineBlast, "mine_blast");
     land(g_grenadeBlast, "grenade_blast");
+    land(g_launcherBlast, "launcher_blast");
     // The bomblets: each drawn along its arc, then on its spot (where its grenade is drawn) the hand grenade's own explosion
     // there (an effect at a place; else the bombs' look, element_effects "cluster"; without either, the look on a unit within
     // 2 m), its grenade no longer drawn and gone, and its damage to every live enemy within its reach of that spot.
@@ -15539,6 +15642,20 @@ void DriveLevelHits(double now) {
                                                   action.find("AppearPlaga") != std::string::npos);
         if (!head && now < it->until) {
             ++it;
+            continue;
+        }
+        // A named gun's headshot that kills (Killer7): the rest of its health, its head bursting.
+        if (it->kill) {
+            if (head && alive(it->enemy)) {
+                const auto hp = engine::ReadHp(it->enemy);
+                const double left = hp ? static_cast<double>(hp->hp) + 1.0 : 100000.0;
+                DotDamage(it->enemy, left, now, Reaction::HeadBurst);
+                if (LevelLog("named_headshot")) {
+                    RM_LOGI("named: a %s headshot on %s (%s) kills it, %.0f damage", it->gun.c_str(), engine::ClassName(it->enemy).c_str(),
+                            action.c_str(), left);
+                }
+            }
+            it = g_headshotChecks.erase(it);
             continue;
         }
         if (!head && LevelLog("headshot_miss")) {
@@ -15690,16 +15807,17 @@ void DriveGunLevelPerks(double now) {
         s.magCount = count;
         const rm::WeaponBaseDef* w = WeaponForItem(raw);
         const GunLevel lv = w != nullptr ? RunGunLevel(w->id) : GunLevel{};
-        if (w != nullptr && lv.steps > 0) {
+        const int named = w != nullptr ? NamedMagazine(w->id) : 0;
+        if (w != nullptr && (lv.steps > 0 || named > 0)) {
             const rm::WeaponLevelPerks& pl = w->per_level;
             const int max = ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0);
             if (count == last - 1 && LevelChance(pl.free_round_pct, lv.steps)) {
                 SafeStore<std::int32_t>(slot + re5::off::kSlotCount, count + 1);
                 s.magCount = count + 1;
                 if (LevelLog("free_round")) RM_LOGI("level perks: %s kept its round (%d)", w->id.c_str(), count + 1);
-            } else if (count > last && pl.magazine > 0) {
+            } else if (count > last && (pl.magazine * lv.steps > 0 || named > 0)) {
                 // The game's reload fills to the gun's own capacity (SyncGunMax raised the max by the bonus).
-                const int bonus = pl.magazine * lv.steps;
+                const int bonus = std::max(0, pl.magazine * lv.steps) + named;
                 if (count == max - bonus && count < max) {
                     const bool infinite = (ReadOr<std::uint8_t>(slot + re5::off::kSlotLevelCapacity, 0) & re5::off::kSlotInfiniteBit) != 0;
                     const int got = infinite ? max - count : TakeAmmo(HeldAmmoItem(), max - count);
@@ -22536,6 +22654,7 @@ private:
         const auto outcome = g->run->OnEnemyKilled(kill);
         if (!outcome.procs.empty()) QueueProcs(r.enemy, outcome.procs);
         RefillHeldGun(outcome.refill_fraction);
+        RefillHeldRounds(outcome.refill_rounds);
         if (outcome.counted) {
             RM_LOGI("kill counted: +%lld supplies, %d remaining%s", static_cast<long long>(outcome.supplies_awarded),
                     outcome.remaining, kill.was_melee.value_or(false) ? " (melee)" : "");

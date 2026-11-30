@@ -103,10 +103,7 @@ std::string BossName(const Content& content, int map_key) {
     return map != nullptr && map->boss ? map->boss->name : std::string();
 }
 
-std::string WeaponName(const WeaponInstance& w, const Content& content) {
-    const WeaponBaseDef* def = content.FindWeapon(w.base_id);
-    return def != nullptr ? def->name : w.base_id;
-}
+std::string WeaponName(const WeaponInstance& w, const Content& content) { return WeaponDisplayName(content, w); }
 
 }  // namespace
 

@@ -182,6 +182,7 @@ public:
         options.champions = champions_;
         options.elites = elites_;  // SetElites (M11b B6): off until the adapter's arena plays them
         options.break_ins = false;  // no big ones breaking in online yet
+        options.named_guns = false;  // named guns stay offline until the wire carries them
         // Intentionally do not accept a store or an event sink from the caller.
         auto candidate = std::make_unique<rm::RunController>(content_, profile_, options);
         for (int seat = 0; seat < 2; ++seat) {
@@ -263,6 +264,7 @@ public:
         options.champions = champions_;
         options.elites = elites_;  // as Start
         options.break_ins = false;
+        options.named_guns = false;
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];

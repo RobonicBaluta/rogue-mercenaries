@@ -127,6 +127,7 @@ struct KillOutcome {
     double stat_amount = 0.0;
     std::vector<WeaponProc> procs;       // the killing gun's kill effects (Explode, Shatter, Overkill, Refill)
     double refill_fraction = 0.0;        // the build's kill refill came up: this share of the gun in hand's magazine
+    int refill_rounds = 0;               // a named gun's kill reload (NamedWeaponDef::reload_on_kill): rounds back to it
     std::int64_t score_gained = 0;       // Score climb: what the kill added to the arena's score
     int score_chain = 0;                 // the chain it made
     int arrows = 0;                      // Krauser's arrows the kill earned (SkinBuild::bow_arrows; ConsumeArrows hands them over)
@@ -309,6 +310,8 @@ struct RunControllerOptions {
     bool elites = true;
     /// False: no big ones breaking in (EconomyConfig::BreakIns; online, until they are seen on both machines).
     bool break_ins = true;
+    /// False: no named guns among the rewards (weapons.json "named"; online, until the wire carries them).
+    bool named_guns = true;
 };
 
 /// Ephemeral online eligibility for a single seat. The adapter must bind the
@@ -976,6 +979,7 @@ private:
     bool champions_ = false;  // RunControllerOptions::champions
     bool elites_ = true;      // RunControllerOptions::elites
     bool break_ins_ = true;   // RunControllerOptions::break_ins
+    bool named_guns_ = true;  // RunControllerOptions::named_guns
     const EconomyConfig::Champions::Class* champion_ = nullptr;  // this arena's champion (a champion fight)
     std::size_t champion_adds_used_ = 0;                         // the add_at shares it fell past
     std::optional<MapEnemy> champion_add_;  // its adds: the map's most common regular enemy (the boss's director has none)

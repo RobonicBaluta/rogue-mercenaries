@@ -309,13 +309,46 @@ WeaponInstance RefineWeapon(Rng& rng, const Content& content, const Capabilities
     return out;
 }
 
+WeaponInstance MakeNamedWeapon(Rng& rng, const Content& content, const Capabilities& caps, const NamedWeaponDef& named,
+                               std::string instance_id, const std::vector<Element>& exclude) {
+    WeaponInstance w = GenerateWeapon(rng, content, caps, named.base, named.rarity, std::move(instance_id), exclude);
+    w.named_id = named.id;
+    for (const std::string& id : named.uniques) {
+        const UniqueAffixDef* def = content.FindUnique(id);
+        if (def == nullptr || std::any_of(w.affixes.begin(), w.affixes.end(), [&id](const Affix& a) { return a.unique_id == id; })) continue;
+        Affix a;
+        a.kind = def->kind;
+        a.value = def->value;
+        a.threshold = def->threshold;
+        a.unique_id = def->id;
+        w.affixes.push_back(std::move(a));
+    }
+    if (named.damage_pct != 0.0) {
+        Affix a;
+        a.kind = AffixKind::DamagePct;
+        a.value = named.damage_pct;
+        w.affixes.push_back(a);
+    }
+    return w;
+}
+
+const NamedWeaponDef* NamedOf(const Content& content, const WeaponInstance& w) {
+    return w.named_id.empty() ? nullptr : content.FindNamedWeapon(w.named_id);
+}
+
+std::string WeaponDisplayName(const Content& content, const WeaponInstance& w) {
+    if (const NamedWeaponDef* n = NamedOf(content, w)) return n->name;
+    const WeaponBaseDef* def = content.FindWeapon(w.base_id);
+    return def != nullptr ? def->name : w.base_id;
+}
+
 std::string DescribeAffix(const Affix& affix, const Content* content) {
     std::string unique_name = affix.unique_id;
     if (content != nullptr && !affix.unique_id.empty()) {
         if (const UniqueAffixDef* u = content->FindUnique(affix.unique_id)) unique_name = u->name;
     }
     switch (affix.kind) {
-        case AffixKind::DamagePct: return "+" + Num(affix.value) + "% damage";
+        case AffixKind::DamagePct: return (affix.value < 0.0 ? "" : "+") + Num(affix.value) + "% damage";
         case AffixKind::CritChance: return "+" + Num(affix.value * 100.0) + "% crit chance";
         case AffixKind::CritMultPct: return "+" + Num(affix.value) + "% crit damage";
         case AffixKind::LowHpTargetDamagePct:

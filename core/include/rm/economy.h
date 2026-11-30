@@ -46,6 +46,13 @@ struct EconomyConfig {
         double supplies_weight = 10.0;
         double item_weight = 0.0;  // inventory items from loadouts.json (needs the inventory capability)
         std::int64_t supplies_bundle = 30;
+        /// A named gun's chance in a reward offer (weapons.json "named"; the user's round-1 pick, 2026-11-30: "they would drop
+        /// rarely, mostly from bosses and champions"): after a boss arena, after a champion, after any other arena.
+        struct Named {
+            double boss = 0.0;
+            double champion = 0.0;
+            double other = 0.0;
+        } named;
     } rewards;
 
     struct WeaponRarityRule {

@@ -158,6 +158,32 @@ bool OfferAvoided(const OfferContext& ctx, std::string_view kind, std::string_vi
     return ctx.avoid->count(key) != 0;
 }
 
+namespace {
+// A named gun in the offer, by ctx.named_chance: one whose base the offer could hold (`weapons`), in place of the offer's
+// weapon, else its last choice.
+void OfferNamed(Rng& rng, const OfferContext& ctx, const Capabilities& caps, const std::vector<const WeaponBaseDef*>& weapons,
+                const InstanceIdSource& next_instance_id, std::vector<RewardChoice>& out) {
+    if (ctx.named_chance <= 0.0 || out.empty() || !rng.Chance(ctx.named_chance)) return;
+    std::vector<const NamedWeaponDef*> named;
+    for (const NamedWeaponDef& n : ctx.content->named_weapons()) {
+        if (std::any_of(weapons.begin(), weapons.end(), [&n](const WeaponBaseDef* w) { return w->id == n.base; })) named.push_back(&n);
+    }
+    if (named.empty()) return;
+    const NamedWeaponDef* n = named[rng.Index(named.size())];
+    const WeaponBaseDef* base = ctx.content->FindWeapon(n->base);
+    auto slot = std::find_if(out.begin(), out.end(), [](const RewardChoice& c) { return c.kind == RewardKind::Weapon; });
+    if (slot == out.end()) slot = std::prev(out.end());
+    RewardChoice choice;
+    choice.kind = RewardKind::Weapon;
+    choice.rarity = n->rarity;
+    choice.weapon = MakeNamedWeapon(rng, *ctx.content, caps, *n, next_instance_id ? next_instance_id() : std::string("w"),
+                                    ctx.character != nullptr ? BuildElementsFor(ctx.character->build.gun_elements,
+                                                                                ctx.character->build.gun_elements_categories, base)
+                                                             : std::vector<Element>{});
+    *slot = std::move(choice);
+}
+}  // namespace
+
 std::vector<RewardChoice> GenerateRewardOffer(Rng& rng, const OfferContext& ctx,
                                               const InstanceIdSource& next_instance_id) {
     std::vector<RewardChoice> out;
@@ -245,6 +271,7 @@ std::vector<RewardChoice> GenerateRewardOffer(Rng& rng, const OfferContext& ctx,
         }
         out.push_back(std::move(choice));
     }
+    OfferNamed(rng, ctx, caps, weapons, next_instance_id, out);
     return out;
 }
 

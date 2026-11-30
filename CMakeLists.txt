@@ -172,6 +172,7 @@ if(RM_BUILD_TESTS)
         tests/test_bomblets.cpp
         tests/test_online_elites.cpp
         tests/test_daily.cpp
+        tests/test_named_guns.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

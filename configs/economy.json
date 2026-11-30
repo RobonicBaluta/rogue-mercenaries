@@ -29,7 +29,13 @@
       "supplies": 20,
       "item": 50
     },
-    "supplies_bundle": 2500
+    "supplies_bundle": 2500,
+    "named": {
+      "_comment": "A named gun's chance in a reward offer (weapons.json \"named\"; the user's round-1 pick, 2026-11-30: \"they would drop rarely, mostly from bosses and champions\"): after a boss arena, after a route champion, after any other arena. It takes the weapon's place in the offer; one the build can use and the run does not hold. Never in the shop, never online yet.",
+      "boss": 0.5,
+      "champion": 0.35,
+      "other": 0.02
+    }
   },
   "weapon_rarity": {
     "common": {

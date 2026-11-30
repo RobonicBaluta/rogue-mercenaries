@@ -89,6 +89,8 @@ public:
     [[nodiscard]] const std::vector<WeaponBaseDef>& weapons() const { return weapons_; }
     [[nodiscard]] const std::vector<AffixDef>& affixes() const { return affixes_; }
     [[nodiscard]] const std::vector<UniqueAffixDef>& unique_affixes() const { return uniques_; }
+    /// weapons.json "named": the named guns.
+    [[nodiscard]] const std::vector<NamedWeaponDef>& named_weapons() const { return named_; }
     /// weapons.json "elements" (every element, once each, when present).
     [[nodiscard]] const std::vector<ElementDef>& elements() const { return elements_; }
     /// The element's numbers; `evolved`: its evolution's (weapons.json "evolved"), else its own.
@@ -120,6 +122,7 @@ public:
     [[nodiscard]] const CharacterDef* FindCharacter(std::string_view id) const;
     [[nodiscard]] const RouteDef* FindRoute(std::string_view id) const;
     [[nodiscard]] const UniqueAffixDef* FindUnique(std::string_view id) const;
+    [[nodiscard]] const NamedWeaponDef* FindNamedWeapon(std::string_view id) const;
 
     /// Highest difficulty tier among enabled routes.
     [[nodiscard]] int MaxRouteTier() const;
@@ -131,6 +134,7 @@ private:
     std::vector<WeaponBaseDef> weapons_;
     std::vector<AffixDef> affixes_;
     std::vector<UniqueAffixDef> uniques_;
+    std::vector<NamedWeaponDef> named_;
     std::vector<ElementDef> elements_;
     std::vector<ElementDef> evolved_elements_;
     std::vector<CharacterDef> characters_;
@@ -144,6 +148,7 @@ private:
     StringMap<std::size_t> character_index_;
     StringMap<std::size_t> route_index_;
     StringMap<std::size_t> unique_index_;
+    StringMap<std::size_t> named_index_;
 };
 
 }  // namespace rm

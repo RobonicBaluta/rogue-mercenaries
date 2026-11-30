@@ -62,6 +62,9 @@ struct OfferContext {
     /// arena sells none (2026-11-29, the user: "on last encounter of the run it doesn't make sense that you can buy
     /// the reroll").
     bool rewards_ahead = true;
+    /// The chance a named gun (weapons.json "named") takes the weapon's place in the offer (EconomyConfig::Rewards::named);
+    /// one the build can be offered and the run does not hold. 0: none, and no draw for it.
+    double named_chance = 0.0;
 };
 
 /// The equipment the build hands out for `e` (its items_as), else `e`.

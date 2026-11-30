@@ -212,6 +212,32 @@ struct WeaponInstance {
     bool element_evolved = false;   // its elements play their evolved numbers (Legendary and Exotic)
     /// Refined to Epic without an element: the two it offers (RunController::ChooseElement).
     std::vector<Element> element_offer;
+    /// A named gun's id (NamedWeaponDef; weapons.json "named"); empty for any other gun.
+    std::string named_id;
+};
+
+/// A named gun (the user's round-1 pick on the Content Roadmap, 2026-11-30: "Named legendaries ... each with a trait (a
+/// shotgun that staggers everything, a rifle that pierces...)"): a gun of `base` at `rarity` with its own name and a trait
+/// of its own, rarely among the rewards, mostly after a boss or a champion (EconomyConfig::Rewards::named); never in the
+/// shop. The core plays `uniques`, `damage_pct` and `reload_on_kill`; the adapter the rest.
+struct NamedWeaponDef {
+    std::string id;
+    std::string name;
+    std::string base;         // weapons.json gun id
+    std::string description;  // its trait, one line
+    Rarity rarity = Rarity::Legendary;
+    std::vector<std::string> uniques;  // unique_affixes it always carries (Blacktail's Bloodthirst)
+    double damage_pct = 0.0;           // its own damage, percent (Chicago Typewriter's -25)
+    double pierce_pct = 0.0;           // those behind the target take this percent of the hit...
+    int pierce_count = 0;              // ...this many of them (0 with pierce_pct: one)
+    bool knockdown = false;            // every hit knocks a regular enemy down
+    int magazine = 0;                  // rounds more in its magazine
+    int reload_on_kill = 0;            // a kill with it loads this many rounds back
+    bool headshot_kill = false;        // a headshot kills a regular enemy
+    bool infinite_ammo = false;        // it never runs out
+    int bomblets = 0;                  // each blast lets out this many bomblets...
+    double bomblet_fraction = 0.0;     // ...each this share of the blast's biggest hit...
+    double bomblet_radius_m = 0.0;     // ...to those within this many metres of where it lands
 };
 
 inline constexpr std::string_view kSidearmSlot = "sidearm";
@@ -240,6 +266,14 @@ WeaponInstance RefineWeapon(Rng& rng, const Content& content, const Capabilities
 /// One element by weight (none of `exclude`; none left: nullopt), or `count` distinct ones.
 std::optional<Element> RollElement(Rng& rng, const Content& content, const std::vector<Element>& exclude);
 std::vector<Element> OfferElements(Rng& rng, const Content& content, const std::vector<Element>& exclude, int count);
+
+/// The named gun `named` (its base at its rarity as GenerateWeapon rolls it, then its own uniques and damage).
+WeaponInstance MakeNamedWeapon(Rng& rng, const Content& content, const Capabilities& caps, const NamedWeaponDef& named,
+                               std::string instance_id, const std::vector<Element>& exclude = {});
+/// The named gun `w` is (nullptr for any other gun or an id the content no longer has).
+const NamedWeaponDef* NamedOf(const Content& content, const WeaponInstance& w);
+/// A gun's name as menus write it: a named gun's own, else its base's.
+std::string WeaponDisplayName(const Content& content, const WeaponInstance& w);
 
 /// Human-readable affix line ("+12% damage", "Executioner Rounds: ...").
 std::string DescribeAffix(const Affix& affix, const Content* content = nullptr);
