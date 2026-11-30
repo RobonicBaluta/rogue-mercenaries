@@ -144,6 +144,7 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
         settings.stagePerArena = json.value("stage_per_arena", settings.stagePerArena);
         settings.campaignArenas = json.value("campaign_arenas", settings.campaignArenas);
         settings.nativeItemBox = json.value("native_item_box", settings.nativeItemBox);
+        settings.hudRight = json.value("hud_right", settings.hudRight);
         settings.nativeMatchUi = json.value("native_match_ui", settings.nativeMatchUi);
         settings.director = json.value("director", settings.director);
         settings.nativeMenu = json.value("native_menu", settings.nativeMenu);

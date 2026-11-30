@@ -1,6 +1,6 @@
-// A cluster grenade's bomblets (bomblets.h): each seeks a live enemy near the blast and they go off one after another, a
-// moment after the grenade (the user, 2026-11-30: "HUNK grenades seem normal with umbrella cleaner, it doesn't 'burst into
-// four bomblets', if it does, it needs some delay or something").
+// A cluster grenade's bomblets (bomblets.h): after a moment they go off one after another around the first blast, on what
+// it hit, the farthest first (the user, 2026-11-30: "there has to be a delay and then the next explosions near the first
+// one", "nades coming out of nades 'racimo'").
 #include <catch_amalgamated.hpp>
 
 #include <cmath>
@@ -26,23 +26,25 @@ TEST_CASE("Bomblets go off one after another, the first a moment after the grena
     CHECK(PlanBomblets(kCentre, 0, {}, 7).empty());
 }
 
-TEST_CASE("Each bomblet seeks a live enemy near the blast, the nearest first, round again when there are fewer", "[fx]") {
-    const std::vector<Candidate> two{{0xA0, {1100.0f, 50.0f, -2000.0f}}, {0xB0, {1000.0f, 50.0f, -1600.0f}}};
-    const auto plans = PlanBomblets(kCentre, 4, two, 7);
+TEST_CASE("Bomblets go off around the first blast on what it hit, the farthest first, round again when fewer", "[fx]") {
+    const Candidate near{0xA0, {1080.0f, 50.0f, -2000.0f}};  // 0.8 m from the centre
+    const Candidate far{0xB0, {1000.0f, 50.0f, -1700.0f}};   // 3 m
+    const auto plans = PlanBomblets(kCentre, 4, {near, far}, 7);
     REQUIRE(plans.size() == 4);
-    CHECK(plans[0].target == 0xA0);
-    CHECK(plans[1].target == 0xB0);
-    CHECK(plans[2].target == 0xA0);
-    CHECK(plans[3].target == 0xB0);
-    CHECK(plans[1].pos == two[1].pos);  // where it falls if its enemy is gone: where the enemy was
+    CHECK(plans[0].target == 0xB0);
+    CHECK(plans[1].target == 0xA0);
+    CHECK(plans[2].target == 0xB0);
+    CHECK(plans[3].target == 0xA0);
+    CHECK(plans[0].pos == far.pos);  // where it falls if its unit is gone: where the unit was
+    for (const Plan& p : plans) CHECK(Out(p) <= 300.0f + 1.0f);  // never beyond what the grenade reached
     std::vector<Candidate> six;
-    for (std::uintptr_t e = 1; e <= 6; ++e) six.push_back({e, {kCentre[0] + 100.0f * e, kCentre[1], kCentre[2]}});
-    std::set<std::uintptr_t> sought;
-    for (const Plan& p : PlanBomblets(kCentre, 4, six, 7)) sought.insert(p.target);
-    CHECK(sought == std::set<std::uintptr_t>{1, 2, 3, 4});  // the four nearest
+    for (std::uintptr_t e = 1; e <= 6; ++e) six.push_back({e, {kCentre[0] + 50.0f * e, kCentre[1], kCentre[2]}});
+    std::set<std::uintptr_t> on;
+    for (const Plan& p : PlanBomblets(kCentre, 4, six, 7)) on.insert(p.target);
+    CHECK(on == std::set<std::uintptr_t>{3, 4, 5, 6});  // four different ones, the outer four
 }
 
-TEST_CASE("With nobody near, bomblets fall on a ring beyond the grenade's own blast, spread around it", "[fx]") {
+TEST_CASE("Without anything hit, bomblets fall on a ring close around the blast, spread around it", "[fx]") {
     const auto plans = PlanBomblets(kCentre, 4, {}, 7);
     REQUIRE(plans.size() == 4);
     std::set<int> quarters;

@@ -71,6 +71,9 @@ struct Settings {
     // The SHOP's organize row opens the game's own Organize/Buy screen with the run in it (the
     // campaign save data is copied before and restored after). false: the mod's grid screen.
     bool nativeItemBox = true;
+    // Every character's HUD on the right of the screen, where the game puts only Sheva's (the user, 2026-11-30: "when
+    // everything is on the left our UI kinda falls apart"). Split screen keeps the game's sides. false: the game's.
+    bool hudRight = true;
     // Use the game's HUD in combat. Between-arena decisions always use the Rogue menus.
     bool nativeMatchUi = true;
     // Arenas on stages listed in maps.json are run by the mod's director: the game's own

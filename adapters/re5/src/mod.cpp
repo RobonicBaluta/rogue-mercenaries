@@ -9467,6 +9467,55 @@ void LogCoopState(const char* tag) {
             ReadMercTimer().state, seats.c_str());
 }
 
+// Everyone's HUD on the right (settings hudRight; the user, 2026-11-30: "can you make everyone's hud to be the one on the
+// right side? because when everything is on the left our UI kinda falls apart"): the game puts a player's HUD on the right
+// only for Sheva's costumes (re5_layout.h "A player's HUD side"); this machine's player's HUD objects take the right side's
+// value (the cockpit laid out again, as the game asks for it), never the player's own flag (read far beyond the HUD). Split
+// screen keeps the game's sides (each view's outer edge). Each object checked by its class (vtable) first. Twice a second.
+void UpdateHudSides(double now) {
+    static double next = 0.0;
+    static std::set<std::uintptr_t> told;
+    static int toldGeneration = -1;
+    if (now < next) return;
+    next = now + 0.5;
+    if (!g->settings.hudRight || !g->match.inMatch) return;
+    if (g->coopPlayers >= 2 && !InRogueOnlineMatch()) return;
+    const std::uintptr_t player = engine::LocalPlayer();
+    if (!player) return;
+    if (toldGeneration != g->matchGeneration) {
+        told.clear();
+        toldGeneration = g->matchGeneration;
+    }
+    namespace hud = re5::addr;
+    const auto object = [player](std::uintptr_t at, std::uintptr_t vtable) -> std::uintptr_t {
+        const auto o = ReadOr<std::uintptr_t>(player + at, 0);
+        return o != 0 && ReadOr<std::uintptr_t>(o, 0) == vtable ? o : 0;
+    };
+    std::string moved;
+    if (const auto cockpit = object(hud::kPlayerHudCockpit, re5::addr::kVtableCockpit);
+        cockpit && ReadOr<std::uint8_t>(cockpit + hud::kCockpitSide, 1) == 0 &&
+        SafeStore<std::uint8_t>(cockpit + hud::kCockpitSide, 1)) {
+        SafeStore<std::uint8_t>(cockpit + hud::kCockpitRelayout, 1);  // its layout again, on the right
+        moved += " cockpit";
+    }
+    if (const auto slot = object(hud::kPlayerHudWpSlot, re5::addr::kVtableWpSlot);
+        slot && ReadOr<std::uint8_t>(slot + hud::kWpSlotSide, 1) == 0 && SafeStore<std::uint8_t>(slot + hud::kWpSlotSide, 1)) {
+        moved += " inventory";
+    }
+    if (const auto scope = object(hud::kPlayerHudScope, re5::addr::kVtableScope);
+        scope && ReadOr<std::uint8_t>(scope + hud::kScopeSide, 1) == 0 && SafeStore<std::uint8_t>(scope + hud::kScopeSide, 1)) {
+        moved += " scope";
+    }
+    if (const auto map = object(hud::kPlayerHudMap, re5::addr::kVtableMap);
+        map && ReadOr<std::uint8_t>(map + hud::kMapRightSide, 1) == 0 && SafeStore<std::uint8_t>(map + hud::kMapRightSide, 1)) {
+        moved += " map";
+    }
+    if (!moved.empty() && told.insert(player).second) {
+        RM_LOGI("hud side: %s's HUD to the right (its own flag %d):%s", engine::ClassName(player).c_str(),
+                ReadOr<std::uint8_t>(player + hud::kPlayerHudSide, 0), moved.c_str());
+    }
+}
+
 // The characters' own names on the HUD (hud_names; the user, 2026-11-21: "Try to add the correct
 // names of the characters in game"): a run's player wearing another character's costume slots
 // (Leon and HUNK Chris's, Ada, Krauser and Claire Sheva's, Claire and Sherry Jill's, Piers Wesker's; 2026-11-30: "make
@@ -14706,14 +14755,13 @@ void DriveLevelHits(double now) {
                 for (int k = 0; k < 3; ++k) centre[static_cast<std::size_t>(k)] += v.second[static_cast<std::size_t>(k)];
             }
             for (float& c : centre) c /= static_cast<float>(blast.victims.size());
-            // Each seeks a live enemy near the blast (those it left standing, those beyond it), one after another a
-            // moment after it (bomblets.h).
+            // After a moment, one after another around the blast, on what it hit (those it killed lie there), the
+            // farthest from its centre first (bomblets.h).
             std::vector<rmre5::bomblets::Candidate> nearby;
-            for (const auto& [enemy, d] : EnemiesNear(centre.data(), rmre5::bomblets::kSeek, 0)) {
-                (void)d;
+            for (const auto& [victim, pos] : blast.victims) {
                 rmre5::bomblets::Candidate c;
-                c.enemy = enemy;
-                UnitPosition(enemy, c.pos.data());
+                c.enemy = victim;
+                c.pos = pos;
                 nearby.push_back(c);
             }
             static std::uint32_t spin = 0x9E3779B9u;
@@ -14727,9 +14775,9 @@ void DriveLevelHits(double now) {
                 b.radius = static_cast<float>(blast.bombletRadius);
                 if (g_bomblets.size() < 32) g_bomblets.push_back(b);
             }
-            if (LevelLog(std::string(what) + ":seek")) {
-                RM_LOGI("%s: %d bomblets seek %zu live enemies within %.0f m of it", what, blast.bomblets, nearby.size(),
-                        rmre5::bomblets::kSeek / 100.0f);
+            if (LevelLog(std::string(what) + ":around")) {
+                RM_LOGI("%s: %d bomblets around it, on the %zu it hit, from %.1f s after it", what, blast.bomblets, nearby.size(),
+                        rmre5::bomblets::kFirstDelay);
             }
         }
         if (LevelLog(what)) {
@@ -14740,9 +14788,10 @@ void DriveLevelHits(double now) {
     };
     land(g_mineBlast, "mine_blast");
     land(g_grenadeBlast, "grenade_blast");
-    // The bomblets that are due: each on the enemy it seeks (where it is now), else the live one nearest where it fell,
-    // its blast's look on that enemy (element_effects "cluster": the bombs' own explosion when loaded) and the damage to
-    // every enemy within its reach of it.
+    // The bomblets that are due: each on the unit it goes off on while the game still holds it (dead or alive: where it is
+    // now), else on any unit within 2 m of where it fell, its blast's look there (element_effects "cluster": the bombs' own
+    // explosion when loaded), and the damage to every live enemy within its reach of that place (without a unit, of where it
+    // fell).
     for (auto it = g_bomblets.begin(); it != g_bomblets.end();) {
         if (now < it->at) {
             ++it;
@@ -14750,15 +14799,27 @@ void DriveLevelHits(double now) {
         }
         std::array<float, 3> at = it->pos;
         std::uintptr_t on = 0;
-        if (it->target != 0 && alive(it->target)) {
+        const auto states = engine::ReadEnemyStates();
+        const bool held = it->target != 0 && std::any_of(states.begin(), states.end(), [&](const engine::EnemyState& e) {
+            return e.object == it->target;
+        });
+        if (held) {
             on = it->target;
             UnitPosition(on, at.data());
-        } else if (const auto nearest = EnemiesNear(it->pos.data(), it->radius * 1.5f, 0); !nearest.empty()) {
-            on = nearest.front().first;  // its enemy is gone: the one nearest where it fell
-            UnitPosition(on, at.data());
+        } else {
+            float best = 200.0f;  // its unit is gone: any within 2 m of where it fell
+            for (const engine::EnemyState& e : states) {
+                float p[3];
+                UnitPosition(e.object, p);
+                const float d = std::hypot(p[0] - it->pos[0], p[2] - it->pos[2]);
+                if (d < best && std::fabs(p[1] - it->pos[1]) < kMaxStep) {
+                    best = d;
+                    on = e.object;
+                }
+            }
+            if (on != 0) UnitPosition(on, at.data());
         }
-        std::vector<std::pair<std::uintptr_t, float>> reached;
-        if (on != 0) reached = EnemiesNear(at.data(), it->radius, 0);
+        const auto reached = EnemiesNear(at.data(), it->radius, 0);
         if (on != 0) {
             const auto look = g->settings.elementEffects.find("cluster");
             const std::string paths = look != g->settings.elementEffects.end() ? look->second
@@ -14776,7 +14837,7 @@ void DriveLevelHits(double now) {
         }
         if (LevelLog("bomblet")) {
             RM_LOGI("grenades: a bomblet went off %s, %d enemies within %.1f m took %.0f",
-                    on == 0 ? "on nobody (none near where it fell)" : on == it->target ? "on the enemy it sought" : "on the enemy nearest it",
+                    on == 0 ? "where it fell (no unit there to show it)" : on == it->target ? "on what the grenade hit" : "on a unit where it fell",
                     hurt, it->radius / 100.0, it->damage);
         }
         it = g_bomblets.erase(it);
@@ -22203,6 +22264,7 @@ private:
         }
         WatchCoopFall(now);
         UpdateHudNames(now);
+        UpdateHudSides(now);
         UpdateGunLooks(now);
         UpdateCharms(now);
         ForEachSeatTurn([&] {

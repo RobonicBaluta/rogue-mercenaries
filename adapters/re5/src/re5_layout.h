@@ -342,6 +342,28 @@ constexpr std::uintptr_t kFnGameTask = 0x00768C10;
 // game work +0x79C or 0x0076C740 says no. With +0xC3 at 0 the move draws no weapon rings. (The
 // inventory grid is another object, uIdWpSlot00 below.)
 constexpr std::uintptr_t kFnCockpitRingsCheck = 0x009F1020;
+// A player's HUD side (static 2026-11-30). The player's set-up looks its character and costume up in the character table
+// (0x007EB9A0: 0x010FC128, 40-byte records keyed (character +4, costume +8); +0x14 into the player's +0x1AF8, +0x18 its size
+// into +0x1E10 and the unit's scale, +0x1C into +0x1AF9) and makes its HUD objects (0x00B7E81B..0x00B7E8DC): the cockpit
+// (uIdCockpit00, kept at player +0x2640) takes the player's number into +0x1A8 and +0x1AF9 into +0x1AA; the scope
+// (uIdScope00, +0x2644) +0x1AF9 into +0x25; the map (uIdMap00, +0x264C) +0x1AF9 == 1 into +0x6DC; the inventory grid
+// (uIdWpSlot00, +0x2650) +0x1AF9 into +0x38. The cockpit's layout (0x009ED390, when its +0x18 asks for it) places it at x 128
+// with +0x1AA 0 and x 1152 with 1 (the table 0x011F50F0). +0x1C is 1 only for Sheva's costumes. +0x1AF9 itself is read in 101
+// places (actions, enemies, weapons): only the HUD objects' copies are the mod's to change.
+constexpr std::uintptr_t kPlayerHudSide = 0x1AF9;
+constexpr std::uintptr_t kPlayerHudCockpit = 0x2640;
+constexpr std::uintptr_t kPlayerHudScope = 0x2644;
+constexpr std::uintptr_t kPlayerHudMap = 0x264C;
+constexpr std::uintptr_t kPlayerHudWpSlot = 0x2650;
+constexpr std::uintptr_t kCockpitSide = 0x1AA;
+constexpr std::uintptr_t kCockpitRelayout = 0x18;
+constexpr std::uintptr_t kScopeSide = 0x25;
+constexpr std::uintptr_t kMapRightSide = 0x6DC;
+constexpr std::uintptr_t kWpSlotSide = 0x38;
+constexpr std::uintptr_t kVtableCockpit = 0x00F9E480;
+constexpr std::uintptr_t kVtableScope = 0x00FA8770;
+constexpr std::uintptr_t kVtableMap = 0x00FA6B48;
+constexpr std::uintptr_t kVtableWpSlot = 0x00FACED4;
 constexpr std::uintptr_t kCockpitPlayer = 0x1A0;
 constexpr std::uintptr_t kCockpitPartner = 0x1A4;
 constexpr std::uintptr_t kCockpitRingsOn = 0xC3;
