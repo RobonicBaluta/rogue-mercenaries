@@ -115,6 +115,7 @@
 #include "rm/common.h"
 #include "rm/zip.h"
 #include "wesker_moves.h"
+#include "bomblets.h"
 #include "ui_glyphs.h"
 #include "ui_prompts.h"
 
@@ -5886,6 +5887,40 @@ void SetBowCounts(bool count) {
         }
         g_arrows.marked.clear();
     }
+}
+
+// Krauser's bow with a laser (the user, 2026-11-30: "make his bow have a laser"; SkinBuild::bow_laser): the longbow's record
+// says it has no laser sight (re5::addr::kWeaponRecordLaserSight, 0); while the run, or before it the skin chosen in the menu,
+// wants it, it is 1 as every gun's with a laser, and back to what it held after. Set from the menu on, before the stage's guns
+// are made (whether the game reads it as the bow is made or as it aims was not traced). Written only over 0 or 1.
+struct BowLaserState {
+    bool on = false;
+    std::int32_t before = 0;
+} g_bowLaser;
+
+void UpdateBowLaser() {
+    if (!g || !g->run || !g->content) return;
+    rm::RunController& run = SpecialsRun();
+    bool want = false;
+    if (run.HasActiveRun()) {
+        want = run.state().character.build.bow_laser;
+    } else if (const rm::SkinDef* skin = SelectedSkinDef(*g->run)) {
+        want = skin->build.bow_laser;
+    }
+    if (want == g_bowLaser.on) return;
+    const std::uintptr_t at = re5::addr::kWeaponRecords + (kItemLongbow & 0xFF) * re5::addr::kWeaponRecordSize + re5::addr::kWeaponRecordLaserSight;
+    const std::int32_t now = ReadOr<std::int32_t>(at, -1);
+    if (now != 0 && now != 1) {
+        static bool warned = false;
+        if (!warned) RM_LOGW("bow laser: the longbow's record holds %d, not the game's 0 or 1: no laser", now);
+        warned = true;
+        return;
+    }
+    const std::int32_t to = want ? 1 : g_bowLaser.before;
+    if (!SafeStore<std::int32_t>(at, to)) return;
+    if (want) g_bowLaser.before = now;
+    g_bowLaser.on = want;
+    RM_LOGI("bow laser: the longbow's laser sight %s (its record's mbLaserSight %d -> %d)", want ? "on" : "as the game has it", now, to);
 }
 
 // Each player in turn (ForEachSeatTurn): this seat's bow and arrows; seat 0's turn also decides the record's flag for the
@@ -13867,6 +13902,7 @@ struct Bomblet {
     std::array<float, 3> pos{};
     double damage = 0.0;
     float radius = 0.0f;
+    std::uintptr_t target = 0;  // the enemy it seeks (bomblets.h), 0 none
 };
 std::vector<Bomblet> g_bomblets;
 // An incendiary grenade's hits on enemies, to set burning next tick (the Fire Pouch: "It applies burn (like the
@@ -14670,17 +14706,30 @@ void DriveLevelHits(double now) {
                 for (int k = 0; k < 3; ++k) centre[static_cast<std::size_t>(k)] += v.second[static_cast<std::size_t>(k)];
             }
             for (float& c : centre) c /= static_cast<float>(blast.victims.size());
+            // Each seeks a live enemy near the blast (those it left standing, those beyond it), one after another a
+            // moment after it (bomblets.h).
+            std::vector<rmre5::bomblets::Candidate> nearby;
+            for (const auto& [enemy, d] : EnemiesNear(centre.data(), rmre5::bomblets::kSeek, 0)) {
+                (void)d;
+                rmre5::bomblets::Candidate c;
+                c.enemy = enemy;
+                UnitPosition(enemy, c.pos.data());
+                nearby.push_back(c);
+            }
             static std::uint32_t spin = 0x9E3779B9u;
-            for (int i = 0; i < blast.bomblets; ++i) {
-                spin = spin * 1664525u + 1013904223u;
-                const double angle = (i + (spin >> 8) / 16777216.0 * 0.6) * 2.0 * 3.14159265358979 / blast.bomblets;
-                const double reach = 120.0 + (spin & 0xFF) / 255.0 * 80.0;  // 1.2 to 2 m out
+            spin = spin * 1664525u + 1013904223u;
+            for (const rmre5::bomblets::Plan& p : rmre5::bomblets::PlanBomblets(centre, blast.bomblets, nearby, spin)) {
                 Bomblet b;
-                b.at = now + 0.25 + 0.18 * i;
-                b.pos = {centre[0] + static_cast<float>(std::cos(angle) * reach), centre[1], centre[2] + static_cast<float>(std::sin(angle) * reach)};
+                b.at = now + p.delay;
+                b.pos = p.pos;
+                b.target = p.target;
                 b.damage = blast.damage * blast.bombletFraction;
                 b.radius = static_cast<float>(blast.bombletRadius);
                 if (g_bomblets.size() < 32) g_bomblets.push_back(b);
+            }
+            if (LevelLog(std::string(what) + ":seek")) {
+                RM_LOGI("%s: %d bomblets seek %zu live enemies within %.0f m of it", what, blast.bomblets, nearby.size(),
+                        rmre5::bomblets::kSeek / 100.0f);
             }
         }
         if (LevelLog(what)) {
@@ -14691,20 +14740,31 @@ void DriveLevelHits(double now) {
     };
     land(g_mineBlast, "mine_blast");
     land(g_grenadeBlast, "grenade_blast");
-    // The bomblets that are due: the look of a blast on the nearest enemy (element_effects "cluster": the bombs'
-    // own explosion when loaded), the damage to every enemy within reach.
+    // The bomblets that are due: each on the enemy it seeks (where it is now), else the live one nearest where it fell,
+    // its blast's look on that enemy (element_effects "cluster": the bombs' own explosion when loaded) and the damage to
+    // every enemy within its reach of it.
     for (auto it = g_bomblets.begin(); it != g_bomblets.end();) {
         if (now < it->at) {
             ++it;
             continue;
         }
-        const auto reached = EnemiesNear(it->pos.data(), it->radius, 0);
-        if (!reached.empty()) {
+        std::array<float, 3> at = it->pos;
+        std::uintptr_t on = 0;
+        if (it->target != 0 && alive(it->target)) {
+            on = it->target;
+            UnitPosition(on, at.data());
+        } else if (const auto nearest = EnemiesNear(it->pos.data(), it->radius * 1.5f, 0); !nearest.empty()) {
+            on = nearest.front().first;  // its enemy is gone: the one nearest where it fell
+            UnitPosition(on, at.data());
+        }
+        std::vector<std::pair<std::uintptr_t, float>> reached;
+        if (on != 0) reached = EnemiesNear(at.data(), it->radius, 0);
+        if (on != 0) {
             const auto look = g->settings.elementEffects.find("cluster");
             const std::string paths = look != g->settings.elementEffects.end() ? look->second
                                                                                : "effect\\efl\\wp\\wp0a\\wp0a01|effect\\efl\\wp\\wp0a\\wp0a00|effect\\efl\\core\\cr0012";
             for (const std::string& path : Alternatives(paths)) {
-                if (engine::PlayEffect(path.c_str(), reached.front().first)) break;
+                if (engine::StartEffect(path.c_str(), on, -1, rmre5::bomblets::kLookScale) != 0) break;
             }
         }
         int hurt = 0;
@@ -14714,7 +14774,11 @@ void DriveLevelHits(double now) {
             if (alive(enemy)) React(enemy, Reaction::Yoroke, now, true);
             ++hurt;
         }
-        if (LevelLog("bomblet")) RM_LOGI("grenades: a bomblet went off, %d enemies within %.1f m took %.0f", hurt, it->radius / 100.0, it->damage);
+        if (LevelLog("bomblet")) {
+            RM_LOGI("grenades: a bomblet went off %s, %d enemies within %.1f m took %.0f",
+                    on == 0 ? "on nobody (none near where it fell)" : on == it->target ? "on the enemy it sought" : "on the enemy nearest it",
+                    hurt, it->radius / 100.0, it->damage);
+        }
         it = g_bomblets.erase(it);
     }
     // An incendiary grenade's hits burn as the Incendiary element (its own numbers, of the grenade's hit).
@@ -15402,6 +15466,15 @@ const char* BossArchiveForRun() {
     const rm::SkinBuild& build = active ? run.state().character.build : chosen->build;
     for (int slot = 0; slot < 2; ++slot) {
         if (BossSteps(build.Special(slot).kind) != nullptr) return source->archive;
+    }
+    // Before the run (its first stage loads first) the character's trait may bring it (Krauser's Mutated Arm, 2026-11-30: his
+    // first arenas had no thrust, "uEm80 not loaded").
+    if (!active) {
+        const rm::CharacterDef* c = g->content->FindCharacter(SelectedCharacterId(run));
+        const rm::PerkDef* trait = c != nullptr && !c->starting_passive.empty() ? g->content->FindPerk(c->starting_passive) : nullptr;
+        for (int slot = 0; trait != nullptr && trait->build && slot < 2; ++slot) {
+            if (BossSteps(trait->build->Special(slot).kind) != nullptr) return source->archive;
+        }
     }
     return nullptr;
 }
@@ -16340,8 +16413,45 @@ constexpr float kArmStrikeReach = 750.0f;   // ahead of him this far (within kAr
 constexpr float kArmStrikeAround = 250.0f;  // ... and anyone this close
 constexpr float kArmStrikeCos = 0.5f;       // 60 degrees either side
 constexpr std::size_t kArmStrikeMost = 10;
+// His ride (the user, 2026-11-30: "Krauser doesn't dash enough, he just dashes a bit forward and that's it"): this far ahead,
+// shorter before a wall or a drop (ClearDistance, as Claire's charge), in this long while the thrust plays (it lands after);
+// everyone within kArmRideWidth of his line struck as he reaches them.
+constexpr float kArmRideDistance = 800.0f;
+constexpr double kArmRideSeconds = 0.55;
+constexpr float kArmRideWidth = 150.0f;
 int g_mutatedArmPower = 0;
 bool g_mutatedArmLanded = false;
+
+// The ride's strikes: everyone within kArmRideWidth of his line whom he has reached (`along` of it), once each (g_move.staggered
+// holds them), his power and thrown; melee kills (his arrows).
+void MutatedArmRideStrikes(std::uintptr_t local, float along, double now) {
+    (void)local;
+    const float len = Horizontal(g_move.origin, g_move.end);
+    if (len <= 1.0f) return;
+    const float ux = (g_move.end[0] - g_move.origin[0]) / len, uz = (g_move.end[2] - g_move.origin[2]) / len;
+    const int power = g_mutatedArmPower > 0 ? g_mutatedArmPower : g_move.damage;
+    std::string results;
+    std::vector<std::uintptr_t> hit;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (e.hp <= 0 || g_move.staggered.count(e.object)) continue;
+        float p[3];
+        UnitPosition(e.object, p);
+        const float ex = p[0] - g_move.origin[0], ey = p[1] - g_move.origin[1], ez = p[2] - g_move.origin[2];
+        const float a = ex * ux + ez * uz, off = std::fabs(ex * uz - ez * ux);
+        if (a < -50.0f || a > along + 100.0f || off > kArmRideWidth || std::fabs(ey) > kMaxStep) continue;
+        g_move.staggered.insert(e.object);
+        const bool boss = e.object == g->boss.unit;
+        if (g_specialsSide == SpecialsSide::Local && !boss && power >= e.hp) {
+            engine::StartAction(e.object, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));  // thrown as it dies
+        }
+        g_meleeSpecialVictims[e.object] = now;
+        results += " " + StrikeEnemy(e.object, power, boss ? -1 : re5::off::kEm10DmgFlyoff, now);
+        hit.push_back(e.object);
+    }
+    if (hit.empty()) return;
+    UroborosImpact(hit, false, now, 0.6f);
+    RM_LOGI("special: the mutated arm's ride strikes (%d each):%s", power, results.c_str());
+}
 
 // The strike: everyone ahead within kArmStrikeReach (within kArmStrikeCos of his facing) and anyone within kArmStrikeAround,
 // at most kArmStrikeMost, `power` each and thrown (one it kills thrown as it dies); its kills are melee kills (his arrows back:
@@ -17379,17 +17489,27 @@ void StartSpecial(double now, int slot, const char* source) {
         g_mutatedArmPower = g_move.damage;
         g_mutatedArmLanded = false;
         if (BossMoveActive()) EndBossMove(local, "the arm again");
+        // His ride along the clear line (StepSpecial warps him over kArmRideSeconds, striking those he reaches).
+        std::string why;
+        const float reach = ClearDistance(g_move.origin, g_move.dirX, g_move.dirZ, kArmRideDistance, g_move.end, why);
+        g_move.move = "ride";
         g_move.borrowed = StartBossMove(local, kMutatedArmMove, now);
         if (g_move.borrowed) {
             g_move.until = now + kBossMoveLimit;
             g_move.nextPulse = now + 1.0e9;  // its landing strikes
         } else {
-            const float ahead[3] = {g_move.origin[0] + g_move.dirX * 300.0f, g_move.origin[1], g_move.origin[2] + g_move.dirZ * 300.0f};
-            const bool dodged = engine::StartDodge(local, ahead);
-            RM_LOGI("special: the mutated arm without its thrust: his dodge %s, the strike at once", dodged ? "plays" : "refused");
-            g_move.until = now + g_move.seconds;
-            g_move.nextPulse = now;
+            // Without the thrust: his forward dodge along the ride, the strike as it ends.
+            float toward[3] = {g_move.end[0], g_move.end[1], g_move.end[2]};
+            if (reach <= 100.0f) {
+                toward[0] = g_move.origin[0] + g_move.dirX * 300.0f;
+                toward[2] = g_move.origin[2] + g_move.dirZ * 300.0f;
+            }
+            StartDodgeAnimation(local, toward);
+            g_move.until = now + kArmRideSeconds + 0.05;
+            g_move.nextPulse = now + kArmRideSeconds;
         }
+        RM_LOGI("special: the mutated arm's ride %.1f of %.1f m (%s), %s", reach / 100.0f, kArmRideDistance / 100.0f, why.c_str(),
+                g_move.borrowed ? "the thrust playing" : "his dodge without the thrust (see the boss move's line)");
     } else if (sp.kind == "backup") {
         // Sheva comes as a computer partner for the arena: the game's own partner, who follows,
         // shoots, reloads and heals herself (E22, seen in game 2026-11-03 with a Chris partner).
@@ -17481,6 +17601,18 @@ void StepSpecial(double now) {
         } else if (!BossMoveFiring()) {
             return;
         }
+    }
+    // Krauser's ride: warped along his line over kArmRideSeconds, those he reaches struck (MutatedArmRideStrikes).
+    if (g_move.kind == "arm_sweep" && g_move.move == "ride") {
+        const float t = static_cast<float>(std::min(1.0, (now - g_move.start) / kArmRideSeconds));
+        const float len = Horizontal(g_move.origin, g_move.end);
+        if (len > 1.0f) {
+            float to[3];
+            for (int k = 0; k < 3; ++k) to[k] = g_move.origin[k] + (g_move.end[k] - g_move.origin[k]) * t;
+            engine::WarpUnit(local, to);
+            MutatedArmRideStrikes(local, len * t, now);
+        }
+        if (t >= 1.0f) g_move.move = "rode";
     }
     // Krauser's arm: the thrust ends the special (its landing strikes); one cut short before it landed (a hit, the hold
     // refused) still strikes, without the animation.
@@ -22108,6 +22240,7 @@ private:
         { ProfileScope p("tick:SettleFinishedRun"); SettleFinishedRun(); }
         { ProfileScope p("tick:UpdateTimerPolicy"); UpdateTimerPolicy(); }
         { ProfileScope p("tick:UpdatePreloads"); UpdatePreloads(); }
+        UpdateBowLaser();
         { ProfileScope p("tick:PlaceArenaChests"); PlaceArenaChests(); }
         { ProfileScope p("tick:UpdateMatchStatus"); UpdateMatchStatus(); }
         const rm::Phase phase = g->run->phase();

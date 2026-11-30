@@ -168,6 +168,7 @@ if(RM_BUILD_TESTS)
         tests/test_wesker_moves.cpp
         tests/test_file_redirect.cpp
         tests/test_hud_names.cpp
+        tests/test_bomblets.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

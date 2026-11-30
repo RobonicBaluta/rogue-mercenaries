@@ -327,6 +327,9 @@ struct SkinBuild {
     double special_refund_per_kill = 0.0;
     bool special_burns = false;
     int special_sure_crits = 0;
+    /// The longbow aims with the game's laser sight (Krauser's, the user 2026-11-30: "make his bow have a laser"; the adapter
+    /// sets the longbow's weapon record's mbLaserSight while the run wants it).
+    bool bow_laser = false;
     SkinSpecial special;
     SkinSpecial special_2;  // a second special on its own button (Wesker's burst)
     std::string special_charm;  // the charm whose special `special` is (ApplyCharmSpecial): usable while it is carried

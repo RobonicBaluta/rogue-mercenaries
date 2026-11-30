@@ -374,7 +374,8 @@ and pressing one opens the mod's page; their SKINS pictures come once the mods h
   Ironsoul and others, its Mr. Death or its retexture over Warrior Chris, with its voice lines). Pistol: the M92F. Trait
   **Neck Snap**: a melee hit on an enemy (no boss) under half its health kills it; heals 25 percent smaller. Perks:
   **Sole Survivor** (once an arena a lethal hit leaves him at 10 percent; Naira x0.8), **Umbrella Cleaner** (a hand grenade
-  every 6 kills, bursting into four bomblets; guns 10 percent less) and the supply **Umbrella Ordnance** (a rocket launcher
+  every 6 kills, bursting into four bomblets that seek the enemies it left standing within 7 m and go off on them one after
+  another, from half a second after it; guns 10 percent less) and the supply **Umbrella Ordnance** (a rocket launcher
   that is back at every arena; it stays with Fourth Survivor's MP5). Skins: **RE2 Remake** (Fourth Survivor: an MP5 and 90 rounds alone, one kill in four refills a third of it,
   health x0.9) and **Mr. Death** (Grim Reaper: every melee kill adds damage, defence, health or crit for the run, to a cap;
   the arena's kill chain pays a hand grenade at 5, a green herb at 10, two incendiary grenades at 15, a first aid spray at
@@ -395,12 +396,13 @@ and pressing one opens the mod's page; their SKINS pictures come once the mods h
   Degeneration and like Jill in the other two.
 - **Jack Krauser** ([Jack Krauser Reimagined](https://www.nexusmods.com/residentevil5goldedition/mods/112) by Knabsi, its face paint and beret version over Tribal
   Sheva, with his knife and his bow over the longbow and his own sounds; unzip all of it). Pistol: the H&K P8. Trait
-  **Mutated Arm**: his special, a lunging thrust of his arm (the boss Wesker's) that crushes everything ahead of him for
-  2500, every 30 seconds; its kills are melee kills, so they give arrows (*+N ARROWS* on screen). Perks: **Knife Master**
+  **Mutated Arm**: his special, a lunging thrust of his arm (the boss Wesker's) that drives him 8 m ahead (shorter before a
+  wall), 2500 to everyone he reaches on the way and everyone ahead as it lands, untouchable and unflinching while it plays,
+  every 30 seconds; its kills are melee kills, so they give arrows (*+N ARROWS* on screen). Perks: **Knife Master**
   (melee three times as hard, 2 more arrows a melee kill), **Plaga Hunter** (a bow headshot gives the arrow back, arrows 30
   percent harder, heals x0.8) and the supply **Spare Quiver** (35 arrows to start, up to 60, 4 more every clear). Skin
   **Face Paint**
-  (Soldier of Fortune: his longbow with **20 arrows**, at most 40; 50 Naira a kill, the shop 20 percent cheaper; health
+  (Soldier of Fortune: his longbow with **20 arrows**, at most 40, and a laser sight as the guns have; 50 Naira a kill, the shop 20 percent cheaper; health
   x0.9). His bow uses an arrow a shot (the game's longbow never runs out: its weapon record says so, and the mod turns that
   off while he plays, every other player's bow keeping its endless arrows); a melee kill gives 1 back, his arm's kills
   too, and every arena clear 6. *ARROWS n OF 40* shows above his special's ring. Online too: his kills are counted on the

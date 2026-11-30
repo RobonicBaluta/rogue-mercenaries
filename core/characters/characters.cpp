@@ -196,6 +196,7 @@ void ApplyPerkBuild(SkinBuild& build, const SkinBuild& perk) {
     }
     build.special_refund_per_kill += perk.special_refund_per_kill;
     build.special_burns = build.special_burns || perk.special_burns;
+    build.bow_laser = build.bow_laser || perk.bow_laser;
     build.special_sure_crits = std::max(build.special_sure_crits, perk.special_sure_crits);
     // A perk's special (Krauser's Mutated Arm): the first free button.
     if (perk.special.Any()) {

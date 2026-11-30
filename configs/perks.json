@@ -1730,7 +1730,7 @@
     {
       "id": "krauser_mutated_arm",
       "name": "Mutated Arm",
-      "description": "Krauser. His mutated arm crushes all ahead of him for 2500, every 30 seconds. Its kills give arrows.",
+      "description": "Krauser. His mutated arm drives him 8 m, 2500 to all in its way, every 30 seconds. Kills give arrows.",
       "category": "style",
       "rarity": "common",
       "tags": [
@@ -1748,7 +1748,7 @@
           "icon": "lunge",
           "cooldown_seconds": 30,
           "power": 2500,
-          "duration_seconds": 0.3
+          "duration_seconds": 1.3
         }
       },
       "icon": "lunge"

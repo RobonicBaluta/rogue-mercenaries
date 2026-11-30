@@ -1624,11 +1624,12 @@
           "build": {
             "name": "Soldier of Fortune",
             "icon": "credits",
-            "summary": "His longbow, 20 arrows, more from melee kills and clears. 50 Naira a kill, shop x0.8. Health x0.9.",
+            "summary": "A laser longbow, 20 arrows, more from melee kills and clears. 50 Naira a kill, shop x0.8. Health x0.9.",
             "starting_weapon": "longbow",
             "extra_weapons": [
               "longbow"
             ],
+            "bow_laser": true,
             "bow_arrows": {
               "start": 20,
               "max": 40,

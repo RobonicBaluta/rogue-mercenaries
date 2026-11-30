@@ -2754,11 +2754,15 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
             spent = std::min(run_.charm_stacks, charm->TransformStacks());
             run_.charm_stacks -= spent;
         }
-    } else if ((sp.kind == "dash" || sp.kind == "burst" || sp.kind == "flip" || sp.kind == "perfect_dodge" || sp.kind == "charge") &&
+    } else if ((sp.kind == "dash" || sp.kind == "burst" || sp.kind == "flip" || sp.kind == "perfect_dodge" || sp.kind == "charge" ||
+                sp.kind == "arm_sweep") &&
                sp.duration_seconds > 0.0) {
         run_.invulnerable_until = std::max(run_.invulnerable_until, now + sp.duration_seconds);
-        // A dodge is not even a flinch: the hit it slips leaves her in her dodge.
-        if (sp.kind == "perfect_dodge") run_.no_reaction_until = std::max(run_.no_reaction_until, now + sp.duration_seconds);
+        // A dodge is not even a flinch: the hit it slips leaves her in her dodge. Nor Krauser's arm (2026-11-30): a hit would
+        // stop his ride and thrust.
+        if (sp.kind == "perfect_dodge" || sp.kind == "arm_sweep") {
+            run_.no_reaction_until = std::max(run_.no_reaction_until, now + sp.duration_seconds);
+        }
     }
     // Claire's Shotgun Rush: her special's use makes the next shots critical.
     if (slot == 0 && !transform && run_.character.build.special_sure_crits > 0) GrantSureCrits(run_.character.build.special_sure_crits);

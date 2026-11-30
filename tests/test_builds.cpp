@@ -1885,3 +1885,43 @@ TEST_CASE("Krauser's supply is arrows, HUNK's a rocket launcher back at every ar
         CHECK(h.rc.RestockWeaponItems() == std::vector<std::int64_t>{launcher->game_item});
     }
 }
+
+// Krauser's arm rides him 8 m and thrusts (the user, 2026-11-30: "Krauser doesn't dash enough, he just dashes a bit forward
+// and that's it"): untouchable and unflinching while it plays, so a hit no longer cuts it; and his bow's laser ("make his bow
+// have a laser"): a build flag a perk can bring too.
+TEST_CASE("Krauser's arm keeps him untouchable and unflinching through its ride, and his bow has a laser", "[builds]") {
+    const json arm = {{"kind", "arm_sweep"}, {"name", "Mutated Arm"}, {"cooldown_seconds", 30}, {"power", 2500}, {"duration_seconds", 1.3}};
+    test::Harness h(test::Load(BuildSources(json{{"special", arm}})));
+    REQUIRE(h.rc.StartRun("alpha", 9, "alpha_build").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    REQUIRE(h.rc.UseSpecial(1.0, 1.0, 0).ok());
+    CHECK(h.rc.Invulnerable(2.2));
+    CHECK_FALSE(h.rc.Invulnerable(2.4));
+    CHECK(h.rc.state().no_reaction_until == Catch::Approx(2.3));
+    // The laser: on a skin's build, from a perk's, never by itself.
+    SkinBuild plain;
+    CHECK_FALSE(plain.bow_laser);
+    SkinBuild laser;
+    laser.bow_laser = true;
+    ApplyPerkBuild(plain, laser);
+    CHECK(plain.bow_laser);
+    CHECK(LoadErrors(json{{"bow_laser", true}}).empty());
+    CHECK_FALSE(LoadErrors(json{{"bow_laser", "yes"}}).empty());
+    // As shipped: Soldier of Fortune has it, the arm lasts its ride and thrust.
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const CharacterDef* krauser = r.content->FindCharacter("krauser");
+    REQUIRE(krauser != nullptr);
+    CHECK(FindSkin(*krauser, "krauser_face_paint")->build.bow_laser);
+    const PerkDef* trait = r.content->FindPerk("krauser_mutated_arm");
+    REQUIRE(trait != nullptr);
+    REQUIRE(trait->build);
+    CHECK(trait->build->special.duration_seconds >= 1.0);
+    for (const CharacterDef& c : r.content->characters()) {
+        if (c.id == "krauser") continue;
+        for (const SkinDef& s : c.skins) {
+            INFO(s.id);
+            CHECK_FALSE(s.build.bow_laser);  // his alone
+        }
+    }
+}

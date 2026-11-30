@@ -276,6 +276,12 @@ constexpr int kWeaponRecordCount = 0x50;
 // only caller) and asks the has-rounds check 0x00C4C2F0; the longbow fires through that action too (no other player
 // action fires a weapon).
 constexpr std::size_t kWeaponRecordNoRounds = 0x14;
+// A weapon record's laser sight (int32, the property "mbLaserSight" its property list 0x007EDA30 registers at +0x88; static
+// 2026-11-30): 1 for every gun the game draws a laser for (M92F, VZ61, S75, SIG556, PX4, the Gatling, the rocket launcher),
+// 0 for the longbow, the stun rod and the knife. Beside it in that list: +0x0C mLaserLength (5000 for the longbow as for the
+// handguns, 100000 the S75), +0x8C mFrameDispLaserReadyBegin, +0x90 mFrameDispLaserFireAfter, +0x94 mLaserDir, +0x98
+// mScopeType, +0x9C mbKnife. The sight itself is a unit, uLaserSight (DTI 0x011F7364); where the game makes it was not traced.
+constexpr std::size_t kWeaponRecordLaserSight = 0x88;
 constexpr std::uintptr_t kWeaponCapacityLevels = 0x011C06A0;  // int32 rounds by LvBulletMax
 constexpr std::uintptr_t kWeaponReloadLevels = 0x011C0664;    // float time multiplier by LvReloadSpeed
 constexpr std::size_t kWeaponLevelStride = 0x1E8;

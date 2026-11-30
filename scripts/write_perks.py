@@ -284,11 +284,13 @@ perks += [
     # Krauser's arm (the user's pick): the build special kind arm_sweep, one strike through everything in front of him.
     # The user, 2026-11-30: "he should use his mutated arm ... and make a lot of damage, and get arrows from the kills that
     # you've gotten from the skill": the arm (Uroboros's, worn for it) comes down on everything ahead; its kills are melee kills.
-    perk('krauser_mutated_arm', 'Mutated Arm', 'Krauser. His mutated arm crushes all ahead of him for 2500, every 30 seconds. '
-         'Its kills give arrows.',
+    # 2026-11-30 again: "Krauser doesn't dash enough, he just dashes a bit forward": it rides him 8 m first, everyone on the
+    # way struck as he reaches them; untouchable and unflinching for its 1.3 s (the core's duration_seconds).
+    perk('krauser_mutated_arm', 'Mutated Arm', 'Krauser. His mutated arm drives him 8 m, 2500 to all in its way, every 30 seconds. '
+         'Kills give arrows.',
          'style', [], ['krauser'], tags=['melee'],
          build={'special': {'kind': 'arm_sweep', 'name': 'Mutated Arm', 'icon': 'lunge', 'cooldown_seconds': 30, 'power': 2500,
-                            'duration_seconds': 0.3}}),
+                            'duration_seconds': 1.3}}),
     perk('krauser_knife_master', 'Knife Master', 'Krauser. Melee hits three times as hard, a melee kill gives 2 more arrows.', 'style',
          [], ['krauser'], cost=150, rarity='rare', tags=['melee'], build={'melee_damage': 2.0, 'bow_arrows': {'per_melee_kill': 2}}),
     perk('krauser_plaga_hunter', 'Plaga Hunter', 'Krauser. A bow headshot gives the arrow back, arrows 30 percent harder. Heals x0.8.',
@@ -663,8 +665,10 @@ BUILDS = {
     # arm)"). The game's longbow never uses a round (its weapon record's flag, research/re5-engine-map.md); his does.
     'krauser_face_paint': {
         'name': 'Soldier of Fortune', 'icon': 'credits',
-        'summary': 'His longbow, 20 arrows, more from melee kills and clears. 50 Naira a kill, shop x0.8. Health x0.9.',
+        'summary': 'A laser longbow, 20 arrows, more from melee kills and clears. 50 Naira a kill, shop x0.8. Health x0.9.',
         'starting_weapon': 'longbow', 'extra_weapons': ['longbow'],
+        # The user, 2026-11-30: "make his bow have a laser".
+        'bow_laser': True,
         # Tighter (the user's pick, 2026-11-30; it was 30, 60, 2 and 10).
         'bow_arrows': {'start': 20, 'max': 40, 'per_melee_kill': 1, 'per_clear': 6},
         'kill_supplies': 50, 'shop_price_mult': 0.8, 'max_health_mult': 0.9,
