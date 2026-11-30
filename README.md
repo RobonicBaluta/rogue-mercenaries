@@ -185,7 +185,7 @@ to a knee (the boss Wesker's kneel), then he is the boss himself: his model beco
 own, `em8200`), the boss's tentacle mass (`em8c00`) grows from his shoulder, wraps him, rises and comes down, and where
 it lands a blast throws everyone within 6 m (1500 each). For 25 s he takes no damage, does not even flinch, and breaks
 out of every grab; his guns are out of sight. His buttons change with him, and the HUD shows them (the time left, each
-move's name, button and recharge): hold LB and press **A** for the lash (the mass thrown ahead: everyone within 7.5 m
+move's name, button, key and recharge): hold LB and press **A** for the lash (the mass thrown ahead: everyone within 7.5 m
 ahead of him, and anyone close, 1400), **X** for the javelin (speared 15 m ahead in a narrow line, 2100 to each as it
 reaches them), **B** for the ground slam (the mass down on the floor: everyone within 6.5 m, 1680) or **Y** for the
 tornado (the boss's own: the mass swept along the floor around him, five sweeps of 600 within 5 m, the last throwing

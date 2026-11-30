@@ -19195,6 +19195,21 @@ void DrawFormHud(double now) {
         list->AddText(font, size, ImVec2(at.x + 1.0f, at.y + 1.0f), HudFade(IM_COL32(0, 0, 0, 200), op), t.c_str());
         list->AddText(font, size, at, HudFade(colour, op), t.c_str());
     };
+    // Each move's keyboard key beside its pad button (2026-11-30, the user: "are wekser, uroboros skills usable on keyboard
+    // and mouse?": they are, 1 to 4 and Q, X, C, but these rings named only the pad's buttons). Player 1's only, as the
+    // keyboard is (M10); a key the system cannot name is left out.
+    const auto keyCap = [&](int slot, ImVec2 centre, float size) {
+        if (seat != 0) return;
+        char name[32] = {};
+        if (GetKeyNameTextA(SpecialKey(slot) << 16, name, sizeof(name)) <= 0) return;
+        const std::string key = Upper(name);
+        const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.0f, key.c_str());
+        const float w = std::max(sz.x + 8.0f * k, sz.y + 4.0f * k), h = sz.y + 4.0f * k;
+        const ImVec2 a(centre.x - w * 0.5f, centre.y - h * 0.5f), b(centre.x + w * 0.5f, centre.y + h * 0.5f);
+        list->AddRectFilled(a, b, HudFade(IM_COL32(28, 20, 14, 230), op), 3.0f * k);
+        list->AddRect(a, b, HudFade(IM_COL32(201, 167, 138, 220), op), 3.0f * k, 0, 1.2f * k);
+        text(key, size, centre, IM_COL32(251, 238, 221, 255));
+    };
     // The time it has left.
     {
         const double total = std::max(0.1, charm->transform.special.duration_seconds);
@@ -19242,6 +19257,7 @@ void DrawFormHud(double now) {
         if (labelSide >= 0) {
             const float glyph = (lb ? 20.0f : 16.0f) * k;
             DrawPadButton(list, font, ImVec2(c.x + r * 0.45f, c.y + r * 0.45f), glyph, button);
+            keyCap(slot, ImVec2(c.x - r * 0.45f - glyph * 0.5f, c.y + r * 0.45f + glyph * 0.5f), 12.0f * k);  // its key on the other side
             const float ts = 13.0f * k;
             const float ly = labelSide == 0 ? c.y - r - 10.0f * k : c.y + r + 9.0f * k;
             text(name, ts, ImVec2(c.x, ly), ready ? red : cream);
@@ -19251,6 +19267,7 @@ void DrawFormHud(double now) {
             const float glyph = 13.0f * k;
             const float w = DrawPadCombo(list, font, ImVec2(0.0f, 0.0f), glyph, pads, false);
             DrawPadCombo(list, font, ImVec2(c.x - w * 0.5f, c.y + r + 17.0f * k), glyph, pads, true);
+            keyCap(slot, ImVec2(c.x, c.y + r + 17.0f * k + glyph + 9.0f * k), 11.0f * k);  // its key under the combo
         }
     };
     ringOf(6, P(238.0f, 36.0f), 26.0f * k, 17.0f, "Y", 0);
