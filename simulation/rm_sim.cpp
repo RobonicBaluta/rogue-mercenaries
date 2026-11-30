@@ -6,6 +6,7 @@
 // Options: --capabilities all|none|<comma list>  --policy mix|random|greedy|safe
 //          --hit-scale X (enemies hit X times as often: calibrates the model's difficulty)
 //          --log-runs N (write JSONL telemetry for the first N runs)  --date YYYY-MM-DD
+//          --mod-skins on|off (the mod skins' builds too, as if their mods were installed; default off)
 //          --players 2 (local co-op: two players in each run, the core's seats)
 // Exit code: 0 = all invariants hold, 1 = an invariant failed, 2 = usage/config error.
 
@@ -64,6 +65,10 @@ constexpr double kSprayHeal = 1.0, kGreenHerbHeal = 0.4, kMixedHerbHeal = 1.0;
 // Against Majini of 600 to 3000 health: the twin SMGs deal about 900 to each enemy in their cone,
 // the burst 350 to each one near, a dash 200 to those on its line and a lunge 300 to 650 to one.
 constexpr double kDashKills = 0.35, kBurstKills = 0.6, kDualSmgKills = 1.2;
+// Since 2026-11-03 (estimates, as above): Krauser's arm 2500 to all on its 8 m way (most of those it reaches die), Claire's
+// ride 300 to each knocked down in her path and Ada's flip's kick 350 (a dash's), Classic Jill's perfect dodge (no damage,
+// three sure crits after it).
+constexpr double kArmSweepKills = 1.5, kChargeKills = 0.35, kFlipKills = 0.35, kPerfectDodgeKills = 0.3;
 constexpr double kPartnerKillSpeed = 1.5, kPartnerIncoming = 0.8;
 // The arena's chests (economy chests.per_arena, placed by the adapter) are reached after a
 // quarter, half and three quarters of its kills (a key each, unless the build is exempt); the
@@ -111,6 +116,7 @@ struct Options {
     int log_runs = 0;
     std::string date;
     int players = 1;  // 2: local co-op
+    bool mod_skins = false;  // the mod skins' builds too (as if their mods were installed): --mod-skins on
 };
 
 bool ParseArgs(int argc, char** argv, Options& o) {
@@ -146,6 +152,9 @@ bool ParseArgs(int argc, char** argv, Options& o) {
             o.date = v;
         } else if (a == "--players" && next(v)) {
             o.players = std::stoi(v);
+        } else if (a == "--mod-skins" && next(v)) {
+            if (v != "on" && v != "off") return false;
+            o.mod_skins = v == "on";
         } else {
             return false;
         }
@@ -358,6 +367,8 @@ private:
     void UseHealingItem(RunController& rc, double now, double& hp);
     double ThrowItem();
     double UseSpecials(RunController& rc, double now, double& partner);
+    void CarryCharms(RunController& rc);
+    [[nodiscard]] bool SlotClash(const std::string& a, const std::string& b) const;
     [[nodiscard]] double HpMax(const RunController& rc) const;
     int WriteReports(const SimSink& sink, double seconds);
 
@@ -447,6 +458,10 @@ double Simulator::UseSpecials(RunController& rc, double now, double& partner) {
         if (st.kind == "dash") kills += kDashKills;
         else if (st.kind == "burst") kills += kBurstKills;
         else if (st.kind == "dual_smg") kills += kDualSmgKills;
+        else if (st.kind == "arm_sweep") kills += kArmSweepKills;
+        else if (st.kind == "charge") kills += kChargeKills;
+        else if (st.kind == "flip") kills += kFlipKills;
+        else if (st.kind == "perfect_dodge") kills += kPerfectDodgeKills;
         else if (st.kind == "backup") partner = 1.0;
     }
     return kills;
@@ -492,6 +507,8 @@ bool Simulator::PlayArena(RunController& rc, Rng& player, double& t, double& hp,
     int chests_tried = 0, kills = 0;
     double next_throw = t;
     bool revived = false;
+    double last_hit = t;  // regeneration waits for after_seconds without a hit
+    const SkinBuild::Regen& regen = rc.state().character.build.regen;
 
     for (int ev = 0; ev < max_events && !rc.IsArenaComplete(); ++ev) {
         kill_credits += UseSpecials(rc, t, partner);
@@ -516,8 +533,18 @@ bool Simulator::PlayArena(RunController& rc, Rng& player, double& t, double& hp,
         const double expected_hits = hit_rate * dt * (partner > 0.0 ? kPartnerIncoming : 1.0);
         int hits = 0;
         for (double l = std::exp(-expected_hits), p = player.NextDouble(); p > l; p *= player.NextDouble()) ++hits;
+        // Regeneration (a build's regen) while unhurt, up to this stretch's first hit.
+        if (regen.per_second > 0.0) {
+            const double until = t + (hits > 0 ? dt / (hits + 1) : dt);
+            const double from = std::max(t, last_hit + regen.after_seconds);
+            if (until > from) {
+                const double max = HpMax(rc);
+                hp = std::min(max, hp + max * RegenHeal(regen, regen.after_seconds, until - from, hp / max));
+            }
+        }
         for (int h = 0; h < hits; ++h) {
             const double now = t + dt * (h + 1) / (hits + 1);
+            last_hit = now;
             const double amount = player.UniformReal(kHitDamageMin, kHitDamageMax);
             const double max = HpMax(rc);
             const IncomingResult in = rc.ComputeIncoming(IncomingContext{now, amount, hp, max});
@@ -714,6 +741,7 @@ void Simulator::Shop(RunController& rc, Rng& player, Policy policy, double& hp) 
     std::vector<std::pair<double, std::size_t>> wanted;
     for (std::size_t i = 0; i < offers.size(); ++i) {
         const ShopOffer& o = offers[i];
+        if (o.restricted) continue;  // shown to this build, but not for it (a build's usable weapons)
         const double r = static_cast<double>(RarityIndex(o.rarity));
         const EquipmentDef* item = o.kind == ShopOfferKind::Item ? content_->loadouts().FindEquipment(o.item_id) : nullptr;
         const bool heals = item != nullptr && (item->game_item >> 8) == 3;
@@ -876,6 +904,7 @@ void Simulator::PlayRun(RunController& rc, int index, Policy policy) {
         std::cerr << "StartRun failed for run " << index << " (" << character << " " << b.skin << ")\n";
         return;
     }
+    CarryCharms(rc);
     ++s_.runs;
     ++s_.runs_by_policy[PolicyName(policy)];
     ++s_.runs_by_character[character];
@@ -888,7 +917,10 @@ void Simulator::PlayRun(RunController& rc, int index, Policy policy) {
     if (opts_.players == 2) {
         // The second player: another character's build, its perks equipped the same way.
         std::size_t k = (static_cast<std::size_t>(index) * 7 + 3) % builds_.size();
-        for (std::size_t tries = 0; tries < builds_.size() && builds_[k].character == character; ++tries) k = (k + 1) % builds_.size();
+        for (std::size_t tries = 0; tries < builds_.size() && (builds_[k].character == character || SlotClash(b.skin, builds_[k].skin));
+             ++tries) {
+            k = (k + 1) % builds_.size();
+        }
         const BuildRef& b2 = builds_[k];
         for (const PerkCategory category : {PerkCategory::Style, PerkCategory::Supply, PerkCategory::Support}) {
             std::vector<const PerkDef*> pool;
@@ -906,6 +938,9 @@ void Simulator::PlayRun(RunController& rc, int index, Policy policy) {
             (void)rc.EndRun();
             return;
         }
+        (void)rc.ActivateSeat(1);
+        CarryCharms(rc);
+        (void)rc.ActivateSeat(0);
         PlayCoopRun(rc, index, policy, player, b2.character, b2.skin);
         return;
     }
@@ -965,6 +1000,27 @@ void Simulator::PlayRun(RunController& rc, int index, Policy policy) {
     ++s_.duplicate_attempts;
     if (again.ok() && again->credits_banked != 0) ++s_.duplicate_grants;
     BuyUnlocks(rc, index);
+}
+
+// The active seat's charms in its grid: the build's (and its perks'), which never leave it here.
+void Simulator::CarryCharms(RunController& rc) {
+    std::vector<std::string> ids;
+    for (const CharmDef& c : rc.state().character.build.charms) ids.push_back(c.id);
+    rc.SetCarriedCharms(std::move(ids));
+}
+
+// Two outfits of one costume slot cannot be worn together when one is a mod's (RunController::AddSeat).
+bool Simulator::SlotClash(const std::string& a, const std::string& b) const {
+    const SkinDef* sa = nullptr;
+    const SkinDef* sb = nullptr;
+    for (const CharacterDef& c : content_->characters()) {
+        for (const SkinDef& s : c.skins) {
+            if (s.id == a) sa = &s;
+            if (s.id == b) sb = &s;
+        }
+    }
+    return sa != nullptr && sb != nullptr && a != b && sa->costume_index >= 0 && sa->costume_index == sb->costume_index &&
+           (sa->mod.has_value() || sb->mod.has_value());
 }
 
 // The unique affixes on the guns held at the run's end (an Exotic gun's come from refines).
@@ -1300,8 +1356,8 @@ bool Simulator::PlayCoopArena(RunController& rc, Rng& player, double& t) {
 }
 
 int Simulator::Run() {
-    // Every character's every skin a player can earn (the simulated profile below has them all;
-    // mod skins need their files: not here): each skin is its own build.
+    // Every character's every skin a player can earn (the simulated profile below has them all; the mod skins too with
+    // --mod-skins on, as if their mods were installed): each skin is its own build.
     StringSet earned;
     for (const CharacterDef& c : content_->characters()) {
         earned.insert(c.id);
@@ -1311,7 +1367,7 @@ int Simulator::Run() {
         // The tester's character (an install's test_character) is no player's build.
         if (CheckCharacter(&c, earned) != CharacterGate::Selectable || c.tester_only) continue;
         for (const SkinDef& s : c.skins) {
-            if (CheckSkin(s, earned) == CharacterGate::Selectable && !s.mod.has_value()) builds_.push_back({c.id, s.id});
+            if (CheckSkin(s, earned) == CharacterGate::Selectable && (opts_.mod_skins || !s.mod.has_value())) builds_.push_back({c.id, s.id});
         }
     }
     if (builds_.empty()) {
@@ -1353,6 +1409,15 @@ int Simulator::Run() {
     if (!content_->economy().refine.exotic_unlocked_by.empty()) everyone.stats.bosses_beaten.insert(content_->economy().refine.exotic_unlocked_by);
     g_refineMode = opts_.refine == "saver" ? RefineMode::Saver : opts_.refine == "normal" ? RefineMode::Normal : RefineMode::Off;
     RunController rc(content_, std::move(everyone), ro);
+    if (opts_.mod_skins) {
+        StringSet mods;
+        for (const CharacterDef& c : content_->characters()) {
+            for (const SkinDef& skin : c.skins) {
+                if (skin.mod) mods.insert(skin.id);
+            }
+        }
+        rc.SetInstalledModSkins(std::move(mods));
+    }
 
     const auto start = std::chrono::steady_clock::now();
     const std::array<Policy, 3> mix = {Policy::Random, Policy::Greedy, Policy::Safe};
@@ -1512,7 +1577,8 @@ int Simulator::WriteReports(const SimSink& sink, double seconds) {
                    " --config " + opts_.config + " --out " + opts_.out + " --capabilities " + opts_.capabilities +
                    " --policy " + opts_.policy + (opts_.hit_scale != 1.0 ? " --hit-scale " + Fmt(opts_.hit_scale, 2) : std::string()) +
                    (opts_.length.empty() ? std::string() : " --length " + opts_.length) +
-                   (opts_.players != 1 ? " --players " + std::to_string(opts_.players) : std::string());
+                   (opts_.players != 1 ? " --players " + std::to_string(opts_.players) : std::string()) +
+                   (opts_.mod_skins ? std::string(" --mod-skins on") : std::string());
     j["capabilities"] = caps_.ToString();
     j["player_model"] = {{"hp_max", kHpMax}, {"base_kill_seconds", kBaseKillSeconds},
                          {"incoming_hits_per_second", kIncomingHitsPerSecond * opts_.hit_scale},
@@ -1822,7 +1888,8 @@ int main(int argc, char** argv) {
     try {
         if (!ParseArgs(argc, argv, opts)) {
             std::cerr << "usage: rm_sim [--runs N] [--seed S] [--config DIR] [--out DIR] [--capabilities all|none|a,b]"
-                         " [--policy mix|random|greedy|safe] [--hit-scale X] [--log-runs N] [--date YYYY-MM-DD]\n";
+                         " [--policy mix|random|greedy|safe] [--hit-scale X] [--log-runs N] [--date YYYY-MM-DD]"
+                         " [--mod-skins on|off]\n";
             return 2;
         }
     } catch (const std::exception& e) {

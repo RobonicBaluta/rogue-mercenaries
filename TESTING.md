@@ -28,6 +28,9 @@ Local co-op: `rm_sim --players 2` plays each run with two players (the core's se
 `research/sim/coop-2026-11-24.md`). CTest runs 300 long runs of each (`rm_sim_solo`, `rm_sim_coop`):
 both must end with every invariant passing.
 
+Balance passes: `rm_sim --runs 42000 --seed 1 --hit-scale 2.5 --mod-skins on` plays every build, the mod skins' too
+(as if their mods were installed; the CTest runs leave them out). The last one: `research/sim/balance-2026-11-30.md`.
+
 ## Adapter tests
 
 Use a fake adapter to exercise event ordering and absent capabilities. Adapter tests must verify that unknown health/enemy counts remain unknown, repeated observations do not double-award rewards, and failed engine commands do not commit core state.
