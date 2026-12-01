@@ -27,8 +27,9 @@ struct Context {
 /// minutes after the last arena was armed: a run's first match starts its run).
 void Tick(const Context& c);
 /// The next arena's track (the match about to load): call when it is armed. The swap itself is made once
-/// no match is on (Tick), never under a playing track.
-void NextArena(bool enabled, double now);
+/// no match is on (Tick), never under a playing track. `bossTrack`: a boss arena's own (MapBoss::music), played in
+/// place of the rotation's when the lists hold it.
+void NextArena(bool enabled, double now, const std::string& bossTrack = {});
 /// The file redirect of the track playing in the theme's place (none while the theme is its own),
 /// and a key that changes with it.
 std::vector<fileredirect::Redirect> Redirects();

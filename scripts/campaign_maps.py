@@ -100,6 +100,7 @@ ABOVE = {108: 1400.0, 308: 50.0}
 LEFT_OUT = {108: [(-1.0e6, -11500.0, 1.0e6, 1.0e6)], 204: [(-1.0e6, -1.0e6, 32000.0, 1.0e6), (35700.0, -87800.0, 36300.0, -87400.0)]}
 
 # Boss arenas (ROADMAP M6, scripts/test_boss_spawn.sh): the area the boss is fought in, the boss
+# (its 'music': the campaign's track for it, from the stage's own music table; 2026-12-01)
 # (its class, a name for the menus, its health: the Uroboros's own 15000; 6000 fell in under a
 # minute, user playtest 2026-11-03) and the
 # archives that come with its class. Their maps hold no roster; runs end on one.
@@ -107,11 +108,11 @@ BOSSES = {
     # Where the story sets it (s103_em00: its position and turn), and it appears when the player walks
     # into the box the story's own script waits for (s103_fsm "uro shtuugen", about 9 by 11 m), or
     # after 2 minutes (the user, 2026-11-08: it "teleports where you are at the start of the stage").
-    103: {'class': 'uEm40', 'name': 'Uroboros', 'hp': 15000, 'preload': ['uEm40Dummy', 'uEm40Parts'],
+    103: {'class': 'uEm40', 'name': 'Uroboros', 'music': 's_bgm001', 'hp': 15000, 'preload': ['uEm40Dummy', 'uEm40Parts'],
           'spawn': (-3404.9, -1000.0, 962.0), 'facing': 0.0559,
           'trigger_box': [-4162.4, -1023.2, 61.1, -3263.7, -695.9, 1149.5], 'trigger_wait': 120},
     # U-8 (uEm43, the game's name; called a giant Uroboros before 2026-11-19): its flying critters (uEmc5) come with it.
-    304: {'class': 'uEm43', 'name': 'U-8', 'article': '', 'hp': 15000, 'preload': []},
+    304: {'class': 'uEm43', 'name': 'U-8', 'music': 's_bgm013', 'article': '', 'hp': 15000, 'preload': []},
     # Wesker in his black coat (the user's Midnight Wesker): gunfire hurts him only while he winds
     # up an attack (his knee dash: 150, 100 a pistol hit), otherwise he shrugs it off (DmgNot); at
     # zero health he fights on, so the mod counts him dead and plays his own Shrink as his fall
@@ -122,7 +123,7 @@ BOSSES = {
     # he's getting a couple of executioners to spawn, an uroboros mkono"): MapBoss phases. The adds
     # (their archives load with the arena) come from their home maps, Uroboros Mkono with its own
     # boss health; the third death is real.
-    506: {'class': 'uEm81', 'name': 'Wesker', 'article': '', 'hp': 8500, 'preload': [],
+    506: {'class': 'uEm81', 'name': 'Wesker', 'music': 's_bgm017', 'article': '', 'hp': 8500, 'preload': [],
           'phases': [
               # One by one, 3 and 4 s apart, Uroboros Mkono last (the user, 2026-11-28: "make bosses appear 1 by 1").
               {'down_seconds': 4, 'down_action': 'cEm80ActHiza', 'rise_action': 'cEm80ActProduction', 'add_every': 3,
@@ -138,7 +139,7 @@ BOSSES = {
     # range, no flinching but to explosions (an evasion instead), a roll aside 60 percent of the time
     # after 1.5 s in a player's aim. Her balcony start went (the user, the same day: "she goes up and
     # uses the smgs but you are below so it doesnt do anything"): she stays on the player's floor.
-    309: {'class': 'uEm84', 'name': 'Jill', 'article': '', 'hp': 15000, 'preload': [],
+    309: {'class': 'uEm84', 'name': 'Jill', 'music': 's_bgm014', 'article': '', 'hp': 15000, 'preload': [],
           'tuning': {'attack_chance': [0.5, 0.6, 0.8, 0.9, 1.0, 1.0], 'fire_cooldown_max': 1.4, 'melee_every': 5, 'melee_range': 400,
                      'wide_fire_every': 10, 'flinch_only_explosives': 1, 'dodge_chance': 0.6, 'dodge_aim_seconds': 1.5,
                      # Half of an explosion's damage (the user, 2026-11-28: "Jill (boss) lower damage taken from explosives").
@@ -147,7 +148,7 @@ BOSSES = {
     # strikes with its arm); a killing shot plays its own Die (build/runs/20261108-010801-hits-uEm44-s108).
     # 19200 its own, 50 a pistol hit on it: 12000. It appears at once where the story lands it (s108_em00:
     # it flies in from -4045.5 1629.2 -14310.0 to its mGotoPos, turned -0.733), facing the player's start.
-    108: {'class': 'uEm44', 'name': 'Popokarimu', 'article': '', 'hp': 12000, 'preload': [],
+    108: {'class': 'uEm44', 'name': 'Popokarimu', 'music': 's_bgm004', 'article': '', 'hp': 12000, 'preload': [],
           'spawn': (-5069.0, 886.1, -13514.2), 'facing': -0.733},
     # Uroboros Wesker on the Volcano (2026-11-08, the ladder's 12): his own check lets only his open
     # core be hurt (the story opens it with the partner); in a run his body takes gunfire too
@@ -164,7 +165,7 @@ BOSSES = {
     # Less tanky (the user, 2026-11-24 on the Deck: "uroboros wesker is too tanky, make him a bit less so"): 8000 health,
     # body hits at 60 percent (each form 13333 of body damage, was 18000); his arm dance off ("the attack that instantly
     # throws you off").
-    508: {'class': 'uEm82', 'name': 'Uroboros Wesker', 'article': '', 'hp': 8000, 'preload': ['uEm8c', 'uEm8e'],
+    508: {'class': 'uEm82', 'name': 'Uroboros Wesker', 'music': 's_bgm018', 'article': '', 'hp': 8000, 'preload': ['uEm8c', 'uEm8e'],
           'tuning': {'body_damage': 0.6, 'rage_every': 60, 'rage_seconds': 15, 'specials_every': 20, 'arm_dance': 0},
           'phases': [{'down_seconds': 2.5, 'down_action': 'cEm82ActDmgCore', 'transform': True}]},
     # Uroboros Mkono, the stronger Uroboros of the flamethrower room (uEm41, 2026-11-08; called Aheri
@@ -176,13 +177,13 @@ BOSSES = {
     # supposed to be, right now it spawns in the corridor if you don't move"). 80 a pistol hit on its
     # body, 200 on a weak spot (build/runs/20261108-181644-bossarena-uEm41-s308): 10000, 125 body
     # hits (160 at the 8-arena run's 1.3; the first Uroboros is 150 at 100 a hit).
-    308: {'class': 'uEm41', 'name': 'Uroboros Mkono', 'article': '', 'hp': 10000, 'preload': ['uEm41Arm', 'uEm41Core', 'uOm0019'],
+    308: {'class': 'uEm41', 'name': 'Uroboros Mkono', 'music': 's_bgm001', 'article': '', 'hp': 10000, 'preload': ['uEm41Arm', 'uEm41Core', 'uOm0019'],
           'spawn': (-11691.4, 0.0, -18013.9), 'facing': 1.4286, 'trigger': 1500, 'trigger_wait': 90},
     # Uroboros Aheri, Excella's Uroboros (uEm42, 2026-11-08; called Mkono before 2026-11-19: the game's
     # chapter 6-2 boss): its body, four cores, slime and tentacles. A mass that
     # rises beside the deck: it appears where the story sets it (the s511 set Uro3_Battle's position
     # and turn; at a waypoint it hung 33 m up, the user: "it spawned incorrectly") and never moves.
-    511: {'class': 'uEm42', 'name': 'Uroboros Aheri', 'article': '', 'hp': 28000, 'preload': ['uEm42Core', 'uEm42Slime', 'uEm42Tentacle', 'uOm0019'],
+    511: {'class': 'uEm42', 'name': 'Uroboros Aheri', 'music': 's_bgm016', 'article': '', 'hp': 28000, 'preload': ['uEm42Core', 'uEm42Slime', 'uEm42Tentacle', 'uOm0019'],
           'spawn': (1248.0, 0.0, 21800.0), 'facing': 0.0},
 }
 BOSS_PLAYER_DISTANCE = (1000, 2500)  # the boss appears within sight, not on top of the player
@@ -415,7 +416,7 @@ for stage in args.stages:
         # Its story spot (the director spawns it there, not at a waypoint) and when it appears.
         if 'spawn' in boss:
             entry['boss']['spawn'] = [round(c, 1) for c in boss['spawn']]
-        for key in ('facing', 'trigger', 'trigger_box', 'trigger_wait', 'phases', 'tuning'):
+        for key in ('facing', 'trigger', 'trigger_box', 'trigger_wait', 'phases', 'tuning', 'music'):
             if key in boss:
                 entry['boss'][key] = boss[key]
     entry = with_layouts(entry, ladder_layouts(stage))

@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace rm::music {
@@ -34,6 +35,10 @@ std::vector<StreamEntry> ParseStreamList(const std::vector<std::uint8_t>& bytes,
 
 /// A battle track: one that loops, in a "b_bgm" folder.
 bool IsBattleTrack(const StreamEntry& e);
+
+/// A boss arena's track (MapBoss::music: the campaign's own for that boss, "s_bgm001"): the path among `known` whose file
+/// name is `boss_track`, in any case; empty when none is (or `boss_track` is empty).
+std::string FindTrack(const std::vector<std::string>& known, std::string_view boss_track);
 
 /// Each arena's track: every one of the pool once, in a shuffled order, before any again, and never
 /// the same twice in a row (across two rounds either). The same seed gives the same order.

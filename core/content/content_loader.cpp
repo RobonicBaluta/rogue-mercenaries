@@ -2120,7 +2120,8 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
             if (!boss->is_object()) {
                 bd.Error("must be an object");
             } else {
-                CheckKeys(bd, *boss, {"class", "name", "article", "hp", "spawn", "facing", "trigger", "trigger_box", "trigger_wait", "phases", "tuning"});
+                CheckKeys(bd, *boss, {"class", "name", "article", "hp", "spawn", "facing", "trigger", "trigger_box", "trigger_wait", "phases", "tuning",
+                                       "music"});
                 MapBoss b;
                 GetString(bd, *boss, "class", b.unit_class, true);
                 if (b.unit_class.rfind("uEm", 0) != 0) bd.Error("class must be an enemy class (uEm..)");
@@ -2158,6 +2159,14 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
                 }
                 if (!b.spawn && (b.facing || boss->contains("trigger") || boss->contains("trigger_box") || boss->contains("trigger_wait"))) {
                     bd.Error("'facing', 'trigger', 'trigger_box' and 'trigger_wait' need 'spawn'");
+                }
+                // Its arena's track: a stream's file name (letters, digits and '_', as "s_bgm001").
+                if (GetString(bd, *boss, "music", b.music, false)) {
+                    const bool name = !b.music.empty() && b.music.size() <= 32 &&
+                                      std::all_of(b.music.begin(), b.music.end(), [](char c) {
+                                          return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+                                      });
+                    if (!name) bd.Error("field 'music' must be a track's file name (lower-case letters, digits and '_')");
                 }
                 // How the adapter makes it harder (MapBoss tuning): known names, numbers in range.
                 if (const json* tuning = Get(*boss, "tuning")) {

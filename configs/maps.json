@@ -4019,7 +4019,8 @@
               {"class": "uEm41", "count": 1}
             ]
           }
-        ]
+        ],
+        "music": "s_bgm017"
       }
     },
     {
@@ -4061,7 +4062,8 @@
             "down_action": "cEm82ActDmgCore",
             "transform": true
           }
-        ]
+        ],
+        "music": "s_bgm018"
       }
     },
     {
@@ -4627,7 +4629,8 @@
           -695.9,
           1149.5
         ],
-        "trigger_wait": 120
+        "trigger_wait": 120,
+        "music": "s_bgm001"
       }
     },
     {
@@ -4797,7 +4800,8 @@
         "class": "uEm43",
         "name": "U-8",
         "article": "",
-        "hp": 15000
+        "hp": 15000,
+        "music": "s_bgm013"
       }
     },
     {
@@ -5070,7 +5074,8 @@
           "dodge_chance": 0.6,
           "dodge_aim_seconds": 1.5,
           "explosive_damage": 0.5
-        }
+        },
+        "music": "s_bgm014"
       }
     },
     {
@@ -5296,7 +5301,8 @@
         "article": "",
         "hp": 12000,
         "spawn": [-5069.0, 886.1, -13514.2],
-        "facing": -0.733
+        "facing": -0.733,
+        "music": "s_bgm004"
       }
     },
     {
@@ -5406,7 +5412,8 @@
         "spawn": [-11691.4, 0.0, -18013.9],
         "facing": 1.4286,
         "trigger": 1500,
-        "trigger_wait": 90
+        "trigger_wait": 90,
+        "music": "s_bgm001"
       }
     },
     {
@@ -5522,7 +5529,8 @@
         "article": "",
         "hp": 28000,
         "spawn": [1248.0, 0.0, 21800.0],
-        "facing": 0.0
+        "facing": 0.0,
+        "music": "s_bgm016"
       }
     },
     {

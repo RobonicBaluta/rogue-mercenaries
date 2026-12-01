@@ -1160,7 +1160,9 @@ void ArmMap(int key, int costume) {
         plan.skip_lobby = (running && !g->coopLobbyNeeded) || AutoCoopLobby();
     }
     autopilot::Arm(plan);
-    music::NextArena(g->settings.musicRotation, Now());  // the next match's track
+    // The next match's track; a boss's arena plays the campaign's own for that boss (MapBoss::music).
+    const rm::MapDef* armed = g->content->FindMapByStage(key);
+    music::NextArena(g->settings.musicRotation, Now(), armed != nullptr && armed->boss ? armed->boss->music : std::string());
 }
 
 // The director map of the stage being played. maps.json keys Mercenaries maps by their stage

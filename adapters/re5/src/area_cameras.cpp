@@ -16,6 +16,7 @@
 #include "log.h"
 #include "memory.h"
 #include "re5_layout.h"
+#include "late_hooks.h"
 
 namespace rmre5::areacams {
 namespace {
@@ -143,7 +144,13 @@ bool InstallSceneCamera() {
         RM_LOGW("scene camera: the camera's view function is not the one expected; no scene camera");
         return false;
     }
-    if (!Queue(re5::addr::kFnCameraView, reinterpret_cast<void*>(&ViewDetour), reinterpret_cast<void**>(&g_origView), "camera view")) return false;
+    // RE5 Photo Mode checks this function's first bytes before it hooks: with it loaded, the hook comes after (late_hooks.h).
+    const MH_STATUS status = latehooks::Queue(re5::addr::kFnCameraView, reinterpret_cast<void*>(&ViewDetour),
+                                              reinterpret_cast<void**>(&g_origView), "camera view");
+    if (status != MH_OK) {
+        RM_LOGE("area cameras: hook camera view at 0x%08X failed: %s", static_cast<unsigned>(re5::addr::kFnCameraView), MH_StatusToString(status));
+        return false;
+    }
     RM_LOGI("scene camera: the camera's view hook queued");
     return true;
 }

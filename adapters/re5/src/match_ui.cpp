@@ -25,6 +25,7 @@
 #include "menu_mouse.h"
 #include "overlay.h"
 #include "re5_layout.h"
+#include "late_hooks.h"
 
 namespace rmre5::matchui {
 namespace {
@@ -680,8 +681,9 @@ bool Install() {
         RM_LOGW("match ui: pause screen signature or menu helpers missing; in-match screens stay on the overlay");
         return false;
     }
-    MH_STATUS status = QueueHook(re5::addr::kFnPauseMove, reinterpret_cast<void*>(&PauseMoveDetour),
-                                 reinterpret_cast<void**>(&g_origMove));
+    // RE5 Photo Mode checks this function's first bytes before it hooks: with it loaded, the hook comes after (late_hooks.h).
+    MH_STATUS status = latehooks::Queue(re5::addr::kFnPauseMove, reinterpret_cast<void*>(&PauseMoveDetour),
+                                        reinterpret_cast<void**>(&g_origMove), "pause screen move");
     if (status != MH_OK) {
         RM_LOGE("match ui: hook failed: %s", MH_StatusToString(status));
         return false;

@@ -57,6 +57,21 @@ std::vector<StreamEntry> ParseStreamList(const std::vector<std::uint8_t>& bytes,
     return out;
 }
 
+std::string FindTrack(const std::vector<std::string>& known, std::string_view boss_track) {
+    if (boss_track.empty()) return {};
+    const auto lower = [](std::string_view s) {
+        std::string out(s);
+        for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return out;
+    };
+    const std::string want = lower(boss_track);
+    for (const std::string& path : known) {
+        const std::size_t cut = path.find_last_of("\\/");
+        if (lower(cut == std::string::npos ? std::string_view(path) : std::string_view(path).substr(cut + 1)) == want) return path;
+    }
+    return {};
+}
+
 bool IsBattleTrack(const StreamEntry& e) {
     std::string lower = e.path;
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

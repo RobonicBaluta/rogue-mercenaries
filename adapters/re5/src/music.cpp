@@ -378,7 +378,7 @@ void Tick(const Context& c) {
     if (g_patch.on && (!c.enabled || (!c.inRun && c.now - g_armedAt > 120.0))) Restore();
 }
 
-void NextArena(bool enabled, double now) {
+void NextArena(bool enabled, double now, const std::string& bossTrack) {
     g_armedAt = now;
     LoadLists();
     ReadTheme();
@@ -392,16 +392,26 @@ void NextArena(bool enabled, double now) {
         return;
     }
     std::vector<std::string> pool = {g_theme};
+    std::vector<std::string> known;  // every track of the lists, for a boss's
     for (const List& l : g_lists) {
         for (const rm::music::StreamEntry& e : l.entries) {
+            known.push_back(Lower(e.path));
             if (rm::music::IsBattleTrack(e) && FileExists(g_game / (e.path + ".sngw"))) pool.push_back(Lower(e.path));
         }
     }
     g_rotation.SetPool(pool);
-    g_pending = {true, g_rotation.Next(), false};
-    RM_LOGI("music: the next arena plays %s (%zu tracks take turns; swapped once no track plays)",
-            g_pending.pick == g_theme ? "the Mercenaries theme" : FindEntry(g_pending.pick) ? FindEntry(g_pending.pick)->entry().Leaf().c_str() : "?",
-            pool.size());
+    // A boss's arena: the campaign's track for it (Content Roadmap round 3, 2026-12-01); the rotation goes on after.
+    std::string boss = rm::music::FindTrack(known, bossTrack);
+    if (!boss.empty() && !FileExists(g_game / (FindEntry(boss) ? FindEntry(boss)->entry().path + ".sngw" : boss + ".sngw"))) boss.clear();
+    if (!bossTrack.empty() && boss.empty()) RM_LOGW("music: the boss's track %s is in no list or has no file; the rotation plays", bossTrack.c_str());
+    g_pending = {true, boss.empty() ? g_rotation.Next() : boss, false};
+    if (!boss.empty()) {
+        RM_LOGI("music: the next arena is a boss's: it plays %s, its campaign track (swapped once no track plays)", bossTrack.c_str());
+    } else {
+        RM_LOGI("music: the next arena plays %s (%zu tracks take turns; swapped once no track plays)",
+                g_pending.pick == g_theme ? "the Mercenaries theme" : FindEntry(g_pending.pick) ? FindEntry(g_pending.pick)->entry().Leaf().c_str() : "?",
+                pool.size());
+    }
     if (!g_inMatch) {
         // From the menus: nothing of the theme plays.
         const std::string pick = g_pending.pick;

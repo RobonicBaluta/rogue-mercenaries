@@ -396,7 +396,8 @@ PLAY
       ORGANIZE INVENTORY marks a weapon waiting in storage. Select that row for its
       name. The shop also shows where a weapon will go when your grid is full.
     - New in 0.2.7: every arena plays another of the game's battle tracks; the Mercenaries
-      theme comes round now and then. "music_rotation": false in adapter.json keeps the
+      theme comes round now and then. A boss's arena plays the track the campaign plays for
+      that boss. "music_rotation": false in adapter.json keeps the
       theme in every arena. The arena's time no longer runs while the game is paused.
     - New in 0.2.71: the "recharge flamethrower" prompt (in Public Assembly's three-storey
       house) no longer takes your flamethrower away. The fat Majini (Mines, Prison), the

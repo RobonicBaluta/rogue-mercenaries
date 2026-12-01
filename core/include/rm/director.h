@@ -90,6 +90,10 @@ struct MapBoss {
     /// z, max x, y, z): the story's own trigger for it (the Uroboros' s103 "uro shtuugen").
     std::optional<std::array<double, 6>> trigger_box;
     std::vector<BossPhase> phases;  // its deaths before the real one (BossPhase)
+    /// The track its arena plays, the campaign's own for this boss (a stream's file name, "s_bgm001": the game's stage
+    /// music tables name it; Content Roadmap round 3, 2026-12-01, the user's pick: "Each boss arena plays the track the
+    /// campaign plays for that boss"). Empty: the rotation's.
+    std::string music;
     /// How the adapter makes it harder (the user's picks, 2026-11-22, the boss tuning board): numbers
     /// by name, each checked against kBossTuningKeys. Uroboros Wesker: second_form_at (his health
     /// share when his second form starts), body_damage (the share of a body hit he takes), rage_every

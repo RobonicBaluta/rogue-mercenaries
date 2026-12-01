@@ -1156,6 +1156,9 @@ struct Signature {
     const char* name;
     std::uintptr_t va;
     const char* bytes;  // hex, space separated
+    /// > 0: another mod may hook this function before us (shared_hooks.h, RE5 Photo Mode): with a jump at its first byte,
+    /// its first `shared` bytes (the jump and what the hook overwrote) are not compared, the rest still is.
+    unsigned shared = 0;
 };
 
 // Expected bytes at every site we hook, call or rely on for a layout fact.
@@ -1189,7 +1192,7 @@ inline constexpr Signature kSignatures[] = {
     {"player_may_act", addr::kFnPlayerMayAct,
      "56 8B F1 66 83 BE 64 13 00 00 01 75 04 32 C0 5E C3 8B 06 8B 90 5C 01 00 00 FF D2 3C 01 74 EE 80 BE CC 1B 00 00 00 7F E5 A1 A4 40 23 01"},
     {"wpslot_update", addr::kFnWpSlotUpdate, "51 56 8B F1 C6 46 7E 00 A1 58 21 1B 01 8B 48 20 69 C9 40 59 00 00 8B 84 01 D8 73 02 00 83 F8 64"},
-    {"cockpit_rings_check", addr::kFnCockpitRingsCheck, "56 8B F1 C6 86 C3 00 00 00 00 A1 58 21 1B 01 8B 48 20 69 C9 40 59 00 00"},
+    {"cockpit_rings_check", addr::kFnCockpitRingsCheck, "56 8B F1 C6 86 C3 00 00 00 00 A1 58 21 1B 01 8B 48 20 69 C9 40 59 00 00", 10},
     {"player_in_death", addr::kFnPlayerInDeath, "56 8B F1 8B 06 8B 90 5C 01 00 00 FF D2 84 C0 74 04 B0 01 5E C3 66 83 BE 64 13 00 00 01"},
     {"app_request_word", addr::kFnAppRequestWord,
      "56 8B F1 80 7E 1C 00 75 09 80 3D 2E 9C 24 01 00 74 0A 8D 46 04 50 FF 15 F8 A0 F4 00 0F B6 4C 24 0C 8B 54 24 08 09 94 8E 3C 04 01 00"},
@@ -1331,7 +1334,7 @@ inline constexpr Signature kSignatures[] = {
     {"match_quit_state", addr::kFnMatchQuitState, "57 8B F9 8A 47 05 0F B6 C8 83 F9 0C 0F 87 A1 00 00 00"},
     {"save_file_write", addr::kFnSaveFileWrite, "81 EC 04 02 00 00 53 55 56 8B F1 0F B6 46 21 32 DB BD 08 00 00 00 3B C5"},
     {"app_request", addr::kFnAppRequest, "56 8B F1 80 7E 1C 00 75 09 80 3D 2E 9C 24 01 00 74 0A 8D 46 04 50 FF 15 F8 A0 F4 00"},
-    {"pause_move", addr::kFnPauseMove, "A1 A4 40 23 01 F7 80 34 04 01 00 00 05 00 00 56"},
+    {"pause_move", addr::kFnPauseMove, "A1 A4 40 23 01 F7 80 34 04 01 00 00 05 00 00 56 8B F1 75 67", 8},
     {"action_prompt_draw", addr::kFnActionPromptDraw, "A1 A4 40 23 01 83 EC 18 F7 80 3C 04 01 00 00 00 00 02 56 8B F1"},
     {"action_prompt_draw_calls", addr::kActionPromptUpdateDrawCalls, "8B CE E8 A9 FB FF FF 8B CE E8 72 F2 FF FF"},
     {"action_prompt_check", addr::kFnActionPromptCheck, "53 56 8B F1 8B 46 0C 32 DB 33 C9 3B C1 88 5E 05 74 52"},
@@ -1427,7 +1430,7 @@ inline constexpr Signature kSignatures[] = {
     {"prop_new", addr::kFnPropNew, "8B 0D 94 F2 1A 01 8B 01 8B 50 14 6A 10 68 20 1A 00 00 FF D2 85 C0 74 07 8B C8"},
     {"material_set_colour_map", addr::kFnMaterialSetColourMap, "53 8B 5C 24 08 56 8B F1 57 8B 7E 24 3B DF"},
     {"material_set_normal_map", addr::kFnMaterialSetNormalMap, "53 8B 5C 24 08 56 8B F1 57 8B BE D0 00 00 00 3B DF"},
-    {"camera_view", addr::kFnCameraView, "55 8B EC 83 E4 F0 83 EC 0C 56 8B 75 08 8D 41 40 8D 51 50 50 83 C1 30 52 51 8B CE E8"},
+    {"camera_view", addr::kFnCameraView, "55 8B EC 83 E4 F0 83 EC 0C 56 8B 75 08 8D 41 40 8D 51 50 50 83 C1 30 52 51 8B CE E8", 8},
     // The enemy hit check: `mov ebp, [esp+8]` (the part), `cmovz eax, esi`, `mov edi, [eax+0x129C]`.
     // Uroboros Wesker's "may this hit hurt": `cmp ax, 0x3C`, `mov ecx, [esi+0x1F50]`; his getDTI.
     {"em82_may_hurt", addr::kFnEm82MayHurt, "8B 44 24 04 53 33 DB 66 3D 3C 00 56 8B F1 72 38 8B 8E 50 1F 00 00 83 C0 C4 0F B7 C0"},

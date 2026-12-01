@@ -15,16 +15,29 @@
 #include "log.h"
 #include "memory.h"
 #include "re5_layout.h"
+#include "shared_hooks.h"
 
 namespace rmre5::engine {
 namespace {
 
 Verified g_caps;
 
+// The game's bytes; or, for a function another mod may hook first (re5::Signature::shared), its jump at the start and the
+// rest the game's (shared_hooks.h: RE5 Photo Mode).
+bool SigMatches(const re5::Signature& sig, std::string* actual = nullptr, bool* past = nullptr) {
+    if (past) *past = false;
+    if (BytesMatch(sig.va, sig.bytes, actual)) return true;
+    unsigned char first = 0;
+    if (sig.shared == 0 || !SafeCopy(&first, sig.va, 1) || first != 0xE9) return false;
+    if (!BytesMatch(sig.va, sharedhooks::WildcardPrefix(sig.bytes, sig.shared).c_str())) return false;
+    if (past) *past = true;
+    return true;
+}
+
 bool SignatureOk(const char* name) {
     for (const auto& sig : re5::kSignatures) {
         if (std::strcmp(sig.name, name) == 0) {
-            return BytesMatch(sig.va, sig.bytes);
+            return SigMatches(sig);
         }
     }
     return false;
@@ -88,9 +101,12 @@ bool VerifySignatures(unsigned timeoutMs) {
     bool all = true;
     for (const auto& sig : re5::kSignatures) {
         std::string actual;
-        const bool ok = BytesMatch(sig.va, sig.bytes, &actual);
+        bool past = false;
+        const bool ok = SigMatches(sig, &actual, &past);
         all &= ok;
-        if (ok) {
+        if (ok && past) {
+            RM_LOGI("signature %-26s 0x%08X OK past another mod's hook at its start", sig.name, static_cast<unsigned>(sig.va));
+        } else if (ok) {
             RM_LOGI("signature %-26s 0x%08X OK", sig.name, static_cast<unsigned>(sig.va));
         } else {
             RM_LOGE("signature %-26s 0x%08X MISMATCH actual=%s", sig.name, static_cast<unsigned>(sig.va),

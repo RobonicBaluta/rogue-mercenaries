@@ -14,6 +14,7 @@
 #include "area_cameras.h"
 #include "stage_fixes.h"
 #include "hooks.h"
+#include "late_hooks.h"
 #include "log.h"
 #include "menu_mouse.h"
 #include "menu_probe.h"
@@ -176,6 +177,8 @@ DWORD StartMod() {
     }
     ModCapabilitiesReady();
     RM_LOGI("initialization complete");
+    // The hooks a checking mod (RE5 Photo Mode) reads before it hooks: now that it has (late_hooks.h).
+    latehooks::ApplyLate();
     return 0;
 }
 

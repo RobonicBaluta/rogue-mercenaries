@@ -141,3 +141,16 @@ TEST_CASE("music: every track once a round, never the same twice in a row", "[mu
     CHECK(one.Next() == "only");
     CHECK(one.Next() == "only");
 }
+
+// Boss music (the Content Roadmap's round 3, 2026-12-01, the user's pick: "Each boss arena plays the track the campaign
+// plays for that boss"): the track by its file name among the lists' paths.
+TEST_CASE("music: a boss's track is found by its file name, in any case", "[music]") {
+    const std::vector<std::string> known = {"sound\\bgm\\oto\\bgm\\b_bgm\\b_bgm001", "sound\\bgm\\oto\\bgm\\s_bgm\\s_bgm001",
+                                            "sound\\bgm\\oto\\bgm\\s_bgm\\s_bgm018"};
+    CHECK(FindTrack(known, "s_bgm001") == known[1]);
+    CHECK(FindTrack(known, "S_BGM018") == known[2]);
+    CHECK(FindTrack(known, "s_bgm").empty());     // a whole file name, never a part of one
+    CHECK(FindTrack(known, "s_bgm099").empty());  // in no list: the rotation plays
+    CHECK(FindTrack(known, "").empty());          // not a boss's arena
+    CHECK(FindTrack({"s_bgm004"}, "s_bgm004") == "s_bgm004");  // a path without folders
+}

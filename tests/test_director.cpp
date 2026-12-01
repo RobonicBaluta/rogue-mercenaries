@@ -607,6 +607,11 @@ TEST_CASE("maps.json is validated", "[director]") {
     CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "b", "name": "B", "stage": 103, "points": [[0,0,0]], "boss": {"class": "uEm40", "name": "U", "hp": 40000}}]})").empty());
     CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "b", "name": "B", "stage": 103, "points": [[0,0,0]], "boss": {"class": "uEm40"}}]})").empty());
     CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "a", "name": "A", "stage": 1, "points": [[0,0,0]]}]})").empty());  // no roster, no boss
+    // Its arena's track: a stream's file name (boss music, 2026-12-01).
+    CHECK(errors(R"({"schema_version": 1, "maps": [{"id": "b", "name": "B", "stage": 103, "points": [[0,0,0]], "boss": {"class": "uEm40", "name": "U", "music": "s_bgm001"}}]})").empty());
+    CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "b", "name": "B", "stage": 103, "points": [[0,0,0]], "boss": {"class": "uEm40", "name": "U", "music": "sound\\s_bgm001"}}]})").empty());
+    CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "b", "name": "B", "stage": 103, "points": [[0,0,0]], "boss": {"class": "uEm40", "name": "U", "music": ""}}]})").empty());
+    CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "b", "name": "B", "stage": 103, "points": [[0,0,0]], "boss": {"class": "uEm40", "name": "U", "music": 1}}]})").empty());
     // A story spot: [x, y, z]; its turn and trigger only with it.
     CHECK(errors(R"({"schema_version": 1, "maps": [{"id": "b", "name": "B", "stage": 308, "points": [[0,0,0]], "boss": {"class": "uEm41", "name": "A", "spawn": [1, 2, 3], "facing": 1.4, "trigger": 1500, "trigger_wait": 90}}]})").empty());
     CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "b", "name": "B", "stage": 308, "points": [[0,0,0]], "boss": {"class": "uEm41", "name": "A", "spawn": [1, 2]}}]})").empty());
@@ -627,6 +632,25 @@ TEST_CASE("maps.json is validated", "[director]") {
     CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "a", "name": "A", "stage": 503, "preload": ["../x"], "points": [[0,0,0]], "roster": [{"class": "uEm10"}]}]})").empty());
     CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "a", "name": "A", "stage": 503, "rotation": "no", "points": [[0,0,0]], "roster": [{"class": "uEm10"}]}]})").empty());
     CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "a", "name": "A", "stage": 1, "points": [[0,0,0]], "chests": [[1,2]], "roster": [{"class": "uEm10"}]}]})").empty());
+}
+
+// The campaign's track for each boss, from the stages' own music tables (sNNN.arc's soft\sNNN of type 5898749C, the request at
+// the scene before the fight; st_bgm.stq's request records name the stream).
+TEST_CASE("every boss arena plays its campaign track", "[director]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const std::pair<int, const char*> tracks[] = {{103, "s_bgm001"}, {308, "s_bgm001"}, {108, "s_bgm004"}, {304, "s_bgm013"},
+                                                  {309, "s_bgm014"}, {511, "s_bgm016"}, {506, "s_bgm017"}, {508, "s_bgm018"}};
+    int bosses = 0;
+    for (const MapDef& m : r.content->maps()) bosses += m.boss ? 1 : 0;
+    CHECK(bosses == 8);
+    for (const auto& [stage, track] : tracks) {
+        INFO(stage);
+        const MapDef* m = r.content->FindMapByStage(stage);
+        REQUIRE(m != nullptr);
+        REQUIRE(m->boss.has_value());
+        CHECK(m->boss->music == track);
+    }
 }
 
 TEST_CASE("on a boss map the director spawns the boss alone and its death clears the arena", "[director]") {

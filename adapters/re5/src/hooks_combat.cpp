@@ -17,6 +17,7 @@
 #include "log.h"
 #include "memory.h"
 #include "re5_layout.h"
+#include "late_hooks.h"
 
 namespace rmre5 {
 
@@ -961,8 +962,16 @@ bool InstallCombatHooks() {
              "player may-act check (a co-op fall keeps the other player's inventory)");
     }
     if (ok && caps.cockpitRings) {
-        Hook(re5::addr::kFnCockpitRingsCheck, reinterpret_cast<void*>(&CockpitRingsDetour), reinterpret_cast<void**>(&g_origCockpitRings),
-             "cockpit weapon rings check (a co-op fall keeps the other player's rings)");
+        // RE5 Photo Mode checks this function's first bytes before it hooks: with it loaded, the hook comes after (late_hooks.h).
+        const MH_STATUS status = latehooks::Queue(re5::addr::kFnCockpitRingsCheck, reinterpret_cast<void*>(&CockpitRingsDetour),
+                                                  reinterpret_cast<void**>(&g_origCockpitRings), "cockpit weapon rings check");
+        if (status == MH_OK) {
+            RM_LOGI("hook cockpit weapon rings check (a co-op fall keeps the other player's rings) at 0x%08X queued",
+                    static_cast<unsigned>(re5::addr::kFnCockpitRingsCheck));
+        } else {
+            RM_LOGE("hook cockpit weapon rings check at 0x%08X failed: %s", static_cast<unsigned>(re5::addr::kFnCockpitRingsCheck),
+                    MH_StatusToString(status));
+        }
     }
     if (ok && caps.playerDeathChecks) {
         Hook(re5::addr::kFnPlayerDeadOrFrozen, reinterpret_cast<void*>(&DeadOrFrozenDetour), reinterpret_cast<void**>(&g_origDeadOrFrozen),
