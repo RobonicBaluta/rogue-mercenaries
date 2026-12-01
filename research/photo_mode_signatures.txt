@@ -1,0 +1,120 @@
+# RE5 Photo Mode's checked game functions (2026-12-01)
+#
+# Read statically from the user's download of RE5 Photo Mode (RE5.PhotoMode.asi, Nexus): its .rdata table of named
+# signatures (name, address, expected bytes). Once the game runs it compares each and leaves out all its hooks when one
+# differs ("Game signatures did not match."). A hook of ours on one of these addresses must go through
+# latehooks::Queue (adapters/re5/src/late_hooks.h), and its signature needs re5::Signature::shared, or Photo Mode stops.
+# Columns: address, bytes checked, Photo Mode's name for it.
+
+00841CE0	13	camera controller
+00842911	14	camera finalize call
+00837D30	28	camera base finalize
+00835C20	25	camera view builder
+007E62A5	9	native local player control
+0079BC6E	18	native keyboard player routing
+00845640	14	QFPS pad assignment
+008456EE	19	QFPS keyboard player routing
+00835C50	22	camera projection builder
+006398C4	16	observed scene projection consumer
+00470990	18	motion blur render entry
+004709A5	14	motion blur native no-op return
+00470D4E	9	motion blur return ABI
+008362EF	17	camera finalizer uses projection vtable
+006D1782	18	perspective clip W field
+00F6CA64	16	camera controller view/projection/update vtable
+00665030	18	keyboard update
+006658C0	32	mouse update
+0066584A	10	mouse wheel field write
+0079A9E0	10	native pad update
+007997C0	9	native pad lock read
+00783AD0	15	sBioMain frame
+00F5F638	4	sBioMain frame vtable
+00783CE1	19	stop flag merge
+0071D8E8	18	native world stop mask
+00841C50	31	camera move callback
+0076C8F5	11	camera system viewport controller lookup
+008426F6	12	camera system pointer for controller
+0076DD73	10	camera event status setter
+007453F5	12	cutscene status check
+00727256	7	chapter transition flag set
+0071574E	7	chapter transition flag clear
+00A308C0	20	native pause update
+00A3090A	16	native pause menu bit
+00A2F562	10	native pause simulation bit
+007E3279	15	gameplay simulation pause check
+00A134CD	6	minimap unit vtable
+00A13AA8	19	stage minimap layout slot and registration
+007C1710	45	sId layout resolution and draw flag
+00A7FA20	23	layout draw
+009F8EF0	17	gameplay cockpit draw
+009FA720	21	gameplay cockpit overlay draw
+00457D10	17	unit view submission
+00457E0D	12	queued units require Trans
+00457EF1	12	direct units require Trans
+00433C70	27	cUnit native Trans setter
+00B00A97	12	3-1 boat driver motion
+007E6312	13	player session owner initialization
+00448B70	12	motion resource lookup
+0059E880	13	model set motion
+0059D760	15	model bind motion tracks
+0059D6D9	16	model bind motion tracks caller
+0059D136	14	model prepares motion track rotation
+0059D169	9	model prepares motion track translation
+0059D184	9	model prepares motion track scale
+005A0992	15	model sampler reads joint tracks
+00C716A4	5	alternate idle motion
+00C7162F	5	idle base motion
+00C89AB9	9	aim base motion
+00C7A7C5	7	running base motion
+00C7AF30	9	crouched cover base motion
+008305B0	15	model motion sampler
+008305C0	5	model motion blend
+0058907F	10	procedural joint dispatch
+00589704	18	motion layer slot count
+008305D0	5	model world joints
+0048B33F	8	model attached joint matrix lookup
+0048BF76	12	model basis translation
+00489C4B	14	uCoord parent field
+0057B92E	14	attached point light parent field
+0057CB42	14	attached spot light parent field
+005EA150	12	dynamic light selector
+010B23B8	4	portrait spot vtable type getter
+005E1123	14	depth sampler selector call
+005EF280	16	shader parameter block
+005EF319	9	parameter block from the context allocator
+005E24AB	6	indexed draw records its parameter block
+00455DC0	11	command replay
+00455DEE	26	command replay reads its sorted array once
+00456070	22	command replay walks 8-byte entries
+0077CDE2	8	sBioLight writes enable flags only with flag
+004572A0	18	command replay draws indexed primitives
+0077A9A0	12	sBioLight selector
+00F59FE4	4	sBioLight selector vtable slot
+0077AC0C	13	sBioLight selector manager stack slot
+0077C651	13	sBioLight next candidate after direct light
+0077BFD5	13	sBioLight direct kind stack slot
+0077C63F	5	sBioLight direct accepted spot increment
+0077C22A	16	sBioLight world spot data
+005EAC54	15	spot world position read
+005EA1DC	13	first light path requires Trans
+005EA428	13	second light path requires Trans
+005EB1C8	9	dynamic light selector return ABI
+00B7E6E1	31	player laser owner field
+0086634D	11	companion-actor laser owner field
+00454F2D	16	engine pre-Present
+00783F2B	5	game frame calls renderer Present
+00455FFF	12	engine scene render-target bind
+007C9D4F	23	view-specific filter copy
+007C2330	29	view tone/bloom preset copy
+00488F13	33	tone adaptation uses bright/dark sensitivity
+00486F6A	15	bloom color shader constant
+010B0024	4	uToneMapControl vtable type getter
+010AFFE8	4	uBloomFilter vtable type getter
+00463DC0	24	uDOFFilter draw wrapper and FilterQuality gate
+010AFB6C	4	uDOFFilter vtable draw slot
+010AFB58	4	uDOFFilter vtable type getter
+00A16A70	16	minimap move
+00A16B60	15	minimap stops on line
+009F1020	15	cockpit visibility update
+009F104B	15	cockpit hides on stop line
+00451974	12	renderer device lookup
