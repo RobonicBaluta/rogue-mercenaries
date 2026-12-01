@@ -466,6 +466,19 @@ PLAY
     - New in 0.3.3d: a boss arena no longer crashes the game as it starts (the DAILY RUN
       stopped there): a boss whose campaign track an arena cannot play gets the battle
       tracks instead.
+    - New in 0.3.3e: the named guns from weapon mods show a picture of their own while
+      their mod is found, in the rewards, the shop, STYLE RUN's boxes and reel, and your
+      inventory: the RE4 VR and REVelations packs' own pictures, and for the other packs
+      pictures drawn from their models the way the game draws its own.
+    - New in 0.3.3e: the mods folder comes ready for your downloads: a folder for each
+      supported mod (Skins\<name>, Weapons\<name>) with a note saying which page and
+      which file to get, and HOW TO ADD MODS.txt listing them all. Drop the download
+      into its folder as it is: the game unpacks it there when it starts (a .zip only on
+      a Steam Deck). A skin's MOD page opens its folder.
+    - New in 0.3.3e: two players face twice a solo arena's enemies, half again as many
+      at once (was 1.5 and 1.3 times).
+    - New in 0.3.3e: Custom, in the mods folder, takes guns of your own made in Blender
+      (its README says how); the Tester's TEST WEAPON hands them, and any named gun.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
