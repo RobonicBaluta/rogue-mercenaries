@@ -3410,6 +3410,7 @@ std::vector<std::pair<std::uint32_t, int>> StashRecords();
 int CombineCells(int from, int to, std::string& why, bool stash = true);
 bool LoadsGun(const GridCell& from, const GridCell& to);  // rounds on the gun that takes them (ORGANIZE), below
 bool IsWeaponItem(std::uint32_t id);
+void DriveBesideProbe();  // the unique beside its base gun's developer probe, by the Developer panel
 std::vector<OrganizeRow> LocalOrganizeRows(int pick, int stashCount) {
     return OrganizeRows(pick, stashCount, g->run->SeatCount() == 1 && NativeItemBoxReady());
 }
@@ -23928,6 +23929,7 @@ private:
             if (g->match.inMatch && engine::LocalPlayer() && g->run->phase() != rm::Phase::Idle && ReadMercTimer().recent) {
                 ApplyItemGrants();
                 DriveTesterPick(now);
+                if (g->settings.developerMode && g_adapterSeat == 0) DriveBesideProbe();
                 DriveOnlyBuildWeapons(now);
                 DriveWeaponLevels(now);
                 DriveStanceFix();
@@ -24491,9 +24493,125 @@ void DrawOnlineTest() {
     }
 }
 
+// ---- the unique beside its base gun: a developer probe first (the Next Plan's first card; the user, 2026-12-01: "start with
+// the next in line") ---------------------------------------------------------------------------------------------------
+// Two records of one gun in the grid, each with its own weapon object (record +0x2C, research/re5-engine-map.md "Weapon
+// models by path"): does the game take a second one (GiveItem refuses it today), do the two keep their own rounds and
+// levels, which one goes into the hands, and does one keep a model of its own (another carried gun's model on the copy's
+// object). Logged as "beside probe:" for 90 seconds after each button, on change only.
+struct BesideProbe {
+    std::uintptr_t first = 0, copy = 0;
+    std::uint32_t item = 0;
+    double until = 0.0;
+    std::string last;
+};
+BesideProbe g_beside;
+
+std::string BesideRecordText(std::uintptr_t record) {
+    if (!record) return "none";
+    const auto unit = ReadOr<std::uintptr_t>(record + 0x2C, 0);
+    const auto model = unit ? ReadOr<std::uintptr_t>(unit + re5::addr::kUnitModel, 0) : 0;
+    char text[220];
+    std::snprintf(text, sizeof(text), "%08X item %04X valid %d cell %d rounds %d hands %d object %08X model %08X levels %08X %08X",
+                  static_cast<unsigned>(record), SlotItemId(record), ReadOr<std::uint8_t>(record + re5::off::kSlotValid, 0),
+                  ReadOr<std::int32_t>(record + kSlotCell, -1), ReadOr<std::int32_t>(record + re5::off::kSlotCount, -1),
+                  ReadOr<std::int32_t>(record + re5::off::kSlotEquipped, -1), static_cast<unsigned>(unit), static_cast<unsigned>(model),
+                  ReadOr<std::uint32_t>(record + re5::off::kSlotUpgrades, 0), ReadOr<std::uint32_t>(record + re5::off::kSlotUpgrades + 4, 0));
+    return text;
+}
+
+// A second record of the gun in the hands, in a free cell, made as GiveItem makes a gun (a full magazine).
+void BesideProbeCopy() {
+    const auto player = engine::LocalPlayer();
+    if (!engine::Caps().inventory || !player) {
+        RM_LOGW("beside probe: no player or no inventory");
+        return;
+    }
+    const auto grid = ReadGrid();
+    std::uintptr_t held = 0;
+    std::uint32_t id = 0;
+    int freeCell = -1;
+    for (int c = 0; c < kGridCells; ++c) {
+        const GridCell& cell = grid[static_cast<std::size_t>(c)];
+        if (!cell.record) {
+            if (freeCell < 0) freeCell = c;
+        } else if (ReadOr<std::int32_t>(cell.record + re5::off::kSlotEquipped, 0) == 1) {
+            held = cell.record;
+            id = cell.id;
+        }
+    }
+    if (!held || !IsWeaponItem(id)) {
+        RM_LOGW("beside probe: no gun in the hands (item %04X)", id);
+        return;
+    }
+    if (freeCell < 0) {
+        RM_LOGW("beside probe: no free cell in the grid");
+        return;
+    }
+    const int makeId = static_cast<int>(MakeItemId(id));
+    const auto table = ReadOr<std::uintptr_t>(re5::addr::kItemTableRoot + ((makeId >> 8) & 0xFF) * 4, 0);
+    const auto record = table ? table + (makeId & 0xFF) * 0x48 : 0;
+    const int magazine = std::max(1, ReadOr<std::int32_t>(record + 8, 1));
+    using CreateFn = std::uintptr_t(__thiscall*)(std::uintptr_t inventory, int item, int count, int a, int b, int c, int flags, int a1,
+                                                 int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, std::uintptr_t player,
+                                                 int position, int zero);
+    const auto create = reinterpret_cast<CreateFn>(re5::addr::kFnInventoryCreate);
+    const auto made = create(player + re5::off::kPlayerInventory, makeId, magazine, -1, -1, -1, 0xD, 0, 0, 0, 0, 0, 0, 0, 0, 0, player, 0, 0);
+    ForgetBackGun(made, "the beside probe's copy took a discarded record");
+    if (made) {
+        const int cell = ReadOr<std::int32_t>(made + kSlotCell, -1);
+        if (cell < 0 || cell >= kGridCells) SafeStore<std::int32_t>(made + kSlotCell, freeCell);
+    }
+    g_beside = {held, made, id, Now() + 90.0, {}};
+    RM_LOGI("beside probe: a second %04X with %d rounds -> %s", id, magazine, made ? "made" : "refused");
+    RM_LOGI("beside probe: first %s", BesideRecordText(held).c_str());
+    RM_LOGI("beside probe: copy  %s", BesideRecordText(made).c_str());
+}
+
+// The copy's weapon object takes another carried gun's model: does a record keep a model of its own (in the hands, on the
+// holster, through a reload and a switch)?
+void BesideProbeModel() {
+    if (!g_beside.copy) {
+        RM_LOGW("beside probe: make the copy first");
+        return;
+    }
+    std::uintptr_t other = 0;
+    for (const GridCell& c : ReadGrid()) {
+        if (c.record && c.record != g_beside.first && c.record != g_beside.copy && IsWeaponItem(c.id) && c.id != g_beside.item) {
+            other = c.record;
+            break;
+        }
+    }
+    const auto otherUnit = other ? ReadOr<std::uintptr_t>(other + 0x2C, 0) : 0;
+    const auto copyUnit = ReadOr<std::uintptr_t>(g_beside.copy + 0x2C, 0);
+    if (!otherUnit || !copyUnit || !engine::Caps().models) {
+        RM_LOGW("beside probe: no other gun's object (%08X), no copy's (%08X) or no model set (%d)", static_cast<unsigned>(otherUnit),
+                static_cast<unsigned>(copyUnit), engine::Caps().models);
+        return;
+    }
+    const auto model = engine::HoldModel(otherUnit);
+    const bool worn = model && engine::SetModel(copyUnit, model);
+    if (model) engine::ReleaseResource(model);
+    RM_LOGI("beside probe: the copy wears %04X's model: %s", SlotItemId(other), worn ? "yes" : "no");
+    g_beside.until = Now() + 90.0;
+    g_beside.last.clear();
+}
+
+// Each tick for 90 seconds after a button: the two records, logged when anything of theirs changes.
+void DriveBesideProbe() {
+    if (!g_beside.copy || Now() > g_beside.until) return;
+    const std::string now = "first " + BesideRecordText(g_beside.first) + " | copy " + BesideRecordText(g_beside.copy);
+    if (now == g_beside.last) return;
+    g_beside.last = now;
+    RM_LOGI("beside probe: %s", now.c_str());
+}
+
 void DrawDeveloper(const rm::RunSnapshot& s) {
     if (!ImGui::CollapsingHeader("Developer")) return;
     probe::DrawDeveloperPanel();
+    // The unique beside its base gun (the Next Plan's first card): what the game does with two records of one gun.
+    if (g->match.inMatch && ImGui::Button("Beside probe: a second copy of the gun in hand")) BesideProbeCopy();
+    if (g_beside.copy && ImGui::Button("Beside probe: the copy wears another carried gun's model")) BesideProbeModel();
     ImGui::Text("capabilities: %s", g->run->capabilities().ToString().c_str());
     ImGui::Text("match: in=%d mode=%d stage=%d timer=%.1f local=%s hp=%d/%d", g->match.inMatch, g->match.mode,
                 g->match.stage, g->match.timer, g->match.localClass.c_str(), g->match.localHp, g->match.localMaxHp);
