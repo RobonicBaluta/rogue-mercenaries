@@ -156,7 +156,8 @@
                 400,
                 400
               ]
-            }
+            },
+            "download": "Chris Western Gunslinger, version 1.1.2 (1.0 works too)"
           },
           "build": {
             "name": "High Noon",
@@ -205,7 +206,8 @@
             ],
             "portrait": {
               "file": "chris_re6.png"
-            }
+            },
+            "download": "Chris RE6, version 1.0.0"
           },
           "build": {
             "name": "Alpha Team",
@@ -423,7 +425,8 @@
             ],
             "portrait": {
               "file": "sheva_andf.png"
-            }
+            },
+            "download": "NAtional Defence No camufle, version 2.0"
           },
           "build": {
             "name": "Home Guard",
@@ -857,7 +860,8 @@
             "portrait": {
               "file": "Merce2Resource.arc",
               "entry": "id\\jpn\\merce_dc\\versus_22_360_NOMIP_BM"
-            }
+            },
+            "download": "Excella the Experimenter, version 1.1"
           },
           "build": {
             "name": "Field Trials",
@@ -1045,7 +1049,8 @@
                 900,
                 900
               ]
-            }
+            },
+            "download": "Leon Definitive Edition by kreed, version 1.2"
           },
           "starting_passive": "leon_dsc_trait",
           "build": {
@@ -1088,7 +1093,8 @@
                 1200,
                 1200
               ]
-            }
+            },
+            "download": "Leon Definitive Edition by kreed, version 1.2"
           },
           "build": {
             "name": "Best Customer",
@@ -1278,7 +1284,8 @@
             ],
             "portrait": {
               "file": "ada_damnation.png"
-            }
+            },
+            "download": "Ada Wong Damnation - 0.5 over Sheva FairyTale, version 0.5"
           },
           "build": {
             "name": "Femme Fatale",
@@ -1336,7 +1343,8 @@
                 330,
                 330
               ]
-            }
+            },
+            "download": "HUNK RE2 Remake - Compatible With Fluffy Manager 5000"
           },
           "build": {
             "name": "Fourth Survivor",
@@ -1382,7 +1390,8 @@
                 360,
                 360
               ]
-            }
+            },
+            "download": "Mr. Death, version 1"
           },
           "build": {
             "name": "Grim Reaper",
@@ -1472,7 +1481,8 @@
             ],
             "portrait": {
               "file": "claire_degeneration.png"
-            }
+            },
+            "download": "Claire Redfield Degeneration Costume, version 1.5"
           },
           "build": {
             "name": "Harvardville",
@@ -1509,7 +1519,8 @@
             ],
             "portrait": {
               "file": "claire_ultimate.png"
-            }
+            },
+            "download": "Claire Over Jill, version 1"
           },
           "build": {
             "name": "Rockfort Island",
@@ -1551,7 +1562,8 @@
             ],
             "portrait": {
               "file": "claire_ultimate_two.png"
-            }
+            },
+            "download": "Claire Over Jill, version 1"
           },
           "build": {
             "name": "Shotgun Rush",
@@ -1633,7 +1645,8 @@
             ],
             "portrait": {
               "file": "krauser_face_paint.png"
-            }
+            },
+            "download": "Jack Krauser Reimagined, version 1.05"
           },
           "build": {
             "name": "Soldier of Fortune",
@@ -1703,7 +1716,8 @@
                 400,
                 400
               ]
-            }
+            },
+            "download": "Super Piers Nivans Revamped, version 1"
           },
           "build": {
             "name": "Anti-Materiel",
@@ -1766,7 +1780,8 @@
             ],
             "portrait": {
               "file": "sherry_asia.png"
-            }
+            },
+            "download": "Sherry over Jill [Asia + Multi Replacement]"
           },
           "build": {
             "name": "Field Agent",
@@ -1799,7 +1814,8 @@
             ],
             "portrait": {
               "file": "sherry_edonia.png"
-            }
+            },
+            "download": "Sherry over Jill [Edonia + Multi Replacement]"
           },
           "build": {
             "name": "Edonia Breakout",
@@ -1839,7 +1855,8 @@
             ],
             "portrait": {
               "file": "sherry_monitor.png"
-            }
+            },
+            "download": "Sherry over Jill [Monitor + Multi Replacement]"
           },
           "build": {
             "name": "Under Watch",
@@ -1871,7 +1888,8 @@
             ],
             "portrait": {
               "file": "sherry_schoolgirl.png"
-            }
+            },
+            "download": "Sherry over Jill [SchoolGirl Blue + Multi Replacement]"
           },
           "build": {
             "name": "Hall Pass",

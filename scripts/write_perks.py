@@ -1134,8 +1134,33 @@ TESTER = {'id': 'tester', 'name': 'Tester', 'enabled': True, 'tester_only': True
           'exclusive_mechanic': '', 'unlock_cost_credits': 0, 'costume_index': 10,
           'skins': [{'id': 'tester_kit', 'name': 'Test Kit', 'costume_index': 10}]}
 c['characters'] = [x for x in c['characters'] if x['id'] != 'tester'] + [TESTER]
+# The file to get from each mod's page, with its version (the user, 2026-12-01: "people download the incorrect version of
+# mods sometimes, can we specify?"): the Nexus download names in the PC's mods folder ("<title>-<mod id>-<version>-<time>",
+# scratchpad modversions/find_downloads.py). The mods whose download was renamed are left with their main file.
+SKIN_DOWNLOADS = {
+    'chris_gunslinger': 'Chris Western Gunslinger, version 1.1.2 (1.0 works too)',
+    'chris_re6': 'Chris RE6, version 1.0.0',
+    'sheva_andf': 'NAtional Defence No camufle, version 2.0',
+    'excella_experimenter': 'Excella the Experimenter, version 1.1',
+    'leon_dsc': 'Leon Definitive Edition by kreed, version 1.2',
+    'leon_jacket': 'Leon Definitive Edition by kreed, version 1.2',
+    'ada_damnation': 'Ada Wong Damnation - 0.5 over Sheva FairyTale, version 0.5',
+    'hunk_re2r': 'HUNK RE2 Remake - Compatible With Fluffy Manager 5000',
+    'hunk_death': 'Mr. Death, version 1',
+    'claire_degeneration': 'Claire Redfield Degeneration Costume, version 1.5',
+    'claire_ultimate': 'Claire Over Jill, version 1',
+    'claire_ultimate_two': 'Claire Over Jill, version 1',
+    'krauser_face_paint': 'Jack Krauser Reimagined, version 1.05',
+    'piers_super': 'Super Piers Nivans Revamped, version 1',
+    'sherry_asia': 'Sherry over Jill [Asia + Multi Replacement]',
+    'sherry_edonia': 'Sherry over Jill [Edonia + Multi Replacement]',
+    'sherry_monitor': 'Sherry over Jill [Monitor + Multi Replacement]',
+    'sherry_schoolgirl': 'Sherry over Jill [SchoolGirl Blue + Multi Replacement]',
+}
 MOD_BASE = {m['id']: m['base'] for m in MOD_SKINS}
 for m in MOD_SKINS:
+    if m['id'] in SKIN_DOWNLOADS:
+        m['mod'] = dict(m['mod'], download=SKIN_DOWNLOADS[m['id']])
     ch = next(x for x in c['characters'] if x['id'] == m['character'])
     base = next(s for x in c['characters'] for s in x['skins'] if s['id'] == m['base'])  # Leon's are Chris's
     entry = next((x for x in ch['skins'] if x['id'] == m['id']), None)
@@ -1275,13 +1300,21 @@ for wd in w['weapons']:
 # stats (affixes: fixed regular affixes; the user: "more variety of guns with different stats so you can play around").
 NEXUS_GE = 'https://www.nexusmods.com/residentevil5goldedition/mods/'
 WEAPON_MODS = {
-    're4vr': {'name': 'RE4 VR Weapon Pack', 'author': 'kreed', 'url': NEXUS_GE + '196'},
-    'super': {'name': 'Super Weapon Pack And Sounds', 'author': 'Angeltitilxyz', 'url': NEXUS_GE + '572'},
-    'nutelcio': {'name': 'CUSTOM WEAPONS PACK by Nutelcio', 'author': 'Nutelcio', 'url': NEXUS_GE + '770'},
-    'rev': {'name': 'REVELATIONS LEGENDARY WEAPONS PACK', 'author': 'doguin23', 'url': NEXUS_GE + '1206'},
-    'awp': {'name': 'MOD Weapon IMI desert Eagle and AWP Costume', 'author': 'Sumintomoto', 'url': NEXUS_GE + '320'},
-    'm1911': {'name': 'M1911 Silenced', 'author': 'Knabsi', 'url': NEXUS_GE + '109'},
-    'cond3mned': {'name': 'Cond3mned and verdugo7 Gun Pack', 'author': 'Cond3mned, Izacky, verdugo7', 'url': NEXUS_GE + '772'},
+    # 'download': the file on its page's Files tab and its version, as the user's downloads name them (each look is found by
+    # its exact size: another version of the file is not taken).
+    're4vr': {'name': 'RE4 VR Weapon Pack', 'author': 'kreed', 'url': NEXUS_GE + '196',
+              'download': 'RE4 VR Weapons Project, version 1.0'},
+    'super': {'name': 'Super Weapon Pack And Sounds', 'author': 'Angeltitilxyz', 'url': NEXUS_GE + '572',
+              'download': 'Super Weapon Pack, version 1.0'},
+    'nutelcio': {'name': 'CUSTOM WEAPONS PACK by Nutelcio', 'author': 'Nutelcio', 'url': NEXUS_GE + '770',
+                 'download': 'separated weapons, version 1'},
+    'rev': {'name': 'REVELATIONS LEGENDARY WEAPONS PACK', 'author': 'doguin23', 'url': NEXUS_GE + '1206',
+            'download': 'REVlegendary, version 1'},
+    'awp': {'name': 'MOD Weapon IMI desert Eagle and AWP Costume', 'author': 'Sumintomoto', 'url': NEXUS_GE + '320',
+            'download': 'AWP Csotume, version 1'},
+    'm1911': {'name': 'M1911 Silenced', 'author': 'Knabsi', 'url': NEXUS_GE + '109', 'download': 'M1911-Silenced, version 1.0'},
+    'cond3mned': {'name': 'Cond3mned and verdugo7 Gun Pack', 'author': 'Cond3mned, Izacky, verdugo7', 'url': NEXUS_GE + '772',
+                  'download': 'Cond3mned and verdugo7 Gun Pack, version 1.0'},
 }
 
 

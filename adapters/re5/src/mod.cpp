@@ -1627,7 +1627,19 @@ void ScanModSkins() {
                 }
             }
             if (!match) {
+                // Another version, or another mod's file of that name (the user, 2026-12-01: "people download the incorrect
+                // version of mods sometimes, can we specify?"): its sizes and the file this look takes.
+                std::string others;
+                if (named != byName.end()) {
+                    for (const auto& p : named->second) {
+                        std::error_code sizeError;
+                        const auto size = std::filesystem::file_size(p, sizeError);
+                        if (!sizeError) others += " " + std::to_string(size);
+                    }
+                }
                 missing += " " + f.name;
+                if (!others.empty()) missing += " (the mods folder has it at" + others + " bytes only)";
+                if (!n.mod->download.empty()) missing += " (get " + n.mod->download + ")";
                 continue;
             }
             const std::string tail = "Image\\Archive\\" + f.name;
@@ -4222,8 +4234,11 @@ private:
                 if (locked && !ready && !lockedText.empty()) status += " Locked: " + lockedText + ".";
                 Item page;
                 page.label = "OPEN ITS PAGE";
+                // Which file of its page (the user, 2026-12-01: "people download the incorrect version of mods sometimes,
+                // can we specify?"); the found or not is on the last row.
                 page.help = Plain(skin->mod->name) + (skin->mod->author.empty() ? "" : ", by " + Plain(skin->mod->author)) +
-                            ". Download it (Manual download).\n" + Plain(status);
+                            (skin->mod->download.empty() ? ". Download it (Manual download).\n" + Plain(status)
+                                                         : ". On its Files tab get\n" + Plain(skin->mod->download) + " (Manual download).");
                 screen.items.push_back(std::move(page));
                 Item folder;
                 folder.label = "OPEN THE MODS FOLDER";

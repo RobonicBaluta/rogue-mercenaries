@@ -46,7 +46,7 @@ Installed files: `<game>\dinput8.dll` and `<game>\RogueMercenaries\` (`configs\*
 What works beside Rogue Mercenaries and what clashes (a survey of the RE5 Gold Edition mods on Nexus, 2026-11-30):
 
 - **Costume mods** work as skins: put the mod's zip in `RogueMercenaries\mods`; the SKINS screen lists the supported ones
-  and where to get each. Installed into the game's own folders (by hand or by a mod manager) they work too, but then
+  and where to get each (its MOD screen names the file on the mod page's Files tab, with its version: the table below). Installed into the game's own folders (by hand or by a mod manager) they work too, but then
   replace that costume everywhere.
 - **Enemy and weapon reskins** (a Nemesis over the Gatling Majini, a Licker reskin, HD textures) only change looks: they
   work beside it.
@@ -65,6 +65,47 @@ What works beside Rogue Mercenaries and what clashes (a survey of the RE5 Gold E
   differs ("Game signatures did not match."); three of them are this mod's hooks too (the camera view, the cockpit's rings
   check, the pause screen's move). With Photo Mode loaded those three wait until its log says it has checked (at most a
   minute), then go on after its own (`adapter.log`: `compat: ...`).
+
+**Which file to get from each supported mod** (the user, 2026-12-01: "people download the incorrect version of mods
+sometimes, can we specify?"). A mod page often has several files (versions, a variant for another costume slot). A skin
+still loads from another version of its file; a unique gun's look needs exactly the file below (it is found by its size).
+Generated from `configs/characters.json` and `configs/weapons.json` (`mod.download`); "its main file" where the user's
+download was renamed and its version is not known.
+
+| Mod | The file to get (its page, Files tab) | Gives |
+| --- | --- | --- |
+| [Chris Western Gunslinger](https://www.nexusmods.com/residentevil5goldedition/mods/148) by A Knight | Chris Western Gunslinger, version 1.1.2 (1.0 works too) | Chris's Western Gunslinger |
+| [Chris RE6 with other colors](https://www.nexusmods.com/residentevil5goldedition/mods/90) by Kalvin | Chris RE6, version 1.0.0 | Chris's RE6 |
+| [Hound Wolf Squad Sheva](https://www.nexusmods.com/residentevil5goldedition/mods/1177) by Angeltitilxyz | its main file | Sheva's Hound Wolf Squad |
+| [Sheva African National Defence Force](https://www.nexusmods.com/residentevil5goldedition/mods/49) by KalvinCK | NAtional Defence No camufle, version 2.0 | Sheva's Defence Force |
+| [Jill HDR Casual](https://www.nexusmods.com/residentevil5goldedition/mods/135) | its main file | Jill's Classic |
+| [Winter Outfit Rebecca](https://www.nexusmods.com/residentevil5goldedition/mods/690) by Angeltitilxyz | its main file | Rebecca's Winter |
+| [Excella the Experimenter](https://www.nexusmods.com/residentevil5goldedition/mods/387) by TheGrimrose | Excella the Experimenter, version 1.1 | Excella's Experimenter |
+| [Albert Wesker (RE4)](https://www.nexusmods.com/residentevil5goldedition/mods/1019) by izacky, kreed, Freyr95, Cixon64, DimensionalBoy, nealktorce | its main file | Albert's RE4 |
+| [Leon Definitive Edition](https://www.nexusmods.com/residentevil5goldedition/mods/223) by kreed, izacky | Leon Definitive Edition by kreed, version 1.2 | Leon's Darkside Chronicles, Leon's Jacket |
+| [Ada Bundle](https://www.nexusmods.com/residentevil5goldedition/mods/1091) by Cond3mned, Kreed, Nealktorce, Yumiko, Freyr95, Cixon | its main file | Ada's Agent, Ada's Assignment, Ada's Red Dress |
+| [Ada Wong Damnation Inspired Outfit](https://www.nexusmods.com/residentevil5goldedition/mods/245) by IronSoul | Ada Wong Damnation - 0.5 over Sheva FairyTale, version 0.5 | Ada's Damnation |
+| [HUNK RE2 Remake](https://www.nexusmods.com/residentevil5goldedition/mods/24) by Ricardo Somoza | HUNK RE2 Remake - Compatible With Fluffy Manager 5000 | HUNK's RE2 Remake |
+| [Mr. Death and Lady Hunk](https://www.nexusmods.com/residentevil5goldedition/mods/616) by Ironsoul, Cond3mned, Deere, Yumiko, Izacky, Freyr95 | Mr. Death, version 1 | HUNK's Mr. Death |
+| [Claire Redfield Degeneration](https://www.nexusmods.com/residentevil5goldedition/mods/73) by Stevebg23, Drawnyel | Claire Redfield Degeneration Costume, version 1.5 | Claire's Degeneration |
+| [Claire Redfield Ultimate](https://www.nexusmods.com/residentevil5goldedition/mods/131) by Youmekko, IronSoul, JMM | Claire Over Jill, version 1 | Claire's Ultimate, Claire's Ultimate II |
+| [Jack Krauser Reimagined](https://www.nexusmods.com/residentevil5goldedition/mods/112) by Knabsi, izacky, Alister | Jack Krauser Reimagined, version 1.05 | Jack's Face Paint |
+| [Super Piers Nivans Revamped](https://www.nexusmods.com/residentevil5goldedition/mods/827) by Freyr95, Hater20 | Super Piers Nivans Revamped, version 1 | Piers's Super Piers |
+| [Sherry RE6](https://residentevilmodding.boards.net/thread/11134/completed-sherry-asia-edonia-monitor) by -IronSoul- | Sherry over Jill [Asia + Multi Replacement]; Sherry over Jill [Edonia + Multi Replacement]; Sherry over Jill [Monitor + Multi Replacement]; Sherry over Jill [SchoolGirl Blue + Multi Replacement] | Sherry's Asia, Sherry's Edonia, Sherry's Monitor, Sherry's Schoolgirl |
+| [RE4 VR Weapon Pack](https://www.nexusmods.com/residentevil5goldedition/mods/196) by kreed | RE4 VR Weapons Project, version 1.0 | Red9, Striker, Killer7, Blacktail, Matilda |
+| [Super Weapon Pack And Sounds](https://www.nexusmods.com/residentevil5goldedition/mods/572) by Angeltitilxyz | Super Weapon Pack, version 1.0 | Broken Butterfly, Longshot, Thunderclap, SG-09 R, Revelations Handgun, Shorty |
+| [CUSTOM WEAPONS PACK by Nutelcio](https://www.nexusmods.com/residentevil5goldedition/mods/770) by Nutelcio | separated weapons, version 1 | Chicago Typewriter |
+| [REVELATIONS LEGENDARY WEAPONS PACK](https://www.nexusmods.com/residentevil5goldedition/mods/1206) by doguin23 | REVlegendary, version 1 | High Roller, Drake, Pale Rider, Muramasa |
+| [MOD Weapon IMI desert Eagle and AWP Costume](https://www.nexusmods.com/residentevil5goldedition/mods/320) by Sumintomoto | AWP Csotume, version 1 | AWP |
+| [M1911 Silenced](https://www.nexusmods.com/residentevil5goldedition/mods/109) by Knabsi | M1911-Silenced, version 1.0 | M1911 Silenced |
+| [Cond3mned and verdugo7 Gun Pack](https://www.nexusmods.com/residentevil5goldedition/mods/772) by Cond3mned, Izacky, verdugo7 | Cond3mned and verdugo7 Gun Pack, version 1.0 | Laser Colt |
+
+**Enhanced Movement and other `dinput8.dll` mods** (the user, 2026-12-01: "with enhanced movement people still complain,
+there has to be an easier way"): the release ZIP carries the mod twice more, as `plugins\RogueMercenaries.dll` and
+`plugins\RogueMercenaries.asi`. Whichever `dinput8.dll` ends up in the game folder, Rogue Mercenaries runs: its own loads
+the other mods from `plugins` and leaves those two out; Enhanced Movement's (a plugin loader), the QoL fix's or an ASI
+loader's (RE5Fix's) loads Rogue Mercenaries from there. So Enhanced Movement installs as its own page says, before or after
+this mod. Only one copy ever runs (a named mutex per process).
 
 ### RE5 launcher console error on Windows
 

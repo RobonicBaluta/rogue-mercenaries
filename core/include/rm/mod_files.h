@@ -34,6 +34,9 @@ struct SkinMod {
     std::string name;    // the mod's title on its page
     std::string author;  // its creator (empty: unknown)
     std::string url;     // its page (https://www.nexusmods.com/...)
+    /// The file to get on its page's Files tab, with its version ("Chris Western Gunslinger, version 1.1.2"; the user,
+    /// 2026-12-01: "people download the incorrect version of mods sometimes, can we specify?"). Empty: its main file.
+    std::string download;
     std::vector<SkinModFile> files;
     /// Folders of new files the costume asks for (its voice lines), under nativePC_MT
     /// ("sound\\bgm\\oto\\emo_voice\\mod\\leon"): read from the mod's copy, and required (a file the

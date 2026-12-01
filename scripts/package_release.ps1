@@ -87,27 +87,34 @@ if ($Plugin) {
     Copy-Item -LiteralPath $dllPath -Destination (Join-Path $files 'plugins\RogueMercenaries.dll')
 } else {
     Copy-Item -LiteralPath $dllPath -Destination (Join-Path $files 'dinput8.dll')
-    # The other mods' folder, with a note (the DLL loads every .dll and .asi in it).
+    # The other mods' folder, with a note (the DLL loads every .dll and .asi in it), and the mod itself again for the other
+    # loaders (2026-12-01, the user: "with enhanced movement people still complain, there has to be an easier way"): when
+    # Enhanced Movement's dinput8.dll (a plugin loader), the QoL fix's or an ASI loader's takes the game folder's place, it
+    # loads Rogue Mercenaries from here; ours leaves both out (plugin_host.cpp), and only one copy ever runs.
     New-Item -ItemType Directory -Force -Path (Join-Path $files 'plugins') | Out-Null
+    Copy-Item -LiteralPath $dllPath -Destination (Join-Path $files 'plugins\RogueMercenaries.dll')
+    Copy-Item -LiteralPath $dllPath -Destination (Join-Path $files 'plugins\RogueMercenaries.asi')
     $pluginNote = @(
         'OTHER RESIDENT EVIL 5 MODS GO HERE',
         '',
         'Rogue Mercenaries'' dinput8.dll loads every .dll and .asi file in this folder when the game',
         'starts, as the RE5 plugin loaders do (and .asi files next to re5dx9.exe too).',
         '',
-        '- A mod that comes as a dinput8.dll (input fixes, a plugin loader): move its dinput8.dll',
-        '  in here, under its own name or another (for example InputFix.dll). If it came with a',
-        '  plugins folder of its own, those files go in here too.',
-        '- Enhanced Movement: its dinput8.dll is only a plugin loader; leave it out. Put its',
-        '  plugins\RE5EnhancedMovement.dll and RE5EnhancedMovement.ini in here, and its nativePC_MT',
-        '  folder into the game folder.',
+        'RogueMercenaries.dll and RogueMercenaries.asi in here are Rogue Mercenaries again, for the',
+        'other loaders: if another mod''s dinput8.dll takes the game folder''s place (Enhanced',
+        'Movement''s, the QoL fix''s, an ASI loader''s), it loads Rogue Mercenaries from here. Keep',
+        'them. With Rogue Mercenaries'' own dinput8.dll they are left out; only one copy ever runs.',
+        '',
+        '- Enhanced Movement: install it the way its own page says, before or after Rogue',
+        '  Mercenaries, its dinput8.dll too. Whichever dinput8.dll is in the game folder loads both.',
+        '- A mod that comes as a dinput8.dll and loads other mods (the QoL fix, a plugin loader, an',
+        '  ASI loader): keep its dinput8.dll if you like (do not copy Rogue Mercenaries'' then).',
+        '- A dinput8.dll that loads no other mods (an input fix): move it in here, under its own',
+        '  name or another (for example InputFix.dll).',
         '- A mod that comes as a plugin (.dll) or an .asi file: put it in here.',
         '',
-        'Would you rather keep another mod''s dinput8.dll in the game folder? Download the Plugin',
-        'version of Rogue Mercenaries instead. Its plugins\RogueMercenaries.dll is not needed with',
-        'this dinput8.dll and is left out; you can delete it. The log',
-        '(%LOCALAPPDATA%\RogueMercenaries\logs\adapter.log) lists every file loaded from here, or why',
-        'one was not.',
+        'The log (%LOCALAPPDATA%\RogueMercenaries\logs\adapter.log) says how Rogue Mercenaries was',
+        'loaded and lists every file loaded from here, or why one was not.',
         '') -join "`n"
 }
 if ($OnlineTest) {
@@ -208,21 +215,20 @@ if ($Plugin) {
     $gone = 'If it is gone, allow it and copy RogueMercenaries.dll back into the plugins folder.'
 } else {
     $install = @('', 'INSTALL (BY HAND)') + $saveSteps + @(
-        '  4. If that folder already has a dinput8.dll from another mod (input fixes, Enhanced',
-        '     Movement, a plugin loader): move it into the plugins folder (make one next to',
-        '     re5dx9.exe if there is none) and give it another name, for example InputFix.dll.',
-        '     Rogue Mercenaries'' dinput8.dll loads every .dll and .asi in plugins, as the RE5',
-        '     plugin loaders do, so that mod keeps running. (Or keep that dinput8.dll where it',
-        '     is and download the Plugin version of Rogue Mercenaries instead.) Enhanced',
-        '     Movement: leave its dinput8.dll out (only a loader) and put its',
-        '     plugins\RE5EnhancedMovement.dll and .ini into plugins. A plugins\RogueMercenaries.dll',
-        '     from the Plugin version can be deleted.',
-        '  5. Copy everything in this ZIP into the game folder: dinput8.dll goes next to',
+        '  4. Copy everything in this ZIP into the game folder: dinput8.dll goes next to',
         '     re5dx9.exe, the RogueMercenaries and plugins folders beside it. When updating,',
-        '     replace the files.') + $keptProgress + @('') -join "`n"
+        '     replace the files.',
+        '  5. Other mods with a dinput8.dll of their own: whichever dinput8.dll ends up in the',
+        '     game folder, Rogue Mercenaries runs. This one loads the other mods from plugins;',
+        '     Enhanced Movement''s, the QoL fix''s or an ASI loader''s loads Rogue Mercenaries from',
+        '     plugins (RogueMercenaries.dll and .asi there; keep them). So install Enhanced',
+        '     Movement the way its page says, before or after this one. Only a dinput8.dll that',
+        '     loads no other mods (an input fix) has to move: into plugins, under another name,',
+        '     for example InputFix.dll.') + $keptProgress + @('') -join "`n"
     $uninstall = @('', 'UNINSTALL',
         '  Close the game, then delete dinput8.dll and the RogueMercenaries folder from the game',
-        '  folder. Costume mods you put in RogueMercenaries\mods go with it: move that folder out',
+        '  folder, and RogueMercenaries.dll and RogueMercenaries.asi from plugins. Costume mods',
+        '  you put in RogueMercenaries\mods go with them: move that folder out',
         '  first to keep them. If you moved another mod''s dinput8.dll into plugins, move it back',
         '  next to re5dx9.exe and name it dinput8.dll again. If an earlier version was',
         '  installed with Install.bat, that mod''s dinput8.dll may be in RogueMercenaries\backup.',

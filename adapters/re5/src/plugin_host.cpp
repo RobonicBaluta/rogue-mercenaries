@@ -105,7 +105,7 @@ void LoadAll(HMODULE self, const std::wstring& gameDir) {
                 e.why = "this DLL";
             } else if (_wcsicmp(Stem(name).c_str(), L"RogueMercenaries") == 0) {
                 e.skipped = true;
-                e.why = "a copy of Rogue Mercenaries (the dinput8.dll is the mod now; this file can go)";
+                e.why = "Rogue Mercenaries again, for the other loaders (this dinput8.dll is the one that runs)";
             } else {
                 const HMODULE module = LoadGuarded(e.path.c_str(), &e.error);
                 if (module == self) {

@@ -706,7 +706,8 @@ void ParseElementNumbers(const Diag& d, const json& e, ElementDef& el, bool evol
 // A third-party mod's block (SkinMod, rm/mod_files.h): a skin's costume or a unique gun's look. Its name and page, its
 // archives by name and size, a costume's folders of new files and its picture.
 void ParseSkinMod(const Diag& md, const json& m, SkinMod& mod) {
-    CheckKeys(md, m, {"name", "author", "url", "files", "portrait", "folders"});
+    CheckKeys(md, m, {"name", "author", "url", "download", "files", "portrait", "folders"});
+    GetString(md, m, "download", mod.download, false);
     if (GetStringList(md, m, "folders", mod.folders, false)) {
         for (const std::string& f : mod.folders) {
             if (f.empty() || f.find("..") != std::string::npos || f.find(':') != std::string::npos || f.front() == '\\' ||

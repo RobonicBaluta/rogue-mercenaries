@@ -61,6 +61,8 @@ TEST_CASE("the shipped named guns load, each on a gun of the list", "[named]") {
         CHECK(n.rarity == Rarity::Legendary);
         REQUIRE(n.mod.has_value());
         CHECK(n.mod->url.rfind("https://www.nexusmods.com/residentevil5goldedition/mods/", 0) == 0);
+        // The file to get on its page, with its version (2026-12-01: "people download the incorrect version of mods").
+        CHECK_FALSE(n.mod->download.empty());
         REQUIRE(n.mod->files.size() == 1);
         CHECK(n.mod->files[0].name.rfind("uWp", 0) == 0);
         pack += n.needs_mod ? 1 : 0;

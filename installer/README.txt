@@ -105,17 +105,23 @@ OTHER RE5 MODS (THE PLUGINS FOLDER)
       in plugins. When it handles the controls itself, the game's input goes through it;
       with several such mods, through each in turn.
     - A plugin (.dll) or an .asi file: put it into plugins.
-    - Enhanced Movement: its dinput8.dll is only a plugin loader, which this one already
-      is: leave it out. The mod itself is its plugins\RE5EnhancedMovement.dll (and
-      RE5EnhancedMovement.ini): put both into plugins. Its nativePC_MT folder goes into
-      the game folder, next to re5dx9.exe, as its own install does.
-    - New in 0.3.0: would you rather keep another mod's dinput8.dll (the QoL fix, an input
-      fix) in the game folder? Download the Plugin version of Rogue Mercenaries instead: it
-      goes into that mod's plugins folder as RogueMercenaries.dll, and an update is the
-      same files copied over again. With this package's dinput8.dll, a
-      plugins\RogueMercenaries.dll from the Plugin version is left out; you can delete it.
+    - Enhanced Movement: install it the way its own page says, before or after Rogue
+      Mercenaries, its dinput8.dll too. Its dinput8.dll is a plugin loader: when it is the
+      game folder's, it loads Rogue Mercenaries from plugins (RogueMercenaries.dll, which
+      this package puts there; keep it); when this one is, it loads Enhanced Movement's
+      plugins\RE5EnhancedMovement.dll.
+    - Another mod's dinput8.dll that loads other mods (the QoL fix, a plugin loader, an ASI
+      loader): keep it in the game folder if you like and copy everything but this
+      package's dinput8.dll; it loads Rogue Mercenaries from plugins (RogueMercenaries.dll,
+      or RogueMercenaries.asi for an ASI loader). With this package's dinput8.dll both
+      copies are left out, and only one copy ever runs.
   The log (adapter.log, see WHEN SOMETHING BREAKS) lists every file loaded from plugins,
   or why one was not.
+
+WHICH FILE OF A MOD PAGE
+  A mod page often has several files (versions, variants for another costume). The SKINS
+  screen's MOD page names the one Rogue Mercenaries supports, with its version: get that
+  one from the page's Files tab. A unique gun's look needs exactly that file.
 
 PLAY
   Start Resident Evil 5 from Steam. "Rogue Mercenaries" appears at the top right.
