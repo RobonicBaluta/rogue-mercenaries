@@ -177,7 +177,8 @@ struct SkinBuild {
     std::vector<std::string> more_starting_weapons;
     /// The run starts with the build's own weapons only (the tester, 2026-11-22: "make my tester
     /// character have only the flamethrower"): the hands take its first one, and the pistol and its
-    /// rounds go (the adapter).
+    /// rounds go (the adapter). Later arenas carry what the run holds, guns bought or won included
+    /// (Business Sheva, 2026-11-30: "she should only start with the SMG"); the tester's kit stays alone.
     bool only_build_weapons = false;
     double max_health_mult = 1.0;    // the adapter scales the player's maximum health
     /// Game item id -> the stack size the adapter allows for it during the run (JSON keys may be

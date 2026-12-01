@@ -43,7 +43,7 @@
 #include "boss_holds.h"
 #include "coop_targets.h"
 #include "lone_enemy.h"
-#include "build_ammo.h"
+#include "build_weapons.h"
 #include "online_character_pick.h"
 #include "u8_grenade.h"
 #include "intermission_item_icons.h"
@@ -6163,7 +6163,7 @@ void StripToPistol() {
     }
     // A build that plays only its own guns (HUNK's Fourth Survivor, Fairy Tale Sheva) has its rounds among its starting items,
     // and the costume's gun goes once the hands hold the build's (DriveOnlyBuildWeapons): the costume's rounds go now, so the
-    // build starts with its own count (build_ammo.h; they went before too, with the build's own, 2026-12-01).
+    // build starts with its own count (build_weapons.h; they went before too, with the build's own, 2026-12-01).
     const std::uint32_t startRounds = g->run->state().character.build.only_build_weapons ? 0u : ammo;
     int removed = 0;
     bool havePistol = false;
@@ -6187,12 +6187,17 @@ void StripToPistol() {
             held != 0 && equipped == 0 ? ", no gun" : "", removed, havePistol || equipped ? "" : ", pistol created");
 }
 
+// The run's first match (ApplyLoadoutToInventory): a skin's own guns are its start, so DriveOnlyBuildWeapons strips to them
+// in this match only (build_weapons.h); -1 until a run starts here (a resumed run carries its guns as they were).
+int g_buildStartGeneration = -1;
+
 // The rolled loadout's equipment, at the first arena. Items without a game id stay run-only.
 void ApplyLoadoutToInventory() {
     if (!engine::Caps().inventory || !engine::LocalPlayer()) {
         RM_LOGW("loadout: inventory not available; items stay run-only");
         return;
     }
+    g_buildStartGeneration = g->matchGeneration;
     StripToPistol();
     for (const rm::LoadoutItem& item : g->run->state().loadout.items) {
         if (item.game_item >= 0) GiveItem(("loadout " + item.id).c_str(), item.game_item, item.count);
@@ -7304,6 +7309,10 @@ void DriveOnlyBuildWeapons(double now) {
     if (!g->match.inMatch || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || run.SeatCount() > 1) return;
     const rm::SkinBuild& build = run.state().character.build;
     if (!build.only_build_weapons || !engine::Caps().inventory) return;
+    // A skin's own guns are its start: the run's first match only; later arenas carry what the run holds, guns bought or won
+    // included (they went at every arena until 2026-12-01, though the shop sold them). The tester's kit, at every match.
+    const bool tester = run.state().character.tester_only;
+    if (!rmre5::BuildPassRuns(tester, g->matchGeneration, g_buildStartGeneration)) return;
     if (g_onlyBuild.generation != g->matchGeneration) {
         g_onlyBuild = {};
         g_onlyBuild.generation = g->matchGeneration;
@@ -7329,6 +7338,16 @@ void DriveOnlyBuildWeapons(double now) {
     // A gun of the run's that is back at every arena (HUNK's Umbrella Ordnance, the rocket launcher; 2026-11-30) stays too.
     if (picked == nullptr) {
         for (const std::int64_t item : run.RestockWeaponItems()) keep.push_back(RecordItemId(static_cast<std::uint32_t>(item)));
+    }
+    // The run's other guns stay as well (a supply perk's VZ61 on Tribal Sheva), all but the loadout's: the costume's gun in the
+    // hands, or the rolled pistol, unless it is the build's own (build_weapons.h).
+    if (picked == nullptr && !tester) {
+        for (const rm::WeaponInstance& w : run.state().weapons) {
+            if (!rmre5::BuildPassKeepsRunGun(w.base_id, run.state().loadout.weapon_id, ids)) continue;
+            if (const rm::WeaponBaseDef* d = g->content->FindWeapon(w.base_id); d != nullptr && d->game_item >= 0) {
+                keep.push_back(RecordItemId(static_cast<std::uint32_t>(d->game_item)));
+            }
+        }
     }
     const auto player = engine::LocalPlayer();
     if (keep.empty() || !player) return;
@@ -7358,7 +7377,7 @@ void DriveOnlyBuildWeapons(double now) {
     }
     std::uint32_t ammo = 0;  // the costume's gun's rounds (it goes)
     if (const rm::WeaponBaseDef* p = g->content->FindWeapon(run.state().loadout.weapon_id)) ammo = AmmoItemFor(p->category);
-    // The rounds that stay (build_ammo.h): the tester's gun's alone (every other kind goes); else those of every gun kept and
+    // The rounds that stay (build_weapons.h): the tester's gun's alone (every other kind goes); else those of every gun kept and
     // the build's own starting items (HUNK's MP5 takes the rounds of the S.T.A.R.S. costume's SIG 556; 2026-12-01).
     std::vector<std::uint32_t> keptAmmo;
     if (picked != nullptr) {
