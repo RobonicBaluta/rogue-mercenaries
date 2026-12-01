@@ -22300,6 +22300,26 @@ void PollDevCommand(double now) {
         const rm::Status s = run.DevGrantWeapon(w);
         RM_LOGW("dev gun %s %s: %zu elements, %zu effects: %s", base.c_str(), rm::RarityName(w.rarity).data(), w.elements.size(),
                 w.affixes.size(), s.ok() ? "held" : s.message.c_str());
+    } else if (command.rfind("named ", 0) == 0 && run.HasActiveRun()) {
+        // "named <id>": the run's gun of that named gun's base becomes it (weapons.json "named"), as a reward makes it; a weapon
+        // mod's look from the next arena's load (2026-12-01: testing the weapon pack without waiting for a boss's reward).
+        const std::string id = command.substr(6);
+        if (const rm::NamedWeaponDef* n = g->content->FindNamedWeapon(id)) {
+            rm::Rng rng(static_cast<std::uint64_t>(Now() * 1000.0));
+            rm::WeaponInstance w = rm::MakeNamedWeapon(rng, *g->content, run.capabilities(), *n, std::string());
+            for (const auto& existing : run.state().weapons) {
+                if (existing.base_id == n->base) w.instance_id = existing.instance_id;
+            }
+            // Not held yet: its game item handed over as a reward hands it (the grid, else the run's storage).
+            if (const rm::WeaponBaseDef* base = g->content->FindWeapon(n->base); w.instance_id.empty() && base != nullptr && base->game_item > 0) {
+                RM_LOGW("dev named %s: its %s handed over (%d)", id.c_str(), n->base.c_str(), GiveOrStash("dev named", base->game_item, 1));
+            }
+            const rm::Status s = run.DevGrantWeapon(w);
+            RM_LOGW("dev named %s on the %s: %s; its look %s", id.c_str(), n->base.c_str(), s.ok() ? "held" : s.message.c_str(),
+                    g_modWeaponFiles.count(id) ? "found (from the next arena's load)" : n->mod ? "not found in the mods folder" : "none");
+        } else {
+            RM_LOGW("dev named %s: no such named gun", id.c_str());
+        }
     } else if (command.rfind("fx ", 0) == 0 || command == "gallery") {
         // "fx <path>": that effect list on the nearest enemy (if it is in memory); "gallery": the
         // effect gallery on or off (settings effect_gallery).
