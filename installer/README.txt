@@ -396,14 +396,47 @@ PLAY
       arena, and READY can be taken back in the lobby.
     - New in 0.3.3b: online: elites and mini-bosses, once the host has unlocked them, on
       both screens with their tricks.
+    - New in 0.3.3c: STYLE RUN on the menu: six stages of two minutes, no time added,
+      enemies until the clock runs out. A gauge from D to S fills with varied kills and
+      pays each kill times its letter; a hit drops it a letter. Each stage's rank
+      spins a roulette of loot boxes (S+ gives two or three Legendary ones), and you
+      keep all the loot. No Credits; your best rank is kept.
+    - New in 0.3.3c: DAILY RUN on the menu: one run a day, the same for everyone (the
+      day's character, outfit, length and map), one try. Your best is kept and shown in
+      RUN RESULTS.
+    - New in 0.3.3c: eight named legendary guns, each with a trait of its own: Red9,
+      Broken Butterfly, Striker, Killer7, Blacktail, Chicago Typewriter, Longshot and
+      Thunderclap. They come mostly after a boss or a champion fight.
+    - New in 0.3.3c: with weapon mods in RogueMercenaries\mods (the links and the exact
+      files are in the README), the named guns wear the mods' models, and eleven new
+      unique guns join, each with stats of its own: Matilda, High Roller, Drake, Pale
+      Rider, Muramasa, AWP, SG-09 R, Revelations Handgun, Shorty, M1911 Silenced and the
+      Laser Colt. No game gun is changed; without a mod you just have fewer guns.
+    - New in 0.3.3c: each boss's arena plays the track the campaign plays for that boss.
+    - New in 0.3.3c: the SKINS screen lists a skin's special moves under the tiles, each
+      with its buttons or keys and what it does. The Uroboros form's rings show their
+      keys on the keyboard.
+    - New in 0.3.3c: a mod skin's MOD page names the file to get from the mod's Files
+      tab, with its version.
+    - New in 0.3.3c: HUNK (RE2 Remake) keeps his SMG rounds from arena to arena, and
+      Fairy Tale Sheva her shells.
+    - New in 0.3.3c: skins that start with their own gun alone (HUNK, Business, Tribal
+      and Fairy Tale Sheva, Warrior Chris, Red Dress Ada, Super Piers) keep guns bought,
+      won or from a supply perk; those went at the next arena before.
+    - New in 0.3.3c: RE5 Photo Mode works beside Rogue Mercenaries: put its files into
+      the game folder as its page says (this dinput8.dll loads its .asi, no other loader
+      needed).
+    - New in 0.3.3c: the plugins folder holds RogueMercenaries.dll and .asi: if another
+      mod's dinput8.dll takes the game folder's place (Enhanced Movement's, the QoL
+      fix's, an ASI loader's), it loads Rogue Mercenaries from there. Install Enhanced
+      Movement the way its page says, before or after this one.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
       ORGANIZE INVENTORY marks a weapon waiting in storage. Select that row for its
       name. The shop also shows where a weapon will go when your grid is full.
     - New in 0.2.7: every arena plays another of the game's battle tracks; the Mercenaries
-      theme comes round now and then. A boss's arena plays the track the campaign plays for
-      that boss. "music_rotation": false in adapter.json keeps the
+      theme comes round now and then. "music_rotation": false in adapter.json keeps the
       theme in every arena. The arena's time no longer runs while the game is paused.
     - New in 0.2.71: the "recharge flamethrower" prompt (in Public Assembly's three-storey
       house) no longer takes your flamethrower away. The fat Majini (Mines, Prison), the
