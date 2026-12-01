@@ -69,6 +69,7 @@ add_library(rm_core STATIC
     core/runs/inventory_plan.cpp
     core/runs/unlock_all.cpp
     core/runs/daily.cpp
+    core/runs/style.cpp
     core/persistence/profile.cpp
     core/telemetry/events.cpp
     core/telemetry/jsonl_sink.cpp
@@ -173,6 +174,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_elites.cpp
         tests/test_daily.cpp
         tests/test_named_guns.cpp
+        tests/test_style.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

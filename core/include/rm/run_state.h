@@ -99,6 +99,14 @@ struct ArenaMetrics {
     bool last_kill_melee = false;
     std::int64_t last_gain = 0;  // what the last scored kill added (the HUD's "+450")
     int gain_serial = 0;         // counts the scored kills (a new gain to show)
+    // A style stage (rm/style.h; 0 seconds for any other arena): its length, its par, the gauge as it was at its last
+    // change and when, the last kills' kinds, the highest letter it reached. `score` holds its points.
+    double style_seconds = 0.0;
+    std::int64_t style_par = 0;
+    double style_gauge = 0.0;
+    double style_gauge_at = 0.0;
+    std::vector<std::string> style_recent;
+    int style_peak = 0;
 };
 
 struct ArenaResult {
@@ -119,6 +127,19 @@ struct ArenaResult {
     bool plus = false;
     std::int64_t bonus_untouched = 0, bonus_quick = 0, bonus_finisher = 0;
     std::int64_t score_par = 0;
+    // A style stage (rm/style.h): `score` its points and `score_par` its par; its rank's marks (0..5) and the highest letter
+    // its gauge reached (0 D .. 4 S).
+    bool style = false;
+    int style_marks = 0;
+    int style_peak = 0;
+};
+
+/// A box a style stage gave (rm/style.h): its tier (0 the worst of EconomyConfig::Style::tiers), that tier's rarity, and
+/// its loot, every one of it the player's (RunController::TakeStyleBoxes).
+struct StyleBox {
+    int tier = 0;
+    Rarity rarity = Rarity::Common;
+    std::vector<RewardChoice> loot;
 };
 
 /// What a run's first win over a ladder boss opened (EconomyConfig::Ladder), for its results.
@@ -165,6 +186,13 @@ struct RunSummary {
     std::int64_t daily_score = 0;
     std::int64_t daily_day_best_before = 0;
     std::int64_t daily_best_before = 0;
+    // A style run (rm/style.h): its points (the stages' and those of the one it ended in), its par (the stages', each one
+    // not played at the played ones' average), the rank's marks (0..5), and the best run's points before it (0: none).
+    bool style = false;
+    std::int64_t style_points = 0;
+    std::int64_t style_par = 0;
+    int style_marks = 0;
+    std::int64_t style_best_before = 0;
 };
 
 /// Stats a run gains as it goes (a build's melee_kill_stats): additive fractions.
@@ -256,6 +284,12 @@ struct RunState {
     std::string skin_id;
     std::string length_id;   // the ladder length (EconomyConfig::Ladder; empty without one)
     std::string daily_date;  // a daily run's day ("2026-11-30", rm/daily.h); empty for any other run
+    bool style = false;      // a style run (rm/style.h): timed stages, the style gauge, boxes for rewards, no Credits
+    // A style run's boxes the last stage gave (RewardSelection, until RunController::TakeStyleBoxes), the roulette's slots
+    // they came from (tier indices; empty at S+) and the slot each spin stopped on.
+    std::vector<StyleBox> style_boxes;
+    std::vector<int> style_wheel;
+    std::vector<int> style_spins;
     std::vector<std::string> bosses_beaten_new;  // ladder keys this run beat for the first time
     std::vector<std::string> ladder_beaten;      // ladder keys this run beat ("short:hard"): the finale's needs_hard
     CharacterDef character;  // the character with the skin applied
@@ -500,6 +534,26 @@ struct RunSnapshot {
     double score_clean_seconds = 0.0;
     std::int64_t score_last_gain = 0;  // the last scored kill's points and its serial (a new one to show)
     int score_gain_serial = 0;
+    // A style run (rm/style.h): the score fields above are the stage's points on its par. The stage's seconds left and its
+    // length, the gauge's letter (0 D .. 4 S), how full that letter is, its multiplier; after a stage the boxes it gave
+    // (each its tier's rarity and loot), the roulette's slots (tier indices) and where each spin stopped, the tiers' rarity
+    // names (worst first), and the rank's marks.
+    bool style = false;
+    double style_seconds_left = 0.0;
+    double style_seconds = 0.0;
+    int style_letter = 0;
+    double style_fill = 0.0;
+    double style_mult = 1.0;
+    struct BoxView {
+        int tier = 0;
+        std::string rarity;
+        std::vector<OfferView> loot;
+    };
+    std::vector<BoxView> style_boxes;
+    std::vector<int> style_wheel;
+    std::vector<int> style_spins;
+    std::vector<std::string> style_tiers;
+    int style_rank = 0;
     std::int64_t supplies = 0;
     std::int64_t credits = 0;          // profile balance
     std::int64_t credits_pending = 0;  // earned this run, banked at EndRun

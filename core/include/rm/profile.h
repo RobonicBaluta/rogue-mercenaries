@@ -92,6 +92,19 @@ struct DailyRecord {
     bool operator==(const DailyRecord&) const = default;
 };
 
+/// A style run (rm/style.h) as the profile keeps its best: who, its points and its rank's marks (0..5: C, B, A, S, S+), and
+/// how far it went.
+struct StyleRecord {
+    std::string character_id;
+    std::string skin_id;
+    std::int64_t points = 0;
+    int marks = 0;
+    int stages_cleared = 0;
+    int stage_count = 0;
+    bool completed = false;
+    bool operator==(const StyleRecord&) const = default;
+};
+
 /// Persistent meta-progression; the only state that survives a run. Mod-owned file, never
 /// the game's save.
 struct Profile {
@@ -115,6 +128,9 @@ struct Profile {
     /// score ever with its day.
     std::vector<DailyRecord> daily;
     std::optional<DailyRecord> daily_best;
+    /// The style runs (rm/style.h): how many ended, and the best by points.
+    std::int64_t style_runs = 0;
+    std::optional<StyleRecord> style_best;
 
     [[nodiscard]] bool IsRunBanked(std::string_view run_id) const;
     /// That day's daily record; nullptr when it was not played.

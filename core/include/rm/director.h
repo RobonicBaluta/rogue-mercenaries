@@ -212,6 +212,9 @@ struct ArenaThreat {
         std::string name;
     };
     std::optional<BreakIn> break_in;
+    /// > 0: a timed arena of this many seconds (a style stage, EconomyConfig::Style): the specials join and the big one breaks
+    /// in at their shares of its time from the first tick, not of the budget (which only has to outlast the time).
+    double timed_seconds = 0.0;
 };
 
 /// What the adapter must create now. `ticket` identifies the request until it is answered.
@@ -342,6 +345,8 @@ private:
     int PickPointFor(const std::vector<PlayerSpot>& players, std::size_t who, const PointFilter& prefer, bool big = false);
     [[nodiscard]] bool SmallOnly(const std::array<double, 3>& p) const;
     [[nodiscard]] bool BossWaits(double now, const std::optional<std::array<double, 3>>& player) const;
+    [[nodiscard]] double Elapsed() const;  // seconds from the first tick to the last
+
 
     MapDef map_;
     int budget_ = 0;

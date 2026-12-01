@@ -118,4 +118,12 @@ const PerkDef* PickPerkNearRarity(Rng& rng, const std::vector<const PerkDef*>& p
 std::vector<RewardChoice> GenerateRewardOffer(Rng& rng, const OfferContext& ctx,
                                               const InstanceIdSource& next_instance_id);
 
+/// A style box's loot (rm/style.h; the user, 2026-12-01: "boxes containing x amount of loot"): `count` rewards rolled at
+/// `tier` (a perk nearest it, a gun of it, an item, a supplies bundle of it, by the rewards' kind weights), at most one gun,
+/// none that `taken` holds ("perk:<id>", "weapon:<base>", "item:<id>"; what it draws is added, so the boxes of a stage
+/// hold no two of a thing). A gun of Legendary or better is a named one of its base by ctx.named_chance. Deterministic
+/// for a given rng state.
+std::vector<RewardChoice> GenerateBoxLoot(Rng& rng, const OfferContext& ctx, Rarity tier, int count, StringSet& taken,
+                                          const InstanceIdSource& next_instance_id);
+
 }  // namespace rm

@@ -1,11 +1,14 @@
 // RunController::Snapshot: flattens run state into plain UI data.
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <string>
 
 #include "rm/rosters.h"
 #include "rm/run_controller.h"
 #include "rm/score.h"
+#include "rm/style.h"
 
 namespace rm {
 namespace {
@@ -105,6 +108,12 @@ std::string BossName(const Content& content, int map_key) {
 
 std::string WeaponName(const WeaponInstance& w, const Content& content) { return WeaponDisplayName(content, w); }
 
+// A style stage's length as a route's line says it: "2 min", "90 s".
+std::string StyleStageLength(double seconds) {
+    const long s = std::lround(seconds);
+    return s % 60 == 0 ? std::to_string(s / 60) + " min" : std::to_string(s) + " s";
+}
+
 }  // namespace
 
 RunSnapshot RunController::Snapshot(double now) const {
@@ -140,8 +149,31 @@ RunSnapshot RunController::Snapshot(double now) const {
                 const double hp_max = a->hp_max_seen > 0.0 ? a->hp_max_seen : run_.player_hp_max.value_or(0.0);
                 s.rating_now = ComputeRating(c.economy().rating, s.arena_seconds, s.par_seconds, a->damage_taken, hp_max, a->deaths);
             }
-            // Score climb: the letter so far on the arena's worth to come (the kills' average for the enemies left).
-            if (const auto& rules = c.economy().rating.score; rules.enabled) {
+            if (run_.style) {
+                // The style mode: the stage's points on its par, its time left, the gauge now.
+                const auto& st = c.economy().style;
+                const auto& rules = c.economy().rating.score;
+                const auto grade = style::GradeOf(st, a->score, a->style_par);
+                s.score_enabled = true;
+                s.score = a->score;
+                s.score_par = grade.par;
+                s.score_next = grade.next;
+                s.score_marks = grade.passed;
+                s.score_plus = grade.passed == 5;
+                s.rating_now = style::RatingOf(grade.passed);
+                const bool chained = now - a->last_kill_time <= rules.chain_seconds;
+                s.score_chain = chained ? a->chain : 0;
+                s.score_last_gain = a->last_gain;
+                s.score_gain_serial = a->gain_serial;
+                s.par_seconds = a->style_seconds;
+                s.style_seconds = a->style_seconds;
+                s.style_seconds_left = std::max(0.0, a->start_time + a->style_seconds - now);
+                const StyleGaugeView gauge = StyleGauge(now);
+                s.style_letter = gauge.letter;
+                s.style_fill = gauge.fill;
+                s.style_mult = gauge.mult;
+            } else if (const auto& rules = c.economy().rating.score; rules.enabled) {
+                // Score climb: the letter so far on the arena's worth to come (the kills' average for the enemies left).
                 s.score_enabled = true;
                 s.score = a->score;
                 const auto grade = score::GradeOf(rules, a->score, score::WorthEstimate(rules, a->worth, a->scored_kills, RemainingEnemies()));
@@ -210,7 +242,7 @@ RunSnapshot RunController::Snapshot(double now) const {
         if (const WeaponBaseDef* base = c.FindWeapon(w.base_id)) v.base_mult = base->base_damage_mult;
         s.weapons.push_back(std::move(v));
     }
-    for (const RewardChoice& r : run_.reward_offer) {
+    const auto offerOf = [&](const RewardChoice& r) {
         OfferView v;
         v.kind = std::string(RewardKindName(r.kind));
         v.rarity = std::string(RarityName(r.rarity));
@@ -251,7 +283,23 @@ RunSnapshot RunController::Snapshot(double now) const {
                 v.detail = "Goes straight into your inventory";
                 break;
         }
-        s.reward_offers.push_back(std::move(v));
+        return v;
+    };
+    for (const RewardChoice& r : run_.reward_offer) s.reward_offers.push_back(offerOf(r));
+    // A style run (rm/style.h): the boxes the last stage gave and its roulette.
+    s.style = run_.style;
+    if (run_.style) {
+        for (const StyleBox& b : run_.style_boxes) {
+            RunSnapshot::BoxView box;
+            box.tier = b.tier;
+            box.rarity = std::string(RarityName(b.rarity));
+            for (const RewardChoice& r : b.loot) box.loot.push_back(offerOf(r));
+            s.style_boxes.push_back(std::move(box));
+        }
+        s.style_wheel = run_.style_wheel;
+        s.style_spins = run_.style_spins;
+        for (const Rarity t : c.economy().style.tiers) s.style_tiers.emplace_back(RarityName(t));
+        if (!run_.results.empty()) s.style_rank = run_.results.back().style_marks;
     }
     for (const ShopOffer& o : run_.shop_offers) {
         OfferView v;
@@ -392,14 +440,19 @@ RunSnapshot RunController::Snapshot(double now) const {
                 // Offline a route champion's rewards are route_reward_mult times (online they stand where a boss would).
                 const double mult = r->reward_mult * (bosses_ ? c.economy().champions.route_reward_mult : 1.0);
                 std::snprintf(buf, sizeof(buf), "Champion fight, the %s, rewards x%.2f", champion.c_str(), mult);
+            } else if (run_.style) {
+                // A style stage: enemies until its time is up, and no credits.
+                std::snprintf(buf, sizeof(buf), "%s, %s, rewards x%.2f",
+                              arena.empty() ? ("Tier " + std::to_string(r->difficulty_tier)).c_str() : r->name.c_str(),
+                              StyleStageLength(c.economy().style.seconds).c_str(), r->reward_mult);
             } else {
                 std::snprintf(buf, sizeof(buf), "%s, %d enemies, rewards x%.2f",
                               arena.empty() ? ("Tier " + std::to_string(r->difficulty_tier)).c_str() : r->name.c_str(),
                               r->enemy_budget, r->reward_mult);
             }
             v.detail = buf;
-            // The credits, unless a curse or a champion's name takes their room (the help box holds 56).
-            if (rc.curse_perk_id.empty() && champion.empty()) {
+            // The credits, unless a curse or a champion's name takes their room (the help box holds 56); a style run has none.
+            if (rc.curse_perk_id.empty() && champion.empty() && !run_.style) {
                 std::snprintf(buf, sizeof(buf), ", credits x%.2f", r->credit_mult);
                 v.detail += buf;
             }

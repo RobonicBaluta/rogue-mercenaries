@@ -38,6 +38,8 @@ struct Specials : Module { bool labels = true; };
 struct Weapon : Module { float seconds = 4.0f; };
 struct Messages : Module { int count = 3; float width = 300.0f; };
 struct GameLine : Module {};  // RE5's own "ARENA 3 OF 12" text: on or off only
+// The style mode (rm/style.h, 2026-12-01): the stage's time left, the style gauge's letter with its bar, its multiplier.
+struct Style : Module { bool clock = true, gauge = true, mult = true; float width = 200.0f; };
 
 struct Layout {
     Strip strip;
@@ -52,6 +54,7 @@ struct Layout {
     Weapon weapon;
     Messages messages;
     GameLine gameline;
+    Style style;
 };
 
 inline Layout Defaults() {
@@ -69,6 +72,7 @@ inline Layout Defaults() {
     at(l.weapon, Anchor::BottomRight, 30, 230);
     at(l.messages, Anchor::TopRight, 40, 124);
     at(l.gameline, Anchor::TopLeft, 174, 118);
+    at(l.style, Anchor::TopCenter, 0, 24);
     l.gameline.on = false;  // the strip has the arena
     return l;
 }
@@ -183,9 +187,15 @@ inline Layout Parse(const nlohmann::json& doc, std::vector<std::string>* errors 
         number(*m, "messages", "width", 120.0f, 600.0f, l.messages.width);
     }
     common("gameline", l.gameline, false);
+    if (const auto* m = common("style", l.style, true)) {
+        flag(*m, "style", "clock", l.style.clock);
+        flag(*m, "style", "gauge", l.style.gauge);
+        flag(*m, "style", "mult", l.style.mult);
+        number(*m, "style", "width", 100.0f, 600.0f, l.style.width);
+    }
     for (const auto& [key, value] : mods.items()) {
         static const char* const kKnown[] = {"strip", "score", "next", "details", "credits", "rank", "boss",
-                                             "virus", "specials", "weapon", "messages", "gameline"};
+                                             "virus", "specials", "weapon", "messages", "gameline", "style"};
         if (std::find_if(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return key == k; }) == std::end(kKnown))
             note("hud layout: no module \"" + key + "\"");
         (void)value;

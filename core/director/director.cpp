@@ -134,8 +134,14 @@ int Director::Active(const MapEnemy* enemy) const {
     return n;
 }
 
+double Director::Elapsed() const { return first_tick_ >= 0.0 ? std::max(0.0, last_now_ - first_tick_) : 0.0; }
+
 const MapEnemy* Director::PickSpecial() {
-    if (static_cast<double>(dead_) < map_.special_after * static_cast<double>(budget_)) return nullptr;
+    // A timed arena (a style stage) lets them in after their share of its time; any other after their share of the budget.
+    if (threat_.timed_seconds > 0.0 ? Elapsed() < map_.special_after * threat_.timed_seconds
+                                    : static_cast<double>(dead_) < map_.special_after * static_cast<double>(budget_)) {
+        return nullptr;
+    }
     // With a threat level: none before specials_from, one more alive per level above it.
     const bool byThreat = threat_.level > 0;
     if (byThreat && threat_.level < threat_.specials_from) return nullptr;
@@ -290,10 +296,12 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
     const bool storySpot = map_.boss && map_.boss->spawn.has_value();
     int cap = std::max(1, map_.max_alive);
     if (threat_.max_alive > 0) cap = std::min(cap, threat_.max_alive);
-    // A big one breaking in (ArenaThreat::break_in): once its share of the budget is dead, the next spawn, past the alive
-    // cap and the refill pause.
-    if (threat_.break_in && !break_in_done_ && !map_.boss && requested_ < budget_ &&
-        static_cast<double>(dead_) >= threat_.break_in->at * static_cast<double>(budget_)) {
+    // A big one breaking in (ArenaThreat::break_in): once its share of the budget is dead (a timed arena: of its time), the
+    // next spawn, past the alive cap and the refill pause.
+    const bool breakInDue = threat_.break_in && (threat_.timed_seconds > 0.0
+                                                     ? Elapsed() >= threat_.break_in->at * threat_.timed_seconds
+                                                     : static_cast<double>(dead_) >= threat_.break_in->at * static_cast<double>(budget_));
+    if (breakInDue && !break_in_done_ && !map_.boss && requested_ < budget_) {
         const ArenaThreat::BreakIn& b = *threat_.break_in;
         if (unavailable_.count(b.enemy.unit_class) != 0) {
             break_in_done_ = true;

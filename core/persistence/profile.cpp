@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <fstream>
+#include <limits>
 #include <mutex>
 #include <sstream>
 #include <system_error>
@@ -92,6 +93,39 @@ bool DailyFromJson(const json& j, DailyRecord& r, std::string& err) {
     return true;
 }
 
+// The best style run (rm/style.h) as the profile writes it.
+json StyleToJson(const StyleRecord& r) {
+    return {{"character", r.character_id}, {"skin", r.skin_id}, {"points", r.points}, {"marks", r.marks},
+            {"stages_cleared", r.stages_cleared}, {"stage_count", r.stage_count}, {"completed", r.completed}};
+}
+
+// A style record as StyleToJson writes it; false (and `err`) when it is not one.
+bool StyleFromJson(const json& j, StyleRecord& r, std::string& err) {
+    const auto number = [&](const char* key, std::int64_t& out, std::int64_t most) {
+        const auto it = j.find(key);
+        if (it == j.end() || !it->is_number_integer() || it->get<std::int64_t>() < 0 || it->get<std::int64_t>() > most) return false;
+        out = it->get<std::int64_t>();
+        return true;
+    };
+    std::int64_t marks = 0, cleared = 0, count = 0;
+    const auto character = j.is_object() ? j.find("character") : j.end();
+    const auto skin = j.is_object() ? j.find("skin") : j.end();
+    const auto completed = j.is_object() ? j.find("completed") : j.end();
+    if (!j.is_object() || character == j.end() || !character->is_string() || skin == j.end() || !skin->is_string() ||
+        completed == j.end() || !completed->is_boolean() || !number("points", r.points, std::numeric_limits<std::int64_t>::max()) ||
+        !number("marks", marks, 5) || !number("stages_cleared", cleared, 1000) || !number("stage_count", count, 1000)) {
+        err = "invalid style run record";
+        return false;
+    }
+    r.character_id = character->get<std::string>();
+    r.skin_id = skin->get<std::string>();
+    r.completed = completed->get<bool>();
+    r.marks = static_cast<int>(marks);
+    r.stages_cleared = static_cast<int>(cleared);
+    r.stage_count = static_cast<int>(count);
+    return true;
+}
+
 json Body(const Profile& p) {
     json j;
     j["schema_version"] = kProfileSchemaVersion;
@@ -166,6 +200,11 @@ json Body(const Profile& p) {
         for (const DailyRecord& r : p.daily) days.push_back(DailyToJson(r));
         j["daily"] = {{"days", std::move(days)}};
         if (p.daily_best) j["daily"]["best"] = DailyToJson(*p.daily_best);
+    }
+    // The style runs (rm/style.h), written once one ended.
+    if (p.style_runs > 0 || p.style_best) {
+        j["style"] = {{"runs", p.style_runs}};
+        if (p.style_best) j["style"]["best"] = StyleToJson(*p.style_best);
     }
     return j;
 }
@@ -406,6 +445,19 @@ Result<ParsedProfile> ParseV1(const json& doc) {
             DailyRecord r;
             if (!DailyFromJson(*best, r, err)) return fail();
             p.daily_best = std::move(r);
+        }
+    }
+    if (const auto style = doc.find("style"); style != doc.end()) {
+        const auto runs = style->is_object() ? style->find("runs") : style->end();
+        if (!style->is_object() || runs == style->end() || !runs->is_number_integer() || runs->get<std::int64_t>() < 0) {
+            err = "field 'style' must be an object with its runs";
+            return fail();
+        }
+        p.style_runs = runs->get<std::int64_t>();
+        if (const auto best = style->find("best"); best != style->end()) {
+            StyleRecord r;
+            if (!StyleFromJson(*best, r, err)) return fail();
+            p.style_best = std::move(r);
         }
     }
     return out;

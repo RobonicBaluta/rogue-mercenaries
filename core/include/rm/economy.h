@@ -385,6 +385,46 @@ struct EconomyConfig {
         int keep_days = 30;
     } daily;
 
+    /// The style mode (rm/style.h; the user's design, 2026-12-01, on the Content Roadmap's round 2: "you have a couple of
+    /// minutes with no extension, to get over waves like in mercenaries, to accumulate rank for that stage, your style
+    /// determines what upgrades you get in lootbox style packages ... the better the rank less worst boxes are in the
+    /// roulette and on S+ you get 2 or 3 best loot boxes"; the card's pick "Only a style rank": points from style alone, the
+    /// run ends on a rank, no Credits). STYLE RUN plays `stages` arenas of `seconds` each, no time added, the director
+    /// sending enemies until the time is up (no bosses, no champions). Its style gauge climbs a letter (D, C, B, A, S) every
+    /// `step` points: `kill_gain` a kill, times `melee_gain` in melee and `big_gain` for an elite or a big one (`big_hp`
+    /// health or more), times `repeat_gain` when its kind (melee, a gun's category) is one of the last `variety` kills';
+    /// it drains `drain` points a second (by letter) and falls `hit_letters` letters on a hit. A kill pays its points (Score
+    /// climb's KillPoints) times its letter's `mult`. A stage's rank is its points on its par (`par_per_second` a second,
+    /// times 1 + `par_per_level` for each threat level above the first) at `marks` (C, B, A, S, S+). Then the roulette
+    /// (`wheel`, by rank: none, C, B, A, S; how many boxes of each of `tiers`, worst first) stops on one box; S+ gives
+    /// `splus_min`..`splus_max` boxes of the best tier. A box holds `loot` rewards rolled at its tier, every one taken (a gun
+    /// in a box of the best tier is a named one by `named_chance`). The last stage opens none. The run banks no Credits;
+    /// its rank is its points on the stages' par.
+    struct Style {
+        bool enabled = false;
+        int stages = 6;
+        double seconds = 120.0;
+        double step = 100.0;
+        std::array<double, 5> drain{6.0, 8.0, 10.0, 13.0, 16.0};  // gauge points a second, by letter (D first)
+        std::array<double, 5> mult{1.0, 1.5, 2.0, 2.5, 3.0};      // a kill's points times this, by letter
+        double kill_gain = 30.0;
+        double melee_gain = 1.5;
+        double big_gain = 2.0;
+        int big_hp = 2000;
+        double repeat_gain = 0.4;
+        int variety = 3;
+        int hit_letters = 1;
+        double par_per_second = 60.0;
+        double par_per_level = 0.25;
+        std::array<double, 5> marks{0.40, 0.60, 0.80, 1.00, 1.30};
+        std::array<Rarity, 5> tiers{Rarity::Common, Rarity::Uncommon, Rarity::Rare, Rarity::Epic, Rarity::Legendary};
+        std::array<std::array<int, 5>, 5> wheel{};  // [rank: none, C, B, A, S][tier]
+        int splus_min = 2;
+        int splus_max = 3;
+        int loot = 3;
+        double named_chance = 0.35;
+    } style;
+
     struct Coop {
         double enemy_mult = 1.5;
         /// How many may be alive at once, times this (the map's max_alive and the arena's threat

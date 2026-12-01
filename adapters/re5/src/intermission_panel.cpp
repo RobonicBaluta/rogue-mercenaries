@@ -1371,6 +1371,98 @@ void DrawPortraits(const Canvas& c, const Layout& layout, const View& v, const M
     Rise(c, start, motion, now, 2, 18.0f);
 }
 
+// ---- A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette
+// and on S+ you get 2 or 3 best loot boxes") ----
+constexpr float kSpinSeconds = 3.4f;     // the roulette's spin, easing out onto the box it stops on
+constexpr float kDropEvery = 0.28f;      // S+: the boxes come one after another ...
+constexpr float kDropSeconds = 0.4f;     // ... each popping in this long
+
+// When this seat's roulette started (a new id starts it again; a refresh of the screen does not).
+struct RouletteClock {
+    std::uint32_t id = 0;
+    double at = 0.0;
+};
+RouletteClock g_roulette[2];
+
+// How long the roulette plays before the loot shows (the spin, or S+'s boxes dropping in).
+float RouletteSeconds(const nativemenu::Roulette& r) {
+    return r.stops.empty() ? kDropEvery * static_cast<float>(std::max<std::size_t>(1, r.won.size())) + kDropSeconds : kSpinSeconds;
+}
+
+// One box: its tier's slab, a crate with its band, the tier's name under it. `won`: framed in gold and full; `dim`: one it
+// did not stop on.
+void DrawBoxTile(const Canvas& c, Rect t, std::uint32_t argb, const std::string& name, bool won, bool dim, float nameSize) {
+    const ImU32 tier = FromArgb(argb, kMuted);
+    const float a = dim ? 0.32f : 1.0f;
+    c.Slab(t, Fade(tier, won ? 0.55f : 0.22f * a), kTileSlant);
+    c.SlabFrame(t, won ? kGold : Fade(tier, 0.9f * a), kTileSlant, won ? 3.0f : 1.5f);
+    const float w = t.Width(), h = t.Height() - nameSize - 6.0f;
+    const float bw = w * 0.5f, bh = h * 0.42f;
+    const float bx = (t.left + t.right - bw) * 0.5f, by = t.top + (h - bh) * 0.5f + h * 0.06f;
+    const ImU32 crate = Fade(won ? kPaper : tier, a);
+    c.Fill({bx, by, bx + bw, by + bh}, Fade(kCell, 0.9f * a));
+    c.Frame({bx, by, bx + bw, by + bh}, crate, 2.0f);
+    c.Fill({bx - bw * 0.08f, by - bh * 0.2f, bx + bw * 1.08f, by + bh * 0.05f}, crate);  // its lid
+    c.Fill({(t.left + t.right) * 0.5f - bw * 0.09f, by - bh * 0.2f, (t.left + t.right) * 0.5f + bw * 0.09f, by + bh}, Fade(kGold, a));
+    c.Centred(name, {t.left + 4.0f, t.bottom - nameSize - 6.0f, t.right - 4.0f, t.bottom - 4.0f}, nameSize, won ? kGold : Fade(tier, a));
+}
+
+void DrawRoulette(const Canvas& c, Rect band, const View& v, double now, double startedAt) {
+    const nativemenu::Roulette& r = v.roulette;
+    const float t = static_cast<float>(std::max(0.0, now - startedAt));
+    c.Slab(band, kBox, kRowSlant);
+    c.SlabFrame(band, kRowLine, kRowSlant);
+    // The stage's rank on the left.
+    const float rankW = std::min(150.0f, band.Width() * 0.15f);
+    const float small = v.compact ? 13.0f : 16.0f;
+    const Rect rank{band.left + kRowSlant + 6.0f, band.top + 8.0f, band.left + rankW, band.bottom - 8.0f};
+    c.Line("RANK", {rank.left, rank.top, rank.right, rank.top + small + 2.0f}, small, kMuted);
+    c.Title(r.rank.empty() ? "-" : r.rank, {rank.left, rank.top + small + 4.0f, rank.right, rank.bottom}, rank.Height() * 0.55f, kGold);
+    const Rect strip{rank.right + 10.0f, band.top + 8.0f, band.right - kRowSlant - 6.0f, band.bottom - 8.0f};
+    const float tileH = strip.Height(), tileW = std::max(40.0f, tileH * 0.9f), gap = v.compact ? 6.0f : 10.0f, pitch = tileW + gap;
+    const float mid = (strip.left + strip.right) * 0.5f;
+    const float nameSize = v.compact ? 11.0f : 14.0f;
+    c.draw->PushClipRect(c.At(strip.left, strip.top - 2.0f), c.At(strip.right, strip.bottom + 2.0f), true);
+    if (!r.stops.empty() && !r.slots.empty()) {
+        // The spin: the wheel's slots go by, slowing onto the one it stops on, which ends under the marker.
+        const int n = static_cast<int>(r.slots.size());
+        constexpr int kLoops = 5;
+        const int stopAt = kLoops * n + std::clamp(r.stops.back(), 0, n - 1);
+        const float k = std::clamp(t / kSpinSeconds, 0.0f, 1.0f);
+        const float eased = 1.0f - (1.0f - k) * (1.0f - k) * (1.0f - k);
+        const float offset = static_cast<float>(stopAt) * pitch * eased;
+        const int first = std::max(0, static_cast<int>((offset - (mid - strip.left)) / pitch) - 1);
+        const int last = std::min(stopAt + n, static_cast<int>((offset + (strip.right - mid)) / pitch) + 2);
+        for (int i = first; i <= last; ++i) {
+            const int slot = i % n;
+            const float x = mid - tileW * 0.5f + static_cast<float>(i) * pitch - offset;
+            const bool won = k >= 1.0f && i == stopAt;
+            DrawBoxTile(c, {x, strip.top, x + tileW, strip.bottom}, r.slots[static_cast<std::size_t>(slot)],
+                        slot < static_cast<int>(r.names.size()) ? r.names[static_cast<std::size_t>(slot)] : std::string(), won,
+                        k >= 1.0f && !won, nameSize);
+        }
+        // The marker over the middle.
+        c.draw->AddTriangleFilled(c.At(mid - 9.0f, strip.top - 2.0f), c.At(mid + 9.0f, strip.top - 2.0f), c.At(mid, strip.top + 10.0f), kGold);
+        c.draw->AddTriangleFilled(c.At(mid - 9.0f, strip.bottom + 2.0f), c.At(mid + 9.0f, strip.bottom + 2.0f), c.At(mid, strip.bottom - 10.0f), kGold);
+    } else {
+        // S+: the boxes come without a spin, one after another.
+        const int n = static_cast<int>(r.won.size());
+        const float total = static_cast<float>(n) * tileW + static_cast<float>(std::max(0, n - 1)) * gap;
+        for (int i = 0; i < n; ++i) {
+            const float k = std::clamp((t - kDropEvery * static_cast<float>(i)) / kDropSeconds, 0.0f, 1.0f);
+            if (k <= 0.0f) continue;
+            const float pop = EaseOutBack(k);
+            const float cx = mid - total * 0.5f + static_cast<float>(i) * pitch + tileW * 0.5f;
+            const float w = tileW * pop, h = strip.Height() * pop;
+            const float cy = (strip.top + strip.bottom) * 0.5f;
+            DrawBoxTile(c, {cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f}, r.won[static_cast<std::size_t>(i)],
+                        i < static_cast<int>(r.wonNames.size()) ? r.wonNames[static_cast<std::size_t>(i)] : std::string(), k >= 1.0f, false,
+                        nameSize * std::max(0.5f, pop));
+        }
+    }
+    c.draw->PopClipRect();
+}
+
 void DrawIntermissionPanel(const View& v, int seat) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
@@ -1434,30 +1526,43 @@ void DrawIntermissionPanel(const View& v, int seat) {
         c.draw->PopClipRect();
         return;
     }
+    // A style stage's boxes: the roulette's band over the list, the loot under it once the roulette has played.
+    Layout body = layout;
+    bool rouletteBusy = false;
+    if (v.roulette.id != 0) {
+        RouletteClock& clock = g_roulette[seat == 1 ? 1 : 0];
+        if (clock.id != v.roulette.id) clock = {v.roulette.id, now};
+        const float band = intermissionlayout::RouletteBand(v.compact);
+        const int start = c.draw->VtxBuffer.Size;
+        DrawRoulette(c, intermissionlayout::RouletteRect(layout, band), v, now, clock.at);
+        Rise(c, start, motion, now, 1, 18.0f);
+        body = intermissionlayout::BelowRoulette(layout, band);
+        rouletteBusy = now - clock.at < static_cast<double>(RouletteSeconds(v.roulette)) + 0.15;
+    }
     if (v.portraits) {
         DrawPortraits(c, layout, v, motion, now);
     } else if (v.panel == nativemenu::Panel::Route && !v.map.layers.empty()) {
         DrawRunMap(c, layout, v, selected);
-    } else {
+    } else if (!rouletteBusy) {
         int listed = 0, cells = 0, order = 1;
         for (const ViewRow& row : v.rows) {
             const int start = c.draw->VtxBuffer.Size;
-            DrawRow(c, layout, v, row, layout.Row(row.cell ? cells++ : listed++, row.cell));
+            DrawRow(c, body, v, row, body.Row(row.cell ? cells++ : listed++, row.cell));
             Rise(c, start, motion, now, order++, 18.0f);
             if (row.selected) Slide(c, start, motion, now);
         }
         const int count = v.totalItems - v.grid;
         if (listed > 0 && count > listed) {
-            const float heightShown = layout.Row(listed - 1, false).bottom - layout.list.top;
+            const float heightShown = body.Row(listed - 1, false).bottom - body.list.top;
             const float unit = heightShown / count;
-            const float y = layout.list.top + (v.firstListed - v.grid) * unit;
-            const float x = layout.list.right + 3.0f;
-            c.Fill({x, layout.list.top, x + 3.0f, layout.list.top + heightShown}, kRule);
+            const float y = body.list.top + (v.firstListed - v.grid) * unit;
+            const float x = body.list.right + 3.0f;
+            c.Fill({x, body.list.top, x + 3.0f, body.list.top + heightShown}, kRule);
             c.Fill({x, y, x + 3.0f, y + listed * unit}, kGold);
         }
         const int restStart = c.draw->VtxBuffer.Size;
-        DrawTabs(c, layout, v, selected);
-        DrawDescription(c, layout, v, selected, listed, seat);
+        DrawTabs(c, body, v, selected);
+        DrawDescription(c, body, v, selected, listed, seat);
         Rise(c, restStart, motion, now, 2, 18.0f);
     }
     // The footer's buttons keep clear of the panel's slanted bottom right corner.

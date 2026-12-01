@@ -185,9 +185,12 @@ void DrawHudModules(const PanelReading& s, double now) {
         arena = std::to_string(g->run->state().arena_index);
         if (!g->run->EndlessRun()) arena += " / " + std::to_string(g->run->state().arena_count);
     }
-    const bool overPar = s.par > 0 && s.elapsed > s.par;
-    const float parShare = s.par > 0 ? static_cast<float>(std::min(1.0, s.elapsed / s.par)) : -1.0f;
-    const std::string clock = Clock(s.elapsed), naira = rm::NairaText(s.supplies), keyCount = std::to_string(s.keys);
+    // A style stage (rm/style.h): the clock counts its time down, red in its last ten seconds; the bar is the time left.
+    const bool overPar = s.styleOn ? s.styleLeft <= 10.0 : s.par > 0 && s.elapsed > s.par;
+    const float parShare = s.styleOn ? (s.styleSeconds > 0 ? static_cast<float>(std::clamp(s.styleLeft / s.styleSeconds, 0.0, 1.0)) : -1.0f)
+                           : s.par > 0 ? static_cast<float>(std::min(1.0, s.elapsed / s.par))
+                                       : -1.0f;
+    const std::string clock = Clock(s.styleOn ? s.styleLeft : s.elapsed), naira = rm::NairaText(s.supplies), keyCount = std::to_string(s.keys);
     const auto keyTex = device ? icons::Texture(device, "key") : 0;
     DrawHudModule(c, L.strip, 1.0f, 1.0f, [&](const HudPen& p, ImVec2 size) {
         const hudlayout::Strip& m = L.strip;
@@ -207,7 +210,7 @@ void DrawHudModules(const PanelReading& s, double now) {
         };
         if (m.arena && !arena.empty()) {
             next();
-            x += p.Text(p.value, fs, x, padY, kHudDim, "ARENA") + 6.0f;
+            x += p.Text(p.value, fs, x, padY, kHudDim, s.styleOn ? "STAGE" : "ARENA") + 6.0f;
             x += p.Text(p.value, fs, x, padY, kHudWhite, arena.c_str());
         }
         if (m.time) {
@@ -275,7 +278,7 @@ void DrawHudModules(const PanelReading& s, double now) {
 
     // ---- the next rank: a thin bar from the last mark to the next, and what it still takes ----
     if (s.scoreOn) {
-        const auto& marks = g->content->economy().rating.score.marks;
+        const auto& marks = s.styleOn ? g->content->economy().style.marks : g->content->economy().rating.score.marks;
         const double from = s.scoreMarks > 0 ? static_cast<double>(s.scorePar) * marks[static_cast<std::size_t>(s.scoreMarks - 1)] : 0.0;
         const float share = s.scoreNext && static_cast<double>(*s.scoreNext) > from
             ? static_cast<float>(std::clamp((static_cast<double>(s.score) - from) / (static_cast<double>(*s.scoreNext) - from), 0.0, 1.0)) : 1.0f;
@@ -347,7 +350,7 @@ void DrawHudModules(const PanelReading& s, double now) {
         const ImU32 rc = RatingColour(*s.rating);
         float share = 1.0f;
         if (s.scoreOn && s.scoreNext) {
-            const auto& marks = g->content->economy().rating.score.marks;
+            const auto& marks = s.styleOn ? g->content->economy().style.marks : g->content->economy().rating.score.marks;
             const double from = s.scoreMarks > 0 ? static_cast<double>(s.scorePar) * marks[static_cast<std::size_t>(s.scoreMarks - 1)] : 0.0;
             if (static_cast<double>(*s.scoreNext) > from)
                 share = static_cast<float>(std::clamp((static_cast<double>(s.score) - from) / (static_cast<double>(*s.scoreNext) - from), 0.0, 1.0));
@@ -367,6 +370,52 @@ void DrawHudModules(const PanelReading& s, double now) {
             p.Text(p.display, 40.0f, cx - lw * 0.5f, 6.0f, kHudInk, letter, 1.0f, false);
             if (!L.rank.always) p.Text(p.value, 12.0f, cx - labelW * 0.5f, d + 3.0f, rc, "NEW RANK", 1.0f, false);
             return ImVec2(w, d + label);
+        });
+    }
+
+    // ---- the style mode (rm/style.h, 2026-12-01): the stage's time left, the gauge's letter with its bar, its multiplier ----
+    if (s.styleOn) {
+        static constexpr const char* kLetter[5] = {"D", "C", "B", "A", "S"};
+        const ImU32 kLetterColour[5] = {kHudDim, kHudGood, kHudGold, kHudAccent, kHudRed};
+        const int letter = std::clamp(s.styleLetter, 0, 4);
+        const ImU32 lc = kLetterColour[letter];
+        const std::string left = Clock(s.styleLeft);
+        char mult[16];
+        std::snprintf(mult, sizeof(mult), "x%.1f", s.styleMult);
+        const bool hurry = s.styleLeft <= 10.0;
+        // A letter gained pops for a moment.
+        static int shownLetter = -1;
+        static double letterAt = -100.0;
+        if (letter != shownLetter) {
+            if (shownLetter >= 0 && letter > shownLetter) letterAt = now;
+            shownLetter = letter;
+        }
+        const float pop = now - letterAt >= 0.0 && now - letterAt < 0.25 ? 1.1f : 1.0f;
+        DrawHudModule(c, L.style, 1.0f, pop, [&](const HudPen& p, ImVec2) {
+            const hudlayout::Style& m = L.style;
+            float x = 0.0f;
+            const float h = 46.0f;
+            if (m.clock) {
+                x += p.Text(p.display, 34.0f, x, 2.0f, hurry ? kHudRed : kHudWhite, left.c_str()) + 14.0f;
+            }
+            if (m.gauge) {
+                p.Slab(x, 2.0f, x + 46.0f, 44.0f, lc, 8.0f);
+                const float lw = HudPen::W(p.display, 34.0f, kLetter[letter]);
+                p.Text(p.display, 34.0f, x + 23.0f - lw * 0.5f, 3.0f, kHudInk, kLetter[letter], 1.0f, false);
+                x += 54.0f;
+                const float bw = std::max(60.0f, m.width - x);
+                p.Text(p.value, 14.0f, x, 4.0f, lc, "STYLE", 1.0f, false);
+                if (m.mult) {
+                    const float mw = HudPen::W(p.value, 16.0f, mult);
+                    p.Text(p.value, 16.0f, x + bw - mw, 3.0f, kHudWhite, mult);
+                }
+                p.Fill(x, 27.0f, x + bw, 33.0f, IM_COL32(255, 255, 255, 36), 2.0f);
+                p.Fill(x, 27.0f, x + bw * static_cast<float>(std::clamp(s.styleFill, 0.0, 1.0)), 33.0f, lc, 2.0f);
+                x += bw;
+            } else if (m.mult) {
+                x += p.Text(p.value, 18.0f, x, 12.0f, lc, mult);
+            }
+            return x > 0.0f ? ImVec2(x, h) : ImVec2(0, 0);
         });
     }
 

@@ -275,4 +275,82 @@ std::vector<RewardChoice> GenerateRewardOffer(Rng& rng, const OfferContext& ctx,
     return out;
 }
 
+std::vector<RewardChoice> GenerateBoxLoot(Rng& rng, const OfferContext& ctx, Rarity tier, int count, StringSet& taken,
+                                          const InstanceIdSource& next_instance_id) {
+    std::vector<RewardChoice> out;
+    if (ctx.content == nullptr || count <= 0) return out;
+    const EconomyConfig& eco = ctx.content->economy();
+    const Capabilities all = Capabilities::All();
+    const Capabilities& caps = ctx.capabilities != nullptr ? *ctx.capabilities : all;
+    const auto key = [](std::string_view kind, std::string_view id) { return std::string(kind) + ":" + std::string(id); };
+    std::vector<const PerkDef*> perks = OfferablePerks(ctx);
+    std::vector<const WeaponBaseDef*> weapons = OfferableWeapons(ctx);
+    std::erase_if(weapons, [&](const WeaponBaseDef* w) { return !UsableWeapon(ctx, *w) || taken.count(key("weapon", w->id)) != 0; });
+    std::vector<const EquipmentDef*> items = OfferableItems(ctx);
+    std::erase_if(items, [&](const EquipmentDef* e) { return taken.count(key("item", e->id)) != 0; });
+    StringSet perks_taken;
+    for (const PerkDef* p : perks) {
+        if (taken.count(key("perk", p->id)) != 0) perks_taken.insert(p->id);
+    }
+    bool has_weapon = false;
+    int pad = 0;
+    while (static_cast<int>(out.size()) < count) {
+        const bool perk_left = std::any_of(perks.begin(), perks.end(), [&](const PerkDef* p) { return perks_taken.count(p->id) == 0; });
+        const std::array<double, 4> kind_weights = {
+            perk_left ? eco.rewards.perk_weight : 0.0,
+            (!has_weapon && !weapons.empty()) ? eco.rewards.weapon_weight : 0.0,
+            eco.rewards.supplies_weight,
+            !items.empty() ? eco.rewards.item_weight : 0.0,
+        };
+        const std::size_t kind = rng.WeightedIndex(kind_weights);
+        RewardChoice choice;
+        choice.rarity = tier;
+        if (kind == 0) {
+            const PerkDef* p = PickPerkNearRarity(rng, perks, tier, perks_taken);
+            if (p == nullptr) break;  // unreachable: perk_left guarantees one
+            choice.kind = RewardKind::Perk;
+            choice.perk_id = p->id;
+            choice.rarity = p->rarity;
+            perks_taken.insert(p->id);
+            taken.insert(key("perk", p->id));
+        } else if (kind == 1) {
+            const WeaponBaseDef* base = weapons[rng.Index(weapons.size())];
+            choice.kind = RewardKind::Weapon;
+            const std::vector<Element> elements =
+                ctx.character != nullptr ? BuildElementsFor(ctx.character->build.gun_elements, ctx.character->build.gun_elements_categories, base)
+                                         : std::vector<Element>{};
+            // A gun of the best tier: a named one (weapons.json "named") of its base by ctx.named_chance.
+            const NamedWeaponDef* named = nullptr;
+            if (ctx.named_chance > 0.0 && RarityIndex(tier) >= RarityIndex(Rarity::Legendary) && rng.Chance(ctx.named_chance)) {
+                std::vector<const NamedWeaponDef*> of;
+                for (const NamedWeaponDef& n : ctx.content->named_weapons()) {
+                    if (n.base == base->id) of.push_back(&n);
+                }
+                if (!of.empty()) named = of[rng.Index(of.size())];
+            }
+            const std::string id = next_instance_id ? next_instance_id() : std::string("w");
+            choice.weapon = named != nullptr ? MakeNamedWeapon(rng, *ctx.content, caps, *named, id, elements)
+                                             : GenerateWeapon(rng, *ctx.content, caps, base->id, tier, id, elements);
+            if (named != nullptr) choice.rarity = named->rarity;
+            has_weapon = true;
+            taken.insert(key("weapon", base->id));
+            std::erase(weapons, base);
+        } else if (kind == 3) {
+            const EquipmentDef* e = items[rng.Index(items.size())];
+            choice.kind = RewardKind::Item;
+            choice.rarity = Rarity::Common;
+            choice.item_id = e->id;
+            choice.item_count = e->bundle;
+            taken.insert(key("item", e->id));
+            std::erase(items, e);
+        } else {
+            // Supplies (or every pool dry): a bundle of the tier, larger with each one in the box.
+            choice.kind = RewardKind::Supplies;
+            choice.supplies = SuppliesBundle(eco, tier, ctx.reward_mult, pad++);
+        }
+        out.push_back(std::move(choice));
+    }
+    return out;
+}
+
 }  // namespace rm

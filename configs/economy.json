@@ -496,5 +496,36 @@
       "wesker"
     ],
     "keep_days": 30
+  },
+  "style": {
+    "_comment": "The style mode (EconomyConfig::Style, rm/style.h; the user's design on the Content Roadmap's round 2, 2026-12-01: a couple of minutes with no extension, waves like in Mercenaries, a rank for the stage, boxes by rank in a roulette, two or three of the best at S+; the card's pick: only a style rank, no Credits). STYLE RUN plays stages arenas of seconds each (no bosses, no champions), the enemies coming until the time is up. The style gauge climbs a letter (D, C, B, A, S) every step points: kill_gain a kill, times melee_gain in melee and big_gain for an elite or one of big_hp health or more, times repeat_gain when its kind (melee, a gun's category) was one of the last variety kills'; it drains drain points a second (by letter, D first) and falls hit_letters letters on a hit. A kill pays its Score climb points times its letter's mult. A stage's rank: its points on its par (par_per_second a second, times 1 + par_per_level for each threat level above the first) at marks (C, B, A, S, S+). The wheel (by rank: none, C, B, A, S) holds that many boxes of each of tiers (worst first); its spin stops on one. S+ gives splus_min to splus_max boxes of the best tier. A box holds loot rewards of its tier, all of them taken; a gun in a Legendary box is a named one by named_chance. The last stage gives no box. The run banks no Credits; its rank is its points on the stages' par. First numbers, to be tuned from play (the logs: arena_completed's style_points and style_par).",
+    "enabled": true,
+    "stages": 6,
+    "seconds": 120,
+    "step": 100,
+    "drain": [5, 7, 9, 12, 15],
+    "mult": [1.0, 1.5, 2.0, 2.5, 3.0],
+    "kill_gain": 30,
+    "melee_gain": 1.5,
+    "big_gain": 2.0,
+    "big_hp": 2000,
+    "repeat_gain": 0.5,
+    "variety": 2,
+    "hit_letters": 1,
+    "par_per_second": 55,
+    "par_per_level": 0.25,
+    "marks": [0.40, 0.60, 0.80, 1.00, 1.30],
+    "tiers": ["common", "uncommon", "rare", "epic", "legendary"],
+    "wheel": {
+      "none": [7, 3, 0, 0, 0],
+      "C": [5, 4, 1, 0, 0],
+      "B": [3, 4, 3, 0, 0],
+      "A": [1, 3, 4, 2, 0],
+      "S": [0, 1, 4, 4, 1]
+    },
+    "splus_min": 2,
+    "splus_max": 3,
+    "loot": 3,
+    "named_chance": 0.35
   }
 }

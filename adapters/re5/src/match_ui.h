@@ -120,6 +120,7 @@ struct View {
     std::vector<std::string> categories;  // the shop's tabs in order (from its items); empty: no tabs
     bool portraits = false;  // nativemenu::Screen's portrait tiles: every item a row, firstListed the first row shown
     std::vector<nativemenu::MoveLine> moves;  // the cursor tile's moves (a SKINS tile's), under the tiles
+    nativemenu::Roulette roulette;  // a style stage's boxes (nativemenu::Screen::roulette): its band over the list
     bool confirmIsB = false;               // the game's confirm is the B button (its own setting): the glyphs swap
     prompts::Input input = prompts::Input::Pad;  // what the player uses now: the prompts are its buttons or keys
     std::string confirmKey = "Enter", backKey = "Esc";  // the keyboard's confirm and back keys, as last pressed

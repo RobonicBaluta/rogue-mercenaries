@@ -111,6 +111,7 @@
 #include "rm/profile.h"
 #include "rm/rosters.h"
 #include "rm/run_controller.h"
+#include "rm/style.h"
 #include "rm/unlock_all.h"
 #include "rm/telemetry.h"
 #include "rm/common.h"
@@ -296,6 +297,7 @@ struct ModState {
     std::string selectedSkin;  // skin id for the selected character (empty = default)
     std::string selectedLength;  // the ladder length of the next run (empty = the first)
     std::string dailyPending;    // DAILY RUN armed (rm/daily.h): its day; the run starts as the day's with the match
+    bool stylePending = false;   // STYLE RUN armed (rm/style.h): the run starts as a style run with the match
     std::string onlineRunLength;  // M11b B1: the length of the online runs this player hosts (empty = the first)
     // M11b B9: CONTINUE ONLINE RUN armed (the menu on either machine, or a guest's lobby finding its saved run): the run's
     // id (its first epoch), this player's own part and, the host, its session's save, all from the profile's checkpoint.
@@ -2781,6 +2783,73 @@ void ArmFirstArena(rm::RunController& run) {
     ArmMap(PickMap(-1, FirstArenaLevel()), static_cast<int>(costume));
 }
 
+// ---- STYLE RUN (rm/style.h; the user's design on the Content Roadmap's round 2, 2026-12-01) ----
+// A rank's name: its letter (C .. S+), "none" below C.
+std::string StyleRankName(int marks) { return marks > 0 ? rm::score::MarkLetter(marks) : std::string("none"); }
+
+// "2 min", "90 s": a style stage's length.
+std::string StyleLength(double seconds) {
+    const int s = static_cast<int>(std::lround(seconds));
+    return s % 60 == 0 ? std::to_string(s / 60) + " min" : std::to_string(s) + " s";
+}
+
+nativemenu::Screen StyleScreen(rm::RunController& run) {
+    nativemenu::Screen screen;
+    const rm::EconomyConfig::Style& st = g->content->economy().style;
+    const rm::Profile& profile = run.profile();
+    screen.header = "STYLE RUN";
+    screen.portrait = SelectedPortrait(run);
+    nativemenu::Item go;
+    go.key = "style:play";
+    go.icon = "star";
+    go.portrait = screen.portrait;
+    go.label = "PLAY";
+    go.detail = Upper(Plural(st.stages, "stage") + " of " + StyleLength(st.seconds));
+    go.help = "Your pick in CHARACTERS, alone. No time added, no bosses.\n" +
+              (run.CanResumeRun() ? std::string("Banks the run you can continue.") : std::string("No Credits: you play for the rank."));
+    screen.items.push_back(std::move(go));
+    const auto row = [&](std::string label, std::string detail, std::string help, const char* icon) {
+        nativemenu::Item item;
+        item.label = std::move(label);
+        item.detail = std::move(detail);
+        item.help = std::move(help);
+        item.icon = icon;
+        item.portrait = screen.portrait;
+        screen.items.push_back(std::move(item));
+    };
+    row("THE GAUGE", "D TO S", "Kills fill it: mix your guns, finish in melee, drop the big ones.\nIt drains, and a hit costs a letter. Kills pay times its letter.",
+        "medal");
+    row("THE BOXES", "S+ 2 OR 3", "Each stage ranks C to S+. The roulette spins for one box,\nfewer poor ones the better the rank. You keep all inside.",
+        "badge");
+    if (profile.style_best) {
+        const rm::StyleRecord& b = *profile.style_best;
+        nativemenu::Item best;
+        best.label = "BEST";
+        best.detail = rm::score::FormatPoints(b.points);
+        best.help = DailyWho(b.character_id, b.skin_id) + ", rank " + StyleRankName(b.marks) + ".\n" + std::to_string(b.stages_cleared) +
+                    " of " + Plural(b.stage_count, "stage") + (b.completed ? ", run complete." : ".");
+        best.icon = "trophy";
+        rm::DailyPlan who;  // its outfit's bust, found as the daily run's
+        who.character_id = b.character_id;
+        who.skin_id = b.skin_id;
+        best.portrait = DailyPortrait(who);
+        screen.items.push_back(std::move(best));
+    }
+    screen.items.push_back(nativemenu::Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
+    return screen;
+}
+
+// PLAY: START RUN's first arena for the selected character; the run starts as a style run with the match (HandleNativeMenu).
+bool ArmStyle(rm::RunController& run) {
+    if (!g->content->economy().style.enabled || run.HasActiveRun()) return false;
+    g->stylePending = true;
+    g->selectedLength.clear();
+    ArmFirstArena(run);
+    const rm::EconomyConfig::Style& st = g->content->economy().style;
+    RM_LOGI("style: armed, %d stages of %.0f s", st.stages, st.seconds);
+    return true;
+}
+
 nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     nativemenu::Screen screen;
     const auto& last = run.last_summary();
@@ -2806,7 +2875,19 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
         return &screen.items.back();
     };
     const int reached = s.arenas_cleared + 1;  // the arena a failed run ended in
-    if (s.completed) {
+    if (s.style) {
+        // A style run (rm/style.h): its stages, then its rank on the stages' par, a new best.
+        add(s.completed ? "ALL " + std::to_string(s.arenas_cleared) + " STAGES PLAYED"
+                        : std::to_string(s.arenas_cleared) + " OF " + Plural(s.arena_count, "stage") + " PLAYED",
+            s.completed ? std::string("Every stage of the style run played.")
+                        : std::string(s.end_reason == "died" ? "Killed" : "Ended") + " in stage " + std::to_string(reached) + ".",
+            s.completed ? "trophy" : "last_stand");
+        const bool best = s.style_points > s.style_best_before;
+        add("STYLE RANK " + StyleRankName(s.style_marks) + "   " + rm::score::FormatPoints(s.style_points) + (best ? "   NEW BEST" : ""),
+            rm::score::FormatPoints(s.style_points) + " points on a par of " + rm::score::FormatPoints(s.style_par) + ".\n" +
+                (best ? std::string("Your best style run yet.") : "Your best: " + rm::score::FormatPoints(s.style_best_before) + " points."),
+            "star");
+    } else if (s.completed) {
         const bool boss = !s.arenas.empty() && s.arenas.back().boss;
         add("ALL " + std::to_string(s.arenas_cleared) + " ARENAS CLEARED",
             boss && !s.arenas.back().arena_name.empty() ? "The boss of " + Plain(s.arenas.back().arena_name) + " is dead."
@@ -2880,13 +2961,17 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     add(rm::NairaText(s.supplies_earned) + " EARNED", rm::NairaText(s.supplies_spent) + " spent in the shop.",
         "supplies");
     const std::string balance = "\nBalance " + Plural(run.profile().credits.balance(), "credit") + ".";
-    add(Upper(Plural(s.credits_banked, "credit")) + " BANKED",
-        (s.completed                ? std::string("Earned in the run, with the bonus for finishing it.")
-         : s.credits_pending > 0 ? "A death keeps part of the " + Plural(s.credits_pending, "credit") + " earned."
-                                 : std::string("This run earned no credits.")) +
-            balance,
-        "credits");
-    if (!s.already_banked && s.arenas_cleared > s.previous_best_arena) {
+    if (s.style) {
+        add("NO CREDITS", "A style run plays for its rank alone." + balance, "credits");
+    } else {
+        add(Upper(Plural(s.credits_banked, "credit")) + " BANKED",
+            (s.completed                ? std::string("Earned in the run, with the bonus for finishing it.")
+             : s.credits_pending > 0 ? "A death keeps part of the " + Plural(s.credits_pending, "credit") + " earned."
+                                     : std::string("This run earned no credits.")) +
+                balance,
+            "credits");
+    }
+    if (!s.style && !s.already_banked && s.arenas_cleared > s.previous_best_arena) {
         add("NEW BEST RUN", s.previous_best_arena > 0 ? "Your record was " + Plural(s.previous_best_arena, "arena") + "."
                                                       : "Your first record.",
             "medal");
@@ -2899,13 +2984,23 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
         item->portrait = unlockedCostume;
     }
     for (const rm::ArenaResult& a : s.arenas) {
+        if (a.style) {
+            add("STAGE " + std::to_string(a.arena) + "   RANK " + StyleRankName(a.style_marks) +
+                    (a.arena_name.empty() ? "" : "   " + Upper(Plain(a.arena_name))),
+                rm::score::FormatPoints(a.score) + " points on a par of " + rm::score::FormatPoints(a.score_par) + ", gauge up to " +
+                    rm::style::kLetters[static_cast<std::size_t>(std::clamp(a.style_peak, 0, 4))] + ".\n" + Plural(a.kills, "kill") +
+                    (a.no_damage ? ", no damage taken." : "."),
+                "flag");
+            continue;
+        }
         add("ARENA " + std::to_string(a.arena) + (a.arena_name.empty() ? "" : "   " + Upper(Plain(a.arena_name))),
             std::string(a.boss ? "Boss arena. " : "") + "Rating " + std::string(rm::RatingName(a.rating)) + ", " +
                 DurationText(a.time_seconds) + ", " + Plural(a.kills, "kill") + (a.no_damage ? ", no damage taken." : "."),
             a.boss ? "explosion" : "flag");
     }
     if (!s.completed && reached <= s.arena_count) {
-        nativemenu::Item* item = add("ARENA " + std::to_string(reached) + (s.final_arena.empty() ? "" : "   " + Upper(Plain(s.final_arena))),
+        nativemenu::Item* item = add((s.style ? "STAGE " : "ARENA ") + std::to_string(reached) +
+                                         (s.final_arena.empty() ? "" : "   " + Upper(Plain(s.final_arena))),
                                      s.end_reason == "died" ? "You fell here." : "The run ended here.", "last_stand");
         item->locked = true;
     }
@@ -2962,13 +3057,14 @@ void CaptureStartRunInput() {
     RM_LOGI("co-op: START RUN input was %s", keyboard ? "the keyboard" : pad >= 0 ? ("XInput user " + std::to_string(pad)).c_str() : "not identified");
 }
 
-enum class MainRow { Continue, Start, Daily, Players, PlayerOne, PlayerTwo, Characters, Perks, MapEditor, OnlineCoop, Settings, Credits };
+enum class MainRow { Continue, Start, Daily, Style, Players, PlayerOne, PlayerTwo, Characters, Perks, MapEditor, OnlineCoop, Settings, Credits };
 std::vector<MainRow> MainRows(rm::RunController& run) {
     std::vector<MainRow> rows;
     if (run.CanResumeRun()) rows.push_back(MainRow::Continue);
     rows.push_back(MainRow::Start);
     const bool two = engine::Caps().splitScreen && g->coopPlayers == 2;
     if (g->content->economy().daily.enabled && !two) rows.push_back(MainRow::Daily);  // the daily run is played alone
+    if (g->content->economy().style.enabled && !two) rows.push_back(MainRow::Style);  // so is a style run
     if (engine::Caps().splitScreen) rows.push_back(MainRow::Players);
     if (two) {
         rows.push_back(MainRow::PlayerOne);
@@ -3135,6 +3231,7 @@ private:
                             if (const std::string day = resume.is_object() ? resume.value("daily_date", std::string()) : std::string(); !day.empty()) {
                                 screen.items.back().detail = "DAILY " + Upper(rm::DailyLabel(day).substr(0, rm::DailyLabel(day).size() - 5));
                             }
+                            if (resume.is_object() && resume.value("style", false)) screen.items.back().detail = "STYLE RUN";  // rm/style.h
                             break;
                         }
                         case MainRow::Daily: {
@@ -3159,6 +3256,24 @@ private:
                             } else {
                                 item.locked = true;
                                 item.help = "No daily run in this install.";
+                            }
+                            screen.items.push_back(std::move(item));
+                            break;
+                        }
+                        case MainRow::Style: {
+                            // STYLE RUN (rm/style.h): timed stages, the style gauge, boxes by rank, no Credits.
+                            const rm::EconomyConfig::Style& st = g->content->economy().style;
+                            Item item{"STYLE RUN", "", false, 0, "star"};
+                            item.key = "style";
+                            if (profile.style_best) {
+                                item.detail = "BEST " + rm::score::FormatPoints(profile.style_best->points);
+                                item.help = "Best: " + rm::score::FormatPoints(profile.style_best->points) + " points, rank " +
+                                            StyleRankName(profile.style_best->marks) + ".\n" + Plural(st.stages, "stage") + " of " +
+                                            StyleLength(st.seconds) + ", boxes by your style.";
+                            } else {
+                                item.detail = Upper(Plural(st.stages, "stage"));
+                                item.help = Plural(st.stages, "stage") + " of " + StyleLength(st.seconds) + ", no time added.\n" +
+                                            "Your style fills the gauge and picks your boxes.";
                             }
                             screen.items.push_back(std::move(item));
                             break;
@@ -3534,6 +3649,9 @@ private:
             case ScreenId::Daily:
                 screen = DailyScreen(run);
                 break;
+            case ScreenId::Style:
+                screen = StyleScreen(run);
+                break;
             case ScreenId::Characters: {
                 screen.header = "CHARACTERS";
                 screen.portraits = true;  // tiles with short names (the user's design, 2026-11-30)
@@ -3687,8 +3805,20 @@ private:
                     summary = intermission::ClearSummary(r.rating, static_cast<std::uint32_t>(r.time_seconds), r.kills,
                         static_cast<std::uint32_t>(std::ceil(r.damage_taken)), r.supplies_awarded, r.credits_accrued, r.plus);
                     if (r.score > 0) summary = intermission::ScoreTally(r.score, r.bonus_untouched, r.bonus_quick, r.bonus_finisher) + "\n" + summary;
+                    if (r.style) {
+                        // A style stage: its rank on its par, the gauge's best letter, then its boxes.
+                        summary = "Rank " + StyleRankName(r.style_marks) + ": " + rm::score::FormatPoints(r.score) + " points on a par of " +
+                                  rm::score::FormatPoints(r.score_par) + ". Gauge up to " +
+                                  rm::style::kLetters[static_cast<std::size_t>(std::clamp(r.style_peak, 0, 4))] + ".\n" +
+                                  Plural(r.kills, "kill") + ", " +
+                                  (r.damage_taken > 0.0 ? std::to_string(static_cast<int>(std::ceil(r.damage_taken))) + " damage taken"
+                                                        : std::string("no damage taken")) +
+                                  ", +" + rm::NairaText(r.supplies_awarded) + "." +
+                                  (s.style_boxes.empty() ? std::string(" The last stage: no box.") : std::string(" Continue to your boxes."));
+                    }
                 }
                 screen = intermission::ArenaResults(s.arena, std::move(summary), InventoryOwner(run));
+                if (s.last_result && s.last_result->style) screen.header = "STAGE " + std::to_string(s.arena) + "   TIME UP";
                 break;
             }
             case ScreenId::MatchElement: {
@@ -3728,6 +3858,53 @@ private:
             case ScreenId::MatchRewards: {
                 const rm::RunSnapshot s = run.Snapshot(Now());
                 screen.panel = nativemenu::Panel::Reward;
+                if (s.style) {
+                    // A style stage's boxes (rm/style.h): the roulette (or S+'s boxes) over their loot, all of it the player's.
+                    screen.header = s.style_boxes.size() > 1 ? Upper(Plural(static_cast<int>(s.style_boxes.size()), "box")) + "   YOURS"
+                                                             : std::string("YOUR BOX");
+                    screen.empty_help = "Nothing in the boxes. Press to continue.";
+                    nativemenu::Roulette& wheel = screen.roulette;
+                    const auto tierColour = [&](int tier) {
+                        return tier >= 0 && tier < static_cast<int>(s.style_tiers.size()) ? RarityColour(s.style_tiers[static_cast<std::size_t>(tier)])
+                                                                                            : 0u;
+                    };
+                    const auto tierName = [&](int tier) {
+                        return tier >= 0 && tier < static_cast<int>(s.style_tiers.size()) ? Upper(s.style_tiers[static_cast<std::size_t>(tier)])
+                                                                                            : std::string();
+                    };
+                    for (const int tier : s.style_wheel) {
+                        wheel.slots.push_back(tierColour(tier) ? tierColour(tier) : 0xFFC9A78Au);
+                        wheel.names.push_back(tierName(tier));
+                    }
+                    wheel.stops = s.style_spins;
+                    for (const auto& box : s.style_boxes) {
+                        wheel.won.push_back(tierColour(box.tier) ? tierColour(box.tier) : 0xFFC9A78Au);
+                        wheel.wonNames.push_back(tierName(box.tier));
+                    }
+                    wheel.rank = s.style_rank > 0 ? rm::score::MarkLetter(s.style_rank) : std::string("-");
+                    // A new id each stage of each run: its roulette plays once.
+                    wheel.id = static_cast<std::uint32_t>(rm::Fnv1a64(s.run_id + "/" + std::to_string(s.arena)) | 1u);
+                    LogOffersOnce("style boxes", [&] {
+                        std::vector<rm::OfferView> all;
+                        for (const auto& box : s.style_boxes) all.insert(all.end(), box.loot.begin(), box.loot.end());
+                        return all;
+                    }());
+                    const bool gridFull = GridFull();
+                    for (std::size_t b = 0; b < s.style_boxes.size(); ++b) {
+                        const auto& box = s.style_boxes[b];
+                        for (const auto& o : box.loot) {
+                            Item item = intermission::Reward(g->content.get(), o.kind, o.id, o.title, o.detail, o.rarity, screen.items.size());
+                            item.level = (item.level.empty() ? std::string() : item.level + "   ") + Upper(box.rarity) + " BOX";  // "PERK   RARE BOX"
+                            if (o.kind == "weapon" && gridFull) {
+                                item.detail = "TO STORAGE";
+                                item.help += "\nYour inventory is full: it goes to storage, collect it in the shop.";
+                            }
+                            item.help += "\nPress to take every box's loot.";
+                            screen.items.push_back(std::move(item));
+                        }
+                    }
+                    break;
+                }
                 screen.header = "CHOOSE A REWARD" + StashNote();
                 screen.empty_help = "Nothing to choose. Press to continue.";
                 LogOffersOnce("rewards", s.reward_offers);
@@ -4300,6 +4477,11 @@ private:
                     d.next = ScreenId::Daily;
                     break;
                 }
+                if (row == MainRow::Style) {
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::Style;
+                    break;
+                }
                 if (row == MainRow::Start) {
                     CaptureStartRunInput();
                     // The ladder: with more than one length open, RUN LENGTH picks it.
@@ -4593,6 +4775,21 @@ private:
                 d.next = ScreenId::Perks;
                 break;
             }
+            case ScreenId::Style: {
+                // PLAY first, BACK last; the rows between tell how it plays and the best run.
+                const int count = static_cast<int>(StyleScreen(run).items.size());
+                if (index == 0) {
+                    CaptureStartRunInput();
+                    if (!ArmStyle(run)) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    d.outcome = Outcome::StartRun;
+                } else if (index == count - 1) {
+                    d.outcome = Outcome::Back;
+                }
+                break;
+            }
             case ScreenId::Daily: {
                 // PLAY first, BACK last; the rows between are the day's and the best scores.
                 const int count = static_cast<int>(DailyScreen(run).items.size());
@@ -4752,6 +4949,28 @@ private:
             }
             case ScreenId::MatchRewards: {
                 if (index < 0) break;
+                if (run.StyleRun()) {
+                    // A style stage's boxes: any row takes every box's loot.
+                    const rm::RunSnapshot before = run.Snapshot(Now());
+                    const rm::Status st = run.TakeStyleBoxes();
+                    Report(st, "take style boxes");
+                    if (!st.ok()) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    for (const auto& box : before.style_boxes) {
+                        for (const auto& o : box.loot) {
+                            RM_LOGI("style: %s box gave %s %s (%s)", box.rarity.c_str(), o.kind.c_str(), o.title.c_str(), o.rarity.c_str());
+                        }
+                    }
+                    d.outcome = Outcome::Push;
+                    d.next = run.phase() == rm::Phase::Shop ? ScreenId::MatchShop : ScreenId::MatchRunOver;
+                    if (!run.PendingElementChoices().empty()) {  // a gun waiting for its element: that first
+                        g_elementNext = d.next;
+                        d.next = ScreenId::MatchElement;
+                    }
+                    break;
+                }
                 const rm::RunSnapshot s = run.Snapshot(Now());
                 const int offers = static_cast<int>(s.reward_offers.size());
                 if (index < offers) {
@@ -5208,6 +5427,7 @@ void HandleNativeMenu(double now) {
         g->rogueModePending = false;  // backed out to the Play menu
         if (!g->dailyPending.empty()) RM_LOGI("daily: %s left before its match", g->dailyPending.c_str());
         g->dailyPending.clear();
+        if (std::exchange(g->stylePending, false)) RM_LOGI("style: left before its match");
         autopilot::Disarm("back at the Play menu");
         host::SetStageOverride(-1);
         return;
@@ -5251,6 +5471,13 @@ void HandleNativeMenu(double now) {
             status = run.StartDailyRun(day, runCharacter, fixed ? plan.skin_id : SkinForRun(run.Characters(), runCharacter));
         }
         Report(status, ("start daily run " + day + " (" + runCharacter + ", map " + std::to_string(CurrentMapKey()) + ")").c_str());
+    } else if (std::exchange(g->stylePending, false)) {
+        // A style run (rm/style.h): timed stages, the style gauge, boxes by rank.
+        status = run.StartStyleRun(runCharacter, seed, SkinForRun(run.Characters(), runCharacter));
+        Report(status, ("start style run (" + runCharacter + ", map " + std::to_string(CurrentMapKey()) + ")").c_str());
+        if (status.ok()) {
+            RM_LOGI("style: run started, %d stages of %.0f s", run.state().arena_count, g->content->economy().style.seconds);
+        }
     } else {
         status = run.StartRun(runCharacter, seed, SkinForRun(run.Characters(), runCharacter), g->selectedLength);
         Report(status, ("start run (" + runCharacter + ")").c_str());
@@ -10090,9 +10317,22 @@ void DriveArena(double now) {
         Report(run.OnPlayerDied(now), "player died");
         return;
     }
-    if (run.IsArenaComplete()) {
+    // A style stage (rm/style.h) ends on its time, whatever is left standing.
+    const bool timeUp = run.ArenaTimeUp(now);
+    if (run.IsArenaComplete() || timeUp) {
         const int reach = run.state().arena_count;
         const auto result = run.CompleteArena(bossDown ? g->boss.diedAt : now);
+        if (result.ok() && result->style) {
+            SetStatus("stage over: rank " + StyleRankName(result->style_marks));
+            g->notice = "TIME UP   RANK " + StyleRankName(result->style_marks) + "   " + rm::score::FormatPoints(result->score);
+            g->noticeUntil = now + 4.0;
+            std::string boxes;
+            for (const rm::StyleBox& b : run.state().style_boxes) boxes += (boxes.empty() ? "" : ", ") + std::string(rm::RarityName(b.rarity));
+            RM_LOGI("style: stage %d over: %lld points on a par of %lld, rank %s, gauge up to %s, %d kills, damage taken %.0f; boxes %s",
+                    result->arena, static_cast<long long>(result->score), static_cast<long long>(result->score_par),
+                    StyleRankName(result->style_marks).c_str(), rm::style::kLetters[static_cast<std::size_t>(std::clamp(result->style_peak, 0, 4))],
+                    result->kills, result->damage_taken, boxes.empty() ? "none (the last stage)" : boxes.c_str());
+        }
         if (result.ok()) {
             SetStatus("arena cleared in " + std::to_string(static_cast<int>(result->time_seconds)) + " s");
             RM_LOGI("arena %d cleared in %.0f s, rating %s, damage taken %.0f", result->arena, result->time_seconds,
@@ -11383,6 +11623,11 @@ struct PanelReading {
     int gainSerial = 0;
     std::array<double, 2> seatClean{};  // split screen: each player's own clean streak (seconds)
     std::optional<netprobe::ArenaChampion> champion;  // online: a champion fight's champion (the host's reading)
+    // A style stage (rm/style.h): its time left and its length, the gauge's letter (0 D .. 4 S), how full it is, its
+    // multiplier. The score fields above are its points on its par.
+    bool styleOn = false;
+    double styleLeft = 0.0, styleSeconds = 0.0, styleFill = 0.0, styleMult = 1.0;
+    int styleLetter = 0;
 };
 
 bool CombatIntelEnabled() { return g->settings.infoPanel && overlay::MenuSurfaceReady(); }
@@ -11493,6 +11738,12 @@ std::optional<PanelReading> ReadPanel(double now) {
         for (int seat = 0; seat < 2; ++seat) data.seatClean[static_cast<std::size_t>(seat)] = run.ScoreCleanSeconds(now, seat);
         data.clean = s.score_clean;
         data.cleanSeconds = s.score_clean_seconds;
+        data.styleOn = s.style && s.phase == rm::Phase::ArenaActive;
+        data.styleLeft = s.style_seconds_left;
+        data.styleSeconds = s.style_seconds;
+        data.styleLetter = s.style_letter;
+        data.styleFill = s.style_fill;
+        data.styleMult = s.style_mult;
         if (run.state().arenas.empty()) return std::nullopt;
         const auto& arena = run.state().arenas.back();
         for (int i = 0; i < (data.split ? 2 : 1); ++i) {
@@ -19864,6 +20115,14 @@ void UpdateMatchStatus() {
                        (run.EndlessRun() ? std::string() : " OF " + std::to_string(s.arena_count));  // endless: no last arena
             hud.center = (digits ? std::string() : std::to_string(s.remaining) + " ") +
                          (s.remaining == 1 ? "ENEMY LEFT" : "ENEMIES LEFT");
+            // A style stage (rm/style.h): the digits count its seconds down, the label its stage; no enemy count (they come
+            // until the time is up).
+            if (const auto left = run.ArenaTimeLeft(Now())) {
+                const int seconds = static_cast<int>(std::ceil(*left));
+                counter = digits ? seconds : -1;
+                hud.left = "STAGE " + std::to_string(s.arena) + " OF " + std::to_string(s.arena_count);
+                hud.center = digits ? std::string("SECONDS LEFT") : Clock(*left) + " LEFT";
+            }
             // A boss arena (M6): the digits are the boss's health in percent, the label its name.
             const rm::MapDef* map = CurrentMap();
             if (map != nullptr && map->boss) {
@@ -21058,7 +21317,8 @@ void PollDevCommand(double now) {
     if (command == "netprobe ping") {
         netprobe::SendPing();
     } else if (command == "force_complete" && run.phase() == rm::Phase::ArenaActive) {
-        const int remaining = run.RemainingEnemies();
+        // A style stage ends on its time alone (its budget is endless): nothing to kill.
+        const int remaining = run.StyleRun() ? 0 : run.RemainingEnemies();
         for (int i = 0; i < remaining; ++i) {
             rm::KillEvent kill;
             kill.now = now;

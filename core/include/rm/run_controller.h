@@ -492,6 +492,28 @@ public:
     /// The active run is a daily run.
     [[nodiscard]] bool DailyRun() const { return run_.active && !run_.daily_date.empty(); }
 
+    // --- the style mode (rm/style.h; the user's design on the Content Roadmap's round 2, 2026-12-01) ----------------------
+    /// Starts a style run (EconomyConfig::Style), alone, gated as StartRun gates the character and skin: Style::stages
+    /// arenas of Style::seconds each, no bosses and no champions; its rewards are boxes (TakeStyleBoxes); it banks no Credits.
+    Status StartStyleRun(std::string_view character_id, std::uint64_t seed, std::string_view skin_id = {});
+    /// The active run is a style run.
+    [[nodiscard]] bool StyleRun() const { return run_.active && run_.style; }
+    /// A style stage under way: its seconds left (0 once its time is up); nullopt otherwise.
+    [[nodiscard]] std::optional<double> ArenaTimeLeft(double now) const;
+    /// A style stage's time is up: CompleteArena(now) ends it (IsArenaComplete stays false, its budget being endless).
+    [[nodiscard]] bool ArenaTimeUp(double now) const;
+    /// The style gauge now: its letter (0 D .. 4 S), how full that letter is, its multiplier (letter 0 and x1 outside a
+    /// style stage).
+    struct StyleGaugeView {
+        int letter = 0;
+        double fill = 0.0;
+        double mult = 1.0;
+    };
+    [[nodiscard]] StyleGaugeView StyleGauge(double now) const;
+    /// RewardSelection of a style run: every box's loot is the player's (a gun or an item with no room pays what
+    /// ChooseReward would), then the shop. Once a stage.
+    Status TakeStyleBoxes();
+
     // --- local co-op (ROADMAP M10) -------------------------------------------------------------
     // A run has one seat per player; seat 0 is the player StartRun was called for. Each seat has
     // its own character, skin, build, loadout, perks, weapons, stats, rewards, shop and health
@@ -844,9 +866,17 @@ private:
     /// (the same run map for everyone).
     [[nodiscard]] static std::vector<int> DailyBossChoices(const EconomyConfig::Ladder::Length& length);
     /// StartRun's work; `daily` set: that day's run (the length unchecked, the character and outfit as given when the
-    /// daily fixes them, its boss choices for everyone, no finale).
+    /// daily fixes them, its boss choices for everyone, no finale); `style`: a style run (EconomyConfig::Style: its
+    /// stages, no ladder length, no bosses).
     Status StartRunWith(std::string_view op, std::string_view character_id, std::uint64_t seed, std::string_view skin_id,
-                        std::string_view length_id, const DailyPlan* daily);
+                        std::string_view length_id, const DailyPlan* daily, bool style = false);
+    /// One reward of an offer or a box made the player's (ChooseReward's grant): a gun or an item with no room pays its
+    /// sale value in supplies instead (`converted`), under transaction `tx`.
+    Status GrantRewardChoice(const RewardChoice& choice, std::string_view source, const std::string& tx, std::int64_t& converted);
+    /// A style run's end into the profile's best (EndRun), filling the summary's style fields.
+    void RecordStyle(RunSummary& summary);
+    /// A style stage's boxes (CompleteArena): the roulette by its rank, each box's loot rolled at its tier.
+    void DrawStyleBoxes(int marks);
     /// A daily run's end into the day's record and the best (EndRun), filling the summary's daily fields.
     void RecordDaily(RunSummary& summary);
     /// What these first-time ladder keys opened (the run's results).

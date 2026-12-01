@@ -8,6 +8,7 @@
 #include "rm/rosters.h"
 #include "rm/run_resume.h"
 #include "rm/score.h"
+#include "rm/style.h"
 
 namespace rm {
 namespace {
@@ -143,7 +144,10 @@ ArenaMetrics* RunController::CurrentArena() { return run_.arenas.empty() ? nullp
 
 void RunController::PauseArenaClock(double seconds) {
     if (!run_.active || run_.phase != Phase::ArenaActive || !(seconds > 0.0) || seconds > 3600.0) return;
-    if (ArenaMetrics* a = CurrentArena()) a->start_time += seconds;
+    if (ArenaMetrics* a = CurrentArena()) {
+        a->start_time += seconds;
+        a->style_gauge_at += seconds;  // a style stage's gauge does not drain while the game is paused either
+    }
 }
 
 const ArenaMetrics* RunController::CurrentArena() const {
@@ -527,7 +531,7 @@ RunMap RunController::EndlessMap(int layers, Rng& rng) const {
 }
 
 std::vector<int> RunController::MapPool() const {
-    if (bosses_) return arena_pool_;
+    if (bosses_ && !run_.style) return arena_pool_;  // a style run has no boss arenas
     std::vector<int> pool;
     for (const int key : arena_pool_) {
         const MapDef* map = content_->FindMapByStage(key);
@@ -1121,8 +1125,20 @@ Status RunController::StartDailyRun(std::string_view date, std::string_view char
     return Status::Success();
 }
 
+Status RunController::StartStyleRun(std::string_view character_id, std::uint64_t seed, std::string_view skin_id) {
+    constexpr std::string_view op = "start_style_run";
+    if (!content_->economy().style.enabled) return Fail(op, ErrorCode::NotEligible, "the style mode is off in economy.json");
+    if (Status s = StartRunWith(op, character_id, seed, skin_id, {}, nullptr, true); !s.ok()) return s;
+    const EconomyConfig::Style& st = content_->economy().style;
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "style").Add("trigger", "style_started").Add("character", run_.character_id).Add("skin", run_.skin_id)
+        .Add("stages", run_.arena_count).Add("seconds", st.seconds).Add("seed", std::to_string(seed));
+    Emit(std::move(e));
+    return Status::Success();
+}
+
 Status RunController::StartRunWith(std::string_view op, std::string_view character_id, std::uint64_t seed,
-                                   std::string_view skin_id, std::string_view length_id, const DailyPlan* daily) {
+                                   std::string_view skin_id, std::string_view length_id, const DailyPlan* daily, bool style) {
     if (run_.active) return Fail(op, ErrorCode::RunInProgress, "run " + run_.run_id + " has not ended");
     const CharacterDef* ch = nullptr;
     const SkinDef* skin = nullptr;
@@ -1137,12 +1153,13 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     } else if (Status s = CheckPlayable(op, character_id, skin_id, ch, skin, 0); !s.ok()) {
         return s;
     }
-    // The ladder's length (EconomyConfig::Ladder): the first one unless named; a daily's whatever the profile opened.
+    // The ladder's length (EconomyConfig::Ladder): the first one unless named; a daily's whatever the profile opened. A style
+    // run has none: its stages (EconomyConfig::Style).
     const EconomyConfig::Ladder::Length* length = nullptr;
-    const bool endless = daily == nullptr && eco.ladder.enabled && eco.ladder.endless.Is(length_id);
+    const bool endless = !style && daily == nullptr && eco.ladder.enabled && eco.ladder.endless.Is(length_id);
     if (endless) {
         if (!EndlessOpen()) return Fail(op, ErrorCode::Locked, "run length '" + eco.ladder.endless.id + "' is locked");
-    } else if (eco.ladder.enabled) {
+    } else if (eco.ladder.enabled && !style) {
         length = length_id.empty() ? &eco.ladder.lengths.front() : eco.ladder.Find(length_id);
         if (length == nullptr) return Fail(op, ErrorCode::UnknownId, "unknown run length '" + std::string(length_id) + "'");
         if (daily == nullptr && !LengthOpen(*length)) return Fail(op, ErrorCode::Locked, "run length '" + length->id + "' is locked");
@@ -1160,9 +1177,13 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     fresh.phase = Phase::Idle;
     // The finale's arena is added when the run earns it (CompleteArena).
     // Endless: its map reaches its first boss; it grows as the run goes (ExtendEndless).
-    fresh.arena_count = endless ? std::max(1, eco.ladder.endless.boss_every) : length != nullptr ? length->arenas : eco.run.arena_count;
+    fresh.arena_count = style      ? std::max(1, eco.style.stages)
+                        : endless ? std::max(1, eco.ladder.endless.boss_every)
+                        : length != nullptr ? length->arenas
+                                            : eco.run.arena_count;
     fresh.length_id = endless ? eco.ladder.endless.id : length != nullptr ? length->id : std::string();
     if (daily != nullptr) fresh.daily_date = daily->date;
+    fresh.style = style;
     fresh.route_id = start->id;
     fresh.route_chosen = true;  // the first arena uses the starting route
     run_ = std::move(fresh);
@@ -1199,6 +1220,11 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
             plan.finale = finale ? eco.ladder.finale.boss : -1;
         }
         run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_, plan);
+    } else if (style) {
+        // Its stages, every one a regular arena (MapPool leaves the boss maps out of a style run).
+        RunMapPlan plan;
+        plan.layers = run_.arena_count;
+        run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_, plan);
     } else {
         run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_);
     }
@@ -1221,6 +1247,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
         .Add("skin", skin->id).Add("length", run_.length_id).Add("loadout_weapon", run_.loadout.weapon_id)
         .Add("loadout", FormatLoadout(run_.loadout, *content_)).Add("loadout_spent", run_.loadout.spent);
     if (daily != nullptr) e.Add("daily", daily->date);
+    if (style) e.Add("style", true);
     for (const auto& [key, value] : environment_) e.Add(key, value);
     Emit(std::move(e));
     EquipSeat(*ch);
@@ -1429,6 +1456,7 @@ Status RunController::AddSeat(std::string_view character_id, std::string_view sk
     constexpr std::string_view op = "add_seat";
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
     if (!run_.daily_date.empty()) return Fail(op, ErrorCode::NotEligible, "a daily run is played alone");
+    if (run_.style) return Fail(op, ErrorCode::NotEligible, "a style run is played alone");
     if (run_.phase != Phase::Idle || run_.arena_index != 0) {
         return Fail(op, ErrorCode::WrongPhase, "a player joins before the run's first arena");
     }
@@ -1591,12 +1619,23 @@ Status RunController::BeginArena(double now) {
     const bool together = SeatCount() > 1;
     int budget = route->enemy_budget + ladder.budget_per_arena * ladder.Steps(run_.arena_index);
     if (together) budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * coop.enemy_mult)));
+    // A style stage (EconomyConfig::Style) ends on its time: its budget only has to outlast it (the director's spawns go on
+    // until then), its par by its length and its threat level.
+    const EconomyConfig::Style& styleRules = content_->economy().style;
+    constexpr int kStyleBudget = 100000;
+    if (run_.style) budget = kStyleBudget;
     ArenaMetrics m;
     m.arena = run_.arena_index;
     m.route_id = route->id;
     m.budget = budget;
     m.start_time = now;
     m.seat_last_hit.fill(now);  // Score climb: every clean streak starts with the arena
+    if (run_.style) {
+        m.style_seconds = styleRules.seconds;
+        const int level = content_->economy().enemy_threat.Level(run_.arena_index, route->difficulty_tier);
+        m.style_par = style::Par(styleRules, styleRules.seconds, std::max(1, level));
+        m.style_gauge_at = now;
+    }
     run_.arenas.push_back(std::move(m));
     run_.seen_enemy_ids.clear();
     ForEachSeat([this](int) {
@@ -1698,6 +1737,7 @@ Status RunController::BeginArena(double now) {
                     breakIn = big->unit_class;
                 }
             }
+            if (run_.style) threat.timed_seconds = styleRules.seconds;  // specials and the big one by its time
             director_.emplace(arena, budget, route->difficulty_tier, streams_->director.Next(), threat);
             director_->PickChests(content_->economy().chests.per_arena + run_.character.build.extra_chests);
             run_.arenas.back().budget = director_->budget();  // a boss arena: the boss alone
@@ -1714,8 +1754,32 @@ Status RunController::BeginArena(double now) {
         .Add("par_time_seconds", route->modifiers.par_time_seconds)
         .Add("incoming_mult", route->modifiers.incoming_damage_mult)
         .Add("outgoing_mult", route->modifiers.outgoing_damage_mult).Add("now", now);
+    if (run_.style) e.Add("style_seconds", run_.arenas.back().style_seconds).Add("style_par", run_.arenas.back().style_par);
     Emit(std::move(e));
     return Status::Success();
+}
+
+std::optional<double> RunController::ArenaTimeLeft(double now) const {
+    const ArenaMetrics* a = CurrentArena();
+    if (!run_.active || !run_.style || run_.phase != Phase::ArenaActive || a == nullptr || !(a->style_seconds > 0.0)) return std::nullopt;
+    return std::max(0.0, a->start_time + a->style_seconds - now);
+}
+
+bool RunController::ArenaTimeUp(double now) const {
+    const std::optional<double> left = ArenaTimeLeft(now);
+    return left && *left <= 0.0;
+}
+
+RunController::StyleGaugeView RunController::StyleGauge(double now) const {
+    StyleGaugeView v;
+    const ArenaMetrics* a = CurrentArena();
+    if (!run_.active || !run_.style || run_.phase != Phase::ArenaActive || a == nullptr) return v;
+    const EconomyConfig::Style& rules = content_->economy().style;
+    const double gauge = style::Drained(rules, a->style_gauge, now - a->style_gauge_at);
+    v.letter = style::LetterOf(rules, gauge);
+    v.fill = style::FillOf(rules, gauge);
+    v.mult = rules.mult[static_cast<std::size_t>(v.letter)];
+    return v;
 }
 
 KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<HealRequest>* owner_heals) {
@@ -1766,9 +1830,41 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
         // Every player kill feeds combat state (kill streaks, after-melee); only kills inside
         // the budget pay out supplies/heals so stragglers cannot be farmed.
         const WeaponInstance* weapon = playerKill ? ApplicableWeapon(kill.weapon_id, kill.was_melee) : nullptr;
-        // Score climb (rm/score.h): every counted kill of the arena's own (not a boss's adds) scores for the team, its
-        // points times the chain and the killer's clean streak.
-        if (const auto& rules = eco.rating.score; rules.enabled && !add && within_budget) {
+        // The style mode (rm/style.h): the player's kill fills the gauge (drained to now, then the kill's gain by its kind)
+        // and pays its points times the letter it reaches.
+        if (run_.style && playerKill && !add && within_budget) {
+            const EconomyConfig::Style& st = eco.style;
+            const bool melee = kill.was_melee.value_or(false);
+            std::string kind = "other";
+            if (melee) {
+                kind = "melee";
+            } else if (kill.weapon_id) {
+                const WeaponBaseDef* gun = content_->FindWeapon(*kill.weapon_id);
+                kind = gun != nullptr ? std::string(WeaponCategoryName(gun->category)) : *kill.weapon_id;
+            }
+            const bool big = kill.elite || kill.target_is_boss || kill.target_hp_max >= static_cast<double>(st.big_hp);
+            a.style_gauge = style::Drained(st, a.style_gauge, kill.now - a.style_gauge_at);
+            a.style_gauge_at = kill.now;
+            a.style_gauge = std::min(style::GaugeMax(st), a.style_gauge + style::KillGain(st, kind, melee, big, a.style_recent));
+            style::Remember(st, a.style_recent, std::move(kind));
+            const int letter = style::LetterOf(st, a.style_gauge);
+            a.style_peak = std::max(a.style_peak, letter);
+            const auto& points_rules = eco.rating.score;
+            const int points = score::KillPoints(points_rules, kill.target_hp_max, kill.target_is_boss, kill.elite);
+            out.score_gained = static_cast<std::int64_t>(std::lround(points * st.mult[static_cast<std::size_t>(letter)]));
+            a.chain = kill.now - a.last_kill_time <= points_rules.chain_seconds ? a.chain + 1 : 1;
+            a.best_chain = std::max(a.best_chain, a.chain);
+            a.last_kill_time = kill.now;
+            out.score_chain = a.chain;
+            a.score += out.score_gained;
+            a.last_gain = out.score_gained;
+            ++a.gain_serial;
+            a.worth += points;
+            ++a.scored_kills;
+            a.last_kill_melee = melee;
+        } else if (const auto& rules = eco.rating.score; !run_.style && rules.enabled && !add && within_budget) {
+            // Score climb (rm/score.h): every counted kill of the arena's own (not a boss's adds) scores for the team, its
+            // points times the chain and the killer's clean streak.
             const int points = score::KillPoints(rules, kill.target_hp_max, kill.target_is_boss, kill.elite);
             a.chain = kill.now - a.last_kill_time <= rules.chain_seconds ? a.chain + 1 : 1;
             a.best_chain = std::max(a.best_chain, a.chain);
@@ -2004,6 +2100,17 @@ void RunController::OnPlayerDamaged(const DamageEvent& damage) {
         a.damage_taken += damage.amount;
         a.seat_damage_taken[static_cast<std::size_t>(ActiveSeat())] += damage.amount;
         a.seat_last_hit[static_cast<std::size_t>(ActiveSeat())] = damage.now;  // Score climb: the clean streak starts again
+        // The style mode: a hit drops the gauge hit_letters letters (drained to now first).
+        if (run_.style) {
+            const EconomyConfig::Style& st = content_->economy().style;
+            const int before = style::LetterOf(st, style::Drained(st, a.style_gauge, damage.now - a.style_gauge_at));
+            a.style_gauge = style::Hit(st, style::Drained(st, a.style_gauge, damage.now - a.style_gauge_at));
+            a.style_gauge_at = damage.now;
+            Event se = MakeEvent(EventType::PerkTriggered, EventLevel::Debug);
+            se.Add("source", "style").Add("trigger", "hit").Add("from", style::kLetters[static_cast<std::size_t>(before)])
+                .Add("to", style::kLetters[static_cast<std::size_t>(style::LetterOf(st, a.style_gauge))]).Add("now", damage.now);
+            Emit(std::move(se));
+        }
     }
     a.hp_max_seen = std::max(a.hp_max_seen, damage.hp_max);
     if (damage.amount > 0.0 && run_.charm_stacks > 0) {
@@ -2303,7 +2410,7 @@ void RunController::MarkChampions(std::size_t from_layer) {
 
 void RunController::MarkRouteChampions(std::uint64_t seed) {
     const EconomyConfig::Champions& c = content_->economy().champions;
-    if (!bosses_ || c.route_chance <= 0.0) return;
+    if (!bosses_ || c.route_chance <= 0.0 || run_.style) return;  // a style run fights no champions
     Rng rng = Rng::Derive(seed, streams::kChampionRoute);
     auto& layers = run_.run_map.layers;
     bool last = false;  // the layer before held one
@@ -2327,7 +2434,7 @@ void RunController::MarkRouteChampions(std::uint64_t seed) {
 }
 
 bool RunController::RouteChampionNow() const {
-    if (!bosses_ || content_->economy().champions.route_chance <= 0.0) return false;
+    if (!bosses_ || content_->economy().champions.route_chance <= 0.0 || run_.style) return false;
     const auto& layers = run_.run_map.layers;
     const auto layer = static_cast<std::size_t>(run_.map_layer);
     const auto node = static_cast<std::size_t>(run_.map_node);
@@ -2360,7 +2467,11 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     if (run_.phase != Phase::ArenaActive) {
         return Fail(op, ErrorCode::WrongPhase, "phase is " + std::string(PhaseName(run_.phase)));
     }
-    if (!IsArenaComplete()) {
+    if (run_.style ? !ArenaTimeUp(now) : !IsArenaComplete()) {
+        if (run_.style) {
+            const std::optional<double> left = ArenaTimeLeft(now);
+            return Fail(op, ErrorCode::ArenaNotComplete, std::to_string(static_cast<int>(std::ceil(left.value_or(0.0)))) + " s of the stage remain");
+        }
         return Fail(op, ErrorCode::ArenaNotComplete, std::to_string(RemainingEnemies()) + " enemies remain");
     }
     ArenaMetrics& a = *CurrentArena();
@@ -2374,7 +2485,15 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     // Score climb: the clear's bonuses, then the letter on the arena's own par (a death keeps it at C, without S+).
     score::Clear bonus;
     score::Grade grade;
-    if (eco.rating.score.enabled) {
+    style::Grade styleGrade;
+    if (run_.style) {
+        // The style mode: the stage's points on its par (no clear bonuses: points come from style alone).
+        styleGrade = style::GradeOf(eco.style, a.score, a.style_par);
+        rating = a.deaths > 0 ? Rating::C : style::RatingOf(styleGrade.passed).value_or(Rating::C);
+        grade.plus = a.deaths == 0 && styleGrade.passed == 5;
+        grade.passed = styleGrade.passed;
+        grade.par = styleGrade.par;
+    } else if (eco.rating.score.enabled) {
         bonus = score::ClearBonuses(eco.rating.score, a.score, a.damage_taken <= 0.0, elapsed, route.modifiers.par_time_seconds,
                                     a.last_kill_melee);
         a.score += bonus.Total();
@@ -2420,7 +2539,8 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     const double credits = (static_cast<double>(eco.credits.per_kill * a.player_kills) +
                             static_cast<double>(eco.credits.per_arena_clear) * eco.credits.rating_mult[RatingIndex(rating)]) *
                            route.credit_mult;
-    const std::int64_t accrued = RoundAmount(credits * (grade.plus ? eco.rating.score.plus_credits_mult : 1.0));
+    // A style run banks no Credits (the user's pick: "Only a style rank").
+    const std::int64_t accrued = run_.style ? 0 : RoundAmount(credits * (grade.plus ? eco.rating.score.plus_credits_mult : 1.0));
     a.credits_accrued += accrued;
     run_.credits_pending += accrued;
 
@@ -2441,6 +2561,9 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     result.bonus_quick = bonus.quick;
     result.bonus_finisher = bonus.finisher;
     result.score_par = grade.par;
+    result.style = run_.style;
+    result.style_marks = run_.style && a.deaths == 0 ? styleGrade.passed : 0;
+    result.style_peak = a.style_peak;
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) {
         result.arena_name = map->name;
         result.boss = map->boss.has_value();
@@ -2472,7 +2595,12 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
         // The last arena offers nothing: there is nothing left to use a reward on.
         PruneLostWeapons();
         run_.reward_offer.clear();
-        if (run_.arena_index < run_.arena_count) {
+        run_.style_boxes.clear();
+        run_.style_wheel.clear();
+        run_.style_spins.clear();
+        if (run_.style) {
+            if (run_.arena_index < run_.arena_count) DrawStyleBoxes(result.style_marks);  // the boxes in place of the offer
+        } else if (run_.arena_index < run_.arena_count) {
             run_.reward_offer = GenerateRewardOffer(streams_->reward, MakeOfferContext(run_.reward_rarity_shift),
                                                     [this] { return NextInstanceId(); });
             AddRefineReward(run_.reward_refine_sure);
@@ -2488,13 +2616,117 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
         .Add("non_player_kills", a.non_player_kills).Add("damage_taken", a.damage_taken)
         .Add("no_damage", result.no_damage).Add("rating", RatingName(rating)).Add("supplies", a.supplies_awarded)
         .Add("credits", accrued).Add("reward_choices", run_.reward_offer.size());
-    if (eco.rating.score.enabled) {
+    if (run_.style) {
+        std::string tiers;
+        for (const StyleBox& b : run_.style_boxes) tiers += (tiers.empty() ? "" : ",") + std::string(RarityName(b.rarity));
+        e.Add("style_points", result.score).Add("style_par", result.score_par).Add("style_rank", score::MarkLetter(result.style_marks))
+            .Add("style_peak", style::kLetters[static_cast<std::size_t>(std::clamp(a.style_peak, 0, 4))]).Add("best_chain", a.best_chain)
+            .Add("boxes", tiers);
+    } else if (eco.rating.score.enabled) {
         e.Add("score", result.score).Add("score_par", result.score_par).Add("plus", result.plus)
             .Add("bonus_untouched", result.bonus_untouched).Add("bonus_quick", result.bonus_quick)
             .Add("bonus_finisher", result.bonus_finisher).Add("best_chain", a.best_chain);
     }
     Emit(std::move(e));
     return result;
+}
+
+void RunController::DrawStyleBoxes(int marks) {
+    const EconomyConfig::Style& st = content_->economy().style;
+    // Its own stream by the stage: the same seed draws the same boxes, and no other draw moves.
+    Rng rng = Rng::Derive(run_.seed, "style_" + std::to_string(run_.arena_index));
+    style::Draw draw = style::DrawBoxes(st, marks, rng);
+    run_.style_wheel = std::move(draw.wheel);
+    run_.style_spins = std::move(draw.stops);
+    run_.style_boxes.clear();
+    OfferContext ctx = MakeOfferContext(0.0);
+    ctx.named_chance = named_guns_ && !content_->named_weapons().empty() ? st.named_chance : 0.0;
+    StringSet taken;  // no two of a thing across the stage's boxes
+    for (const int tier : draw.tiers) {
+        StyleBox box;
+        box.tier = std::clamp(tier, 0, style::kTiers - 1);
+        box.rarity = st.tiers[static_cast<std::size_t>(box.tier)];
+        box.loot = GenerateBoxLoot(rng, ctx, box.rarity, st.loot, taken, [this] { return NextInstanceId(); });
+        run_.style_boxes.push_back(std::move(box));
+    }
+}
+
+Status RunController::GrantRewardChoice(const RewardChoice& choice, std::string_view source, const std::string& tx,
+                                        std::int64_t& converted) {
+    converted = 0;
+    switch (choice.kind) {
+        case RewardKind::Perk:
+            return GrantPerk(choice.perk_id, source, CursePolicy::Exclude, false);
+        case RewardKind::Weapon: {
+            const Status placed = PlaceWeaponItem(choice.weapon, source);
+            if (!placed.ok()) {
+                // No room for the gun: what selling it pays (half its shop price) instead.
+                converted = WeaponPrice(content_->economy(), content_->FindWeapon(choice.weapon.base_id), choice.rarity) / 2;
+                if (!CreditSupplies(tx, converted, source, false)) return Status::Error(ErrorCode::GrantFailed, placed.message);
+            } else {
+                GrantWeapon(choice.weapon, source);
+            }
+            return Status::Success();
+        }
+        case RewardKind::Supplies:
+            if (!CreditSupplies(tx, choice.supplies, source, false)) {
+                return Status::Error(ErrorCode::GrantFailed, "supplies reward could not be credited");
+            }
+            return Status::Success();
+        case RewardKind::Refine:
+            return ApplyRefine(choice.target_instance_id, choice.weapon, source);
+        case RewardKind::Item: {
+            const Status s = GrantItem(choice.item_id, choice.item_count, source);
+            if (!s.ok()) {
+                // A full inventory must never block the run: the item's shop value is paid in supplies instead (the adapter
+                // shows why).
+                const EquipmentDef* def = content_->loadouts().FindEquipment(choice.item_id);
+                if (s.code != ErrorCode::GrantFailed || def == nullptr) return s;
+                converted = def->price * std::max(1, choice.item_count);
+                if (!CreditSupplies(tx, converted, source, false)) return Status::Error(ErrorCode::GrantFailed, s.message);
+            }
+            return Status::Success();
+        }
+    }
+    return Status::Success();
+}
+
+Status RunController::TakeStyleBoxes() {
+    constexpr std::string_view op = "take_style_boxes";
+    if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
+    if (!run_.style) return Fail(op, ErrorCode::NotEligible, "not a style run");
+    if (run_.reward_chosen) return Fail(op, ErrorCode::AlreadyChosen, "the boxes of stage " + std::to_string(run_.arena_index) + " are taken");
+    if (run_.phase != Phase::RewardSelection) return Fail(op, ErrorCode::WrongPhase, "phase is " + std::string(PhaseName(run_.phase)));
+    int n = 0, given = 0;
+    std::int64_t converted_total = 0;
+    std::string kinds;
+    for (const StyleBox& box : run_.style_boxes) {
+        for (const RewardChoice& loot : box.loot) {
+            std::int64_t converted = 0;
+            const Status s = GrantRewardChoice(loot, "style_box", ArenaTx(run_.arena_index, "box" + std::to_string(n++)), converted);
+            if (!s.ok()) {
+                // One that cannot be given never holds the run up: the rest are the player's.
+                Event w = MakeEvent(EventType::PerkTriggered, EventLevel::Error);
+                w.Add("source", "style").Add("trigger", "box_loot_refused").Add("kind", RewardKindName(loot.kind)).Add("reason", s.message);
+                Emit(std::move(w));
+                continue;
+            }
+            ++given;
+            converted_total += converted;
+            kinds += (kinds.empty() ? "" : ",") + std::string(RewardKindName(loot.kind));
+        }
+    }
+    run_.reward_chosen = true;
+    Event e = MakeEvent(EventType::RewardSelected);
+    e.Add("source", "style_boxes").Add("boxes", run_.style_boxes.size()).Add("given", given).Add("kinds", kinds);
+    if (converted_total > 0) e.Add("inventory_full_supplies", converted_total);
+    Emit(std::move(e));
+    if (run_.arena_index >= run_.arena_count) {
+        CompleteRun();
+    } else {
+        EnterShop();
+    }
+    return Status::Success();
 }
 
 Status RunController::ContinueToRewards() {
@@ -2547,49 +2779,8 @@ Status RunController::ChooseReward(std::size_t index) {
     if (index >= run_.reward_offer.size()) return Fail(op, ErrorCode::InvalidIndex, "no reward at index " + std::to_string(index));
     const RewardChoice choice = run_.reward_offer[index];
     std::int64_t converted_supplies = 0;
-    switch (choice.kind) {
-        case RewardKind::Perk: {
-            const Status s = GrantPerk(choice.perk_id, "reward", CursePolicy::Exclude, false);
-            if (!s.ok()) return Fail(op, ErrorCode::GrantFailed, s.message);
-            break;
-        }
-        case RewardKind::Weapon: {
-            const Status placed = PlaceWeaponItem(choice.weapon, "reward");
-            if (!placed.ok()) {
-                // No room for the gun: what selling it pays (half its shop price) instead.
-                converted_supplies = WeaponPrice(content_->economy(), content_->FindWeapon(choice.weapon.base_id), choice.rarity) / 2;
-                if (!CreditSupplies(ArenaTx(run_.arena_index, "reward"), converted_supplies, "reward", false)) {
-                    return Fail(op, ErrorCode::GrantFailed, placed.message);
-                }
-            } else {
-                GrantWeapon(choice.weapon, "reward");
-            }
-            break;
-        }
-        case RewardKind::Supplies:
-            if (!CreditSupplies(ArenaTx(run_.arena_index, "reward"), choice.supplies, "reward", false)) {
-                return Fail(op, ErrorCode::GrantFailed, "supplies reward could not be credited");
-            }
-            break;
-        case RewardKind::Refine: {
-            const Status s = ApplyRefine(choice.target_instance_id, choice.weapon, "reward");
-            if (!s.ok()) return Fail(op, ErrorCode::GrantFailed, s.message);
-            break;
-        }
-        case RewardKind::Item: {
-            const Status s = GrantItem(choice.item_id, choice.item_count, "reward");
-            if (!s.ok()) {
-                // A full inventory must never block the run: the item's shop value is paid in
-                // supplies instead (the adapter shows why).
-                const EquipmentDef* def = content_->loadouts().FindEquipment(choice.item_id);
-                if (s.code != ErrorCode::GrantFailed || def == nullptr) return Fail(op, ErrorCode::GrantFailed, s.message);
-                converted_supplies = def->price * std::max(1, choice.item_count);
-                if (!CreditSupplies(ArenaTx(run_.arena_index, "reward"), converted_supplies, "reward", false)) {
-                    return Fail(op, ErrorCode::GrantFailed, s.message);
-                }
-            }
-            break;
-        }
+    if (const Status s = GrantRewardChoice(choice, "reward", ArenaTx(run_.arena_index, "reward"), converted_supplies); !s.ok()) {
+        return Fail(op, ErrorCode::GrantFailed, s.message);
     }
     run_.reward_chosen = true;
     Event e = MakeEvent(EventType::RewardSelected);
@@ -3736,6 +3927,47 @@ void RunController::RecordDaily(RunSummary& s) {
     Emit(std::move(e));
 }
 
+void RunController::RecordStyle(RunSummary& s) {
+    if (!run_.style) return;
+    const EconomyConfig::Style& st = content_->economy().style;
+    // The run's points: its stages' and those of the one it ended in; its par the same stages', each one not played at the
+    // played ones' average (a run cut short never ranks high).
+    std::int64_t points = 0;
+    double par = 0.0;
+    int played = 0;
+    for (const ArenaResult& r : run_.results) {
+        points += r.score;
+        par += static_cast<double>(r.score_par);
+        ++played;
+    }
+    for (const ArenaMetrics& a : run_.arenas) {
+        if (a.completed) continue;
+        points += a.score;
+        par += static_cast<double>(a.style_par);
+        ++played;
+    }
+    const int stages = std::max(1, run_.arena_count);
+    if (played == 0) {
+        par = static_cast<double>(style::Par(st, st.seconds, 1)) * stages;
+    } else if (played < stages) {
+        par += par / played * (stages - played);
+    }
+    const style::Grade grade = style::GradeOf(st, points, static_cast<std::int64_t>(std::llround(par)));
+    s.style = true;
+    s.style_points = points;
+    s.style_par = grade.par;
+    s.style_marks = grade.passed;
+    s.style_best_before = profile_.style_best ? profile_.style_best->points : 0;
+    ++profile_.style_runs;
+    if (!profile_.style_best || points > profile_.style_best->points) {
+        profile_.style_best = StyleRecord{run_.character_id, run_.skin_id, points, grade.passed, s.arenas_cleared, run_.arena_count, s.completed};
+    }
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "style").Add("trigger", "style_ended").Add("points", points).Add("par", grade.par)
+        .Add("rank", score::MarkLetter(grade.passed)).Add("best", profile_.style_best->points).Add("completed", s.completed);
+    Emit(std::move(e));
+}
+
 Result<RunSummary> RunController::EndRun() {
     constexpr std::string_view op = "end_run";
     if (!run_.active) {
@@ -3753,9 +3985,11 @@ Result<RunSummary> RunController::EndRun() {
     (void)ActivateSeat(0);  // the summary is the first player's; every seat's character counts below
     const EconomyConfig& eco = content_->economy();
     const bool completed = run_.phase == Phase::RunComplete;
+    // A style run banks no Credits, nor the completion bonus (the user's pick: "Only a style rank").
     const std::int64_t amount =
-        completed ? run_.credits_pending + eco.credits.run_complete_bonus
-                  : static_cast<std::int64_t>(std::floor(static_cast<double>(run_.credits_pending) * eco.credits.death_rate));
+        run_.style  ? 0
+        : completed ? run_.credits_pending + eco.credits.run_complete_bonus
+                    : static_cast<std::int64_t>(std::floor(static_cast<double>(run_.credits_pending) * eco.credits.death_rate));
 
     RunSummary s;
     s.run_id = run_.run_id;
@@ -3777,6 +4011,7 @@ Result<RunSummary> RunController::EndRun() {
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) s.final_arena = map->name;
     s.endless = EndlessRun();
     RecordDaily(s);
+    RecordStyle(s);
 
     const TxResult r = BankRunCredits(profile_, run_.run_id, amount);
     s.already_banked = r == TxResult::AlreadyApplied;

@@ -30,6 +30,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.loading = screen.loading;
     view.draw = screen.draw;
     view.portraits = screen.portraits;
+    view.roulette = screen.roulette;
     for (const auto& item : screen.items) {
         if (!item.category.empty() && std::find(view.categories.begin(), view.categories.end(), item.category) == view.categories.end())
             view.categories.push_back(item.category);
@@ -39,7 +40,9 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     if (view.totalItems) view.moves = screen.items[cursor].moves;
     if (view.totalItems && screen.items[cursor].portrait >= 0) view.portrait = screen.items[cursor].portrait;
     view.stage = view.totalItems && screen.items[cursor].stage >= 0 ? screen.items[cursor].stage : screen.stage;
-    const auto layout = intermissionlayout::Make(compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
+    auto layout = intermissionlayout::Make(compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
+    // A style stage's roulette takes the top of the list's room.
+    if (view.roulette.id != 0) layout = intermissionlayout::BelowRoulette(layout, intermissionlayout::RouletteBand(compact));
     if (view.portraits) {
         // The portrait tiles: `offset` is the first row shown.
         offset = intermissionlayout::PortraitFirstRow(
@@ -89,7 +92,8 @@ inline std::vector<const ViewRow*> LobbyActions(const View& view) {
 }
 
 inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
-    const auto layout = intermissionlayout::Make(view.compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
+    auto layout = intermissionlayout::Make(view.compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
+    if (view.roulette.id != 0) layout = intermissionlayout::BelowRoulette(layout, intermissionlayout::RouletteBand(view.compact));
     if (view.panel == nativemenu::Panel::Route && !view.map.layers.empty()) {
         // The run map: a choice's node is its row.
         const int item = runmaplayout::ItemAt(runmaplayout::Make(layout, view.map, view.compact), view.map, x, y);

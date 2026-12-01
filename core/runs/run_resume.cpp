@@ -150,7 +150,17 @@ json ResultToJson(const ArenaResult& r) {
             {"supplies_awarded", r.supplies_awarded},
             {"credits_accrued", r.credits_accrued},
             {"arena_name", r.arena_name},
-            {"boss", r.boss}};
+            {"boss", r.boss},
+            // Score climb's (a daily run's score adds them up) and a style stage's (its points, par and rank).
+            {"score", r.score},
+            {"plus", r.plus},
+            {"score_par", r.score_par},
+            {"bonus_untouched", r.bonus_untouched},
+            {"bonus_quick", r.bonus_quick},
+            {"bonus_finisher", r.bonus_finisher},
+            {"style", r.style},
+            {"style_marks", r.style_marks},
+            {"style_peak", r.style_peak}};
 }
 
 ArenaResult ResultFromJson(const json& j) {
@@ -167,6 +177,15 @@ ArenaResult ResultFromJson(const json& j) {
     r.credits_accrued = Get(j, "credits_accrued", std::int64_t{0});
     r.arena_name = Get(j, "arena_name", std::string());
     r.boss = Get(j, "boss", false);
+    r.score = Get(j, "score", std::int64_t{0});
+    r.plus = Get(j, "plus", false);
+    r.score_par = Get(j, "score_par", std::int64_t{0});
+    r.bonus_untouched = Get(j, "bonus_untouched", std::int64_t{0});
+    r.bonus_quick = Get(j, "bonus_quick", std::int64_t{0});
+    r.bonus_finisher = Get(j, "bonus_finisher", std::int64_t{0});
+    r.style = Get(j, "style", false);
+    r.style_marks = std::clamp(Get(j, "style_marks", 0), 0, 5);
+    r.style_peak = std::clamp(Get(j, "style_peak", 0), 0, 4);
     return r;
 }
 
@@ -259,6 +278,7 @@ std::string SerializeRunResume(const RunState& run) {
     j["seed"] = run.seed;
     j["length_id"] = run.length_id;
     if (!run.daily_date.empty()) j["daily_date"] = run.daily_date;
+    if (run.style) j["style"] = true;
     j["bosses_beaten_new"] = run.bosses_beaten_new;
     j["ladder_beaten"] = run.ladder_beaten;
     // The top level is player 1's (seat 0); a co-op run's other players are in "seats".
@@ -330,6 +350,7 @@ Status ParseRunResume(std::string_view text, RunState& out) {
         r.seed = j.at("seed").get<std::uint64_t>();
         r.length_id = Get(j, "length_id", std::string());
         r.daily_date = Get(j, "daily_date", std::string());
+        r.style = Get(j, "style", false);
         r.bosses_beaten_new = Get(j, "bosses_beaten_new", std::vector<std::string>{});
         r.ladder_beaten = Get(j, "ladder_beaten", std::vector<std::string>{});
         PlayerFromJson(j, r);

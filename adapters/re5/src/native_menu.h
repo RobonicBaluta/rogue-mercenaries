@@ -39,7 +39,21 @@ enum class ScreenId {
     OnlineStatus, OnlineHostArena,
     OnlineRunLength,  // M11b B1: the length of the online runs this player hosts (2026-11-29)
     OnlineLobby,  // both players connected: character, perks and READY before RE5 starts the arena (2026-11-29)
-    Daily  // DAILY RUN (rm/daily.h, 2026-11-30): the day's character, outfit and length, today's score, the best, the days before
+    Daily,  // DAILY RUN (rm/daily.h, 2026-11-30): the day's character, outfit and length, today's score, the best, the days before
+    Style   // STYLE RUN (rm/style.h, 2026-12-01): how it plays, the best style run, PLAY
+};
+
+// A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
+// S+ you get 2 or 3 best loot boxes"): the roulette's slots (each a box of a tier: its colour and name), the slot each spin
+// stops on, or none at S+ where the boxes come without a spin; the boxes won; a new id plays once (0: none).
+struct Roulette {
+    std::vector<std::uint32_t> slots;  // 0xAARRGGBB, each slot's tier colour
+    std::vector<std::string> names;    // each slot's tier ("RARE")
+    std::vector<int> stops;            // the slot each spin stopped on (empty: S+, no spin)
+    std::vector<std::uint32_t> won;    // the boxes won: each one's colour ...
+    std::vector<std::string> wonNames; // ... and tier
+    std::string rank;                  // the stage's rank ("A", "S+"; empty: none)
+    std::uint32_t id = 0;
 };
 
 // A SKINS tile's move (the Wesker rework canvas, 2026-11-30: "his moves under the build"): its icon, name, what it does,
@@ -142,6 +156,7 @@ struct Screen {
     // cursor's help in a strip under them (its first line a title) and its detail as a tag.
     bool portraits = false;
     std::string focus;        // the key of the item the cursor starts on when the screen opens (empty: the first)
+    Roulette roulette;        // a style stage's boxes: the roulette over the loot's list (id 0: none)
 };
 
 enum class Outcome {

@@ -2333,7 +2333,101 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     CheckKeys(d, doc, {"schema_version", "run", "rewards", "weapon_rarity", "upgrades", "supplies",
                        "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "enemy_threat",
                        "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins",
-                       "daily", "_comment"});
+                       "daily", "style", "_comment"});
+    if (Get(doc, "style") != nullptr) {
+        // The style mode (EconomyConfig::Style, rm/style.h).
+        if (const json* s = Section(d, doc, "style")) {
+            const Diag sd = d.Sub(": style");
+            auto& st = eco.style;
+            CheckKeys(sd, *s, {"_comment", "enabled", "stages", "seconds", "step", "drain", "mult", "kill_gain", "melee_gain", "big_gain",
+                               "big_hp", "repeat_gain", "variety", "hit_letters", "par_per_second", "par_per_level", "marks", "tiers",
+                               "wheel", "splus_min", "splus_max", "loot", "named_chance"});
+            GetBool(sd, *s, "enabled", st.enabled, false);
+            GetIntRange(sd, *s, "stages", st.stages, false, 1, 50);
+            if (GetNumber(sd, *s, "seconds", st.seconds, false)) CheckRange(sd, "seconds", st.seconds, 10.0, 900.0);
+            if (GetNumber(sd, *s, "step", st.step, false)) CheckRange(sd, "step", st.step, 1.0, 100000.0);
+            if (GetNumber(sd, *s, "kill_gain", st.kill_gain, false)) CheckRange(sd, "kill_gain", st.kill_gain, 0.0, 100000.0);
+            if (GetNumber(sd, *s, "melee_gain", st.melee_gain, false)) CheckRange(sd, "melee_gain", st.melee_gain, 0.0, 20.0);
+            if (GetNumber(sd, *s, "big_gain", st.big_gain, false)) CheckRange(sd, "big_gain", st.big_gain, 0.0, 20.0);
+            GetIntRange(sd, *s, "big_hp", st.big_hp, false, 1, 100000);
+            if (GetNumber(sd, *s, "repeat_gain", st.repeat_gain, false)) CheckRange(sd, "repeat_gain", st.repeat_gain, 0.0, 1.0);
+            GetIntRange(sd, *s, "variety", st.variety, false, 0, 20);
+            GetIntRange(sd, *s, "hit_letters", st.hit_letters, false, 0, 5);
+            if (GetNumber(sd, *s, "par_per_second", st.par_per_second, false)) CheckRange(sd, "par_per_second", st.par_per_second, 1.0, 100000.0);
+            if (GetNumber(sd, *s, "par_per_level", st.par_per_level, false)) CheckRange(sd, "par_per_level", st.par_per_level, 0.0, 5.0);
+            GetIntRange(sd, *s, "splus_min", st.splus_min, false, 1, 9);
+            GetIntRange(sd, *s, "splus_max", st.splus_max, false, 1, 9);
+            if (st.splus_max < st.splus_min) sd.Error("splus_max must be at least splus_min");
+            GetIntRange(sd, *s, "loot", st.loot, false, 1, 9);
+            if (GetNumber(sd, *s, "named_chance", st.named_chance, false)) CheckRange(sd, "named_chance", st.named_chance, 0.0, 1.0);
+            // Five numbers (D to S, or C to S+): each in [lo, hi], rising when `rising`.
+            const auto five = [&](const char* name, std::array<double, 5>& out, double lo, double hi, bool rising) {
+                const json* list = Get(*s, name);
+                if (list == nullptr) return;
+                if (!list->is_array() || list->size() != 5) {
+                    sd.Error(std::string("field \"") + name + "\" must be an array of five numbers");
+                    return;
+                }
+                for (std::size_t i = 0; i < 5; ++i) {
+                    const json& v = (*list)[i];
+                    if (!v.is_number() || v.get<double>() < lo || v.get<double>() > hi) {
+                        sd.Error(std::string(name) + "[" + std::to_string(i) + "] must be a number in " + std::to_string(lo) + ".." + std::to_string(hi));
+                        return;
+                    }
+                    out[i] = v.get<double>();
+                    if (rising && i > 0 && out[i] <= out[i - 1]) sd.Error(std::string(name) + " must rise from one to the next");
+                }
+            };
+            five("drain", st.drain, 0.0, 100000.0, false);
+            five("mult", st.mult, 0.0, 100.0, false);
+            five("marks", st.marks, 0.01, 10.0, true);
+            if (const json* tiers = Get(*s, "tiers")) {
+                if (!tiers->is_array() || tiers->size() != 5) {
+                    sd.Error("field \"tiers\" must be an array of five rarity names, worst first");
+                } else {
+                    for (std::size_t i = 0; i < 5; ++i) {
+                        const auto r = (*tiers)[i].is_string() ? ParseRarity((*tiers)[i].get<std::string>()) : std::nullopt;
+                        if (!r) {
+                            sd.Error("tiers[" + std::to_string(i) + "] must be a rarity name");
+                            continue;
+                        }
+                        st.tiers[i] = *r;
+                        if (i > 0 && RarityIndex(st.tiers[i]) <= RarityIndex(st.tiers[i - 1])) sd.Error("tiers must rise from the worst to the best");
+                    }
+                }
+            }
+            if (const json* wheel = Get(*s, "wheel")) {
+                static constexpr std::array<const char*, 5> kRanks{"none", "C", "B", "A", "S"};
+                if (!wheel->is_object()) {
+                    sd.Error("field \"wheel\" must be an object: none, C, B, A and S, each five box counts (worst tier first)");
+                } else {
+                    for (const auto& [rank, row] : wheel->items()) {
+                        if (std::find(kRanks.begin(), kRanks.end(), rank) == kRanks.end()) sd.Error("wheel." + rank + " is no rank (none, C, B, A, S)");
+                    }
+                    for (std::size_t r = 0; r < kRanks.size(); ++r) {
+                        const json* row = Get(*wheel, kRanks[r]);
+                        if (row == nullptr || !row->is_array() || row->size() != 5) {
+                            sd.Error(std::string("wheel.") + kRanks[r] + " must be five box counts");
+                            continue;
+                        }
+                        int total = 0;
+                        for (std::size_t t = 0; t < 5; ++t) {
+                            const json& n = (*row)[t];
+                            if (!n.is_number_integer() || n.get<int>() < 0 || n.get<int>() > 50) {
+                                sd.Error(std::string("wheel.") + kRanks[r] + "[" + std::to_string(t) + "] must be a count 0..50");
+                                continue;
+                            }
+                            st.wheel[r][t] = n.get<int>();
+                            total += st.wheel[r][t];
+                        }
+                        if (total <= 0) sd.Error(std::string("wheel.") + kRanks[r] + " needs at least one box");
+                    }
+                }
+            } else if (st.enabled) {
+                sd.Error("field \"wheel\" is needed");
+            }
+        }
+    }
     if (Get(doc, "daily") != nullptr) {
         // The daily run (EconomyConfig::Daily); its lengths and ids are checked against the ladder and characters later.
         if (const json* s = Section(d, doc, "daily")) {
