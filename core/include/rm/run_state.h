@@ -480,6 +480,7 @@ struct WeaponView {
     std::vector<std::string> affixes;  // DescribeAffix lines
     double level_bonus = 0.0;          // damage its level adds (0.3 = +30 percent)
     double base_mult = 1.0;            // the gun's own damage factor (weapons.json base_damage_mult)
+    std::string named_id;              // a named gun's id (weapons.json "named"), "" for any other
 };
 
 struct OfferView {
@@ -497,6 +498,8 @@ struct OfferView {
     std::int64_t game_item = -1;  // resolved catalog item for an equipment offer
     int quantity = 0;
     bool named = false;        // a weapon: a named gun (weapons.json "named")
+    /// The named gun a weapon, refine or upgrade offer is (its id; "" for any other): the menus show its own picture.
+    std::string named_id;
     std::int64_t amount = 0;   // supplies: the Naira
 };
 

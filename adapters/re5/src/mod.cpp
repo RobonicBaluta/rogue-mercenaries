@@ -1389,6 +1389,64 @@ bool IsArcFile(const std::filesystem::path& p) {
     return in.gcount() == 4 && magic[0] == 'A' && magic[1] == 'R' && magic[2] == 'C' && magic[3] == '\0';
 }
 
+// A named gun's own picture from its weapon mod's own item picture sheet (NamedWeaponDef::mod->portrait: RE4 VR's and
+// REVelations' packs bring one): its base gun's cut of the copy nearest the gun's archive (one mod's files sit together),
+// handed to the menus and the match as pixels of the mod's (gunlooks::ProvidePicture, read again only when the file changes)
+// under the name returned; "" when there is none or it cannot be read (told once a file).
+std::filesystem::path ModSheetPicture(const rm::NamedWeaponDef& n, const std::filesystem::path& gunArchive,
+                                      const std::map<std::string, std::vector<std::filesystem::path>>& byName) {
+    const rm::WeaponBaseDef* base = g->content->FindWeapon(n.base);
+    gunlooks::Cut cut;
+    if (!n.mod || !n.mod->portrait || base == nullptr || base->game_item <= 0 ||
+        !gunlooks::PictureCut(static_cast<std::uint32_t>(base->game_item), cut)) {
+        return {};
+    }
+    const auto candidates = byName.find(LowerAscii(n.mod->portrait->file));
+    if (candidates == byName.end()) return {};
+    const auto parts = [](const std::filesystem::path& p) {
+        std::vector<std::wstring> out;
+        for (const auto& part : p) out.push_back(part.wstring());
+        return out;
+    };
+    const std::vector<std::wstring> gunFolder = parts(gunArchive.parent_path());
+    std::size_t best = parts(ModsFolder()).size();  // at least the mod's own folder under the mods folder in common
+    std::optional<std::filesystem::path> sheet;
+    for (const auto& p : candidates->second) {
+        const std::vector<std::wstring> mine = parts(p.parent_path());
+        std::size_t common = 0;
+        while (common < mine.size() && common < gunFolder.size() && _wcsicmp(mine[common].c_str(), gunFolder[common].c_str()) == 0) ++common;
+        if (common > best) {
+            best = common;
+            sheet = p;
+        }
+    }
+    if (!sheet) return {};
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(*sheet, ec);
+    const auto time = std::filesystem::last_write_time(*sheet, ec).time_since_epoch().count();
+    const std::string stamp = rm::PathText(*sheet) + "|" + std::to_string(size) + "|" + std::to_string(time);
+    const std::filesystem::path name = g->paths.dataDir / L"mod_pictures" / (std::wstring(n.id.begin(), n.id.end()) + L".png");
+    static std::map<std::string, std::string> readFrom;  // named gun -> the sheet its pixels came from
+    if (readFrom[n.id] == stamp) return name;
+    std::vector<std::uint8_t> rgba;
+    int width = 0, height = 0;
+    if (!portraits::ReadTextureRegion(*sheet, n.mod->portrait->entry, cut.x0, cut.y0, cut.x1 - cut.x0, cut.y1 - cut.y0, rgba, width, height) ||
+        width != cut.sheetWidth || height != cut.sheetHeight) {
+        static std::set<std::string> told;
+        if (told.insert(stamp).second) {
+            RM_LOGW("mods: %s: no picture from %s (%s %dx%d, the game's sheet is %dx%d)", n.id.c_str(),
+                    rm::PathText(sheet->lexically_relative(ModsFolder())).c_str(), n.mod->portrait->entry.c_str(), width, height,
+                    cut.sheetWidth, cut.sheetHeight);
+        }
+        return {};
+    }
+    gunlooks::ProvidePicture(name, rgba);
+    readFrom[n.id] = stamp;
+    RM_LOGI("mods: %s: its own picture from %s (its base gun's cut, %d,%d)", n.id.c_str(),
+            rm::PathText(sheet->lexically_relative(ModsFolder())).c_str(), cut.x0, cut.y0);
+    return name;
+}
+
 // Every mod skin whose files are all in the mods folder (by name, any case, and the size listed; or,
 // with none at that size, another version of it: see below).
 void ScanModSkins() {
@@ -1655,6 +1713,27 @@ void ScanModSkins() {
     }
     const bool gunsChanged = guns.size() != g_modWeaponFiles.size() ||
                              !std::equal(guns.begin(), guns.end(), g_modWeaponFiles.begin(), [](const auto& a, const auto& b) { return a.first == b.first; });
+    // Each found gun's own picture (the user, 2026-12-01: "the mod guns need to have their own icons"): its mod's own (above)
+    // when it brings one, else the mod's render of its model (configs\guns: Albam into Blender, in the pose and tone of its base
+    // gun's own picture, scripts/gun_pictures); its base gun's while its mod is not found.
+    std::map<std::string, std::filesystem::path> namedPictures;
+    for (const rm::NamedWeaponDef& n : g->content->named_weapons()) {
+        const auto held = guns.find(n.id);
+        if (held == guns.end() || held->second.empty()) continue;
+        std::filesystem::path picture = ModSheetPicture(n, std::filesystem::path(held->second.front().target), byName);
+        if (picture.empty() && !n.picture.empty()) {
+            const std::filesystem::path shipped = g->paths.configDir / L"guns" / std::filesystem::path(n.picture);
+            std::error_code there;
+            if (std::filesystem::is_regular_file(shipped, there)) {
+                picture = shipped;
+            } else {
+                static std::set<std::string> told;
+                if (told.insert(n.id).second) RM_LOGW("mods: %s: its picture %s is not in configs\\guns", n.id.c_str(), n.picture.c_str());
+            }
+        }
+        if (!picture.empty()) namedPictures[n.id] = picture;
+    }
+    gunlooks::SetNamedPictures(std::move(namedPictures));
     g_modWeaponFiles = std::move(guns);
     g->run->SetInstalledModWeapons(std::move(gunsFound));
     if (gunsChanged || changed) RM_LOGI("mods: weapon looks:%s", gunLine.empty() ? " none in the content" : gunLine.c_str());
@@ -4069,6 +4148,7 @@ private:
                         const auto& box = s.style_boxes[b];
                         for (const auto& o : box.loot) {
                             Item item = intermission::Reward(g->content.get(), o.kind, o.id, o.title, o.detail, o.rarity, screen.items.size());
+                            if (o.kind == "weapon") item.namedGun = o.named_id;  // its own picture while its mod is found
                             item.level = (item.level.empty() ? std::string() : item.level + "   ") + Upper(box.rarity) + " BOX";  // "PERK   RARE BOX"
                             if (o.kind == "weapon" && gridFull) {
                                 item.detail = "TO STORAGE";
@@ -4086,6 +4166,7 @@ private:
                 const bool gridFull = GridFull();
                 for (const auto& o : s.reward_offers) {
                     Item item = intermission::Reward(g->content.get(), o.kind, o.id, o.title, o.detail, o.rarity, screen.items.size());
+                    if (o.kind == "weapon") item.namedGun = o.named_id;  // its own picture while its mod is found
                     if (o.kind == "weapon" && gridFull) {
                         // No grid cell: the gun goes to the storage (KeepInRunStash).
                         item.detail = "TO STORAGE";
@@ -4111,6 +4192,7 @@ private:
                     item.key = "offer/" + o.kind + "/" + o.id;
                     item.icon = intermission::OfferIcon(g->content.get(), o.kind, o.id);
                     item.gameItem = intermission::OfferGameItem(g->content.get(), o.kind, o.id);
+                    if (o.kind == "weapon") item.namedGun = o.named_id;  // its own picture while its mod is found
                     item.label = Upper(Plain(o.title));
                     // Shop B (2026-11-29): a tile per offer under its category, an upgrade's levels on their own line.
                     item.category = intermission::ShopCategory(o.kind, item.icon);
@@ -12880,6 +12962,19 @@ void UpdateCharms(double now) {
         // The flamethrower's own picture in its cut (itembox_guard: treasure 0x047E's), not the Gatling's; the Samurai Edge's
         // in treasure 0x047D's, not the M92F's (2026-11-29).
         for (const gunlooks::SpecialPicture& s : gunlooks::kSpecialPictures) pictures.push_back({s.item, g->paths.configDir / L"charms" / s.name});
+        // The named guns the run holds whose mod was found: their own picture in their base gun's cut (the user, 2026-12-01:
+        // "the mod guns need to have their own icons"), as their model is their base gun's from the next load
+        // (UpdateModRedirects); the first one held of a base gun, as its archive.
+        std::set<std::uint32_t> namedCuts;
+        ForEachSeatTurn([&] {
+            for (const rm::WeaponInstance& w : run.state().weapons) {
+                if (w.named_id.empty()) continue;
+                const std::filesystem::path own = gunlooks::NamedPicture(w.named_id);
+                const rm::WeaponBaseDef* def = own.empty() ? nullptr : run.content().FindWeapon(w.base_id);
+                if (def == nullptr || def->game_item <= 0 || !namedCuts.insert(static_cast<std::uint32_t>(def->game_item)).second) continue;
+                pictures.push_back({static_cast<std::uint32_t>(def->game_item), own});
+            }
+        });
         ForEachSeatTurn([&] {
             const std::vector<rm::CharmDef>& charms = run.state().character.build.charms;
             if (charms.empty()) return;
@@ -19564,7 +19659,8 @@ void DrawWeaponCard() {
     std::uint32_t gameItem = 0;
     if (const rm::WeaponBaseDef* def = run.content().FindWeapon(w->base_id); def && def->game_item > 0) gameItem = static_cast<std::uint32_t>(def->game_item);
     gunlooks::MenuPicture picture;
-    const bool hasPicture = gameItem && gunlooks::MenuPictureOf(overlay::FrameDevice(), gameItem, picture);
+    const bool hasPicture = gunlooks::MenuPictureOfNamed(overlay::FrameDevice(), w->named_id, picture) ||  // a named gun's own
+                            (gameItem && gunlooks::MenuPictureOf(overlay::FrameDevice(), gameItem, picture));
     const float pictureW = hasPicture ? 70.0f * k : 0.0f;
     width += pictureW;
     float right = ox + 1250.0f * base, bottom = oy + (548.0f + g_drawShiftY) * base;

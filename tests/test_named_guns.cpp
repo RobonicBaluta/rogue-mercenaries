@@ -2,6 +2,8 @@
 // each with a trait"): the content and its checks, a named gun made from its base, its name, the offer that holds one
 // (mostly after a boss or a champion), never one the run holds, its kill reload and its place in a resume.
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -260,4 +262,75 @@ TEST_CASE("the content refuses a pack unique without its mod, a damage affix, a 
     json badPage = PackGun("x", "pistol", false);
     badPage["mod"]["url"] = "https://example.com/gun";
     CHECK_FALSE(with(badPage).ok());
+}
+
+// Each mod gun's own picture (the user, 2026-12-01: "the mod guns need to have their own icons ... in the same manner as the
+// base game"): its pack's own item picture sheet (RE4 VR's, REVelations') or a render of its model in configs/guns, a
+// 102x102 picture like the game's cuts.
+TEST_CASE("every mod gun has a picture of its own: its pack's sheet or a 102x102 render in configs/guns", "[named]") {
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(shipped.ok());
+    int sheets = 0, renders = 0;
+    for (const NamedWeaponDef& n : shipped.content->named_weapons()) {
+        INFO(n.id);
+        REQUIRE(n.mod.has_value());
+        const bool sheet = n.mod->portrait.has_value();
+        CHECK(sheet != !n.picture.empty());  // one or the other
+        if (sheet) {
+            ++sheets;
+            CHECK(n.mod->portrait->file == "ShopResource.arc");
+            CHECK(n.mod->portrait->entry == "id\\jpn\\cockpit\\cp05_360_NOMIP_BM");
+            const std::string& url = n.mod->url;
+            CHECK((url.ends_with("/196") || url.ends_with("/1206")));  // the packs that bring their own sheet
+            continue;
+        }
+        ++renders;
+        CHECK(n.picture == n.id + ".png");
+        // A PNG, its IHDR's width and height (big-endian, bytes 16 to 23) the item picture's 102 x 102, with alpha (colour
+        // type 6 at byte 25).
+        std::ifstream in(test::ConfigDir() / "guns" / n.picture, std::ios::binary);
+        REQUIRE(in.good());
+        std::vector<unsigned char> head(26);
+        in.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()));
+        REQUIRE(in.gcount() == 26);
+        CHECK(head[1] == 'P');
+        CHECK(head[2] == 'N');
+        CHECK(head[3] == 'G');
+        const auto be32 = [&](std::size_t at) { return (head[at] << 24) | (head[at + 1] << 16) | (head[at + 2] << 8) | head[at + 3]; };
+        CHECK(be32(16) == 102);
+        CHECK(be32(20) == 102);
+        CHECK(head[25] == 6);
+    }
+    CHECK(sheets == 9);
+    CHECK(renders == 10);
+}
+
+TEST_CASE("the content takes a gun's picture as a file name of configs/guns and its pack's sheet as {file, entry}", "[named]") {
+    const auto with = [](json named) {
+        return Content::LoadFromStrings(test::EditFixture([&named](json&, json& weapons, json&, json&, json&) {
+            weapons["named"] = json::array({named});
+        }));
+    };
+    json rendered = PackGun("x", "pistol", true);
+    rendered["picture"] = "x.png";
+    CHECK(with(rendered).ok());
+    json sheet = PackGun("x", "pistol", true);
+    sheet["mod"]["portrait"] = {{"file", "ShopResource.arc"}, {"entry", "id\\jpn\\cockpit\\cp05_360_NOMIP_BM"}};
+    CHECK(with(sheet).ok());
+    for (const char* bad : {"x.jpg", "guns/x.png", "..\\x.png", "c:x.png"}) {
+        INFO(bad);
+        json b = rendered;
+        b["picture"] = bad;
+        CHECK_FALSE(with(b).ok());
+    }
+    json noMod = rendered;
+    noMod.erase("mod");
+    noMod["needs_mod"] = false;
+    CHECK_FALSE(with(noMod).ok());  // a picture is its mod's look's
+    json image = sheet;
+    image["mod"]["portrait"] = {{"file", "gun.png"}};  // an image, not the sheet's entry
+    CHECK_FALSE(with(image).ok());
+    json cropped = sheet;
+    cropped["mod"]["portrait"]["crop"] = json::array({0, 0, 102, 102});  // the base gun's cut is taken, not a crop
+    CHECK_FALSE(with(cropped).ok());
 }

@@ -18,6 +18,7 @@
 #include "map_capture.h"
 #include "rm/inflate.h"
 #include "rm/common.h"
+#include "rm/dxt.h"
 
 namespace rmre5::portraits {
 namespace {
@@ -240,6 +241,46 @@ unsigned long long ItemSheet(IDirect3DDevice9* device, const std::string& entry,
 }
 
 void SetGameDirectory(const std::filesystem::path& gameDir) { g_archiveDir = gameDir / L"nativePC_MT" / L"Image" / L"Archive"; }
+
+bool ReadTextureRegion(const std::filesystem::path& archive, const std::string& entry, int x0, int y0, int width, int height,
+                       std::vector<std::uint8_t>& rgba, int& textureWidth, int& textureHeight) {
+    std::vector<std::uint8_t> tex;
+    if (width <= 0 || height <= 0 || x0 < 0 || y0 < 0 || !ReadEntry(archive, entry.c_str(), tex)) return false;
+    if (tex.size() < 0x2C || std::memcmp(tex.data(), "TEX", 4) != 0) return false;
+    std::uint16_t w = 0, h = 0;
+    std::uint32_t fourcc = 0, start = 0;
+    std::memcpy(&w, tex.data() + 0x0C, 2);
+    std::memcpy(&h, tex.data() + 0x0E, 2);
+    std::memcpy(&fourcc, tex.data() + 0x14, 4);
+    std::memcpy(&start, tex.data() + 0x28, 4);  // the first level's offset (a mod's sheet may have more levels after it)
+    const bool dxt1 = fourcc == MAKEFOURCC('D', 'X', 'T', '1');
+    if (!dxt1 && fourcc != MAKEFOURCC('D', 'X', 'T', '5')) return false;
+    if (x0 + width > w || y0 + height > h) return false;
+    const std::size_t blockBytes = dxt1 ? 8 : 16;
+    const std::size_t across = (static_cast<std::size_t>(w) + 3) / 4;
+    const std::size_t rows = (static_cast<std::size_t>(h) + 3) / 4;
+    if (start > tex.size() || tex.size() - start < across * rows * blockBytes) return false;
+    rgba.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4, 0);
+    for (int by = y0 / 4; by <= (y0 + height - 1) / 4; ++by) {
+        for (int bx = x0 / 4; bx <= (x0 + width - 1) / 4; ++bx) {
+            const std::uint8_t* block = tex.data() + start + (static_cast<std::size_t>(by) * across + static_cast<std::size_t>(bx)) * blockBytes;
+            const rm::dxt::Texels t = dxt1 ? rm::dxt::DecodeDxt1(block) : rm::dxt::DecodeDxt5(block);
+            for (int i = 0; i < 16; ++i) {
+                const int x = bx * 4 + i % 4 - x0, y = by * 4 + i / 4 - y0;
+                if (x < 0 || y < 0 || x >= width || y >= height) continue;
+                const rm::dxt::Rgba c = t[static_cast<std::size_t>(i)];
+                std::uint8_t* out = rgba.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4;
+                out[0] = c.r;
+                out[1] = c.g;
+                out[2] = c.b;
+                out[3] = c.a;
+            }
+        }
+    }
+    textureWidth = w;
+    textureHeight = h;
+    return true;
+}
 
 void SetModPortrait(int slot, ModPortrait source) {
     std::lock_guard lock(g_modMutex);

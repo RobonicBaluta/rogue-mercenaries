@@ -59,6 +59,7 @@ struct Roulette {
     struct Card {
         std::uint32_t argb = 0;      // its rarity's colour
         std::uint32_t gameItem = 0;  // a gun's or an item's own picture
+        std::string namedGun;        // a named gun's own picture before its base gun's (gunlooks::MenuPictureOfNamed)
         std::string icon;            // else this icon (a perk's)
         std::string label, sub;      // its name, and the line under it (its rarity, an item's count)
         bool naira = false;          // Naira: the sign for a picture
@@ -135,6 +136,9 @@ struct Item {
     // The game's item this row is (0x0201...): the menus draw its own picture from the game's item sheet in place of
     // `icon` (2026-11-29, the user: "the icons in inventory have to be the game ones"); 0: the icon.
     std::uint32_t gameItem = 0;
+    // A named gun's id: its own picture (gunlooks::MenuPictureOfNamed, while its mod is found) before gameItem's (the user,
+    // 2026-12-01: "the mod guns need to have their own icons").
+    std::string namedGun;
     std::string badge;  // a portrait tile's tag ("MOD"; Screen::portraits)
     std::vector<MoveLine> moves;  // a portrait tile's moves, listed under the tiles while the cursor is on it
 };

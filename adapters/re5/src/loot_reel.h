@@ -43,6 +43,7 @@ inline nativemenu::Roulette::Card Card(const rm::Content& content, const rm::Off
         const std::size_t cut = o.title.rfind(" (");
         card.label = Caps(cut == std::string::npos ? o.title : o.title.substr(0, cut));
         card.named = o.named;
+        card.namedGun = o.named_id;  // its own picture while its mod is found
         if (o.named) card.sub = "NAMED";
     } else if (o.kind == "supplies") {
         card.naira = true;
@@ -132,6 +133,7 @@ inline void Fill(nativemenu::Roulette& wheel, const rm::RunSnapshot& s, const rm
                 for (const rm::NamedWeaponDef& n : content.named_weapons()) {
                     if (n.base != gun->id || n.needs_mod) continue;
                     o.named = true;
+                    o.named_id = n.id;
                     o.title = n.name;
                     o.rarity = std::string(rm::RarityName(n.rarity));
                     break;

@@ -1323,83 +1323,95 @@ WEAPON_MODS = {
 }
 
 
-def weapon_look(mod, archive, size):
-    """A gun's look: one archive of the mod (its base gun's uWp unit) at its size (a list: the mod's variants of it)."""
+# A gun's own picture (the user, 2026-12-01: "the mod guns need to have their own icons ... in the worst case scenario I need
+# you to get the model on blender and make an icon out of it, in the same manner as the base game"). The packs that bring
+# their own item picture sheet (cp05, in their ShopResource.arc: RE4 VR's and REVelations') give theirs: the base gun's cut of
+# it, read from the player's copy (MOD_SHEET). The others' pictures are the mod's renders of their models (configs\guns, made
+# by scripts/gun_pictures: Albam into Blender, in the pose and tone of the base gun's own picture).
+MOD_SHEET = {'file': 'ShopResource.arc', 'entry': 'id\\jpn\\cockpit\\cp05_360_NOMIP_BM'}
+
+
+def weapon_look(mod, archive, size, sheet=False):
+    """A gun's look: one archive of the mod (its base gun's uWp unit) at its size (a list: the mod's variants of it); sheet:
+    the mod's own item picture sheet sits beside it (MOD_SHEET)."""
     entry = {'name': archive}
     if isinstance(size, list):
         entry['sizes'] = size
     else:
         entry['size'] = size
-    return dict(WEAPON_MODS[mod], files=[entry])
+    look = dict(WEAPON_MODS[mod], files=[entry])
+    if sheet:
+        look['portrait'] = dict(MOD_SHEET)
+    return look
 
 
 w['named'] = [
     {'id': 'red9', 'name': 'Red9', 'base': 'm92f', 'pierce_pct': 60, 'pierce_count': 1,
      'description': 'Its shots go through one enemy into the next, at 60 percent.',
-     'mod': weapon_look('re4vr', 'uWp02.arc', 4315224)},
+     'mod': weapon_look('re4vr', 'uWp02.arc', 4315224, sheet=True)},
     {'id': 'broken_butterfly', 'name': 'Broken Butterfly', 'base': 'm29', 'knockdown': True,
      'description': 'Every hit knocks a regular enemy down.',
-     'mod': weapon_look('super', 'uWp0b.arc', 4060426)},
+     'picture': 'broken_butterfly.png', 'mod': weapon_look('super', 'uWp0b.arc', 4060426)},
     {'id': 'striker', 'name': 'Striker', 'base': 'jail_breaker', 'magazine': 8, 'reload_on_kill': 1,
      'description': '8 more shells; a kill loads one back.',
-     'mod': weapon_look('re4vr', 'uWp17.arc', 2639293)},
+     'mod': weapon_look('re4vr', 'uWp17.arc', 2639293, sheet=True)},
     {'id': 'killer7', 'name': 'Killer7', 'base': 'l_hawk', 'headshot_kill': True,
      'description': 'A headshot kills any regular enemy.',
-     'mod': weapon_look('re4vr', 'uWp1a.arc', 7483806)},
+     'mod': weapon_look('re4vr', 'uWp1a.arc', 7483806, sheet=True)},
     {'id': 'blacktail', 'name': 'Blacktail', 'base': 'h_and_k_p8', 'uniques': ['bloodthirst'],
      'description': 'Each kill heals 3 percent of your health.',
-     'mod': weapon_look('re4vr', 'uWp10.arc', 1804712)},
+     'mod': weapon_look('re4vr', 'uWp10.arc', 1804712, sheet=True)},
     {'id': 'chicago_typewriter', 'name': 'Chicago Typewriter', 'base': 'h_and_k_mp5', 'infinite_ammo': True, 'damage_pct': -25,
      'description': 'It never runs out; 25 percent less damage.',
-     'mod': weapon_look('nutelcio', 'uWp13.arc', 7694775)},
+     'picture': 'chicago_typewriter.png', 'mod': weapon_look('nutelcio', 'uWp13.arc', 7694775)},
     {'id': 'longshot', 'name': 'Longshot', 'base': 'psg1', 'pierce_pct': 100, 'pierce_count': 6,
      'description': 'Its round goes through everyone in line.',
-     'mod': weapon_look('super', 'uWp1c.arc', 7266134)},
+     'picture': 'longshot.png', 'mod': weapon_look('super', 'uWp1c.arc', 7266134)},
     {'id': 'thunderclap', 'name': 'Thunderclap', 'base': 'grenade_launcher', 'bomblets': 4, 'bomblet_fraction': 0.35,
      'bomblet_radius_m': 3,
      'description': 'Every blast lets out four bomblets.',
-     'mod': weapon_look('super', 'uWp25.arc', 1732867)},
+     'picture': 'thunderclap.png', 'mod': weapon_look('super', 'uWp25.arc', 1732867)},
     # The pack: only with their mod. The user's names where given (Matilda, High Roller, Drake, Pale Rider, Muramasa, AWP);
     # the others after their looks (the SG-09 R, RE4 Remake's handgun; the Shorty, The Last of Us's short shotgun).
     {'id': 'matilda', 'name': 'Matilda', 'base': 'm93r', 'magazine': 12, 'reload_on_kill': 2, 'needs_mod': True,
      'description': '12 more rounds; a kill loads two back.',
-     'mod': weapon_look('re4vr', 'uWp1e.arc', 6876439)},
+     'mod': weapon_look('re4vr', 'uWp1e.arc', 6876439, sheet=True)},
     {'id': 'high_roller', 'name': 'High Roller', 'base': 'ak74', 'damage_pct': 10, 'needs_mod': True,
      'affixes': [{'kind': 'supplies_on_kill', 'value': 150}],
      'description': 'Every kill pays 150 more Naira; 10 percent harder.',
-     'mod': weapon_look('rev', 'uWp1d.arc', 1032809)},
+     'mod': weapon_look('rev', 'uWp1d.arc', 1032809, sheet=True)},
     {'id': 'drake', 'name': 'Drake', 'base': 'hydra', 'knockdown': True, 'pierce_pct': 50, 'pierce_count': 2, 'needs_mod': True,
      'description': 'Every blast knocks down, and half of it carries into two more behind.',
-     'mod': weapon_look('rev', 'uWp19.arc', 1123374)},
+     'mod': weapon_look('rev', 'uWp19.arc', 1123374, sheet=True)},
     {'id': 'pale_rider', 'name': 'Pale Rider', 'base': 'm500', 'uniques': ['executioner_rounds'], 'reload_on_kill': 1, 'needs_mod': True,
      'description': 'Finishes off any enemy below 20 percent health; a kill loads a round back.',
-     'mod': weapon_look('rev', 'uWp1b.arc', 1270881)},
+     'mod': weapon_look('rev', 'uWp1b.arc', 1270881, sheet=True)},
     {'id': 'muramasa', 'name': 'Muramasa', 'base': 's75', 'uniques': ['overkill'], 'needs_mod': True,
      'affixes': [{'kind': 'crit_chance', 'value': 0.15}],
      'description': 'Damage past a kill cuts into the nearest enemy; 15 percent more crits.',
-     'mod': weapon_look('rev', 'uWp05.arc', 1250964)},
+     'mod': weapon_look('rev', 'uWp05.arc', 1250964, sheet=True)},
     {'id': 'awp', 'name': 'AWP', 'base': 'dragunov', 'headshot_kill': True, 'damage_pct': 25, 'needs_mod': True,
      'description': 'A headshot kills any regular enemy; 25 percent harder.',
-     'mod': weapon_look('awp', 'uWp20.arc', 13134028)},
+     'picture': 'awp.png', 'mod': weapon_look('awp', 'uWp20.arc', 13134028)},
     {'id': 'sg09r', 'name': 'SG-09 R', 'base': 'm92f', 'magazine': 5, 'needs_mod': True,
      'affixes': [{'kind': 'crit_chance', 'value': 0.2}, {'kind': 'crit_mult_pct', 'value': 50}],
      'description': '20 percent more crits, each half again as hard; 5 more rounds.',
-     'mod': weapon_look('super', 'uWp02.arc', 7003678)},
+     'picture': 'sg09r.png', 'mod': weapon_look('super', 'uWp02.arc', 7003678)},
     {'id': 'rev_handgun', 'name': 'Revelations Handgun', 'base': 'h_and_k_p8', 'uniques': ['bottomless'], 'needs_mod': True,
      'description': 'A kill refills its magazine.',
-     'mod': weapon_look('super', 'uWp10.arc', 2064728)},
+     'picture': 'rev_handgun.png', 'mod': weapon_look('super', 'uWp10.arc', 2064728)},
     {'id': 'shorty', 'name': 'Shorty', 'base': 'ithaca_m37', 'knockdown': True, 'damage_pct': 40, 'needs_mod': True,
      'description': 'Every blast knocks down; 40 percent harder.',
-     'mod': weapon_look('super', 'uWp04.arc', 1387959)},  # the plain one (its 'Custom ANimations' variant left out)
+     'picture': 'shorty.png', 'mod': weapon_look('super', 'uWp04.arc', 1387959)},  # the plain one (its 'Custom ANimations' variant left out)
     {'id': 'm1911_silenced', 'name': 'M1911 Silenced', 'base': 'sig_p226', 'uniques': ['last_word'], 'magazine': 4, 'needs_mod': True,
      'description': 'The last round of a magazine kills any enemy; 4 more rounds.',
-     'mod': weapon_look('m1911', 'uWp11.arc', 2209630)},
+     'picture': 'm1911_silenced.png', 'mod': weapon_look('m1911', 'uWp11.arc', 2209630)},
     # 772's SIG P226 look (the user's "this gun" pick, downloaded 2026-12-01): a Colt with a laser sight, its textures say
     # (Cond3mned_Colt, Cond3mned_Laser); named after them, and the user kept the name and stats (2026-12-01).
     {'id': 'laser_colt', 'name': 'Laser Colt', 'base': 'sig_p226', 'magazine': 3, 'needs_mod': True,
      'affixes': [{'kind': 'low_hp_target_damage_pct', 'value': 60, 'threshold': 0.5}, {'kind': 'crit_chance', 'value': 0.1}],
      'description': '60 percent more damage to enemies under half health; 10 percent more crits; 3 more rounds.',
-     'mod': weapon_look('cond3mned', 'uWp11.arc', 6575285)},
+     'picture': 'laser_colt.png', 'mod': weapon_look('cond3mned', 'uWp11.arc', 6575285)},
 ]
 json.dump(w, open('configs/weapons.json', 'w'), indent=2)
 open('configs/weapons.json', 'a').write('\n')

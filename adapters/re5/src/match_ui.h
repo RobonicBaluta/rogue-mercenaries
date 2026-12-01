@@ -90,6 +90,7 @@ struct ViewRow {
     std::string button;
     std::string level;
     std::uint32_t gameItem = 0;  // nativemenu::Item's: the item's own picture in place of the icon
+    std::string namedGun;        // nativemenu::Item's: a named gun's own picture before gameItem's
     int portrait = -1;           // nativemenu::Item's portrait and badge (a portrait screen's tile)
     std::string badge;
 };

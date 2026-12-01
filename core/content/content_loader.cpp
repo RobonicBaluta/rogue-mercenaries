@@ -796,7 +796,7 @@ void ParseNamedWeapons(const Diag& file, const json& doc, std::vector<NamedWeapo
         d = file.Sub(": named gun " + Q(n.id));
         CheckKeys(d, e, {"id", "name", "base", "description", "rarity", "uniques", "damage_pct", "pierce_pct", "pierce_count",
                          "knockdown", "magazine", "reload_on_kill", "headshot_kill", "infinite_ammo", "bomblets", "bomblet_fraction",
-                         "bomblet_radius_m", "affixes", "mod", "needs_mod"});
+                         "bomblet_radius_m", "affixes", "mod", "needs_mod", "picture"});
         GetString(d, e, "name", n.name, true);
         GetString(d, e, "base", n.base, true);
         GetString(d, e, "description", n.description, true);
@@ -868,12 +868,24 @@ void ParseNamedWeapons(const Diag& file, const json& doc, std::vector<NamedWeapo
             } else {
                 SkinMod mod;
                 ParseSkinMod(md, *m, mod);
-                if (!mod.folders.empty() || mod.portrait) md.Error("a gun's look takes its archives only (no folders, no portrait)");
+                if (!mod.folders.empty()) md.Error("a gun's look takes its archives only (no folders)");
+                // Its picture: the base gun's cut of the mod's own item picture sheet (an archive's texture entry).
+                if (mod.portrait && (mod.portrait->entry.empty() || !mod.portrait->crop.empty())) {
+                    md.Error("a gun's portrait is the mod's item picture sheet: {file, entry} (its base gun's cut is taken)");
+                }
                 n.mod = std::move(mod);
             }
         }
         GetBool(d, e, "needs_mod", n.needs_mod, false);
         if (n.needs_mod && !n.mod) d.Error("needs_mod needs its mod");
+        if (GetString(d, e, "picture", n.picture, false)) {
+            const auto& f = n.picture;
+            const bool png = f.size() > 4 && f.compare(f.size() - 4, 4, ".png") == 0;
+            if (!png || f.find_first_of("\\/:") != std::string::npos || f.find("..") != std::string::npos) {
+                d.Error("picture " + Q(f) + " must be a .png file name in configs\\guns");
+            }
+            if (!n.mod) d.Error("a picture is its mod's look's: it needs its mod");
+        }
         named.push_back(std::move(n));
     }
 }

@@ -1,0 +1,6 @@
+{"samples": 64, "exposure": 0.3, "look": "None", "world_colour": [0.35, 0.37, 0.42], "world_strength": 0.5,
+ "bsdf": {"Specular IOR Level": 1.0},
+ "lights": [{"name": "key", "dir": [0.45, -0.75, -0.5], "strength": 6.0, "angle": 4},
+            {"name": "fill", "dir": [-0.8, 0.2, -0.5], "strength": 0.8},
+            {"name": "top", "dir": [0.0, -1.0, -0.15], "strength": 3.0, "angle": 15},
+            {"name": "rim", "dir": [0.3, -0.4, 0.85], "strength": 3.0}]}

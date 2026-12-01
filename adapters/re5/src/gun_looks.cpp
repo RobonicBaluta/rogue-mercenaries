@@ -44,7 +44,8 @@ struct Look {
     bool operator!=(const Look& o) const { return !(*this == o); }
     [[nodiscard]] std::string Text() const {
         if (picture.empty()) return element + (evolved ? " (evolved)" : "");
-        return picture.filename().string() + (made ? " (made from the player's pictures)" : "");
+        return picture.filename().string() + (made ? " (made from the player's pictures)" : "") +
+               (element.empty() ? "" : " in " + element + (evolved ? " (evolved)" : "") + " colours");
     }
 };
 
@@ -390,6 +391,8 @@ void ApplySheet(Sheet& sheet, const std::map<std::pair<int, int>, std::pair<Rect
         } else {
             blocks = OwnPictureBlocks(w.original, w.inner, w.rect, w.look.picture);
         }
+        // A named gun's own picture in its element's colours and badge, as its base gun's would be.
+        if (!w.look.picture.empty() && !w.look.element.empty()) blocks = PictureBlocks(blocks, w.inner, w.look);
         if (!WriteBlocks(sheet.texture, 0, w.inner, 16, blocks)) {
             static int fails = 0;
             if (fails++ < 5) RM_LOGW("gun looks: the picture at %d,%d could not be written", key.first, key.second);
@@ -728,6 +731,62 @@ bool MenuPictureOf(IDirect3DDevice9* device, std::uint32_t item, MenuPicture& ou
     return true;
 }
 
+// ---- the named guns' own pictures (2026-12-01) ----------------------------------------------------
+std::map<std::string, std::filesystem::path> g_namedPictures;
+
+void SetNamedPictures(std::map<std::string, std::filesystem::path> pictures) {
+    std::lock_guard lock(g_mutex);
+    if (pictures == g_namedPictures) return;
+    g_namedPictures = std::move(pictures);
+    std::string line;
+    for (const auto& [named, file] : g_namedPictures) line += " " + named + " (" + file.filename().string() + ")";
+    RM_LOGI("gun looks: the named guns' own pictures:%s", line.empty() ? " none" : line.c_str());
+}
+
+std::filesystem::path NamedPicture(const std::string& named) {
+    std::lock_guard lock(g_mutex);
+    const auto it = g_namedPictures.find(named);
+    return it == g_namedPictures.end() ? std::filesystem::path{} : it->second;
+}
+
+void ProvidePicture(const std::filesystem::path& name, const std::vector<std::uint8_t>& rgba) {
+    std::lock_guard lock(g_mutex);
+    std::vector<dxt::Rgba> px(rgba.size() / 4);
+    for (std::size_t i = 0; i < px.size(); ++i) px[i] = {rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3]};
+    g_ownPictures[name] = std::move(px);
+    // A menu texture made of the old pixels is left to its device (a frame may still draw it); the next is made anew.
+    g_ownTextures.erase(name);
+    g_changed = true;
+}
+
+bool PictureCut(std::uint32_t item, Cut& out) {
+    std::lock_guard lock(g_mutex);
+    if (!g_loaded) LoadConfig();
+    const auto p = g_pictures.find(item);
+    if (!g_ok || p == g_pictures.end()) return false;
+    out.x0 = p->second.x0;
+    out.y0 = p->second.y0;
+    out.x1 = p->second.x1;
+    out.y1 = p->second.y1;
+    out.sheetEntry = g_sheetEntry;
+    out.sheetWidth = g_sheetWidth;
+    out.sheetHeight = g_sheetHeight;
+    return true;
+}
+
+bool MenuPictureOfNamed(IDirect3DDevice9* device, const std::string& named, MenuPicture& out) {
+    if (!device || named.empty()) return false;
+    std::lock_guard lock(g_mutex);
+    const auto it = g_namedPictures.find(named);
+    if (it == g_namedPictures.end()) return false;
+    const auto texture = OwnTexture(device, it->second);
+    if (!texture) return false;
+    out.texture = texture;
+    out.u0 = out.v0 = 0.0f;
+    out.u1 = out.v1 = 1.0f;
+    return true;
+}
+
 void OnDraw(IDirect3DDevice9* device) {
     if (!device) return;
     std::lock_guard lock(g_mutex);
@@ -751,12 +810,14 @@ void OnDraw(IDirect3DDevice9* device) {
             if (const auto f = g_folders.find(gun.item); f != g_folders.end()) models.emplace(f->second, look);
         }
     }
-    for (const Picture& own : g_wantedPictures) {  // the charms' pictures (a gun's look never takes their cut)
+    for (const Picture& own : g_wantedPictures) {  // the charms' and the named guns' pictures
         if (const auto p = g_pictures.find(own.item); p != g_pictures.end()) {
+            const auto key = std::make_pair(p->second.x0, p->second.y0);
             Look look;
+            if (const auto gun = pictures.find(key); gun != pictures.end()) look = gun->second.second;  // a named gun's element
             look.picture = own.png;
             look.made = made::Find(own.png.filename().string());
-            pictures[std::make_pair(p->second.x0, p->second.y0)] = std::make_pair(p->second, look);
+            pictures[key] = std::make_pair(p->second, look);
         }
     }
     std::vector<std::uintptr_t> sheets;

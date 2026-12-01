@@ -491,7 +491,11 @@
             "name": "uWp02.arc",
             "size": 4315224
           }
-        ]
+        ],
+        "portrait": {
+          "file": "ShopResource.arc",
+          "entry": "id\\jpn\\cockpit\\cp05_360_NOMIP_BM"
+        }
       }
     },
     {
@@ -500,6 +504,7 @@
       "base": "m29",
       "knockdown": true,
       "description": "Every hit knocks a regular enemy down.",
+      "picture": "broken_butterfly.png",
       "mod": {
         "name": "Super Weapon Pack And Sounds",
         "author": "Angeltitilxyz",
@@ -530,7 +535,11 @@
             "name": "uWp17.arc",
             "size": 2639293
           }
-        ]
+        ],
+        "portrait": {
+          "file": "ShopResource.arc",
+          "entry": "id\\jpn\\cockpit\\cp05_360_NOMIP_BM"
+        }
       }
     },
     {
@@ -549,7 +558,11 @@
             "name": "uWp1a.arc",
             "size": 7483806
           }
-        ]
+        ],
+        "portrait": {
+          "file": "ShopResource.arc",
+          "entry": "id\\jpn\\cockpit\\cp05_360_NOMIP_BM"
+        }
       }
     },
     {
@@ -570,7 +583,11 @@
             "name": "uWp10.arc",
             "size": 1804712
           }
-        ]
+        ],
+        "portrait": {
+          "file": "ShopResource.arc",
+          "entry": "id\\jpn\\cockpit\\cp05_360_NOMIP_BM"
+        }
       }
     },
     {
@@ -580,6 +597,7 @@
       "infinite_ammo": true,
       "damage_pct": -25,
       "description": "It never runs out; 25 percent less damage.",
+      "picture": "chicago_typewriter.png",
       "mod": {
         "name": "CUSTOM WEAPONS PACK by Nutelcio",
         "author": "Nutelcio",
@@ -600,6 +618,7 @@
       "pierce_pct": 100,
       "pierce_count": 6,
       "description": "Its round goes through everyone in line.",
+      "picture": "longshot.png",
       "mod": {
         "name": "Super Weapon Pack And Sounds",
         "author": "Angeltitilxyz",
@@ -621,6 +640,7 @@
       "bomblet_fraction": 0.35,
       "bomblet_radius_m": 3,
       "description": "Every blast lets out four bomblets.",
+      "picture": "thunderclap.png",
       "mod": {
         "name": "Super Weapon Pack And Sounds",
         "author": "Angeltitilxyz",
@@ -652,7 +672,11 @@
             "name": "uWp1e.arc",
             "size": 6876439
           }
-        ]
+        ],
+        "portrait": {
+          "file": "ShopResource.arc",
+          "entry": "id\\jpn\\cockpit\\cp05_360_NOMIP_BM"
+        }
       }
     },
     {
@@ -678,7 +702,11 @@
             "name": "uWp1d.arc",
             "size": 1032809
           }
-        ]
+        ],
+        "portrait": {
+          "file": "ShopResource.arc",
+          "entry": "id\\jpn\\cockpit\\cp05_360_NOMIP_BM"
+        }
       }
     },
     {
@@ -700,7 +728,11 @@
             "name": "uWp19.arc",
             "size": 1123374
           }
-        ]
+        ],
+        "portrait": {
+          "file": "ShopResource.arc",
+          "entry": "id\\jpn\\cockpit\\cp05_360_NOMIP_BM"
+        }
       }
     },
     {
@@ -723,7 +755,11 @@
             "name": "uWp1b.arc",
             "size": 1270881
           }
-        ]
+        ],
+        "portrait": {
+          "file": "ShopResource.arc",
+          "entry": "id\\jpn\\cockpit\\cp05_360_NOMIP_BM"
+        }
       }
     },
     {
@@ -751,7 +787,11 @@
             "name": "uWp05.arc",
             "size": 1250964
           }
-        ]
+        ],
+        "portrait": {
+          "file": "ShopResource.arc",
+          "entry": "id\\jpn\\cockpit\\cp05_360_NOMIP_BM"
+        }
       }
     },
     {
@@ -762,6 +802,7 @@
       "damage_pct": 25,
       "needs_mod": true,
       "description": "A headshot kills any regular enemy; 25 percent harder.",
+      "picture": "awp.png",
       "mod": {
         "name": "MOD Weapon IMI desert Eagle and AWP Costume",
         "author": "Sumintomoto",
@@ -792,6 +833,7 @@
         }
       ],
       "description": "20 percent more crits, each half again as hard; 5 more rounds.",
+      "picture": "sg09r.png",
       "mod": {
         "name": "Super Weapon Pack And Sounds",
         "author": "Angeltitilxyz",
@@ -814,6 +856,7 @@
       ],
       "needs_mod": true,
       "description": "A kill refills its magazine.",
+      "picture": "rev_handgun.png",
       "mod": {
         "name": "Super Weapon Pack And Sounds",
         "author": "Angeltitilxyz",
@@ -835,6 +878,7 @@
       "damage_pct": 40,
       "needs_mod": true,
       "description": "Every blast knocks down; 40 percent harder.",
+      "picture": "shorty.png",
       "mod": {
         "name": "Super Weapon Pack And Sounds",
         "author": "Angeltitilxyz",
@@ -858,6 +902,7 @@
       "magazine": 4,
       "needs_mod": true,
       "description": "The last round of a magazine kills any enemy; 4 more rounds.",
+      "picture": "m1911_silenced.png",
       "mod": {
         "name": "M1911 Silenced",
         "author": "Knabsi",
@@ -889,6 +934,7 @@
         }
       ],
       "description": "60 percent more damage to enemies under half health; 10 percent more crits; 3 more rounds.",
+      "picture": "laser_colt.png",
       "mod": {
         "name": "Cond3mned and verdugo7 Gun Pack",
         "author": "Cond3mned, Izacky, verdugo7",

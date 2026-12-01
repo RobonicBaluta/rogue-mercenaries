@@ -77,6 +77,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\hud_name
 New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\portraits') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\element_badges') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\charms') | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\guns') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\fonts') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $docs 'licenses') | Out-Null
 
@@ -146,6 +147,10 @@ Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\element_badges') -Filte
 # The charms' pictures, drawn over the treasures they stand for (scripts/charm_pictures.py; gun_looks.cpp).
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\charms') -Filter '*.png' -File |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\charms') }
+# The named guns' own pictures where their weapon mod brings none: renders of the mods' models in the manner of the game's
+# item pictures (scripts/gun_pictures; shown only while that mod's files are found).
+Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\guns') -Filter '*.png' -File |
+    ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\guns') }
 # The menus' fonts (Kijuju Heat, 2026-11-29: Anton and Barlow Condensed, SIL Open Font License, their licenses beside them).
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\fonts') -File | Where-Object { $_.Extension -in '.ttf', '.txt' } |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\fonts') }

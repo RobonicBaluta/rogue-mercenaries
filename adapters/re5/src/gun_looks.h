@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -67,6 +68,27 @@ struct MenuPicture {
     float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f;
 };
 bool MenuPictureOf(IDirect3DDevice9* device, std::uint32_t item, MenuPicture& out);
+
+/// The named guns' own pictures (the user, 2026-12-01: "the mod guns need to have their own icons"), by named gun id: the
+/// ones whose mod the last scan found (mod.cpp). Each a picture file of the mod's (configs\guns, the renders of the mods'
+/// models) or a name ProvidePicture gave pixels.
+void SetNamedPictures(std::map<std::string, std::filesystem::path> pictures);
+/// A named gun's picture now ("": none: its base gun's then).
+std::filesystem::path NamedPicture(const std::string& named);
+/// Pixels the mod has when the game runs, under `name` (never read from disk): a named gun's cut of its weapon mod's own
+/// item picture sheet (read from the player's copy). 102x102, straight alpha RGBA row by row; replaces what was there.
+void ProvidePicture(const std::filesystem::path& name, const std::vector<std::uint8_t>& rgba);
+/// Where `item`'s picture sits in the item picture sheet (configs\item_pictures.json), and the sheet's entry and size;
+/// false for an item with none.
+struct Cut {
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    std::string sheetEntry;  // "id\jpn\cockpit\cp05_360_NOMIP_BM"
+    int sheetWidth = 0, sheetHeight = 0;
+};
+bool PictureCut(std::uint32_t item, Cut& out);
+/// The overlay's thread: a named gun's own picture for the menus, a whole texture; false when it has none now (its base
+/// gun's then, MenuPictureOf).
+bool MenuPictureOfNamed(IDirect3DDevice9* device, const std::string& named, MenuPicture& out);
 /// The game's thread, in the overlay's frame: finds the textures (once a second while there is
 /// something to show or put back), writes and puts back.
 void OnDraw(IDirect3DDevice9* device);

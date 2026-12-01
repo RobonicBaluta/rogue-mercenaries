@@ -5,8 +5,10 @@
 // the game is shipped) into D3D9 textures, the first time each one is drawn (see portraits.cpp).
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include "stage_pictures.h"
 
@@ -42,6 +44,11 @@ constexpr float kStageAspect = kStagePictureAspect;
 /// Render thread: the game's item picture sheet (`entry`, from the player's ShopResource.arc), the mod's own copy for the
 /// menus when the game has none loaded; read once (a failure is logged once). 0 when it cannot be had.
 unsigned long long ItemSheet(IDirect3DDevice9* device, const std::string& entry, int& width, int& height);
+
+/// Any thread: a region of an archive's texture (its first level; DXT1 or DXT5) as straight alpha RGBA, row by row, and
+/// the texture's size; false when it cannot be read. A named gun's cut of its weapon mod's own item picture sheet (2026-12-01).
+bool ReadTextureRegion(const std::filesystem::path& archive, const std::string& entry, int x0, int y0, int width, int height,
+                       std::vector<std::uint8_t>& rgba, int& textureWidth, int& textureHeight);
 
 /// A supported mod's own picture, read from the player's copy of the mod (never shipped): a
 /// texture entry of an archive, or a region of an image (crop x, y, width, height; empty: all).

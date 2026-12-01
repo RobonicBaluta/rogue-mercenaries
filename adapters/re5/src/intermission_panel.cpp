@@ -186,18 +186,21 @@ struct Canvas {
         draw->AddImage(static_cast<ImTextureID>(tex), At(left, top), At(left + size, top + size), {0, 0}, {1, 1}, tint);
         return true;
     }
-    // An item's own picture (the game's, from its item sheet) in a square; false when it has none (its icon then). The
-    // pictures are drawn as the game draws them: a little larger than their square's middle, no tint but the fade.
-    bool ItemPicture(std::uint32_t item, float left, float top, float size, ImU32 tint = IM_COL32(255, 255, 255, 255)) const {
-        if (item == 0) return false;
+    // An item's own picture (the game's, from its item sheet; a named gun's own first, while its mod is found) in a square;
+    // false when it has none (its icon then). The pictures are drawn as the game draws them: a little larger than their
+    // square's middle, no tint but the fade.
+    bool ItemPicture(std::uint32_t item, const std::string& named, float left, float top, float size,
+                     ImU32 tint = IM_COL32(255, 255, 255, 255)) const {
         gunlooks::MenuPicture p;
-        if (!gunlooks::MenuPictureOf(overlay::FrameDevice(), item, p)) return false;
+        if (named.empty() || !gunlooks::MenuPictureOfNamed(overlay::FrameDevice(), named, p)) {
+            if (item == 0 || !gunlooks::MenuPictureOf(overlay::FrameDevice(), item, p)) return false;
+        }
         draw->AddImage(static_cast<ImTextureID>(p.texture), At(left, top), At(left + size, top + size), {p.u0, p.v0}, {p.u1, p.v1}, tint);
         return true;
     }
     // The row's picture if it is an item, else its icon.
     bool ItemOrIcon(const ViewRow& row, float left, float top, float size, ImU32 iconTint, ImU32 pictureTint = IM_COL32(255, 255, 255, 255)) const {
-        if (ItemPicture(row.gameItem, left, top, size, pictureTint)) return true;
+        if (ItemPicture(row.gameItem, row.namedGun, left, top, size, pictureTint)) return true;
         return Icon(row.icon, left, top, size, iconTint);
     }
     void Glyph(prompts::Glyph g, float left, float top, float size) const { glyphs::Draw(draw, At(left, top), size * scale, g); }
@@ -351,7 +354,7 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
         const float tile = box.Height() - 8.0f, top = (box.top + box.bottom - tile) * 0.5f;
         c.Fill({box.left, top, box.left + tile, top + tile}, kCell);
         c.Frame({box.left, top, box.left + tile, top + tile}, kRowLine);
-        if (!c.ItemPicture(row.gameItem, box.left + 1.0f, top + 1.0f, tile - 2.0f))
+        if (!c.ItemPicture(row.gameItem, row.namedGun, box.left + 1.0f, top + 1.0f, tile - 2.0f))
             c.Icon(row.icon, box.left + tile * 0.15f, top + tile * 0.15f, tile * 0.7f, IM_COL32(255, 255, 255, 255));
         box.left += tile + 12.0f;
     } else if (c.ItemOrIcon(row, box.left, (box.top + box.bottom - iconSize) * 0.5f, iconSize, color)) {
@@ -449,7 +452,7 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
         iconSide = selected->gameItem ? (v.compact ? 56.0f : 96.0f) : (v.compact ? 40.0f : 64.0f);
         c.Fill({box.left, box.top, box.left + iconSide, box.top + iconSide}, kCell);
         c.Frame({box.left, box.top, box.left + iconSide, box.top + iconSide}, LabelColor(*selected));
-        if (!c.ItemPicture(selected->gameItem, box.left + 2.0f, box.top + 2.0f, iconSide - 4.0f))
+        if (!c.ItemPicture(selected->gameItem, selected->namedGun, box.left + 2.0f, box.top + 2.0f, iconSide - 4.0f))
             c.Icon(selected->icon, box.left + iconSide * 0.14f, box.top + iconSide * 0.14f, iconSide * 0.72f, IM_COL32(255, 255, 255, 255));
     }
     if (v.totalItems == 0 && !v.help.empty()) {
@@ -1798,7 +1801,7 @@ void DrawReelCard(const Canvas& c, Rect t, const nativemenu::Roulette::Card& car
     const float px = (t.left + t.right - pic) * 0.5f, py = t.top + 4.0f;
     if (card.naira) {
         c.Centred(rm::kNairaSign, {px, py, px + pic, py + pic}, pic * 0.72f, Fade(tier, alpha));
-    } else if (!c.ItemPicture(card.gameItem, px, py, pic, Fade(IM_COL32(255, 255, 255, 255), alpha))) {
+    } else if (!c.ItemPicture(card.gameItem, card.namedGun, px, py, pic, Fade(IM_COL32(255, 255, 255, 255), alpha))) {
         c.Icon(card.icon, px + pic * 0.18f, py + pic * 0.18f, pic * 0.64f, Fade(tier, alpha));
     }
     const float ny = py + pic + 2.0f;

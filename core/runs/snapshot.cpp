@@ -240,6 +240,7 @@ RunSnapshot RunController::Snapshot(double now) const {
         v.affixes = WeaponLines(w, c);
         v.level_bonus = LevelDamageBonus(c.economy(), w.level);
         if (const WeaponBaseDef* base = c.FindWeapon(w.base_id)) v.base_mult = base->base_damage_mult;
+        v.named_id = w.named_id;
         s.weapons.push_back(std::move(v));
     }
     const auto offerOf = [&](const RewardChoice& r) {
@@ -258,6 +259,7 @@ RunSnapshot RunController::Snapshot(double now) const {
                 v.id = r.weapon.base_id;
                 v.title = WeaponName(r.weapon, c) + " (" + v.rarity + ")";
                 v.named = !r.weapon.named_id.empty();
+                v.named_id = r.weapon.named_id;
                 v.detail = JoinAffixes(r.weapon, c);
                 break;
             case RewardKind::Supplies:
@@ -273,6 +275,7 @@ RunSnapshot RunController::Snapshot(double now) const {
                 }
                 v.title = "Refine " + WeaponName(r.weapon, c);
                 v.detail = RefineDetail(held, r.weapon, c);
+                v.named_id = held != nullptr ? held->named_id : r.weapon.named_id;
                 break;
             }
             case RewardKind::Item:
@@ -325,7 +328,9 @@ RunSnapshot RunController::Snapshot(double now) const {
                 // The gun's name, never its instance id (the user, 2026-11-28: "the shop says I can upgrade W1 and W8").
                 std::string name = o.weapon.base_id.empty() ? std::string("a gun") : WeaponName(o.weapon, c);
                 for (const WeaponInstance& w : run_.weapons) {
-                    if (w.instance_id == o.target_instance_id) name = WeaponName(w, c);
+                    if (w.instance_id != o.target_instance_id) continue;
+                    name = WeaponName(w, c);
+                    v.named_id = w.named_id;
                 }
                 v.title = "Upgrade " + name + " to Lv " + std::to_string(o.target_level + 1);
                 const double atLevel = LevelDamageBonus(c.economy(), o.target_level);
@@ -345,6 +350,8 @@ RunSnapshot RunController::Snapshot(double now) const {
             case ShopOfferKind::Weapon:
                 v.id = o.weapon.base_id;
                 v.title = WeaponName(o.weapon, c) + " (" + v.rarity + ")";
+                v.named = !o.weapon.named_id.empty();
+                v.named_id = o.weapon.named_id;
                 v.detail = JoinAffixes(o.weapon, c);
                 break;
             case ShopOfferKind::Refine: {
@@ -355,6 +362,7 @@ RunSnapshot RunController::Snapshot(double now) const {
                 }
                 v.title = "Refine " + WeaponName(o.weapon, c);
                 v.detail = RefineDetail(held, o.weapon, c);
+                v.named_id = held != nullptr ? held->named_id : o.weapon.named_id;
                 break;
             }
             case ShopOfferKind::Perk:

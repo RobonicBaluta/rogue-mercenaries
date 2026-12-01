@@ -249,6 +249,12 @@ struct NamedWeaponDef {
     /// A pack unique: only with its mod ("if they don't have the mods, they can't have them, the mod shouldn't break without
     /// them either"): never offered while its mod's files are not found (RunController::SetInstalledModWeapons).
     bool needs_mod = false;
+    /// Its own item picture while its mod's files are found (the user, 2026-12-01: "the mod guns need to have their own
+    /// icons ... get the model on blender and make an icon out of it, in the same manner as the base game"): the base gun's
+    /// cut of the mod's own item picture sheet when the mod brings one (mod->portrait: an archive's texture entry, read from
+    /// the player's copy), else this picture the mod made of the mod's model (configs\guns\<picture>, 102x102, rendered in
+    /// the pose and tone of the base gun's own picture: scripts/gun_pictures). Without its mod it shows its base gun's.
+    std::string picture;
 };
 
 inline constexpr std::string_view kSidearmSlot = "sidearm";
