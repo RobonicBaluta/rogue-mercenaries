@@ -181,7 +181,10 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
     ctx.owned_perks = &run_.perks;
     ctx.rarity_shift = rarity_shift + run_.character.build.rarity_shift;
     ctx.build = &run_.character.build;
-    ctx.rewards_ahead = RewardsAfterNextArena();
+    // A STYLE RUN: its boxes in place of the rewards (no reroll for them) and its guns only from the boxes (the user,
+    // 2026-12-01).
+    ctx.rewards_ahead = !run_.style && RewardsAfterNextArena();
+    ctx.shop_weapons = !run_.style;
     // Named guns (EconomyConfig::Rewards::named): likelier after a boss and a champion.
     if (named_guns_ && !content_->named_weapons().empty()) {
         const auto& named = content_->economy().rewards.named;

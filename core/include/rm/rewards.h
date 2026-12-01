@@ -68,6 +68,9 @@ struct OfferContext {
     /// The named guns whose weapon mod's files the adapter found (RunController::SetInstalledModWeapons): a pack unique
     /// (NamedWeaponDef::needs_mod) is offered only when listed here. Null: none found.
     const StringSet* installed_named = nullptr;
+    /// The shop sells guns (its random one, a build's own): a STYLE RUN's never does, its guns come from its boxes (the
+    /// user, 2026-12-01: "You shouldn't get weapons inside the shop, only upgrades, weapons come from the loot boxes").
+    bool shop_weapons = true;
 };
 
 /// A named gun can be offered here: not a pack unique whose mod was not found.

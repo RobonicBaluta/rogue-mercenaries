@@ -4011,8 +4011,11 @@ private:
                 screen.panel = nativemenu::Panel::Reward;
                 if (s.style) {
                     // A style stage's boxes (rm/style.h): the roulette (or S+'s boxes) over their loot, all of it the player's.
-                    screen.header = s.style_boxes.size() > 1 ? Upper(Plural(static_cast<int>(s.style_boxes.size()), "box")) + "   YOURS"
-                                                             : std::string("YOUR BOX");
+                    // All of it the player's (the user, 2026-12-01: "The rewards look like you have to choose make it so you
+                    // understand you get everything").
+                    screen.header = s.style_boxes.size() > 1 ? Upper(Plural(static_cast<int>(s.style_boxes.size()), "box")) + "   ALL YOURS"
+                                                             : std::string("YOUR BOX   ALL YOURS");
+                    screen.takeAll = true;
                     screen.empty_help = "Nothing in the boxes. Press to continue.";
                     nativemenu::Roulette& wheel = screen.roulette;
                     const auto tierColour = [&](int tier) {
@@ -4057,7 +4060,7 @@ private:
                                 item.detail = "TO STORAGE";
                                 item.help += "\nYour inventory is full: it goes to storage, collect it in the shop.";
                             }
-                            item.help += "\nPress to take every box's loot.";
+                            item.help += "\nEvery reward here is yours: A takes them all.";
                             screen.items.push_back(std::move(item));
                         }
                     }
@@ -7230,10 +7233,17 @@ void ApplyCarriedInventory() {
 
 // Health carries over a stage change (a new match starts at full health).
 void RestoreCarriedHp() {
-    const int wanted = g->transition.hp;
+    int wanted = g->transition.hp;
     g->transition.hp = -1;
     const auto local = engine::LocalPlayer();
     const auto hp = local ? engine::ReadHp(local) : std::nullopt;
+    // Dying as the stage ended (the game holds a bleeding-out player at 1; the stage change lifts them to 2): the next arena
+    // starts with the revive share a fallen co-op player gets, not dying again at once (the user, 2026-12-01: "I was reviving
+    // myself while a style run eneded and I got killed on arrival to the next stage").
+    if (hp && hp->max > 0 && wanted > 0 && wanted <= 2) {
+        wanted = std::max(3, static_cast<int>(std::lround(hp->max * g->content->economy().coop.revive_health)));
+        RM_LOGI("carried: dying as the stage ended; arrives with %d/%d (the revive share)", std::min(wanted, hp->hp), hp->max);
+    }
     if (wanted <= 0 || !hp || wanted >= hp->hp) return;
     engine::WriteHp(local, wanted);
     RM_LOGI("carried: health %d -> %d/%d", hp->hp, wanted, hp->max);
@@ -20311,9 +20321,13 @@ void UpdateMatchStatus() {
             // until the time is up).
             if (const auto left = run.ArenaTimeLeft(Now())) {
                 const int seconds = static_cast<int>(std::ceil(*left));
-                counter = digits ? seconds : -1;
+                // The HUD's style module shows the time itself when its clock is on: the game's digits and their label stay
+                // empty then (the user, 2026-12-01: "the native text is still there while we also have our UI over it, its too
+                // much").
+                const bool ownClock = CombatIntelEnabled() && g_hudLayout.style.on && g_hudLayout.style.clock;
+                counter = digits && !ownClock ? seconds : -1;
                 hud.left = "STAGE " + std::to_string(s.arena) + " OF " + std::to_string(s.arena_count);
-                hud.center = digits ? std::string("SECONDS LEFT") : Clock(*left) + " LEFT";
+                hud.center = ownClock ? std::string() : digits ? std::string("SECONDS LEFT") : Clock(*left) + " LEFT";
             }
             // A boss arena (M6): the digits are the boss's health in percent, the label its name.
             const rm::MapDef* map = CurrentMap();
@@ -20370,7 +20384,8 @@ void UpdateMatchStatus() {
     }
     hud.split = run.HasActiveRun() && run.SeatCount() > 1 && g->match.inMatch;
     // One view with the HUD's strip: the game's own ARENA text only when the layout keeps it (hud_layout.h gameline).
-    if (!hud.split && CombatIntelEnabled() && !g_hudLayout.gameline.on && hud.left.rfind("ARENA", 0) == 0) hud.left.clear();
+    if (!hud.split && CombatIntelEnabled() && !g_hudLayout.gameline.on && (hud.left.rfind("ARENA", 0) == 0 || hud.left.rfind("STAGE", 0) == 0))
+        hud.left.clear();
     matchui::SetPlayerPads(g->p1Pad, g->p2Pad);
     SetMercHudCounter(OnlineArenaOwnsMatch() ? g->onlineWave.displayRemaining : counter);
     g_splitHud = hud;

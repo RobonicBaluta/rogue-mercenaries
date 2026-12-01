@@ -317,6 +317,38 @@ TEST_CASE("a stage's end screen counts: kills in melee, big ones, hits, each let
     CHECK(b.letter_points == r->letter_points);
 }
 
+TEST_CASE("a style run's shop sells no guns and no reroll: its guns come from its boxes", "[style]") {
+    // The user, 2026-12-01: "You shouldn't get weapons inside the shop, only upgrades, weapons come from the loot boxes"; a
+    // reroll is for a reward screen, which a style run has none of.
+    const auto content = test::Load(StyleSources(3, 100.0));
+    for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+        test::Harness h(content);
+        REQUIRE(h.rc.StartStyleRun("alpha", seed).ok());
+        REQUIRE(h.rc.BeginArena(0.0).ok());
+        Kills(h.rc, 10, 1.0, false);
+        REQUIRE(h.rc.CompleteArena(100.0).ok());
+        REQUIRE(h.rc.ContinueToRewards().ok());
+        REQUIRE(h.rc.TakeStyleBoxes().ok());
+        REQUIRE(h.rc.phase() == Phase::Shop);
+        REQUIRE_FALSE(h.rc.ShopOffers().empty());
+        for (const ShopOffer& o : h.rc.ShopOffers()) {
+            CHECK(o.kind != ShopOfferKind::Weapon);
+            CHECK(o.kind != ShopOfferKind::RerollToken);
+        }
+    }
+    // A normal run's shop on the same content still sells a gun.
+    bool sold = false;
+    for (std::uint64_t seed = 1; seed <= 12 && !sold; ++seed) {
+        test::Harness h(content);
+        REQUIRE(h.rc.StartRun("alpha", seed).ok());
+        test::ClearArena(h.rc, 0.0);
+        REQUIRE(h.rc.ContinueToRewards().ok());
+        REQUIRE(h.rc.ChooseReward(0).ok());
+        for (const ShopOffer& o : h.rc.ShopOffers()) sold = sold || o.kind == ShopOfferKind::Weapon;
+    }
+    CHECK(sold);
+}
+
 TEST_CASE("one gun alone scores less than varied kills", "[style]") {
     const auto played = [](bool same) {
         test::Harness h(test::Load(StyleSources(3, 100.0)));

@@ -208,6 +208,9 @@ struct Screen {
     std::string focus;        // the key of the item the cursor starts on when the screen opens (empty: the first)
     Roulette roulette;        // a style stage's boxes: the roulette over the loot's list (id 0: none)
     StageClear stageClear;    // the stage's end, played over the panel (id 0: none)
+    // Every item is the player's (a style stage's boxes; the user, 2026-12-01: "make it so you understand you get
+    // everything"): no row stands out as a choice, A takes them all.
+    bool takeAll = false;
 };
 
 enum class Outcome {

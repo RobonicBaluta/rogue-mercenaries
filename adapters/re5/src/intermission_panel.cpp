@@ -306,10 +306,14 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
         return;
     }
     const float slant = row.cell ? kTileSlant : kRowSlant;
-    c.Slab(box, row.selected ? kGold : row.cell ? kCell : kRow, slant);
-    c.SlabFrame(box, row.selected ? kGold : kRowLine, slant);
+    // Every row the player's (View::takeAll): each framed in the accent, none filled as the one chosen; the cursor's frame
+    // only thicker, for its details.
+    const bool owned = v.takeAll && !row.cell;
+    const bool lit = row.selected && !owned;
+    c.Slab(box, lit ? kGold : row.cell ? kCell : kRow, slant);
+    c.SlabFrame(box, lit || owned ? kGold : kRowLine, slant, owned && row.selected ? 3.0f : 1.0f);
     // The cursor's row is the accent's slab, its words dark on it.
-    const ImU32 color = row.selected ? kInk : LabelColor(row);
+    const ImU32 color = lit ? kInk : LabelColor(row);
     const float inset = (row.cell ? 10.0f : 13.0f) + slant * 0.5f;
     box.left += inset;
     box.right -= inset;
@@ -1009,7 +1013,7 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected, bool s
             f.tabs = !v.categories.empty();
             if (v.grid > 0) f.move = Glyph::DPad;
             break;
-        case Panel::Reward: f.choose = open ? "Take" : ""; break;
+        case Panel::Reward: f.choose = open ? (v.takeAll ? "Take all" : "Take") : ""; break;
         case Panel::Route:
             f.choose = open ? (v.header.rfind("VOTE", 0) == 0 ? "Vote" : "Go") : "";
             if (!v.map.layers.empty()) {

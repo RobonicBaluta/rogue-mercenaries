@@ -100,7 +100,7 @@ std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
     };
     // A build's own gun (Heavy Metal's Gatling) is in every shop, with no unlock, until bought:
     // without it the build is the weakest there is (user playtest 2026-11-04).
-    const std::string shop_weapon = ctx.character != nullptr ? ctx.character->build.shop_weapon : std::string();
+    const std::string shop_weapon = ctx.shop_weapons && ctx.character != nullptr ? ctx.character->build.shop_weapon : std::string();
     if (caps.Has(cap::kOutgoingDamage) && !shop_weapon.empty() && !owned(shop_weapon)) {
         if (const WeaponBaseDef* base = ctx.content->FindWeapon(shop_weapon); base != nullptr && base->enabled) {
             ShopOffer o;
@@ -115,7 +115,7 @@ std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
         }
     }
     // Never sell a gun the player already carries.
-    std::vector<const WeaponBaseDef*> bases = OfferableWeapons(ctx);
+    std::vector<const WeaponBaseDef*> bases = ctx.shop_weapons ? OfferableWeapons(ctx) : std::vector<const WeaponBaseDef*>{};
     std::erase_if(bases, [&owned, &shop_weapon](const WeaponBaseDef* b) { return owned(b->id) || b->id == shop_weapon; });
     // The other players' offers are left out while anything else is left (M10).
     bases = WithoutAvoided(ctx, std::move(bases), "weapon", [](const WeaponBaseDef* b) { return b->id; });
