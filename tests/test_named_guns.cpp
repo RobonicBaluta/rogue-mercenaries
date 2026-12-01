@@ -52,7 +52,7 @@ TEST_CASE("the shipped named guns load, each on a gun of the list", "[named]") {
     REQUIRE(shipped.ok());
     const Content& c = *shipped.content;
     // The eight, and the pack of the user's Weapon Workshop picks (2026-12-01), each with a weapon mod's look.
-    REQUIRE(c.named_weapons().size() == 18);
+    REQUIRE(c.named_weapons().size() == 19);
     int pack = 0;
     for (const NamedWeaponDef& n : c.named_weapons()) {
         INFO(n.id);
@@ -65,7 +65,7 @@ TEST_CASE("the shipped named guns load, each on a gun of the list", "[named]") {
         CHECK(n.mod->files[0].name.rfind("uWp", 0) == 0);
         pack += n.needs_mod ? 1 : 0;
     }
-    CHECK(pack == 10);
+    CHECK(pack == 11);
     for (const char* id : {"red9", "broken_butterfly", "striker", "killer7", "blacktail", "chicago_typewriter", "longshot", "thunderclap"}) {
         INFO(id);
         CHECK_FALSE(c.FindNamedWeapon(id)->needs_mod);  // the eight come without their mod too

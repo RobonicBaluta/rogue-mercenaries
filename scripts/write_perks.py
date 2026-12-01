@@ -1281,6 +1281,7 @@ WEAPON_MODS = {
     'rev': {'name': 'REVELATIONS LEGENDARY WEAPONS PACK', 'author': 'doguin23', 'url': NEXUS_GE + '1206'},
     'awp': {'name': 'MOD Weapon IMI desert Eagle and AWP Costume', 'author': 'Sumintomoto', 'url': NEXUS_GE + '320'},
     'm1911': {'name': 'M1911 Silenced', 'author': 'Knabsi', 'url': NEXUS_GE + '109'},
+    'cond3mned': {'name': 'Cond3mned and verdugo7 Gun Pack', 'author': 'Cond3mned, Izacky, verdugo7', 'url': NEXUS_GE + '772'},
 }
 
 
@@ -1355,6 +1356,12 @@ w['named'] = [
     {'id': 'm1911_silenced', 'name': 'M1911 Silenced', 'base': 'sig_p226', 'uniques': ['last_word'], 'magazine': 4, 'needs_mod': True,
      'description': 'The last round of a magazine kills any enemy; 4 more rounds.',
      'mod': weapon_look('m1911', 'uWp11.arc', 2209630)},
+    # 772's SIG P226 look (the user's "this gun" pick, downloaded 2026-12-01): a Colt with a laser sight, its textures say
+    # (Cond3mned_Colt, Cond3mned_Laser); named after them until the user names it.
+    {'id': 'laser_colt', 'name': 'Laser Colt', 'base': 'sig_p226', 'magazine': 3, 'needs_mod': True,
+     'affixes': [{'kind': 'low_hp_target_damage_pct', 'value': 60, 'threshold': 0.5}, {'kind': 'crit_chance', 'value': 0.1}],
+     'description': '60 percent more damage to enemies under half health; 10 percent more crits; 3 more rounds.',
+     'mod': weapon_look('cond3mned', 'uWp11.arc', 6575285)},
 ]
 json.dump(w, open('configs/weapons.json', 'w'), indent=2)
 open('configs/weapons.json', 'a').write('\n')

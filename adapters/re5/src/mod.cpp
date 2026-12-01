@@ -43,6 +43,7 @@
 #include "boss_holds.h"
 #include "coop_targets.h"
 #include "lone_enemy.h"
+#include "build_ammo.h"
 #include "online_character_pick.h"
 #include "u8_grenade.h"
 #include "intermission_item_icons.h"
@@ -6160,6 +6161,10 @@ void StripToPistol() {
             }
         }
     }
+    // A build that plays only its own guns (HUNK's Fourth Survivor, Fairy Tale Sheva) has its rounds among its starting items,
+    // and the costume's gun goes once the hands hold the build's (DriveOnlyBuildWeapons): the costume's rounds go now, so the
+    // build starts with its own count (build_ammo.h; they went before too, with the build's own, 2026-12-01).
+    const std::uint32_t startRounds = g->run->state().character.build.only_build_weapons ? 0u : ammo;
     int removed = 0;
     bool havePistol = false;
     for (int i = 0; i < re5::off::kInventorySlots; ++i) {
@@ -6168,7 +6173,7 @@ void StripToPistol() {
         const auto id = ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0);
         const bool isEquipped = ReadOr<std::int32_t>(slot + re5::off::kSlotEquipped, 0) == 1;
         if (id == static_cast<std::uint32_t>(pistol)) havePistol = true;
-        if (KeepStartingInventoryItem(id, isEquipped, static_cast<std::uint32_t>(pistol), ammo)) continue;
+        if (KeepStartingInventoryItem(id, isEquipped, static_cast<std::uint32_t>(pistol), startRounds)) continue;
         ClearSlot(slot);
         ++removed;
     }
@@ -7351,23 +7356,31 @@ void DriveOnlyBuildWeapons(double now) {
         }
         return;  // its record goes once the hands hold the build's gun
     }
-    std::uint32_t ammo = 0;
+    std::uint32_t ammo = 0;  // the costume's gun's rounds (it goes)
     if (const rm::WeaponBaseDef* p = g->content->FindWeapon(run.state().loadout.weapon_id)) ammo = AmmoItemFor(p->category);
-    // The tester's gun keeps its own rounds, every other kind goes.
-    const std::uint32_t keepAmmo = picked != nullptr ? TesterAmmoFor(*picked) : 0;
+    // The rounds that stay (build_ammo.h): the tester's gun's alone (every other kind goes); else those of every gun kept and
+    // the build's own starting items (HUNK's MP5 takes the rounds of the S.T.A.R.S. costume's SIG 556; 2026-12-01).
+    std::vector<std::uint32_t> keptAmmo;
+    if (picked != nullptr) {
+        keptAmmo.push_back(TesterAmmoFor(*picked));
+    } else {
+        for (const std::uint32_t gun : keep) keptAmmo.push_back(AmmoItemForGun(gun));
+        for (const auto& [item, count] : build.starting_items) keptAmmo.push_back(static_cast<std::uint32_t>(item));
+    }
     int removed = 0;
     for (int i = 0; i < re5::off::kInventorySlots; ++i) {
         const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
         if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) != 1 || ReadOr<std::int32_t>(slot + re5::off::kSlotEquipped, 0) == 1) continue;
         const std::uint32_t id = SlotItemId(slot);
         if (std::find(keep.begin(), keep.end(), id) != keep.end() || id == re5::addr::kItemUnarmed || IsKnifeItem(id)) continue;
-        const bool otherAmmo = picked != nullptr ? IsAmmoItem(id) && id != keepAmmo : id == ammo;
-        if (!IsWeaponItem(id) && !otherAmmo) continue;
+        if (!IsWeaponItem(id) && !rmre5::BuildPassRemovesAmmo(id, IsAmmoItem(id), picked != nullptr, ammo, keptAmmo)) continue;
         ClearSlot(slot);
         ++removed;
     }
     g_onlyBuild.done = true;
-    RM_LOGI("inventory: the build's own weapons only: %d record(s) removed, %04X in hand", removed, keep.front());
+    const char* costumeRounds = ammo == 0 ? "none" : rmre5::BuildPassRemovesAmmo(ammo, true, picked != nullptr, ammo, keptAmmo) ? "gone" : "kept";
+    RM_LOGI("inventory: the build's own weapons only: %d record(s) removed, %04X in hand; the costume gun's rounds %04X %s", removed,
+            keep.front(), ammo, costumeRounds);
 }
 
 void ApplyItemGrants() {

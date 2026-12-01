@@ -842,6 +842,36 @@
           }
         ]
       }
+    },
+    {
+      "id": "laser_colt",
+      "name": "Laser Colt",
+      "base": "sig_p226",
+      "magazine": 3,
+      "needs_mod": true,
+      "affixes": [
+        {
+          "kind": "low_hp_target_damage_pct",
+          "value": 60,
+          "threshold": 0.5
+        },
+        {
+          "kind": "crit_chance",
+          "value": 0.1
+        }
+      ],
+      "description": "60 percent more damage to enemies under half health; 10 percent more crits; 3 more rounds.",
+      "mod": {
+        "name": "Cond3mned and verdugo7 Gun Pack",
+        "author": "Cond3mned, Izacky, verdugo7",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/772",
+        "files": [
+          {
+            "name": "uWp11.arc",
+            "size": 6575285
+          }
+        ]
+      }
     }
   ]
 }
