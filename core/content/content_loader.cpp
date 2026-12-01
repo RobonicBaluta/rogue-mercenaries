@@ -703,6 +703,81 @@ void ParseElementNumbers(const Diag& d, const json& e, ElementDef& el, bool evol
     if (el.cloud_dps_fraction > 0.0 && !(el.radius > 0.0)) d.Error("a cloud needs 'radius' above 0");
 }
 
+// A third-party mod's block (SkinMod, rm/mod_files.h): a skin's costume or a unique gun's look. Its name and page, its
+// archives by name and size, a costume's folders of new files and its picture.
+void ParseSkinMod(const Diag& md, const json& m, SkinMod& mod) {
+    CheckKeys(md, m, {"name", "author", "url", "files", "portrait", "folders"});
+    if (GetStringList(md, m, "folders", mod.folders, false)) {
+        for (const std::string& f : mod.folders) {
+            if (f.empty() || f.find("..") != std::string::npos || f.find(':') != std::string::npos || f.front() == '\\' ||
+                f.front() == '/') {
+                md.Error("folder " + Q(f) + " must be a path under nativePC_MT (\"sound\\\\bgm\\\\...\")");
+            }
+        }
+    }
+    if (const json* pt = Get(m, "portrait")) {
+        SkinModPortrait portrait;
+        if (!pt->is_object()) {
+            md.Error("field 'portrait' must be an object {file, entry} or {file, crop}");
+        } else {
+            CheckKeys(md, *pt, {"file", "entry", "crop"});
+            GetString(md, *pt, "file", portrait.file, true);
+            GetString(md, *pt, "entry", portrait.entry, false);
+            if (const json* crop = Get(*pt, "crop")) {
+                if (!crop->is_array() || crop->size() != 4) {
+                    md.Error("field 'crop' must be [x, y, width, height]");
+                } else {
+                    for (const json& v : *crop) portrait.crop.push_back(v.is_number_integer() ? v.get<int>() : -1);
+                    if (portrait.crop[0] < 0 || portrait.crop[1] < 0 || portrait.crop[2] <= 0 || portrait.crop[3] <= 0) {
+                        md.Error("field 'crop' must hold whole numbers, a positive size");
+                    }
+                }
+            }
+            if (portrait.file.empty() || portrait.file.find(':') != std::string::npos ||
+                portrait.file.find("..") != std::string::npos || portrait.file.front() == '\\' || portrait.file.front() == '/') {
+                md.Error("portrait file " + Q(portrait.file) + " must be a file name or the end of a path in the mod");
+            }
+            mod.portrait = std::move(portrait);
+        }
+    }
+    GetString(md, m, "name", mod.name, true);
+    GetString(md, m, "author", mod.author, false);
+    GetString(md, m, "url", mod.url, true);
+    // Only a mod page: the menu opens it in the browser.
+    if (!AllowedModPage(mod.url)) {
+        md.Error("field 'url' must be a https://www.nexusmods.com/ page or a https://residentevilmodding.boards.net/ thread");
+    }
+    const json* files = Get(m, "files");
+    if (files == nullptr || !files->is_array() || files->empty()) {
+        md.Error("field 'files' must list the mod's archives");
+    } else {
+        for (const json& f : *files) {
+            SkinModFile entry;
+            if (!f.is_object()) {
+                md.Error("a file must be an object {name, size}");
+                continue;
+            }
+            CheckKeys(md, f, {"name", "size", "sizes"});
+            GetString(md, f, "name", entry.name, true);
+            GetInt(md, f, "size", entry.size, false);
+            if (const json* sizes = Get(f, "sizes")) {
+                if (!sizes->is_array() || sizes->empty()) md.Error("field 'sizes' must list the variants' sizes");
+                else {
+                    for (const json& v : *sizes) {
+                        if (v.is_number_integer() && v.get<std::int64_t>() > 0) entry.sizes.push_back(v.get<std::int64_t>());
+                        else md.Error("a size in 'sizes' must be a positive whole number");
+                    }
+                }
+            }
+            const bool plain = !entry.name.empty() && entry.name.find_first_of("\\/:") == std::string::npos;
+            if (!plain || entry.name.size() < 5 || entry.name.compare(entry.name.size() - 4, 4, ".arc") != 0) {
+                md.Error("file " + Q(entry.name) + " must be an archive's bare name (\"uPl05ExcellaNormal.arc\")");
+            }
+            mod.files.push_back(std::move(entry));
+        }
+    }
+}
+
 // The named guns (weapons.json "named", rm::NamedWeaponDef): each a gun of the list with its own name and trait; their bases
 // and uniques are checked against the list later (CrossCheck).
 void ParseNamedWeapons(const Diag& file, const json& doc, std::vector<NamedWeaponDef>& named) {
@@ -720,7 +795,7 @@ void ParseNamedWeapons(const Diag& file, const json& doc, std::vector<NamedWeapo
         d = file.Sub(": named gun " + Q(n.id));
         CheckKeys(d, e, {"id", "name", "base", "description", "rarity", "uniques", "damage_pct", "pierce_pct", "pierce_count",
                          "knockdown", "magazine", "reload_on_kill", "headshot_kill", "infinite_ammo", "bomblets", "bomblet_fraction",
-                         "bomblet_radius_m"});
+                         "bomblet_radius_m", "affixes", "mod", "needs_mod"});
         GetString(d, e, "name", n.name, true);
         GetString(d, e, "base", n.base, true);
         GetString(d, e, "description", n.description, true);
@@ -754,6 +829,50 @@ void ParseNamedWeapons(const Diag& file, const json& doc, std::vector<NamedWeapo
         if (GetNumber(d, e, "bomblet_radius_m", n.bomblet_radius_m, false)) CheckRange(d, "bomblet_radius_m", n.bomblet_radius_m, 0.0, 10.0);
         if (n.bomblets > 0 && (n.bomblet_fraction <= 0.0 || n.bomblet_radius_m <= 0.0)) d.Error("bomblets need bomblet_fraction and bomblet_radius_m");
         if (n.pierce_count > 0 && n.pierce_pct <= 0.0) d.Error("pierce_count needs pierce_pct");
+        // Its own stats (fixed regular affixes); damage is its damage_pct.
+        if (const json* affixList = Get(e, "affixes")) {
+            if (!affixList->is_array()) {
+                d.Error("field \"affixes\" must be an array of {kind, value}");
+            } else {
+                for (const json& a : *affixList) {
+                    const auto kind = a.is_object() && a.contains("kind") && a["kind"].is_string() ? ParseAffixKind(a["kind"].get<std::string>())
+                                                                                                   : std::nullopt;
+                    if (!kind || !a.contains("value") || !a["value"].is_number()) {
+                        d.Error("an affix must be {kind, value} with a regular affix kind (crit_chance, crit_mult_pct, supplies_on_kill, ...)");
+                        continue;
+                    }
+                    if (*kind == AffixKind::DamagePct) {
+                        d.Error("its damage is its damage_pct, not an affix");
+                        continue;
+                    }
+                    CheckKeys(d, a, {"kind", "value", "threshold"});
+                    Affix affix;
+                    affix.kind = *kind;
+                    affix.value = a["value"].get<double>();
+                    if (a.contains("threshold") && a["threshold"].is_number()) affix.threshold = a["threshold"].get<double>();
+                    const double most = *kind == AffixKind::CritChance ? 1.0 : *kind == AffixKind::SuppliesOnKill ? 10000.0 : 500.0;
+                    if (!(affix.value > 0.0) || affix.value > most) d.Error("affix " + std::string(AffixKindName(*kind)) + " value out of range");
+                    if (std::any_of(n.affixes.begin(), n.affixes.end(), [&](const Affix& x) { return x.kind == affix.kind; })) {
+                        d.Error("affix " + std::string(AffixKindName(*kind)) + " twice");
+                    }
+                    n.affixes.push_back(affix);
+                }
+            }
+        }
+        // Its look from a weapon mod, and whether it is only offered with it.
+        if (const json* m = Get(e, "mod")) {
+            const Diag md = d.Sub(": mod");
+            if (!m->is_object()) {
+                md.Error("must be an object");
+            } else {
+                SkinMod mod;
+                ParseSkinMod(md, *m, mod);
+                if (!mod.folders.empty() || mod.portrait) md.Error("a gun's look takes its archives only (no folders, no portrait)");
+                n.mod = std::move(mod);
+            }
+        }
+        GetBool(d, e, "needs_mod", n.needs_mod, false);
+        if (n.needs_mod && !n.mod) d.Error("needs_mod needs its mod");
         named.push_back(std::move(n));
     }
 }
@@ -1735,76 +1854,7 @@ void ParseSkins(const Diag& file, const json& e, CharacterDef& c) {
                 md.Error("must be an object");
             } else {
                 SkinMod mod;
-                CheckKeys(md, *m, {"name", "author", "url", "files", "portrait", "folders"});
-                if (GetStringList(md, *m, "folders", mod.folders, false)) {
-                    for (const std::string& f : mod.folders) {
-                        if (f.empty() || f.find("..") != std::string::npos || f.find(':') != std::string::npos || f.front() == '\\' ||
-                            f.front() == '/') {
-                            md.Error("folder " + Q(f) + " must be a path under nativePC_MT (\"sound\\\\bgm\\\\...\")");
-                        }
-                    }
-                }
-                if (const json* pt = Get(*m, "portrait")) {
-                    SkinModPortrait portrait;
-                    if (!pt->is_object()) {
-                        md.Error("field 'portrait' must be an object {file, entry} or {file, crop}");
-                    } else {
-                        CheckKeys(md, *pt, {"file", "entry", "crop"});
-                        GetString(md, *pt, "file", portrait.file, true);
-                        GetString(md, *pt, "entry", portrait.entry, false);
-                        if (const json* crop = Get(*pt, "crop")) {
-                            if (!crop->is_array() || crop->size() != 4) {
-                                md.Error("field 'crop' must be [x, y, width, height]");
-                            } else {
-                                for (const json& v : *crop) portrait.crop.push_back(v.is_number_integer() ? v.get<int>() : -1);
-                                if (portrait.crop[0] < 0 || portrait.crop[1] < 0 || portrait.crop[2] <= 0 || portrait.crop[3] <= 0) {
-                                    md.Error("field 'crop' must hold whole numbers, a positive size");
-                                }
-                            }
-                        }
-                        if (portrait.file.empty() || portrait.file.find(':') != std::string::npos ||
-                            portrait.file.find("..") != std::string::npos || portrait.file.front() == '\\' || portrait.file.front() == '/') {
-                            md.Error("portrait file " + Q(portrait.file) + " must be a file name or the end of a path in the mod");
-                        }
-                        mod.portrait = std::move(portrait);
-                    }
-                }
-                GetString(md, *m, "name", mod.name, true);
-                GetString(md, *m, "author", mod.author, false);
-                GetString(md, *m, "url", mod.url, true);
-                // Only a mod page: the menu opens it in the browser.
-                if (!AllowedModPage(mod.url)) {
-                    md.Error("field 'url' must be a https://www.nexusmods.com/ page or a https://residentevilmodding.boards.net/ thread");
-                }
-                const json* files = Get(*m, "files");
-                if (files == nullptr || !files->is_array() || files->empty()) {
-                    md.Error("field 'files' must list the mod's archives");
-                } else {
-                    for (const json& f : *files) {
-                        SkinModFile entry;
-                        if (!f.is_object()) {
-                            md.Error("a file must be an object {name, size}");
-                            continue;
-                        }
-                        CheckKeys(md, f, {"name", "size", "sizes"});
-                        GetString(md, f, "name", entry.name, true);
-                        GetInt(md, f, "size", entry.size, false);
-                        if (const json* sizes = Get(f, "sizes")) {
-                            if (!sizes->is_array() || sizes->empty()) md.Error("field 'sizes' must list the variants' sizes");
-                            else {
-                                for (const json& v : *sizes) {
-                                    if (v.is_number_integer() && v.get<std::int64_t>() > 0) entry.sizes.push_back(v.get<std::int64_t>());
-                                    else md.Error("a size in 'sizes' must be a positive whole number");
-                                }
-                            }
-                        }
-                        const bool plain = !entry.name.empty() && entry.name.find_first_of("\\/:") == std::string::npos;
-                        if (!plain || entry.name.size() < 5 || entry.name.compare(entry.name.size() - 4, 4, ".arc") != 0) {
-                            md.Error("file " + Q(entry.name) + " must be an archive's bare name (\"uPl05ExcellaNormal.arc\")");
-                        }
-                        mod.files.push_back(std::move(entry));
-                    }
-                }
+                ParseSkinMod(md, *m, mod);
                 skin.mod = std::move(mod);
             }
         }

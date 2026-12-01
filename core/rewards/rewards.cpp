@@ -158,14 +158,19 @@ bool OfferAvoided(const OfferContext& ctx, std::string_view kind, std::string_vi
     return ctx.avoid->count(key) != 0;
 }
 
+bool NamedAvailable(const OfferContext& ctx, const NamedWeaponDef& named) {
+    return !named.needs_mod || (ctx.installed_named != nullptr && ctx.installed_named->count(named.id) != 0);
+}
+
 namespace {
 // A named gun in the offer, by ctx.named_chance: one whose base the offer could hold (`weapons`), in place of the offer's
-// weapon, else its last choice.
+// weapon, else its last choice. A pack unique only with its mod (NamedAvailable).
 void OfferNamed(Rng& rng, const OfferContext& ctx, const Capabilities& caps, const std::vector<const WeaponBaseDef*>& weapons,
                 const InstanceIdSource& next_instance_id, std::vector<RewardChoice>& out) {
     if (ctx.named_chance <= 0.0 || out.empty() || !rng.Chance(ctx.named_chance)) return;
     std::vector<const NamedWeaponDef*> named;
     for (const NamedWeaponDef& n : ctx.content->named_weapons()) {
+        if (!NamedAvailable(ctx, n)) continue;
         if (std::any_of(weapons.begin(), weapons.end(), [&n](const WeaponBaseDef* w) { return w->id == n.base; })) named.push_back(&n);
     }
     if (named.empty()) return;
@@ -324,7 +329,7 @@ std::vector<RewardChoice> GenerateBoxLoot(Rng& rng, const OfferContext& ctx, Rar
             if (ctx.named_chance > 0.0 && RarityIndex(tier) >= RarityIndex(Rarity::Legendary) && rng.Chance(ctx.named_chance)) {
                 std::vector<const NamedWeaponDef*> of;
                 for (const NamedWeaponDef& n : ctx.content->named_weapons()) {
-                    if (n.base == base->id) of.push_back(&n);
+                    if (n.base == base->id && NamedAvailable(ctx, n)) of.push_back(&n);
                 }
                 if (!of.empty()) named = of[rng.Index(of.size())];
             }

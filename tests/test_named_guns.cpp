@@ -51,12 +51,24 @@ TEST_CASE("the shipped named guns load, each on a gun of the list", "[named]") {
     for (const std::string& e : shipped.errors) UNSCOPED_INFO(e);
     REQUIRE(shipped.ok());
     const Content& c = *shipped.content;
-    REQUIRE(c.named_weapons().size() == 8);
+    // The eight, and the pack of the user's Weapon Workshop picks (2026-12-01), each with a weapon mod's look.
+    REQUIRE(c.named_weapons().size() == 18);
+    int pack = 0;
     for (const NamedWeaponDef& n : c.named_weapons()) {
         INFO(n.id);
         CHECK(c.FindWeapon(n.base) != nullptr);
         CHECK_FALSE(n.description.empty());
         CHECK(n.rarity == Rarity::Legendary);
+        REQUIRE(n.mod.has_value());
+        CHECK(n.mod->url.rfind("https://www.nexusmods.com/residentevil5goldedition/mods/", 0) == 0);
+        REQUIRE(n.mod->files.size() == 1);
+        CHECK(n.mod->files[0].name.rfind("uWp", 0) == 0);
+        pack += n.needs_mod ? 1 : 0;
+    }
+    CHECK(pack == 10);
+    for (const char* id : {"red9", "broken_butterfly", "striker", "killer7", "blacktail", "chicago_typewriter", "longshot", "thunderclap"}) {
+        INFO(id);
+        CHECK_FALSE(c.FindNamedWeapon(id)->needs_mod);  // the eight come without their mod too
     }
     CHECK(c.FindNamedWeapon("blacktail")->uniques == std::vector<std::string>{"bloodthirst"});
     CHECK(c.FindNamedWeapon("chicago_typewriter")->infinite_ammo);
@@ -182,4 +194,68 @@ TEST_CASE("a named gun chosen: its kill reload, and its name kept through a resu
     kill.enemy_id = "e2";
     kill.now = 12.0;
     CHECK(h.rc.OnEnemyKilled(kill).refill_rounds == 0);
+}
+
+// The pack (the user's Weapon Workshop picks, 2026-12-01: "if they don't have the mods, they can't have them, the mod shouldn't
+// break without them either, just have less weapons and uniques without new models").
+namespace {
+json PackGun(const char* id, const char* base, bool needsMod) {
+    json gun = {{"id", id}, {"name", id}, {"base", base}, {"description", "A look of its own."}, {"needs_mod", needsMod},
+                {"mod", {{"name", "A Pack"}, {"url", "https://www.nexusmods.com/residentevil5goldedition/mods/1"},
+                         {"files", json::array({{{"name", "uWp02.arc"}, {"size", 100}}})}}}};
+    return gun;
+}
+}  // namespace
+
+TEST_CASE("a pack unique is offered only once its mod's files are found; a named gun with a look comes either way", "[named]") {
+    const auto offered = [](bool installed, bool needsMod) {
+        test::Harness h(test::Load(test::EditFixture([needsMod](json&, json& weapons, json&, json&, json& economy) {
+            weapons["named"] = json::array({PackGun("pack_pistol", "pistol", needsMod), PackGun("pack_shotgun", "shotgun", needsMod)});
+            economy["rewards"]["named"] = {{"boss", 1.0}, {"champion", 1.0}, {"other", 1.0}};
+        })));
+        if (installed) h.rc.SetInstalledModWeapons({"pack_pistol", "pack_shotgun"});
+        REQUIRE(h.rc.StartRun("alpha", 11).ok());
+        const auto& offer = FirstOffer(h);
+        return std::any_of(offer.begin(), offer.end(), [](const RewardChoice& c) { return !c.weapon.named_id.empty(); });
+    };
+    CHECK_FALSE(offered(false, true));  // the pack without its mod: never
+    CHECK(offered(true, true));         // with it
+    CHECK(offered(false, false));       // a named gun whose mod is only its look: either way
+}
+
+TEST_CASE("a named gun's own stats take the place of its roll's of the same kind", "[named]") {
+    const auto content = test::Load(test::EditFixture([](json&, json& weapons, json&, json&, json&) {
+        weapons["named"] = json::array({{{"id", "keen"}, {"name", "Keen"}, {"base", "pistol"}, {"description", "Sharp."},
+                                         {"affixes", json::array({{{"kind", "crit_chance"}, {"value", 0.25}}})}}});
+    }));
+    const NamedWeaponDef* keen = content->FindNamedWeapon("keen");
+    REQUIRE(keen != nullptr);
+    for (std::uint64_t seed = 1; seed <= 20; ++seed) {
+        Rng rng(seed);
+        const WeaponInstance w = MakeNamedWeapon(rng, *content, Capabilities::All(), *keen, "w1");
+        INFO(seed);
+        CHECK(std::count_if(w.affixes.begin(), w.affixes.end(), [](const Affix& a) { return a.kind == AffixKind::CritChance; }) == 1);
+        CHECK(std::any_of(w.affixes.begin(), w.affixes.end(), [](const Affix& a) { return a.kind == AffixKind::CritChance && a.value == 0.25; }));
+    }
+}
+
+TEST_CASE("the content refuses a pack unique without its mod, a damage affix, a gun's look with folders", "[named]") {
+    const auto with = [](json named) {
+        return Content::LoadFromStrings(test::EditFixture([&named](json&, json& weapons, json&, json&, json&) {
+            weapons["named"] = json::array({named});
+        }));
+    };
+    CHECK(with(PackGun("ok", "pistol", true)).ok());
+    json noMod = PackGun("x", "pistol", true);
+    noMod.erase("mod");
+    CHECK_FALSE(with(noMod).ok());
+    json damage = PackGun("x", "pistol", false);
+    damage["affixes"] = json::array({{{"kind", "damage_pct"}, {"value", 10}}});
+    CHECK_FALSE(with(damage).ok());
+    json folders = PackGun("x", "pistol", false);
+    folders["mod"]["folders"] = json::array({"sound/bgm"});
+    CHECK_FALSE(with(folders).ok());
+    json badPage = PackGun("x", "pistol", false);
+    badPage["mod"]["url"] = "https://example.com/gun";
+    CHECK_FALSE(with(badPage).ok());
 }

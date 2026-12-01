@@ -1223,6 +1223,8 @@ using intermission::RarityColour;
 // so the game folder is never written and the costume it stands in for keeps its own look. A mod
 // skin without its mod is listed in SKINS but not selectable; pressing it opens the mod's page.
 std::map<std::string, std::vector<fileredirect::Redirect>> g_modSkinFiles;  // installed mod skin -> its redirects
+// A unique gun whose weapon mod the scan found (NamedWeaponDef::mod) -> its redirects (its base gun's archive from the mod).
+std::map<std::string, std::vector<fileredirect::Redirect>> g_modWeaponFiles;
 std::map<std::string, int> g_modPortraits;  // installed mod skin -> its picture's portrait slot
 std::string g_modRedirectSkin = "-";  // the skin whose redirects are set ("" none, "-" never set)
 bool g_devRedirects = false;          // dev redirect set them by hand: left alone
@@ -1399,8 +1401,20 @@ void ScanModSkins() {
             if (it->is_regular_file(ec)) byName[LowerAscii(rm::PathText(it->path().filename()))].push_back(it->path());
         }
     }
-    // The files some mod skin takes at its listed size: never another skin's other version.
+    // The files some mod skin or unique gun takes at its listed size: never another skin's other version.
     std::set<std::filesystem::path> exact;
+    for (const rm::NamedWeaponDef& n : g->content->named_weapons()) {
+        if (!n.mod) continue;
+        for (const rm::SkinModFile& f : n.mod->files) {
+            const auto named = byName.find(LowerAscii(f.name));
+            if (named == byName.end()) continue;
+            for (const auto& p : named->second) {
+                std::error_code sizeError;
+                const auto size = std::filesystem::file_size(p, sizeError);
+                if (!sizeError && (f.size > 0 || !f.sizes.empty()) && f.Accepts(static_cast<std::int64_t>(size))) exact.insert(p);
+            }
+        }
+    }
     for (const rm::CharacterDef& c : g->content->characters()) {
         for (const rm::SkinDef& s : c.skins) {
             if (!s.mod) continue;
@@ -1584,6 +1598,49 @@ void ScanModSkins() {
     g_modSkinFiles = std::move(found);
     g->run->SetInstalledModSkins(std::move(installed));
     if (changed || g_modRedirectSkin == "-") RM_LOGI("mods: %s:%s", rm::PathText(ModsFolder()).c_str(), line.empty() ? " no mod skins" : line.c_str());
+    // The unique guns' looks (NamedWeaponDef::mod; the user, 2026-12-01: "I don't want to overwrite the weapons ... new weapon
+    // as a pack"): each archive at its listed size only, anywhere in the mods folder (a gun's model is never a guess at another
+    // version). A pack unique (needs_mod) is offered only once found; the others keep their base gun's look without it.
+    std::map<std::string, std::vector<fileredirect::Redirect>> guns;
+    rm::StringSet gunsFound;
+    std::string gunLine;
+    for (const rm::NamedWeaponDef& n : g->content->named_weapons()) {
+        if (!n.mod) continue;
+        std::vector<fileredirect::Redirect> redirects;
+        std::string missing;
+        for (const rm::SkinModFile& f : n.mod->files) {
+            const auto named = byName.find(LowerAscii(f.name));
+            std::optional<std::filesystem::path> match;
+            if (named != byName.end()) {
+                std::vector<std::filesystem::path> ordered = named->second;
+                std::sort(ordered.begin(), ordered.end());
+                for (const auto& p : ordered) {
+                    std::error_code sizeError;
+                    const auto size = std::filesystem::file_size(p, sizeError);
+                    if (!sizeError && f.Accepts(static_cast<std::int64_t>(size)) && IsArcFile(p)) {
+                        match = p;
+                        break;
+                    }
+                }
+            }
+            if (!match) {
+                missing += " " + f.name;
+                continue;
+            }
+            const std::string tail = "Image\\Archive\\" + f.name;
+            redirects.push_back({std::wstring(tail.begin(), tail.end()), match->wstring()});
+        }
+        if (missing.empty() && !redirects.empty()) {
+            guns[n.id] = std::move(redirects);
+            gunsFound.insert(n.id);
+        }
+        gunLine += " " + n.id + (missing.empty() ? " found" : " missing" + missing) + (n.needs_mod ? "" : " (comes either way)") + ";";
+    }
+    const bool gunsChanged = guns.size() != g_modWeaponFiles.size() ||
+                             !std::equal(guns.begin(), guns.end(), g_modWeaponFiles.begin(), [](const auto& a, const auto& b) { return a.first == b.first; });
+    g_modWeaponFiles = std::move(guns);
+    g->run->SetInstalledModWeapons(std::move(gunsFound));
+    if (gunsChanged || changed) RM_LOGI("mods: weapon looks:%s", gunLine.empty() ? " none in the content" : gunLine.c_str());
     g_modRedirectSkin = "-";  // set again on the next tick
 }
 
@@ -2048,6 +2105,21 @@ void UpdateModRedirects() {
     std::string key;
     std::vector<fileredirect::Redirect> redirects;
     std::vector<std::string> wearing;
+    // The unique guns the run holds whose weapon mod was found (NamedWeaponDef::mod): their base gun's archive read from the
+    // mod, for the loads from now on (the next stage's); the game's own gun again once none is held.
+    std::vector<std::string> holding;
+    if (g->run->HasActiveRun()) {
+        for (int seat = 0; seat < std::max(1, g->run->SeatCount()); ++seat) {
+            rm::SeatScope scope(*g->run, seat);
+            for (const rm::WeaponInstance& w : g->run->state().weapons) {
+                const auto it = w.named_id.empty() ? g_modWeaponFiles.end() : g_modWeaponFiles.find(w.named_id);
+                if (it == g_modWeaponFiles.end() || std::find(holding.begin(), holding.end(), w.named_id) != holding.end()) continue;
+                holding.push_back(w.named_id);
+                redirects.insert(redirects.end(), it->second.begin(), it->second.end());
+            }
+        }
+    }
+    for (const std::string& id : holding) key += "gun:" + id + ",";
     for (const std::string& skin : WornSkins()) {
         const auto it = g_modSkinFiles.find(skin);
         if (it == g_modSkinFiles.end()) continue;
@@ -2069,6 +2141,11 @@ void UpdateModRedirects() {
     fileredirect::SetRedirects(redirects);
     for (const std::string& skin : wearing) {
         RM_LOGI("mods: %s wears its mod (%zu files read from the mods folder)", skin.c_str(), g_modSkinFiles[skin].size());
+    }
+    for (const std::string& id : holding) {
+        const auto& files = g_modWeaponFiles[id];
+        RM_LOGI("mods: the run holds %s: its look from %s for the next loads", id.c_str(),
+                files.empty() ? "?" : rm::PathText(std::filesystem::path(files.front().target).filename()).c_str());
     }
 }
 

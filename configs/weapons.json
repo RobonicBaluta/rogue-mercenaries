@@ -470,14 +470,36 @@
       "base": "m92f",
       "pierce_pct": 60,
       "pierce_count": 1,
-      "description": "Its shots go through one enemy into the next, at 60 percent."
+      "description": "Its shots go through one enemy into the next, at 60 percent.",
+      "mod": {
+        "name": "RE4 VR Weapon Pack",
+        "author": "kreed",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/196",
+        "files": [
+          {
+            "name": "uWp02.arc",
+            "size": 4315224
+          }
+        ]
+      }
     },
     {
       "id": "broken_butterfly",
       "name": "Broken Butterfly",
       "base": "m29",
       "knockdown": true,
-      "description": "Every hit knocks a regular enemy down."
+      "description": "Every hit knocks a regular enemy down.",
+      "mod": {
+        "name": "Super Weapon Pack And Sounds",
+        "author": "Angeltitilxyz",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/572",
+        "files": [
+          {
+            "name": "uWp0b.arc",
+            "size": 4060426
+          }
+        ]
+      }
     },
     {
       "id": "striker",
@@ -485,14 +507,36 @@
       "base": "jail_breaker",
       "magazine": 8,
       "reload_on_kill": 1,
-      "description": "8 more shells; a kill loads one back."
+      "description": "8 more shells; a kill loads one back.",
+      "mod": {
+        "name": "RE4 VR Weapon Pack",
+        "author": "kreed",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/196",
+        "files": [
+          {
+            "name": "uWp17.arc",
+            "size": 2639293
+          }
+        ]
+      }
     },
     {
       "id": "killer7",
       "name": "Killer7",
       "base": "l_hawk",
       "headshot_kill": true,
-      "description": "A headshot kills any regular enemy."
+      "description": "A headshot kills any regular enemy.",
+      "mod": {
+        "name": "RE4 VR Weapon Pack",
+        "author": "kreed",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/196",
+        "files": [
+          {
+            "name": "uWp1a.arc",
+            "size": 7483806
+          }
+        ]
+      }
     },
     {
       "id": "blacktail",
@@ -501,7 +545,18 @@
       "uniques": [
         "bloodthirst"
       ],
-      "description": "Each kill heals 3 percent of your health."
+      "description": "Each kill heals 3 percent of your health.",
+      "mod": {
+        "name": "RE4 VR Weapon Pack",
+        "author": "kreed",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/196",
+        "files": [
+          {
+            "name": "uWp10.arc",
+            "size": 1804712
+          }
+        ]
+      }
     },
     {
       "id": "chicago_typewriter",
@@ -509,7 +564,18 @@
       "base": "h_and_k_mp5",
       "infinite_ammo": true,
       "damage_pct": -25,
-      "description": "It never runs out; 25 percent less damage."
+      "description": "It never runs out; 25 percent less damage.",
+      "mod": {
+        "name": "CUSTOM WEAPONS PACK by Nutelcio",
+        "author": "Nutelcio",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/770",
+        "files": [
+          {
+            "name": "uWp13.arc",
+            "size": 7694775
+          }
+        ]
+      }
     },
     {
       "id": "longshot",
@@ -517,7 +583,18 @@
       "base": "psg1",
       "pierce_pct": 100,
       "pierce_count": 6,
-      "description": "Its round goes through everyone in line."
+      "description": "Its round goes through everyone in line.",
+      "mod": {
+        "name": "Super Weapon Pack And Sounds",
+        "author": "Angeltitilxyz",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/572",
+        "files": [
+          {
+            "name": "uWp1c.arc",
+            "size": 7266134
+          }
+        ]
+      }
     },
     {
       "id": "thunderclap",
@@ -526,7 +603,245 @@
       "bomblets": 4,
       "bomblet_fraction": 0.35,
       "bomblet_radius_m": 3,
-      "description": "Every blast lets out four bomblets."
+      "description": "Every blast lets out four bomblets.",
+      "mod": {
+        "name": "Super Weapon Pack And Sounds",
+        "author": "Angeltitilxyz",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/572",
+        "files": [
+          {
+            "name": "uWp25.arc",
+            "size": 1732867
+          }
+        ]
+      }
+    },
+    {
+      "id": "matilda",
+      "name": "Matilda",
+      "base": "m93r",
+      "magazine": 12,
+      "reload_on_kill": 2,
+      "needs_mod": true,
+      "description": "12 more rounds; a kill loads two back.",
+      "mod": {
+        "name": "RE4 VR Weapon Pack",
+        "author": "kreed",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/196",
+        "files": [
+          {
+            "name": "uWp1e.arc",
+            "size": 6876439
+          }
+        ]
+      }
+    },
+    {
+      "id": "high_roller",
+      "name": "High Roller",
+      "base": "ak74",
+      "damage_pct": 10,
+      "needs_mod": true,
+      "affixes": [
+        {
+          "kind": "supplies_on_kill",
+          "value": 150
+        }
+      ],
+      "description": "Every kill pays 150 more Naira; 10 percent harder.",
+      "mod": {
+        "name": "REVELATIONS LEGENDARY WEAPONS PACK",
+        "author": "doguin23",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1206",
+        "files": [
+          {
+            "name": "uWp1d.arc",
+            "size": 1032809
+          }
+        ]
+      }
+    },
+    {
+      "id": "drake",
+      "name": "Drake",
+      "base": "hydra",
+      "knockdown": true,
+      "pierce_pct": 50,
+      "pierce_count": 2,
+      "needs_mod": true,
+      "description": "Every blast knocks down, and half of it carries into two more behind.",
+      "mod": {
+        "name": "REVELATIONS LEGENDARY WEAPONS PACK",
+        "author": "doguin23",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1206",
+        "files": [
+          {
+            "name": "uWp19.arc",
+            "size": 1123374
+          }
+        ]
+      }
+    },
+    {
+      "id": "pale_rider",
+      "name": "Pale Rider",
+      "base": "m500",
+      "uniques": [
+        "executioner_rounds"
+      ],
+      "reload_on_kill": 1,
+      "needs_mod": true,
+      "description": "Finishes off any enemy below 20 percent health; a kill loads a round back.",
+      "mod": {
+        "name": "REVELATIONS LEGENDARY WEAPONS PACK",
+        "author": "doguin23",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1206",
+        "files": [
+          {
+            "name": "uWp1b.arc",
+            "size": 1270881
+          }
+        ]
+      }
+    },
+    {
+      "id": "muramasa",
+      "name": "Muramasa",
+      "base": "s75",
+      "uniques": [
+        "overkill"
+      ],
+      "needs_mod": true,
+      "affixes": [
+        {
+          "kind": "crit_chance",
+          "value": 0.15
+        }
+      ],
+      "description": "Damage past a kill cuts into the nearest enemy; 15 percent more crits.",
+      "mod": {
+        "name": "REVELATIONS LEGENDARY WEAPONS PACK",
+        "author": "doguin23",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1206",
+        "files": [
+          {
+            "name": "uWp05.arc",
+            "size": 1250964
+          }
+        ]
+      }
+    },
+    {
+      "id": "awp",
+      "name": "AWP",
+      "base": "dragunov",
+      "headshot_kill": true,
+      "damage_pct": 25,
+      "needs_mod": true,
+      "description": "A headshot kills any regular enemy; 25 percent harder.",
+      "mod": {
+        "name": "MOD Weapon IMI desert Eagle and AWP Costume",
+        "author": "Sumintomoto",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/320",
+        "files": [
+          {
+            "name": "uWp20.arc",
+            "size": 13134028
+          }
+        ]
+      }
+    },
+    {
+      "id": "sg09r",
+      "name": "SG-09 R",
+      "base": "m92f",
+      "magazine": 5,
+      "needs_mod": true,
+      "affixes": [
+        {
+          "kind": "crit_chance",
+          "value": 0.2
+        },
+        {
+          "kind": "crit_mult_pct",
+          "value": 50
+        }
+      ],
+      "description": "20 percent more crits, each half again as hard; 5 more rounds.",
+      "mod": {
+        "name": "Super Weapon Pack And Sounds",
+        "author": "Angeltitilxyz",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/572",
+        "files": [
+          {
+            "name": "uWp02.arc",
+            "size": 7003678
+          }
+        ]
+      }
+    },
+    {
+      "id": "rev_handgun",
+      "name": "Revelations Handgun",
+      "base": "h_and_k_p8",
+      "uniques": [
+        "bottomless"
+      ],
+      "needs_mod": true,
+      "description": "A kill refills its magazine.",
+      "mod": {
+        "name": "Super Weapon Pack And Sounds",
+        "author": "Angeltitilxyz",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/572",
+        "files": [
+          {
+            "name": "uWp10.arc",
+            "size": 2064728
+          }
+        ]
+      }
+    },
+    {
+      "id": "shorty",
+      "name": "Shorty",
+      "base": "ithaca_m37",
+      "knockdown": true,
+      "damage_pct": 40,
+      "needs_mod": true,
+      "description": "Every blast knocks down; 40 percent harder.",
+      "mod": {
+        "name": "Super Weapon Pack And Sounds",
+        "author": "Angeltitilxyz",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/572",
+        "files": [
+          {
+            "name": "uWp04.arc",
+            "size": 1387959
+          }
+        ]
+      }
+    },
+    {
+      "id": "m1911_silenced",
+      "name": "M1911 Silenced",
+      "base": "sig_p226",
+      "uniques": [
+        "last_word"
+      ],
+      "magazine": 4,
+      "needs_mod": true,
+      "description": "The last round of a magazine kills any enemy; 4 more rounds.",
+      "mod": {
+        "name": "M1911 Silenced",
+        "author": "Knabsi",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/109",
+        "files": [
+          {
+            "name": "uWp11.arc",
+            "size": 2209630
+          }
+        ]
+      }
     }
   ]
 }

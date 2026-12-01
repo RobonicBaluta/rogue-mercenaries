@@ -65,7 +65,13 @@ struct OfferContext {
     /// The chance a named gun (weapons.json "named") takes the weapon's place in the offer (EconomyConfig::Rewards::named);
     /// one the build can be offered and the run does not hold. 0: none, and no draw for it.
     double named_chance = 0.0;
+    /// The named guns whose weapon mod's files the adapter found (RunController::SetInstalledModWeapons): a pack unique
+    /// (NamedWeaponDef::needs_mod) is offered only when listed here. Null: none found.
+    const StringSet* installed_named = nullptr;
 };
+
+/// A named gun can be offered here: not a pack unique whose mod was not found.
+bool NamedAvailable(const OfferContext& ctx, const NamedWeaponDef& named);
 
 /// The equipment the build hands out for `e` (its items_as), else `e`.
 const EquipmentDef* ItemAs(const OfferContext& ctx, const EquipmentDef* e);

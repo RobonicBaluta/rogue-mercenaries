@@ -390,6 +390,10 @@ public:
     void SetPlaceableWeapons(std::optional<StringSet> bases) { placeable_weapons_ = std::move(bases); }
     /// The mod skins whose mod files the adapter found (SkinDef::mod); the others are NotInstalled.
     void SetInstalledModSkins(StringSet skin_ids) { installed_mod_skins_ = std::move(skin_ids); }
+    /// The named guns whose weapon mod's files the adapter found (NamedWeaponDef::mod): a pack unique (needs_mod) is offered
+    /// only when listed here; the others are offered either way (with their base gun's look without it).
+    void SetInstalledModWeapons(StringSet named_ids) { installed_mod_weapons_ = std::move(named_ids); }
+    [[nodiscard]] const StringSet& installed_mod_weapons() const { return installed_mod_weapons_; }
     /// Lists and lets runs start with tester_only characters (an install's "test_character"); off,
     /// they are neither listed by Characters() nor playable.
     void SetTesterCharacters(bool on) { tester_characters_ = on; }
@@ -996,6 +1000,7 @@ private:
     std::optional<StringSet> placeable_weapons_;
     std::array<std::optional<OnlineSeatContext>, 4> online_seats_{};
     StringSet installed_mod_skins_;
+    StringSet installed_mod_weapons_;  // SetInstalledModWeapons
     bool tester_characters_ = false;
     std::vector<std::pair<std::string, std::string>> environment_;
     int boss_phases_used_ = 0;  // this arena's (BossWouldDie)

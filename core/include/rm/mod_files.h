@@ -1,0 +1,45 @@
+// A third-party mod's files the adapter reads from RogueMercenaries\mods in place of the game's (the supported mods,
+// 2026-11-08): a skin's costume (SkinDef::mod) or a unique gun's look (NamedWeaponDef::mod; the user, 2026-12-01: "I don't
+// want to overwrite the weapons ... make uniques with their stats, new weapon as a pack"). The player gets the mod from its
+// creator's page and unzips it into the mods folder; nothing in the game folder is written.
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace rm {
+
+struct SkinModFile {
+    std::string name;       // the archive's file name ("uPl05ExcellaNormal.arc", under nativePC_MT\Image\Archive)
+    std::int64_t size = 0;  // its size in the supported version (0: any)
+    std::vector<std::int64_t> sizes;  // or one of these (a mod's variants of the file)
+    [[nodiscard]] bool Accepts(std::int64_t bytes) const {
+        if (!sizes.empty()) return std::find(sizes.begin(), sizes.end(), bytes) != sizes.end();
+        return size <= 0 || bytes == size;
+    }
+};
+
+/// The mod's own picture for the SKINS screen, read from the player's copy of the mod (never
+/// shipped): a texture entry of one of its archives, or a region of an image it comes with.
+struct SkinModPortrait {
+    std::string file;   // its name in the mod's folder ("Merce2Resource.arc", "A.jpg"), or the end of its path ("Leon dsc\\kreedpic.jpg")
+    std::string entry;  // an archive's texture entry ("id\jpn\merce_dc\versus_22_360_NOMIP_BM"); empty: an image
+    std::vector<int> crop;  // an image's x, y, width, height (empty: all of it)
+};
+
+struct SkinMod {
+    std::string name;    // the mod's title on its page
+    std::string author;  // its creator (empty: unknown)
+    std::string url;     // its page (https://www.nexusmods.com/...)
+    std::vector<SkinModFile> files;
+    /// Folders of new files the costume asks for (its voice lines), under nativePC_MT
+    /// ("sound\\bgm\\oto\\emo_voice\\mod\\leon"): read from the mod's copy, and required (a file the
+    /// game cannot find ends it).
+    std::vector<std::string> folders;
+    std::optional<SkinModPortrait> portrait;
+};
+
+}  // namespace rm

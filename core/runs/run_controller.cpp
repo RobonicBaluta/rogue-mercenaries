@@ -188,6 +188,7 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
         const bool boss = !run_.results.empty() && run_.results.back().boss;
         ctx.named_chance = boss ? named.boss : RouteChampionNow() ? named.champion : named.other;
     }
+    ctx.installed_named = &installed_mod_weapons_;  // a pack unique only with its mod
     const RouteDef* route = Route();
     ctx.reward_mult = RewardMult(route) * run_.character.build.supplies_mult;
     // M10: what the other players were offered, their shop and their rewards (the user, 2026-11-22: "stores

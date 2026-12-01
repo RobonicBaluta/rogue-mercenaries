@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "rm/capabilities.h"
+#include "rm/mod_files.h"
 #include "rm/rarity.h"
 #include "rm/rng.h"
 
@@ -238,6 +239,16 @@ struct NamedWeaponDef {
     int bomblets = 0;                  // each blast lets out this many bomblets...
     double bomblet_fraction = 0.0;     // ...each this share of the blast's biggest hit...
     double bomblet_radius_m = 0.0;     // ...to those within this many metres of where it lands
+    /// Stats of its own (the user, 2026-12-01: "make uniques with their stats"): regular affixes it always carries, in
+    /// place of any of the same kind its roll gave (the SG-09 R's crit chance, the High Roller's Naira a kill).
+    std::vector<Affix> affixes;
+    /// Its look from a weapon mod (the user, 2026-12-01: "I don't want to overwrite the weapons ... new weapon as a pack"):
+    /// the mod's archives of its base gun, read from RogueMercenaries\mods while a run holds it, the game's own gun left as
+    /// it is. Without the mod's files it looks like its base gun.
+    std::optional<SkinMod> mod;
+    /// A pack unique: only with its mod ("if they don't have the mods, they can't have them, the mod shouldn't break without
+    /// them either"): never offered while its mod's files are not found (RunController::SetInstalledModWeapons).
+    bool needs_mod = false;
 };
 
 inline constexpr std::string_view kSidearmSlot = "sidearm";

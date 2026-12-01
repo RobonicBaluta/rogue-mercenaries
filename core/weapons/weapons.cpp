@@ -329,6 +329,11 @@ WeaponInstance MakeNamedWeapon(Rng& rng, const Content& content, const Capabilit
         a.value = named.damage_pct;
         w.affixes.push_back(a);
     }
+    // Its own stats: in place of any rolled affix of the same kind, so its numbers are always its own.
+    for (const Affix& fixed : named.affixes) {
+        std::erase_if(w.affixes, [&fixed](const Affix& a) { return a.unique_id.empty() && !IsUniqueAffix(a.kind) && a.kind == fixed.kind; });
+    }
+    for (const Affix& fixed : named.affixes) w.affixes.push_back(fixed);
     return w;
 }
 

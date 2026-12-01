@@ -574,6 +574,23 @@ runs out, 25 percent less damage), **Longshot** (PSG-1: its round goes through e
 (grenade launcher: every blast lets out four bomblets). The first six are RE4's guns' names. They refine to Exotic as
 any Legendary does.
 
+**Unique guns' looks and the weapon pack** (2026-12-01, your picks on the Weapon Workshop): a unique gun can wear a weapon
+mod's model. Its base gun's archive is read from that mod in `RogueMercenaries\mods` while your run holds the unique (from the
+next arena's load on), and the game's own guns are never changed. The eight above wear one when its mod is in the mods folder,
+and come without it too, in their base gun's look. Ten more come only with their mod, each with stats of its own: **Matilda**
+(M93R: 12 more rounds, a kill loads two back), **High Roller** (AK-74: 150 more Naira a kill, 10 percent harder), **Drake**
+(Hydra: knocks down, half of each blast carries into two more), **Pale Rider** (S&W M500: finishes off any enemy below 20 percent
+health, a kill loads a round back), **Muramasa** (S75: damage past a kill cuts into the nearest enemy, 15 percent more crits),
+**AWP** (Dragunov: a headshot kills any regular enemy, 25 percent harder), **SG-09 R** (M92F: 20 percent more crits, each half
+again as hard, 5 more rounds), **Revelations Handgun** (H&K P8: a kill refills its magazine), **Shorty** (Ithaca M37: knocks
+down, 40 percent harder) and **M1911 Silenced** (SIG P226: the last round of a magazine kills any enemy, 4 more rounds). Without
+a mod you just have fewer guns; nothing else changes. The looks come from these mods on Nexus Mods (Resident Evil 5 Gold Edition), with thanks to
+their authors: RE4 VR Weapon Pack by kreed (196: Red9, Blacktail, Striker, Killer7, Matilda), Super Weapon Pack And Sounds by
+Angeltitilxyz (572: Broken Butterfly, Longshot, Thunderclap, SG-09 R, Revelations Handgun, Shorty), CUSTOM WEAPONS PACK by
+Nutelcio (770: Chicago Typewriter), REVELATIONS LEGENDARY WEAPONS PACK by doguin23 (1206: High Roller, Drake, Pale Rider,
+Muramasa), MOD Weapon IMI desert Eagle and AWP Costume by Sumintomoto (320: AWP) and M1911 Silenced by Knabsi (109). Each is
+found by its archive's name and size (`weapons.json` `named` `mod`); `adapter.log` says which were found (`mods: weapon looks:`).
+
 **Refining** raises a gun one rarity: it keeps everything it has, its bonuses grow to the new rarity's size, and it
 gains what that rarity adds (its help line lists it). A reward's or the shop's refine is for any of your guns that can
 still go up, each as likely (NEW STOCK can bring another), so every gun gets its chances. A refine is one of the reward
