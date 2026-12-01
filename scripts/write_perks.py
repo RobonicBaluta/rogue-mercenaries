@@ -1357,7 +1357,7 @@ w['named'] = [
      'description': 'The last round of a magazine kills any enemy; 4 more rounds.',
      'mod': weapon_look('m1911', 'uWp11.arc', 2209630)},
     # 772's SIG P226 look (the user's "this gun" pick, downloaded 2026-12-01): a Colt with a laser sight, its textures say
-    # (Cond3mned_Colt, Cond3mned_Laser); named after them until the user names it.
+    # (Cond3mned_Colt, Cond3mned_Laser); named after them, and the user kept the name and stats (2026-12-01).
     {'id': 'laser_colt', 'name': 'Laser Colt', 'base': 'sig_p226', 'magazine': 3, 'needs_mod': True,
      'affixes': [{'kind': 'low_hp_target_damage_pct', 'value': 60, 'threshold': 0.5}, {'kind': 'crit_chance', 'value': 0.1}],
      'description': '60 percent more damage to enemies under half health; 10 percent more crits; 3 more rounds.',
