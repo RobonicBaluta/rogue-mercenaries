@@ -257,11 +257,13 @@ RunSnapshot RunController::Snapshot(double now) const {
             case RewardKind::Weapon:
                 v.id = r.weapon.base_id;
                 v.title = WeaponName(r.weapon, c) + " (" + v.rarity + ")";
+                v.named = !r.weapon.named_id.empty();
                 v.detail = JoinAffixes(r.weapon, c);
                 break;
             case RewardKind::Supplies:
                 v.id = "supplies";
                 v.title = "+" + NairaText(r.supplies);
+                v.amount = r.supplies;
                 break;
             case RewardKind::Refine: {
                 v.id = r.target_instance_id;

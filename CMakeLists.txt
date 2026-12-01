@@ -177,6 +177,7 @@ if(RM_BUILD_TESTS)
         tests/test_style.cpp
         tests/test_build_weapons.cpp
         tests/test_shared_hooks.cpp
+        tests/test_stage_clear.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

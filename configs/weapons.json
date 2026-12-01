@@ -65,6 +65,7 @@
       "name": "SIG 556",
       "category": "machine_gun",
       "base_damage_mult": 1.0,
+      "unlock_cost_credits": 250,
       "game_item": 265,
       "game_price": 4000
     },
@@ -92,6 +93,7 @@
       "name": "Px4",
       "category": "handgun",
       "base_damage_mult": 1.0,
+      "unlock_cost_credits": 150,
       "game_item": 287,
       "per_level": {
         "crit_pct": 2.5,
@@ -106,6 +108,7 @@
       "name": "Samurai Edge",
       "category": "handgun",
       "base_damage_mult": 1.05,
+      "unlock_cost_credits": 250,
       "game_item": 297,
       "per_level": {
         "crit_pct": 2.5,
@@ -129,6 +132,7 @@
       "name": "S and W M500",
       "category": "magnum",
       "base_damage_mult": 1.1,
+      "unlock_cost_credits": 450,
       "game_item": 283,
       "proc_chance_mult": 1.8,
       "game_price": 30000
@@ -138,6 +142,7 @@
       "name": "Hydra",
       "category": "shotgun",
       "base_damage_mult": 1.05,
+      "unlock_cost_credits": 350,
       "game_item": 281,
       "game_price": 30000
     },
@@ -146,6 +151,7 @@
       "name": "Jail Breaker",
       "category": "shotgun",
       "base_damage_mult": 1.0,
+      "unlock_cost_credits": 400,
       "game_item": 279,
       "game_price": 4000
     },
@@ -154,6 +160,7 @@
       "name": "AK-74",
       "category": "machine_gun",
       "base_damage_mult": 1.0,
+      "unlock_cost_credits": 250,
       "game_item": 285,
       "game_price": 4000
     },
@@ -162,6 +169,7 @@
       "name": "H and K PSG-1",
       "category": "rifle",
       "base_damage_mult": 1.1,
+      "unlock_cost_credits": 300,
       "game_item": 284,
       "proc_chance_mult": 1.3,
       "game_price": 4000
@@ -171,6 +179,7 @@
       "name": "Dragunov SVD",
       "category": "rifle",
       "base_damage_mult": 1.0,
+      "unlock_cost_credits": 350,
       "game_item": 288,
       "proc_chance_mult": 1.3,
       "game_price": 4000
@@ -180,6 +189,7 @@
       "name": "Gatling Gun",
       "category": "machine_gun",
       "base_damage_mult": 1.0,
+      "unlock_cost_credits": 600,
       "build_only": true,
       "game_item": 277,
       "per_level": {

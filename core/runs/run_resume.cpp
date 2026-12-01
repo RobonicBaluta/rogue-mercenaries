@@ -160,7 +160,15 @@ json ResultToJson(const ArenaResult& r) {
             {"bonus_finisher", r.bonus_finisher},
             {"style", r.style},
             {"style_marks", r.style_marks},
-            {"style_peak", r.style_peak}};
+            {"style_peak", r.style_peak},
+            // The stage's end screen's (2026-12-01).
+            {"melee_kills", r.melee_kills},
+            {"hits", r.hits},
+            {"best_chain", r.best_chain},
+            {"score_marks", r.score_marks},
+            {"big_kills", r.big_kills},
+            {"letter_kills", r.letter_kills},
+            {"letter_points", r.letter_points}};
 }
 
 ArenaResult ResultFromJson(const json& j) {
@@ -186,6 +194,13 @@ ArenaResult ResultFromJson(const json& j) {
     r.style = Get(j, "style", false);
     r.style_marks = std::clamp(Get(j, "style_marks", 0), 0, 5);
     r.style_peak = std::clamp(Get(j, "style_peak", 0), 0, 4);
+    r.melee_kills = Get(j, "melee_kills", 0);
+    r.hits = Get(j, "hits", 0);
+    r.best_chain = Get(j, "best_chain", 0);
+    r.score_marks = std::clamp(Get(j, "score_marks", 0), 0, 5);
+    r.big_kills = Get(j, "big_kills", 0);
+    r.letter_kills = Get(j, "letter_kills", std::array<int, 5>{});
+    r.letter_points = Get(j, "letter_points", std::array<std::int64_t, 5>{});
     return r;
 }
 

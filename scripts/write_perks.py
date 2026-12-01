@@ -1247,8 +1247,11 @@ ids = {'m92f': 0x0102, 'vz61': 0x0103, 'ithaca_m37': 0x0104, 's75': 0x0105, 'sig
        'dragunov': 0x0120, 'samurai_edge': 0x0129, 'gatling': 0x0115, 'longbow': 0x010F,
        'm93r': 0x011E, 'stun_rod': 0x0122, 'grenade_launcher': 0x0125, 'rocket_launcher': 0x010D, 'flamethrower': 0x0121}
 WEAPON_EXTRA = [
-    # Heavy Metal's own gun: no unlock (every shop of his sells it, user playtest 2026-11-04).
-    {'id': 'gatling', 'name': 'Gatling Gun', 'category': 'machine_gun', 'base_damage_mult': 1.0, 'build_only': True},
+    # Heavy Metal's own gun: every shop of his sells it with no unlock (the build's shop_weapon; user playtest
+    # 2026-11-04). Elsewhere (his rewards and boxes) it waits for its Credits like the rest (the user's pick on the
+    # Loot Box Workshop, 2026-12-01).
+    {'id': 'gatling', 'name': 'Gatling Gun', 'category': 'machine_gun', 'base_damage_mult': 1.0, 'build_only': True,
+     'unlock_cost_credits': 600},
     {'id': 'longbow', 'name': 'Longbow', 'category': 'bow', 'base_damage_mult': 1.0, 'build_only': True},
     # The rest of RE5's arsenal (2026-11-04, the user's go), unlocked in CREDITS. The grenade
     # launcher is its explosive-round item (0x0125); the rocket launcher holds one rocket and the
@@ -1265,6 +1268,8 @@ for extra in WEAPON_EXTRA:
         w['weapons'].append(extra)
     elif 'unlock_cost_credits' not in extra:
         known[0].pop('unlock_cost_credits', None)
+    else:
+        known[0]['unlock_cost_credits'] = extra['unlock_cost_credits']
 # Guns kept out of the arsenal. The flamethrower was (2026-11-07: only its pilot light showed) until
 # 2026-11-08 showed the test only tapped the trigger ("lclick+ms" is a tap and a wait): held, it
 # flames on a Mercenaries stage and sets Majini burning (scripts/test_flamethrower.sh).

@@ -11,14 +11,19 @@
 #include "portraits.h"
 #include "rm/economy.h"
 #include "run_map_layout.h"
+#include "stage_clear.h"
 #include "ui_glyphs.h"
 #include "ui_prompts.h"
 #include "vote_draw.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cctype>
 #include <cfloat>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -988,7 +993,8 @@ void DrawLoading(const Canvas& c, const Layout& panel, const View& v) {
 }
 
 // The footer's prompts for this screen (ui_prompts.h).
-std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected) {
+// `skipping`: an animation plays (the box reel): A ends it.
+std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected, bool skipping = false) {
     prompts::Footer f;
     f.confirmIsB = v.confirmIsB;
     f.input = v.input;
@@ -1029,6 +1035,13 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected) {
         if (row.locked) continue;
         if (row.button == "X" && f.x.empty()) f.x = word(row.label);
         if (row.button == "Y" && f.y.empty()) f.y = word(row.label);
+    }
+    if (skipping) {
+        f.choose = "Skip";
+        f.x.clear();
+        f.y.clear();
+        f.tabs = false;
+        f.move = Glyph::None;
     }
     return prompts::Build(f);
 }
@@ -1377,6 +1390,500 @@ constexpr float kSpinSeconds = 3.4f;     // the roulette's spin, easing out onto
 constexpr float kDropEvery = 0.28f;      // S+: the boxes come one after another ...
 constexpr float kDropSeconds = 0.4f;     // ... each popping in this long
 
+namespace {
+
+// ---- the stage's end (nativemenu::StageClear; the user's Stage Clear Screen page, 2026-12-01: "Build it as shown", and
+// "also add the points and rank bar on normal runs") ----------------------------------------------------------------------
+// TIME UP (a style stage), WHAT YOU DID a line at a time counting up, the POINTS adding up, the RANK bar filling through the
+// marks with a pause at each, then the rank landing: the page's timing. A press ends it (AnimationPlaying, match_ui.cpp).
+constexpr float kTimeUpSeconds = 1.4f;
+constexpr float kRowEvery = 0.42f, kRowSlide = 0.25f, kCountSeconds = 0.38f;
+constexpr float kColumnSeconds = 0.5f, kColumnGap = 0.12f, kColumnEmpty = 0.15f;
+constexpr float kBarSeconds = 2.9f, kMarkPause = 0.22f, kLastStretch = 2.0f;
+constexpr float kSlamSeconds = 0.55f, kSettleSeconds = 0.6f;
+constexpr ImU32 kFaint = IM_COL32(142, 115, 96, 255);
+// The style letters' colours (the HUD's gauge, hud_modules.inc kLetterColour): D, C, B, A, S.
+constexpr ImU32 kLetterColour[5] = {kMuted, kGreen, kDust, kGold, IM_COL32(226, 65, 44, 255)};
+constexpr const char* kMarkName[5] = {"C", "B", "A", "S", "S+"};
+
+struct BarStretch {
+    float t0 = 0.0f, t1 = 0.0f;
+    double from = 0.0, to = 0.0;
+    bool last = false;
+    int mark = 0;  // the mark its end reaches (1..5; 0 none)
+};
+
+struct ClearPlan {
+    float rows = 0.0f, points = 0.0f, pointsEnd = 0.0f, rank = 0.0f, slam = 0.0f, total = 0.0f;
+    std::array<float, 5> column{};  // when each letter's column (or each part) starts counting ...
+    std::array<float, 5> length{};  // ... and for how long
+    double scale = 0.0, top = 0.0;  // the bar's whole length in points, and where the points stop on it
+    std::vector<BarStretch> bar;
+};
+
+ClearPlan PlanClear(const nativemenu::StageClear& s) {
+    ClearPlan p;
+    float t = s.timeUp ? kTimeUpSeconds : 0.25f;
+    p.rows = t;
+    t += kRowEvery * static_cast<float>(s.did.size()) + 0.15f;
+    p.points = t;
+    const std::size_t columns = s.byLetter ? 5 : std::min<std::size_t>(5, s.parts.size());
+    for (std::size_t i = 0; i < columns; ++i) {
+        const bool any = s.byLetter ? s.letterKills[i] > 0 : s.parts[i].points > 0;
+        p.column[i] = t;
+        p.length[i] = any ? kColumnSeconds : 0.0f;
+        t += any ? kColumnSeconds + kColumnGap : kColumnEmpty;
+    }
+    p.pointsEnd = t;
+    t += 0.35f;
+    p.rank = t;
+    if (s.par > 0 && s.marks[4] > 0) {
+        p.scale = static_cast<double>(s.marks[4]) * 1.15;
+        p.top = std::clamp(static_cast<double>(s.points), 0.0, p.scale);
+        const double perSecond = p.scale / static_cast<double>(kBarSeconds);
+        double at = 0.0;
+        for (std::size_t i = 0; i < s.marks.size(); ++i) {
+            const double mark = static_cast<double>(s.marks[i]);
+            if (mark > p.top) break;
+            const float d = static_cast<float>(std::max(0.0, mark - at) / perSecond);
+            p.bar.push_back({t, t + d, at, mark, false, static_cast<int>(i) + 1});
+            t += d + kMarkPause;
+            at = mark;
+        }
+        const float d = static_cast<float>(std::max(0.0, p.top - at) / perSecond) * kLastStretch;
+        p.bar.push_back({t, t + d, at, p.top, true, 0});
+        t += d;
+    }
+    p.slam = t;
+    p.total = t + kSlamSeconds + kSettleSeconds;
+    return p;
+}
+
+// Where the bar is at `t` (in points), the marks it has passed and when it passed the last of them.
+double BarAt(const ClearPlan& p, float t, int& marks, float& markedAt) {
+    marks = 0;
+    markedAt = -10.0f;
+    double value = 0.0;
+    for (const BarStretch& b : p.bar) {
+        if (t < b.t0) break;
+        const float k = b.t1 > b.t0 ? std::clamp((t - b.t0) / (b.t1 - b.t0), 0.0f, 1.0f) : 1.0f;
+        const float e = b.last ? 1.0f - (1.0f - k) * (1.0f - k) * (1.0f - k) : k;
+        value = b.from + (b.to - b.from) * static_cast<double>(e);
+        if (k >= 1.0f && b.mark > 0) {
+            marks = b.mark;
+            markedAt = b.t1;
+        }
+    }
+    return value;
+}
+
+float Progress(float t, float start, float length) {
+    if (length <= 0.0f) return t >= start ? 1.0f : 0.0f;
+    return std::clamp((t - start) / length, 0.0f, 1.0f);
+}
+float EaseOut3(float k) { return 1.0f - (1.0f - k) * (1.0f - k) * (1.0f - k); }
+
+ImU32 Mix(ImU32 a, ImU32 b, float k) {
+    const auto channel = [&](unsigned shift) {
+        const float x = static_cast<float>((a >> shift) & 0xFF), y = static_cast<float>((b >> shift) & 0xFF);
+        return static_cast<ImU32>(std::clamp(x + (y - x) * k, 0.0f, 255.0f)) << shift;
+    };
+    return channel(IM_COL32_R_SHIFT) | channel(IM_COL32_G_SHIFT) | channel(IM_COL32_B_SHIFT) | channel(IM_COL32_A_SHIFT);
+}
+
+// The vertices from `start` scaled by `s` about (cx, cy) (canvas units).
+void ScaleVertices(const Canvas& c, int start, float cx, float cy, float s) {
+    const ImVec2 o = c.At(cx, cy);
+    for (int i = start; i < c.draw->VtxBuffer.Size; ++i) {
+        ImDrawVert& vert = c.draw->VtxBuffer[i];
+        vert.pos.x = o.x + (vert.pos.x - o.x) * s;
+        vert.pos.y = o.y + (vert.pos.y - o.y) * s;
+    }
+}
+
+std::string Points(std::int64_t v) { return rm::score::FormatPoints(v); }
+
+// A line in the display face in `r` (-1 left, 0 centred, 1 right); its width.
+float Big(const Canvas& c, const std::string& text, Rect r, float size, ImU32 color, int align) {
+    if (text.empty()) return 0.0f;
+    ImFont* font = c.Display(size);
+    const float w = font->CalcTextSizeA(size, FLT_MAX, 0, text.c_str()).x;
+    const float left = align < 0 ? r.left : align == 0 ? (r.left + r.right - w) * 0.5f : r.right - w;
+    c.draw->AddText(font, size * c.scale, c.At(left, (r.top + r.bottom - size) * 0.5f), color, text.c_str());
+    return w;
+}
+
+// A dotted leader from x0 to x1 along y.
+void Leader(const Canvas& c, float x0, float x1, float y, ImU32 color) {
+    for (float x = x0; x + 2.0f <= x1; x += 7.0f) c.Fill({x, y, x + 2.0f, y + 2.0f}, color);
+}
+
+// A slab on the stage's end: its dark ground and rust frame.
+void Plate(const Canvas& c, Rect r) {
+    c.Slab(r, Fade(kCell, 0.82f), kTileSlant);
+    c.SlabFrame(r, kRowLine, kTileSlant);
+}
+
+ImU32 RankColour(int marks) { return FromArgb(stageclear::kRankArgb[static_cast<std::size_t>(std::clamp(marks, 0, 5))], kMuted); }
+
+void DrawStageClear(const Canvas& c, const Layout& layout, const View& v, float t) {
+    const nativemenu::StageClear& s = v.stageClear;
+    const ClearPlan p = PlanClear(s);
+    const bool small = v.compact;
+    const int start = c.draw->VtxBuffer.Size;
+    const Rect area{layout.header.left, layout.list.top, layout.header.right, layout.footer.top - layout.gap};
+    const float gap = small ? 8.0f : 16.0f, pad = small ? 8.0f : 14.0f;
+    const float headSize = small ? 13.0f : 16.0f, headH = small ? 16.0f : 24.0f;
+    const float rankH = s.par > 0 ? (small ? 84.0f : 136.0f) : (small ? 56.0f : 96.0f);
+    const Rect upper{area.left, area.top, area.right, area.bottom - rankH - gap};
+    const float split = upper.left + upper.Width() * (s.byLetter ? 0.42f : 0.47f);
+    const Rect did{upper.left, upper.top, split - gap * 0.5f, upper.bottom};
+    const Rect pts{split + gap * 0.5f, upper.top, upper.right, upper.bottom};
+    const Rect rank{area.left, upper.bottom + gap, area.right, area.bottom};
+    Plate(c, did);
+    Plate(c, pts);
+    Plate(c, rank);
+
+    // WHAT YOU DID: a line at a time, its number counting up.
+    {
+        const float left = did.left + pad + 6.0f, right = did.right - pad - 8.0f;
+        const Rect head{left, did.top + pad * 0.6f, right, did.top + pad * 0.6f + headH};
+        c.Line("WHAT YOU DID", head, headSize, kDust);
+        const float room = did.bottom - pad - head.bottom - 4.0f;
+        const float pitch = std::min(small ? 22.0f : 44.0f, room / static_cast<float>(std::max<std::size_t>(1, s.did.size())));
+        const float labelSize = small ? 13.0f : 19.0f, subSize = small ? 0.0f : 13.0f, valueSize = small ? 16.0f : 28.0f;
+        for (std::size_t i = 0; i < s.did.size(); ++i) {
+            const nativemenu::StageClear::Line& line = s.did[i];
+            const float t0 = p.rows + kRowEvery * static_cast<float>(i);
+            const float shown = Progress(t, t0, kRowSlide);
+            if (shown <= 0.0f) continue;
+            const int rowStart = c.draw->VtxBuffer.Size;
+            const float top = head.bottom + 4.0f + pitch * static_cast<float>(i);
+            const bool withSub = !line.sub.empty() && subSize > 0.0f && pitch >= 38.0f;
+            const float labelBottom = withSub ? top + pitch * 0.56f : top + pitch;
+            c.Line(line.label, {left, top, right, labelBottom}, labelSize, kPaper);
+            if (withSub) c.Line(line.sub, {left, labelBottom - 1.0f, right, top + pitch - 3.0f}, subSize, kFaint);
+            const Rect valueBox{left, top, right, top + pitch};
+            float valueW = 0.0f;
+            if (line.letter >= 0) {
+                // The style gauge's best letter: its chip pops in.
+                const float pop = Progress(t, t0 + 0.2f, 0.3f);
+                if (pop > 0.0f) {
+                    const int chipStart = c.draw->VtxBuffer.Size;
+                    const float h = valueSize * 1.15f, w = valueSize * 1.55f;
+                    const Rect chip{right - w, top + (pitch - h) * 0.5f, right, top + (pitch + h) * 0.5f};
+                    c.Slab(chip, kLetterColour[std::clamp(line.letter, 0, 4)], kChipSlant);
+                    Big(c, std::string(1, "DCBAS"[std::clamp(line.letter, 0, 4)]), chip, valueSize * 0.95f, kInk, 0);
+                    ScaleVertices(c, chipStart, (chip.left + chip.right) * 0.5f, (chip.top + chip.bottom) * 0.5f,
+                                  1.0f + 0.25f * (1.0f - EaseOut3(pop)));
+                    valueW = w;
+                }
+            } else if (line.number >= 0) {
+                const float k = EaseOut3(Progress(t, t0, kCountSeconds));
+                const auto n = static_cast<std::int64_t>(std::llround(static_cast<double>(line.number) * static_cast<double>(k)));
+                if (line.naira) {
+                    const std::string text = "+" + rm::NairaText(n);
+                    valueW = c.Width(text, valueSize * 0.82f);
+                    c.Line(text, valueBox, valueSize * 0.82f, kPaper, true);
+                } else {
+                    valueW = Big(c, line.prefix + Points(n), valueBox, valueSize, kPaper, 1);
+                }
+            } else {
+                valueW = Big(c, line.value, valueBox, valueSize, kPaper, 1);
+            }
+            const float leadY = (withSub ? (top + labelBottom) * 0.5f : top + pitch * 0.5f) + labelSize * 0.3f;
+            Leader(c, left + c.Width(line.label, labelSize) + 10.0f, right - valueW - 10.0f, leadY, Fade(kMuted, 0.35f));
+            MoveVertices(c, rowStart, -(1.0f - EaseOut3(shown)) * 12.0f * c.scale, 0.0f, shown);
+        }
+    }
+
+    // POINTS: a style stage's kills and points at each letter, or an arena's parts; the total adding up with them.
+    double sum = 0.0;
+    {
+        const float left = pts.left + pad + 6.0f, right = pts.right - pad - 8.0f;
+        const Rect head{left, pts.top + pad * 0.6f, right, pts.top + pad * 0.6f + headH};
+        c.Line("POINTS", head, headSize, kDust);
+        float top = head.bottom + 2.0f;
+        if (!small) {
+            c.Line(s.byLetter ? "Each kill pays its points times the letter it lands on." : "Each kill pays its points; the clear adds its bonuses.",
+                   {left, top, right, top + 18.0f}, 14.0f, kFaint);
+            top += 22.0f;
+        }
+        const float totalSize = small ? 24.0f : 42.0f;
+        const Rect total{left, pts.bottom - pad - totalSize - 4.0f, right, pts.bottom - pad};
+        const Rect room{left, top, right, total.top - (small ? 4.0f : 10.0f)};
+        if (s.byLetter) {
+            const float colGap = small ? 4.0f : 6.0f;
+            const float cw = (room.Width() - colGap * 4.0f) / 5.0f;
+            for (std::size_t i = 0; i < 5; ++i) {
+                const Rect col{room.left + static_cast<float>(i) * (cw + colGap), room.top, room.left + static_cast<float>(i) * (cw + colGap) + cw,
+                               room.bottom};
+                const bool started = t >= p.column[i];
+                const bool any = s.letterKills[i] > 0;
+                const float k = EaseOut3(Progress(t, p.column[i], p.length[i]));
+                const ImU32 lc = kLetterColour[i];
+                const int colStart = c.draw->VtxBuffer.Size;
+                c.Fill(col, started && any ? Mix(kCell, lc, 0.15f) : kCell);
+                c.Fill({col.left, col.top, col.right, col.top + 3.0f}, lc);
+                const float h = col.Height();
+                const float letterSize = std::min(small ? 22.0f : 34.0f, h * 0.34f);
+                float y = col.top + 6.0f;
+                Big(c, std::string(1, "DCBAS"[i]), {col.left, y, col.right, y + letterSize}, letterSize, lc, 0);
+                y += letterSize + (small ? 1.0f : 3.0f);
+                char mult[16];
+                std::snprintf(mult, sizeof(mult), "x%g", static_cast<double>(s.letterMult[i]));
+                const float lineSize = small ? 11.0f : 15.0f;
+                c.Centred(mult, {col.left, y, col.right, y + lineSize}, lineSize, kMuted);
+                y += lineSize + 1.0f;
+                const int kills = started && any ? static_cast<int>(std::lround(static_cast<float>(s.letterKills[i]) * k)) : 0;
+                const std::string killsText = !started ? "0 kills" : !any ? "no kills" : kills == 1 ? "1 kill" : std::to_string(kills) + " kills";
+                c.Centred(killsText, {col.left, y, col.right, y + lineSize}, lineSize * 0.9f, kMuted);
+                y += lineSize + 1.0f;
+                const double counted = static_cast<double>(s.letterPoints[i]) * static_cast<double>(k);
+                const float ptsSize = std::min(small ? 15.0f : 22.0f, col.bottom - y - 2.0f);
+                Big(c, !started ? std::string("0") : !any ? std::string("-") : Points(std::llround(counted)), {col.left, y, col.right, col.bottom - 2.0f},
+                    std::max(10.0f, ptsSize), kPaper, 0);
+                MoveVertices(c, colStart, 0.0f, 0.0f, !started ? 0.3f : any ? 1.0f : 0.45f);
+                if (started && any) sum += counted;
+            }
+        } else {
+            const std::size_t n = std::min<std::size_t>(5, s.parts.size());
+            const float pitch = n > 0 ? std::min(small ? 20.0f : 40.0f, room.Height() / static_cast<float>(n)) : 0.0f;
+            const float labelSize = small ? 13.0f : 19.0f, valueSize = small ? 16.0f : 26.0f;
+            for (std::size_t i = 0; i < n; ++i) {
+                const nativemenu::StageClear::Part& part = s.parts[i];
+                const bool started = t >= p.column[i];
+                const float k = EaseOut3(Progress(t, p.column[i], p.length[i]));
+                const Rect row{room.left, room.top + pitch * static_cast<float>(i), room.right, room.top + pitch * static_cast<float>(i + 1)};
+                const int rowStart = c.draw->VtxBuffer.Size;
+                c.Line(part.label, row, labelSize, kPaper);
+                const double counted = static_cast<double>(part.points) * static_cast<double>(k);
+                const std::string value = !started ? std::string("0") : part.points <= 0 ? std::string("-")
+                                                                       : (i > 0 ? "+" : "") + Points(std::llround(counted));
+                const float w = Big(c, value, row, valueSize, i > 0 ? kGreen : kPaper, 1);
+                Leader(c, row.left + c.Width(part.label, labelSize) + 10.0f, row.right - w - 10.0f, (row.top + row.bottom) * 0.5f + labelSize * 0.3f,
+                       Fade(kMuted, 0.35f));
+                MoveVertices(c, rowStart, 0.0f, 0.0f, !started ? 0.3f : part.points > 0 ? 1.0f : 0.45f);
+                if (started) sum += counted;
+            }
+        }
+        c.Fill({total.left, total.top - (small ? 3.0f : 6.0f), total.right, total.top - (small ? 2.0f : 5.0f)}, kRowLine);
+        c.Line(s.byLetter ? "STAGE POINTS" : "SCORE", total, small ? 13.0f : 16.0f, kDust);
+        const std::int64_t shown = t >= p.pointsEnd ? s.points : std::llround(sum);
+        const int totalStart = c.draw->VtxBuffer.Size;
+        const float w = Big(c, Points(shown), total, totalSize, kPaper, 1);
+        const float pop = Progress(t, p.pointsEnd, 0.32f);
+        if (pop > 0.0f && pop < 1.0f) {
+            ScaleVertices(c, totalStart, total.right - w * 0.5f, (total.top + total.bottom) * 0.5f, 1.0f + 0.18f * std::sin(pop * 3.14159f));
+        }
+    }
+
+    // RANK: the bar filling through the marks to the points, the badge changing at each mark and landing on the rank.
+    {
+        const float left = rank.left + pad + 6.0f, right = rank.right - pad - 8.0f;
+        const Rect head{left, rank.top + pad * 0.6f, right, rank.top + pad * 0.6f + headH};
+        c.Line("RANK", head, headSize, kDust);
+        int marks = 0;
+        float markedAt = -10.0f;
+        const double value = BarAt(p, t, marks, markedAt);
+        const bool landed = t >= p.slam;
+        const float bw = small ? 62.0f : 100.0f, bh = small ? 44.0f : 76.0f;
+        const float labelSize = small ? 10.0f : 13.0f;
+        const Rect badge{right - bw, head.top + (small ? 2.0f : 4.0f), right, head.top + (small ? 2.0f : 4.0f) + bh};
+        if (s.par > 0) {
+            const double now = p.top > 0.0 ? static_cast<double>(s.points) * value / p.top : 0.0;
+            c.Line(Points(t >= p.rank ? std::llround(now) : 0) + "  of par " + Points(s.par), {left, head.top, badge.left - 24.0f, head.bottom},
+                   small ? 12.0f : 16.0f, kMuted, true);
+            const float trackH = small ? 14.0f : 30.0f;
+            const float markSize = small ? 13.0f : 20.0f, valueSize = 13.0f;
+            const float trackTop = head.bottom + (small ? 16.0f : 26.0f);
+            const Rect track{left, trackTop, badge.left - 24.0f, trackTop + trackH};
+            c.Fill(track, kCell);
+            c.Frame(track, kRowLine);
+            const auto xOf = [&](double points) { return track.left + track.Width() * static_cast<float>(std::clamp(points / p.scale, 0.0, 1.0)); };
+            const float x = xOf(value);
+            const ImU32 fill = marks > 0 ? RankColour(marks) : kFaint;
+            if (x > track.left + 0.5f) {
+                c.draw->AddRectFilledMultiColor(c.At(track.left, track.top), c.At(x, track.bottom), Fade(fill, 0.3f), fill, fill, Fade(fill, 0.3f));
+            }
+            for (std::size_t i = 0; i < 5; ++i) {
+                const float mx = xOf(static_cast<double>(s.marks[i]));
+                const bool hit = marks > static_cast<int>(i);
+                const ImU32 mc = hit ? RankColour(static_cast<int>(i) + 1) : kFaint;
+                c.Fill({mx - 1.0f, track.top - 3.0f, mx + 1.0f, track.bottom + 3.0f}, hit ? mc : Fade(kPaper, 0.3f));
+                const int markStart = c.draw->VtxBuffer.Size;
+                Big(c, kMarkName[i], {mx - 30.0f, track.top - 4.0f - markSize, mx + 30.0f, track.top - 4.0f}, markSize, mc, 0);
+                if (hit && static_cast<int>(i) + 1 == marks) {
+                    const float pop = Progress(t, markedAt, 0.3f);
+                    if (pop < 1.0f) ScaleVertices(c, markStart, mx, track.top - 4.0f - markSize * 0.5f, 1.0f + 0.3f * std::sin(pop * 3.14159f));
+                }
+                if (!small) c.Centred(Points(s.marks[i]), {mx - 40.0f, track.bottom + 4.0f, mx + 40.0f, track.bottom + 4.0f + valueSize}, valueSize,
+                                      hit ? kMuted : kFaint);
+            }
+            if (t >= p.rank) {
+                c.Fill({x - 6.0f, track.top - 3.0f, x + 6.0f, track.bottom + 3.0f}, Fade(fill, 0.35f));
+                c.Fill({x - 1.5f, track.top - 5.0f, x + 1.5f, track.bottom + 5.0f}, kPaper);
+            }
+            if (landed) c.Line(s.note, {left, track.bottom + (small ? 4.0f : 22.0f), track.right, track.bottom + (small ? 18.0f : 42.0f)},
+                               small ? 12.0f : 16.0f, kMuted);
+        } else if (landed) {
+            c.Line(s.note, {left, head.bottom + 8.0f, badge.left - 24.0f, head.bottom + 30.0f}, small ? 12.0f : 16.0f, kMuted);
+        }
+        // The badge: the marks passed so far, then the rank given.
+        const int passedNow = landed ? -1 : marks;
+        const std::string letter = landed ? (s.rank.empty() ? std::string("-") : s.rank) : passedNow > 0 ? std::string(kMarkName[passedNow - 1]) : std::string("-");
+        const ImU32 colour = landed ? (s.rank.empty() ? kRow : FromArgb(s.rankArgb, kMuted)) : passedNow > 0 ? RankColour(passedNow) : kRow;
+        const bool none = colour == kRow;
+        const bool plus = landed && s.rank == "S+";
+        if (landed && !none) {
+            const float glow = plus ? 9.0f : 5.0f;
+            c.Slab({badge.left - glow, badge.top - glow, badge.right + glow, badge.bottom + glow}, Fade(colour, plus ? 0.4f : 0.22f), kTileSlant + glow);
+        }
+        const int badgeStart = c.draw->VtxBuffer.Size;
+        c.Slab(badge, plus ? Mix(colour, IM_COL32(255, 248, 224, 255), 0.35f) : colour, kTileSlant);
+        Big(c, letter, badge, bh * 0.62f, none ? kFaint : kInk, 0);
+        const float bx = (badge.left + badge.right) * 0.5f, by = (badge.top + badge.bottom) * 0.5f;
+        if (landed) {
+            const float u = Progress(t, p.slam, kSlamSeconds);
+            if (u < 1.0f) {
+                const float scale = u < 0.55f ? 2.0f - 1.07f * (u / 0.55f) : 0.93f + 0.07f * ((u - 0.55f) / 0.45f);
+                ScaleVertices(c, badgeStart, bx, by, scale);
+                MoveVertices(c, badgeStart, 0.0f, 0.0f, std::min(1.0f, u / 0.25f));
+            }
+        } else if (marks > 0) {
+            const float pop = Progress(t, markedAt, 0.3f);
+            if (pop < 1.0f) ScaleVertices(c, badgeStart, bx, by, 1.0f + 0.2f * std::sin(pop * 3.14159f));
+        }
+        c.Centred(landed ? (s.rank.empty() ? "NO RANK" : "NEW RANK") : "RANK", {badge.left - 10.0f, badge.bottom + 3.0f, badge.right + 10.0f,
+                                                                                    badge.bottom + 3.0f + labelSize + 2.0f},
+                  labelSize, none ? kFaint : colour);
+    }
+
+    // The rank's landing shakes the screen a moment.
+    const float shake = Progress(t, p.slam, 0.34f);
+    if (shake > 0.0f && shake < 1.0f) MoveVertices(c, start, std::sin(shake * 3.14159f * 6.0f) * 4.0f * (1.0f - shake) * c.scale, 0.0f, 1.0f);
+
+    // TIME UP: a style stage's end, over the panel first.
+    if (s.timeUp && t < kTimeUpSeconds) {
+        const float in = EaseOut3(Progress(t, 0.0f, 0.3f));
+        const float out = 1.0f - Progress(t, 1.1f, 0.3f);
+        c.Fill(layout.panel, Fade(IM_COL32(10, 6, 3, 255), 0.6f * out));
+        const float cy = (area.top + area.bottom) * 0.5f, h = (small ? 64.0f : 124.0f) * in;
+        const float l = layout.panel.left, r = layout.panel.right;
+        c.draw->AddQuadFilled(c.At(l, cy - h * 0.5f + h * 0.12f), c.At(r, cy - h * 0.5f), c.At(r, cy + h * 0.5f - h * 0.12f), c.At(l, cy + h * 0.5f),
+                              Fade(kGold, out));
+        const float size = (small ? 48.0f : 100.0f) * (1.5f - 0.5f * in);
+        if (h > 4.0f) Big(c, "TIME UP", {l, cy - size * 0.5f, r, cy + size * 0.5f}, size, Fade(kInk, out * in), 0);
+    }
+}
+
+// The time the stage's end plays, for the footer and the press that ends it.
+float ClearSeconds(const nativemenu::StageClear& s) { return PlanClear(s).total; }
+
+// ---- B, the reel of loot (the user's pick on the Loot Box Workshop, 2026-12-01) ------------------------------------------
+constexpr float kReelSeconds = 4.3f;  // its spin, easing out (quintic) onto the boxes' best reward ...
+constexpr float kReelSettle = 0.45f;  // ... and the beat before the loot's list
+
+void DrawReelCard(const Canvas& c, Rect t, const nativemenu::Roulette::Card& card, bool won, float alpha, float nameSize) {
+    const ImU32 tier = FromArgb(card.argb, kMuted);
+    if (won) c.Fill({t.left - 5.0f, t.top - 5.0f, t.right + 5.0f, t.bottom + 5.0f}, Fade(tier, 0.3f));
+    c.draw->AddRectFilledMultiColor(c.At(t.left, t.top), c.At(t.right, t.bottom), Fade(Mix(kCell, tier, 0.08f), alpha), Fade(Mix(kCell, tier, 0.08f), alpha),
+                                    Fade(Mix(kCell, tier, 0.32f), alpha), Fade(Mix(kCell, tier, 0.32f), alpha));
+    c.Fill({t.left, t.bottom - 4.0f, t.right, t.bottom}, Fade(tier, alpha));
+    const float pic = std::max(8.0f, std::min(t.Width() * 0.84f, t.Height() - nameSize * 2.0f - 12.0f));
+    const float px = (t.left + t.right - pic) * 0.5f, py = t.top + 4.0f;
+    if (card.naira) {
+        c.Centred(rm::kNairaSign, {px, py, px + pic, py + pic}, pic * 0.72f, Fade(tier, alpha));
+    } else if (!c.ItemPicture(card.gameItem, px, py, pic, Fade(IM_COL32(255, 255, 255, 255), alpha))) {
+        c.Icon(card.icon, px + pic * 0.18f, py + pic * 0.18f, pic * 0.64f, Fade(tier, alpha));
+    }
+    const float ny = py + pic + 2.0f;
+    c.Centred(card.label, {t.left + 3.0f, ny, t.right - 3.0f, ny + nameSize}, nameSize, Fade(kPaper, alpha));
+    c.Centred(card.sub, {t.left + 3.0f, ny + nameSize, t.right - 3.0f, ny + nameSize * 1.85f}, nameSize * 0.82f, Fade(won ? tier : kMuted, alpha));
+    if (card.named) {
+        // A named gun: a small diamond in its corner.
+        const float d = 5.0f, cx = t.right - 9.0f, cy = t.top + 9.0f;
+        c.draw->AddQuadFilled(c.At(cx, cy - d), c.At(cx + d, cy), c.At(cx, cy + d), c.At(cx - d, cy), Fade(kGold, alpha));
+    }
+    if (won) c.Frame(t, kGold, 2.5f);
+}
+
+void DrawLootReel(const Canvas& c, Rect strip, const nativemenu::Roulette& r, float t, float nameSize) {
+    const int n = static_cast<int>(r.reel.size());
+    if (n == 0) return;
+    const int stop = std::clamp(r.reelStop, 0, n - 1);
+    const float cardW = std::max(40.0f, strip.Height() * 0.86f), gap = 8.0f, pitch = cardW + gap;
+    const float mid = (strip.left + strip.right) * 0.5f;
+    // Where under the marker it stops: anywhere on the card, the same for this roulette.
+    const float jitter = (static_cast<float>((r.id >> 4) % 61u) - 30.0f) / 100.0f * cardW;
+    const float k = std::clamp(t / kReelSeconds, 0.0f, 1.0f);
+    const float eased = 1.0f - std::pow(1.0f - k, 5.0f);
+    const float offset = (static_cast<float>(stop) * pitch + jitter) * eased;
+    const bool landed = k >= 1.0f;
+    for (int i = 0; i < n; ++i) {
+        const float x = mid - cardW * 0.5f + static_cast<float>(i) * pitch - offset;
+        if (x > strip.right || x + cardW < strip.left) continue;
+        const bool won = landed && i == stop;
+        DrawReelCard(c, {x, strip.top, x + cardW, strip.bottom}, r.reel[static_cast<std::size_t>(i)], won, landed && !won ? 0.3f : 1.0f, nameSize);
+    }
+    c.Fill({mid - 1.0f, strip.top, mid + 1.0f, strip.bottom}, Fade(kGold, 0.55f));
+    c.draw->AddTriangleFilled(c.At(mid - 9.0f, strip.top - 2.0f), c.At(mid + 9.0f, strip.top - 2.0f), c.At(mid, strip.top + 10.0f), kGold);
+    c.draw->AddTriangleFilled(c.At(mid - 9.0f, strip.bottom + 2.0f), c.At(mid + 9.0f, strip.bottom + 2.0f), c.At(mid, strip.bottom - 10.0f), kGold);
+}
+
+// The roulette's slots under the rank (the boxes S+ gave): the one it stopped on framed once the reel has landed.
+void DrawSlots(const Canvas& c, Rect r, const nativemenu::Roulette& roulette, bool landed) {
+    const std::vector<std::uint32_t>& slots = roulette.slots.empty() ? roulette.won : roulette.slots;
+    const int n = static_cast<int>(slots.size());
+    if (n == 0) return;
+    const float size = std::max(4.0f, std::min(12.0f, (r.Width() - 3.0f * static_cast<float>(n - 1)) / static_cast<float>(n)));
+    const int stop = roulette.stops.empty() ? -1 : roulette.stops.back();
+    for (int i = 0; i < n; ++i) {
+        const float x = r.left + static_cast<float>(i) * (size + 3.0f);
+        const Rect q{x, r.bottom - size, x + size, r.bottom};
+        const ImU32 col = FromArgb(slots[static_cast<std::size_t>(i)], kMuted);
+        c.Fill(q, landed && stop >= 0 && i != stop ? Fade(col, 0.28f) : col);
+        if (landed && i == stop) c.Frame({q.left - 2.0f, q.top - 2.0f, q.right + 2.0f, q.bottom + 2.0f}, kPaper, 1.5f);
+    }
+}
+
+// What plays on each seat's screen (match_ui.cpp asks before a press goes on): its id while it plays, when the panel last
+// drew it (a screen not drawn plays nothing), and the id a press asked to end.
+std::atomic<std::uint32_t> g_playing[2]{};
+std::atomic<long long> g_playingAt[2]{};
+std::atomic<std::uint32_t> g_endId[2]{};
+
+long long SteadyMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void MarkPlaying(int seat, std::uint32_t id) {
+    const int s = seat == 1 ? 1 : 0;
+    g_playing[s].store(id);
+    if (id != 0) g_playingAt[s].store(SteadyMs());
+}
+
+// A press asked to end `id` on this seat: true once (its clock then moves to the end).
+bool EndRequested(int seat, std::uint32_t id) {
+    std::uint32_t want = id;
+    return id != 0 && g_endId[seat == 1 ? 1 : 0].compare_exchange_strong(want, 0u);
+}
+
+struct ClearClock {
+    std::uint32_t id = 0;
+    double at = 0.0;
+};
+ClearClock g_clear[2];
+
+}  // namespace
+
+bool AnimationPlaying(int seat, std::uint32_t id) {
+    const int s = seat == 1 ? 1 : 0;
+    return id != 0 && g_playing[s].load() == id && SteadyMs() - g_playingAt[s].load() < 300;
+}
+
+void EndAnimation(int seat, std::uint32_t id) { g_endId[seat == 1 ? 1 : 0].store(id); }
+
 // When this seat's roulette started (a new id starts it again; a refresh of the screen does not).
 struct RouletteClock {
     std::uint32_t id = 0;
@@ -1386,6 +1893,7 @@ RouletteClock g_roulette[2];
 
 // How long the roulette plays before the loot shows (the spin, or S+'s boxes dropping in).
 float RouletteSeconds(const nativemenu::Roulette& r) {
+    if (!r.reel.empty()) return kReelSeconds + kReelSettle;  // B: the reel of loot
     return r.stops.empty() ? kDropEvery * static_cast<float>(std::max<std::size_t>(1, r.won.size())) + kDropSeconds : kSpinSeconds;
 }
 
@@ -1417,11 +1925,22 @@ void DrawRoulette(const Canvas& c, Rect band, const View& v, double now, double 
     const float small = v.compact ? 13.0f : 16.0f;
     const Rect rank{band.left + kRowSlant + 6.0f, band.top + 8.0f, band.left + rankW, band.bottom - 8.0f};
     c.Line("RANK", {rank.left, rank.top, rank.right, rank.top + small + 2.0f}, small, kMuted);
-    c.Title(r.rank.empty() ? "-" : r.rank, {rank.left, rank.top + small + 4.0f, rank.right, rank.bottom}, rank.Height() * 0.55f, kGold);
+    const bool reel = !r.reel.empty();
+    const float slots = reel ? (v.compact ? 8.0f : 14.0f) : 0.0f;
+    c.Title(r.rank.empty() ? "-" : r.rank, {rank.left, rank.top + small + 4.0f, rank.right, rank.bottom - slots}, (rank.Height() - slots) * 0.55f,
+            kGold);
     const Rect strip{rank.right + 10.0f, band.top + 8.0f, band.right - kRowSlant - 6.0f, band.bottom - 8.0f};
     const float tileH = strip.Height(), tileW = std::max(40.0f, tileH * 0.9f), gap = v.compact ? 6.0f : 10.0f, pitch = tileW + gap;
     const float mid = (strip.left + strip.right) * 0.5f;
     const float nameSize = v.compact ? 11.0f : 14.0f;
+    if (reel) {
+        // B, the reel of loot: the roulette's slots under the rank, the loot going by onto the boxes' best reward.
+        DrawSlots(c, {rank.left, rank.bottom - slots, rank.right - 6.0f, rank.bottom}, r, t >= kReelSeconds);
+        c.draw->PushClipRect(c.At(strip.left, strip.top - 2.0f), c.At(strip.right, strip.bottom + 2.0f), true);
+        DrawLootReel(c, strip, r, t, nameSize);
+        c.draw->PopClipRect();
+        return;
+    }
     c.draw->PushClipRect(c.At(strip.left, strip.top - 2.0f), c.At(strip.right, strip.bottom + 2.0f), true);
     if (!r.stops.empty() && !r.slots.empty()) {
         // The spin: the wheel's slots go by, slowing onto the one it stops on, which ends under the marker.
@@ -1477,6 +1996,7 @@ void DrawIntermissionPanel(const View& v, int seat) {
     // The screen's motion: a new screen's panel and rows rise in (staggered); the cursor's slab slides in from the left.
     Motion& motion = g_motion[seat == 1 ? 1 : 0];
     const double now = ImGui::GetTime();
+    if (v.stageClear.id == 0 && v.roulette.id == 0) MarkPlaying(seat, 0u);
     const std::string screenKey = matchui::MotionKey(v);
     if (motion.screen != screenKey) {
         motion.screen = screenKey;
@@ -1526,18 +2046,42 @@ void DrawIntermissionPanel(const View& v, int seat) {
         c.draw->PopClipRect();
         return;
     }
+    // The stage's end (nativemenu::StageClear): played over the panel; a press ends it, the next one goes on.
+    if (v.stageClear.id != 0) {
+        ClearClock& clock = g_clear[seat == 1 ? 1 : 0];
+        if (clock.id != v.stageClear.id) clock = {v.stageClear.id, now};
+        const float total = ClearSeconds(v.stageClear);
+        if (EndRequested(seat, v.stageClear.id)) clock.at = std::min(clock.at, now - static_cast<double>(total) - 1.0);
+        const float t = static_cast<float>(now - clock.at);
+        const bool busy = t < total;
+        MarkPlaying(seat, busy ? v.stageClear.id : 0u);
+        DrawStageClear(c, layout, v, t);
+        prompts::Footer f;
+        f.confirmIsB = v.confirmIsB;
+        f.input = v.input;
+        f.confirmKey = v.confirmKey;
+        f.backKey = v.backKey;
+        f.choose = busy ? "Skip" : "Continue";
+        Rect footer = layout.footer;
+        footer.right -= kPanelSlant * 1.25f;
+        c.Prompts(prompts::Build(f), footer, layout.detailSize * 0.85f, kMuted);
+        c.draw->PopClipRect();
+        return;
+    }
     // A style stage's boxes: the roulette's band over the list, the loot under it once the roulette has played.
     Layout body = layout;
     bool rouletteBusy = false;
     if (v.roulette.id != 0) {
         RouletteClock& clock = g_roulette[seat == 1 ? 1 : 0];
         if (clock.id != v.roulette.id) clock = {v.roulette.id, now};
+        if (EndRequested(seat, v.roulette.id)) clock.at = std::min(clock.at, now - static_cast<double>(RouletteSeconds(v.roulette)) - 1.0);
         const float band = intermissionlayout::RouletteBand(v.compact);
         const int start = c.draw->VtxBuffer.Size;
         DrawRoulette(c, intermissionlayout::RouletteRect(layout, band), v, now, clock.at);
         Rise(c, start, motion, now, 1, 18.0f);
         body = intermissionlayout::BelowRoulette(layout, band);
         rouletteBusy = now - clock.at < static_cast<double>(RouletteSeconds(v.roulette)) + 0.15;
+        MarkPlaying(seat, rouletteBusy ? v.roulette.id : 0u);
     }
     if (v.portraits) {
         DrawPortraits(c, layout, v, motion, now);
@@ -1568,7 +2112,7 @@ void DrawIntermissionPanel(const View& v, int seat) {
     // The footer's buttons keep clear of the panel's slanted bottom right corner.
     Rect footer = layout.footer;
     footer.right -= kPanelSlant * 1.25f;
-    c.Prompts(FooterPrompts(v, selected), footer, layout.detailSize * 0.85f, kMuted);
+    c.Prompts(FooterPrompts(v, selected, rouletteBusy), footer, layout.detailSize * 0.85f, kMuted);
     c.draw->PopClipRect();
 }
 

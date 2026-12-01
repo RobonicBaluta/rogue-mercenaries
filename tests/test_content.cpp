@@ -3,11 +3,13 @@
 #include <filesystem>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch_amalgamated.hpp>
 
 #include "rm/content.h"
+#include "rm/rewards.h"
 #include "test_support.h"
 
 using namespace rm;
@@ -323,6 +325,41 @@ TEST_CASE("broken configs report human-readable errors", "[content]") {
         CHECK_FALSE(r.ok());
         CHECK(HasError(r.errors, "perks.json: cannot read"));
     }
+}
+
+TEST_CASE("the guns the user put in the Credits unlocks wait for them; Heavy Metal's shops still sell his Gatling", "[content]") {
+    // The Loot Box Workshop, 2026-12-01: ten free guns joined the unlocks at the user's prices. A locked gun is never
+    // offered (rewards, boxes, the shop); characters keep the ones they start with, and a build's shop_weapon (Heavy
+    // Metal's Gatling) is sold with no unlock (test_builds).
+    ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const Content& c = *r.content;
+    const std::vector<std::pair<std::string, std::int64_t>> prices{
+        {"px4", 150}, {"ak74", 250}, {"samurai_edge", 250}, {"sig556", 250}, {"psg1", 300},
+        {"dragunov", 350}, {"hydra", 350}, {"jail_breaker", 400}, {"m500", 450}, {"gatling", 600}};
+    StringSet priced;
+    for (const auto& [id, price] : prices) {
+        INFO(id);
+        const WeaponBaseDef* w = c.FindWeapon(id);
+        REQUIRE(w != nullptr);
+        CHECK(w->unlock_cost_credits == price);
+        priced.insert(id);
+    }
+    bool sold = false;
+    for (const CharacterDef& ch : c.characters()) {
+        for (const SkinDef& s : ch.skins) sold = sold || s.build.shop_weapon == "gatling";
+    }
+    CHECK(sold);
+    // Locked, none is offered; unlocked, all but the Gatling (Heavy Metal's alone: build_only) are.
+    const StringSet none;
+    OfferContext ctx;
+    ctx.content = &c;
+    ctx.unlocked_weapons = &none;
+    for (const WeaponBaseDef* w : OfferableWeapons(ctx)) CHECK(priced.count(w->id) == 0);
+    ctx.unlocked_weapons = &priced;
+    int offered = 0;
+    for (const WeaponBaseDef* w : OfferableWeapons(ctx)) offered += static_cast<int>(priced.count(w->id));
+    CHECK(offered == 9);
 }
 
 TEST_CASE("every perk with a price fits it on its menu row", "[content]") {

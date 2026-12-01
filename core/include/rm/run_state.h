@@ -107,6 +107,13 @@ struct ArenaMetrics {
     double style_gauge_at = 0.0;
     std::vector<std::string> style_recent;
     int style_peak = 0;
+    // The stage's end screen (the user's Stage Clear Screen page, 2026-12-01): the player's kills in melee, the hits taken
+    // (damage over 0), and a style stage's big kills (KillGain's) and its kills and points at each letter (D..S).
+    int melee_kills = 0;
+    int hits = 0;
+    int big_kills = 0;
+    std::array<int, 5> style_letter_kills{};
+    std::array<std::int64_t, 5> style_letter_points{};
 };
 
 struct ArenaResult {
@@ -132,6 +139,15 @@ struct ArenaResult {
     bool style = false;
     int style_marks = 0;
     int style_peak = 0;
+    // The stage's end screen (2026-12-01): its kills in melee, hits taken, best chain, the marks its points passed
+    // (0..5, before a death's cap), and a style stage's big kills and kills and points at each letter.
+    int melee_kills = 0;
+    int hits = 0;
+    int best_chain = 0;
+    int score_marks = 0;
+    int big_kills = 0;
+    std::array<int, 5> letter_kills{};
+    std::array<std::int64_t, 5> letter_points{};
 };
 
 /// A box a style stage gave (rm/style.h): its tier (0 the worst of EconomyConfig::Style::tiers), that tier's rarity, and
@@ -477,6 +493,8 @@ struct OfferView {
     bool restricted = false;  // shop weapon the skin's build cannot use (not for sale)
     std::int64_t game_item = -1;  // resolved catalog item for an equipment offer
     int quantity = 0;
+    bool named = false;        // a weapon: a named gun (weapons.json "named")
+    std::int64_t amount = 0;   // supplies: the Naira
 };
 
 struct RunMapNodeView {

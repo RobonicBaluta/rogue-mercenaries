@@ -1853,6 +1853,10 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             const auto& points_rules = eco.rating.score;
             const int points = score::KillPoints(points_rules, kill.target_hp_max, kill.target_is_boss, kill.elite);
             out.score_gained = static_cast<std::int64_t>(std::lround(points * st.mult[static_cast<std::size_t>(letter)]));
+            // The stage's end screen: the big ones, and what each letter's kills paid.
+            if (big) ++a.big_kills;
+            ++a.style_letter_kills[static_cast<std::size_t>(letter)];
+            a.style_letter_points[static_cast<std::size_t>(letter)] += out.score_gained;
             a.chain = kill.now - a.last_kill_time <= points_rules.chain_seconds ? a.chain + 1 : 1;
             a.best_chain = std::max(a.best_chain, a.chain);
             a.last_kill_time = kill.now;
@@ -1883,7 +1887,10 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
         if (playerKill) {
             ++a.player_kills;
             ++a.seat_kills[static_cast<std::size_t>(ActiveSeat())];
-            if (kill.was_melee.value_or(false)) run_.last_melee_time = kill.now;
+            if (kill.was_melee.value_or(false)) {
+                run_.last_melee_time = kill.now;
+                ++a.melee_kills;
+            }
             ApplyBuildKill(kill, out);
             // The build's kill-chain items (Mr. Death): the arena's chain reaching a step pays it.
             for (const SkinBuild::ChainItem& ci : run_.character.build.chain_items) {
@@ -2098,6 +2105,7 @@ void RunController::OnPlayerDamaged(const DamageEvent& damage) {
     ArenaMetrics& a = *CurrentArena();
     ++a.damage_events;
     if (damage.amount > 0.0) {
+        ++a.hits;
         a.damage_taken += damage.amount;
         a.seat_damage_taken[static_cast<std::size_t>(ActiveSeat())] += damage.amount;
         a.seat_last_hit[static_cast<std::size_t>(ActiveSeat())] = damage.now;  // Score climb: the clean streak starts again
@@ -2565,6 +2573,13 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     result.style = run_.style;
     result.style_marks = run_.style && a.deaths == 0 ? styleGrade.passed : 0;
     result.style_peak = a.style_peak;
+    result.melee_kills = a.melee_kills;
+    result.hits = a.hits;
+    result.best_chain = a.best_chain;
+    result.score_marks = run_.style ? styleGrade.passed : grade.passed;
+    result.big_kills = a.big_kills;
+    result.letter_kills = a.style_letter_kills;
+    result.letter_points = a.style_letter_points;
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) {
         result.arena_name = map->name;
         result.boss = map->boss.has_value();
@@ -2613,7 +2628,8 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     (void)SaveProfile("arena_completed");
 
     Event e = MakeEvent(EventType::ArenaCompleted);
-    e.Add("route", a.route_id).Add("time_seconds", elapsed).Add("kills", a.player_kills)
+    e.Add("route", a.route_id).Add("time_seconds", elapsed).Add("kills", a.player_kills).Add("melee_kills", a.melee_kills)
+        .Add("hits", a.hits)
         .Add("non_player_kills", a.non_player_kills).Add("damage_taken", a.damage_taken)
         .Add("no_damage", result.no_damage).Add("rating", RatingName(rating)).Add("supplies", a.supplies_awarded)
         .Add("credits", accrued).Add("reward_choices", run_.reward_offer.size());
@@ -2622,6 +2638,7 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
         for (const StyleBox& b : run_.style_boxes) tiers += (tiers.empty() ? "" : ",") + std::string(RarityName(b.rarity));
         e.Add("style_points", result.score).Add("style_par", result.score_par).Add("style_rank", score::MarkLetter(result.style_marks))
             .Add("style_peak", style::kLetters[static_cast<std::size_t>(std::clamp(a.style_peak, 0, 4))]).Add("best_chain", a.best_chain)
+            .Add("big_kills", a.big_kills)
             .Add("boxes", tiers);
     } else if (eco.rating.score.enabled) {
         e.Add("score", result.score).Add("score_par", result.score_par).Add("plus", result.plus)

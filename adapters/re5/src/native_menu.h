@@ -54,6 +54,56 @@ struct Roulette {
     std::vector<std::string> wonNames; // ... and tier
     std::string rank;                  // the stage's rank ("A", "S+"; empty: none)
     std::uint32_t id = 0;
+    // B, the reel of loot (the user's pick on the Loot Box Workshop, 2026-12-01: "closest to a Counter-Strike case"):
+    // the cards that go by, slowing onto the boxes' best reward at `reelStop`; none: the crate reel.
+    struct Card {
+        std::uint32_t argb = 0;      // its rarity's colour
+        std::uint32_t gameItem = 0;  // a gun's or an item's own picture
+        std::string icon;            // else this icon (a perk's)
+        std::string label, sub;      // its name, and the line under it (its rarity, an item's count)
+        bool naira = false;          // Naira: the sign for a picture
+        bool named = false;          // a named gun: a star
+    };
+    std::vector<Card> reel;
+    int reelStop = -1;
+};
+
+// The stage's end (the user's Stage Clear Screen page, 2026-12-01, https://claude.ai/artifact/LBCfXD2vgD4eQ5KLxMCd9x:
+// "Build it as shown", and "also add the points and rank bar on normal runs"): what the player did, the points adding up,
+// and the bar filling through the rank's marks to the rank; a STYLE RUN stage opens on TIME UP and adds its points up by
+// the style letter. A new id plays it from the start (0: none: the screen's plain list).
+struct StageClear {
+    std::uint32_t id = 0;
+    bool timeUp = false;  // a STYLE RUN stage: the TIME UP banner first
+    // WHAT YOU DID: a line's label, the line under it, and its value: `number` counting up (after `prefix`, "+"; as Naira
+    // with `naira`), else `value` as it is (a time), else a style letter's chip (0 D .. 4 S).
+    struct Line {
+        std::string label, sub, value, prefix;
+        std::int64_t number = -1;
+        int letter = -1;
+        bool naira = false;
+    };
+    std::vector<Line> did;
+    // POINTS: a style stage's kills and points at each letter (D..S) and its mult ...
+    bool byLetter = false;
+    std::array<int, 5> letterKills{};
+    std::array<std::int64_t, 5> letterPoints{};
+    std::array<float, 5> letterMult{};
+    // ... or an arena's parts: the kills' points, then the clear's bonuses (0: missed).
+    struct Part {
+        std::string label;
+        std::int64_t points = 0;
+    };
+    std::vector<Part> parts;
+    std::int64_t points = 0;  // the total
+    // RANK: the par, the points each of C, B, A, S and S+ needs (no par: no bar), the marks the points passed, the rank
+    // given ("A", "S+"; empty: none) and its colour (0xAARRGGBB), and the line under the bar.
+    std::int64_t par = 0;
+    std::array<std::int64_t, 5> marks{};
+    int passed = 0;
+    std::string rank;
+    std::uint32_t rankArgb = 0;
+    std::string note;
 };
 
 // A SKINS tile's move (the Wesker rework canvas, 2026-11-30: "his moves under the build"): its icon, name, what it does,
@@ -157,6 +207,7 @@ struct Screen {
     bool portraits = false;
     std::string focus;        // the key of the item the cursor starts on when the screen opens (empty: the first)
     Roulette roulette;        // a style stage's boxes: the roulette over the loot's list (id 0: none)
+    StageClear stageClear;    // the stage's end, played over the panel (id 0: none)
 };
 
 enum class Outcome {

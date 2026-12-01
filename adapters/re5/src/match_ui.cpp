@@ -18,6 +18,7 @@
 
 #include "engine.h"
 #include "hooks.h"
+#include "intermission_panel.h"
 #include "intermission_view.h"
 #include "menu_control_hints.h"
 #include "log.h"
@@ -494,7 +495,13 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
     // The other player can take this storage entry in the same frame. Display the replacement
     // before accepting a new controller press. A click already matched its visible row identity.
     if (host.focusReplaced && keyDecide && !click) host.latch = true;
-    if ((decide || cancel) && !host.latch && model) {
+    // The stage's end or a box reel still playing (2026-12-01): a press ends it; the next one goes on.
+    const std::uint32_t playing = host.screen.stageClear.id != 0 ? host.screen.stageClear.id : host.screen.roulette.id;
+    if (decide && !host.latch && overlayReady && AnimationPlaying(h, playing)) {
+        host.latch = true;
+        EndAnimation(h, playing);
+        nativemenu::Sound(nativemenu::SoundKind::Move, self);
+    } else if ((decide || cancel) && !host.latch && model) {
         host.latch = true;
         const int index = decide ? level->cursor : -1;
         const Decision d = g_dual ? model->DecideFor(id, index, h) : model->Decide(id, index);

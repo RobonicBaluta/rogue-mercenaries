@@ -31,6 +31,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.draw = screen.draw;
     view.portraits = screen.portraits;
     view.roulette = screen.roulette;
+    view.stageClear = screen.stageClear;
     for (const auto& item : screen.items) {
         if (!item.category.empty() && std::find(view.categories.begin(), view.categories.end(), item.category) == view.categories.end())
             view.categories.push_back(item.category);
@@ -92,6 +93,8 @@ inline std::vector<const ViewRow*> LobbyActions(const View& view) {
 }
 
 inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
+    // The stage's end covers the panel: a click anywhere on it is its CONTINUE (the first ends the animation).
+    if (view.stageClear.id != 0) return view.rows.empty() || x < 0.0f || y < 0.0f || x > 1280.0f || y > 720.0f ? nullptr : &view.rows.front();
     auto layout = intermissionlayout::Make(view.compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
     if (view.roulette.id != 0) layout = intermissionlayout::BelowRoulette(layout, intermissionlayout::RouletteBand(view.compact));
     if (view.panel == nativemenu::Panel::Route && !view.map.layers.empty()) {

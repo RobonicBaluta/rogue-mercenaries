@@ -30,6 +30,7 @@
 #include "online_intermission_codec.h"
 #include "online_maps.h"
 #include "online_shop_organizer.h"
+#include "stage_clear.h"
 #include "online_reward_codec.h"
 
 namespace rmre5::online_stage_ui {
@@ -127,6 +128,29 @@ public:
             summary_ = intermission::ScoreTally(result.score->score, result.score->untouched, result.score->quick,
                                                 result.score->finisher) + "\n" + summary_;
         }
+        // The stage's end, played as offline (stage_clear.h): its points and the rank bar on its par.
+        stageClear_ = {};
+        if (result.score && result.score->par > 0) {
+            stageclear::ArenaInputs in;
+            in.seconds = result.seconds;
+            in.kills = static_cast<int>(result.kills);
+            in.damage = result.damage;
+            in.naira = result.supplies;
+            in.credits = result.credits;
+            in.score = result.score->score;
+            in.par = result.score->par;
+            in.untouched = result.score->untouched;
+            in.quick = result.score->quick;
+            in.finisher = result.score->finisher;
+            in.rating = result.rating;
+            in.plus = result.score->plus;
+            if (content_) {
+                in.marks = content_->economy().rating.score.marks;
+                in.chainSeconds = content_->economy().rating.score.chain_seconds;
+            }
+            const auto id = static_cast<std::uint32_t>(((epoch ^ (epoch >> 32)) * 2654435761u + static_cast<std::uint64_t>(arena_)) | 1u);
+            stageClear_ = stageclear::Arena(in, id);
+        }
         return true;
     }
     // The coordinator supplies host-authored, locally validated result text.
@@ -148,6 +172,7 @@ public:
         declinedPurchase_.reset();
         displayedIntermissionRevision_ = 0;
         content_.reset(); clear_.reset(); owner_.clear(); objective_.clear(); arena_ = 0;
+        stageClear_ = {};
         organizer_ = {};
     }
     Phase CurrentPhase() const { std::lock_guard lock(mutex_); return phase_; }
@@ -332,6 +357,7 @@ public:
         switch (phase_) {
             case Phase::Results:
                 screen = intermission::ArenaResults(arena_, objective_.empty() ? summary_ : objective_ + "\n" + summary_, owner_);
+                screen.stageClear = stageClear_;
                 break;
             case Phase::WaitingForResultsAck:
                 screen.panel = Panel::Waiting;
@@ -639,6 +665,7 @@ private:
     std::shared_ptr<const rm::Content> content_;
     std::string owner_, objective_;
     std::optional<netprobe::ArenaClear> clear_;
+    nativemenu::StageClear stageClear_;  // the stage's end, played on the results (id 0: none yet)
     int arena_ = 0;
     Phase phase_ = Phase::Hidden;
     std::uint64_t epoch_ = 0, resultsId_ = 0, offerId_ = 0;

@@ -138,6 +138,12 @@ TEST_CASE("A run's arena builds its score from kills and grades the clear on it"
     const auto grade = score::GradeOf(rules, r.score, 100LL * budget);
     CHECK(r.rating == grade.letter.value_or(Rating::C));
     CHECK(r.plus == grade.plus);
+    // The stage's end screen (2026-12-01): the marks the score passed, the kills in melee, the hits, the best chain.
+    CHECK(r.score_marks == grade.passed);
+    CHECK(r.melee_kills == 1);
+    CHECK(r.hits == 1);
+    CHECK(r.best_chain == h.rc.state().arenas.back().best_chain);
+    CHECK(r.best_chain >= budget - 3);
     CHECK(h.sink.Count(EventType::ArenaCompleted) == 1);
 }
 

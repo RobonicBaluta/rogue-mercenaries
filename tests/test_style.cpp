@@ -258,6 +258,65 @@ TEST_CASE("a style run: its stages end on their time, kills fill the gauge, boxe
     CHECK(h.rc.profile().style_runs == 1);
 }
 
+TEST_CASE("a stage's end screen counts: kills in melee, big ones, hits, each letter's kills and points, kept by a save", "[style]") {
+    // The user's Stage Clear Screen page (2026-12-01, "Build it as shown"): WHAT YOU DID and the POINTS by letter.
+    const auto content = test::Load(StyleSources(3, 100.0));
+    const EconomyConfig::Style& rules = content->economy().style;
+    test::Harness h(content);
+    REQUIRE(h.rc.StartStyleRun("alpha", 7).ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    Kills(h.rc, 6, 1.0, false);
+    const auto kill = [&](double t, bool melee, bool elite, double hp) {
+        KillEvent k;
+        k.now = t;
+        k.by_player = true;
+        if (melee) k.was_melee = true;
+        else k.weapon_id = std::string("pistol");
+        k.elite = elite;
+        k.target_hp_max = hp;
+        h.rc.OnEnemyKilled(k);
+    };
+    kill(7.0, true, false, 600.0);
+    kill(8.0, true, false, 600.0);
+    kill(9.0, false, true, 600.0);   // an elite: big
+    kill(10.0, false, false, 2500.0);  // big by its health
+    DamageEvent hit;
+    hit.now = 11.0;
+    hit.amount = 50.0;
+    hit.hp_before = 1000.0;
+    hit.hp_after = 950.0;
+    hit.hp_max = 1000.0;
+    h.rc.OnPlayerDamaged(hit);
+    hit.now = 12.0;
+    hit.amount = 0.0;  // no damage: not a hit
+    hit.hp_before = hit.hp_after = 950.0;
+    h.rc.OnPlayerDamaged(hit);
+    const auto r = h.rc.CompleteArena(100.0);
+    REQUIRE(r.ok());
+    CHECK(r->kills == 10);
+    CHECK(r->melee_kills == 2);
+    CHECK(r->big_kills == 2);
+    CHECK(r->hits == 1);
+    CHECK(r->best_chain == h.rc.state().arenas.back().best_chain);
+    CHECK(r->best_chain >= 2);
+    CHECK(std::accumulate(r->letter_kills.begin(), r->letter_kills.end(), 0) == 10);
+    CHECK(std::accumulate(r->letter_points.begin(), r->letter_points.end(), std::int64_t{0}) == r->score);
+    CHECK(r->letter_kills[0] > 0);  // the first kills land on D
+    CHECK(r->score_marks == style::GradeOf(rules, r->score, r->score_par).passed);
+    // A save keeps them for the screen.
+    RunState back;
+    REQUIRE(ParseRunResume(SerializeRunResume(h.rc.state()), back).ok());
+    REQUIRE_FALSE(back.results.empty());
+    const ArenaResult& b = back.results.back();
+    CHECK(b.melee_kills == 2);
+    CHECK(b.big_kills == 2);
+    CHECK(b.hits == 1);
+    CHECK(b.best_chain == r->best_chain);
+    CHECK(b.score_marks == r->score_marks);
+    CHECK(b.letter_kills == r->letter_kills);
+    CHECK(b.letter_points == r->letter_points);
+}
+
 TEST_CASE("one gun alone scores less than varied kills", "[style]") {
     const auto played = [](bool same) {
         test::Harness h(test::Load(StyleSources(3, 100.0)));

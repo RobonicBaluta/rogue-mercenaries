@@ -48,6 +48,8 @@
 #include "u8_grenade.h"
 #include "intermission_item_icons.h"
 #include "intermission_screens.h"
+#include "loot_reel.h"
+#include "stage_clear.h"
 #include "organize_rows.h"
 #include "hud_names.h"
 #include "combat_hud.h"
@@ -3911,6 +3913,63 @@ private:
                 }
                 screen = intermission::ArenaResults(s.arena, std::move(summary), InventoryOwner(run));
                 if (s.last_result && s.last_result->style) screen.header = "STAGE " + std::to_string(s.arena) + "   TIME UP";
+                if (s.last_result) {
+                    // The stage's end, played (the user's Stage Clear Screen page, 2026-12-01: "Build it as shown", and "also
+                    // add the points and rank bar on normal runs"): what the player did, the points adding up, the rank bar.
+                    const rm::ArenaResult& r = *s.last_result;
+                    const rm::EconomyConfig& eco = g->content->economy();
+                    const auto clearId = static_cast<std::uint32_t>(rm::Fnv1a64(s.run_id + "/clear/" + std::to_string(r.arena)) | 1u);
+                    const std::string where = r.arena_name.empty() ? std::string() : "   " + Upper(r.arena_name);
+                    if (r.style) {
+                        stageclear::StyleInputs in;
+                        in.kills = r.kills;
+                        in.melee = r.melee_kills;
+                        in.big = r.big_kills;
+                        in.bestChain = r.best_chain;
+                        in.peak = r.style_peak;
+                        in.hits = r.hits;
+                        in.letterKills = r.letter_kills;
+                        in.letterPoints = r.letter_points;
+                        in.mult = eco.style.mult;
+                        in.points = r.score;
+                        in.par = r.score_par;
+                        in.marks = eco.style.marks;
+                        in.rankMarks = r.style_marks;
+                        in.deaths = r.deaths;
+                        in.bigHp = eco.style.big_hp;
+                        in.chainSeconds = eco.rating.score.chain_seconds;
+                        screen.stageClear = stageclear::Style(in, clearId);
+                        screen.header = "STAGE " + std::to_string(r.arena) + " OF " + std::to_string(s.arena_count) + where;
+                    } else {
+                        stageclear::ArenaInputs in;
+                        in.seconds = r.time_seconds;
+                        in.kills = r.kills;
+                        in.bestChain = r.best_chain;
+                        in.hits = r.hits;
+                        in.damage = r.damage_taken;
+                        in.naira = r.supplies_awarded;
+                        in.credits = r.credits_accrued;
+                        in.score = r.score;
+                        in.par = eco.rating.score.enabled ? r.score_par : 0;
+                        in.untouched = r.bonus_untouched;
+                        in.quick = r.bonus_quick;
+                        in.finisher = r.bonus_finisher;
+                        in.marks = eco.rating.score.marks;
+                        in.chainSeconds = eco.rating.score.chain_seconds;
+                        in.rating = r.rating;
+                        in.plus = r.plus;
+                        in.deaths = r.deaths;
+                        screen.stageClear = stageclear::Arena(in, clearId);
+                        screen.header += where;
+                    }
+                    static std::uint32_t loggedClear = 0;
+                    if (loggedClear != clearId) {
+                        loggedClear = clearId;
+                        RM_LOGI("results: the stage's end: %lld points on a par of %lld, marks %d, rank %s",
+                                static_cast<long long>(screen.stageClear.points), static_cast<long long>(screen.stageClear.par),
+                                screen.stageClear.passed, screen.stageClear.rank.empty() ? "none" : screen.stageClear.rank.c_str());
+                    }
+                }
                 break;
             }
             case ScreenId::MatchElement: {
@@ -3965,17 +4024,24 @@ private:
                                                                                             : std::string();
                     };
                     for (const int tier : s.style_wheel) {
-                        wheel.slots.push_back(tierColour(tier) ? tierColour(tier) : 0xFFC9A78Au);
+                        wheel.slots.push_back(tierColour(tier) ? tierColour(tier) : 0xFFD9D9D9u);
                         wheel.names.push_back(tierName(tier));
                     }
                     wheel.stops = s.style_spins;
                     for (const auto& box : s.style_boxes) {
-                        wheel.won.push_back(tierColour(box.tier) ? tierColour(box.tier) : 0xFFC9A78Au);
+                        wheel.won.push_back(tierColour(box.tier) ? tierColour(box.tier) : 0xFFD9D9D9u);
                         wheel.wonNames.push_back(tierName(box.tier));
                     }
                     wheel.rank = s.style_rank > 0 ? rm::score::MarkLetter(s.style_rank) : std::string("-");
                     // A new id each stage of each run: its roulette plays once.
                     wheel.id = static_cast<std::uint32_t>(rm::Fnv1a64(s.run_id + "/" + std::to_string(s.arena)) | 1u);
+                    lootreel::Fill(wheel, s, *g->content);  // B, the reel of loot
+                    static std::uint32_t loggedReel = 0;
+                    if (loggedReel != wheel.id && wheel.reelStop >= 0) {
+                        loggedReel = wheel.id;
+                        const nativemenu::Roulette::Card& lands = wheel.reel[static_cast<std::size_t>(wheel.reelStop)];
+                        RM_LOGI("style: the reel lands on %s (%s), %zu cards", lands.label.c_str(), lands.sub.c_str(), wheel.reel.size());
+                    }
                     LogOffersOnce("style boxes", [&] {
                         std::vector<rm::OfferView> all;
                         for (const auto& box : s.style_boxes) all.insert(all.end(), box.loot.begin(), box.loot.end());
