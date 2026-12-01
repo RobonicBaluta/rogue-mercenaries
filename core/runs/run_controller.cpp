@@ -63,7 +63,8 @@ RunController::RunController(std::shared_ptr<const Content> content, Profile pro
       champions_(options.champions),
       elites_(options.elites),
       break_ins_(options.break_ins),
-      named_guns_(options.named_guns) {
+      named_guns_(options.named_guns),
+      online_run_(options.online) {
     if (content_ == nullptr) throw std::invalid_argument("RunController requires loaded content");
     // Challenges added after a profile was written, or met by an older build, unlock on load.
     if (!EvaluateCharacterUnlocks().empty()) (void)SaveProfile("character_unlocks");
@@ -185,6 +186,7 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
     // 2026-12-01).
     ctx.rewards_ahead = !run_.style && RewardsAfterNextArena();
     ctx.shop_weapons = !run_.style;
+    ctx.online = online_run_ || online != nullptr;
     // Named guns (EconomyConfig::Rewards::named): likelier after a boss and a champion.
     if (named_guns_ && !content_->named_weapons().empty()) {
         const auto& named = content_->economy().rewards.named;
@@ -2607,6 +2609,8 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     const double rated_chance = RefineChance(eco.refine, eco.refine.reward_rated_chance, PacingArenas());
     ForEachSeat([&](int) {
         run_.reward_rarity_shift = route.rarity_bonus + eco.rewards.rating_rarity_bonus[RatingIndex(rating)];
+        // The rank on the offer (EconomyConfig::Rewards::Rank): marks C 1 .. S 4, S+ 5.
+        run_.reward_rank_marks = grade.plus ? 5 : 4 - static_cast<int>(RatingIndex(rating));
         // A refine among the rewards now and then; likelier after a top-rated arena. Decided here,
         // once an arena: a reroll of the offer keeps it.
         run_.reward_refine_sure = sure_rating && RatingIndex(rating) <= RatingIndex(*sure_rating) &&
@@ -2620,8 +2624,9 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
         if (run_.style) {
             if (run_.arena_index < run_.arena_count) DrawStyleBoxes(result.style_marks);  // the boxes in place of the offer
         } else if (run_.arena_index < run_.arena_count) {
-            run_.reward_offer = GenerateRewardOffer(streams_->reward, MakeOfferContext(run_.reward_rarity_shift),
-                                                    [this] { return NextInstanceId(); });
+            OfferContext offer = MakeOfferContext(run_.reward_rarity_shift);
+            offer.rank_marks = run_.reward_rank_marks;
+            run_.reward_offer = GenerateRewardOffer(streams_->reward, offer, [this] { return NextInstanceId(); });
             AddRefineReward(run_.reward_refine_sure);
         }
         run_.reward_chosen = false;
@@ -2779,8 +2784,9 @@ Status RunController::RerollReward() {
     if (run_.reroll_tokens <= 0) return Fail(op, ErrorCode::NoRerollTokens, "no reroll tokens");
     --run_.reroll_tokens;
     PruneLostWeapons();
-    run_.reward_offer = GenerateRewardOffer(streams_->reward, MakeOfferContext(run_.reward_rarity_shift),
-                                            [this] { return NextInstanceId(); });
+    OfferContext offer = MakeOfferContext(run_.reward_rarity_shift);
+    offer.rank_marks = run_.reward_rank_marks;
+    run_.reward_offer = GenerateRewardOffer(streams_->reward, offer, [this] { return NextInstanceId(); });
     AddRefineReward(run_.reward_refine_sure);
     Event e = MakeEvent(EventType::RewardRerolled);
     e.Add("tokens_left", run_.reroll_tokens).Add("choices", run_.reward_offer.size());

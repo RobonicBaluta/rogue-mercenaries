@@ -2649,7 +2649,43 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     }
     if (const json* s = Section(d, doc, "rewards")) {
         const Diag sd = d.Sub(": rewards");
-        CheckKeys(sd, *s, {"choices", "rarity_weights", "rating_rarity_bonus", "kind_weights", "supplies_bundle", "named"});
+        CheckKeys(sd, *s, {"choices", "rarity_weights", "rating_rarity_bonus", "kind_weights", "supplies_bundle", "named", "rank"});
+        if (const json* rk = Get(*s, "rank")) {
+            // The arena's rank on its offer (EconomyConfig::Rewards::Rank).
+            const Diag rd = sd.Sub(".rank");
+            CheckKeys(rd, *rk, {"floor", "floor_legendary", "splus_no_common", "legendary_from"});
+            auto& rank = eco.rewards.rank;
+            rank.enabled = true;
+            static constexpr std::array<std::string_view, 6> kRanks{"none", "C", "B", "A", "S", "S+"};
+            const auto marksOf = [](std::string_view name) -> std::optional<int> {
+                for (std::size_t i = 0; i < kRanks.size(); ++i) {
+                    if (kRanks[i] == name) return static_cast<int>(i);
+                }
+                return std::nullopt;
+            };
+            if (const json* f = Get(*rk, "floor")) {
+                const Diag fd = rd.Sub(".floor");
+                if (!f->is_object()) {
+                    fd.Error("must be an object of rank: rarity");
+                } else {
+                    for (const auto& item : f->items()) {
+                        if (!item.key().empty() && item.key()[0] == '_') continue;
+                        const auto marks = marksOf(item.key());
+                        const auto rarity = item.value().is_string() ? ParseRarity(item.value().get<std::string>()) : std::nullopt;
+                        if (!marks) fd.Error("unknown rank " + Q(item.key()));
+                        else if (!rarity) fd.Error(Q(item.key()) + " needs a rarity name");
+                        else rank.floor[static_cast<std::size_t>(*marks)] = *rarity;
+                    }
+                }
+            }
+            if (GetNumber(rd, *rk, "floor_legendary", rank.floor_legendary, false)) CheckRange(rd, "floor_legendary", rank.floor_legendary, 0.0, 1.0);
+            GetBool(rd, *rk, "splus_no_common", rank.splus_no_common, false);
+            std::string from;
+            if (GetString(rd, *rk, "legendary_from", from, false)) {
+                if (const auto marks = marksOf(from)) rank.legendary_from = *marks;
+                else rd.Error("legendary_from: unknown rank " + Q(from));
+            }
+        }
         if (const json* n = Get(*s, "named")) {
             const Diag nd = sd.Sub(".named");
             CheckKeys(nd, *n, {"_comment", "boss", "champion", "other"});

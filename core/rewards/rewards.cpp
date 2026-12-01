@@ -189,6 +189,93 @@ void OfferNamed(Rng& rng, const OfferContext& ctx, const Capabilities& caps, con
 }
 }  // namespace
 
+// The arena's rank on its offer (EconomyConfig::Rewards::Rank; ctx.rank_marks, -1 none): below legendary_from marks no
+// Legendary (a gun or Naira down to Epic, a named gun back to its base), at S+ no Common gun or Naira, and its best gun,
+// perk or Naira at least the rank's floor (Legendary in place of an Epic floor by floor_legendary): a gun lifted first,
+// else Naira, else an item made Naira (a perk keeps its own rarity). A remade gun keeps its instance id.
+namespace {
+void ApplyRank(const Rng& reward_rng, const OfferContext& ctx, const Capabilities& caps, std::vector<RewardChoice>& out) {
+    if (ctx.content == nullptr || ctx.rank_marks < 0) return;
+    const EconomyConfig& eco = ctx.content->economy();
+    const EconomyConfig::Rewards::Rank& rank = eco.rewards.rank;
+    if (!rank.enabled) return;
+    // The rank draws from a stream split off the reward stream without advancing it: the offers after this one (the other
+    // seat's online, the next arena's) stay the ones they would be without the rank.
+    Rng peek = reward_rng;
+    Rng rng = Rng::Derive(peek.Next(), "reward_rank");
+    const int marks = std::clamp(ctx.rank_marks, 0, 5);
+    const auto remake = [&](RewardChoice& c, Rarity r) {
+        if (c.kind == RewardKind::Weapon) {
+            const WeaponBaseDef* base = ctx.content->FindWeapon(c.weapon.base_id);
+            if (base == nullptr) return;
+            c.weapon = GenerateWeapon(rng, *ctx.content, caps, base->id, r, c.weapon.instance_id,
+                                      ctx.character != nullptr ? BuildElementsFor(ctx.character->build.gun_elements,
+                                                                                  ctx.character->build.gun_elements_categories, base)
+                                                               : std::vector<Element>{});
+            c.rarity = r;
+        } else if (c.kind == RewardKind::Supplies) {
+            c.supplies = SuppliesBundle(eco, r, ctx.reward_mult, 0);
+            c.rarity = r;
+        }
+    };
+    // Online only items and Naira reach the player (online_stage_reward_inventory.h): the rank's rules are Naira's alone there.
+    const auto liftable = [&ctx](const RewardChoice& c) {
+        return c.kind == RewardKind::Supplies || (!ctx.online && c.kind == RewardKind::Weapon);
+    };
+    if (marks < rank.legendary_from) {
+        for (RewardChoice& c : out) {
+            if (liftable(c) && RarityIndex(c.rarity) >= RarityIndex(Rarity::Legendary)) remake(c, Rarity::Epic);
+        }
+    }
+    if (marks >= 5 && rank.splus_no_common) {
+        for (RewardChoice& c : out) {
+            if (liftable(c) && c.rarity == Rarity::Common) remake(c, Rarity::Uncommon);
+        }
+    }
+    const Rarity floor = rank.floor[static_cast<std::size_t>(marks)];
+    if (floor == Rarity::Common) return;
+    // Online only items and Naira reach the player (online_stage_reward_inventory.h): there the floor is Naira's alone.
+    const auto counts = [&ctx, &liftable](const RewardChoice& c) {
+        return ctx.online ? c.kind == RewardKind::Supplies : liftable(c) || c.kind == RewardKind::Perk;
+    };
+    const RewardChoice* best = nullptr;
+    for (const RewardChoice& c : out) {
+        if (!counts(c)) continue;
+        if (best == nullptr || RarityIndex(c.rarity) > RarityIndex(best->rarity)) best = &c;
+    }
+    if (best != nullptr && RarityIndex(best->rarity) >= RarityIndex(floor)) return;
+    const Rarity target = floor == Rarity::Epic && marks >= rank.legendary_from && rank.floor_legendary > 0.0 && rng.Chance(rank.floor_legendary)
+                              ? Rarity::Legendary
+                              : floor;
+    const auto bestOf = [&out](RewardKind kind) {
+        RewardChoice* found = nullptr;
+        for (RewardChoice& c : out) {
+            if (c.kind == kind && (found == nullptr || RarityIndex(c.rarity) > RarityIndex(found->rarity))) found = &c;
+        }
+        return found;
+    };
+    // Offline a gun first, then Naira; online Naira only.
+    RewardChoice* lift = ctx.online ? bestOf(RewardKind::Supplies) : bestOf(RewardKind::Weapon);
+    if (lift == nullptr && !ctx.online) lift = bestOf(RewardKind::Supplies);
+    // None of those: an item becomes Naira, else the lowest perk (a perk keeps its own rarity).
+    RewardChoice* made = nullptr;
+    for (auto it = out.rbegin(); made == nullptr && it != out.rend(); ++it) {
+        if (it->kind == RewardKind::Item) made = &*it;
+    }
+    for (RewardChoice& c : out) {
+        if (made == nullptr || made->kind == RewardKind::Perk) {
+            if (c.kind == RewardKind::Perk && (made == nullptr || RarityIndex(c.rarity) < RarityIndex(made->rarity))) made = &c;
+        }
+    }
+    if (lift == nullptr && made != nullptr) {
+        *made = RewardChoice{};
+        made->kind = RewardKind::Supplies;
+        lift = made;
+    }
+    if (lift != nullptr) remake(*lift, target);
+}
+}  // namespace
+
 std::vector<RewardChoice> GenerateRewardOffer(Rng& rng, const OfferContext& ctx,
                                               const InstanceIdSource& next_instance_id) {
     std::vector<RewardChoice> out;
@@ -277,6 +364,7 @@ std::vector<RewardChoice> GenerateRewardOffer(Rng& rng, const OfferContext& ctx,
         out.push_back(std::move(choice));
     }
     OfferNamed(rng, ctx, caps, weapons, next_instance_id, out);
+    ApplyRank(rng, ctx, caps, out);
     return out;
 }
 

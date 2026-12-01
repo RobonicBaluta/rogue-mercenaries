@@ -183,6 +183,7 @@ public:
         options.elites = elites_;  // SetElites (M11b B6): off until the adapter's arena plays them
         options.break_ins = false;  // no big ones breaking in online yet
         options.named_guns = false;  // named guns stay offline until the wire carries them
+        options.online = true;       // its rewards reach the players as items and Naira only
         // Intentionally do not accept a store or an event sink from the caller.
         auto candidate = std::make_unique<rm::RunController>(content_, profile_, options);
         for (int seat = 0; seat < 2; ++seat) {

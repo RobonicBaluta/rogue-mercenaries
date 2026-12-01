@@ -71,6 +71,11 @@ struct OfferContext {
     /// The shop sells guns (its random one, a build's own): a STYLE RUN's never does, its guns come from its boxes (the
     /// user, 2026-12-01: "You shouldn't get weapons inside the shop, only upgrades, weapons come from the loot boxes").
     bool shop_weapons = true;
+    /// A reward offer's arena rank (marks passed: 0 none, 1 C .. 4 S, 5 S+) for its floor (EconomyConfig::Rewards::Rank);
+    /// -1: none (the shop, a chest, a box).
+    int rank_marks = -1;
+    /// An online seat's offer: only its items and Naira reach the player (online_stage_reward_inventory.h).
+    bool online = false;
 };
 
 /// A named gun can be offered here: not a pack unique whose mod was not found.

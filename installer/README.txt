@@ -430,6 +430,33 @@ PLAY
       mod's dinput8.dll takes the game folder's place (Enhanced Movement's, the QoL
       fix's, an ASI loader's), it loads Rogue Mercenaries from there. Install Enhanced
       Movement the way its page says, before or after this one.
+    - New in 0.3.3d: every cleared arena and every STYLE RUN stage ends on a tally: what
+      you did counts up, the points add up (the kill points and bonuses, or the style
+      letters' points), and the rank bar fills through C, B, A, S and S+ to your rank.
+      Online arenas too. Press to skip it.
+    - New in 0.3.3d: CHOOSE A REWARD follows the arena's rank: after an S+ one choice is
+      Epic or better (Legendary one time in three) and no gun or Naira is Common, after
+      an S one is Rare or better, after an A one Uncommon or better; after a B or a C
+      none is Legendary. The title says what your rank gave. Online the rank works on
+      the Naira.
+    - New in 0.3.3d: STYLE RUN's boxes open on a reel of loot that lands on their best
+      reward (only guns you have unlocked on it), and their list reads ALL YOURS with
+      Take all: you keep everything in them.
+    - New in 0.3.3d: STYLE RUN's gauge is easier to climb: a kill fills half again as
+      much, a kind of kill you just used counts three quarters (was half), it drains
+      about a third slower, and S+ asks for 150% of the par (was 130%).
+    - New in 0.3.3d: STYLE RUN's shop sells no guns and no reroll tokens: its guns come
+      from the boxes. The game's own line of text no longer repeats the time under the
+      style HUD.
+    - New in 0.3.3d: going down as a stage ends no longer kills you as the next one
+      starts: you arrive with a revive's share of your health.
+    - New in 0.3.3d: Px4, AK-74, Samurai Edge, SIG 556, PSG-1, Dragunov, Hydra, Jail
+      Breaker, M500 and Gatling are unlocked on the CREDITS screen, like the other
+      guns; the shop and rewards offer them once unlocked (Heavy Metal's shop still
+      sells his Gatling).
+    - New in 0.3.3d: a boss arena no longer crashes the game as it starts (the DAILY RUN
+      stopped there): a boss whose campaign track an arena cannot play gets the battle
+      tracks instead.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.

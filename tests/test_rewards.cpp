@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <set>
@@ -54,6 +55,108 @@ TEST_CASE("reward offer for a fixed seed matches the snapshot", "[rewards]") {
     };
     for (const std::string& g : got) UNSCOPED_INFO(g);
     CHECK(got == expected);
+}
+
+TEST_CASE("the arena's rank sets its offer's floor: S+ Epic or better, S Rare, A Uncommon, B and C no Legendary", "[rewards]") {
+    // The user, 2026-12-01: an S+ offered junk and a B a Legendary; "yeah do so" to the floor by rank (economy rewards.rank).
+    auto content = test::Load(test::EditFixture([](nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json& economy) {
+        economy["rewards"]["rank"] = {{"floor", {{"A", "uncommon"}, {"S", "rare"}, {"S+", "epic"}}}, {"floor_legendary", 0.33},
+                                      {"splus_no_common", true}, {"legendary_from", "A"}};
+        economy["rewards"]["rarity_weights"] = {{"common", 40}, {"uncommon", 20}, {"rare", 15}, {"epic", 10}, {"legendary", 15}};
+    }));
+    const StringSet unlocked;
+    const StringMap<int> owned;
+    const Capabilities caps = Capabilities::All();
+    const auto liftable = [](const RewardChoice& c) { return c.kind == RewardKind::Weapon || c.kind == RewardKind::Supplies; };
+    int legendaryAtSPlus = 0, legendaryUnranked = 0;
+    for (int marks = -1; marks <= 5; ++marks) {
+        for (std::uint64_t seed = 1; seed <= 150; ++seed) {
+            OfferContext ctx = FixtureContext(*content, unlocked, owned, caps);
+            ctx.rank_marks = marks;
+            Rng rng = Rng::Derive(seed, streams::kReward);
+            int serial = 0;
+            const auto offer = GenerateRewardOffer(rng, ctx, [&serial] { return "w" + std::to_string(++serial); });
+            INFO("marks " << marks << " seed " << seed);
+            int best = -1;
+            for (const RewardChoice& c : offer) {
+                if (liftable(c) || c.kind == RewardKind::Perk) best = std::max(best, static_cast<int>(RarityIndex(c.rarity)));
+                if (liftable(c) && marks >= 0 && marks < 3) CHECK(RarityIndex(c.rarity) < RarityIndex(Rarity::Legendary));
+                if (liftable(c) && marks == 5) CHECK(c.rarity != Rarity::Common);
+                if (liftable(c) && c.rarity == Rarity::Legendary && marks == 5) ++legendaryAtSPlus;
+                if (liftable(c) && c.rarity == Rarity::Legendary && marks < 0) ++legendaryUnranked;
+            }
+            if (marks == 5) CHECK(best >= static_cast<int>(RarityIndex(Rarity::Epic)));
+            if (marks == 4) CHECK(best >= static_cast<int>(RarityIndex(Rarity::Rare)));
+            if (marks == 3) CHECK(best >= static_cast<int>(RarityIndex(Rarity::Uncommon)));
+        }
+    }
+    CHECK(legendaryAtSPlus > 0);
+    CHECK(legendaryUnranked > 0);  // no rank (the shop, a chest): the plain rolls, Legendary possible
+}
+
+TEST_CASE("the rank draws from a stream of its own and online lifts only Naira", "[rewards]") {
+    // An online seat's rank once shifted the other seat's offer (test_online_run_session's results bridge): the rank must
+    // leave the reward stream where it found it, and online (items and Naira only reach the players) leave guns as rolled.
+    auto content = test::Load(test::EditFixture([](nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json& economy) {
+        economy["rewards"]["rank"] = {{"floor", {{"A", "uncommon"}, {"S", "rare"}, {"S+", "epic"}}}, {"floor_legendary", 0.33},
+                                      {"splus_no_common", true}, {"legendary_from", "A"}};
+        economy["rewards"]["rarity_weights"] = {{"common", 40}, {"uncommon", 20}, {"rare", 15}, {"epic", 10}, {"legendary", 15}};
+    }));
+    const StringSet unlocked;
+    const StringMap<int> owned;
+    const Capabilities caps = Capabilities::All();
+    const auto full = [](const RewardChoice& c) {
+        std::string s = std::string(RewardKindName(c.kind)) + ":" + std::string(RarityName(c.rarity)) + ":" + c.perk_id + ":" +
+                        c.item_id + ":" + std::to_string(c.supplies);
+        if (c.kind == RewardKind::Weapon) {
+            s += ":" + c.weapon.instance_id + ":" + c.weapon.base_id + ":" + c.weapon.named_id;
+            for (const Affix& a : c.weapon.affixes) s += ":" + std::to_string(static_cast<int>(a.kind)) + "=" + std::to_string(a.value);
+            for (Element e : c.weapon.elements) s += ":e" + std::to_string(static_cast<int>(e));
+        }
+        return s;
+    };
+    const auto offer = [&](Rng& rng, const OfferContext& ctx, int& serial) {
+        std::vector<std::string> got;
+        for (const RewardChoice& c : GenerateRewardOffer(rng, ctx, [&serial] { return "w" + std::to_string(++serial); })) got.push_back(full(c));
+        return got;
+    };
+    int changed = 0, onlineLifted = 0;
+    for (int marks : {0, 1, 3, 4, 5}) {
+        for (std::uint64_t seed = 1; seed <= 150; ++seed) {
+            INFO("marks " << marks << " seed " << seed);
+            const OfferContext plain = FixtureContext(*content, unlocked, owned, caps);
+            OfferContext ranked = plain;
+            ranked.rank_marks = marks;
+            Rng a = Rng::Derive(seed, streams::kReward);
+            Rng b = a;
+            int serialA = 0, serialB = 0;
+            const auto first = offer(a, plain, serialA);
+            const auto firstRanked = offer(b, ranked, serialB);
+            if (first != firstRanked) ++changed;
+            CHECK(a.draws() == b.draws());
+            CHECK(serialA == serialB);  // a remade gun keeps its instance id
+            CHECK(offer(a, plain, serialA) == offer(b, plain, serialB));
+
+            OfferContext online = ranked;
+            online.online = true;
+            Rng c = Rng::Derive(seed, streams::kReward);
+            int serialC = 0;
+            Rng d = Rng::Derive(seed, streams::kReward);
+            int serialD = 0;
+            const auto onlinePlain = GenerateRewardOffer(d, plain, [&serialD] { return "w" + std::to_string(++serialD); });
+            const auto onlineRanked = GenerateRewardOffer(c, online, [&serialC] { return "w" + std::to_string(++serialC); });
+            REQUIRE(onlinePlain.size() == onlineRanked.size());
+            for (std::size_t i = 0; i < onlinePlain.size(); ++i) {
+                if (onlinePlain[i].kind == RewardKind::Weapon) CHECK(full(onlineRanked[i]) == full(onlinePlain[i]));
+                if (full(onlineRanked[i]) != full(onlinePlain[i])) {
+                    CHECK(onlineRanked[i].kind == RewardKind::Supplies);
+                    ++onlineLifted;
+                }
+            }
+        }
+    }
+    CHECK(changed > 0);       // the rank did change offers
+    CHECK(onlineLifted > 0);  // and online it lifted Naira
 }
 
 TEST_CASE("reward offers are distinct and respect pools", "[rewards]") {

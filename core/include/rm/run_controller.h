@@ -312,6 +312,9 @@ struct RunControllerOptions {
     bool break_ins = true;
     /// False: no named guns among the rewards (weapons.json "named"; online, until the wire carries them).
     bool named_guns = true;
+    /// An online run (online_run_session.h HostSession): its rewards reach the players as items and Naira only, so the
+    /// rank's floor lifts Naira (OfferContext::online).
+    bool online = false;
 };
 
 /// Ephemeral online eligibility for a single seat. The adapter must bind the
@@ -1015,6 +1018,7 @@ private:
     bool elites_ = true;      // RunControllerOptions::elites
     bool break_ins_ = true;   // RunControllerOptions::break_ins
     bool named_guns_ = true;  // RunControllerOptions::named_guns
+    bool online_run_ = false;  // RunControllerOptions::online
     const EconomyConfig::Champions::Class* champion_ = nullptr;  // this arena's champion (a champion fight)
     std::size_t champion_adds_used_ = 0;                         // the add_at shares it fell past
     std::optional<MapEnemy> champion_add_;  // its adds: the map's most common regular enemy (the boss's director has none)

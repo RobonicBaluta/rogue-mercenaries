@@ -2881,6 +2881,20 @@ void ArmFirstArena(rm::RunController& run) {
 // A rank's name: its letter (C .. S+), "none" below C.
 std::string StyleRankName(int marks) { return marks > 0 ? rm::score::MarkLetter(marks) : std::string("none"); }
 
+// What the arena's rank gave its reward offer (EconomyConfig::Rewards::Rank): "   S+: ONE EPIC OR BETTER"; empty without a
+// floor (B, C).
+std::string RankRewardNote(const rm::RunSnapshot& s) {
+    if (!s.last_result || s.last_result->style || !g || !g->content) return "";
+    const auto& rank = g->content->economy().rewards.rank;
+    if (!rank.enabled) return "";
+    const rm::ArenaResult& r = *s.last_result;
+    const int marks = r.plus ? 5 : 4 - static_cast<int>(rm::RatingIndex(r.rating));
+    const rm::Rarity floor = rank.floor[static_cast<std::size_t>(std::clamp(marks, 0, 5))];
+    if (floor == rm::Rarity::Common) return "";
+    return "   " + (r.plus ? std::string("S+") : std::string(rm::RatingName(r.rating))) + ": ONE " +
+           Upper(std::string(rm::RarityName(floor))) + " OR BETTER";
+}
+
 // "2 min", "90 s": a style stage's length.
 std::string StyleLength(double seconds) {
     const int s = static_cast<int>(std::lround(seconds));
@@ -4066,7 +4080,7 @@ private:
                     }
                     break;
                 }
-                screen.header = "CHOOSE A REWARD" + StashNote();
+                screen.header = "CHOOSE A REWARD" + RankRewardNote(s) + StashNote();
                 screen.empty_help = "Nothing to choose. Press to continue.";
                 LogOffersOnce("rewards", s.reward_offers);
                 const bool gridFull = GridFull();

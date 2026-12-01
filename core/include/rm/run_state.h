@@ -260,6 +260,7 @@ struct PlayerSeat {
     int cheat_death_used_total = 0;
     std::vector<RewardChoice> reward_offer;
     double reward_rarity_shift = 0.0;
+    int reward_rank_marks = -1;  // the arena's rank on its offer (OfferContext::rank_marks; rerolls too)
     bool reward_refine_sure = false;
     bool reward_chosen = false;
     std::vector<ShopOffer> shop_offers;
@@ -345,6 +346,7 @@ struct RunState {
 
     std::vector<RewardChoice> reward_offer;
     double reward_rarity_shift = 0.0;
+    int reward_rank_marks = -1;  // the arena's rank on its offer (OfferContext::rank_marks; rerolls too)
     bool reward_refine_sure = false;  // the arena's rating guarantees a refine among the rewards (rerolls too)
     bool reward_chosen = false;
     std::vector<ShopOffer> shop_offers;
@@ -429,6 +431,7 @@ inline void SwapSeat(RunState& run, PlayerSeat& seat) {
     swap(run.cheat_death_used_total, seat.cheat_death_used_total);
     swap(run.reward_offer, seat.reward_offer);
     swap(run.reward_rarity_shift, seat.reward_rarity_shift);
+    swap(run.reward_rank_marks, seat.reward_rank_marks);
     swap(run.reward_refine_sure, seat.reward_refine_sure);
     swap(run.reward_chosen, seat.reward_chosen);
     swap(run.shop_offers, seat.shop_offers);

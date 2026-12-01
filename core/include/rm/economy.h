@@ -53,6 +53,17 @@ struct EconomyConfig {
             double champion = 0.0;
             double other = 0.0;
         } named;
+        /// The arena's rank on its offer (the user, 2026-12-01, after an S+ offered junk and a B a Legendary: "yeah do so" to
+        /// the floor by rank): its best gun, perk or Naira at least `floor` (by marks passed: none, C, B, A, S, S+), Legendary
+        /// in place of an Epic floor by `floor_legendary`; at S+ no Common gun or Naira (`splus_no_common`); below
+        /// `legendary_from` marks no Legendary. Off without the section.
+        struct Rank {
+            bool enabled = false;
+            std::array<Rarity, 6> floor{Rarity::Common, Rarity::Common, Rarity::Common, Rarity::Common, Rarity::Common, Rarity::Common};
+            double floor_legendary = 0.0;
+            bool splus_no_common = false;
+            int legendary_from = 0;
+        } rank;
     } rewards;
 
     struct WeaponRarityRule {

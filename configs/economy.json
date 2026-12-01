@@ -35,6 +35,13 @@
       "boss": 0.5,
       "champion": 0.35,
       "other": 0.02
+    },
+    "rank": {
+      "_comment": "The arena's rank on its reward offer (EconomyConfig::Rewards::Rank; the user, 2026-12-01, after an S+ offered junk and a B a Legendary, picked the floor by rank): its best gun or Naira at least the rank's floor (keys none, C, B, A, S, S+), Legendary in place of an Epic floor by floor_legendary; at S+ no Common gun or Naira; below legendary_from no Legendary. Online (items and Naira reach the players, not guns) all of it works on the Naira. The rank draws from a stream of its own, so it never shifts the other offers. The reward screen names the floor.",
+      "floor": {"A": "uncommon", "S": "rare", "S+": "epic"},
+      "floor_legendary": 0.33,
+      "splus_no_common": true,
+      "legendary_from": "A"
     }
   },
   "weapon_rarity": {
