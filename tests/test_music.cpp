@@ -144,6 +144,21 @@ TEST_CASE("music: every track once a round, never the same twice in a row", "[mu
 
 // Boss music (the Content Roadmap's round 3, 2026-12-01, the user's pick: "Each boss arena plays the track the campaign
 // plays for that boss"): the track by its file name among the lists' paths.
+TEST_CASE("music: only a track of the theme's channels takes its place; the 6-channel boss tracks do not", "[music]") {
+    // The user's daily (2026-12-01): s_bgm001 (6 channels) in the 2-channel theme's place crashed the game at the
+    // Uroboros arena's start, twice. The numbers are the game's st_bgm.stq entries.
+    StreamEntry theme{"sound\\bgm\\oto\\bgm\\s_bgm\\s_bgm020", 2189322, 4590592, 2, 316928, 4586496, 0};
+    StreamEntry uroboros{"sound\\bgm\\oto\\bgm\\s_bgm\\s_bgm001", 5963007, 4089856, 6, 460800, 3993600, 0};
+    StreamEntry popokarimu{"sound\\bgm\\oto\\bgm\\s_bgm\\s_bgm004", 1214356, 2417664, 2, 181955, 2321378, 0};
+    StreamEntry battle{"sound\\bgm\\oto\\bgm\\b_bgm\\b_bgm001", 1763750, 4210688, 2, 569088, 4113792, 0};
+    CHECK_FALSE(FitsThemeSlot(theme, uroboros));
+    CHECK(FitsThemeSlot(theme, popokarimu));
+    CHECK(FitsThemeSlot(theme, battle));
+    StreamEntry none = battle;
+    none.channels = 0;
+    CHECK_FALSE(FitsThemeSlot(theme, none));
+}
+
 TEST_CASE("music: a boss's track is found by its file name, in any case", "[music]") {
     const std::vector<std::string> known = {"sound\\bgm\\oto\\bgm\\b_bgm\\b_bgm001", "sound\\bgm\\oto\\bgm\\s_bgm\\s_bgm001",
                                             "sound\\bgm\\oto\\bgm\\s_bgm\\s_bgm018"};

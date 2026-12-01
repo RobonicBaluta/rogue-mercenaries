@@ -82,8 +82,11 @@ inline const rm::OfferView* Best(const rm::RunSnapshot& s) {
     return best;
 }
 
-// The reel for a style stage's boxes onto `wheel` (its id set): kCards cards, the boxes' best at kStop.
-inline void Fill(nativemenu::Roulette& wheel, const rm::RunSnapshot& s, const rm::Content& content) {
+// The reel for a style stage's boxes onto `wheel` (its id set): kCards cards, the boxes' best at kStop. The cards going
+// by show no gun still locked behind its Credits (`unlocked`: the profile's; none given: every priced gun is locked), as
+// no box holds one (rewards.cpp OfferableWeapons).
+inline void Fill(nativemenu::Roulette& wheel, const rm::RunSnapshot& s, const rm::Content& content,
+                 const rm::StringSet* unlocked = nullptr) {
     wheel.reel.clear();
     wheel.reelStop = -1;
     const rm::OfferView* best = Best(s);
@@ -99,7 +102,8 @@ inline void Fill(nativemenu::Roulette& wheel, const rm::RunSnapshot& s, const rm
     if (tiers.empty()) tiers.push_back(0);
     std::vector<const rm::WeaponBaseDef*> guns;
     for (const rm::WeaponBaseDef& w : content.weapons()) {
-        if (w.enabled && !w.build_only && w.game_item > 0) guns.push_back(&w);
+        const bool locked = w.unlock_cost_credits > 0 && (unlocked == nullptr || unlocked->find(w.id) == unlocked->end());
+        if (w.enabled && !w.build_only && !locked && w.game_item > 0) guns.push_back(&w);
     }
     std::vector<const rm::EquipmentDef*> items;
     for (const rm::EquipmentDef& e : content.loadouts().equipment) {

@@ -40,6 +40,11 @@ bool IsBattleTrack(const StreamEntry& e);
 /// name is `boss_track`, in any case; empty when none is (or `boss_track` is empty).
 std::string FindTrack(const std::vector<std::string>& known, std::string_view boss_track);
 
+/// Whether `track` can play in the theme's place: only with the theme's own channels. The campaign's 6-channel boss
+/// tracks (s_bgm001, s_bgm016, s_bgm017, s_bgm018) where the 2-channel Mercenaries theme plays crashed the game as the
+/// arena began (the user's daily, 2026-12-01: re5dx9+0x272F94 at the Uroboros arena, twice).
+bool FitsThemeSlot(const StreamEntry& theme, const StreamEntry& track);
+
 /// Each arena's track: every one of the pool once, in a shuffled order, before any again, and never
 /// the same twice in a row (across two rounds either). The same seed gives the same order.
 class Rotation {

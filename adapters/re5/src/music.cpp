@@ -391,12 +391,14 @@ void NextArena(bool enabled, double now, const std::string& bossTrack) {
         g_pending = {true, g_theme, false};
         return;
     }
+    const rm::music::StreamEntry& themeEntry = FindEntry(g_theme)->entry();
     std::vector<std::string> pool = {g_theme};
     std::vector<std::string> known;  // every track of the lists, for a boss's
     for (const List& l : g_lists) {
         for (const rm::music::StreamEntry& e : l.entries) {
             known.push_back(Lower(e.path));
-            if (rm::music::IsBattleTrack(e) && FileExists(g_game / (e.path + ".sngw"))) pool.push_back(Lower(e.path));
+            if (rm::music::IsBattleTrack(e) && rm::music::FitsThemeSlot(themeEntry, e) && FileExists(g_game / (e.path + ".sngw")))
+                pool.push_back(Lower(e.path));
         }
     }
     g_rotation.SetPool(pool);
@@ -404,6 +406,11 @@ void NextArena(bool enabled, double now, const std::string& bossTrack) {
     std::string boss = rm::music::FindTrack(known, bossTrack);
     if (!boss.empty() && !FileExists(g_game / (FindEntry(boss) ? FindEntry(boss)->entry().path + ".sngw" : boss + ".sngw"))) boss.clear();
     if (!bossTrack.empty() && boss.empty()) RM_LOGW("music: the boss's track %s is in no list or has no file; the rotation plays", bossTrack.c_str());
+    if (const auto entry = boss.empty() ? std::nullopt : FindEntry(boss); entry && !rm::music::FitsThemeSlot(themeEntry, entry->entry())) {
+        RM_LOGI("music: the boss's track %s has %u channels, the theme %u: it cannot play in the theme's place; the rotation plays",
+                bossTrack.c_str(), static_cast<unsigned>(entry->entry().channels), static_cast<unsigned>(themeEntry.channels));
+        boss.clear();
+    }
     g_pending = {true, boss.empty() ? g_rotation.Next() : boss, false};
     if (!boss.empty()) {
         RM_LOGI("music: the next arena is a boss's: it plays %s, its campaign track (swapped once no track plays)", bossTrack.c_str());
@@ -428,7 +435,7 @@ void ApplyPick(const std::string& pick) {
         return;
     }
     const auto track = FindEntry(pick);
-    if (!track || !Apply(*theme, *track)) {
+    if (!track || !rm::music::FitsThemeSlot(theme->entry(), track->entry()) || !Apply(*theme, *track)) {
         Restore();
         RM_LOGW("music: %s could not take the theme's place; the theme plays", pick.c_str());
         return;

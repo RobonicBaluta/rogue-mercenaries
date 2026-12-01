@@ -72,6 +72,8 @@ std::string FindTrack(const std::vector<std::string>& known, std::string_view bo
     return {};
 }
 
+bool FitsThemeSlot(const StreamEntry& theme, const StreamEntry& track) { return track.channels != 0 && track.channels == theme.channels; }
+
 bool IsBattleTrack(const StreamEntry& e) {
     std::string lower = e.path;
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

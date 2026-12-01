@@ -212,6 +212,25 @@ TEST_CASE("B's reel lands on the boxes' best reward, its other cards from the st
     CHECK(guns > 0);
     CHECK(items > 0);
     CHECK(nairas > 0);
+    // No card going by is a gun still locked behind its Credits (none unlocked here); unlocked, they can be.
+    std::set<std::string> priced;
+    for (const rm::WeaponBaseDef& w : content.weapons()) {
+        if (w.unlock_cost_credits > 0) priced.insert(lootreel::Caps(w.name));
+    }
+    REQUIRE(priced.size() >= 10);
+    for (std::size_t i = 0; i < wheel.reel.size(); ++i) {
+        if (static_cast<int>(i) != lootreel::kStop) CHECK(priced.count(wheel.reel[i].label) == 0);
+    }
+    rm::StringSet all;
+    for (const rm::WeaponBaseDef& w : content.weapons()) all.insert(w.id);
+    int pricedShown = 0;
+    for (std::uint32_t seed = 1; seed <= 20; ++seed) {
+        nativemenu::Roulette open;
+        open.id = seed * 7919u;
+        lootreel::Fill(open, s, content, &all);
+        for (const auto& card : open.reel) pricedShown += static_cast<int>(priced.count(card.label));
+    }
+    CHECK(pricedShown > 0);
     // A Legendary gun beats any Naira: the reel lands on it, its own picture and name.
     rm::OfferView gun;
     gun.kind = "weapon";

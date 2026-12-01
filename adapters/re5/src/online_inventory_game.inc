@@ -261,7 +261,28 @@ OnlineInventoryApplyResult ApplyOnlineInventoryCommand(const online_inventory::I
         } else {
             std::uintptr_t record = view.records[op.cell];
             if (op.kind == online_inventory::OperationKind::Create) {
-                if (record || FindRecord(player, op.desired.item) || !valid()) return fail("The destination item or cell is no longer free.");
+                const std::uintptr_t same = FindRecord(player, op.desired.item);
+                if (record || same || !valid()) {
+                    // Which one (the Rebecca STARS host, 2026-12-01 14:51, refused with nothing more said): the step, the cell's
+                    // record, the item's own record and its cell, the plan (C clear, U update, N new: cell:from>to x count).
+                    static int told = 0;
+                    if (told++ < 6) {
+                        std::string steps;
+                        for (std::size_t n = 0; n < plan.count; ++n) {
+                            const auto& s = plan.operations[n];
+                            char text[48];
+                            std::snprintf(text, sizeof(text), " %c%d:%04X>%04Xx%d", "CUN"[static_cast<int>(s.kind)], s.cell + 1,
+                                          static_cast<unsigned>(s.expected.item), static_cast<unsigned>(s.desired.item), static_cast<int>(s.desired.count));
+                            steps += text;
+                        }
+                        RM_LOGW("online inventory: %04X could not be made in cell %d (step %zu): the cell's record %08X holds %04X; the item's own "
+                                "record %08X sits in cell %d; plan:%s",
+                                static_cast<unsigned>(op.desired.item), op.cell + 1, i + 1, static_cast<unsigned>(record),
+                                record ? static_cast<unsigned>(SlotItemId(record)) : 0u, static_cast<unsigned>(same),
+                                same ? ReadOr<std::int32_t>(same + kSlotCell, -2) + 1 : 0, steps.c_str());
+                    }
+                    return fail("The destination item or cell is no longer free.");
+                }
                 const auto make = MakeItemId(op.desired.item);
                 const bool weapon = IsWeaponRecord(ItemRecord(make), make);
                 int createCount = 1;

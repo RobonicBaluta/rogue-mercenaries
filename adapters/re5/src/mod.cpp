@@ -4035,7 +4035,7 @@ private:
                     wheel.rank = s.style_rank > 0 ? rm::score::MarkLetter(s.style_rank) : std::string("-");
                     // A new id each stage of each run: its roulette plays once.
                     wheel.id = static_cast<std::uint32_t>(rm::Fnv1a64(s.run_id + "/" + std::to_string(s.arena)) | 1u);
-                    lootreel::Fill(wheel, s, *g->content);  // B, the reel of loot
+                    lootreel::Fill(wheel, s, *g->content, &run.profile().unlocked_weapons);  // B, the reel of loot
                     static std::uint32_t loggedReel = 0;
                     if (loggedReel != wheel.id && wheel.reelStop >= 0) {
                         loggedReel = wheel.id;
