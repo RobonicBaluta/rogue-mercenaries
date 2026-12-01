@@ -67,6 +67,10 @@ TEST_CASE("The first online wave can use an enemy manager with no allocated list
 }
 
 namespace {
+// The shipped first arena's co-op budget: its route's 20 enemies times economy.json coop.enemy_mult (2.0 since 2026-12-01,
+// the user's Halfway on the Next Plan page; 1.5 before), as FirstCoopBudget reads it (checked below).
+constexpr std::uint32_t kCoopBudget = 40;
+
 online_selection::Selection Sel(const char* character, const char* skin) {
     online_selection::Selection s;
     s.character = character;
@@ -92,7 +96,7 @@ struct FakeWire {
         arena.localIsHost = host;
         arena.localSlot = host ? 0 : 1;
         arena.peerSlot = host ? 1 : 0;
-        arena.snapshot = {55, 1, 30, 30, netprobe::ArenaPhase::Preparing};
+        arena.snapshot = {55, 1, kCoopBudget, kCoopBudget, netprobe::ArenaPhase::Preparing};
     }
     auto Arena() const { return arena; }
     auto Selection() const { return selection; }
@@ -152,7 +156,7 @@ TEST_CASE("startup bridge gates real host controller on local and remote loadout
     auto local = Sel("chris", "chris_bsaa");
     local.equipped[1] = "supply_grenades";
     Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
-    REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), local, 55, 30, 0.0));
+    REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), local, 55, kCoopBudget, 0.0));
     bridge.Tick(0.0);
     CHECK_FALSE(bridge.CanSpawn());
     CHECK(wire.peerAccepted);
@@ -184,7 +188,7 @@ TEST_CASE("startup bridge gates real host controller on local and remote loadout
     bridge.Tick(4.0);
     REQUIRE(bridge.CanSpawn());
     REQUIRE(bridge.Session());
-    CHECK(bridge.Session()->remaining() == 30);
+    CHECK(bridge.Session()->remaining() == kCoopBudget);
     REQUIRE(bridge.Session()->SnapshotForSeat(0, 4.0));
     CHECK(bridge.Session()->SnapshotForSeat(0, 4.0)->arena_seconds == 0.0);
     CHECK_FALSE(bridge.Session()->CompensateStartup(5.0));
@@ -205,7 +209,7 @@ TEST_CASE("startup bridge refuses unsupported peers and partial guest inventory 
         peer.catalogDigest[0] = 2;
         wire.peer = Peer(peer);
         Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
-        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, 30, 0.0));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, kCoopBudget, 0.0));
         bridge.Tick(0.0);
         CHECK(bridge.phase() == Phase::Aborted);
         CHECK_FALSE(wire.peerAccepted);
@@ -217,7 +221,7 @@ TEST_CASE("startup bridge refuses unsupported peers and partial guest inventory 
         peer.capabilities &= static_cast<std::uint16_t>(~(1u << 7)); // kInventory
         wire.peer = Peer(peer);
         Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
-        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, 30, 0.0));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, kCoopBudget, 0.0));
         bridge.Tick(0.0);
         CHECK(bridge.phase() == Phase::Aborted);
         CHECK_FALSE(wire.peerAccepted);
@@ -227,7 +231,7 @@ TEST_CASE("startup bridge refuses unsupported peers and partial guest inventory 
         FakeWire wire(false);
         wire.peer = Peer(Sel("chris", "chris_bsaa"));
         Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen, Apply::Partial));
-        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, 30, 0.0));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, kCoopBudget, 0.0));
         bridge.Tick(0.0);
         wire.selection.ownAccepted = true;
         bridge.Tick(1.0);
@@ -244,7 +248,7 @@ TEST_CASE("startup bridge refuses unsupported peers and partial guest inventory 
         FakeWire wire(false);
         wire.peer = Peer(Sel("chris", "chris_bsaa"));
         Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
-        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, 30, 0.0));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, kCoopBudget, 0.0));
         bridge.Tick(0.0);
         wire.selection.ownAccepted = true;
         bridge.Tick(1.0);
@@ -276,7 +280,7 @@ TEST_CASE("startup bridge refuses unsupported peers and partial guest inventory 
     SECTION("a silent peer times out before any writes") {
         FakeWire wire(true);
         Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
-        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, 30, 0.0));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, kCoopBudget, 0.0));
         bridge.Tick(0.0);
         bridge.Tick(91.0);
         CHECK(bridge.phase() == Phase::Aborted);
@@ -304,7 +308,7 @@ TEST_CASE("startup waits for owner weapon preparation before reading or applying
             };
             Bridge<FakeWire> bridge(wire, callbacks);
             const auto local = host ? Sel("chris", "chris_bsaa") : Sel("sheva", "sheva_bsaa");
-            REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), local, 55, 30, 0.0));
+            REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), local, 55, kCoopBudget, 0.0));
             bridge.Tick(0.0);
             wire.selection.ownAccepted = true;
             bridge.Tick(1.0);
@@ -352,7 +356,7 @@ TEST_CASE("startup aborts weapon preparation failures, timeouts and lost invento
     SECTION("an explicit refusal aborts before capture") {
         callbacks.prepareOwnInventory = [&] { ++prepares; return Prepare::Failed; };
         Bridge<FakeWire> bridge(wire, callbacks);
-        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, 30, 0.0));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, kCoopBudget, 0.0));
         bridge.Tick(0.0);
         wire.selection.ownAccepted = true;
         bridge.Tick(1.0);
@@ -363,7 +367,7 @@ TEST_CASE("startup aborts weapon preparation failures, timeouts and lost invento
     }
     SECTION("preparation is bounded by the session timeout") {
         Bridge<FakeWire> bridge(wire, callbacks);
-        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, 30, 0.0));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, kCoopBudget, 0.0));
         bridge.Tick(0.0);
         wire.selection.ownAccepted = true;
         bridge.Tick(1.0);
@@ -376,7 +380,7 @@ TEST_CASE("startup aborts weapon preparation failures, timeouts and lost invento
     }
     SECTION("a lost inventory exchange stops before invoking the callback again") {
         Bridge<FakeWire> bridge(wire, callbacks);
-        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, 30, 0.0));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, kCoopBudget, 0.0));
         bridge.Tick(0.0);
         wire.selection.ownAccepted = true;
         bridge.Tick(1.0);
@@ -411,7 +415,7 @@ TEST_CASE("startup refuses an inventory changed after its acknowledged local wri
         FakeWire wire(true);
         wire.peer = Peer(Sel("sheva", "sheva_bsaa"));
         Bridge<FakeWire> bridge(wire, callbacks);
-        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, 30, 0.0));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, kCoopBudget, 0.0));
         bridge.Tick(0.0);
         wire.selection.ownAccepted = true;
         online_inventory::Message snapshot;
@@ -429,7 +433,7 @@ TEST_CASE("startup refuses an inventory changed after its acknowledged local wri
         FakeWire wire(true);
         wire.peer = Peer(Sel("sheva", "sheva_bsaa"));
         Bridge<FakeWire> bridge(wire, callbacks);
-        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, 30, 0.0));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, kCoopBudget, 0.0));
         bridge.Tick(0.0);
         wire.selection.ownAccepted = true;
         online_inventory::Message snapshot;
@@ -452,7 +456,7 @@ TEST_CASE("startup refuses an inventory changed after its acknowledged local wri
         FakeWire wire(true);
         wire.peer = Peer(Sel("sheva", "sheva_bsaa"));
         Bridge<FakeWire> bridge(wire, callbacks);
-        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, 30, 0.0));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, kCoopBudget, 0.0));
         bridge.Tick(0.0);
         wire.selection.ownAccepted = true;
         online_inventory::Message snapshot;
@@ -475,7 +479,7 @@ TEST_CASE("startup refuses an inventory changed after its acknowledged local wri
         FakeWire wire(true);
         wire.peer = Peer(Sel("sheva", "sheva_bsaa"));
         Bridge<FakeWire> bridge(wire, callbacks);
-        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, 30, 0.0));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, kCoopBudget, 0.0));
         bridge.Tick(0.0);
         wire.selection.ownAccepted = true;
         online_inventory::Message snapshot;
@@ -497,7 +501,7 @@ TEST_CASE("startup refuses an inventory changed after its acknowledged local wri
         FakeWire wire(false);
         wire.peer = Peer(Sel("chris", "chris_bsaa"));
         Bridge<FakeWire> bridge(wire, callbacks);
-        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, 30, 0.0));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, kCoopBudget, 0.0));
         bridge.Tick(0.0);
         wire.selection.ownAccepted = true;
         bridge.Tick(1.0);
@@ -516,7 +520,7 @@ TEST_CASE("startup refuses an inventory changed after its acknowledged local wri
         FakeWire wire(true);
         wire.peer = Peer(Sel("sheva", "sheva_bsaa"));
         Bridge<FakeWire> bridge(wire, callbacks);
-        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, 30, 0.0));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, kCoopBudget, 0.0));
         bridge.Tick(0.0);
         wire.selection.ownAccepted = true;
         online_inventory::Message snapshot;
@@ -578,7 +582,7 @@ struct PairedStartupPort {
         arena.localIsHost = host;
         arena.localSlot = binding.localSlot;
         arena.peerSlot = binding.peerSlot;
-        arena.snapshot = {55, 1, 30, 30, netprobe::ArenaPhase::Preparing};
+        arena.snapshot = {55, 1, kCoopBudget, kCoopBudget, netprobe::ArenaPhase::Preparing};
     }
     auto Arena() const { return arena; }
     netprobe::SelectionExchangeStatus Selection() const {
@@ -747,9 +751,9 @@ TEST_CASE("paired online owners carry one run and both inventories through selec
     };
     Bridge<PairedStartupPort> host(hostWire, callbacks(hostGrid, hostApplies));
     Bridge<PairedStartupPort> guest(guestWire, callbacks(guestGrid, guestApplies));
-    CHECK_FALSE(guest.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, 30, 0, 1 - stage));
-    REQUIRE(host.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, 30, 0, stage, nativeRematch));
-    REQUIRE(guest.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, 30, 0, stage, nativeRematch));
+    CHECK_FALSE(guest.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, kCoopBudget, 0, 1 - stage));
+    REQUIRE(host.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, kCoopBudget, 0, stage, nativeRematch));
+    REQUIRE(guest.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, kCoopBudget, 0, stage, nativeRematch));
     bool sawDroppedAckWait = false;
     double now = 0;
     for (int step = 0; step < 300 && host.phase() != Phase::HostPrepared; ++step) {
@@ -783,7 +787,7 @@ TEST_CASE("paired online owners carry one run and both inventories through selec
     REQUIRE(hostSeat); REQUIRE(guestSeat);
     CHECK(hostSeat->character_id == "chris"); CHECK(guestSeat->character_id == "sheva");
     CHECK(hostSeat->seat_count == 2); CHECK(guestSeat->seat_count == 2);
-    CHECK(host.Session()->remaining() == 30);
+    CHECK(host.Session()->remaining() == kCoopBudget);
 
     // Drive the actual session and gate through clear, both results, rewards,
     // shops and votes. Runtime must reacquire this very session after the gate
@@ -1026,6 +1030,7 @@ TEST_CASE("CONTINUE ONLINE RUN starts the saved run again with both players' own
     REQUIRE(budget);
     const auto first = FirstCoopBudget(*content.content);
     REQUIRE(first);
+    CHECK(*first == kCoopBudget);  // the shipped first arena's co-op budget the tests above start from
     CHECK(*budget != *first);  // the second arena's, not a new run's first
     CHECK_FALSE(online_run::ResumedArenaBudget(content.content, rm::Profile{}, rm::Capabilities::All(),
                                                online_maps::ArenaPool(*content.content), {"uEm10"}, false, saved,
