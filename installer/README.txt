@@ -76,7 +76,7 @@ OPTIONAL: COSTUME MODS
   Ada Wong are characters from mods. None
   of them come with this package, and the mod plays fine without them: SKINS lists such
   a skin in red. Press it for its MOD screen: OPEN ITS PAGE (download it there, and
-  endorse its creator), OPEN THE MODS FOLDER, and CHECK AGAIN. New in 0.2.71: a skin
+  endorse its creator), OPEN ITS FOLDER, and CHECK AGAIN. New in 0.2.71: a skin
   or character still locked opens it too, so its mod is ready when you unlock it. The
   mods folder is
     Resident Evil 5\RogueMercenaries\mods
@@ -122,6 +122,15 @@ WHICH FILE OF A MOD PAGE
   A mod page often has several files (versions, variants for another costume). The SKINS
   screen's MOD page names the one Rogue Mercenaries supports, with its version: get that
   one from the page's Files tab. A unique gun's look needs exactly that file.
+
+THE MODS FOLDER, READY FOR YOUR DOWNLOADS
+  Resident Evil 5\RogueMercenaries\mods comes with a folder for each supported mod:
+  Skins\<name> for a costume, Weapons\<name> for a gun pack. The note in each says which
+  page and which file to get; HOW TO ADD MODS.txt lists them all. Drop the download into
+  its folder as it is: the game unpacks it there when it starts (on a Steam Deck a .zip
+  only: unpack a .rar or .7z there yourself). A skin's MOD screen opens its folder (OPEN
+  ITS FOLDER). Mods you added before, anywhere in the mods folder, are still found.
+  Custom is for guns of your own, made in Blender: its README.txt says how.
 
 PLAY
   Start Resident Evil 5 from Steam. "Rogue Mercenaries" appears at the top right.

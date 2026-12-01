@@ -18,6 +18,11 @@ inline std::string PathText(const std::filesystem::path& path) {
     return std::string(reinterpret_cast<const char*>(text.data()), text.size());
 }
 
+/// UTF-8 text as a path, PathText's reverse (a folder's name from the content).
+inline std::filesystem::path PathFromText(const std::string& text) {
+    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size()));
+}
+
 
 /// Ordered containers with heterogeneous lookup, so std::string_view keys work without copies.
 /// Ordered (not hashed) so iteration order is deterministic across builds and architectures.

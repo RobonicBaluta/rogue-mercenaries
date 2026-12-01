@@ -157,7 +157,8 @@
                 400
               ]
             },
-            "download": "Chris Western Gunslinger, version 1.1.2 (1.0 works too)"
+            "download": "Chris Western Gunslinger, version 1.1.2 (1.0 works too)",
+            "drop_folder": "Chris - Western Gunslinger"
           },
           "build": {
             "name": "High Noon",
@@ -207,7 +208,8 @@
             "portrait": {
               "file": "chris_re6.png"
             },
-            "download": "Chris RE6, version 1.0.0"
+            "download": "Chris RE6, version 1.0.0",
+            "drop_folder": "Chris - RE6"
           },
           "build": {
             "name": "Alpha Team",
@@ -386,7 +388,8 @@
                 540,
                 540
               ]
-            }
+            },
+            "drop_folder": "Sheva - Hound Wolf Squad"
           },
           "build": {
             "name": "Scorched Earth",
@@ -426,7 +429,8 @@
             "portrait": {
               "file": "sheva_andf.png"
             },
-            "download": "NAtional Defence No camufle, version 2.0"
+            "download": "NAtional Defence No camufle, version 2.0",
+            "drop_folder": "Sheva - Defence Force"
           },
           "build": {
             "name": "Home Guard",
@@ -527,7 +531,8 @@
                 416,
                 416
               ]
-            }
+            },
+            "drop_folder": "Jill - Classic"
           },
           "build": {
             "name": "Last Escape",
@@ -735,7 +740,8 @@
                 940,
                 940
               ]
-            }
+            },
+            "drop_folder": "Rebecca - Winter"
           },
           "build": {
             "name": "Cold Snap",
@@ -861,7 +867,8 @@
               "file": "Merce2Resource.arc",
               "entry": "id\\jpn\\merce_dc\\versus_22_360_NOMIP_BM"
             },
-            "download": "Excella the Experimenter, version 1.1"
+            "download": "Excella the Experimenter, version 1.1",
+            "drop_folder": "Excella - Experimenter"
           },
           "build": {
             "name": "Field Trials",
@@ -985,7 +992,8 @@
                 1920,
                 1920
               ]
-            }
+            },
+            "drop_folder": "Wesker - RE4"
           },
           "build": {
             "name": "Mastermind",
@@ -1050,7 +1058,8 @@
                 900
               ]
             },
-            "download": "Leon Definitive Edition by kreed, version 1.2"
+            "download": "Leon Definitive Edition by kreed, version 1.2",
+            "drop_folder": "Leon - Darkside Chronicles and Jacket"
           },
           "starting_passive": "leon_dsc_trait",
           "build": {
@@ -1094,7 +1103,8 @@
                 1200
               ]
             },
-            "download": "Leon Definitive Edition by kreed, version 1.2"
+            "download": "Leon Definitive Edition by kreed, version 1.2",
+            "drop_folder": "Leon - Darkside Chronicles and Jacket"
           },
           "build": {
             "name": "Best Customer",
@@ -1158,7 +1168,8 @@
             ],
             "portrait": {
               "file": "ada_agent.png"
-            }
+            },
+            "drop_folder": "Ada - Agent, Assignment and Red Dress"
           },
           "build": {
             "name": "Intel Network",
@@ -1197,7 +1208,8 @@
             ],
             "portrait": {
               "file": "ada_assignment.png"
-            }
+            },
+            "drop_folder": "Ada - Agent, Assignment and Red Dress"
           },
           "build": {
             "name": "Assignment",
@@ -1240,7 +1252,8 @@
             ],
             "portrait": {
               "file": "ada_red_dress.png"
-            }
+            },
+            "drop_folder": "Ada - Agent, Assignment and Red Dress"
           },
           "build": {
             "name": "Separate Ways",
@@ -1285,7 +1298,8 @@
             "portrait": {
               "file": "ada_damnation.png"
             },
-            "download": "Ada Wong Damnation - 0.5 over Sheva FairyTale, version 0.5"
+            "download": "Ada Wong Damnation - 0.5 over Sheva FairyTale, version 0.5",
+            "drop_folder": "Ada - Damnation"
           },
           "build": {
             "name": "Femme Fatale",
@@ -1344,7 +1358,8 @@
                 330
               ]
             },
-            "download": "HUNK RE2 Remake - Compatible With Fluffy Manager 5000"
+            "download": "HUNK RE2 Remake - Compatible With Fluffy Manager 5000",
+            "drop_folder": "HUNK - RE2 Remake"
           },
           "build": {
             "name": "Fourth Survivor",
@@ -1391,7 +1406,8 @@
                 360
               ]
             },
-            "download": "Mr. Death, version 1"
+            "download": "Mr. Death, version 1",
+            "drop_folder": "HUNK - Mr. Death"
           },
           "build": {
             "name": "Grim Reaper",
@@ -1482,7 +1498,8 @@
             "portrait": {
               "file": "claire_degeneration.png"
             },
-            "download": "Claire Redfield Degeneration Costume, version 1.5"
+            "download": "Claire Redfield Degeneration Costume, version 1.5",
+            "drop_folder": "Claire - Degeneration"
           },
           "build": {
             "name": "Harvardville",
@@ -1520,7 +1537,8 @@
             "portrait": {
               "file": "claire_ultimate.png"
             },
-            "download": "Claire Over Jill, version 1"
+            "download": "Claire Over Jill, version 1",
+            "drop_folder": "Claire - Ultimate and Ultimate II"
           },
           "build": {
             "name": "Rockfort Island",
@@ -1563,7 +1581,8 @@
             "portrait": {
               "file": "claire_ultimate_two.png"
             },
-            "download": "Claire Over Jill, version 1"
+            "download": "Claire Over Jill, version 1",
+            "drop_folder": "Claire - Ultimate and Ultimate II"
           },
           "build": {
             "name": "Shotgun Rush",
@@ -1646,7 +1665,8 @@
             "portrait": {
               "file": "krauser_face_paint.png"
             },
-            "download": "Jack Krauser Reimagined, version 1.05"
+            "download": "Jack Krauser Reimagined, version 1.05",
+            "drop_folder": "Krauser - Face Paint"
           },
           "build": {
             "name": "Soldier of Fortune",
@@ -1717,7 +1737,8 @@
                 400
               ]
             },
-            "download": "Super Piers Nivans Revamped, version 1"
+            "download": "Super Piers Nivans Revamped, version 1",
+            "drop_folder": "Piers - Super Piers"
           },
           "build": {
             "name": "Anti-Materiel",
@@ -1781,7 +1802,8 @@
             "portrait": {
               "file": "sherry_asia.png"
             },
-            "download": "Sherry over Jill [Asia + Multi Replacement]"
+            "download": "Sherry over Jill [Asia + Multi Replacement]",
+            "drop_folder": "Sherry - Asia"
           },
           "build": {
             "name": "Field Agent",
@@ -1815,7 +1837,8 @@
             "portrait": {
               "file": "sherry_edonia.png"
             },
-            "download": "Sherry over Jill [Edonia + Multi Replacement]"
+            "download": "Sherry over Jill [Edonia + Multi Replacement]",
+            "drop_folder": "Sherry - Edonia"
           },
           "build": {
             "name": "Edonia Breakout",
@@ -1856,7 +1879,8 @@
             "portrait": {
               "file": "sherry_monitor.png"
             },
-            "download": "Sherry over Jill [Monitor + Multi Replacement]"
+            "download": "Sherry over Jill [Monitor + Multi Replacement]",
+            "drop_folder": "Sherry - Monitor"
           },
           "build": {
             "name": "Under Watch",
@@ -1889,7 +1913,8 @@
             "portrait": {
               "file": "sherry_schoolgirl.png"
             },
-            "download": "Sherry over Jill [SchoolGirl Blue + Multi Replacement]"
+            "download": "Sherry over Jill [SchoolGirl Blue + Multi Replacement]",
+            "drop_folder": "Sherry - Schoolgirl"
           },
           "build": {
             "name": "Hall Pass",

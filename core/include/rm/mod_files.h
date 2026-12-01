@@ -43,6 +43,12 @@ struct SkinMod {
     /// game cannot find ends it).
     std::vector<std::string> folders;
     std::optional<SkinModPortrait> portrait;
+    /// The folder the package makes for its download (the user, 2026-12-01: "a clear way for people to add the mods, the
+    /// weapon ones too, maybe with already created directories where they only have to drop the zips? and some info"):
+    /// mods\Skins\<drop_folder> for a skin's, mods\Weapons\<drop_folder> for a gun's, a note in it saying what to get
+    /// (scripts/mod_folders.py). A download dropped there is unpacked there; its files are found anywhere in the mods folder.
+    /// Mods that share a download share it.
+    std::string drop_folder;
 };
 
 }  // namespace rm

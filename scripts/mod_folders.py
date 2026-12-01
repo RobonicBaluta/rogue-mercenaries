@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""The mods folder as the package ships it (the user, 2026-12-01: "a clear way for people to add the mods, the weapon ones
+too, maybe with already created directories where they only have to drop the zips? and some info").
+
+  python scripts/mod_folders.py OUT_MODS_DIR
+
+Writes OUT_MODS_DIR/HOW TO ADD MODS.txt, a folder for each supported download under Skins/ and Weapons/ (the content's
+drop_folder) with a note in it (PUT THE DOWNLOAD HERE.txt: its page, the file to get, what it adds), and Custom/ for the
+player's own guns (its README). The game unpacks a download dropped in its folder (mod.cpp StartUnpacks) and finds the files
+anywhere in the mods folder. Text files with Windows line endings, ASCII.
+"""
+import json
+import os
+import sys
+import textwrap
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NOTE = 'PUT THE DOWNLOAD HERE.txt'
+WIDTH = 88
+
+UNPACK = ('Put the file you download into this folder as it is (.zip, .rar or .7z): you do not need to unzip it. '
+          'Rogue Mercenaries unpacks it here the next time the game starts and finds what it needs inside. '
+          'On a Steam Deck the game unpacks a .zip only: unpack a .rar or .7z here yourself (Desktop Mode, Dolphin: '
+          'right-click it, Extract, Extract archive here).')
+
+
+def para(text):
+    return textwrap.fill(text, WIDTH)
+
+
+def write(path, lines):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    text = '\n'.join(lines).rstrip('\n') + '\n'
+    text.encode('ascii')  # the notes are plain ASCII
+    with open(path, 'w', encoding='ascii', newline='\r\n') as f:
+        f.write(text)
+
+
+def page_lines(mod):
+    lines = [f"{mod['name']}" + (f", by {mod['author']}" if mod.get('author') else ''), f"Its page: {mod['url']}"]
+    nexus = 'nexusmods.com' in mod['url']
+    where = 'On its Files tab, get: ' if nexus else 'On its page, get: '
+    button = ' (the Manual download button)' if nexus else ''
+    if mod.get('download'):
+        lines.append(para(f"{where}{mod['download']}{button}. Another file or version may not work: the game takes its "
+                          f"files only at their exact size."))
+    else:
+        lines.append(f'Get its main file{button}.')
+    return lines
+
+
+def main():
+    out = sys.argv[1]
+    chars = json.load(open(os.path.join(ROOT, 'configs', 'characters.json'), encoding='utf-8'))
+    weapons = json.load(open(os.path.join(ROOT, 'configs', 'weapons.json'), encoding='utf-8'))
+    guns = {w['id']: w for w in weapons['weapons']}
+
+    # One folder a download: the skins (and guns) that share one share its folder.
+    skins, packs = {}, {}
+    for ch in chars['characters']:
+        for s in ch.get('skins', []):
+            m = s.get('mod')
+            if m:
+                skins.setdefault(m['drop_folder'], {'mod': m, 'adds': []})['adds'].append((ch['name'], s['name']))
+    for n in weapons.get('named', []):
+        m = n.get('mod')
+        if m:
+            packs.setdefault(m['drop_folder'], {'mod': m, 'adds': []})['adds'].append(n)
+
+    for folder, d in sorted(skins.items()):
+        adds = [f"- {who}'s {what} skin." for who, what in d['adds']]
+        lines = page_lines(d['mod']) + ['', para(UNPACK), '', 'It adds:'] + adds + [
+            '', para('Nothing in the game\'s own folders changes: the game reads these files in place of its own while the '
+                     'skin is worn. Some skins open as you play: the SKINS screen says how, and it marks a skin whose mod '
+                     'is found.')]
+        write(os.path.join(out, 'Skins', folder, NOTE), lines)
+
+    for folder, d in sorted(packs.items()):
+        adds = []
+        for n in d['adds']:
+            base = guns[n['base']]['name']
+            when = 'only with this mod' if n.get('needs_mod') else 'without the mod too, in its base gun\'s look'
+            adds.append(para(f"- {n['name']} (on the {base}): {n['description']} Comes {when}.").replace('\n', '\n  '))
+        lines = page_lines(d['mod']) + ['', para(UNPACK), '', 'It adds these named guns to your runs:'] + adds + [
+            '', para('Nothing in the game\'s own folders changes: the game reads the gun\'s files in place of its base '
+                     'gun\'s while a run holds it, and shows its own picture.')]
+        write(os.path.join(out, 'Weapons', folder, NOTE), lines)
+
+    how = ['ADDING MODS TO ROGUE MERCENARIES', '',
+           para('Rogue Mercenaries can use these mods from other creators: costumes (skins) and gun models. Each has a '
+                'folder here, made for its download:'), '',
+           '  Skins\\<name>\\     a costume',
+           '  Weapons\\<name>\\   a gun pack',
+           '  Custom\\           your own guns (see the README in it)', '',
+           para('1. Open the mod\'s folder and read the note in it: it says which page and which file to get.'),
+           para('2. Download that file (the Manual download button on its Files tab) and put it into that folder as it '
+                'is. You do not need to unzip it.'),
+           para('3. Start the game. Rogue Mercenaries unpacks it and finds the files. The SKINS screen marks a skin\'s '
+                'mod as found; a gun pack\'s guns start to come in runs.'), '',
+           para('On a Steam Deck the game unpacks a .zip only: unpack a .rar or .7z in its folder yourself. A mod you '
+                'already installed another way is found too: unzipped anywhere in this mods folder, or put into the '
+                'game\'s own folders by a mod manager.'), '',
+           'SKINS']
+    for folder, d in sorted(skins.items()):
+        m = d['mod']
+        how.append(f"  {folder}: {m['name']}" + (f" by {m['author']}" if m.get('author') else ''))
+    how += ['', 'WEAPONS']
+    for folder, d in sorted(packs.items()):
+        m = d['mod']
+        names = ', '.join(n['name'] for n in d['adds'])
+        by = '' if m['author'].lower() in m['name'].lower() else f" by {m['author']}"
+        how.append(para(f"  {folder}: {m['name']}{by} ({names})").replace('\n', '\n    '))
+    write(os.path.join(out, 'HOW TO ADD MODS.txt'), how)
+
+    custom = os.path.join(ROOT, 'installer', 'custom_guns_readme.txt')
+    if os.path.exists(custom):
+        write(os.path.join(out, 'Custom', 'README.txt'), open(custom, encoding='ascii').read().splitlines())
+    else:
+        os.makedirs(os.path.join(out, 'Custom'), exist_ok=True)
+    print(f'{out}: {len(skins)} skin folders, {len(packs)} weapon folders')
+
+
+if __name__ == '__main__':
+    main()

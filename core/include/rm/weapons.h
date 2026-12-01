@@ -255,6 +255,10 @@ struct NamedWeaponDef {
     /// the player's copy), else this picture the mod made of the mod's model (configs\guns\<picture>, 102x102, rendered in
     /// the pose and tone of the base gun's own picture: scripts/gun_pictures). Without its mod it shows its base gun's.
     std::string picture;
+    /// A player's own gun (the Next Plan's Part 2, step 1: RogueMercenaries\mods\Custom\<folder>\gun.json, its archive
+    /// beside it, matched by name): added to the content when the game starts (mod.cpp), never offered by chance yet (where
+    /// it drops is step 5's); the tester's TEST WEAPON hands it (RunController::TesterSetWeapon).
+    bool custom = false;
 };
 
 inline constexpr std::string_view kSidearmSlot = "sidearm";

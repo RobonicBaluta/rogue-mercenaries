@@ -159,6 +159,7 @@ bool OfferAvoided(const OfferContext& ctx, std::string_view kind, std::string_vi
 }
 
 bool NamedAvailable(const OfferContext& ctx, const NamedWeaponDef& named) {
+    if (named.custom) return false;  // a player's own gun: not by chance yet (the tester hands it)
     return !named.needs_mod || (ctx.installed_named != nullptr && ctx.installed_named->count(named.id) != 0);
 }
 

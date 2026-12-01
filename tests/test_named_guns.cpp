@@ -334,3 +334,70 @@ TEST_CASE("the content takes a gun's picture as a file name of configs/guns and 
     cropped["mod"]["portrait"]["crop"] = json::array({0, 0, 102, 102});  // the base gun's cut is taken, not a crop
     CHECK_FALSE(with(cropped).ok());
 }
+
+// A player's own gun (the Next Plan's Part 2, step 1: mods\Custom\<folder>\gun.json): in the content as a named gun, never
+// offered by chance yet; the tester's TEST WEAPON hands it, and any named gun, with its stats.
+TEST_CASE("a player's own gun is never offered by chance; the tester hands it and the named guns", "[named]") {
+    // On both of the fixture's guns (a run starts with one of them, whose named guns are never offered).
+    const auto sources = test::EditFixture([](json&, json& weapons, json&, json&, json& economy) {
+        weapons["named"] = json::array(
+            {{{"id", "custom_test"}, {"name", "Test Gun"}, {"base", "pistol"}, {"description", "My own."}, {"custom", true},
+              {"magazine", 5}, {"picture", "picture.png"}},
+             {{"id", "custom_boom"}, {"name", "Boom"}, {"base", "shotgun"}, {"description", "My own too."}, {"custom", true}},
+             {{"id", "sting"}, {"name", "Sting"}, {"base", "pistol"}, {"description", "A kill loads two back."}, {"reload_on_kill", 2}},
+             {{"id", "hammer"}, {"name", "Hammer"}, {"base", "shotgun"}, {"description", "Every hit knocks down."}, {"knockdown", true}}});
+        economy["rewards"]["named"] = {{"boss", 1.0}, {"champion", 1.0}, {"other", 1.0}};
+    });
+    const ContentLoadResult loaded = Content::LoadFromStrings(sources);
+    for (const std::string& e : loaded.errors) UNSCOPED_INFO(e);
+    REQUIRE(loaded.ok());
+    CHECK(loaded.content->FindNamedWeapon("custom_test")->custom);
+    // By chance (every offer one): Sting and Hammer, never the player's own, over many runs.
+    int named = 0;
+    for (std::uint64_t seed = 1; seed <= 30; ++seed) {
+        test::Harness h(loaded.content);
+        REQUIRE(h.rc.StartRun("alpha", seed).ok());
+        for (const RewardChoice& c : FirstOffer(h)) {
+            CHECK(c.weapon.named_id.rfind("custom_", 0) != 0);
+            named += c.weapon.named_id == "sting" || c.weapon.named_id == "hammer" ? 1 : 0;
+        }
+    }
+    CHECK(named > 0);  // the chance works: only the player's own are left out
+}
+
+TEST_CASE("the tester's TEST WEAPON hands a named gun or a player's own with its stats", "[named][builds]") {
+    const auto sources = test::EditFixture([](json&, json& weapons, json& characters, json&, json&) {
+        characters["characters"].push_back(json{{"id", "tester"}, {"name", "Tester"}, {"tester_only", true}, {"starting_weapons", {"pistol"}}});
+        for (json& w : weapons["weapons"]) {  // the tester takes game weapons only
+            if (w["id"] == "pistol") w["game_item"] = 0x0102;
+            if (w["id"] == "shotgun") w["game_item"] = 0x0104;
+        }
+        weapons["named"] = json::array(
+            {{{"id", "custom_test"}, {"name", "Test Gun"}, {"base", "pistol"}, {"description", "My own."}, {"custom", true},
+              {"magazine", 5}},
+             {{"id", "hammer"}, {"name", "Hammer"}, {"base", "shotgun"}, {"description", "Every hit knocks down."}, {"knockdown", true}}});
+    });
+    const ContentLoadResult loaded = Content::LoadFromStrings(sources);
+    for (const std::string& e : loaded.errors) UNSCOPED_INFO(e);
+    REQUIRE(loaded.ok());
+    test::Harness h(loaded.content);
+    h.rc.SetTesterCharacters(true);
+    REQUIRE(h.rc.StartRun("tester", 2).ok());
+    REQUIRE(h.rc.TesterSetWeapon("pistol", "custom_test").ok());
+    REQUIRE(h.rc.state().weapons.size() == 1);
+    const WeaponInstance own = h.rc.state().weapons.front();
+    CHECK(own.base_id == "pistol");
+    CHECK(own.named_id == "custom_test");
+    CHECK(own.rarity == Rarity::Legendary);
+    // Picked again: the same gun, kept; the plain pistol is another one.
+    REQUIRE(h.rc.TesterSetWeapon("pistol", "custom_test").ok());
+    CHECK(h.rc.state().weapons.front().instance_id == own.instance_id);
+    REQUIRE(h.rc.TesterSetWeapon("pistol").ok());
+    CHECK(h.rc.state().weapons.front().named_id.empty());
+    REQUIRE(h.rc.TesterSetWeapon("shotgun", "hammer").ok());
+    CHECK(h.rc.state().weapons.front().named_id == "hammer");
+    // A named gun on another gun, or none of that name: refused, the gun kept.
+    CHECK_FALSE(h.rc.TesterSetWeapon("pistol", "hammer").ok());
+    CHECK_FALSE(h.rc.TesterSetWeapon("pistol", "nothing").ok());
+    CHECK(h.rc.state().weapons.front().named_id == "hammer");
+}

@@ -365,7 +365,8 @@ the others are written and wait for a playtest (2026-11-03).
 **Mod skins (optional).** Some skins wear a costume mod made by someone else, from its creator's page on Nexus Mods.
 None of it comes with ROGUE MERCENARIES: every mod skin, and every character made only of mod skins, carries a MOD chip
 on its picture; without the mod the game plays as always, and SKINS lists the skin in red,
-saying whose mod it is; pressing it opens its MOD screen (since 0.2.71): OPEN ITS PAGE (get it there, and endorse it), OPEN THE MODS FOLDER
+saying whose mod it is; pressing it opens its MOD screen (since 0.2.71): OPEN ITS PAGE (get it there, and endorse it), OPEN ITS FOLDER (its
+own folder in the mods folder, made for its download)
 and CHECK AGAIN, with what is still missing; a skin or character still locked opens it too, so the mod is ready when it
 opens. Put the download into `Resident Evil 5\RogueMercenaries\mods` as it is (a `.zip`, `.7z` or `.rar` there is
 unpacked into a folder of its name with Windows' own `tar`, since 0.2.71) or unzipped (any folder below it); a costume
@@ -645,6 +646,25 @@ Nutelcio (770: Chicago Typewriter), REVELATIONS LEGENDARY WEAPONS PACK by doguin
 Muramasa), MOD Weapon IMI desert Eagle and AWP Costume by Sumintomoto (320: AWP), M1911 Silenced by Knabsi (109) and
 Cond3mned and verdugo7 Gun Pack by Cond3mned, Izacky and verdugo7 (772: Laser Colt). Each is
 found by its archive's name and size (`weapons.json` `named` `mod`); `adapter.log` says which were found (`mods: weapon looks:`).
+
+**Each mod gun's own picture** (2026-12-01): while its mod is found, a mod gun shows a picture of its own in the reward,
+shop and style box lists, the reel, the gun card and the match's own inventory (its base gun's cut there, in its element's
+colours). The RE4 VR and REVelations packs bring their own item pictures: the game takes their cut of the gun from your copy
+of the pack. The other ten are renders of their mods' models in the manner of the game's own item pictures (`configs/guns`,
+made with Albam in Blender: `scripts/gun_pictures`).
+
+**The mods folder** (2026-12-01) comes with a folder for each supported download, a note in each saying which page and which
+file to get: `mods\Skins\<name>` for a costume, `mods\Weapons\<name>` for a gun pack, and `HOW TO ADD MODS.txt` listing them
+all (`scripts/mod_folders.py` writes them from the content's `drop_folder`). Drop the download in its folder as it is: the
+game unpacks a `.zip`, `.rar` or `.7z` there (only a `.zip` on a Steam Deck) and finds the files anywhere in the mods folder,
+as before. A skin's MOD screen opens its own folder (OPEN ITS FOLDER).
+
+**Your own guns** (2026-12-01, the Next Plan's Part 2, step 1): `mods\Custom\<folder>` holds a gun of your own, a model made
+in Blender with the Albam add-on on one of the game's guns: a `gun.json` (its name, base gun, description, author and the
+stats of a named gun), the archive exported from Blender (matched by name, not size, so a new export just works) and an
+optional `picture.png` (102 x 102). It joins the named guns as the game starts (a gun file the content refuses is left out
+and logged, `custom guns:`), its archive read in place of its base gun's while a run holds it. For now only the Tester's
+TEST WEAPON hands it (marked YOURS); where it drops in runs comes later. `mods\Custom\README.txt` has the details.
 
 **Refining** raises a gun one rarity: it keeps everything it has, its bonuses grow to the new rarity's size, and it
 gains what that rarity adds (its help line lists it). A reward's or the shop's refine is for any of your guns that can

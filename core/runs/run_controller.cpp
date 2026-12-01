@@ -3776,14 +3776,28 @@ Status RunController::TesterSetElement(std::string_view base_id, std::optional<E
     return Status::Success();
 }
 
-Status RunController::TesterSetWeapon(std::string_view base_id) {
+Status RunController::TesterSetWeapon(std::string_view base_id, std::string_view named_id) {
     constexpr const char* op = "tester_set_weapon";
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
     if (!run_.character.tester_only) return Fail(op, ErrorCode::NotEligible, "only the tester picks its gun");
     const WeaponBaseDef* def = content_->FindWeapon(base_id);
     if (def == nullptr || def->game_item < 0) return Fail(op, ErrorCode::UnknownId, "no game weapon '" + std::string(base_id) + "'");
-    const auto it = std::find_if(run_.weapons.begin(), run_.weapons.end(), [base_id](const WeaponInstance& w) { return w.base_id == base_id; });
-    WeaponInstance gun = it != run_.weapons.end() ? *it : MakeStartingWeapon(std::string(base_id), NextInstanceId());
+    const NamedWeaponDef* named = named_id.empty() ? nullptr : content_->FindNamedWeapon(named_id);
+    if (!named_id.empty() && (named == nullptr || named->base != base_id)) {
+        return Fail(op, ErrorCode::UnknownId, "no named gun '" + std::string(named_id) + "' on " + std::string(base_id));
+    }
+    // The run's own of that gun when it is the one asked for (the named one, or a plain one); else a new one.
+    const auto it = std::find_if(run_.weapons.begin(), run_.weapons.end(),
+                                 [base_id, named_id](const WeaponInstance& w) { return w.base_id == base_id && w.named_id == named_id; });
+    WeaponInstance gun;
+    if (it != run_.weapons.end()) {
+        gun = *it;
+    } else if (named != nullptr) {
+        Rng rng = Rng::Derive(run_.seed, "tester_named_" + std::string(named_id));
+        gun = MakeNamedWeapon(rng, *content_, caps_, *named, NextInstanceId());
+    } else {
+        gun = MakeStartingWeapon(std::string(base_id), NextInstanceId());
+    }
     std::vector<std::string> dropped;
     for (const WeaponInstance& w : run_.weapons) {
         if (w.instance_id != gun.instance_id) dropped.push_back(w.base_id);
@@ -3792,6 +3806,7 @@ Status RunController::TesterSetWeapon(std::string_view base_id) {
     Event e = MakeEvent(EventType::PerkAcquired, EventLevel::Debug);
     e.Add("weapon_instance", gun.instance_id).Add("weapon", gun.base_id).Add("rarity", RarityName(gun.rarity))
         .Add("level", gun.level).Add("dropped", dropped.size()).Add("source", "tester");
+    if (!gun.named_id.empty()) e.Add("named", gun.named_id);
     Emit(std::move(e));
     return Status::Success();
 }

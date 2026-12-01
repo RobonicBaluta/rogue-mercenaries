@@ -151,6 +151,10 @@ Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\charms') -Filter '*.png
 # item pictures (scripts/gun_pictures; shown only while that mod's files are found).
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\guns') -Filter '*.png' -File |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\guns') }
+# The mods folder made ready (the user, 2026-12-01: "already created directories where they only have to drop the zips? and
+# some info"): a folder for each supported download with a note in it, HOW TO ADD MODS.txt, Custom\ for one's own guns.
+& python (Join-Path $repoRoot 'scripts\mod_folders.py') (Join-Path $modFiles 'mods')
+if ($LASTEXITCODE -ne 0) { throw 'scripts\mod_folders.py failed' }
 # The menus' fonts (Kijuju Heat, 2026-11-29: Anton and Barlow Condensed, SIL Open Font License, their licenses beside them).
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\fonts') -File | Where-Object { $_.Extension -in '.ttf', '.txt' } |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\fonts') }

@@ -706,8 +706,16 @@ void ParseElementNumbers(const Diag& d, const json& e, ElementDef& el, bool evol
 // A third-party mod's block (SkinMod, rm/mod_files.h): a skin's costume or a unique gun's look. Its name and page, its
 // archives by name and size, a costume's folders of new files and its picture.
 void ParseSkinMod(const Diag& md, const json& m, SkinMod& mod) {
-    CheckKeys(md, m, {"name", "author", "url", "download", "files", "portrait", "folders"});
+    CheckKeys(md, m, {"name", "author", "url", "download", "files", "portrait", "folders", "drop_folder"});
     GetString(md, m, "download", mod.download, false);
+    // The folder the package makes for its download (mods\Skins\<it> or mods\Weapons\<it>): one folder's name.
+    if (GetString(md, m, "drop_folder", mod.drop_folder, false)) {
+        const std::string& f = mod.drop_folder;
+        const bool edges = f.empty() || f.front() == ' ' || f.back() == ' ' || f.back() == '.';
+        if (edges || f.find_first_of("\\/:*?\"<>|") != std::string::npos || f.find("..") != std::string::npos) {
+            md.Error("drop_folder " + Q(f) + " must be one folder's name (no \\ / : * ? \" < > |, no space or dot at its end)");
+        }
+    }
     if (GetStringList(md, m, "folders", mod.folders, false)) {
         for (const std::string& f : mod.folders) {
             if (f.empty() || f.find("..") != std::string::npos || f.find(':') != std::string::npos || f.front() == '\\' ||
@@ -796,7 +804,7 @@ void ParseNamedWeapons(const Diag& file, const json& doc, std::vector<NamedWeapo
         d = file.Sub(": named gun " + Q(n.id));
         CheckKeys(d, e, {"id", "name", "base", "description", "rarity", "uniques", "damage_pct", "pierce_pct", "pierce_count",
                          "knockdown", "magazine", "reload_on_kill", "headshot_kill", "infinite_ammo", "bomblets", "bomblet_fraction",
-                         "bomblet_radius_m", "affixes", "mod", "needs_mod", "picture"});
+                         "bomblet_radius_m", "affixes", "mod", "needs_mod", "picture", "custom"});
         GetString(d, e, "name", n.name, true);
         GetString(d, e, "base", n.base, true);
         GetString(d, e, "description", n.description, true);
@@ -878,13 +886,14 @@ void ParseNamedWeapons(const Diag& file, const json& doc, std::vector<NamedWeapo
         }
         GetBool(d, e, "needs_mod", n.needs_mod, false);
         if (n.needs_mod && !n.mod) d.Error("needs_mod needs its mod");
+        GetBool(d, e, "custom", n.custom, false);
         if (GetString(d, e, "picture", n.picture, false)) {
             const auto& f = n.picture;
             const bool png = f.size() > 4 && f.compare(f.size() - 4, 4, ".png") == 0;
             if (!png || f.find_first_of("\\/:") != std::string::npos || f.find("..") != std::string::npos) {
                 d.Error("picture " + Q(f) + " must be a .png file name in configs\\guns");
             }
-            if (!n.mod) d.Error("a picture is its mod's look's: it needs its mod");
+            if (!n.mod && !n.custom) d.Error("a picture is its mod's look's: it needs its mod");
         }
         named.push_back(std::move(n));
     }

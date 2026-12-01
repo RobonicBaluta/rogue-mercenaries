@@ -1157,10 +1157,41 @@ SKIN_DOWNLOADS = {
     'sherry_monitor': 'Sherry over Jill [Monitor + Multi Replacement]',
     'sherry_schoolgirl': 'Sherry over Jill [SchoolGirl Blue + Multi Replacement]',
 }
+# The folder the package makes for each download, under RogueMercenaries\mods\Skins (the user, 2026-12-01: "a clear way for
+# people to add the mods, the weapon ones too, maybe with already created directories where they only have to drop the zips?
+# and some info"; scripts/mod_folders.py writes the note in each). Skins that share a download share its folder.
+SKIN_DROP_FOLDERS = {
+    'chris_gunslinger': 'Chris - Western Gunslinger',
+    'chris_re6': 'Chris - RE6',
+    'sheva_hound_wolf': 'Sheva - Hound Wolf Squad',
+    'sheva_andf': 'Sheva - Defence Force',
+    'jill_classic': 'Jill - Classic',
+    'rebecca_winter': 'Rebecca - Winter',
+    'excella_experimenter': 'Excella - Experimenter',
+    'wesker_re4': 'Wesker - RE4',
+    'leon_dsc': 'Leon - Darkside Chronicles and Jacket',
+    'leon_jacket': 'Leon - Darkside Chronicles and Jacket',
+    'ada_agent': 'Ada - Agent, Assignment and Red Dress',
+    'ada_assignment': 'Ada - Agent, Assignment and Red Dress',
+    'ada_red_dress': 'Ada - Agent, Assignment and Red Dress',
+    'ada_damnation': 'Ada - Damnation',
+    'hunk_re2r': 'HUNK - RE2 Remake',
+    'hunk_death': 'HUNK - Mr. Death',
+    'claire_degeneration': 'Claire - Degeneration',
+    'claire_ultimate': 'Claire - Ultimate and Ultimate II',
+    'claire_ultimate_two': 'Claire - Ultimate and Ultimate II',
+    'krauser_face_paint': 'Krauser - Face Paint',
+    'piers_super': 'Piers - Super Piers',
+    'sherry_asia': 'Sherry - Asia',
+    'sherry_edonia': 'Sherry - Edonia',
+    'sherry_monitor': 'Sherry - Monitor',
+    'sherry_schoolgirl': 'Sherry - Schoolgirl',
+}
 MOD_BASE = {m['id']: m['base'] for m in MOD_SKINS}
 for m in MOD_SKINS:
     if m['id'] in SKIN_DOWNLOADS:
         m['mod'] = dict(m['mod'], download=SKIN_DOWNLOADS[m['id']])
+    m['mod'] = dict(m['mod'], drop_folder=SKIN_DROP_FOLDERS[m['id']])
     ch = next(x for x in c['characters'] if x['id'] == m['character'])
     base = next(s for x in c['characters'] for s in x['skins'] if s['id'] == m['base'])  # Leon's are Chris's
     entry = next((x for x in ch['skins'] if x['id'] == m['id']), None)
@@ -1307,19 +1338,21 @@ NEXUS_GE = 'https://www.nexusmods.com/residentevil5goldedition/mods/'
 WEAPON_MODS = {
     # 'download': the file on its page's Files tab and its version, as the user's downloads name them (each look is found by
     # its exact size: another version of the file is not taken).
+    # 'drop_folder': the folder the package makes for its download under RogueMercenaries\mods\Weapons (SKIN_DROP_FOLDERS).
     're4vr': {'name': 'RE4 VR Weapon Pack', 'author': 'kreed', 'url': NEXUS_GE + '196',
-              'download': 'RE4 VR Weapons Project, version 1.0'},
+              'download': 'RE4 VR Weapons Project, version 1.0', 'drop_folder': 'RE4 VR Weapon Pack'},
     'super': {'name': 'Super Weapon Pack And Sounds', 'author': 'Angeltitilxyz', 'url': NEXUS_GE + '572',
-              'download': 'Super Weapon Pack, version 1.0'},
+              'download': 'Super Weapon Pack, version 1.0', 'drop_folder': 'Super Weapon Pack'},
     'nutelcio': {'name': 'CUSTOM WEAPONS PACK by Nutelcio', 'author': 'Nutelcio', 'url': NEXUS_GE + '770',
-                 'download': 'separated weapons, version 1'},
+                 'download': 'separated weapons, version 1', 'drop_folder': 'Custom Weapons Pack by Nutelcio'},
     'rev': {'name': 'REVELATIONS LEGENDARY WEAPONS PACK', 'author': 'doguin23', 'url': NEXUS_GE + '1206',
-            'download': 'REVlegendary, version 1'},
+            'download': 'REVlegendary, version 1', 'drop_folder': 'Revelations Legendary Weapons Pack'},
     'awp': {'name': 'MOD Weapon IMI desert Eagle and AWP Costume', 'author': 'Sumintomoto', 'url': NEXUS_GE + '320',
-            'download': 'AWP Csotume, version 1'},
-    'm1911': {'name': 'M1911 Silenced', 'author': 'Knabsi', 'url': NEXUS_GE + '109', 'download': 'M1911-Silenced, version 1.0'},
+            'download': 'AWP Csotume, version 1', 'drop_folder': 'AWP Costume'},
+    'm1911': {'name': 'M1911 Silenced', 'author': 'Knabsi', 'url': NEXUS_GE + '109', 'download': 'M1911-Silenced, version 1.0',
+              'drop_folder': 'M1911 Silenced'},
     'cond3mned': {'name': 'Cond3mned and verdugo7 Gun Pack', 'author': 'Cond3mned, Izacky, verdugo7', 'url': NEXUS_GE + '772',
-                  'download': 'Cond3mned and verdugo7 Gun Pack, version 1.0'},
+                  'download': 'Cond3mned and verdugo7 Gun Pack, version 1.0', 'drop_folder': 'Cond3mned and verdugo7 Gun Pack'},
 }
 
 

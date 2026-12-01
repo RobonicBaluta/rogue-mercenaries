@@ -786,7 +786,8 @@ public:
     /// everything"): the run holds that one gun alone (the one it had of that base, else a new Common one
     /// at level 1); the adapter puts it in the hands and takes the others out of the grid. Only while the
     /// active seat plays a tester_only character.
-    Status TesterSetWeapon(std::string_view base_id);
+    /// `named_id`: one of that gun's named guns (a player's own from mods\Custom too), its look and stats.
+    Status TesterSetWeapon(std::string_view base_id, std::string_view named_id = {});
     /// The elements of the run's gun `base_id` (as its hits carry them, the build's too), each with
     /// whether it plays evolved; empty when the run holds no such gun. The adapter's flamethrower
     /// stream plays them on the enemies in its flame.

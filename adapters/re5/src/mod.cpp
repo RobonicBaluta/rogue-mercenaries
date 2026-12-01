@@ -1317,21 +1317,54 @@ void RunUnpack(std::filesystem::path archive, std::filesystem::path dest) {
     }
 }
 
-// The archives at the mods folder's top not unpacked yet: each in a thread of its own (tar's process).
+// The folders the package makes in the mods folder (the user, 2026-12-01: "a clear way for people to add the mods, the weapon
+// ones too, maybe with already created directories where they only have to drop the zips? and some info"): Skins\, Weapons\
+// and Custom\, and in them one folder a download (SkinMod::drop_folder, a note in each: scripts/mod_folders.py).
+std::filesystem::path SkinDropFolder(const rm::SkinMod& mod) {
+    const std::filesystem::path skins = ModsFolder() / L"Skins";
+    return mod.drop_folder.empty() ? skins : skins / rm::PathFromText(mod.drop_folder);
+}
+std::filesystem::path GunDropFolder(const rm::SkinMod& mod) {
+    const std::filesystem::path weapons = ModsFolder() / L"Weapons";
+    return mod.drop_folder.empty() ? weapons : weapons / rm::PathFromText(mod.drop_folder);
+}
+std::vector<std::filesystem::path> DropFolders() {
+    std::vector<std::filesystem::path> out = {ModsFolder(), ModsFolder() / L"Skins", ModsFolder() / L"Weapons", ModsFolder() / L"Custom"};
+    const auto add = [&out](std::filesystem::path p) {
+        if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(std::move(p));
+    };
+    for (const rm::CharacterDef& c : g->content->characters()) {
+        for (const rm::SkinDef& s : c.skins) {
+            if (s.mod && !s.mod->drop_folder.empty()) add(SkinDropFolder(*s.mod));
+        }
+    }
+    for (const rm::NamedWeaponDef& n : g->content->named_weapons()) {
+        if (n.mod && !n.mod->drop_folder.empty()) add(GunDropFolder(*n.mod));
+    }
+    return out;
+}
+
+// The archives not unpacked yet at the mods folder's top and in the folders made for the downloads (DropFolders): each in
+// a thread of its own (tar's process), into a folder of its name beside it.
 void StartUnpacks(const std::filesystem::path& root) {
     std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(root, ec)) {
-        if (!entry.is_regular_file(ec) || !IsModArchive(entry.path())) continue;
-        const std::filesystem::path dest = root / entry.path().stem();
-        if (std::filesystem::exists(dest / L".rm-unpacked", ec)) continue;
-        {
-            std::lock_guard lock(g_unpackMutex);
-            if (std::any_of(g_unpacks.begin(), g_unpacks.end(), [&](const Unpack& u) { return u.archive == entry.path(); })) continue;
-            g_unpacks.push_back({entry.path(), dest});
+    const std::vector<std::filesystem::path> folders = root == ModsFolder() ? DropFolders() : std::vector<std::filesystem::path>{root};
+    for (const std::filesystem::path& folder : folders) {
+        if (!std::filesystem::is_directory(folder, ec)) continue;
+        for (const auto& entry : std::filesystem::directory_iterator(folder, ec)) {
+            if (!entry.is_regular_file(ec) || !IsModArchive(entry.path())) continue;
+            const std::filesystem::path dest = folder / entry.path().stem();
+            if (std::filesystem::exists(dest / L".rm-unpacked", ec)) continue;
+            {
+                std::lock_guard lock(g_unpackMutex);
+                if (std::any_of(g_unpacks.begin(), g_unpacks.end(), [&](const Unpack& u) { return u.archive == entry.path(); })) continue;
+                g_unpacks.push_back({entry.path(), dest});
+            }
+            std::filesystem::create_directories(dest, ec);
+            RM_LOGI("mods: unpacking %s into %s", rm::PathText(entry.path().filename()).c_str(),
+                    rm::PathText(dest.lexically_relative(root)).c_str());
+            std::thread(RunUnpack, entry.path(), dest).detach();
         }
-        std::filesystem::create_directories(dest, ec);
-        RM_LOGI("mods: unpacking %s into %s", rm::PathText(entry.path().filename()).c_str(), rm::PathText(dest.filename()).c_str());
-        std::thread(RunUnpack, entry.path(), dest).detach();
     }
 }
 
@@ -1387,6 +1420,155 @@ bool IsArcFile(const std::filesystem::path& p) {
     char magic[4] = {};
     in.read(magic, 4);
     return in.gcount() == 4 && magic[0] == 'A' && magic[1] == 'R' && magic[2] == 'C' && magic[3] == '\0';
+}
+
+// ---- the player's own guns (the Next Plan's Part 2, step 1, 2026-12-01: the user, "let's make a plan for me to model
+// weapons and stuff myself"; on its page "Right away") -------------------------------------------------------------------
+// RogueMercenaries\mods\Custom\<folder>\gun.json, beside the archive the player exported from Blender (Albam): a named gun
+// of the content (NamedWeaponDef::custom: never offered by chance yet; the tester's TEST WEAPON hands it), its look the
+// archive read in place of its base gun's while a run holds it (matched by name, not size: a new export just works), its
+// picture a 102x102 PNG beside it. A gun file the content refuses is left out and logged; the others and the mod go on.
+struct CustomGun {
+    std::string id;           // "custom_<folder>"
+    std::string name, base, author;
+    std::filesystem::path folder;
+    std::string archive;      // its archive's name ("uWp02.arc"; the base gun's when the file names none)
+    std::string picture;      // its picture's name in its folder ("picture.png"), "" none
+};
+std::vector<CustomGun> g_customGuns;  // the ones in the content
+
+std::string CustomGunId(const std::filesystem::path& folder) {
+    std::string id = "custom_";
+    for (const char ch : rm::PathText(folder.filename())) {
+        const auto c = static_cast<unsigned char>(ch);
+        id += std::isalnum(c) ? static_cast<char>(std::tolower(c)) : '_';
+    }
+    return id;
+}
+
+bool ReadText(const std::filesystem::path& file, std::string& out) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return false;
+    out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    return true;
+}
+
+// The content, with the player's own guns among its named guns.
+rm::ContentLoadResult LoadContent(const Paths& paths) {
+    rm::ContentSources src;
+    const std::pair<const wchar_t*, std::string*> files[] = {
+        {L"perks.json", &src.perks}, {L"weapons.json", &src.weapons}, {L"characters.json", &src.characters},
+        {L"routes.json", &src.routes}, {L"economy.json", &src.economy}, {L"loadouts.json", &src.loadouts}, {L"maps.json", &src.maps}};
+    for (const auto& [name, text] : files) (void)ReadText(paths.configDir / name, *text);
+    const std::filesystem::path custom = paths.modDir / L"mods" / L"Custom";
+    std::vector<std::pair<CustomGun, nlohmann::json>> guns;
+    std::error_code ec;
+    if (std::filesystem::is_directory(custom, ec)) {
+        std::vector<std::filesystem::path> folders;
+        for (const auto& entry : std::filesystem::directory_iterator(custom, ec)) {
+            if (entry.is_directory(ec) && std::filesystem::is_regular_file(entry.path() / L"gun.json", ec)) folders.push_back(entry.path());
+        }
+        std::sort(folders.begin(), folders.end());
+        // The keys of a named gun the gun file may give (weapons.json "named"); the rest is the mod's.
+        static const char* const kStats[] = {"rarity", "uniques", "damage_pct", "pierce_pct", "pierce_count", "knockdown", "magazine",
+                                             "reload_on_kill", "headshot_kill", "infinite_ammo", "bomblets", "bomblet_fraction",
+                                             "bomblet_radius_m", "affixes"};
+        for (const std::filesystem::path& folder : folders) {
+            const std::string where = "mods\\Custom\\" + rm::PathText(folder.filename());
+            std::string text;
+            nlohmann::json file;
+            try {
+                if (!ReadText(folder / L"gun.json", text)) throw std::runtime_error("cannot be read");
+                file = nlohmann::json::parse(text);
+                if (!file.is_object()) throw std::runtime_error("is not an object {name, base, ...}");
+            } catch (const std::exception& e) {
+                RM_LOGW("custom guns: %s\\gun.json left out: %s", where.c_str(), e.what());
+                continue;
+            }
+            CustomGun gun;
+            gun.id = CustomGunId(folder);
+            gun.folder = folder;
+            gun.name = file.value("name", std::string());
+            gun.base = file.value("base", std::string());
+            gun.author = file.value("author", std::string());
+            gun.archive = file.value("archive", std::string());
+            gun.picture = file.value("picture", std::string());
+            nlohmann::json named = {{"id", gun.id}, {"name", gun.name}, {"base", gun.base}, {"custom", true},
+                                    {"description", file.value("description", std::string("Your own gun."))}};
+            for (const char* key : kStats) {
+                if (file.contains(key)) named[key] = file[key];
+            }
+            guns.emplace_back(std::move(gun), std::move(named));
+        }
+    }
+    if (guns.empty()) return rm::Content::LoadFromStrings(src);
+    const auto with = [&src](const std::vector<const nlohmann::json*>& entries) {
+        rm::ContentSources s = src;
+        try {
+            nlohmann::json weapons = nlohmann::json::parse(s.weapons);
+            for (const nlohmann::json* e : entries) weapons["named"].push_back(*e);
+            s.weapons = weapons.dump();
+        } catch (const std::exception&) {
+            // weapons.json itself unreadable: the load says why
+        }
+        return rm::Content::LoadFromStrings(s);
+    };
+    std::vector<const nlohmann::json*> all;
+    for (const auto& g2 : guns) all.push_back(&g2.second);
+    rm::ContentLoadResult result = with(all);
+    std::vector<const nlohmann::json*> kept;
+    if (result.ok()) {
+        kept = all;
+    } else {
+        // One at a time: the ones the content takes stay, each refused one is told with its reasons.
+        for (const auto& [gun, entry] : guns) {
+            const rm::ContentLoadResult alone = with({&entry});
+            if (alone.ok()) {
+                kept.push_back(&entry);
+                continue;
+            }
+            for (const std::string& e : alone.errors) RM_LOGW("custom guns: %s left out: %s", gun.id.c_str(), e.c_str());
+        }
+        result = with(kept);
+        if (!result.ok()) result = rm::Content::LoadFromStrings(src);  // the content's own errors, as before
+    }
+    if (result.ok()) {
+        for (auto& [gun, entry] : guns) {
+            if (std::find(kept.begin(), kept.end(), &entry) == kept.end()) continue;
+            RM_LOGI("custom guns: %s \"%s\" on %s from %s%s", gun.id.c_str(), gun.name.c_str(), gun.base.c_str(),
+                    rm::PathText(gun.folder.filename()).c_str(), gun.author.empty() ? "" : (", by " + gun.author).c_str());
+            g_customGuns.push_back(gun);
+        }
+    }
+    return result;
+}
+
+// The archive the game loads a gun's model from: "uWp" and its item's low byte ("uWp02.arc" the M92F's, "uWp25.arc" the
+// grenade launcher's, whose rounds are its items).
+std::string GunArchiveName(const rm::WeaponBaseDef& base) {
+    char name[16] = {};
+    std::snprintf(name, sizeof(name), "uWp%02x.arc", static_cast<unsigned>(base.game_item & 0xFF));
+    return name;
+}
+
+// A player's own gun's archive: the one its gun file names, else the one named as its base gun's, else the only archive
+// in its folder (any folder below it, any case). Empty when there is none or more than one to choose from.
+std::filesystem::path CustomGunArchive(const CustomGun& gun, const std::string& baseArchive) {
+    std::vector<std::filesystem::path> arcs;
+    std::error_code ec;
+    for (auto it = std::filesystem::recursive_directory_iterator(gun.folder, std::filesystem::directory_options::skip_permission_denied, ec);
+         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+        if (it->is_regular_file(ec) && _wcsicmp(it->path().extension().c_str(), L".arc") == 0 && IsArcFile(it->path())) arcs.push_back(it->path());
+    }
+    std::sort(arcs.begin(), arcs.end());
+    for (const std::string& want : {gun.archive, baseArchive}) {
+        if (want.empty()) continue;
+        for (const auto& p : arcs) {
+            if (LowerAscii(rm::PathText(p.filename())) == LowerAscii(want)) return p;
+        }
+        if (want == gun.archive) return {};  // named in its file and not there
+    }
+    return arcs.size() == 1 ? arcs.front() : std::filesystem::path{};
 }
 
 // A named gun's own picture from its weapon mod's own item picture sheet (NamedWeaponDef::mod->portrait: RE4 VR's and
@@ -1711,6 +1893,24 @@ void ScanModSkins() {
         }
         gunLine += " " + n.id + (missing.empty() ? " found" : " missing" + missing) + (n.needs_mod ? "" : " (comes either way)") + ";";
     }
+    // The player's own guns (mods\Custom, LoadContent): each its archive, matched by name, in place of its base gun's while a
+    // run holds it.
+    for (const CustomGun& gun : g_customGuns) {
+        const rm::WeaponBaseDef* base = g->content->FindWeapon(gun.base);
+        if (base == nullptr || base->game_item <= 0) continue;
+        const std::string baseArchive = GunArchiveName(*base);
+        const std::filesystem::path archive = CustomGunArchive(gun, baseArchive);
+        const std::string folder = rm::PathText(gun.folder.filename());
+        if (archive.empty()) {
+            gunLine += " " + gun.id + " missing its archive (" + (gun.archive.empty() ? baseArchive + ", or the only .arc" : gun.archive) +
+                       " in Custom\\" + folder + ");";
+            continue;
+        }
+        const std::string tail = "Image\\Archive\\" + baseArchive;
+        guns[gun.id] = {{std::wstring(tail.begin(), tail.end()), archive.wstring()}};
+        gunsFound.insert(gun.id);
+        gunLine += " " + gun.id + " found (" + rm::PathText(archive.lexically_relative(root)) + " as " + baseArchive + ");";
+    }
     const bool gunsChanged = guns.size() != g_modWeaponFiles.size() ||
                              !std::equal(guns.begin(), guns.end(), g_modWeaponFiles.begin(), [](const auto& a, const auto& b) { return a.first == b.first; });
     // Each found gun's own picture (the user, 2026-12-01: "the mod guns need to have their own icons"): its mod's own (above)
@@ -1721,6 +1921,15 @@ void ScanModSkins() {
         const auto held = guns.find(n.id);
         if (held == guns.end() || held->second.empty()) continue;
         std::filesystem::path picture = ModSheetPicture(n, std::filesystem::path(held->second.front().target), byName);
+        if (n.custom) {
+            // A player's own gun: the picture beside its gun file (its file names it, else picture.png), 102 x 102.
+            for (const CustomGun& gun : g_customGuns) {
+                if (gun.id != n.id) continue;
+                const std::filesystem::path own = gun.folder / rm::PathFromText(gun.picture.empty() ? std::string("picture.png") : gun.picture);
+                std::error_code there;
+                if (std::filesystem::is_regular_file(own, there)) picture = own;
+            }
+        }
         if (picture.empty() && !n.picture.empty()) {
             const std::filesystem::path shipped = g->paths.configDir / L"guns" / std::filesystem::path(n.picture);
             std::error_code there;
@@ -3282,7 +3491,13 @@ const rm::WeaponInstance* TestElementGun();
 // The tester's gun screen (2026-11-22, the user: "something to select what weapon I have so I can test
 // everything"): every game weapon of the content; the pick goes into the grid and the hands on the
 // next tick (DriveTesterPick), and the others go (DriveOnlyBuildWeapons keeps the pick alone).
-std::vector<const rm::WeaponBaseDef*> TestWeaponOptions();
+// Then the named guns, the player's own first (mods\Custom: the Next Plan's Part 2, step 1, "a developer command hands you
+// the gun in an arena"): each on its base gun, its look from the next arena's load (UpdateModRedirects).
+struct TestWeaponOption {
+    const rm::WeaponBaseDef* base = nullptr;
+    const rm::NamedWeaponDef* named = nullptr;  // nullptr: the plain gun
+};
+std::vector<TestWeaponOption> TestWeaponOptions();
 void RequestTesterWeapon(const std::string& base);
 bool WeaponModelLoaded(std::uint32_t id);
 
@@ -4406,8 +4621,9 @@ private:
                                                          : ". On its Files tab get\n" + Plain(skin->mod->download) + " (Manual download).");
                 screen.items.push_back(std::move(page));
                 Item folder;
-                folder.label = "OPEN THE MODS FOLDER";
-                folder.help = "Put the download in there as it is: a ZIP is unzipped\nfor you. Installed in the game already: it is found too.";
+                // Its own folder in the mods folder, made for its download (Skins\<its drop folder>, a note in it).
+                folder.label = skin->mod->drop_folder.empty() ? "OPEN THE MODS FOLDER" : "OPEN ITS FOLDER";
+                folder.help = "Put the download in there as it is: it is unpacked\nfor you (only a ZIP on a Steam Deck). Installed already: found too.";
                 screen.items.push_back(std::move(folder));
                 Item check;
                 check.label = ready ? "BACK" : "CHECK AGAIN";
@@ -4443,13 +4659,24 @@ private:
             case ScreenId::MatchTestWeapon: {
                 const rm::WeaponInstance* gun = TestElementGun();
                 screen.header = "TEST WEAPON";
-                for (const rm::WeaponBaseDef* w : TestWeaponOptions()) {
+                for (const TestWeaponOption& o : TestWeaponOptions()) {
+                    const rm::WeaponBaseDef* w = o.base;
+                    const std::string namedId = o.named != nullptr ? o.named->id : std::string();
                     Item item;
-                    item.label = Upper(Plain(w->name)) + (gun != nullptr && gun->base_id == w->id ? "   NOW" : "");
+                    const bool now = gun != nullptr && gun->base_id == w->id && gun->named_id == namedId;
+                    item.label = Upper(Plain(o.named != nullptr ? o.named->name : w->name)) +
+                                 (o.named == nullptr ? "" : o.named->custom ? "   YOURS" : "   NAMED") + (now ? "   NOW" : "");
+                    item.gameItem = static_cast<std::uint32_t>(w->game_item);
+                    item.namedGun = namedId;  // its own picture while its look is found
                     item.locked = !WeaponModelLoaded(static_cast<std::uint32_t>(w->game_item));
-                    item.help = Capitalised(std::string(rm::WeaponCategoryName(w->category))) + "." +
-                                (w->per_level.Any() ? " Its levels add more than damage." : "") +
-                                (item.locked ? "\nNot loaded in this match." : "");
+                    if (o.named != nullptr) {
+                        item.help = Plain(o.named->description) + "\nOn the " + Plain(w->name) + "; its look from the next arena." +
+                                    (item.locked ? "\nNot loaded in this match." : "");
+                    } else {
+                        item.help = Capitalised(std::string(rm::WeaponCategoryName(w->category))) + "." +
+                                    (w->per_level.Any() ? " Its levels add more than damage." : "") +
+                                    (item.locked ? "\nNot loaded in this match." : "");
+                    }
                     screen.items.push_back(std::move(item));
                 }
                 break;
@@ -5431,10 +5658,11 @@ private:
                     d.outcome = Outcome::Refresh;
                 } else if (index == 1) {
                     std::error_code ec;
-                    std::filesystem::create_directories(ModsFolder(), ec);
-                    const std::wstring folder = ModsFolder().wstring();
+                    const std::filesystem::path own = SkinDropFolder(*skin->mod);  // the mods folder's Skins\<its folder>
+                    std::filesystem::create_directories(own, ec);
+                    const std::wstring folder = own.wstring();
                     ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-                    RM_LOGI("mods: the mods folder opened for %s", skin->id.c_str());
+                    RM_LOGI("mods: %s opened for %s", rm::PathText(own.lexically_relative(g->paths.modDir)).c_str(), skin->id.c_str());
                     d.outcome = Outcome::Refresh;
                 } else {
                     ScanModSkins();
@@ -5468,20 +5696,21 @@ private:
                     d.outcome = Outcome::Back;
                     break;
                 }
-                const rm::WeaponBaseDef* w = options[static_cast<std::size_t>(index)];
+                const TestWeaponOption& o = options[static_cast<std::size_t>(index)];
+                const rm::WeaponBaseDef* w = o.base;
                 if (!WeaponModelLoaded(static_cast<std::uint32_t>(w->game_item))) {
                     d.outcome = Outcome::Denied;
                     break;
                 }
-                const rm::Status st = run.TesterSetWeapon(w->id);
+                const rm::Status st = run.TesterSetWeapon(w->id, o.named != nullptr ? o.named->id : std::string());
                 Report(st, "tester weapon");
                 if (!st.ok()) {
                     d.outcome = Outcome::Denied;
                     break;
                 }
                 RequestTesterWeapon(w->id);
-                RM_LOGI("tester: the gun is now %s", w->id.c_str());
-                g->toasts.Push(Plain(w->name));
+                RM_LOGI("tester: the gun is now %s%s", w->id.c_str(), o.named != nullptr ? (" as " + o.named->id).c_str() : "");
+                g->toasts.Push(Plain(o.named != nullptr ? o.named->name : w->name));
                 d.outcome = Outcome::Back;
                 break;
             }
@@ -7449,10 +7678,16 @@ TesterPick g_testerPick;
 
 void RequestTesterWeapon(const std::string& base) { g_testerPick = {g->run->state().run_id, base, true}; }
 
-std::vector<const rm::WeaponBaseDef*> TestWeaponOptions() {
-    std::vector<const rm::WeaponBaseDef*> out;
+std::vector<TestWeaponOption> TestWeaponOptions() {
+    std::vector<TestWeaponOption> out;
     for (const rm::WeaponBaseDef& w : g->content->weapons()) {
-        if (w.enabled && w.game_item >= 0) out.push_back(&w);
+        if (w.enabled && w.game_item >= 0) out.push_back({&w, nullptr});
+    }
+    for (const bool custom : {true, false}) {
+        for (const rm::NamedWeaponDef& n : g->content->named_weapons()) {
+            const rm::WeaponBaseDef* base = n.custom == custom ? g->content->FindWeapon(n.base) : nullptr;
+            if (base != nullptr && base->enabled && base->game_item >= 0) out.push_back({base, &n});
+        }
     }
     return out;
 }
@@ -24312,7 +24547,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     matchui::SetSplitTextSize(settings.splitMenuTextSize);
     if (settings.customEffects) effectspack::Start(paths);
 
-    auto loaded = rm::Content::LoadFromDirectory(paths.configDir);
+    auto loaded = LoadContent(paths);  // the configs, and the player's own guns (mods\Custom) among the named guns
     icons::SetDirectory(paths.configDir / L"icons");
     overlay::SetFontDirectory(paths.configDir / L"fonts");
     hudnames::SetDirectory(paths.configDir / L"hud_names");
