@@ -1072,7 +1072,11 @@ MOD_SKINS += [
     {'character': 'claire', 'base': 'jill_bsaa', 'id': 'claire_ultimate', 'name': 'Ultimate',
      'mod': dict(CLAIRE_ULTIMATE, files=[{'name': 'uPl02JillCos1.arc', 'size': 30230715}], portrait={'file': 'claire_ultimate.png'})},
     {'character': 'claire', 'base': 'jill_battle_suit', 'id': 'claire_ultimate_two', 'name': 'Ultimate II',
-     'mod': dict(CLAIRE_ULTIMATE, files=[{'name': 'uPl02JillCos2.arc', 'size': 28805647}], portrait={'file': 'claire_ultimate_two.png'})},
+     # Its archive also holds a leftover model, pl2100x, whose textures are Sheva Business's (pawn\pl\pl21): loaded without
+     # them, the game stopped on "Failed open file ... pl0f00_33uphair_BM.tex" (2026-12-01). The game reads a copy without it.
+     'mod': dict(CLAIRE_ULTIMATE, files=[{'name': 'uPl02JillCos2.arc', 'size': 28805647,
+                                          'drop': ['pawn\\pl\\pl14\\model\\pl2100x', 'pawn\\pl\\pl14\\model\\pl2100x.mod']}],
+                 portrait={'file': 'claire_ultimate_two.png'})},
     # Krauser: the face paint and beret version over Tribal Sheva (slot 5; its 1.05 file and the one before), his knife
     # (Sheva's, uWp0e) and his bow over the longbow (uWp0f), and his sounds from that version's own folder.
     {'character': 'krauser', 'base': 'sheva_tribal', 'id': 'krauser_face_paint', 'name': 'Face Paint',

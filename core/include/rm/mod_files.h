@@ -16,6 +16,10 @@ struct SkinModFile {
     std::string name;       // the archive's file name ("uPl05ExcellaNormal.arc", under nativePC_MT\Image\Archive)
     std::int64_t size = 0;  // its size in the supported version (0: any)
     std::vector<std::int64_t> sizes;  // or one of these (a mod's variants of the file)
+    /// Entries of the archive the game must not load, by their names in it: a leftover of the mod's that names another
+    /// costume's textures (Claire Ultimate II's pl2100x, 2026-12-01). The game reads a copy of the player's file without
+    /// them, made when the game starts (rm::fx::DropArchiveEntries; nothing of the mod's ships, its own file stays as it is).
+    std::vector<std::string> drop;
     [[nodiscard]] bool Accepts(std::int64_t bytes) const {
         if (!sizes.empty()) return std::find(sizes.begin(), sizes.end(), bytes) != sizes.end();
         return size <= 0 || bytes == size;

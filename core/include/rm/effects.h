@@ -58,6 +58,14 @@ Bytes WriteArchive(const std::vector<ArcEntry>& entries);
 /// The decompressed entry `path` (exactly as stored) of type `type`; nullopt when absent or broken.
 std::optional<Bytes> ReadArchiveEntry(const Bytes& archive, std::string_view path, std::uint32_t type);
 
+/// An archive's count and table without the entries named in `drop` (any case; every entry of such a name): `head` is the
+/// archive's first bytes, at least its header and table (8 + 80 a count), rewritten in place; the freed table slots are
+/// zeroed and the kept entries' data offsets stay, so the rest of the file is the archive's as it was. A mod's costume can
+/// carry a leftover the game must not load (2026-12-01, Claire Ultimate II's pl2100x, whose textures are Sheva Business's:
+/// the game stopped on "Failed open file ... pl0f00_33uphair_BM.tex"). How many it left out; nullopt when `head` is no
+/// archive (or not the whole table).
+std::optional<int> DropArchiveEntries(Bytes& head, const std::vector<std::string>& drop);
+
 /// The recoloured flamethrower, by element: its stream (from wp2100), the stream's companion (from
 /// wp2104) and a small flame for a hit's look (from wp2103), at "effect\efl\wp\wp21\wp21<code><n>".
 struct FlameLook {

@@ -1571,6 +1571,66 @@ std::filesystem::path CustomGunArchive(const CustomGun& gun, const std::string& 
     return arcs.size() == 1 ? arcs.front() : std::filesystem::path{};
 }
 
+// A copy of a mod's archive without the entries its content drops (rm::SkinModFile::drop): a leftover the game must not
+// load (2026-12-01, the user: "claire got error on ultimate II": its pl2100x names Sheva Business's textures, and the game
+// stopped on "Failed open file ... pl0f00_33uphair_BM.tex"). Made from the player's own file once a version of it (named by
+// its size and time) in <data>\generated\mods, only its table rewritten (rm::fx::DropArchiveEntries: the data stays where
+// it was); the mod's own file is left as it is. Empty when it cannot be made: the original is read then, as before.
+std::filesystem::path ArchiveWithout(const std::filesystem::path& source, const std::vector<std::string>& drop, const std::string& tag) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(source, ec);
+    if (ec) return {};
+    const auto time = std::filesystem::last_write_time(source, ec).time_since_epoch().count();
+    const std::filesystem::path folder = g->paths.dataDir / L"generated" / L"mods";
+    std::string dropKey;  // another drop list makes another copy
+    for (const std::string& d : drop) dropKey += d + "|";
+    char key[17] = {};
+    std::snprintf(key, sizeof(key), "%016llx", static_cast<unsigned long long>(rm::Fnv1a64(dropKey)));
+    const std::filesystem::path dest =
+        folder / rm::PathFromText(tag + "-" + std::to_string(size) + "-" + std::to_string(time) + "-" + std::string(key, 8) + ".arc");
+    if (std::filesystem::is_regular_file(dest, ec) && std::filesystem::file_size(dest, ec) == size) return dest;
+    std::filesystem::create_directories(folder, ec);
+    for (const auto& old : std::filesystem::directory_iterator(folder, ec)) {  // another version's copy
+        if (rm::PathText(old.path().filename()).rfind(tag + "-", 0) == 0 && old.path() != dest) std::filesystem::remove(old.path(), ec);
+    }
+    const std::filesystem::path temp = std::filesystem::path(dest.wstring() + L".part");
+    std::filesystem::copy_file(source, temp, std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) {
+        RM_LOGW("mods: %s: no copy without its leftovers (%s); the mod's file is read as it is", tag.c_str(), ec.message().c_str());
+        return {};
+    }
+    std::optional<int> dropped;
+    {
+        std::fstream file(temp, std::ios::in | std::ios::out | std::ios::binary);
+        rm::fx::Bytes head(8);
+        if (file.read(reinterpret_cast<char*>(head.data()), 8)) {
+            head.resize(8 + (static_cast<std::size_t>(head[6]) | static_cast<std::size_t>(head[7]) << 8) * 80);
+            file.seekg(0);
+            if (file.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()))) dropped = rm::fx::DropArchiveEntries(head, drop);
+            if (dropped) {
+                file.seekp(0);
+                file.write(reinterpret_cast<const char*>(head.data()), static_cast<std::streamsize>(head.size()));
+                if (!file) dropped.reset();
+            }
+        }
+    }
+    if (!dropped) {
+        std::filesystem::remove(temp, ec);
+        RM_LOGW("mods: %s: %s is no archive this reads; it is read as it is", tag.c_str(), rm::PathText(source.filename()).c_str());
+        return {};
+    }
+    std::filesystem::rename(temp, dest, ec);
+    if (ec) {
+        std::filesystem::remove(temp, ec);
+        return {};
+    }
+    std::string names;
+    for (const std::string& d : drop) names += (names.empty() ? "" : ", ") + d;
+    RM_LOGI("mods: %s: the game reads a copy of %s without %d of its entries (%s): %s", tag.c_str(), rm::PathText(source.filename()).c_str(),
+            *dropped, names.c_str(), rm::PathText(dest).c_str());
+    return dest;
+}
+
 // A named gun's own picture from its weapon mod's own item picture sheet (NamedWeaponDef::mod->portrait: RE4 VR's and
 // REVelations' packs bring one): its base gun's cut of the copy nearest the gun's archive (one mod's files sit together),
 // handed to the menus and the match as pixels of the mod's (gunlooks::ProvidePicture, read again only when the file changes)
@@ -1730,7 +1790,13 @@ void ScanModSkins() {
                     continue;
                 }
                 const std::string tail = "Image\\Archive\\" + f.name;
-                redirects.push_back({std::wstring(tail.begin(), tail.end()), match->wstring()});
+                std::filesystem::path target = *match;
+                if (!f.drop.empty()) {
+                    // A leftover the game must not load: a copy of the player's file without it (ArchiveWithout).
+                    const std::string stem = f.name.size() > 4 ? f.name.substr(0, f.name.size() - 4) : f.name;
+                    if (const std::filesystem::path cleaned = ArchiveWithout(*match, f.drop, s.id + "-" + stem); !cleaned.empty()) target = cleaned;
+                }
+                redirects.push_back({std::wstring(tail.begin(), tail.end()), target.wstring()});
             }
             // The mod's own folder: the one under mods that holds its (first) costume file; and that file's own version of
             // the mod (the folder above its nativePC_MT), whose folders are taken first (a download of several versions,

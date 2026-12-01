@@ -262,6 +262,28 @@ TEST_CASE("a mod skin needs its mod installed", "[characters]") {
     SkinModFile any;
     CHECK(any.Accepts(12345));
     CHECK(has(errors([](json& s) { s["mod"]["files"][0]["sizes"] = json::array({0}); }), "positive whole number"));
+
+    // A leftover of the mod's the game must not load (2026-12-01, Claire Ultimate II's pl2100x): an entry's name in the archive.
+    CHECK(errors([](json& s) { s["mod"]["files"][0]["drop"] = json::array({"pawn\\pl\\pl14\\model\\pl2100x"}); }).empty());
+    for (const char* bad : {"", "..\\x", "c:x", "\\pawn\\x"}) {
+        INFO(bad);
+        CHECK(has(errors([bad](json& s) { s["mod"]["files"][0]["drop"] = json::array({bad}); }), "an entry's name in the archive"));
+    }
+}
+
+TEST_CASE("Claire Ultimate II's archive is read without its leftover model", "[characters]") {
+    // 2026-12-01, the user: "claire got error on ultimate II": its pl2100x names Sheva Business's textures (pawn\pl\pl21),
+    // which a run never loads, and the game stopped on "Failed open file ... pl0f00_33uphair_BM.tex".
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(shipped.ok());
+    const SkinDef* skin = FindSkin(*shipped.content->FindCharacter("claire"), "claire_ultimate_two");
+    REQUIRE(skin != nullptr);
+    REQUIRE(skin->mod.has_value());
+    REQUIRE(skin->mod->files.size() == 1);
+    CHECK(skin->mod->files[0].name == "uPl02JillCos2.arc");
+    CHECK(skin->mod->files[0].drop == std::vector<std::string>{"pawn\\pl\\pl14\\model\\pl2100x", "pawn\\pl\\pl14\\model\\pl2100x.mod"});
+    // The first Ultimate's archive has no such leftover.
+    CHECK(FindSkin(*shipped.content->FindCharacter("claire"), "claire_ultimate")->mod->files[0].drop.empty());
 }
 
 // A character made only of mod skins (Leon, worn in Chris's costumes) waits for its mod.

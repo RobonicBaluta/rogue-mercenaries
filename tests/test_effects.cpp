@@ -2,6 +2,7 @@
 // archive they go into. Synthetic files in the formats the game's own have (the colour fields at
 // the places every part of the game's 117 core and weapon lists has them, 2026-11-11).
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -311,4 +312,40 @@ TEST_CASE("a bolt runs from end to end within its jitter, the same for the same 
     CHECK(bent);
     CHECK(BoltPath(100.0f, 100.0f, 500.0f, 100.0f, 10, 0.15f, 42) == bolt);
     CHECK(BoltPath(100.0f, 100.0f, 500.0f, 100.0f, 10, 0.15f, 43) != bolt);
+}
+
+// A mod's costume can carry a leftover the game must not load (2026-12-01: Claire Ultimate II's pl2100x, whose textures are
+// Sheva Business's, stopped the game): the archive's table without it, the rest of the file as it was.
+TEST_CASE("an archive's table can leave entries out, the others read as before", "[fx]") {
+    std::vector<ArcEntry> entries = {{"pawn\\pl\\pl14\\model\\pl1400", kTypeTexture, MakeTexture()},
+                                     {"pawn\\pl\\pl14\\model\\pl2100x", kTypeEffectAnim, MakeAnim()},
+                                     {"pawn\\pl\\pl14\\model\\pl2100x.mod", kTypeEffectList, MakeEffectList()},
+                                     {"effect\\efl\\wp\\wp21\\wp21c0", kTypeEffectList, MakeEffectList()}};
+    const Bytes arc = WriteArchive(entries);
+    REQUIRE(arc.size() > 0x8000);
+    Bytes head = arc;
+    const auto dropped = DropArchiveEntries(head, {"PAWN\\pl\\pl14\\model\\pl2100X", "pawn\\pl\\pl14\\model\\pl2100x.mod"});  // any case
+    REQUIRE(dropped.has_value());
+    CHECK(*dropped == 2);
+    CHECK(head[6] == 2);
+    CHECK(head.size() == arc.size());
+    CHECK(std::equal(head.begin() + 0x8000, head.end(), arc.begin() + 0x8000));  // the data where it was
+    CHECK(std::all_of(head.begin() + 8 + 2 * 80, head.begin() + 8 + 4 * 80, [](std::uint8_t b) { return b == 0; }));  // freed slots
+    for (const std::size_t i : {std::size_t{0}, std::size_t{3}}) {
+        INFO(entries[i].path);
+        const auto back = ReadArchiveEntry(head, entries[i].path, entries[i].type);
+        REQUIRE(back.has_value());
+        CHECK(*back == entries[i].data);
+    }
+    CHECK_FALSE(ReadArchiveEntry(head, entries[1].path, entries[1].type).has_value());
+    CHECK_FALSE(ReadArchiveEntry(head, entries[2].path, entries[2].type).has_value());
+    // Only the head (header and table) is needed; none of that name: nothing changes.
+    Bytes table(arc.begin(), arc.begin() + 8 + 4 * 80);
+    const Bytes before = table;
+    CHECK(DropArchiveEntries(table, {"pawn\\nothing"}) == std::optional<int>(0));
+    CHECK(table == before);
+    Bytes cut(arc.begin(), arc.begin() + 8 + 2 * 80);  // not the whole table
+    CHECK_FALSE(DropArchiveEntries(cut, {"x"}).has_value());
+    Bytes notArc = {'T', 'E', 'X', 0, 0, 0, 0, 0};
+    CHECK_FALSE(DropArchiveEntries(notArc, {"x"}).has_value());
 }

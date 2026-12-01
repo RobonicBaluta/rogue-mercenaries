@@ -766,7 +766,15 @@ void ParseSkinMod(const Diag& md, const json& m, SkinMod& mod) {
                 md.Error("a file must be an object {name, size}");
                 continue;
             }
-            CheckKeys(md, f, {"name", "size", "sizes"});
+            CheckKeys(md, f, {"name", "size", "sizes", "drop"});
+            if (GetStringList(md, f, "drop", entry.drop, false)) {
+                for (const std::string& d : entry.drop) {
+                    if (d.empty() || d.size() >= 64 || d.find(':') != std::string::npos || d.find("..") != std::string::npos ||
+                        d.front() == '\\' || d.front() == '/') {
+                        md.Error("drop " + Q(d) + " must be an entry's name in the archive (\"pawn\\pl\\pl14\\model\\pl2100x\")");
+                    }
+                }
+            }
             GetString(md, f, "name", entry.name, true);
             GetInt(md, f, "size", entry.size, false);
             if (const json* sizes = Get(f, "sizes")) {

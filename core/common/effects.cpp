@@ -1,6 +1,7 @@
 #include "rm/effects.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 
@@ -230,6 +231,33 @@ std::optional<Bytes> ReadArchiveEntry(const Bytes& archive, std::string_view pat
         return out;
     }
     return std::nullopt;
+}
+
+std::optional<int> DropArchiveEntries(Bytes& head, const std::vector<std::string>& drop) {
+    if (head.size() < 8 || std::memcmp(head.data(), "ARC\0", 4) != 0) return std::nullopt;
+    const std::size_t count = U16(head.data() + 6);
+    if (8 + count * kArcEntry > head.size()) return std::nullopt;
+    const auto lower = [](std::string_view text) {
+        std::string out(text);
+        for (char& ch : out) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return out;
+    };
+    std::vector<std::string> names;
+    names.reserve(drop.size());
+    for (const std::string& d : drop) names.push_back(lower(d));
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        std::uint8_t* e = head.data() + 8 + i * kArcEntry;
+        const auto* name = reinterpret_cast<const char*>(e);
+        const std::string path = lower(std::string_view(name, strnlen(name, kArcPath)));
+        if (std::find(names.begin(), names.end(), path) != names.end()) continue;
+        if (kept != i) std::memmove(head.data() + 8 + kept * kArcEntry, e, kArcEntry);
+        ++kept;
+    }
+    std::fill(head.begin() + static_cast<std::ptrdiff_t>(8 + kept * kArcEntry), head.begin() + static_cast<std::ptrdiff_t>(8 + count * kArcEntry), 0);
+    head[6] = static_cast<std::uint8_t>(kept & 0xFF);
+    head[7] = static_cast<std::uint8_t>(kept >> 8);
+    return static_cast<int>(count - kept);
 }
 
 std::string FlameEffectPath(char code, int part) {

@@ -1575,7 +1575,11 @@
             "files": [
               {
                 "name": "uPl02JillCos2.arc",
-                "size": 28805647
+                "size": 28805647,
+                "drop": [
+                  "pawn\\pl\\pl14\\model\\pl2100x",
+                  "pawn\\pl\\pl14\\model\\pl2100x.mod"
+                ]
               }
             ],
             "portrait": {
