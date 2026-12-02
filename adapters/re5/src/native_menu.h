@@ -40,7 +40,11 @@ enum class ScreenId {
     OnlineRunLength,  // M11b B1: the length of the online runs this player hosts (2026-11-29)
     OnlineLobby,  // both players connected: character, perks and READY before RE5 starts the arena (2026-11-29)
     Daily,  // DAILY RUN (rm/daily.h, 2026-11-30): the day's character, outfit and length, today's score, the best, the days before
-    Style   // STYLE RUN (rm/style.h, 2026-12-01): how it plays, the best style run, PLAY
+    Style,  // STYLE RUN (rm/style.h, 2026-12-01): how it plays, the best style run, PLAY
+    // The old CREDITS screen split (the user, 2026-12-02; meta_menus.h): STATISTICS, the records and the last run; the SHOP,
+    // everything Credits buy. CREDITS (above) is now the people whose work is in the mod.
+    Statistics,
+    CreditShop
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -198,6 +202,7 @@ struct Screen {
     std::string owner;       // player or character using this screen
     int stage = -1;          // stage picture shown when the cursor row has none (-1 = none)
     std::int64_t money = -1;  // the player's Naira, after the header (-1 none)
+    bool credits = false;     // `money` and the prices are the profile's Credits (the menu's SHOP), not Naira
     int gridColumns = 3;      // the cells' columns (the shop's tiles: 4)
     RunMap map;               // NEXT ROUTE's run map (no layers: none)
     Lobby lobby;              // the Rogue lobby's cards (no cards: none)

@@ -113,6 +113,7 @@ struct View {
     bool keyboard = true;
     std::string backAction;
     std::int64_t money = -1;  // nativemenu::Screen's money, cell columns and run map
+    bool credits = false;     // nativemenu::Screen::credits: the money and prices are Credits
     int gridColumns = 3;
     nativemenu::RunMap map;
     nativemenu::Lobby lobby;  // the Rogue lobby's cards and banner (no cards: not the lobby)

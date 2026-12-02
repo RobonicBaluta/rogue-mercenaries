@@ -547,6 +547,9 @@ std::string FormatNaira(std::int64_t amount);
 /// 2026-11-29: "Make naira the actual symbol instead of the name").
 inline constexpr const char* kNairaSign = "\xE2\x82\xA6";
 std::string NairaText(std::int64_t amount);
+/// Credits as the menus write them (the SHOP, STATISTICS; the user, 2026-12-02): the whole amount with its thousands
+/// grouped and the word after it, "1,080 credits", "1 credit".
+std::string CreditsText(std::int64_t amount);
 
 /// Damage bonus (fraction) contributed by weapon level: (level-1) * damage_pct_per_level / 100.
 double LevelDamageBonus(const EconomyConfig& economy, int level);

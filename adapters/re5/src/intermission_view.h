@@ -25,6 +25,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.gridColumns = std::clamp(screen.gridColumns, 1, 4);
     view.grid = std::clamp(screen.grid, 0, std::min(view.gridColumns * 3, view.totalItems));
     view.money = screen.money;
+    view.credits = screen.credits;
     view.map = screen.map;
     view.lobby = screen.lobby;
     view.loading = screen.loading;

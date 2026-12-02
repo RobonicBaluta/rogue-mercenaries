@@ -3,6 +3,7 @@
 #include <limits>
 
 #include "rm/economy.h"
+#include "rm/score.h"
 
 namespace rm {
 
@@ -101,6 +102,10 @@ std::string FormatNaira(std::int64_t amount) {
 
 std::string NairaText(std::int64_t amount) {
     return amount < 0 ? std::string("-") + kNairaSign + FormatNaira(-amount) : std::string(kNairaSign) + FormatNaira(amount);
+}
+
+std::string CreditsText(std::int64_t amount) {
+    return score::FormatPoints(amount) + (amount == 1 || amount == -1 ? " credit" : " credits");
 }
 
 std::optional<std::int64_t> UpgradeCost(const EconomyConfig& economy, int current_level, bool uncapped) {

@@ -1,0 +1,14 @@
+{
+  "_comment": "The Rogue menu's CREDITS (the user, 2026-12-02: \"credits where we will put modders who let us use their content\"). made_by: the mod's makers, shown first. with_permission: the mod makers who let Rogue Mercenaries include their work, each {name, what, url}. thanks: everyone else whose work is in it, each {name, what, kind, url}. A url opens on a press when it is a Nexus Mods page, a modding forum thread or a GitHub page. The costume and weapon mods the mod supports are listed by themselves from characters.json and weapons.json.",
+  "schema_version": 1,
+  "made_by": [],
+  "with_permission": [],
+  "thanks": [
+    {"name": "Capcom", "what": "Resident Evil 5", "kind": "game"},
+    {"name": "Tsuda Kageyu", "what": "MinHook", "kind": "library", "url": "https://github.com/TsudaKageyu/minhook"},
+    {"name": "Omar Cornut", "what": "Dear ImGui", "kind": "library", "url": "https://github.com/ocornut/imgui"},
+    {"name": "Niels Lohmann", "what": "JSON for Modern C++", "kind": "library", "url": "https://github.com/nlohmann/json"},
+    {"name": "The Anton Project Authors", "what": "Anton", "kind": "font"},
+    {"name": "The Barlow Project Authors", "what": "Barlow Condensed", "kind": "font"}
+  ]
+}

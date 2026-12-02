@@ -270,6 +270,17 @@ struct Canvas {
     }
 };
 
+// A shop's money as its screen counts it: Naira between arenas, Credits in the menu's SHOP (View::credits); `caps` for the
+// header beside the title ("1,080 CREDITS").
+std::string MoneyText(const View& v, std::int64_t amount, bool caps = false) {
+    if (!v.credits) return rm::NairaText(amount);
+    std::string text = rm::CreditsText(amount);
+    if (caps) {
+        for (char& ch : text) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    }
+    return text;
+}
+
 ImU32 LabelColor(const ViewRow& row) {
     if (row.locked) return row.cell ? kMuted : kShort;
     const unsigned rgb = row.argb & 0xffffff;
@@ -439,10 +450,10 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
         const Rect price{box.left, keep.top - lineH, box.right, keep.top};
         c.Fill({box.left, price.top - 4.0f, box.right, price.top - 3.0f}, kRule);
         c.Line("Price", price, size, kMuted);
-        c.Line(rm::NairaText(selected->price), price, size, kGold, true);
+        c.Line(MoneyText(v, selected->price), price, size, kGold, true);
         const bool afford = selected->price <= v.money;
         c.Line(afford ? "You keep" : "Short by", keep, size, kMuted);
-        c.Line(rm::NairaText(afford ? v.money - selected->price : selected->price - v.money), keep, size, afford ? kPaper : kShort, true);
+        c.Line(MoneyText(v, afford ? v.money - selected->price : selected->price - v.money), keep, size, afford ? kPaper : kShort, true);
         box.bottom = price.top - 10.0f;
     }
     // A reward's or a shop item's icon, large, beside its name.
@@ -2028,8 +2039,8 @@ void DrawIntermissionPanel(const View& v, int seat) {
         title.right -= ownerWidth + 16.0f;
     }
     if (v.money >= 0) {
-        // The player's Naira beside the title, its sign before the amount.
-        const std::string money = rm::NairaText(v.money);
+        // The player's Naira beside the title, its sign before the amount (the menu's SHOP: their Credits).
+        const std::string money = MoneyText(v, v.money, true);
         const float moneyWidth = c.Width(money, layout.titleSize * 0.85f) + 2.0f;
         c.Line(money, {title.right - moneyWidth, title.top, title.right, title.bottom}, layout.titleSize * 0.85f, kGold, true);
         title.right -= moneyWidth + 16.0f;

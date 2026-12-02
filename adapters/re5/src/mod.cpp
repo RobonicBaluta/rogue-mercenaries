@@ -48,6 +48,7 @@
 #include "u8_grenade.h"
 #include "intermission_item_icons.h"
 #include "intermission_screens.h"
+#include "meta_menus.h"
 #include "loot_reel.h"
 #include "stage_clear.h"
 #include "organize_rows.h"
@@ -2528,6 +2529,23 @@ void OpenModPage(const rm::SkinMod& mod) {
     RM_LOGI("mods: opening %s (%s)", mod.url.c_str(), result > 32 ? "ok" : "failed");
 }
 
+// configs\credits.json (meta_menus.h): read each time CREDITS is built, so an edit shows the next time it opens.
+metamenus::CreditsFile LoadCreditsFile() {
+    std::ifstream in(g->paths.configDir / L"credits.json", std::ios::binary);
+    if (!in) return {};
+    std::ostringstream text;
+    text << in.rdbuf();
+    return metamenus::ParseCredits(text.str());
+}
+
+// A CREDITS row's page in the browser: a mod's page or a library's on GitHub, nothing else (meta_menus.h).
+void OpenCreditsPage(const std::string& url) {
+    if (!metamenus::AllowedCreditsPage(url)) return;
+    const std::wstring wide(url.begin(), url.end());
+    const auto result = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+    RM_LOGI("credits: opening %s (%s)", url.c_str(), result > 32 ? "ok" : "failed");
+}
+
 // The offers a reward or shop screen lists, logged when they change ("rewards: ...", "shop: ...").
 void LogOffersOnce(const char* what, const std::vector<rm::OfferView>& offers) {
     static std::map<std::string, std::string> last;
@@ -3520,7 +3538,9 @@ void CaptureStartRunInput() {
     RM_LOGI("co-op: START RUN input was %s", keyboard ? "the keyboard" : pad >= 0 ? ("XInput user " + std::to_string(pad)).c_str() : "not identified");
 }
 
-enum class MainRow { Continue, Start, Daily, Style, Players, PlayerOne, PlayerTwo, Characters, Perks, MapEditor, OnlineCoop, Settings, Credits };
+enum class MainRow {
+    Continue, Start, Daily, Style, Players, PlayerOne, PlayerTwo, Characters, Perks, Shop, MapEditor, OnlineCoop, Statistics, Settings, Credits
+};
 std::vector<MainRow> MainRows(rm::RunController& run) {
     std::vector<MainRow> rows;
     if (run.CanResumeRun()) rows.push_back(MainRow::Continue);
@@ -3536,10 +3556,12 @@ std::vector<MainRow> MainRows(rm::RunController& run) {
         rows.push_back(MainRow::Characters);
     }
     rows.push_back(MainRow::Perks);
+    rows.push_back(MainRow::Shop);  // everything Credits buy (meta_menus.h)
     if (g->settings.mapEditor) rows.push_back(MainRow::MapEditor);
     rows.push_back(MainRow::OnlineCoop);
+    rows.push_back(MainRow::Statistics);
     rows.push_back(MainRow::Settings);
-    rows.push_back(MainRow::Credits);
+    rows.push_back(MainRow::Credits);  // the people whose work is in the mod
     return rows;
 }
 
@@ -3785,6 +3807,16 @@ private:
                         case MainRow::Perks:
                             screen.items.push_back(Item{"PERKS", "Permanent perks. Locked ones are bought with credits.", false, 0, "medal"});
                             break;
+                        case MainRow::Shop: {
+                            Item item{"SHOP", "Spend your Credits on guns and perks.\nYou have " + CreditsLine() + ".", false, 0, "credits"};
+                            item.detail = Upper(rm::CreditsText(profile.credits.balance()));
+                            screen.items.push_back(std::move(item));
+                            break;
+                        }
+                        case MainRow::Statistics:
+                            screen.items.push_back(Item{"STATISTICS", "Your records: runs, kills, bosses, the best daily and\nstyle runs, and your last run.",
+                                                        false, 0, "trophy"});
+                            break;
                         case MainRow::MapEditor:
                             screen.items.push_back(Item{"MAP EDITOR", "Start a run on any map, then F8 in the arena:\nadd or take out spawn points where you stand.",
                                                         false, 0, "flag"});
@@ -3800,7 +3832,8 @@ private:
                             break;
                         }
                         case MainRow::Credits:
-                            screen.items.push_back(Item{"CREDITS", "Your credits, lifetime records and weapon unlocks.", false, 0, "credits"});
+                            screen.items.push_back(Item{"CREDITS", "The people whose work is in Rogue Mercenaries:\nthe mod makers, libraries and fonts.",
+                                                        false, 0, "star"});
                             break;
                     }
                 }
@@ -4923,37 +4956,29 @@ private:
                 }
                 break;
             }
+            case ScreenId::Statistics: {
+                // The records and the last run (the old CREDITS screen's; the user, 2026-12-02: "separate statistics").
+                screen.header = "STATISTICS";
+                std::optional<bool> last;
+                if (const auto& summary = run.last_summary()) last = summary->completed;
+                screen.items = metamenus::StatisticsItems(run.content(), profile, last);
+                break;
+            }
+            case ScreenId::CreditShop: {
+                // Everything Credits buy, a tab each kind (the user, 2026-12-02: "shop where you can spend your credits").
+                screen.panel = nativemenu::Panel::Shop;
+                screen.header = "SHOP";
+                screen.money = profile.credits.balance();
+                screen.credits = true;
+                screen.items = metamenus::ShopItems(run.content(), profile, Plain);
+                screen.empty_help = "Nothing is sold for Credits in this install.";
+                break;
+            }
             case ScreenId::Credits: {
-                const auto& stats = profile.stats;
+                // The people whose work is in the mod (the user, 2026-12-02: "credits where we will put modders who let us
+                // use their content"): configs/credits.json, then the supported mods, then the thanks.
                 screen.header = "CREDITS";
-                screen.items = {
-                    {Upper(CreditsLine()), "Earned by finishing runs. Spent on perks,\nweapons and characters.", false, 0,
-                     "credits"},
-                    {Upper(Plural(stats.credits_earned, "credit")) + " EARNED", "All credits earned by your runs so far.",
-                     false, 0, "credits"},
-                    {Upper(Plural(stats.runs_completed, "run")) + " COMPLETED", Plural(stats.runs_failed, "run") + " ended early.",
-                     false, 0, "trophy"},
-                    {Upper(Plural(stats.total_kills, "kill")), "Enemies killed in all runs.", false, 0, "crosshair"},
-                    {"BEST RUN " + Upper(Plural(stats.best_arena, "arena")), "Most arenas cleared in one run.", false, 0, "flag"},
-                    {Upper(Plural(stats.s_rank_arenas, "S rating")),
-                     Plural(stats.no_damage_arenas, "arena") + " cleared without taking damage.", false, 0, "medal"},
-                };
-                if (const auto& last = run.last_summary()) {
-                    screen.items.push_back({std::string("LAST RUN   ") + (last->completed ? "COMPLETE" : "OVER"),
-                                            "The results of your last run. Press to see them.", false, 0, "clock"});
-                }
-                for (const auto& weapon : run.content().weapons()) {
-                    if (!weapon.enabled || weapon.unlock_cost_credits <= 0) continue;
-                    Item item;
-                    const bool owned = profile.unlocked_weapons.count(weapon.id) > 0;
-                    item.label = Upper(weapon.name) + (owned ? "   UNLOCKED" : "");
-                    item.icon = intermission::WeaponIconFor(weapon);
-                    if (weapon.game_item > 0) item.gameItem = static_cast<std::uint32_t>(weapon.game_item);
-                    item.locked = !owned;
-                    item.help = owned ? "This weapon can appear in your runs."
-                                      : "Weapon. Unlock for " + Plural(weapon.unlock_cost_credits, "credit") + ".";
-                    screen.items.push_back(std::move(item));
-                }
+                screen.items = metamenus::CreditsItems(run.content(), LoadCreditsFile(), Plain);
                 break;
             }
         }
@@ -5010,6 +5035,11 @@ private:
                 if (row == MainRow::Settings) {
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::ModSettings;
+                    break;
+                }
+                if (row == MainRow::Shop || row == MainRow::Statistics) {
+                    d.outcome = Outcome::Push;
+                    d.next = row == MainRow::Shop ? ScreenId::CreditShop : ScreenId::Statistics;
                     break;
                 }
                 if (row == MainRow::OnlineCoop) {
@@ -5849,24 +5879,39 @@ private:
                 }
                 break;
             }
+            case ScreenId::Statistics: {
+                std::optional<bool> last;
+                if (const auto& summary = run.last_summary()) last = summary->completed;
+                const auto items = metamenus::StatisticsItems(run.content(), run.profile(), last);
+                if (index >= 0 && index < static_cast<int>(items.size()) && items[static_cast<std::size_t>(index)].key == "last_run") {
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::RunResults;
+                }
+                break;
+            }
+            case ScreenId::CreditShop: {
+                // The row's key names what it sells ("weapon/<id>", "perk/<id>"); an owned one is not sold again.
+                const auto items = metamenus::ShopItems(run.content(), run.profile(), Plain);
+                if (index < 0 || index >= static_cast<int>(items.size())) break;
+                const std::string& key = items[static_cast<std::size_t>(index)].key;
+                if (key.rfind("weapon/", 0) == 0) {
+                    const std::string weaponId = key.substr(7);
+                    const rm::WeaponBaseDef* weapon = run.content().FindWeapon(weaponId);
+                    if (weapon == nullptr || run.profile().unlocked_weapons.count(weaponId)) d.outcome = Outcome::Denied;
+                    else purchase(rm::UnlockKind::Weapon, weaponId, weapon->unlock_cost_credits);
+                } else if (key.rfind("perk/", 0) == 0) {
+                    const std::string perkId = key.substr(5);
+                    const rm::PerkDef* perk = run.content().FindPerk(perkId);
+                    if (perk == nullptr || run.profile().unlocked_perks.count(perkId)) d.outcome = Outcome::Denied;
+                    else purchase(rm::UnlockKind::Perk, perkId, perk->unlock_cost_credits);
+                }
+                break;
+            }
             case ScreenId::Credits: {
-                int row = 6;  // rows before the weapon list
-                if (run.last_summary()) {
-                    if (index == row) {
-                        d.outcome = Outcome::Push;
-                        d.next = ScreenId::RunResults;
-                        break;
-                    }
-                    ++row;
-                }
-                for (const auto& weapon : run.content().weapons()) {
-                    if (!weapon.enabled || weapon.unlock_cost_credits <= 0) continue;
-                    if (row++ != index) continue;
-                    if (!run.profile().unlocked_weapons.count(weapon.id)) {
-                        purchase(rm::UnlockKind::Weapon, weapon.id, weapon.unlock_cost_credits);
-                    }
-                    break;
-                }
+                // A row with a page opens it in the browser (meta_menus.h: only a mod's page or a library's on GitHub).
+                const auto items = metamenus::CreditsItems(run.content(), LoadCreditsFile(), Plain);
+                if (index < 0 || index >= static_cast<int>(items.size())) break;
+                if (const std::string page = metamenus::PageOf(items[static_cast<std::size_t>(index)].key); !page.empty()) OpenCreditsPage(page);
                 break;
             }
         }

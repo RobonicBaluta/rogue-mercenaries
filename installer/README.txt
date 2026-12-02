@@ -146,7 +146,11 @@ PLAY
                    (the line under each skin explains it).
     PERKS        - three slots: Style, Supply, Support. Locked perks are red and show
                    their price in Credits; press one to buy it.
-    CREDITS      - your Credits, records, the last run and weapon unlocks.
+    SHOP         - spend your Credits: the guns and the perks for sale, a tab each kind
+                   (LB and RB, or Q and E, change tabs).
+    STATISTICS   - your records, the best daily and style runs, and your last run.
+    CREDITS      - the people whose work is in the mod: the mod makers, the libraries,
+                   the fonts and the game. Press a mod to open its page.
   Arrow keys move, Enter confirms, Esc goes back (on a controller: the game's own menu
   buttons). F7 opens the mod's overlay at any time.
 
