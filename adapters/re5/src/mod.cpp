@@ -2356,6 +2356,10 @@ int PadUserOfSeat(int seat) { return seat == 0 ? (g->p1Pad >= -1 ? g->p1Pad : 0)
 constexpr float kSplitHalfLines = 360.0f;
 float g_drawShiftY = 0.0f;
 
+// The last stop choice's reveal (nativemenu::StopReveal) and when it was made.
+nativemenu::StopReveal g_stopReveal;
+double g_stopRevealAt = -100.0;
+
 // One player's turn: the run's seat (the core's player-facing calls act for it), the adapter's
 // per-player state, and LocalPlayer() answering that player's unit (its sPlayer slot is its seat:
 // a split-screen match's player 2 is slot 1). Seat 0 changes nothing. Hold g->mutex.
@@ -4312,7 +4316,10 @@ class MenuModel final : public nativemenu::Model {
 public:
     nativemenu::Screen Build(nativemenu::ScreenId id) override {
         std::lock_guard lock(g->mutex);
-        return Guarded("menu build", nativemenu::Screen{}, [&] { return BuildTurn(id); });
+        nativemenu::Screen screen = Guarded("menu build", nativemenu::Screen{}, [&] { return BuildTurn(id); });
+        // A stop choice's reveal plays over the screen that follows it (its own clock ends it; held 8 s at most).
+        if (g_stopReveal.id != 0 && id != nativemenu::ScreenId::MatchStop && Now() - g_stopRevealAt < 8.0) screen.stopReveal = g_stopReveal;
+        return screen;
     }
 
     nativemenu::Decision Decide(nativemenu::ScreenId id, int index) override {
@@ -5670,6 +5677,9 @@ private:
                 screen.header = Upper(Plain(stop->title));
                 screen.owner = InventoryOwner(run);
                 screen.stage = run.PlannedMapKey();
+                screen.stopScene.id = static_cast<std::uint32_t>(rm::Fnv1a64(run.state().run_id + "/stop/" + stop->id + "/" +
+                                                                             std::to_string(run.state().map_layer)) | 1u);
+                for (const rm::StopChoice& c : stop->choices) screen.stopScene.chances.push_back(static_cast<float>(c.chance));
                 screen.money = run.state().supplies.balance();
                 screen.empty_help = Plain(stop->scene);
                 const bool voting = run.SeatCount() > 1;
@@ -6649,6 +6659,12 @@ private:
                 RM_LOGI("stop: %s, choice %d (%s): %s; now %s", stopId.c_str(), pick + 1, label.c_str(), run.state().stop_result.c_str(),
                         std::string(rm::PhaseName(run.phase())).c_str());
                 if (!run.state().stop_result.empty()) g->toasts.Push(Plain(run.state().stop_result));
+                g_stopReveal.id = static_cast<std::uint32_t>(rm::Fnv1a64(run.state().run_id + "/reveal/" + std::to_string(run.state().stop_serial)) | 1u);
+                g_stopReveal.label = Upper(Plain(label));
+                g_stopReveal.text = Plain(run.state().stop_result);
+                g_stopReveal.chance = static_cast<float>(run.state().stop_chance);
+                g_stopReveal.won = run.state().stop_won;
+                g_stopRevealAt = Now();
                 if (run.phase() == rm::Phase::RouteSelection && run.state().route_chosen) {
                     // A fight: the stop's own map is its arena (TryBeginArena changes the stage).
                     RM_LOGI("stop: a fight (%s) on stage %d", run.state().stop_next.fight.c_str(), run.PlannedMapKey());

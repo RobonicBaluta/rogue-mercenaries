@@ -200,6 +200,22 @@ struct Item {
 };
 
 // NEXT ROUTE's run map (Route C): every arena of the run by layer, the road taken, the choices now.
+// A "?" stop's screen and a stop choice's reveal (2026-12-02, the user: "refine the "?" with some nice animations"): the
+// stop's id (a new one plays the screen's entrance: the big "?" popping and flipping over the map's picture) and each
+// choice's chance (an odds bar under the cursor's); the reveal, over the next screen: a gamble's needle settling on its
+// side, LUCKY or NO LUCK, then what came of it.
+struct StopScene {
+    std::uint32_t id = 0;  // 0: not a stop's screen
+    std::vector<float> chances;  // by item: its chance (1: sure)
+};
+struct StopReveal {
+    std::uint32_t id = 0;  // 0: none
+    std::string label;     // the choice
+    std::string text;      // what came of it
+    float chance = 1.0f;
+    bool won = true;
+};
+
 struct MapNode {
     enum class State : std::uint8_t { Done, Here, Choice, Later, Skipped };
     std::string name;
@@ -271,6 +287,8 @@ struct Screen {
     Roulette roulette;        // a style stage's boxes: the roulette over the loot's list (id 0: none)
     StageClear stageClear;    // the stage's end, played over the panel (id 0: none)
     RunEnd runEnd;            // the run's end, played over the panel (id 0: none)
+    StopScene stopScene;      // a "?" stop's screen (id 0: not one)
+    StopReveal stopReveal;    // a stop choice's reveal, over the screen that follows it (id 0: none)
     // Every item is the player's (a style stage's boxes; the user, 2026-12-01: "make it so you understand you get
     // everything"): no row stands out as a choice, A takes them all.
     bool takeAll = false;

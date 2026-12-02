@@ -3701,6 +3701,9 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
     const bool win = RollStopChoice(choice, run_.seed, run_.map_layer);
     const StopOutcome& outcome = win ? choice.win : choice.lose;
     run_.stop_result = outcome.text;
+    run_.stop_chance = choice.chance;
+    run_.stop_won = win;
+    ++run_.stop_serial;
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "stop").Add("trigger", "choice").Add("stop", stop->id).Add("choice", index).Add("label", choice.label)
         .Add("chance", choice.chance).Add("won", win).Add("cost", choice.cost_naira).Add("now", now);

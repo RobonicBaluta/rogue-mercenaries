@@ -64,6 +64,22 @@ ImU32 Fade(ImU32 c, float alpha) {
     return (c & ~IM_COL32_A_MASK) | (static_cast<ImU32>(std::clamp(a, 0.0f, 255.0f)) << IM_COL32_A_SHIFT);
 }
 
+// The vertices from `start` (screen pixels): scaled by sx and sy about (cx, cy), turned by `angle` radians, moved by (dx, dy),
+// their alpha times `alpha`: a glyph's pop, flip, rock and fade (the "?" stops' motion, 2026-12-02).
+void TransformVertices(ImDrawList* d, int start, ImVec2 c, float sx, float sy, float angle, float dx, float dy, float alpha) {
+    const float cs = std::cos(angle), sn = std::sin(angle);
+    for (int i = start; i < d->VtxBuffer.Size; ++i) {
+        ImDrawVert& v = d->VtxBuffer[i];
+        const float x = (v.pos.x - c.x) * sx, y = (v.pos.y - c.y) * sy;
+        v.pos.x = c.x + x * cs - y * sn + dx;
+        v.pos.y = c.y + x * sn + y * cs + dy;
+        if (alpha < 1.0f) {
+            const float a = static_cast<float>((v.col >> IM_COL32_A_SHIFT) & 0xFF) * std::clamp(alpha, 0.0f, 1.0f);
+            v.col = (v.col & ~IM_COL32_A_MASK) | (static_cast<ImU32>(a) << IM_COL32_A_SHIFT);
+        }
+    }
+}
+
 struct Canvas {
     ImDrawList* draw;
     float scale, x, y;
@@ -410,6 +426,63 @@ struct DetailPage {
 };
 DetailPage g_detailPages[2];
 
+// A "?" stop's screen (nativemenu::StopScene; the user, 2026-12-02: "refine the "?" with some nice animations"): its clock
+// (from its first frame, per player), the map's picture drifting slowly closer and back, and the big "?" over it: it pops in,
+// flips like a coin, and settles small and faint, breathing.
+struct StopClock {
+    std::uint32_t id = 0;
+    double at = 0.0;
+    int oddsItem = -1;
+    double oddsAt = 0.0;
+};
+StopClock g_stopClock[2];
+
+float StopSceneSeconds(const View& v, int seat) {
+    StopClock& clock = g_stopClock[seat == 1 ? 1 : 0];
+    const double now = ImGui::GetTime();
+    if (clock.id != v.stopScene.id) clock = {v.stopScene.id, now, -1, now};
+    return static_cast<float>(now - clock.at);
+}
+
+void DrawStopPicture(const Canvas& c, Rect r, const portraits::StagePicture& stage, float t) {
+    const float zoom = 0.06f * (0.5f - 0.5f * std::cos(t * 0.35f));
+    const float du = (stage.u1 - stage.u0) * zoom * 0.5f, dv = (stage.v1 - stage.v0) * zoom * 0.5f;
+    c.draw->AddImage(static_cast<ImTextureID>(stage.texture), c.At(r.left, r.top), c.At(r.right, r.bottom), {stage.u0 + du, stage.v0 + dv},
+                     {stage.u1 - du, stage.v1 - dv});
+    c.draw->AddRectFilled(c.At(r.left, r.top), c.At(r.right, r.bottom), IM_COL32(20, 12, 6, 70));
+    // The "?": pops in (0..0.45 s), flips twice (to 1.1 s), then settles to a faint mark (to 1.7 s) that breathes.
+    const float size = r.Height() * 0.78f;
+    ImFont* font = c.Display(size);
+    const float w = font->CalcTextSizeA(size, FLT_MAX, 0, "?").x;
+    const ImVec2 mid = c.At((r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f);
+    const int start = c.draw->VtxBuffer.Size;
+    c.draw->AddText(font, size * c.scale, ImVec2(mid.x - w * 0.5f * c.scale, mid.y - size * 0.5f * c.scale), kGold, "?");
+    float s = 1.0f, flip = 1.0f, alpha = 1.0f;
+    if (t < 0.45f) {
+        const float k = t / 0.45f, u = k - 1.0f;
+        s = 1.0f + 2.70158f * u * u * u + 1.70158f * u * u;  // ease out, overshooting
+    } else if (t < 1.1f) {
+        flip = std::fabs(std::cos((t - 0.45f) / 0.65f * 6.28318f));
+    } else {
+        const float k = std::clamp((t - 1.1f) / 0.6f, 0.0f, 1.0f);
+        s = 1.0f - 0.25f * k + 0.03f * std::sin(t * 2.2f) * k;
+        alpha = 1.0f - 0.72f * k;
+    }
+    TransformVertices(c.draw, start, mid, s * std::max(flip, 0.04f), s, 0.0f, 0.0f, 0.0f, alpha);
+}
+
+// A stop choice's odds (its chance; 1: sure, no bar): CHANCE and a bar filling to it when the cursor comes to it.
+void DrawStopOdds(const Canvas& c, Rect r, float chance, float t, float size) {
+    const float k = std::clamp(t / 0.35f, 0.0f, 1.0f), shown = chance * (1.0f - (1.0f - k) * (1.0f - k) * (1.0f - k));
+    const ImU32 colour = chance >= 0.65f ? kGreen : chance >= 0.35f ? kGold : IM_COL32(226, 65, 44, 255);
+    c.Line("CHANCE", {r.left, r.top, r.right, r.top + size}, size * 0.8f, kMuted);
+    const float barTop = r.top + size + 3.0f, barBottom = barTop + 7.0f;
+    c.Fill({r.left, barTop, r.right, barBottom}, IM_COL32(255, 255, 255, 30));
+    c.Fill({r.left, barTop, r.left + r.Width() * shown, barBottom}, colour);
+    // Its mark on the far side: what is risked.
+    c.Fill({r.left + r.Width() * chance - 1.0f, barTop - 3.0f, r.left + r.Width() * chance + 1.0f, barBottom + 3.0f}, kPaper);
+}
+
 void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const ViewRow* selected, int listed, int seat) {
     Rect box = layout.help;
     if (v.totalItems == 0) {
@@ -423,11 +496,16 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
     const float pad = (v.compact ? 10.0f : 17.0f) + kRowSlant * 0.5f;
     box = {box.left + pad, box.top + pad, box.right - pad, box.bottom - pad};
     // The cursor row's map, wide across the top of the description.
+    const float stopT = v.stopScene.id != 0 ? StopSceneSeconds(v, seat) : -1.0f;
     if (v.stage >= 0) {
         if (const auto stage = portraits::Stage(overlay::FrameDevice(), v.stage); stage.texture) {
             const float height = std::min(box.Width() / portraits::kStageAspect, box.Height() * 0.45f);
-            c.draw->AddImage(static_cast<ImTextureID>(stage.texture), c.At(box.left, box.top), c.At(box.right, box.top + height),
-                             {stage.u0, stage.v0}, {stage.u1, stage.v1});
+            if (stopT >= 0.0f) {
+                DrawStopPicture(c, {box.left, box.top, box.right, box.top + height}, stage, stopT);
+            } else {
+                c.draw->AddImage(static_cast<ImTextureID>(stage.texture), c.At(box.left, box.top), c.At(box.right, box.top + height),
+                                 {stage.u0, stage.v0}, {stage.u1, stage.v1});
+            }
             c.draw->AddRect(c.At(box.left, box.top), c.At(box.right, box.top + height), kRule, 0, 0, c.scale);
             box.top += height + pad;
         }
@@ -520,7 +598,25 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
         }
         box.top += nameHeight + gap;
     }
-    c.Block(v.help, box, layout.helpSize, kPaper);
+    if (stopT < 0.0f) {
+        c.Block(v.help, box, layout.helpSize, kPaper);
+        return;
+    }
+    // A stop: its scene typed out once as the screen comes (75 letters a second, from 0.5 s), the cursor choice's odds under it.
+    std::size_t letters = static_cast<std::size_t>(std::max(0.0f, (stopT - 0.5f) * 75.0f));
+    while (letters < v.help.size() && (static_cast<unsigned char>(v.help[letters]) & 0xC0) == 0x80) ++letters;
+    const float oddsHeight = layout.detailSize * 0.8f + 14.0f;
+    c.Block(v.help.substr(0, std::min(letters, v.help.size())), {box.left, box.top, box.right, box.bottom - oddsHeight}, layout.helpSize, kPaper);
+    StopClock& clock = g_stopClock[seat == 1 ? 1 : 0];
+    const int item = selected ? selected->index : -1;
+    if (item != clock.oddsItem) {
+        clock.oddsItem = item;
+        clock.oddsAt = ImGui::GetTime();
+    }
+    if (item >= 0 && static_cast<std::size_t>(item) < v.stopScene.chances.size() && v.stopScene.chances[static_cast<std::size_t>(item)] < 0.999f) {
+        DrawStopOdds(c, {box.left, box.bottom - oddsHeight, box.right, box.bottom}, v.stopScene.chances[static_cast<std::size_t>(item)],
+                     static_cast<float>(ImGui::GetTime() - clock.oddsAt), layout.detailSize);
+    }
 }
 
 // The shop's tab row (Shop B): LB, the categories (the cursor's lit), RB.
@@ -658,13 +754,37 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
         c.Fill(r, Fade(kCell, std::max(alpha, 0.6f)));
         const Rect picture{r.left, r.top + 3.0f, r.right, r.top + 3.0f + l.pictureH};
         if (node.stop) {
-            // A "?" stop: what waits there is a surprise (the user's Run Events Workshop answer: just "?").
+            // A "?" stop: what waits there is a surprise (the user's Run Events Workshop answer: just "?"). One that can be
+            // taken breathes, a glow behind it and a light passing over it now and then; under the cursor it rocks; one
+            // further on bobs (the user, 2026-12-02: "refine the "?" with some nice animations").
+            const double t = ImGui::GetTime() + 0.37 * b.layer + 0.21 * b.index;
+            const bool live = node.state == MapNode::State::Choice;
             c.Fill(picture, Fade(IM_COL32(48, 30, 14, 255), alpha));
+            const float midX = (r.left + r.right) * 0.5f, midY = (picture.top + picture.bottom) * 0.5f;
+            const float breath = live ? 0.5f + 0.5f * static_cast<float>(std::sin(t * 2.6)) : 0.0f;
+            if (live) {
+                const float radius = picture.Height() * (0.42f + 0.1f * breath);
+                c.draw->AddCircleFilled(c.At(midX, midY), radius * c.scale, Fade(kGold, 0.10f + 0.16f * breath), 28);
+                const double cycle = std::fmod(t, 3.4);
+                if (cycle < 0.7) {
+                    // The light: a slanted band crossing the picture left to right.
+                    const float k = static_cast<float>(cycle / 0.7), band = 10.0f, lean = picture.Height() * 0.5f;
+                    const float x = picture.left - band - lean + (picture.Width() + 2.0f * band + lean) * k;
+                    c.draw->PushClipRect(c.At(picture.left, picture.top), c.At(picture.right, picture.bottom), true);
+                    c.draw->AddQuadFilled(c.At(x + lean, picture.top), c.At(x + lean + band, picture.top), c.At(x + band, picture.bottom),
+                                          c.At(x, picture.bottom), Fade(IM_COL32(255, 236, 200, 255), 0.22f * std::sin(k * 3.14159f)));
+                    c.draw->PopClipRect();
+                }
+            }
             const float size = std::min(picture.Height() * 0.8f, 40.0f);
             ImFont* font = c.Display(size);
             const float w = font->CalcTextSizeA(size, FLT_MAX, 0, "?").x;
-            c.draw->AddText(font, size * c.scale, c.At((r.left + r.right - w) * 0.5f, (picture.top + picture.bottom - size) * 0.5f),
-                            Fade(kGold, alpha), "?");
+            const int glyph = c.draw->VtxBuffer.Size;
+            c.draw->AddText(font, size * c.scale, c.At(midX - w * 0.5f, midY - size * 0.5f), Fade(live ? kGold : kDust, alpha), "?");
+            const float grow = live ? 1.0f + 0.08f * breath + (cursor || cursor2 ? 0.1f : 0.0f) : 1.0f;
+            const float rock = cursor || cursor2 ? 0.2f * static_cast<float>(std::sin(t * 7.0)) : 0.0f;
+            const float bob = node.state == MapNode::State::Later ? 1.6f * static_cast<float>(std::sin(t * 1.7)) * c.scale : 0.0f;
+            TransformVertices(c.draw, glyph, c.At(midX, midY), grow, grow, rock, 0.0f, bob, 1.0f);
         } else if (node.boss) {
             c.Fill(picture, Fade(IM_COL32(70, 22, 12, 255), alpha));
             const float s = std::min(picture.Height() * 0.62f, 26.0f);
@@ -2307,6 +2427,70 @@ void DrawRoulette(const Canvas& c, Rect band, const View& v, double now, double 
     c.draw->PopClipRect();
 }
 
+// ---- a stop choice's reveal (nativemenu::StopReveal; the user, 2026-12-02: "refine the "?" with some nice animations") ----
+// Over the screen that follows the choice: the card rises, a gamble's strip (its chance green, the rest red) has its needle
+// swing and settle where the roll fell, LUCKY or NO LUCK lands, then what came of it; a sure choice shows its outcome at
+// once. A press ends it.
+ClearClock g_revealClock[2];
+
+float RevealSeconds(const nativemenu::StopReveal& r) { return r.chance < 0.999f ? 4.2f : 2.8f; }
+
+void DrawStopReveal(const Canvas& c, const Layout& layout, const nativemenu::StopReveal& r, float t, float total) {
+    const bool gamble = r.chance < 0.999f;
+    const float in = EaseOut3(Progress(t, 0.0f, 0.3f));
+    const float out = std::clamp((total - t) / 0.35f, 0.0f, 1.0f);
+    const float a = std::min(in, out);
+    c.Fill(layout.panel, IM_COL32(0, 0, 0, static_cast<int>(150 * a)));
+    const float w = 560.0f, h = gamble ? 230.0f : 170.0f;
+    const float cx = (layout.panel.left + layout.panel.right) * 0.5f, cy = (layout.panel.top + layout.panel.bottom) * 0.5f;
+    const Rect card{cx - w * 0.5f, cy - h * 0.5f + (1.0f - in) * 24.0f, cx + w * 0.5f, cy + h * 0.5f + (1.0f - in) * 24.0f};
+    const int start = c.draw->VtxBuffer.Size;
+    c.Slab(card, kPanel, kRowSlant);
+    c.SlabFrame(card, kRule, kRowSlant);
+    c.Stripes({card.left + kRowSlant, card.top, card.right, card.top + 7.0f}, Fade(kGold, 0.85f));
+    const float pad = 22.0f;
+    c.Line(r.label, {card.left + pad, card.top + 16.0f, card.right - pad, card.top + 16.0f + layout.rowSize}, layout.rowSize, kGold);
+    float y = card.top + 24.0f + layout.rowSize;
+    float stampAt = 0.35f, textAt = 0.5f;
+    if (gamble) {
+        // The strip and its needle: it swings, slowing, and settles on the roll's side (a spot on it from the reveal's id).
+        const Rect strip{card.left + pad, y + 8.0f, card.right - pad, y + 26.0f};
+        const float split = strip.left + strip.Width() * r.chance;
+        c.Fill({strip.left, strip.top, split, strip.bottom}, Fade(kGreen, 0.85f));
+        c.Fill({split, strip.top, strip.right, strip.bottom}, Fade(IM_COL32(226, 65, 44, 255), 0.85f));
+        const float spot = 0.25f + 0.5f * static_cast<float>((r.id >> 8) % 1000u) / 1000.0f;
+        const float target = r.won ? r.chance * spot : r.chance + (1.0f - r.chance) * spot;
+        const float k = Progress(t, 0.35f, 1.6f);
+        const float swing = (1.0f - EaseOut3(k)) * std::sin(k * 3.14159f * 3.5f) * 0.5f;
+        const float u = std::clamp(target + swing, 0.0f, 1.0f);
+        const float nx = strip.left + strip.Width() * u;
+        c.Fill({nx - 2.0f, strip.top - 7.0f, nx + 2.0f, strip.bottom + 7.0f}, kPaper);
+        c.draw->AddTriangleFilled(c.At(nx - 7.0f, strip.top - 13.0f), c.At(nx + 7.0f, strip.top - 13.0f), c.At(nx, strip.top - 6.0f), kPaper);
+        y = strip.bottom + 14.0f;
+        stampAt = 2.0f;
+        textAt = 2.3f;
+    }
+    // LUCKY or NO LUCK (a gamble), or DONE: it lands with a little overshoot.
+    if (t >= stampAt) {
+        const char* stamp = !gamble ? "DONE" : r.won ? "LUCKY" : "NO LUCK";
+        const ImU32 colour = !gamble || r.won ? kGreen : IM_COL32(242, 140, 110, 255);
+        const float size = layout.titleSize * 1.1f;
+        const int stampStart = c.draw->VtxBuffer.Size;
+        c.Centred(stamp, {card.left, y, card.right, y + size + 4.0f}, size, colour);
+        const float k = Progress(t, stampAt, 0.3f);
+        const float pop = 1.0f + 0.6f * (1.0f - EaseOutBack(k));
+        TransformVertices(c.draw, stampStart, c.At(cx, y + size * 0.5f), pop, pop, 0.0f, 0.0f, 0.0f, std::clamp(k * 2.0f, 0.0f, 1.0f));
+        y += size + 10.0f;
+    }
+    if (t >= textAt && !r.text.empty()) {
+        const float k = Progress(t, textAt, 0.4f);
+        const int textStart = c.draw->VtxBuffer.Size;
+        c.Block(r.text, {card.left + pad, y, card.right - pad, card.bottom - 10.0f}, layout.helpSize, kPaper);
+        MoveVertices(c, textStart, 0.0f, (1.0f - EaseOut3(k)) * 8.0f * c.scale, k);
+    }
+    MoveVertices(c, start, 0.0f, 0.0f, a);
+}
+
 void DrawIntermissionPanel(const View& v, int seat) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
@@ -2459,6 +2643,18 @@ void DrawIntermissionPanel(const View& v, int seat) {
         DrawTabs(c, body, v, selected);
         DrawDescription(c, body, v, selected, listed, seat);
         Rise(c, restStart, motion, now, 2, 18.0f);
+    }
+    // A stop choice's reveal over the screen after it; a press ends it.
+    if (v.stopReveal.id != 0 && !v.compact) {
+        ClearClock& clock = g_revealClock[seat == 1 ? 1 : 0];
+        if (clock.id != v.stopReveal.id) clock = {v.stopReveal.id, now};
+        const float total = RevealSeconds(v.stopReveal);
+        if (EndRequested(seat, v.stopReveal.id)) clock.at = std::min(clock.at, now - static_cast<double>(total) - 1.0);
+        const float t = static_cast<float>(now - clock.at);
+        if (t < total) {
+            MarkPlaying(seat, v.stopReveal.id);
+            DrawStopReveal(c, layout, v.stopReveal, t, total);
+        }
     }
     // The footer's buttons keep clear of the panel's slanted bottom right corner.
     Rect footer = layout.footer;

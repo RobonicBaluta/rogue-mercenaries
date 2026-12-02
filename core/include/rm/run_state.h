@@ -406,6 +406,10 @@ struct RunState {
     int next_reward_choices = 0;
     bool stop_pick = false;
     std::string stop_result;
+    // The last choice's roll (its chance, 1 for a sure one; won or lost): the adapter's reveal plays it. Not saved, as stop_result.
+    double stop_chance = 1.0;
+    bool stop_won = true;
+    int stop_serial = 0;  // counts the choices made (a new reveal)
     std::vector<StopRequest> stop_requests;
 
     std::vector<KillRecord> kill_records;

@@ -34,6 +34,8 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.roulette = screen.roulette;
     view.stageClear = screen.stageClear;
     view.runEnd = screen.runEnd;
+    view.stopScene = screen.stopScene;
+    view.stopReveal = screen.stopReveal;
     view.takeAll = screen.takeAll;
     for (const auto& item : screen.items) {
         if (!item.category.empty() && std::find(view.categories.begin(), view.categories.end(), item.category) == view.categories.end())
