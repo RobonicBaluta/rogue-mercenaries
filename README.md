@@ -45,6 +45,7 @@ Installed files: `<game>\dinput8.dll` and `<game>\RogueMercenaries\` (`configs\*
 
 What works beside Rogue Mercenaries and what clashes (a survey of the RE5 Gold Edition mods on Nexus, 2026-11-30):
 
+- **Memory (suggested: the 4GB Patch)**: `re5dx9.exe` is a 32-bit program without the large-address-aware flag, so the game runs in 2 GB. Big costume mods on the campaign's maps can fill it and the game stops with "ERR08 : Memory overrun" (a tester's logs, 2026-12-02: a Direct3D allocation that failed, 0x0045B3F0). The community's [4GB Patch](https://ntcore.com/4gb-patch) by NTCore (not ours) sets that flag, with a backup of the exe, and the game gets 4 GB on 64-bit Windows. Rogue Mercenaries works either way (it knows the build by the exe's timestamp and size; the installer accepts the patched exe's hash too). Steam's file check undoes it. adapter.log says which: `memory: the game may use N MB (re5dx9.exe large address aware: yes/no)`.
 - **Costume mods** work as skins: put the mod's zip in `RogueMercenaries\mods`; the SKINS screen lists the supported ones
   and where to get each (its MOD screen names the file on the mod page's Files tab, with its version: the table below). Installed into the game's own folders (by hand or by a mod manager) they work too, but then
   replace that costume everywhere.

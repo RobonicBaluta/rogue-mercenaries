@@ -667,6 +667,13 @@ TWO PLAYERS (SPLIT SCREEN) - NEW IN ALPHA.28, MADE PLAYABLE IN ALPHA.29 AND ALPH
       press Ready, and the arena that was left starts again with each player's items.
 
 KNOWN ISSUES (ALPHA)
+  - Memory: Resident Evil 5 runs in 2 GB of memory. Big costume mods on the campaign's
+    maps can fill it, and the game stops with "ERR08 : Memory overrun". Suggested: the
+    community's 4GB Patch by NTCore (https://ntcore.com/4gb-patch, not made by us)
+    applied to re5dx9.exe lets the game use 4 GB on 64-bit Windows. It keeps a backup of
+    the exe. Steam's "Verify integrity of game files" undoes it; Rogue Mercenaries works
+    with it or without it. Its log says which (adapter.log: "memory: the game may use
+    ... MB").
   - The mod does not need the Extra Content DLC or The Mercenaries unlocked, but it has
     only been played on one full save, with those simulated for the rest. If "Rogue
     Mercenaries" shows at the top right but something is missing, send your logs.

@@ -64,6 +64,15 @@ bool VerifySignatures(unsigned timeoutMs) {
     }
     RM_LOGI("host PE TimeDateStamp=0x%08X SizeOfImage=0x%08X", nt.FileHeader.TimeDateStamp,
             nt.OptionalHeader.SizeOfImage);
+    {
+        // How much memory the game may use (a tester's "ERR08 : Memory overrun", 2026-12-02: a Direct3D allocation that failed
+        // in 2 GB; the README suggests the community's 4GB Patch, which sets the exe's large-address-aware flag).
+        SYSTEM_INFO si{};
+        GetSystemInfo(&si);
+        const auto top = reinterpret_cast<std::uintptr_t>(si.lpMaximumApplicationAddress);
+        RM_LOGI("memory: the game may use %u MB (re5dx9.exe large address aware: %s)", static_cast<unsigned>((top >> 20) + 1),
+                (nt.FileHeader.Characteristics & IMAGE_FILE_LARGE_ADDRESS_AWARE) != 0 ? "yes" : "no");
+    }
     g_caps.buildIdentity = nt.FileHeader.TimeDateStamp == re5::kExpectedTimeDateStamp &&
                            nt.OptionalHeader.SizeOfImage == re5::kExpectedSizeOfImage;
     if (!g_caps.buildIdentity) {

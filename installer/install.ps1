@@ -15,6 +15,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $Version = '{VERSION}'
 $SupportedExe = '751726F0EC8BD01C00B037AF8AE64CDF0BC5CC5B9025F3F4D782EF6F66E04E26'
+# The same build with the community's 4GB Patch (NTCore) applied: its large-address-aware flag on and the header checksum
+# recomputed (the README's suggestion for big costume mods; the mod knows the build by its timestamp and size, which it keeps).
+$SupportedExe4gb = 'F31CA5C751E6697A54F213513B4DEF175FE0B3AAE28B634DF0D1E26AF9CD80C5'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $payload = Join-Path (Split-Path -Parent $here) 'files'
 $dataDir = Join-Path $env:LOCALAPPDATA 'RogueMercenaries'
@@ -93,13 +96,13 @@ if (Get-Process -Name 're5dx9' -ErrorAction SilentlyContinue) { Fail 'Resident E
 
 # 3. The build the mod was made for.
 $exeHash = Get-Hash $exe
-if ($exeHash -ne $SupportedExe) {
+if ($exeHash -ne $SupportedExe -and $exeHash -ne $SupportedExe4gb) {
     Say ''
     Say 'WARNING: your re5dx9.exe is not the build this alpha supports (Steam build 11465250, version 1.0.0.129).'
     Say 'On another build the mod switches itself off and the game runs as usual.'
     if (-not (Ask 'Install anyway?')) { Say 'Nothing was installed.'; exit 1 }
 } else {
-    Say 'Game build: supported (Steam build 11465250).'
+    Say $(if ($exeHash -eq $SupportedExe4gb) { 'Game build: supported (Steam build 11465250, with the 4GB Patch).' } else { 'Game build: supported (Steam build 11465250).' })
 }
 
 $modDir = Join-Path $GameDir 'RogueMercenaries'
