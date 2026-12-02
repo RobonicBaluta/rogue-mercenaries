@@ -1388,6 +1388,15 @@ bool ResendMercTimeUp(float countdown) {
     return true;
 }
 
+int PlayerInDeath(std::uintptr_t player) {
+    if (!player || ReadOr<std::uintptr_t>(player, 0) < re5::kImageBase) return -1;
+    __try {
+        return reinterpret_cast<unsigned(__fastcall*)(std::uintptr_t)>(re5::addr::kFnPlayerInDeath)(player) & 0xFF ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
 bool PropAttachedTo(std::uintptr_t prop, std::uintptr_t parent) {
     return prop && parent && ReadOr<std::uintptr_t>(prop, 0) == re5::addr::kVtableProp &&
            ReadOr<std::uintptr_t>(prop + kUnitParent, 0) == parent;

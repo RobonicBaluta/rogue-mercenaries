@@ -64,3 +64,55 @@ TEST_CASE("manually extracted and ZIP extracted mods are found under their drop 
     CHECK(rmre5::modfiles::IsArcFile(zippedFiles->second.front()));
     CHECK(index.find("temporary.arc") == index.end());
 }
+
+TEST_CASE("A folder past 260 characters neither hides itself nor stops the walk before the folders after it", "[modfiles]") {
+    // A tester's logs of 2026-12-02 on 0.3.4c: Jack Krauser Reimagined unpacked in Skins\Krauser - Face Paint put most
+    // of its files past 260 characters; the walk stopped there, and Leon, Piers, Rebecca, Sherry, Wesker and every
+    // gun pack after it were "not found".
+    rm::test::TempDir dir("mod-file-scan-long");
+    namespace mf = rmre5::modfiles;
+    const fs::path mods = dir.path() / "mods";
+    const fs::path krauser = mods / "Skins" / "Krauser - Face Paint" / "Jack Krauser Reimagined-112-1-05-1701040018 (1)";
+    fs::path deep = krauser;
+    for (int i = 0; i < 4; ++i) deep /= "Sheva (Tribal) - Face paint & Beret version - No Cutscene support " + std::to_string(i);
+    deep /= "nativePC_MT/Image/Archive";
+    REQUIRE((deep / "uPl01ShebaCos1.arc").native().size() > 300);
+    // Made the long way, as Windows' tar makes them.
+    fs::path at = dir.path();
+    for (const auto& part : deep.lexically_relative(dir.path())) {
+        at /= part;
+        CreateDirectoryW(mf::LongForm(at).c_str(), nullptr);
+    }
+    {
+        std::ofstream out(mf::LongForm(deep / "uPl01ShebaCos1.arc"), std::ios::binary);
+        out.write("ARC\0long", 8);
+    }
+    WriteArc(mods / "Skins" / "Leon - Darkside Chronicles and Jacket" / "Leon dsc" / "nativePC_MT" / "Image" / "Archive" / "uPl00ChrisNormal.arc", "leon");
+    WriteArc(mods / "Skins" / "Wesker - RE4" / "uPl03WeskerCos2.arc", "wesker");
+    WriteArc(mods / "Weapons" / "RE4 VR Weapon Pack" / "uWp02.arc", "red9");
+
+    mf::WalkReport report;
+    const mf::FileIndex index = mf::IndexFiles(mods, &report);
+    CHECK(report.unreadable == 0);
+    for (const char* name : {"upl00chrisnormal.arc", "upl03weskercos2.arc", "uwp02.arc", "upl01shebacos1.arc"}) {
+        INFO(name);
+        CHECK(index.count(name) == 1);
+    }
+    const auto longOne = index.find("upl01shebacos1.arc");
+    REQUIRE(longOne != index.end());
+    const fs::path found = longOne->second.front();
+    CHECK(found.native().rfind(L"\\\\?\\", 0) == 0);           // handed out in the form that opens
+    CHECK(mf::IsArcFile(found));
+    CHECK(mf::PlainPath(found).native().rfind(L"\\\\?\\", 0) != 0);
+    CHECK(mf::IsBelowFolder(found, mods / "Skins" / "Krauser - Face Paint"));
+    std::error_code ec;
+    CHECK(fs::file_size(found, ec) == 8);
+    // A short path stays as it was.
+    CHECK(index.find("uwp02.arc")->second.front().native().rfind(L"\\\\?\\", 0) != 0);
+    // A walk to a limited depth: the archives two folders down a mod's folder, as the unpacker looks for them.
+    int shallow = 0;
+    mf::WalkFiles(mods / "Skins" / "Leon - Darkside Chronicles and Jacket", 1, [&](const fs::path&, int) { ++shallow; });
+    CHECK(shallow == 0);  // its file is four folders down
+    // TempDir's own removal can't pass 260 characters: the long folder goes the long way first.
+    fs::remove_all(mf::LongForm(krauser), ec);
+}

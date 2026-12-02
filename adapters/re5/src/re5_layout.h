@@ -840,6 +840,12 @@ constexpr std::size_t kActionPlayer = 0x18;  // an action's player
 // runs until it is set).
 constexpr std::size_t kPlayerActionFlags = 0x2D7C;
 constexpr std::uint32_t kPlayerDeathMark = 0x00000002;  // read by uPlayer's dead-or-frozen check
+// uPlayer: a second flag word whose bit 1 the "in death" test (kFnPlayerInDeath, 0x00B6B330) and the may-take-item check
+// (0x00B65BF0) read like the death mark: the Mercenaries end handler (0x00792830) drops the time-up for a player with it
+// set (static, 2026-12-02: the tester's stage change out of the Volcano after Uroboros Wesker, the player at 387 health).
+constexpr std::size_t kPlayerDeathFlags2 = 0x2D98;
+// uPlayer: the float the "in death" test reads beside the health (health exactly 1 and this at or under 0: in death).
+constexpr std::size_t kPlayerLastPointTimer = 0x1BAC;
 constexpr std::uint32_t kActionDone = 0x10000000;
 // Motions (addr::kFnCharSetMotion): the model's motion list slots and layer count, and layer 0's
 // motion id (u16), current frame and length.

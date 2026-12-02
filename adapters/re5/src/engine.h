@@ -219,6 +219,9 @@ void UnlinkJoints(std::uintptr_t unit, const void* links, int count);
 /// The Mercenaries time-up sent again (re5_layout.h kFnMercEndSend), as the countdown's update sends it: false when the
 /// signature or the session manager is missing or the call faulted.
 bool ResendMercTimeUp(float countdown);
+/// The game's own "in death" test on a player (re5_layout.h kFnPlayerInDeath, 0x00B6B330), the one the Mercenaries end
+/// handler asks before it takes the time-up: 1 in death, 0 not, -1 when it could not be asked.
+int PlayerInDeath(std::uintptr_t player);
 /// True while `prop` still looks like a bare model unit attached to `parent` (before deleting it).
 bool PropAttachedTo(std::uintptr_t prop, std::uintptr_t parent);
 /// Plays motion (slot, index) on layer 0 of any model unit through the base call (re5_layout.h kFnModelSetMotion;

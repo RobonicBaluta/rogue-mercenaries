@@ -1243,6 +1243,24 @@ bool g_devRedirects = false;          // dev redirect set them by hand: left alo
 
 std::filesystem::path ModsFolder() { return g->paths.modDir / L"mods"; }
 
+// A long line in parts of at most about 900 characters, cut after a ';' (the log keeps about 1,024 a line: a tester's
+// scan line of 2026-12-02 ended mid-name, every skin after Leon cut off).
+void LogInParts(const std::string& head, const std::string& text) {
+    constexpr std::size_t kPart = 900;
+    std::size_t at = 0;
+    int part = 1;
+    while (at < text.size()) {
+        std::size_t end = text.size();
+        if (end - at > kPart) {
+            const std::size_t cut = text.rfind(';', at + kPart);
+            end = cut != std::string::npos && cut > at ? cut + 1 : at + kPart;
+        }
+        RM_LOGI("%s%s%s", head.c_str(), part > 1 || end < text.size() ? (" (" + std::to_string(part) + ")").c_str() : "", text.substr(at, end - at).c_str());
+        at = end;
+        ++part;
+    }
+}
+
 // Mods as they come (the user, 2026-11-23: "People have issues with adding the mods, they don't know
 // where, the game takes them to nexus mods even if they have it ... we need to streamline the process
 // as much as we can"). A .zip, .7z or .rar put in the mods folder as it was downloaded is unpacked into
@@ -1323,7 +1341,7 @@ void RunUnpack(std::filesystem::path archive, std::filesystem::path dest, std::s
         (L".rm-unpack-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
          std::to_wstring(g_unpackTempId.fetch_add(1, std::memory_order_relaxed)));
     std::error_code fsError;
-    std::filesystem::remove_all(stage, fsError);
+    std::filesystem::remove_all(modfiles::LongForm(stage), fsError);  // the long form: a half unpacking may pass 260 characters
     fsError.clear();
     std::filesystem::create_directories(stage, fsError);
     if (fsError) {
@@ -1347,7 +1365,7 @@ void RunUnpack(std::filesystem::path archive, std::filesystem::path dest, std::s
     std::string why, tarWhy;
     const char* via = "";
     const auto freshStage = [&] {
-        std::filesystem::remove_all(stage, fsError);
+        std::filesystem::remove_all(modfiles::LongForm(stage), fsError);
         fsError.clear();
         std::filesystem::create_directories(stage, fsError);
         return !fsError;
@@ -1470,7 +1488,7 @@ void RunUnpack(std::filesystem::path archive, std::filesystem::path dest, std::s
             } else {
                 if (std::filesystem::exists(dest, fsError) && MarkerBelongsToArchive(dest, archive)) {
                     fsError.clear();
-                    std::filesystem::remove_all(dest, fsError);
+                    std::filesystem::remove_all(modfiles::LongForm(dest), fsError);
                 }
                 if (!fsError) {
                     std::filesystem::rename(stage, dest, fsError);
@@ -1489,7 +1507,7 @@ void RunUnpack(std::filesystem::path archive, std::filesystem::path dest, std::s
         RM_LOGI("mods: %s unpacked%s into %s", name.c_str(), via,
                 rm::PathText(dest.filename()).c_str());
     }
-    if (!ok) { fsError.clear(); std::filesystem::remove_all(stage, fsError); }
+    if (!ok) { fsError.clear(); std::filesystem::remove_all(modfiles::LongForm(stage), fsError); }
     std::lock_guard lock(g_unpackMutex);
     for (Unpack& u : g_unpacks) {
         if (u.archive == archive && u.sourceStamp == sourceStamp) {
@@ -1562,15 +1580,10 @@ void StartUnpacks(const std::filesystem::path& root) {
     for (const std::filesystem::path& folder : folders) {
         if (!std::filesystem::is_directory(folder, ec)) continue;
         const bool deep = std::find(tops.begin(), tops.end(), folder) == tops.end();
-        for (auto it = std::filesystem::recursive_directory_iterator(folder, std::filesystem::directory_options::skip_permission_denied, ec);
-             !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-            if (it->is_directory(ec)) {
-                const std::wstring dir = it->path().filename().wstring();
-                if (!deep || it.depth() >= 2 || dir.compare(0, 11, L".rm-unpack-") == 0) it.disable_recursion_pending();
-                continue;
-            }
-            if (it->is_regular_file(ec) && IsModArchive(it->path())) StartUnpack(root, it->path());
-        }
+        // Through Windows' long form, never stopping at a folder it cannot read (mod_file_scan.h).
+        modfiles::WalkFiles(folder, deep ? 2 : 0, [&](const std::filesystem::path& file, int) {
+            if (IsModArchive(file)) StartUnpack(root, file);
+        });
         ec.clear();
     }
 }
@@ -1763,11 +1776,9 @@ std::string GunArchiveName(const rm::WeaponBaseDef& base) {
 // in its folder (any folder below it, any case). Empty when there is none or more than one to choose from.
 std::filesystem::path CustomGunArchive(const CustomGun& gun, const std::string& baseArchive) {
     std::vector<std::filesystem::path> arcs;
-    std::error_code ec;
-    for (auto it = std::filesystem::recursive_directory_iterator(gun.folder, std::filesystem::directory_options::skip_permission_denied, ec);
-         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-        if (it->is_regular_file(ec) && _wcsicmp(it->path().extension().c_str(), L".arc") == 0 && modfiles::IsArcFile(it->path())) arcs.push_back(it->path());
-    }
+    modfiles::WalkFiles(gun.folder, -1, [&](const std::filesystem::path& file, int) {
+        if (_wcsicmp(file.extension().c_str(), L".arc") == 0 && modfiles::IsArcFile(file)) arcs.push_back(file);
+    });
     std::sort(arcs.begin(), arcs.end());
     for (const std::string& want : {gun.archive, baseArchive}) {
         if (want.empty()) continue;
@@ -1907,7 +1918,17 @@ void ScanModSkins() {
     const std::filesystem::path root = ModsFolder();
     fileredirect::SetOwnFolder(root.wstring());  // a mod's own files are never redirected (file_redirect_match.h)
     if (std::filesystem::is_directory(root, ec)) StartUnpacks(root);
-    const modfiles::FileIndex byName = modfiles::IndexFiles(root);
+    modfiles::WalkReport walked;
+    const modfiles::FileIndex byName = modfiles::IndexFiles(root, &walked);
+    {
+        static int lastUnreadable = 0;
+        if (walked.unreadable != lastUnreadable) {
+            lastUnreadable = walked.unreadable;
+            if (walked.unreadable > 0)
+                RM_LOGW("mods: %d folder(s) could not be read, the first %s; the rest were looked at", walked.unreadable,
+                        rm::PathText(walked.first).c_str());
+        }
+    }
     // The files some mod skin or unique gun takes at its listed size: never another skin's other version.
     std::set<std::filesystem::path> exact;
     for (const rm::NamedWeaponDef& n : g->content->named_weapons()) {
@@ -2009,7 +2030,7 @@ void ScanModSkins() {
             std::filesystem::path modRoot = root;
             std::filesystem::path versionRoot;
             if (!firstModSource.empty()) {
-                const std::filesystem::path firstTarget = firstModSource;
+                const std::filesystem::path firstTarget = modfiles::PlainPath(firstModSource);
                 const std::filesystem::path preferred = SkinDropFolder(*s.mod);
                 if (modfiles::IsBelowFolder(firstTarget, preferred)) {
                     modRoot = preferred;
@@ -2032,15 +2053,21 @@ void ScanModSkins() {
                 std::string want = LowerAscii("nativePC_MT\\" + folder);
                 std::replace(want.begin(), want.end(), '/', '\\');
                 const auto findIn = [&](const std::filesystem::path& base) -> std::optional<std::filesystem::path> {
-                    std::error_code walk;
-                    for (auto it = std::filesystem::recursive_directory_iterator(base, std::filesystem::directory_options::skip_permission_denied, walk);
-                         !walk && it != std::filesystem::recursive_directory_iterator(); it.increment(walk)) {
-                        if (!it->is_directory(walk)) continue;
-                        std::string have = LowerAscii(rm::PathText(it->path()));
-                        std::replace(have.begin(), have.end(), '/', '\\');
-                        if (have.size() >= want.size() && have.compare(have.size() - want.size(), want.size(), want) == 0) return it->path();
-                    }
-                    return std::nullopt;
+                    // Through Windows' long form (mod_file_scan.h): the first folder, in name order, whose path ends so.
+                    std::optional<std::filesystem::path> hit;
+                    modfiles::WalkTree(
+                        base, -1, [](const std::filesystem::path&, int) {},
+                        [&](const std::filesystem::path& folder, int) {
+                            if (hit) return false;
+                            std::string have = LowerAscii(rm::PathText(modfiles::PlainPath(folder)));
+                            std::replace(have.begin(), have.end(), '/', '\\');
+                            if (have.size() >= want.size() && have.compare(have.size() - want.size(), want.size(), want) == 0) {
+                                hit = folder;
+                                return false;
+                            }
+                            return true;
+                        });
+                    return hit;
                 };
                 std::optional<std::filesystem::path> dir = versionRoot.empty() ? std::nullopt : findIn(versionRoot);
                 if (!dir) dir = findIn(modRoot);
@@ -2054,7 +2081,8 @@ void ScanModSkins() {
                 std::string tail = LowerAscii(folder);
                 std::replace(tail.begin(), tail.end(), '/', '\\');
                 tail += "\\";
-                redirects.push_back({std::wstring(tail.begin(), tail.end()), dir->wstring()});
+                // In Windows' long form: the game adds the file's own path to it, which may pass 260 characters.
+                redirects.push_back({std::wstring(tail.begin(), tail.end()), modfiles::LongForm(*dir).wstring()});
             }
             if (missing.empty()) {
                 // Its picture: a file of that name (or path's end) in the mod's own folder.
@@ -2066,9 +2094,9 @@ void ScanModSkins() {
                     bool pictured = false;
                     if (pictures != byName.end()) {
                         for (const auto& p : pictures->second) {
-                            const auto inside = p.lexically_relative(modRoot);
+                            const auto inside = modfiles::PlainPath(p).lexically_relative(modRoot);
                             if (inside.empty() || inside.native().rfind(L"..", 0) == 0) continue;
-                            std::string have = LowerAscii(rm::PathText(p));
+                            std::string have = LowerAscii(rm::PathText(modfiles::PlainPath(p)));
                             std::replace(have.begin(), have.end(), '/', '\\');
                             if (have.size() < wantTail.size() || have.compare(have.size() - wantTail.size(), wantTail.size(), wantTail) != 0) continue;
                             portraits::ModPortrait pic;
@@ -2110,7 +2138,7 @@ void ScanModSkins() {
             if (missing.empty() && s.mod->files.size() == 1 && found.count(s.id) && !found[s.id].empty()) {
                 const std::filesystem::path chosen(found[s.id].front().target);
                 line.pop_back();
-                line += " (" + rm::PathText(chosen.lexically_relative(root)) + ");";
+                line += " (" + rm::PathText(modfiles::PlainPath(chosen).lexically_relative(root)) + ");";
             }
         }
     }
@@ -2119,7 +2147,7 @@ void ScanModSkins() {
                                      [](const auto& a, const auto& b) { return a.first == b.first; });
     g_modSkinFiles = std::move(found);
     g->run->SetInstalledModSkins(std::move(installed));
-    if (changed || g_modRedirectSkin == "-") RM_LOGI("mods: %s:%s", rm::PathText(ModsFolder()).c_str(), line.empty() ? " no mod skins" : line.c_str());
+    if (changed || g_modRedirectSkin == "-") LogInParts("mods: " + rm::PathText(ModsFolder()) + ":", line.empty() ? " no mod skins" : line);
     // The unique guns' looks (NamedWeaponDef::mod; the user, 2026-12-01: "I don't want to overwrite the weapons ... new weapon
     // as a pack"): each archive at its listed size only, anywhere in the mods folder (a gun's model is never a guess at another
     // version). A pack unique (needs_mod) is offered only once found; the others keep their base gun's look without it.
@@ -2222,7 +2250,7 @@ void ScanModSkins() {
     gunlooks::SetNamedPictures(std::move(namedPictures));
     g_modWeaponFiles = std::move(guns);
     g->run->SetInstalledModWeapons(std::move(gunsFound));
-    if (gunsChanged || changed) RM_LOGI("mods: weapon looks:%s", gunLine.empty() ? " none in the content" : gunLine.c_str());
+    if (gunsChanged || changed) LogInParts("mods: weapon looks:", gunLine.empty() ? " none in the content" : gunLine);
     g_modRedirectSkin = "-";  // set again on the next tick
 }
 
@@ -8282,6 +8310,10 @@ void RestoreCarriedHp() {
 // A player at their last point of health (the mod keeps some blows from taking it: Uroboros Wesker's drill grab) is "in
 // death" to the game's end handler (0x00792830 asks 0x00B6B330), which then drops the time-up for good: the stage change
 // stood black (the user, 2026-11-28: "Wesker 13 stage still black screen"). Each human player at 1 goes to 2 first.
+// The test's other marks (0x00B6B330, static 2026-12-02): bit 1 of the action flags or of +0x2D98. A tester's stage change
+// out of the Volcano after Uroboros Wesker stood black with the player at 387 health, the time-up sent three times and
+// dropped each time: a living player (health above 1) still marked has them cleared too, and what the test then says is
+// logged, so a stage change that stays black names its cause.
 void LiftFromLastPoint(const char* why) {
     ForEachSeatTurn([&] {
         const auto player = engine::LocalPlayer();
@@ -8290,7 +8322,36 @@ void LiftFromLastPoint(const char* why) {
             RM_LOGI("stage change: player %d at their last point of health, lifted to 2 so the game takes its time-up (%s)",
                     g_adapterSeat + 1, why);
         }
+        if (!player || !hp || hp->hp <= 0) return;
+        const auto action = ReadOr<std::uint32_t>(player + re5::off::kPlayerActionFlags, 0);
+        const auto more = ReadOr<std::uint32_t>(player + re5::off::kPlayerDeathFlags2, 0);
+        if ((action & re5::off::kPlayerDeathMark) == 0 && (more & re5::off::kPlayerDeathMark) == 0) return;
+        if ((action & re5::off::kPlayerDeathMark) != 0)
+            SafeStore<std::uint32_t>(player + re5::off::kPlayerActionFlags, action & ~re5::off::kPlayerDeathMark);
+        if ((more & re5::off::kPlayerDeathMark) != 0)
+            SafeStore<std::uint32_t>(player + re5::off::kPlayerDeathFlags2, more & ~re5::off::kPlayerDeathMark);
+        RM_LOGI("stage change: player %d alive (health %d) but still marked as dying (flags %08X %08X): the marks cleared so the "
+                "game takes its time-up (%s); its in-death test now says %d",
+                g_adapterSeat + 1, hp->hp, action, more, why, engine::PlayerInDeath(player));
     });
+}
+
+// What the game's end handler (0x00792830) looks at before it takes the time-up, for the log of a stage change that waits.
+std::string EndHandlerView() {
+    const auto gw = GameWorkPtr();
+    std::string out = "mode " + std::to_string(gw ? ReadOr<std::int32_t>(gw + 0x58, -1) : -1) + ", its player slot " +
+                      std::to_string(gw ? ReadOr<std::int32_t>(gw + 0x5DC, -1) : -1);
+    ForEachSeatTurn([&] {
+        const auto player = engine::LocalPlayer();
+        const auto hp = player ? engine::ReadHp(player) : std::nullopt;
+        char text[200];
+        std::snprintf(text, sizeof(text), "; player %d health %d, timer %.2f, flags %08X %08X, in death %d", g_adapterSeat + 1,
+                      hp ? hp->hp : -1, player ? ReadOr<float>(player + re5::off::kPlayerLastPointTimer, 0.0f) : 0.0f,
+                      player ? ReadOr<std::uint32_t>(player + re5::off::kPlayerActionFlags, 0) : 0u,
+                      player ? ReadOr<std::uint32_t>(player + re5::off::kPlayerDeathFlags2, 0) : 0u, engine::PlayerInDeath(player));
+        out += text;
+    });
+    return out;
 }
 
 void StartStageTransition(double now) {
@@ -8962,9 +9023,10 @@ void WatchStageChange(double now) {
         ++resent;
         const auto local = engine::LocalPlayer();
         const auto hp = local ? engine::ReadHp(local) : std::nullopt;
-        RM_LOGW("stage change: the time-up was not taken %.0f s on (state 1, phase %d; player health %d, in %s); sending it again "
-                "(%d of 3)",
-                now - g->transition.startedAt, phase, hp ? hp->hp : -1, local ? engine::CurrentActionName(local).c_str() : "-", resent);
+        RM_LOGW("stage change: the time-up was not taken %.0f s on (state 1, phase %d; player health %d, in %s; %s); sending it "
+                "again (%d of 3)",
+                now - g->transition.startedAt, phase, hp ? hp->hp : -1, local ? engine::CurrentActionName(local).c_str() : "-",
+                EndHandlerView().c_str(), resent);
         LiftFromLastPoint("the time-up sent again");
         if (!engine::ResendMercTimeUp(timer.countdown)) RM_LOGW("stage change: the time-up could not be sent again");
     }
