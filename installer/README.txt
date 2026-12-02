@@ -597,6 +597,8 @@ ONLINE LEADERBOARDS
       Uroboros Wesker) ends by itself about 25 seconds later, saved as complete.
     - New in 0.3.4h: KNOWN ISSUES suggests the community's 4GB Patch for "ERR08 : Memory
       overrun".
+    - New in 0.3.4i: taking a "?" on the run map opens its scene and its choices; in
+      0.3.4h it closed at once and left you on the cleared arena.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
