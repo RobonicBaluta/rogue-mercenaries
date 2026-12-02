@@ -19,9 +19,8 @@ NOTE = 'PUT THE DOWNLOAD HERE.txt'
 WIDTH = 88
 
 UNPACK = ('Either put the download into this folder as it is (.zip, .rar or .7z), or extract it here yourself. '
-          'Rogue Mercenaries unpacks an archive when the game starts and finds the needed files anywhere below this folder. '
-          'On a Steam Deck the game unpacks a .zip only: unpack a .rar or .7z here yourself (Desktop Mode, Dolphin: '
-          'right-click it, Extract, Extract archive here).')
+          'Rogue Mercenaries unpacks an archive when the game starts, a .zip, .rar or .7z alike, on Windows and on a Steam '
+          'Deck, and finds the needed files anywhere below this folder.')
 
 
 def para(text):
@@ -97,9 +96,9 @@ def main():
                 'or extract the download into that folder yourself.'),
            para('3. Start the game. Rogue Mercenaries unpacks any archive and finds the files. The SKINS screen marks a skin\'s '
                 'mod as found; a gun pack\'s guns start to come in runs.'), '',
-           para('On a Steam Deck the game unpacks a .zip only: unpack a .rar or .7z in its folder yourself. A mod you '
-                'already installed another way is found too: unzipped anywhere in this mods folder, or put into the '
-                'game\'s own folders by a mod manager.'), '',
+           para('A .zip, .rar or .7z unpacks alike, on Windows and on a Steam Deck. A mod you already installed another '
+                'way is found too: unzipped anywhere in this mods folder, or put into the game\'s own folders by a mod '
+                'manager.'), '',
            'SKINS']
     for folder, d in sorted(skins.items()):
         m = d['mod']

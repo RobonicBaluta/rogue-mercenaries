@@ -44,27 +44,16 @@ struct Status {
     std::filesystem::path archive;
     bool done = false, ok = false;
     Kind kind = Kind::Unknown;
-    bool tarMissing = false;  // no System32\tar.exe (a Steam Deck's Proton)
-    std::string why;          // the unpacker's own first line when it failed ("" none)
+    std::string why;  // why it failed, the mod's reader's or tar's words ("" none)
 };
 
-/// tar's words for a format it cannot read (Windows 10's and early Windows 11's tar.exe read ZIP, not RAR or 7z).
-inline bool UnreadableFormat(const std::string& why) {
-    return why.find("Unrecognized archive format") != std::string::npos || why.find("nsupported") != std::string::npos ||
-           why.find("not supported") != std::string::npos;
-}
-
-/// What a failed download's MOD screen line says to do.
+/// What a failed download's MOD screen line says to do. The mod opens ZIP, RAR and 7z itself on every system (its own
+/// readers, mod_extract.cpp, since 2026-12-02): what is left is a damaged, locked or unknown file.
 inline std::string FailureText(const Status& s) {
     const std::string name = rm::PathText(s.archive.filename());
-    const std::string tail = " Extract it into this folder yourself, then press CHECK AGAIN.";
     if (s.kind == Kind::Unknown) return name + " is not a ZIP, RAR or 7z file: download it again.";
-    if (s.kind != Kind::Zip && s.tarMissing)
-        return "Could not unpack " + name + ": on a Steam Deck the mod opens ZIP files only." +
-               " Extract it into this folder in Desktop Mode (Dolphin, Extract here), then press CHECK AGAIN.";
-    if (s.kind != Kind::Zip && UnreadableFormat(s.why))
-        return "Could not unpack " + name + ": this PC's Windows cannot open " + KindName(s.kind) + " files (7-Zip or WinRAR can)." + tail;
-    return "Could not unpack " + name + (s.why.empty() ? std::string(".") : " (" + s.why + ").") + tail;
+    return "Could not unpack " + name + (s.why.empty() ? std::string(".") : " (" + s.why + ").") +
+           " Extract it into this folder yourself, then press CHECK AGAIN.";
 }
 
 /// The MOD screen's line for one mod's folder: the downloads in it (or below it) being unpacked, else the first that

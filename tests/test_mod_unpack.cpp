@@ -61,30 +61,28 @@ TEST_CASE("A mod's MOD screen speaks of the downloads in its own folder only", "
     nested.archive = wesker / "Albert Wesker RE4" / "Wesker.rar";
     nested.done = true;
     nested.kind = modunpack::Kind::Rar;
-    nested.why = "tar.exe: Error opening archive: Unrecognized archive format";
+    nested.why = "it has a password";
     unpacks.push_back(nested);
     const std::string note = modunpack::FolderNote(unpacks, wesker);
     CHECK(note.find("Wesker.rar") != std::string::npos);
-    CHECK(note.find("cannot open RAR files") != std::string::npos);
+    CHECK(note.find("(it has a password)") != std::string::npos);
     CHECK(note.find("CHECK AGAIN") != std::string::npos);
     // A folder whose name starts like another's is not inside it.
     CHECK(modfiles::IsBelowFolder(sherry / "a.rar", mods / "Skins" / "Sherry - Asia"));
     CHECK_FALSE(modfiles::IsBelowFolder(mods / "Skins" / "Sherry - Asia 2" / "a.rar", mods / "Skins" / "Sherry - Asia"));
 }
 
-TEST_CASE("A failed download says what to do: by hand on a Steam Deck, with 7-Zip where Windows can't, or download again", "[modfiles]") {
+TEST_CASE("A failed download says why and what to do, or to download it again", "[modfiles]") {
     modunpack::Status s;
     s.archive = "C:/mods/Skins/Piers - Super Piers/Super Piers Nivans Revamped.rar";
     s.done = true;
     s.kind = modunpack::Kind::Rar;
-    s.tarMissing = true;  // a Steam Deck's Proton
-    CHECK(modunpack::FailureText(s).find("on a Steam Deck the mod opens ZIP files only") != std::string::npos);
-    CHECK(modunpack::FailureText(s).find("Desktop Mode") != std::string::npos);
-    s.tarMissing = false;
-    s.why = "tar.exe: Error opening archive: Unrecognized archive format";
-    CHECK(modunpack::FailureText(s).find("this PC's Windows cannot open RAR files") != std::string::npos);
+    s.why = "its next part is missing (put every part in the folder)";
+    CHECK(modunpack::FailureText(s) == "Could not unpack Super Piers Nivans Revamped.rar (its next part is missing (put every part in the "
+                                       "folder)). Extract it into this folder yourself, then press CHECK AGAIN.");
     s.kind = modunpack::Kind::SevenZip;
-    CHECK(modunpack::FailureText(s).find("cannot open 7z files") != std::string::npos);
+    s.why.clear();
+    CHECK(modunpack::FailureText(s) == "Could not unpack Super Piers Nivans Revamped.rar. Extract it into this folder yourself, then press CHECK AGAIN.");
     s.why = "tar.exe: Error reading data: Truncated input file";
     CHECK(modunpack::FailureText(s).find("(tar.exe: Error reading data: Truncated input file)") != std::string::npos);
     s.kind = modunpack::Kind::Unknown;

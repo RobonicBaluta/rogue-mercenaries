@@ -83,6 +83,40 @@ target_compile_features(rm_core PUBLIC cxx_std_20)
 target_link_libraries(rm_core PRIVATE rm_json)
 rm_project_warnings(rm_core)
 
+# --- archive readers for the mods folder's downloads (adapters/re5/src/mod_extract.cpp) -------
+# UnRAR 7.3.2 (its DLL project's sources, built as a library: RARDLL, UNRAR, SILENT) and the LZMA SDK 26.06's 7z decoder
+# (its 7z example's files), both vendored unmodified (third_party/README.md); their own warning levels.
+if(WIN32)
+    enable_language(C)
+    set(RM_UNRAR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/unrar)
+    add_library(rm_unrar STATIC
+        ${RM_UNRAR}/archive.cpp ${RM_UNRAR}/arcread.cpp ${RM_UNRAR}/blake2s.cpp ${RM_UNRAR}/cmddata.cpp ${RM_UNRAR}/consio.cpp
+        ${RM_UNRAR}/crc.cpp ${RM_UNRAR}/crypt.cpp ${RM_UNRAR}/dll.cpp ${RM_UNRAR}/encname.cpp ${RM_UNRAR}/errhnd.cpp
+        ${RM_UNRAR}/extinfo.cpp ${RM_UNRAR}/extract.cpp ${RM_UNRAR}/filcreat.cpp ${RM_UNRAR}/file.cpp ${RM_UNRAR}/filefn.cpp
+        ${RM_UNRAR}/filestr.cpp ${RM_UNRAR}/find.cpp ${RM_UNRAR}/getbits.cpp ${RM_UNRAR}/global.cpp ${RM_UNRAR}/hash.cpp
+        ${RM_UNRAR}/headers.cpp ${RM_UNRAR}/isnt.cpp ${RM_UNRAR}/largepage.cpp ${RM_UNRAR}/match.cpp ${RM_UNRAR}/motw.cpp
+        ${RM_UNRAR}/options.cpp ${RM_UNRAR}/pathfn.cpp ${RM_UNRAR}/qopen.cpp ${RM_UNRAR}/rar.cpp ${RM_UNRAR}/rarvm.cpp
+        ${RM_UNRAR}/rawread.cpp ${RM_UNRAR}/rdwrfn.cpp ${RM_UNRAR}/rijndael.cpp ${RM_UNRAR}/rs.cpp ${RM_UNRAR}/rs16.cpp
+        ${RM_UNRAR}/scantree.cpp ${RM_UNRAR}/secpassword.cpp ${RM_UNRAR}/sha1.cpp ${RM_UNRAR}/sha256.cpp ${RM_UNRAR}/smallfn.cpp
+        ${RM_UNRAR}/strfn.cpp ${RM_UNRAR}/strlist.cpp ${RM_UNRAR}/system.cpp ${RM_UNRAR}/threadpool.cpp ${RM_UNRAR}/timefn.cpp
+        ${RM_UNRAR}/ui.cpp ${RM_UNRAR}/unicode.cpp ${RM_UNRAR}/unpack.cpp ${RM_UNRAR}/volume.cpp)
+    target_compile_definitions(rm_unrar PRIVATE RARDLL UNRAR SILENT _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(rm_unrar PRIVATE /W0 /EHsc /MP)
+    set_target_properties(rm_unrar PROPERTIES CXX_STANDARD 17)
+    target_include_directories(rm_unrar SYSTEM INTERFACE ${RM_UNRAR})
+    target_link_libraries(rm_unrar PUBLIC shlwapi shell32 powrprof psapi bcrypt wbemuuid ole32 oleaut32 advapi32)
+
+    set(RM_LZMA ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lzma/C)
+    add_library(rm_lzma STATIC
+        ${RM_LZMA}/7zAlloc.c ${RM_LZMA}/7zArcIn.c ${RM_LZMA}/7zBuf.c ${RM_LZMA}/7zCrc.c ${RM_LZMA}/7zCrcOpt.c ${RM_LZMA}/7zDec.c
+        ${RM_LZMA}/7zFile.c ${RM_LZMA}/7zStream.c ${RM_LZMA}/Bcj2.c ${RM_LZMA}/Bra.c ${RM_LZMA}/Bra86.c ${RM_LZMA}/BraIA64.c
+        ${RM_LZMA}/CpuArch.c ${RM_LZMA}/Delta.c ${RM_LZMA}/Lzma2Dec.c ${RM_LZMA}/LzmaDec.c ${RM_LZMA}/Ppmd7.c ${RM_LZMA}/Ppmd7Dec.c)
+    target_compile_definitions(rm_lzma PRIVATE Z7_PPMD_SUPPORT Z7_EXTRACT_ONLY)
+    target_compile_options(rm_lzma PRIVATE /W0)
+    target_include_directories(rm_lzma SYSTEM INTERFACE ${RM_LZMA})
+    set_target_properties(rm_lzma PROPERTIES LINKER_LANGUAGE C)
+endif()
+
 # --- tests -----------------------------------------------------------------------------------
 if(RM_BUILD_TESTS)
     add_library(rm_catch2 STATIC third_party/catch2/catch_amalgamated.cpp)
@@ -189,8 +223,9 @@ if(RM_BUILD_TESTS)
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)
-        target_sources(rm_tests PRIVATE adapters/re5/src/online_identity.cpp tests/test_online_catalog_hash.cpp)
-        target_link_libraries(rm_tests PRIVATE bcrypt)
+        target_sources(rm_tests PRIVATE adapters/re5/src/online_identity.cpp tests/test_online_catalog_hash.cpp
+                                        adapters/re5/src/mod_extract.cpp tests/test_mod_extract.cpp)
+        target_link_libraries(rm_tests PRIVATE bcrypt rm_unrar rm_lzma)
         target_compile_definitions(rm_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     endif()
     target_compile_definitions(rm_tests PRIVATE RM_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

@@ -334,6 +334,8 @@ $licenses = @{
     'MinHook-LICENSE.txt' = 'third_party\minhook\LICENSE.txt'
     'DearImGui-LICENSE.txt' = 'third_party\imgui\LICENSE.txt'
     'nlohmann-json-LICENSE.MIT' = 'third_party\nlohmann\LICENSE.MIT'
+    'UnRAR-license.txt' = 'third_party\unrar\license.txt'
+    'LZMA-SDK.txt' = 'third_party\lzma\DOC\lzma-sdk.txt'
 }
 foreach ($license in $licenses.Keys) {
     Copy-Item -LiteralPath (Join-Path $repoRoot $licenses[$license]) -Destination (Join-Path $docs "licenses\$license")

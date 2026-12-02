@@ -74,7 +74,7 @@ set(RM_RE5_SOURCES
 
 if(TARGET rm_core AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/mod.cpp)
     list(APPEND RM_RE5_SOURCES src/mod.cpp src/effects_pack.cpp src/music.cpp src/gun_looks.cpp src/intermission_panel.cpp src/ui_glyphs.cpp
-                               src/leaderboard_net.cpp)
+                               src/leaderboard_net.cpp src/mod_extract.cpp)
     set(RM_RE5_WITH_CORE ON)
 else()
     list(APPEND RM_RE5_SOURCES src/mod_diag.cpp)
@@ -90,7 +90,7 @@ target_compile_options(rm_re5 PRIVATE /W4 /permissive- /utf-8 /EHsc)
 target_include_directories(rm_re5 PRIVATE src ${RM_THIRD_PARTY}/nlohmann/include)
 target_link_libraries(rm_re5 PRIVATE rm_minhook rm_imgui bcrypt d3d9 dxguid ole32 shell32 user32 windowscodecs)
 if(RM_RE5_WITH_CORE)
-    target_link_libraries(rm_re5 PRIVATE rm_core)
+    target_link_libraries(rm_re5 PRIVATE rm_core rm_unrar rm_lzma)
 endif()
 # Keep the PDB for crash triage; it never ships inside the game folder.
 target_link_options(rm_re5 PRIVATE /DEBUG /OPT:REF /OPT:ICF)

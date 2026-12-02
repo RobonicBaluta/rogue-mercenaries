@@ -39,6 +39,7 @@
 #include "file_redirect.h"
 #include "mod_file_scan.h"
 #include "mod_unpack.h"
+#include "mod_extract.h"
 #include "area_cameras.h"
 #include "stage_fixes.h"
 #include "imgui.h"
@@ -1257,7 +1258,6 @@ struct Unpack {
     // What it is by its first bytes, whether tar.exe is there, and the unpacker's own first line when it failed
     // (mod_unpack.h: the MOD screen of its folder says what to do).
     modunpack::Kind kind = modunpack::Kind::Unknown;
-    bool tarMissing = false;
     std::string why;
 };
 std::mutex g_unpackMutex;
@@ -1335,85 +1335,126 @@ void RunUnpack(std::filesystem::path archive, std::filesystem::path dest, std::s
     wchar_t windows[MAX_PATH] = {};
     GetWindowsDirectoryW(windows, MAX_PATH);
     const std::filesystem::path tar = std::filesystem::path(windows) / L"System32" / L"tar.exe";
-    std::wstring command = L"\"" + tar.wstring() + L"\" -xf \"" + archive.wstring() + L"\" -C \"" + stage.wstring() + L"\"";
     // What the download is by its first bytes, not its name (a tester's report, 2026-12-02: Jack Krauser Reimagined's ".rar"
-    // is a ZIP); tar's own words go to a file of their own, read back when it fails.
+    // is a ZIP). A RAR opens with the mod's own reader first (UnRAR, mod_extract.cpp: the user's pick of 2026-12-02, "build
+    // it into the mod"; Windows' tar opens RAR only on Windows 11 since its 2023 update, a Steam Deck has no tar); a ZIP or
+    // a 7z with tar first (it streams), then the mod's own reader (the ZIP reader, or the 7z one with a block at most 512
+    // MiB in memory). tar's own words go to a file of their own, read back when it fails.
     const modunpack::Kind kind = modunpack::KindOf(archive);
-    wchar_t temp[MAX_PATH] = {};
-    GetTempPathW(MAX_PATH, temp);
-    const std::filesystem::path tarOutput = std::filesystem::path(temp) /
-        (L"rm-tar-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(g_unpackTempId.fetch_add(1, std::memory_order_relaxed)) + L".txt");
-    SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
-    HANDLE output = CreateFileW(tarOutput.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    if (output != INVALID_HANDLE_VALUE) {
-        si.dwFlags = STARTF_USESTDHANDLES;
-        si.hStdInput = nullptr;
-        si.hStdOutput = output;
-        si.hStdError = output;
-    }
-    PROCESS_INFORMATION pi{};
-    DWORD code = 0xFFFFFFFFu;
-    bool ok = false;
-    bool usedTar = false;
-    std::string why;
-    const bool haveTar = GetFileAttributesW(tar.c_str()) != INVALID_FILE_ATTRIBUTES;
     const std::string name = rm::PathText(archive.filename());
-    if (haveTar && CreateProcessW(tar.c_str(), command.data(), nullptr, nullptr, output != INVALID_HANDLE_VALUE, CREATE_NO_WINDOW, nullptr,
-                                  stage.c_str(), &si, &pi)) {
-        const DWORD waited = WaitForSingleObject(pi.hProcess, 15 * 60 * 1000);
-        if (waited == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &code);
-        else {
-            code = waited == WAIT_TIMEOUT ? WAIT_TIMEOUT : GetLastError();
-            TerminateProcess(pi.hProcess, ERROR_CANCELLED);
-            WaitForSingleObject(pi.hProcess, 5000);
-        }
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        ok = waited == WAIT_OBJECT_0 && code == 0;
-        usedTar = ok;
-        if (waited == WAIT_TIMEOUT) why = "it took over 15 minutes";
-    } else {
-        code = haveTar ? GetLastError() : ERROR_FILE_NOT_FOUND;
-    }
-    if (output != INVALID_HANDLE_VALUE) CloseHandle(output);
-    if (!ok && why.empty()) {
-        std::ifstream said(tarOutput, std::ios::binary);
-        std::string text(4096, '\0');
-        said.read(text.data(), static_cast<std::streamsize>(text.size()));
-        text.resize(static_cast<std::size_t>(said.gcount()));
-        why = modunpack::FirstLine(text);
-    }
-    {
-        std::error_code gone;
-        std::filesystem::remove(tarOutput, gone);
-    }
-    if (!ok && kind == modunpack::Kind::Zip) {
-        // The mod's own reader: one entry in memory at a time, none over 512 MiB, and one archive at a time
-        // (a 32-bit game: seven costume mods at once held several hundred MiB); out of memory fails it.
-        static std::mutex ownUnzip;
-        std::lock_guard one(ownUnzip);
+    const bool haveTar = GetFileAttributesW(tar.c_str()) != INVALID_FILE_ATTRIBUTES;
+    DWORD code = 0xFFFFFFFFu;
+    std::string why, tarWhy;
+    const char* via = "";
+    const auto freshStage = [&] {
         std::filesystem::remove_all(stage, fsError);
         fsError.clear();
         std::filesystem::create_directories(stage, fsError);
-        std::size_t files = 0;
-        rm::Status status;
+        return !fsError;
+    };
+    const auto runTar = [&]() -> bool {
+        if (!haveTar) {
+            code = ERROR_FILE_NOT_FOUND;
+            tarWhy = "no tar.exe";
+            return false;
+        }
+        std::wstring command = L"\"" + tar.wstring() + L"\" -xf \"" + archive.wstring() + L"\" -C \"" + stage.wstring() + L"\"";
+        wchar_t temp[MAX_PATH] = {};
+        GetTempPathW(MAX_PATH, temp);
+        const std::filesystem::path tarOutput = std::filesystem::path(temp) /
+            (L"rm-tar-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(g_unpackTempId.fetch_add(1, std::memory_order_relaxed)) + L".txt");
+        SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+        HANDLE output = CreateFileW(tarOutput.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        if (output != INVALID_HANDLE_VALUE) {
+            si.dwFlags = STARTF_USESTDHANDLES;
+            si.hStdInput = nullptr;
+            si.hStdOutput = output;
+            si.hStdError = output;
+        }
+        PROCESS_INFORMATION pi{};
+        bool done = false;
+        if (CreateProcessW(tar.c_str(), command.data(), nullptr, nullptr, output != INVALID_HANDLE_VALUE, CREATE_NO_WINDOW, nullptr,
+                           stage.c_str(), &si, &pi)) {
+            const DWORD waited = WaitForSingleObject(pi.hProcess, 15 * 60 * 1000);
+            if (waited == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &code);
+            else {
+                code = waited == WAIT_TIMEOUT ? WAIT_TIMEOUT : GetLastError();
+                TerminateProcess(pi.hProcess, ERROR_CANCELLED);
+                WaitForSingleObject(pi.hProcess, 5000);
+            }
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            done = waited == WAIT_OBJECT_0 && code == 0;
+            if (waited == WAIT_TIMEOUT) tarWhy = "it took over 15 minutes";
+        } else {
+            code = GetLastError();
+        }
+        if (output != INVALID_HANDLE_VALUE) CloseHandle(output);
+        if (!done && tarWhy.empty()) {
+            std::ifstream said(tarOutput, std::ios::binary);
+            std::string text(4096, '\0');
+            said.read(text.data(), static_cast<std::streamsize>(text.size()));
+            text.resize(static_cast<std::size_t>(said.gcount()));
+            tarWhy = modunpack::FirstLine(text);
+        }
+        std::error_code gone;
+        std::filesystem::remove(tarOutput, gone);
+        return done;
+    };
+    const auto ownReader = [&]() -> bool {
+        // One archive at a time (a 32-bit game: seven costume mods at once held several hundred MiB); out of memory fails
+        // it with its reason.
+        static std::mutex own;
+        std::lock_guard one(own);
+        if (!freshStage()) {
+            why = "cannot create the extraction folder: " + fsError.message();
+            return false;
+        }
         try {
-            status = fsError ? rm::Status::Error(rm::ErrorCode::IoError, "cannot create extraction folder: " + fsError.message())
-                             : rm::ExtractZip(archive, stage, 512ull * 1024 * 1024, &files);
+            if (kind == modunpack::Kind::Zip) {
+                std::size_t files = 0;
+                const rm::Status status = rm::ExtractZip(archive, stage, 512ull * 1024 * 1024, &files);
+                if (!status.ok()) why = status.message;
+                return status.ok();
+            }
+            if (kind == modunpack::Kind::Rar || kind == modunpack::Kind::SevenZip) {
+                const modextract::Result r = kind == modunpack::Kind::Rar ? modextract::ExtractRar(archive, stage)
+                                                                          : modextract::Extract7z(archive, stage, 512ull << 20);
+                if (!r.ok) why = r.error;
+                return r.ok;
+            }
         } catch (const std::exception& e) {
-            status = rm::Status::Error(rm::ErrorCode::IoError, std::string("out of memory or a file error (") + e.what() + ")");
+            why = std::string("out of memory or a file error (") + e.what() + ")";
+            return false;
         }
-        ok = status.ok();
-        if (!ok) {
-            RM_LOGW("mods: could not unpack %s, a ZIP: %s (tar %s, code %lu: %s)", name.c_str(), status.message.c_str(),
-                    haveTar ? "failed" : "missing", static_cast<unsigned long>(code), why.c_str());
-            why = status.message;
+        why = "it is not a ZIP, RAR or 7z file";
+        return false;
+    };
+    bool ok = false;
+    if (kind == modunpack::Kind::Rar) {
+        ok = ownReader();
+        if (ok) via = " (the mod's RAR reader)";
+        else if (haveTar && freshStage() && runTar()) {
+            ok = true;
+            via = " (tar)";
         }
-    } else if (!ok) {
-        RM_LOGW("mods: could not unpack %s, a %s file (tar %s, code %lu: %s)", name.c_str(), modunpack::KindName(kind),
-                haveTar ? "failed" : "missing", static_cast<unsigned long>(code), why.empty() ? "no message" : why.c_str());
+    } else {
+        ok = runTar();
+        if (ok) via = " (tar)";
+        else if (kind != modunpack::Kind::Unknown) {
+            ok = ownReader();
+            if (ok) via = kind == modunpack::Kind::Zip ? " (the mod's ZIP reader)" : " (the mod's 7z reader)";
+        } else {
+            why = tarWhy;
+        }
+    }
+    if (!ok) {
+        if (why.empty()) why = tarWhy;
+        RM_LOGW("mods: could not unpack %s, a %s file: %s (tar %s, code %lu: %s)", name.c_str(), modunpack::KindName(kind),
+                why.empty() ? "no message" : why.c_str(), haveTar ? "failed" : "missing", static_cast<unsigned long>(code),
+                tarWhy.empty() ? "no message" : tarWhy.c_str());
     }
     if (ok) {
         if (ArchiveStamp(archive) != sourceStamp || sourceStamp.empty()) {
@@ -1445,7 +1486,7 @@ void RunUnpack(std::filesystem::path archive, std::filesystem::path dest, std::s
         }
     }
     if (ok) {
-        RM_LOGI("mods: %s unpacked%s into %s", name.c_str(), usedTar ? " (tar)" : " (the mod's ZIP reader)",
+        RM_LOGI("mods: %s unpacked%s into %s", name.c_str(), via,
                 rm::PathText(dest.filename()).c_str());
     }
     if (!ok) { fsError.clear(); std::filesystem::remove_all(stage, fsError); }
@@ -1456,7 +1497,6 @@ void RunUnpack(std::filesystem::path archive, std::filesystem::path dest, std::s
             u.ok = ok;
             u.code = code;
             u.kind = kind;
-            u.tarMissing = !haveTar;
             u.why = ok ? std::string() : why;
         }
     }
@@ -1542,7 +1582,7 @@ std::string UnpackNoteFor(const std::filesystem::path& folder) {
     std::vector<modunpack::Status> statuses;
     {
         std::lock_guard lock(g_unpackMutex);
-        for (const Unpack& u : g_unpacks) statuses.push_back({u.archive, u.done, u.ok, u.kind, u.tarMissing, u.why});
+        for (const Unpack& u : g_unpacks) statuses.push_back({u.archive, u.done, u.ok, u.kind, u.why});
     }
     return modunpack::FolderNote(statuses, folder);
 }
@@ -5205,7 +5245,7 @@ private:
                 Item folder;
                 // Its own folder in the mods folder, made for its download (Skins\<its drop folder>, a note in it).
                 folder.label = skin->mod->drop_folder.empty() ? "OPEN THE MODS FOLDER" : "OPEN ITS FOLDER";
-                folder.help = "Put the archive here, or extract it here yourself.\nSteam Deck: ZIP only. Installed files are found too.";
+                folder.help = "Put the download here as it is (ZIP, RAR or 7z), or\nextract it here yourself. Installed files are found too.";
                 screen.items.push_back(std::move(folder));
                 Item check;
                 check.label = ready ? "BACK" : "CHECK AGAIN";

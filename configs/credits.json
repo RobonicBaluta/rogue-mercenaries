@@ -10,6 +10,8 @@
     {"name": "Tsuda Kageyu", "what": "MinHook", "kind": "library", "url": "https://github.com/TsudaKageyu/minhook"},
     {"name": "Omar Cornut", "what": "Dear ImGui", "kind": "library", "url": "https://github.com/ocornut/imgui"},
     {"name": "Niels Lohmann", "what": "JSON for Modern C++", "kind": "library", "url": "https://github.com/nlohmann/json"},
+    {"name": "Alexander Roshal", "what": "UnRAR", "kind": "library"},
+    {"name": "Igor Pavlov", "what": "LZMA SDK", "kind": "library", "url": "https://github.com/ip7z/7zip"},
     {"name": "The Anton Project Authors", "what": "Anton", "kind": "font"},
     {"name": "The Barlow Project Authors", "what": "Barlow Condensed", "kind": "font"}
   ]

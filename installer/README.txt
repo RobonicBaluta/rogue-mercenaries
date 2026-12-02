@@ -129,9 +129,10 @@ THE MODS FOLDER, READY FOR YOUR DOWNLOADS
   Skins\<name> for a costume, Weapons\<name> for a gun pack. The note in each says which
   page and which file to get; HOW TO ADD MODS.txt lists them all. Either drop the download
   into its folder as it is, or extract it into that folder yourself. The game unpacks it
-  there when it starts (on a Steam Deck a .zip only: unpack a .rar or .7z there yourself).
-  A skin's MOD screen opens its folder (OPEN
-  ITS FOLDER). Mods you added before, anywhere in the mods folder, are still found.
+  there when it starts, a .zip, .rar or .7z alike, on any Windows and on a Steam Deck.
+  A skin's MOD screen opens its folder (OPEN ITS FOLDER) and says if a download could
+  not be unpacked, and why. Mods you added before, anywhere in the mods folder, are
+  still found.
   Custom is for guns of your own, made in Blender: its README.txt says how.
 
 PLAY
@@ -684,6 +685,15 @@ UNINSTALL
 
 LICENSES
   The mod uses MinHook, Dear ImGui and nlohmann/json; their licenses are in "licenses".
+  It opens RAR downloads with UnRAR (by Alexander Roshal) and 7z downloads with the LZMA
+  SDK (by Igor Pavlov, public domain); their notes are in "licenses" too. UnRAR source
+  code may be used in any software to handle RAR archives without limitations free of
+  charge, but cannot be used to develop RAR (WinRAR) compatible archiver and to re-create
+  RAR compression algorithm, which is proprietary. Distribution of modified UnRAR source
+  code in separate form or as a part of other software is permitted, provided that full
+  text of this paragraph, starting from "UnRAR source code" words, is included in
+  license, or in documentation if license is not available, and in source code comments
+  of resulting package.
   The menus' fonts, Anton and Barlow Condensed, are free under the SIL Open Font License;
   their licenses are beside them in RogueMercenaries\configs\fonts.
   No game files are included in this package.
