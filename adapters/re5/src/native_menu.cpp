@@ -724,6 +724,9 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                 else if (pressed & 0x10000u) press = "LT";
             }
         }
+        // A press that rebuilt or left the screen ends this frame's input: what follows (the cursor's moves, A and B) read the
+        // screen as it was (its item count, the name's keys) and would act on the new one with them.
+        bool screenChanged = false;
         if (Model* model = g_model.load(); model && showPanel) {
             bool changed = false;
             Decision pressedDecision;
@@ -747,10 +750,12 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             if (changed && pressedDecision.outcome == Outcome::Stay) {
                 Rebuild();
                 level = &g_stack.back();
+                screenChanged = true;
             }
             if (pressedDecision.outcome != Outcome::Stay) {
                 if (ApplyPress(self, pressedDecision)) return true;  // the menu closed
                 level = &g_stack.back();
+                screenChanged = true;
             }
         }
         const std::uint32_t input = MenuInputBits();
@@ -767,7 +772,9 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         const std::uint32_t playing = g_screen.runEnd.id != 0      ? g_screen.runEnd.id
                                       : g_screen.stageClear.id != 0 ? g_screen.stageClear.id
                                                                     : g_screen.stopReveal.id;  // a stop's reveal: a press ends it
-        if (decide && !shortcut && !g_buttonLatch && showPanel && matchui::AnimationPlaying(0, playing)) {
+        if (screenChanged) {
+            // This frame's press went to the screen's own button (above).
+        } else if (decide && !shortcut && !g_buttonLatch && showPanel && matchui::AnimationPlaying(0, playing)) {
             g_buttonLatch = true;
             matchui::EndAnimation(0, playing);
             PlaySound(re5::addr::kFnMenuSoundMove, self);
@@ -868,7 +875,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             // The portrait tiles go four ways (the user's design, 2026-11-30); the lists the game's way.
             const int after = showPanel && g_screen.portraits
                                   ? matchui::StepPortraits(matchui::PrimaryMenuButtons(), before, n, matchui::MenuTextSize())
-                              : typing ? (typedNow ? before
+                              : showPanel && g_screen.nameKeys ? (typedNow ? before
                                                    : matchui::StepNameKeys(matchui::PrimaryMenuButtons(), before, g_screen.nameKeys->keys, n,
                                                                            g_screen.nameKeys->columns))
                                        : reinterpret_cast<NavigateFn>(re5::addr::kFnMenuNavigate)(self, before, n);
