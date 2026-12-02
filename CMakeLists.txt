@@ -171,6 +171,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_specials.cpp
         tests/test_wesker_moves.cpp
         tests/test_file_redirect.cpp
+        tests/test_mod_file_scan.cpp
         tests/test_hud_names.cpp
         tests/test_bomblets.cpp
         tests/test_online_elites.cpp
@@ -195,7 +196,7 @@ if(RM_BUILD_TESTS)
     rm_project_warnings(rm_tests)
 
     set(RM_TEST_OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/test_output)
-    foreach(tag rng content perks weapons economy shop rewards routes run persistence telemetry characters items director builds threat rosters ladder rarity fx music)
+    foreach(tag rng content perks weapons economy shop rewards routes run persistence telemetry characters items director builds threat rosters ladder rarity fx music modfiles)
         add_test(NAME rm_tests.${tag} COMMAND rm_tests "[${tag}]" --reporter compact)
     endforeach()
     # Safety net: any test without one of the tags above still runs.

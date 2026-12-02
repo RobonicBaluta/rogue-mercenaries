@@ -372,8 +372,9 @@ on its picture; without the mod the game plays as always, and SKINS lists the sk
 saying whose mod it is; pressing it opens its MOD screen (since 0.2.71): OPEN ITS PAGE (get it there, and endorse it), OPEN ITS FOLDER (its
 own folder in the mods folder, made for its download)
 and CHECK AGAIN, with what is still missing; a skin or character still locked opens it too, so the mod is ready when it
-opens. Put the download into `Resident Evil 5\RogueMercenaries\mods` as it is (a `.zip`, `.7z` or `.rar` there is
-unpacked into a folder of its name with Windows' own `tar`, since 0.2.71) or unzipped (any folder below it); a costume
+opens. Put the download into `Resident Evil 5\RogueMercenaries\mods` as it is (a `.zip`, `.7z` or `.rar` in the mods
+folder or a supported mod's drop folder is unpacked into a folder of its name with Windows' own `tar`, since 0.2.71),
+or extract it yourself anywhere below `mods`; a costume
 already installed into the game's `nativePC_MT` (a mod manager's install) is found too. Since 0.2.72 a `.zip` is unpacked by
 the mod itself where Windows' `tar` is missing (Proton on a Steam Deck has none: `rm::ExtractZip`, each entry CRC-checked,
 the archive refused whole for an entry leaving its folder; `.7z` and `.rar` still need `tar`), a same-named archive (`ARC\0`)
@@ -659,9 +660,10 @@ made with Albam in Blender: `scripts/gun_pictures`).
 
 **The mods folder** (2026-12-01) comes with a folder for each supported download, a note in each saying which page and which
 file to get: `mods\Skins\<name>` for a costume, `mods\Weapons\<name>` for a gun pack, and `HOW TO ADD MODS.txt` listing them
-all (`scripts/mod_folders.py` writes them from the content's `drop_folder`). Drop the download in its folder as it is: the
-game unpacks a `.zip`, `.rar` or `.7z` there (only a `.zip` on a Steam Deck) and finds the files anywhere in the mods folder,
-as before. A skin's MOD screen opens its own folder (OPEN ITS FOLDER).
+all (`scripts/mod_folders.py` writes them from the content's `drop_folder`). Either drop the download in its folder as it
+is or extract it there yourself. The game unpacks a `.zip`, `.rar` or `.7z` there (only a `.zip` on a Steam Deck) and
+finds manually extracted files below `mods`. A skin's MOD screen opens its own folder (OPEN ITS FOLDER); press CHECK AGAIN
+after adding or extracting files.
 
 **Your own guns** (2026-12-01, the Next Plan's Part 2, step 1): `mods\Custom\<folder>` holds a gun of your own, a model made
 in Blender with the Albam add-on on one of the game's guns: a `gun.json` (its name, base gun, description, author and the

@@ -37,6 +37,7 @@
 #include "engine.h"
 #include "effects_pack.h"
 #include "file_redirect.h"
+#include "mod_file_scan.h"
 #include "area_cameras.h"
 #include "stage_fixes.h"
 #include "imgui.h"
@@ -1249,71 +1250,171 @@ std::filesystem::path ModsFolder() { return g->paths.modDir / L"mods"; }
 // 2026-11-23) or it fails, a .zip is unpacked by the mod's own reader (rm::ExtractZip) in that thread.
 struct Unpack {
     std::filesystem::path archive, dest;
+    std::string sourceStamp;
     bool done = false, ok = false;
     DWORD code = 0;
 };
 std::mutex g_unpackMutex;
 std::vector<Unpack> g_unpacks;  // this session's
+std::atomic<std::uint64_t> g_unpackTempId{0};
+
+std::string LowerAscii(std::string s);
 
 bool IsModArchive(const std::filesystem::path& p) {
     const std::wstring ext = p.extension().wstring();
     return _wcsicmp(ext.c_str(), L".zip") == 0 || _wcsicmp(ext.c_str(), L".7z") == 0 || _wcsicmp(ext.c_str(), L".rar") == 0;
 }
 
-void RunUnpack(std::filesystem::path archive, std::filesystem::path dest) {
+std::filesystem::path UnpackMarker(const std::filesystem::path& folder) { return folder / L".rm-unpacked"; }
+
+std::string ArchiveStamp(const std::filesystem::path& archive) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(archive, ec);
+    if (ec) return {};
+    const auto time = std::filesystem::last_write_time(archive, ec).time_since_epoch().count();
+    if (ec) return {};
+    return "RM-MOD-UNPACK-V2\n" + rm::PathText(archive.lexically_normal()) + "\n" + std::to_string(size) + "\n" +
+           std::to_string(time) + "\n";
+}
+
+std::string ReadUnpackMarker(const std::filesystem::path& folder) {
+    std::ifstream in(UnpackMarker(folder), std::ios::binary);
+    if (!in) return {};
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+bool MarkerBelongsToArchive(const std::filesystem::path& folder, const std::filesystem::path& archive) {
+    const std::string note = ReadUnpackMarker(folder);
+    if (note.empty()) return false;
+    if (note.rfind("RM-MOD-UNPACK-V2\n", 0) == 0) {
+        const std::size_t end = note.find('\n', 17);
+        if (end == std::string::npos) return false;
+        return LowerAscii(note.substr(17, end - 17)) == LowerAscii(rm::PathText(archive.lexically_normal()));
+    }
+    // Older releases stored only the archive's file name. Keep their extraction folders reusable.
+    return LowerAscii(note) == LowerAscii(rm::PathText(archive.filename())) ||
+           LowerAscii(note) == LowerAscii(rm::PathText(archive.filename()) + "\n");
+}
+
+std::filesystem::path UnpackDestination(const std::filesystem::path& folder, const std::filesystem::path& archive) {
+    const std::filesystem::path base = folder / archive.stem();
+    std::error_code ec;
+    if (!std::filesystem::exists(base, ec) || MarkerBelongsToArchive(base, archive)) return base;
+    // A user may already have manually extracted the archive into a same-named folder. Preserve it and
+    // keep the automatic extraction in a separate, stable folder beside it.
+    const std::wstring name = archive.stem().wstring() + L" (Rogue Mercenaries)";
+    for (unsigned int suffix = 0; suffix < 1000; ++suffix) {
+        const std::filesystem::path candidate = folder / (suffix == 0 ? name : name + L" " + std::to_wstring(suffix + 1));
+        if (!std::filesystem::exists(candidate, ec) || MarkerBelongsToArchive(candidate, archive)) return candidate;
+    }
+    return folder / (name + L" " + std::to_wstring(GetTickCount64()));
+}
+
+void RunUnpack(std::filesystem::path archive, std::filesystem::path dest, std::string sourceStamp) {
+    // Extract beside the final folder and publish only a complete result. The scanner ignores these
+    // temporary folders, so it never reports a half-extracted costume as ready.
+    const std::filesystem::path stage = dest.parent_path() /
+        (L".rm-unpack-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+         std::to_wstring(g_unpackTempId.fetch_add(1, std::memory_order_relaxed)));
+    std::error_code fsError;
+    std::filesystem::remove_all(stage, fsError);
+    fsError.clear();
+    std::filesystem::create_directories(stage, fsError);
+    if (fsError) {
+        std::lock_guard lock(g_unpackMutex);
+        for (Unpack& u : g_unpacks) if (u.archive == archive && u.sourceStamp == sourceStamp) { u.done = true; u.ok = false; }
+        RM_LOGW("mods: cannot create extraction folder for %s: %s", rm::PathText(archive.filename()).c_str(), fsError.message().c_str());
+        return;
+    }
     wchar_t windows[MAX_PATH] = {};
     GetWindowsDirectoryW(windows, MAX_PATH);
     const std::filesystem::path tar = std::filesystem::path(windows) / L"System32" / L"tar.exe";
-    std::wstring command = L"\"" + tar.wstring() + L"\" -xf \"" + archive.wstring() + L"\" -C \"" + dest.wstring() + L"\"";
+    std::wstring command = L"\"" + tar.wstring() + L"\" -xf \"" + archive.wstring() + L"\" -C \"" + stage.wstring() + L"\"";
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
     DWORD code = 0xFFFFFFFFu;
     bool ok = false;
+    bool usedTar = false;
     const bool haveTar = GetFileAttributesW(tar.c_str()) != INVALID_FILE_ATTRIBUTES;
     const std::string name = rm::PathText(archive.filename());
-    if (haveTar && CreateProcessW(tar.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, dest.c_str(), &si, &pi)) {
+    if (haveTar && CreateProcessW(tar.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, stage.c_str(), &si, &pi)) {
         const DWORD waited = WaitForSingleObject(pi.hProcess, 15 * 60 * 1000);
         if (waited == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &code);
+        else {
+            code = waited == WAIT_TIMEOUT ? WAIT_TIMEOUT : GetLastError();
+            TerminateProcess(pi.hProcess, ERROR_CANCELLED);
+            WaitForSingleObject(pi.hProcess, 5000);
+        }
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
         ok = waited == WAIT_OBJECT_0 && code == 0;
+        usedTar = ok;
     } else {
         code = haveTar ? GetLastError() : ERROR_FILE_NOT_FOUND;
     }
-    if (ok) {
-        RM_LOGI("mods: %s unpacked (tar)", name.c_str());
-    } else if (_wcsicmp(archive.extension().c_str(), L".zip") == 0) {
+    if (!ok && _wcsicmp(archive.extension().c_str(), L".zip") == 0) {
         // The mod's own reader: one entry in memory at a time, none over 512 MiB, and one archive at a time
         // (a 32-bit game: seven costume mods at once held several hundred MiB); out of memory fails it.
         static std::mutex ownUnzip;
         std::lock_guard one(ownUnzip);
+        std::filesystem::remove_all(stage, fsError);
+        fsError.clear();
+        std::filesystem::create_directories(stage, fsError);
         std::size_t files = 0;
         rm::Status status;
         try {
-            status = rm::ExtractZip(archive, dest, 512ull * 1024 * 1024, &files);
+            status = fsError ? rm::Status::Error(rm::ErrorCode::IoError, "cannot create extraction folder: " + fsError.message())
+                             : rm::ExtractZip(archive, stage, 512ull * 1024 * 1024, &files);
         } catch (const std::exception& e) {
             status = rm::Status::Error(rm::ErrorCode::IoError, std::string("out of memory or a file error (") + e.what() + ")");
         }
         ok = status.ok();
-        if (ok) {
-            RM_LOGI("mods: %s unpacked by the mod (%zu files; tar %s, code %lu)", name.c_str(), files,
-                    haveTar ? "failed" : "missing", static_cast<unsigned long>(code));
-        } else {
+        if (!ok) {
             RM_LOGW("mods: could not unpack %s: %s (tar %s, code %lu)", name.c_str(), status.message.c_str(),
                     haveTar ? "failed" : "missing", static_cast<unsigned long>(code));
         }
-    } else {
+    } else if (!ok) {
         RM_LOGW("mods: could not unpack %s (tar %s, code %lu)", name.c_str(), haveTar ? "failed" : "missing",
                 static_cast<unsigned long>(code));
     }
     if (ok) {
-        std::ofstream note(dest / L".rm-unpacked");
-        note << rm::PathText(archive.filename()) << "\n";
+        if (ArchiveStamp(archive) != sourceStamp || sourceStamp.empty()) {
+            ok = false;  // the user was still copying/replacing the ZIP while it was read
+            RM_LOGW("mods: %s changed while it was unpacking; it will be tried again", name.c_str());
+        } else {
+            std::ofstream note(UnpackMarker(stage), std::ios::binary | std::ios::trunc);
+            note.write(sourceStamp.data(), static_cast<std::streamsize>(sourceStamp.size()));
+            note.close();
+            if (!note) {
+                ok = false;
+                RM_LOGW("mods: could not write the extraction note for %s", name.c_str());
+            } else {
+                if (std::filesystem::exists(dest, fsError) && MarkerBelongsToArchive(dest, archive)) {
+                    fsError.clear();
+                    std::filesystem::remove_all(dest, fsError);
+                }
+                if (!fsError) {
+                    std::filesystem::rename(stage, dest, fsError);
+                    if (fsError) {
+                        ok = false;
+                        RM_LOGW("mods: could not publish %s: %s", name.c_str(), fsError.message().c_str());
+                    }
+                } else {
+                    ok = false;
+                    RM_LOGW("mods: could not replace the old extraction of %s: %s", name.c_str(), fsError.message().c_str());
+                }
+            }
+        }
     }
+    if (ok) {
+        RM_LOGI("mods: %s unpacked%s into %s", name.c_str(), usedTar ? " (tar)" : " (the mod's ZIP reader)",
+                rm::PathText(dest.filename()).c_str());
+    }
+    if (!ok) { fsError.clear(); std::filesystem::remove_all(stage, fsError); }
     std::lock_guard lock(g_unpackMutex);
     for (Unpack& u : g_unpacks) {
-        if (u.archive == archive) {
+        if (u.archive == archive && u.sourceStamp == sourceStamp) {
             u.done = true;
             u.ok = ok;
             u.code = code;
@@ -1357,17 +1458,20 @@ void StartUnpacks(const std::filesystem::path& root) {
         if (!std::filesystem::is_directory(folder, ec)) continue;
         for (const auto& entry : std::filesystem::directory_iterator(folder, ec)) {
             if (!entry.is_regular_file(ec) || !IsModArchive(entry.path())) continue;
-            const std::filesystem::path dest = folder / entry.path().stem();
-            if (std::filesystem::exists(dest / L".rm-unpacked", ec)) continue;
+            const std::string stamp = ArchiveStamp(entry.path());
+            if (stamp.empty()) continue;
+            const std::filesystem::path dest = UnpackDestination(folder, entry.path());
+            if (ReadUnpackMarker(dest) == stamp) continue;
             {
                 std::lock_guard lock(g_unpackMutex);
-                if (std::any_of(g_unpacks.begin(), g_unpacks.end(), [&](const Unpack& u) { return u.archive == entry.path(); })) continue;
-                g_unpacks.push_back({entry.path(), dest});
+                if (std::any_of(g_unpacks.begin(), g_unpacks.end(), [&](const Unpack& u) {
+                        return u.archive == entry.path() && u.sourceStamp == stamp;
+                    })) continue;
+                g_unpacks.push_back({entry.path(), dest, stamp});
             }
-            std::filesystem::create_directories(dest, ec);
             RM_LOGI("mods: unpacking %s into %s", rm::PathText(entry.path().filename()).c_str(),
                     rm::PathText(dest.lexically_relative(root)).c_str());
-            std::thread(RunUnpack, entry.path(), dest).detach();
+            std::thread(RunUnpack, entry.path(), dest, stamp).detach();
         }
     }
 }
@@ -1379,7 +1483,7 @@ std::string UnpackNote() {
         if (!u.done) return "Unzipping " + rm::PathText(u.archive.filename()) + "...";
     }
     for (const Unpack& u : g_unpacks) {
-        if (u.done && !u.ok) return "Could not unzip " + rm::PathText(u.archive.filename()) + ": unzip it in the mods folder.";
+        if (u.done && !u.ok) return "Could not unpack " + rm::PathText(u.archive.filename()) + ": extract it into this folder.";
     }
     return {};
 }
@@ -1416,14 +1520,6 @@ const rm::SkinDef* FindModSkin(const std::string& id, const rm::CharacterDef** o
         }
     }
     return nullptr;
-}
-
-// An MT Framework archive: "ARC\0" first.
-bool IsArcFile(const std::filesystem::path& p) {
-    std::ifstream in(p, std::ios::binary);
-    char magic[4] = {};
-    in.read(magic, 4);
-    return in.gcount() == 4 && magic[0] == 'A' && magic[1] == 'R' && magic[2] == 'C' && magic[3] == '\0';
 }
 
 // ---- the player's own guns (the Next Plan's Part 2, step 1, 2026-12-01: the user, "let's make a plan for me to model
@@ -1562,7 +1658,7 @@ std::filesystem::path CustomGunArchive(const CustomGun& gun, const std::string& 
     std::error_code ec;
     for (auto it = std::filesystem::recursive_directory_iterator(gun.folder, std::filesystem::directory_options::skip_permission_denied, ec);
          !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-        if (it->is_regular_file(ec) && _wcsicmp(it->path().extension().c_str(), L".arc") == 0 && IsArcFile(it->path())) arcs.push_back(it->path());
+        if (it->is_regular_file(ec) && _wcsicmp(it->path().extension().c_str(), L".arc") == 0 && modfiles::IsArcFile(it->path())) arcs.push_back(it->path());
     }
     std::sort(arcs.begin(), arcs.end());
     for (const std::string& want : {gun.archive, baseArchive}) {
@@ -1699,17 +1795,11 @@ void ScanModSkins() {
     // Every size and header as it is on disk (the user, 2026-11-30: "for Hunk I got Re6 chris?"): with a skin worn, its file
     // stood in for every same-named file here, the mods folder's and the game's own alike, and the scan took the wrong one.
     const fileredirect::PassThrough realFiles;
-    std::map<std::string, std::vector<std::filesystem::path>> byName;  // lowercase file name -> paths
     std::error_code ec;
     const std::filesystem::path root = ModsFolder();
     fileredirect::SetOwnFolder(root.wstring());  // a mod's own files are never redirected (file_redirect_match.h)
     if (std::filesystem::is_directory(root, ec)) StartUnpacks(root);
-    if (std::filesystem::is_directory(root, ec)) {
-        for (auto it = std::filesystem::recursive_directory_iterator(root, std::filesystem::directory_options::skip_permission_denied, ec);
-             !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-            if (it->is_regular_file(ec)) byName[LowerAscii(rm::PathText(it->path().filename()))].push_back(it->path());
-        }
-    }
+    const modfiles::FileIndex byName = modfiles::IndexFiles(root);
     // The files some mod skin or unique gun takes at its listed size: never another skin's other version.
     std::set<std::filesystem::path> exact;
     for (const rm::NamedWeaponDef& n : g->content->named_weapons()) {
@@ -1720,7 +1810,7 @@ void ScanModSkins() {
             for (const auto& p : named->second) {
                 std::error_code sizeError;
                 const auto size = std::filesystem::file_size(p, sizeError);
-                if (!sizeError && (f.size > 0 || !f.sizes.empty()) && f.Accepts(static_cast<std::int64_t>(size))) exact.insert(p);
+                if (!sizeError && (f.size > 0 || !f.sizes.empty()) && f.Accepts(static_cast<std::int64_t>(size)) && modfiles::IsArcFile(p)) exact.insert(p);
             }
         }
     }
@@ -1733,7 +1823,7 @@ void ScanModSkins() {
                 for (const auto& p : named->second) {
                     std::error_code sizeError;
                     const auto size = std::filesystem::file_size(p, sizeError);
-                    if (!sizeError && f.Accepts(static_cast<std::int64_t>(size))) exact.insert(p);
+                    if (!sizeError && f.Accepts(static_cast<std::int64_t>(size)) && modfiles::IsArcFile(p)) exact.insert(p);
                 }
             }
         }
@@ -1747,6 +1837,7 @@ void ScanModSkins() {
             if (!s.mod) continue;
             const int portraitSlot = portraits::kModPortraitBase + modIndex++;  // one per mod skin, in content order
             std::vector<fileredirect::Redirect> redirects;
+            std::filesystem::path firstModSource;
             std::string missing;
             bool inGame = false;
             bool otherVersion = false;
@@ -1756,11 +1847,11 @@ void ScanModSkins() {
                 const std::vector<std::filesystem::path>& candidates = named != byName.end() ? named->second : kNone;
                 std::optional<std::filesystem::path> match;
                 std::vector<std::filesystem::path> ordered = candidates;  // the first in path order: a mod's variants
-                std::sort(ordered.begin(), ordered.end());
+                modfiles::PreferFolder(ordered, SkinDropFolder(*s.mod));
                 for (const auto& p : ordered) {
                     std::error_code sizeError;
                     const auto size = std::filesystem::file_size(p, sizeError);
-                    if (!sizeError && f.Accepts(static_cast<std::int64_t>(size))) {
+                    if (!sizeError && f.Accepts(static_cast<std::int64_t>(size)) && modfiles::IsArcFile(p)) {
                         match = p;
                         break;
                     }
@@ -1769,8 +1860,9 @@ void ScanModSkins() {
                     // The game's own file already is the mod's (a mod manager, or by hand, into nativePC_MT):
                     // nothing to read in its place.
                     std::error_code own;
-                    const auto size = std::filesystem::file_size(g->paths.gameDir / L"nativePC_MT" / L"Image" / L"Archive" / f.name, own);
-                    if (!own && f.Accepts(static_cast<std::int64_t>(size))) {
+                    const std::filesystem::path gameFile = g->paths.gameDir / L"nativePC_MT" / L"Image" / L"Archive" / f.name;
+                    const auto size = std::filesystem::file_size(gameFile, own);
+                    if (!own && f.Accepts(static_cast<std::int64_t>(size)) && modfiles::IsArcFile(gameFile)) {
                         inGame = true;
                         continue;
                     }
@@ -1782,7 +1874,7 @@ void ScanModSkins() {
                     // first in path order. The size only tells a mod's own variants apart and a mod skin's file
                     // from another's; an archive's header is the same as the game's own file's.
                     for (const auto& p : ordered) {
-                        if (!exact.count(p) && IsArcFile(p)) {
+                        if (!exact.count(p) && modfiles::IsArcFile(p)) {
                             match = p;
                             otherVersion = true;
                             break;
@@ -1793,6 +1885,7 @@ void ScanModSkins() {
                     missing += " " + f.name + (named != byName.end() ? " (not an archive, or another skin's)" : "");
                     continue;
                 }
+                if (firstModSource.empty()) firstModSource = *match;
                 const std::string tail = "Image\\Archive\\" + f.name;
                 std::filesystem::path target = *match;
                 if (!f.drop.empty()) {
@@ -1807,10 +1900,16 @@ void ScanModSkins() {
             // Jack Krauser Reimagined, has a sound folder each).
             std::filesystem::path modRoot = root;
             std::filesystem::path versionRoot;
-            if (!redirects.empty()) {
-                const auto rel = std::filesystem::path(redirects.front().target).lexically_relative(root);
-                if (!rel.empty() && std::distance(rel.begin(), rel.end()) > 1) modRoot = root / *rel.begin();
-                for (std::filesystem::path p = std::filesystem::path(redirects.front().target).parent_path();
+            if (!firstModSource.empty()) {
+                const std::filesystem::path firstTarget = firstModSource;
+                const std::filesystem::path preferred = SkinDropFolder(*s.mod);
+                if (modfiles::IsBelowFolder(firstTarget, preferred)) {
+                    modRoot = preferred;
+                } else {
+                    const auto rel = firstTarget.lexically_relative(root);
+                    if (!rel.empty() && std::distance(rel.begin(), rel.end()) > 1) modRoot = root / *rel.begin();
+                }
+                for (std::filesystem::path p = firstTarget.parent_path();
                      !p.empty() && p.has_parent_path() && p != root; p = p.parent_path()) {
                     if (_wcsicmp(p.filename().c_str(), L"nativePC_MT") == 0) {
                         versionRoot = p.parent_path();
@@ -1928,11 +2027,11 @@ void ScanModSkins() {
             std::optional<std::filesystem::path> match;
             if (named != byName.end()) {
                 std::vector<std::filesystem::path> ordered = named->second;
-                std::sort(ordered.begin(), ordered.end());
+                modfiles::PreferFolder(ordered, GunDropFolder(*n.mod));
                 for (const auto& p : ordered) {
                     std::error_code sizeError;
                     const auto size = std::filesystem::file_size(p, sizeError);
-                    if (!sizeError && f.Accepts(static_cast<std::int64_t>(size)) && IsArcFile(p)) {
+                    if (!sizeError && f.Accepts(static_cast<std::int64_t>(size)) && modfiles::IsArcFile(p)) {
                         match = p;
                         break;
                     }
@@ -5038,7 +5137,7 @@ private:
                 Item folder;
                 // Its own folder in the mods folder, made for its download (Skins\<its drop folder>, a note in it).
                 folder.label = skin->mod->drop_folder.empty() ? "OPEN THE MODS FOLDER" : "OPEN ITS FOLDER";
-                folder.help = "Put the download in there as it is: it is unpacked\nfor you (only a ZIP on a Steam Deck). Installed already: found too.";
+                folder.help = "Put the archive here, or extract it here yourself.\nSteam Deck: ZIP only. Installed files are found too.";
                 screen.items.push_back(std::move(folder));
                 Item check;
                 check.label = ready ? "BACK" : "CHECK AGAIN";

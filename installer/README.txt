@@ -80,8 +80,9 @@ OPTIONAL: COSTUME MODS
   or character still locked opens it too, so its mod is ready when you unlock it. The
   mods folder is
     Resident Evil 5\RogueMercenaries\mods
-  Put the download in there as it is (new in 0.2.71): a .zip (or .7z, .rar) is unzipped
-  for you into a folder of its name, and any folders inside it are fine. Only the costume
+  Put the download in there as it is, or extract it into that same folder yourself. A
+  .zip (or .7z, .rar) put there is unpacked for you into a folder of its name, and any
+  folders inside it are fine. Only the costume
   is used, only while you wear that skin; nothing in the game's own folders changes. For
   Leon, put his Main Files there too; for Wesker RE4 and Ada, all of their files (their
   voice lines). A costume mod you already installed into the game (with Fluffy Mod
@@ -126,9 +127,10 @@ WHICH FILE OF A MOD PAGE
 THE MODS FOLDER, READY FOR YOUR DOWNLOADS
   Resident Evil 5\RogueMercenaries\mods comes with a folder for each supported mod:
   Skins\<name> for a costume, Weapons\<name> for a gun pack. The note in each says which
-  page and which file to get; HOW TO ADD MODS.txt lists them all. Drop the download into
-  its folder as it is: the game unpacks it there when it starts (on a Steam Deck a .zip
-  only: unpack a .rar or .7z there yourself). A skin's MOD screen opens its folder (OPEN
+  page and which file to get; HOW TO ADD MODS.txt lists them all. Either drop the download
+  into its folder as it is, or extract it into that folder yourself. The game unpacks it
+  there when it starts (on a Steam Deck a .zip only: unpack a .rar or .7z there yourself).
+  A skin's MOD screen opens its folder (OPEN
   ITS FOLDER). Mods you added before, anywhere in the mods folder, are still found.
   Custom is for guns of your own, made in Blender: its README.txt says how.
 
@@ -522,6 +524,9 @@ ONLINE LEADERBOARDS
       LEADERBOARDS above); MOD SETTINGS turns it off and changes your name.
     - New in 0.3.4b: the Rogue menu's SHOP shows its tabs above the list, and LB and RB
       (Q and E) move between them there too.
+    - New in 0.3.4c: supported mods work when you put the archive in its named folder or
+      extract it there yourself. Replaced archives are unpacked again, and that folder
+      is preferred when downloads contain same-named files.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
