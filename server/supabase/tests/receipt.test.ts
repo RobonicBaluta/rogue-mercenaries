@@ -1,0 +1,80 @@
+// The server's checks on a run's record (functions/_shared/receipt.ts): node --test server/supabase/tests/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { cleanName, LIMITS, refusal, utcDay, weekOf } from "../functions/_shared/receipt.ts";
+
+const NOW = Date.parse("2026-12-02T10:00:00Z");
+const VERSIONS = new Set(["0.3.5"]);
+
+// A record as the mod writes it (rm::SerializeReceipt's fields): one arena cleared, a fall in the second.
+function record(over: Record<string, unknown> = {}) {
+  return {
+    schema: 1, board: "runs", day: "", run: "run_0007", seed: "18446744073709551615", character: "chris", skin: "chris_bsaa",
+    length: "short", players: 1, online: false, endless: false, perks: ["chris_pocket_grenades"],
+    arenas: [
+      { n: 1, map: "Village", boss: false, seconds: 120, kills: 40, hits: 2, score: 9000, cleared: true },
+      { n: 2, map: "The Mines", boss: false, seconds: 30, kills: 5, hits: 6, score: 1200, cleared: false },
+    ],
+    total: 10200, arenas_cleared: 1, arena_count: 4, seconds: 150, kills: 45, completed: false, end_reason: "died",
+    version: "0.3.5", unlocked: false, developer: false, ...over,
+  };
+}
+
+test("a plausible record passes", () => {
+  assert.equal(refusal(record(), NOW, VERSIONS), null);
+});
+
+test("an unknown version, the unlocked package and developer settings never post", () => {
+  assert.match(refusal(record({ version: "0.3.4" }), NOW, VERSIONS)!, /version/);
+  assert.match(refusal(record({ unlocked: true }), NOW, VERSIONS)!, /unlocked/);
+  assert.match(refusal(record({ developer: true }), NOW, VERSIONS)!, /developer/);
+  assert.match(refusal(record({ schema: 2 }), NOW, VERSIONS)!, /schema/);
+  assert.match(refusal("text", NOW, VERSIONS)!, /not a record/);
+});
+
+test("a total that is not its arenas', or counts that don't add up, are refused", () => {
+  assert.match(refusal(record({ total: 99999 }), NOW, VERSIONS)!, /total/);
+  assert.match(refusal(record({ arenas_cleared: 2 }), NOW, VERSIONS)!, /cleared/);
+  assert.match(refusal(record({ kills: 10 }), NOW, VERSIONS)!, /kills do not add up/);
+  const early = record();
+  early.arenas = [{ ...early.arenas[0], cleared: false }, { ...early.arenas[1], cleared: true }];
+  assert.match(refusal(early, NOW, VERSIONS)!, /unfinished arena before the last/);
+});
+
+test("more points than the kills can give, or kills faster than possible, are refused", () => {
+  const rich = record();
+  rich.arenas[0] = { ...rich.arenas[0], score: 40 * LIMITS.pointsPerKill + LIMITS.bonusPerArena + 1 };
+  rich.total = rich.arenas[0].score + rich.arenas[1].score;
+  assert.match(refusal(rich, NOW, VERSIONS)!, /more points/);
+  const quick = record();
+  quick.arenas[0] = { ...quick.arenas[0], seconds: 2 };
+  assert.match(refusal(quick, NOW, VERSIONS)!, /faster/);
+});
+
+test("a daily counts on its own day, with an hour's grace after midnight UTC", () => {
+  const daily = (day: string) => record({ board: "daily", day });
+  assert.equal(refusal(daily("2026-12-02"), NOW, VERSIONS), null);
+  assert.match(refusal(daily("2026-12-01"), NOW, VERSIONS)!, /today/);
+  const justAfter = Date.parse("2026-12-02T00:40:00Z");
+  assert.equal(refusal(daily("2026-12-01"), justAfter, VERSIONS), null);
+  assert.match(refusal(daily("2026-12-03"), NOW, VERSIONS)!, /today/);
+  assert.match(refusal(record({ board: "daily", day: "2026-12-02", players: 2 }), NOW, VERSIONS)!, /daily/);
+  assert.match(refusal(record({ day: "2026-12-02" }), NOW, VERSIONS)!, /without days/);
+});
+
+test("the weekly boards start on Monday, UTC", () => {
+  assert.equal(utcDay(NOW), "2026-12-02");
+  assert.equal(weekOf("2026-12-02"), "2026-11-30");
+  assert.equal(weekOf("2026-11-30"), "2026-11-30");
+  assert.equal(weekOf("2026-12-06"), "2026-11-30");
+  assert.equal(weekOf("2026-12-07"), "2026-12-07");
+});
+
+test("names are 2 to 24 letters, digits, spaces, dots, dashes or underscores", () => {
+  assert.equal(cleanName("  Kijuju   Runner "), "Kijuju Runner");
+  assert.equal(cleanName("Señor_Ñ-9"), "Señor_Ñ-9");
+  assert.equal(cleanName("x"), null);
+  assert.equal(cleanName("<script>"), null);
+  assert.equal(cleanName("a".repeat(25)), null);
+  assert.equal(cleanName(7), null);
+});
