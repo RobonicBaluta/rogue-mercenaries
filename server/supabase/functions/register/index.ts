@@ -1,10 +1,9 @@
 // A player joins the boards, or renames: POST {id, secret, name}. The mod makes the ID and the secret on the player's PC
 // once; the first call keeps the secret's hash, later ones must bring the same secret.
-import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { credentials, hashSecret, reply } from "../_shared/http.ts";
+import { adminClient, credentials, hashSecret, reply } from "../_shared/http.ts";
 import { cleanName } from "../_shared/receipt.ts";
 
-const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+const db = adminClient();
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return reply(405, { ok: false, reason: "POST only" });

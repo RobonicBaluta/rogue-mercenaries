@@ -1,4 +1,20 @@
-// What the leaderboard functions share: their replies, and the player's ID and secret (made on their PC by the mod).
+// What the leaderboard functions share: the database client, their replies, and the player's ID and secret (made on their
+// PC by the mod).
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+/** The service's own client (the project's secret key: it bypasses row-level security, so it never leaves the function).
+ * The new secret keys first (SUPABASE_SECRET_KEYS, Supabase's docs 2026-12), the legacy service_role key otherwise. */
+export function adminClient() {
+  let key: string | undefined;
+  try {
+    key = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}").default;
+  } catch {
+    key = undefined;
+  }
+  return createClient(Deno.env.get("SUPABASE_URL")!, key ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
 
 export function reply(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

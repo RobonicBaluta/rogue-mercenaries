@@ -22,6 +22,19 @@ Through the Supabase MCP server in the project's `.mcp.json` (the user signs in 
 the two functions, then add the version that may post (`insert into public.versions (version) values ('<version>')`).
 Check the pinned `@supabase/supabase-js` version and the functions' defaults against the Supabase docs at that time.
 
+Up since 2026-12-02 on the user's project (ref `thnvcpqrmradrzxktisc`, https://thnvcpqrmradrzxktisc.supabase.co): the
+migration `leaderboards`, the functions `register` and `submit` (verify_jwt off: they check the player's secret
+themselves), called with the project's publishable key in the `apikey` header. `versions` stays empty until the release
+that sends runs. The functions read the new secret key (`SUPABASE_SECRET_KEYS`) Supabase puts in their environment.
+
+Checked that day with the publishable key: register 201 and a wrong secret 403; submit 422 while the version is not
+listed, 201 once listed, 409 for the same run and for a second daily the same day, 422 for a total that is not its
+arenas'; `board_entries` shows the run; the public key cannot read `secret_hash` or `versions`, insert into `runs` or
+change `players` (401 each).
+
+The security advisor's warnings about `public.rls_auto_enable()` are Supabase's own helper (an event trigger that turns
+row-level security on for new tables), not this migration's.
+
 ## Not built yet
 
 - The Steam sign-in that links a player (Steam's OpenID: no key needed; a one-time code in `link_codes`).
