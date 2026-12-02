@@ -890,6 +890,10 @@ constexpr std::size_t kEm82RageTimer = 0x1F90;
 constexpr std::size_t kPlayerWeaponCell = 0x2DD8;  // int32: the grid cell of what is in the hands
 constexpr std::size_t kPlayerNumber = 0x2D9C;   // uint8, copied into enemy+0x136C on hit
 constexpr std::size_t kPlayerControl = 0x2DA8;  // int32 from game work +0x480 + slot*4: 0 the local player, 1 a computer one
+// uPlayer's partner link: addr::kFnPlayerPartner (1) returns it while it is a live player (0x007E6370) and clears it when
+// not; the cockpit's partner (its SetPlayer 0x009ED920), the may-take-item and the may-act checks ask that lookup.
+// verified-static (2026-12-02)
+constexpr std::size_t kPlayerPartnerLink = 0x2A74;
 constexpr std::size_t kPlayerAddFlags = 0x2DAC;  // the Port stage sets bit 0 on the Josh it adds
 // Game work's player slots (addr::kFnPlayerAdd): the bits of the players in the match, then per
 // slot (4 bytes each) the control, a second value (-1 when added) and the add's last argument.

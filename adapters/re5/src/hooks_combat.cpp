@@ -298,6 +298,74 @@ bool HiddenFall(std::uintptr_t self) {
     return otherHp && !MarkedDead(other, otherHp->hp);
 }
 
+// A run's match is on (mod.cpp, as autopilot::SetRunMatch): the boss Jill's blow-away death asks for
+// no game over then, nor a computer partner's fall (ComputerPartnerFall).
+std::atomic<bool> g_runMatchHooks{false};
+
+// uPlayer +0x2DA8 (re5::off::kPlayerControl): 0 a player at this machine, 1 the computer (Josh's backup, a stage's own
+// partner: adapter.log "control 1"), 2 an online player (ReadOnlineDeathPair's peer).
+constexpr std::int32_t kControlComputer = 1;
+
+// A player at this machine with health and without the death mark.
+bool HumanStands(std::uintptr_t self) {
+    if (!self || ReadOr<std::int32_t>(self + re5::off::kPlayerControl, -1) != 0) return false;
+    const auto hp = engine::ReadHp(self);
+    return hp && !MarkedDead(self, hp->hp);
+}
+
+// A computer partner's fall in a run (Josh's backup, a stage's own partner): the game sets that partner's own "partner
+// died" game over once the fall has played out, as in the story (2026-12-02, a tester's 0.3.3a log: the backup Sheva
+// executed at 01:16:04, "partner: executed; the match goes on", then the match ended at 01:16:12 and the run was lost; the
+// user: "sheva from Josh died and it was game over"). In a run the human player fights on while one stands. Outside the
+// campaign the game also takes the HUD, the pickups and the inventory from a player whose partner is dead (the cockpit's,
+// the inventory grid's, the may-take-item and may-act checks below; the user's run 2026-12-02 08:07: "my hp bar and normal
+// HUD was gone and I couldn't pick up anything from the floor, but I could finish"): those checks do not see this fall.
+bool ComputerPartnerFall(std::uintptr_t self) {
+    if (!self || !g_runMatchHooks.load(std::memory_order_relaxed)) return false;
+    if (ReadOr<std::int32_t>(self + re5::off::kPlayerControl, -1) != kControlComputer) return false;
+    const auto hp = engine::ReadHp(self);
+    if (!hp || !MarkedDead(self, hp->hp)) return false;
+    bool listed = false;
+    bool standing = false;
+    for (const auto& p : engine::ReadPlayers().players) {
+        if (!p.object) continue;
+        if (p.object == self) listed = true;
+        else if (p.control == 0 && !MarkedDead(p.object, p.hp.hp)) standing = true;
+    }
+    return listed && standing;
+}
+
+// Some computer partner is down in a run's match while a player at this machine stands, and the mod is not ending the
+// match: the game's freeze on a fall (the game-over check) and its input lock (the UI at 0x009E16A0 asks for it every
+// frame while any player is dead, outside the campaign) are not wanted.
+bool ComputerPartnerDown() {
+    if (!g_runMatchHooks.load(std::memory_order_relaxed) || g_coopEndWanted.load(std::memory_order_relaxed)) return false;
+    bool down = false;
+    bool standing = false;
+    for (const auto& p : engine::ReadPlayers().players) {
+        if (!p.object) continue;
+        const bool dead = MarkedDead(p.object, p.hp.hp);
+        if (p.control == kControlComputer && dead) down = true;
+        if (p.control == 0 && !dead) standing = true;
+    }
+    return down && standing;
+}
+
+// The computer player a death event names (its player number; -1, the game's own pick: one at zero health) in a run's
+// match while a player at this machine stands, else 0. Josh's backup has its own check (g_partnerUnit); this one is for
+// any other, a stage's own partner (the Port stage's Josh, slot 2).
+std::uintptr_t ComputerPlayerExecuted(int player) {
+    if (!g_runMatchHooks.load(std::memory_order_relaxed)) return 0;
+    std::uintptr_t named = 0;
+    bool standing = false;
+    for (const auto& p : engine::ReadPlayers().players) {
+        if (!p.object) continue;
+        if (p.control == 0 && !MarkedDead(p.object, p.hp.hp)) standing = true;
+        if (p.control == kControlComputer && (p.number == player || (player == -1 && p.hp.hp <= 0))) named = p.object;
+    }
+    return standing ? named : 0;
+}
+
 bool __fastcall DeadOrFrozenDetour(std::uintptr_t self, void* edx) {
     if (HiddenFall(self)) return false;
     return g_origDeadOrFrozen(self, edx);
@@ -313,43 +381,34 @@ bool __fastcall InDeathDetour(std::uintptr_t self, void* edx) {
 // still standing too (2026-11-21, the user: "you need to fix the ring and inventory"). While that
 // partner is a hidden fall and the cockpit's own player stands, the check runs without the partner:
 // its field is null for the call (the game's own helpers take a null partner as none) and put back
-// right after, so the partner's ring still shows, dimmed.
+// right after, so the partner's ring still shows, dimmed. The same for a computer partner's fall in a
+// run (ComputerPartnerFall: the cockpit's partner is its player's partner link, 0x009ED920).
 using CockpitCheckFn = void(__fastcall*)(std::uintptr_t cockpit, void* edx);
 CockpitCheckFn g_origCockpitRings = nullptr;
 
 void __fastcall CockpitRingsDetour(std::uintptr_t cockpit, void* edx) {
     const std::uintptr_t partner = ReadOr<std::uintptr_t>(cockpit + re5::addr::kCockpitPartner, 0);
     const std::uintptr_t player = ReadOr<std::uintptr_t>(cockpit + re5::addr::kCockpitPlayer, 0);
-    if (partner == 0 || player == 0 || partner == player || !HiddenFall(partner) || HiddenFall(player)) {
+    const bool pair = partner != 0 && player != 0 && partner != player;
+    const bool coop = pair && HiddenFall(partner) && !HiddenFall(player);
+    const bool computer = pair && !coop && HumanStands(player) && ComputerPartnerFall(partner);
+    if (!coop && !computer) {
         g_origCockpitRings(cockpit, edx);
         return;
     }
     static std::atomic<int> logged{0};
-    if (logged.fetch_add(1) < 2) {
+    static std::atomic<int> loggedPartner{0};
+    if (computer) {
+        if (loggedPartner.fetch_add(1) < 2) {
+            RM_LOGI("partner: cockpit %08X keeps its rings; its computer partner %08X is down (a run)", static_cast<unsigned>(cockpit),
+                    static_cast<unsigned>(partner));
+        }
+    } else if (logged.fetch_add(1) < 2) {
         RM_LOGI("co-op: cockpit %08X keeps its rings; its partner %08X is down", static_cast<unsigned>(cockpit), static_cast<unsigned>(partner));
     }
     SafeStore<std::uintptr_t>(cockpit + re5::addr::kCockpitPartner, 0);
     g_origCockpitRings(cockpit, edx);
     SafeStore<std::uintptr_t>(cockpit + re5::addr::kCockpitPartner, partner);
-}
-
-// A run's match is on (mod.cpp, as autopilot::SetRunMatch): the boss Jill's blow-away death asks for
-// no game over then, nor a computer partner's fall (ComputerPartnerFall).
-std::atomic<bool> g_runMatchHooks{false};
-
-// A computer partner's fall in a run (Josh's backup, a stage's own partner): the game sets that partner's own "partner
-// died" game over once the fall has played out, as in the story (2026-12-02, a tester's 0.3.3a log: the backup Sheva
-// executed at 01:16:04, "partner: executed; the match goes on", then the match ended at 01:16:12 and the run was lost; the
-// user: "sheva from Josh died and it was game over"). In a run the human player fights on while one stands.
-bool ComputerPartnerFall(std::uintptr_t self) {
-    if (!self || !g_runMatchHooks.load(std::memory_order_relaxed)) return false;
-    if (ReadOr<std::int32_t>(self + re5::off::kPlayerControl, -1) == 0) return false;  // a human player: the co-op rules
-    const auto hp = engine::ReadHp(self);
-    if (!hp || !MarkedDead(self, hp->hp)) return false;
-    for (const auto& p : engine::ReadPlayers().players) {
-        if (p.object && p.object != self && p.control == 0 && !MarkedDead(p.object, p.hp.hp)) return true;
-    }
-    return false;
 }
 
 // uPlayer's own game over (re5::addr::kFnPlayerGameOver). A fallen co-op player sets the game over
@@ -386,18 +445,29 @@ void __fastcall PlayerGameOverDetour(std::uintptr_t self, void* edx) {
 // grid shows only while the partner lives, so after a co-op fall the player still standing opened
 // the inventory and saw nothing. While that partner is a hidden fall and the grid's own player
 // stands, the check runs without the partner (null for the call; the grid's move sets it again
-// right after).
+// right after). The same for a computer partner's fall in a run (ComputerPartnerFall).
 using WpSlotUiVisibleFn = bool(__fastcall*)(std::uintptr_t self, void* edx);
 WpSlotUiVisibleFn g_origWpSlotUiVisible = nullptr;
 
 bool __fastcall WpSlotUiVisibleDetour(std::uintptr_t self, void* edx) {
     const std::uintptr_t partner = ReadOr<std::uintptr_t>(self + re5::addr::kWpSlotUiPartner, 0);
     const std::uintptr_t player = ReadOr<std::uintptr_t>(self + re5::addr::kWpSlotUiPlayer, 0);
-    if (partner == 0 || player == 0 || partner == player || !HiddenFall(partner) || HiddenFall(player)) {
+    const bool pair = partner != 0 && player != 0 && partner != player;
+    const bool coop = pair && HiddenFall(partner) && !HiddenFall(player);
+    const bool computer = pair && !coop && HumanStands(player) && ComputerPartnerFall(partner);
+    if (!coop && !computer) {
         return g_origWpSlotUiVisible(self, edx);
     }
     static std::atomic<int> logged{0};
-    if (logged.fetch_add(1) < 2) RM_LOGI("co-op: inventory grid of %08X shown with its partner down", static_cast<unsigned>(player));
+    static std::atomic<int> loggedPartner{0};
+    if (computer) {
+        if (loggedPartner.fetch_add(1) < 2) {
+            RM_LOGI("partner: inventory grid of %08X shown with its computer partner %08X down (a run)", static_cast<unsigned>(player),
+                    static_cast<unsigned>(partner));
+        }
+    } else if (logged.fetch_add(1) < 2) {
+        RM_LOGI("co-op: inventory grid of %08X shown with its partner down", static_cast<unsigned>(player));
+    }
     SafeStore<std::uintptr_t>(self + re5::addr::kWpSlotUiPartner, 0);
     const bool shown = g_origWpSlotUiVisible(self, edx);
     SafeStore<std::uintptr_t>(self + re5::addr::kWpSlotUiPartner, partner);
@@ -408,15 +478,27 @@ bool __fastcall WpSlotUiVisibleDetour(std::uintptr_t self, void* edx) {
 // partner lookup goes here instead: while the player is the only one standing in a co-op match
 // (the partner a fall) it has no partner, so a pickup is decided by the player's own inventory;
 // otherwise the game's own lookup answers. Only this call: every other partner lookup is the game's.
+// The same for a player standing in a run whose computer partner is down (ComputerPartnerFall).
 using PlayerPartnerFn = std::uintptr_t(__fastcall*)(std::uintptr_t self, void* edx, int which);
 
 bool OnlyOneStanding(std::uintptr_t self);
 
 std::uintptr_t __fastcall PickupPartner(std::uintptr_t self, void* edx, int which) {
     const std::uintptr_t partner = reinterpret_cast<PlayerPartnerFn>(re5::addr::kFnPlayerPartner)(self, edx, which);
-    if (partner == 0 || !OnlyOneStanding(self) || !HiddenFall(partner)) return partner;
+    if (partner == 0) return partner;
+    const bool coop = OnlyOneStanding(self) && HiddenFall(partner);
+    const bool computer = !coop && partner != self && HumanStands(self) && ComputerPartnerFall(partner);
+    if (!coop && !computer) return partner;
     static std::atomic<int> logged{0};
-    if (logged.fetch_add(1) < 2) RM_LOGI("co-op: %08X picks up with its partner down (its own inventory decides)", static_cast<unsigned>(self));
+    static std::atomic<int> loggedPartner{0};
+    if (computer) {
+        if (loggedPartner.fetch_add(1) < 2) {
+            RM_LOGI("partner: %08X picks up with its computer partner %08X down (its own inventory decides; a run)",
+                    static_cast<unsigned>(self), static_cast<unsigned>(partner));
+        }
+    } else if (logged.fetch_add(1) < 2) {
+        RM_LOGI("co-op: %08X picks up with its partner down (its own inventory decides)", static_cast<unsigned>(self));
+    }
     return 0;
 }
 
@@ -439,9 +521,21 @@ bool OnlyOneStanding(std::uintptr_t self) {
 
 bool __fastcall PlayerMayActDetour(std::uintptr_t self, void* edx) {
     if (g_origPlayerMayAct(self, edx)) return true;
-    if (!CoopHumanMayAct(self) || ReadOr<std::int16_t>(self + 0x1364, 0) == 1 || ReadOr<std::int8_t>(self + 0x1BCC, 0) > 0) return false;
-    static std::atomic<int> logged{0};
-    if (logged.fetch_add(1) < 4) RM_LOGI("co-op: %08X may act (inventory and moves) while another player is down", static_cast<unsigned>(self));
+    if (ReadOr<std::int16_t>(self + 0x1364, 0) == 1 || ReadOr<std::int8_t>(self + 0x1BCC, 0) > 0) return false;
+    if (CoopHumanMayAct(self)) {
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1) < 4) RM_LOGI("co-op: %08X may act (inventory and moves) while another player is down", static_cast<unsigned>(self));
+        return true;
+    }
+    // A computer partner's fall in a run: the partner the check asked about (re5::addr::kFnPlayerPartner (1), the
+    // player's partner link) is down, and nothing else said no.
+    const std::uintptr_t partner = ReadOr<std::uintptr_t>(self + re5::off::kPlayerPartnerLink, 0);
+    if (partner == 0 || partner == self || !HumanStands(self) || !ComputerPartnerFall(partner)) return false;
+    static std::atomic<int> loggedPartner{0};
+    if (loggedPartner.fetch_add(1) < 4) {
+        RM_LOGI("partner: %08X may act (inventory and moves) with its computer partner %08X down (a run)", static_cast<unsigned>(self),
+                static_cast<unsigned>(partner));
+    }
     return true;
 }
 
@@ -451,6 +545,18 @@ using AppRequestWordFn = void(__fastcall*)(std::uintptr_t app, void* edx, std::u
 AppRequestWordFn g_origAppRequestWord = nullptr;
 
 void __fastcall AppRequestWordDetour(std::uintptr_t app, void* edx, std::uint32_t flags, int index) {
+    // A computer partner down in a run (any run, one player too): the UI asks for the input lock every frame while a
+    // player is dead outside the campaign; the player at this machine fights on.
+    if (index == 1 && (flags & kAppInputLock) != 0 &&
+        !(g_coopDeathHold.load(std::memory_order_relaxed) && !g_coopEndWanted.load(std::memory_order_relaxed)) && ComputerPartnerDown()) {
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1) < 4) {
+            RM_LOGI("partner: request word %d %08X from %08X with a computer partner down: the input lock dropped (a run)", index, flags,
+                    static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(_ReturnAddress())));
+        }
+        flags &= ~kAppInputLock;
+        if (flags == 0) return;
+    }
     if (g_coopDeathHold.load(std::memory_order_relaxed) && !g_coopEndWanted.load(std::memory_order_relaxed) && CoopFallWithSurvivor()) {
         static std::atomic<int> logged{0};
         const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
@@ -472,6 +578,14 @@ std::uint32_t __fastcall GameOverCheckDetour(std::uintptr_t self, void* edx) {
         ReleaseCoopFreeze();
         return 0;
     }
+    // A computer partner down in a run (one player too): outside the campaign the check freezes the match for any dead
+    // player (app flags 0x20000000: no HUD, no inventory; request word 1's input lock); not while one stands here.
+    if (!g_coopDeathHold.load(std::memory_order_relaxed) && ComputerPartnerDown()) {
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1) < 2) RM_LOGI("partner: a computer partner is down; the match is not frozen while a player stands (a run)");
+        ReleaseCoopFreeze();
+        return 0;
+    }
     if (g_coopDeathHold.load(std::memory_order_relaxed) && !g_coopEndWanted.load(std::memory_order_relaxed)) {
         const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
         const auto flags = app ? ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) : 0;
@@ -486,7 +600,7 @@ std::uint32_t __fastcall GameOverCheckDetour(std::uintptr_t self, void* edx) {
     return g_origGameOverCheck(self, edx);
 }
 
-// (g_runMatchHooks: above, by the player's own game over.)
+// (g_runMatchHooks: above, by HiddenFall.)
 
 void __fastcall AppRequestDetour(std::uintptr_t app, void* edx, std::uint32_t flags) {
     // The boss Jill's blow-away death (re5_layout.h kJillDieBlowGameOverReturn): the story's "partner
@@ -609,6 +723,14 @@ void __fastcall DeathEventDetour(std::uintptr_t self, void* edx, int player) {
             if (g_partnerDeathLogged.fetch_add(1) == 0) RM_LOGI("partner: executed; the match goes on (player %d)", player);
             return;
         }
+    }
+    // Any other computer player in a run (a stage's own partner) while a player stands.
+    if (const std::uintptr_t computer = ComputerPlayerExecuted(player)) {
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1) < 4) {
+            RM_LOGI("partner: computer player %08X executed (player %d); the match goes on (a run)", static_cast<unsigned>(computer), player);
+        }
+        return;
     }
     g_origDeathEvent(self, edx, player);
 }
