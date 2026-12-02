@@ -550,6 +550,33 @@ ONLINE LEADERBOARDS
       or a fight). It takes that arena's place, with no score. 15 of them, in stops.json.
     - New in 0.3.4f: nine perks only a "?" gives, and five curses: Frailty, Dull Blades,
       Empty Pockets, Marked and Shaky Hands. With two players, a stop's choice is a vote.
+    - New in 0.3.4g: style missions. In a style stage an ORDER card comes under the
+      clock 10 seconds in and every 30 seconds after: 20 seconds to do it (melee kills,
+      headshots, a taunt with R3 + L3 after a melee kill, and 14 more). Done, the style
+      gauge jumps a letter and pays points, a quarter more for each in a row. The
+      stage's end counts them.
+    - New in 0.3.4g: style is slightly harder: a kill fills the gauge a little less, the
+      same kind again less still, and every rank needs about 9 percent more points.
+    - New in 0.3.4g: a headshot is read from where the shot lands: one that kills now
+      gives its round back too (Western Gunslinger Chris, Ada), and Killer7 kills on
+      every headshot. Excella's injection counts as melee for her build.
+    - New in 0.3.4g: the "?" animated: on the map it breathes, its screen flips in, each
+      choice shows its chance, and a gamble's result plays out before the next screen.
+    - New in 0.3.4g: a stage change still stuck after 30 seconds (a Marathon after
+      Uroboros Wesker) saves the run and goes back to the menu: CONTINUE RUN goes on
+      from the next arena. Please send your logs if it happens.
+    - New in 0.3.4g: MOD SETTINGS has MUSIC: the battle themes in turn, or the
+      Mercenaries theme only. The mouse pointer shows in fullscreen too.
+    - New in 0.3.4g: Piers wears the Piers Nivans Pack (from the modding forum) over
+      Barry: six looks, with his own voice. Super Piers is no longer used. The Chicago
+      Typewriter wears the RE4 VR pack's Thompson.
+    - New in 0.3.4g: a skin no longer takes another mod's file (RE6 Chris no longer
+      turns into Krauser's Chris), and on Sheva's slot (Krauser, Ada, Claire) the
+      inventory is clicked where it shows.
+    - New in 0.3.4g: maps can have spawn points for big enemies and dogs (the map editor
+      marks them), so they start where they can reach you.
+    - New in 0.3.4g: the mod's pictures take less memory. Big costume mods on the
+      campaign's maps can still run the game out of memory ("ERR08 : Memory overrun").
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.

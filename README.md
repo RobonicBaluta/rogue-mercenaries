@@ -90,7 +90,7 @@ download was renamed and its version is not known.
 | [Claire Redfield Degeneration](https://www.nexusmods.com/residentevil5goldedition/mods/73) by Stevebg23, Drawnyel | Claire Redfield Degeneration Costume, version 1.5 | Claire's Degeneration |
 | [Claire Redfield Ultimate](https://www.nexusmods.com/residentevil5goldedition/mods/131) by Youmekko, IronSoul, JMM | Claire Over Jill, version 1 | Claire's Ultimate, Claire's Ultimate II |
 | [Jack Krauser Reimagined](https://www.nexusmods.com/residentevil5goldedition/mods/112) by Knabsi, izacky, Alister | Jack Krauser Reimagined, version 1.05 | Jack's Face Paint |
-| [Super Piers Nivans Revamped](https://www.nexusmods.com/residentevil5goldedition/mods/827) by Freyr95, Hater20 | Super Piers Nivans Revamped, version 1 | Piers's Super Piers |
+| [Piers Nivans Pack](https://residentevilmodding.boards.net/thread/15434/piers-nivans-pack) by Yumiko, Wolfyyy, Kernelzilla, xZombieAlix | Piers Nivans Pack | Piers's Asia, Driver Blue, Driver Yellow, Driver Elza Walker, Injured, Retro |
 | [Sherry RE6](https://residentevilmodding.boards.net/thread/11134/completed-sherry-asia-edonia-monitor) by -IronSoul- | Sherry over Jill [Asia + Multi Replacement]; Sherry over Jill [Edonia + Multi Replacement]; Sherry over Jill [Monitor + Multi Replacement]; Sherry over Jill [SchoolGirl Blue + Multi Replacement] | Sherry's Asia, Sherry's Edonia, Sherry's Monitor, Sherry's Schoolgirl |
 | [RE4 VR Weapon Pack](https://www.nexusmods.com/residentevil5goldedition/mods/196) by kreed | RE4 VR Weapons Project, version 1.0 | Red9, Striker, Killer7, Blacktail, Chicago Typewriter, Matilda |
 | [Super Weapon Pack And Sounds](https://www.nexusmods.com/residentevil5goldedition/mods/572) by Angeltitilxyz | Super Weapon Pack, version 1.0 | Broken Butterfly, Longshot, Thunderclap, SG-09 R, Revelations Handgun, Shorty |
@@ -472,12 +472,13 @@ and pressing one opens the mod's page; their SKINS pictures come once the mods h
   off while he plays, every other player's bow keeping its endless arrows); a melee kill gives 1 back, his arm's kills
   too, and every arena clear 6. *ARROWS n OF 40* shows above his special's ring. Online too: his kills are counted on the
   host, which tells the guest's game what they earned.
-- **Piers Nivans** ([Super Piers Nivans Revamped](https://www.nexusmods.com/residentevil5goldedition/mods/827) by Freyr95 and Hater20, over S.T.A.R.S. Wesker, with his
-  voice lines). Pistol: the Samurai Edge. Trait **Overcharge**: every 10 kills his next gun hit is a bolt through
+- **Piers Nivans** (the [Piers Nivans Pack](https://residentevilmodding.boards.net/thread/15434/piers-nivans-pack) by Yumiko and Wolfyyy, with Kernelzilla's
+  and xZombieAlix's looks, over Barry, with his voice lines; since 0.3.4g, before it Super Piers over S.T.A.R.S. Wesker). Pistol: the Samurai Edge. Trait **Overcharge**: every 10 kills his next gun hit is a bolt through
   everything in its line (1500 each, 30 m). Perks: **Marksman** (a rifle headshot gives its round back, rifles 30 percent
   harder, machine guns 20 percent less), **Mutation** (every gun hit carries Shock, melee three times as hard, heals half
-  as strong) and the supply **Sniper Kit** (an S75 and 10 rounds). Skin **Super Piers** (Anti-Materiel: a rare PSG-1 and
-  20 rounds alone, Wesker's dash as his special, health x0.9). A rifle in a Wesker slot's hands is untried.
+  as strong) and the supply **Sniper Kit** (an S75 and 10 rounds). Six skins, the pack's looks (**Asia**; **Driver Blue**,
+  **Driver Yellow**, **Driver Elza Walker**, **Injured** and **Retro** after 2 to 6 runs as him), all Anti-Materiel: a rare PSG-1
+  and 20 rounds alone, a dash as his special, health x0.9. His weapon ring still says BARRY.
 - **Sherry Birkin** ([Sherry (RE6)](https://residentevilmodding.boards.net/thread/11134/completed-sherry-asia-edonia-monitor) by
   -IronSoul-, on the RE5 modding forum: four downloads, Asia, Edonia, Monitor and SchoolGirl Blue, each over all four of
   Jill's outfits;
