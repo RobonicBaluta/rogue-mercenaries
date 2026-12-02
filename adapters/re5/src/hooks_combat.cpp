@@ -333,20 +333,48 @@ void __fastcall CockpitRingsDetour(std::uintptr_t cockpit, void* edx) {
     SafeStore<std::uintptr_t>(cockpit + re5::addr::kCockpitPartner, partner);
 }
 
+// A run's match is on (mod.cpp, as autopilot::SetRunMatch): the boss Jill's blow-away death asks for
+// no game over then, nor a computer partner's fall (ComputerPartnerFall).
+std::atomic<bool> g_runMatchHooks{false};
+
+// A computer partner's fall in a run (Josh's backup, a stage's own partner): the game sets that partner's own "partner
+// died" game over once the fall has played out, as in the story (2026-12-02, a tester's 0.3.3a log: the backup Sheva
+// executed at 01:16:04, "partner: executed; the match goes on", then the match ended at 01:16:12 and the run was lost; the
+// user: "sheva from Josh died and it was game over"). In a run the human player fights on while one stands.
+bool ComputerPartnerFall(std::uintptr_t self) {
+    if (!self || !g_runMatchHooks.load(std::memory_order_relaxed)) return false;
+    if (ReadOr<std::int32_t>(self + re5::off::kPlayerControl, -1) == 0) return false;  // a human player: the co-op rules
+    const auto hp = engine::ReadHp(self);
+    if (!hp || !MarkedDead(self, hp->hp)) return false;
+    for (const auto& p : engine::ReadPlayers().players) {
+        if (p.object && p.object != self && p.control == 0 && !MarkedDead(p.object, p.hp.hp)) return true;
+    }
+    return false;
+}
+
 // uPlayer's own game over (re5::addr::kFnPlayerGameOver). A fallen co-op player sets the game over
 // flag itself every frame once its death has played out; the game-over check took it back once a
 // frame, but in between the other player's inventory grid saw it and stayed shut. For a hidden fall
-// only its first part runs (virtual +0x1B4 with bit 4 of the action flags), not the flag.
+// only its first part runs (virtual +0x1B4 with bit 4 of the action flags), not the flag; the same for
+// a computer partner's fall in a run (ComputerPartnerFall).
 using PlayerGameOverFn = void(__fastcall*)(std::uintptr_t self, void* edx);
 PlayerGameOverFn g_origPlayerGameOver = nullptr;
 
 void __fastcall PlayerGameOverDetour(std::uintptr_t self, void* edx) {
-    if (!HiddenFall(self)) {
+    const bool computer = !HiddenFall(self) && ComputerPartnerFall(self);
+    if (!computer && !HiddenFall(self)) {
         g_origPlayerGameOver(self, edx);
         return;
     }
     static std::atomic<int> logged{0};
-    if (logged.fetch_add(1) < 2) RM_LOGI("co-op: %08X fell; its game over is not set while the other player stands", static_cast<unsigned>(self));
+    static std::atomic<int> loggedPartner{0};
+    if (computer) {
+        if (loggedPartner.fetch_add(1) < 2) {
+            RM_LOGI("partner: %08X fell; its game over is not set while a player stands (a run)", static_cast<unsigned>(self));
+        }
+    } else if (logged.fetch_add(1) < 2) {
+        RM_LOGI("co-op: %08X fell; its game over is not set while the other player stands", static_cast<unsigned>(self));
+    }
     if ((ReadOr<std::uint32_t>(self + re5::off::kPlayerActionFlags, 0) & 0x10u) != 0) {
         const auto vtable = ReadOr<std::uintptr_t>(self, 0);
         const auto fn = vtable ? ReadOr<std::uintptr_t>(vtable + 0x1B4, 0) : 0;
@@ -458,9 +486,7 @@ std::uint32_t __fastcall GameOverCheckDetour(std::uintptr_t self, void* edx) {
     return g_origGameOverCheck(self, edx);
 }
 
-// A run's match is on (mod.cpp, as autopilot::SetRunMatch): the boss Jill's blow-away death asks for
-// no game over then.
-std::atomic<bool> g_runMatchHooks{false};
+// (g_runMatchHooks: above, by the player's own game over.)
 
 void __fastcall AppRequestDetour(std::uintptr_t app, void* edx, std::uint32_t flags) {
     // The boss Jill's blow-away death (re5_layout.h kJillDieBlowGameOverReturn): the story's "partner
