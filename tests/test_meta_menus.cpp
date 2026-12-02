@@ -244,11 +244,19 @@ TEST_CASE("CREDITS lists the makers, those who gave their permission, every supp
     CHECK(bare.size() == costume.size() + weapon.size());
 }
 
-TEST_CASE("The shipped credits.json reads: its maker, the libraries, the fonts and the game, no one yet who gave permission", "[menu]") {
+TEST_CASE("The shipped credits.json reads: its maker, who gave permission, the libraries, the fonts and the game", "[menu]") {
     const auto file = metamenus::ParseCredits(rm::test::ReadText(rm::test::ConfigDir() / "credits.json"));
     REQUIRE(file.madeBy.size() == 1);
     CHECK(file.madeBy[0].name == "OsoLibertoso");  // the user's MADE BY name (their to-do page, 2026-12-02)
-    CHECK(file.withPermission.empty());
+    // The user, 2026-12-02: "we got the blessing from Cond3mned and verdugo7 Gun Pack's Cond3mned24 and Super Weapon Pack
+    // And Sounds's Angeltitilxyz".
+    REQUIRE(file.withPermission.size() == 2);
+    CHECK(file.withPermission[0].name == "Cond3mned24");
+    CHECK(file.withPermission[0].url == "https://www.nexusmods.com/residentevil5goldedition/mods/772");
+    CHECK(metamenus::AllowedCreditsPage(file.withPermission[0].url));  // a press opens it
+    CHECK(file.withPermission[1].name == "Angeltitilxyz");
+    CHECK(file.withPermission[1].url == "https://www.nexusmods.com/residentevil5goldedition/mods/572");
+    CHECK(metamenus::AllowedCreditsPage(file.withPermission[1].url));  // a press opens it
     std::set<std::string> what;
     for (const auto& l : file.thanks) what.insert(l.what);
     CHECK(what.count("MinHook") == 1);

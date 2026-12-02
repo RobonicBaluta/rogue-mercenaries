@@ -301,8 +301,10 @@ TEST_CASE("every mod gun has a picture of its own: its pack's sheet or a 102x102
         CHECK(be32(20) == 102);
         CHECK(head[25] == 6);
     }
-    CHECK(sheets == 9);
-    CHECK(renders == 10);
+    // The Chicago Typewriter wears RE4 VR's Thompson since 2026-12-02 (the user: "the weapon model was the UMP45? not the
+    // thompson"): its pack's sheet, no render.
+    CHECK(sheets == 10);
+    CHECK(renders == 9);
 }
 
 TEST_CASE("the content takes a gun's picture as a file name of configs/guns and its pack's sheet as {file, entry}", "[named]") {

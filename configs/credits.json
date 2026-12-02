@@ -4,7 +4,10 @@
   "made_by": [
     {"name": "OsoLibertoso", "what": "Rogue Mercenaries"}
   ],
-  "with_permission": [],
+  "with_permission": [
+    {"name": "Cond3mned24", "what": "Cond3mned and verdugo7 Gun Pack", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/772"},
+    {"name": "Angeltitilxyz", "what": "Super Weapon Pack And Sounds", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/572"}
+  ],
   "thanks": [
     {"name": "Capcom", "what": "Resident Evil 5", "kind": "game"},
     {"name": "Tsuda Kageyu", "what": "MinHook", "kind": "library", "url": "https://github.com/TsudaKageyu/minhook"},

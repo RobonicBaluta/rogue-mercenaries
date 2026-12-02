@@ -598,23 +598,26 @@
     {
       "id": "chicago_typewriter",
       "name": "Chicago Typewriter",
-      "base": "h_and_k_mp5",
+      "base": "ak74",
       "infinite_ammo": true,
       "damage_pct": -25,
       "description": "It never runs out; 25 percent less damage.",
-      "picture": "chicago_typewriter.png",
       "mod": {
-        "name": "CUSTOM WEAPONS PACK by Nutelcio",
-        "author": "Nutelcio",
-        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/770",
-        "download": "separated weapons, version 1",
-        "drop_folder": "Custom Weapons Pack by Nutelcio",
+        "name": "RE4 VR Weapon Pack",
+        "author": "kreed",
+        "url": "https://www.nexusmods.com/residentevil5goldedition/mods/196",
+        "download": "RE4 VR Weapons Project, version 1.0",
+        "drop_folder": "RE4 VR Weapon Pack",
         "files": [
           {
-            "name": "uWp13.arc",
-            "size": 7694775
+            "name": "uWp1d.arc",
+            "size": 2065406
           }
-        ]
+        ],
+        "portrait": {
+          "file": "ShopResource.arc",
+          "entry": "id\\jpn\\cockpit\\cp05_360_NOMIP_BM"
+        }
       }
     },
     {

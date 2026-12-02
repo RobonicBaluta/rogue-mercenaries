@@ -92,9 +92,8 @@ download was renamed and its version is not known.
 | [Jack Krauser Reimagined](https://www.nexusmods.com/residentevil5goldedition/mods/112) by Knabsi, izacky, Alister | Jack Krauser Reimagined, version 1.05 | Jack's Face Paint |
 | [Super Piers Nivans Revamped](https://www.nexusmods.com/residentevil5goldedition/mods/827) by Freyr95, Hater20 | Super Piers Nivans Revamped, version 1 | Piers's Super Piers |
 | [Sherry RE6](https://residentevilmodding.boards.net/thread/11134/completed-sherry-asia-edonia-monitor) by -IronSoul- | Sherry over Jill [Asia + Multi Replacement]; Sherry over Jill [Edonia + Multi Replacement]; Sherry over Jill [Monitor + Multi Replacement]; Sherry over Jill [SchoolGirl Blue + Multi Replacement] | Sherry's Asia, Sherry's Edonia, Sherry's Monitor, Sherry's Schoolgirl |
-| [RE4 VR Weapon Pack](https://www.nexusmods.com/residentevil5goldedition/mods/196) by kreed | RE4 VR Weapons Project, version 1.0 | Red9, Striker, Killer7, Blacktail, Matilda |
+| [RE4 VR Weapon Pack](https://www.nexusmods.com/residentevil5goldedition/mods/196) by kreed | RE4 VR Weapons Project, version 1.0 | Red9, Striker, Killer7, Blacktail, Chicago Typewriter, Matilda |
 | [Super Weapon Pack And Sounds](https://www.nexusmods.com/residentevil5goldedition/mods/572) by Angeltitilxyz | Super Weapon Pack, version 1.0 | Broken Butterfly, Longshot, Thunderclap, SG-09 R, Revelations Handgun, Shorty |
-| [CUSTOM WEAPONS PACK by Nutelcio](https://www.nexusmods.com/residentevil5goldedition/mods/770) by Nutelcio | separated weapons, version 1 | Chicago Typewriter |
 | [REVELATIONS LEGENDARY WEAPONS PACK](https://www.nexusmods.com/residentevil5goldedition/mods/1206) by doguin23 | REVlegendary, version 1 | High Roller, Drake, Pale Rider, Muramasa |
 | [MOD Weapon IMI desert Eagle and AWP Costume](https://www.nexusmods.com/residentevil5goldedition/mods/320) by Sumintomoto | AWP Csotume, version 1 | AWP |
 | [M1911 Silenced](https://www.nexusmods.com/residentevil5goldedition/mods/109) by Knabsi | M1911-Silenced, version 1.0 | M1911 Silenced |
@@ -629,7 +628,7 @@ reward choice and mostly after a boss (half the time) or a route champion (about
 offered for a gun you already hold, and not online yet (`economy.json` `rewards.named`). **Red9** (M92F: its shots go
 through one enemy into the next, at 60 percent), **Broken Butterfly** (S&W M29: every hit knocks a regular enemy down),
 **Striker** (Jail Breaker: 8 more shells, a kill loads one back), **Killer7** (Lightning Hawk: a headshot kills any
-regular enemy), **Blacktail** (H&K P8: each kill heals 3 percent of your health), **Chicago Typewriter** (H&K MP5: never
+regular enemy), **Blacktail** (H&K P8: each kill heals 3 percent of your health), **Chicago Typewriter** (AK-74: never
 runs out, 25 percent less damage), **Longshot** (PSG-1: its round goes through everyone in line) and **Thunderclap**
 (grenade launcher: every blast lets out four bomblets). The first six are RE4's guns' names. They refine to Exotic as
 any Legendary does.
@@ -646,9 +645,9 @@ again as hard, 5 more rounds), **Revelations Handgun** (H&K P8: a kill refills i
 down, 40 percent harder), **M1911 Silenced** (SIG P226: the last round of a magazine kills any enemy, 4 more rounds) and
 **Laser Colt** (SIG P226: 60 percent more damage to enemies under half health, 10 percent more crits, 3 more rounds). Without
 a mod you just have fewer guns; nothing else changes. The looks come from these mods on Nexus Mods (Resident Evil 5 Gold Edition), with thanks to
-their authors: RE4 VR Weapon Pack by kreed (196: Red9, Blacktail, Striker, Killer7, Matilda), Super Weapon Pack And Sounds by
-Angeltitilxyz (572: Broken Butterfly, Longshot, Thunderclap, SG-09 R, Revelations Handgun, Shorty), CUSTOM WEAPONS PACK by
-Nutelcio (770: Chicago Typewriter), REVELATIONS LEGENDARY WEAPONS PACK by doguin23 (1206: High Roller, Drake, Pale Rider,
+their authors: RE4 VR Weapon Pack by kreed (196: Red9, Blacktail, Striker, Killer7, Chicago Typewriter, Matilda), Super Weapon Pack And Sounds by
+Angeltitilxyz (572: Broken Butterfly, Longshot, Thunderclap, SG-09 R, Revelations Handgun, Shorty),
+REVELATIONS LEGENDARY WEAPONS PACK by doguin23 (1206: High Roller, Drake, Pale Rider,
 Muramasa), MOD Weapon IMI desert Eagle and AWP Costume by Sumintomoto (320: AWP), M1911 Silenced by Knabsi (109) and
 Cond3mned and verdugo7 Gun Pack by Cond3mned, Izacky and verdugo7 (772: Laser Colt). Each is
 found by its archive's name and size (`weapons.json` `named` `mod`); `adapter.log` says which were found (`mods: weapon looks:`).

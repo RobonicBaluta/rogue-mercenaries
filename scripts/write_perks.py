@@ -1454,9 +1454,11 @@ w['named'] = [
     {'id': 'blacktail', 'name': 'Blacktail', 'base': 'h_and_k_p8', 'uniques': ['bloodthirst'],
      'description': 'Each kill heals 3 percent of your health.',
      'mod': weapon_look('re4vr', 'uWp10.arc', 1804712, sheet=True)},
-    {'id': 'chicago_typewriter', 'name': 'Chicago Typewriter', 'base': 'h_and_k_mp5', 'infinite_ammo': True, 'damage_pct': -25,
+    # The RE4 VR pack's Thompson over the AK-74 (the user, 2026-12-02: "the weapon model was the UMP45? not the thompson"):
+    # 770's uWp13.arc, from its "H&K MP5A3" folder, is a UMP-45; the pack's own item picture of the AK-74 is the Thompson too.
+    {'id': 'chicago_typewriter', 'name': 'Chicago Typewriter', 'base': 'ak74', 'infinite_ammo': True, 'damage_pct': -25,
      'description': 'It never runs out; 25 percent less damage.',
-     'picture': 'chicago_typewriter.png', 'mod': weapon_look('nutelcio', 'uWp13.arc', 7694775)},
+     'mod': weapon_look('re4vr', 'uWp1d.arc', 2065406, sheet=True)},
     {'id': 'longshot', 'name': 'Longshot', 'base': 'psg1', 'pierce_pct': 100, 'pierce_count': 6,
      'description': 'Its round goes through everyone in line.',
      'picture': 'longshot.png', 'mod': weapon_look('super', 'uWp1c.arc', 7266134)},
