@@ -116,3 +116,23 @@ TEST_CASE("A folder past 260 characters neither hides itself nor stops the walk 
     // TempDir's own removal can't pass 260 characters: the long folder goes the long way first.
     fs::remove_all(mf::LongForm(krauser), ec);
 }
+
+TEST_CASE("A file's download is its first folder in the mods folder, or its first two under Skins and Weapons", "[modfiles]") {
+    // A tester, 2026-12-02: "RE6 Chris is now replaced by Krauser": Krauser's download ships a Chris variant
+    // (uPl00ChrisCos2.arc), and RE6 Chris, without his own file at its size, took it as another version of his. The
+    // download a file sits in tells whose it is.
+    namespace mf = rmre5::modfiles;
+    const fs::path mods = fs::path(L"D:\\SteamLibrary\\steamapps\\common\\Resident Evil 5\\Rogue Mercenaries\\mods");
+    const fs::path krauser = mods / "Skins" / "Krauser - Face Paint";
+    const std::string kraus = "skins\\krauser - face paint";
+    CHECK(mf::OwnerFolder(mods, krauser / "Jack Krauser Reimagined" / "Chris" / "uPl00ChrisCos2.arc") == kraus);
+    CHECK(mf::OwnerFolder(mods, mf::LongForm(krauser / "uPl01ShebaCos1.arc")) == kraus);  // the walk's long form
+    CHECK(mf::OwnerFolder(mf::LongForm(mods), krauser / "x" / "uPl01ShebaCos1.arc") == kraus);
+    CHECK(mf::OwnerFolder(mods, mods / "Weapons" / "RE4 VR Weapon Pack" / "a" / "uWp02.arc") == "weapons\\re4 vr weapon pack");
+    CHECK(mf::OwnerFolder(mods, mods / "Leon DSC" / "nativePC_MT" / "uPl00ChrisNormal.arc") == "leon dsc");
+    CHECK(mf::OwnerFolder(mods, mods / "Skins" / "uPl00ChrisCos2.arc").empty());  // loose in a drop folder: nobody's
+    CHECK(mf::OwnerFolder(mods, mods / "uPl00ChrisCos2.arc").empty());
+    CHECK(mf::OwnerFolder(mods, mods.parent_path() / "configs" / "x" / "a.json").empty());  // outside the mods folder
+    // The same download whatever the case of its name.
+    CHECK(mf::OwnerFolder(mods, mods / "SKINS" / "KRAUSER - FACE PAINT" / "b" / "a.arc") == mf::OwnerFolder(mods, krauser / "c" / "a.arc"));
+}

@@ -1958,32 +1958,52 @@ void ScanModSkins() {
     }
     // The files some mod skin or unique gun takes at its listed size: never another skin's other version.
     std::set<std::filesystem::path> exact;
+    // Which mods each download is: a mod's drop folder, and the download (modfiles::OwnerFolder) holding a file some mod
+    // takes at its listed size, belong to that mod. Another version is never taken from another mod's download (a tester,
+    // 2026-12-02: RE6 Chris wore Jack Krauser Reimagined's Chris variant, uPl00ChrisCos2.arc in Krauser's folder).
+    std::map<std::string, std::set<std::string>> owners;
+    const auto claim = [&](const std::filesystem::path& file, const std::string& who) {
+        const std::string key = modfiles::OwnerFolder(root, file);
+        if (!key.empty()) owners[key].insert(who);
+    };
     for (const rm::NamedWeaponDef& n : g->content->named_weapons()) {
         if (!n.mod) continue;
+        if (!n.mod->drop_folder.empty()) claim(GunDropFolder(*n.mod) / L"x", "gun:" + n.id);
         for (const rm::SkinModFile& f : n.mod->files) {
             const auto named = byName.find(LowerAscii(f.name));
             if (named == byName.end()) continue;
             for (const auto& p : named->second) {
                 std::error_code sizeError;
                 const auto size = std::filesystem::file_size(p, sizeError);
-                if (!sizeError && (f.size > 0 || !f.sizes.empty()) && f.Accepts(static_cast<std::int64_t>(size)) && modfiles::IsArcFile(p)) exact.insert(p);
+                if (!sizeError && (f.size > 0 || !f.sizes.empty()) && f.Accepts(static_cast<std::int64_t>(size)) && modfiles::IsArcFile(p)) {
+                    exact.insert(p);
+                    claim(p, "gun:" + n.id);
+                }
             }
         }
     }
     for (const rm::CharacterDef& c : g->content->characters()) {
         for (const rm::SkinDef& s : c.skins) {
             if (!s.mod) continue;
+            if (!s.mod->drop_folder.empty()) claim(SkinDropFolder(*s.mod) / L"x", "skin:" + s.id);
             for (const rm::SkinModFile& f : s.mod->files) {
                 const auto named = byName.find(LowerAscii(f.name));
                 if (named == byName.end() || (f.size <= 0 && f.sizes.empty())) continue;
                 for (const auto& p : named->second) {
                     std::error_code sizeError;
                     const auto size = std::filesystem::file_size(p, sizeError);
-                    if (!sizeError && f.Accepts(static_cast<std::int64_t>(size)) && modfiles::IsArcFile(p)) exact.insert(p);
+                    if (!sizeError && f.Accepts(static_cast<std::int64_t>(size)) && modfiles::IsArcFile(p)) {
+                        exact.insert(p);
+                        claim(p, "skin:" + s.id);
+                    }
                 }
             }
         }
     }
+    const auto othersDownload = [&](const std::filesystem::path& file, const std::string& who) {
+        const auto it = owners.find(modfiles::OwnerFolder(root, file));
+        return it != owners.end() && !it->second.count(who);
+    };
     std::map<std::string, std::vector<fileredirect::Redirect>> found;
     rm::StringSet installed;
     std::string line;
@@ -2028,9 +2048,10 @@ void ScanModSkins() {
                     // someone has a slightly updated mod so it still works"): a same-named archive in the mods
                     // folder that is an MT Framework archive and no mod skin takes at its listed size, the
                     // first in path order. The size only tells a mod's own variants apart and a mod skin's file
-                    // from another's; an archive's header is the same as the game's own file's.
+                    // from another's; an archive's header is the same as the game's own file's. Never one in
+                    // another mod's download (othersDownload above).
                     for (const auto& p : ordered) {
-                        if (!exact.count(p) && modfiles::IsArcFile(p)) {
+                        if (!exact.count(p) && !othersDownload(p, "skin:" + s.id) && modfiles::IsArcFile(p)) {
                             match = p;
                             otherVersion = true;
                             break;
@@ -11811,10 +11832,9 @@ void UpdateHudSides(double now) {
         SafeStore<std::uint8_t>(cockpit + hud::kCockpitRelayout, 1);  // its layout again, on the right
         moved += " cockpit";
     }
-    if (const auto slot = object(hud::kPlayerHudWpSlot, re5::addr::kVtableWpSlot);
-        slot && ReadOr<std::uint8_t>(slot + hud::kWpSlotSide, 0) == 1 && SafeStore<std::uint8_t>(slot + hud::kWpSlotSide, 0)) {
-        moved += " inventory";
-    }
+    // The inventory grid (uIdWpSlot00) keeps its side: its cells are laid out once, when it is made (its update never lays
+    // them out again), so its side byte moved only what reads it live, the mouse's cells (a tester, 2026-12-02: "Sheva -
+    // Tribal's inventory is on the left but I need to keep the mouse to the right as if her inventory was still there").
     if (const auto scope = object(hud::kPlayerHudScope, re5::addr::kVtableScope);
         scope && ReadOr<std::uint8_t>(scope + hud::kScopeSide, 0) == 1 && SafeStore<std::uint8_t>(scope + hud::kScopeSide, 0)) {
         moved += " scope";

@@ -78,6 +78,23 @@ inline void PreferFolder(std::vector<std::filesystem::path>& candidates, const s
     });
 }
 
+/// The download a file below the mods folder `root` belongs to, for telling mods apart: its first folder there, or under
+/// Skins\ or Weapons\ (the drop folders) its first two; lower case. Empty for a file right in the mods folder or a drop folder,
+/// or one outside `root`. (A tester, 2026-12-02: "RE6 Chris is now replaced by Krauser": Jack Krauser Reimagined ships a
+/// Chris (S.T.A.R.S.) uPl00ChrisCos2.arc, which the deeper walk now reached and RE6 Chris took as another version of his.)
+inline std::string OwnerFolder(const std::filesystem::path& root, const std::filesystem::path& file) {
+    const std::filesystem::path rel = PlainPath(file).lexically_normal().lexically_relative(PlainPath(root).lexically_normal());
+    std::vector<std::filesystem::path> parts(rel.begin(), rel.end());
+    if (parts.size() < 2 || parts.front() == "..") return {};
+    std::filesystem::path owner = parts[0];
+    const std::string first = LowerAscii(rm::PathText(parts[0]));
+    if (first == "skins" || first == "weapons") {
+        if (parts.size() < 3) return {};
+        owner /= parts[1];
+    }
+    return LowerPath(owner);
+}
+
 inline bool IsArcFile(const std::filesystem::path& path) {
     std::ifstream in(OpenablePath(path), std::ios::binary);
     char magic[4] = {};
