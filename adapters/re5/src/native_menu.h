@@ -44,7 +44,10 @@ enum class ScreenId {
     // The old CREDITS screen split (the user, 2026-12-02; meta_menus.h): STATISTICS, the records and the last run; the SHOP,
     // everything Credits buy. CREDITS (above) is now the people whose work is in the mod.
     Statistics,
-    CreditShop
+    CreditShop,
+    // The online leaderboards (board_menus.h, 2026-12-02): every board a tab; the name on them, a character at a time.
+    Leaderboards,
+    LeaderboardName
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on

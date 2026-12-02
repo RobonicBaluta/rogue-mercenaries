@@ -134,6 +134,15 @@ Status RunController::SaveProfile(std::string_view reason) {
     return s;
 }
 
+bool RunController::DropFromOutbox(std::string_view record) {
+    auto& outbox = profile_.leaderboard_outbox;
+    const auto it = std::find(outbox.begin(), outbox.end(), record);
+    if (it == outbox.end()) return false;
+    outbox.erase(it);
+    (void)SaveProfile("leaderboard");
+    return true;
+}
+
 const CharacterDef* RunController::Character() const {
     // During a run the skin's overrides apply (weapons, passive, skill pool).
     return run_.active ? &run_.character : content_->FindCharacter(run_.character_id);

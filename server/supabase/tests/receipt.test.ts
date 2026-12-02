@@ -1,6 +1,7 @@
 // The server's checks on a run's record (functions/_shared/receipt.ts): node --test server/supabase/tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { cleanName, LIMITS, refusal, utcDay, weekOf } from "../functions/_shared/receipt.ts";
 
 const NOW = Date.parse("2026-12-02T10:00:00Z");
@@ -77,4 +78,11 @@ test("names are 2 to 24 letters, digits, spaces, dots, dashes or underscores", (
   assert.equal(cleanName("<script>"), null);
   assert.equal(cleanName("a".repeat(25)), null);
   assert.equal(cleanName(7), null);
+});
+
+test("the record the mod's core writes passes the checks (receipt_from_core.json; tests/test_leaderboard.cpp reads it too)", () => {
+  const shared = JSON.parse(readFileSync(new URL("./receipt_from_core.json", import.meta.url), "utf8"));
+  assert.equal(refusal(shared, Date.parse("2026-12-02T10:00:00Z"), new Set(["0.3.4b"])), null);
+  // Its version must be listed, as every release's is (server/supabase/README.md).
+  assert.match(refusal(shared, Date.parse("2026-12-02T10:00:00Z"), new Set(["0.3.4a"]))!, /version/);
 });

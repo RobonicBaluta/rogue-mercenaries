@@ -34,6 +34,7 @@
 
 #include "autopilot.h"
 #include "engine.h"
+#include "hooks.h"
 #include "intermission_view.h"
 #include "log.h"
 #include "memory.h"
@@ -427,6 +428,7 @@ bool g_buttonLatch = false;  // decide/cancel acted on; wait for a release
 // not moved until that press is over, so the game does not take it as its own (a second back,
 // out of the Play menu, or a decide that reopened the mod menu).
 bool g_holdVanilla = false;
+unsigned g_lastTabButtons = 0;  // LB and RB held last frame (the tabs' jump on a press)
 
 void Rebuild() {
     Model* model = g_model.load();
@@ -441,9 +443,14 @@ void EnterModMenu(std::uintptr_t self, bool sound = true) {
     g_startNativeRequested = false;
     g_stack.assign(1, Level{});
     Rebuild();
+    // The menu's own starting row (the leaderboards' notice, 2026-12-02), else the first.
+    if (const int at = intermissionnav::FocusIndex(g_screen); at > 0) {
+        g_stack.back().cursor = at;
+        g_stack.back().selectedKey = g_screen.focus;
+    }
     g_modMenu = true;
     SafeStore<std::uint8_t>(self + re5::off::kMenuBlink, 0);
-    SetBallIndex(self, 0);
+    SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
     if (sound) PlaySound(re5::addr::kFnMenuSoundDecide, self);
     RM_LOGI("native menu: mod menu opened");
 }
@@ -615,6 +622,19 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         if (click) {
             MoveCursor(self, *level, over);
             LogClick("click", level->cursor);
+        }
+        // LB and RB (Q and E on the keyboard) jump between a screen's tabs (the SHOP's kinds, LEADERBOARDS' boards), as in
+        // the screens between arenas (match_ui); nothing on a screen without tabs.
+        {
+            const int padUser = PrimaryPadUser();
+            unsigned raw = padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0x0300u) : 0u;
+            raw |= matchui::KeyboardShortcutBits() & 0x0300u;
+            const unsigned pressed = raw & ~g_lastTabButtons;
+            g_lastTabButtons = raw;
+            if (pressed && n > 0) {
+                const int to = intermissionnav::CategoryJump(g_screen, level->cursor, (pressed & 0x0200u) != 0);
+                if (to >= 0 && to != level->cursor) MoveCursor(self, *level, to);
+            }
         }
         const std::uint32_t input = MenuInputBits();
         const bool keyDecide = (input & PadMask(re5::off::kPadDecideMask)) != 0;

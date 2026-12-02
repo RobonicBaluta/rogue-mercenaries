@@ -449,6 +449,9 @@ public:
         if (run_.active) run_developer_ = true;
     }
     [[nodiscard]] bool DeveloperRun() const { return run_developer_; }
+    /// A record the boards are done with (posted, there already, or refused for good; rm/leaderboard.h): out of the
+    /// profile's outbox, the profile saved. False when it was not there.
+    bool DropFromOutbox(std::string_view record);
     Status UnequipPerk(std::string_view character_id, PerkCategory category);
     /// The perks a run of this character starts with: the equipped ones, with the character's
     /// own starting trait standing in for an empty style slot.

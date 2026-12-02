@@ -149,10 +149,29 @@ PLAY
     SHOP         - spend your Credits: the guns and the perks for sale, a tab each kind
                    (LB and RB, or Q and E, change tabs).
     STATISTICS   - your records, the best daily and style runs, and your last run.
+    LEADERBOARDS - the online leaderboards: today's daily, solo runs by length, endless,
+                   co-op and style runs, everyone's best and your own place, a tab each
+                   (LB and RB, or Q and E). Press a board's first row to load it again.
+    MOD SETTINGS - sniper aim, the menus' text size, and the leaderboards: LEADERBOARDS
+                   ON or OFF, and NAME (your name on them, picked a letter at a time).
     CREDITS      - the people whose work is in the mod: the mod makers, the libraries,
                    the fonts and the game. Press a mod to open its page.
   Arrow keys move, Enter confirms, Esc goes back (on a controller: the game's own menu
   buttons). F7 opens the mod's overlay at any time.
+
+ONLINE LEADERBOARDS
+  Your finished runs go to the online leaderboards, from the menus, never in a fight.
+  It is on from the start: the Rogue menu says so the first time it opens, and MOD
+  SETTINGS turns it off or changes your name (MERCENARY_ and four letters until you
+  pick one).
+    - What is sent: your name, a random ID made on your PC, the mod version and the run
+      (character, outfit, length, perks, and each arena's score, time and kills).
+      Nothing else: not your Steam account, your save or your files.
+    - Runs wait on your PC while you are offline and go out later.
+    - The unlocked package never sends runs, nor does a run played with developer
+      settings (invulnerable, a damage multiplier, the Tester).
+    - Your player file is %LOCALAPPDATA%\RogueMercenaries\leaderboard.json. Keep it to
+      keep your place: it holds the secret that proves your runs are yours.
 
   In a run:
     - The big orange number at the top is how many enemies are left in the arena (in a
@@ -497,6 +516,12 @@ PLAY
     - New in 0.3.4a: each run you finish keeps a record for the online leaderboards to
       come. Nothing is sent yet; runs on the unlocked package or with developer
       settings stay off the boards.
+    - New in 0.3.4b: ONLINE LEADERBOARDS. LEADERBOARDS on the Rogue menu shows today's
+      daily, solo runs by length, endless, co-op and style runs: everyone's best and
+      your own place. Your finished runs are sent from the menus (see ONLINE
+      LEADERBOARDS above); MOD SETTINGS turns it off and changes your name.
+    - New in 0.3.4b: the Rogue menu's SHOP shows its tabs above the list, and LB and RB
+      (Q and E) move between them there too.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.

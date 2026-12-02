@@ -52,7 +52,7 @@ struct Layout {
     }
 };
 
-// `columns`: the cells' (3 for Organize's grid, 4 for the shop's tiles); `tabs`: a tab row above them (the shop's).
+// `columns`: the cells' (3 for Organize's grid, 4 for the shop's tiles); `tabs`: a tab row above them or above the list.
 inline Layout Make(bool split, int textSize, bool grid, int columns = 3, bool tabs = false) {
     const int step = std::clamp(textSize, 0, 2);
     Layout layout{};
@@ -87,6 +87,12 @@ inline Layout Make(bool split, int textSize, bool grid, int columns = 3, bool ta
         layout.help = {divider + gutter, listEnd + layout.gap, right, bottom};
     } else {
         layout.list = {left, top, divider, bottom};
+        // A list with tabs (the menu's SHOP and LEADERBOARDS, 2026-12-02): the tab row above it.
+        if (tabs) {
+            const float row = split ? 28.0f : 36.0f;
+            layout.tabs = {left, top, divider, top + row};
+            layout.list.top += row + layout.gap * 2.0f;
+        }
         layout.help = {divider + gutter, top, right, bottom};
     }
     layout.listRows = static_cast<int>((layout.list.Height() + layout.gap) / layout.pitch);

@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <bcrypt.h>
 
 #include <algorithm>
 #include <map>
@@ -48,6 +49,8 @@
 #include "u8_grenade.h"
 #include "intermission_item_icons.h"
 #include "intermission_screens.h"
+#include "board_menus.h"
+#include "leaderboard_net.h"
 #include "meta_menus.h"
 #include "loot_reel.h"
 #include "stage_clear.h"
@@ -2529,6 +2532,267 @@ void OpenModPage(const rm::SkinMod& mod) {
     RM_LOGI("mods: opening %s (%s)", mod.url.c_str(), result > 32 ? "ok" : "failed");
 }
 
+// ---- The online leaderboards (rm/leaderboard.h; the plan's step 3, https://claude.ai/artifact/2tedTkTJJCF2sTyef3NAxN, and
+// the user's answers of 2026-12-02: a chosen name with a random ID made on the PC; on by default, with a notice and a switch
+// in MOD SETTINGS; the unlocked package never posts) ----------------------------------------------------------------
+// Who the player is lives in %LOCALAPPDATA%\RogueMercenaries\leaderboard.json. A finished run's record waits in the
+// profile's outbox (rm/receipt.h) and goes out from the menus, one at a time, on leaderboard_net's thread; LEADERBOARDS
+// asks for every board when it opens and fills in as the answers come.
+struct BoardsState {
+    bool loaded = false;
+    bool unlocked = false;  // the unlocked package: never joins nor sends (the user's pick)
+    rm::leaderboard::Identity who;
+    std::filesystem::path file;
+    enum class Kind { None, Register, Submit } kind = Kind::None;
+    int call = 0;            // the register or submit call under way (0: none)
+    std::string record;      // the record it sends
+    std::string name;        // the name it registers
+    int failures = 0;        // tries in a row with no answer
+    double nextTry = 0.0;
+    std::string stopped;     // why sending stopped until the game starts again ("" sending)
+    // LEADERBOARDS
+    std::vector<rm::leaderboard::Tab> tabs;
+    std::vector<boardmenus::Board> boards;
+    std::vector<int> boardCalls;     // each board's call under way (0: none)
+    std::vector<double> boardTimes;  // when each answered
+    std::string boardsDay;           // the day the daily's board is of
+    // NAME
+    std::string draft;
+    bool lower = false;
+};
+BoardsState g_boards;
+
+std::string DailyToday();  // DAILY RUN's day (UTC), below
+
+bool SaveBoardsIdentity() {
+    std::error_code ec;
+    std::filesystem::create_directories(g_boards.file.parent_path(), ec);
+    const auto temp = g_boards.file.parent_path() / L"leaderboard.json.tmp";
+    {
+        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+        out << rm::leaderboard::SerializeIdentity(g_boards.who) << "\n";
+        if (!out) return false;
+    }
+    std::filesystem::rename(temp, g_boards.file, ec);
+    if (ec) {
+        RM_LOGW("leaderboards: could not save %s (%s)", rm::PathText(g_boards.file).c_str(), ec.message().c_str());
+        return false;
+    }
+    return true;
+}
+
+// Once at the start: the player's file, or a new player (a random ID and secret from the system's random source).
+void LoadBoardsIdentity(const Paths& paths, const Settings& settings) {
+    g_boards.file = paths.dataDir / L"leaderboard.json";
+    g_boards.unlocked = settings.everythingUnlocked;
+    std::optional<rm::leaderboard::Identity> who;
+    {
+        std::ifstream in(g_boards.file, std::ios::binary);
+        if (in) {
+            std::ostringstream text;
+            text << in.rdbuf();
+            who = rm::leaderboard::ParseIdentity(text.str());
+            if (!who) {
+                // A broken file is kept beside the new one, never overwritten.
+                std::error_code ec;
+                std::filesystem::copy_file(g_boards.file, paths.dataDir / L"leaderboard.broken.json",
+                                           std::filesystem::copy_options::overwrite_existing, ec);
+                RM_LOGW("leaderboards: %s does not read; kept as leaderboard.broken.json, a new player made",
+                        rm::PathText(g_boards.file).c_str());
+            }
+        }
+    }
+    if (!who) {
+        std::array<std::uint8_t, 48> random{};
+        if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, random.data(), static_cast<ULONG>(random.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG))) {
+            RM_LOGW("leaderboards: no random source; no player made, the boards stay offline");
+            return;
+        }
+        who = rm::leaderboard::NewIdentity(random);
+        g_boards.who = *who;
+        if (!SaveBoardsIdentity()) return;
+        RM_LOGI("leaderboards: a new player made (%.8s...) as %s", who->id.c_str(), who->name.c_str());
+    }
+    g_boards.who = *who;
+    g_boards.loaded = true;
+    g_boards.tabs = rm::leaderboard::Tabs(g->content->economy());
+    g_boards.boards.assign(g_boards.tabs.size(), {});
+    g_boards.boardCalls.assign(g_boards.tabs.size(), 0);
+    g_boards.boardTimes.assign(g_boards.tabs.size(), -1.0);
+    RM_LOGI("leaderboards: player %.8s... as %s (%s), %zu record(s) waiting; sending %s", g_boards.who.id.c_str(),
+            g_boards.who.name.c_str(), g_boards.who.registered_name.empty() ? "not joined yet" : "joined",
+            g->run->profile().leaderboard_outbox.size(),
+            g_boards.unlocked             ? "never (the unlocked package)"
+            : !g_boards.who.enabled       ? "off (MOD SETTINGS)"
+            : !g_boards.who.notice_seen   ? "after the Rogue menu's notice"
+                                          : "on");
+}
+
+// The leaderboards row shows the notice: once the Rogue menu has opened on it, sending may start.
+bool BoardsNoticePending() { return g_boards.loaded && !g_boards.unlocked && g_boards.who.enabled && !g_boards.who.notice_seen; }
+void MarkBoardsNoticeSeen() {
+    if (!BoardsNoticePending()) return;
+    g_boards.who.notice_seen = true;
+    SaveBoardsIdentity();
+    RM_LOGI("leaderboards: the notice was shown; runs go out as %s", g_boards.who.name.c_str());
+}
+
+// The run a record is of, for the log.
+std::string RecordRunId(const std::string& record) {
+    const auto r = rm::ParseReceipt(record);
+    return r ? r->run_id + " (" + r->board + ")" : std::string("?");
+}
+
+// Asks for the boards LEADERBOARDS shows: those never asked, older than two minutes or of another day, and `tab` (-1: none).
+void AskBoards(double now, int tab = -1) {
+    if (!g_boards.loaded) return;
+    const std::string today = DailyToday();
+    for (std::size_t i = 0; i < g_boards.tabs.size(); ++i) {
+        if (g_boards.boardCalls[i] != 0) continue;
+        const bool stale = g_boards.boardTimes[i] < 0.0 || now - g_boards.boardTimes[i] > 120.0 ||
+                           (g_boards.tabs[i].today && g_boards.boardsDay != today);
+        if (!stale && static_cast<int>(i) != tab) continue;
+        g_boards.boardCalls[i] = boardnet::Post(rm::leaderboard::kBoardPath,
+                                                rm::leaderboard::BoardBody(g_boards.tabs[i], today, g_boards.who.id, 10));
+        g_boards.boards[i].waiting = true;
+        g_boards.boards[i].error.clear();
+    }
+    g_boards.boardsDay = today;
+}
+
+// Each tick: the answers that came, then the next name or record to send (from the menus only, never in a match).
+void DriveBoards(double now) {
+    if (!g_boards.loaded) return;
+    using rm::leaderboard::Answer;
+    bool refresh = false;
+    for (boardnet::Answer& a : boardnet::TakeAnswers()) {
+        // A board's page.
+        bool board = false;
+        for (std::size_t i = 0; i < g_boards.boardCalls.size(); ++i) {
+            if (g_boards.boardCalls[i] != a.id) continue;
+            board = true;
+            g_boards.boardCalls[i] = 0;
+            boardmenus::Board& b = g_boards.boards[i];
+            b.waiting = false;
+            const auto page = a.status == 200 ? rm::leaderboard::ParsePage(a.body) : std::nullopt;
+            if (page) {
+                b.page = page;
+                b.error.clear();
+                g_boards.boardTimes[i] = now;
+                RM_LOGI("leaderboards: board %s, %lld player(s), %zu row(s) (%.1f s)", g_boards.tabs[i].title.c_str(),
+                        static_cast<long long>(page->entries), page->rows.size(), a.seconds);
+            } else {
+                b.error = a.status == 0 ? a.error : "answer " + std::to_string(a.status);
+                g_boards.boardTimes[i] = now;  // asked again in two minutes or on a press of its heading, not on every rebuild
+                RM_LOGW("leaderboards: board %s did not load: %s %.200s", g_boards.tabs[i].title.c_str(), b.error.c_str(), a.body.c_str());
+            }
+            refresh = true;
+        }
+        if (board || a.id != g_boards.call) continue;
+        // The name or the record under way.
+        const auto kind = g_boards.kind;
+        g_boards.call = 0;
+        g_boards.kind = BoardsState::Kind::None;
+        const std::string reason = rm::leaderboard::Reason(a.body);
+        const Answer answer = kind == BoardsState::Kind::Register ? rm::leaderboard::RegisterAnswer(a.status)
+                                                                  : rm::leaderboard::SubmitAnswer(a.status, reason);
+        const std::string why = a.status == 0 ? a.error : std::to_string(a.status) + (reason.empty() ? "" : ", " + reason);
+        if (answer == Answer::Retry) {
+            ++g_boards.failures;
+            g_boards.nextTry = now + rm::leaderboard::RetryDelay(g_boards.failures);
+            RM_LOGW("leaderboards: no answer to the %s (%s); again in %.0f s", kind == BoardsState::Kind::Register ? "name" : "run",
+                    why.c_str(), rm::leaderboard::RetryDelay(g_boards.failures));
+            continue;
+        }
+        g_boards.failures = 0;
+        if (answer == Answer::Closed && kind == BoardsState::Kind::Submit) {
+            // An older version's record (made before the version that sends, 0.3.4b): it never posts, and the newer ones
+            // behind it go on. This version's own wait for the service to list it.
+            const auto r = rm::ParseReceipt(g_boards.record);
+            if (!r || r->mod_version != kModVersion) {
+                g->run->DropFromOutbox(g_boards.record);
+                RM_LOGI("leaderboards: run %s is version %s's, which does not post; dropped, %zu record(s) waiting",
+                        RecordRunId(g_boards.record).c_str(), r ? r->mod_version.c_str() : "?", g->run->profile().leaderboard_outbox.size());
+                continue;
+            }
+        }
+        if (answer == Answer::Denied || answer == Answer::Closed) {
+            g_boards.stopped = answer == Answer::Closed ? "this version does not post yet"
+                                                        : "the leaderboards refused this player (" + why + ")";
+            RM_LOGW("leaderboards: sending stops until the game starts again: %s", g_boards.stopped.c_str());
+            continue;
+        }
+        if (kind == BoardsState::Kind::Register) {
+            if (answer == Answer::Done) {
+                g_boards.who.registered_name = g_boards.name;
+                SaveBoardsIdentity();
+                RM_LOGI("leaderboards: joined as %s (%s, %.1f s)", g_boards.name.c_str(), why.c_str(), a.seconds);
+            } else {
+                g_boards.stopped = "the name " + g_boards.name + " was refused (" + why + ")";
+                RM_LOGW("leaderboards: %s", g_boards.stopped.c_str());
+            }
+            for (double& t : g_boards.boardTimes) t = -1.0;  // the boards show the new name
+            refresh = true;
+            continue;
+        }
+        if (answer == Answer::NotRegistered) {
+            g_boards.who.registered_name.clear();  // joins again first
+            SaveBoardsIdentity();
+            RM_LOGW("leaderboards: the service does not know this player; joining again");
+            continue;
+        }
+        const char* what = answer == Answer::Done ? "posted" : answer == Answer::AlreadyThere ? "there already" : "refused";
+        g->run->DropFromOutbox(g_boards.record);
+        RM_LOGI("leaderboards: run %s %s (%s, %.1f s); %zu record(s) waiting", RecordRunId(g_boards.record).c_str(), what, why.c_str(),
+                a.seconds, g->run->profile().leaderboard_outbox.size());
+        for (double& t : g_boards.boardTimes) t = -1.0;  // the boards it may be on load again
+        refresh = true;
+    }
+    if (refresh) nativemenu::RequestRefresh();
+
+    if (g_boards.unlocked || !g_boards.who.enabled || !g_boards.who.notice_seen || !g_boards.stopped.empty() || g_boards.call != 0 ||
+        now < g_boards.nextTry || g->match.inMatch)
+        return;
+    const auto& outbox = g->run->profile().leaderboard_outbox;
+    const bool rename = !g_boards.who.registered_name.empty() && g_boards.who.registered_name != g_boards.who.name;
+    if ((!outbox.empty() && g_boards.who.registered_name != g_boards.who.name) || rename) {
+        g_boards.kind = BoardsState::Kind::Register;
+        g_boards.name = g_boards.who.name;
+        g_boards.call = boardnet::Post(rm::leaderboard::kRegisterPath, rm::leaderboard::RegisterBody(g_boards.who));
+        RM_LOGI("leaderboards: joining as %s", g_boards.name.c_str());
+    } else if (!outbox.empty()) {
+        g_boards.kind = BoardsState::Kind::Submit;
+        g_boards.record = outbox.front();
+        g_boards.call = boardnet::Post(rm::leaderboard::kSubmitPath, rm::leaderboard::SubmitBody(g_boards.who, g_boards.record));
+        RM_LOGI("leaderboards: sending run %s", RecordRunId(g_boards.record).c_str());
+    }
+}
+
+// A row's bust: its outfit's costume (a mod outfit's own picture when it is installed); -1 none.
+int BoardPortrait(const std::string& characterId, const std::string& skinId) {
+    const rm::CharacterDef* c = g->content->FindCharacter(characterId);
+    if (c == nullptr) return -1;
+    for (const rm::SkinDef& s : c->skins) {
+        if (s.id == skinId) return PortraitOf(s.id, static_cast<int>(s.costume_index >= 0 ? s.costume_index : c->costume_index));
+    }
+    return c->costume_index >= 0 ? PortraitOf(skinId, static_cast<int>(c->costume_index)) : -1;
+}
+
+// MOD SETTINGS' leaderboards line: what is sent and what waits.
+std::string BoardsSettingsHelp() {
+    if (g_boards.unlocked) return "The unlocked package never sends runs to the\nonline leaderboards.";
+    if (!g_boards.loaded) return "The leaderboards are offline (see the log).";
+    const std::size_t waiting = g->run->profile().leaderboard_outbox.size();
+    std::string help = g_boards.who.enabled
+                           ? "Your finished runs go to the online leaderboards\nas " + g_boards.who.name + ". Press to stop sending them."
+                           : "Your runs stay on this PC. Press to send them to\nthe online leaderboards as " + g_boards.who.name + ".";
+    help += "\nIt sends your name, a random ID, the mod version\nand the run (character, outfit, perks, arena scores).";
+    if (waiting > 0) help += "\n" + metamenus::Count(static_cast<std::int64_t>(waiting), "run waits", "runs wait") + " to be sent.";
+    if (!g_boards.stopped.empty()) help += "\nNot sending now, " + g_boards.stopped + ".";
+    return help;
+}
+
 // configs\credits.json (meta_menus.h): read each time CREDITS is built, so an edit shows the next time it opens.
 metamenus::CreditsFile LoadCreditsFile() {
     std::ifstream in(g->paths.configDir / L"credits.json", std::ios::binary);
@@ -3552,7 +3816,8 @@ void CaptureStartRunInput() {
 }
 
 enum class MainRow {
-    Continue, Start, Daily, Style, Players, PlayerOne, PlayerTwo, Characters, Perks, Shop, MapEditor, OnlineCoop, Statistics, Settings, Credits
+    Continue, Start, Daily, Style, Players, PlayerOne, PlayerTwo, Characters, Perks, Shop, MapEditor, OnlineCoop, Statistics, Leaderboards,
+    Settings, Credits
 };
 std::vector<MainRow> MainRows(rm::RunController& run) {
     std::vector<MainRow> rows;
@@ -3573,6 +3838,7 @@ std::vector<MainRow> MainRows(rm::RunController& run) {
     if (g->settings.mapEditor) rows.push_back(MainRow::MapEditor);
     rows.push_back(MainRow::OnlineCoop);
     rows.push_back(MainRow::Statistics);
+    if (g_boards.loaded) rows.push_back(MainRow::Leaderboards);  // the online boards (board_menus.h)
     rows.push_back(MainRow::Settings);
     rows.push_back(MainRow::Credits);  // the people whose work is in the mod
     return rows;
@@ -3830,6 +4096,22 @@ private:
                             screen.items.push_back(Item{"STATISTICS", "Your records: runs, kills, bosses, the best daily and\nstyle runs, and your last run.",
                                                         false, 0, "trophy"});
                             break;
+                        case MainRow::Leaderboards: {
+                            // The notice (the user's pick, 2026-12-02: on by default, with a notice): the first time the
+                            // menu opens on this row, its help says what is sent; sending starts once it was shown.
+                            Item item{"LEADERBOARDS", "Today's daily, the runs by length, co-op and\nstyle runs: everyone's best.", false, 0, "medal"};
+                            item.key = "main:leaderboards";
+                            if (BoardsNoticePending()) {
+                                item.detail = "NEW";
+                                item.help = "Online leaderboards. Your finished runs now go to\nthem as " + g_boards.who.name +
+                                            ", with a random ID, the mod version and\nthe run (character, outfit, perks, arena scores).\n"
+                                            "Change the name or turn it off in MOD SETTINGS.";
+                                screen.focus = item.key;
+                                MarkBoardsNoticeSeen();
+                            }
+                            screen.items.push_back(std::move(item));
+                            break;
+                        }
                         case MainRow::MapEditor:
                             screen.items.push_back(Item{"MAP EDITOR", "Start a run on any map, then F8 in the arena:\nadd or take out spawn points where you stand.",
                                                         false, 0, "flag"});
@@ -3863,7 +4145,27 @@ private:
                 const int textSize = std::clamp(g->settings.splitMenuTextSize, 0, 2);
                 screen.items.push_back(Item{"MENU TEXT   " + std::string(kTextSizes[textSize]),
                                             "Choose the text size for all Rogue menus on this device.", false, 0, "badge"});
+                // The online leaderboards (board_menus.h): the switch, on by default, and the name on the boards.
+                const bool sending = g_boards.loaded && !g_boards.unlocked && g_boards.who.enabled;
+                screen.items.push_back(Item{std::string("LEADERBOARDS   ") + (sending ? "ON" : "OFF"), BoardsSettingsHelp(),
+                                            !g_boards.loaded || g_boards.unlocked, 0, "medal"});
+                screen.items.push_back(Item{"NAME   " + (g_boards.loaded ? Plain(g_boards.who.name) : std::string("-")),
+                                            "Your name on the online leaderboards.\nPress to change it.", !g_boards.loaded, 0, "person"});
                 screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
+                break;
+            }
+            case ScreenId::Leaderboards: {
+                // Every board in one list, a tab each (LB and RB); the answers fill it in as they come (DriveBoards).
+                screen.header = "LEADERBOARDS";
+                AskBoards(Now());
+                screen.items = boardmenus::BoardItems(run.content(), g_boards.tabs, g_boards.boards, g_boards.who.id, DailyToday(), Plain,
+                                                      BoardPortrait);
+                screen.empty_help = "The leaderboards are offline (see the log).";
+                break;
+            }
+            case ScreenId::LeaderboardName: {
+                screen.header = "NAME   " + (g_boards.draft.empty() ? std::string("-") : Plain(g_boards.draft));
+                screen.items = boardmenus::NameItems(g_boards.draft, g_boards.lower);
                 break;
             }
             case ScreenId::OnlineCoop: {
@@ -5055,6 +5357,11 @@ private:
                     d.next = row == MainRow::Shop ? ScreenId::CreditShop : ScreenId::Statistics;
                     break;
                 }
+                if (row == MainRow::Leaderboards) {
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::Leaderboards;
+                    break;
+                }
                 if (row == MainRow::OnlineCoop) {
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::OnlineCoop;
@@ -5347,8 +5654,28 @@ private:
                 break;
             }
             case ScreenId::ModSettings: {
-                if (index < 0 || index == 2) {
+                if (index < 0 || index == 4) {
                     d.outcome = Outcome::Back;
+                    break;
+                }
+                if (index == 2 || index == 3) {
+                    // The leaderboards' switch and name (the unlocked package never sends: both stay as they are).
+                    if (!g_boards.loaded || (index == 2 && g_boards.unlocked)) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    if (index == 2) {
+                        g_boards.who.enabled = !g_boards.who.enabled;
+                        g_boards.who.notice_seen = true;  // the switch says what is sent
+                        SaveBoardsIdentity();
+                        RM_LOGI("leaderboards: sending turned %s in MOD SETTINGS", g_boards.who.enabled ? "on" : "off");
+                        d.outcome = Outcome::Refresh;
+                    } else {
+                        g_boards.draft = g_boards.who.name;
+                        g_boards.lower = false;
+                        d.outcome = Outcome::Push;
+                        d.next = ScreenId::LeaderboardName;
+                    }
                     break;
                 }
                 if (index == 0) {
@@ -5889,6 +6216,48 @@ private:
                     d.next = ScreenId::ModSetup;
                 } else {
                     d.outcome = Outcome::Denied;
+                }
+                break;
+            }
+            case ScreenId::Leaderboards: {
+                // A board's heading row asks for it again; the rows themselves are only to read.
+                const auto items = boardmenus::BoardItems(run.content(), g_boards.tabs, g_boards.boards, g_boards.who.id, DailyToday());
+                if (index < 0 || index >= static_cast<int>(items.size())) break;
+                const std::string& key = items[static_cast<std::size_t>(index)].key;
+                if (key.rfind("lb/", 0) == 0 && key.find('/', 3) == std::string::npos) {
+                    const int tab = std::atoi(key.c_str() + 3);
+                    if (tab >= 0 && tab < static_cast<int>(g_boards.tabs.size()) && g_boards.boardCalls[static_cast<std::size_t>(tab)] == 0) {
+                        g_boards.boardTimes[static_cast<std::size_t>(tab)] = -1.0;
+                        AskBoards(Now(), tab);
+                        d.outcome = Outcome::Refresh;
+                    }
+                }
+                break;
+            }
+            case ScreenId::LeaderboardName: {
+                const auto items = boardmenus::NameItems(g_boards.draft, g_boards.lower);
+                if (index < 0 || index >= static_cast<int>(items.size())) break;
+                const auto& item = items[static_cast<std::size_t>(index)];
+                if (item.locked) {
+                    d.outcome = Outcome::Denied;
+                } else if (item.key == "name/done") {
+                    const std::string clean = rm::leaderboard::CleanName(g_boards.draft);
+                    if (clean != g_boards.who.name) {
+                        RM_LOGI("leaderboards: the name is now %s (was %s)", clean.c_str(), g_boards.who.name.c_str());
+                        g_boards.who.name = clean;
+                        g_boards.stopped.clear();  // a refused name gets another try
+                        SaveBoardsIdentity();
+                    }
+                    d.outcome = Outcome::Back;
+                } else if (item.key == "name/delete") {
+                    g_boards.draft = rm::leaderboard::NameWithoutLast(g_boards.draft);
+                    d.outcome = Outcome::Refresh;
+                } else if (item.key == "name/case") {
+                    g_boards.lower = !g_boards.lower;
+                    d.outcome = Outcome::Refresh;
+                } else if (item.key.rfind("name/char/", 0) == 0 && item.key.size() == 11) {
+                    g_boards.draft = rm::leaderboard::NameWith(g_boards.draft, item.key[10]);
+                    d.outcome = Outcome::Refresh;
                 }
                 break;
             }
@@ -24022,7 +24391,9 @@ private:
         // A run played with developer settings that change the play never goes on the leaderboards (rm/receipt.h).
         if (runMatch && g->run->HasActiveRun() && !g->run->DeveloperRun()) {
             const auto& dev = g->settings;
-            const char* why = dev.devInvulnerable || dev.devOnlineLocalInvulnerable ? "invulnerable"
+            // online_local_invulnerable protects only in a Rogue online match (OnlineTestProtectsPlayer): a solo run with it
+            // set (the Deck's test config, 2026-12-02) plays as any other.
+            const char* why = dev.devInvulnerable || (dev.devOnlineLocalInvulnerable && InRogueOnlineMatch()) ? "invulnerable"
                               : mapeditor::Invulnerable()                           ? "the map editor's invulnerability"
                               : dev.devIncomingMultiplier != 1.0f || dev.devOutgoingMultiplier != 1.0f ? "a damage multiplier"
                               : g->run->state().character.tester_only               ? "the Tester"
@@ -24039,6 +24410,7 @@ private:
         if (runMatch) runMatchSeenAt = now;
         autopilot::SetSaveGuard(g_devSaveGuard || now - runMatchSeenAt < kSaveGuardAfterMatch);
         LogProfile(now);
+        DriveBoards(now);  // the online leaderboards' answers and the next record to send
         const bool onlineHold = BindOnlineDeathPair();
         SetCoopDeathHold(onlineHold || (g->run->HasActiveRun() && g->run->SeatCount() > 1));
         if (!onlineHold) SetOnlineDeathPair(0, -1, 0, -1, false);
@@ -24867,6 +25239,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     g->run->SetEnvironment(RunEnvironment(paths, settings));
     // The online leaderboards (rm/receipt.h): the version on each record; the unlocked package's never post.
     g->run->SetReceiptContext(rm::ReceiptContext{kModVersion, settings.everythingUnlocked});
+    LoadBoardsIdentity(paths, settings);  // who the player is on the boards (leaderboard.json)
     if (const auto& pending = g->run->profile().online_run) {
         g_onlineProfileWrites.push_back({pending->first_epoch, {}, 0, {}, false});
         ServiceOnlineProfileWrites(Now());

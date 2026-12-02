@@ -35,10 +35,23 @@ change `players` (401 each).
 The security advisor's warnings about `public.rls_auto_enable()` are Supabase's own helper (an event trigger that turns
 row-level security on for new tables), not this migration's.
 
+## The game's side (0.3.4b)
+
+`migrations/20261202120000_board_page.sql`: `board_page(p_board, p_day, p_length, p_players, p_endless, p_by_arenas,
+p_player, p_limit)`, called as `POST /rest/v1/rpc/board_page`: each player's best entry on a board, ranked (by total, or
+by arenas cleared first; ties to more arenas, then the shorter time), the first `p_limit` places and the asking player's
+own row, with how many players the board has. Applied 2026-12-02 and checked: through the publishable key, and with
+three players inside a rolled-back transaction (the best of each counted once, the shorter time ahead on a tie, the own
+row past the top, endless by arenas).
+
+The mod (`core/runs/leaderboard.cpp`, `adapters/re5/src/leaderboard_net.cpp`, `board_menus.h`) registers once it has a
+run to send, sends the outbox's records one at a time from the menus, drops a record the service took, has already or
+refused for good, keeps them all when its version is not listed (`this mod version does not post`), and asks
+`board_page` for the LEADERBOARDS tabs. **Each release that sends adds its version**:
+`insert into public.versions (version) values ('<version>')`.
+
 ## Not built yet
 
 - The Steam sign-in that links a player (Steam's OpenID: no key needed; a one-time code in `link_codes`).
 - The daily's draw checked against the day (the server would need the mod's draw, rm/daily.h).
-- In the game: sending the profile's outbox (`Profile::leaderboard_outbox`), the notice and switch (on by default, the
-  user's pick), the name in SETTINGS, the LEADERBOARDS screen.
 - The web board for GitHub Pages; moderation's hide and block.

@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "board": "daily",
+  "day": "2026-12-02",
+  "run": "run_0042",
+  "seed": "18446744073709551615",
+  "character": "sheva",
+  "skin": "sheva_bsaa",
+  "length": "short",
+  "players": 1,
+  "online": false,
+  "endless": false,
+  "perks": [
+    "sheva_quick_reload",
+    "supply_ammo_pouch"
+  ],
+  "arenas": [
+    {
+      "n": 1,
+      "map": "Public Assembly",
+      "boss": false,
+      "seconds": 151.5,
+      "kills": 48,
+      "hits": 3,
+      "score": 12500,
+      "cleared": true
+    },
+    {
+      "n": 2,
+      "map": "Village",
+      "boss": false,
+      "seconds": 140.25,
+      "kills": 41,
+      "hits": 1,
+      "score": 11020,
+      "cleared": true
+    },
+    {
+      "n": 3,
+      "map": "Ship Deck",
+      "boss": false,
+      "seconds": 61.0,
+      "kills": 12,
+      "hits": 7,
+      "score": 2210,
+      "cleared": false
+    }
+  ],
+  "total": 25730,
+  "arenas_cleared": 2,
+  "arena_count": 4,
+  "seconds": 352.75,
+  "kills": 101,
+  "completed": false,
+  "end_reason": "died",
+  "version": "0.3.4b",
+  "unlocked": false,
+  "developer": false
+}
