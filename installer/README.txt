@@ -534,6 +534,16 @@ ONLINE LEADERBOARDS
     - New in 0.3.4d: a skin's MOD screen speaks only of the download in its own folder:
       if it could not be unpacked it says why (a password, a missing part, a damaged
       file) and CHECK AGAIN tries it again. It no longer shows another mod's error.
+    - New in 0.3.4e: mods in folders deeper than Windows' path limit (some character
+      mods unpack that deep) are found, and so is every mod after them: before, the
+      search stopped there and Leon, Wesker, Rebecca Winter, Piers, Sherry and the
+      weapon packs said their files were missing.
+    - New in 0.3.4e: the end of a run has its own screen: the run's rank, what you did,
+      every arena's letter, the credits it banked, a new best, your leaderboard place and
+      what the run unlocked. A skips the animation, Y shows every arena, X the boards.
+    - New in 0.3.4e: a fix for an Endless run's arena 12 (the Volcano) staying black at
+      its end, and for the camera staying on Josh's backup Sheva when she falls (dogs
+      included). If either still happens, please send your logs.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
