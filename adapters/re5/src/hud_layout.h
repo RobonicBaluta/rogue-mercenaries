@@ -40,6 +40,8 @@ struct Messages : Module { int count = 3; float width = 300.0f; };
 struct GameLine : Module {};  // RE5's own "ARENA 3 OF 12" text: on or off only
 // The style mode (rm/style.h, 2026-12-01): the stage's time left, the style gauge's letter with its bar, its multiplier.
 struct Style : Module { bool clock = true, gauge = true, mult = true; float width = 200.0f; };
+// A style stage's 20-second missions (rm/missions.h, the user's look A, "a bit less space"): the order card under the clock.
+struct Mission : Module { float width = 250.0f; bool streak = true; };
 
 struct Layout {
     Strip strip;
@@ -55,6 +57,7 @@ struct Layout {
     Messages messages;
     GameLine gameline;
     Style style;
+    Mission mission;
 };
 
 inline Layout Defaults() {
@@ -73,6 +76,7 @@ inline Layout Defaults() {
     at(l.messages, Anchor::TopRight, 40, 124);
     at(l.gameline, Anchor::TopLeft, 174, 118);
     at(l.style, Anchor::TopCenter, 0, 24);
+    at(l.mission, Anchor::TopCenter, 0, 80);
     l.gameline.on = false;  // the strip has the arena
     return l;
 }
@@ -193,9 +197,13 @@ inline Layout Parse(const nlohmann::json& doc, std::vector<std::string>* errors 
         flag(*m, "style", "mult", l.style.mult);
         number(*m, "style", "width", 100.0f, 600.0f, l.style.width);
     }
+    if (const auto* m = common("mission", l.mission, true)) {
+        flag(*m, "mission", "streak", l.mission.streak);
+        number(*m, "mission", "width", 160.0f, 500.0f, l.mission.width);
+    }
     for (const auto& [key, value] : mods.items()) {
         static const char* const kKnown[] = {"strip", "score", "next", "details", "credits", "rank", "boss",
-                                             "virus", "specials", "weapon", "messages", "gameline", "style"};
+                                             "virus", "specials", "weapon", "messages", "gameline", "style", "mission"};
         if (std::find_if(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return key == k; }) == std::end(kKnown))
             note("hud layout: no module \"" + key + "\"");
         (void)value;

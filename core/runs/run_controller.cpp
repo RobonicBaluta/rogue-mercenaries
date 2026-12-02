@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "rm/missions.h"
 #include "rm/rosters.h"
 #include "rm/run_resume.h"
 #include "rm/score.h"
@@ -1859,6 +1860,106 @@ RunController::StyleGaugeView RunController::StyleGauge(double now) const {
     return v;
 }
 
+namespace {
+
+// A style mission done (rm/missions.h; the user's answers: "the gauge jumps a letter, plus points", "each in a row pays a
+// quarter more"): the gauge (drained to now) gains its letters, S staying full, and the points are `points` times the
+// letter it reaches times the streak's multiplier. Returns them.
+std::int64_t PayMission(const EconomyConfig::Style& st, const MissionsConfig& mc, ArenaMetrics& a, MissionState& s, double now) {
+    const double streak = missions::StreakMult(mc, s.streak);
+    a.style_gauge = style::Drained(st, a.style_gauge, now - a.style_gauge_at);
+    a.style_gauge_at = now;
+    a.style_gauge = std::min(style::GaugeMax(st), a.style_gauge + static_cast<double>(mc.letters) * st.step);
+    const int letter = style::LetterOf(st, a.style_gauge);
+    a.style_peak = std::max(a.style_peak, letter);
+    const auto points = static_cast<std::int64_t>(std::lround(mc.points * st.mult[static_cast<std::size_t>(letter)] * streak));
+    a.score += points;
+    a.last_gain = points;
+    ++a.gain_serial;
+    s.points += points;
+    s.last_points = points;
+    ++s.finished;
+    ++s.streak;
+    return points;
+}
+
+}  // namespace
+
+void RunController::MissionTick(double now, MissionContext ctx) {
+    const MissionsConfig& mc = content_->missions();
+    ArenaMetrics* a = CurrentArena();
+    if (!mc.enabled || !run_.active || !run_.style || run_.phase != Phase::ArenaActive || a == nullptr) return;
+    const int seat = std::clamp(ActiveSeat(), 0, 3);
+    MissionState& s = a->missions[static_cast<std::size_t>(seat)];
+    const EconomyConfig::Style& st = content_->economy().style;
+    const int letter = style::LetterOf(st, style::Drained(st, a->style_gauge, now - a->style_gauge_at));
+    const auto emit = [&](const char* trigger, std::int64_t points) {
+        Event e = MakeEvent(EventType::PerkTriggered);
+        e.Add("source", "mission").Add("trigger", trigger).Add("mission", s.id).Add("seat", seat).Add("target", s.target)
+            .Add("progress", s.progress).Add("streak", s.streak).Add("now", now);
+        if (points > 0) e.Add("points", points);
+        Emit(std::move(e));
+    };
+    if (const MissionDef* m = mc.Find(s.id); m != nullptr && missions::OnLetter(mc, s, *m, letter, now)) emit("done", PayMission(st, mc, *a, s, now));
+    if (!s.id.empty() && !s.done && !s.failed && now >= s.ends) {
+        s.failed = true;
+        s.failed_at = s.ends;
+        s.streak = 0;
+        emit("missed", 0);
+    }
+    const missions::MissionSlot slot = missions::SlotAt(mc, now - a->start_time, a->style_seconds);
+    if (!slot.active || slot.index == s.slot) return;
+    ctx.letter = letter;
+    ctx.stage = std::max(1, run_.arena_index);
+    ctx.stages = std::max(1, run_.arena_count);
+    ctx.categories.clear();
+    ctx.cryo = false;
+    ctx.element = false;
+    for (const WeaponInstance& w : run_.weapons) {
+        if (const WeaponBaseDef* base = content_->FindWeapon(w.base_id)) ctx.categories.emplace_back(WeaponCategoryName(base->category));
+        if (!w.elements.empty()) ctx.element = true;
+        if (std::find(w.elements.begin(), w.elements.end(), Element::Cryo) != w.elements.end()) ctx.cryo = true;
+    }
+    std::string category;
+    const MissionDef* m = missions::Draw(mc, ctx, run_.seed ^ (0x9E3779B97F4A7C15ull * static_cast<std::uint64_t>(seat + 1)), slot.index,
+                                         s.id, &category);
+    s.slot = slot.index;
+    if (m == nullptr) return;
+    missions::Start(s, *m, slot.index, missions::CountFor(*m, ctx.stage, ctx.stages), category, a->start_time + slot.start,
+                    a->start_time + slot.end);
+    emit("given", 0);
+}
+
+void RunController::NoteTaunt(double now) {
+    const MissionsConfig& mc = content_->missions();
+    ArenaMetrics* a = CurrentArena();
+    if (!mc.enabled || !run_.active || !run_.style || run_.phase != Phase::ArenaActive || a == nullptr) return;
+    const int seat = std::clamp(ActiveSeat(), 0, 3);
+    MissionState& s = a->missions[static_cast<std::size_t>(seat)];
+    const MissionDef* m = mc.Find(s.id);
+    if (m == nullptr) return;
+    const int before = s.progress;
+    const bool done = missions::OnTaunt(mc, s, *m, now);
+    if (!done && s.progress == before) return;
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "mission").Add("trigger", done ? "done" : "taunt").Add("mission", s.id).Add("seat", seat).Add("progress", s.progress)
+        .Add("now", now);
+    if (done) e.Add("points", PayMission(content_->economy().style, mc, *a, s, now)).Add("streak", s.streak);
+    Emit(std::move(e));
+}
+
+std::optional<RunController::MissionView> RunController::Mission(double now) const {
+    const MissionsConfig& mc = content_->missions();
+    const ArenaMetrics* a = CurrentArena();
+    if (!mc.enabled || !run_.active || !run_.style || run_.phase != Phase::ArenaActive || a == nullptr) return std::nullopt;
+    MissionView v;
+    v.state = a->missions[static_cast<std::size_t>(std::clamp(ActiveSeat(), 0, 3))];
+    v.length = mc.length;
+    v.next_mult = missions::StreakMult(mc, v.state.streak);
+    v.now = now;
+    return v;
+}
+
 KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<HealRequest>* owner_heals) {
     KillOutcome out;
     if (!run_.active || run_.phase != Phase::ArenaActive) {
@@ -1943,6 +2044,44 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             a.worth += points;
             ++a.scored_kills;
             a.last_kill_melee = melee;
+            // The seat's mission (rm/missions.h).
+            const MissionsConfig& mc = content_->missions();
+            MissionState& ms = a.missions[static_cast<std::size_t>(std::clamp(ActiveSeat(), 0, 3))];
+            if (const MissionDef* m = mc.enabled ? mc.Find(ms.id) : nullptr; m != nullptr && ms.Open(kill.now)) {
+                MissionKill mk;
+                mk.now = kill.now;
+                mk.melee = melee;
+                if (melee) {
+                    mk.kind = "melee";
+                } else if (kill.grenade) {
+                    mk.kind = "grenade";
+                } else if (kill.weapon_id) {
+                    const WeaponBaseDef* gun = content_->FindWeapon(*kill.weapon_id);
+                    mk.kind = gun != nullptr ? std::string(WeaponCategoryName(gun->category)) : *kill.weapon_id;
+                }
+                mk.big = big;
+                mk.frozen = kill.target_frozen;
+                mk.elemental = weapon != nullptr && !weapon->elements.empty();
+                mk.headshot = kill.headshot;
+                mk.behind = kill.from_behind;
+                mk.knee = kill.knee;
+                mk.grenade = kill.grenade;
+                mk.hp_fraction = kill.killer_hp_fraction.value_or(1.0);
+                const int before = ms.progress;
+                if (missions::OnKill(mc, ms, *m, mk)) {
+                    const std::int64_t paid = PayMission(st, mc, a, ms, kill.now);
+                    out.score_gained += paid;
+                    Event me = MakeEvent(EventType::PerkTriggered);
+                    me.Add("source", "mission").Add("trigger", "done").Add("mission", ms.id).Add("seat", ActiveSeat())
+                        .Add("points", paid).Add("streak", ms.streak).Add("now", kill.now);
+                    Emit(std::move(me));
+                } else if (ms.progress != before) {
+                    Event me = MakeEvent(EventType::PerkTriggered, EventLevel::Debug);
+                    me.Add("source", "mission").Add("trigger", "progress").Add("mission", ms.id).Add("progress", ms.progress)
+                        .Add("target", ms.target).Add("now", kill.now);
+                    Emit(std::move(me));
+                }
+            }
         } else if (const auto& rules = eco.rating.score; !run_.style && rules.enabled && !add && within_budget) {
             // Score climb (rm/score.h): every counted kill of the arena's own (not a boss's adds) scores for the team, its
             // points times the chain and the killer's clean streak.
@@ -2194,6 +2333,17 @@ void RunController::OnPlayerDamaged(const DamageEvent& damage) {
             const int before = style::LetterOf(st, style::Drained(st, a.style_gauge, damage.now - a.style_gauge_at));
             a.style_gauge = style::Hit(st, style::Drained(st, a.style_gauge, damage.now - a.style_gauge_at));
             a.style_gauge_at = damage.now;
+            // An Untouched mission fails on the hit (and the streak with it).
+            MissionState& ms = a.missions[static_cast<std::size_t>(std::clamp(ActiveSeat(), 0, 3))];
+            if (const MissionDef* m = content_->missions().Find(ms.id); m != nullptr && ms.Open(damage.now)) {
+                missions::OnHit(ms, *m, damage.now);
+                if (ms.failed) {
+                    ms.streak = 0;
+                    Event me = MakeEvent(EventType::PerkTriggered);
+                    me.Add("source", "mission").Add("trigger", "missed").Add("mission", ms.id).Add("why", "hit").Add("now", damage.now);
+                    Emit(std::move(me));
+                }
+            }
             Event se = MakeEvent(EventType::PerkTriggered, EventLevel::Debug);
             se.Add("source", "style").Add("trigger", "hit").Add("from", style::kLetters[static_cast<std::size_t>(before)])
                 .Add("to", style::kLetters[static_cast<std::size_t>(style::LetterOf(st, a.style_gauge))]).Add("now", damage.now);
@@ -2660,6 +2810,11 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     result.big_kills = a.big_kills;
     result.letter_kills = a.style_letter_kills;
     result.letter_points = a.style_letter_points;
+    for (const MissionState& ms : a.missions) {
+        result.missions_given += ms.given;
+        result.missions_done += ms.finished;
+        result.mission_points += ms.points;
+    }
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) {
         result.arena_name = map->name;
         result.boss = map->boss.has_value();

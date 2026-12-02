@@ -13,6 +13,7 @@
 #include "rm/economy.h"
 #include "rm/perks.h"
 #include "rm/routes.h"
+#include "rm/missions.h"
 #include "rm/stops.h"
 #include "rm/weapons.h"
 
@@ -30,6 +31,7 @@ struct ContentSources {
     std::string loadouts;    // loadouts.json (optional; defaults apply when empty)
     std::string maps;        // maps.json (optional; the director only runs on listed maps)
     std::string stops;       // stops.json (optional; no "?" stops without it)
+    std::string missions;    // missions.json (optional; no style missions without it)
 };
 
 /// Starting loadout roll (configs/loadouts.json). A run spends `budget` points: the weapon
@@ -114,6 +116,8 @@ public:
     [[nodiscard]] const std::vector<MapDef>& maps() const { return maps_; }
     /// stops.json: the "?" stops (rm/stops.h); disabled without the file.
     [[nodiscard]] const StopsConfig& stops() const { return stops_; }
+    /// missions.json: a style stage's 20-second missions (rm/missions.h); disabled without the file.
+    [[nodiscard]] const MissionsConfig& missions() const { return missions_; }
     [[nodiscard]] const MapDef* FindMapByStage(int stage) const {
         for (const MapDef& m : maps_) {
             if (m.stage == stage) return &m;
@@ -147,6 +151,7 @@ private:
     LoadoutConfig loadouts_;
     std::vector<MapDef> maps_;
     StopsConfig stops_;
+    MissionsConfig missions_;
 
     StringMap<std::size_t> perk_index_;
     StringMap<std::size_t> weapon_index_;

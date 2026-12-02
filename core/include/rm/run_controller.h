@@ -108,6 +108,13 @@ struct KillEvent {
     bool target_frozen = false;  // frozen by a Cryo gun when it died: it shatters
     bool target_is_boss = false;
     bool elite = false;          // an elite (SpawnRequest::elite): its kill pays EconomyConfig::Elites::supplies_mult times
+    // What a style mission reads (rm/missions.h): a headshot (the hit's part), a melee kill from behind, a melee kill of an
+    // enemy shot in the leg a moment before, a grenade's kill, the killer's health share.
+    bool headshot = false;
+    bool from_behind = false;
+    bool knee = false;
+    bool grenade = false;
+    std::optional<double> killer_hp_fraction;
     // An adapter may verify the death without verifying the player who caused
     // it. Count that death and shared supplies without giving a seat its perks.
     bool grant_seat_effects = true;
@@ -527,6 +534,21 @@ public:
         double mult = 1.0;
     };
     [[nodiscard]] StyleGaugeView StyleGauge(double now) const;
+    /// A style stage's missions (rm/missions.h; content().missions()), for the active seat: starts the slot's mission when
+    /// its time comes (drawn among those `ctx` allows; the run fills in the gun types, elements, letter and stage), lets the
+    /// last one go when its time is up (a miss: the streak starts again) and checks a Climb. Call it often (each frame).
+    void MissionTick(double now, MissionContext ctx);
+    /// The active seat's player taunted (the game's provoke).
+    void NoteTaunt(double now);
+    /// The active seat's mission now: `state` its state (empty `id`: none yet this stage), `slot` the schedule, `next_mult`
+    /// the streak's multiplier for the next one done; nullopt outside a style stage or with missions off.
+    struct MissionView {
+        MissionState state;
+        double length = 20.0;
+        double next_mult = 1.0;
+        double now = 0.0;
+    };
+    [[nodiscard]] std::optional<MissionView> Mission(double now) const;
     /// RewardSelection of a style run: every box's loot is the player's (a gun or an item with no room pays what
     /// ChooseReward would), then the shop. Once a stage.
     Status TakeStyleBoxes();

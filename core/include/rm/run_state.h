@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "rm/missions.h"
 #include "rm/characters.h"
 #include "rm/common.h"
 #include "rm/economy.h"
@@ -131,6 +132,8 @@ struct ArenaMetrics {
     int big_kills = 0;
     std::array<int, 5> style_letter_kills{};
     std::array<std::int64_t, 5> style_letter_points{};
+    // A style stage's 20-second missions (rm/missions.h), each seat's own.
+    std::array<MissionState, 4> missions{};
 };
 
 struct ArenaResult {
@@ -169,6 +172,10 @@ struct ArenaResult {
     int big_kills = 0;
     std::array<int, 5> letter_kills{};
     std::array<std::int64_t, 5> letter_points{};
+    // Its missions (rm/missions.h), every seat's together: given, done and what they paid.
+    int missions_given = 0;
+    int missions_done = 0;
+    std::int64_t mission_points = 0;
 };
 
 /// A box a style stage gave (rm/style.h): its tier (0 the worst of EconomyConfig::Style::tiers), that tier's rarity, and

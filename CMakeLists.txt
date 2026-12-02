@@ -73,6 +73,7 @@ add_library(rm_core STATIC
     core/runs/leaderboard.cpp
     core/runs/style.cpp
     core/runs/stops.cpp
+    core/runs/missions.cpp
     core/persistence/profile.cpp
     core/telemetry/events.cpp
     core/telemetry/jsonl_sink.cpp
@@ -219,6 +220,7 @@ if(RM_BUILD_TESTS)
         tests/test_stage_clear.cpp
         tests/test_run_end.cpp
         tests/test_stops.cpp
+        tests/test_missions.cpp
         tests/test_meta_menus.cpp
         tests/test_receipts.cpp
         tests/test_leaderboard.cpp

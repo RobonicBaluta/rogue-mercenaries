@@ -133,6 +133,16 @@ TEST_CASE("a style stage's end: TIME UP, the best letter's chip, the points by l
     CHECK(died.passed == 3);  // the bar still fills to the points
     CHECK(died.rankArgb == stageclear::kRankArgb[0]);
     CHECK(died.note == "A death takes the stage's rank away");
+    // Its missions (rm/missions.h; the user's answer: a MISSIONS row, done of given and what they paid).
+    CHECK(died.did.size() == 6);  // none given: no row
+    in.missionsGiven = 4;
+    in.missionsDone = 3;
+    in.missionPoints = 2475;
+    const nativemenu::StageClear withMissions = stageclear::Style(in, 5);
+    REQUIRE(withMissions.did.size() == 7);
+    CHECK(withMissions.did[6].label == "MISSIONS");
+    CHECK(withMissions.did[6].number == 3);
+    CHECK(withMissions.did[6].sub == "of 4, 2,475 points");
 }
 
 TEST_CASE("an online arena's results play the same end once its clear is known", "[stage_clear][online]") {

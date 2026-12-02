@@ -5107,6 +5107,9 @@ private:
                         in.deaths = r.deaths;
                         in.bigHp = eco.style.big_hp;
                         in.chainSeconds = eco.rating.score.chain_seconds;
+                        in.missionsGiven = r.missions_given;
+                        in.missionsDone = r.missions_done;
+                        in.missionPoints = r.mission_points;
                         screen.stageClear = stageclear::Style(in, clearId);
                         screen.header = "STAGE " + std::to_string(r.arena) + " OF " + std::to_string(s.arena_count) + where;
                     } else {
@@ -7096,6 +7099,43 @@ std::optional<std::string> EquippedWeaponBaseIdOf(std::uintptr_t player) {
 }
 
 bool LevelLog(const std::string& what);  // below: ten log lines of a kind a match
+void UnitPosition(std::uintptr_t unit, float out[3]);  // below
+bool PlayerFacing(std::uintptr_t player, float& fx, float& fz);  // below
+std::uintptr_t EquippedGunSlot();  // below
+
+// A style stage's missions (rm/missions.h; DriveMissions below): each player's last action (a taunt starting) and when a
+// grenade was last in their hands; the enemies seen in a leg reaction after a gun hit (Knee Breaker), and the hits to
+// watch for one.
+struct MissionSeatWatch {
+    std::string lastAction;
+    double grenadeAt = -100.0;
+    int loggedGiven = 0;  // the log's: the missions given so far, and how the last one ended (1 done, 2 missed)
+    int loggedEnd = 0;
+};
+std::array<MissionSeatWatch, 4> g_missionWatch;
+std::unordered_map<std::uintptr_t, double> g_kneeAt;
+struct LegWatch {
+    std::uintptr_t enemy = 0;
+    double until = 0.0;
+};
+std::vector<LegWatch> g_legWatches;
+constexpr double kGrenadeKillWindow = 5.0;  // a kill this long after a grenade was in hand, with no gun in hand: the grenade's
+
+// The moves only made from behind (the user, 2026-12-02: "special melee that can only be done from behind, like the neck
+// snapper or the excella injection"); any other melee kill is from behind when the enemy faced away from the player.
+bool BackMove(const std::string& action) {
+    return action == "cPlAction_pl_act_attack_neck" || action.rfind("cPlAction_pl_act_plaga_stick", 0) == 0;
+}
+bool FacingAway(std::uintptr_t enemy, std::uintptr_t player) {
+    float fx = 0.0f, fz = 0.0f;
+    if (!PlayerFacing(enemy, fx, fz)) return false;
+    float e[3], p[3];
+    UnitPosition(enemy, e);
+    UnitPosition(player, p);
+    const float dx = p[0] - e[0], dz = p[2] - e[2];
+    const float len = std::sqrt(dx * dx + dz * dz);
+    return len > 1.0f && (fx * dx + fz * dz) / len < -0.3f;  // the player more than about 107 degrees off its facing
+}
 
 // Shared native kill facts. The dispatch path adds director identity and
 // verifies credit before submitting the event to its run controller.
@@ -7110,10 +7150,27 @@ rm::KillEvent NativeKillEvent(const EnemyHitResult& hit, double now) {
         kill.was_melee = engine::InMeleeAction(hit.attacker);
         // What each kind of kill came from (Excella's injection, the back moves, headshots): ten lines an action a match.
         const std::string action = engine::CurrentActionName(hit.attacker);
+        // The style missions' facts (rm/missions.h).
+        const bool melee = kill.was_melee.value_or(false);
+        kill.headshot = !melee && hit.part == re5::off::kPartKindHead;
+        kill.from_behind = melee && (BackMove(action) || FacingAway(hit.enemy, hit.attacker));
+        if (const auto knee = g_kneeAt.find(hit.enemy); melee && knee != g_kneeAt.end()) {
+            kill.knee = now - knee->second <= g->content->missions().knee_seconds;
+        }
+        if (!melee && !kill.weapon_id) {
+            const std::uintptr_t slot = EquippedGunSlot();
+            const std::uint32_t item = slot ? ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) : 0;
+            const auto& watch = g_missionWatch[static_cast<std::size_t>(SeatTurn::OfUnit(hit.attacker))];
+            kill.grenade = (item >= 0x0106 && item <= 0x0108) || now - watch.grenadeAt <= kGrenadeKillWindow;
+        }
+        if (const auto hp = engine::ReadHp(hit.attacker); hp && hp->max > 0) {
+            kill.killer_hp_fraction = static_cast<double>(hp->hp) / static_cast<double>(hp->max);
+        }
         if (LevelLog("kill_by:" + action)) {
-            RM_LOGI("kill: by %s (%s), %s with %s, region %d part kind %d", action.empty() ? "no action" : action.c_str(),
-                    kill.was_melee.value_or(false) ? "melee" : "not melee", kill.enemy_class->c_str(),
-                    kill.weapon_id ? kill.weapon_id->c_str() : "no gun", hit.region, hit.part);
+            RM_LOGI("kill: by %s (%s), %s with %s, region %d part kind %d%s%s%s%s", action.empty() ? "no action" : action.c_str(),
+                    melee ? "melee" : "not melee", kill.enemy_class->c_str(), kill.weapon_id ? kill.weapon_id->c_str() : "no gun", hit.region,
+                    hit.part, kill.headshot ? ", a headshot" : "", kill.from_behind ? ", from behind" : "", kill.knee ? ", a leg shot first" : "",
+                    kill.grenade ? ", a grenade's" : "");
         }
     } else if (hit.attackerIsPlayer && hit.attacker) {
         // Another player (online the guest's copy on the host, which plays its own actions as sent): a melee kill of its own
@@ -13288,6 +13345,8 @@ struct PanelReading {
     bool styleOn = false;
     double styleLeft = 0.0, styleSeconds = 0.0, styleFill = 0.0, styleMult = 1.0;
     int styleLetter = 0;
+    // Its missions (rm/missions.h): each player's, as RunController::Mission gives it.
+    std::array<std::optional<rm::RunController::MissionView>, 2> missions;
 };
 
 bool CombatIntelEnabled() { return g->settings.infoPanel && overlay::MenuSurfaceReady(); }
@@ -13404,6 +13463,10 @@ std::optional<PanelReading> ReadPanel(double now) {
         data.styleLetter = s.style_letter;
         data.styleFill = s.style_fill;
         data.styleMult = s.style_mult;
+        for (int i = 0; i < (data.split ? 2 : 1); ++i) {
+            rm::SeatScope own(run, i);
+            data.missions[static_cast<std::size_t>(i)] = run.Mission(now);
+        }
         if (run.state().arenas.empty()) return std::nullopt;
         const auto& arena = run.state().arenas.back();
         for (int i = 0; i < (data.split ? 2 : 1); ++i) {
@@ -16213,6 +16276,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
     if (!ctx.weapon_id) return mult;
     std::string gun = *ctx.weapon_id;
     const bool melee = ctx.is_melee.value_or(false);
+    if (!melee && state.style && g_legWatches.size() < 64) g_legWatches.push_back({hit.enemy, now + 0.5});
     // Where each gun hit lands, to see the head's part kind in a run (re5_layout.h kPartKindHead): ten a class and kind a match.
     if (!melee && LevelLog("hit_part:" + engine::ClassName(hit.enemy) + ":" + std::to_string(hit.part))) {
         RM_LOGI("hit part: a %s hit on %s, region %d, part kind %d%s (it is in %s)", gun.c_str(), engine::ClassName(hit.enemy).c_str(),
@@ -18130,6 +18194,73 @@ void HurtPlayers(double fraction, const char* why) {
 }
 
 // Each tick of a run's match: Frailty's health, what the stops asked for, and the radio's partner a moment into its arena.
+// A style stage's missions (rm/missions.h; the user's Style Missions Workshop answers, 2026-12-02): each player's mission
+// ticked (it starts, ends, a Climb), their taunt seen (the game's provoke, a pad's R3 + L3: the user, "its done with
+// controller by pressing R3 + L3"), the legs shot (an enemy in DmgLeg, DmgKnee or DmgGGLeg within 0.5 s of a gun hit), a
+// grenade in their hands. Logs each mission given, done and missed.
+void DriveMissions(double now) {
+    rm::RunController& run = *g->run;
+    if (!g->match.inMatch || !run.StyleRun() || run.phase() != rm::Phase::ArenaActive || !g->content->missions().enabled) {
+        g_legWatches.clear();
+        g_kneeAt.clear();
+        for (MissionSeatWatch& w : g_missionWatch) w = {};
+        return;
+    }
+    for (auto it = g_legWatches.begin(); it != g_legWatches.end();) {
+        const std::string action = engine::CurrentActionName(it->enemy);
+        if (action.find("DmgLeg") != std::string::npos || action.find("DmgKnee") != std::string::npos ||
+            action.find("DmgGGLeg") != std::string::npos) {
+            if (LevelLog("leg_hit")) RM_LOGI("missions: %s shot in the leg (%s)", engine::ClassName(it->enemy).c_str(), action.c_str());
+            g_kneeAt[it->enemy] = now;
+            it = g_legWatches.erase(it);
+        } else if (now > it->until) {
+            it = g_legWatches.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    bool big = false;
+    const int bigHp = g->content->economy().style.big_hp;
+    for (const auto& [unit, track] : g_enemyTracks) {
+        if (track.hp > 0 && (IsEliteUnit(unit) || track.max >= bigHp)) big = true;
+    }
+    ForEachSeatTurn([&] {
+        const int seat = std::clamp(g_adapterSeat, 0, 3);
+        const std::uintptr_t player = engine::LocalPlayer();
+        MissionSeatWatch& w = g_missionWatch[static_cast<std::size_t>(seat)];
+        rm::MissionContext ctx;
+        ctx.big_alive = big;
+        if (const auto hp = engine::ReadHp(player); hp && hp->max > 0) ctx.hp_fraction = static_cast<double>(hp->hp) / hp->max;
+        if (const std::uintptr_t slot = EquippedGunSlot()) {
+            const std::uint32_t item = ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0);
+            if (item >= 0x0106 && item <= 0x0108) w.grenadeAt = now;
+        }
+        const std::string action = engine::CurrentActionName(player);
+        if (action == "cPlAction_pl_act_provoke" && w.lastAction != action) {
+            RM_LOGI("missions: player %d taunts", seat + 1);
+            run.NoteTaunt(now);
+        }
+        w.lastAction = action;
+        run.MissionTick(now, ctx);
+        const auto view = run.Mission(now);
+        if (!view) return;
+        const rm::MissionState& a = view->state;
+        if (a.given != w.loggedGiven && !a.id.empty()) {
+            w.loggedGiven = a.given;
+            w.loggedEnd = 0;
+            RM_LOGI("missions: player %d: %s, '%s' (%d), %.0f s", seat + 1, a.name.c_str(), a.text.c_str(), a.target, a.ends - a.started);
+        }
+        if (a.done && w.loggedEnd != 1) {
+            w.loggedEnd = 1;
+            RM_LOGI("missions: player %d: %s done, +%lld (streak %d)", seat + 1, a.name.c_str(), static_cast<long long>(a.last_points), a.streak);
+        }
+        if (a.failed && w.loggedEnd != 2) {
+            w.loggedEnd = 2;
+            RM_LOGI("missions: player %d: %s missed (%d of %d)", seat + 1, a.name.c_str(), a.progress, a.target);
+        }
+    });
+}
+
 void DriveStops(double now) {
     rm::RunController& run = *g->run;
     if (!run.HasActiveRun() || !g->match.inMatch) return;
@@ -25161,6 +25292,7 @@ private:
         { ProfileScope p("tick:DrivePartner"); DrivePartner(now); }
         { ProfileScope p("tick:DriveFallenPartnerCamera"); DriveFallenPartnerCamera(); }
         { ProfileScope p("tick:DriveStops"); DriveStops(now); }
+        { ProfileScope p("tick:DriveMissions"); DriveMissions(now); }
         { ProfileScope p("tick:SampleHitStates"); SampleHitStates(now); }
         // A run's campaign area keeps the player camera: its camera zones and scripted zone
         // cameras are off (user playtest 2026-11-08, the Volcano).

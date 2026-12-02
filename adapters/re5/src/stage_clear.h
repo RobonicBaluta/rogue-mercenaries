@@ -119,6 +119,9 @@ struct StyleInputs {
     int deaths = 0;
     std::int64_t bigHp = 2000;
     double chainSeconds = 3.5;
+    // Its missions (rm/missions.h): given, done, what they paid (none given: no row).
+    int missionsGiven = 0, missionsDone = 0;
+    std::int64_t missionPoints = 0;
 };
 
 inline nativemenu::StageClear Style(const StyleInputs& in, std::uint32_t id) {
@@ -134,6 +137,11 @@ inline nativemenu::StageClear Style(const StyleInputs& in, std::uint32_t id) {
     s.did.push_back(Line{"BEST CHAIN", sub, "", "", in.bestChain, -1, false});
     s.did.push_back(Line{"BEST LETTER", "the style gauge's highest", "", "", -1, std::clamp(in.peak, 0, 4), false});
     s.did.push_back(Line{"HITS TAKEN", "", "", "", in.hits, -1, false});
+    if (in.missionsGiven > 0) {
+        // The user's answer on the Style Missions page: "A MISSIONS row: done of given and the style they paid".
+        s.did.push_back(Line{"MISSIONS", "of " + std::to_string(in.missionsGiven) + ", " + rm::score::FormatPoints(in.missionPoints) + " points",
+                             "", "", in.missionsDone, -1, false});
+    }
     s.byLetter = true;
     s.letterKills = in.letterKills;
     s.letterPoints = in.letterPoints;

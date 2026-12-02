@@ -2132,6 +2132,68 @@ void ParseStops(const Diag& file, const json& doc, StopsConfig& out) {
     }
 }
 
+// ---- missions.json: a style stage's 20-second missions (rm/missions.h) ----
+void ParseMissions(const Diag& file, const json& doc, MissionsConfig& out) {
+    if (!doc.is_object()) {
+        file.Error("the document must be an object");
+        return;
+    }
+    CheckKeys(file, doc, {"schema_version", "enabled", "first_at", "length", "gap", "letters", "points", "streak_step", "streak_max",
+                          "chain_seconds", "double_seconds", "edge_fraction", "showboat_seconds", "knee_seconds", "climb_letter", "missions"});
+    out.enabled = true;
+    GetBool(file, doc, "enabled", out.enabled, false);
+    const auto seconds = [&](const char* key, double& v, double lo, double hi) {
+        if (GetNumber(file, doc, key, v, false)) CheckRange(file, key, v, lo, hi, true);
+    };
+    seconds("first_at", out.first_at, 0.0, 600.0);
+    seconds("length", out.length, 1.0, 600.0);
+    seconds("gap", out.gap, 0.0, 600.0);
+    GetIntRange(file, doc, "letters", out.letters, false, 0, 4);
+    GetIntRange(file, doc, "points", out.points, false, 0, 100000);
+    seconds("streak_step", out.streak_step, 0.0, 10.0);
+    seconds("streak_max", out.streak_max, 1.0, 10.0);
+    seconds("chain_seconds", out.chain_seconds, 0.1, 30.0);
+    seconds("double_seconds", out.double_seconds, 0.05, 10.0);
+    seconds("edge_fraction", out.edge_fraction, 0.01, 1.0);
+    seconds("showboat_seconds", out.showboat_seconds, 0.1, 30.0);
+    seconds("knee_seconds", out.knee_seconds, 0.1, 30.0);
+    GetIntRange(file, doc, "climb_letter", out.climb_letter, false, 1, 4);
+    const json* list = Get(doc, "missions");
+    if (list == nullptr || !list->is_array()) {
+        file.Error("field 'missions' must be a list");
+        return;
+    }
+    for (const json& e : *list) {
+        MissionDef m;
+        if (!ReadId(file, e, m.id)) continue;
+        const Diag d = file.Sub(": mission " + Q(m.id));
+        CheckKeys(d, e, {"id", "name", "kind", "ask", "count", "weight", "melee"});
+        GetString(d, e, "name", m.name, true);
+        GetString(d, e, "ask", m.ask, true);
+        std::string kind;
+        if (GetString(d, e, "kind", kind, true) && !missions::KindFromName(kind, m.kind)) d.Error("unknown kind " + Q(kind));
+        if (GetNumber(d, e, "weight", m.weight, false)) CheckRange(d, "weight", m.weight, 0.0, 100.0, true);
+        GetBool(d, e, "melee", m.melee, false);
+        if (const json* count = Get(e, "count")) {
+            if (count->is_number_integer()) {
+                m.count_first = m.count_last = count->get<int>();
+            } else if (count->is_array() && count->size() == 2 && (*count)[0].is_number_integer() && (*count)[1].is_number_integer()) {
+                m.count_first = (*count)[0].get<int>();
+                m.count_last = (*count)[1].get<int>();
+            } else {
+                d.Error("field 'count' must be a whole number or [stage 1's, the last stage's]");
+            }
+            if (m.count_first < 1 || m.count_last < 1 || m.count_first > 50 || m.count_last > 50) d.Error("field 'count' must be 1 to 50");
+        }
+        if (m.kind == MissionKind::Category && m.ask.find("{category}") == std::string::npos) d.Error("a category mission's ask needs {category}");
+        if (out.Find(m.id) != nullptr) {
+            d.Error("is listed twice");
+            continue;
+        }
+        out.missions.push_back(std::move(m));
+    }
+}
+
 void ParseRoutes(const Diag& file, const json& doc, std::vector<RouteDef>& out) {
     CheckKeys(file, doc, {"schema_version", "routes"});
     const json* list = ListField(file, doc, "routes");
@@ -3544,6 +3606,9 @@ public:
         if (!src.stops.empty()) {
             if (auto doc = ParseDocument(file("stops.json"), src.stops)) ParseStops(file("stops.json"), *doc, content->stops_);
         }
+        if (!src.missions.empty()) {
+            if (auto doc = ParseDocument(file("missions.json"), src.missions)) ParseMissions(file("missions.json"), *doc, content->missions_);
+        }
 
         IndexById(file("perks.json"), content->perks_, content->perk_index_, "perk");
         IndexById(file("weapons.json"), content->weapons_, content->weapon_index_, "weapon");
@@ -3909,6 +3974,7 @@ ContentLoadResult Content::LoadFromDirectory(const std::filesystem::path& direct
     if (std::filesystem::exists(directory / "loadouts.json")) (void)ReadFile(directory / "loadouts.json", src.loadouts);
     if (std::filesystem::exists(directory / "maps.json")) (void)ReadFile(directory / "maps.json", src.maps);
     if (std::filesystem::exists(directory / "stops.json")) (void)ReadFile(directory / "stops.json", src.stops);
+    if (std::filesystem::exists(directory / "missions.json")) (void)ReadFile(directory / "missions.json", src.missions);
     for (const auto& [name, target] : files) {
         const std::filesystem::path p = directory / name;
         if (!ReadFile(p, *target)) io_errors.push_back(std::string(name) + ": cannot read " + rm::PathText(p));
