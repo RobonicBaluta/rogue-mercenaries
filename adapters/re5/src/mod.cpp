@@ -1703,11 +1703,9 @@ bool ReadText(const std::filesystem::path& file, std::string& out) {
 
 // The content, with the player's own guns among its named guns.
 rm::ContentLoadResult LoadContent(const Paths& paths) {
-    rm::ContentSources src;
-    const std::pair<const wchar_t*, std::string*> files[] = {
-        {L"perks.json", &src.perks}, {L"weapons.json", &src.weapons}, {L"characters.json", &src.characters},
-        {L"routes.json", &src.routes}, {L"economy.json", &src.economy}, {L"loadouts.json", &src.loadouts}, {L"maps.json", &src.maps}};
-    for (const auto& [name, text] : files) (void)ReadText(paths.configDir / name, *text);
+    // The core's own list of the folder's files (rm::ContentFiles): this one had neither stops.json nor missions.json
+    // (2026-12-02, the user's Marathon on 0.3.4g: its map's two "?" were played as arenas, no stop ever came in a game).
+    rm::ContentSources src = rm::ReadContentSources(paths.configDir);
     const std::filesystem::path custom = paths.modDir / L"mods" / L"Custom";
     std::vector<std::pair<CustomGun, nlohmann::json>> guns;
     std::error_code ec;
@@ -9527,6 +9525,61 @@ void WatchStageChange(double now) {
                                       : std::string("The stage change got stuck: pause and QUIT, then CONTINUE RUN"));
         g->notice = suspended.ok() ? "RUN SAVED   CONTINUE RUN GOES ON FROM ARENA " + std::to_string(next) : std::string("PAUSE AND QUIT");
         g->noticeUntil = now + 8.0;
+    }
+}
+
+// The run's end asked the match to end (SettleFinishedRun) and the game did not take it (the user, 2026-12-02, 0.3.4g on the
+// PC: the Marathon's Wesker beaten at 20:38:46, the run complete and banked at 20:38:52, then the Hangar went on with his
+// adds until the player's death at 20:39:50: "I didn't get the run complete until I died"). As for a stage change: from 6 s,
+// every 5 s, three times, the dead boss's event flags cleared, the players lifted from their last point and the time-up asked
+// again (or sent again); still the same match at 25 s, it leaves for the menus as the pause menu's quit makes it (the run
+// is banked already: its end screen comes on the menu).
+struct RunOverWatch {
+    bool active = false;
+    int generation = -1;
+    double at = 0.0;
+    int nudged = 0;
+    bool left = false;
+};
+RunOverWatch g_runOverWatch;
+
+void WatchRunOverMatch(double now) {
+    RunOverWatch& w = g_runOverWatch;
+    if (!w.active) return;
+    if (!g->match.inMatch || g->matchGeneration != w.generation) {
+        if (w.nudged > 0 || w.left) RM_LOGI("run over: the match ended %.0f s after its end was asked", now - w.at);
+        w = {};
+        return;
+    }
+    const double waited = now - w.at;
+    if (w.nudged < 3 && waited >= 6.0 + 5.0 * w.nudged) {
+        ++w.nudged;
+        const MercTimerView timer = ReadMercTimer();
+        const auto gw = GameWorkPtr();
+        const int phase = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkMercPhase, -1) : -1;
+        RM_LOGW("run over: the match still runs %.0f s after its end was asked (countdown %.1f, state %d, phase %d; %s); asking again "
+                "(%d of 3)",
+                waited, timer.countdown, timer.state, phase, EndHandlerView().c_str(), w.nudged);
+        ClearBossEventFlags(g->boss.fallen, "the run's end waited");
+        LiftFromLastPoint("the run's end waited");
+        if (timer.recent && timer.state == 1 && phase != 2 && phase != 3) {
+            if (!engine::ResendMercTimeUp(timer.countdown)) RM_LOGW("run over: the time-up could not be sent again");
+        } else {
+            RequestMercMatchEnd();
+        }
+    }
+    if (!w.left && waited >= 25.0) {
+        w.left = true;
+        if (const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0); app && engine::Caps().appRequest) {
+            using RequestFn = void(__thiscall*)(std::uintptr_t app, unsigned flags);
+            reinterpret_cast<RequestFn>(re5::addr::kFnAppRequest)(app, 0x10000);
+            RM_LOGW("run over: still the same match after %.0f s; it leaves for the menus (the run is banked)", waited);
+        } else {
+            RM_LOGW("run over: still the same match after %.0f s and no application request: the player's QUIT is needed", waited);
+        }
+        autopilot::ReturnToTitle(true);
+        g->notice = "RUN COMPLETE";
+        g->noticeUntil = now + 6.0;
     }
 }
 
@@ -22241,6 +22294,7 @@ void SettleFinishedRun() {
         if (phase == rm::Phase::RunComplete && g->match.inMatch && !g->arenaEndRequested) {
             RequestMercMatchEnd();
             g->arenaEndRequested = true;
+            g_runOverWatch = {true, g->matchGeneration, Now(), 0, false};  // WatchRunOverMatch: if the game does not take it
             RM_LOGI("run over (%s): requested mercenaries time-up to end the match", std::string(rm::PhaseName(phase)).c_str());
         }
         const auto summary = run.EndRun();
@@ -25259,6 +25313,7 @@ private:
             { ProfileScope p("tick:WatchArenaMatch"); WatchArenaMatch(now); }
             { ProfileScope p("tick:TryBeginArena"); TryBeginArena(now); }
             { ProfileScope p("tick:WatchStageChange"); WatchStageChange(now); }
+            { ProfileScope p("tick:WatchRunOverMatch"); WatchRunOverMatch(now); }
         }
         { ProfileScope p("tick:UpdateInventoryHold"); UpdateInventoryHold(now); }
         {
@@ -26200,6 +26255,11 @@ void ModInit(const Paths& paths, const Settings& settings) {
     for (const auto& w : loaded.warnings) RM_LOGW("content: %s", w.c_str());
     for (const auto& e : loaded.errors) RM_LOGE("content: %s", e.c_str());
     g->contentErrors = loaded.errors;
+    if (loaded.content) {
+        RM_LOGI("content: %zu \"?\" stops (%s), %zu style missions (%s)", loaded.content->stops().stops.size(),
+                loaded.content->stops().enabled ? "on" : "off", loaded.content->missions().missions.size(),
+                loaded.content->missions().enabled ? "on" : "off");
+    }
 
     rm::JsonlOptions jsonl;
     jsonl.directory = paths.logDir;

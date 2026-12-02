@@ -385,3 +385,25 @@ TEST_CASE("the loader refuses an unknown kind, a gun type mission without {categ
     CHECK(errors(json::array({{{"id", "a"}, {"name", "A"}, {"kind", "kills"}, {"ask", "x"}, {"count", 0}}})) > 0);
     CHECK(errors(json::array({{{"id", "a"}, {"name", "A"}, {"kind", "kills"}, {"ask", "{n} kills"}, {"count", {2, 4}}}})) == 0);
 }
+
+TEST_CASE("the content folder's one file list reads the stops and the missions, as the game loads them", "[missions]") {
+    // 2026-12-02: the game's own list had neither stops.json nor missions.json, so no "?" stop and no mission ever came in
+    // a game while every test (LoadFromDirectory) had them. The game now reads rm::ReadContentSources, the list below.
+    std::vector<std::string> errors;
+    const ContentSources src = ReadContentSources(test::ConfigDir(), &errors);
+    CHECK(errors.empty());
+    for (const ContentFile& f : ContentFiles()) {
+        INFO(f.name);
+        CHECK_FALSE((src.*f.field).empty());  // every shipped file is read
+    }
+    const ContentLoadResult r = Content::LoadFromStrings(src);
+    REQUIRE(r.ok());
+    CHECK(r.content->stops().enabled);
+    CHECK(r.content->stops().stops.size() == 15);
+    CHECK(r.content->missions().enabled);
+    CHECK(r.content->missions().missions.size() == 17);
+    // A required file missing is named.
+    std::vector<std::string> none;
+    (void)ReadContentSources(test::ConfigDir() / "no-such-folder", &none);
+    CHECK(none.size() == 5);
+}

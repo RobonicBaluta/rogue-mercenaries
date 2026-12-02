@@ -34,6 +34,18 @@ struct ContentSources {
     std::string missions;    // missions.json (optional; no style missions without it)
 };
 
+/// A content folder's files: each one's name, its ContentSources field and whether it must be there (the others are
+/// optional: their defaults apply, or their feature is off). The one list LoadFromDirectory and the game read (2026-12-02:
+/// the adapter's own list had neither stops.json nor missions.json, so no "?" stop and no mission ever came in a game).
+struct ContentFile {
+    const char* name;
+    std::string ContentSources::*field;
+    bool required;
+};
+const std::vector<ContentFile>& ContentFiles();
+/// A content folder's files read into ContentSources; each required one it cannot read is named in `errors`.
+ContentSources ReadContentSources(const std::filesystem::path& directory, std::vector<std::string>* errors = nullptr);
+
 /// Starting loadout roll (configs/loadouts.json). A run spends `budget` points: the weapon
 /// first (by category), then random equipment while points remain; the rest becomes supplies.
 /// Without a loadouts file the budget is 0: one starting weapon is still rolled, nothing else.

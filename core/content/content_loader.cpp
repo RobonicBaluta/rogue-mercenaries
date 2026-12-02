@@ -3977,23 +3977,30 @@ ContentLoadResult Content::LoadFromStrings(const ContentSources& sources) {
     return ContentBuilder::Build(sources);
 }
 
-ContentLoadResult Content::LoadFromDirectory(const std::filesystem::path& directory) {
-    ContentSources src;
-    std::vector<std::string> io_errors;
-    const std::pair<const char*, std::string*> files[] = {
-        {"perks.json", &src.perks},           {"weapons.json", &src.weapons},
-        {"characters.json", &src.characters}, {"routes.json", &src.routes},
-        {"economy.json", &src.economy},
+const std::vector<ContentFile>& ContentFiles() {
+    static const std::vector<ContentFile> files = {
+        {"perks.json", &ContentSources::perks, true},          {"weapons.json", &ContentSources::weapons, true},
+        {"characters.json", &ContentSources::characters, true}, {"routes.json", &ContentSources::routes, true},
+        {"economy.json", &ContentSources::economy, true},       {"loadouts.json", &ContentSources::loadouts, false},
+        {"maps.json", &ContentSources::maps, false},            {"stops.json", &ContentSources::stops, false},
+        {"missions.json", &ContentSources::missions, false},
     };
-    // Optional: defaults apply when the file is absent.
-    if (std::filesystem::exists(directory / "loadouts.json")) (void)ReadFile(directory / "loadouts.json", src.loadouts);
-    if (std::filesystem::exists(directory / "maps.json")) (void)ReadFile(directory / "maps.json", src.maps);
-    if (std::filesystem::exists(directory / "stops.json")) (void)ReadFile(directory / "stops.json", src.stops);
-    if (std::filesystem::exists(directory / "missions.json")) (void)ReadFile(directory / "missions.json", src.missions);
-    for (const auto& [name, target] : files) {
-        const std::filesystem::path p = directory / name;
-        if (!ReadFile(p, *target)) io_errors.push_back(std::string(name) + ": cannot read " + rm::PathText(p));
+    return files;
+}
+
+ContentSources ReadContentSources(const std::filesystem::path& directory, std::vector<std::string>* errors) {
+    ContentSources src;
+    for (const ContentFile& f : ContentFiles()) {
+        const std::filesystem::path p = directory / f.name;
+        if (!f.required && !std::filesystem::exists(p)) continue;  // optional: defaults apply, or its feature is off
+        if (!ReadFile(p, src.*f.field) && f.required && errors != nullptr) errors->push_back(std::string(f.name) + ": cannot read " + rm::PathText(p));
     }
+    return src;
+}
+
+ContentLoadResult Content::LoadFromDirectory(const std::filesystem::path& directory) {
+    std::vector<std::string> io_errors;
+    const ContentSources src = ReadContentSources(directory, &io_errors);
     ContentLoadResult result = ContentBuilder::Build(src);
     if (!io_errors.empty()) {
         result.errors.insert(result.errors.begin(), io_errors.begin(), io_errors.end());
