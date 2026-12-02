@@ -256,9 +256,23 @@ bool Director::SmallOnly(const std::array<double, 3>& p) const {
                        [&](const std::array<double, 3>& q) { return DistanceSq(p, q) <= kMatchSq; });
 }
 
-int Director::PickPointFor(const std::vector<PlayerSpot>& players, std::size_t who, const PointFilter& prefer, bool big) {
+bool Director::SpecialPoint(const std::array<double, 3>& p) const {
+    constexpr double kMatchSq = 50.0 * 50.0;  // half a metre (as the map editor's points)
+    return std::any_of(map_.special_points.begin(), map_.special_points.end(),
+                       [&](const std::array<double, 3>& q) { return DistanceSq(p, q) <= kMatchSq; });
+}
+
+int Director::PickPointFor(const std::vector<PlayerSpot>& players, std::size_t who, const PointFilter& prefer, bool big, bool ground) {
     const std::optional<std::array<double, 3>> player =
         who < players.size() ? std::optional<std::array<double, 3>>(players[who].pos) : std::nullopt;
+    // A big or ground-bound one with the map's special points: one of those (the preferred first), else as any other.
+    if ((big || ground) && !map_.special_points.empty()) {
+        const PointFilter special = [this](const std::array<double, 3>& p) { return SpecialPoint(p); };
+        int point = -1;
+        if (prefer) point = PickPoint(player, [this, &prefer](const std::array<double, 3>& p) { return SpecialPoint(p) && prefer(p); });
+        if (point < 0) point = PickPoint(player, special);
+        if (point >= 0) return point;
+    }
     // A big one: off the small-only points in every try but the last.
     const bool keepOff = big && !map_.small_only_points.empty();
     const auto roomy = [&](const PointFilter& f) -> PointFilter {
@@ -337,7 +351,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
         // The player it comes for; a boss with a story spot appears there, any other unit at a map point.
         const std::size_t who = PickSeat(players);
         int point = -1;
-        if (!storySpot) point = PickPointFor(players, who, prefer, enemy != nullptr && enemy->special);
+        if (!storySpot) point = PickPointFor(players, who, prefer, enemy != nullptr && enemy->special, enemy != nullptr && enemy->ground);
         if (enemy == nullptr || (!storySpot && point < 0)) break;
         SpawnRequest r;
         r.ticket = next_ticket_++;
@@ -467,7 +481,12 @@ std::optional<std::array<double, 3>> Director::Relocate(const std::string& unit_
     const auto te = ticket_enemy_.find(it->second);
     const bool big = te != ticket_enemy_.end() && te->second != nullptr && te->second->special && !map_.small_only_points.empty();
     const PointFilter roomy = [this, &accept](const std::array<double, 3>& p) { return !SmallOnly(p) && (!accept || accept(p)); };
-    const int to = PickPoint(player, big ? roomy : accept, nearest);
+    // A big or ground-bound one goes to one of the special points while the map has them.
+    const bool bound = te != ticket_enemy_.end() && te->second != nullptr && (te->second->special || te->second->ground) &&
+                       !map_.special_points.empty();
+    const PointFilter special = [this, &accept](const std::array<double, 3>& p) { return SpecialPoint(p) && (!accept || accept(p)); };
+    int to = bound ? PickPoint(player, special, nearest) : -1;
+    if (to < 0) to = PickPoint(player, big ? roomy : accept, nearest);
     if (to < 0 || to == from) {
         // Not moved: its point stays as it was.
         if (known) point_failures_[static_cast<std::size_t>(from)] = failures;

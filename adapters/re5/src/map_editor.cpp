@@ -325,6 +325,7 @@ void DrawMarkers(rm::RunController& run, int mapKey, const std::optional<Point>&
         project.viewProj = rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
                                                   rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
         list->PushClipRect(ImVec2(project.x0, project.y0), ImVec2(project.x0 + project.w, project.y0 + project.h), true);
+        const std::optional<rm::MapDef> arena = run.ArenaMap(mapKey);  // its points for big enemies, framed in orange
         for (const Marked& m : points) {
             const auto s = project(m.pos);
             if (!s) continue;
@@ -332,6 +333,11 @@ void DrawMarkers(rm::RunController& run, int mapKey, const std::optional<Point>&
             const ImU32 colour = m.added ? IM_COL32(90, 235, 120, 230) : IM_COL32(80, 200, 255, 230);
             list->AddCircleFilled(ImVec2(s->x, s->y), r, colour);
             list->AddCircle(ImVec2(s->x, s->y), r, IM_COL32(0, 0, 0, 200), 0, 1.5f);
+            if (arena && std::any_of(arena->special_points.begin(), arena->special_points.end(),
+                                     [&](const Point& q) { return DistanceSq(q, m.pos) <= rm::kMapEditMatchRadius * rm::kMapEditMatchRadius; })) {
+                list->AddRect(ImVec2(s->x - r - 3.0f, s->y - r - 3.0f), ImVec2(s->x + r + 3.0f, s->y + r + 3.0f), IM_COL32(255, 150, 40, 255), 0.0f,
+                              0, 2.5f);
+            }
             if (const TestResult* t = ResultAt(mapKey, m.pos)) {
                 const ImU32 ring = t->kind == TestResult::Kind::Reached ? IM_COL32(60, 255, 90, 255)
                                    : t->kind == TestResult::Kind::NotReached ? IM_COL32(255, 50, 40, 255)
@@ -388,6 +394,35 @@ void DrawMarkers(rm::RunController& run, int mapKey, const std::optional<Point>&
         }
         list->PopClipRect();
     }
+}
+
+// The big ones' points (the user, 2026-12-02: "since I place manually spawns, I can make it so I can have spawns for specially
+// enemies, so I know for a fact that they can't get stuck"): while a map has any, its specials, a boss's own adds and the dogs
+// come only from those (rm::MapDef::special_points). Marked or unmarked in `edit`, then committed.
+bool SpecialAt(rm::RunController& run, int mapKey, const Point& p) {
+    const std::optional<rm::MapDef> map = run.ArenaMap(mapKey);
+    if (!map) return false;
+    return std::any_of(map->special_points.begin(), map->special_points.end(), [&](const Point& q) {
+        const double dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2];
+        return dx * dx + dy * dy + dz * dz <= rm::kMapEditMatchRadius * rm::kMapEditMatchRadius;
+    });
+}
+void ToggleSpecial(rm::RunController& run, rm::MapEdits& edits, rm::MapEdit& edit, int mapKey, const Marked& m) {
+    const auto matches = [&](const Point& q) {
+        const double dx = q[0] - m.pos[0], dy = q[1] - m.pos[1], dz = q[2] - m.pos[2];
+        return dx * dx + dy * dy + dz * dz <= rm::kMapEditMatchRadius * rm::kMapEditMatchRadius;
+    };
+    const bool special = SpecialAt(run, mapKey, m.pos);
+    if (special) {
+        const std::size_t before = edit.special.size();
+        std::erase_if(edit.special, matches);
+        if (edit.special.size() == before) edit.unspecial.push_back(m.pos);  // the map's own mark
+    } else {
+        const std::size_t before = edit.unspecial.size();
+        std::erase_if(edit.unspecial, matches);
+        if (edit.unspecial.size() == before || !SpecialAt(run, mapKey, m.pos)) edit.special.push_back(m.pos);
+    }
+    Commit(run, edits, mapKey, "point " + std::to_string(m.index + 1) + (special ? " no longer for big enemies" : " for big enemies"));
 }
 
 // Adds or takes out a point, in `edit` (a copy of the run's), then commits.
@@ -672,6 +707,23 @@ void DrawWindow(rm::RunController& run, int mapKey, const std::optional<Point>& 
         return;
     }
     ImGui::EndDisabled();
+    // The big ones' points: marked, they come only from them (the dogs too).
+    {
+        const std::optional<rm::MapDef> arena = run.ArenaMap(mapKey);
+        const std::size_t marked = arena ? arena->special_points.size() : 0;
+        const bool nearSpecial = nearest != nullptr && SpecialAt(run, mapKey, nearest->pos);
+        ImGui::BeginDisabled(nearest == nullptr);
+        if (ImGui::Button(nearSpecial ? "Nearest point: not only for big enemies" : "Nearest point: for big enemies") && nearest != nullptr) {
+            ToggleSpecial(run, edits, edit, mapKey, *nearest);
+            ImGui::EndDisabled();
+            ImGui::End();
+            return;
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (marked == 0) ImGui::TextDisabled("No points for big enemies: they use any.");
+        else ImGui::TextDisabled("%zu point(s) for big enemies and dogs: they come only from those.", marked);
+    }
     // The players' starts (player 2's for a co-op run; the user, 2026-11-21: "set the player spawn
     // point for both players"), where player 1 stands.
     if (ImGui::Button("Set player 1's start here")) {

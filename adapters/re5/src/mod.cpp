@@ -2096,9 +2096,14 @@ void ScanModSkins() {
                 }
             }
             // Its folders of new files (a costume's voice lines): found by the end of their path.
-            for (const std::string& folder : s.mod->folders) {
+            for (const std::string& entry : s.mod->folders) {
                 if (!missing.empty()) break;
-                std::string want = LowerAscii("nativePC_MT\\" + folder);
+                // "<game folder>=<a folder of the download>" (the Piers Nivans Pack, 2026-12-02: its voices sit in "Piers Voice"
+                // and the voice list it must put in place in "STQ MUST REPLACE"): that folder, found by the end of its path,
+                // read for the game's. Else the folder under the download's nativePC_MT.
+                const std::size_t eq = entry.find('=');
+                const std::string folder = eq == std::string::npos ? entry : entry.substr(0, eq);
+                std::string want = LowerAscii(eq == std::string::npos ? "nativePC_MT\\" + folder : "\\" + entry.substr(eq + 1));
                 std::replace(want.begin(), want.end(), '/', '\\');
                 const auto findIn = [&](const std::filesystem::path& base) -> std::optional<std::filesystem::path> {
                     // Through Windows' long form (mod_file_scan.h): the first folder, in name order, whose path ends so.

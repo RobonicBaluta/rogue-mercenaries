@@ -681,9 +681,9 @@ BUILDS = {
         'bow_arrows': {'start': 20, 'max': 40, 'per_melee_kill': 1, 'per_clear': 6},
         'kill_supplies': 50, 'shop_price_mult': 0.8, 'max_health_mult': 0.9,
     },
-    # Piers, Super Piers Nivans Revamped over S.T.A.R.S. Wesker: Anti-Materiel, Wesker's dash as his special. A rifle in a
-    # Wesker slot's hands is untried (the M500 sat sideways on S.T.A.R.S. Wesker, 2026-11-07): the first run shows it.
-    'piers_super': {
+    # Piers (the Piers Nivans Pack over Barry since 2026-12-02; Super Piers over S.T.A.R.S. Wesker before): Anti-Materiel, a dash
+    # (the mod's own move) as his special. Every look of the pack has it (PIERS_LOOKS below).
+    'piers_asia': {
         'name': 'Anti-Materiel', 'icon': 'rifle',
         'summary': 'A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.',
         'starting_weapon': 'psg1', 'starting_weapon_rarity': 'rare', 'only_build_weapons': True, 'starting_items': {'0x0204': 20},
@@ -981,6 +981,12 @@ SKIN_UNLOCKS = {
     'claire_ultimate_two': _runs_as('claire', 'Claire', 4),
     'chris_gunslinger': _runs_as('chris', 'Chris', 4),
     'chris_re6': _runs_as('chris', 'Chris', 5),
+    # Piers's other looks (mine), a run as him apart.
+    'piers_driver_blue': _runs_as('piers', 'Piers', 2),
+    'piers_driver_yellow': _runs_as('piers', 'Piers', 3),
+    'piers_driver_elza': _runs_as('piers', 'Piers', 4),
+    'piers_injured': _runs_as('piers', 'Piers', 5),
+    'piers_retro': _runs_as('piers', 'Piers', 6),
     # Sherry's other two looks (mine).
     'sherry_edonia': _runs_as('sherry', 'Sherry', 2),
     'sherry_monitor': _runs_as('sherry', 'Sherry', 4),
@@ -992,6 +998,18 @@ UNLOCK_FIELDS = ('unlock_kind', 'unlock_count', 'unlock_character', 'unlock_boss
 # (its build and trait are that skin's); the player unzips the mod into RogueMercenaries\mods and the
 # adapter reads the listed archives from there (adapters/re5/src/file_redirect.cpp). Never shipped
 # with this mod. Sizes are of the version checked in game (scripts/test_skin_mod.sh).
+# The Piers Nivans Pack's looks: id, name, its folder and picture, its Custom Melee and Default Melee files' sizes.
+PIERS_LOOKS = [
+    ('piers_asia', 'Asia', 'Piers Asia', '20210326144459_1.jpg', [17070682, 17015878]),
+    ('piers_driver_blue', 'Driver Blue', 'Piers Driver (Blue)', '20210326144536_1.jpg', [24598223, 24543423]),
+    ('piers_driver_yellow', 'Driver Yellow', 'Piers Driver (Yellow)', '20210326144527_1.jpg', [23648700, 23593900]),
+    ('piers_driver_elza', 'Driver Elza Walker', 'Piers Driver (Elza Walker)', '20210326144545_1.jpg', [23129053, 23074253]),
+    ('piers_injured', 'Injured', 'Piers Injured', '20210326144519_1.jpg', [25120933, 25066133]),
+    ('piers_retro', 'Retro', 'Piers Retro', '20210326144554_1.jpg', [14133938, 14106500]),
+]
+# Every look plays as Asia's (else a mod skin wears its base's build: Barry's).
+for _sid, *_rest in PIERS_LOOKS[1:]:
+    BUILDS[_sid] = BUILDS['piers_asia']
 MOD_SKINS = [
     {'character': 'excella', 'base': 'excella_dress', 'id': 'excella_experimenter', 'name': 'Experimenter',
      'mod': {'name': 'Excella the Experimenter', 'author': 'TheGrimrose',
@@ -1089,7 +1107,7 @@ ROUND1_CHARACTERS = [
     {'id': 'hunk', 'name': 'HUNK', 'starting_weapons': ['m92f'], 'costume_index': 2},
     {'id': 'claire', 'name': 'Claire Redfield', 'starting_weapons': ['m92f'], 'costume_index': 3},
     {'id': 'krauser', 'name': 'Jack Krauser', 'starting_weapons': ['h_and_k_p8'], 'costume_index': 5},
-    {'id': 'piers', 'name': 'Piers Nivans', 'starting_weapons': ['samurai_edge'], 'costume_index': 9},
+    {'id': 'piers', 'name': 'Piers Nivans', 'starting_weapons': ['samurai_edge'], 'costume_index': 16},  # Barry's since 2026-12-02
     {'id': 'sherry', 'name': 'Sherry Birkin', 'starting_weapons': ['px4'], 'costume_index': 6},
 ]
 for rc in ROUND1_CHARACTERS:
@@ -1097,6 +1115,8 @@ for rc in ROUND1_CHARACTERS:
         c['characters'].append({'id': rc['id'], 'name': rc['name'], 'enabled': True, 'starting_weapons': rc['starting_weapons'],
                                 'exclusive_mechanic': '', 'unlock_cost_credits': 0, 'costume_index': rc['costume_index'],
                                 'skins': []})
+    else:
+        next(x for x in c['characters'] if x['id'] == rc['id'])['costume_index'] = rc['costume_index']
 SHERRY_MOD = {'name': 'Sherry RE6', 'author': '-IronSoul-',
               'url': 'https://residentevilmodding.boards.net/thread/11134/completed-sherry-asia-edonia-monitor'}
 # Pictures for the downloads that bring none (the user, 2026-11-30: "portraits for krauser claire sherry are not in"; their
@@ -1142,13 +1162,18 @@ MOD_SKINS += [
              'folders': ['sound\\dlc_characters\\krauser'],
              # The user's picture of this version (the beret and face paint), from the mod's page.
              'portrait': {'file': 'krauser_face_paint.png'}}},
-    # Piers over S.T.A.R.S. Wesker (slot 9), with 88 voice lines of new names in the game's voice folder.
-    {'character': 'piers', 'base': 'wesker_stars', 'id': 'piers_super', 'name': 'Super Piers',
-     'mod': {'name': 'Super Piers Nivans Revamped', 'author': 'Freyr95, Hater20', 'url': NX + '827',
-             'files': [{'name': 'uPl03WeskerCos2.arc', 'size': 22415479}],
-             'folders': ['sound\\bgm\\oto\\emo_voice'],
-             # Its picture (1920 x 1080): Piers in front of the car.
-             'portrait': {'file': 'pi.png', 'crop': [500, 320, 400, 400]}}},
+    # Piers: the Piers Nivans Pack over Barry (slot 16; the user, 2026-12-02: "change piers nivans model with" the forum's
+    # pack, in place of Super Piers over S.T.A.R.S. Wesker). Six looks, each its Custom Melee file or its Default one; his
+    # voice lines over Barry's (the pack's Piers Voice folder) with the voices' list it says must replace the game's
+    # (sound\bgm_dc\emo_vo_1c_b.stq): both read from the download while he is worn, nothing of the game's changed.
+    *[{'character': 'piers', 'base': 'barry_stars', 'id': sid, 'name': name,
+       'mod': {'name': 'Piers Nivans Pack', 'author': 'Yumiko, Wolfyyy, Kernelzilla, xZombieAlix',
+               'url': 'https://residentevilmodding.boards.net/thread/15434/piers-nivans-pack',
+               'files': [{'name': 'uPl06BarryNormal.arc', 'sizes': sizes}],
+               'folders': ['sound\\bgm_dc\\oto\\emo_voice=Piers Voice', 'sound\\bgm_dc=STQ MUST REPLACE'],
+               # The look's own figure viewer shot (1280 x 720): his bust.
+               'portrait': {'file': folder + '\\' + shot, 'crop': [440, 60, 400, 400]}}}
+      for sid, name, folder, shot, sizes in PIERS_LOOKS],
     # Ada's fourth: Damnation over Fairy Tale Sheva (slot 11), with her own 210 voice lines. Its download has no picture:
     # a bust cut from the mod's Nexus preview (2026-11-30, the user: "Ada Damnation doesn't have portrait"; their go to
     # download it, with Chris RE6's and Sheva Defence Force's).
@@ -1211,7 +1236,7 @@ SKIN_DOWNLOADS = {
     'claire_ultimate': 'Claire Over Jill, version 1',
     'claire_ultimate_two': 'Claire Over Jill, version 1',
     'krauser_face_paint': 'Jack Krauser Reimagined, version 1.05',
-    'piers_super': 'Super Piers Nivans Revamped, version 1',
+    **{sid: 'Piers Nivans Pack' for sid, *_ in PIERS_LOOKS},
     'sherry_asia': 'Sherry over Jill [Asia + Multi Replacement]',
     'sherry_edonia': 'Sherry over Jill [Edonia + Multi Replacement]',
     'sherry_monitor': 'Sherry over Jill [Monitor + Multi Replacement]',
@@ -1241,7 +1266,7 @@ SKIN_DROP_FOLDERS = {
     'claire_ultimate': 'Claire - Ultimate and Ultimate II',
     'claire_ultimate_two': 'Claire - Ultimate and Ultimate II',
     'krauser_face_paint': 'Krauser - Face Paint',
-    'piers_super': 'Piers - Super Piers',
+    **{sid: 'Piers - Nivans Pack' for sid, *_ in PIERS_LOOKS},
     'sherry_asia': 'Sherry - Asia',
     'sherry_edonia': 'Sherry - Edonia',
     'sherry_monitor': 'Sherry - Monitor',
@@ -1261,6 +1286,10 @@ for m in MOD_SKINS:
     entry['name'] = m['name']
     entry['costume_index'] = base['costume_index']
     entry['mod'] = m['mod']
+# A mod skin no longer listed goes (Super Piers, 2026-12-02: the Piers Nivans Pack took his place).
+_listed = {m['id'] for m in MOD_SKINS}
+for ch in c['characters']:
+    ch['skins'] = [x for x in ch['skins'] if 'mod' not in x or x['id'] in _listed]
 for ch in c['characters']:
     if ch['id'] in passives:
         ch['starting_passive'] = passives[ch['id']]

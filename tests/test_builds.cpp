@@ -1615,7 +1615,7 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
         {"claire", "claire_ultimate", 6, "Rockfort Island", "uPl02JillCos1.arc", 30230715},
         {"claire", "claire_ultimate_two", 7, "Shotgun Rush", "uPl02JillCos2.arc", 28805647},
         {"krauser", "krauser_face_paint", 5, "Soldier of Fortune", "uPl01ShebaCos1.arc", 52204007},
-        {"piers", "piers_super", 9, "Anti-Materiel", "uPl03WeskerCos2.arc", 22415479},
+        {"piers", "piers_asia", 16, "Anti-Materiel", "uPl06BarryNormal.arc", 17070682},  // the Piers Nivans Pack over Barry (2026-12-02)
         {"ada", "ada_damnation", 11, "Femme Fatale", "uPl01ShebaCos4.arc", 78571440},
         {"chris", "chris_gunslinger", 1, "High Noon", "uPl00ChrisCos1.arc", 10267411},
         {"chris", "chris_re6", 2, "Alpha Team", "uPl00ChrisCos2.arc", 31573734},
@@ -1700,7 +1700,7 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
     CHECK(noon.headshot_refund.count("magnum") == 1);
     CHECK(noon.usable_weapons.Allows("m29", "magnum"));
     CHECK_FALSE(noon.usable_weapons.Allows("ithaca_m37", "shotgun"));
-    CHECK(skin("piers", "piers_super")->build.special.kind == "dash");
+    CHECK(skin("piers", "piers_asia")->build.special.kind == "dash");
     // Krauser's trait is his Mutated Arm, a special on the first free button.
     const PerkDef* arm = r.content->FindPerk("krauser_mutated_arm");
     REQUIRE(arm != nullptr);
@@ -1715,7 +1715,7 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
     CHECK(regen->build->regen.cap == Catch::Approx(0.8));
     CHECK(regen->build->heal_mult == Catch::Approx(0.5));
     // The four downloads' own pictures.
-    for (const char* id : {"hunk_re2r", "hunk_death", "piers_super", "chris_gunslinger"}) {
+    for (const char* id : {"hunk_re2r", "hunk_death", "piers_asia", "chris_gunslinger"}) {
         INFO(id);
         const SkinDef* s = nullptr;
         for (const CharacterDef& c : r.content->characters()) {

@@ -29,8 +29,13 @@ struct MapEdit {
     std::optional<std::array<double, 3>> start2;
     std::vector<std::string> hidden;
     std::vector<std::string> shown;
+    /// Points marked for the big and ground-bound enemies (MapDef::special_points), and the map's own marks taken off (the
+    /// user, 2026-12-02: "I can have spawns for specially enemies").
+    std::vector<std::array<double, 3>> special;
+    std::vector<std::array<double, 3>> unspecial;
     [[nodiscard]] bool empty() const {
-        return added.empty() && removed.empty() && !clear && !start && !start2 && hidden.empty() && shown.empty();
+        return added.empty() && removed.empty() && !clear && !start && !start2 && hidden.empty() && shown.empty() && special.empty() &&
+               unspecial.empty();
     }
 };
 
@@ -49,7 +54,7 @@ inline constexpr double kMapEditMatchRadius = 50.0;  // engine units (half a met
 
 /// map_edits.json: {"schema_version": 1, "maps": {"505": {"added": [[x, y, z], ...],
 /// "removed": [[x, y, z], ...], "start": [x, y, z], "start2": [x, y, z], "hidden": ["om0955_ido00_u005"],
-/// "shown": []}}}.
+/// "shown": [], "special": [[x, y, z], ...], "unspecial": [[x, y, z], ...]}}}.
 /// Empty edits are left out when written.
 [[nodiscard]] std::optional<MapEdits> ParseMapEdits(std::string_view text, std::string* error = nullptr);
 [[nodiscard]] std::string SerializeMapEdits(const MapEdits& edits);

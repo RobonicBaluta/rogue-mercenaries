@@ -742,6 +742,10 @@ void ParseSkinMod(const Diag& md, const json& m, SkinMod& mod) {
                 f.front() == '/') {
                 md.Error("folder " + Q(f) + " must be a path under nativePC_MT (\"sound\\\\bgm\\\\...\")");
             }
+            // "<game folder>=<a folder of the download>": both sides named.
+            if (const std::size_t eq = f.find('='); eq != std::string::npos && (eq == 0 || eq + 1 >= f.size() || f.find('=', eq + 1) != std::string::npos)) {
+                md.Error("folder " + Q(f) + " must be \"<game folder>=<the download's folder>\"");
+            }
         }
     }
     if (const json* pt = Get(m, "portrait")) {
@@ -2256,7 +2260,7 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
         MapDef map;
         if (!ReadId(d, e, map.id)) continue;
         d = file.Sub(": map " + Q(map.id));
-        CheckKeys(d, e, {"id", "name", "stage", "rotation", "start", "start2", "points", "small_only_points", "chests", "preload", "layouts", "hide_models", "no_jump_down", "roster", "boss", "max_alive", "min_player_distance", "max_player_distance", "special_after", "max_specials"});
+        CheckKeys(d, e, {"id", "name", "stage", "rotation", "start", "start2", "points", "small_only_points", "special_points", "chests", "preload", "layouts", "hide_models", "no_jump_down", "roster", "boss", "max_alive", "min_player_distance", "max_player_distance", "special_after", "max_specials"});
         if (const auto s = e.find("start"); s != e.end()) {
             if (!s->is_array() || s->size() != 3 || !(*s)[0].is_number() || !(*s)[1].is_number() || !(*s)[2].is_number()) {
                 d.Error("field 'start' must be [x, y, z]");
@@ -2363,6 +2367,16 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
                     continue;
                 }
                 map.small_only_points.push_back({p[0].get<double>(), p[1].get<double>(), p[2].get<double>()});
+            }
+        }
+        if (const auto special = e.find("special_points"); special != e.end()) {
+            if (!special->is_array()) d.Error("field 'special_points' must be a list of [x, y, z]");
+            for (const json& p : special->is_array() ? *special : json::array()) {
+                if (!p.is_array() || p.size() != 3 || !p[0].is_number() || !p[1].is_number() || !p[2].is_number()) {
+                    d.Error("every special_points entry must be [x, y, z]");
+                    continue;
+                }
+                map.special_points.push_back({p[0].get<double>(), p[1].get<double>(), p[2].get<double>()});
             }
         }
         if (const auto chests = e.find("chests"); chests != e.end()) {
@@ -2525,7 +2539,7 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
                     rd.Error("must be an object");
                     continue;
                 }
-                CheckKeys(rd, r, {"class", "arms", "profiles", "min_tier", "weight", "special", "max_alive"});
+                CheckKeys(rd, r, {"class", "arms", "profiles", "min_tier", "weight", "special", "ground", "max_alive"});
                 MapEnemy enemy;
                 GetString(rd, r, "class", enemy.unit_class, true);
                 if (enemy.unit_class.rfind("uEm", 0) != 0) rd.Error("class must be an enemy class (uEm..)");
@@ -2574,6 +2588,7 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
                 enemy.min_tier = static_cast<int>(tier);
                 if (GetNumber(rd, r, "weight", enemy.weight, false) && enemy.weight < 0) rd.Error("weight must be >= 0");
                 GetBool(rd, r, "special", enemy.special, false);
+                GetBool(rd, r, "ground", enemy.ground, false);
                 std::int64_t enemyMax = 0;
                 if (GetInt(rd, r, "max_alive", enemyMax, false) && (enemyMax < 0 || enemyMax > 40)) rd.Error("max_alive must be 0..40");
                 enemy.max_alive = static_cast<int>(enemyMax);

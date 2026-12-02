@@ -1713,36 +1713,40 @@
       ],
       "exclusive_mechanic": "",
       "unlock_cost_credits": 0,
-      "costume_index": 9,
+      "costume_index": 16,
       "skins": [
         {
-          "id": "piers_super",
-          "name": "Super Piers",
-          "costume_index": 9,
+          "id": "piers_asia",
+          "name": "Asia",
+          "costume_index": 16,
           "mod": {
-            "name": "Super Piers Nivans Revamped",
-            "author": "Freyr95, Hater20",
-            "url": "https://www.nexusmods.com/residentevil5goldedition/mods/827",
+            "name": "Piers Nivans Pack",
+            "author": "Yumiko, Wolfyyy, Kernelzilla, xZombieAlix",
+            "url": "https://residentevilmodding.boards.net/thread/15434/piers-nivans-pack",
             "files": [
               {
-                "name": "uPl03WeskerCos2.arc",
-                "size": 22415479
+                "name": "uPl06BarryNormal.arc",
+                "sizes": [
+                  17070682,
+                  17015878
+                ]
               }
             ],
             "folders": [
-              "sound\\bgm\\oto\\emo_voice"
+              "sound\\bgm_dc\\oto\\emo_voice=Piers Voice",
+              "sound\\bgm_dc=STQ MUST REPLACE"
             ],
             "portrait": {
-              "file": "pi.png",
+              "file": "Piers Asia\\20210326144459_1.jpg",
               "crop": [
-                500,
-                320,
+                440,
+                60,
                 400,
                 400
               ]
             },
-            "download": "Super Piers Nivans Revamped, version 1",
-            "drop_folder": "Piers - Super Piers"
+            "download": "Piers Nivans Pack",
+            "drop_folder": "Piers - Nivans Pack"
           },
           "build": {
             "name": "Anti-Materiel",
@@ -1765,6 +1769,301 @@
             },
             "max_health_mult": 0.9
           }
+        },
+        {
+          "id": "piers_driver_blue",
+          "name": "Driver Blue",
+          "costume_index": 16,
+          "mod": {
+            "name": "Piers Nivans Pack",
+            "author": "Yumiko, Wolfyyy, Kernelzilla, xZombieAlix",
+            "url": "https://residentevilmodding.boards.net/thread/15434/piers-nivans-pack",
+            "files": [
+              {
+                "name": "uPl06BarryNormal.arc",
+                "sizes": [
+                  24598223,
+                  24543423
+                ]
+              }
+            ],
+            "folders": [
+              "sound\\bgm_dc\\oto\\emo_voice=Piers Voice",
+              "sound\\bgm_dc=STQ MUST REPLACE"
+            ],
+            "portrait": {
+              "file": "Piers Driver (Blue)\\20210326144536_1.jpg",
+              "crop": [
+                440,
+                60,
+                400,
+                400
+              ]
+            },
+            "download": "Piers Nivans Pack",
+            "drop_folder": "Piers - Nivans Pack"
+          },
+          "build": {
+            "name": "Anti-Materiel",
+            "icon": "rifle",
+            "summary": "A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.",
+            "starting_weapon": "psg1",
+            "starting_weapon_rarity": "rare",
+            "only_build_weapons": true,
+            "starting_items": {
+              "0x0204": 20
+            },
+            "special": {
+              "kind": "dash",
+              "name": "Dash",
+              "icon": "dash",
+              "cooldown_seconds": 2,
+              "power": 5,
+              "duration_seconds": 0.5,
+              "text": "Through them, or a lunge at the one lined up."
+            },
+            "max_health_mult": 0.9
+          },
+          "unlock_kind": "runs_completed_as",
+          "unlock_character": "piers",
+          "unlock_count": 2,
+          "unlock_text": "Complete 2 runs as Piers"
+        },
+        {
+          "id": "piers_driver_yellow",
+          "name": "Driver Yellow",
+          "costume_index": 16,
+          "mod": {
+            "name": "Piers Nivans Pack",
+            "author": "Yumiko, Wolfyyy, Kernelzilla, xZombieAlix",
+            "url": "https://residentevilmodding.boards.net/thread/15434/piers-nivans-pack",
+            "files": [
+              {
+                "name": "uPl06BarryNormal.arc",
+                "sizes": [
+                  23648700,
+                  23593900
+                ]
+              }
+            ],
+            "folders": [
+              "sound\\bgm_dc\\oto\\emo_voice=Piers Voice",
+              "sound\\bgm_dc=STQ MUST REPLACE"
+            ],
+            "portrait": {
+              "file": "Piers Driver (Yellow)\\20210326144527_1.jpg",
+              "crop": [
+                440,
+                60,
+                400,
+                400
+              ]
+            },
+            "download": "Piers Nivans Pack",
+            "drop_folder": "Piers - Nivans Pack"
+          },
+          "build": {
+            "name": "Anti-Materiel",
+            "icon": "rifle",
+            "summary": "A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.",
+            "starting_weapon": "psg1",
+            "starting_weapon_rarity": "rare",
+            "only_build_weapons": true,
+            "starting_items": {
+              "0x0204": 20
+            },
+            "special": {
+              "kind": "dash",
+              "name": "Dash",
+              "icon": "dash",
+              "cooldown_seconds": 2,
+              "power": 5,
+              "duration_seconds": 0.5,
+              "text": "Through them, or a lunge at the one lined up."
+            },
+            "max_health_mult": 0.9
+          },
+          "unlock_kind": "runs_completed_as",
+          "unlock_character": "piers",
+          "unlock_count": 3,
+          "unlock_text": "Complete 3 runs as Piers"
+        },
+        {
+          "id": "piers_driver_elza",
+          "name": "Driver Elza Walker",
+          "costume_index": 16,
+          "mod": {
+            "name": "Piers Nivans Pack",
+            "author": "Yumiko, Wolfyyy, Kernelzilla, xZombieAlix",
+            "url": "https://residentevilmodding.boards.net/thread/15434/piers-nivans-pack",
+            "files": [
+              {
+                "name": "uPl06BarryNormal.arc",
+                "sizes": [
+                  23129053,
+                  23074253
+                ]
+              }
+            ],
+            "folders": [
+              "sound\\bgm_dc\\oto\\emo_voice=Piers Voice",
+              "sound\\bgm_dc=STQ MUST REPLACE"
+            ],
+            "portrait": {
+              "file": "Piers Driver (Elza Walker)\\20210326144545_1.jpg",
+              "crop": [
+                440,
+                60,
+                400,
+                400
+              ]
+            },
+            "download": "Piers Nivans Pack",
+            "drop_folder": "Piers - Nivans Pack"
+          },
+          "build": {
+            "name": "Anti-Materiel",
+            "icon": "rifle",
+            "summary": "A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.",
+            "starting_weapon": "psg1",
+            "starting_weapon_rarity": "rare",
+            "only_build_weapons": true,
+            "starting_items": {
+              "0x0204": 20
+            },
+            "special": {
+              "kind": "dash",
+              "name": "Dash",
+              "icon": "dash",
+              "cooldown_seconds": 2,
+              "power": 5,
+              "duration_seconds": 0.5,
+              "text": "Through them, or a lunge at the one lined up."
+            },
+            "max_health_mult": 0.9
+          },
+          "unlock_kind": "runs_completed_as",
+          "unlock_character": "piers",
+          "unlock_count": 4,
+          "unlock_text": "Complete 4 runs as Piers"
+        },
+        {
+          "id": "piers_injured",
+          "name": "Injured",
+          "costume_index": 16,
+          "mod": {
+            "name": "Piers Nivans Pack",
+            "author": "Yumiko, Wolfyyy, Kernelzilla, xZombieAlix",
+            "url": "https://residentevilmodding.boards.net/thread/15434/piers-nivans-pack",
+            "files": [
+              {
+                "name": "uPl06BarryNormal.arc",
+                "sizes": [
+                  25120933,
+                  25066133
+                ]
+              }
+            ],
+            "folders": [
+              "sound\\bgm_dc\\oto\\emo_voice=Piers Voice",
+              "sound\\bgm_dc=STQ MUST REPLACE"
+            ],
+            "portrait": {
+              "file": "Piers Injured\\20210326144519_1.jpg",
+              "crop": [
+                440,
+                60,
+                400,
+                400
+              ]
+            },
+            "download": "Piers Nivans Pack",
+            "drop_folder": "Piers - Nivans Pack"
+          },
+          "build": {
+            "name": "Anti-Materiel",
+            "icon": "rifle",
+            "summary": "A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.",
+            "starting_weapon": "psg1",
+            "starting_weapon_rarity": "rare",
+            "only_build_weapons": true,
+            "starting_items": {
+              "0x0204": 20
+            },
+            "special": {
+              "kind": "dash",
+              "name": "Dash",
+              "icon": "dash",
+              "cooldown_seconds": 2,
+              "power": 5,
+              "duration_seconds": 0.5,
+              "text": "Through them, or a lunge at the one lined up."
+            },
+            "max_health_mult": 0.9
+          },
+          "unlock_kind": "runs_completed_as",
+          "unlock_character": "piers",
+          "unlock_count": 5,
+          "unlock_text": "Complete 5 runs as Piers"
+        },
+        {
+          "id": "piers_retro",
+          "name": "Retro",
+          "costume_index": 16,
+          "mod": {
+            "name": "Piers Nivans Pack",
+            "author": "Yumiko, Wolfyyy, Kernelzilla, xZombieAlix",
+            "url": "https://residentevilmodding.boards.net/thread/15434/piers-nivans-pack",
+            "files": [
+              {
+                "name": "uPl06BarryNormal.arc",
+                "sizes": [
+                  14133938,
+                  14106500
+                ]
+              }
+            ],
+            "folders": [
+              "sound\\bgm_dc\\oto\\emo_voice=Piers Voice",
+              "sound\\bgm_dc=STQ MUST REPLACE"
+            ],
+            "portrait": {
+              "file": "Piers Retro\\20210326144554_1.jpg",
+              "crop": [
+                440,
+                60,
+                400,
+                400
+              ]
+            },
+            "download": "Piers Nivans Pack",
+            "drop_folder": "Piers - Nivans Pack"
+          },
+          "build": {
+            "name": "Anti-Materiel",
+            "icon": "rifle",
+            "summary": "A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.",
+            "starting_weapon": "psg1",
+            "starting_weapon_rarity": "rare",
+            "only_build_weapons": true,
+            "starting_items": {
+              "0x0204": 20
+            },
+            "special": {
+              "kind": "dash",
+              "name": "Dash",
+              "icon": "dash",
+              "cooldown_seconds": 2,
+              "power": 5,
+              "duration_seconds": 0.5,
+              "text": "Through them, or a lunge at the one lined up."
+            },
+            "max_health_mult": 0.9
+          },
+          "unlock_kind": "runs_completed_as",
+          "unlock_character": "piers",
+          "unlock_count": 6,
+          "unlock_text": "Complete 6 runs as Piers"
         }
       ],
       "starting_passive": "piers_overcharge",

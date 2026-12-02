@@ -6,6 +6,7 @@
 #include <catch_amalgamated.hpp>
 
 #include "rm/director.h"
+#include "rm/map_edits.h"
 #include "rm/run_controller.h"
 #include "test_support.h"
 
@@ -1143,4 +1144,74 @@ TEST_CASE("the elites' section is checked when loaded", "[director]") {
     // The shipped one loads.
     REQUIRE(Content::LoadFromDirectory(test::ConfigDir()).ok());
     CHECK_FALSE(Content::LoadFromDirectory(test::ConfigDir()).content->economy().elites.elements.empty());
+}
+
+TEST_CASE("with the map's special points the big ones and the dogs come only from them; the rest from any", "[director]") {
+    // The user, 2026-12-02: "since I place manually spawns, I can make it so I can have spawns for specially enemies, so I know
+    // for a fact that they can't get stuck" (the map editor marks them; dogs and Executioners cannot jump walls).
+    MapDef map = TestMap(4);
+    map.special_after = 0.0;
+    map.points = {{0, 0, 2000}, {2000, 0, 0}, {-2000, 0, 0}, {0, 0, -2000}, {1500, 0, 1500}};
+    map.special_points = {{2000.3, 0, 0.2}};  // matched within half a metre
+    const auto atMarked = [](const SpawnRequest& r) { return std::fabs(r.pos[0] - 2000.0) < 1.0 && std::fabs(r.pos[2]) < 1.0; };
+    const std::optional<std::array<double, 3>> player = std::array<double, 3>{0.0, 0.0, 0.0};
+    const auto count = [&](MapDef m, std::uint64_t seed, int& all, int& marked) {
+        Director d(m, 200, 1, seed);
+        for (double now = 0.0; now < 300.0 && all < 40; now += 1.0) {
+            for (const auto& r : d.Tick(now, player)) {
+                const std::string id = "u" + std::to_string(r.ticket);
+                d.Spawned(r.ticket, id);
+                d.Died(id);
+                ++all;
+                if (atMarked(r)) ++marked;
+            }
+        }
+    };
+    MapEnemy special{"uEm20", {}, {}, 1, 1.0};
+    special.special = true;
+    special.max_alive = 1;
+    MapEnemy dog{"uEm30", {}, {}, 1, 1.0};
+    dog.ground = true;
+    for (const MapEnemy& e : {special, dog}) {
+        INFO(e.unit_class);
+        MapDef m = map;
+        m.roster = {e};
+        int all = 0, marked = 0;
+        count(m, 21, all, marked);
+        CHECK(all == 40);
+        CHECK(marked == all);
+    }
+    // A Majini: from any point.
+    MapDef m = map;
+    m.roster = {MapEnemy{"uEm10", {}, {}, 1, 1.0}};
+    int all = 0, marked = 0;
+    count(m, 22, all, marked);
+    CHECK(all == 40);
+    CHECK(marked < all);
+    // No marked points: the dogs from any.
+    MapDef none = map;
+    none.special_points.clear();
+    none.roster = {dog};
+    all = marked = 0;
+    count(none, 23, all, marked);
+    CHECK(marked < all);
+}
+
+TEST_CASE("the map editor marks points for the big ones and takes the map's marks off; the file keeps both", "[director]") {
+    MapDef map = TestMap(4);
+    map.points = {{0, 0, 2000}, {2000, 0, 0}, {-2000, 0, 0}};
+    map.special_points = {{-2000, 0, 0}};
+    MapEdit edit;
+    edit.special = {{0, 0, 2000}};
+    edit.unspecial = {{-2000.2, 0, 0}};
+    const MapDef out = ApplyMapEdit(map, edit);
+    REQUIRE(out.special_points.size() == 1);
+    CHECK(out.special_points[0][2] == 2000.0);
+    MapEdits edits;
+    edits[505] = edit;
+    const auto back = ParseMapEdits(SerializeMapEdits(edits));
+    REQUIRE(back);
+    REQUIRE(back->count(505) == 1);
+    CHECK(back->at(505).special.size() == 1);
+    CHECK(back->at(505).unspecial.size() == 1);
 }

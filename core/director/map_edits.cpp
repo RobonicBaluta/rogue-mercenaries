@@ -62,6 +62,16 @@ MapDef ApplyMapEdit(const MapDef& map, const MapEdit& edit) {
     if (!points.empty()) out.points = std::move(points);
     if (edit.start) out.start = edit.start;
     if (edit.start2) out.start2 = edit.start2;
+    // The special points: the map's but those taken off, and the edit's.
+    constexpr double kRadiusSq = kMapEditMatchRadius * kMapEditMatchRadius;
+    std::erase_if(out.special_points, [&](const std::array<double, 3>& p) {
+        return std::any_of(edit.unspecial.begin(), edit.unspecial.end(), [&](const auto& u) { return DistanceSq(u, p) <= kRadiusSq; });
+    });
+    for (const auto& p : edit.special) {
+        if (std::none_of(out.special_points.begin(), out.special_points.end(), [&](const auto& q) { return DistanceSq(p, q) <= kRadiusSq; })) {
+            out.special_points.push_back(p);
+        }
+    }
     auto lower = [](std::string s) {
         std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         return s;
@@ -104,6 +114,12 @@ std::optional<MapEdits> ParseMapEdits(std::string_view text, std::string* error)
         }
         if (const auto r = value.find("removed"); r != value.end() && !ReadPoints(*r, edit.removed)) {
             return fail("map " + key + ": 'removed' must be a list of [x, y, z]");
+        }
+        if (const auto sp = value.find("special"); sp != value.end() && !ReadPoints(*sp, edit.special)) {
+            return fail("map " + key + ": 'special' must be a list of [x, y, z]");
+        }
+        if (const auto un = value.find("unspecial"); un != value.end() && !ReadPoints(*un, edit.unspecial)) {
+            return fail("map " + key + ": 'unspecial' must be a list of [x, y, z]");
         }
         for (const char* field : {"hidden", "shown"}) {
             const auto list = value.find(field);
@@ -153,6 +169,13 @@ std::string SerializeMapEdits(const MapEdits& edits) {
         if (edit.start2) e["start2"] = WritePoint(*edit.start2);
         if (!edit.hidden.empty()) e["hidden"] = edit.hidden;
         if (!edit.shown.empty()) e["shown"] = edit.shown;
+        for (const auto& [field, list] : {std::pair<const char*, const std::vector<std::array<double, 3>>*>{"special", &edit.special},
+                                          {"unspecial", &edit.unspecial}}) {
+            if (list->empty()) continue;
+            json out = json::array();
+            for (const auto& p : *list) out.push_back(WritePoint(p));
+            e[field] = std::move(out);
+        }
         maps[std::to_string(stage)] = std::move(e);
     }
     json doc = json::object();

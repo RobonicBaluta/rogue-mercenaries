@@ -155,6 +155,34 @@ IDirect3DTexture9* ImageTexture(IDirect3DDevice9* device, const ModPortrait& src
     if (factory) factory->Release();
     if (SUCCEEDED(init)) CoUninitialize();
     if (!ok) return nullptr;
+    // At most 512 a side (the menus show none bigger): a tester's 1920x1920 costume picture took 14.7 MB of the game's 2 GB
+    // (its exe is not large-address-aware), and the game stops with "ERR08 : Memory overrun" when a Direct3D allocation
+    // fails (0x0045B3F0: E_OUTOFMEMORY or D3DERR_OUTOFVIDEOMEMORY; their logs, 2026-12-02). Averaged down, colour and alpha.
+    constexpr INT kMaxSide = 512;
+    if (rect.Width > kMaxSide || rect.Height > kMaxSide) {
+        const double k = static_cast<double>(kMaxSide) / std::max(rect.Width, rect.Height);
+        const INT w2 = std::max<INT>(1, static_cast<INT>(rect.Width * k)), h2 = std::max<INT>(1, static_cast<INT>(rect.Height * k));
+        std::vector<std::uint8_t> shrunk(static_cast<std::size_t>(w2) * h2 * 4);
+        for (INT y = 0; y < h2; ++y) {
+            const INT y0 = y * rect.Height / h2, y1 = std::max(y0 + 1, (y + 1) * rect.Height / h2);
+            for (INT x = 0; x < w2; ++x) {
+                const INT x0 = x * rect.Width / w2, x1 = std::max(x0 + 1, (x + 1) * rect.Width / w2);
+                std::uint32_t sum[4] = {0, 0, 0, 0};
+                for (INT sy = y0; sy < y1; ++sy) {
+                    const std::uint8_t* row = pixels.data() + (static_cast<std::size_t>(sy) * rect.Width + x0) * 4;
+                    for (INT sx = x0; sx < x1; ++sx, row += 4) {
+                        for (int c = 0; c < 4; ++c) sum[c] += row[c];
+                    }
+                }
+                const std::uint32_t n = static_cast<std::uint32_t>((y1 - y0) * (x1 - x0));
+                std::uint8_t* out = shrunk.data() + (static_cast<std::size_t>(y) * w2 + x) * 4;
+                for (int c = 0; c < 4; ++c) out[c] = static_cast<std::uint8_t>(sum[c] / n);
+            }
+        }
+        pixels = std::move(shrunk);
+        rect.Width = w2;
+        rect.Height = h2;
+    }
     IDirect3DTexture9* texture = nullptr;
     if (FAILED(device->CreateTexture(rect.Width, rect.Height, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &texture, nullptr))) return nullptr;
     D3DLOCKED_RECT locked{};

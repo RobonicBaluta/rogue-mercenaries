@@ -847,7 +847,8 @@
         {
           "class": "uEm30",
           "weight": 20.0,
-          "max_alive": 2
+          "max_alive": 2,
+          "ground": true
         }
       ]
     },
@@ -2550,7 +2551,8 @@
         {
           "class": "uEm30",
           "weight": 20.0,
-          "max_alive": 2
+          "max_alive": 2,
+          "ground": true
         }
       ]
     },
