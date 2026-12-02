@@ -1,5 +1,6 @@
 // The online leaderboards' client side (rm/leaderboard.h).
 #include "rm/leaderboard.h"
+#include "rm/receipt.h"
 
 #include <algorithm>
 #include <cctype>
@@ -218,6 +219,19 @@ std::vector<Tab> Tabs(const EconomyConfig& economy) {
         tabs.push_back(std::move(t));
     }
     return tabs;
+}
+
+int TabFor(const std::vector<Tab>& tabs, const RunReceipt& record) {
+    for (std::size_t i = 0; i < tabs.size(); ++i) {
+        const Tab& t = tabs[i];
+        if (t.board != record.board) continue;
+        if (t.players > 0 && t.players != record.players) continue;
+        if (t.endless == 1 && !record.endless) continue;
+        if (t.endless == 0 && record.endless) continue;
+        if (!t.length.empty() && t.length != record.length_id) continue;
+        return static_cast<int>(i);
+    }
+    return -1;
 }
 
 std::string BoardBody(const Tab& tab, std::string_view day, std::string_view player_id, int limit) {

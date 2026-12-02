@@ -732,6 +732,26 @@ void __fastcall DeathEventDetour(std::uintptr_t self, void* edx, int player) {
         }
         return;
     }
+    // One that goes on to the game in a run's match with a computer player listed (2026-12-02, the user: "dogs killing
+    // spawned sheva making the camera stay on her"): logged with whom it named, so a path the checks above miss shows
+    // itself. The event hands the screen the named player's own camera; mod.cpp's DriveFallenPartnerCamera takes a fallen
+    // computer partner's off it.
+    if (g_runMatchHooks.load(std::memory_order_relaxed)) {
+        static std::atomic<int> logged{0};
+        if (logged.load(std::memory_order_relaxed) < 6) {
+            const auto local = engine::LocalPlayer();
+            const auto localHp = local ? engine::ReadHp(local) : std::nullopt;
+            for (const auto& p : engine::ReadPlayers().players) {
+                if (!p.object || p.control != kControlComputer) continue;
+                logged.fetch_add(1);
+                RM_LOGI("partner: the death event for player %d goes to the game (computer player %08X, number %d, hp %d, death mark %d; "
+                        "the player's hp %d)",
+                        player, static_cast<unsigned>(p.object), p.number, p.hp.hp, MarkedDead(p.object, p.hp.hp) ? 1 : 0,
+                        localHp ? localHp->hp : -1);
+                break;
+            }
+        }
+    }
     g_origDeathEvent(self, edx, player);
 }
 

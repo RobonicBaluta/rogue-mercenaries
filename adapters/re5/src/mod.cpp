@@ -56,6 +56,7 @@
 #include "leaderboard_net.h"
 #include "meta_menus.h"
 #include "loot_reel.h"
+#include "run_end.h"
 #include "stage_clear.h"
 #include "organize_rows.h"
 #include "hud_names.h"
@@ -2794,6 +2795,7 @@ struct BoardsState {
     // NAME
     std::string draft;
     bool lower = false;
+    int focusTab = -1;  // the tab LEADERBOARDS opens on (the run's end's X: the run's own board); -1 the first
 };
 BoardsState g_boards;
 
@@ -2894,6 +2896,17 @@ void AskBoards(double now, int tab = -1) {
         g_boards.boards[i].error.clear();
     }
     g_boards.boardsDay = today;
+}
+
+// One board asked for (the run's end's place) when it has no page or an old one, and none is under way.
+void AskBoard(int tab) {
+    if (!g_boards.loaded || tab < 0 || tab >= static_cast<int>(g_boards.tabs.size())) return;
+    const auto i = static_cast<std::size_t>(tab);
+    if (g_boards.boardCalls[i] != 0 || g_boards.boardTimes[i] >= 0.0) return;
+    g_boards.boardCalls[i] =
+        boardnet::Post(rm::leaderboard::kBoardPath, rm::leaderboard::BoardBody(g_boards.tabs[i], DailyToday(), g_boards.who.id, 10));
+    g_boards.boards[i].waiting = true;
+    g_boards.boards[i].error.clear();
 }
 
 // Each tick: the answers that came, then the next name or record to send (from the menus only, never in a match).
@@ -3842,7 +3855,8 @@ bool ArmStyle(rm::RunController& run) {
     return true;
 }
 
-nativemenu::Screen RunResultsScreen(rm::RunController& run) {
+// The run's rows, arena by arena: the run's end's EVERY ARENA (Y) since the run's end became its own screen (2026-12-02).
+nativemenu::Screen RunDetailsScreen(rm::RunController& run) {
     nativemenu::Screen screen;
     const auto& last = run.last_summary();
     if (!last) {
@@ -3996,6 +4010,138 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
                                      s.end_reason == "died" ? "You fell here." : "The run ended here.", "last_stand");
         item->locked = true;
     }
+    return screen;
+}
+
+// The run's end's chip for the boards: the place this run's record holds (its board's own row for the player, once posted),
+// or where the record is: waiting, sending, kept off the boards and why.
+nativemenu::RunEnd::Chip BoardsChip(const rm::RunSummary& s) {
+    nativemenu::RunEnd::Chip chip;
+    chip.icon = "crown";
+    chip.title = "LEADERBOARD";
+    if (g_boards.unlocked) {
+        chip.sub = "The unlocked package never posts runs.";
+        return chip;
+    }
+    if (!s.receipt_refusal.empty() || !s.receipt_queued) {
+        chip.title = "NOT ON THE LEADERBOARDS";
+        chip.sub = s.receipt_refusal.empty() ? std::string("This run does not post.") : Capitalised(s.receipt_refusal) + ".";
+        return chip;
+    }
+    if (!g_boards.loaded) {
+        chip.sub = "The leaderboards are offline (see the log).";
+        return chip;
+    }
+    if (!g_boards.who.enabled) {
+        chip.title = "LEADERBOARD OFF";
+        chip.sub = "MOD SETTINGS sends your runs.";
+        return chip;
+    }
+    bool waiting = false;
+    for (const std::string& record : g->run->profile().leaderboard_outbox) {
+        const auto r = rm::ParseReceipt(record);
+        if (r && r->run_id == s.run_id) waiting = true;
+    }
+    const int tab = rm::leaderboard::TabFor(g_boards.tabs, s.receipt);
+    const std::string board =
+        tab >= 0 ? Capitalised(LowerAscii(g_boards.tabs[static_cast<std::size_t>(tab)].title)) + " board" : std::string("its board");
+    if (waiting) {
+        chip.title = "LEADERBOARD   POSTING...";
+        chip.sub = !g_boards.stopped.empty()       ? "Not sending now, " + g_boards.stopped + "."
+                   : !g_boards.who.notice_seen ? std::string("Sent after the Rogue menu's notice.")
+                                               : "As " + g_boards.who.name + ", to the " + board + ".";
+        return chip;
+    }
+    // Posted: its place once the board's page has the player's own row.
+    chip.title = "LEADERBOARD   POSTED";
+    chip.sub = "On the " + board + ".";
+    if (tab < 0) return chip;
+    AskBoard(tab);
+    const boardmenus::Board& b = g_boards.boards[static_cast<std::size_t>(tab)];
+    if (!b.page) return chip;
+    for (const rm::leaderboard::Row& row : b.page->rows) {
+        if (row.player != g_boards.who.id) continue;
+        chip.title = "LEADERBOARD   #" + std::to_string(row.place);
+        chip.sub = board + ", of " + metamenus::Count(b.page->entries, "player", "players") +
+                   (row.total != s.receipt.total ? "; your best stands" : "") + ".";
+        chip.argb = 0xFFF08A24u;
+        break;
+    }
+    return chip;
+}
+
+// The run's end (the user's Run End Refined canvas, 2026-12-02: "add the run complete"; run_end.h): the run's rank, what it
+// did, every arena's letter, the credits, a new best and the boards' place, what it opened; A goes on, Y shows the run's
+// rows (RunDetailsScreen), X the leaderboards.
+nativemenu::Screen RunResultsScreen(rm::RunController& run) {
+    const auto& last = run.last_summary();
+    if (!last) return RunDetailsScreen(run);  // its "no run has ended" line
+    const rm::RunSummary& s = *last;
+    nativemenu::Screen screen;
+    const auto characters = run.Characters();
+    std::string character, look;
+    int costume = -1;
+    FindLook(characters, s.character_id, character, costume);
+    if (!s.skin_id.empty()) FindLook(characters, s.skin_id, look, costume);
+    screen.header = runend::Title(s);
+    screen.owner = Upper(character) + (look.empty() || look == character ? "" : "   " + Upper(look));
+    screen.motion = "run end";
+    const rm::EconomyConfig& eco = run.content().economy();
+    runend::Inputs in;
+    in.id = static_cast<std::uint32_t>(std::hash<std::string>{}(s.run_id + "|" + std::to_string(s.arenas_cleared))) | 1u;
+    for (std::size_t i = 0; i < in.marks.size() && i < eco.rating.score.marks.size(); ++i) in.marks[i] = eco.rating.score.marks[i];
+    for (const rm::ArenaResult& a : s.arenas) in.arenaNames.push_back(Plain(a.arena_name));
+    in.finalArena = Plain(s.final_arena);
+    in.deathRate = eco.credits.death_rate;
+    in.balance = run.profile().credits.balance();
+    screen.runEnd = runend::Build(s, in);
+    screen.runEnd.badges.push_back(BoardsChip(s));
+    // What the run opened: the ladder's unlocks and the characters and outfits whose challenge it met.
+    constexpr std::uint32_t kGold = 0xFFF08A24u;
+    for (const rm::LadderUnlock& u : s.ladder_unlocks) {
+        const rm::MapDef* map = g->content->FindMapByStage(u.boss);
+        const std::string boss = map && map->boss ? Upper(Plain(map->boss->name)) : std::string("A BOSS");
+        switch (u.kind) {
+            case rm::LadderUnlock::Kind::HardBoss:
+                screen.runEnd.unlocks.push_back(
+                    {"NEW BOSS   " + boss, "Arena " + std::to_string(u.arenas) + " can be " + LadderBossName(u.boss) + ".", "explosion", kGold});
+                break;
+            case rm::LadderUnlock::Kind::Length:
+                if (eco.ladder.endless.Is(u.length_id)) {
+                    screen.runEnd.unlocks.push_back(
+                        {"ENDLESS OPEN", "A boss every " + std::to_string(eco.ladder.endless.boss_every) + ".", "flag", kGold});
+                } else {
+                    screen.runEnd.unlocks.push_back({std::to_string(u.arenas) + " ARENAS OPEN", "START RUN asks how long.", "flag", kGold});
+                }
+                break;
+            case rm::LadderUnlock::Kind::Finale:
+                screen.runEnd.unlocks.push_back(
+                    {"ONE MORE ARENA", "A " + Ordinal(u.arenas + 1) + " arena, against " + LadderBossName(u.boss) + ".", "explosion", kGold});
+                break;
+            case rm::LadderUnlock::Kind::Exotic:
+                screen.runEnd.unlocks.push_back({"EXOTIC GUNS", "Legendary guns refine once more.", "trophy", kGold});
+                break;
+        }
+    }
+    for (const std::string& id : s.unlocked) {
+        std::string name;
+        int unlockedCostume = -1;
+        if (!FindLook(characters, id, name, unlockedCostume)) continue;
+        screen.runEnd.unlocks.push_back({"UNLOCKED   " + Upper(name), "Choose it in CHARACTERS.", "person", 0xFFA6D46Fu});
+    }
+    screen.portrait = s.skin_id.empty() ? costume : PortraitOf(s.skin_id, costume);
+    // A goes on; Y and X (the footer's) open the run's rows and the boards.
+    nativemenu::Item go{"Continue", "", false, 0, "flag"};
+    go.key = "run_end/continue";
+    screen.items.push_back(std::move(go));
+    nativemenu::Item details{"Every arena", "", false, 0, "flag"};
+    details.key = "run_end/details";
+    details.button = "Y";
+    screen.items.push_back(std::move(details));
+    nativemenu::Item boards{"Leaderboards", "", false, 0, "crown"};
+    boards.key = "run_end/boards";
+    boards.button = "X";
+    screen.items.push_back(std::move(boards));
     return screen;
 }
 
@@ -4396,6 +4542,8 @@ private:
                 screen.items = boardmenus::BoardItems(run.content(), g_boards.tabs, g_boards.boards, g_boards.who.id, DailyToday(), Plain,
                                                       BoardPortrait);
                 screen.empty_help = "The leaderboards are offline (see the log).";
+                // Opened from the run's end: on the run's own board.
+                if (g_boards.focusTab >= 0) screen.focus = "lb/" + std::to_string(g_boards.focusTab);
                 break;
             }
             case ScreenId::LeaderboardName: {
@@ -4694,6 +4842,9 @@ private:
             }
             case ScreenId::RunResults:
                 screen = RunResultsScreen(run);
+                break;
+            case ScreenId::RunDetails:
+                screen = RunDetailsScreen(run);
                 break;
             case ScreenId::RunLength:
                 screen = RunLengthScreen(run);
@@ -6428,6 +6579,19 @@ private:
             case ScreenId::MatchWait:
                 break;  // M10: nothing to choose while the other player chooses
             case ScreenId::RunResults:
+                // The run's end: A goes on; Y (row 1) the run's rows, X (row 2) the boards, on the run's own board.
+                if (index == 1 && run.last_summary()) {
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::RunDetails;
+                } else if (index == 2 && run.last_summary()) {
+                    g_boards.focusTab = rm::leaderboard::TabFor(g_boards.tabs, run.last_summary()->receipt);
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::Leaderboards;
+                } else {
+                    d.outcome = Outcome::Back;
+                }
+                break;
+            case ScreenId::RunDetails:
                 d.outcome = Outcome::Back;
                 break;
             case ScreenId::Skins: {
@@ -17700,6 +17864,57 @@ void DrivePartner(double now) {
     }
 }
 
+// A fallen computer partner's camera off the screen (2026-12-02, the user: "dogs killing spawned sheva making the camera stay
+// on her"). The game's death event hands every viewport the victim's own camera (re5_layout.h kFnViewportsCamera) and
+// shows the death until the game over; a run's match goes on while the player stands (hooks_combat.cpp), so a death event
+// that reached the game for the backup Sheva (or a stage's own partner) left the screen on her for good. Each tick of a
+// run's match: a computer player down, the player standing, a viewport on the fallen one's camera: the death camera's marks
+// cleared and the player's own camera handed back. What the screen held is logged once a match.
+void DriveFallenPartnerCamera() {
+    static int match = -1;
+    static int fixes = 0;  // this match's
+    if (match != g->matchGeneration) {
+        match = g->matchGeneration;
+        fixes = 0;
+    }
+    if (!g->match.inMatch || !g->run->HasActiveRun() || !engine::Caps().partnerCamera) return;
+    const auto local = engine::LocalPlayer();
+    const auto mine = local ? engine::ReadHp(local) : std::nullopt;
+    const auto dead = [](std::uintptr_t player, int hp) {
+        return hp <= 0 || (ReadOr<std::uint32_t>(player + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
+    };
+    if (!mine || dead(local, mine->hp)) return;
+    const std::uintptr_t ownCamera = ReadOr<std::uintptr_t>(local + re5::off::kPlayerCamera, 0);
+    const auto cameras = ReadOr<std::uintptr_t>(re5::addr::kSCameraInstance, 0);
+    if (!ownCamera || !cameras) return;
+    for (const auto& p : engine::ReadPlayers().players) {
+        if (!p.object || p.object == local || p.control != 1 || !dead(p.object, p.hp.hp)) continue;
+        const std::uintptr_t hers = ReadOr<std::uintptr_t>(p.object + re5::off::kPlayerCamera, 0);
+        if (!hers || hers == ownCamera) continue;
+        int shown = 0;
+        for (int v = 0; v < re5::off::kSCameraViewportCount; ++v) {
+            const std::uintptr_t view = cameras + re5::off::kSCameraViewports + static_cast<std::size_t>(v) * re5::off::kViewportSize;
+            if (ReadOr<std::uintptr_t>(view + re5::off::kViewportCamera, 0) == hers) ++shown;
+        }
+        if (shown == 0) continue;
+        const std::uint8_t deathCamera = ReadOr<std::uint8_t>(cameras + re5::off::kSCameraDeathCamera, 0);
+        const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+        // The first time a match, and once more if the game keeps putting it back (a second later at 60 frames a second).
+        if (++fixes == 1 || fixes == 60) {
+            RM_LOGI("partner: %d viewport(s) on the fallen %s's camera %08X (number %d, %s; death camera %d for player %d, app flags %08X, "
+                    "event word %08X); the player's camera %08X back (%d time(s) this match)",
+                    shown, engine::ClassName(p.object).c_str(), static_cast<unsigned>(hers), p.number,
+                    engine::CurrentActionName(p.object).c_str(), deathCamera,
+                    ReadOr<std::int32_t>(cameras + re5::off::kSCameraDeathPlayer, -1),
+                    app ? ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) : 0u,
+                    app ? ReadOr<std::uint32_t>(app + re5::off::kAppEventFlags, 0) : 0u, static_cast<unsigned>(ownCamera), fixes);
+        }
+        if (deathCamera != 0) engine::ResetDeathCamera();
+        engine::ShowCameraInViewports(ownCamera);
+        return;
+    }
+}
+
 // ---- Borrowed boss moves -------------------------------------------------------------------------
 // A special plays the matching boss's own moves on the player (user playtest 2026-11-03: "the
 // ability doesn't get her twin smg out and do the sweep like in the campaign"; "wesker has in the
@@ -24619,6 +24834,7 @@ private:
         { ProfileScope p("tick:UpdateModRedirects"); UpdateModRedirects(); }
         { ProfileScope p("tick:TraceTwinShots"); TraceTwinShots(now); }
         { ProfileScope p("tick:DrivePartner"); DrivePartner(now); }
+        { ProfileScope p("tick:DriveFallenPartnerCamera"); DriveFallenPartnerCamera(); }
         { ProfileScope p("tick:SampleHitStates"); SampleHitStates(now); }
         // A run's campaign area keeps the player camera: its camera zones and scripted zone
         // cameras are off (user playtest 2026-11-08, the Volcano).

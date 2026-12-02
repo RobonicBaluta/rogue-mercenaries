@@ -35,6 +35,7 @@
 #include "autopilot.h"
 #include "engine.h"
 #include "hooks.h"
+#include "intermission_panel.h"
 #include "intermission_view.h"
 #include "log.h"
 #include "memory.h"
@@ -624,87 +625,123 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             LogClick("click", level->cursor);
         }
         // LB and RB (Q and E on the keyboard) jump between a screen's tabs (the SHOP's kinds, LEADERBOARDS' boards), as in
-        // the screens between arenas (match_ui); nothing on a screen without tabs.
+        // the screens between arenas (match_ui); nothing on a screen without tabs. X and Y (R and F) choose the item that
+        // carries that button (the run's end's EVERY ARENA and LEADERBOARDS, 2026-12-02), as A would.
+        bool shortcut = false;
         {
             const int padUser = PrimaryPadUser();
-            unsigned raw = padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0x0300u) : 0u;
-            raw |= matchui::KeyboardShortcutBits() & 0x0300u;
+            unsigned raw = padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0xC300u) : 0u;
+            raw |= matchui::KeyboardShortcutBits() & 0xC300u;
             const unsigned pressed = raw & ~g_lastTabButtons;
             g_lastTabButtons = raw;
-            if (pressed && n > 0) {
+            if ((pressed & 0x0300u) && n > 0) {
                 const int to = intermissionnav::CategoryJump(g_screen, level->cursor, (pressed & 0x0200u) != 0);
                 if (to >= 0 && to != level->cursor) MoveCursor(self, *level, to);
+            }
+            if ((pressed & 0xC000u) && n > 0 && !g_buttonLatch) {
+                const std::string want = (pressed & 0x4000u) ? "X" : "Y";
+                for (int i = 0; i < n; ++i) {
+                    if (g_screen.items[static_cast<std::size_t>(i)].button != want) continue;
+                    MoveCursor(self, *level, i);
+                    shortcut = true;
+                    break;
+                }
             }
         }
         const std::uint32_t input = MenuInputBits();
         const bool keyDecide = (input & PadMask(re5::off::kPadDecideMask)) != 0;
         const bool keyCancel = (input & PadMask(re5::off::kPadCancelMask)) != 0;
         matchui::ObserveMenuInput(-2, true, click || mouse.rightPresses || (mouse.moved && over >= 0), keyDecide, keyCancel);
-        const bool decide = keyDecide || click;
+        const bool decide = keyDecide || click || shortcut;
         const bool cancel = keyCancel || mouse.rightPresses > 0;
         // One action per press, whichever device: the latch opens once nothing is held.
         if (!decide && !cancel && !mouse.leftHeld && !mouse.rightHeld) g_buttonLatch = false;
-        if (decide && !g_buttonLatch) {
+        // The run's end still playing (2026-12-02): A or a click ends it; the next press goes on (X and Y go on at once).
+        const std::uint32_t playing = g_screen.runEnd.id != 0 ? g_screen.runEnd.id : g_screen.stageClear.id;
+        if (decide && !shortcut && !g_buttonLatch && showPanel && matchui::AnimationPlaying(0, playing)) {
             g_buttonLatch = true;
-            Model* model = g_model.load();
-            Decision d;
-            d.outcome = model ? Outcome::Stay : Outcome::StartRun;  // no model: behave like the plain row
-            if (model && n > 0) d = model->Decide(level->id, level->cursor);
-            switch (d.outcome) {
-                case Outcome::Stay: break;
-                case Outcome::Refresh:
-                    PlaySound(re5::addr::kFnMenuSoundDecide, self);
-                    Rebuild();
-                    break;
-                case Outcome::Push:
+            matchui::EndAnimation(0, playing);
+            PlaySound(re5::addr::kFnMenuSoundMove, self);
+        } else if (decide && !g_buttonLatch) {
+            g_buttonLatch = true;
+            // A shortcut on the run's end leaves its cursor on CONTINUE for when the player comes back (A goes on).
+            if (shortcut && g_screen.runEnd.id != 0) {
+                Level& from = g_stack.back();
+                const int chosen = from.cursor;
+                from.cursor = 0;
+                from.selectedKey = n > 0 ? g_screen.items[0].key : std::string();
+                Model* model = g_model.load();
+                Decision d = model ? model->Decide(from.id, chosen) : Decision{};
+                if (d.outcome == Outcome::Push) {
                     PlaySound(re5::addr::kFnMenuSoundDecide, self);
                     g_stack.push_back(Level{d.next});
                     Rebuild();
-                    // Its own starting item (the character or skin worn now), else the first.
-                    if (const int at = intermissionnav::FocusIndex(g_screen); at > 0) {
-                        g_stack.back().cursor = at;
-                        g_stack.back().selectedKey = g_screen.focus;
-                    }
-                    SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
-                    break;
-                case Outcome::Back:
-                    PlaySound(re5::addr::kFnMenuSoundCancel, self);
-                    if (g_stack.size() > 1) {
-                        g_stack.pop_back();
-                        Rebuild();
-                    } else {
-                        return LeaveByPress(self);
-                    }
-                    break;
-                case Outcome::StartRun:
-                    // Drive the same Mercenaries decide for pad, keyboard and mouse.
-                    LeaveModMenu(self, kMercenariesItem);
-                    g_chosen = true;
-                    RM_LOGI("native menu: START RUN chosen");
-                    MoveWithMercenariesOpen(self);
-                    return true;
-                case Outcome::StartNativeMercenaries:
-                    // Enter the game's flow without telling the adapter that a Rogue run started.
-                    LeaveModMenu(self, kMercenariesItem);
-                    RM_LOGI("native menu: native Mercenaries flow chosen");
-                    MoveWithMercenariesOpen(self);
-                    return true;
-                case Outcome::Denied: PlaySound(re5::addr::kFnMenuSoundDeny, self); break;
-                case Outcome::BackPast: {
-                    // A skin picked: back past CHARACTERS to the screen that opened it (the user, 2026-11-30).
-                    PlaySound(re5::addr::kFnMenuSoundDecide, self);
-                    const std::size_t keep = intermissionnav::KeepAfterBackPast(g_stack, d.next);
-                    if (keep == 0 || keep >= g_stack.size()) return LeaveByPress(self);
-                    g_stack.resize(keep);
-                    Rebuild();
-                    SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
-                    break;
+                    SetBallIndex(self, 0);
+                } else if (d.outcome == Outcome::Denied) {
+                    PlaySound(re5::addr::kFnMenuSoundDeny, self);
                 }
-                case Outcome::Close:
-                    PlaySound(re5::addr::kFnMenuSoundCancel, self);
-                    return LeaveByPress(self);
+                level = &g_stack.back();
+            } else {
+                Model* model = g_model.load();
+                Decision d;
+                d.outcome = model ? Outcome::Stay : Outcome::StartRun;  // no model: behave like the plain row
+                if (model && n > 0) d = model->Decide(level->id, level->cursor);
+                switch (d.outcome) {
+                    case Outcome::Stay: break;
+                    case Outcome::Refresh:
+                        PlaySound(re5::addr::kFnMenuSoundDecide, self);
+                        Rebuild();
+                        break;
+                    case Outcome::Push:
+                        PlaySound(re5::addr::kFnMenuSoundDecide, self);
+                        g_stack.push_back(Level{d.next});
+                        Rebuild();
+                        // Its own starting item (the character or skin worn now), else the first.
+                        if (const int at = intermissionnav::FocusIndex(g_screen); at > 0) {
+                            g_stack.back().cursor = at;
+                            g_stack.back().selectedKey = g_screen.focus;
+                        }
+                        SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
+                        break;
+                    case Outcome::Back:
+                        PlaySound(re5::addr::kFnMenuSoundCancel, self);
+                        if (g_stack.size() > 1) {
+                            g_stack.pop_back();
+                            Rebuild();
+                        } else {
+                            return LeaveByPress(self);
+                        }
+                        break;
+                    case Outcome::StartRun:
+                        // Drive the same Mercenaries decide for pad, keyboard and mouse.
+                        LeaveModMenu(self, kMercenariesItem);
+                        g_chosen = true;
+                        RM_LOGI("native menu: START RUN chosen");
+                        MoveWithMercenariesOpen(self);
+                        return true;
+                    case Outcome::StartNativeMercenaries:
+                        // Enter the game's flow without telling the adapter that a Rogue run started.
+                        LeaveModMenu(self, kMercenariesItem);
+                        RM_LOGI("native menu: native Mercenaries flow chosen");
+                        MoveWithMercenariesOpen(self);
+                        return true;
+                    case Outcome::Denied: PlaySound(re5::addr::kFnMenuSoundDeny, self); break;
+                    case Outcome::BackPast: {
+                        // A skin picked: back past CHARACTERS to the screen that opened it (the user, 2026-11-30).
+                        PlaySound(re5::addr::kFnMenuSoundDecide, self);
+                        const std::size_t keep = intermissionnav::KeepAfterBackPast(g_stack, d.next);
+                        if (keep == 0 || keep >= g_stack.size()) return LeaveByPress(self);
+                        g_stack.resize(keep);
+                        Rebuild();
+                        SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
+                        break;
+                    }
+                    case Outcome::Close:
+                        PlaySound(re5::addr::kFnMenuSoundCancel, self);
+                        return LeaveByPress(self);
+                }
+                level = &g_stack.back();
             }
-            level = &g_stack.back();
         } else if (cancel && !g_buttonLatch) {
             g_buttonLatch = true;
             PlaySound(re5::addr::kFnMenuSoundCancel, self);
@@ -716,7 +753,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             } else {
                 return LeaveByPress(self);
             }
-        } else if (n > 0) {
+        } else if (n > 0 && !(showPanel && g_screen.runEnd.id != 0)) {  // the run's end: no cursor to move (A, Y, X)
             const int before = level->cursor;
             // The portrait tiles go four ways (the user's design, 2026-11-30); the lists the game's way.
             const int after = showPanel && g_screen.portraits

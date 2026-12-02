@@ -242,6 +242,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.flameCharge = SignatureOk("wp21_charge");
     g_caps.partner = g_caps.players && g_caps.gameWork && SignatureOk("player_add") && SignatureOk("class_by_id");
     g_caps.partnerDeath = g_caps.partner && SignatureOk("player_death_event");
+    g_caps.partnerCamera = g_caps.partnerDeath && SignatureOk("viewports_camera") && SignatureOk("death_camera_reset");
     g_caps.equipCell = g_caps.inventory && SignatureOk("player_equip_cell");
     g_caps.weaponLevels = g_caps.inventory && SignatureOk("weapon_reload_levels") && SignatureOk("weapon_capacity_levels");
     g_caps.infiniteAmmo = g_caps.inventory && SignatureOk("weapon_infinite_check") && SignatureOk("shot_infinite_check");
@@ -1395,6 +1396,28 @@ int PlayerInDeath(std::uintptr_t player) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
     }
+}
+
+bool ShowCameraInViewports(std::uintptr_t camera) {
+    const auto cameras = ReadOr<std::uintptr_t>(re5::addr::kSCameraInstance, 0);
+    if (!g_caps.partnerCamera || !cameras || !camera || ReadOr<std::uintptr_t>(camera, 0) < re5::kImageBase) return false;
+    __try {
+        reinterpret_cast<void(__thiscall*)(std::uintptr_t, std::uintptr_t)>(re5::addr::kFnViewportsCamera)(cameras, camera);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+bool ResetDeathCamera() {
+    const auto cameras = ReadOr<std::uintptr_t>(re5::addr::kSCameraInstance, 0);
+    if (!g_caps.partnerCamera || !cameras) return false;
+    __try {
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(re5::addr::kFnDeathCameraReset)(cameras);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
 }
 
 bool PropAttachedTo(std::uintptr_t prop, std::uintptr_t parent) {

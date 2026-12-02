@@ -178,6 +178,31 @@ TEST_CASE("LEADERBOARDS' tabs: the daily, each length, endless, co-op and style,
     CHECK(body(6)["p_board"] == "style");
     // No player yet (the unlocked package never joins): no own row asked.
     CHECK_FALSE(nlohmann::json::parse(BoardBody(tabs[0], "2026-12-02", "", 20)).contains("p_player"));
+
+    // The tab a run's record ranks on (the run's end screen's place).
+    RunReceipt r;
+    r.board = "runs";
+    r.length_id = "long";
+    CHECK(TabFor(tabs, r) == 2);
+    r.length_id = "short";
+    CHECK(TabFor(tabs, r) == 1);
+    r.endless = true;
+    r.length_id = "endless";
+    CHECK(TabFor(tabs, r) == 4);
+    r.players = 2;
+    CHECK(TabFor(tabs, r) == 5);  // two players: CO-OP, endless or not
+    r.endless = false;
+    r.length_id = "long";
+    CHECK(TabFor(tabs, r) == 5);
+    r = RunReceipt{};
+    r.board = "daily";
+    r.length_id = "short";
+    CHECK(TabFor(tabs, r) == 0);
+    r.board = "style";
+    CHECK(TabFor(tabs, r) == 6);
+    r.board = "runs";
+    r.length_id = "unknown";
+    CHECK(TabFor(tabs, r) == -1);
 }
 
 TEST_CASE("A board's page reads as the service sends it", "[leaderboard]") {

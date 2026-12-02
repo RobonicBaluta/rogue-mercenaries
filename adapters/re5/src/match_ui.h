@@ -124,6 +124,7 @@ struct View {
     std::vector<nativemenu::MoveLine> moves;  // the cursor tile's moves (a SKINS tile's), under the tiles
     nativemenu::Roulette roulette;  // a style stage's boxes (nativemenu::Screen::roulette): its band over the list
     nativemenu::StageClear stageClear;  // the stage's end (nativemenu::Screen::stageClear), played over the panel
+    nativemenu::RunEnd runEnd;          // the run's end (nativemenu::Screen::runEnd), played over the panel
     bool takeAll = false;  // nativemenu::Screen::takeAll: every row the player's
     bool confirmIsB = false;               // the game's confirm is the B button (its own setting): the glyphs swap
     prompts::Input input = prompts::Input::Pad;  // what the player uses now: the prompts are its buttons or keys

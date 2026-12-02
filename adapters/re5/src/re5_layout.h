@@ -305,6 +305,15 @@ constexpr std::uintptr_t kWeaponCriticalLevels = 0x011C06DC;  // float by LvCrit
 // number, or -1 for the first one down). Starts the death camera that ends in the game over; only
 // the campaign's mode filters which player it is for (research/re5-engine-map.md).
 constexpr std::uintptr_t kFnPlayerDeathEvent = 0x0076D9F0;
+// The death event's camera (2026-12-02, static, the user: "dogs killing spawned sheva making the camera stay on her"): it
+// hands every live viewport of sCamera ([kSCameraInstance]) the victim's own camera (uPlayer +0x1040, the player's camera
+// virtual +0xD4 at 0x0084F6D0) through kFnViewportsCamera (thiscall (sCamera, camera); for each of the 8 viewports whose
+// camera's +4 & 7 is 1 or 2, viewport +4 = camera; 32 callers: the event scenes too), and sets sCamera +0x2FF8 = 1, app
+// flags 0x200 and the event word's 0x8000 (the cockpit and the grid hidden). kFnDeathCameraReset (fastcall (sCamera))
+// clears those three; the match UI 0x009E16A0 calls it, then the death event again for the first dead or frozen player,
+// every frame the death camera is on outside the campaign.
+constexpr std::uintptr_t kFnViewportsCamera = 0x0076C770;
+constexpr std::uintptr_t kFnDeathCameraReset = 0x0076B9E0;
 // The match's game-over check (fastcall (state object), 3 callers in the main loop's states): with
 // app +0x10438 & 0x8000000 set it switches the main state to 9, the game over (M10 F6: the flag is
 // set by more than the death camera; in a split-screen match one player's death sets it).
@@ -961,6 +970,9 @@ constexpr std::size_t kViewportSize = 0x5E0;
 constexpr std::size_t kViewportCamera = 0x04;
 constexpr std::size_t kViewportActive = 0x10;
 constexpr std::size_t kViewportRegion = 0x14;
+constexpr std::size_t kSCameraDeathCamera = 0x2FF8;  // uint8, 1 while the death camera is on (addr::kFnDeathCameraReset)
+constexpr std::size_t kSCameraDeathPlayer = 0x2FFC;  // int32, the player the death event took
+constexpr std::size_t kPlayerCamera = 0x1040;        // uPlayer: its own camera (uCameraCtrl; the virtual +0xD4 reads it)
 constexpr std::size_t kCameraFar = 0x18;
 constexpr std::size_t kCameraNear = 0x1C;
 constexpr std::size_t kCameraAspect = 0x20;
@@ -1192,6 +1204,11 @@ inline constexpr Signature kSignatures[] = {
     // `push esi; mov esi, [esp+8]; cmp esi, -1; push edi; mov edi, ecx; jle; cmp esi, 4; jge;
     // cmp [edi+esi*4+0x24], 0; jz; pop edi; xor eax, eax`.
     {"player_death_event", addr::kFnPlayerDeathEvent, "51 55 8B E9 89 6C 24 04 E8 A3 E2 FF FF 8B 0D DC 27 1B 01 E8 48 90 07 00"},
+    // `push ecx; push ebx; push ebp; push esi; mov esi, ecx; cmp byte [esi+0x1C], 0; push edi; jnz; cmp byte [0x01249C2E], 0;
+    // jz; lea eax, [esi+4]; push eax; call [0x00F4A0F8]` (the lock).
+    {"viewports_camera", addr::kFnViewportsCamera, "51 53 55 56 8B F1 80 7E 1C 00 57 75 09 80 3D 2E 9C 24 01 00 74 0A 8D 46 04 50 FF 15 F8 A0 F4 00"},
+    // `push ebx; push ebp; mov ebp, [0x00F4A0F8]; push esi; mov byte [ecx+0x2FF8], 0; mov esi, [0x012340A4]; ...`.
+    {"death_camera_reset", addr::kFnDeathCameraReset, "53 55 8B 2D F8 A0 F4 00 56 C6 81 F8 2F 00 00 00 8B 35 A4 40 23 01 80 7E 1C 00 57 8D 7E 1C"},
     {"game_over_check", addr::kFnGameOverCheck, "51 A1 A4 40 23 01 53 55 8B D9 8B 88 2C 04 01 00 83 79 58 01 56 57 89 5C"},
     {"merc_end_event", addr::kFnMercEndEvent, "8B 54 24 04 53 55 8B E9 8B 0D A4 40 23 01 8B 81 2C 04 01 00"},
     {"player_dead_or_frozen", addr::kFnPlayerDeadOrFrozen, "56 8B F1 8B 06 8B 90 5C 01 00 00 FF D2 84 C0 75 2F 66 83 BE 64 13 00 00 01"},

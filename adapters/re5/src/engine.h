@@ -39,6 +39,7 @@ struct Verified {
     bool flameCharge = false;   // the flamethrower's charge mode (a run never lets it go to the story's pump)
     bool partner = false;       // a computer player added the game's way (E22: Josh's backup)
     bool partnerDeath = false;  // a partner's execution does not end the run
+    bool partnerCamera = false; // a fallen computer partner's camera taken off the screen (kFnViewportsCamera)
     bool equipCell = false;     // the game's own change of the item in the hands
     bool weaponLevels = false;  // a gun's capacity and reload levels (a SHOP upgrade raises them)
     bool weaponScope = false;   // a gun's scope can be turned off (sniper rifles aim like any gun)
@@ -222,6 +223,12 @@ bool ResendMercTimeUp(float countdown);
 /// The game's own "in death" test on a player (re5_layout.h kFnPlayerInDeath, 0x00B6B330), the one the Mercenaries end
 /// handler asks before it takes the time-up: 1 in death, 0 not, -1 when it could not be asked.
 int PlayerInDeath(std::uintptr_t player);
+/// Every live viewport of sCamera handed `camera` (re5_layout.h kFnViewportsCamera, the death event's switch): false when
+/// it was not called (no capability, no sCamera, no camera, a fault).
+bool ShowCameraInViewports(std::uintptr_t camera);
+/// The death camera's marks cleared (re5_layout.h kFnDeathCameraReset: sCamera +0x2FF8, app 0x200, the event word's
+/// 0x8000): false when it was not called.
+bool ResetDeathCamera();
 /// True while `prop` still looks like a bare model unit attached to `parent` (before deleting it).
 bool PropAttachedTo(std::uintptr_t prop, std::uintptr_t parent);
 /// Plays motion (slot, index) on layer 0 of any model unit through the base call (re5_layout.h kFnModelSetMotion;

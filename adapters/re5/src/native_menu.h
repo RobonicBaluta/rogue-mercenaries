@@ -47,7 +47,8 @@ enum class ScreenId {
     CreditShop,
     // The online leaderboards (board_menus.h, 2026-12-02): every board a tab; the name on them, a character at a time.
     Leaderboards,
-    LeaderboardName
+    LeaderboardName,
+    RunDetails  // the run's end's EVERY ARENA (Y): the run's rows, arena by arena (2026-12-02)
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -112,6 +113,53 @@ struct StageClear {
     std::string rank;
     std::uint32_t rankArgb = 0;
     std::string note;
+};
+
+// The run's end (the user's Run End Refined canvas, 2026-12-02, https://claude.ai/artifact/AoagZvpHkiz1S77oKLvgSo: "add the
+// run complete"): the run's rank on the bar of its arenas' pars, WHAT YOU DID, EVERY ARENA's letters, the CREDITS it banked,
+// a new best and the boards' place, what it opened. Played over the panel in four beats (the canvas's "How it plays out");
+// a new id plays it from the start (0: none: the screen's plain list).
+struct RunEnd {
+    std::uint32_t id = 0;
+    // RANK: its heading, the points and the par (no par: no bar), the points each mark needs, the marks passed, the rank
+    // ("S+"; empty: none) and its colour, the lines beside the points and under the bar.
+    std::string rankHead;
+    std::int64_t points = 0, par = 0;
+    std::array<std::int64_t, 5> marks{};
+    int passed = 0;
+    std::string rank;
+    std::uint32_t rankArgb = 0;
+    std::string pointsSub, parLine, note, note2;
+    // WHAT YOU DID: a tile's label and value: `number` counting up (as Naira with `naira`), else `value` as it is; a smaller
+    // word after it ("ARENA 8", "N64,000 SPENT").
+    struct Tile {
+        std::string label, value, after;
+        std::int64_t number = -1;
+        bool naira = false;
+    };
+    std::vector<Tile> tiles;
+    // EVERY ARENA: each arena's label ("BOSS 4"), name, letter (empty: none) and its colour, its points; the one the run ended
+    // in, and those not reached.
+    struct Arena {
+        std::string label, name, letter, points;
+        std::uint32_t argb = 0;
+        std::int64_t score = 0;
+        bool boss = false, fell = false, later = false;
+    };
+    std::vector<Arena> arenas;
+    // CREDITS: the sum's terms (`op` "+" or "x" before each after the first), its total and the line after it.
+    struct Term {
+        std::string op, value, label;
+    };
+    std::vector<Term> credits;
+    std::string creditsTotal, creditsNote;
+    // Chips: under the rank (a new best, the daily, the boards' place) and what the run opened (icons\<icon>.png).
+    struct Chip {
+        std::string title, sub, icon;
+        std::uint32_t argb = 0;  // its frame's and title's colour (0: the panel's)
+    };
+    std::vector<Chip> badges, unlocks;
+    std::string ending, endingIcon;  // how it ended, at the foot
 };
 
 // A SKINS tile's move (the Wesker rework canvas, 2026-11-30: "his moves under the build"): its icon, name, what it does,
@@ -220,6 +268,7 @@ struct Screen {
     std::string focus;        // the key of the item the cursor starts on when the screen opens (empty: the first)
     Roulette roulette;        // a style stage's boxes: the roulette over the loot's list (id 0: none)
     StageClear stageClear;    // the stage's end, played over the panel (id 0: none)
+    RunEnd runEnd;            // the run's end, played over the panel (id 0: none)
     // Every item is the player's (a style stage's boxes; the user, 2026-12-01: "make it so you understand you get
     // everything"): no row stands out as a choice, A takes them all.
     bool takeAll = false;

@@ -14,6 +14,10 @@
 
 #include "rm/economy.h"
 
+namespace rm {
+struct RunReceipt;
+}
+
 namespace rm::leaderboard {
 
 /// The service (the user's Supabase project, server/supabase/README.md) and its publishable key: the key every client
@@ -91,6 +95,9 @@ struct Tab {
 std::vector<Tab> Tabs(const EconomyConfig& economy);
 /// board_page's arguments: the tab's filters, the day for the daily, the player's own row, the first `limit` places.
 std::string BoardBody(const Tab& tab, std::string_view day, std::string_view player_id, int limit);
+/// The tab a run's record ranks on (the run's end screen's place, 2026-12-02): the daily's, the style board's, CO-OP for two
+/// players, ENDLESS for an endless run, else its length's; -1 none.
+int TabFor(const std::vector<Tab>& tabs, const RunReceipt& record);
 
 struct Row {
     std::int64_t place = 0;

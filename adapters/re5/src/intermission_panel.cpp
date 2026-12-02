@@ -1893,6 +1893,305 @@ struct ClearClock {
 };
 ClearClock g_clear[2];
 
+// ---- the run's end (nativemenu::RunEnd; the user's Run End Refined canvas, 2026-12-02: "add the run complete") -----------
+// The canvas's four beats: WHAT YOU DID counting up, EVERY ARENA's letters landing as the points pour into the RANK bar, the
+// rank stamping (the screen shakes), then the CREDITS term by term and what the run opened. A press ends it.
+struct RunEndPlan {
+    float tilesAt = 0.2f, cellsAt = 0.0f, cellStep = 0.0f, slam = 0.0f, badges = 0.0f, credits = 0.0f, total = 0.0f, unlocks = 0.0f,
+          end = 0.0f;
+};
+constexpr float kTileEvery = 0.22f, kTileSlide = 0.25f, kTileCount = 0.5f, kCellPop = 0.25f, kTermEvery = 0.28f;
+
+RunEndPlan PlanRunEnd(const nativemenu::RunEnd& e) {
+    RunEndPlan p;
+    p.cellsAt = p.tilesAt + kTileEvery * static_cast<float>(e.tiles.size()) + 0.3f;
+    const std::size_t n = std::max<std::size_t>(1, e.arenas.size());
+    p.cellStep = std::min(0.22f, 1.6f / static_cast<float>(n));
+    p.slam = p.cellsAt + p.cellStep * static_cast<float>(n) + kCellPop + 0.3f;
+    p.badges = p.slam + 0.45f;
+    p.credits = p.badges + 0.15f * static_cast<float>(e.badges.size()) + 0.2f;
+    p.total = p.credits + kTermEvery * static_cast<float>(e.credits.size());
+    p.unlocks = p.total + 0.45f;
+    p.end = p.unlocks + 0.18f * static_cast<float>(e.unlocks.size()) + 0.5f;
+    return p;
+}
+
+float RunEndSeconds(const nativemenu::RunEnd& e) { return PlanRunEnd(e).end; }
+
+// A chip: its slab and frame, its icon, its title over its line. Its width.
+float RunEndChip(const Canvas& c, const nativemenu::RunEnd::Chip& chip, float left, float top, float h, float maxWidth) {
+    const ImU32 colour = FromArgb(chip.argb, kRule);
+    const float titleSize = h >= 48.0f ? 18.0f : 15.0f, subSize = h >= 48.0f ? 13.0f : 12.0f, icon = h >= 48.0f ? 22.0f : 18.0f;
+    const float textW = std::max(c.Width(chip.title, titleSize), chip.sub.empty() ? 0.0f : c.Width(chip.sub, subSize));
+    const float w = std::min(maxWidth, 16.0f + icon + 12.0f + textW + 18.0f);
+    const Rect r{left, top, left + w, top + h};
+    c.Slab(r, Fade(kCell, 0.9f), kChipSlant);
+    c.SlabFrame(r, colour, kChipSlant, 1.5f);
+    c.Icon(chip.icon, left + 14.0f, top + (h - icon) * 0.5f, icon, colour);
+    const float x = left + 14.0f + icon + 10.0f;
+    if (chip.sub.empty()) {
+        c.Line(chip.title, {x, top, r.right - 12.0f, r.bottom}, titleSize, colour == kRule ? kPaper : colour);
+    } else {
+        const float mid = top + h * 0.52f;
+        c.Line(chip.title, {x, top + 3.0f, r.right - 12.0f, mid}, titleSize, colour == kRule ? kPaper : colour);
+        c.Line(chip.sub, {x, mid - 1.0f, r.right - 12.0f, r.bottom - 3.0f}, subSize, kMuted);
+    }
+    return w;
+}
+
+void DrawRunEnd(const Canvas& c, const Layout& layout, const View& v, float t) {
+    const nativemenu::RunEnd& e = v.runEnd;
+    const RunEndPlan p = PlanRunEnd(e);
+    const int start = c.draw->VtxBuffer.Size;
+    const Rect area{layout.header.left, layout.list.top, layout.header.right, layout.footer.top - layout.gap};
+    const Rect leftCol{area.left, area.top, area.left + 360.0f, area.bottom};
+    const Rect rightCol{leftCol.right + 20.0f, area.top, area.right, area.bottom};
+    const bool landed = t >= p.slam;
+
+    // EVERY ARENA's running total: the points of the cells landed so far, as a share of the run's points.
+    std::int64_t cellTotal = 0;
+    for (const auto& a : e.arenas) cellTotal += a.fell || a.later ? 0 : a.score;
+    double poured = 0.0;
+    for (std::size_t i = 0; i < e.arenas.size(); ++i) {
+        const auto& a = e.arenas[i];
+        if (a.fell || a.later) continue;
+        const float k = Progress(t, p.cellsAt + p.cellStep * static_cast<float>(i), kCellPop);
+        poured += static_cast<double>(a.score) * static_cast<double>(k);
+    }
+    const double shownPoints = t >= p.slam - 0.3f ? static_cast<double>(e.points)
+                               : cellTotal > 0   ? static_cast<double>(e.points) * poured / static_cast<double>(cellTotal)
+                                                 : static_cast<double>(e.points) * static_cast<double>(Progress(t, p.cellsAt, p.slam - 0.3f - p.cellsAt));
+
+    // RANK: the badge, the points, the bar.
+    {
+        const Rect plate{leftCol.left, leftCol.top, leftCol.right, leftCol.top + 292.0f};
+        Plate(c, plate);
+        const float left = plate.left + 20.0f, right = plate.right - 18.0f;
+        c.Line(e.rankHead, {left, plate.top + 8.0f, right, plate.top + 30.0f}, 16.0f, kDust);
+        // The bar first: the marks passed so far colour the badge until the rank lands.
+        const double scale = e.marks[4] > 0 ? static_cast<double>(e.marks[4]) * 1.1 : 0.0;
+        const int passedNow = scale > 0.0 ? stageclear::Passed(std::llround(shownPoints), e.marks) : 0;
+        const std::string letter = landed ? (e.rank.empty() ? std::string("-") : e.rank)
+                                          : passedNow > 0 ? std::string(kMarkName[passedNow - 1]) : std::string("-");
+        const ImU32 colour = landed ? (e.rank.empty() ? kRow : FromArgb(e.rankArgb, kMuted)) : passedNow > 0 ? RankColour(passedNow) : kRow;
+        const bool none = colour == kRow;
+        const bool plus = landed && e.rank == "S+";
+        const Rect badge{left, plate.top + 40.0f, left + 128.0f, plate.top + 168.0f};
+        if (landed && !none) {
+            const float glow = plus ? 9.0f : 5.0f;
+            c.Slab({badge.left - glow, badge.top - glow, badge.right + glow, badge.bottom + glow}, Fade(colour, plus ? 0.4f : 0.22f),
+                   kTileSlant + glow);
+        }
+        const int badgeStart = c.draw->VtxBuffer.Size;
+        c.Slab(badge, plus ? Mix(colour, IM_COL32(255, 248, 224, 255), 0.35f) : colour, kTileSlant);
+        Big(c, letter, badge, letter.size() > 1 ? 70.0f : 92.0f, none ? kFaint : kInk, 0);
+        if (landed) {
+            const float u = Progress(t, p.slam, kSlamSeconds);
+            if (u < 1.0f) {
+                const float s = u < 0.55f ? 2.0f - 1.07f * (u / 0.55f) : 0.93f + 0.07f * ((u - 0.55f) / 0.45f);
+                ScaleVertices(c, badgeStart, (badge.left + badge.right) * 0.5f, (badge.top + badge.bottom) * 0.5f, s);
+                MoveVertices(c, badgeStart, 0.0f, 0.0f, std::min(1.0f, u / 0.25f));
+            }
+        }
+        const float px = badge.right + 18.0f;
+        Big(c, Points(std::llround(shownPoints)), {px, badge.top + 6.0f, right, badge.top + 48.0f}, 36.0f, kPaper, -1);
+        c.Line(e.pointsSub, {px, badge.top + 52.0f, right, badge.top + 72.0f}, 15.0f, kMuted);
+        if (!e.parLine.empty()) c.Line(e.parLine, {px, badge.top + 80.0f, right, badge.top + 98.0f}, 14.0f, kMuted);
+        if (scale > 0.0) {
+            const Rect track{left, plate.top + 206.0f, right, plate.top + 222.0f};
+            c.Fill(track, kCell);
+            c.Frame(track, kRowLine);
+            const auto xOf = [&](double pts) { return track.left + track.Width() * static_cast<float>(std::clamp(pts / scale, 0.0, 1.0)); };
+            const float x = xOf(shownPoints);
+            const ImU32 fill = passedNow > 0 ? RankColour(passedNow) : kFaint;
+            if (x > track.left + 0.5f) {
+                c.draw->AddRectFilledMultiColor(c.At(track.left, track.top), c.At(x, track.bottom), Fade(fill, 0.3f), fill, fill, Fade(fill, 0.3f));
+            }
+            for (std::size_t i = 0; i < 5; ++i) {
+                const float mx = xOf(static_cast<double>(e.marks[i]));
+                const bool hit = passedNow > static_cast<int>(i);
+                const ImU32 mc = hit ? RankColour(static_cast<int>(i) + 1) : kFaint;
+                c.Fill({mx - 1.0f, track.top - 3.0f, mx + 1.0f, track.bottom + 3.0f}, hit ? mc : Fade(kPaper, 0.3f));
+                Big(c, kMarkName[i], {mx - 24.0f, track.top - 22.0f, mx + 24.0f, track.top - 4.0f}, 16.0f, mc, 0);
+            }
+            if (t >= p.cellsAt) c.Fill({x - 1.5f, track.top - 5.0f, x + 1.5f, track.bottom + 5.0f}, kPaper);
+        }
+        if (landed) {
+            c.Line(e.note, {left, plate.top + 230.0f, right, plate.top + 250.0f}, 15.0f, kMuted);
+            if (!e.note2.empty()) c.Block(e.note2, {left, plate.top + 252.0f, right, plate.bottom - 4.0f}, 13.0f, kFaint);
+        }
+
+        // The chips under it: a new best, the daily, the boards.
+        float y = plate.bottom + 12.0f;
+        for (std::size_t i = 0; i < e.badges.size() && y + 52.0f <= area.bottom; ++i) {
+            const float k = EaseOut3(Progress(t, p.badges + 0.15f * static_cast<float>(i), 0.3f));
+            if (k <= 0.0f) break;
+            const int chipStart = c.draw->VtxBuffer.Size;
+            RunEndChip(c, e.badges[i], leftCol.left, y, 52.0f, leftCol.Width());
+            MoveVertices(c, chipStart, -(1.0f - k) * 16.0f * c.scale, 0.0f, k);
+            y += 60.0f;
+        }
+    }
+
+    // WHAT YOU DID: the tiles, a number at a time.
+    float y = rightCol.top;
+    c.Line("WHAT YOU DID", {rightCol.left, y, rightCol.right, y + 18.0f}, 15.0f, kDust);
+    y += 22.0f;
+    {
+        const float tileGap = 8.0f, h = 58.0f;
+        const float w = (rightCol.Width() - tileGap * 2.0f) / 3.0f;
+        for (std::size_t i = 0; i < e.tiles.size() && i < 6; ++i) {
+            const auto& tile = e.tiles[i];
+            const float t0 = p.tilesAt + kTileEvery * static_cast<float>(i);
+            const float shown = Progress(t, t0, kTileSlide);
+            if (shown <= 0.0f) continue;
+            const float left = rightCol.left + static_cast<float>(i % 3) * (w + tileGap);
+            const float top = y + static_cast<float>(i / 3) * (h + tileGap);
+            const Rect r{left, top, left + w, top + h};
+            const int tileStart = c.draw->VtxBuffer.Size;
+            c.Slab(r, kRow, kChipSlant);
+            c.SlabFrame(r, kRowLine, kChipSlant);
+            c.Line(tile.label, {left + 14.0f, top + 4.0f, r.right - 10.0f, top + 20.0f}, 12.0f, kMuted);
+            const Rect value{left + 14.0f, top + 22.0f, r.right - 10.0f, r.bottom - 4.0f};
+            float vw = 0.0f;
+            if (tile.number >= 0) {
+                const float k = EaseOut3(Progress(t, t0, kTileCount));
+                const auto n = static_cast<std::int64_t>(std::llround(static_cast<double>(tile.number) * static_cast<double>(k)));
+                if (tile.naira) {
+                    const std::string text = rm::NairaText(n);
+                    vw = c.Width(text, 24.0f);
+                    c.Line(text, value, 24.0f, kPaper);
+                } else {
+                    vw = Big(c, Points(n), value, 28.0f, kPaper, -1);
+                }
+            } else {
+                vw = Big(c, tile.value, value, 28.0f, kPaper, -1);
+            }
+            if (!tile.after.empty()) c.Line(tile.after, {value.left + vw + 10.0f, value.top + 6.0f, value.right, value.bottom}, 13.0f, kMuted);
+            MoveVertices(c, tileStart, 0.0f, (1.0f - EaseOut3(shown)) * 10.0f * c.scale, shown);
+        }
+        y += h * 2.0f + tileGap + 12.0f;
+    }
+
+    // EVERY ARENA: each cell lands with its letter (at most 36: the last ones).
+    c.Line("EVERY ARENA", {rightCol.left, y, rightCol.right, y + 18.0f}, 15.0f, kDust);
+    y += 22.0f;
+    {
+        const std::size_t total = e.arenas.size();
+        const std::size_t first = total > 36 ? total - 36 : 0;
+        const std::size_t n = total - first;
+        const int rows = n <= 10 ? 1 : n <= 24 ? 2 : 3;
+        const int cols = std::max(1, static_cast<int>((n + static_cast<std::size_t>(rows) - 1) / static_cast<std::size_t>(rows)));
+        const float cellGap = 5.0f, band = 96.0f;
+        const float cw = (rightCol.Width() - cellGap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
+        const float ch = (band - cellGap * static_cast<float>(rows - 1)) / static_cast<float>(rows);
+        for (std::size_t j = 0; j < n; ++j) {
+            const std::size_t i = first + j;
+            const auto& a = e.arenas[i];
+            const float k = Progress(t, p.cellsAt + p.cellStep * static_cast<float>(i), kCellPop);
+            const float left = rightCol.left + static_cast<float>(j % static_cast<std::size_t>(cols)) * (cw + cellGap);
+            const float top = y + static_cast<float>(j / static_cast<std::size_t>(cols)) * (ch + cellGap);
+            const Rect r{left, top, left + cw, top + ch};
+            const int cellStart = c.draw->VtxBuffer.Size;
+            c.Fill(r, a.fell ? kRow : a.later ? Fade(kCell, 0.5f) : kCell);
+            c.Frame(r, a.later ? Fade(kRowLine, 0.6f) : kRowLine);
+            c.Fill({r.left, r.top, r.right, r.top + 3.0f}, a.boss || a.fell ? kGold : kRowLine);
+            if (k <= 0.0f) {
+                MoveVertices(c, cellStart, 0.0f, 0.0f, 0.35f);
+                continue;  // the empty cell waits for its letter
+            }
+            const ImU32 lc = a.fell ? kGold : a.later ? kFaint : a.letter.empty() ? kFaint : FromArgb(a.argb, kMuted);
+            const std::string letter = a.later ? std::string("-") : a.letter.empty() ? std::string("-") : a.letter;
+            const int letterStart = c.draw->VtxBuffer.Size;
+            if (rows == 1) {
+                c.Centred(a.label, {r.left, r.top + 5.0f, r.right, r.top + 21.0f}, 13.0f, kMuted);
+                Big(c, letter, {r.left, r.top + 22.0f, r.right, r.top + 60.0f}, letter.size() > 2 ? 22.0f : 36.0f, lc, 0);
+                c.Centred(a.points, {r.left, r.top + 60.0f, r.right, r.top + 78.0f}, 15.0f, a.later ? kFaint : kPaper);
+                c.Centred(a.name, {r.left + 2.0f, r.top + 78.0f, r.right - 2.0f, r.bottom - 2.0f}, 11.0f, kFaint);
+            } else if (rows == 2) {
+                c.Centred(a.label, {r.left, r.top + 4.0f, r.right, r.top + 17.0f}, 11.0f, kMuted);
+                Big(c, letter, {r.left, r.top + 17.0f, r.right, r.bottom - 2.0f}, letter.size() > 2 ? 15.0f : 22.0f, lc, 0);
+            } else {
+                Big(c, letter, {r.left, r.top + 3.0f, r.right, r.bottom}, letter.size() > 2 ? 12.0f : 18.0f, lc, 0);
+            }
+            if (k < 1.0f) {
+                ScaleVertices(c, letterStart, (r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f, 1.0f + 0.3f * (1.0f - EaseOut3(k)));
+                MoveVertices(c, letterStart, 0.0f, 0.0f, k);
+            }
+        }
+        y += band + 12.0f;
+    }
+
+    // CREDITS: the sum, term by term, then its total.
+    c.Line("CREDITS", {rightCol.left, y, rightCol.right, y + 18.0f}, 15.0f, kDust);
+    y += 22.0f;
+    {
+        float x = rightCol.left;
+        const Rect line{rightCol.left, y, rightCol.right, y + 34.0f};
+        for (std::size_t i = 0; i < e.credits.size(); ++i) {
+            const auto& term = e.credits[i];
+            const float k = Progress(t, p.credits + kTermEvery * static_cast<float>(i), 0.25f);
+            if (k <= 0.0f) break;
+            const int termStart = c.draw->VtxBuffer.Size;
+            if (i > 0 && !term.op.empty()) {
+                x += Big(c, term.op, {x, line.top, line.right, line.bottom}, 22.0f, kFaint, -1) + 10.0f;
+            }
+            x += Big(c, term.value, {x, line.top, line.right, line.bottom}, 26.0f, kPaper, -1) + 7.0f;
+            const float lw = c.Width(term.label, 12.0f);
+            c.Line(term.label, {x, line.top + 9.0f, x + lw + 1.0f, line.bottom}, 12.0f, kMuted);
+            x += lw + 14.0f;
+            MoveVertices(c, termStart, 0.0f, 0.0f, k);
+        }
+        const float k = Progress(t, p.total, 0.3f);
+        if (k > 0.0f && !e.creditsTotal.empty()) {
+            const int totalStart = c.draw->VtxBuffer.Size;
+            if (!e.credits.empty()) x += Big(c, "=", {x, line.top, line.right, line.bottom}, 22.0f, kFaint, -1) + 10.0f;
+            const float w = Big(c, e.creditsTotal, {x, line.top, line.right, line.bottom}, 28.0f, kGold, -1);
+            if (k < 1.0f) ScaleVertices(c, totalStart, x + w * 0.5f, (line.top + line.bottom) * 0.5f, 1.0f + 0.18f * std::sin(k * 3.14159f));
+            x += w + 12.0f;
+            if (!e.creditsNote.empty()) {
+                if (x + c.Width(e.creditsNote, 13.0f) <= line.right) c.Line(e.creditsNote, {x, line.top + 10.0f, line.right, line.bottom}, 13.0f, kMuted);
+                else c.Line(e.creditsNote, {rightCol.left, line.bottom, line.right, line.bottom + 16.0f}, 13.0f, kMuted);
+            }
+        }
+        y = line.bottom + 22.0f;
+    }
+
+    // What the run opened, then how it ended.
+    {
+        float x = rightCol.left;
+        float top = y;
+        for (std::size_t i = 0; i < e.unlocks.size(); ++i) {
+            const float k = EaseOut3(Progress(t, p.unlocks + 0.18f * static_cast<float>(i), 0.3f));
+            if (k <= 0.0f) break;
+            const auto& chip = e.unlocks[i];
+            const float want = 16.0f + 18.0f + 12.0f + std::max(c.Width(chip.title, 15.0f), c.Width(chip.sub, 12.0f)) + 18.0f;
+            if (x > rightCol.left && x + want > rightCol.right) {
+                x = rightCol.left;
+                top += 46.0f;
+            }
+            if (top + 40.0f > area.bottom - 30.0f) break;
+            const int chipStart = c.draw->VtxBuffer.Size;
+            x += RunEndChip(c, chip, x, top, 40.0f, rightCol.Width()) + 10.0f;
+            MoveVertices(c, chipStart, -(1.0f - k) * 14.0f * c.scale, 0.0f, k);
+        }
+        if (landed && !e.ending.empty()) {
+            const float k = Progress(t, p.unlocks, 0.4f);
+            const int endStart = c.draw->VtxBuffer.Size;
+            const Rect r{rightCol.left, area.bottom - 24.0f, rightCol.right, area.bottom};
+            const bool icon = c.Icon(e.endingIcon, r.left, r.top + 2.0f, 20.0f, kMuted);
+            c.Line(e.ending, {r.left + (icon ? 28.0f : 0.0f), r.top, r.right, r.bottom}, 15.0f, kMuted);
+            MoveVertices(c, endStart, 0.0f, 0.0f, k);
+        }
+    }
+
+    // The rank's landing shakes the screen a moment.
+    const float shake = Progress(t, p.slam, 0.34f);
+    if (shake > 0.0f && shake < 1.0f) MoveVertices(c, start, std::sin(shake * 3.14159f * 6.0f) * 4.0f * (1.0f - shake) * c.scale, 0.0f, 1.0f);
+}
+
+ClearClock g_runEndClock[2];
+
 }  // namespace
 
 bool AnimationPlaying(int seat, std::uint32_t id) {
@@ -2014,7 +2313,7 @@ void DrawIntermissionPanel(const View& v, int seat) {
     // The screen's motion: a new screen's panel and rows rise in (staggered); the cursor's slab slides in from the left.
     Motion& motion = g_motion[seat == 1 ? 1 : 0];
     const double now = ImGui::GetTime();
-    if (v.stageClear.id == 0 && v.roulette.id == 0) MarkPlaying(seat, 0u);
+    if (v.stageClear.id == 0 && v.roulette.id == 0 && (v.runEnd.id == 0 || v.compact)) MarkPlaying(seat, 0u);
     const std::string screenKey = matchui::MotionKey(v);
     if (motion.screen != screenKey) {
         motion.screen = screenKey;
@@ -2080,6 +2379,32 @@ void DrawIntermissionPanel(const View& v, int seat) {
         f.confirmKey = v.confirmKey;
         f.backKey = v.backKey;
         f.choose = busy ? "Skip" : "Continue";
+        Rect footer = layout.footer;
+        footer.right -= kPanelSlant * 1.25f;
+        c.Prompts(prompts::Build(f), footer, layout.detailSize * 0.85f, kMuted);
+        c.draw->PopClipRect();
+        return;
+    }
+    // The run's end (nativemenu::RunEnd): played over the panel the same way; Y opens EVERY ARENA's rows, X the boards.
+    if (v.runEnd.id != 0 && !v.compact) {
+        ClearClock& clock = g_runEndClock[seat == 1 ? 1 : 0];
+        if (clock.id != v.runEnd.id) clock = {v.runEnd.id, now};
+        const float total = RunEndSeconds(v.runEnd);
+        if (EndRequested(seat, v.runEnd.id)) clock.at = std::min(clock.at, now - static_cast<double>(total) - 1.0);
+        const float t = static_cast<float>(now - clock.at);
+        const bool busy = t < total;
+        MarkPlaying(seat, busy ? v.runEnd.id : 0u);
+        DrawRunEnd(c, layout, v, t);
+        prompts::Footer f;
+        f.confirmIsB = v.confirmIsB;
+        f.input = v.input;
+        f.confirmKey = v.confirmKey;
+        f.backKey = v.backKey;
+        f.choose = busy ? "Skip" : "Continue";
+        for (const ViewRow& row : v.rows) {
+            if (row.button == "X") f.x = row.label;
+            if (row.button == "Y") f.y = row.label;
+        }
         Rect footer = layout.footer;
         footer.right -= kPanelSlant * 1.25f;
         c.Prompts(prompts::Build(f), footer, layout.detailSize * 0.85f, kMuted);
