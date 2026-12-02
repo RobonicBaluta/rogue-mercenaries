@@ -577,6 +577,26 @@ ONLINE LEADERBOARDS
       marks them), so they start where they can reach you.
     - New in 0.3.4g: the mod's pictures take less memory. Big costume mods on the
       campaign's maps can still run the game out of memory ("ERR08 : Memory overrun").
+    - New in 0.3.4h: LEADERBOARDS shows one board at a time: LB and RB change the board,
+      Y the period (today, this week, all time), X a character. Each row has the hits
+      taken and a Steam mark; the run under the cursor shows at the right, your place
+      and the points to the next one under it, and R3 jumps to your row.
+    - New in 0.3.4h: A on a board's run opens it: every arena beside your own best, its
+      perks and totals. LB and RB go through the board's runs, X hides your best, Y
+      pressed twice reports the run.
+    - New in 0.3.4h: NAME in MOD SETTINGS is an on-screen keyboard: X deletes, Y puts in
+      your Steam name, LT switches the case, START is done, and a real keyboard types
+      into it. The first time, a card offers your Steam name for the boards: keep it,
+      choose another, or send nothing.
+    - New in 0.3.4h: the end of a run says where it landed on its board: your place and
+      how many players, up from where you were, a new best, the players around you and
+      the points to the next place.
+    - New in 0.3.4h: the "?" stops and the style missions really come in a game now:
+      0.3.4f and 0.3.4g left their files out.
+    - New in 0.3.4h: a run whose last boss falls while the match goes on (the Marathon's
+      Uroboros Wesker) ends by itself about 25 seconds later, saved as complete.
+    - New in 0.3.4h: KNOWN ISSUES suggests the community's 4GB Patch for "ERR08 : Memory
+      overrun".
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
