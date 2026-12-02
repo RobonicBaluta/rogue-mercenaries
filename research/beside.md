@@ -32,6 +32,24 @@ rounds and levels, its own picture. It also unblocks the user's own guns' drops 
    Questions: does the copy show it in the hands and holstered, after a reload and a switch; does the first copy keep its
    own.
 
+## What the probe showed (2026-12-02, the user's run on 0.3.4 + DLL F27CCBE3; adapter.log 10:23:31-10:24:08)
+
+The user: "they all look the same, and I could switch to them no problem".
+
+- **The game makes a second record of a gun** (verified-runtime): `beside probe: a second 0102 with 10 rounds -> made`, in
+  a free cell (5), with its own weapon object (`object 0CDF8E80` beside the first's `0CB8BA60`). Three more presses made
+  three more M92Fs (cells 7, 2, 4); none was refused.
+- **The game gives the copy's object a model by itself** within about 30 ms of the record (`model 00000000` at 10:23:31.495,
+  `model 1721BB70` at .524): the same model resource as the first's (one loaded model, shared).
+- **Levels are per record**: the first `levels 0A000005 00000200`, every copy `00000000 00000000` (a new gun's).
+- **Rounds are per record**: the first 50, the copy 10 (a fresh magazine), each unchanged while the hands switched. No
+  shot shows in the window (no rounds count changed), so "through firing and reloading" is still unseen.
+- **The ring takes both and the hands switch between them**: `hands` 1/2/0 move between the records at 10:23:39, :39.8,
+  :44 and 10:24:02-08, and the user switched to each.
+- **Question 2 did not run**: `beside probe: no other gun's object (00000000), ...` six times (10:23:33-10:23:53): no other
+  kind of gun was carried (only M92F copies), and the button borrows another carried gun's model. Next try: carry a
+  second, different gun, make one copy, then press the model button.
+
 ## The build, once the probe answers
 
 1. Core: a named gun beside its base (`GrantWeapon` keyed by base and named id; offers of a named gun whose base is held;
