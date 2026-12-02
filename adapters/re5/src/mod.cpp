@@ -22612,9 +22612,7 @@ void DrawSpecialWidgets() {
 void UpdateMatchStatus() {
     rm::RunController& run = *g->run;
     const rm::Phase phase = run.phase();
-    const bool between = phase == rm::Phase::ArenaResults || phase == rm::Phase::RewardSelection ||
-                         phase == rm::Phase::Shop || phase == rm::Phase::RouteSelection ||
-                         phase == rm::Phase::RunComplete;
+    const bool between = intermission::BetweenArenas(phase);
     // The tester's element screen is opened in the fight (the user, 2026-11-22: "special menu instantly
     // closes itself": this rule closed it the next frame).
     if (!matchui::IsOpen()) g->elementPickOpen = false;
@@ -25250,16 +25248,7 @@ void DriveMapPictures(double now) {
 
 matchui::Presentation MatchScreenPresentation() {
     if (!g || !g->run || !g->match.inMatch || !IsOnlineMercenaries()) return matchui::Presentation::PauseWorld;
-    switch (g->run->phase()) {
-        case rm::Phase::ArenaResults:
-        case rm::Phase::RewardSelection:
-        case rm::Phase::Shop:
-        case rm::Phase::RouteSelection:
-        case rm::Phase::RunComplete:
-            return matchui::Presentation::LiveWorld;
-        default:
-            return matchui::Presentation::PauseWorld;
-    }
+    return intermission::BetweenArenas(g->run->phase()) ? matchui::Presentation::LiveWorld : matchui::Presentation::PauseWorld;
 }
 
 class RogueSink final : public HookSink {

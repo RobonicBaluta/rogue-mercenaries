@@ -67,6 +67,24 @@ TEST_CASE("Couch players can reach their vote while their partner is reading res
     CHECK(intermission::CouchScreen(current, phase, first) == ScreenId::MatchRewards);
 }
 
+TEST_CASE("Every phase with a screen between arenas keeps the match's screens up, a \"?\" stop too", "[intermission][couch]") {
+    // The user on the Deck (0.3.4h, 2026-12-02): "the "?" marks just make me go back to the cleared map": the match's list
+    // of phases between arenas had no Phase::Stop, so the stop's screen closed the moment it opened.
+    using nativemenu::ScreenId;
+    for (const rm::Phase phase : {rm::Phase::Idle, rm::Phase::ArenaActive, rm::Phase::ArenaResults, rm::Phase::RewardSelection, rm::Phase::Shop,
+                                  rm::Phase::RouteSelection, rm::Phase::RunComplete, rm::Phase::RunFailed, rm::Phase::Stop}) {
+        intermission::CouchProgress seat;
+        const ScreenId shown = intermission::CouchScreen(ScreenId::Main, phase, seat);
+        INFO("phase " << rm::PhaseName(phase));
+        if (shown != ScreenId::Main) CHECK(intermission::BetweenArenas(phase));
+    }
+    CHECK(intermission::BetweenArenas(rm::Phase::Stop));
+    CHECK(intermission::BetweenArenas(rm::Phase::RouteSelection));
+    CHECK_FALSE(intermission::BetweenArenas(rm::Phase::ArenaActive));
+    CHECK_FALSE(intermission::BetweenArenas(rm::Phase::Idle));
+    CHECK_FALSE(intermission::BetweenArenas(rm::Phase::RunFailed));
+}
+
 TEST_CASE("A guest sees the same reward and arena layout as a local player at every menu size", "[online][online_stage_ui]") {
     auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
     REQUIRE(loaded.ok());

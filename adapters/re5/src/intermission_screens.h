@@ -21,6 +21,26 @@ struct CouchProgress {
     bool stop_voted = false;       // a "?" stop's vote cast (rm/stops.h)
 };
 
+// The phases between two arenas, whose screens stay up in the match (the results, a reward, the shop, the next route, a
+// "?" stop's choice, the run's end). A "?" stop was missing from the match's own list until 0.3.4h's fix (the user on the
+// Deck, 2026-12-02: "the "?" marks just make me go back to the cleared map"): its screen closed the moment it opened.
+inline bool BetweenArenas(rm::Phase phase) {
+    switch (phase) {
+        case rm::Phase::ArenaResults:
+        case rm::Phase::RewardSelection:
+        case rm::Phase::Shop:
+        case rm::Phase::RouteSelection:
+        case rm::Phase::Stop:
+        case rm::Phase::RunComplete:
+            return true;
+        case rm::Phase::Idle:
+        case rm::Phase::ArenaActive:
+        case rm::Phase::RunFailed:
+            break;
+    }
+    return false;
+}
+
 inline nativemenu::ScreenId CouchScreen(nativemenu::ScreenId current, rm::Phase phase, const CouchProgress& seat) {
     using nativemenu::ScreenId;
     if (phase == rm::Phase::Stop) return seat.stop_voted ? ScreenId::MatchWait : ScreenId::MatchStop;
