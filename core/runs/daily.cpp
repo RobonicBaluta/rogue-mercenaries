@@ -113,7 +113,7 @@ DailyPlan PlanDaily(const Content& content, std::string_view date) {
         for (const PerkCategory slot : {PerkCategory::Style, PerkCategory::Supply, PerkCategory::Support}) {
             std::vector<const PerkDef*> choices;
             for (const PerkDef& p : content.perks()) {
-                if (!p.enabled || p.category != slot || p.id == who.character->starting_passive) continue;
+                if (!p.enabled || p.run_only || p.category != slot || p.id == who.character->starting_passive) continue;
                 if (!p.characters.empty() &&
                     std::find(p.characters.begin(), p.characters.end(), plan.character_id) == p.characters.end()) continue;
                 const bool clash = std::any_of(plan.perks.begin(), plan.perks.end(), [&](const std::string& taken) {

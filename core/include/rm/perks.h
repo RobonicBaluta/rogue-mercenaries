@@ -33,12 +33,21 @@ enum class EffectKind {
     ItemOnKill,        // puts `amount` of game item `game_item` in the inventory every `every_kills` kills
     ItemOnArenaClear,  // puts `amount` of `game_item` in the inventory when an arena is cleared
     ItemOnRunStart,    // puts `amount` of `game_item` in the inventory when the perk is granted (supply perks)
+    // The "?" stops' run-only perks and curses (research/run-stops-design.md, 2026-12-02):
+    SuppliesKillMult,  // kills pay `value` more Naira (an additive fraction: 0.6 = +60 %)
+    MaxHealthMult,     // the player's max health changes by `value` (an additive fraction: -0.2 = a fifth less)
+    InfiniteAmmo,      // guns spend no ammo (the adapter's)
+    SelfDamagePerShot, // each shot fired takes `fraction` of the player's max health (never the last point; the adapter's)
+    SuppliesPerDamage, // each point of gun damage dealt costs `value` Naira; with no Naira left the guns spend ammo again
+    BreakInEachArena,  // a big one breaks into every arena (not a boss's or a champion's)
+    NoCrits,           // no critical hits
+    ShopDiscount,      // the shop's prices are `value` lower (0.25 = a quarter off)
 };
 std::string_view EffectKindName(EffectKind k);
 std::optional<EffectKind> ParseEffectKind(std::string_view name);
 
 /// Activation condition for damage multipliers (perks.json "condition.type").
-enum class ConditionKind { Always, TargetHpBelow, KillStreak, PlayerHpBelow, AfterMelee };
+enum class ConditionKind { Always, TargetHpBelow, KillStreak, PlayerHpBelow, AfterMelee, WeaponCategory };
 std::string_view ConditionKindName(ConditionKind k);
 std::optional<ConditionKind> ParseConditionKind(std::string_view name);
 
@@ -82,6 +91,8 @@ struct EffectDef {
     EffectParams per_stack;
     bool require_no_damage = false;
     bool melee_only = false;  // supplies_on_kill, item_on_kill: melee kills only (needs melee_detect)
+    /// condition weapon_category: the gun category it applies to ("handgun", "shotgun", ...; perks.json "weapon_category").
+    std::string weapon_category;
 
     /// Parameters at the given stack count (stacks < 1 is treated as 1).
     [[nodiscard]] EffectParams AtStacks(int stacks) const;
@@ -113,6 +124,8 @@ struct PerkDef {
     bool enabled = true;
     /// Icon name (a-z, 0-9, '_'): the adapter shows icons/<icon>.png next to the perk; empty = none.
     std::string icon;
+    /// A "?" stop's perk (perks.json "run_only"): only a stop grants it; never offered, sold or chosen at the start.
+    bool run_only = false;
 
     [[nodiscard]] bool IsCurse() const { return category == PerkCategory::Curse; }
 };
@@ -128,6 +141,7 @@ enum class PerkGate {
     Locked,
     MaxStacks,
     Excluded,
+    RunOnly,
 };
 std::string_view PerkGateName(PerkGate g);
 
@@ -140,6 +154,7 @@ struct PerkGateInput {
     const StringMap<int>* owned = nullptr;         // perk id -> stacks held this run
     CursePolicy curses = CursePolicy::Exclude;
     bool ignore_unlock = false;                    // starting passives are granted by the character
+    bool allow_run_only = false;                   // a "?" stop grants it (PerkDef::run_only)
 };
 
 /// A character may take a perk if the perk is general (no character list), names the

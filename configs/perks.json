@@ -2096,7 +2096,7 @@
     {
       "id": "curse_frailty",
       "name": "Frailty",
-      "description": "Curse. You take 20 percent more damage.",
+      "description": "Curse. Your guns use no ammo, but each gun hit costs 1 percent of your health. Kills heal 3 percent.",
       "category": "curse",
       "rarity": "common",
       "tags": [
@@ -2105,15 +2105,23 @@
       "max_stacks": 1,
       "effects": [
         {
-          "kind": "incoming_damage_mult",
-          "value": 0.2
+          "kind": "infinite_ammo"
+        },
+        {
+          "kind": "self_damage_per_shot",
+          "fraction": 0.01
+        },
+        {
+          "kind": "heal_on_kill",
+          "amount_fraction_of_max": 0.03
         }
-      ]
+      ],
+      "icon": "skull"
     },
     {
       "id": "curse_dull_blades",
-      "name": "Dull Blades",
-      "description": "Curse. Your shots deal 15 percent less damage.",
+      "name": "Dull Blades: Handguns",
+      "description": "Curse. Your handguns deal 30 percent less damage.",
       "category": "curse",
       "rarity": "common",
       "tags": [
@@ -2123,9 +2131,351 @@
       "effects": [
         {
           "kind": "outgoing_damage_mult",
-          "value": -0.15
+          "value": -0.3,
+          "condition": {
+            "type": "weapon_category",
+            "category": "handgun"
+          }
         }
-      ]
+      ],
+      "icon": "skull"
+    },
+    {
+      "id": "curse_dull_shotgun",
+      "name": "Dull Blades: Shotguns",
+      "description": "Curse. Your shotguns deal 30 percent less damage.",
+      "category": "curse",
+      "rarity": "common",
+      "tags": [
+        "curse"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "outgoing_damage_mult",
+          "value": -0.3,
+          "condition": {
+            "type": "weapon_category",
+            "category": "shotgun"
+          }
+        }
+      ],
+      "icon": "skull"
+    },
+    {
+      "id": "curse_dull_smg",
+      "name": "Dull Blades: Machine Pistols",
+      "description": "Curse. Your machine pistols deal 30 percent less damage.",
+      "category": "curse",
+      "rarity": "common",
+      "tags": [
+        "curse"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "outgoing_damage_mult",
+          "value": -0.3,
+          "condition": {
+            "type": "weapon_category",
+            "category": "smg"
+          }
+        }
+      ],
+      "icon": "skull"
+    },
+    {
+      "id": "curse_dull_rifle",
+      "name": "Dull Blades: Rifles",
+      "description": "Curse. Your rifles deal 30 percent less damage.",
+      "category": "curse",
+      "rarity": "common",
+      "tags": [
+        "curse"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "outgoing_damage_mult",
+          "value": -0.3,
+          "condition": {
+            "type": "weapon_category",
+            "category": "rifle"
+          }
+        }
+      ],
+      "icon": "skull"
+    },
+    {
+      "id": "curse_dull_magnum",
+      "name": "Dull Blades: Magnums",
+      "description": "Curse. Your magnums deal 30 percent less damage.",
+      "category": "curse",
+      "rarity": "common",
+      "tags": [
+        "curse"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "outgoing_damage_mult",
+          "value": -0.3,
+          "condition": {
+            "type": "weapon_category",
+            "category": "magnum"
+          }
+        }
+      ],
+      "icon": "skull"
+    },
+    {
+      "id": "curse_empty_pockets",
+      "name": "Empty Pockets",
+      "description": "Curse. Your guns shoot Naira, not ammo: about 15 Naira for every 100 damage. With no Naira left they use ammo again.",
+      "category": "curse",
+      "rarity": "common",
+      "tags": [
+        "curse"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "infinite_ammo"
+        },
+        {
+          "kind": "supplies_per_damage",
+          "value": 0.15
+        }
+      ],
+      "icon": "skull"
+    },
+    {
+      "id": "curse_marked",
+      "name": "Marked",
+      "description": "Curse. A big one breaks into every arena.",
+      "category": "curse",
+      "rarity": "common",
+      "tags": [
+        "curse"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "break_in_each_arena"
+        }
+      ],
+      "icon": "skull"
+    },
+    {
+      "id": "curse_shaky_hands",
+      "name": "Shaky Hands",
+      "description": "Curse. No critical hits.",
+      "category": "curse",
+      "rarity": "common",
+      "tags": [
+        "curse"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "no_crits"
+        }
+      ],
+      "icon": "skull"
+    },
+    {
+      "id": "stop_blood_money",
+      "name": "Blood Money",
+      "description": "Kills pay 60 percent more Naira. You take 10 percent more damage.",
+      "category": "support",
+      "rarity": "uncommon",
+      "tags": [
+        "supplies"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "supplies_kill_mult",
+          "value": 0.6
+        },
+        {
+          "kind": "incoming_damage_mult",
+          "value": 0.1
+        }
+      ],
+      "run_only": true,
+      "icon": "supplies"
+    },
+    {
+      "id": "stop_last_breath",
+      "name": "Last Breath",
+      "description": "Once an arena, a killing blow leaves you at a quarter of your health.",
+      "category": "support",
+      "rarity": "epic",
+      "tags": [
+        "defense"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "cheat_death",
+          "per_arena": 1,
+          "leave_hp_fraction": 0.25
+        }
+      ],
+      "run_only": true,
+      "icon": "second_wind"
+    },
+    {
+      "id": "stop_clean_hands",
+      "name": "Clean Hands",
+      "description": "An arena cleared without a hit pays 3,000 Naira.",
+      "category": "support",
+      "rarity": "uncommon",
+      "tags": [
+        "supplies"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "supplies_on_arena_clear",
+          "amount": 3000,
+          "require_no_damage": true
+        }
+      ],
+      "run_only": true,
+      "icon": "supplies"
+    },
+    {
+      "id": "stop_hot_streak",
+      "name": "Hot Streak",
+      "description": "Each kill within 5 seconds of the last adds 4 percent damage, up to 40.",
+      "category": "support",
+      "rarity": "rare",
+      "tags": [
+        "damage"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "outgoing_damage_mult",
+          "condition": {
+            "type": "kill_streak",
+            "window_seconds": 5,
+            "per_kill": 0.04,
+            "max_bonus": 0.4
+          }
+        }
+      ],
+      "run_only": true,
+      "icon": "fire"
+    },
+    {
+      "id": "stop_thick_skin",
+      "name": "Thick Skin",
+      "description": "You take 12 percent less damage.",
+      "category": "support",
+      "rarity": "uncommon",
+      "tags": [
+        "defense"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "incoming_damage_mult",
+          "value": -0.12
+        }
+      ],
+      "run_only": true,
+      "icon": "shield"
+    },
+    {
+      "id": "stop_brawler",
+      "name": "Brawler",
+      "description": "35 percent more damage for 4 seconds after a melee hit.",
+      "category": "support",
+      "rarity": "uncommon",
+      "tags": [
+        "damage"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "outgoing_damage_mult",
+          "value": 0.35,
+          "condition": {
+            "type": "after_melee",
+            "window_seconds": 4
+          }
+        }
+      ],
+      "run_only": true,
+      "icon": "fist"
+    },
+    {
+      "id": "stop_executioner",
+      "name": "Executioner",
+      "description": "40 percent more damage to enemies under a quarter of their health.",
+      "category": "support",
+      "rarity": "rare",
+      "tags": [
+        "damage"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "outgoing_damage_mult",
+          "value": 0.4,
+          "condition": {
+            "type": "target_hp_below",
+            "fraction": 0.25
+          }
+        }
+      ],
+      "run_only": true,
+      "icon": "skull"
+    },
+    {
+      "id": "stop_uroboros_strain",
+      "name": "Uroboros Strain",
+      "description": "25 percent more damage. A fifth less max health.",
+      "category": "support",
+      "rarity": "epic",
+      "tags": [
+        "damage"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "outgoing_damage_mult",
+          "value": 0.25
+        },
+        {
+          "kind": "max_health_mult",
+          "value": -0.2
+        }
+      ],
+      "run_only": true,
+      "icon": "syringe"
+    },
+    {
+      "id": "stop_black_card",
+      "name": "Black Card",
+      "description": "A Tricell executive card. Everything in the shop costs a quarter less.",
+      "category": "support",
+      "rarity": "rare",
+      "tags": [
+        "supplies"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "shop_discount",
+          "value": 0.25
+        }
+      ],
+      "run_only": true,
+      "icon": "credits"
     }
   ]
 }

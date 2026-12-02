@@ -74,6 +74,13 @@ inline nativemenu::RunMap Make(const std::vector<std::vector<rm::RunMapNodeView>
             if ((node.state == State::Done || node.state == State::Here) && result && (played || node.state == State::Here)) {
                 node.rating = result->plus ? "S+" : Letter(result->rating);
             }
+            // A "?" stop: just "?" until it is met, then its name; no letter for one met without a fight.
+            node.stop = v.stop;
+            if (node.stop) {
+                const bool met = (node.state == State::Done || node.state == State::Here) && result && !result->stop_title.empty();
+                node.name = met ? result->stop_title : "?";
+                if (result && !result->stop_id.empty()) node.rating.clear();
+            }
             out.push_back(std::move(node));
         }
         if (bossLayer) bossArenas.push_back(static_cast<int>(l) + 1);

@@ -338,6 +338,7 @@ struct ModState {
         int arena = -1;
         std::array<bool, 4> read_results{};
         std::array<int, 4> picks{-1, -1, -1, -1};
+        std::array<int, 4> stop_picks{-1, -1, -1, -1};  // a "?" stop's vote (each player's choice)
     } routeVote;
     rm::PerkCategory perkCategory = rm::PerkCategory::Style;  // slot opened from the PERKS screen
     std::string diagnosticsResult;
@@ -569,6 +570,14 @@ std::array<GridCell, kGridCells> ReadGrid() {
         grid[static_cast<std::size_t>(cell)] = GridCell{slot, SlotItemId(slot), ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0)};
     }
     return grid;
+}
+
+// The local player's grid holds at least one of `id` (a "?" stop's item to hand over).
+bool GridHolds(std::uint32_t id) {
+    for (const GridCell& c : ReadGrid()) {
+        if (c.record && c.id == id && c.count > 0) return true;
+    }
+    return false;
 }
 
 std::uintptr_t ItemRecord(std::uint32_t id) {
@@ -1034,13 +1043,30 @@ bool InfiniteForBuild(std::uint32_t id) {
     return build.infinite_ammo.Allows(w->id, rm::WeaponCategoryName(w->category));
 }
 
+// A stop's curse (Frailty, Empty Pockets): every gun never runs out; Empty Pockets' only while the run has Naira to shoot.
+bool CurseInfinite() {
+    if (!g->run->HasPerkEffect(rm::EffectKind::InfiniteAmmo)) return false;
+    return !g->run->HasPerkEffect(rm::EffectKind::SuppliesPerDamage) || g->run->state().supplies.balance() > 0;
+}
+
 void KeepInfiniteGuns() {
     if (!engine::Caps().infiniteAmmo || !g->run->HasActiveRun() || RunInItemBox()) return;
-    if (g->run->state().character.build.infinite_ammo.Empty() && !AnyNamedInfinite()) return;
+    const bool cursed = g->run->HasPerkEffect(rm::EffectKind::InfiniteAmmo);
+    if (g->run->state().character.build.infinite_ammo.Empty() && !AnyNamedInfinite() && !cursed) return;
+    const bool curseOn = CurseInfinite();
     for (const GridCell& c : ReadGrid()) {
-        if (!c.record || !InfiniteForBuild(c.id)) continue;
+        if (!c.record || WeaponForItem(c.id) == nullptr) continue;
+        const bool own = InfiniteForBuild(c.id);
         const std::uintptr_t at = c.record + re5::off::kSlotLevelCapacity;
         const std::uint8_t level = ReadOr<std::uint8_t>(at, 0);
+        // Empty Pockets with no Naira left: the guns spend ammo again (a gun infinite of its own stays so).
+        if (cursed && !curseOn && !own && (level & re5::off::kSlotInfiniteBit)) {
+            if (SafeStore<std::uint8_t>(at, static_cast<std::uint8_t>(level & ~re5::off::kSlotInfiniteBit))) {
+                RM_LOGI("infinite ammo: %04X %s spends ammo again (no Naira to shoot)", c.id, GridItemName(c.id).c_str());
+            }
+            continue;
+        }
+        if (!own && !curseOn) continue;
         if (level & re5::off::kSlotInfiniteBit) continue;
         if (!SafeStore<std::uint8_t>(at, static_cast<std::uint8_t>(level | re5::off::kSlotInfiniteBit))) continue;
         const int max = ReadOr<std::int32_t>(c.record + re5::off::kSlotMax, 0);
@@ -2384,6 +2410,12 @@ int UiSeat(rm::RunController& run) {
             if (vote.picks[static_cast<std::size_t>(seat)] < 0) return seat;
         }
     }
+    if (phase == rm::Phase::Stop) {  // a "?" stop's vote
+        const ModState::RouteVote& vote = RouteVotes(run);
+        for (int seat = 0; seat < count && seat < 4; ++seat) {
+            if (vote.stop_picks[static_cast<std::size_t>(seat)] < 0) return seat;
+        }
+    }
     return 0;
 }
 
@@ -3105,7 +3137,7 @@ std::vector<const rm::PerkDef*> MenuPerks(rm::RunController& run, rm::PerkCatego
     std::vector<const rm::PerkDef*> out;
     const rm::CharacterDef* character = run.content().FindCharacter(SelectedCharacterId(run));
     for (const auto& perk : run.content().perks()) {
-        if (!perk.enabled || !run.capabilities().HasAll(perk.requires_capabilities)) continue;
+        if (!perk.enabled || perk.run_only || !run.capabilities().HasAll(perk.requires_capabilities)) continue;  // a stop's: never listed
         if (perk.category != category) continue;
         if (character != nullptr && !rm::CharacterMayUsePerk(perk, *character)) continue;
         out.push_back(&perk);
@@ -3990,6 +4022,11 @@ nativemenu::Screen RunDetailsScreen(rm::RunController& run) {
         item->portrait = unlockedCostume;
     }
     for (const rm::ArenaResult& a : s.arenas) {
+        if (!a.stop_id.empty()) {  // a "?" stop (rm/stops.h): no fight, its choice
+            add("STOP " + std::to_string(a.arena) + "   " + Upper(Plain(a.stop_title)),
+                "A stop in place of the arena.\nYou chose " + Plain(a.stop_choice) + ".", "star");
+            continue;
+        }
         if (a.style) {
             add("STAGE " + std::to_string(a.arena) + "   RANK " + StyleRankName(a.style_marks) +
                     (a.arena_name.empty() ? "" : "   " + Upper(Plain(a.arena_name))),
@@ -4314,11 +4351,13 @@ private:
             if (s != seat && (s > 0 && engine::HumanPlayerInSlot(s) == 0)) continue;
             if (i >= state.seat_status.size() || !state.seat_status[i].shop_done) everyone = false;
         }
+        // A stop's result was no arena: nothing to read before its pick.
+        const bool stopDone = !state.results.empty() && !state.results.back().stop_id.empty();
         return intermission::CouchScreen(current, run.phase(), {
-            .read_results = progress.read_results[index], .choose_element = !run.PendingElementChoices().empty(),
+            .read_results = progress.read_results[index] || stopDone, .choose_element = !run.PendingElementChoices().empty(),
             .can_shop = run.CanShop(), .reward_chosen = state.reward_chosen, .shop_done = left_shop,
             .has_routes = !run.RouteChoices().empty(), .voted = progress.picks[index] >= 0, .route_chosen = state.route_chosen,
-            .everyone_shopped = everyone});
+            .everyone_shopped = everyone, .stop_voted = progress.stop_picks[index] >= 0});
     }
 
     // M10: the between-arena screens show and act for the player whose turn it is (UiSeat), or for
@@ -5561,6 +5600,11 @@ private:
                     // Its map's picture (2026-11-29, the user: "the icons for all maps I meant when selecting new stage"):
                     // the game's, or the one the mod took from the player's game (map_picture.h); none yet, the row as before.
                     item.stage = o.map_key;
+                    if (o.title == "?") {  // a "?" stop (rm/stops.h): nothing of what waits there
+                        item.stage = -1;
+                        item.detail = "?";
+                        item.icon = "star";
+                    }
                     if (voting) {
                         const ModState::RouteVote& vote = RouteVotes(run);
                         for (int seat = 0; seat < std::min(run.SeatCount(), 4); ++seat) {
@@ -5580,6 +5624,52 @@ private:
                     // Split screen: both players' votes on the one map.
                     const auto& votes = RouteVotes(run).picks;
                     for (int seat = 0; seat < 2; ++seat) screen.map.votes[seat] = votes[static_cast<std::size_t>(seat)];
+                }
+                break;
+            }
+            case ScreenId::MatchStop: {
+                // A "?" stop (rm/stops.h; the user's answers: the map's picture behind the text, one or two lines, odds in
+                // words, three choices).
+                const rm::StopDef* stop = run.CurrentStop();
+                screen.panel = nativemenu::Panel::Reward;
+                if (stop == nullptr) {
+                    screen.header = "?";
+                    screen.empty_help = "Nothing waits here.";
+                    break;
+                }
+                screen.header = Upper(Plain(stop->title));
+                screen.owner = InventoryOwner(run);
+                screen.stage = run.PlannedMapKey();
+                screen.money = run.state().supplies.balance();
+                screen.empty_help = Plain(stop->scene);
+                const bool voting = run.SeatCount() > 1;
+                for (std::size_t i = 0; i < stop->choices.size(); ++i) {
+                    const rm::StopChoice& c = stop->choices[i];
+                    const bool has = c.needs_item < 0 || GridHolds(static_cast<std::uint32_t>(c.needs_item));
+                    const bool open = run.StopChoiceOpen(i, has);
+                    Item item;
+                    item.label = Upper(Plain(c.label));
+                    item.key = "stop/" + stop->id + "/" + std::to_string(i);
+                    item.locked = !open;
+                    std::string note;
+                    if (!c.odds.empty()) note += Capitalised(c.odds) + ".";
+                    if (c.cost_naira > 0) {
+                        note += (note.empty() ? "" : " ") + std::string("Costs ") + rm::NairaText(c.cost_naira) + ".";
+                        if (run.state().supplies.balance() < c.cost_naira) note += " Not enough Naira.";
+                    }
+                    if (c.needs_item >= 0) note += (note.empty() ? "" : " ") + std::string("Needs ") + Plain(c.needs_item_name) + (has ? "." : ", you have none.");
+                    item.help = Plain(stop->scene) + (note.empty() ? std::string() : "\n" + note);
+                    item.detail = !c.odds.empty() ? Upper(c.odds) : c.cost_naira > 0 ? rm::NairaText(c.cost_naira) : std::string();
+                    item.icon = !c.win.next.fight.empty() ? "explosion" : c.cost_naira > 0 ? "supplies" : c.chance < 1.0 ? "star" : "flag";
+                    if (voting) {
+                        const ModState::RouteVote& vote = RouteVotes(run);
+                        for (int seat = 0; seat < std::min(run.SeatCount(), 4); ++seat) {
+                            if (seat != run.ActiveSeat() && vote.stop_picks[static_cast<std::size_t>(seat)] == static_cast<int>(i)) {
+                                item.detail += "   P" + std::to_string(seat + 1);
+                            }
+                        }
+                    }
+                    screen.items.push_back(std::move(item));
                 }
                 break;
             }
@@ -6296,6 +6386,7 @@ private:
                     d.outcome = Outcome::Push;
                     d.next = run.phase() == rm::Phase::Shop             ? ScreenId::MatchShop
                              : run.phase() == rm::Phase::RewardSelection ? ScreenId::MatchRewards
+                             : run.phase() == rm::Phase::RouteSelection  ? ScreenId::MatchRoute  // a stop's pick: no shop after it
                                                                          : ScreenId::MatchRunOver;
                     if (!run.PendingElementChoices().empty()) {  // refined to Epic: its element first
                         g_elementNext = d.next;
@@ -6462,7 +6553,84 @@ private:
                 } else {
                     g->routeVote.picks.fill(-1);  // a refused route: everyone votes again
                 }
+                if (st.ok() && run.phase() == rm::Phase::Stop) {
+                    // A "?" stop (rm/stops.h): its scene and choices, still in this match.
+                    if (const rm::StopDef* stop = run.CurrentStop()) {
+                        RM_LOGI("stop: %s (%s) on layer %d, the map of stage %d", stop->id.c_str(), stop->title.c_str(), run.state().map_layer,
+                                run.PlannedMapKey());
+                    }
+                    g->routeVote.stop_picks.fill(-1);
+                    d.outcome = splitDecide_ ? Outcome::Refresh : Outcome::Push;
+                    d.next = ScreenId::MatchStop;
+                    break;
+                }
                 d.outcome = st.ok() ? Outcome::Close : Outcome::Denied;
+                break;
+            }
+            case ScreenId::MatchStop: {
+                const rm::StopDef* stop = run.CurrentStop();
+                if (stop == nullptr) {
+                    d.outcome = Outcome::Close;
+                    break;
+                }
+                if (index < 0 || index >= static_cast<int>(stop->choices.size())) {
+                    d.outcome = Outcome::Denied;  // no way past a stop but its choices
+                    break;
+                }
+                int pick = index;
+                if (run.SeatCount() > 1) {
+                    // Two players: a vote, as NEXT ROUTE's (the user's answer); a split is drawn at random.
+                    ModState::RouteVote& vote = RouteVotes(run);
+                    const int seat = std::clamp(run.ActiveSeat(), 0, 3);
+                    vote.stop_picks[static_cast<std::size_t>(seat)] = index;
+                    RM_LOGI("stop: player %d votes for choice %d", seat + 1, index + 1);
+                    const int count = std::min(run.SeatCount(), 4);
+                    const auto picks = std::span(vote.stop_picks).first(static_cast<std::size_t>(count));
+                    pick = rm::ResolveRouteVote(picks);
+                    if (pick < 0) {
+                        d.outcome = Outcome::Refresh;
+                        break;
+                    }
+                    const bool same = std::all_of(picks.begin(), picks.end(), [&](int p) { return p == picks.front(); });
+                    g->toasts.Push(same ? "Both players chose " + Plain(stop->choices[static_cast<std::size_t>(pick)].label)
+                                        : "Drawn at random: " + Plain(stop->choices[static_cast<std::size_t>(pick)].label));
+                }
+                const rm::StopChoice& choice = stop->choices[static_cast<std::size_t>(pick)];
+                const bool has = choice.needs_item < 0 || GridHolds(static_cast<std::uint32_t>(choice.needs_item));
+                if (!run.StopChoiceOpen(static_cast<std::size_t>(pick), has)) {
+                    g->routeVote.stop_picks.fill(-1);
+                    g->toasts.Push(choice.cost_naira > 0 && run.state().supplies.balance() < choice.cost_naira
+                                       ? std::string("Not enough Naira")
+                                       : "You need " + Plain(choice.needs_item_name));
+                    d.outcome = Outcome::Denied;
+                    break;
+                }
+                const std::string stopId = stop->id, label = choice.label;
+                const rm::Status st = run.ChooseStop(static_cast<std::size_t>(pick), has, Now());
+                Report(st, "choose stop");
+                if (!st.ok()) {
+                    g->routeVote.stop_picks.fill(-1);
+                    d.outcome = Outcome::Denied;
+                    break;
+                }
+                RM_LOGI("stop: %s, choice %d (%s): %s; now %s", stopId.c_str(), pick + 1, label.c_str(), run.state().stop_result.c_str(),
+                        std::string(rm::PhaseName(run.phase())).c_str());
+                if (!run.state().stop_result.empty()) g->toasts.Push(Plain(run.state().stop_result));
+                if (run.phase() == rm::Phase::RouteSelection && run.state().route_chosen) {
+                    // A fight: the stop's own map is its arena (TryBeginArena changes the stage).
+                    RM_LOGI("stop: a fight (%s) on stage %d", run.state().stop_next.fight.c_str(), run.PlannedMapKey());
+                    d.outcome = Outcome::Close;
+                    break;
+                }
+                ScreenId next = run.phase() == rm::Phase::RewardSelection ? ScreenId::MatchRewards
+                                : run.phase() == rm::Phase::RouteSelection ? ScreenId::MatchRoute
+                                                                           : ScreenId::MatchRunOver;
+                if (!run.PendingElementChoices().empty()) {  // the bench's element: chosen first
+                    g_elementNext = next;
+                    next = ScreenId::MatchElement;
+                }
+                d.outcome = splitDecide_ ? Outcome::Refresh : Outcome::Push;
+                d.next = next;
                 break;
             }
             case ScreenId::MatchRunOver: {
@@ -8809,7 +8977,9 @@ constexpr float kEditedStartTolerance = 150.0f;  // a start set in the map edito
 // health after this) and whenever the gains change: a rise also adds to the current health.
 void ApplyBuildHealth() {
     const auto& state = g->run->state();
-    const double mult = state.character.build.max_health_mult * (1.0 + state.stats.max_health);
+    // A stop's perk (Uroboros Strain: a fifth less) on top of the build's and the run's gains.
+    const double perk = std::max(0.1, 1.0 + g->run->PerkEffectSum(rm::EffectKind::MaxHealthMult, &rm::EffectParams::value));
+    const double mult = state.character.build.max_health_mult * (1.0 + state.stats.max_health) * perk;
     const auto local = engine::LocalPlayer();
     const auto hp = local ? engine::ReadHp(local) : std::nullopt;
     // Every tick during an arena: never a player still loading (no maximum) or a dead one.
@@ -17732,6 +17902,11 @@ constexpr Ally kBackupAlly = {1, 0, "uPl01ShebaNormal"};
 const char* PartnerClassForRun() {
     rm::RunController& run = *g->run;
     const bool active = run.HasActiveRun();
+    // A stop's radio (Josh: "I can send someone"): the next arena's partner, or this one's.
+    if (active) {
+        const rm::StopArenaMods* now = run.ArenaStopMods();
+        if (run.state().stop_next.partner || (now != nullptr && now->partner)) return kBackupAlly.cls;
+    }
     const rm::SkinDef* chosen = active ? nullptr : SelectedSkinDef(run);
     if (!active && chosen == nullptr) return nullptr;
     const rm::SkinBuild& build = active ? run.state().character.build : chosen->build;
@@ -17861,6 +18036,105 @@ void DrivePartner(double now) {
         RM_LOGI("partner: match over; game work's slot %d put back", g_partner.slot);
         g_partner = {};
         SetPartnerUnit(0);
+    }
+}
+
+
+// ---- "?" stops in the match (rm/stops.h; research/run-stops-design.md) -----------------------------------------------------
+// Frailty's health owed by each seat's gun hits (a share of max health), taken by DriveStops.
+std::array<double, 4> g_curseHurt{};
+
+// A gun hit under a stop's curse: Frailty (self_damage_per_shot) owes a share of health, Empty Pockets (supplies_per_damage)
+// pays Naira for the damage. The game has no shot event the mod reads, so a hit is what costs (a miss is free).
+void CurseGunHit(int seat, double damage) {
+    const double self = g->run->PerkEffectSum(rm::EffectKind::SelfDamagePerShot, &rm::EffectParams::fraction);
+    if (self > 0.0) g_curseHurt[static_cast<std::size_t>(std::clamp(seat, 0, 3))] += self;
+    const double perDamage = g->run->PerkEffectSum(rm::EffectKind::SuppliesPerDamage, &rm::EffectParams::value);
+    if (perDamage > 0.0 && damage > 0.0) {
+        const auto cost = static_cast<std::int64_t>(std::ceil(damage * perDamage));
+        const bool paid = g->run->PayShot(cost);
+        static int logged = 0;
+        if (logged < 20) {
+            ++logged;
+            RM_LOGI("curse: a gun hit of %.0f damage costs %lld Naira (%s; %lld left)", damage, static_cast<long long>(cost),
+                    paid ? "paid" : "not enough", static_cast<long long>(g->run->state().supplies.balance()));
+        }
+    }
+}
+
+// A box of `ammo`: the shop's bundle (loadouts.json), else ten.
+int AmmoBundle(std::uint32_t ammo) {
+    for (const rm::EquipmentDef& e : g->content->loadouts().equipment) {
+        if (e.game_item == static_cast<std::int64_t>(ammo) && e.bundle > 0) return e.bundle;
+    }
+    return 10;
+}
+
+void HurtPlayers(double fraction, const char* why) {
+    for (int seat = 0; seat < 4; ++seat) {
+        const auto unit = engine::HumanPlayerInSlot(seat);
+        const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
+        if (!hp || hp->max <= 0 || hp->hp <= 1) continue;
+        const int left = std::max(1, hp->hp - static_cast<int>(std::lround(fraction * hp->max)));
+        if (engine::WriteHp(unit, left)) RM_LOGI("stop: player %d hurt by %s, health %d -> %d", seat + 1, why, hp->hp, left);
+    }
+}
+
+// Each tick of a run's match: Frailty's health, what the stops asked for, and the radio's partner a moment into its arena.
+void DriveStops(double now) {
+    rm::RunController& run = *g->run;
+    if (!run.HasActiveRun() || !g->match.inMatch) return;
+    for (int seat = 0; seat < 4; ++seat) {
+        double& owed = g_curseHurt[static_cast<std::size_t>(seat)];
+        if (owed <= 0.0) continue;
+        const auto unit = engine::HumanPlayerInSlot(seat);
+        const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
+        if (!hp || hp->max <= 0 || hp->hp <= 1) {
+            owed = 0.0;  // never the last point
+            continue;
+        }
+        const int take = static_cast<int>(std::floor(owed * hp->max));
+        if (take <= 0) continue;
+        owed -= static_cast<double>(take) / hp->max;
+        engine::WriteHp(unit, std::max(1, hp->hp - take));
+    }
+    for (const rm::StopRequest& r : run.ConsumeStopRequests()) {
+        if (r.kind == "hurt") {
+            HurtPlayers(r.fraction, "a stop");
+        } else if (r.kind == "ammo_all" || r.kind == "ammo_in_hand") {
+            std::set<std::uint32_t> ammo;
+            if (r.kind == "ammo_in_hand") {
+                if (const std::uint32_t a = HeldAmmoItem()) ammo.insert(a);
+            } else {
+                for (const GridCell& c : ReadGrid()) {
+                    if (!c.record || WeaponForItem(c.id) == nullptr) continue;
+                    if (const std::uint32_t a = AmmoItemForGun(c.id)) ammo.insert(a);
+                }
+            }
+            for (const std::uint32_t a : ammo) {
+                const int placed = GiveOrStash("stop", a, AmmoBundle(a));
+                RM_LOGI("stop: %d of %04X %s (%s)", placed, a, GridItemName(a).c_str(), r.kind.c_str());
+            }
+            if (ammo.empty()) RM_LOGI("stop: %s, but no gun takes ammo", r.kind.c_str());
+        } else if (r.kind == "take_item") {
+            const int taken = TakeAmmo(static_cast<std::uint32_t>(r.game_item), std::max(1, r.count));
+            RM_LOGI("stop: %04X %s handed over (%d)", static_cast<unsigned>(r.game_item), GridItemName(static_cast<std::uint32_t>(r.game_item)).c_str(),
+                    taken);
+        } else if (r.kind == "notice" && !r.text.empty()) {
+            g->toasts.Push(Plain(r.text));
+            RM_LOGI("stop: %s", r.text.c_str());
+        }
+    }
+    // Josh on the radio: Sheva joins this arena, once its player stands (two seconds in).
+    static int partnerMatch = -1;
+    const rm::StopArenaMods* mods = run.ArenaStopMods();
+    if (mods != nullptr && mods->partner && partnerMatch != g->matchGeneration && !run.state().arenas.empty() &&
+        now - run.state().arenas.back().start_time >= 2.0) {
+        partnerMatch = g->matchGeneration;
+        if (AddPartner(kBackupAlly.character, kBackupAlly.costume, "stop")) {
+            g->notice = "SHEVA JOINS YOU";
+            g->noticeUntil = now + 2.5;
+        }
     }
 }
 
@@ -24407,6 +24681,8 @@ private:
         if (!*ctx.is_melee && hit.enemy != 0 && build.overcharge.every > 0 && g->run->UseOvercharge(ctx.now)) {
             g_overchargeBolts.push_back({hit.enemy, hit.attacker, ctx.now});
         }
+        // A stop's curses on a gun hit (Frailty's health, Empty Pockets' Naira by the damage).
+        if (!*ctx.is_melee && ctx.weapon_id) CurseGunHit(SeatTurn::OfUnit(hit.attacker), hit.damage * mult);
         return static_cast<float>(mult * ArmoredShare(hit.enemy, hit.damage * mult, ctx.now));
     }
 
@@ -24835,6 +25111,7 @@ private:
         { ProfileScope p("tick:TraceTwinShots"); TraceTwinShots(now); }
         { ProfileScope p("tick:DrivePartner"); DrivePartner(now); }
         { ProfileScope p("tick:DriveFallenPartnerCamera"); DriveFallenPartnerCamera(); }
+        { ProfileScope p("tick:DriveStops"); DriveStops(now); }
         { ProfileScope p("tick:SampleHitStates"); SampleHitStates(now); }
         // A run's campaign area keeps the player camera: its camera zones and scripted zone
         // cameras are off (user playtest 2026-11-08, the Volcano).

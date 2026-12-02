@@ -1,0 +1,131 @@
+#pragma once
+
+// "?" stops on the run map (configs/stops.json; research/run-stops-design.md, the user's Run Events Workshop answers of
+// 2026-12-02). A stop is a node of its layer in place of an arena: taking it shows a short scene with three choices; most
+// end there (Naira, items, a perk, a curse, a pick, something for the next arena), a fight turns the stop into an arena of
+// its own. It counts as that layer's stop: the run keeps its length, a stop gives no arena score.
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "rm/common.h"
+#include "rm/rng.h"
+#include "rm/routes.h"
+
+namespace rm {
+
+class Content;
+
+/// What a stop puts on the next arena, or on its own arena when its choice is a fight.
+struct StopArenaMods {
+    double enemy_mult = 1.0;       // the arena's enemy budget (The Nest's hatch: 1.33)
+    double kill_naira_mult = 1.0;  // Naira from its kills (The Nest's hatch: 2)
+    double reward_mult = 1.0;      // its pick's rarity shift and its Credits (Hunted's face-off: 2)
+    bool break_in_start = false;   // a big one breaks in at its start
+    bool easier = false;           // one tier easier (Hunted's long road): its budget and threat a step down
+    bool partner = false;          // a computer partner fights it with the player (Josh on the radio)
+    std::vector<std::pair<std::int64_t, int>> supply_drop;  // game items at its start
+    // A contract (The Bounty Board): "melee" (`target` melee kills) or "no_hit" (cleared without a hit). Paid on success:
+    // `naira` and a pick of at least `reward` rarity; failed, the deposit paid on accepting is gone.
+    std::string contract;
+    int contract_target = 0;
+    std::int64_t contract_naira = 0;
+    std::string contract_reward;
+    // A fight on the stop's own map: "ambush" (elites only, `time_limit` seconds) or "champion" (the map's heavyweight).
+    std::string fight;
+    double time_limit = 0.0;
+    std::string fight_stop;  // the stop and choice whose prize the fight pays (StopChoice::fight_win)
+    int fight_choice = -1;
+
+    [[nodiscard]] bool Any() const {
+        return enemy_mult != 1.0 || kill_naira_mult != 1.0 || reward_mult != 1.0 || break_in_start || easier || partner ||
+               !supply_drop.empty() || !contract.empty() || !fight.empty();
+    }
+};
+
+/// What a choice gives (each field optional).
+struct StopOutcome {
+    std::string text;              // the line shown after it
+    std::int64_t naira = 0;        // Naira gained
+    std::int64_t credits = 0;      // Credits, banked with the run's
+    double heal = 0.0;             // a fraction of max health back
+    double hurt = 0.0;             // a fraction of max health lost (never the last point)
+    std::vector<std::pair<std::int64_t, int>> items;  // game items
+    bool ammo_all = false;         // ammo for every gun carried (the adapter's)
+    bool ammo_in_hand = false;     // ammo for the gun in hand (the adapter's)
+    std::string perk;              // a run-only perk's id, or "random" (one of them)
+    std::string perk_rarity;       // with "random": of this rarity at least
+    int perk_offer = 0;            // a pick of this many run-only perks
+    std::string curse;             // a curse's id, or "random"
+    std::string reward;            // a pick of at least this rarity ("common".."legendary"; "bump": one better than usual)
+    int reward_choices = 0;        // its choices (0: the usual)
+    int next_reward_choices = 0;   // the next arena's pick offers this many
+    std::string gun;               // a gun of this rarity ("shop+1": one above the shop's best)
+    bool gun_element = false;      // with an element
+    bool named_gun = false;        // a named (legendary) gun
+    bool refine = false;           // a free refine pick
+    bool element_pick = false;     // pick a gun's element
+    int reroll_tokens = 0;
+    StopArenaMods next;            // the next arena's changes
+    std::string remember;          // a flag the run keeps (a boss's gift reads it)
+
+    [[nodiscard]] bool OffersPick() const { return !reward.empty() || perk_offer > 0 || refine || !gun.empty() || named_gun; }
+};
+
+struct StopChoice {
+    std::string label;
+    std::string odds;              // "likely", "maybe", "a long shot" (empty: sure)
+    double chance = 1.0;           // `win`'s chance; else `lose`
+    std::int64_t cost_naira = 0;   // paid on choosing (no choosing without it)
+    std::int64_t needs_item = -1;  // a game item handed over (no choosing without it)
+    std::string needs_item_name;
+    StopOutcome win, lose;
+    StopOutcome fight_win;         // a fight's prize, paid when its arena is cleared
+};
+
+struct StopDef {
+    std::string id;
+    std::string kind;   // GIFT, DEAL, RISK, FIGHT, CHOICE, GAMBLE, UPGRADE, REST, CONTRACT, HELP
+    std::string title;
+    std::string scene;
+    double weight = 1.0;
+    std::vector<StopChoice> choices;
+};
+
+/// A gift a remembered choice brings at a boss arena's start (the soldier you helped).
+struct StopGift {
+    std::string flag;
+    std::string text;
+    std::vector<std::pair<std::int64_t, int>> items;
+};
+
+struct StopsConfig {
+    bool enabled = false;
+    double layer_chance = 0.25;  // each layer's chance of a "?" (the user: about one in four, "a bit more random")
+    int min_gap = 2;             // layers from one "?" to the next (2: never two in a row)
+    std::vector<StopDef> stops;
+    std::vector<std::string> curses;  // the curses a "random" curse draws from
+    std::vector<StopGift> gifts;
+    [[nodiscard]] const StopDef* Find(std::string_view id) const {
+        for (const StopDef& s : stops) {
+            if (s.id == id) return &s;
+        }
+        return nullptr;
+    }
+};
+
+/// Marks "?" nodes on `map` from layer `from` on: never the first layer nor a boss's (a node whose map has a boss), never
+/// a champion's; at most one a layer, in a layer of two nodes or more; `min_gap` layers apart. Each layer draws from its
+/// own stream (`seed`, "stops_<layer>"): the same seed marks the same nodes (the daily: the same for everyone).
+void MarkStops(const Content& content, const StopsConfig& config, std::uint64_t seed, RunMap& map, std::size_t from = 1);
+
+/// The stop met at `layer`: drawn by weight from its own stream (`seed`, "stop_<layer>"), one not yet met this run when
+/// there is one. Null without stops.
+const StopDef* DrawStop(const StopsConfig& config, std::uint64_t seed, int layer, const std::vector<std::string>& met);
+
+/// Whether `choice`'s win comes up: its own stream (`seed`, "stop_roll_<layer>"), sure at chance 1.
+bool RollStopChoice(const StopChoice& choice, std::uint64_t seed, int layer);
+
+}  // namespace rm

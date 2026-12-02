@@ -13,6 +13,7 @@
 #include "rm/receipt.h"
 #include "rm/rewards.h"
 #include "rm/routes.h"
+#include "rm/stops.h"
 #include "rm/shop.h"
 #include "rm/weapons.h"
 
@@ -23,6 +24,8 @@ namespace rm {
 ///   ArenaResults --ContinueToRewards--> RewardSelection --ChooseReward-->
 ///   Shop --LeaveShop--> RouteSelection --ChooseRoute, BeginArena--> ArenaActive ...
 ///   The final arena offers no reward: its ContinueToRewards goes to RunComplete. OnPlayerDied/AbandonRun: RunFailed.
+///   A "?" stop (rm/stops.h): ChooseRoute onto it --> Stop --ChooseStop--> RewardSelection (a pick) or RouteSelection;
+///   a fight --> RouteSelection with the route chosen (its arena on the stop's map).
 ///   EndRun (from RunComplete/RunFailed) banks credits and returns to Idle (no run active).
 enum class Phase {
     Idle,
@@ -33,6 +36,7 @@ enum class Phase {
     RouteSelection,
     RunComplete,
     RunFailed,
+    Stop,  // a "?" stop's choice (rm/stops.h)
 };
 std::string_view PhaseName(Phase p);
 
@@ -61,6 +65,16 @@ struct Loadout {
     std::int64_t spent = 0;
 };
 
+/// What a "?" stop asks the adapter to do (RunController::ConsumeStopRequests): "hurt" `fraction` of max health (never the
+/// last point), "ammo_all" (ammo for every gun carried), "ammo_in_hand", "take_item" (`game_item` handed over), "notice".
+struct StopRequest {
+    std::string kind;
+    std::string text;  // "notice": a line to show (a boss's gift)
+    double fraction = 0.0;
+    std::int64_t game_item = -1;
+    int count = 1;
+};
+
 /// An item a perk earned; the adapter puts it in the game inventory (ConsumeItemGrants).
 struct ItemGrant {
     std::int64_t game_item = -1;
@@ -71,6 +85,8 @@ struct ItemGrant {
 struct ArenaMetrics {
     int arena = 0;  // 1-based
     std::string route_id;
+    StopArenaMods stop;       // what a "?" stop put on it (rm/stops.h)
+    double time_limit = 0.0;  // a stop's ambush: it ends at this many seconds, whatever is left standing (0: none)
     int budget = 0;
     double start_time = 0.0;
     double end_time = 0.0;
@@ -120,6 +136,10 @@ struct ArenaMetrics {
 struct ArenaResult {
     int arena = 0;
     std::string route_id;
+    // A "?" stop taken in place of this arena (rm/stops.h): its id, its title and the choice made; no fight, no score.
+    std::string stop_id;
+    std::string stop_title;
+    std::string stop_choice;
     double time_seconds = 0.0;
     int kills = 0;
     double damage_taken = 0.0;
@@ -369,6 +389,18 @@ struct RunState {
     std::vector<RouteChoice> route_choices;
 
     // Combat bookkeeping (reset per arena).
+    // "?" stops (rm/stops.h): the stop met now (Phase::Stop), every one met this run, what the next arena gets, the flags
+    // remembered choices left, the next pick's choices, a pick that came from a stop (no shop after it), the last outcome's
+    // line, and what the adapter has to do.
+    std::string stop_id;
+    std::vector<std::string> stops_met;
+    StopArenaMods stop_next;
+    StringSet stop_flags;
+    int next_reward_choices = 0;
+    bool stop_pick = false;
+    std::string stop_result;
+    std::vector<StopRequest> stop_requests;
+
     std::vector<KillRecord> kill_records;
     StringMap<int> weapon_hits;  // hits per weapon instance this run (Chain Lightning's every N-th)
     int arena_element = -1;      // the build's random element this arena (rm::Element; -1 none)
@@ -528,6 +560,7 @@ struct RunMapNodeView {
     bool current = false;  // the node of the current arena (or of the next once chosen)
     std::vector<std::string> guests;  // enemy classes of other maps it adds (ROADMAP M3.3)
     std::string guests_from;          // their home maps: "Ship Deck and Village"
+    bool stop = false;                // a "?" stop (rm/stops.h): the map shows "?"
 };
 
 /// Plain data for UI rendering; never references internal state.

@@ -360,6 +360,7 @@ private:
     void ChooseReward(RunController& rc, Rng& player, Policy policy);
     void Shop(RunController& rc, Rng& player, Policy policy, double& hp);
     void ChooseRoute(RunController& rc, Rng& player, Policy policy);
+    void ResolveStop(RunController& rc, Rng& player, Policy policy);
     void BuyUnlocks(RunController& rc, int index);
     void CheckBalances(const RunController& rc);
     void ApplyHeals(RunController& rc, double& hp);
@@ -510,7 +511,7 @@ bool Simulator::PlayArena(RunController& rc, Rng& player, double& t, double& hp,
     double last_hit = t;  // regeneration waits for after_seconds without a hit
     const SkinBuild::Regen& regen = rc.state().character.build.regen;
 
-    for (int ev = 0; ev < max_events && !rc.IsArenaComplete(); ++ev) {
+    for (int ev = 0; ev < max_events && !rc.IsArenaComplete() && !rc.ArenaTimeUp(t); ++ev) {  // a stop's ambush ends on its time
         kill_credits += UseSpecials(rc, t, partner);
         if (t >= next_throw) {
             const double k = ThrowItem();
@@ -639,7 +640,7 @@ bool Simulator::PlayArena(RunController& rc, Rng& player, double& t, double& hp,
         hp = std::min(hp, HpMax(rc));
         CheckBalances(rc);
     }
-    if (!rc.IsArenaComplete()) {
+    if (!rc.IsArenaComplete() && !rc.ArenaTimeUp(t)) {
         ++s_.incomplete_arena;
         rc.AbandonRun(t);
         return false;
@@ -675,8 +676,10 @@ void Simulator::ChooseReward(RunController& rc, Rng& player, Policy policy) {
                 }
             }
         }
-        if (offer.empty() || distinct.size() != offer.size() ||
-            offer.size() != static_cast<std::size_t>(content_->economy().rewards.choices)) {
+        // A stop's pick (rm/stops.h) offers what its outcome says (three guns, one named gun, a perk of three ...).
+        // (A stop's prayer: the next offer has more choices, never fewer.)
+        const bool sized = rc.state().stop_pick || offer.size() >= static_cast<std::size_t>(content_->economy().rewards.choices);
+        if (offer.empty() || distinct.size() != offer.size() || !sized) {
             ++s_.invalid_offer;
         }
     };
@@ -694,7 +697,7 @@ void Simulator::ChooseReward(RunController& rc, Rng& player, Policy policy) {
         }
         return std::make_pair(idx, top);
     };
-    if (rc.state().reroll_tokens > 0) {
+    if (rc.state().reroll_tokens > 0 && !rc.state().stop_pick) {  // a stop's pick is not rerolled
         const bool reroll = policy == Policy::Random ? player.Chance(0.3) : best().second < 8.0;
         if (reroll && rc.RerollReward().ok()) {
             ++s_.rerolls;
@@ -836,6 +839,29 @@ void Simulator::ChooseRoute(RunController& rc, Rng& player, Policy policy) {
         ++s_.route_picks[choice.route_id];
         if (!choice.curse_perk_id.empty()) ++s_.curse_taken[choice.curse_perk_id];
     }
+    if (rc.phase() == Phase::Stop) ResolveStop(rc, player, policy);
+}
+
+// A "?" stop (rm/stops.h): one of its open choices at random (the inventory is not modelled: an item it needs is held);
+// its pick for every seat, then the next route (a fight's arena comes next on its own).
+void Simulator::ResolveStop(RunController& rc, Rng& player, Policy policy) {
+    const StopDef* stop = rc.CurrentStop();
+    if (stop == nullptr) return;
+    std::vector<std::size_t> open;
+    for (std::size_t i = 0; i < stop->choices.size(); ++i) {
+        if (rc.StopChoiceOpen(i, true)) open.push_back(i);
+    }
+    if (open.empty() || !rc.ChooseStop(open[player.Index(open.size())], true).ok()) {
+        ++s_.invalid_route_choice;
+        return;
+    }
+    if (rc.phase() == Phase::RewardSelection) {
+        for (int seat = 0; seat < rc.SeatCount(); ++seat) {
+            if (rc.SeatCount() > 1) UseSeat(rc, seat);
+            if (!rc.state().reward_chosen) ChooseReward(rc, player, policy);
+        }
+    }
+    if (rc.phase() == Phase::RouteSelection && !rc.state().route_chosen) ChooseRoute(rc, player, policy);
 }
 
 void Simulator::BuyUnlocks(RunController& rc, int index) {
@@ -1180,7 +1206,7 @@ bool Simulator::PlayCoopArena(RunController& rc, Rng& player, double& t) {
     }
     bool fell = false;
 
-    for (int ev = 0; ev < max_events && !rc.IsArenaComplete(); ++ev) {
+    for (int ev = 0; ev < max_events && !rc.IsArenaComplete() && !rc.ArenaTimeUp(t); ++ev) {  // a stop's ambush ends on its time
         int standing = 0;
         for (const SeatSim& seat : seats_) standing += seat.down ? 0 : 1;
         if (standing == 0) return false;
@@ -1339,7 +1365,7 @@ bool Simulator::PlayCoopArena(RunController& rc, Rng& player, double& t) {
         CheckBalances(rc);
     }
     UseSeat(rc, 0);
-    if (!rc.IsArenaComplete()) {
+    if (!rc.IsArenaComplete() && !rc.ArenaTimeUp(t)) {
         ++s_.incomplete_arena;
         rc.AbandonRun(t);
         return false;

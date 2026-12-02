@@ -252,3 +252,21 @@ TEST_CASE("an endless run, a style run and a run without a par", "[run_end]") {
     CHECK(p.parLine.empty());
     CHECK(p.note == "No par to rank it on.");
 }
+
+TEST_CASE("a run with a \"?\" stop: its cell named, no letter, out of the no-hit count and the arenas' credits", "[run_end]") {
+    rm::RunSummary s = CompleteRun();
+    s.arenas[2] = rm::ArenaResult{};
+    s.arenas[2].arena = 3;
+    s.arenas[2].stop_id = "nest";
+    s.arenas[2].stop_title = "The Nest";
+    s.arenas[2].stop_choice = "Burn it";
+    s.arenas[2].no_damage = true;
+    const nativemenu::RunEnd e = runend::Build(s, Names(s));
+    CHECK(e.arenas[2].label == "STOP 3");
+    CHECK(e.arenas[2].name == "The Nest");
+    CHECK(e.arenas[2].letter == "?");
+    CHECK(e.arenas[2].points == "-");
+    CHECK(e.par == 130000 - 15000);  // the stop has no par
+    CHECK(e.tiles[3].number == 2);   // the stop is no no-hit arena
+    CHECK(e.credits[0].label == "EARNED IN 7 ARENAS");
+}

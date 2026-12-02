@@ -657,7 +657,15 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
         if (cursor2) c.Fill({r.left - 7.0f, r.top - 7.0f, r.right + 7.0f, r.bottom + 7.0f}, IM_COL32(110, 186, 255, 48));
         c.Fill(r, Fade(kCell, std::max(alpha, 0.6f)));
         const Rect picture{r.left, r.top + 3.0f, r.right, r.top + 3.0f + l.pictureH};
-        if (node.boss) {
+        if (node.stop) {
+            // A "?" stop: what waits there is a surprise (the user's Run Events Workshop answer: just "?").
+            c.Fill(picture, Fade(IM_COL32(48, 30, 14, 255), alpha));
+            const float size = std::min(picture.Height() * 0.8f, 40.0f);
+            ImFont* font = c.Display(size);
+            const float w = font->CalcTextSizeA(size, FLT_MAX, 0, "?").x;
+            c.draw->AddText(font, size * c.scale, c.At((r.left + r.right - w) * 0.5f, (picture.top + picture.bottom - size) * 0.5f),
+                            Fade(kGold, alpha), "?");
+        } else if (node.boss) {
             c.Fill(picture, Fade(IM_COL32(70, 22, 12, 255), alpha));
             const float s = std::min(picture.Height() * 0.62f, 26.0f);
             c.Icon("crown", (r.left + r.right - s) * 0.5f, (picture.top + picture.bottom - s) * 0.5f, s, Fade(IM_COL32(255, 210, 190, 255), alpha));

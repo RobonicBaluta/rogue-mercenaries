@@ -1,0 +1,170 @@
+{
+  "_comment": "The \"?\" stops (rm/stops.h; research/run-stops-design.md, the user's Run Events Workshop answers of 2026-12-02). A stop takes an arena's place in its layer: about one in four layers has one (layer_chance, never two in a row: min_gap), never the first layer or a boss's. Each stop is three choices: label, odds in words with a chance (win at chance, else lose), cost_naira paid on choosing, needs_item a game item handed over; win/lose/fight_win outcomes: naira, credits, heal and hurt (fractions of max health), items ([game item, count]), ammo_all, ammo_in_hand, perk (a run-only perk's id or random with perk_rarity), perk_offer (a pick of that many run-only perks), curse (an id or random, from curses), reward (a pick of at least a rarity, or bump), next_reward_choices, gun (a rarity or shop+1), gun_element, named_gun, refine, element_pick, reroll_tokens, remember (a flag a boss's gift reads), next (the next arena: enemy_mult, kill_naira_mult, reward_mult, break_in_start, easier, partner, supply_drop, a contract, or a fight on the stop's own map: ambush with time_limit, champion). Game items: 262 hand grenade, 263 incendiary, 772 first aid spray, 773 green herb, 774 red herb, 777 mixed herb. Labels use letters, digits and , . - only (the game's menu font).",
+  "schema_version": 1,
+  "enabled": true,
+  "layer_chance": 0.25,
+  "min_gap": 2,
+  "curses": ["curse_frailty", "curse_dull_blades", "curse_dull_shotgun", "curse_dull_smg", "curse_dull_rifle", "curse_dull_magnum",
+             "curse_empty_pockets", "curse_marked", "curse_shaky_hands"],
+  "gifts": [
+    {"flag": "soldier", "text": "The soldier you helped is waiting. He hands you a First Aid Spray and two grenades.", "items": [[772, 1], [262, 2]]}
+  ],
+  "stops": [
+    {
+      "id": "cache", "kind": "GIFT", "title": "Abandoned Supply Cache",
+      "scene": "A BSAA crate, half buried in sand. The lock is already broken.",
+      "choices": [
+        {"label": "Ammo for every gun you carry", "win": {"ammo_all": true, "items": [[773, 1]], "text": "Ammo for every gun, and a Green Herb at the bottom."}},
+        {"label": "Two First Aid Sprays", "win": {"items": [[772, 2]], "naira": 3000, "text": "Two sprays, and a roll of Naira under them."}},
+        {"label": "Four hand grenades", "win": {"items": [[262, 4]], "text": "Four hand grenades, pins still in."}}
+      ]
+    },
+    {
+      "id": "merchant", "kind": "DEAL", "title": "The Back-Room Merchant",
+      "scene": "A Tricell courier sells what fell off a truck. No questions asked.",
+      "choices": [
+        {"label": "6,000 Naira - a gun a rarity above the shop", "cost_naira": 6000, "win": {"gun": "shop+1", "text": "He opens a long case. Pick one."}},
+        {"label": "4,000 Naira - one of three perks for this run", "cost_naira": 4000, "win": {"perk_offer": 3, "text": "Three vials, three labels. Pick one."}},
+        {"label": "Leave", "win": {"text": "You keep your money."}}
+      ]
+    },
+    {
+      "id": "stranger", "kind": "DEAL", "title": "A Stranger with a Syringe",
+      "scene": "A man in a lab coat holds out a syringe. Science is never free, he says.",
+      "choices": [
+        {"label": "Take it - an Epic perk for this run, and a curse", "win": {"perk": "random", "perk_rarity": "epic", "curse": "random", "text": "It burns going in. Something else came with it."}},
+        {"label": "Refuse", "win": {"text": "He shrugs and walks into the dark."}},
+        {"label": "Shoot the syringe out of his hand", "win": {"naira": 1500, "text": "He runs. His wallet stays behind, 1,500 Naira."}}
+      ]
+    },
+    {
+      "id": "sample", "kind": "RISK", "title": "Uroboros Sample",
+      "scene": "A sealed vial. Something black moves inside it.",
+      "choices": [
+        {"label": "Inject it - Uroboros Strain for this run", "win": {"perk": "stop_uroboros_strain", "text": "Black veins crawl up your arm. You hit harder, and you feel thinner."}},
+        {"label": "Sell it to the courier for 5,000 Naira", "win": {"naira": 5000, "text": "The courier pays without looking at it."}},
+        {"label": "Leave it", "win": {"text": "You leave it where it is."}}
+      ]
+    },
+    {
+      "id": "ambush", "kind": "FIGHT", "title": "Elite Ambush",
+      "scene": "Movement in the dark. They have seen you first.",
+      "choices": [
+        {"label": "Fight - 90 seconds against elites", "win": {"next": {"fight": "ambush", "time_limit": 90}, "text": "Hold out for 90 seconds."},
+         "fight_win": {"reward": "bump", "naira": 4000, "text": "The ambush breaks. 4,000 Naira and a better pick."}},
+        {"label": "Slip away - lose a quarter of your health", "win": {"hurt": 0.25, "text": "You get out, bleeding."}},
+        {"label": "Hide and wait", "odds": "likely", "chance": 0.6,
+         "win": {"text": "They pass you by."},
+         "lose": {"next": {"fight": "ambush", "time_limit": 90}, "text": "They found you. Hold out for 90 seconds."},
+         "fight_win": {"reward": "bump", "naira": 4000, "text": "The ambush breaks. 4,000 Naira and a better pick."}}
+      ]
+    },
+    {
+      "id": "champion", "kind": "FIGHT", "title": "The Champion",
+      "scene": "The heavyweight of this place waits alone, as if it expected you.",
+      "choices": [
+        {"label": "Fight it now - a Legendary pick and 30 Credits", "win": {"next": {"fight": "champion"}, "text": "It turns to face you."},
+         "fight_win": {"reward": "legendary", "credits": 30, "text": "The champion falls. 30 Credits and a Legendary pick."}},
+        {"label": "Walk on", "win": {"text": "You leave it to its kingdom."}},
+        {"label": "Mark its lair for the BSAA", "win": {"credits": 15, "text": "The BSAA will deal with it. 15 Credits."}}
+      ]
+    },
+    {
+      "id": "soldier", "kind": "CHOICE", "title": "Wounded BSAA Soldier",
+      "scene": "A soldier against a wall, bleeding, out of ammo. Help me, he says, or don't.",
+      "choices": [
+        {"label": "Give him a First Aid Spray - his gun for you", "needs_item": 772, "needs_item_name": "a First Aid Spray",
+         "win": {"gun": "rare", "gun_element": true, "remember": "soldier", "text": "He hands you his gun. I will not forget this, he says."}},
+        {"label": "Take his ammo and go", "win": {"ammo_in_hand": true, "text": "Ammo for the gun in your hand."}},
+        {"label": "Leave him", "win": {"text": "You walk on."}}
+      ]
+    },
+    {
+      "id": "dice", "kind": "GAMBLE", "title": "Dice in Shanty Town",
+      "scene": "Two men throw dice on a crate. Your money is as good as anyone's.",
+      "choices": [
+        {"label": "Bet 3,000 Naira - likely doubled", "cost_naira": 3000, "odds": "likely", "chance": 0.6,
+         "win": {"naira": 6000, "text": "Doubled. 6,000 Naira."}, "lose": {"text": "The dice roll the wrong way."}},
+        {"label": "Bet 10,000 Naira - a long shot at tripled", "cost_naira": 10000, "odds": "a long shot", "chance": 0.25,
+         "win": {"naira": 30000, "text": "Tripled. 30,000 Naira, and everyone stares."},
+         "lose": {"curse": "random", "text": "You lose, and their bad luck comes with you."}},
+        {"label": "Walk on", "win": {"text": "You keep walking."}}
+      ]
+    },
+    {
+      "id": "bench", "kind": "UPGRADE", "title": "Tricell Lab Bench",
+      "scene": "An abandoned bench, the tools still warm.",
+      "choices": [
+        {"label": "Refine one gun a tier, free", "win": {"refine": true, "text": "Pick the gun to refine."}},
+        {"label": "Change the element of a gun, your pick", "win": {"element_pick": true, "text": "Pick your gun's new element."}},
+        {"label": "Take the tools - two reroll tokens", "win": {"reroll_tokens": 2, "text": "Two reroll tokens."}}
+      ]
+    },
+    {
+      "id": "ruins", "kind": "REST", "title": "Shade in the Ruins",
+      "scene": "Cool stone, running water, and no Majini for once.",
+      "choices": [
+        {"label": "Rest - health to full", "win": {"heal": 1.0, "text": "You rest. Health to full."}},
+        {"label": "Pray - your next reward offers four choices", "win": {"next_reward_choices": 4, "text": "Your next reward offers four choices."}},
+        {"label": "Search the ruins", "odds": "maybe", "chance": 0.5,
+         "win": {"items": [[777, 1]], "text": "A Mixed Herb, growing in a crack."}, "lose": {"items": [[773, 1]], "text": "Only a Green Herb."}}
+      ]
+    },
+    {
+      "id": "bounty", "kind": "CONTRACT", "title": "The Bounty Board",
+      "scene": "Torn notes on a board. Two contracts are still open.",
+      "choices": [
+        {"label": "12 melee kills next arena - 2,000 deposit", "cost_naira": 2000,
+         "win": {"next": {"contract": "melee", "contract_target": 12, "contract_naira": 8000, "contract_reward": "epic"},
+                 "text": "Next arena, 12 melee kills. Done, 8,000 Naira and an Epic pick."}},
+        {"label": "Next arena without a hit - 2,000 deposit", "cost_naira": 2000,
+         "win": {"next": {"contract": "no_hit", "contract_naira": 12000, "contract_reward": "legendary"},
+                 "text": "Clear the next arena untouched. Done, 12,000 Naira and a Legendary pick."}},
+        {"label": "Decline", "win": {"text": "Not today."}}
+      ]
+    },
+    {
+      "id": "radio", "kind": "HELP", "title": "Josh on the Radio",
+      "scene": "I cannot come myself, Josh says. I can send someone.",
+      "choices": [
+        {"label": "A partner for the next arena", "win": {"next": {"partner": true}, "text": "Sheva will meet you at the next arena."}},
+        {"label": "A supply drop at the next arena", "win": {"next": {"supply_drop": [[772, 1], [262, 2]]}, "text": "A spray and two grenades will be waiting."}},
+        {"label": "No thanks", "win": {"text": "Stay safe, Josh says."}}
+      ]
+    },
+    {
+      "id": "case", "kind": "RISK", "title": "The Locked Case",
+      "scene": "A Tricell case with a keypad and a scorched corner.",
+      "choices": [
+        {"label": "Force it open", "odds": "maybe", "chance": 0.5,
+         "win": {"named_gun": true, "text": "A legendary gun, still in its foam."},
+         "lose": {"hurt": 0.25, "text": "It was rigged. It burns."}},
+        {"label": "Pry it open slowly - 1,000 Naira of tools", "cost_naira": 1000, "odds": "likely", "chance": 0.75,
+         "win": {"gun": "rare", "text": "A Rare gun. Pick one."}, "lose": {"text": "The lock seizes for good."}},
+        {"label": "Leave it", "win": {"text": "You leave it locked."}}
+      ]
+    },
+    {
+      "id": "hunted", "kind": "RISK", "title": "Hunted",
+      "scene": "Something big has been following your trail.",
+      "choices": [
+        {"label": "Face it - it breaks in at the start, a better reward", "win": {"next": {"break_in_start": true, "reward_mult": 2.0},
+         "text": "It will come for you at the start of the next arena."}},
+        {"label": "Take the long road - an easier next arena", "win": {"next": {"easier": true}, "text": "The next arena is one tier easier."}},
+        {"label": "Set a trap with a grenade", "needs_item": 262, "needs_item_name": "a hand grenade", "odds": "likely", "chance": 0.7,
+         "win": {"text": "A blast behind you. It does not follow anymore."},
+         "lose": {"next": {"break_in_start": true}, "text": "It walked around the trap. It is coming."}}
+      ]
+    },
+    {
+      "id": "nest", "kind": "RISK", "title": "The Nest",
+      "scene": "A Las Plagas nest beneath the next arena. Burn it, or let it hatch.",
+      "choices": [
+        {"label": "Let it hatch - more enemies, double Naira", "win": {"next": {"enemy_mult": 1.33, "kill_naira_mult": 2.0},
+         "text": "The next arena has a third more enemies. Their kills pay double."}},
+        {"label": "Burn it", "win": {"naira": 1000, "items": [[263, 1]], "text": "It burns. 1,000 Naira and an incendiary grenade."}},
+        {"label": "Leave it", "win": {"text": "You leave it sleeping."}}
+      ]
+    }
+  ]
+}

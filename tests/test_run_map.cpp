@@ -259,6 +259,24 @@ TEST_CASE("with the shipped content every route offer fits the game's help box",
             }
             REQUIRE(h.rc.ChooseRoute(seed % h.rc.RouteChoices().size()).ok());
             t += 100.0;
+            // A "?" stop (configs/stops.json): its first choice that is open and no fight, then its pick, then the next route.
+            if (h.rc.phase() == Phase::Stop) {
+                const StopDef* stop = h.rc.CurrentStop();
+                REQUIRE(stop != nullptr);
+                std::size_t pick = stop->choices.size();
+                for (std::size_t i = 0; i < stop->choices.size() && pick == stop->choices.size(); ++i) {
+                    const StopChoice& c = stop->choices[i];
+                    if (h.rc.StopChoiceOpen(i, false) && c.win.next.fight.empty() && c.lose.next.fight.empty()) pick = i;
+                }
+                REQUIRE(pick < stop->choices.size());
+                REQUIRE(h.rc.ChooseStop(pick, false, t).ok());
+                if (h.rc.phase() == Phase::RewardSelection) REQUIRE(h.rc.ChooseReward(0).ok());
+                if (h.rc.phase() == Phase::RunComplete) break;
+                REQUIRE(h.rc.phase() == Phase::RouteSelection);
+                ++arena;  // the stop was that layer's
+                REQUIRE(h.rc.ChooseRoute(0).ok());
+                if (h.rc.phase() == Phase::Stop) FAIL("two stops in a row");
+            }
         }
         REQUIRE(h.rc.EndRun().ok());
     }

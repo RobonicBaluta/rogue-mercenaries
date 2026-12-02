@@ -755,11 +755,62 @@ BUILDS = {
 }
 for pid, (name, desc, effects) in skin_traits.items():
     perks.append(perk(pid, name, desc, 'skin', effects, tags=['skin']))
-# ---- Curses (route modifiers) ----
+# ---- Curses: a "?" stop's price or bad luck (configs/stops.json; the user's Run Events Workshop answers, 2026-12-02:
+# Frailty "When you shoot it deals damage to you, but when you kill you heal more, and you don't use ammo anymore"; Dull
+# Blades "A specific weapon type deal less damage"; Empty Pockets "Your weapons use naira to shoot, the more damage it deals
+# the more naira it uses"; Marked and Shaky Hands kept as drawn). Routes' curse_chance stays 0. ----
+def dull(category, label):
+    return perk('curse_dull_' + category, 'Dull Blades: ' + label, 'Curse. Your ' + label.lower() + ' deal 30 percent less damage.', 'curse',
+                [{'kind': 'outgoing_damage_mult', 'value': -0.30, 'condition': {'type': 'weapon_category', 'category': category}}], tags=['curse'])
+
+
 perks += [
-    perk('curse_frailty', 'Frailty', 'Curse. You take 20 percent more damage.', 'curse', [{'kind': 'incoming_damage_mult', 'value': 0.20}], tags=['curse']),
-    perk('curse_dull_blades', 'Dull Blades', 'Curse. Your shots deal 15 percent less damage.', 'curse', [{'kind': 'outgoing_damage_mult', 'value': -0.15}], tags=['curse']),
+    perk('curse_frailty', 'Frailty', 'Curse. Your guns use no ammo, but each gun hit costs 1 percent of your health. Kills heal 3 percent.',
+         'curse', [{'kind': 'infinite_ammo'}, {'kind': 'self_damage_per_shot', 'fraction': 0.01},
+                   {'kind': 'heal_on_kill', 'amount_fraction_of_max': 0.03}], tags=['curse']),
+    perk('curse_dull_blades', 'Dull Blades: Handguns', 'Curse. Your handguns deal 30 percent less damage.', 'curse',
+         [{'kind': 'outgoing_damage_mult', 'value': -0.30, 'condition': {'type': 'weapon_category', 'category': 'handgun'}}], tags=['curse']),
+    dull('shotgun', 'Shotguns'),
+    dull('smg', 'Machine Pistols'),
+    dull('rifle', 'Rifles'),
+    dull('magnum', 'Magnums'),
+    perk('curse_empty_pockets', 'Empty Pockets', 'Curse. Your guns shoot Naira, not ammo: about 15 Naira for every 100 damage. '
+         'With no Naira left they use ammo again.', 'curse', [{'kind': 'infinite_ammo'}, {'kind': 'supplies_per_damage', 'value': 0.15}],
+         tags=['curse']),
+    perk('curse_marked', 'Marked', 'Curse. A big one breaks into every arena.', 'curse', [{'kind': 'break_in_each_arena'}], tags=['curse']),
+    perk('curse_shaky_hands', 'Shaky Hands', 'Curse. No critical hits.', 'curse', [{'kind': 'no_crits'}], tags=['curse']),
 ]
+
+# ---- A "?" stop's perks: only a stop gives them, for the rest of the run (never listed, sold or kept; the user's picks on
+# the Run Events Workshop: Blood Money, Last Breath, Clean Hands, Hot Streak, Thick Skin, Brawler, Executioner, Uroboros
+# Strain kept; Adrenaline to change, "No already existing perks, we should see this as artifacts, perks that are not
+# already in the game": Black Card in its place). ----
+stop_perks = [
+    perk('stop_blood_money', 'Blood Money', 'Kills pay 60 percent more Naira. You take 10 percent more damage.', 'support',
+         [{'kind': 'supplies_kill_mult', 'value': 0.6}, {'kind': 'incoming_damage_mult', 'value': 0.1}], rarity='uncommon', tags=['supplies']),
+    perk('stop_last_breath', 'Last Breath', 'Once an arena, a killing blow leaves you at a quarter of your health.', 'support',
+         [{'kind': 'cheat_death', 'per_arena': 1, 'leave_hp_fraction': 0.25}], rarity='epic', tags=['defense']),
+    perk('stop_clean_hands', 'Clean Hands', 'An arena cleared without a hit pays 3,000 Naira.', 'support',
+         [{'kind': 'supplies_on_arena_clear', 'amount': 3000, 'require_no_damage': True}], rarity='uncommon', tags=['supplies']),
+    perk('stop_hot_streak', 'Hot Streak', 'Each kill within 5 seconds of the last adds 4 percent damage, up to 40.', 'support',
+         [{'kind': 'outgoing_damage_mult', 'condition': {'type': 'kill_streak', 'window_seconds': 5, 'per_kill': 0.04, 'max_bonus': 0.4}}],
+         rarity='rare', tags=['damage']),
+    perk('stop_thick_skin', 'Thick Skin', 'You take 12 percent less damage.', 'support',
+         [{'kind': 'incoming_damage_mult', 'value': -0.12}], rarity='uncommon', tags=['defense']),
+    perk('stop_brawler', 'Brawler', '35 percent more damage for 4 seconds after a melee hit.', 'support',
+         [{'kind': 'outgoing_damage_mult', 'value': 0.35, 'condition': {'type': 'after_melee', 'window_seconds': 4}}], rarity='uncommon',
+         tags=['damage']),
+    perk('stop_executioner', 'Executioner', '40 percent more damage to enemies under a quarter of their health.', 'support',
+         [{'kind': 'outgoing_damage_mult', 'value': 0.4, 'condition': {'type': 'target_hp_below', 'fraction': 0.25}}], rarity='rare',
+         tags=['damage']),
+    perk('stop_uroboros_strain', 'Uroboros Strain', '25 percent more damage. A fifth less max health.', 'support',
+         [{'kind': 'outgoing_damage_mult', 'value': 0.25}, {'kind': 'max_health_mult', 'value': -0.2}], rarity='epic', tags=['damage']),
+    perk('stop_black_card', 'Black Card', 'A Tricell executive card. Everything in the shop costs a quarter less.', 'support',
+         [{'kind': 'shop_discount', 'value': 0.25}], rarity='rare', tags=['supplies']),
+]
+for sp in stop_perks:
+    sp['run_only'] = True
+perks += stop_perks
 
 # Icons the menus show next to each listed perk (configs/icons/<icon>.png, drawn by scripts/make_icons.py).
 ICONS = {
@@ -783,6 +834,11 @@ ICONS = {
     'krauser_mutated_arm': 'lunge', 'krauser_knife_master': 'fist', 'krauser_plaga_hunter': 'bow', 'krauser_quiver': 'ammo',
     'piers_overcharge': 'bolt', 'piers_marksman': 'crosshair', 'piers_mutation': 'bolt', 'piers_rifle': 'rifle',
     'sherry_regeneration': 'heal', 'sherry_g_virus': 'syringe', 'sherry_dso_agent': 'crosshair', 'sherry_stun_rod': 'bolt',
+    'stop_blood_money': 'supplies', 'stop_last_breath': 'second_wind', 'stop_clean_hands': 'supplies', 'stop_hot_streak': 'fire',
+    'stop_thick_skin': 'shield', 'stop_brawler': 'fist', 'stop_executioner': 'skull', 'stop_uroboros_strain': 'syringe',
+    'stop_black_card': 'credits', 'curse_frailty': 'skull', 'curse_dull_blades': 'skull', 'curse_dull_shotgun': 'skull',
+    'curse_dull_smg': 'skull', 'curse_dull_rifle': 'skull', 'curse_dull_magnum': 'skull', 'curse_empty_pockets': 'skull',
+    'curse_marked': 'skull', 'curse_shaky_hands': 'skull',
 }
 for p in perks:
     if p['id'] in ICONS:

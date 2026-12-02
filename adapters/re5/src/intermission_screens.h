@@ -18,10 +18,12 @@ struct CouchProgress {
     bool voted = false;
     bool route_chosen = false;
     bool everyone_shopped = true;  // every player has left the shop: the vote's one big map opens for both together
+    bool stop_voted = false;       // a "?" stop's vote cast (rm/stops.h)
 };
 
 inline nativemenu::ScreenId CouchScreen(nativemenu::ScreenId current, rm::Phase phase, const CouchProgress& seat) {
     using nativemenu::ScreenId;
+    if (phase == rm::Phase::Stop) return seat.stop_voted ? ScreenId::MatchWait : ScreenId::MatchStop;
     if (phase == rm::Phase::ArenaResults || (phase == rm::Phase::RewardSelection && !seat.read_results))
         return ScreenId::MatchResults;
     if (seat.choose_element) return ScreenId::MatchElement;

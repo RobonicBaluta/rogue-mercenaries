@@ -66,6 +66,14 @@ std::string_view EffectKindName(EffectKind k) {
         case EffectKind::ItemOnKill: return "item_on_kill";
         case EffectKind::ItemOnArenaClear: return "item_on_arena_clear";
         case EffectKind::ItemOnRunStart: return "item_on_start";
+        case EffectKind::SuppliesKillMult: return "supplies_kill_mult";
+        case EffectKind::MaxHealthMult: return "max_health_mult";
+        case EffectKind::InfiniteAmmo: return "infinite_ammo";
+        case EffectKind::SelfDamagePerShot: return "self_damage_per_shot";
+        case EffectKind::SuppliesPerDamage: return "supplies_per_damage";
+        case EffectKind::BreakInEachArena: return "break_in_each_arena";
+        case EffectKind::NoCrits: return "no_crits";
+        case EffectKind::ShopDiscount: return "shop_discount";
     }
     return "outgoing_damage_mult";
 }
@@ -74,7 +82,10 @@ std::optional<EffectKind> ParseEffectKind(std::string_view name) {
     for (EffectKind k : {EffectKind::OutgoingDamageMult, EffectKind::IncomingDamageMult,
                          EffectKind::Crit, EffectKind::HealOnKill, EffectKind::SuppliesOnKill,
                          EffectKind::SuppliesOnArenaClear, EffectKind::CheatDeath, EffectKind::ItemOnKill,
-                         EffectKind::ItemOnArenaClear, EffectKind::ItemOnRunStart}) {
+                         EffectKind::ItemOnArenaClear, EffectKind::ItemOnRunStart, EffectKind::SuppliesKillMult,
+                         EffectKind::MaxHealthMult, EffectKind::InfiniteAmmo, EffectKind::SelfDamagePerShot,
+                         EffectKind::SuppliesPerDamage, EffectKind::BreakInEachArena, EffectKind::NoCrits,
+                         EffectKind::ShopDiscount}) {
         if (EffectKindName(k) == name) return k;
     }
     return std::nullopt;
@@ -87,6 +98,7 @@ std::string_view ConditionKindName(ConditionKind k) {
         case ConditionKind::KillStreak: return "kill_streak";
         case ConditionKind::PlayerHpBelow: return "player_hp_below";
         case ConditionKind::AfterMelee: return "after_melee";
+        case ConditionKind::WeaponCategory: return "weapon_category";
     }
     return "always";
 }
@@ -94,7 +106,7 @@ std::string_view ConditionKindName(ConditionKind k) {
 std::optional<ConditionKind> ParseConditionKind(std::string_view name) {
     for (ConditionKind k : {ConditionKind::Always, ConditionKind::TargetHpBelow,
                             ConditionKind::KillStreak, ConditionKind::PlayerHpBelow,
-                            ConditionKind::AfterMelee}) {
+                            ConditionKind::AfterMelee, ConditionKind::WeaponCategory}) {
         if (ConditionKindName(k) == name) return k;
     }
     return std::nullopt;
@@ -128,6 +140,7 @@ std::vector<std::string> ImpliedCapabilities(const EffectDef& effect) {
                 case ConditionKind::PlayerHpBelow: add(cap::kIncomingDamage); break;
                 case ConditionKind::AfterMelee: add(cap::kMeleeDetect); break;
                 case ConditionKind::Always: break;
+                case ConditionKind::WeaponCategory: break;
             }
             break;
         case EffectKind::IncomingDamageMult: add(cap::kIncomingDamage); break;
@@ -151,6 +164,14 @@ std::vector<std::string> ImpliedCapabilities(const EffectDef& effect) {
             break;
         case EffectKind::ItemOnArenaClear: add(cap::kInventory); break;
         case EffectKind::ItemOnRunStart: add(cap::kInventory); break;
+        case EffectKind::SuppliesKillMult: add(cap::kKillEvents); break;
+        case EffectKind::MaxHealthMult: break;
+        case EffectKind::InfiniteAmmo: add(cap::kInventory); break;
+        case EffectKind::SelfDamagePerShot: break;
+        case EffectKind::SuppliesPerDamage: add(cap::kOutgoingDamage); break;
+        case EffectKind::BreakInEachArena: break;
+        case EffectKind::NoCrits: add(cap::kOutgoingDamage); break;
+        case EffectKind::ShopDiscount: break;
     }
     return caps;
 }
@@ -166,6 +187,7 @@ std::string_view PerkGateName(PerkGate g) {
         case PerkGate::Locked: return "locked";
         case PerkGate::MaxStacks: return "max_stacks";
         case PerkGate::Excluded: return "excluded";
+        case PerkGate::RunOnly: return "run_only";
     }
     return "eligible";
 }
@@ -178,6 +200,7 @@ bool CharacterMayUsePerk(const PerkDef& perk, const CharacterDef& character) {
 
 PerkGate CheckPerk(const PerkDef& perk, const PerkGateInput& input) {
     if (!perk.enabled) return PerkGate::Disabled;
+    if (perk.run_only && !input.allow_run_only) return PerkGate::RunOnly;
     if (perk.IsCurse() && input.curses == CursePolicy::Exclude) return PerkGate::CurseNotAllowed;
     if (!perk.IsCurse() && input.curses == CursePolicy::Only) return PerkGate::NotCurse;
     if (input.character != nullptr && !CharacterMayUsePerk(perk, *input.character)) {

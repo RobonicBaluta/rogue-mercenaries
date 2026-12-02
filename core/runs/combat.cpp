@@ -110,6 +110,12 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
     double crit_chance = 0.0;
     double best_crit_mult = 0.0;
     double crit_extra = 0.0;
+    bool no_crits = false;  // a stop's curse, Shaky Hands
+    // The gun's category, for a damage multiplier that names one (a stop's curse, Dull Blades).
+    std::string_view gun_category;
+    if (hit.weapon_id && !hit.is_melee.value_or(false)) {
+        if (const WeaponBaseDef* base = content_->FindWeapon(*hit.weapon_id)) gun_category = WeaponCategoryName(base->category);
+    }
     for (const auto& [id, stacks] : run_.perks) {
         const PerkDef* def = content_->FindPerk(id);
         if (def == nullptr) continue;
@@ -118,6 +124,10 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
             if (ef.kind == EffectKind::Crit) {
                 crit_chance += p.chance;
                 best_crit_mult = std::max(best_crit_mult, p.multiplier);
+                continue;
+            }
+            if (ef.kind == EffectKind::NoCrits) {
+                no_crits = true;
                 continue;
             }
             if (ef.kind != EffectKind::OutgoingDamageMult) continue;
@@ -138,6 +148,9 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
                         hit.now - *run_.last_melee_time <= p.window_seconds) {
                         b.perk_bonus += p.value;
                     }
+                    break;
+                case ConditionKind::WeaponCategory:
+                    if (!gun_category.empty() && gun_category == ef.weapon_category) b.perk_bonus += p.value;
                     break;
             }
         }
@@ -219,11 +232,11 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
         if (const ElementDef* d = content_->FindElement(Element::Toxic)) b.status_mult *= d->taken_mult;
     }
 
-    b.crit_chance = std::clamp(crit_chance, 0.0, eco.damage.max_crit_chance);
+    b.crit_chance = no_crits ? 0.0 : std::clamp(crit_chance, 0.0, eco.damage.max_crit_chance);
     // Roll only when a crit is possible so the combat stream advances only for crit builds.
     if (b.crit_chance > 0.0) b.crit = streams_->combat.NextDouble() < b.crit_chance;
     // A perfect dodge's sure crits: the next shots (not a kick) crit whatever the roll.
-    if (!b.crit && run_.sure_crits > 0 && hit.weapon_id && !hit.is_melee.value_or(false)) {
+    if (!no_crits && !b.crit && run_.sure_crits > 0 && hit.weapon_id && !hit.is_melee.value_or(false)) {
         b.crit = true;
         --run_.sure_crits;
     }

@@ -361,6 +361,14 @@ std::vector<ParamRule> EffectRules(EffectKind kind, ConditionKind cond) {
             rules.push_back({"game_item", true, 0.0, 65535.0, false});
             rules.push_back({"amount", true, 1.0, 99.0, false});
             break;
+        case EffectKind::SuppliesKillMult: rules.push_back({"value", true, -0.95, 10.0, false}); break;
+        case EffectKind::MaxHealthMult: rules.push_back({"value", true, -0.9, 5.0, false}); break;
+        case EffectKind::SelfDamagePerShot: rules.push_back({"fraction", true, 0.0, 0.5, true}); break;
+        case EffectKind::SuppliesPerDamage: rules.push_back({"value", true, 0.0, 100.0, true}); break;
+        case EffectKind::ShopDiscount: rules.push_back({"value", true, 0.0, 0.9, true}); break;
+        case EffectKind::InfiniteAmmo:
+        case EffectKind::BreakInEachArena:
+        case EffectKind::NoCrits: break;
     }
     switch (cond) {
         case ConditionKind::TargetHpBelow:
@@ -371,7 +379,8 @@ std::vector<ParamRule> EffectRules(EffectKind kind, ConditionKind cond) {
             rules.push_back({"max_bonus", true, 0.0, 10.0, true});
             break;
         case ConditionKind::AfterMelee: rules.push_back({"window_seconds", true, 0.0, 600.0, true}); break;
-        case ConditionKind::Always: break;
+        case ConditionKind::Always:
+        case ConditionKind::WeaponCategory: break;  // its "category" is a name (ParseEffect)
     }
     return rules;
 }
@@ -408,7 +417,9 @@ bool ParseEffect(const Diag& d, const json& obj, EffectDef& effect) {
     }
     if (!ReadEnum(d, obj, "kind", effect.kind, ParseEffectKind,
                   "outgoing_damage_mult, incoming_damage_mult, crit, heal_on_kill, supplies_on_kill, "
-                  "supplies_on_arena_clear, cheat_death")) {
+                  "supplies_on_arena_clear, cheat_death, item_on_kill, item_on_arena_clear, item_on_start, "
+                  "supplies_kill_mult, max_health_mult, infinite_ammo, self_damage_per_shot, supplies_per_damage, "
+                  "break_in_each_arena, no_crits, shop_discount")) {
         return false;
     }
 
@@ -428,7 +439,7 @@ bool ParseEffect(const Diag& d, const json& obj, EffectDef& effect) {
         const auto parsed = ParseConditionKind(type);
         if (!parsed) {
             d.Error("unsupported condition " + Q(type) +
-                    " (expected one of: always, target_hp_below, kill_streak, player_hp_below, after_melee)");
+                    " (expected one of: always, target_hp_below, kill_streak, player_hp_below, after_melee, weapon_category)");
             return false;
         }
         effect.condition = *parsed;
@@ -468,6 +479,7 @@ bool ParseEffect(const Diag& d, const json& obj, EffectDef& effect) {
     }
     if (cond_obj != nullptr) {
         std::vector<std::string_view> ckeys = {"type"};
+        if (effect.condition == ConditionKind::WeaponCategory) ckeys.push_back("category");
         for (const ParamRule& r : cond_rules) ckeys.push_back(r.name);
         for (const auto& item : cond_obj->items()) {
             const std::string& key = item.key();
@@ -508,6 +520,13 @@ bool ParseEffect(const Diag& d, const json& obj, EffectDef& effect) {
     }
     if (effect.kind == EffectKind::SuppliesOnArenaClear) {
         GetBool(d, obj, "require_no_damage", effect.require_no_damage, false);
+    }
+    // weapon_category: the gun category it applies to (weapons.json's category names).
+    if (effect.condition == ConditionKind::WeaponCategory) {
+        if (cond_obj == nullptr || !GetString(d.Sub(".condition"), *cond_obj, "category", effect.weapon_category, true) ||
+            !ParseWeaponCategory(effect.weapon_category)) {
+            d.Error("condition 'weapon_category' needs a 'category' naming a weapon category");
+        }
     }
     if (effect.kind == EffectKind::SuppliesOnKill || effect.kind == EffectKind::ItemOnKill) {
         GetBool(d, obj, "melee_only", effect.melee_only, false);
@@ -555,7 +574,8 @@ void ParsePerks(const Diag& file, const json& doc, std::vector<PerkDef>& out) {
         d = file.Sub(": perk " + Q(p.id));
         CheckKeys(d, e, {"id", "name", "description", "category", "rarity", "tags", "max_stacks",
                          "exclusive_with", "characters", "unlock_cost_credits",
-                         "requires_capabilities", "enabled", "effects", "icon", "build"});
+                         "requires_capabilities", "enabled", "effects", "icon", "build", "run_only"});
+        GetBool(d, e, "run_only", p.run_only, false);
         GetString(d, e, "name", p.name, true);
         if (GetString(d, e, "icon", p.icon, false) && !IsValidId(p.icon)) {
             d.Error("field 'icon' " + Q(p.icon) + " must use only a-z, 0-9 and '_'");
@@ -1961,6 +1981,154 @@ void ParseCharacters(const Diag& file, const json& doc, std::vector<CharacterDef
             // Skin ids share the profile's unlocked set with character ids.
             if (!ids.insert(s.id).second) d.Error("skin id " + Q(s.id) + " duplicates a character or skin id");
         }
+    }
+}
+
+
+// ---- stops.json: the "?" stops (rm/stops.h) ----
+bool ReadItemPairs(const Diag& d, const json& obj, std::string_view key, std::vector<std::pair<std::int64_t, int>>& out) {
+    const json* v = Get(obj, key);
+    if (v == nullptr) return true;
+    if (!v->is_array()) {
+        d.Error("field " + Q(key) + " must be a list of [game item, count] pairs");
+        return false;
+    }
+    for (const json& pair : *v) {
+        if (!pair.is_array() || pair.size() != 2 || !pair[0].is_number_integer() || !pair[1].is_number_integer() ||
+            pair[0].get<std::int64_t>() < 0 || pair[0].get<std::int64_t>() > 65535 || pair[1].get<int>() < 1 || pair[1].get<int>() > 99) {
+            d.Error("field " + Q(key) + " has an entry that is not [game item 0..65535, count 1..99]");
+            return false;
+        }
+        out.emplace_back(pair[0].get<std::int64_t>(), pair[1].get<int>());
+    }
+    return true;
+}
+
+void ParseStopMods(const Diag& d, const json& obj, StopArenaMods& m) {
+    CheckKeys(d, obj, {"enemy_mult", "kill_naira_mult", "reward_mult", "break_in_start", "easier", "partner", "supply_drop", "contract",
+                       "contract_target", "contract_naira", "contract_reward", "fight", "time_limit"});
+    if (GetNumber(d, obj, "enemy_mult", m.enemy_mult, false)) CheckRange(d, "enemy_mult", m.enemy_mult, 0.25, 4.0, false);
+    if (GetNumber(d, obj, "kill_naira_mult", m.kill_naira_mult, false)) CheckRange(d, "kill_naira_mult", m.kill_naira_mult, 0.0, 10.0, false);
+    if (GetNumber(d, obj, "reward_mult", m.reward_mult, false)) CheckRange(d, "reward_mult", m.reward_mult, 0.5, 5.0, false);
+    GetBool(d, obj, "break_in_start", m.break_in_start, false);
+    GetBool(d, obj, "easier", m.easier, false);
+    GetBool(d, obj, "partner", m.partner, false);
+    ReadItemPairs(d, obj, "supply_drop", m.supply_drop);
+    if (GetString(d, obj, "contract", m.contract, false) && m.contract != "melee" && m.contract != "no_hit") {
+        d.Error("field 'contract' must be 'melee' or 'no_hit'");
+    }
+    GetIntRange(d, obj, "contract_target", m.contract_target, false, 0, 500);
+    if (GetInt(d, obj, "contract_naira", m.contract_naira, false) && m.contract_naira < 0) d.Error("field 'contract_naira' must be >= 0");
+    if (GetString(d, obj, "contract_reward", m.contract_reward, false) && !ParseRarity(m.contract_reward)) {
+        d.Error("field 'contract_reward' must name a rarity");
+    }
+    if (GetString(d, obj, "fight", m.fight, false) && m.fight != "ambush" && m.fight != "champion") {
+        d.Error("field 'fight' must be 'ambush' or 'champion'");
+    }
+    if (GetNumber(d, obj, "time_limit", m.time_limit, false)) CheckRange(d, "time_limit", m.time_limit, 10.0, 600.0, false);
+    if (m.contract == "melee" && m.contract_target <= 0) d.Error("a melee contract needs 'contract_target'");
+}
+
+void ParseStopOutcome(const Diag& d, const json& obj, StopOutcome& o) {
+    if (!obj.is_object()) {
+        d.Error("must be an object");
+        return;
+    }
+    CheckKeys(d, obj, {"text", "naira", "credits", "heal", "hurt", "items", "ammo_all", "ammo_in_hand", "perk", "perk_rarity", "perk_offer",
+                       "curse", "reward", "reward_choices", "next_reward_choices", "gun", "gun_element", "named_gun", "refine",
+                       "element_pick", "reroll_tokens", "next", "remember"});
+    GetString(d, obj, "text", o.text, false);
+    if (GetInt(d, obj, "naira", o.naira, false) && o.naira < 0) d.Error("field 'naira' must be >= 0 (a cost is the choice's cost_naira)");
+    if (GetInt(d, obj, "credits", o.credits, false) && o.credits < 0) d.Error("field 'credits' must be >= 0");
+    if (GetNumber(d, obj, "heal", o.heal, false)) CheckRange(d, "heal", o.heal, 0.0, 1.0, true);
+    if (GetNumber(d, obj, "hurt", o.hurt, false)) CheckRange(d, "hurt", o.hurt, 0.0, 0.95, true);
+    ReadItemPairs(d, obj, "items", o.items);
+    GetBool(d, obj, "ammo_all", o.ammo_all, false);
+    GetBool(d, obj, "ammo_in_hand", o.ammo_in_hand, false);
+    GetString(d, obj, "perk", o.perk, false);
+    if (GetString(d, obj, "perk_rarity", o.perk_rarity, false) && !ParseRarity(o.perk_rarity)) d.Error("field 'perk_rarity' must name a rarity");
+    GetIntRange(d, obj, "perk_offer", o.perk_offer, false, 0, 4);
+    GetString(d, obj, "curse", o.curse, false);
+    if (GetString(d, obj, "reward", o.reward, false) && o.reward != "bump" && !ParseRarity(o.reward)) {
+        d.Error("field 'reward' must name a rarity or be 'bump'");
+    }
+    GetIntRange(d, obj, "reward_choices", o.reward_choices, false, 0, 6);
+    GetIntRange(d, obj, "next_reward_choices", o.next_reward_choices, false, 0, 6);
+    if (GetString(d, obj, "gun", o.gun, false) && o.gun != "shop+1" && !ParseRarity(o.gun)) d.Error("field 'gun' must name a rarity or be 'shop+1'");
+    GetBool(d, obj, "gun_element", o.gun_element, false);
+    GetBool(d, obj, "named_gun", o.named_gun, false);
+    GetBool(d, obj, "refine", o.refine, false);
+    GetBool(d, obj, "element_pick", o.element_pick, false);
+    GetIntRange(d, obj, "reroll_tokens", o.reroll_tokens, false, 0, 10);
+    GetString(d, obj, "remember", o.remember, false);
+    if (const json* next = Get(obj, "next")) {
+        if (!next->is_object()) d.Error("field 'next' must be an object");
+        else ParseStopMods(d.Sub(".next"), *next, o.next);
+    }
+}
+
+void ParseStops(const Diag& file, const json& doc, StopsConfig& out) {
+    if (!doc.is_object()) {
+        file.Error("the document must be an object");
+        return;
+    }
+    CheckKeys(file, doc, {"schema_version", "enabled", "layer_chance", "min_gap", "curses", "gifts", "stops"});
+    out.enabled = true;
+    GetBool(file, doc, "enabled", out.enabled, false);
+    if (GetNumber(file, doc, "layer_chance", out.layer_chance, false)) CheckRange(file, "layer_chance", out.layer_chance, 0.0, 1.0, false);
+    GetIntRange(file, doc, "min_gap", out.min_gap, false, 1, 10);
+    GetStringList(file, doc, "curses", out.curses, false);
+    if (const json* gifts = Get(doc, "gifts"); gifts != nullptr && gifts->is_array()) {
+        for (const json& g : *gifts) {
+            StopGift gift;
+            const Diag d = file.Sub(": gift");
+            CheckKeys(d, g, {"flag", "text", "items"});
+            GetString(d, g, "flag", gift.flag, true);
+            GetString(d, g, "text", gift.text, true);
+            ReadItemPairs(d, g, "items", gift.items);
+            out.gifts.push_back(std::move(gift));
+        }
+    }
+    const json* stops = Get(doc, "stops");
+    if (stops == nullptr || !stops->is_array()) {
+        file.Error("field 'stops' must be a list");
+        return;
+    }
+    for (const json& e : *stops) {
+        StopDef s;
+        if (!ReadId(file, e, s.id)) continue;
+        const Diag d = file.Sub(": stop " + Q(s.id));
+        CheckKeys(d, e, {"id", "kind", "title", "scene", "weight", "choices"});
+        GetString(d, e, "kind", s.kind, true);
+        GetString(d, e, "title", s.title, true);
+        GetString(d, e, "scene", s.scene, true);
+        if (GetNumber(d, e, "weight", s.weight, false)) CheckRange(d, "weight", s.weight, 0.0, 100.0, true);
+        const json* choices = Get(e, "choices");
+        if (choices == nullptr || !choices->is_array() || choices->empty() || choices->size() > 3) {
+            d.Error("field 'choices' must list one to three choices");
+            continue;
+        }
+        for (std::size_t i = 0; i < choices->size(); ++i) {
+            const json& c = (*choices)[i];
+            const Diag cd = d.Sub(": choice " + std::to_string(i + 1));
+            StopChoice choice;
+            CheckKeys(cd, c, {"label", "odds", "chance", "cost_naira", "needs_item", "needs_item_name", "win", "lose", "fight_win"});
+            GetString(cd, c, "label", choice.label, true);
+            GetString(cd, c, "odds", choice.odds, false);
+            if (GetNumber(cd, c, "chance", choice.chance, false)) CheckRange(cd, "chance", choice.chance, 0.0, 1.0, true);
+            if (GetInt(cd, c, "cost_naira", choice.cost_naira, false) && choice.cost_naira < 0) cd.Error("field 'cost_naira' must be >= 0");
+            GetInt(cd, c, "needs_item", choice.needs_item, false);
+            GetString(cd, c, "needs_item_name", choice.needs_item_name, false);
+            if (const json* w = Get(c, "win")) ParseStopOutcome(cd.Sub(".win"), *w, choice.win);
+            if (const json* l = Get(c, "lose")) ParseStopOutcome(cd.Sub(".lose"), *l, choice.lose);
+            if (const json* f = Get(c, "fight_win")) ParseStopOutcome(cd.Sub(".fight_win"), *f, choice.fight_win);
+            if (choice.chance < 1.0 && choice.odds.empty()) cd.Error("a chance under 1 needs its 'odds' in words");
+            if (!choice.win.next.fight.empty() && !choice.win.OffersPick() && choice.fight_win.text.empty()) {
+                cd.Error("a fight needs its 'fight_win' prize");
+            }
+            s.choices.push_back(std::move(choice));
+        }
+        out.stops.push_back(std::move(s));
     }
 }
 
@@ -3373,6 +3541,9 @@ public:
         if (!src.maps.empty()) {
             if (auto doc = ParseDocument(file("maps.json"), src.maps)) ParseMaps(file("maps.json"), *doc, content->maps_);
         }
+        if (!src.stops.empty()) {
+            if (auto doc = ParseDocument(file("stops.json"), src.stops)) ParseStops(file("stops.json"), *doc, content->stops_);
+        }
 
         IndexById(file("perks.json"), content->perks_, content->perk_index_, "perk");
         IndexById(file("weapons.json"), content->weapons_, content->weapon_index_, "weapon");
@@ -3414,6 +3585,28 @@ private:
                 }
                 if (p.category == PerkCategory::Curse || p.category == PerkCategory::Skin) {
                     d.Error("a build is for perks chosen in the menu (style, supply, support)");
+                }
+            }
+        }
+        // stops.json's perks and curses: run-only perks and curses that exist.
+        {
+            const Diag stops_d{&errors, &warnings, "stops.json"};
+            const auto perkOk = [&](const Diag& d, const std::string& id, bool curse) {
+                if (id.empty() || id == "random") return;
+                const PerkDef* p = c.FindPerk(id);
+                if (p == nullptr) d.Error("names unknown perk " + Q(id));
+                else if (curse && !p->IsCurse()) d.Error(Q(id) + " is not a curse");
+                else if (!curse && !p->run_only) d.Error(Q(id) + " is not a run-only perk (perks.json \"run_only\": true)");
+            };
+            for (const std::string& id : c.stops_.curses) perkOk(stops_d.Sub(": curses"), id, true);
+            for (const StopDef& s : c.stops_.stops) {
+                for (std::size_t i = 0; i < s.choices.size(); ++i) {
+                    const Diag d = stops_d.Sub(": stop " + Q(s.id) + ": choice " + std::to_string(i + 1));
+                    for (const StopOutcome* o : {&s.choices[i].win, &s.choices[i].lose, &s.choices[i].fight_win}) {
+                        perkOk(d, o->perk, false);
+                        perkOk(d, o->curse, true);
+                        if (o->curse == "random" && c.stops_.curses.empty()) d.Error("a random curse needs stops.json's 'curses'");
+                    }
                 }
             }
         }
@@ -3715,6 +3908,7 @@ ContentLoadResult Content::LoadFromDirectory(const std::filesystem::path& direct
     // Optional: defaults apply when the file is absent.
     if (std::filesystem::exists(directory / "loadouts.json")) (void)ReadFile(directory / "loadouts.json", src.loadouts);
     if (std::filesystem::exists(directory / "maps.json")) (void)ReadFile(directory / "maps.json", src.maps);
+    if (std::filesystem::exists(directory / "stops.json")) (void)ReadFile(directory / "stops.json", src.stops);
     for (const auto& [name, target] : files) {
         const std::filesystem::path p = directory / name;
         if (!ReadFile(p, *target)) io_errors.push_back(std::string(name) + ": cannot read " + rm::PathText(p));

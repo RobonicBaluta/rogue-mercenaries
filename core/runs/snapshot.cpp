@@ -413,6 +413,7 @@ RunSnapshot RunController::Snapshot(double now) const {
             v.next = node.next;
             v.guests = node.guests;
             v.guests_from = GuestHomes(c, node.guests);
+            v.stop = node.stop;
             v.current = static_cast<int>(l) == run_.map_layer && static_cast<int>(n) == run_.map_node;
             if (v.current) s.arena_name = v.arena_name;
             views.push_back(std::move(v));
@@ -441,7 +442,16 @@ RunSnapshot RunController::Snapshot(double now) const {
                 if (const auto* found = c.economy().champions.For(*m)) champion = found->name;
             }
         }
-        if (r != nullptr) {
+        // A "?" stop (rm/stops.h): what waits there is a surprise (the user's answer: the map shows just "?").
+        const std::size_t stopLayer = static_cast<std::size_t>(run_.map_layer) + 1;
+        const bool stopNode = rc.node >= 0 && stopLayer < layers.size() && static_cast<std::size_t>(rc.node) < layers[stopLayer].size() &&
+                              layers[stopLayer][static_cast<std::size_t>(rc.node)].stop;
+        if (stopNode) {
+            v.title = "?";
+            v.boss = false;
+            if (r != nullptr) v.tier = r->difficulty_tier;
+            v.detail = "Something waits here, not an arena";
+        } else if (r != nullptr) {
             v.tier = r->difficulty_tier;
             char buf[200];
             if (v.boss) {
@@ -487,7 +497,7 @@ RunSnapshot RunController::Snapshot(double now) const {
             // Endless: its map grows past its last boss once that boss falls.
             v.detail += !then.empty() ? "\nThen " + then + "." : EndlessRun() ? "\nMore arenas after it." : "\nThe last arena of the run.";
             // The arena's guests (M3.3), on whichever line of the help box has room.
-            const std::string from = GuestHomes(c, node.guests);
+            const std::string from = node.stop ? std::string() : GuestHomes(c, node.guests);
             if (!from.empty()) {
                 constexpr std::size_t kHelpLine = 56;
                 const std::string also = " Also enemies from " + from + ".";

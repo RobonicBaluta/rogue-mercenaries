@@ -4,11 +4,13 @@
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
+#include <utility>
 
 #include "rm/rosters.h"
 #include "rm/run_resume.h"
 #include "rm/score.h"
 #include "rm/style.h"
+#include "rm/stops.h"
 
 namespace rm {
 namespace {
@@ -48,6 +50,7 @@ std::string_view PhaseName(Phase p) {
         case Phase::RouteSelection: return "route_selection";
         case Phase::RunComplete: return "run_complete";
         case Phase::RunFailed: return "run_failed";
+        case Phase::Stop: return "stop";
     }
     return "idle";
 }
@@ -285,6 +288,7 @@ Status RunController::GrantPerk(std::string_view perk_id, std::string_view sourc
     if (def == nullptr) return Status::Error(ErrorCode::UnknownId, "unknown perk '" + std::string(perk_id) + "'");
     PerkGateInput in = MakeGateInput(curses);
     in.ignore_unlock = ignore_unlock;
+    in.allow_run_only = source.rfind("stop", 0) == 0;  // a "?" stop's perk (its outcome or its pick)
     const PerkGate gate = CheckPerk(*def, in);
     if (gate != PerkGate::Eligible) {
         return Status::Error(ErrorCode::NotEligible,
@@ -583,6 +587,7 @@ void RunController::ExtendEndless() {
     PlanRunRosters(*content_, rosters, run_.run_map);
     Rng breakIns = Rng::Derive(run_.seed, streams::kBreakIn);
     if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map);
+    if (!online_run_ && !run_.style) MarkStops(*content_, content_->stops(), run_.seed, run_.run_map, static_cast<std::size_t>(from));
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "ladder").Add("trigger", "endless_grown").Add("arenas", to);
     Emit(std::move(e));
@@ -1251,6 +1256,8 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     PlanRunRosters(*content_, rosters, run_.run_map);
     Rng breakIns = Rng::Derive(seed, streams::kBreakIn);
     if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map);
+    // "?" stops (rm/stops.h): offline, never in a style run (the user's answers: online later, style "no").
+    if (!online_run_ && !style) MarkStops(*content_, content_->stops(), seed, run_.run_map);
     last_summary_.reset();
     ++profile_.next_run_number;
     ++profile_.stats.runs_started;
@@ -1638,8 +1645,13 @@ Status RunController::BeginArena(double now) {
     const EconomyConfig::Ladder& ladder = content_->economy().ladder;
     const EconomyConfig::Coop& coop = content_->economy().coop;
     const bool together = SeatCount() > 1;
+    // What a "?" stop put on this arena (rm/stops.h): taken now, kept on its metrics.
+    StopArenaMods stopMods = std::exchange(run_.stop_next, StopArenaMods{});
+    const bool ambush = stopMods.fight == "ambush";
     int budget = route->enemy_budget + ladder.budget_per_arena * ladder.Steps(run_.arena_index);
     if (together) budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * coop.enemy_mult)));
+    budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * stopMods.enemy_mult * (stopMods.easier ? 0.75 : 1.0))));
+    if (ambush) budget = 100000;  // the ambush ends on its time, whatever is left (as a style stage)
     // A style stage (EconomyConfig::Style) ends on its time: its budget only has to outlast it (the director's spawns go on
     // until then), its par by its length and its threat level.
     const EconomyConfig::Style& styleRules = content_->economy().style;
@@ -1657,7 +1669,33 @@ Status RunController::BeginArena(double now) {
         m.style_par = style::Par(styleRules, styleRules.seconds, std::max(1, level));
         m.style_gauge_at = now;
     }
+    if (ambush) m.time_limit = stopMods.time_limit > 0.0 ? stopMods.time_limit : 90.0;
+    m.stop = stopMods;
     run_.arenas.push_back(std::move(m));
+    // Its supply drop, and a boss's gift from a choice remembered (the soldier you helped).
+    const MapDef* arenaMap = content_->FindMapByStage(map_stage_);
+    const bool bossArena = arenaMap != nullptr && arenaMap->boss.has_value();
+    ForEachSeat([&](int) {
+        if (!caps_.Has(cap::kInventory)) return;
+        for (const auto& [item, count] : stopMods.supply_drop) run_.item_grants.push_back(ItemGrant{item, count, "stop"});
+        if (!bossArena) return;
+        for (const StopGift& gift : content_->stops().gifts) {
+            if (run_.stop_flags.count(gift.flag) == 0) continue;
+            for (const auto& [item, count] : gift.items) run_.item_grants.push_back(ItemGrant{item, count, "stop_gift"});
+        }
+    });
+    if (bossArena) {
+        for (const StopGift& gift : content_->stops().gifts) {
+            if (run_.stop_flags.erase(gift.flag) == 0) continue;
+            StopRequest r;
+            r.kind = "notice";
+            r.text = gift.text;
+            run_.stop_requests.push_back(std::move(r));
+            Event g = MakeEvent(EventType::PerkTriggered);
+            g.Add("source", "stop").Add("trigger", "gift").Add("flag", gift.flag);
+            Emit(std::move(g));
+        }
+    }
     run_.seen_enemy_ids.clear();
     ForEachSeat([this](int) {
         run_.kill_records.clear();
@@ -1697,7 +1735,8 @@ Status RunController::BeginArena(double now) {
             for (const MapEnemy& e : map->roster) {
                 if (e.home >= 0) guests += (guests.empty() ? "" : ",") + e.unit_class;
             }
-            ArenaThreat threat = content_->economy().enemy_threat.ForArena(run_.arena_index, route->difficulty_tier);
+            ArenaThreat threat = content_->economy().enemy_threat.ForArena(run_.arena_index,
+                                                                           std::max(1, route->difficulty_tier - (stopMods.easier ? 1 : 0)));
             threat.boss_hp_mult = BossHpMult(map_stage_) * (together ? coop.boss_hp_mult : 1.0);
             // Elites, once the profile holds their unlock (the 12th arena's boss beaten).
             const EconomyConfig::Elites& el = content_->economy().elites;
@@ -1708,6 +1747,14 @@ Status RunController::BeginArena(double now) {
                 threat.elite_elements = el.elements;
                 threat.elite_affixes = el.affixes;
                 threat.elite_max_alive = el.max_alive;
+            }
+            // A stop's ambush: elites only, whatever the unlock (their elements and affixes).
+            if (ambush && (!el.elements.empty() || !el.affixes.empty())) {
+                threat.elite_chance = 1.0;
+                threat.elite_elements = el.elements;
+                threat.elite_affixes = el.affixes;
+                threat.elite_max_alive = 0;
+                threat.timed_seconds = run_.arenas.back().time_limit;
             }
             MapDef arena = *map;
             if (together) {
@@ -1722,8 +1769,9 @@ Status RunController::BeginArena(double now) {
             const auto layer = static_cast<std::size_t>(run_.map_layer);
             const auto nodeIndex = static_cast<std::size_t>(run_.map_node);
             // Online where a boss would be (MarkChampions); offline a route champion (MarkRouteChampions).
-            const bool championNode = ((!bosses_ && champions_) || (bosses_ && content_->economy().champions.route_chance > 0.0)) &&
-                                      layer < layers.size() && nodeIndex < layers[layer].size() && layers[layer][nodeIndex].champion;
+            const bool championNode = stopMods.fight == "champion" ||
+                                      (((!bosses_ && champions_) || (bosses_ && content_->economy().champions.route_chance > 0.0)) &&
+                                       layer < layers.size() && nodeIndex < layers[layer].size() && layers[layer][nodeIndex].champion);
             if (championNode && !arena.boss) {
                 if (const auto* champion = content_->economy().champions.For(arena)) {
                     MapBoss boss;
@@ -1752,7 +1800,7 @@ Status RunController::BeginArena(double now) {
                     b.enemy.max_alive = 0;
                     const double hp = named->hp * content_->economy().break_ins.hp_mult * (together ? coop.boss_hp_mult : 1.0);
                     b.hp = std::clamp(static_cast<int>(std::lround(hp)), 1, 32000);
-                    b.at = content_->economy().break_ins.at;
+                    b.at = stopMods.break_in_start ? 0.0 : content_->economy().break_ins.at;
                     b.name = named->name;
                     threat.break_in = std::move(b);
                     breakIn = big->unit_class;
@@ -1776,14 +1824,22 @@ Status RunController::BeginArena(double now) {
         .Add("incoming_mult", route->modifiers.incoming_damage_mult)
         .Add("outgoing_mult", route->modifiers.outgoing_damage_mult).Add("now", now);
     if (run_.style) e.Add("style_seconds", run_.arenas.back().style_seconds).Add("style_par", run_.arenas.back().style_par);
+    if (stopMods.Any()) {
+        e.Add("stop_enemy_mult", stopMods.enemy_mult).Add("stop_naira_mult", stopMods.kill_naira_mult).Add("stop_easier", stopMods.easier)
+            .Add("stop_partner", stopMods.partner).Add("stop_contract", stopMods.contract).Add("stop_fight", stopMods.fight)
+            .Add("stop_time_limit", run_.arenas.back().time_limit);
+    }
     Emit(std::move(e));
     return Status::Success();
 }
 
 std::optional<double> RunController::ArenaTimeLeft(double now) const {
     const ArenaMetrics* a = CurrentArena();
-    if (!run_.active || !run_.style || run_.phase != Phase::ArenaActive || a == nullptr || !(a->style_seconds > 0.0)) return std::nullopt;
-    return std::max(0.0, a->start_time + a->style_seconds - now);
+    if (!run_.active || run_.phase != Phase::ArenaActive || a == nullptr) return std::nullopt;
+    // A style stage's time, or a "?" stop's ambush (ArenaMetrics::time_limit).
+    const double limit = run_.style ? a->style_seconds : a->time_limit;
+    if (!(limit > 0.0)) return std::nullopt;
+    return std::max(0.0, a->start_time + limit - now);
 }
 
 bool RunController::ArenaTimeUp(double now) const {
@@ -2022,7 +2078,10 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                                           ? run_.character.build.supplies_mult * (1.0 + run_.stats.supplies)
                                           : 1.0;
             const double elite_mult = kill.elite ? eco.elites.supplies_mult : 1.0;  // an elite pays more
-            const std::int64_t base = KillShare(eco.supplies.per_kill * reward_mult * build_mult * elite_mult, kill_index);
+            // A stop's: the run-only perks' (Blood Money) and the arena's (The Nest's hatch).
+            const double stop_mult = a.stop.kill_naira_mult *
+                                     (kill.grant_seat_effects ? std::max(0.0, 1.0 + PerkEffectSum(EffectKind::SuppliesKillMult, &EffectParams::value)) : 1.0);
+            const std::int64_t base = KillShare(eco.supplies.per_kill * reward_mult * build_mult * elite_mult * stop_mult, kill_index);
             if (CreditSupplies(ArenaTx(a.arena, kill_tx + ":base"), base, "kill", false)) out.supplies_awarded += base;
 
             if (kill.grant_seat_effects) {
@@ -2496,7 +2555,7 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     if (run_.phase != Phase::ArenaActive) {
         return Fail(op, ErrorCode::WrongPhase, "phase is " + std::string(PhaseName(run_.phase)));
     }
-    if (run_.style ? !ArenaTimeUp(now) : !IsArenaComplete()) {
+    if (run_.style ? !ArenaTimeUp(now) : !(IsArenaComplete() || ArenaTimeUp(now))) {
         if (run_.style) {
             const std::optional<double> left = ArenaTimeLeft(now);
             return Fail(op, ErrorCode::ArenaNotComplete, std::to_string(static_cast<int>(std::ceil(left.value_or(0.0)))) + " s of the stage remain");
@@ -2569,7 +2628,8 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
                             static_cast<double>(eco.credits.per_arena_clear) * eco.credits.rating_mult[RatingIndex(rating)]) *
                            route.credit_mult;
     // A style run banks no Credits (the user's pick: "Only a style rank").
-    const std::int64_t accrued = run_.style ? 0 : RoundAmount(credits * (grade.plus ? eco.rating.score.plus_credits_mult : 1.0));
+    const std::int64_t accrued =
+        run_.style ? 0 : RoundAmount(credits * (grade.plus ? eco.rating.score.plus_credits_mult : 1.0) * std::max(0.0, a.stop.reward_mult));
     a.credits_accrued += accrued;
     run_.credits_pending += accrued;
 
@@ -2617,7 +2677,33 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     }
     // Endless: its last arena (a boss) cleared, the map reaches boss_every arenas further.
     if (EndlessRun() && run_.arena_index >= run_.arena_count) ExtendEndless();
+    // A stop's fight keeps the stop's name on its result.
+    const StopDef* fightStop = a.stop.fight_stop.empty() ? nullptr : content_->stops().Find(a.stop.fight_stop);
+    if (fightStop != nullptr) result.stop_title = fightStop->title;
     run_.results.push_back(result);
+
+    // A stop's contract (The Bounty Board) and a stop's fight: what they pay now, and the pick in place of the usual one.
+    const StopOutcome* arenaPick = nullptr;
+    StopOutcome contractPay;
+    if (!a.stop.contract.empty()) {
+        const bool done = a.stop.contract == "melee" ? a.melee_kills >= a.stop.contract_target : a.hits == 0 && a.damage_taken <= 0.0;
+        Event c = MakeEvent(EventType::PerkTriggered);
+        c.Add("source", "stop").Add("trigger", done ? "contract_done" : "contract_failed").Add("contract", a.stop.contract)
+            .Add("melee_kills", a.melee_kills).Add("hits", a.hits);
+        Emit(std::move(c));
+        if (done) {
+            contractPay.naira = a.stop.contract_naira;
+            contractPay.reward = a.stop.contract_reward;
+            contractPay.text = "Contract done.";
+            ApplyStopOutcome(contractPay, "stop_contract");
+            if (contractPay.OffersPick()) arenaPick = &contractPay;
+        }
+    }
+    if (fightStop != nullptr && a.stop.fight_choice >= 0 && static_cast<std::size_t>(a.stop.fight_choice) < fightStop->choices.size()) {
+        const StopOutcome& prize = fightStop->choices[static_cast<std::size_t>(a.stop.fight_choice)].fight_win;
+        ApplyStopOutcome(prize, "stop_fight");
+        if (prize.OffersPick()) arenaPick = &prize;
+    }
 
     // Each seat's own offer (its perks, weapons and build decide what it may get).
     const auto sure_rating = ParseRating(eco.refine.reward_rating);
@@ -2636,13 +2722,17 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
         run_.style_boxes.clear();
         run_.style_wheel.clear();
         run_.style_spins.clear();
+        run_.reward_rarity_shift += std::max(0.0, a.stop.reward_mult - 1.0);  // a stop's doubled reward: a rarity better
         if (run_.style) {
             if (run_.arena_index < run_.arena_count) DrawStyleBoxes(result.style_marks);  // the boxes in place of the offer
+        } else if (run_.arena_index < run_.arena_count && arenaPick != nullptr) {
+            BuildStopPick(*arenaPick);  // a stop's fight or contract: its own pick
         } else if (run_.arena_index < run_.arena_count) {
             OfferContext offer = MakeOfferContext(run_.reward_rarity_shift);
             offer.rank_marks = run_.reward_rank_marks;
             run_.reward_offer = GenerateRewardOffer(streams_->reward, offer, [this] { return NextInstanceId(); });
             AddRefineReward(run_.reward_refine_sure);
+            ExtendRewardOffer();  // a stop's "your next reward offers four choices"
         }
         run_.reward_chosen = false;
     });
@@ -2697,7 +2787,7 @@ Status RunController::GrantRewardChoice(const RewardChoice& choice, std::string_
     converted = 0;
     switch (choice.kind) {
         case RewardKind::Perk:
-            return GrantPerk(choice.perk_id, source, CursePolicy::Exclude, false);
+            return GrantPerk(choice.perk_id, source, CursePolicy::Exclude, source.rfind("stop", 0) == 0);
         case RewardKind::Weapon: {
             const Status placed = PlaceWeaponItem(choice.weapon, source);
             if (!placed.ok()) {
@@ -2797,6 +2887,7 @@ Status RunController::RerollReward() {
         return Fail(op, ErrorCode::WrongPhase, "reroll is only possible before choosing a reward");
     }
     if (run_.reroll_tokens <= 0) return Fail(op, ErrorCode::NoRerollTokens, "no reroll tokens");
+    if (run_.stop_pick) return Fail(op, ErrorCode::WrongPhase, "a stop's pick is not rerolled");
     --run_.reroll_tokens;
     PruneLostWeapons();
     OfferContext offer = MakeOfferContext(run_.reward_rarity_shift);
@@ -2821,7 +2912,8 @@ Status RunController::ChooseReward(std::size_t index) {
     if (index >= run_.reward_offer.size()) return Fail(op, ErrorCode::InvalidIndex, "no reward at index " + std::to_string(index));
     const RewardChoice choice = run_.reward_offer[index];
     std::int64_t converted_supplies = 0;
-    if (const Status s = GrantRewardChoice(choice, "reward", ArenaTx(run_.arena_index, "reward"), converted_supplies); !s.ok()) {
+    if (const Status s = GrantRewardChoice(choice, run_.stop_pick ? "stop_pick" : "reward", ArenaTx(run_.arena_index, "reward"), converted_supplies);
+        !s.ok()) {
         return Fail(op, ErrorCode::GrantFailed, s.message);
     }
     run_.reward_chosen = true;
@@ -2837,6 +2929,14 @@ Status RunController::ChooseReward(std::size_t index) {
 
     if (run_.arena_index >= run_.arena_count) {
         if (EverySeatChoseReward()) CompleteRun();
+    } else if (run_.stop_pick) {
+        // A stop's pick: no shop after it, the next route (once every seat has chosen).
+        if (EverySeatChoseReward()) {
+            run_.stop_pick = false;
+            run_.route_chosen = false;
+            PrepareRouteChoices(true);
+            run_.phase = Phase::RouteSelection;
+        }
     } else {
         EnterShop();
     }
@@ -2849,6 +2949,7 @@ void RunController::EnterShop() {
     run_.shop_offers = GenerateShopOffers(streams_->shop, MakeOfferContext(route != nullptr ? route->rarity_bonus : 0.0),
                                           run_.weapons, run_.reroll_tokens, [this] { return NextInstanceId(); });
     AddRefineOffer();
+    DiscountShop();
     run_.free_shop_rerolls = run_.character.build.free_shop_rerolls;
     run_.shop_restocks = 0;
     run_.shop_generation = 0;
@@ -3148,6 +3249,7 @@ Status RunController::RerollShop() {
     run_.shop_offers = GenerateShopOffers(streams_->shop, MakeOfferContext(route != nullptr ? route->rarity_bonus : 0.0),
                                           run_.weapons, run_.reroll_tokens, [this] { return NextInstanceId(); });
     AddRefineOffer();
+    DiscountShop();
     ++run_.shop_generation;
     Event e = MakeEvent(EventType::ShopEntered);
     e.Add("offers", run_.shop_offers.size()).Add("supplies", run_.supplies.balance()).Add("reroll", run_.shop_generation)
@@ -3352,7 +3454,7 @@ void RunController::SetMapEdits(MapEdits edits) {
     if (const std::optional<MapDef> map = ArenaMap(map_stage_)) director_->ReplacePoints(map->points);
 }
 
-Status RunController::ChooseRoute(std::size_t index) {
+Status RunController::ChooseRoute(std::size_t index, double now) {
     constexpr std::string_view op = "choose_route";
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
     if (run_.phase != Phase::RouteSelection) {
@@ -3373,12 +3475,412 @@ Status RunController::ChooseRoute(std::size_t index) {
         const Status s = GrantPerk(choice.curse_perk_id, "route_curse", CursePolicy::Only, true);
         if (!s.ok()) EmitError("route_curse", s);
     }
+    RunMapNode* node = nullptr;
+    if (choice.node >= 0 && static_cast<std::size_t>(run_.map_layer) < run_.run_map.layers.size() &&
+        static_cast<std::size_t>(choice.node) < run_.run_map.layers[static_cast<std::size_t>(run_.map_layer)].size()) {
+        node = &run_.run_map.layers[static_cast<std::size_t>(run_.map_layer)][static_cast<std::size_t>(choice.node)];
+    }
+    if (node != nullptr && node->stop) {
+        // A "?" stop: its scene and choices now, no arena yet (a fight's arena comes with its choice).
+        const StopDef* stop = DrawStop(content_->stops(), run_.seed, run_.map_layer, run_.stops_met);
+        if (stop != nullptr) {
+            run_.stop_id = stop->id;
+            run_.stops_met.push_back(stop->id);
+            run_.stop_result.clear();
+            run_.phase = Phase::Stop;
+            Event st = MakeEvent(EventType::RouteSelected);
+            st.Add("index", index).Add("route", def->id).Add("stop", stop->id).Add("map", choice.map_key).Add("now", now);
+            Emit(std::move(st));
+            return Status::Success();
+        }
+    }
+    // A big one breaking into the next arena: a stop's (Hunted) or a curse's (Marked), when its node has none.
+    if (node != nullptr && node->break_in.empty() && (run_.stop_next.break_in_start || HasPerkEffect(EffectKind::BreakInEachArena))) {
+        ForceBreakIn(*node, run_.map_layer + 1);
+    }
     Event e = MakeEvent(EventType::RouteSelected);
     e.Add("index", index).Add("route", def->id).Add("tier", def->difficulty_tier).Add("budget", def->enemy_budget)
         .Add("map", choice.map_key);
     if (!choice.curse_perk_id.empty()) e.Add("curse", choice.curse_perk_id);
     Emit(std::move(e));
     return Status::Success();
+}
+
+// ---- "?" stops (rm/stops.h; research/run-stops-design.md) ----------------------------------------------------------------
+
+const StopDef* RunController::CurrentStop() const {
+    if (!run_.active || run_.phase != Phase::Stop || run_.stop_id.empty()) return nullptr;
+    return content_->stops().Find(run_.stop_id);
+}
+
+bool RunController::StopChoiceOpen(std::size_t index, bool has_item) const {
+    const StopDef* stop = CurrentStop();
+    if (stop == nullptr || index >= stop->choices.size()) return false;
+    const StopChoice& c = stop->choices[index];
+    if (c.cost_naira > 0 && run_.supplies.balance() < c.cost_naira) return false;
+    if (c.needs_item >= 0 && !has_item) return false;
+    return true;
+}
+
+Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
+    constexpr std::string_view op = "choose_stop";
+    if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
+    const StopDef* stop = CurrentStop();
+    if (stop == nullptr) return Fail(op, ErrorCode::WrongPhase, "phase is " + std::string(PhaseName(run_.phase)));
+    if (index >= stop->choices.size()) return Fail(op, ErrorCode::InvalidIndex, "no choice at index " + std::to_string(index));
+    const StopChoice& choice = stop->choices[index];
+    if (choice.cost_naira > 0 && run_.supplies.balance() < choice.cost_naira) {
+        return Fail(op, ErrorCode::InsufficientFunds, "it costs " + std::to_string(choice.cost_naira) + " Naira");
+    }
+    if (choice.needs_item >= 0 && !has_item) return Fail(op, ErrorCode::NotEligible, "it needs " + choice.needs_item_name);
+    const std::string tx = ArenaTx(run_.map_layer + 1, "stop:" + stop->id);
+    if (choice.cost_naira > 0 && DebitSupplies(tx + ":cost", choice.cost_naira, "stop") != TxResult::Applied) {
+        return Fail(op, ErrorCode::InsufficientFunds, "the cost could not be paid");
+    }
+    if (choice.needs_item >= 0) {
+        StopRequest r;
+        r.kind = "take_item";
+        r.game_item = choice.needs_item;
+        run_.stop_requests.push_back(std::move(r));
+    }
+    const bool win = RollStopChoice(choice, run_.seed, run_.map_layer);
+    const StopOutcome& outcome = win ? choice.win : choice.lose;
+    run_.stop_result = outcome.text;
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "stop").Add("trigger", "choice").Add("stop", stop->id).Add("choice", index).Add("label", choice.label)
+        .Add("chance", choice.chance).Add("won", win).Add("cost", choice.cost_naira).Add("now", now);
+    Emit(std::move(e));
+
+    // A fight: the stop's own map becomes its arena (its prize when it is cleared).
+    if (!outcome.next.fight.empty()) {
+        ApplyStopOutcome(outcome, "stop");
+        run_.stop_next.fight_stop = stop->id;
+        run_.stop_next.fight_choice = static_cast<int>(index);
+        run_.stop_id.clear();
+        run_.route_chosen = true;
+        run_.phase = Phase::RouteSelection;
+        return Status::Success();
+    }
+
+    // The stop is that layer's: its result (no fight, no score) in the arena's place.
+    ApplyStopOutcome(outcome, "stop");
+    ++run_.arena_index;
+    ArenaMetrics m;
+    m.arena = run_.arena_index;
+    m.route_id = run_.route_id;
+    m.start_time = now;
+    m.end_time = now;
+    m.completed = true;
+    run_.arenas.push_back(std::move(m));
+    ArenaResult r;
+    r.arena = run_.arena_index;
+    r.route_id = run_.route_id;
+    r.stop_id = stop->id;
+    r.stop_title = stop->title;
+    r.stop_choice = choice.label;
+    r.no_damage = true;
+    if (const MapDef* map = content_->FindMapByStage(PlannedMapKey())) r.arena_name = map->name;
+    run_.results.push_back(std::move(r));
+    if (EndlessRun() && run_.arena_index >= run_.arena_count) ExtendEndless();
+    run_.stop_id.clear();
+    run_.route_chosen = false;
+    if (run_.arena_index >= run_.arena_count) {
+        CompleteRun();
+        return Status::Success();
+    }
+    if (outcome.OffersPick()) {
+        ForEachSeat([&](int) {
+            BuildStopPick(outcome);
+            run_.reward_chosen = run_.reward_offer.empty();
+        });
+        if (!EverySeatChoseReward()) {
+            run_.stop_pick = true;
+            run_.phase = Phase::RewardSelection;
+            UpdateCheckpoint();
+            return Status::Success();
+        }
+    }
+    PrepareRouteChoices(true);
+    run_.phase = Phase::RouteSelection;
+    UpdateCheckpoint();
+    return Status::Success();
+}
+
+void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view source) {
+    const std::string tx = ArenaTx(run_.map_layer + 1, std::string(source) + ":" + std::to_string(run_.results.size()));
+    if (o.naira > 0) CreditSupplies(tx + ":naira", o.naira, source, false);
+    if (o.credits > 0) run_.credits_pending += o.credits;
+    if (o.reroll_tokens > 0) ForEachSeat([&](int) { run_.reroll_tokens += o.reroll_tokens; });
+    if (o.next_reward_choices > 0) run_.next_reward_choices = std::max(run_.next_reward_choices, o.next_reward_choices);
+    if (!o.remember.empty()) run_.stop_flags.insert(o.remember);
+    if (o.hurt > 0.0) {
+        StopRequest r;
+        r.kind = "hurt";
+        r.fraction = o.hurt;
+        run_.stop_requests.push_back(std::move(r));
+    }
+    if (o.ammo_all || o.ammo_in_hand) {
+        StopRequest r;
+        r.kind = o.ammo_all ? "ammo_all" : "ammo_in_hand";
+        run_.stop_requests.push_back(std::move(r));
+    }
+    // The next arena's changes join any already waiting.
+    StopArenaMods& n = run_.stop_next;
+    n.enemy_mult *= o.next.enemy_mult;
+    n.kill_naira_mult *= o.next.kill_naira_mult;
+    n.reward_mult *= o.next.reward_mult;
+    n.break_in_start = n.break_in_start || o.next.break_in_start;
+    n.easier = n.easier || o.next.easier;
+    n.partner = n.partner || o.next.partner;
+    n.supply_drop.insert(n.supply_drop.end(), o.next.supply_drop.begin(), o.next.supply_drop.end());
+    if (!o.next.contract.empty()) {
+        n.contract = o.next.contract;
+        n.contract_target = o.next.contract_target;
+        n.contract_naira = o.next.contract_naira;
+        n.contract_reward = o.next.contract_reward;
+    }
+    if (!o.next.fight.empty()) {
+        n.fight = o.next.fight;
+        n.time_limit = o.next.time_limit;
+    }
+    ForEachSeat([&](int) {
+        if (o.heal > 0.0) run_.heal_requests.push_back(HealRequest{o.heal, std::string(source)});
+        if (caps_.Has(cap::kInventory)) {
+            for (const auto& [item, count] : o.items) run_.item_grants.push_back(ItemGrant{item, count, std::string(source)});
+        }
+        // A run-only perk: a named one, or one drawn (its own stream by the layer: the same for a seed).
+        std::string perk = o.perk;
+        if (perk == "random") {
+            Rng rng = Rng::Derive(run_.seed, "stop_perk_" + std::to_string(run_.map_layer) + ":" + std::to_string(run_.active_seat));
+            const std::vector<std::string> pool = RunOnlyPerks(ParseRarity(o.perk_rarity).value_or(Rarity::Common));
+            perk = pool.empty() ? std::string() : pool[rng.Index(pool.size())];
+        }
+        if (!perk.empty()) {
+            if (const Status st = GrantPerk(perk, "stop", CursePolicy::Exclude, true); !st.ok()) EmitError("stop_perk", st);
+        }
+        std::string curse = o.curse;
+        if (curse == "random") {
+            std::vector<std::string> pool;
+            for (const std::string& id : content_->stops().curses) {
+                const PerkDef* def = content_->FindPerk(id);
+                if (def != nullptr && CheckPerk(*def, MakeGateInput(CursePolicy::Only)) == PerkGate::Eligible) pool.push_back(id);
+            }
+            Rng rng = Rng::Derive(run_.seed, "stop_curse_" + std::to_string(run_.map_layer) + ":" + std::to_string(run_.active_seat));
+            curse = pool.empty() ? std::string() : pool[rng.Index(pool.size())];
+        }
+        if (!curse.empty()) {
+            if (const Status st = GrantPerk(curse, "stop_curse", CursePolicy::Only, true); !st.ok()) EmitError("stop_curse", st);
+        }
+        if (o.element_pick) OfferElementSwap();
+    });
+}
+
+std::vector<std::string> RunController::RunOnlyPerks(Rarity at_least) const {
+    std::vector<std::string> out;
+    PerkGateInput in = MakeGateInput(CursePolicy::Exclude);
+    in.allow_run_only = true;
+    in.ignore_unlock = true;
+    for (const PerkDef& p : content_->perks()) {
+        if (!p.run_only || RarityIndex(p.rarity) < RarityIndex(at_least)) continue;
+        if (CheckPerk(p, in) == PerkGate::Eligible) out.push_back(p.id);
+    }
+    return out;
+}
+
+void RunController::BuildStopPick(const StopOutcome& o) {
+    run_.reward_offer.clear();
+    run_.reward_chosen = false;
+    const int choices = o.reward_choices > 0 ? o.reward_choices : std::max(1, content_->economy().rewards.choices);
+    Rng rng = Rng::Derive(run_.seed, "stop_pick_" + std::to_string(run_.arena_index) + ":" + std::to_string(run_.active_seat));
+    const auto id = [this] { return NextInstanceId(); };
+    if (o.perk_offer > 0) {
+        std::vector<std::string> pool = RunOnlyPerks(Rarity::Common);
+        for (int i = 0; i < o.perk_offer && !pool.empty(); ++i) {
+            const std::size_t k = rng.Index(pool.size());
+            const PerkDef* def = content_->FindPerk(pool[k]);
+            RewardChoice c;
+            c.kind = RewardKind::Perk;
+            c.perk_id = pool[k];
+            c.rarity = def != nullptr ? def->rarity : Rarity::Common;
+            run_.reward_offer.push_back(std::move(c));
+            pool.erase(pool.begin() + static_cast<std::ptrdiff_t>(k));
+        }
+    } else if (o.refine) {
+        // A free refine: each gun that can go up, three at most.
+        const Rarity top = MaxRefineRarity();
+        std::vector<const WeaponInstance*> open;
+        for (const WeaponInstance& w : run_.weapons) {
+            if (RarityIndex(w.rarity) < RarityIndex(top)) open.push_back(&w);
+        }
+        while (open.size() > 3) open.erase(open.begin() + static_cast<std::ptrdiff_t>(rng.Index(open.size())));
+        for (const WeaponInstance* target : open) {
+            RewardChoice c;
+            c.kind = RewardKind::Refine;
+            c.weapon = RefineWeapon(rng, *content_, caps_, *target, BuildElements(target->base_id));
+            c.rarity = c.weapon.rarity;
+            c.target_instance_id = target->instance_id;
+            run_.reward_offer.push_back(std::move(c));
+        }
+    } else if (!o.gun.empty() || o.named_gun) {
+        // Guns to pick from: of the rarity named, or one above the shop's best; a named one; with an element.
+        OfferContext ctx = MakeOfferContext(0.0);
+        Rarity rarity = Rarity::Rare;
+        if (o.gun == "shop+1") {
+            Rarity best = Rarity::Uncommon;
+            for (const ShopOffer& s : run_.shop_offers) {
+                if (s.kind == ShopOfferKind::Weapon && RarityIndex(s.rarity) > RarityIndex(best)) best = s.rarity;
+            }
+            rarity = static_cast<Rarity>(std::min<std::size_t>(RarityIndex(best) + 1, RarityIndex(Rarity::Legendary)));
+        } else if (const auto r = ParseRarity(o.gun)) {
+            rarity = *r;
+        }
+        if (o.named_gun) {
+            std::vector<const NamedWeaponDef*> named;
+            for (const NamedWeaponDef& n : content_->named_weapons()) {
+                const bool held = std::any_of(run_.weapons.begin(), run_.weapons.end(), [&](const WeaponInstance& w) { return w.base_id == n.base; });
+                if (!held && NamedAvailable(ctx, n)) named.push_back(&n);
+            }
+            if (!named.empty()) {
+                const NamedWeaponDef* n = named[rng.Index(named.size())];
+                RewardChoice c;
+                c.kind = RewardKind::Weapon;
+                c.weapon = MakeNamedWeapon(rng, *content_, caps_, *n, id(), BuildElements(n->base));
+                c.rarity = n->rarity;
+                run_.reward_offer.push_back(std::move(c));
+            }
+        }
+        // A named gun alone (The Locked Case); else guns of the rarity, none of a base already offered.
+        if (o.named_gun && o.gun.empty() && !run_.reward_offer.empty()) return;
+        if (o.gun.empty()) rarity = Rarity::Legendary;
+        std::vector<const WeaponBaseDef*> bases = OfferableWeapons(ctx);
+        std::erase_if(bases, [&](const WeaponBaseDef* w) {
+            return !UsableWeapon(ctx, *w) || std::any_of(run_.reward_offer.begin(), run_.reward_offer.end(),
+                                                         [&](const RewardChoice& c) { return c.weapon.base_id == w->id; });
+        });
+        const auto& elements = content_->elements();
+        while (static_cast<int>(run_.reward_offer.size()) < choices && !bases.empty()) {
+            const std::size_t k = rng.Index(bases.size());
+            std::vector<Element> el = BuildElements(bases[k]->id);
+            if (o.gun_element && el.empty() && !elements.empty()) el.push_back(elements[rng.Index(elements.size())].element);
+            RewardChoice c;
+            c.kind = RewardKind::Weapon;
+            c.weapon = GenerateWeapon(rng, *content_, caps_, bases[k]->id, rarity, id(), el);
+            c.rarity = rarity;
+            run_.reward_offer.push_back(std::move(c));
+            bases.erase(bases.begin() + static_cast<std::ptrdiff_t>(k));
+        }
+    } else if (o.reward == "bump") {
+        OfferContext ctx = MakeOfferContext(run_.reward_rarity_shift + 1.0);
+        run_.reward_offer = GenerateRewardOffer(rng, ctx, id);
+    } else if (const auto tier = ParseRarity(o.reward)) {
+        StringSet taken;
+        run_.reward_offer = GenerateBoxLoot(rng, MakeOfferContext(0.0), *tier, choices, taken, id);
+    }
+}
+
+void RunController::ExtendRewardOffer() {
+    const int want = std::exchange(run_.next_reward_choices, 0);
+    if (want <= static_cast<int>(run_.reward_offer.size())) return;
+    OfferContext offer = MakeOfferContext(run_.reward_rarity_shift);
+    offer.rank_marks = run_.reward_rank_marks;
+    const auto key = [](const RewardChoice& c) {
+        return std::string(RewardKindName(c.kind)) + ":" + c.perk_id + c.weapon.base_id + c.item_id + std::to_string(c.supplies);
+    };
+    for (int tries = 0; tries < 4 && static_cast<int>(run_.reward_offer.size()) < want; ++tries) {
+        for (RewardChoice& c : GenerateRewardOffer(streams_->reward, offer, [this] { return NextInstanceId(); })) {
+            if (static_cast<int>(run_.reward_offer.size()) >= want) break;
+            const bool dup = std::any_of(run_.reward_offer.begin(), run_.reward_offer.end(), [&](const RewardChoice& o) { return key(o) == key(c); });
+            if (!dup) run_.reward_offer.push_back(std::move(c));
+        }
+    }
+}
+
+void RunController::OfferElementSwap() {
+    // The gun with an element (else the best gun): its element to choose again (PendingElementChoices).
+    WeaponInstance* target = nullptr;
+    for (WeaponInstance& w : run_.weapons) {
+        if (!w.elements.empty() && (target == nullptr || RarityIndex(w.rarity) > RarityIndex(target->rarity))) target = &w;
+    }
+    for (WeaponInstance& w : run_.weapons) {
+        if (target == nullptr || (target->elements.empty() && RarityIndex(w.rarity) > RarityIndex(target->rarity))) target = &w;
+    }
+    if (target == nullptr || content_->elements().empty()) return;
+    std::vector<Element> pool;
+    for (const ElementDef& d : content_->elements()) {
+        if (std::find(target->elements.begin(), target->elements.end(), d.element) == target->elements.end()) pool.push_back(d.element);
+    }
+    Rng rng = Rng::Derive(run_.seed, "stop_element_" + std::to_string(run_.map_layer));
+    std::vector<Element> offer;
+    while (offer.size() < 3 && !pool.empty()) {
+        const std::size_t k = rng.Index(pool.size());
+        offer.push_back(pool[k]);
+        pool.erase(pool.begin() + static_cast<std::ptrdiff_t>(k));
+    }
+    target->elements.clear();
+    target->element_offer = std::move(offer);
+}
+
+void RunController::ForceBreakIn(RunMapNode& node, int arena) {
+    const EconomyConfig::BreakIns& cfg = content_->economy().break_ins;
+    if (!break_ins_ || !cfg.enabled || cfg.classes.empty() || node.champion || node.stop) return;
+    const MapDef* m = content_->FindMapByStage(node.map_key);
+    if (m == nullptr || m->boss) return;
+    std::vector<std::string> picks;
+    for (const std::string& c : cfg.classes) {
+        const bool held = std::any_of(m->roster.begin(), m->roster.end(), [&](const MapEnemy& e) { return e.unit_class == c; }) ||
+                          std::find(node.guests.begin(), node.guests.end(), c) != node.guests.end();
+        if (!held && GuestEntry(*content_, c)) picks.push_back(c);
+    }
+    if (picks.empty()) return;
+    Rng rng = Rng::Derive(run_.seed, "stop_break_in_" + std::to_string(arena));
+    node.break_in = picks[rng.Index(picks.size())];
+}
+
+void RunController::DiscountShop() {
+    const double off = std::clamp(PerkEffectSum(EffectKind::ShopDiscount, &EffectParams::value), 0.0, 0.9);
+    if (off <= 0.0) return;
+    for (ShopOffer& o : run_.shop_offers) o.price = std::max<std::int64_t>(1, RoundAmount(static_cast<double>(o.price) * (1.0 - off)));
+}
+
+std::vector<StopRequest> RunController::ConsumeStopRequests() {
+    std::vector<StopRequest> out;
+    out.swap(run_.stop_requests);
+    return out;
+}
+
+const StopArenaMods* RunController::ArenaStopMods() const {
+    const ArenaMetrics* a = CurrentArena();
+    return run_.active && run_.phase == Phase::ArenaActive && a != nullptr ? &a->stop : nullptr;
+}
+
+double RunController::PerkEffectSum(EffectKind kind, double EffectParams::* field) const {
+    double sum = 0.0;
+    for (const auto& [id, stacks] : run_.perks) {
+        const PerkDef* def = content_->FindPerk(id);
+        if (def == nullptr) continue;
+        for (const EffectDef& ef : def->effects) {
+            if (ef.kind == kind) sum += ef.AtStacks(stacks).*field;
+        }
+    }
+    return sum;
+}
+
+bool RunController::HasPerkEffect(EffectKind kind) const {
+    for (const auto& [id, stacks] : run_.perks) {
+        const PerkDef* def = content_->FindPerk(id);
+        if (def == nullptr || stacks <= 0) continue;
+        for (const EffectDef& ef : def->effects) {
+            if (ef.kind == kind) return true;
+        }
+    }
+    return false;
+}
+
+bool RunController::PayShot(std::int64_t amount) {
+    if (!run_.active || amount <= 0) return amount <= 0;
+    if (run_.supplies.balance() < amount) return false;
+    ++shot_payments_;
+    return DebitSupplies("shot:" + std::to_string(run_.arena_index) + ":" + std::to_string(shot_payments_), amount, "shot") == TxResult::Applied;
 }
 
 Status RunController::DevGrantPerk(std::string_view perk_id) {

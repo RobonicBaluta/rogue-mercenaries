@@ -716,8 +716,27 @@ public:
 
     [[nodiscard]] const std::vector<RouteChoice>& RouteChoices() const { return run_.route_choices; }
     /// Once per RouteSelection; grants the route's curse if it carries one and moves the run
-    /// map to the chosen node.
-    Status ChooseRoute(std::size_t index);
+    /// map to the chosen node. A "?" node (rm/stops.h) goes to Phase::Stop with its stop drawn.
+    Status ChooseRoute(std::size_t index, double now = 0.0);
+
+    /// The "?" stop met now (Phase::Stop), else null.
+    [[nodiscard]] const StopDef* CurrentStop() const;
+    /// Whether choice `index` can be taken now: its Naira cost paid from the run's, its item held (`has_item`).
+    [[nodiscard]] bool StopChoiceOpen(std::size_t index, bool has_item) const;
+    /// Takes choice `index` of the stop met now: its cost paid, its chance rolled (its own stream), its outcome applied;
+    /// a pick goes to RewardSelection (no shop after it), a fight to RouteSelection with its arena chosen, the rest to
+    /// RouteSelection for the next layer. The outcome's line is RunState::stop_result.
+    Status ChooseStop(std::size_t index, bool has_item, double now = 0.0);
+    /// What the stops asked of the adapter since the last call.
+    std::vector<StopRequest> ConsumeStopRequests();
+    /// The current arena's stop changes (rm/stops.h), or null.
+    [[nodiscard]] const StopArenaMods* ArenaStopMods() const;
+    /// The sum of `field` over the active seat's perks' effects of `kind` (their stacks in): e.g. MaxHealthMult's value.
+    [[nodiscard]] double PerkEffectSum(EffectKind kind, double EffectParams::* field) const;
+    /// Whether the active seat holds a perk with an effect of `kind` (InfiniteAmmo, NoCrits ...).
+    [[nodiscard]] bool HasPerkEffect(EffectKind kind) const;
+    /// A shot paid in Naira (a stop's curse, Empty Pockets): `amount` from the run's Naira; false when there is not enough.
+    bool PayShot(std::int64_t amount);
 
     /// The arenas (map keys) the next StartRun builds its run map from, and the one it starts
     /// on (-1: drawn from them). Without a pool every node's map key is -1.
@@ -978,6 +997,16 @@ private:
                                         std::string_view reason);
     void EnterShop();
     void PrepareRouteChoices(bool all_shoppers_done);
+    // "?" stops (rm/stops.h): an outcome's effects (not its pick), the run-only perks a draw takes from, a stop's pick as
+    // the active seat's offer, the next offer's extra choices, an element to choose again, a big one into a node, the
+    // shop's discount.
+    void ApplyStopOutcome(const StopOutcome& outcome, std::string_view source);
+    [[nodiscard]] std::vector<std::string> RunOnlyPerks(Rarity at_least) const;
+    void BuildStopPick(const StopOutcome& outcome);
+    void ExtendRewardOffer();
+    void OfferElementSwap();
+    void ForceBreakIn(RunMapNode& node, int arena);
+    void DiscountShop();
     void CompleteRun();
     void FailRun(double now, std::string_view reason);
     // Local co-op helpers. ForEachSeat runs `fn` with every seat active in turn (seat 0 first)
@@ -1032,6 +1061,7 @@ private:
     bool break_ins_ = true;   // RunControllerOptions::break_ins
     bool named_guns_ = true;  // RunControllerOptions::named_guns
     bool online_run_ = false;  // RunControllerOptions::online
+    std::int64_t shot_payments_ = 0;  // shots paid in Naira (a stop's curse): their transaction ids
     const EconomyConfig::Champions::Class* champion_ = nullptr;  // this arena's champion (a champion fight)
     std::size_t champion_adds_used_ = 0;                         // the add_at shares it fell past
     std::optional<MapEnemy> champion_add_;  // its adds: the map's most common regular enemy (the boss's director has none)

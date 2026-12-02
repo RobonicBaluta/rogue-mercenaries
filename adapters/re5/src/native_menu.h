@@ -48,7 +48,8 @@ enum class ScreenId {
     // The online leaderboards (board_menus.h, 2026-12-02): every board a tab; the name on them, a character at a time.
     Leaderboards,
     LeaderboardName,
-    RunDetails  // the run's end's EVERY ARENA (Y): the run's rows, arena by arena (2026-12-02)
+    RunDetails,  // the run's end's EVERY ARENA (Y): the run's rows, arena by arena (2026-12-02)
+    MatchStop    // a "?" stop's scene and its three choices (rm/stops.h, 2026-12-02)
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -209,6 +210,7 @@ struct MapNode {
     std::string rating;     // a played arena's rating letter
     int item = -1;          // a choice: the screen's item it is
     std::vector<int> next;  // the next layer's nodes it leads to
+    bool stop = false;      // a "?" stop (rm/stops.h): the map shows "?"
 };
 struct RunMap {
     std::vector<std::vector<MapNode>> layers;

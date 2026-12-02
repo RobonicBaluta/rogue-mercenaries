@@ -114,7 +114,10 @@ inline nativemenu::RunEnd Build(const rm::RunSummary& s, const Inputs& in) {
     e.tiles.push_back(Tile{"KILLS", "", "", s.total_kills, false});
     int clean = 0;
     const rm::ArenaResult* best = nullptr;
+    int fought = 0;  // arenas, not "?" stops (rm/stops.h)
     for (const rm::ArenaResult& a : s.arenas) {
+        if (!a.stop_id.empty()) continue;
+        ++fought;
         if (a.no_damage) ++clean;
         if (best == nullptr || a.score > best->score) best = &a;
     }
@@ -132,6 +135,16 @@ inline nativemenu::RunEnd Build(const rm::RunSummary& s, const Inputs& in) {
     for (std::size_t i = 0; i < s.arenas.size(); ++i) {
         const rm::ArenaResult& a = s.arenas[i];
         nativemenu::RunEnd::Arena cell;
+        if (!a.stop_id.empty()) {
+            // A "?" stop: its name, no letter, no points.
+            cell.label = "STOP " + std::to_string(a.arena);
+            cell.name = a.stop_title;
+            cell.letter = "?";
+            cell.argb = 0xFFF08A24u;
+            cell.points = "-";
+            e.arenas.push_back(std::move(cell));
+            continue;
+        }
         int colour = 0;
         cell.letter = ArenaLetter(a, colour);
         cell.argb = stageclear::kRankArgb[static_cast<std::size_t>(std::clamp(colour, 0, 5))];
@@ -170,8 +183,8 @@ inline nativemenu::RunEnd Build(const rm::RunSummary& s, const Inputs& in) {
         e.creditsTotal = "NO CREDITS";
         e.creditsNote = "This run earned none.";
     } else {
-        e.credits.push_back(Term{"", rm::score::FormatPoints(s.credits_pending), "EARNED IN " + std::to_string(s.arenas.size()) +
-                                                                                     (s.arenas.size() == 1 ? " ARENA" : " ARENAS")});
+        e.credits.push_back(Term{"", rm::score::FormatPoints(s.credits_pending), "EARNED IN " + std::to_string(fought) +
+                                                                                     (fought == 1 ? " ARENA" : " ARENAS")});
         if (s.completed) {
             const std::int64_t bonus = std::max<std::int64_t>(0, s.credits_banked - s.credits_pending);
             if (bonus > 0) e.credits.push_back(Term{"+", rm::score::FormatPoints(bonus), "FINISHED"});

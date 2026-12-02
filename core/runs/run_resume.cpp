@@ -168,7 +168,46 @@ json ResultToJson(const ArenaResult& r) {
             {"score_marks", r.score_marks},
             {"big_kills", r.big_kills},
             {"letter_kills", r.letter_kills},
-            {"letter_points", r.letter_points}};
+            {"letter_points", r.letter_points},
+            // A "?" stop's (rm/stops.h).
+            {"stop_id", r.stop_id},
+            {"stop_title", r.stop_title},
+            {"stop_choice", r.stop_choice}};
+}
+
+// A stop's changes waiting for the next arena (rm/stops.h StopArenaMods).
+json StopModsToJson(const StopArenaMods& m) {
+    json drop = json::array();
+    for (const auto& [item, count] : m.supply_drop) drop.push_back({item, count});
+    return {{"enemy_mult", Fin(m.enemy_mult)}, {"kill_naira_mult", Fin(m.kill_naira_mult)}, {"reward_mult", Fin(m.reward_mult)},
+            {"break_in_start", m.break_in_start}, {"easier", m.easier}, {"partner", m.partner}, {"supply_drop", std::move(drop)},
+            {"contract", m.contract}, {"contract_target", m.contract_target}, {"contract_naira", m.contract_naira},
+            {"contract_reward", m.contract_reward}, {"fight", m.fight}, {"time_limit", Fin(m.time_limit)},
+            {"fight_stop", m.fight_stop}, {"fight_choice", m.fight_choice}};
+}
+
+StopArenaMods StopModsFromJson(const json& j) {
+    StopArenaMods m;
+    m.enemy_mult = Get(j, "enemy_mult", 1.0);
+    m.kill_naira_mult = Get(j, "kill_naira_mult", 1.0);
+    m.reward_mult = Get(j, "reward_mult", 1.0);
+    m.break_in_start = Get(j, "break_in_start", false);
+    m.easier = Get(j, "easier", false);
+    m.partner = Get(j, "partner", false);
+    for (const json& d : Get(j, "supply_drop", json::array())) {
+        if (d.is_array() && d.size() == 2 && d[0].is_number_integer() && d[1].is_number_integer()) {
+            m.supply_drop.emplace_back(d[0].get<std::int64_t>(), d[1].get<int>());
+        }
+    }
+    m.contract = Get(j, "contract", std::string());
+    m.contract_target = Get(j, "contract_target", 0);
+    m.contract_naira = Get(j, "contract_naira", std::int64_t{0});
+    m.contract_reward = Get(j, "contract_reward", std::string());
+    m.fight = Get(j, "fight", std::string());
+    m.time_limit = Get(j, "time_limit", 0.0);
+    m.fight_stop = Get(j, "fight_stop", std::string());
+    m.fight_choice = Get(j, "fight_choice", -1);
+    return m;
 }
 
 ArenaResult ResultFromJson(const json& j) {
@@ -198,6 +237,9 @@ ArenaResult ResultFromJson(const json& j) {
     r.hits = Get(j, "hits", 0);
     r.best_chain = Get(j, "best_chain", 0);
     r.score_marks = std::clamp(Get(j, "score_marks", 0), 0, 5);
+    r.stop_id = Get(j, "stop_id", std::string());
+    r.stop_title = Get(j, "stop_title", std::string());
+    r.stop_choice = Get(j, "stop_choice", std::string());
     r.big_kills = Get(j, "big_kills", 0);
     r.letter_kills = Get(j, "letter_kills", std::array<int, 5>{});
     r.letter_points = Get(j, "letter_points", std::array<std::int64_t, 5>{});
@@ -331,7 +373,8 @@ std::string SerializeRunResume(const RunState& run) {
     for (const auto& layer : run.run_map.layers) {
         json nodes = json::array();
         for (const RunMapNode& n : layer) {
-            nodes.push_back({{"map_key", n.map_key}, {"route_id", n.route_id}, {"next", n.next}, {"guests", n.guests}, {"champion", n.champion}, {"break_in", n.break_in}});
+            nodes.push_back({{"map_key", n.map_key}, {"route_id", n.route_id}, {"next", n.next}, {"guests", n.guests}, {"champion", n.champion},
+                             {"break_in", n.break_in}, {"stop", n.stop}});
         }
         layers.push_back(std::move(nodes));
     }
@@ -349,6 +392,11 @@ std::string SerializeRunResume(const RunState& run) {
     json results = json::array();
     for (const ArenaResult& r : run.results) results.push_back(ResultToJson(r));
     j["results"] = std::move(results);
+    // "?" stops: those met, what the next arena gets, the flags kept, the next pick's choices.
+    j["stops_met"] = run.stops_met;
+    j["stop_next"] = StopModsToJson(run.stop_next);
+    j["stop_flags"] = std::vector<std::string>(run.stop_flags.begin(), run.stop_flags.end());
+    j["next_reward_choices"] = run.next_reward_choices;
     return j.dump();
 }
 
@@ -404,6 +452,7 @@ Status ParseRunResume(std::string_view text, RunState& out) {
                 node.guests = Get(n, "guests", std::vector<std::string>{});
                 node.champion = Get(n, "champion", false);
                 node.break_in = Get(n, "break_in", std::string());
+                node.stop = Get(n, "stop", false);
                 nodes.push_back(std::move(node));
             }
             r.run_map.layers.push_back(std::move(nodes));
@@ -421,6 +470,10 @@ Status ParseRunResume(std::string_view text, RunState& out) {
         r.next_weapon_serial = Get(j, "next_weapon_serial", 1);
         for (const json& a : Get(j, "arenas", json::array())) r.arenas.push_back(MetricsFromJson(a));
         for (const json& res : Get(j, "results", json::array())) r.results.push_back(ResultFromJson(res));
+        r.stops_met = Get(j, "stops_met", std::vector<std::string>{});
+        r.stop_next = StopModsFromJson(Get(j, "stop_next", json::object()));
+        for (const std::string& f : Get(j, "stop_flags", std::vector<std::string>{})) r.stop_flags.insert(f);
+        r.next_reward_choices = Get(j, "next_reward_choices", 0);
         out = std::move(r);
     } catch (const json::exception& e) {
         return Status::Error(ErrorCode::ParseError, std::string("resume point: ") + e.what());

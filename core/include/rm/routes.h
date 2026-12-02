@@ -62,6 +62,9 @@ struct RunMapNode {
     bool champion = false;
     /// A big one breaking in midway (EconomyConfig::BreakIns, rm::PlanBreakIns): its class; empty: none.
     std::string break_in;
+    /// A "?" stop (rm/stops.h MarkStops): a scene with choices in place of the arena; its map is where it is (its
+    /// picture, and the arena of a fight it turns into).
+    bool stop = false;
 };
 
 /// The arenas of a run, generated when it starts: one layer per arena, the first holding only
