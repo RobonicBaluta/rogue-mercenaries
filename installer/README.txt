@@ -528,6 +528,12 @@ ONLINE LEADERBOARDS
     - New in 0.3.4c: supported mods work when you put the archive in its named folder or
       extract it there yourself. Replaced archives are unpacked again, and that folder
       is preferred when downloads contain same-named files.
+    - New in 0.3.4d: the mod opens .rar and .7z downloads itself, on any Windows and on
+      a Steam Deck (before, only Windows 11 since its 2023 update could), and a download
+      inside another one, or in a folder of its own, is unpacked too.
+    - New in 0.3.4d: a skin's MOD screen speaks only of the download in its own folder:
+      if it could not be unpacked it says why (a password, a missing part, a damaged
+      file) and CHECK AGAIN tries it again. It no longer shows another mod's error.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
