@@ -39,6 +39,7 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
             try {
                 const auto json = nlohmann::json::parse(in);
                 settings.sniperNormalAim = json.value("sniper_normal_aim", settings.sniperNormalAim);
+                settings.musicRotation = json.value("music_rotation", settings.musicRotation);
                 settings.splitMenuTextSize = std::clamp(json.value("split_menu_text_size", settings.splitMenuTextSize), 0, 2);
             } catch (const std::exception&) {
                 // A broken per-user file leaves adapter.json's values and defaults in place.
@@ -83,7 +84,7 @@ bool SaveElementLook(const Paths& paths, const std::vector<std::string>& kinds, 
     return static_cast<bool>(out);
 }
 
-bool SaveMenuSettings(const Paths& paths, bool sniperNormalAim, int splitMenuTextSize) {
+bool SaveMenuSettings(const Paths& paths, bool sniperNormalAim, int splitMenuTextSize, bool musicRotation) {
     std::error_code ec;
     std::filesystem::create_directories(paths.dataDir, ec);
     if (ec) return false;
@@ -92,6 +93,7 @@ bool SaveMenuSettings(const Paths& paths, bool sniperNormalAim, int splitMenuTex
     const nlohmann::json json = {
         {"sniper_normal_aim", sniperNormalAim},
         {"split_menu_text_size", std::clamp(splitMenuTextSize, 0, 2)},
+        {"music_rotation", musicRotation},
     };
     out << json.dump(2) << "\n";
     return static_cast<bool>(out);

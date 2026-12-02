@@ -19,6 +19,11 @@
 #include <cstdlib>
 #include <mutex>
 
+#include <d3d9.h>
+
+#include <map>
+#include <vector>
+
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "autopilot.h"
@@ -30,6 +35,68 @@ namespace rmre5::menumouse {
 namespace {
 
 using SetCursorPosFn = BOOL(WINAPI*)(int x, int y);
+
+// A cursor whose picture is all transparent (a game's way to hide it while it stays "showing"): its masks read once.
+bool CursorLooksEmpty(HCURSOR cursor) {
+    static std::map<HCURSOR, bool> known;
+    if (const auto it = known.find(cursor); it != known.end()) return it->second;
+    bool empty = false;
+    ICONINFO icon{};
+    if (GetIconInfo(cursor, &icon)) {
+        HDC dc = GetDC(nullptr);
+        const auto bits = [&](HBITMAP bmp, std::vector<std::uint32_t>& out, int& w, int& h) {
+            BITMAPINFO bi{};
+            bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+            if (!bmp || !GetDIBits(dc, bmp, 0, 0, nullptr, &bi, DIB_RGB_COLORS)) return false;
+            w = bi.bmiHeader.biWidth;
+            h = std::abs(bi.bmiHeader.biHeight);
+            if (w <= 0 || h <= 0 || w > 512 || h > 1024) return false;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = BI_RGB;
+            bi.bmiHeader.biHeight = -h;
+            out.assign(static_cast<std::size_t>(w) * h, 0u);
+            return GetDIBits(dc, bmp, 0, static_cast<UINT>(h), out.data(), &bi, DIB_RGB_COLORS) == h;
+        };
+        std::vector<std::uint32_t> mask, colour;
+        int mw = 0, mh = 0, cw = 0, ch = 0;
+        if (icon.hbmColor == nullptr) {
+            // Monochrome: the AND mask over the XOR mask; empty when every AND bit is set and every XOR bit clear.
+            if (bits(icon.hbmMask, mask, mw, mh) && mh >= 2) {
+                empty = true;
+                const int half = mh / 2;
+                for (int i = 0; i < mw * half && empty; ++i) empty = (mask[static_cast<std::size_t>(i)] & 0xFFFFFFu) == 0xFFFFFFu;
+                for (int i = mw * half; i < mw * mh && empty; ++i) empty = (mask[static_cast<std::size_t>(i)] & 0xFFFFFFu) == 0u;
+            }
+        } else if (bits(icon.hbmColor, colour, cw, ch) && bits(icon.hbmMask, mask, mw, mh) && mw == cw && mh == ch) {
+            // Colour: nothing drawn where the AND mask lets the screen through, and no alpha or colour anywhere else.
+            empty = true;
+            for (std::size_t i = 0; i < colour.size() && empty; ++i) {
+                const bool through = (mask[i] & 0xFFFFFFu) == 0xFFFFFFu;
+                empty = through ? (colour[i] & 0xFFFFFFu) == 0u : (colour[i] >> 24) == 0u && (colour[i] & 0xFFFFFFu) == 0u;
+            }
+        }
+        ReleaseDC(nullptr, dc);
+        if (icon.hbmMask) DeleteObject(icon.hbmMask);
+        if (icon.hbmColor) DeleteObject(icon.hbmColor);
+    }
+    if (known.size() < 64) known[cursor] = empty;
+    if (empty) RM_LOGI("menu mouse: the Windows cursor's picture is empty: the mod draws its pointer");
+    return empty;
+}
+
+// The game in exclusive fullscreen: Windows' cursor is not drawn over its picture, whatever Windows says.
+bool ExclusiveFullscreen() {
+    IDirect3DDevice9* device = overlay::FrameDevice();
+    if (device == nullptr) return false;
+    IDirect3DSwapChain9* chain = nullptr;
+    D3DPRESENT_PARAMETERS present{};
+    bool exclusive = false;
+    if (SUCCEEDED(device->GetSwapChain(0, &chain)) && chain != nullptr) {
+        if (SUCCEEDED(chain->GetPresentParameters(&present))) exclusive = !present.Windowed;
+        chain->Release();
+    }
+    return exclusive;
+}
 
 constexpr DWORD kScreenUpMs = 250;  // a host that took input this recently has its screen up
 constexpr DWORD kStaleMs = 300;     // a host idle this long starts afresh: no clicks from before
@@ -212,7 +279,10 @@ void OnDraw() {
     const float clientHeight = clientOk ? static_cast<float>(client.bottom - client.top) : height;
     CURSORINFO info{};
     info.cbSize = sizeof(info);
-    const bool osShowing = GetCursorInfo(&info) && (info.flags & CURSOR_SHOWING) != 0 && info.hCursor != nullptr;
+    // Drawn by Windows where it can be seen (a tester, 2026-12-02: "In Windowed and sometimes fullscreen mode, the cursor is
+    // gone but still selectable with mouse wheel"): showing, with a picture, and not under exclusive fullscreen.
+    const bool osShowing = GetCursorInfo(&info) && (info.flags & CURSOR_SHOWING) != 0 && info.hCursor != nullptr &&
+                           !CursorLooksEmpty(info.hCursor) && !ExclusiveFullscreen();
     const DWORD lastSet = g_lastSetCursor.load();
     const bool recentred = lastSet != 0 && now - lastSet < kRecentreMs;
 

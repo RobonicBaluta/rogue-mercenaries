@@ -4592,6 +4592,12 @@ private:
                                             !g_boards.loaded || g_boards.unlocked, 0, "medal"});
                 screen.items.push_back(Item{"NAME   " + (g_boards.loaded ? Plain(g_boards.who.name) : std::string("-")),
                                             "Your name on the online leaderboards.\nPress to change it.", !g_boards.loaded, 0, "person"});
+                // The arenas' music (a tester, 2026-12-02: "Can it just be the Mercenaries music instead?"; the user: "I will
+                // probably add it as a setting in the mod settings").
+                screen.items.push_back(Item{std::string("MUSIC   ") + (g->settings.musicRotation ? "BATTLE THEMES" : "MERCENARIES"),
+                                            g->settings.musicRotation ? "Each arena plays one of the game's battle themes\n(the Mercenaries theme among them). Press for\nthe Mercenaries theme only."
+                                                                      : "Every arena plays the Mercenaries theme, as the\ngame does. Press for the battle themes in turn.",
+                                            false, 0, "star"});
                 screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
                 break;
             }
@@ -6154,7 +6160,7 @@ private:
                 break;
             }
             case ScreenId::ModSettings: {
-                if (index < 0 || index == 4) {
+                if (index < 0 || index == 5) {
                     d.outcome = Outcome::Back;
                     break;
                 }
@@ -6183,10 +6189,13 @@ private:
                 } else if (index == 1) {
                     g->settings.splitMenuTextSize = (g->settings.splitMenuTextSize + 1) % 3;
                     matchui::SetSplitTextSize(g->settings.splitMenuTextSize);
+                } else if (index == 4) {
+                    g->settings.musicRotation = !g->settings.musicRotation;
+                    RM_LOGI("music: %s (MOD SETTINGS)", g->settings.musicRotation ? "the battle themes in turn" : "the Mercenaries theme only");
                 } else {
                     break;
                 }
-                if (!SaveMenuSettings(g->paths, g->settings.sniperNormalAim, g->settings.splitMenuTextSize)) {
+                if (!SaveMenuSettings(g->paths, g->settings.sniperNormalAim, g->settings.splitMenuTextSize, g->settings.musicRotation)) {
                     RM_LOGW("menu settings: could not save %s", rm::PathText(g->paths.dataDir / L"menu_settings.json").c_str());
                 }
                 d.outcome = Outcome::Refresh;
@@ -9462,10 +9471,41 @@ void WatchStageChange(double now) {
             using FadeFn = void(__thiscall*)(std::uintptr_t self, float alpha, int frames);
             reinterpret_cast<FadeFn>(fn)(fader, 1.0f, 30);
         }
-        g->toasts.Push("The stage change is stuck: pause and QUIT, then CONTINUE RUN (the next arena is saved)");
-        RM_LOGW("stage change: still the old match after %.0f s (state %d, phase %d); the screen back from black, QUIT and CONTINUE "
-                "RUN asked of the player",
-                now - g->transition.startedAt, timer.state, phase);
+        RM_LOGW("stage change: still the old match after %.0f s (state %d, phase %d; %s); the screen back from black, the run "
+                "suspended and the match left",
+                now - g->transition.startedAt, timer.state, phase, EndHandlerView().c_str());
+        // The run is never lost to it (a tester, 2026-12-02: "Stage 12 Marathon Wesker Uroboros in Volcano stage is stuck, it
+        // won't proceed to stage 13 ... I have to quit and all the runs from stage 1 and all its loot is WASTED"; the note
+        // asking to QUIT went unseen): the run is suspended at its resume point (the next arena, written by the stage change)
+        // and the match leaves for the menus as the pause menu's quit makes it (the application's request 0x10000); CONTINUE
+        // RUN, at the top of the menu, goes on from the next arena.
+        rm::RunController& run = *g->run;
+        const int next = run.state().arena_index + 1;
+        const rm::Status suspended = run.SuspendRun(now);
+        RM_LOGW("stage change: run %s at arena %d (%s)", suspended.ok() ? "suspended" : "not suspended", next,
+                suspended.ok() ? "CONTINUE RUN goes on from it" : suspended.message.c_str());
+        g->transition = {};
+        g->matchUiOpenRequested = false;
+        g_enemyTracks.clear();
+        g_directorMissingSince.clear();
+        autopilot::Disarm("stage change stuck");
+        RestoreBuildStacks();
+        RestoreFireCurves();
+        RestoreUncappedLevels();
+        world::SetDropRules({});
+        host::SetStageOverride(-1);
+        if (const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0); app && engine::Caps().appRequest) {
+            using RequestFn = void(__thiscall*)(std::uintptr_t app, unsigned flags);
+            reinterpret_cast<RequestFn>(re5::addr::kFnAppRequest)(app, 0x10000);
+        } else {
+            RM_LOGW("stage change: no application request to leave the match: the player's QUIT is needed");
+        }
+        autopilot::ReturnToTitle(true);
+        nativemenu::OpenOnPlayMenu(nativemenu::ScreenId::Main);  // CONTINUE RUN at its top
+        g->toasts.Push(suspended.ok() ? "The stage change got stuck: your run is saved. CONTINUE RUN goes on from arena " + std::to_string(next)
+                                      : std::string("The stage change got stuck: pause and QUIT, then CONTINUE RUN"));
+        g->notice = suspended.ok() ? "RUN SAVED   CONTINUE RUN GOES ON FROM ARENA " + std::to_string(next) : std::string("PAUSE AND QUIT");
+        g->noticeUntil = now + 8.0;
     }
 }
 

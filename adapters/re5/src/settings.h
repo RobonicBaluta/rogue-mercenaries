@@ -195,6 +195,6 @@ Settings LoadSettings(const Paths& paths, std::string* error);
 bool SaveElementLook(const Paths& paths, const std::vector<std::string>& kinds, const std::string& streamElement,
                      const std::string& path);
 /// Save player-facing mod menu settings in <data>\menu_settings.json.
-bool SaveMenuSettings(const Paths& paths, bool sniperNormalAim, int splitMenuTextSize);
+bool SaveMenuSettings(const Paths& paths, bool sniperNormalAim, int splitMenuTextSize, bool musicRotation);
 
 }  // namespace rmre5
