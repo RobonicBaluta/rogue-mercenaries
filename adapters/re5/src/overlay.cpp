@@ -55,6 +55,11 @@ unsigned char g_prevKeys[256]{};
 float g_cursorX = -1.0f;
 float g_cursorY = -1.0f;
 std::atomic<bool> g_directInputMouseSeen{false};
+// The leaderboards' name keyboard (board_menus.h): while on, the characters typed (WM_CHAR) wait here for the menu.
+std::atomic<bool> g_textCapture{false};
+std::mutex g_typedMutex;
+std::string g_typed;
+std::atomic<DWORD> g_lastTyped{0};
 
 // Without DirectInput mouse data (e.g. the game reads the mouse another way)
 // the overlay follows the Windows cursor inside the game window.
@@ -108,6 +113,29 @@ LRESULT CALLBACK WndProc(HWND window, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (msg == WM_CLOSE) {
         RestoreDevAudioOnExit();
         ModFlush();  // the profile's background save before the game goes
+    }
+    if (msg == WM_KEYDOWN && g_textCapture.load() && !g_focused.load()) {
+        // The key as the keyboard's layout types it (WM_KEYDOWN, whether or not the game translates its messages into
+        // WM_CHAR): printable ASCII, Backspace as 8 and Enter as 13. The game reads its keys through DirectInput.
+        char typed = 0;
+        if (wParam == VK_BACK) {
+            typed = 8;
+        } else if (wParam == VK_RETURN) {
+            typed = 13;
+        } else {
+            BYTE keys[256] = {};
+            WCHAR text[4] = {};
+            if (GetKeyboardState(keys) &&
+                ToUnicode(static_cast<UINT>(wParam), static_cast<UINT>((lParam >> 16) & 0xFF), keys, text, 4, 0x4) == 1 &&
+                text[0] >= 32 && text[0] < 127) {
+                typed = static_cast<char>(text[0]);
+            }
+        }
+        if (typed != 0) {
+            std::lock_guard lock(g_typedMutex);
+            if (g_typed.size() < 64) g_typed += typed;
+            g_lastTyped = GetTickCount();
+        }
     }
     if (msg == WM_KEYDOWN && static_cast<int>(wParam) == g_toggleKey.load() && !(lParam & (1 << 30))) {
         Toggle();
@@ -308,6 +336,21 @@ void SetToggleKey(int virtualKey) { g_toggleKey = virtualKey; }
 void SetEditorKey(int virtualKey) { g_editorKey = virtualKey; }
 unsigned TakeEditorPresses() { return g_editorPresses.exchange(0); }
 void PressEditorKey() { EditorPress(); }
+void SetTextCapture(bool on) {
+    if (g_textCapture.exchange(on) == on) return;
+    std::lock_guard lock(g_typedMutex);
+    g_typed.clear();
+}
+
+std::string TakeTypedText() {
+    std::lock_guard lock(g_typedMutex);
+    std::string out;
+    out.swap(g_typed);
+    return out;
+}
+
+bool TypedRecently(unsigned ms) { return g_textCapture.load() && GetTickCount() - g_lastTyped.load() < ms; }
+
 bool IsFocused() { return g_focused.load(); }
 bool IsInitialized() { return g_initialized; }
 bool MenuRendererReady() { return g_initialized.load() && g_draw.load() != nullptr; }

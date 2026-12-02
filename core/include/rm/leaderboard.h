@@ -27,6 +27,10 @@ inline constexpr const char* kPublishableKey = "sb_publishable_Tp2ztiU1plAOgEWha
 inline constexpr const char* kRegisterPath = "/functions/v1/register";
 inline constexpr const char* kSubmitPath = "/functions/v1/submit";
 inline constexpr const char* kBoardPath = "/rest/v1/rpc/board_page";
+// The refined LEADERBOARDS (the user's Leaderboards Refined canvas, 2026-12-02, https://claude.ai/artifact/CxsW5tjQMhMTo6h5wRGF8J):
+// board_view (server/supabase/migrations/20261203090000_board_view.sql) and the function report.
+inline constexpr const char* kViewPath = "/rest/v1/rpc/board_view";
+inline constexpr const char* kReportPath = "/functions/v1/report";
 
 /// Who the player is on the boards, and their choices.
 struct Identity {
@@ -99,6 +103,18 @@ std::string BoardBody(const Tab& tab, std::string_view day, std::string_view pla
 /// players, ENDLESS for an endless run, else its length's; -1 none.
 int TabFor(const std::vector<Tab>& tabs, const RunReceipt& record);
 
+/// An arena of a row's run, as its record has it (board_view's `arenas`).
+struct RowArena {
+    int n = 0;
+    std::string map;  // its maps.json name
+    bool boss = false;
+    std::int64_t score = 0;
+    double seconds = 0.0;
+    std::int64_t kills = 0;
+    std::int64_t hits = 0;
+    bool cleared = false;
+};
+
 struct Row {
     std::int64_t place = 0;
     std::string player;  // their ID
@@ -115,12 +131,55 @@ struct Row {
     double seconds = 0.0;
     std::int64_t kills = 0;
     bool completed = false;
+    // board_view's (board_page leaves them out):
+    std::int64_t run = 0;        // the run's entry on the service (0: unknown)
+    std::string run_id;          // the run's own ID ("run_0083")
+    std::int64_t hits = -1;      // hits taken over the run (-1: unknown)
+    std::vector<std::string> perks;
+    std::string version;
+    std::string posted;          // when it was posted, "2 Dec, 10.41 UTC" ("" unknown)
+    std::vector<RowArena> arenas;
 };
 struct Page {
     std::vector<Row> rows;      // by place
     std::int64_t entries = 0;   // players on the board
 };
-/// board_page's answer (nullopt: not a list of rows).
+/// board_page's or board_view's answer (nullopt: not a list of rows).
 std::optional<Page> ParsePage(std::string_view body);
+
+/// LEADERBOARDS' period (Y): the runs posted today (a daily's own day), this week (from Monday, UTC), or all of them.
+enum class Period { Today, Week, All };
+const char* PeriodId(Period period);   // "today", "week", "all": board_view's p_period
+std::string PeriodTitle(Period period);  // "TODAY", "THIS WEEK", "ALL TIME"
+std::string PeriodWords(Period period);  // "today", "this week", "all time"
+Period NextPeriod(Period period);
+/// board_view's arguments: board_page's, with the period, one character's runs ("" all), `day` today's date (UTC), and
+/// `around` places each side of the player's own.
+std::string ViewBody(const Tab& tab, Period period, std::string_view character, std::string_view day, std::string_view player_id,
+                     int limit, int around);
+
+/// A run reported from the run card (Y): {id, secret, run, reason}, and what the answer means.
+std::string ReportBody(const Identity& who, std::int64_t run, std::string_view reason);
+enum class Report { Sent, Already, NotJoined, Refused, Retry };
+Report ReportAnswer(int status);
+
+/// The player's own row on a page (nullptr: none).
+const Row* Mine(const Page& page, std::string_view me);
+/// The share of the board at or above `place`, rounded up: "top 4 percent" (1..100; 0: no board).
+int TopPercent(std::int64_t place, std::int64_t entries);
+/// "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "112th".
+std::string Ordinal(std::int64_t n);
+/// The next place up from the player's: that row, and how far short of it (points; arenas first on a board ranked by
+/// arenas). nullopt: first, or the row above is not on the page.
+struct Chase {
+    std::int64_t place = 0;
+    std::int64_t points = 0;  // its total minus the player's (0: a tie on points)
+    int arenas = 0;           // its arenas cleared minus the player's (by_arenas boards)
+};
+std::optional<Chase> NextUp(const Page& page, const Row& mine, bool by_arenas);
+/// The rows from `each` places above `place` to `each` below, by place (those the page has).
+std::vector<const Row*> Around(const Page& page, std::int64_t place, int each);
+/// The service's time ("2026-12-02T10:41:07.12+00:00") as "2 Dec, 10.41 UTC" (the menus' font has no colon); "" if not one.
+std::string PostedText(std::string_view created_at);
 
 }  // namespace rm::leaderboard

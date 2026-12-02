@@ -392,6 +392,10 @@ struct HitPart {
 };
 HitPart ReadHitPart(std::uintptr_t unit, std::uintptr_t hit);
 
+/// The player's Steam name as Steam gives it (UTF-8), through the game's own SteamFriends call (re5::addr::kFnSteamPersonaName);
+/// empty when its bytes differ, Steam answers none or the call faults. Game or menu thread.
+std::string SteamPersonaName();
+
 // Character id used by the core for a uPlayer subclass ("chris", "sheva", ...).
 std::string CharacterIdForClass(const std::string& className);
 

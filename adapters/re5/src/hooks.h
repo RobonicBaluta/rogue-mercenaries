@@ -114,6 +114,8 @@ unsigned short RawXInputButtons();
 void SetPrimaryPadUser(int user);
 int PrimaryPadUser();
 unsigned short RawXInputButtonsOf(int user);
+/// That user's left trigger (0..255) at its last poll.
+unsigned char RawXInputLeftTriggerOf(int user);
 bool XInputConnected(int user);
 void SetOwnedPadInputs(int user, const std::vector<unsigned short>& combos);
 

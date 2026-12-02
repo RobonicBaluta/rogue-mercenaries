@@ -15,6 +15,15 @@ inline int RestoreCursor(const nativemenu::Screen& screen, int cursor, const std
         const auto found = std::find_if(screen.items.begin(), screen.items.end(),
             [&](const nativemenu::Item& item) { return item.key == key; });
         if (found != screen.items.end()) return static_cast<int>(found - screen.items.begin());
+        // LEADERBOARDS (board_menus.h): a board's row or its placeholder gone ("lb/3" loaded, "lb/3/<player>" off the new
+        // period's page): the cursor stays on that board, on its placeholder or its first row.
+        if (key.rfind("lb/", 0) == 0) {
+            const std::string board = key.substr(0, key.find('/', 3));
+            for (std::size_t i = 0; i < screen.items.size(); ++i) {
+                const std::string& k = screen.items[i].key;
+                if (k == board || k.rfind(board + "/", 0) == 0) return static_cast<int>(i);
+            }
+        }
     }
     return std::clamp(cursor, 0, std::max(0, static_cast<int>(screen.items.size()) - 1));
 }

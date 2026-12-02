@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -49,7 +50,10 @@ enum class ScreenId {
     Leaderboards,
     LeaderboardName,
     RunDetails,  // the run's end's EVERY ARENA (Y): the run's rows, arena by arena (2026-12-02)
-    MatchStop    // a "?" stop's scene and its three choices (rm/stops.h, 2026-12-02)
+    MatchStop,   // a "?" stop's scene and its three choices (rm/stops.h, 2026-12-02)
+    // The refined LEADERBOARDS (board_menus.h, 2026-12-03): a run opened from the board; the first time's card.
+    LeaderboardRun,
+    LeaderboardWelcome
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -116,6 +120,22 @@ struct StageClear {
     std::string note;
 };
 
+// Where a finished run landed on its board (the Leaderboards Refined canvas's AfterRun, 2026-12-03): its place and how many,
+// chips (up from, a new best, top percent), the places around it and the gap to the next one up. Empty title: none.
+struct BoardLanding {
+    std::string title;  // "SENT TO THE DAILY BOARD"
+    std::string place;  // "12TH"
+    std::string of;     // "of 341 today"
+    std::vector<std::string> chips;
+    struct Near {
+        std::string place, name, score;
+        bool mine = false;
+    };
+    std::vector<Near> nearby;
+    std::string line;     // "2,600 points to 11th."
+    std::string pending;  // instead, while it is on its way: "Sending the run..."
+};
+
 // The run's end (the user's Run End Refined canvas, 2026-12-02, https://claude.ai/artifact/AoagZvpHkiz1S77oKLvgSo: "add the
 // run complete"): the run's rank on the bar of its arenas' pars, WHAT YOU DID, EVERY ARENA's letters, the CREDITS it banked,
 // a new best and the boards' place, what it opened. Played over the panel in four beats (the canvas's "How it plays out");
@@ -161,6 +181,7 @@ struct RunEnd {
     };
     std::vector<Chip> badges, unlocks;
     std::string ending, endingIcon;  // how it ended, at the foot
+    BoardLanding landing;            // where it landed on its board, in place of the boards' chip (empty: the chip)
 };
 
 // A SKINS tile's move (the Wesker rework canvas, 2026-11-30: "his moves under the build"): its icon, name, what it does,
@@ -259,6 +280,97 @@ struct Lobby {
     std::string note;                // beside the action bar
 };
 
+// The refined LEADERBOARDS (the user's Leaderboards Refined canvas, 2026-12-02, https://claude.ai/artifact/CxsW5tjQMhMTo6h5wRGF8J,
+// and "start now"): drawn by the overlay from these (board_menus.h builds them), in place of the panel's list.
+// The board: the tabs (LB RB), the period (Y) and character (X) chips, the cursor's tab's table, the cursor's run previewed
+// and the player's own place. Its rows go with the screen's items, one each (a tab's rows share its item category).
+struct BoardTable {
+    struct Tab {
+        std::string title;              // "DAILY"
+        std::string count;              // "341 PLAYERS TODAY"
+        std::vector<std::string> info;  // the strip under the tabs: "2 DEC 2026", "Sheva Alomar (BSAA)", "Short, 4 arenas"
+        std::string note;               // at its right: "Resets in 8h 54m"
+        std::string status;             // "LOADING", "NO ANSWER": over an empty table ("" none)
+        // The player's own place on it (empty title: none): "YOU, 12TH", "top 4 percent", "58,630 points, 2,600 behind 11th."
+        std::string youTitle, youSub, youLine;
+    };
+    std::vector<Tab> tabs;
+    std::vector<std::string> periods;  // "TODAY", "THIS WEEK", "ALL TIME"
+    int period = 0;
+    std::string character;  // "ALL CHARACTERS", "SHEVA"
+    struct Stat {
+        std::string label, value;
+    };
+    struct Bar {
+        std::string label;  // its map
+        std::int64_t score = 0;
+        bool boss = false;
+    };
+    struct Row {
+        int tab = 0;
+        bool entry = true;  // false: the tab's one placeholder row (loading, no runs, no answer)
+        std::string place, name, score, arenas, time, kills, hits;
+        bool verified = false, mine = false, gapBefore = false;  // gapBefore: places skipped above it
+        int rank = 0;  // its place (1..3 drawn gold)
+        // The run under the cursor, previewed: its player, a line, a few numbers and every arena's points.
+        std::string title, sub;
+        std::vector<Stat> stats;
+        std::vector<Bar> bars;
+    };
+    std::vector<Row> rows;  // by item
+    bool canJump = false;   // R3 jumps to the player's own row
+};
+
+// A run opened from the board (A): its player, place and board, the character and outfit, the perks and totals, and every
+// arena beside the player's own best on that board. One per item (the board's runs in order; LB RB or up down go through them).
+struct BoardRun {
+    std::string name, place, board;  // "BSAA_GHOST", "1ST OF 341", "DAILY, 2 DEC 2026"
+    bool verified = false, mine = false;
+    std::string character, outfit;  // "SHEVA ALOMAR", "BSAA outfit"
+    int portrait = -1;
+    struct Perk {
+        std::string slot, name, icon;
+        std::uint32_t argb = 0;
+    };
+    std::vector<Perk> perks;
+    std::vector<BoardTable::Stat> totals;
+    struct Arena {
+        std::string n, map, points, you, time, kills, hits, diff;
+        bool boss = false, cleared = true, ahead = false;  // ahead: this run beats the player's best here
+        float bar = 0.0f, youBar = 0.0f;                    // 0..1 of the widest arena
+    };
+    std::vector<Arena> arenas;
+    bool hasBest = false;     // the player's own best is on the board (and this run is not it)
+    std::string summary;      // "23,780 points behind, most of it in the Village (5,900)."
+    std::string best;         // "Your best: 58,630, 12th"
+    std::string report;       // the report's state ("" none): "Press Y again to report this run", "Reported"
+    std::string counter;      // "3 OF 11"
+};
+
+// The name on the boards: a keyboard the D-pad moves on (the first `keys` items are its keys, `columns` to a row; the
+// rest its actions under them), the name as typed, and how it will show.
+struct NameKeys {
+    std::string name;
+    std::string count;  // "14 / 24"
+    std::string rule;
+    bool valid = false;
+    int keys = 0, columns = 10;
+    bool lower = false;
+    std::string steam;  // the Steam name offered ("" none)
+    std::string place, score;  // ON THE BOARD: the player's place and points ("" none)
+    struct Control {
+        std::string key, what;
+    };
+    std::vector<Control> controls;
+};
+
+// The first time (FirstRun): what is sent and the name offered, its three choices the screen's items.
+struct BoardsWelcome {
+    std::string name;  // the name offered
+    std::string from;  // "YOUR STEAM NAME", "A NAME MADE FOR YOU"
+    std::vector<std::string> lines;
+};
+
 enum class Panel { Menu, Results, Reward, Shop, Inventory, Route, Waiting, Count };
 
 struct Screen {
@@ -292,6 +404,13 @@ struct Screen {
     // Every item is the player's (a style stage's boxes; the user, 2026-12-01: "make it so you understand you get
     // everything"): no row stands out as a choice, A takes them all.
     bool takeAll = false;
+    // The refined LEADERBOARDS' screens (none: not one), shared so a frame's copy costs nothing.
+    std::shared_ptr<const BoardTable> board;
+    std::shared_ptr<const std::vector<BoardRun>> boardRuns;  // by item
+    std::shared_ptr<const NameKeys> nameKeys;
+    std::shared_ptr<const BoardsWelcome> welcome;
+    // The menu opens with this screen above this one (the leaderboards' first time, 2026-12-03); -1 none. Main's only.
+    int openAbove = -1;
 };
 
 enum class Outcome {
@@ -311,6 +430,7 @@ enum class Outcome {
 struct Decision {
     Outcome outcome = Outcome::Stay;
     ScreenId next = ScreenId::Main;
+    std::string focus;  // Refresh: the cursor moves to the item with this key (empty: it stays)
 };
 
 // Implemented by mod.cpp. Both calls arrive on the game's menu thread.
@@ -318,6 +438,9 @@ struct Model {
     virtual ~Model() = default;
     virtual Screen Build(ScreenId id) = 0;
     virtual Decision Decide(ScreenId id, int index) = 0;
+    // A screen's own button (the refined LEADERBOARDS, 2026-12-03): "X", "Y" when no item carries it, "R3", "START",
+    // "LT"; `index` the cursor's item. The cursor stays (Decision::focus moves it).
+    virtual Decision Press(ScreenId id, const std::string& button, int index) { (void)id; (void)button; (void)index; return {}; }
     // M10: split-screen screens of each player's own (match_ui). How many players have them (1:
     // one screen for both, in turns); the screen `seat` belongs on now, given the first one of its
     // stack; and Build and Decide for that player.

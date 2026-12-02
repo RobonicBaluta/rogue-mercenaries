@@ -778,6 +778,15 @@ int StepPortraits(const MenuButtons& buttons, int cursor, int count, int textSiz
                                          left ? Direction::Left : right ? Direction::Right : up ? Direction::Up : Direction::Down);
 }
 
+int StepNameKeys(const MenuButtons& buttons, int cursor, int keys, int count, int columns) {
+    const auto mask = [](std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0); };
+    const std::uint32_t bits = buttons.trigger | buttons.repeat;
+    const int dy = (bits & mask(re5::addr::kMenuMaskUp)) != 0 ? -1 : (bits & mask(re5::addr::kMenuMaskDown)) != 0 ? 1 : 0;
+    const int dx = dy != 0 ? 0 : (bits & mask(re5::addr::kMenuMaskLeft)) != 0 ? -1 : (bits & mask(re5::addr::kMenuMaskRight)) != 0 ? 1 : 0;
+    if (dx == 0 && dy == 0) return cursor;
+    return boardlayout::StepKeys(cursor, keys, count, columns, dx, dy);
+}
+
 bool OpenOwned(Model* owner, ScreenId first, Presentation presentation) {
     if (!owner || !g_enabled.load()) return false;
     std::lock_guard lock(g_mutex);

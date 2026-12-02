@@ -50,8 +50,23 @@ refused for good, keeps them all when its version is not listed (`this mod versi
 `board_page` for the LEADERBOARDS tabs. **Each release that sends adds its version**:
 `insert into public.versions (version) values ('<version>')`.
 
+## The refined boards (0.3.4h, 2026-12-03)
+
+`migrations/20261203090000_board_view.sql`: `board_view(p_board, p_period, p_day, p_length, p_players, p_endless,
+p_by_arenas, p_character, p_player, p_limit, p_around)`, called as `POST /rest/v1/rpc/board_view`: board_page with a
+period (`today`: a daily's own day, else the UTC day it was posted; `week`: `runs.week`; `all`), one character's runs,
+the places `p_around` either side of the asking player's own, and each row's run (`run`, `run_id`, `hits` summed from the
+record's arenas, `perks`, `version`, `created_at`, `arenas`), so the game previews and opens a run without another call.
+The same migration adds `reports.reporter` (one report a player a run).
+
+`functions/report`: a player reports a run from the game's run card (`POST {id, secret, run, reason}`): only a player the
+boards know, never their own run; 201, 409 when reported already, 404 to join first, 410 when the run is gone.
+
+Applied and deployed 2026-12-03 and checked with the publishable key (the periods, the character filter, the rows
+around a player; the report function's 400 and 404).
+
 ## Not built yet
 
 - The Steam sign-in that links a player (Steam's OpenID: no key needed; a one-time code in `link_codes`).
 - The daily's draw checked against the day (the server would need the mod's draw, rm/daily.h).
-- The web board for GitHub Pages; moderation's hide and block.
+- The web board for GitHub Pages; moderation's hide and block (the reports wait in `reports`).

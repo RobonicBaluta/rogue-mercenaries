@@ -449,6 +449,12 @@ void EnterModMenu(std::uintptr_t self, bool sound = true) {
         g_stack.back().cursor = at;
         g_stack.back().selectedKey = g_screen.focus;
     }
+    // A screen the menu opens above itself (the leaderboards' first time, 2026-12-03).
+    if (g_screen.openAbove >= 0) {
+        g_stack.push_back(Level{static_cast<ScreenId>(g_screen.openAbove)});
+        Rebuild();
+        RM_LOGI("native menu: opened with screen %d above it", static_cast<int>(g_stack.back().id));
+    }
     g_modMenu = true;
     SafeStore<std::uint8_t>(self + re5::off::kMenuBlink, 0);
     SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
@@ -457,6 +463,7 @@ void EnterModMenu(std::uintptr_t self, bool sound = true) {
 }
 
 void LeaveModMenu(std::uintptr_t self, int cursor) {
+    overlay::SetTextCapture(false);
     g_stack.clear();
     g_titleViewReady = false;
     g_modMenu = false;
@@ -584,6 +591,63 @@ bool LeaveByPress(std::uintptr_t self) {
     return true;
 }
 
+// After a rebuild: the cursor to the item with `key` (empty: it stays).
+void FocusKey(std::uintptr_t self, const std::string& key) {
+    if (key.empty() || g_stack.empty()) return;
+    for (std::size_t i = 0; i < g_screen.items.size(); ++i) {
+        if (g_screen.items[i].key == key) {
+            MoveCursor(self, g_stack.back(), static_cast<int>(i));
+            return;
+        }
+    }
+}
+
+// A screen's own button's decision (Model::Press): as A's would go, the cursor staying where it is. True when the menu
+// closed (the frame is drawn).
+bool ApplyPress(std::uintptr_t self, const Decision& d) {
+    switch (d.outcome) {
+        case Outcome::Stay: return false;
+        case Outcome::Refresh:
+            PlaySound(re5::addr::kFnMenuSoundDecide, self);
+            Rebuild();
+            FocusKey(self, d.focus);
+            return false;
+        case Outcome::Push:
+            PlaySound(re5::addr::kFnMenuSoundDecide, self);
+            g_stack.push_back(Level{d.next});
+            Rebuild();
+            if (const int at = intermissionnav::FocusIndex(g_screen); at > 0) {
+                g_stack.back().cursor = at;
+                g_stack.back().selectedKey = g_screen.focus;
+            }
+            SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
+            return false;
+        case Outcome::Back:
+            PlaySound(re5::addr::kFnMenuSoundCancel, self);
+            if (g_stack.size() > 1) {
+                g_stack.pop_back();
+                Rebuild();
+                SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
+                return false;
+            }
+            return LeaveByPress(self);
+        case Outcome::BackPast: {
+            PlaySound(re5::addr::kFnMenuSoundDecide, self);
+            const std::size_t keep = intermissionnav::KeepAfterBackPast(g_stack, d.next);
+            if (keep == 0 || keep >= g_stack.size()) return LeaveByPress(self);
+            g_stack.resize(keep);
+            Rebuild();
+            SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
+            return false;
+        }
+        case Outcome::Denied: PlaySound(re5::addr::kFnMenuSoundDeny, self); return false;
+        case Outcome::Close:
+            PlaySound(re5::addr::kFnMenuSoundCancel, self);
+            return LeaveByPress(self);
+        default: return false;  // StartRun and the native flow are A's alone
+    }
+}
+
 // Returns true when the frame was fully handled (including the draw).
 bool ModMenuFrame(std::uintptr_t self, bool readInput) {
     if (ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0) != kStateInput) {
@@ -601,6 +665,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
     Level* level = &g_stack.back();
     const int n = static_cast<int>(g_screen.items.size());
     const bool showPanel = g_model.load() && overlay::MenuRendererReady();
+    overlay::SetTextCapture(showPanel && g_screen.nameKeys != nullptr);  // the name's keyboard takes the keys typed
     if (showPanel && !overlay::MenuSurfaceReady()) {
         readInput = false;
         g_buttonLatch = true;
@@ -628,10 +693,15 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         // the screens between arenas (match_ui); nothing on a screen without tabs. X and Y (R and F) choose the item that
         // carries that button (the run's end's EVERY ARENA and LEADERBOARDS, 2026-12-02), as A would.
         bool shortcut = false;
+        // The refined LEADERBOARDS' own buttons (Model::Press, 2026-12-03): X or Y when no item carries it, R3, START and
+        // LT; on the name's keyboard the keyboard's keys type (Q E R F are not shortcuts there).
+        std::string press;
+        const bool typing = showPanel && g_screen.nameKeys != nullptr;
         {
             const int padUser = PrimaryPadUser();
-            unsigned raw = padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0xC300u) : 0u;
-            raw |= matchui::KeyboardShortcutBits() & 0xC300u;
+            unsigned raw = padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0xC390u) : 0u;
+            if (padUser >= 0 && padUser <= 3 && RawXInputLeftTriggerOf(padUser) > 128) raw |= 0x10000u;
+            if (!typing) raw |= matchui::KeyboardShortcutBits() & 0xC300u;
             const unsigned pressed = raw & ~g_lastTabButtons;
             g_lastTabButtons = raw;
             if ((pressed & 0x0300u) && n > 0) {
@@ -646,11 +716,48 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                     shortcut = true;
                     break;
                 }
+                if (!shortcut) press = want;
+            }
+            if (press.empty() && !g_buttonLatch) {
+                if (pressed & 0x0080u) press = "R3";
+                else if (pressed & 0x0010u) press = "START";
+                else if (pressed & 0x10000u) press = "LT";
+            }
+        }
+        if (Model* model = g_model.load(); model && showPanel) {
+            bool changed = false;
+            Decision pressedDecision;
+            if (typing) {
+                // The keys typed on a real keyboard, one Press each ("char:a", "BACKSPACE", "ENTER").
+                for (const char c : overlay::TakeTypedText()) {
+                    const std::string what = c == 8 ? std::string("BACKSPACE") : c == 13 ? std::string("ENTER") : std::string("char:") + c;
+                    const Decision d = model->Press(level->id, what, level->cursor);
+                    if (d.outcome == Outcome::Refresh) changed = true;
+                    else if (d.outcome != Outcome::Stay) pressedDecision = d;
+                }
+            }
+            if (!press.empty() && n > 0 && !g_buttonLatch) {
+                // A screen that uses the button takes the press (START may also be the game's decide); others keep it.
+                const Decision d = model->Press(level->id, press, level->cursor);
+                if (d.outcome != Outcome::Stay) {
+                    g_buttonLatch = true;
+                    pressedDecision = d;
+                }
+            }
+            if (changed && pressedDecision.outcome == Outcome::Stay) {
+                Rebuild();
+                level = &g_stack.back();
+            }
+            if (pressedDecision.outcome != Outcome::Stay) {
+                if (ApplyPress(self, pressedDecision)) return true;  // the menu closed
+                level = &g_stack.back();
             }
         }
         const std::uint32_t input = MenuInputBits();
-        const bool keyDecide = (input & PadMask(re5::off::kPadDecideMask)) != 0;
-        const bool keyCancel = (input & PadMask(re5::off::kPadCancelMask)) != 0;
+        // Typing on the keyboard: its keys are letters there, not the game's decide or cancel.
+        const bool typedNow = typing && overlay::TypedRecently(250);
+        const bool keyDecide = !typedNow && (input & PadMask(re5::off::kPadDecideMask)) != 0;
+        const bool keyCancel = !typedNow && (input & PadMask(re5::off::kPadCancelMask)) != 0;
         matchui::ObserveMenuInput(-2, true, click || mouse.rightPresses || (mouse.moved && over >= 0), keyDecide, keyCancel);
         const bool decide = keyDecide || click || shortcut;
         const bool cancel = keyCancel || mouse.rightPresses > 0;
@@ -693,6 +800,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                     case Outcome::Refresh:
                         PlaySound(re5::addr::kFnMenuSoundDecide, self);
                         Rebuild();
+                        FocusKey(self, d.focus);
                         break;
                     case Outcome::Push:
                         PlaySound(re5::addr::kFnMenuSoundDecide, self);
@@ -760,7 +868,10 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             // The portrait tiles go four ways (the user's design, 2026-11-30); the lists the game's way.
             const int after = showPanel && g_screen.portraits
                                   ? matchui::StepPortraits(matchui::PrimaryMenuButtons(), before, n, matchui::MenuTextSize())
-                                  : reinterpret_cast<NavigateFn>(re5::addr::kFnMenuNavigate)(self, before, n);
+                              : typing ? (typedNow ? before
+                                                   : matchui::StepNameKeys(matchui::PrimaryMenuButtons(), before, g_screen.nameKeys->keys, n,
+                                                                           g_screen.nameKeys->columns))
+                                       : reinterpret_cast<NavigateFn>(re5::addr::kFnMenuNavigate)(self, before, n);
             if (after != before && after >= 0 && after < n) {
                 MoveCursor(self, *level, after);
                 menumouse::KeyNavigated();

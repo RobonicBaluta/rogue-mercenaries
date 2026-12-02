@@ -2846,12 +2846,41 @@ struct BoardsState {
     int failures = 0;        // tries in a row with no answer
     double nextTry = 0.0;
     std::string stopped;     // why sending stopped until the game starts again ("" sending)
-    // LEADERBOARDS
+    // LEADERBOARDS (refined to the user's canvas, 2026-12-03: one board at a time, the period on Y, a character on X)
     std::vector<rm::leaderboard::Tab> tabs;
     std::vector<boardmenus::Board> boards;
     std::vector<int> boardCalls;     // each board's call under way (0: none)
     std::vector<double> boardTimes;  // when each answered
     std::string boardsDay;           // the day the daily's board is of
+    rm::leaderboard::Period period = rm::leaderboard::Period::Today;
+    std::string character;           // one character's runs ("" all)
+    // A run opened (LEADERBOARDS' A): its board and player; X hides the player's best beside it.
+    int openTab = -1;
+    std::string openPlayer;
+    bool hideBest = false;
+    // Reports (the run card's Y, pressed twice): the call under way and its run, the run a first press armed, each run's line.
+    int reportCall = 0;
+    std::int64_t reportRun = 0;
+    std::int64_t reportArmed = 0;
+    double reportArmedAt = 0.0;
+    std::map<std::int64_t, std::string> reports;
+    // The player's Steam name (read once) and the first time's card.
+    std::string steamName;
+    bool steamRead = false;
+    bool welcomeShown = false;     // this session's: the card opened (above the Rogue menu, once)
+    bool welcomeChoosing = false;  // NAME opened from the card: its DONE also chooses to send
+    // Where the last run landed (the run's end): its board asked before its record goes, then again once it is posted.
+    struct Landing {
+        enum class Stage { None, Before, Sending, After, Done };
+        std::string runId;
+        int tab = -1;
+        Stage stage = Stage::None;
+        int call = 0;
+        double since = 0.0;
+        std::int64_t before = 0;  // the player's place on it before (0: none)
+        std::optional<rm::leaderboard::Page> page;
+        std::string refused;  // why the service refused the record ("" it did not)
+    } landing;
     // NAME
     std::string draft;
     bool lower = false;
@@ -2926,19 +2955,20 @@ void LoadBoardsIdentity(const Paths& paths, const Settings& settings) {
                                           : "on");
 }
 
-// The leaderboards row shows the notice: once the Rogue menu has opened on it, sending may start.
+// The first time's card waits for the player's choice (LeaderboardWelcome): runs go out once they chose to send them.
 bool BoardsNoticePending() { return g_boards.loaded && !g_boards.unlocked && g_boards.who.enabled && !g_boards.who.notice_seen; }
-void MarkBoardsNoticeSeen() {
-    if (!BoardsNoticePending()) return;
-    g_boards.who.notice_seen = true;
-    SaveBoardsIdentity();
-    RM_LOGI("leaderboards: the notice was shown; runs go out as %s", g_boards.who.name.c_str());
-}
 
 // The run a record is of, for the log.
 std::string RecordRunId(const std::string& record) {
     const auto r = rm::ParseReceipt(record);
     return r ? r->run_id + " (" + r->board + ")" : std::string("?");
+}
+
+// A board's call (board_view): the tab, the period and character chosen, the top ten, the player's own row and the one
+// either side of it (the place to chase).
+int PostBoard(std::size_t i, const std::string& today) {
+    return boardnet::Post(rm::leaderboard::kViewPath, rm::leaderboard::ViewBody(g_boards.tabs[i], g_boards.period, g_boards.character, today,
+                                                                                g_boards.who.id, 10, 1));
 }
 
 // Asks for the boards LEADERBOARDS shows: those never asked, older than two minutes or of another day, and `tab` (-1: none).
@@ -2950,8 +2980,7 @@ void AskBoards(double now, int tab = -1) {
         const bool stale = g_boards.boardTimes[i] < 0.0 || now - g_boards.boardTimes[i] > 120.0 ||
                            (g_boards.tabs[i].today && g_boards.boardsDay != today);
         if (!stale && static_cast<int>(i) != tab) continue;
-        g_boards.boardCalls[i] = boardnet::Post(rm::leaderboard::kBoardPath,
-                                                rm::leaderboard::BoardBody(g_boards.tabs[i], today, g_boards.who.id, 10));
+        g_boards.boardCalls[i] = PostBoard(i, today);
         g_boards.boards[i].waiting = true;
         g_boards.boards[i].error.clear();
     }
@@ -2963,10 +2992,112 @@ void AskBoard(int tab) {
     if (!g_boards.loaded || tab < 0 || tab >= static_cast<int>(g_boards.tabs.size())) return;
     const auto i = static_cast<std::size_t>(tab);
     if (g_boards.boardCalls[i] != 0 || g_boards.boardTimes[i] >= 0.0) return;
-    g_boards.boardCalls[i] =
-        boardnet::Post(rm::leaderboard::kBoardPath, rm::leaderboard::BoardBody(g_boards.tabs[i], DailyToday(), g_boards.who.id, 10));
+    g_boards.boardCalls[i] = PostBoard(i, DailyToday());
     g_boards.boards[i].waiting = true;
     g_boards.boards[i].error.clear();
+}
+
+// Another period or character: every board is asked again (the calls under way are left: their answers no longer match).
+void ResetBoards() {
+    for (std::size_t i = 0; i < g_boards.boards.size(); ++i) {
+        g_boards.boards[i] = {};
+        g_boards.boardCalls[i] = 0;
+        g_boards.boardTimes[i] = -1.0;
+    }
+}
+
+// The character filter's next one (X): all, then each playable character in turn.
+std::string NextBoardCharacter() {
+    std::vector<std::string> ids;
+    for (const rm::CharacterDef& c : g->content->characters()) {
+        if (c.enabled && !c.tester_only) ids.push_back(c.id);
+    }
+    if (ids.empty()) return {};
+    if (g_boards.character.empty()) return ids.front();
+    const auto at = std::find(ids.begin(), ids.end(), g_boards.character);
+    return at == ids.end() || at + 1 == ids.end() ? std::string() : *(at + 1);
+}
+
+// The player's Steam name, read once through the game's own call (engine::SteamPersonaName).
+const std::string& SteamName() {
+    if (!g_boards.steamRead) {
+        g_boards.steamRead = true;
+        g_boards.steamName = engine::SteamPersonaName();
+        RM_LOGI("leaderboards: Steam name %s (%zu bytes; the boards %s it)", g_boards.steamName.empty() ? "not read" : "read",
+                g_boards.steamName.size(), boardmenus::NameFromSteam(g_boards.steamName).empty() ? "can't show" : "show");
+    }
+    return g_boards.steamName;
+}
+
+// The landing's board: the run's own, at its natural period (the daily's day, the others all time), the places around it.
+rm::leaderboard::Period LandingPeriod(const rm::leaderboard::Tab& tab) {
+    return tab.today ? rm::leaderboard::Period::Today : rm::leaderboard::Period::All;
+}
+int PostLanding() {
+    const auto& tab = g_boards.tabs[static_cast<std::size_t>(g_boards.landing.tab)];
+    return boardnet::Post(rm::leaderboard::kViewPath,
+                          rm::leaderboard::ViewBody(tab, LandingPeriod(tab), "", DailyToday(), g_boards.who.id, 3, 2));
+}
+
+// A finished run's results: where it stands on its board is asked before its record goes (the place it starts from), then
+// again once the service took it. A record already sent: asked once.
+void StartLanding(const rm::RunSummary& s) {
+    if (!g_boards.loaded || g_boards.unlocked || !g_boards.who.enabled || g_boards.landing.runId == s.run_id) return;
+    if (!s.receipt_queued || !s.receipt_refusal.empty()) return;
+    const int tab = rm::leaderboard::TabFor(g_boards.tabs, s.receipt);
+    if (tab < 0) return;
+    bool waiting = false;
+    for (const std::string& record : g->run->profile().leaderboard_outbox) {
+        const auto r = rm::ParseReceipt(record);
+        if (r && r->run_id == s.run_id) waiting = true;
+    }
+    g_boards.landing = {};
+    g_boards.landing.runId = s.run_id;
+    g_boards.landing.tab = tab;
+    g_boards.landing.stage = waiting ? BoardsState::Landing::Stage::Before : BoardsState::Landing::Stage::After;
+    g_boards.landing.since = Now();
+    g_boards.landing.call = PostLanding();
+    RM_LOGI("leaderboards: run %s's place on the %s board asked (%s)", s.run_id.c_str(), g_boards.tabs[static_cast<std::size_t>(tab)].title.c_str(),
+            waiting ? "before it is sent" : "it was sent before");
+}
+
+// The run's end's board: on its way, or where it landed; nullopt: the plain chip (BoardsChip).
+std::optional<nativemenu::BoardLanding> LandingFor(const rm::RunSummary& s) {
+    using Stage = BoardsState::Landing::Stage;
+    const auto& l = g_boards.landing;
+    if (l.runId != s.run_id || l.tab < 0 || l.tab >= static_cast<int>(g_boards.tabs.size())) return std::nullopt;
+    const auto& tab = g_boards.tabs[static_cast<std::size_t>(l.tab)];
+    const std::string board = "the " + Capitalised(LowerAscii(tab.title)) + " board";
+    nativemenu::BoardLanding out;
+    switch (l.stage) {
+        case Stage::Before:
+        case Stage::Sending:
+            out.pending = !g_boards.stopped.empty()       ? "Not sending now, " + g_boards.stopped + "."
+                          : !g_boards.who.notice_seen ? std::string("Sent once you choose on the leaderboards' card.")
+                                                      : "Sending the run to " + board + "...";
+            return out;
+        case Stage::After:
+            out.pending = "Posted. Finding its place on " + board + "...";
+            return out;
+        case Stage::Done:
+            if (!l.refused.empty()) {
+                out.pending = "The leaderboards did not take it: " + l.refused + ".";
+                return out;
+            }
+            if (l.page) {
+                if (auto landing = boardmenus::LandingOf(tab, *l.page, g_boards.who.id, LandingPeriod(tab), l.before, s.run_id, Plain)) return landing;
+            }
+            return std::nullopt;
+        case Stage::None: break;
+    }
+    return std::nullopt;
+}
+
+// The report's line for a run on the run card ("" none); a first press's arming lasts five seconds.
+std::string ReportLine(std::int64_t run) {
+    if (run == g_boards.reportArmed && Now() - g_boards.reportArmedAt >= 5.0) return {};
+    const auto it = g_boards.reports.find(run);
+    return it == g_boards.reports.end() ? std::string() : it->second;
 }
 
 // Each tick: the answers that came, then the next name or record to send (from the menus only, never in a match).
@@ -2997,7 +3128,47 @@ void DriveBoards(double now) {
             }
             refresh = true;
         }
-        if (board || a.id != g_boards.call) continue;
+        if (board) continue;
+        // Where the run landed: its board before and after its record.
+        if (a.id == g_boards.landing.call) {
+            using Stage = BoardsState::Landing::Stage;
+            auto& l = g_boards.landing;
+            l.call = 0;
+            const auto page = a.status == 200 ? rm::leaderboard::ParsePage(a.body) : std::nullopt;
+            const rm::leaderboard::Row* mine = page ? rm::leaderboard::Mine(*page, g_boards.who.id) : nullptr;
+            if (l.stage == Stage::Before) {
+                l.before = mine != nullptr ? mine->place : 0;
+                l.stage = Stage::Sending;
+                RM_LOGI("leaderboards: run %s's board before it: %s", l.runId.c_str(),
+                        !page ? "no answer" : mine != nullptr ? ("place " + std::to_string(mine->place)).c_str() : "not on it");
+            } else if (l.stage == Stage::After) {
+                l.page = page;
+                l.stage = Stage::Done;
+                RM_LOGI("leaderboards: run %s landed: %s of %lld (before %lld)%s", l.runId.c_str(),
+                        mine != nullptr ? ("place " + std::to_string(mine->place)).c_str() : "no place",
+                        page ? static_cast<long long>(page->entries) : 0LL, static_cast<long long>(l.before),
+                        mine != nullptr && mine->run_id == l.runId ? ", its best" : "");
+                refresh = true;
+            }
+            continue;
+        }
+        // A report.
+        if (a.id == g_boards.reportCall) {
+            using rm::leaderboard::Report;
+            g_boards.reportCall = 0;
+            const std::string reason = rm::leaderboard::Reason(a.body);
+            const Report r = rm::leaderboard::ReportAnswer(a.status);
+            std::string& line = g_boards.reports[g_boards.reportRun];
+            line = r == Report::Sent       ? std::string("Reported. Thank you.")
+                   : r == Report::Already  ? std::string("You reported this run already.")
+                   : r == Report::NotJoined ? std::string("Post a run of your own first to report.")
+                   : r == Report::Refused  ? "Not reported (" + (reason.empty() ? std::to_string(a.status) : reason) + ")."
+                                           : std::string("No answer. Press Y twice to try again.");
+            RM_LOGI("leaderboards: report of run %lld: %d %s", static_cast<long long>(g_boards.reportRun), a.status, reason.c_str());
+            refresh = true;
+            continue;
+        }
+        if (a.id != g_boards.call) continue;
         // The name or the record under way.
         const auto kind = g_boards.kind;
         g_boards.call = 0;
@@ -3051,6 +3222,17 @@ void DriveBoards(double now) {
             continue;
         }
         const char* what = answer == Answer::Done ? "posted" : answer == Answer::AlreadyThere ? "there already" : "refused";
+        // The run whose end is on screen: its place is asked again now that the service has it (or why it does not).
+        if (const auto sent = rm::ParseReceipt(g_boards.record); sent && sent->run_id == g_boards.landing.runId &&
+                                                                 g_boards.landing.stage != BoardsState::Landing::Stage::Done) {
+            if (answer == Answer::Refused) {
+                g_boards.landing.refused = reason.empty() ? "answer " + std::to_string(a.status) : reason;
+                g_boards.landing.stage = BoardsState::Landing::Stage::Done;
+            } else {
+                g_boards.landing.stage = BoardsState::Landing::Stage::After;
+                g_boards.landing.call = PostLanding();
+            }
+        }
         g->run->DropFromOutbox(g_boards.record);
         RM_LOGI("leaderboards: run %s %s (%s, %.1f s); %zu record(s) waiting", RecordRunId(g_boards.record).c_str(), what, why.c_str(),
                 a.seconds, g->run->profile().leaderboard_outbox.size());
@@ -3070,6 +3252,12 @@ void DriveBoards(double now) {
         g_boards.call = boardnet::Post(rm::leaderboard::kRegisterPath, rm::leaderboard::RegisterBody(g_boards.who));
         RM_LOGI("leaderboards: joining as %s", g_boards.name.c_str());
     } else if (!outbox.empty()) {
+        // The run whose end is on screen waits (ten seconds at most) for its board's place before it.
+        if (g_boards.landing.stage == BoardsState::Landing::Stage::Before && now - g_boards.landing.since < 10.0) {
+            const auto next = rm::ParseReceipt(outbox.front());
+            if (next && next->run_id == g_boards.landing.runId) return;
+        }
+        if (g_boards.landing.stage == BoardsState::Landing::Stage::Before) g_boards.landing.stage = BoardsState::Landing::Stage::Sending;
         g_boards.kind = BoardsState::Kind::Submit;
         g_boards.record = outbox.front();
         g_boards.call = boardnet::Post(rm::leaderboard::kSubmitPath, rm::leaderboard::SubmitBody(g_boards.who, g_boards.record));
@@ -4113,7 +4301,7 @@ nativemenu::RunEnd::Chip BoardsChip(const rm::RunSummary& s) {
     if (waiting) {
         chip.title = "LEADERBOARD   POSTING...";
         chip.sub = !g_boards.stopped.empty()       ? "Not sending now, " + g_boards.stopped + "."
-                   : !g_boards.who.notice_seen ? std::string("Sent after the Rogue menu's notice.")
+                   : !g_boards.who.notice_seen ? std::string("Sent once you choose on the leaderboards' card.")
                                                : "As " + g_boards.who.name + ", to the " + board + ".";
         return chip;
     }
@@ -4160,7 +4348,10 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     in.deathRate = eco.credits.death_rate;
     in.balance = run.profile().credits.balance();
     screen.runEnd = runend::Build(s, in);
-    screen.runEnd.badges.push_back(BoardsChip(s));
+    // Where it landed on its board (the Leaderboards Refined canvas's AfterRun), else the boards' chip.
+    StartLanding(s);
+    if (auto landing = LandingFor(s)) screen.runEnd.landing = std::move(*landing);
+    else screen.runEnd.badges.push_back(BoardsChip(s));
     // What the run opened: the ladder's unlocks and the characters and outfits whose challenge it met.
     constexpr std::uint32_t kGold = 0xFFF08A24u;
     for (const rm::LadderUnlock& u : s.ladder_unlocks) {
@@ -4354,10 +4545,165 @@ public:
         return Guarded("menu decide", nativemenu::Decision{}, [&] { return DecideTurn(id, index, seat); });
     }
 
+    nativemenu::Decision Press(nativemenu::ScreenId id, const std::string& button, int index) override {
+        std::lock_guard lock(g->mutex);
+        return Guarded("menu press", nativemenu::Decision{}, [&] { return PressLocked(id, button, index); });
+    }
+
 private:
     using Item = nativemenu::Item;
     using Outcome = nativemenu::Outcome;
     using ScreenId = nativemenu::ScreenId;
+
+    // LEADERBOARDS' items and table as they stand (board_menus.h).
+    boardmenus::BoardScreenParts BoardsParts(rm::RunController& run) {
+        boardmenus::BoardInputs in;
+        in.tabs = &g_boards.tabs;
+        in.boards = &g_boards.boards;
+        in.me = g_boards.who.id;
+        in.today = DailyToday();
+        in.period = g_boards.period;
+        if (!g_boards.character.empty()) {
+            const rm::CharacterDef* c = run.content().FindCharacter(g_boards.character);
+            in.characterName = c != nullptr ? Plain(c->name) : g_boards.character;
+        }
+        // The daily's strip: its draw and when it resets.
+        const rm::DailyPlan plan = run.Daily(in.today);
+        if (plan.valid()) {
+            if (g->content->economy().daily.fixed_character) in.dailyInfo.push_back(DailyWho(plan.character_id, plan.skin_id));
+            if (!plan.length_id.empty()) in.dailyInfo.push_back(DailyLength(plan.length_id));
+            std::vector<std::string> perks;
+            for (const std::string& id : plan.perks) {
+                if (const rm::PerkDef* perk = run.content().FindPerk(id)) perks.push_back(Plain(perk->name));
+            }
+            if (!perks.empty()) in.dailyInfo.push_back("Perks: " + metamenus::Join(perks));
+        }
+        const auto left = 86400 - static_cast<long long>(std::time(nullptr)) % 86400;
+        in.dailyNote = "Resets in " + std::to_string(left / 3600) + "h " + std::to_string((left / 60) % 60) + "m";
+        return boardmenus::BoardScreen(run.content(), in, Plain, BoardPortrait);
+    }
+
+    // NAME's keys and actions: "char:<c>", "case", "delete", "steam", "done".
+    nativemenu::Decision NameAction(const std::string& what) {
+        nativemenu::Decision d;
+        d.outcome = Outcome::Refresh;
+        if (what == "delete") {
+            if (g_boards.draft.empty()) d.outcome = Outcome::Denied;
+            g_boards.draft = rm::leaderboard::NameWithoutLast(g_boards.draft);
+        } else if (what == "case") {
+            g_boards.lower = !g_boards.lower;
+        } else if (what == "steam") {
+            const std::string steam = boardmenus::NameFromSteam(SteamName());
+            if (steam.empty()) d.outcome = Outcome::Denied;
+            else g_boards.draft = steam;
+        } else if (what == "done") {
+            const std::string clean = rm::leaderboard::CleanName(g_boards.draft);
+            if (clean.empty()) {
+                d.outcome = Outcome::Denied;
+                return d;
+            }
+            if (clean != g_boards.who.name) {
+                RM_LOGI("leaderboards: the name is now %s (was %s)", clean.c_str(), g_boards.who.name.c_str());
+                g_boards.who.name = clean;
+                g_boards.stopped.clear();  // a refused name gets another try
+            }
+            if (g_boards.welcomeChoosing) {
+                // Chosen on the first time's card: runs go out under it; back past the card.
+                g_boards.welcomeChoosing = false;
+                g_boards.who.notice_seen = true;
+                RM_LOGI("leaderboards: the first time's card: chose a name, sending");
+                d.outcome = Outcome::BackPast;
+                d.next = ScreenId::LeaderboardWelcome;
+            } else {
+                d.outcome = Outcome::Back;
+            }
+            SaveBoardsIdentity();
+        } else if (what.size() == 6 && what.rfind("char:", 0) == 0) {
+            const std::string next = rm::leaderboard::NameWith(g_boards.draft, what[5]);
+            if (next == g_boards.draft) d.outcome = Outcome::Denied;
+            g_boards.draft = next;
+        } else {
+            d.outcome = Outcome::Stay;
+        }
+        return d;
+    }
+
+    // A screen's own buttons (nativemenu::Model::Press).
+    nativemenu::Decision PressLocked(ScreenId id, const std::string& button, int index) {
+        rm::RunController& run = *g->run;
+        nativemenu::Decision d;
+        switch (id) {
+            case ScreenId::Leaderboards: {
+                const auto parts = BoardsParts(run);
+                const int tab = index >= 0 && index < static_cast<int>(parts.items.size())
+                                    ? std::max(0, boardmenus::TabOfKey(parts.items[static_cast<std::size_t>(index)].key))
+                                    : 0;
+                if (button == "Y" || button == "X") {
+                    if (button == "Y") g_boards.period = rm::leaderboard::NextPeriod(g_boards.period);
+                    else g_boards.character = NextBoardCharacter();
+                    RM_LOGI("leaderboards: the boards %s, %s", rm::leaderboard::PeriodWords(g_boards.period).c_str(),
+                            g_boards.character.empty() ? "every character" : g_boards.character.c_str());
+                    ResetBoards();
+                    AskBoards(Now());
+                    d.outcome = Outcome::Refresh;
+                    d.focus = "lb/" + std::to_string(tab);
+                } else if (button == "R3") {
+                    int at = boardmenus::MineIndex(parts.items, tab, g_boards.who.id);
+                    for (int t = 0; at < 0 && t < static_cast<int>(g_boards.tabs.size()); ++t) at = boardmenus::MineIndex(parts.items, t, g_boards.who.id);
+                    if (at >= 0) {
+                        d.outcome = Outcome::Refresh;
+                        d.focus = parts.items[static_cast<std::size_t>(at)].key;
+                    } else {
+                        d.outcome = Outcome::Denied;
+                    }
+                }
+                break;
+            }
+            case ScreenId::LeaderboardRun: {
+                const int t = g_boards.openTab;
+                if (t < 0 || t >= static_cast<int>(g_boards.boards.size()) || !g_boards.boards[static_cast<std::size_t>(t)].page) break;
+                const auto& rows = g_boards.boards[static_cast<std::size_t>(t)].page->rows;
+                if (index < 0 || index >= static_cast<int>(rows.size())) break;
+                const rm::leaderboard::Row& r = rows[static_cast<std::size_t>(index)];
+                g_boards.openPlayer = r.player;  // the card the cursor is on stays open across a rebuild
+                if (button == "X") {
+                    g_boards.hideBest = !g_boards.hideBest;
+                    d.outcome = Outcome::Refresh;
+                } else if (button == "Y") {
+                    if (r.player == g_boards.who.id || r.run <= 0 || g_boards.reportCall != 0) {
+                        d.outcome = Outcome::Denied;
+                    } else if (g_boards.who.registered_name.empty()) {
+                        g_boards.reports[r.run] = "Post a run of your own first to report.";
+                        d.outcome = Outcome::Refresh;
+                    } else if (g_boards.reportArmed == r.run && Now() - g_boards.reportArmedAt < 5.0) {
+                        g_boards.reportArmed = 0;
+                        g_boards.reportRun = r.run;
+                        g_boards.reportCall = boardnet::Post(rm::leaderboard::kReportPath,
+                                                             rm::leaderboard::ReportBody(g_boards.who, r.run, "reported from the game"));
+                        g_boards.reports[r.run] = "Sending the report...";
+                        RM_LOGI("leaderboards: reporting run %lld (%s's)", static_cast<long long>(r.run), r.name.c_str());
+                        d.outcome = Outcome::Refresh;
+                    } else {
+                        g_boards.reportArmed = r.run;
+                        g_boards.reportArmedAt = Now();
+                        g_boards.reports[r.run] = "Press Y again to report this run.";
+                        d.outcome = Outcome::Refresh;
+                    }
+                }
+                break;
+            }
+            case ScreenId::LeaderboardName: {
+                if (button == "X" || button == "BACKSPACE") d = NameAction("delete");
+                else if (button == "Y") d = NameAction("steam");
+                else if (button == "LT") d = NameAction("case");
+                else if (button == "START" || button == "ENTER") d = NameAction("done");
+                else if (button.rfind("char:", 0) == 0) d = NameAction(button);
+                break;
+            }
+            default: break;
+        }
+        return d;
+    }
 
     bool splitDecide_ = false;  // M10: deciding on a player's own screens (match_ui follows the run itself)
 
@@ -4553,12 +4899,11 @@ private:
                             Item item{"LEADERBOARDS", "Today's daily, the runs by length, co-op and\nstyle runs: everyone's best.", false, 0, "medal"};
                             item.key = "main:leaderboards";
                             if (BoardsNoticePending()) {
+                                // The first time (the Leaderboards Refined canvas's FirstRun, 2026-12-03): a card above the
+                                // menu offers the Steam name; runs go out once the player chooses on it.
                                 item.detail = "NEW";
-                                item.help = "Online leaderboards. Your finished runs now go to\nthem as " + g_boards.who.name +
-                                            ", with a random ID, the mod version and\nthe run (character, outfit, perks, arena scores).\n"
-                                            "Change the name or turn it off in MOD SETTINGS.";
-                                screen.focus = item.key;
-                                MarkBoardsNoticeSeen();
+                                item.help = "Online leaderboards. Choose how your runs go to\nthem: press to see the card again.";
+                                if (!g_boards.welcomeShown) screen.openAbove = static_cast<int>(ScreenId::LeaderboardWelcome);
                             }
                             screen.items.push_back(std::move(item));
                             break;
@@ -4612,19 +4957,77 @@ private:
                 break;
             }
             case ScreenId::Leaderboards: {
-                // Every board in one list, a tab each (LB and RB); the answers fill it in as they come (DriveBoards).
+                // One board at a time (LB RB), the period on Y, a character on X; the answers fill it in as they come.
                 screen.header = "LEADERBOARDS";
+                screen.motion = "leaderboards";
                 AskBoards(Now());
-                screen.items = boardmenus::BoardItems(run.content(), g_boards.tabs, g_boards.boards, g_boards.who.id, DailyToday(), Plain,
-                                                      BoardPortrait);
+                auto parts = BoardsParts(run);
+                screen.items = std::move(parts.items);
+                screen.board = parts.table;
                 screen.empty_help = "The leaderboards are offline (see the log).";
-                // Opened from the run's end: on the run's own board.
-                if (g_boards.focusTab >= 0) screen.focus = "lb/" + std::to_string(g_boards.focusTab);
+                // Opened from the run's end: on the run's own board, on the player's row when it is there.
+                if (g_boards.focusTab >= 0) {
+                    const int mine = boardmenus::MineIndex(screen.items, g_boards.focusTab, g_boards.who.id);
+                    if (mine >= 0) {
+                        screen.focus = screen.items[static_cast<std::size_t>(mine)].key;
+                    } else {
+                        for (const Item& item : screen.items) {
+                            if (boardmenus::TabOfKey(item.key) != g_boards.focusTab) continue;
+                            screen.focus = item.key;
+                            break;
+                        }
+                    }
+                }
+                break;
+            }
+            case ScreenId::LeaderboardRun: {
+                // A run opened: its arenas beside the player's best; LB RB through the board's runs.
+                screen.header = "RUN";
+                screen.motion = "leaderboard run";
+                const int t = g_boards.openTab;
+                if (t < 0 || t >= static_cast<int>(g_boards.tabs.size()) || !g_boards.boards[static_cast<std::size_t>(t)].page) {
+                    screen.empty_help = "This board is loading.";
+                    break;
+                }
+                boardmenus::RunCardInputs in;
+                in.tab = &g_boards.tabs[static_cast<std::size_t>(t)];
+                in.page = &*g_boards.boards[static_cast<std::size_t>(t)].page;
+                in.me = g_boards.who.id;
+                in.today = DailyToday();
+                in.period = g_boards.period;
+                in.hideBest = g_boards.hideBest;
+                in.report = ReportLine;
+                auto parts = boardmenus::RunCards(run.content(), in, Plain, BoardPortrait);
+                screen.items = std::move(parts.items);
+                screen.boardRuns = parts.runs;
+                screen.focus = "run/" + g_boards.openPlayer;
                 break;
             }
             case ScreenId::LeaderboardName: {
-                screen.header = "NAME   " + (g_boards.draft.empty() ? std::string("-") : Plain(g_boards.draft));
-                screen.items = boardmenus::NameItems(g_boards.draft, g_boards.lower);
+                // A keyboard grid (the canvas's NameEntry): the D-pad, A, X, Y, LT and START, or a real keyboard.
+                screen.header = "YOUR NAME ON THE BOARDS";
+                screen.motion = "leaderboard name";
+                std::string place, score;
+                for (const boardmenus::Board& b : g_boards.boards) {
+                    const rm::leaderboard::Row* mine = b.page ? rm::leaderboard::Mine(*b.page, g_boards.who.id) : nullptr;
+                    if (mine == nullptr) continue;
+                    place = std::to_string(mine->place);
+                    score = rm::score::FormatPoints(mine->total);
+                    break;
+                }
+                auto parts = boardmenus::NameScreen(g_boards.draft, g_boards.lower, SteamName(), place, score);
+                screen.items = std::move(parts.items);
+                screen.nameKeys = parts.keys;
+                break;
+            }
+            case ScreenId::LeaderboardWelcome: {
+                // The first time (the canvas's FirstRun): the Steam name offered, what is sent; keep, choose, or don't send.
+                g_boards.welcomeShown = true;
+                screen.header = "LEADERBOARDS";
+                screen.motion = "leaderboard welcome";
+                auto parts = boardmenus::WelcomeScreen(SteamName(), g_boards.who.name, Plain);
+                screen.items = std::move(parts.items);
+                screen.welcome = parts.card;
                 break;
             }
             case ScreenId::OnlineCoop: {
@@ -5877,8 +6280,10 @@ private:
                     break;
                 }
                 if (row == MainRow::Leaderboards) {
+                    // The first time's card until the player chooses on it, then the boards.
+                    g_boards.focusTab = -1;
                     d.outcome = Outcome::Push;
-                    d.next = ScreenId::Leaderboards;
+                    d.next = BoardsNoticePending() ? ScreenId::LeaderboardWelcome : ScreenId::Leaderboards;
                     break;
                 }
                 if (row == MainRow::OnlineCoop) {
@@ -6840,45 +7245,70 @@ private:
                 break;
             }
             case ScreenId::Leaderboards: {
-                // A board's heading row asks for it again; the rows themselves are only to read.
-                const auto items = boardmenus::BoardItems(run.content(), g_boards.tabs, g_boards.boards, g_boards.who.id, DailyToday());
-                if (index < 0 || index >= static_cast<int>(items.size())) break;
-                const std::string& key = items[static_cast<std::size_t>(index)].key;
-                if (key.rfind("lb/", 0) == 0 && key.find('/', 3) == std::string::npos) {
-                    const int tab = std::atoi(key.c_str() + 3);
-                    if (tab >= 0 && tab < static_cast<int>(g_boards.tabs.size()) && g_boards.boardCalls[static_cast<std::size_t>(tab)] == 0) {
+                // A board's placeholder asks for it again; a row opens its run.
+                const auto parts = BoardsParts(run);
+                if (index < 0 || index >= static_cast<int>(parts.items.size())) break;
+                const std::string& key = parts.items[static_cast<std::size_t>(index)].key;
+                const int tab = boardmenus::TabOfKey(key);
+                if (tab < 0 || tab >= static_cast<int>(g_boards.tabs.size())) break;
+                const auto slash = key.find('/', 3);
+                if (slash == std::string::npos) {
+                    if (g_boards.boardCalls[static_cast<std::size_t>(tab)] == 0) {
                         g_boards.boardTimes[static_cast<std::size_t>(tab)] = -1.0;
                         AskBoards(Now(), tab);
                         d.outcome = Outcome::Refresh;
                     }
+                } else {
+                    g_boards.openTab = tab;
+                    g_boards.openPlayer = key.substr(slash + 1);
+                    g_boards.hideBest = false;
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::LeaderboardRun;
                 }
                 break;
             }
+            case ScreenId::LeaderboardRun:
+                break;  // the run card: LB RB, X, Y and B
             case ScreenId::LeaderboardName: {
-                const auto items = boardmenus::NameItems(g_boards.draft, g_boards.lower);
-                if (index < 0 || index >= static_cast<int>(items.size())) break;
-                const auto& item = items[static_cast<std::size_t>(index)];
+                const auto parts = boardmenus::NameScreen(g_boards.draft, g_boards.lower, SteamName());
+                if (index < 0 || index >= static_cast<int>(parts.items.size())) break;
+                const auto& item = parts.items[static_cast<std::size_t>(index)];
                 if (item.locked) {
                     d.outcome = Outcome::Denied;
-                } else if (item.key == "name/done") {
-                    const std::string clean = rm::leaderboard::CleanName(g_boards.draft);
-                    if (clean != g_boards.who.name) {
-                        RM_LOGI("leaderboards: the name is now %s (was %s)", clean.c_str(), g_boards.who.name.c_str());
-                        g_boards.who.name = clean;
-                        g_boards.stopped.clear();  // a refused name gets another try
-                        SaveBoardsIdentity();
-                    }
-                    d.outcome = Outcome::Back;
-                } else if (item.key == "name/delete") {
-                    g_boards.draft = rm::leaderboard::NameWithoutLast(g_boards.draft);
-                    d.outcome = Outcome::Refresh;
-                } else if (item.key == "name/case") {
-                    g_boards.lower = !g_boards.lower;
-                    d.outcome = Outcome::Refresh;
                 } else if (item.key.rfind("name/char/", 0) == 0 && item.key.size() == 11) {
-                    g_boards.draft = rm::leaderboard::NameWith(g_boards.draft, item.key[10]);
-                    d.outcome = Outcome::Refresh;
+                    d = NameAction(std::string("char:") + item.key[10]);
+                } else if (item.key.rfind("name/", 0) == 0) {
+                    d = NameAction(item.key.substr(5));
                 }
+                break;
+            }
+            case ScreenId::LeaderboardWelcome: {
+                const auto parts = boardmenus::WelcomeScreen(SteamName(), g_boards.who.name);
+                if (index < 0 || index >= static_cast<int>(parts.items.size())) break;
+                const std::string& key = parts.items[static_cast<std::size_t>(index)].key;
+                if (key == "welcome/choose") {
+                    const std::string steam = boardmenus::NameFromSteam(SteamName());
+                    g_boards.draft = steam.empty() ? g_boards.who.name : steam;
+                    g_boards.lower = false;
+                    g_boards.welcomeChoosing = true;
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::LeaderboardName;
+                    break;
+                }
+                g_boards.welcomeChoosing = false;
+                if (key == "welcome/keep") {
+                    const std::string steam = boardmenus::NameFromSteam(SteamName());
+                    if (!steam.empty() && steam != g_boards.who.name) {
+                        RM_LOGI("leaderboards: the name is now the Steam name (was %s)", g_boards.who.name.c_str());
+                        g_boards.who.name = steam;
+                    }
+                } else {
+                    g_boards.who.enabled = false;
+                }
+                g_boards.who.notice_seen = true;
+                SaveBoardsIdentity();
+                RM_LOGI("leaderboards: the first time's card: %s", key == "welcome/keep" ? "kept the name, sending" : "not sending");
+                d.outcome = Outcome::Back;
                 break;
             }
             case ScreenId::Statistics: {

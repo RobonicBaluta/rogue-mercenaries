@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 
 #include <nlohmann/json.hpp>
 
@@ -267,6 +268,32 @@ std::optional<Page> ParsePage(std::string_view body) {
             row.seconds = r.value("seconds", 0.0);
             row.kills = r.value("kills", std::int64_t{0});
             row.completed = r.value("completed", false);
+            // board_view's: the run, its hits, perks, version, when it was posted and its arenas.
+            if (const auto run = r.find("run"); run != r.end() && run->is_number_integer()) row.run = run->get<std::int64_t>();
+            if (const auto id = r.find("run_id"); id != r.end() && id->is_string()) row.run_id = id->get<std::string>();
+            if (const auto hits = r.find("hits"); hits != r.end() && hits->is_number_integer()) row.hits = hits->get<std::int64_t>();
+            if (const auto v = r.find("version"); v != r.end() && v->is_string()) row.version = v->get<std::string>();
+            if (const auto at = r.find("created_at"); at != r.end() && at->is_string()) row.posted = PostedText(at->get<std::string>());
+            if (const auto perks = r.find("perks"); perks != r.end() && perks->is_array()) {
+                for (const json& p : *perks) {
+                    if (p.is_string()) row.perks.push_back(p.get<std::string>());
+                }
+            }
+            if (const auto arenas = r.find("arenas"); arenas != r.end() && arenas->is_array()) {
+                for (const json& a : *arenas) {
+                    if (!a.is_object()) continue;
+                    RowArena arena;
+                    arena.n = a.value("n", 0);
+                    arena.map = a.value("map", std::string());
+                    arena.boss = a.value("boss", false);
+                    arena.score = a.value("score", std::int64_t{0});
+                    arena.seconds = a.value("seconds", 0.0);
+                    arena.kills = a.value("kills", std::int64_t{0});
+                    arena.hits = a.value("hits", std::int64_t{0});
+                    arena.cleared = a.value("cleared", false);
+                    row.arenas.push_back(std::move(arena));
+                }
+            }
             page.entries = std::max(page.entries, r.value("entries", std::int64_t{0}));
             page.rows.push_back(std::move(row));
         }
@@ -275,6 +302,140 @@ std::optional<Page> ParsePage(std::string_view body) {
     }
     std::stable_sort(page.rows.begin(), page.rows.end(), [](const Row& a, const Row& b) { return a.place < b.place; });
     return page;
+}
+
+const char* PeriodId(Period period) {
+    switch (period) {
+        case Period::Today: return "today";
+        case Period::Week: return "week";
+        case Period::All: break;
+    }
+    return "all";
+}
+
+std::string PeriodTitle(Period period) {
+    switch (period) {
+        case Period::Today: return "TODAY";
+        case Period::Week: return "THIS WEEK";
+        case Period::All: break;
+    }
+    return "ALL TIME";
+}
+
+std::string PeriodWords(Period period) {
+    switch (period) {
+        case Period::Today: return "today";
+        case Period::Week: return "this week";
+        case Period::All: break;
+    }
+    return "all time";
+}
+
+Period NextPeriod(Period period) {
+    switch (period) {
+        case Period::Today: return Period::Week;
+        case Period::Week: return Period::All;
+        case Period::All: break;
+    }
+    return Period::Today;
+}
+
+std::string ViewBody(const Tab& tab, Period period, std::string_view character, std::string_view day, std::string_view player_id,
+                     int limit, int around) {
+    json j = {{"p_board", tab.board}, {"p_period", PeriodId(period)}, {"p_by_arenas", tab.by_arenas}, {"p_limit", limit}};
+    if (!day.empty()) j["p_day"] = std::string(day);
+    if (!tab.length.empty()) j["p_length"] = tab.length;
+    if (tab.players > 0) j["p_players"] = tab.players;
+    if (tab.endless >= 0) j["p_endless"] = tab.endless == 1;
+    if (!character.empty()) j["p_character"] = std::string(character);
+    if (!player_id.empty()) j["p_player"] = std::string(player_id);
+    if (around > 0) j["p_around"] = around;
+    return j.dump();
+}
+
+std::string ReportBody(const Identity& who, std::int64_t run, std::string_view reason) {
+    return json{{"id", who.id}, {"secret", who.secret}, {"run", run}, {"reason", std::string(reason)}}.dump();
+}
+
+Report ReportAnswer(int status) {
+    if (status == 200 || status == 201) return Report::Sent;
+    if (status == 409) return Report::Already;
+    if (status == 404) return Report::NotJoined;
+    if (status == 400 || status == 403 || status == 410 || status == 422) return Report::Refused;
+    return Report::Retry;
+}
+
+const Row* Mine(const Page& page, std::string_view me) {
+    if (me.empty()) return nullptr;
+    for (const Row& r : page.rows) {
+        if (r.player == me) return &r;
+    }
+    return nullptr;
+}
+
+int TopPercent(std::int64_t place, std::int64_t entries) {
+    if (place <= 0 || entries <= 0) return 0;
+    const std::int64_t p = std::min(place, entries);
+    return static_cast<int>(std::clamp<std::int64_t>((p * 100 + entries - 1) / entries, 1, 100));
+}
+
+std::string Ordinal(std::int64_t n) {
+    const std::int64_t tens = n % 100;
+    const char* suffix = "th";
+    if (tens < 11 || tens > 13) {
+        switch (n % 10) {
+            case 1: suffix = "st"; break;
+            case 2: suffix = "nd"; break;
+            case 3: suffix = "rd"; break;
+            default: break;
+        }
+    }
+    return std::to_string(n) + suffix;
+}
+
+std::optional<Chase> NextUp(const Page& page, const Row& mine, bool by_arenas) {
+    const Row* above = nullptr;
+    for (const Row& r : page.rows) {
+        if (r.place < mine.place && (above == nullptr || r.place > above->place)) above = &r;
+    }
+    if (above == nullptr) return std::nullopt;
+    // The place just above may be shared (a tie: places 2, 2, 4): it is the next one up when its rows fill the places
+    // between, else the page skips some (the top ten, then the player's own far below).
+    std::int64_t tied = 0;
+    for (const Row& r : page.rows) tied += r.place == above->place ? 1 : 0;
+    if (above->place + tied < mine.place) return std::nullopt;
+    Chase c;
+    c.place = above->place;
+    c.points = std::max<std::int64_t>(0, above->total - mine.total);
+    c.arenas = by_arenas ? std::max(0, above->arenas_cleared - mine.arenas_cleared) : 0;
+    return c;
+}
+
+std::vector<const Row*> Around(const Page& page, std::int64_t place, int each) {
+    std::vector<const Row*> out;
+    for (const Row& r : page.rows) {
+        if (r.place >= place - each && r.place <= place + each) out.push_back(&r);
+    }
+    return out;
+}
+
+std::string PostedText(std::string_view at) {
+    // "YYYY-MM-DDTHH:MM..." (or a space for the T).
+    if (at.size() < 16 || at[4] != '-' || at[7] != '-' || (at[10] != 'T' && at[10] != ' ') || at[13] != ':') return {};
+    const auto num = [&](std::size_t from, std::size_t n) {
+        int v = 0;
+        for (std::size_t i = from; i < from + n; ++i) {
+            if (at[i] < '0' || at[i] > '9') return -1;
+            v = v * 10 + (at[i] - '0');
+        }
+        return v;
+    };
+    const int month = num(5, 2), day = num(8, 2), hour = num(11, 2), minute = num(14, 2);
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || minute < 0 || minute > 59) return {};
+    static constexpr const char* kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    char text[32];
+    std::snprintf(text, sizeof(text), "%d %s, %02d.%02d UTC", day, kMonths[month - 1], hour, minute);
+    return text;
 }
 
 }  // namespace rm::leaderboard

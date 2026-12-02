@@ -1,5 +1,6 @@
 #pragma once
 
+#include "board_layout.h"
 #include "intermission_navigation.h"
 #include "lobby_layout.h"
 #include "match_ui.h"
@@ -37,11 +38,16 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.stopScene = screen.stopScene;
     view.stopReveal = screen.stopReveal;
     view.takeAll = screen.takeAll;
+    view.board = screen.board;
+    view.boardRuns = screen.boardRuns;
+    view.nameKeys = screen.nameKeys;
+    view.welcome = screen.welcome;
     for (const auto& item : screen.items) {
         if (!item.category.empty() && std::find(view.categories.begin(), view.categories.end(), item.category) == view.categories.end())
             view.categories.push_back(item.category);
     }
     cursor = std::clamp(cursor, 0, std::max(0, view.totalItems - 1));
+    view.cursor = cursor;
     view.help = view.totalItems ? screen.items[cursor].help : screen.empty_help;
     if (view.totalItems) view.moves = screen.items[cursor].moves;
     if (view.totalItems && screen.items[cursor].portrait >= 0) view.portrait = screen.items[cursor].portrait;
@@ -84,6 +90,31 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         for (int i = 0; i < view.totalItems; ++i) add(i);  // every tile; the drawer shows the rows from firstListed
         return view;
     }
+    // The refined LEADERBOARDS: the board shows its cursor's tab, a window of it from firstListed; a run card the cursor's
+    // run; the name's keyboard and the first time's card every item.
+    if (view.board) {
+        const auto& rows = view.board->rows;
+        const int tab = cursor < static_cast<int>(rows.size()) ? rows[static_cast<std::size_t>(cursor)].tab : 0;
+        int from = cursor, to = cursor + 1;
+        while (from > 0 && from - 1 < static_cast<int>(rows.size()) && rows[static_cast<std::size_t>(from - 1)].tab == tab) --from;
+        while (to < view.totalItems && to < static_cast<int>(rows.size()) && rows[static_cast<std::size_t>(to)].tab == tab) ++to;
+        offset = boardlayout::FirstRow(offset, cursor, from, to);
+        view.firstListed = offset;
+        for (int i = offset; i < std::min(to, offset + boardlayout::kTableRows); ++i) add(i);
+        return view;
+    }
+    if (view.boardRuns) {
+        offset = cursor;
+        view.firstListed = cursor;
+        if (view.totalItems > 0) add(cursor);
+        return view;
+    }
+    if (view.nameKeys || view.welcome) {
+        offset = 0;
+        view.firstListed = 0;
+        for (int i = 0; i < view.totalItems; ++i) add(i);
+        return view;
+    }
     for (int i = 0; i < view.grid; ++i) add(i);
     for (int i = offset; i < std::min(view.totalItems, offset + layout.listRows); ++i) add(i);
     return view;
@@ -116,6 +147,30 @@ inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
         const auto actions = LobbyActions(view);
         const int at = lobbylayout::ActionAt(lobbylayout::Make(layout, static_cast<int>(actions.size()), view.compact), x, y);
         return at >= 0 ? actions[static_cast<std::size_t>(at)] : nullptr;
+    }
+    if (view.board) {
+        const auto board = boardlayout::MakeBoard(layout);
+        for (const ViewRow& row : view.rows) {
+            if (board.Row(row.index - view.firstListed).Contains(x, y)) return &row;
+        }
+        return nullptr;
+    }
+    if (view.boardRuns) return nullptr;  // a run card: LB RB and the D-pad go through the runs
+    if (view.nameKeys) {
+        const int keys = view.nameKeys->keys;
+        const auto grid = boardlayout::MakeKeys(layout, view.nameKeys->columns, keys, view.totalItems - keys);
+        for (const ViewRow& row : view.rows) {
+            const auto box = row.index < keys ? grid.Key(row.index) : grid.Action(row.index - keys);
+            if (box.Contains(x, y)) return &row;
+        }
+        return nullptr;
+    }
+    if (view.welcome) {
+        const auto card = boardlayout::MakeWelcome(layout);
+        for (const ViewRow& row : view.rows) {
+            if (card.Choice(row.index).Contains(x, y)) return &row;
+        }
+        return nullptr;
     }
     if (view.portraits) {
         const auto tiles = intermissionlayout::MakePortraitGrid(layout, view.textSize, view.totalItems, view.compact);

@@ -228,6 +228,147 @@ TEST_CASE("A board's page reads as the service sends it", "[leaderboard]") {
     CHECK(ParsePage("[]")->rows.empty());
     CHECK_FALSE(ParsePage(R"({"message":"no such function"})").has_value());
     CHECK_FALSE(ParsePage("").has_value());
+    // board_page has no run, hits or arenas: they read as unknown.
+    CHECK(page->rows[0].run == 0);
+    CHECK(page->rows[0].hits == -1);
+    CHECK(page->rows[0].arenas.empty());
+    CHECK(page->rows[0].posted == "2 Dec, 09.45 UTC");
+}
+
+TEST_CASE("board_view's rows carry their run: its arenas, hits, perks, version and when it was posted", "[leaderboard]") {
+    // board_view's answer as the live service sent it (2026-12-03, the style board), cut to one arena.
+    const char* body = R"([{"place":1,"entries":2,"run":13,"run_id":"run_0076","player":"015cfbdb-a000-42a0-8ee9-0208227fb232",
+      "name":"OSOLIBERTOSO","verified":false,"character":"wesker","skin":"wesker_midnight","length":"","players":1,
+      "endless":false,"perks":["field_medic","wesker_firestarter","wesker_magnum"],"total":51151,"arenas_cleared":6,
+      "arena_count":6,"seconds":720.037448499963,"kills":116,"hits":135,"completed":true,"version":"0.3.4b",
+      "created_at":"2026-12-02T12:22:04.972507+00:00",
+      "arenas":[{"n": 1, "map": "Ancient Ruins", "boss": false, "hits": 7, "kills": 11, "score": 3505, "cleared": true, "seconds": 120.0}]}])";
+    const auto page = ParsePage(body);
+    REQUIRE(page.has_value());
+    REQUIRE(page->rows.size() == 1);
+    const Row& r = page->rows[0];
+    CHECK(r.run == 13);
+    CHECK(r.run_id == "run_0076");
+    CHECK(r.hits == 135);
+    CHECK(r.version == "0.3.4b");
+    CHECK(r.posted == "2 Dec, 12.22 UTC");
+    CHECK(r.perks == std::vector<std::string>{"field_medic", "wesker_firestarter", "wesker_magnum"});
+    REQUIRE(r.arenas.size() == 1);
+    CHECK(r.arenas[0].n == 1);
+    CHECK(r.arenas[0].map == "Ancient Ruins");
+    CHECK_FALSE(r.arenas[0].boss);
+    CHECK(r.arenas[0].score == 3505);
+    CHECK(r.arenas[0].kills == 11);
+    CHECK(r.arenas[0].hits == 7);
+    CHECK(r.arenas[0].seconds == 120.0);
+    CHECK(r.arenas[0].cleared);
+    CHECK(PostedText("2026-12-31 23:05:00+00") == "31 Dec, 23.05 UTC");
+    CHECK(PostedText("yesterday").empty());
+}
+
+TEST_CASE("What board_view is asked: the tab's filters, the period, a character, the player and the rows around them", "[leaderboard]") {
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(shipped.ok());
+    const auto tabs = Tabs(shipped.content->economy());  // DAILY, SHORT, LONG, MARATHON, ENDLESS, CO-OP, STYLE
+    REQUIRE(tabs.size() == 7);
+    const auto daily = nlohmann::json::parse(ViewBody(tabs[0], Period::Today, "", "2026-12-03", "me", 10, 2));
+    CHECK(daily["p_board"] == "daily");
+    CHECK(daily["p_period"] == "today");
+    CHECK(daily["p_day"] == "2026-12-03");
+    CHECK(daily["p_player"] == "me");
+    CHECK(daily["p_limit"] == 10);
+    CHECK(daily["p_around"] == 2);
+    CHECK_FALSE(daily.contains("p_character"));
+    const auto shortTab = nlohmann::json::parse(ViewBody(tabs[1], Period::Week, "sheva", "2026-12-03", "", 10, 0));
+    CHECK(shortTab["p_period"] == "week");
+    CHECK(shortTab["p_length"] == "short");
+    CHECK(shortTab["p_players"] == 1);
+    CHECK(shortTab["p_endless"] == false);
+    CHECK(shortTab["p_character"] == "sheva");
+    CHECK_FALSE(shortTab.contains("p_player"));
+    CHECK_FALSE(shortTab.contains("p_around"));
+    const auto endless = nlohmann::json::parse(ViewBody(tabs[4], Period::All, "", "2026-12-03", "", 10, 0));
+    CHECK(endless["p_period"] == "all");
+    CHECK(endless["p_by_arenas"] == true);
+    CHECK(endless["p_endless"] == true);
+    // Y goes round the three.
+    CHECK(NextPeriod(Period::Today) == Period::Week);
+    CHECK(NextPeriod(Period::Week) == Period::All);
+    CHECK(NextPeriod(Period::All) == Period::Today);
+    CHECK(PeriodTitle(Period::Week) == "THIS WEEK");
+    CHECK(PeriodWords(Period::All) == "all time");
+}
+
+TEST_CASE("The player's place: top percent, ordinals, the next place up and the rows around", "[leaderboard]") {
+    CHECK(TopPercent(12, 341) == 4);
+    CHECK(TopPercent(1, 341) == 1);
+    CHECK(TopPercent(341, 341) == 100);
+    CHECK(TopPercent(1, 1) == 100);
+    CHECK(TopPercent(0, 10) == 0);
+    CHECK(TopPercent(3, 0) == 0);
+    CHECK(Ordinal(1) == "1st");
+    CHECK(Ordinal(2) == "2nd");
+    CHECK(Ordinal(3) == "3rd");
+    CHECK(Ordinal(4) == "4th");
+    CHECK(Ordinal(11) == "11th");
+    CHECK(Ordinal(12) == "12th");
+    CHECK(Ordinal(13) == "13th");
+    CHECK(Ordinal(21) == "21st");
+    CHECK(Ordinal(112) == "112th");
+    CHECK(Ordinal(123) == "123rd");
+
+    const auto row = [](std::int64_t place, std::string player, std::int64_t total, int arenas) {
+        Row r;
+        r.place = place;
+        r.player = std::move(player);
+        r.total = total;
+        r.arenas_cleared = arenas;
+        return r;
+    };
+    Page page;
+    page.entries = 341;
+    page.rows = {row(1, "a", 82410, 4), row(2, "b", 79955, 4), row(10, "j", 61980, 4), row(11, "k", 61230, 4),
+                 row(12, "me", 58630, 4), row(13, "m", 57904, 3)};
+    const Row* mine = Mine(page, "me");
+    REQUIRE(mine != nullptr);
+    CHECK(mine->place == 12);
+    CHECK(Mine(page, "nobody") == nullptr);
+    CHECK(Mine(page, "") == nullptr);
+    const auto up = NextUp(page, *mine, false);
+    REQUIRE(up.has_value());
+    CHECK(up->place == 11);
+    CHECK(up->points == 2600);
+    CHECK(up->arenas == 0);
+    CHECK_FALSE(NextUp(page, page.rows[0], false).has_value());  // first: nobody to chase
+    CHECK_FALSE(NextUp(page, page.rows[2], false).has_value());  // 10th: places 3 to 9 are not on the page
+    const auto around = Around(page, 12, 2);
+    REQUIRE(around.size() == 4);
+    CHECK(around.front()->place == 10);
+    CHECK(around.back()->place == 13);
+    // A tie above: places 2, 2, then 4 is the next one under them.
+    Page tie;
+    tie.rows = {row(1, "a", 900, 4), row(2, "b", 800, 4), row(2, "c", 800, 4), row(4, "me", 500, 2)};
+    const auto tieUp = NextUp(tie, tie.rows[3], true);
+    REQUIRE(tieUp.has_value());
+    CHECK(tieUp->place == 2);
+    CHECK(tieUp->points == 300);
+    CHECK(tieUp->arenas == 2);
+}
+
+TEST_CASE("A report: what is sent and what its answers mean", "[leaderboard]") {
+    Identity who = NewIdentity(Bytes(3));
+    const auto body = nlohmann::json::parse(ReportBody(who, 23, "made-up score"));
+    CHECK(body["id"] == who.id);
+    CHECK(body["secret"] == who.secret);
+    CHECK(body["run"] == 23);
+    CHECK(body["reason"] == "made-up score");
+    CHECK(ReportAnswer(201) == Report::Sent);
+    CHECK(ReportAnswer(409) == Report::Already);
+    CHECK(ReportAnswer(404) == Report::NotJoined);
+    CHECK(ReportAnswer(400) == Report::Refused);
+    CHECK(ReportAnswer(410) == Report::Refused);
+    CHECK(ReportAnswer(0) == Report::Retry);
+    CHECK(ReportAnswer(503) == Report::Retry);
 }
 
 TEST_CASE("The record the service checks is the one the core writes", "[leaderboard]") {

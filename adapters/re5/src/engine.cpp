@@ -1743,4 +1743,28 @@ std::string CharacterIdForClass(const std::string& className) {
     return {};
 }
 
+namespace {
+using SteamFriendsFn = std::uintptr_t(__cdecl*)();
+using PersonaNameFn = void(__cdecl*)(char* buffer, int size);
+
+bool CallPersonaName(char* buffer, int size) {
+    __try {
+        const auto friendsOf = *reinterpret_cast<SteamFriendsFn*>(re5::addr::kSteamFriendsImport);
+        if (friendsOf == nullptr || friendsOf() == 0) return false;  // no Steam: its interface is null
+        reinterpret_cast<PersonaNameFn>(re5::addr::kFnSteamPersonaName)(buffer, size);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+}  // namespace
+
+std::string SteamPersonaName() {
+    if (!BytesMatch(re5::addr::kFnSteamPersonaName, re5::addr::kSteamPersonaNameBytes)) return {};
+    char buffer[128] = {};
+    if (!CallPersonaName(buffer, static_cast<int>(sizeof(buffer)))) return {};
+    buffer[sizeof(buffer) - 1] = 0;
+    return buffer;
+}
+
 }  // namespace rmre5::engine

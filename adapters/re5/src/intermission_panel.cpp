@@ -1,5 +1,6 @@
 #include "intermission_panel.h"
 
+#include "board_layout.h"
 #include "gun_looks.h"
 #include "icons.h"
 #include "imgui.h"
@@ -10,6 +11,7 @@
 #include "overlay.h"
 #include "portraits.h"
 #include "rm/economy.h"
+#include "rm/leaderboard.h"
 #include "run_map_layout.h"
 #include "stage_clear.h"
 #include "ui_glyphs.h"
@@ -2021,6 +2023,570 @@ struct ClearClock {
 };
 ClearClock g_clear[2];
 
+// ---- the refined LEADERBOARDS (the user's Leaderboards Refined canvas, 2026-12-02, "start now"; board_menus.h builds the
+// data, board_layout.h the boxes) ----------------------------------------------------------------------------------------
+
+// A button's prompt as the player's device shows it: the pad's glyph (R3, START and LT as keycaps), the keyboard's key.
+// `name`: "A", "B", "X", "Y", "LBRB", "R3", "START", "LT", "DPAD"; nothing for a button the device has no key for.
+void AddPrompt(std::vector<Prompt>& out, const View& v, const std::string& name, const std::string& label) {
+    const bool pad = v.input == prompts::Input::Pad;
+    const bool mouse = v.input == prompts::Input::Mouse;
+    if (name == "LBRB") {
+        if (pad) out.push_back({Glyph::LB, Glyph::RB, label});
+        else out.push_back({Glyph::Key, Glyph::Key, label, prompts::kKeyForLB, prompts::kKeyForRB});
+    } else if (name == "DPAD") {
+        if (pad) out.push_back({Glyph::DPad, Glyph::None, label});
+        else if (!mouse) out.push_back({Glyph::Arrows, Glyph::None, label});
+    } else if (name == "R3" || name == "START" || name == "LT") {
+        if (pad) out.push_back({Glyph::Key, Glyph::None, label, name == "R3" ? "RS" : name});
+    } else if (pad) {
+        const Glyph g = prompts::ButtonGlyph(name, v.confirmIsB);
+        if (g != Glyph::None) out.push_back({g, Glyph::None, label});
+    } else {
+        const std::string cap = prompts::KeyCap(name, v.input, v.confirmKey, v.backKey);
+        if (!cap.empty()) out.push_back({Glyph::Key, Glyph::None, label, cap});
+    }
+}
+
+// A small tag: its slab and its word (`fill` behind, `ink` the word). Its width.
+float Tag(const Canvas& c, const std::string& text, float left, float top, float h, ImU32 fill, ImU32 ink) {
+    const float size = h * 0.62f;
+    const float w = c.Width(text, size) + h * 0.9f;
+    c.Slab({left, top, left + w, top + h}, fill, h * 0.3f);
+    c.Centred(text, {left, top, left + w, top + h}, size, ink);
+    return w;
+}
+
+// A costume's bust in a square (false: none).
+bool Bust(const Canvas& c, int portrait, Rect box) {
+    if (portrait < 0) return false;
+    const auto p = portraits::Get(overlay::FrameDevice(), portrait);
+    if (!p.texture) return false;
+    const Rect uv = intermissionlayout::SquarePortraitUV(static_cast<float>(p.width), static_cast<float>(p.height));
+    c.draw->AddImage(static_cast<ImTextureID>(p.texture), c.At(box.left, box.top), c.At(box.right, box.bottom), {uv.left, uv.top},
+                     {uv.right, uv.bottom});
+    return true;
+}
+
+// The board: the tabs, the chips, the tab's strip, its table, the cursor's run and the player's own place.
+void DrawBoard(const Canvas& c, const Layout& layout, const View& v, const Motion& motion, double now) {
+    const nativemenu::BoardTable& t = *v.board;
+    const auto b = boardlayout::MakeBoard(layout);
+    const int cursor = v.cursor;
+    const nativemenu::BoardTable::Row* here = cursor >= 0 && cursor < static_cast<int>(t.rows.size()) ? &t.rows[static_cast<std::size_t>(cursor)] : nullptr;
+    const int tab = here != nullptr ? here->tab : 0;
+    const nativemenu::BoardTable::Tab* tabInfo = tab >= 0 && tab < static_cast<int>(t.tabs.size()) ? &t.tabs[static_cast<std::size_t>(tab)] : nullptr;
+    const int bodyStart = c.draw->VtxBuffer.Size;
+
+    // The tabs: LB at the left, RB at the right, the cursor's tab in the accent.
+    {
+        const float h = b.tabs.Height(), glyph = 22.0f, top = b.tabs.top + (h - glyph) * 0.5f;
+        float left = b.tabs.left;
+        const float lbW = c.Button(v, "LB", left, top, glyph);
+        left += lbW > 0.0f ? lbW + 10.0f : 0.0f;
+        float right = b.tabs.right;
+        const float rbW = c.Button(v, "RB", right, top, glyph, true);
+        right -= rbW > 0.0f ? rbW + 10.0f : 0.0f;
+        float size = 16.0f, total = 0.0f;
+        for (int pass = 0; pass < 3; ++pass) {
+            total = 0.0f;
+            for (const auto& tb : t.tabs) total += c.Width(tb.title, size) + 30.0f + 6.0f;
+            if (total <= right - left) break;
+            size -= 2.0f;
+        }
+        float x = left;
+        for (std::size_t i = 0; i < t.tabs.size(); ++i) {
+            const float w = c.Width(t.tabs[i].title, size) + 30.0f;
+            const Rect r{x, b.tabs.top, std::min(x + w, right), b.tabs.bottom};
+            const bool on = static_cast<int>(i) == tab;
+            c.Slab(r, on ? kGold : kCell, kChipSlant);
+            if (!on) c.SlabFrame(r, kRowLine, kChipSlant);
+            c.Centred(t.tabs[i].title, r, size, on ? kInk : kMuted);
+            x += w + 6.0f;
+        }
+    }
+    // The period (Y) and the character (X).
+    {
+        const float h = b.filters.Height(), glyph = 20.0f, top = b.filters.top + (h - glyph) * 0.5f;
+        float x = b.filters.left;
+        const float yW = c.Button(v, "Y", x, top, glyph);
+        x += yW > 0.0f ? yW + 8.0f : 0.0f;
+        for (std::size_t i = 0; i < t.periods.size(); ++i) {
+            const bool on = static_cast<int>(i) == t.period;
+            const float w = c.Width(t.periods[i], 14.0f) + 26.0f;
+            const Rect r{x, b.filters.top + 2.0f, x + w, b.filters.bottom - 2.0f};
+            c.Slab(r, on ? kDust : kCell, kChipSlant);
+            if (!on) c.SlabFrame(r, kRowLine, kChipSlant);
+            c.Centred(t.periods[i], r, 14.0f, on ? kInk : kMuted);
+            x += w + 6.0f;
+        }
+        const float charW = c.Width(t.character, 14.0f) + 26.0f;
+        float right = b.filters.right;
+        const float xW = c.Button(v, "X", right, top, glyph, true);
+        right -= xW > 0.0f ? xW + 8.0f : 0.0f;
+        const Rect chip{right - charW, b.filters.top + 2.0f, right, b.filters.bottom - 2.0f};
+        c.Slab(chip, kCell, kChipSlant);
+        c.SlabFrame(chip, t.character == "ALL CHARACTERS" ? kRowLine : kDust, kChipSlant);
+        c.Centred(t.character, chip, 14.0f, t.character == "ALL CHARACTERS" ? kMuted : kDust);
+        if (tabInfo != nullptr) c.Line(tabInfo->count, {x + 12.0f, b.filters.top, chip.left - 12.0f, b.filters.bottom}, 15.0f, kPaper);
+    }
+    // The tab's strip: its pieces with marks between them, its note at the right.
+    if (tabInfo != nullptr) {
+        float right = b.info.right;
+        if (!tabInfo->note.empty()) {
+            const float w = c.Width(tabInfo->note, 13.0f) + 2.0f;
+            c.Line(tabInfo->note, {right - w, b.info.top, right, b.info.bottom}, 13.0f, kMuted, true);
+            right -= w + 16.0f;
+        }
+        float x = b.info.left;
+        for (std::size_t i = 0; i < tabInfo->info.size(); ++i) {
+            if (i > 0) {
+                const float mid = (b.info.top + b.info.bottom) * 0.5f;
+                c.Fill({x + 6.0f, mid - 2.0f, x + 10.0f, mid + 2.0f}, kGold);
+                x += 18.0f;
+            }
+            const ImU32 colour = i == 0 ? kDust : kPaper;
+            const float w = std::min(c.Width(tabInfo->info[i], 14.0f) + 1.0f, std::max(0.0f, right - x));
+            c.Line(tabInfo->info[i], {x, b.info.top, x + w, b.info.bottom}, 14.0f, colour);
+            x += w;
+            if (x >= right) break;
+        }
+    }
+    c.Fill({b.table.left, b.info.bottom + 3.0f, b.preview.right, b.info.bottom + 4.0f}, kRowLine);
+    Rise(c, bodyStart, motion, now, 1, 18.0f);
+
+    // The table.
+    static constexpr const char* kHeads[boardlayout::kColumns] = {"PLACE", "PLAYER", "SCORE", "ARENAS", "TIME", "KILLS", "HITS"};
+    static constexpr int kAlign[boardlayout::kColumns] = {-1, -1, 1, 0, 1, 1, 1};  // -1 left, 0 centre, 1 right
+    const auto cell = [&](int column, const std::string& text, Rect row, float size, ImU32 colour) {
+        const Rect& col = b.columns[static_cast<std::size_t>(column)];
+        const Rect r{col.left, row.top, col.right, row.bottom};
+        if (kAlign[column] < 0) c.Line(text, r, size, colour);
+        else if (kAlign[column] == 0) c.Centred(text, r, size, colour);
+        else c.Line(text, r, size, colour, true);
+    };
+    for (int i = 0; i < boardlayout::kColumns; ++i) cell(i, kHeads[i], b.head, 12.0f, kMuted);
+    if (here != nullptr && !here->entry) {
+        // An empty board: why, in its middle.
+        const Rect mid{b.table.left, b.rowsTop + 40.0f, b.table.right, b.rowsTop + 90.0f};
+        c.Centred(here->name, mid, 26.0f, here->name == "NO ANSWER" ? kShort : kMuted);
+        c.CentredLines(v.help, {b.table.left + 20.0f, mid.bottom + 4.0f, b.table.right - 20.0f, mid.bottom + 50.0f}, 14.0f, kMuted, 2);
+    }
+    int order = 2;
+    for (const ViewRow& row : v.rows) {
+        if (row.index < 0 || row.index >= static_cast<int>(t.rows.size())) continue;
+        const auto& r = t.rows[static_cast<std::size_t>(row.index)];
+        if (!r.entry) continue;
+        const Rect box = b.Row(row.index - v.firstListed);
+        const int start = c.draw->VtxBuffer.Size;
+        if (r.gapBefore) {
+            for (float x = box.left + 10.0f; x < box.right - 10.0f; x += 10.0f) c.Fill({x, box.top - 3.0f, x + 3.0f, box.top - 1.0f}, kRule);
+        }
+        c.Slab(box, row.selected ? kGold : kRow, kChipSlant);
+        if (r.mine) c.SlabFrame(box, row.selected ? kInk : kGold, kChipSlant, 2.0f);
+        const ImU32 text = row.selected ? kInk : kPaper;
+        const float size = 15.0f;
+        cell(boardlayout::kPlace, r.place, box, 16.0f, row.selected ? kInk : r.rank >= 1 && r.rank <= 3 ? kDust : kMuted);
+        {
+            const Rect& col = b.columns[boardlayout::kPlayer];
+            float tags = 0.0f;
+            const float h = 15.0f, top = (box.top + box.bottom - h) * 0.5f;
+            if (r.mine) tags += c.Width("YOU", h * 0.62f) + h * 0.9f + 6.0f;
+            if (r.verified) tags += c.Width("STEAM", h * 0.62f) + h * 0.9f + 6.0f;
+            const float nameW = std::min(c.Width(r.name, size) + 1.0f, std::max(0.0f, col.Width() - tags));
+            c.Line(r.name, {col.left, box.top, col.left + nameW, box.bottom}, size, text);
+            float x = col.left + nameW + 6.0f;
+            if (r.verified) x += Tag(c, "STEAM", x, top, h, row.selected ? kInk : kGreen, row.selected ? kGold : kInk) + 6.0f;
+            if (r.mine) Tag(c, "YOU", x, top, h, row.selected ? kInk : kGold, row.selected ? kGold : kInk);
+        }
+        cell(boardlayout::kScore, r.score, box, size, row.selected ? kInk : kDust);
+        cell(boardlayout::kArenas, r.arenas, box, size, text);
+        cell(boardlayout::kTime, r.time, box, size, text);
+        cell(boardlayout::kKills, r.kills, box, size, text);
+        cell(boardlayout::kHits, r.hits, box, size, text);
+        Rise(c, start, motion, now, order++, 12.0f);
+        if (row.selected) Slide(c, start, motion, now);
+    }
+    // The scroll mark beside a tab longer than the table.
+    {
+        int from = cursor, to = cursor + 1;
+        while (from > 0 && t.rows[static_cast<std::size_t>(from - 1)].tab == tab) --from;
+        while (to < static_cast<int>(t.rows.size()) && t.rows[static_cast<std::size_t>(to)].tab == tab) ++to;
+        const int count = to - from;
+        if (count > boardlayout::kTableRows) {
+            const float top = b.rowsTop, height = b.pitch * boardlayout::kTableRows - 4.0f, unit = height / static_cast<float>(count);
+            const float x = b.table.right + 4.0f;
+            c.Fill({x, top, x + 3.0f, top + height}, kRule);
+            c.Fill({x, top + static_cast<float>(v.firstListed - from) * unit, x + 3.0f,
+                    top + static_cast<float>(v.firstListed - from + boardlayout::kTableRows) * unit}, kGold);
+        }
+    }
+
+    // The cursor's run.
+    const int previewStart = c.draw->VtxBuffer.Size;
+    Plate(c, b.preview);
+    if (here != nullptr && here->entry) {
+        const Rect in{b.preview.left + 22.0f, b.preview.top + 12.0f, b.preview.right - 18.0f, b.preview.bottom - 12.0f};
+        float bust = 0.0f;
+        for (const ViewRow& row : v.rows) {
+            if (!row.selected || row.portrait < 0) continue;
+            const Rect box{in.right - 64.0f, in.top, in.right, in.top + 64.0f};
+            c.Fill(box, kCell);
+            if (Bust(c, row.portrait, box)) bust = 72.0f;
+            c.Frame(box, kRule);
+        }
+        c.Title(here->title, {in.left, in.top, in.right - bust, in.top + 34.0f}, 28.0f, kGold);
+        c.Line(here->sub, {in.left, in.top + 36.0f, in.right - bust, in.top + 56.0f}, 14.0f, kMuted);
+        float y = in.top + 70.0f;
+        const float colW = (in.Width() - 12.0f) * 0.5f;
+        for (std::size_t i = 0; i < here->stats.size(); ++i) {
+            const float x = in.left + static_cast<float>(i % 2) * (colW + 12.0f);
+            const float top = y + static_cast<float>(i / 2) * 40.0f;
+            c.Line(here->stats[i].label, {x, top, x + colW, top + 14.0f}, 11.0f, kMuted);
+            c.Line(here->stats[i].value, {x, top + 15.0f, x + colW, top + 34.0f}, 15.0f, i == 0 ? kDust : kPaper);
+        }
+        y += 40.0f * static_cast<float>((here->stats.size() + 1) / 2) + 6.0f;
+        if (!here->bars.empty() && y + 60.0f < in.bottom) {
+            c.Line("EACH ARENA", {in.left, y, in.right, y + 16.0f}, 12.0f, kDust);
+            y += 20.0f;
+            const std::size_t n = here->bars.size();
+            const bool labels = n <= 8;
+            const Rect area{in.left, y, in.right, in.bottom - (labels ? 16.0f : 0.0f)};
+            std::int64_t most = 1;
+            for (const auto& bar : here->bars) most = std::max(most, bar.score);
+            const float gap = n > 20 ? 1.0f : 4.0f;
+            const float w = (area.Width() - gap * static_cast<float>(n - 1)) / static_cast<float>(n);
+            for (std::size_t i = 0; i < n; ++i) {
+                const auto& bar = here->bars[i];
+                const float x = area.left + static_cast<float>(i) * (w + gap);
+                const float h = std::max(3.0f, area.Height() * static_cast<float>(static_cast<double>(bar.score) / static_cast<double>(most)));
+                c.Fill({x, area.bottom - h, x + w, area.bottom}, bar.boss ? kTier[0] : kDust);
+                if (labels) c.Centred(bar.label, {x - gap * 0.5f, area.bottom + 1.0f, x + w + gap * 0.5f, area.bottom + 15.0f}, 10.0f, kMuted);
+            }
+        }
+    }
+    // The player's own place.
+    if (tabInfo != nullptr && !tabInfo->youTitle.empty()) {
+        Plate(c, b.you);
+        const Rect in{b.you.left + 22.0f, b.you.top + 10.0f, b.you.right - 18.0f, b.you.bottom - 8.0f};
+        const float titleW = std::min(c.Display(24.0f)->CalcTextSizeA(24.0f, FLT_MAX, 0, tabInfo->youTitle.c_str()).x, in.Width());
+        c.Title(tabInfo->youTitle, {in.left, in.top, in.left + titleW + 2.0f, in.top + 30.0f}, 24.0f, kGold);
+        c.Line(tabInfo->youSub, {in.left + titleW + 14.0f, in.top + 6.0f, in.right, in.top + 28.0f}, 14.0f, kDust);
+        c.Block(tabInfo->youLine, {in.left, in.top + 38.0f, in.right, in.bottom}, 14.0f, kPaper);
+    }
+    Rise(c, previewStart, motion, now, 2, 18.0f);
+}
+
+std::vector<Prompt> BoardPrompts(const View& v) {
+    std::vector<Prompt> out;
+    AddPrompt(out, v, "LBRB", "Board");
+    AddPrompt(out, v, "Y", "Period");
+    AddPrompt(out, v, "X", "Character");
+    const nativemenu::BoardTable::Row* here =
+        v.board && v.cursor >= 0 && v.cursor < static_cast<int>(v.board->rows.size()) ? &v.board->rows[static_cast<std::size_t>(v.cursor)] : nullptr;
+    AddPrompt(out, v, "A", here != nullptr && here->entry ? "Open run" : "Ask again");
+    if (v.board && v.board->canJump) AddPrompt(out, v, "R3", "Jump to you");
+    AddPrompt(out, v, "B", "Back");
+    return out;
+}
+
+// A run, opened: its player and place, the character and outfit, the perks and totals, every arena beside the player's best.
+void DrawBoardRun(const Canvas& c, const Layout& layout, const View& v, const Motion& motion, double now) {
+    if (!v.boardRuns || v.cursor < 0 || v.cursor >= static_cast<int>(v.boardRuns->size())) return;
+    const nativemenu::BoardRun& r = (*v.boardRuns)[static_cast<std::size_t>(v.cursor)];
+    const auto box = boardlayout::MakeCard(layout);
+    const int start = c.draw->VtxBuffer.Size;
+
+    // The top: the name and its tags, the board under it; the place at the right.
+    {
+        const float placeW = c.Display(30.0f)->CalcTextSizeA(30.0f, FLT_MAX, 0, r.place.c_str()).x + 4.0f;
+        const float counterW = c.Width(r.counter, 12.0f) + 2.0f;
+        const Rect placeBox{box.top.right - placeW, box.top.top, box.top.right, box.top.top + 34.0f};
+        c.Title(r.place, placeBox, 30.0f, kPaper);
+        c.Line(r.counter, {box.top.right - counterW, box.top.top + 34.0f, box.top.right, box.top.bottom}, 12.0f, kMuted, true);
+        const float nameMax = placeBox.left - box.top.left - 140.0f;
+        const float nameW = std::min(c.Display(30.0f)->CalcTextSizeA(30.0f, FLT_MAX, 0, r.name.c_str()).x + 4.0f, nameMax);
+        c.Title(r.name, {box.top.left, box.top.top, box.top.left + nameW, box.top.top + 34.0f}, 30.0f, kGold);
+        float x = box.top.left + nameW + 10.0f;
+        if (r.verified) x += Tag(c, "STEAM", x, box.top.top + 9.0f, 17.0f, kGreen, kInk) + 6.0f;
+        if (r.mine) Tag(c, "YOU", x, box.top.top + 9.0f, 17.0f, kGold, kInk);
+        c.Line(r.board, {box.top.left, box.top.top + 34.0f, placeBox.left - 10.0f, box.top.bottom}, 14.0f, kDust);
+    }
+    // The side: the bust, the character and outfit, the perks, the totals.
+    {
+        Plate(c, box.side);
+        const Rect in{box.side.left + 22.0f, box.side.top + 14.0f, box.side.right - 18.0f, box.side.bottom - 12.0f};
+        const Rect bust{in.left, in.top, in.left + 96.0f, in.top + 96.0f};
+        c.Fill(bust, kCell);
+        if (!Bust(c, r.portrait, bust)) c.Centred("?", bust, 40.0f, kRule);
+        c.Frame(bust, kRule);
+        c.Title(r.character, {bust.right + 12.0f, in.top + 14.0f, in.right, in.top + 44.0f}, 22.0f, kPaper);
+        c.Line(r.outfit, {bust.right + 12.0f, in.top + 48.0f, in.right, in.top + 68.0f}, 14.0f, kMuted);
+        float y = bust.bottom + 14.0f;
+        if (!r.perks.empty()) {
+            c.Line("PERKS", {in.left, y, in.right, y + 16.0f}, 12.0f, kDust);
+            y += 20.0f;
+            for (const auto& perk : r.perks) {
+                if (y + 22.0f > in.bottom - 150.0f) break;
+                const bool icon = c.Icon(perk.icon, in.left, y, 20.0f, IM_COL32(255, 255, 255, 255));
+                const float slotW = c.Width(perk.slot, 11.0f) + 2.0f;
+                c.Line(perk.slot, {in.right - slotW, y, in.right, y + 20.0f}, 11.0f, FromArgb(perk.argb, kMuted), true);
+                c.Line(perk.name, {in.left + (icon ? 28.0f : 0.0f), y, in.right - slotW - 8.0f, y + 20.0f}, 14.0f, kPaper);
+                y += 24.0f;
+            }
+            y += 6.0f;
+        }
+        for (std::size_t i = 0; i < r.totals.size(); ++i) {
+            if (y + 20.0f > in.bottom) break;
+            c.Line(r.totals[i].label, {in.left, y, in.left + 120.0f, y + 20.0f}, 12.0f, kMuted);
+            c.Line(r.totals[i].value, {in.left + 110.0f, y, in.right, y + 20.0f}, 15.0f, i == 0 ? kDust : kPaper, true);
+            y += 22.0f;
+        }
+    }
+    // Every arena, beside the player's best.
+    {
+        const Rect& a = box.arenas;
+        bool best = false;
+        for (const auto& row : r.arenas) best = best || !row.you.empty();
+        // Columns: # | ARENA | POINTS | TIME | KILLS | HITS | YOUR BEST.
+        const float w = a.Width();
+        const float cN = a.left, cMap = a.left + 30.0f, cPts = a.left + w * (best ? 0.34f : 0.44f), cTime = a.left + w * (best ? 0.52f : 0.64f);
+        const float cKills = a.left + w * (best ? 0.62f : 0.76f), cHits = a.left + w * (best ? 0.71f : 0.88f), cBest = a.left + w * 0.76f;
+        const float headH = 18.0f;
+        c.Line("#", {cN, a.top, cMap, a.top + headH}, 12.0f, kMuted);
+        c.Line("ARENA", {cMap, a.top, cPts, a.top + headH}, 12.0f, kMuted);
+        c.Line("POINTS", {cPts, a.top, cTime - 10.0f, a.top + headH}, 12.0f, kMuted);
+        c.Line("TIME", {cTime, a.top, cKills - 10.0f, a.top + headH}, 12.0f, kMuted, true);
+        c.Line("KILLS", {cKills, a.top, cHits - 10.0f, a.top + headH}, 12.0f, kMuted, true);
+        c.Line("HITS", {cHits, a.top, (best ? cBest : a.right) - 10.0f, a.top + headH}, 12.0f, kMuted, true);
+        if (best) c.Line("YOUR BEST", {cBest, a.top, a.right, a.top + headH}, 12.0f, kMuted);
+        const std::size_t n = r.arenas.size();
+        const float avail = a.Height() - headH - 4.0f;
+        const float pitch = n == 0 ? 30.0f : std::clamp(avail / static_cast<float>(n), 13.0f, 34.0f);
+        const std::size_t shown = std::min(n, static_cast<std::size_t>(avail / pitch));
+        const std::size_t first = n - shown;  // a long endless run: its last arenas
+        const float size = std::clamp(pitch * 0.5f, 10.0f, 15.0f);
+        float y = a.top + headH + 4.0f;
+        for (std::size_t i = first; i < n; ++i) {
+            const auto& row = r.arenas[i];
+            const Rect line{a.left, y, a.right, y + pitch - 3.0f};
+            c.Fill(line, (i - first) % 2 == 0 ? kRow : Fade(kRow, 0.55f));
+            if (row.boss) c.Fill({line.left, line.top, line.left + 3.0f, line.bottom}, kTier[0]);
+            c.Line(row.n, {cN + 6.0f, line.top, cMap, line.bottom}, size, kMuted);
+            float mapRight = cPts - 10.0f;
+            if (row.boss && pitch >= 20.0f) {
+                const char* tag = row.cleared ? "BOSS, BEATEN" : "BOSS";
+                const float tw = c.Width(tag, 10.0f) + 12.0f;
+                Tag(c, tag, mapRight - tw, line.top + (line.Height() - 14.0f) * 0.5f, 14.0f, kTier[0], kPaper);
+                mapRight -= tw + 6.0f;
+            }
+            c.Line(row.map, {cMap, line.top, mapRight, line.bottom}, size, row.cleared ? kPaper : kShort);
+            {
+                const float barW = (cTime - 14.0f - cPts) * std::clamp(row.bar, 0.0f, 1.0f);
+                c.Fill({cPts, line.bottom - 4.0f, cPts + barW, line.bottom - 1.0f}, Fade(kDust, 0.7f));
+                c.Line(row.points, {cPts, line.top, cTime - 10.0f, line.bottom - 3.0f}, size, kDust);
+            }
+            c.Line(row.time, {cTime, line.top, cKills - 10.0f, line.bottom}, size, kPaper, true);
+            c.Line(row.kills, {cKills, line.top, cHits - 10.0f, line.bottom}, size, kPaper, true);
+            c.Line(row.hits, {cHits, line.top, (best ? cBest : a.right) - 10.0f, line.bottom}, size, kPaper, true);
+            if (best && !row.you.empty()) {
+                const float half = (a.right - cBest) * 0.5f;
+                const float barW = (half - 8.0f) * std::clamp(row.youBar, 0.0f, 1.0f);
+                c.Fill({cBest, line.bottom - 4.0f, cBest + barW, line.bottom - 1.0f}, Fade(kMuted, 0.7f));
+                c.Line(row.you, {cBest, line.top, cBest + half - 4.0f, line.bottom - 3.0f}, size, kMuted);
+                c.Line(row.diff, {cBest + half, line.top, a.right - 6.0f, line.bottom}, size, row.ahead ? kShort : kGreen, true);
+            }
+            y += pitch;
+        }
+        if (first > 0) c.Line("The last " + std::to_string(shown) + " of " + std::to_string(n) + " arenas.", {a.left, a.bottom - 2.0f, a.right, a.bottom + 14.0f}, 11.0f, kMuted);
+    }
+    // Against the player's best, and the report's state.
+    {
+        const Rect& s = box.versus;
+        c.Line(r.mine ? "YOUR RUN" : "VS YOUR BEST", {s.left, s.top + 4.0f, s.right, s.top + 20.0f}, 12.0f, kDust);
+        c.Line(r.summary, {s.left, s.top + 22.0f, s.right, s.top + 42.0f}, 15.0f, kPaper);
+        if (!r.best.empty()) c.Line(r.best, {s.left, s.top + 42.0f, s.right, s.bottom}, 13.0f, kMuted);
+        if (!r.report.empty()) {
+            const float w = c.Width(r.report, 13.0f) + 2.0f;
+            c.Line(r.report, {s.right - w, s.top + 42.0f, s.right, s.bottom}, 13.0f, kShort, true);
+        }
+    }
+    Rise(c, start, motion, now, 1, 18.0f);
+}
+
+std::vector<Prompt> BoardRunPrompts(const View& v) {
+    std::vector<Prompt> out;
+    const nativemenu::BoardRun* r =
+        v.boardRuns && v.cursor >= 0 && v.cursor < static_cast<int>(v.boardRuns->size()) ? &(*v.boardRuns)[static_cast<std::size_t>(v.cursor)] : nullptr;
+    if (v.boardRuns && v.boardRuns->size() > 1) AddPrompt(out, v, "LBRB", "Previous, next run");
+    if (r != nullptr && r->hasBest) {
+        bool shown = false;
+        for (const auto& a : r->arenas) shown = shown || !a.you.empty();
+        AddPrompt(out, v, "X", shown ? "Hide your best" : "Show your best");
+    }
+    if (r != nullptr && !r->mine) AddPrompt(out, v, "Y", "Report this run");
+    AddPrompt(out, v, "B", "Back to the board");
+    return out;
+}
+
+// The name on the boards: the name as typed, the keys, the actions; how it will show and the controls at the right.
+void DrawNameKeys(const Canvas& c, const Layout& layout, const View& v, const Motion& motion, double now) {
+    const nativemenu::NameKeys& k = *v.nameKeys;
+    const auto box = boardlayout::MakeKeys(layout, k.columns, k.keys, v.totalItems - k.keys);
+    const int start = c.draw->VtxBuffer.Size;
+    // The name.
+    {
+        Plate(c, box.field);
+        const Rect in{box.field.left + 22.0f, box.field.top + 8.0f, box.field.right - 18.0f, box.field.bottom - 8.0f};
+        const float countW = c.Width(k.count, 14.0f) + 2.0f;
+        c.Line(k.count, {in.right - countW, in.top, in.right, in.bottom}, 14.0f,
+               k.name.size() >= rm::leaderboard::kNameMax ? kShort : kMuted, true);
+        const std::string shown = k.name.empty() ? std::string() : k.name;
+        const float nameW = std::min(c.Width(shown, 30.0f), in.Width() - countW - 30.0f);
+        c.Line(shown, {in.left, in.top, in.left + nameW + 1.0f, in.bottom}, 30.0f, kPaper);
+        if (std::fmod(now, 1.0) < 0.6) c.Fill({in.left + nameW + 4.0f, in.bottom - 10.0f, in.left + nameW + 22.0f, in.bottom - 7.0f}, kGold);
+        c.Fill({box.field.left + 10.0f, box.field.bottom - 3.0f, box.field.right - 10.0f, box.field.bottom}, k.valid ? kGold : kTier[0]);
+    }
+    c.Line(k.rule, box.rule, 13.0f, k.valid ? kMuted : kShort);
+    // The keys and the actions.
+    for (const ViewRow& row : v.rows) {
+        const bool key = row.index < k.keys;
+        const Rect r = key ? box.Key(row.index) : box.Action(row.index - k.keys);
+        const int rowStart = c.draw->VtxBuffer.Size;
+        c.Slab(r, row.selected ? kGold : kRow, kChipSlant);
+        c.SlabFrame(r, row.selected ? kGold : kRowLine, kChipSlant);
+        const ImU32 ink = row.selected ? kInk : row.locked ? Fade(kMuted, 0.45f) : kPaper;
+        if (key && row.label.size() == 1) {
+            const float size = std::min(26.0f, r.Height() * 0.55f);
+            Big(c, row.label, r, size, ink, 0);
+        } else {
+            c.Centred(row.label, r, key ? 12.0f : 16.0f, ink);
+        }
+        if (row.selected) Slide(c, rowStart, motion, now);
+    }
+    // ON THE BOARD: the name as the boards will show it.
+    {
+        c.Line("ON THE BOARD", {box.board.left, box.board.top, box.board.right, box.board.top + 18.0f}, 12.0f, kDust);
+        const Rect row{box.board.left, box.board.top + 24.0f, box.board.right, box.board.top + 56.0f};
+        c.Slab(row, kRow, kChipSlant);
+        c.SlabFrame(row, kGold, kChipSlant, 2.0f);
+        c.Line(k.place.empty() ? std::string("-") : k.place, {row.left + 14.0f, row.top, row.left + 50.0f, row.bottom}, 15.0f, kDust);
+        const float scoreW = c.Width(k.score, 15.0f) + 2.0f;
+        c.Line(k.score, {row.right - 14.0f - scoreW, row.top, row.right - 14.0f, row.bottom}, 15.0f, kDust, true);
+        c.Line(k.name, {row.left + 54.0f, row.top, row.right - 24.0f - scoreW, row.bottom}, 15.0f, kPaper);
+        if (!k.steam.empty()) {
+            c.Line("Your Steam name: " + k.steam, {box.board.left, row.bottom + 8.0f, box.board.right, row.bottom + 26.0f}, 13.0f, kMuted);
+        }
+    }
+    // CONTROLS.
+    {
+        float y = box.controls.top;
+        c.Line("CONTROLS", {box.controls.left, y, box.controls.right, y + 18.0f}, 12.0f, kDust);
+        y += 26.0f;
+        for (const auto& ctl : k.controls) {
+            if (y + 24.0f > box.controls.bottom - 40.0f) break;
+            float w = 0.0f;
+            if (ctl.key == "A" || ctl.key == "X" || ctl.key == "Y") {
+                if (v.input == prompts::Input::Pad) w = c.Button(v, ctl.key, box.controls.left, y, 22.0f);
+            }
+            if (w <= 0.0f) {
+                const std::string cap = ctl.key == "D-PAD" ? (v.input == prompts::Input::Pad ? "D-PAD" : "ARROWS")
+                                       : v.input == prompts::Input::Pad ? ctl.key
+                                       : ctl.key == "A" ? v.confirmKey
+                                       : ctl.key == "X" ? std::string("BACKSPACE")
+                                       : ctl.key == "START" ? std::string("ENTER")
+                                       : ctl.key;
+                // On the keyboard STEAM NAME and the case key are keys on the screen.
+                if (v.input != prompts::Input::Pad && (ctl.key == "Y" || ctl.key == "LT")) continue;
+                w = Tag(c, cap, box.controls.left, y + 2.0f, 20.0f, kPaper, kInk);
+            }
+            c.Line(ctl.what, {box.controls.left + w + 12.0f, y, box.controls.right, y + 24.0f}, 14.0f, kPaper);
+            y += 30.0f;
+        }
+        c.Block("A keyboard types straight into the name. On a Steam Deck, STEAM + X brings up Steam's own keyboard.",
+                {box.controls.left, box.controls.bottom - 40.0f, box.controls.right, box.controls.bottom}, 12.0f, kMuted);
+    }
+    Rise(c, start, motion, now, 1, 18.0f);
+}
+
+// The first time: what is sent and the name offered; KEEP, CHOOSE, DON'T SEND.
+void DrawWelcome(const Canvas& c, const Layout& layout, const View& v, const Motion& motion, double now) {
+    const nativemenu::BoardsWelcome& w = *v.welcome;
+    const auto box = boardlayout::MakeWelcome(layout);
+    const int start = c.draw->VtxBuffer.Size;
+    Plate(c, box.card);
+    c.Centred("ROGUE MERCENARIES", {box.card.left, box.card.top + 10.0f, box.card.right, box.card.top + 26.0f}, 12.0f, kDust);
+    {
+        const float tw = c.Display(30.0f)->CalcTextSizeA(30.0f, FLT_MAX, 0, "ONLINE LEADERBOARDS").x;
+        const float mid = (box.card.left + box.card.right) * 0.5f;
+        c.Title("ONLINE LEADERBOARDS", {mid - tw * 0.5f, box.card.top + 26.0f, mid + tw * 0.5f + 2.0f, box.card.top + 60.0f}, 30.0f, kGold);
+    }
+    if (!w.lines.empty()) c.CentredLines(w.lines[0], {box.card.left + 30.0f, box.name.top - 8.0f, box.card.right - 30.0f, box.name.top + 14.0f}, 14.0f, kPaper, 1);
+    c.Centred("You show up as", {box.name.left, box.name.top + 18.0f, box.name.right, box.name.top + 36.0f}, 13.0f, kMuted);
+    {
+        const float tw = std::min(c.Display(38.0f)->CalcTextSizeA(38.0f, FLT_MAX, 0, w.name.c_str()).x, box.name.Width());
+        const float mid = (box.name.left + box.name.right) * 0.5f;
+        c.Title(w.name, {mid - tw * 0.5f, box.name.top + 38.0f, mid + tw * 0.5f + 2.0f, box.name.top + 80.0f}, 38.0f, kPaper);
+        const float tagW = c.Width(w.from, 11.0f) + 18.0f;
+        Tag(c, w.from, mid - tagW * 0.5f, box.name.top + 82.0f, 17.0f, kDust, kInk);
+    }
+    for (const ViewRow& row : v.rows) {
+        const Rect r = box.Choice(row.index);
+        const int rowStart = c.draw->VtxBuffer.Size;
+        c.Slab(r, row.selected ? kGold : kRow, kRowSlant);
+        c.SlabFrame(r, row.selected ? kGold : kRowLine, kRowSlant);
+        const float subW = c.Width(row.detail, 12.0f) + 2.0f;
+        c.Line(row.detail, {r.right - 24.0f - subW, r.top, r.right - 24.0f, r.bottom}, 12.0f, row.selected ? kInk : kMuted, true);
+        c.Title(row.label, {r.left + 24.0f, r.top, r.right - 34.0f - subW, r.bottom}, 20.0f, row.selected ? kInk : kPaper);
+        if (row.selected) Slide(c, rowStart, motion, now);
+    }
+    std::string notes;
+    for (std::size_t i = 1; i < w.lines.size(); ++i) notes += (i > 1 ? "\n" : "") + w.lines[i];
+    c.Block(notes, box.notes, 12.0f, kMuted);
+    Rise(c, start, motion, now, 1, 18.0f);
+}
+
+// The run's end's board: where the run landed (the canvas's AfterRun), or that it is on its way. Its height.
+float DrawLanding(const Canvas& c, const nativemenu::BoardLanding& l, Rect r, float k) {
+    if (k <= 0.0f) return 0.0f;
+    const int start = c.draw->VtxBuffer.Size;
+    Plate(c, r);
+    const Rect in{r.left + 20.0f, r.top + 8.0f, r.right - 16.0f, r.bottom - 6.0f};
+    if (!l.pending.empty() && l.title.empty()) {
+        c.Line("LEADERBOARD", {in.left, in.top, in.right, in.top + 16.0f}, 12.0f, kDust);
+        c.Line(l.pending, {in.left, in.top + 20.0f, in.right, in.top + 40.0f}, 14.0f, kPaper);
+        MoveVertices(c, start, -(1.0f - k) * 16.0f * c.scale, 0.0f, k);
+        return 52.0f;
+    }
+    c.Line(l.title, {in.left, in.top, in.right, in.top + 16.0f}, 12.0f, kDust);
+    float y = in.top + 18.0f;
+    const float placeW = Big(c, l.place, {in.left, y, in.right, y + 36.0f}, 34.0f, kGold, -1);
+    c.Line(l.of, {in.left + placeW + 10.0f, y + 12.0f, in.right, y + 32.0f}, 14.0f, kMuted);
+    y += 40.0f;
+    float x = in.left;
+    for (const std::string& chip : l.chips) {
+        const float w = c.Width(chip, 10.0f) + 16.0f;
+        if (x + w > in.right) break;
+        Tag(c, chip, x, y, 16.0f, chip.rfind("UP FROM", 0) == 0 || chip == "NEW BEST" ? kGreen : kDust, kInk);
+        x += w + 6.0f;
+    }
+    if (!l.chips.empty()) y += 22.0f;
+    for (const auto& entry : l.nearby) {
+        if (y + 18.0f > in.bottom - (l.line.empty() ? 0.0f : 18.0f)) break;
+        const Rect row{in.left, y, in.right, y + 17.0f};
+        if (entry.mine) c.Fill(row, kGold);
+        const ImU32 ink = entry.mine ? kInk : kPaper;
+        c.Line(entry.place, {row.left + 4.0f, row.top, row.left + 40.0f, row.bottom}, 13.0f, entry.mine ? kInk : kMuted);
+        const float sw = c.Width(entry.score, 13.0f) + 2.0f;
+        c.Line(entry.score, {row.right - 4.0f - sw, row.top, row.right - 4.0f, row.bottom}, 13.0f, entry.mine ? kInk : kDust, true);
+        c.Line(entry.name, {row.left + 42.0f, row.top, row.right - 12.0f - sw, row.bottom}, 13.0f, ink);
+        y += 19.0f;
+    }
+    if (!l.line.empty()) c.Line(l.line, {in.left, y + 1.0f, in.right, y + 17.0f}, 12.0f, kMuted);
+    MoveVertices(c, start, -(1.0f - k) * 16.0f * c.scale, 0.0f, k);
+    return r.Height();
+}
+
 // ---- the run's end (nativemenu::RunEnd; the user's Run End Refined canvas, 2026-12-02: "add the run complete") -----------
 // The canvas's four beats: WHAT YOU DID counting up, EVERY ARENA's letters landing as the points pour into the RANK bar, the
 // rank stamping (the screen shakes), then the CREDITS term by term and what the run opened. A press ends it.
@@ -2149,8 +2715,15 @@ void DrawRunEnd(const Canvas& c, const Layout& layout, const View& v, float t) {
             if (!e.note2.empty()) c.Block(e.note2, {left, plate.top + 252.0f, right, plate.bottom - 4.0f}, 13.0f, kFaint);
         }
 
-        // The chips under it: a new best, the daily, the boards.
+        // The chips under it: where the run landed on its board (the Leaderboards Refined canvas's AfterRun), a new best,
+        // the daily, the boards.
         float y = plate.bottom + 12.0f;
+        if (!e.landing.title.empty() || !e.landing.pending.empty()) {
+            const float k = EaseOut3(Progress(t, p.badges, 0.3f));
+            const float h = e.landing.title.empty() ? 52.0f : std::min(area.bottom - y, 200.0f);
+            DrawLanding(c, e.landing, {leftCol.left, y, leftCol.right, y + h}, k);
+            y += h + 8.0f;
+        }
         for (std::size_t i = 0; i < e.badges.size() && y + 52.0f <= area.bottom; ++i) {
             const float k = EaseOut3(Progress(t, p.badges + 0.15f * static_cast<float>(i), 0.3f));
             if (k <= 0.0f) break;
@@ -2552,6 +3125,30 @@ void DrawIntermissionPanel(const View& v, int seat) {
     }
     if (!v.lobby.cards.empty()) {
         DrawLobby(c, layout, v);  // its action bar stands for the footer's prompts
+        c.draw->PopClipRect();
+        return;
+    }
+    // The refined LEADERBOARDS' screens (board_menus.h), each with its own buttons in the footer.
+    if (v.board || v.boardRuns || v.nameKeys || v.welcome) {
+        std::vector<Prompt> row;
+        if (v.board) {
+            DrawBoard(c, layout, v, motion, now);
+            row = BoardPrompts(v);
+        } else if (v.boardRuns) {
+            DrawBoardRun(c, layout, v, motion, now);
+            row = BoardRunPrompts(v);
+        } else if (v.nameKeys) {
+            DrawNameKeys(c, layout, v, motion, now);
+            AddPrompt(row, v, "A", "Type");
+            AddPrompt(row, v, "START", "Done");
+            AddPrompt(row, v, "B", "Back");
+        } else {
+            DrawWelcome(c, layout, v, motion, now);
+            AddPrompt(row, v, "A", "Choose");
+        }
+        Rect footer = layout.footer;
+        footer.right -= kPanelSlant * 1.25f;
+        c.Prompts(row, footer, layout.detailSize * 0.85f, kMuted);
         c.draw->PopClipRect();
         return;
     }

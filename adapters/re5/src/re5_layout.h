@@ -570,6 +570,13 @@ constexpr std::uintptr_t kFnMenuDrawLabel = 0x00A17660;
 //   SoundDecide/SoundCancel/SoundDeny: the menu's three UI sounds.
 constexpr std::uintptr_t kFnMenuNavigate = 0x009E4BD0;
 constexpr std::uintptr_t kFnMenuRowColor = 0x00A17350;
+// The player's Steam name (the leaderboards' default name, 2026-12-03): FUN_007144D0(char* buffer, int size), cdecl, copies
+// SteamFriends()->GetPersonaName() (the import at 0x00F4A440, its vtable's first slot: no arguments, a string back) into the
+// buffer, at most size - 1 characters and always ended; an empty string when it answers none. Callers 0x007F10A0 and
+// 0x007B7FC0; 0x0040CAD0 copies the same call's string with memcpy. verified-static (disassembly, 2026-12-03).
+constexpr std::uintptr_t kFnSteamPersonaName = 0x007144D0;
+constexpr std::uintptr_t kSteamFriendsImport = 0x00F4A440;
+constexpr const char* kSteamPersonaNameBytes = "56 FF 15 40 A4 F4 00 8B 10 8B C8 8B 02 FF D0 85 C0";
 constexpr std::uintptr_t kFnMenuSoundDecide = 0x009E4A70;
 constexpr std::uintptr_t kFnMenuSoundCancel = 0x009E4A50;
 // M10: the pieces of Navigate and of the menu input query, for one player's own pad. The pad object

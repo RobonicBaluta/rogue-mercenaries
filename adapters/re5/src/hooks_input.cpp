@@ -51,6 +51,7 @@ unsigned short g_rawXButtons = 0;
 // M10: every XInput user's last buttons and answer; player 1's pad (the primary user); the combos
 // owned on the other users' pads.
 std::atomic<unsigned short> g_rawXButtonsUser[4];
+std::atomic<unsigned char> g_rawXLeftTriggerUser[4];  // each user's left trigger (0..255) as its pad reports it
 std::atomic<bool> g_xConnected[4];
 std::atomic<int> g_primaryPadUser{0};
 std::vector<unsigned short> g_ownedPads[4];
@@ -412,9 +413,11 @@ DWORD WINAPI XInputGetStateDetour(DWORD user, void* state) {
         unsigned short raw = 0;
         std::memcpy(&raw, static_cast<const char*>(state) + sizeof(DWORD), sizeof(raw));
         g_rawXButtonsUser[user].store(raw);
+        g_rawXLeftTriggerUser[user].store(static_cast<const unsigned char*>(state)[sizeof(DWORD) + 2]);
         if (static_cast<int>(user) == primary) g_rawXButtons = raw;
     } else if (user < 4) {
         g_rawXButtonsUser[user].store(0);
+        g_rawXLeftTriggerUser[user].store(0);
         if (static_cast<int>(user) == primary) g_rawXButtons = 0;
     }
     if (Blocking() && result == ERROR_SUCCESS && state) {
@@ -514,6 +517,7 @@ void SetPrimaryPadUser(int user) {
 int PrimaryPadUser() { return g_primaryPadUser.load(); }
 
 unsigned short RawXInputButtonsOf(int user) { return user >= 0 && user < 4 ? g_rawXButtonsUser[user].load() : 0; }
+unsigned char RawXInputLeftTriggerOf(int user) { return user >= 0 && user < 4 ? g_rawXLeftTriggerUser[user].load() : 0; }
 
 bool XInputConnected(int user) { return user >= 0 && user < 4 && g_xConnected[user].load(); }
 

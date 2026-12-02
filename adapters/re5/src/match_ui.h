@@ -70,6 +70,9 @@ int StepList(const MenuButtons& buttons, int cursor, int count);
 /// The portrait tiles' cursor (CHARACTERS, SKINS): left, right, up and down by the game's menu directions, the columns those
 /// of MENU TEXT `textSize`.
 int StepPortraits(const MenuButtons& buttons, int cursor, int count, int textSize);
+/// The leaderboards' name keyboard (boardlayout::StepKeys): the first `keys` items its keys, `columns` to a row, the rest
+/// its actions under them; the cursor moved four ways by the game's menu directions.
+int StepNameKeys(const MenuButtons& buttons, int cursor, int keys, int count, int columns);
 std::string MenuControlHint(int pad, bool select, const std::string& backAction);
 
 /// Logical coordinates use the game's centred 1280x720 canvas. Split halves have 360 units of
@@ -128,6 +131,12 @@ struct View {
     nativemenu::StopScene stopScene;    // a "?" stop's screen (nativemenu::Screen::stopScene)
     nativemenu::StopReveal stopReveal;  // a stop choice's reveal (nativemenu::Screen::stopReveal), over the panel
     bool takeAll = false;  // nativemenu::Screen::takeAll: every row the player's
+    // The refined LEADERBOARDS' screens (nativemenu::Screen's; none: not one) and the cursor's item.
+    std::shared_ptr<const nativemenu::BoardTable> board;
+    std::shared_ptr<const std::vector<nativemenu::BoardRun>> boardRuns;
+    std::shared_ptr<const nativemenu::NameKeys> nameKeys;
+    std::shared_ptr<const nativemenu::BoardsWelcome> welcome;
+    int cursor = 0;
     bool confirmIsB = false;               // the game's confirm is the B button (its own setting): the glyphs swap
     prompts::Input input = prompts::Input::Pad;  // what the player uses now: the prompts are its buttons or keys
     std::string confirmKey = "Enter", backKey = "Esc";  // the keyboard's confirm and back keys, as last pressed

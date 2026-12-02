@@ -23,6 +23,11 @@ void PressEditorKey();
 
 // While focused the overlay shows a cursor, takes keyboard/mouse and the game
 // receives neutral input (see HookSink::BlockGameInput).
+/// The leaderboards' name keyboard: while on, the characters typed on a real keyboard (printable ASCII, Backspace as 8,
+/// Enter as 13) are kept for TakeTypedText; TypedRecently says one came in the last `ms`.
+void SetTextCapture(bool on);
+std::string TakeTypedText();
+bool TypedRecently(unsigned ms);
 bool IsFocused();
 void SetFocused(bool focused);
 

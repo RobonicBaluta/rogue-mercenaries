@@ -1,19 +1,24 @@
 #pragma once
 
 // The online leaderboards' screens (rm/leaderboard.h; the plan's step 3, https://claude.ai/artifact/2tedTkTJJCF2sTyef3NAxN,
-// and the user's answers of 2026-12-02): LEADERBOARDS, every board in one list, a tab each (LB and RB jump between
-// them): its heading row (the board, how many players, loading or not answering), then each player's best by place and
-// the player's own row wherever it is; and NAME, the name on the boards picked a character at a time. Pure: the adapter
-// (mod.cpp) builds them from what the service answered; the tests check them.
+// the user's answers of 2026-12-02, and the Leaderboards Refined canvas, https://claude.ai/artifact/CxsW5tjQMhMTo6h5wRGF8J,
+// "start now"): LEADERBOARDS, one board at a time in a table (LB and RB the boards, Y the period, X a character), the run
+// under the cursor previewed and the player's own place; a run opened (A) arena by arena beside the player's best; the
+// name on the boards typed on a keyboard grid; the first time's card (the Steam name offered); and where a run landed, for
+// the run's end. Pure: the adapter (mod.cpp) builds them from what the service answered; the tests check them.
 
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "intermission_screens.h"
 #include "meta_menus.h"
 #include "native_menu.h"
 #include "rm/content.h"
@@ -39,108 +44,495 @@ inline std::string Clock(double seconds) {
     return text;
 }
 
-/// A row's own line under its name: who played, how far, how long, how many kills.
-inline std::string RowHelp(const rm::Content& content, const rm::leaderboard::Tab& tab, const rm::leaderboard::Row& r) {
-    std::string how;
-    if (tab.board == "style") {
-        how = std::to_string(r.arenas_cleared) + " of " + metamenus::Count(r.arena_count, "stage", "stages");
-    } else if (r.endless) {
-        how = "Endless, " + metamenus::Count(r.arenas_cleared, "arena", "arenas") + " cleared";
-    } else {
-        how = std::to_string(r.arenas_cleared) + " of " + metamenus::Count(r.arena_count, "arena", "arenas") +
-              (r.completed ? ", complete" : "");
+using PortraitFn = std::function<int(const std::string&, const std::string&)>;
+
+/// A character's name and an outfit's ("Sheva Alomar", "BSAA"); the IDs when the content does not know them.
+inline std::string CharacterName(const rm::Content& content, const std::string& id) {
+    const rm::CharacterDef* c = content.FindCharacter(id);
+    return c != nullptr && !c->name.empty() ? c->name : id;
+}
+inline std::string SkinName(const rm::Content& content, const std::string& character, const std::string& skin) {
+    if (const rm::CharacterDef* c = content.FindCharacter(character)) {
+        for (const rm::SkinDef& s : c->skins) {
+            if (s.id == skin && !s.name.empty()) return s.name;
+        }
     }
-    std::string line = metamenus::Who(content, r.character_id, r.skin_id) + "\n" + how + ", " + Clock(r.seconds) + ", " +
-                       metamenus::Count(r.kills, "kill", "kills") + ".";
-    if (tab.by_arenas || tab.board == "style") line += "\n" + rm::score::FormatPoints(r.total) + " points.";
-    return line;
+    return skin;
 }
 
-/// LEADERBOARDS' rows. `boards` beside `tabs`; `me` the player's ID (their row stands out); `today` the UTC date;
-/// `portrait` a row's bust from its character and outfit (-1 none). Keys: "lb/<tab>" a heading (press: ask again),
-/// "lb/<tab>/<player>" a row, "lb/<tab>/none" an empty board.
-inline std::vector<nativemenu::Item> BoardItems(const rm::Content& content, const std::vector<rm::leaderboard::Tab>& tabs,
-                                                const std::vector<Board>& boards, std::string_view me, std::string_view today,
-                                                const metamenus::TextFn& plain = metamenus::Same,
-                                                const std::function<int(const std::string&, const std::string&)>& portrait = {}) {
+/// "2 of 3 beaten", "beaten", "fell to it", "none": the boss arenas of a run.
+inline std::string BossesLine(const std::vector<rm::leaderboard::RowArena>& arenas) {
+    int bosses = 0, beaten = 0;
+    std::string last;
+    for (const auto& a : arenas) {
+        if (!a.boss) continue;
+        ++bosses;
+        beaten += a.cleared ? 1 : 0;
+        last = a.map;
+    }
+    if (bosses == 0) return "none reached";
+    if (bosses == 1) return last + (beaten == 1 ? ", beaten" : ", not beaten");
+    return std::to_string(beaten) + " of " + std::to_string(bosses) + " beaten";
+}
+
+/// A board's places shown together: whether places are skipped above the row at `i` (the top ten, then the player's own
+/// far below).
+inline bool GapBefore(const std::vector<rm::leaderboard::Row>& rows, std::size_t i) {
+    if (i == 0) return rows[0].place > 1;
+    const std::int64_t above = rows[i - 1].place;
+    if (rows[i].place == above) return false;
+    std::int64_t tied = 0;
+    for (const auto& r : rows) tied += r.place == above ? 1 : 0;
+    return above + tied < rows[i].place;
+}
+
+/// The words after a place: "today", "this week", "all time".
+inline std::string PlaceLine(std::int64_t place, rm::leaderboard::Period period, bool verified) {
+    return rm::leaderboard::Ordinal(place) + " " + rm::leaderboard::PeriodWords(period) + (verified ? ", Steam linked" : "");
+}
+
+/// What a tab's strip says: the daily's day and draw (`dailyInfo`, from the adapter), else what the board ranks.
+inline std::vector<std::string> TabInfo(const rm::leaderboard::Tab& tab, std::string_view today, const std::vector<std::string>& dailyInfo) {
+    std::vector<std::string> info;
+    if (tab.today) {
+        info.push_back(metamenus::Caps(rm::DailyLabel(today)));
+        for (const std::string& line : dailyInfo) info.push_back(line);
+        return info;
+    }
+    std::string about = tab.about;
+    for (char& c : about) {
+        if (c == '\n') c = ' ';
+    }
+    info.push_back(about);
+    return info;
+}
+
+/// LEADERBOARDS: the items (a tab's rows under its title, or its one placeholder: "lb/<tab>", press: ask again; a row
+/// "lb/<tab>/<player>", press: open its run) and the table the overlay draws from them.
+struct BoardScreenParts {
     std::vector<nativemenu::Item> items;
+    std::shared_ptr<nativemenu::BoardTable> table;
+};
+
+struct BoardInputs {
+    const std::vector<rm::leaderboard::Tab>* tabs = nullptr;
+    const std::vector<Board>* boards = nullptr;
+    std::string me;                     // the player's ID
+    std::string today;                  // the UTC date
+    rm::leaderboard::Period period = rm::leaderboard::Period::Today;
+    std::string characterName;          // the filter's character ("" all)
+    std::vector<std::string> dailyInfo; // the daily's draw: "Sheva Alomar (BSAA)", "Short, 4 arenas", "Perks: ..."
+    std::string dailyNote;              // "Resets in 8h 54m"
+};
+
+inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInputs& in, const metamenus::TextFn& plain = metamenus::Same,
+                                    const PortraitFn& portrait = {}) {
+    using namespace rm::leaderboard;
+    BoardScreenParts out;
+    auto table = std::make_shared<nativemenu::BoardTable>();
+    for (int p = 0; p < 3; ++p) table->periods.push_back(PeriodTitle(static_cast<Period>(p)));
+    table->period = static_cast<int>(in.period);
+    table->character = in.characterName.empty() ? std::string("ALL CHARACTERS") : metamenus::Caps(in.characterName);
+    if (in.tabs == nullptr || in.boards == nullptr) {
+        out.table = table;
+        return out;
+    }
+    const auto& tabs = *in.tabs;
+    const auto& boards = *in.boards;
     for (std::size_t i = 0; i < tabs.size() && i < boards.size(); ++i) {
-        const rm::leaderboard::Tab& tab = tabs[i];
+        const Tab& tab = tabs[i];
         const Board& b = boards[i];
         const std::string key = "lb/" + std::to_string(i);
-        nativemenu::Item head;
-        head.key = key;
-        head.category = tab.title;
-        head.icon = "trophy";
-        head.label = tab.title + (tab.today ? "   " + rm::DailyLabel(today) : std::string());
-        head.help = tab.about;
+        nativemenu::BoardTable::Tab t;
+        t.title = tab.title;
+        t.info = TabInfo(tab, in.today, in.dailyInfo);
+        if (tab.today) t.note = in.dailyNote;
         if (b.page) {
-            head.detail = metamenus::Caps(metamenus::Count(b.page->entries, "player", "players"));
-            head.help += "\nPress to load it again.";
+            t.count = metamenus::Caps(metamenus::Count(b.page->entries, "player", "players")) + " " +
+                      metamenus::Caps(PeriodWords(in.period));
         } else if (!b.error.empty()) {
-            head.detail = "NO ANSWER";
-            head.help += "\nThe leaderboards did not answer (" + b.error + ").\nPress to try again.";
+            t.count = "NO ANSWER";
+            t.status = "NO ANSWER";
         } else {
-            head.detail = "LOADING";
+            t.count = "LOADING";
+            t.status = "LOADING";
         }
-        items.push_back(std::move(head));
-        if (!b.page) continue;
-        if (b.page->rows.empty()) {
-            nativemenu::Item none;
-            none.key = key + "/none";
-            none.category = tab.title;
-            none.label = "NO RUNS YET";
-            none.help = tab.today ? "No one has posted today's daily yet: play it\nto be the first." : "No one has posted here yet: finish a run\nto be the first.";
-            items.push_back(std::move(none));
+        const Row* mine = b.page ? Mine(*b.page, in.me) : nullptr;
+        if (mine != nullptr) {
+            t.youTitle = "YOU, " + metamenus::Caps(Ordinal(mine->place));
+            const int top = TopPercent(mine->place, b.page->entries);
+            t.youSub = top > 0 ? "top " + std::to_string(top) + " percent" : std::string();
+            const std::string figure = tab.by_arenas ? metamenus::Count(mine->arenas_cleared, "arena", "arenas") + ", " +
+                                                           rm::score::FormatPoints(mine->total) + " points"
+                                                     : rm::score::FormatPoints(mine->total) + " points";
+            if (mine->place == 1) {
+                t.youLine = figure + ". First place.";
+            } else if (const auto up = NextUp(*b.page, *mine, tab.by_arenas)) {
+                t.youLine = figure + ", " +
+                            (up->arenas > 0 ? metamenus::Count(up->arenas, "arena", "arenas") : rm::score::FormatPoints(up->points) + " points") +
+                            " behind " + Ordinal(up->place) + ".";
+            } else {
+                t.youLine = figure + ".";
+            }
+        } else if (b.page && !in.me.empty()) {
+            t.youTitle = "YOU";
+            t.youSub = "not on this board " + PeriodWords(in.period);
+            t.youLine = tab.today ? "Play today's daily to get on it." : "Finish a run to get on it.";
+        }
+        table->tabs.push_back(std::move(t));
+
+        const auto placeholder = [&](std::string label, std::string help) {
+            nativemenu::Item item;
+            item.key = key;
+            item.category = tab.title;
+            item.label = std::move(label);
+            item.help = std::move(help);
+            out.items.push_back(std::move(item));
+            nativemenu::BoardTable::Row row;
+            row.tab = static_cast<int>(i);
+            row.entry = false;
+            row.name = out.items.back().label;
+            table->rows.push_back(std::move(row));
+        };
+        if (!b.page) {
+            if (!b.error.empty()) placeholder("NO ANSWER", "The leaderboards did not answer (" + b.error + ").\nPress to try again.");
+            else placeholder("LOADING", "Asking the leaderboards.");
             continue;
         }
-        for (const rm::leaderboard::Row& r : b.page->rows) {
-            nativemenu::Item row;
-            row.key = key + "/" + r.player;
-            row.category = tab.title;
-            const bool mine = !me.empty() && r.player == me;
-            row.label = std::to_string(r.place) + "   " + plain(r.name) + (mine ? "   YOU" : "");
-            row.detail = tab.by_arenas ? metamenus::Caps(metamenus::Count(r.arenas_cleared, "arena", "arenas"))
-                                       : rm::score::FormatPoints(r.total);
-            row.help = RowHelp(content, tab, r);
-            if (mine) {
-                row.help = "Your best here.\n" + row.help;
-                row.color = 0xFFE8B54Au;  // the menus' gold
-            }
-            if (portrait) row.portrait = portrait(r.character_id, r.skin_id);
-            items.push_back(std::move(row));
+        if (b.page->rows.empty()) {
+            placeholder("NO RUNS YET", tab.today && in.period == Period::Today ? "No one has posted today's daily yet: play it to be the first."
+                                                                                : "No one has posted here yet: finish a run to be the first.");
+            continue;
+        }
+        for (std::size_t k = 0; k < b.page->rows.size(); ++k) {
+            const Row& r = b.page->rows[k];
+            const bool isMine = !in.me.empty() && r.player == in.me;
+            nativemenu::Item item;
+            item.key = key + "/" + r.player;
+            item.category = tab.title;
+            item.label = plain(r.name);
+            item.help = metamenus::Who(content, r.character_id, r.skin_id);
+            if (portrait) item.portrait = portrait(r.character_id, r.skin_id);
+            if (isMine) item.color = 0xFFE8B54Au;
+            out.items.push_back(std::move(item));
+
+            nativemenu::BoardTable::Row row;
+            row.tab = static_cast<int>(i);
+            row.rank = static_cast<int>(std::min<std::int64_t>(r.place, 1000000));
+            row.place = std::to_string(r.place);
+            row.name = plain(r.name);
+            row.score = rm::score::FormatPoints(r.total);
+            row.arenas = r.endless ? std::to_string(r.arenas_cleared) : std::to_string(r.arenas_cleared) + "/" + std::to_string(r.arena_count);
+            row.time = Clock(r.seconds);
+            row.kills = rm::score::FormatPoints(r.kills);
+            row.hits = r.hits >= 0 ? rm::score::FormatPoints(r.hits) : std::string("-");
+            row.verified = r.verified;
+            row.mine = isMine;
+            row.gapBefore = GapBefore(b.page->rows, k);
+            row.title = plain(r.name);
+            row.sub = PlaceLine(r.place, in.period, r.verified);
+            row.stats.push_back({"SCORE", rm::score::FormatPoints(r.total)});
+            row.stats.push_back({"WHO", metamenus::Who(content, r.character_id, r.skin_id)});
+            if (!r.arenas.empty()) row.stats.push_back({"BOSS", BossesLine(r.arenas)});
+            if (r.hits >= 0) row.stats.push_back({"HITS TAKEN", rm::score::FormatPoints(r.hits) + " in " + metamenus::Count(static_cast<std::int64_t>(r.arenas.empty() ? r.arenas_cleared : static_cast<int>(r.arenas.size())), "arena", "arenas")});
+            if (!r.version.empty()) row.stats.push_back({"VERSION", r.version});
+            for (const auto& a : r.arenas) row.bars.push_back({plain(a.map), a.score, a.boss});
+            table->rows.push_back(std::move(row));
+            if (isMine) table->canJump = true;
         }
     }
-    return items;
+    out.table = table;
+    return out;
 }
 
-/// NAME's rows: DONE (locked while the name would be refused), DELETE, the letters' case, SPACE, then the letters, the
-/// digits and . - _ . Keys: "name/done", "name/delete", "name/case", "name/char/<c>".
-inline std::vector<nativemenu::Item> NameItems(const std::string& draft, bool lower) {
-    std::vector<nativemenu::Item> items;
-    const auto add = [&](std::string key, std::string label, std::string help, bool locked = false) {
+/// The item a tab's own row is on ("lb/<tab>/<me>"); -1 none.
+inline int MineIndex(const std::vector<nativemenu::Item>& items, int tab, std::string_view me) {
+    if (me.empty()) return -1;
+    const std::string key = "lb/" + std::to_string(tab) + "/" + std::string(me);
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        if (items[i].key == key) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+/// The tab of a LEADERBOARDS item key ("lb/3", "lb/3/<player>"); -1 none.
+inline int TabOfKey(const std::string& key) {
+    if (key.rfind("lb/", 0) != 0 || key.size() < 4) return -1;
+    int tab = 0;
+    std::size_t i = 3;
+    for (; i < key.size() && key[i] >= '0' && key[i] <= '9'; ++i) tab = tab * 10 + (key[i] - '0');
+    return i > 3 ? tab : -1;
+}
+
+// ---- a run, opened --------------------------------------------------------------------------------------------------
+
+struct RunCardInputs {
+    const rm::leaderboard::Tab* tab = nullptr;
+    const rm::leaderboard::Page* page = nullptr;
+    std::string me;
+    std::string today;
+    rm::leaderboard::Period period = rm::leaderboard::Period::Today;
+    bool hideBest = false;
+    std::function<std::string(std::int64_t run)> report;  // the report's state for a run ("" none)
+};
+
+struct RunCardParts {
+    std::vector<nativemenu::Item> items;  // "run/<player>": one per run on the board, by place
+    std::shared_ptr<std::vector<nativemenu::BoardRun>> runs;
+};
+
+inline RunCardParts RunCards(const rm::Content& content, const RunCardInputs& in, const metamenus::TextFn& plain = metamenus::Same,
+                             const PortraitFn& portrait = {}) {
+    using namespace rm::leaderboard;
+    RunCardParts out;
+    out.runs = std::make_shared<std::vector<nativemenu::BoardRun>>();
+    if (in.tab == nullptr || in.page == nullptr) return out;
+    const Tab& tab = *in.tab;
+    const Page& page = *in.page;
+    const Row* mine = Mine(page, in.me);
+    const std::string boardName = tab.title + ", " +
+                                  (tab.today && in.period == Period::Today ? metamenus::Caps(rm::DailyLabel(in.today))
+                                                                           : metamenus::Caps(PeriodWords(in.period)));
+    for (std::size_t k = 0; k < page.rows.size(); ++k) {
+        const Row& r = page.rows[k];
+        nativemenu::Item item;
+        item.key = "run/" + r.player;
+        item.category = item.key;  // LB and RB step run to run
+        item.label = plain(r.name);
+        out.items.push_back(std::move(item));
+
+        nativemenu::BoardRun card;
+        card.name = metamenus::Caps(plain(r.name));
+        card.place = metamenus::Caps(Ordinal(r.place)) + " OF " + rm::score::FormatPoints(page.entries);
+        card.board = boardName;
+        card.verified = r.verified;
+        card.mine = !in.me.empty() && r.player == in.me;
+        card.character = metamenus::Caps(CharacterName(content, r.character_id));
+        card.outfit = SkinName(content, r.character_id, r.skin_id) + " outfit";
+        card.portrait = portrait ? portrait(r.character_id, r.skin_id) : -1;
+        for (const std::string& id : r.perks) {
+            nativemenu::BoardRun::Perk perk;
+            if (const rm::PerkDef* def = content.FindPerk(id)) {
+                perk.name = plain(def->name);
+                perk.slot = metamenus::Caps(std::string(rm::PerkCategoryName(def->category)));
+                perk.icon = def->icon;
+                perk.argb = intermission::RarityColour(rm::RarityName(def->rarity));
+            } else {
+                perk.name = id;
+            }
+            card.perks.push_back(std::move(perk));
+        }
+        card.totals.push_back({"SCORE", rm::score::FormatPoints(r.total)});
+        card.totals.push_back({"TIME", Clock(r.seconds)});
+        card.totals.push_back({"KILLS", rm::score::FormatPoints(r.kills)});
+        if (r.hits >= 0) card.totals.push_back({"HITS TAKEN", rm::score::FormatPoints(r.hits)});
+        card.totals.push_back({"ARENAS", r.endless ? std::to_string(r.arenas_cleared) + " cleared"
+                                                   : std::to_string(r.arenas_cleared) + " of " + std::to_string(r.arena_count)});
+        if (!r.posted.empty()) card.totals.push_back({"POSTED", r.posted});
+        if (!r.version.empty()) card.totals.push_back({"VERSION", r.version});
+
+        const bool compare = mine != nullptr && !card.mine && !in.hideBest;
+        card.hasBest = mine != nullptr && !card.mine;
+        std::int64_t widest = 1;
+        for (const auto& a : r.arenas) widest = std::max(widest, a.score);
+        if (compare) {
+            for (const auto& a : mine->arenas) widest = std::max(widest, a.score);
+        }
+        std::int64_t worstGap = 0;
+        std::string worstMap;
+        for (const auto& a : r.arenas) {
+            nativemenu::BoardRun::Arena row;
+            row.n = std::to_string(a.n);
+            row.map = plain(a.map);
+            row.points = rm::score::FormatPoints(a.score);
+            row.time = Clock(a.seconds);
+            row.kills = rm::score::FormatPoints(a.kills);
+            row.hits = rm::score::FormatPoints(a.hits);
+            row.boss = a.boss;
+            row.cleared = a.cleared;
+            row.bar = static_cast<float>(static_cast<double>(a.score) / static_cast<double>(widest));
+            if (compare) {
+                const RowArena* own = nullptr;
+                for (const auto& m : mine->arenas) {
+                    if (m.n == a.n) own = &m;
+                }
+                if (own != nullptr) {
+                    row.you = rm::score::FormatPoints(own->score);
+                    row.youBar = static_cast<float>(static_cast<double>(own->score) / static_cast<double>(widest));
+                    const std::int64_t gap = a.score - own->score;
+                    // From the player's side: "-5,900" where this run beat their best by that much.
+                    row.diff = gap == 0 ? std::string("0") : (gap > 0 ? "-" : "+") + rm::score::FormatPoints(gap > 0 ? gap : -gap);
+                    row.ahead = gap > 0;
+                    if (gap > worstGap) {
+                        worstGap = gap;
+                        worstMap = row.map;
+                    }
+                } else {
+                    row.you = "-";
+                }
+            }
+            card.arenas.push_back(std::move(row));
+        }
+        if (card.mine) {
+            card.summary = "Your best on this board.";
+        } else if (mine == nullptr) {
+            card.summary = "You have no run on this board " + PeriodWords(in.period) + ".";
+        } else {
+            const std::int64_t gap = r.total - mine->total;
+            if (gap > 0) {
+                card.summary = rm::score::FormatPoints(gap) + " points behind" +
+                               (worstGap > 0 && !worstMap.empty() ? ", most of it in " + worstMap + " (" + rm::score::FormatPoints(worstGap) + ")." : std::string("."));
+            } else if (gap < 0) {
+                card.summary = rm::score::FormatPoints(-gap) + " points ahead of this run.";
+            } else {
+                card.summary = "Level with your best.";
+            }
+            card.best = "Your best: " + rm::score::FormatPoints(mine->total) + ", " + Ordinal(mine->place);
+        }
+        if (in.report && r.run > 0 && !card.mine) card.report = in.report(r.run);
+        card.counter = std::to_string(k + 1) + " OF " + std::to_string(page.rows.size());
+        out.runs->push_back(std::move(card));
+    }
+    return out;
+}
+
+// ---- the name on the boards ---------------------------------------------------------------------------------------
+
+/// The keyboard's rows (the canvas's): letters, then digits; the last of the third row is SPACE.
+inline constexpr const char* kKeyRows[] = {"QWERTYUIOP", "ASDFGHJKL.", "ZXCVBNM-_ ", "1234567890"};
+inline constexpr int kKeyColumns = 10;
+
+struct NameScreenParts {
+    std::vector<nativemenu::Item> items;  // the keys ("name/char/<c>"), then "name/case", "name/delete", "name/steam", "name/done"
+    std::shared_ptr<nativemenu::NameKeys> keys;
+};
+
+/// NAME: the keys and the actions. `steam` the Steam name offered ("" none: STEAM NAME locked); `place` and `score` the
+/// player's best on the boards for ON THE BOARD ("" none).
+inline NameScreenParts NameScreen(const std::string& draft, bool lower, const std::string& steam, const std::string& place = {},
+                                  const std::string& score = {}) {
+    using rm::leaderboard::CleanName;
+    NameScreenParts out;
+    auto k = std::make_shared<nativemenu::NameKeys>();
+    const bool full = draft.size() >= rm::leaderboard::kNameMax;
+    for (const char* row : kKeyRows) {
+        for (const char* p = row; *p != 0; ++p) {
+            char c = *p;
+            if (lower && c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+            nativemenu::Item item;
+            item.key = std::string("name/char/") + c;
+            item.label = c == ' ' ? std::string("SPACE") : std::string(1, c);
+            item.help = c == ' ' ? std::string("Add a space.") : std::string("Add ") + c + ".";
+            item.locked = full || (c == ' ' && (draft.empty() || draft.back() == ' '));
+            out.items.push_back(std::move(item));
+        }
+    }
+    k->keys = static_cast<int>(out.items.size());
+    k->columns = kKeyColumns;
+    const std::string clean = CleanName(draft);
+    const std::string steamClean = CleanName(steam);
+    const auto action = [&](std::string key, std::string label, std::string help, bool locked) {
         nativemenu::Item item;
         item.key = std::move(key);
         item.label = std::move(label);
         item.help = std::move(help);
         item.locked = locked;
-        items.push_back(std::move(item));
+        out.items.push_back(std::move(item));
     };
-    const std::string clean = rm::leaderboard::CleanName(draft);
-    add("name/done", "DONE", clean.empty() ? "A name has 2 to 24 letters, digits, spaces,\ndots, dashes or underscores."
-                                           : "Keep " + clean + " as your name on the leaderboards.",
-        clean.empty());
-    add("name/delete", "DELETE", "Take off the last character.", draft.empty());
-    add("name/case", lower ? "LETTERS   lowercase" : "LETTERS   UPPERCASE", "Press to switch the letters below between\nuppercase and lowercase.");
-    const bool full = draft.size() >= rm::leaderboard::kNameMax;
-    add("name/char/ ", "SPACE", "Add a space.", full || draft.empty() || draft.back() == ' ');
-    for (char c = 'A'; c <= 'Z'; ++c) {
-        const char letter = lower ? static_cast<char>(c - 'A' + 'a') : c;
-        add(std::string("name/char/") + letter, std::string(1, letter), std::string("Add ") + letter + ".", full);
+    action("name/case", lower ? "abc" : "ABC", "Switch the letters between uppercase and lowercase.", false);
+    action("name/delete", "DELETE", "Take off the last character.", draft.empty());
+    action("name/steam", "STEAM NAME", steamClean.empty() ? "Your Steam name has letters the boards can't show." : "Use " + steamClean + ".",
+           steamClean.empty());
+    action("name/done", "DONE", clean.empty() ? "A name has 2 to 24 letters, digits, spaces,\ndots, dashes or underscores." : "Keep " + clean + ".",
+           clean.empty());
+    k->name = draft;
+    k->count = std::to_string(draft.size()) + " / " + std::to_string(rm::leaderboard::kNameMax);
+    k->valid = !clean.empty();
+    k->rule = k->valid ? "Letters, digits, spaces, dots, dashes and underscores; 2 to 24 of them."
+                       : "A name needs 2 to 24 letters, digits, spaces, dots, dashes or underscores.";
+    k->lower = lower;
+    k->steam = steamClean;
+    k->place = place;
+    k->score = score;
+    k->controls = {{"D-PAD", "Moves between the keys"}, {"A", "Types the key"},           {"X", "Deletes the last letter"},
+                   {"Y", "Your Steam name"},          {"LT", "Uppercase or lowercase"}, {"START", "Done"}};
+    out.keys = k;
+    return out;
+}
+
+/// A Steam name the boards show as it is, else "" (another alphabet, symbols: the name made for the player stays).
+inline std::string NameFromSteam(const std::string& steam) { return rm::leaderboard::CleanName(steam); }
+
+// ---- the first time -----------------------------------------------------------------------------------------------
+
+struct WelcomeParts {
+    std::vector<nativemenu::Item> items;  // "welcome/keep", "welcome/choose", "welcome/off"
+    std::shared_ptr<nativemenu::BoardsWelcome> card;
+};
+
+/// The card the menu opens on the first time: the name the player shows up as (`steamName` when the boards take it, else
+/// `madeName`) and what is sent; KEEP THIS NAME, CHOOSE ANOTHER NAME, DON'T SEND MY RUNS.
+inline WelcomeParts WelcomeScreen(const std::string& steamName, const std::string& madeName, const metamenus::TextFn& plain = metamenus::Same) {
+    WelcomeParts out;
+    auto card = std::make_shared<nativemenu::BoardsWelcome>();
+    const std::string steam = NameFromSteam(steamName);
+    card->name = plain(steam.empty() ? madeName : steam);
+    card->from = steam.empty() ? (steamName.empty() ? "A NAME MADE FOR YOU" : "YOUR STEAM NAME CAN'T SHOW HERE") : "YOUR STEAM NAME";
+    card->lines = {"Your finished runs go to the online leaderboards, everyone's best by board.",
+                   "Sent: this name, a random ID made on your PC, the mod version and each finished run (character, outfit, "
+                   "perks, every arena's score, time and kills). Not your Steam account or your save.",
+                   "MOD SETTINGS changes either choice later."};
+    if (!steamName.empty() && steam.empty()) {
+        card->lines.push_back("Your Steam name has letters the boards can't show, so you start as " + plain(madeName) + ".");
     }
-    for (char c = '0'; c <= '9'; ++c) add(std::string("name/char/") + c, std::string(1, c), std::string("Add ") + c + ".", full);
-    for (const char c : {'.', '-', '_'}) add(std::string("name/char/") + c, std::string(1, c), std::string("Add ") + c + ".", full);
-    return items;
+    const auto add = [&](std::string key, std::string label, std::string sub) {
+        nativemenu::Item item;
+        item.key = std::move(key);
+        item.label = std::move(label);
+        item.detail = sub;
+        item.help = std::move(sub);
+        out.items.push_back(std::move(item));
+    };
+    add("welcome/keep", "KEEP THIS NAME", "see the boards");
+    add("welcome/choose", "CHOOSE ANOTHER NAME", "type one");
+    add("welcome/off", "DON'T SEND MY RUNS", "you can still look");
+    out.card = card;
+    return out;
+}
+
+// ---- where a run landed (the run's end) ---------------------------------------------------------------------------
+
+/// The run's end's lines for its board (the canvas's AfterRun): its place and how many, the chips (up from, a new best, top
+/// percent), the places around it and the gap to the next one up. `before` the player's place before this run (0: none);
+/// `runId` this run's ID (a new best when the player's row is it).
+inline std::optional<nativemenu::BoardLanding> LandingOf(const rm::leaderboard::Tab& tab, const rm::leaderboard::Page& page, std::string_view me,
+                                        rm::leaderboard::Period period, std::int64_t before, std::string_view runId,
+                                        const metamenus::TextFn& plain = metamenus::Same) {
+    using namespace rm::leaderboard;
+    const Row* mine = Mine(page, me);
+    if (mine == nullptr) return std::nullopt;
+    nativemenu::BoardLanding l;
+    std::string board = tab.title;
+    for (std::size_t i = 1; i < board.size(); ++i) board[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(board[i])));
+    l.title = "SENT TO THE " + metamenus::Caps(board) + " BOARD";
+    l.place = metamenus::Caps(Ordinal(mine->place));
+    l.of = "of " + rm::score::FormatPoints(page.entries) + " " + PeriodWords(period);
+    const bool best = !runId.empty() && mine->run_id == runId;
+    if (before > 0 && mine->place < before) l.chips.push_back("UP FROM " + metamenus::Caps(Ordinal(before)));
+    if (before == 0 && best) l.chips.push_back("NEW ON THE BOARD");
+    if (best && before > 0) l.chips.push_back("NEW BEST");
+    if (!best) l.chips.push_back("YOUR BEST STANDS");
+    if (const int top = TopPercent(mine->place, page.entries); top > 0 && page.entries >= 10) l.chips.push_back("TOP " + std::to_string(top) + " PERCENT");
+    for (const Row* r : Around(page, mine->place, 2)) {
+        l.nearby.push_back({std::to_string(r->place), plain(r->name), rm::score::FormatPoints(r->total), r->player == me});
+    }
+    if (mine->place == 1) {
+        l.line = "First place.";
+    } else if (const auto up = NextUp(page, *mine, tab.by_arenas)) {
+        l.line = (up->arenas > 0 ? metamenus::Count(up->arenas, "arena", "arenas") : rm::score::FormatPoints(up->points) + " points") + " to " +
+                 Ordinal(up->place) + ".";
+    }
+    return l;
 }
 
 }  // namespace rmre5::boardmenus
