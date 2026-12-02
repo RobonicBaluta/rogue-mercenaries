@@ -488,6 +488,15 @@ PLAY
       inventory stay while you stand.
     - New in 0.3.4: Claire's Ultimate II no longer stops the game ("Failed open file"):
       the mod reads its archive without the leftover model it carries.
+    - New in 0.3.4a: the Rogue menu's CREDITS screen is now three: SHOP (spend your
+      Credits on guns and perks, a tab each kind), STATISTICS (your records, the best
+      daily and style runs, your last run) and CREDITS (who made the mod and whose work
+      is in it; press a mod to open its page).
+    - New in 0.3.4a: DAILY RUN draws the day's perks too: everyone plays the same Style,
+      Supply and Support perks that day, listed as TODAY'S PERKS on its screen.
+    - New in 0.3.4a: each run you finish keeps a record for the online leaderboards to
+      come. Nothing is sent yet; runs on the unlocked package or with developer
+      settings stay off the boards.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
