@@ -544,6 +544,12 @@ ONLINE LEADERBOARDS
     - New in 0.3.4e: a fix for an Endless run's arena 12 (the Volcano) staying black at
       its end, and for the camera staying on Josh's backup Sheva when she falls (dogs
       included). If either still happens, please send your logs.
+    - New in 0.3.4f: "?" stops on the run map. About one layer in four, from the second
+      on, has a "?" in place of an arena: a short scene with three choices (Naira, items,
+      a pick, a perk or a curse for the rest of the run, something for the next arena,
+      or a fight). It takes that arena's place, with no score. 15 of them, in stops.json.
+    - New in 0.3.4f: nine perks only a "?" gives, and five curses: Frailty, Dull Blades,
+      Empty Pockets, Marked and Shaky Hands. With two players, a stop's choice is a vote.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
