@@ -1193,6 +1193,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     fresh.route_id = start->id;
     fresh.route_chosen = true;  // the first arena uses the starting route
     run_ = std::move(fresh);
+    run_developer_ = false;  // MarkDeveloperRun: each run its own
     streams_.emplace(Streams{
         Rng::Derive(seed, streams::kReward),
         Rng::Derive(seed, streams::kRoute),
@@ -1413,6 +1414,11 @@ void RunController::EquipSeat(const CharacterDef& character) {
         }
     } else {
         equipped = EquippedPerks(ch->id);
+        // A daily run with the day's perks (EconomyConfig::Daily::fixed_perks): those, whatever the menu's.
+        if (!run_.daily_date.empty() && content_->economy().daily.fixed_perks) {
+            const DailyPlan day = PlanDaily(*content_, run_.daily_date);
+            if (!day.perks.empty()) equipped = day.perks;
+        }
     }
     for (const std::string& id : equipped) {
         if (id == run_.character.starting_passive) continue;  // granted as the starting passive below
@@ -4052,8 +4058,32 @@ Result<RunSummary> RunController::EndRun() {
     s.previous_best_arena = static_cast<int>(profile_.stats.best_arena);
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) s.final_arena = map->name;
     s.endless = EndlessRun();
+    s.length_id = run_.length_id;
+    // Every run's score, counted as a daily's and a style run's are (the online leaderboards, rm/receipt.h).
+    for (const ArenaResult& a : run_.results) s.run_score += a.score;
+    for (const ArenaMetrics& a : run_.arenas) {
+        if (a.completed) continue;
+        s.unfinished = true;
+        s.unfinished_points += a.score;
+        s.unfinished_kills += a.player_kills;
+        s.unfinished_seconds += std::max(0.0, a.end_time - a.start_time);
+    }
+    s.run_score += s.unfinished_points;
     RecordDaily(s);
     RecordStyle(s);
+    // Its record for the boards (rm/receipt.h); one that may post waits in the profile's outbox, saved with it below.
+    {
+        const bool online = OnlineContext(0) != nullptr;
+        const int players = online ? 2 : static_cast<int>(std::max<std::size_t>(1, run_.seats.size()));
+        s.receipt = MakeReceipt(s, receipt_context_, players, online, run_developer_);
+        s.receipt_refusal = ReceiptRefusal(s.receipt);
+        if (s.receipt_refusal.empty()) {
+            auto& outbox = profile_.leaderboard_outbox;
+            outbox.push_back(SerializeReceipt(s.receipt));
+            if (outbox.size() > kOutboxMax) outbox.erase(outbox.begin(), outbox.end() - static_cast<std::ptrdiff_t>(kOutboxMax));
+            s.receipt_queued = true;
+        }
+    }
 
     const TxResult r = BankRunCredits(profile_, run_.run_id, amount);
     s.already_banked = r == TxResult::AlreadyApplied;

@@ -3186,6 +3186,19 @@ nativemenu::Screen DailyScreen(rm::RunController& run) {
     } else {
         row("TODAY", "NOT PLAYED", "Everyone gets the same character, outfit,\nlength and arenas today.", "star", screen.portrait);
     }
+    // The day's perks (EconomyConfig::Daily::fixed_perks; the user's pick on the leaderboards plan, 2026-12-02).
+    if (plan.valid() && !plan.perks.empty()) {
+        std::vector<std::string> names;
+        for (const std::string& id : plan.perks) {
+            if (const rm::PerkDef* perk = run.content().FindPerk(id)) {
+                std::string slot(rm::PerkCategoryName(perk->category));
+                if (!slot.empty()) slot[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(slot[0])));
+                names.push_back(Plain(perk->name) + " (" + slot + ")");
+            }
+        }
+        row("TODAY'S PERKS", Upper(Plural(static_cast<std::int64_t>(names.size()), "perk")),
+            metamenus::Join(names) + ".\nEveryone plays these today, whatever they picked.", "medal", screen.portrait);
+    }
     if (profile.daily_best) {
         const rm::DailyRecord& b = *profile.daily_best;
         row("BEST", rm::score::FormatPoints(b.score), rm::DailyLabel(b.date) + ": " + DailyWho(b.character_id, b.skin_id) + ".\n" + DailyReach(b) + ".",
@@ -20863,6 +20876,13 @@ void SettleFinishedRun() {
         }
         const auto summary = run.EndRun();
         if (summary.ok()) {
+            // Its record for the online leaderboards (rm/receipt.h): in the outbox, or why not.
+            if (summary->receipt_queued) {
+                RM_LOGI("leaderboards: run %s's record waits in the outbox (%s board, total %lld; %zu waiting)", summary->run_id.c_str(),
+                        summary->receipt.board.c_str(), static_cast<long long>(summary->receipt.total), run.profile().leaderboard_outbox.size());
+            } else if (!summary->already_banked) {
+                RM_LOGI("leaderboards: run %s's record stays off the boards (%s)", summary->run_id.c_str(), summary->receipt_refusal.c_str());
+            }
             // Nothing of this run may leak into the next match.
             g->transition = {};
             g->matchUiOpenRequested = false;
@@ -23999,6 +24019,19 @@ private:
         else if (g->run->HasActiveRun()) runMatch = true;
         autopilot::SetRunMatch(runMatch);
         SetRunMatchHooks(runMatch);
+        // A run played with developer settings that change the play never goes on the leaderboards (rm/receipt.h).
+        if (runMatch && g->run->HasActiveRun() && !g->run->DeveloperRun()) {
+            const auto& dev = g->settings;
+            const char* why = dev.devInvulnerable || dev.devOnlineLocalInvulnerable ? "invulnerable"
+                              : mapeditor::Invulnerable()                           ? "the map editor's invulnerability"
+                              : dev.devIncomingMultiplier != 1.0f || dev.devOutgoingMultiplier != 1.0f ? "a damage multiplier"
+                              : g->run->state().character.tester_only               ? "the Tester"
+                                                                                     : nullptr;
+            if (why != nullptr) {
+                g->run->MarkDeveloperRun();
+                RM_LOGI("leaderboards: run %s is played with %s; it stays off the boards", g->run->state().run_id.c_str(), why);
+            }
+        }
         // The game's save file is never written in a run's match nor for a while after it (a
         // pause menu quit wrote it with no quit state on the way); a run waiting at the menus
         // holds nothing back (the campaign saves as ever).
@@ -24832,6 +24865,8 @@ void ModInit(const Paths& paths, const Settings& settings) {
     g->run = std::make_unique<rm::RunController>(g->content, std::move(profile.profile), options);
     g->run->SetTesterCharacters(settings.testCharacter);
     g->run->SetEnvironment(RunEnvironment(paths, settings));
+    // The online leaderboards (rm/receipt.h): the version on each record; the unlocked package's never post.
+    g->run->SetReceiptContext(rm::ReceiptContext{kModVersion, settings.everythingUnlocked});
     if (const auto& pending = g->run->profile().online_run) {
         g_onlineProfileWrites.push_back({pending->first_epoch, {}, 0, {}, false});
         ServiceOnlineProfileWrites(Now());

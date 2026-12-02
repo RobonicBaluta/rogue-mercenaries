@@ -386,9 +386,12 @@ struct EconomyConfig {
     /// day still fixes the length and the run map). `retries` false: one attempt a day (a started one counts). A daily's
     /// boss wins open nothing on the ladder unless `ladder` (a new player's daily would skip it); its boss arenas offer
     /// every boss of their tier, easy and hard, the same for everyone, and no finale. The profile keeps `keep_days` days.
+    /// `fixed_perks` (the user's pick on the leaderboards plan, 2026-12-02: "The day draws the perks too"): the day also
+    /// draws one perk a slot for its character (DailyPlan::perks), played whatever the player has equipped or unlocked.
     struct Daily {
         bool enabled = false;
         bool fixed_character = true;
+        bool fixed_perks = false;
         bool retries = false;
         bool ladder = false;
         std::vector<std::pair<std::string, double>> lengths;  // a ladder length's id and its weight

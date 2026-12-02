@@ -442,6 +442,13 @@ public:
     /// must be enabled, unlocked (or free), usable by the character and not a skin trait or
     /// curse; it replaces the perk held in its category. Saved to the profile.
     Status EquipPerk(std::string_view character_id, std::string_view perk_id);
+    /// The online leaderboards (rm/receipt.h): the mod's version and the unlocked package, told once by the adapter; a run
+    /// during which developer settings were on is marked (until the next run starts) and never posts.
+    void SetReceiptContext(ReceiptContext context) { receipt_context_ = std::move(context); }
+    void MarkDeveloperRun() {
+        if (run_.active) run_developer_ = true;
+    }
+    [[nodiscard]] bool DeveloperRun() const { return run_developer_; }
     Status UnequipPerk(std::string_view character_id, PerkCategory category);
     /// The perks a run of this character starts with: the equipped ones, with the character's
     /// own starting trait standing in for an empty style slot.
@@ -847,6 +854,8 @@ public:
     [[nodiscard]] const std::optional<RunSummary>& last_summary() const { return last_summary_; }
 
 private:
+    ReceiptContext receipt_context_;  // SetReceiptContext
+    bool run_developer_ = false;      // MarkDeveloperRun: this run had developer settings on
     std::vector<std::string> ApplyCharacterUnlocks(std::vector<Event>& events);
     /// The active seat's carried charms, as the build defines them.
     [[nodiscard]] std::vector<const CharmDef*> CarriedCharmDefs() const;

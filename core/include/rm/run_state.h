@@ -10,6 +10,7 @@
 #include "rm/characters.h"
 #include "rm/common.h"
 #include "rm/economy.h"
+#include "rm/receipt.h"
 #include "rm/rewards.h"
 #include "rm/routes.h"
 #include "rm/shop.h"
@@ -196,6 +197,18 @@ struct RunSummary {
     std::vector<LadderUnlock> ladder_unlocks;  // what the run's boss wins opened, in ladder order
     std::string final_arena;  // the map the run ended on (where the player died), empty when unknown
     bool endless = false;     // the endless length's run (no last arena: arena_count is its map's)
+    std::string length_id;    // its ladder length ("" without the ladder)
+    // Every run's score (the online leaderboards, rm/receipt.h): its arenas' scores and the points of the arena it ended in,
+    // as a daily's and a style run's are counted; that unfinished arena's points, kills and time.
+    std::int64_t run_score = 0;
+    bool unfinished = false;
+    std::int64_t unfinished_points = 0;
+    int unfinished_kills = 0;
+    double unfinished_seconds = 0.0;
+    // Its record for the boards, why it may not post ("" when it may), and whether it went in the profile's outbox.
+    RunReceipt receipt;
+    std::string receipt_refusal;
+    bool receipt_queued = false;
     // A daily run (rm/daily.h): its day, its score (the arenas' scores and the points of the one it ended in), the day's
     // best before it and the best ever before it (0: none).
     std::string daily_date;

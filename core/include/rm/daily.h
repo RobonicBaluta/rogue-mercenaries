@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace rm {
 
@@ -19,6 +20,9 @@ struct DailyPlan {
     std::string character_id;
     std::string skin_id;
     std::string length_id;
+    /// With EconomyConfig::Daily::fixed_perks: the day's perks for its character, Style, Supply and Support in that order
+    /// (a slot with nothing to draw is left out); empty otherwise.
+    std::vector<std::string> perks;
     [[nodiscard]] bool valid() const { return !date.empty() && !character_id.empty() && !skin_id.empty() && !length_id.empty(); }
 };
 

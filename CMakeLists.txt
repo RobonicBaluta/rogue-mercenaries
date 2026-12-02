@@ -69,6 +69,7 @@ add_library(rm_core STATIC
     core/runs/inventory_plan.cpp
     core/runs/unlock_all.cpp
     core/runs/daily.cpp
+    core/runs/receipt.cpp
     core/runs/style.cpp
     core/persistence/profile.cpp
     core/telemetry/events.cpp
@@ -179,6 +180,7 @@ if(RM_BUILD_TESTS)
         tests/test_shared_hooks.cpp
         tests/test_stage_clear.cpp
         tests/test_meta_menus.cpp
+        tests/test_receipts.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

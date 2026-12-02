@@ -1,6 +1,7 @@
 // The daily run's plan (rm/daily.h): the day, its seed, and what the seed draws.
 #include "rm/daily.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <vector>
@@ -103,6 +104,26 @@ DailyPlan PlanDaily(const Content& content, std::string_view date) {
     plan.character_id = who.character->id;
     plan.skin_id = skin->id;
     plan.length_id = daily.lengths[length].first;
+    // The day's perks (fixed_perks; the user's pick on the leaderboards plan, 2026-12-02: "The day draws the perks too":
+    // everyone plays the same build, unlocked or not): one a slot, Style, Supply, Support, among the enabled perks for its
+    // character or for everyone; never its own trait (a run has it anyway) nor one exclusive with a perk drawn before.
+    // Their own stream, so the character, outfit and length stay what each day drew before.
+    if (daily.fixed_perks) {
+        Rng perks = Rng::Derive(plan.seed, streams::kDailyPerks);
+        for (const PerkCategory slot : {PerkCategory::Style, PerkCategory::Supply, PerkCategory::Support}) {
+            std::vector<const PerkDef*> choices;
+            for (const PerkDef& p : content.perks()) {
+                if (!p.enabled || p.category != slot || p.id == who.character->starting_passive) continue;
+                if (!p.characters.empty() &&
+                    std::find(p.characters.begin(), p.characters.end(), plan.character_id) == p.characters.end()) continue;
+                const bool clash = std::any_of(plan.perks.begin(), plan.perks.end(), [&](const std::string& taken) {
+                    return std::find(p.exclusive_with.begin(), p.exclusive_with.end(), taken) != p.exclusive_with.end();
+                });
+                if (!clash) choices.push_back(&p);
+            }
+            if (!choices.empty()) plan.perks.push_back(choices[perks.Index(choices.size())]->id);
+        }
+    }
     return plan;
 }
 

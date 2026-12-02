@@ -131,6 +131,9 @@ struct Profile {
     /// The style runs (rm/style.h): how many ended, and the best by points.
     std::int64_t style_runs = 0;
     std::optional<StyleRecord> style_best;
+    /// The online leaderboards (rm/receipt.h): the ended runs' records that may post and have not been sent yet, oldest
+    /// first, at most kOutboxMax (as JSON, SerializeReceipt's).
+    std::vector<std::string> leaderboard_outbox;
 
     [[nodiscard]] bool IsRunBanked(std::string_view run_id) const;
     /// That day's daily record; nullptr when it was not played.

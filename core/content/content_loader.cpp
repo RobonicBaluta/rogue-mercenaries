@@ -2522,9 +2522,10 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
         if (const json* s = Section(d, doc, "daily")) {
             const Diag dd = d.Sub(": daily");
             auto& daily = eco.daily;
-            CheckKeys(dd, *s, {"_comment", "enabled", "fixed_character", "retries", "ladder", "lengths", "exclude", "keep_days"});
+            CheckKeys(dd, *s, {"_comment", "enabled", "fixed_character", "fixed_perks", "retries", "ladder", "lengths", "exclude", "keep_days"});
             GetBool(dd, *s, "enabled", daily.enabled, false);
             GetBool(dd, *s, "fixed_character", daily.fixed_character, false);
+            GetBool(dd, *s, "fixed_perks", daily.fixed_perks, false);
             GetBool(dd, *s, "retries", daily.retries, false);
             GetBool(dd, *s, "ladder", daily.ladder, false);
             GetIntRange(dd, *s, "keep_days", daily.keep_days, false, 1, 400);

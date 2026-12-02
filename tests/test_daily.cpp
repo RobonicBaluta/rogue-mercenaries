@@ -1,6 +1,7 @@
 // The daily run (rm/daily.h; the user's pick on the Content Roadmap, 2026-11-30: "one seed a day for everyone, its
 // character and route fixed, your best score kept"): the day and its seed, the plan the seed draws, one attempt a day,
 // the day's record and the best, the ladder left alone, solo only, kept across a resume and in the profile file.
+#include <algorithm>
 #include <set>
 #include <string>
 #include <vector>
@@ -26,6 +27,7 @@ constexpr const char* kMaps = R"({"schema_version": 1, "maps": [
 
 struct Options {
     bool fixed = true;
+    bool fixed_perks = false;
     bool retries = false;
     bool ladder = false;
     int keep_days = 30;
@@ -56,7 +58,7 @@ ContentSources DailySources(const Options& o = {}) {
               {{"id", "long"}, {"name", "Long"}, {"arenas", 4}, {"easy_boss", 200}, {"hard_boss", 201}, {"unlocked_by", "short:hard"}}}}};
         economy["daily"] = {{"enabled", true},       {"fixed_character", o.fixed}, {"retries", o.retries},
                             {"ladder", o.ladder},    {"lengths", {{"short", 1}, {"long", 1}}},
-                            {"exclude", o.exclude},  {"keep_days", o.keep_days}};
+                            {"exclude", o.exclude},  {"keep_days", o.keep_days}, {"fixed_perks", o.fixed_perks}};
     });
     src.maps = kMaps;
     return src;
@@ -384,4 +386,78 @@ TEST_CASE("the profile keeps the newest keep_days days", "[daily]") {
     CHECK(h.rc.profile().daily[0].date == days[1]);
     CHECK(h.rc.profile().daily[1].date == days[2]);
     CHECK(h.rc.profile().DailyFor(days[0]) == nullptr);
+}
+
+// The user's pick on the leaderboards plan, 2026-12-02: "The day draws the perks too" (everyone the same build).
+TEST_CASE("with fixed_perks a day draws one perk a slot for its character, the same everywhere, its draw kept", "[daily]") {
+    Options on;
+    on.fixed_perks = true;
+    const auto with = test::Load(DailySources(on));
+    const auto without = test::Load(DailySources());
+    const std::vector<PerkCategory> slots = {PerkCategory::Style, PerkCategory::Supply, PerkCategory::Support};
+    std::set<std::string> seen;
+    for (std::int64_t day = 0; day < 200; ++day) {
+        const std::string date = DailyDate(1796042096 + day * 86400);
+        const DailyPlan a = PlanDaily(*with, date);
+        const DailyPlan b = PlanDaily(*without, date);
+        REQUIRE(a.valid());
+        // The character, outfit and length each day drew before.
+        CHECK(a.character_id == b.character_id);
+        CHECK(a.skin_id == b.skin_id);
+        CHECK(a.length_id == b.length_id);
+        CHECK(b.perks.empty());
+        CHECK(PlanDaily(*with, date).perks == a.perks);  // the same on every machine
+        REQUIRE(a.perks.size() == slots.size());
+        const CharacterDef* who = with->FindCharacter(a.character_id);
+        REQUIRE(who != nullptr);
+        for (std::size_t i = 0; i < a.perks.size(); ++i) {
+            const PerkDef* p = with->FindPerk(a.perks[i]);
+            REQUIRE(p != nullptr);
+            CHECK(p->category == slots[i]);
+            CHECK(p->enabled);
+            CHECK(p->id != who->starting_passive);
+            CHECK((p->characters.empty() ||
+                   std::find(p->characters.begin(), p->characters.end(), a.character_id) != p->characters.end()));
+            seen.insert(p->id);
+        }
+        // Never two that exclude each other (the fixture's Berserk and Turtle).
+        const bool berserk = std::find(a.perks.begin(), a.perks.end(), "berserk") != a.perks.end();
+        const bool turtle = std::find(a.perks.begin(), a.perks.end(), "turtle") != a.perks.end();
+        CHECK_FALSE((berserk && turtle));
+    }
+    CHECK(seen.size() > 6);  // the days vary
+    // The shipped daily draws them.
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(shipped.ok());
+    CHECK(shipped.content->economy().daily.fixed_perks);
+    CHECK(PlanDaily(*shipped.content, "2026-12-02").perks.size() == slots.size());
+}
+
+TEST_CASE("a daily run with the day's perks starts with them, whatever the menu's", "[daily]") {
+    Options on;
+    on.fixed_perks = true;
+    test::Harness h(test::Load(DailySources(on)));
+    const std::string day = DayWhere(h.rc, [](const DailyPlan& p) { return p.character_id == "alpha"; });
+    const DailyPlan plan = h.rc.Daily(day);
+    REQUIRE(plan.perks.size() == 3);
+    // The menu's Style pick for alpha: one the day did not draw.
+    std::string mine;
+    for (const PerkDef& p : h.rc.content().perks()) {
+        const bool alphas = p.characters.empty() || std::find(p.characters.begin(), p.characters.end(), "alpha") != p.characters.end();
+        if (p.enabled && p.category == PerkCategory::Style && alphas && p.unlock_cost_credits == 0 &&
+            std::find(plan.perks.begin(), plan.perks.end(), p.id) == plan.perks.end()) {
+            mine = p.id;
+            break;
+        }
+    }
+    REQUIRE_FALSE(mine.empty());
+    REQUIRE(h.rc.EquipPerk("alpha", mine).ok());
+    REQUIRE(h.rc.StartDailyRun(day).ok());
+    for (const std::string& id : plan.perks) CHECK(h.rc.state().perks.count(id) == 1);
+    CHECK(h.rc.state().perks.count(mine) == 0);
+    // A run of any other kind still plays the menu's.
+    REQUIRE(h.rc.AbandonRun(0.0).ok());
+    REQUIRE(h.rc.EndRun().ok());
+    REQUIRE(h.rc.StartRun("alpha", 7).ok());
+    CHECK(h.rc.state().perks.count(mine) == 1);
 }

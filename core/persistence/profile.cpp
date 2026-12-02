@@ -206,6 +206,8 @@ json Body(const Profile& p) {
         j["style"] = {{"runs", p.style_runs}};
         if (p.style_best) j["style"]["best"] = StyleToJson(*p.style_best);
     }
+    // The online leaderboards' outbox (rm/receipt.h), written while it holds a record.
+    if (!p.leaderboard_outbox.empty()) j["leaderboard"] = {{"outbox", p.leaderboard_outbox}};
     return j;
 }
 
@@ -458,6 +460,20 @@ Result<ParsedProfile> ParseV1(const json& doc) {
             StyleRecord r;
             if (!StyleFromJson(*best, r, err)) return fail();
             p.style_best = std::move(r);
+        }
+    }
+    if (const auto board = doc.find("leaderboard"); board != doc.end()) {
+        const auto outbox = board->is_object() ? board->find("outbox") : board->end();
+        if (!board->is_object() || outbox == board->end() || !outbox->is_array()) {
+            err = "field 'leaderboard' must be an object with its outbox";
+            return fail();
+        }
+        for (const json& entry : *outbox) {
+            if (!entry.is_string()) {
+                err = "the leaderboard outbox holds a record that is not text";
+                return fail();
+            }
+            p.leaderboard_outbox.push_back(entry.get<std::string>());
         }
     }
     return out;
