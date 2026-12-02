@@ -384,6 +384,14 @@ bool WriteMercTimer(float seconds);
 // from inside a hit callback where the cHit is known to be live.
 std::uintptr_t HitAttacker(std::uintptr_t hit);
 
+/// Where a hit record (the one uEnemy::OnHit takes) lands on `unit`: its region byte (re5::off::kHitRegion) and that region's
+/// part kind in the unit's part table (re5::off::kEnemyPartTable; kind re5::off::kPartKindHead is the Majini's head).
+struct HitPart {
+    int region = -1;  // -1: unreadable
+    int kind = -1;    // -1: unreadable, or a part's own region (re5::off::kRegionPartsFrom and up)
+};
+HitPart ReadHitPart(std::uintptr_t unit, std::uintptr_t hit);
+
 // Character id used by the core for a uPlayer subclass ("chris", "sheva", ...).
 std::string CharacterIdForClass(const std::string& className);
 

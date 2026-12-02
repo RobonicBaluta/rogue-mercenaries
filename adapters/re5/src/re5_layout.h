@@ -994,6 +994,21 @@ constexpr std::size_t kHitRecordPending = 0x48;
 constexpr std::size_t kEnemyHitBlock = 0x1E24;
 constexpr std::size_t kEnemyHitFlags = 0x18DC;
 constexpr std::size_t kEnemyHitCooldowns = 0x1DFC;
+// Where a hit landed (2026-12-02, the user: "really check headshots, the chris gunslinger doesn't give anything back on
+// headshot"; his M29's kills went straight to cEm10ActDeadNormal, no head reaction to see). The hit record uEnemy::OnHit
+// (0x009E0840) takes has its region byte at +0x49 (ApplyDamage 0x009DEA50 passes it to the may-hurt check, vtable +0x204);
+// below 0x3C it is the unit's own, at 0x3C and up a part's (region - 0x3C). The unit's part table at +0x1290 turns a region
+// into a part kind (0x00C44150, thiscall on unit + 0x1290: kinds at +0x30, their count at +0x34; past the count 0). For the
+// Majini (uEm10's +0x20C 0x00860450, +0x208 0x0085F7B0) kind 2 is the head: a helmeted class's kind-2 hit does no damage
+// (0x011EA988) or breaks its headgear piece by piece (0x011EA9F4, effects 0x30..0x32), and a kind-2 hit scores the
+// shooter's Versus event 9, 10 or 11 by the gun's type (0x00721840). verified-static; the mod logs each player hit's region
+// and kind (`hit part:`) to see it in a run.
+constexpr std::size_t kHitRegion = 0x49;               // uint8
+constexpr std::size_t kEnemyPartTable = 0x1290;
+constexpr std::size_t kPartTableKinds = 0x30;          // int32*, a kind per region
+constexpr std::size_t kPartTableCount = 0x34;          // int32
+constexpr std::uint8_t kRegionPartsFrom = 0x3C;        // regions from here are a part's
+constexpr int kPartKindHead = 2;
 // The player camera's current camera (uCameraCtrl +0x1B0: its own +0xDF0 or the event one +0x2DE0)
 // and the zone check's answer (+0x30F0).
 constexpr std::size_t kCamCtrlCurrent = 0x1B0;

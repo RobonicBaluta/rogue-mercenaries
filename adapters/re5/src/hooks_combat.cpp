@@ -51,6 +51,7 @@ struct HitScope {
     int rawDamage = 0;
     int appliedDamage = 0;
     bool bodyHit = false;  // Uroboros Wesker: his own check refused it (not his open core), the mod let it through
+    engine::HitPart part;  // where it landed (read before the game handles the record)
     HitScope* previous = nullptr;
 };
 thread_local HitScope* t_hit = nullptr;
@@ -817,6 +818,7 @@ void __fastcall EnemyOnHitDetour(std::uintptr_t self, void*, std::uintptr_t hit)
         scope.attacker = engine::HitAttacker(hit);
         scope.attackerIsPlayer = scope.attacker && engine::IsKindOf(scope.attacker, re5::addr::kDtiUPlayer);
         scope.attackerIsLocal = scope.attackerIsPlayer && engine::HumanPlayerSlot(scope.attacker) >= 0;
+        if (scope.attackerIsPlayer) scope.part = engine::ReadHitPart(self, hit);
     }
     t_hit = &scope;
     g_origEnemyOnHit(self, hit);
@@ -837,6 +839,8 @@ void __fastcall EnemyOnHitDetour(std::uintptr_t self, void*, std::uintptr_t hit)
     result.rawDamage = scope.rawDamage;
     result.appliedDamage = scope.appliedDamage;
     result.killed = before->hp > 0 && after->hp <= 0;
+    result.region = scope.part.region;
+    result.part = scope.part.kind;
     result.onlineBinding = binding;
     g_sink->EnemyHitDone(result);
 }
@@ -853,6 +857,8 @@ void __fastcall CharacterSubHpDetour(std::uintptr_t self, void*, std::int16_t am
         hit.damage = amount;
         hit.targetHp = hp ? hp->hp : 0;
         hit.targetMaxHp = hp ? hp->max : 0;
+        hit.region = scope->part.region;
+        hit.part = scope->part.kind;
         float multiplier = g_sink->OutgoingMultiplier(hit);
         // A body hit on Uroboros Wesker counts for its share only (the core takes it all).
         if (scope->bodyHit) multiplier *= g_bossBodyShare.load(std::memory_order_relaxed);

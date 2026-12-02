@@ -17,6 +17,8 @@ struct OutgoingHit {
     int damage = 0;  // value the game is about to subtract
     int targetHp = 0;
     int targetMaxHp = 0;
+    int region = -1;  // the hit's region and its part kind (engine::ReadHitPart; -1 unread): re5::off::kPartKindHead a head
+    int part = -1;
 };
 
 struct OnlineEnemyHitBinding {
@@ -35,6 +37,8 @@ struct EnemyHitResult {
     int rawDamage = 0;     // damage before our multiplier (0 if SubHp not reached)
     int appliedDamage = 0; // damage passed to the game
     bool killed = false;
+    int region = -1;  // as OutgoingHit's
+    int part = -1;
     OnlineEnemyHitBinding onlineBinding{};
 };
 

@@ -7095,6 +7095,8 @@ std::optional<std::string> EquippedWeaponBaseIdOf(std::uintptr_t player) {
     return std::nullopt;
 }
 
+bool LevelLog(const std::string& what);  // below: ten log lines of a kind a match
+
 // Shared native kill facts. The dispatch path adds director identity and
 // verifies credit before submitting the event to its run controller.
 rm::KillEvent NativeKillEvent(const EnemyHitResult& hit, double now) {
@@ -7106,6 +7108,13 @@ rm::KillEvent NativeKillEvent(const EnemyHitResult& hit, double now) {
     if (hit.attackerIsLocal && hit.attacker == engine::LocalPlayer()) {
         kill.weapon_id = EquippedWeaponBaseId();
         kill.was_melee = engine::InMeleeAction(hit.attacker);
+        // What each kind of kill came from (Excella's injection, the back moves, headshots): ten lines an action a match.
+        const std::string action = engine::CurrentActionName(hit.attacker);
+        if (LevelLog("kill_by:" + action)) {
+            RM_LOGI("kill: by %s (%s), %s with %s, region %d part kind %d", action.empty() ? "no action" : action.c_str(),
+                    kill.was_melee.value_or(false) ? "melee" : "not melee", kill.enemy_class->c_str(),
+                    kill.weapon_id ? kill.weapon_id->c_str() : "no gun", hit.region, hit.part);
+        }
     } else if (hit.attackerIsPlayer && hit.attacker) {
         // Another player (online the guest's copy on the host, which plays its own actions as sent): a melee kill of its own
         // (Krauser's arrows online, 2026-11-30); its gun is the other machine's to know.
@@ -16146,6 +16155,7 @@ struct HeadshotCheck {
     std::uint32_t item = 0;        // and its item then
     std::uint16_t remoteItem = 0;  // online (M11b B3): a guest's gun, its round back sent to its machine (no slot here)
     int actionAtHit = -1;
+    int part = -1;  // the hit's part kind (OutgoingHit::part): known at once, re5::off::kPartKindHead a headshot; -1 the reaction decides
     double until = 0.0;
     double chance = 0.0;
     std::string gun;
@@ -16203,6 +16213,12 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
     if (!ctx.weapon_id) return mult;
     std::string gun = *ctx.weapon_id;
     const bool melee = ctx.is_melee.value_or(false);
+    // Where each gun hit lands, to see the head's part kind in a run (re5_layout.h kPartKindHead): ten a class and kind a match.
+    if (!melee && LevelLog("hit_part:" + engine::ClassName(hit.enemy) + ":" + std::to_string(hit.part))) {
+        RM_LOGI("hit part: a %s hit on %s, region %d, part kind %d%s (it is in %s)", gun.c_str(), engine::ClassName(hit.enemy).c_str(),
+                hit.region, hit.part, hit.part == re5::off::kPartKindHead ? " (the head)" : "",
+                engine::CurrentActionName(hit.enemy).c_str());
+    }
     // The rocket's blast lands once the launcher is gone from the hands (it is thrown away when fired).
     if (gun != "rocket_launcher" && !melee && now - seat.rocketHeldAt < kRocketHitWindow && hit.damage >= kRocketMinDamage) {
         if (LevelLog("rocket_hit")) RM_LOGI("level perks: a %d hit %.1f s after the rocket launcher was held is the rocket's", hit.damage, now - seat.rocketHeldAt);
@@ -16235,6 +16251,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
         c.enemy = hit.enemy;
         c.remoteItem = static_cast<std::uint16_t>(w->game_item);
         c.actionAtHit = engine::CurrentActionId(hit.enemy);
+        c.part = hit.part;
         c.until = now + kHeadshotWindow;
         c.chance = chance;
         c.gun = gun;
@@ -16255,6 +16272,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
                 c.slot = slot;
                 c.item = ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0);
                 c.actionAtHit = engine::CurrentActionId(hit.enemy);
+                c.part = hit.part;
                 c.until = now + kHeadshotWindow;
                 c.chance = r->second;
                 c.gun = gun;
@@ -16293,6 +16311,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
             c.kill = true;
             c.enemy = hit.enemy;
             c.actionAtHit = engine::CurrentActionId(hit.enemy);
+            c.part = hit.part;
             c.until = now + kHeadshotWindow;
             c.gun = gun;
             g_headshotChecks.erase(std::remove_if(g_headshotChecks.begin(), g_headshotChecks.end(),
@@ -16386,6 +16405,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
             c.slot = slot;
             c.item = ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0);
             c.actionAtHit = engine::CurrentActionId(hit.enemy);
+            c.part = hit.part;
             c.until = now + kHeadshotWindow;
             c.chance = pl.headshot_refund_pct / 100.0 * lv.steps;
             c.gun = gun;
@@ -17549,13 +17569,17 @@ void DriveLevelHits(double now) {
         }
         g_grenadeBurns.clear();
     }
-    // A pistol's hit followed by its head reaction: a headshot, its round back by chance.
+    // A headshot: the hit's part (re5::off::kPartKindHead), known at once, a kill's too (the user, 2026-12-02: "the chris
+    // gunslinger doesn't give anything back on headshot": his M29 killed outright, cEm10ActDeadNormal, and the head reaction
+    // this used to wait for never came). A hit whose part could not be read: its head reaction within kHeadshotWindow.
     for (auto it = g_headshotChecks.begin(); it != g_headshotChecks.end();) {
         const int id = engine::CurrentActionId(it->enemy);
         const std::string action = engine::CurrentActionName(it->enemy);
-        const bool head = HeadAction(action) && (id != it->actionAtHit || action.find("HeadExplosion") != std::string::npos ||
-                                                  action.find("AppearPlaga") != std::string::npos);
-        if (!head && now < it->until) {
+        const bool known = it->part >= 0;
+        const bool head = known ? it->part == re5::off::kPartKindHead
+                                : HeadAction(action) && (id != it->actionAtHit || action.find("HeadExplosion") != std::string::npos ||
+                                                         action.find("AppearPlaga") != std::string::npos);
+        if (!known && !head && now < it->until) {
             ++it;
             continue;
         }
@@ -17574,8 +17598,13 @@ void DriveLevelHits(double now) {
             continue;
         }
         if (!head && LevelLog("headshot_miss")) {
-            RM_LOGI("level perks: a %s hit on %s counted no headshot (no head reaction within %.1f s; it is in %s)", it->gun.c_str(),
-                    engine::ClassName(it->enemy).c_str(), kHeadshotWindow, action.empty() ? "no action" : action.c_str());
+            if (known) {
+                RM_LOGI("level perks: a %s hit on %s counted no headshot (its part kind %d; it is in %s)", it->gun.c_str(),
+                        engine::ClassName(it->enemy).c_str(), it->part, action.empty() ? "no action" : action.c_str());
+            } else {
+                RM_LOGI("level perks: a %s hit on %s counted no headshot (no part read, no head reaction within %.1f s; it is in %s)",
+                        it->gun.c_str(), engine::ClassName(it->enemy).c_str(), kHeadshotWindow, action.empty() ? "no action" : action.c_str());
+            }
         }
         if (head && it->remoteItem != 0) {
             const bool refund = LevelChance(it->chance * 100.0, 1);

@@ -299,7 +299,10 @@ bool InMeleeAction(std::uintptr_t player) {
     const auto it = melee.find(dti);
     if (it != melee.end()) return it->second;
     const std::string name = DtiName(dti);
-    const bool hit = name.rfind("cPlAction_pl_act_attack", 0) == 0 || name == "cPlAction_pl_act_knife_attack";
+    // Excella's injection too (the user, 2026-12-02: "the excella injection ... doesn't count for the upgrade"): taken to be
+    // its Plaga syringe, pl_act_plaga_stick_in/out (no attack_ name; the kill log's `kill: by` line shows the action).
+    const bool hit = name.rfind("cPlAction_pl_act_attack", 0) == 0 || name == "cPlAction_pl_act_knife_attack" ||
+                     name.rfind("cPlAction_pl_act_plaga_stick", 0) == 0;
     melee.emplace(dti, hit);
     return hit;
 }
@@ -1692,6 +1695,25 @@ std::uintptr_t HitAttacker(std::uintptr_t hit) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
+}
+
+HitPart ReadHitPart(std::uintptr_t unit, std::uintptr_t hit) {
+    HitPart out;
+    std::uint8_t region = 0;
+    if (!unit || !hit || !SafeRead(hit + re5::off::kHitRegion, region)) return out;
+    out.region = region;
+    if (region >= re5::off::kRegionPartsFrom) return out;  // a part's own region: its own table
+    const std::uintptr_t table = unit + re5::off::kEnemyPartTable;
+    std::int32_t count = 0;
+    std::uintptr_t kinds = 0;
+    if (!SafeRead(table + re5::off::kPartTableCount, count) || !SafeRead(table + re5::off::kPartTableKinds, kinds)) return out;
+    if (region >= count || kinds == 0 || count <= 0 || count > 0x3C) {
+        if (region >= count && count > 0 && count <= 0x3C) out.kind = 0;  // past the table: the game's own answer, 0
+        return out;
+    }
+    std::int32_t kind = 0;
+    if (SafeRead(kinds + static_cast<std::uintptr_t>(region) * 4u, kind)) out.kind = kind;
+    return out;
 }
 
 std::string CharacterIdForClass(const std::string& className) {
