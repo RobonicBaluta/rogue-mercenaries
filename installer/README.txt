@@ -479,6 +479,11 @@ PLAY
       at once (was 1.5 and 1.3 times).
     - New in 0.3.3e: Custom, in the mods folder, takes guns of your own made in Blender
       (its README says how); the Tester's TEST WEAPON hands them, and any named gun.
+    - New in 0.3.4: when a computer partner falls in a run (Josh's backup Sheva, or a
+      stage's own partner), the run goes on: no game over, and your HUD, pickups and
+      inventory stay while you stand.
+    - New in 0.3.4: Claire's Ultimate II no longer stops the game ("Failed open file"):
+      the mod reads its archive without the leftover model it carries.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
