@@ -172,6 +172,7 @@ if(RM_BUILD_TESTS)
         tests/test_wesker_moves.cpp
         tests/test_file_redirect.cpp
         tests/test_mod_file_scan.cpp
+        tests/test_mod_unpack.cpp
         tests/test_hud_names.cpp
         tests/test_bomblets.cpp
         tests/test_online_elites.cpp

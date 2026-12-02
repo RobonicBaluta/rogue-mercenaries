@@ -38,6 +38,7 @@
 #include "effects_pack.h"
 #include "file_redirect.h"
 #include "mod_file_scan.h"
+#include "mod_unpack.h"
 #include "area_cameras.h"
 #include "stage_fixes.h"
 #include "imgui.h"
@@ -1253,6 +1254,11 @@ struct Unpack {
     std::string sourceStamp;
     bool done = false, ok = false;
     DWORD code = 0;
+    // What it is by its first bytes, whether tar.exe is there, and the unpacker's own first line when it failed
+    // (mod_unpack.h: the MOD screen of its folder says what to do).
+    modunpack::Kind kind = modunpack::Kind::Unknown;
+    bool tarMissing = false;
+    std::string why;
 };
 std::mutex g_unpackMutex;
 std::vector<Unpack> g_unpacks;  // this session's
@@ -1330,15 +1336,32 @@ void RunUnpack(std::filesystem::path archive, std::filesystem::path dest, std::s
     GetWindowsDirectoryW(windows, MAX_PATH);
     const std::filesystem::path tar = std::filesystem::path(windows) / L"System32" / L"tar.exe";
     std::wstring command = L"\"" + tar.wstring() + L"\" -xf \"" + archive.wstring() + L"\" -C \"" + stage.wstring() + L"\"";
+    // What the download is by its first bytes, not its name (a tester's report, 2026-12-02: Jack Krauser Reimagined's ".rar"
+    // is a ZIP); tar's own words go to a file of their own, read back when it fails.
+    const modunpack::Kind kind = modunpack::KindOf(archive);
+    wchar_t temp[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, temp);
+    const std::filesystem::path tarOutput = std::filesystem::path(temp) /
+        (L"rm-tar-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(g_unpackTempId.fetch_add(1, std::memory_order_relaxed)) + L".txt");
+    SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    HANDLE output = CreateFileW(tarOutput.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
     STARTUPINFOW si{};
     si.cb = sizeof(si);
+    if (output != INVALID_HANDLE_VALUE) {
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = nullptr;
+        si.hStdOutput = output;
+        si.hStdError = output;
+    }
     PROCESS_INFORMATION pi{};
     DWORD code = 0xFFFFFFFFu;
     bool ok = false;
     bool usedTar = false;
+    std::string why;
     const bool haveTar = GetFileAttributesW(tar.c_str()) != INVALID_FILE_ATTRIBUTES;
     const std::string name = rm::PathText(archive.filename());
-    if (haveTar && CreateProcessW(tar.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, stage.c_str(), &si, &pi)) {
+    if (haveTar && CreateProcessW(tar.c_str(), command.data(), nullptr, nullptr, output != INVALID_HANDLE_VALUE, CREATE_NO_WINDOW, nullptr,
+                                  stage.c_str(), &si, &pi)) {
         const DWORD waited = WaitForSingleObject(pi.hProcess, 15 * 60 * 1000);
         if (waited == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &code);
         else {
@@ -1350,10 +1373,23 @@ void RunUnpack(std::filesystem::path archive, std::filesystem::path dest, std::s
         CloseHandle(pi.hProcess);
         ok = waited == WAIT_OBJECT_0 && code == 0;
         usedTar = ok;
+        if (waited == WAIT_TIMEOUT) why = "it took over 15 minutes";
     } else {
         code = haveTar ? GetLastError() : ERROR_FILE_NOT_FOUND;
     }
-    if (!ok && _wcsicmp(archive.extension().c_str(), L".zip") == 0) {
+    if (output != INVALID_HANDLE_VALUE) CloseHandle(output);
+    if (!ok && why.empty()) {
+        std::ifstream said(tarOutput, std::ios::binary);
+        std::string text(4096, '\0');
+        said.read(text.data(), static_cast<std::streamsize>(text.size()));
+        text.resize(static_cast<std::size_t>(said.gcount()));
+        why = modunpack::FirstLine(text);
+    }
+    {
+        std::error_code gone;
+        std::filesystem::remove(tarOutput, gone);
+    }
+    if (!ok && kind == modunpack::Kind::Zip) {
         // The mod's own reader: one entry in memory at a time, none over 512 MiB, and one archive at a time
         // (a 32-bit game: seven costume mods at once held several hundred MiB); out of memory fails it.
         static std::mutex ownUnzip;
@@ -1371,12 +1407,13 @@ void RunUnpack(std::filesystem::path archive, std::filesystem::path dest, std::s
         }
         ok = status.ok();
         if (!ok) {
-            RM_LOGW("mods: could not unpack %s: %s (tar %s, code %lu)", name.c_str(), status.message.c_str(),
-                    haveTar ? "failed" : "missing", static_cast<unsigned long>(code));
+            RM_LOGW("mods: could not unpack %s, a ZIP: %s (tar %s, code %lu: %s)", name.c_str(), status.message.c_str(),
+                    haveTar ? "failed" : "missing", static_cast<unsigned long>(code), why.c_str());
+            why = status.message;
         }
     } else if (!ok) {
-        RM_LOGW("mods: could not unpack %s (tar %s, code %lu)", name.c_str(), haveTar ? "failed" : "missing",
-                static_cast<unsigned long>(code));
+        RM_LOGW("mods: could not unpack %s, a %s file (tar %s, code %lu: %s)", name.c_str(), modunpack::KindName(kind),
+                haveTar ? "failed" : "missing", static_cast<unsigned long>(code), why.empty() ? "no message" : why.c_str());
     }
     if (ok) {
         if (ArchiveStamp(archive) != sourceStamp || sourceStamp.empty()) {
@@ -1418,6 +1455,9 @@ void RunUnpack(std::filesystem::path archive, std::filesystem::path dest, std::s
             u.done = true;
             u.ok = ok;
             u.code = code;
+            u.kind = kind;
+            u.tarMissing = !haveTar;
+            u.why = ok ? std::string() : why;
         }
     }
 }
@@ -1450,42 +1490,70 @@ std::vector<std::filesystem::path> DropFolders() {
 }
 
 // The archives not unpacked yet at the mods folder's top and in the folders made for the downloads (DropFolders): each in
-// a thread of its own (tar's process), into a folder of its name beside it.
+// a thread of its own (tar's process), into a folder of its name beside it. In a mod's own folder (Skins\<name>,
+// Weapons\<name>) the archives below it count too, two folders down (a tester's report, 2026-12-02: a ZIP that holds a
+// RAR, or a download put into a folder of its own); the mods folder's top and Skins, Weapons and Custom themselves only
+// at their top (the mods a player unpacked there long ago are left alone).
+void StartUnpack(const std::filesystem::path& root, const std::filesystem::path& archive) {
+    const std::string stamp = ArchiveStamp(archive);
+    if (stamp.empty()) return;
+    const std::filesystem::path dest = UnpackDestination(archive.parent_path(), archive);
+    if (ReadUnpackMarker(dest) == stamp) return;
+    {
+        std::lock_guard lock(g_unpackMutex);
+        if (std::any_of(g_unpacks.begin(), g_unpacks.end(), [&](const Unpack& u) { return u.archive == archive && u.sourceStamp == stamp; }))
+            return;
+        Unpack u;
+        u.archive = archive;
+        u.dest = dest;
+        u.sourceStamp = stamp;
+        u.kind = modunpack::KindOf(archive);
+        g_unpacks.push_back(std::move(u));
+    }
+    RM_LOGI("mods: unpacking %s (%s) into %s", rm::PathText(archive.filename()).c_str(), modunpack::KindName(modunpack::KindOf(archive)),
+            rm::PathText(dest.lexically_relative(root)).c_str());
+    std::thread(RunUnpack, archive, dest, stamp).detach();
+}
+
 void StartUnpacks(const std::filesystem::path& root) {
     std::error_code ec;
     const std::vector<std::filesystem::path> folders = root == ModsFolder() ? DropFolders() : std::vector<std::filesystem::path>{root};
+    const std::vector<std::filesystem::path> tops = {ModsFolder(), ModsFolder() / L"Skins", ModsFolder() / L"Weapons", ModsFolder() / L"Custom"};
     for (const std::filesystem::path& folder : folders) {
         if (!std::filesystem::is_directory(folder, ec)) continue;
-        for (const auto& entry : std::filesystem::directory_iterator(folder, ec)) {
-            if (!entry.is_regular_file(ec) || !IsModArchive(entry.path())) continue;
-            const std::string stamp = ArchiveStamp(entry.path());
-            if (stamp.empty()) continue;
-            const std::filesystem::path dest = UnpackDestination(folder, entry.path());
-            if (ReadUnpackMarker(dest) == stamp) continue;
-            {
-                std::lock_guard lock(g_unpackMutex);
-                if (std::any_of(g_unpacks.begin(), g_unpacks.end(), [&](const Unpack& u) {
-                        return u.archive == entry.path() && u.sourceStamp == stamp;
-                    })) continue;
-                g_unpacks.push_back({entry.path(), dest, stamp});
+        const bool deep = std::find(tops.begin(), tops.end(), folder) == tops.end();
+        for (auto it = std::filesystem::recursive_directory_iterator(folder, std::filesystem::directory_options::skip_permission_denied, ec);
+             !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+            if (it->is_directory(ec)) {
+                const std::wstring dir = it->path().filename().wstring();
+                if (!deep || it.depth() >= 2 || dir.compare(0, 11, L".rm-unpack-") == 0) it.disable_recursion_pending();
+                continue;
             }
-            RM_LOGI("mods: unpacking %s into %s", rm::PathText(entry.path().filename()).c_str(),
-                    rm::PathText(dest.lexically_relative(root)).c_str());
-            std::thread(RunUnpack, entry.path(), dest, stamp).detach();
+            if (it->is_regular_file(ec) && IsModArchive(it->path())) StartUnpack(root, it->path());
         }
+        ec.clear();
     }
 }
 
-// What the MOD screen says of the unpacking: "" when none is going on or has gone wrong.
-std::string UnpackNote() {
+// What a mod's MOD screen says of the unpacking of the downloads in its own folder (mod_unpack.h): "" when none of them is
+// going on or has gone wrong. Another mod's download never shows here (a tester's report of 2026-12-02: every MOD screen
+// said the RE4 VR weapon pack could not be unpacked).
+std::string UnpackNoteFor(const std::filesystem::path& folder) {
+    std::vector<modunpack::Status> statuses;
+    {
+        std::lock_guard lock(g_unpackMutex);
+        for (const Unpack& u : g_unpacks) statuses.push_back({u.archive, u.done, u.ok, u.kind, u.tarMissing, u.why});
+    }
+    return modunpack::FolderNote(statuses, folder);
+}
+
+// CHECK AGAIN: the downloads in a mod's folder that could not be unpacked are tried again (one replaced, or extracted by
+// hand meanwhile, shows at once).
+void RetryUnpacksIn(const std::filesystem::path& folder) {
     std::lock_guard lock(g_unpackMutex);
-    for (const Unpack& u : g_unpacks) {
-        if (!u.done) return "Unzipping " + rm::PathText(u.archive.filename()) + "...";
-    }
-    for (const Unpack& u : g_unpacks) {
-        if (u.done && !u.ok) return "Could not unpack " + rm::PathText(u.archive.filename()) + ": extract it into this folder.";
-    }
-    return {};
+    g_unpacks.erase(std::remove_if(g_unpacks.begin(), g_unpacks.end(),
+                                   [&](const Unpack& u) { return u.done && !u.ok && modfiles::IsBelowFolder(u.archive, folder); }),
+                    g_unpacks.end());
 }
 
 // A mod skin's state from the last scan: why it is not installed ("" when it is), and whether its files
@@ -5102,7 +5170,7 @@ private:
                 screen.header = "MOD   " + Upper(Plain(title));
                 const auto missing = g_modMissing.find(skin->id);
                 const bool ready = missing != g_modMissing.end() && missing->second.empty();
-                const std::string unpack = UnpackNote();
+                const std::string unpack = UnpackNoteFor(SkinDropFolder(*skin->mod));  // its own folder's downloads only
                 // Locked yet (the skin or its character): the mod is got ready for when it opens.
                 std::string lockedText;
                 bool locked = false;
@@ -6201,6 +6269,7 @@ private:
                     RM_LOGI("mods: %s opened for %s", rm::PathText(own.lexically_relative(g->paths.modDir)).c_str(), skin->id.c_str());
                     d.outcome = Outcome::Refresh;
                 } else {
+                    RetryUnpacksIn(SkinDropFolder(*skin->mod));
                     ScanModSkins();
                     const auto missing = g_modMissing.find(skin->id);
                     const bool ready = missing != g_modMissing.end() && missing->second.empty();
