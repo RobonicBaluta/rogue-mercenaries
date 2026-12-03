@@ -98,6 +98,41 @@ constexpr ImU32 kHudWhite = IM_COL32(251, 238, 221, 255), kHudDim = IM_COL32(201
 constexpr ImU32 kHudGood = IM_COL32(166, 212, 111, 255), kHudWarn = IM_COL32(242, 140, 110, 255), kHudRed = IM_COL32(226, 65, 44, 255);
 constexpr ImU32 kHudAccent = IM_COL32(240, 138, 36, 255), kHudInk = IM_COL32(29, 15, 2, 255), kHudSlab = IM_COL32(28, 18, 11, 209);
 
+// Wesker's style calls (style_call.h): the stage's calls, and the letter's slab with his word unrolling out of it (the
+// preview's "Unroll": each character grows in as he says it, the slab stretching with it; held, it folds back to the letter).
+rmre5::stylecall::State g_styleCall;
+void DrawStyleSlab(const HudPen& p, float x, char letter, ImU32 colour, const rmre5::stylecall::Reveal& r, bool calling) {
+    const char first[2] = {letter, '\0'};
+    const float firstW = HudPen::W(p.display, 34.0f, first);
+    const float left = x + 23.0f - firstW * 0.5f;
+    if (!r.active || !calling || g_styleCall.calling < 0 || g_styleCall.calling > 4) {
+        p.Slab(x, 2.0f, x + 46.0f, 44.0f, colour, 8.0f);
+        p.Text(p.display, 34.0f, left, 3.0f, kHudInk, first, 1.0f, false);
+        return;
+    }
+    const std::string word(rmre5::stylecall::kWords[static_cast<std::size_t>(g_styleCall.calling)]);
+    const int n = static_cast<int>(word.size());
+    const auto widthOf = [&](int count) {
+        const std::string part = word.substr(0, static_cast<std::size_t>(std::clamp(count, 1, n)));
+        return std::max(46.0f, 23.0f - firstW * 0.5f + HudPen::W(p.display, 34.0f, part.c_str()) + 16.0f);
+    };
+    if (r.fold > 0.0f) {
+        const float t = std::min(1.0f, r.fold), eased = 1.0f - (1.0f - t) * (1.0f - t);
+        p.Slab(x, 2.0f, x + widthOf(n) + (46.0f - widthOf(n)) * eased, 44.0f, colour, 8.0f);
+        p.Text(p.display, 34.0f, left, 3.0f, kHudInk, first, 1.0f, false);
+        return;
+    }
+    const int shown = std::clamp(r.shown, 1, n);
+    const float before = widthOf(shown - 1), after = widthOf(shown);
+    p.Slab(x, 2.0f, x + before + (after - before) * r.grow, 44.0f, colour, 8.0f);
+    const std::string settled = word.substr(0, static_cast<std::size_t>(shown > 1 ? shown - 1 : 1));
+    const float settledW = p.Text(p.display, 34.0f, left, 3.0f, kHudInk, settled.c_str(), 1.0f, false);
+    if (shown > 1) {
+        const std::string newest = word.substr(static_cast<std::size_t>(shown - 1), 1);
+        p.Text(p.display, 34.0f, left + settledW, 3.0f + (1.0f - r.grow) * 7.0f, kHudInk, newest.c_str(), r.grow, false);
+    }
+}
+
 // What changes at a moment the modules show for a while: the rank, the credits (per arena: g_panel resets with it).
 struct HudMoments {
     int generation = -2, arena = -2;
@@ -375,6 +410,16 @@ void DrawHudModules(const PanelReading& s, double now) {
 
     // ---- the style mode (rm/style.h, 2026-12-01): the stage's time left, the gauge's letter with its bar, its multiplier ----
     if (s.styleOn) {
+        // Wesker's call (style_call.h, style_voice.h; the user, 2026-12-03): each change of the letter within a stage calls its
+        // word, a newer call cutting the one playing; the slab unrolls the word as he says it (DrawStyleSlab).
+        rmre5::stylevoice::EnsureLoaded(g->paths.modDir);
+        const long long stageKey = (static_cast<long long>(g_panel.generation) << 40) ^ (static_cast<long long>(g_panel.arena) << 24) ^
+                                   static_cast<long long>(g_panel.epoch);
+        if (const int called = rmre5::stylecall::Step(g_styleCall, stageKey, std::clamp(s.styleLetter, 0, 4), now); called >= 0) {
+            rmre5::stylevoice::Call(called);
+        }
+        const rmre5::stylecall::Reveal reveal =
+            rmre5::stylecall::RevealAt(g_styleCall, rmre5::stylevoice::ClipFor(g_styleCall.calling), now);
         static constexpr const char* kLetter[5] = {"D", "C", "B", "A", "S"};
         const ImU32 kLetterColour[5] = {kHudDim, kHudGood, kHudGold, kHudAccent, kHudRed};
         const int letter = std::clamp(s.styleLetter, 0, 4);
@@ -399,9 +444,7 @@ void DrawHudModules(const PanelReading& s, double now) {
                 x += p.Text(p.display, 34.0f, x, 2.0f, hurry ? kHudRed : kHudWhite, left.c_str()) + 14.0f;
             }
             if (m.gauge) {
-                p.Slab(x, 2.0f, x + 46.0f, 44.0f, lc, 8.0f);
-                const float lw = HudPen::W(p.display, 34.0f, kLetter[letter]);
-                p.Text(p.display, 34.0f, x + 23.0f - lw * 0.5f, 3.0f, kHudInk, kLetter[letter], 1.0f, false);
+                const float slabX = x;
                 x += 54.0f;
                 const float bw = std::max(60.0f, m.width - x);
                 p.Text(p.value, 14.0f, x, 4.0f, lc, "STYLE", 1.0f, false);
@@ -412,6 +455,8 @@ void DrawHudModules(const PanelReading& s, double now) {
                 p.Fill(x, 27.0f, x + bw, 33.0f, IM_COL32(255, 255, 255, 36), 2.0f);
                 p.Fill(x, 27.0f, x + bw * static_cast<float>(std::clamp(s.styleFill, 0.0, 1.0)), 33.0f, lc, 2.0f);
                 x += bw;
+                // The letter's slab last, over the label and the bar its word unrolls across.
+                DrawStyleSlab(p, slabX, kLetter[letter][0], lc, reveal, g_styleCall.calling == letter);
             } else if (m.mult) {
                 x += p.Text(p.value, 18.0f, x, 12.0f, lc, mult);
             }

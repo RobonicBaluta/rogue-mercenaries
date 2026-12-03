@@ -54,6 +54,8 @@
 #include "intermission_screens.h"
 #include "board_menus.h"
 #include "kill_credit.h"
+#include "style_call.h"
+#include "style_voice.h"
 #include "leaderboard_net.h"
 #include "meta_menus.h"
 #include "loot_reel.h"

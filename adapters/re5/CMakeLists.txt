@@ -73,7 +73,7 @@ set(RM_RE5_SOURCES
     dinput8.def)
 
 if(TARGET rm_core AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/mod.cpp)
-    list(APPEND RM_RE5_SOURCES src/mod.cpp src/effects_pack.cpp src/music.cpp src/gun_looks.cpp src/intermission_panel.cpp src/ui_glyphs.cpp
+    list(APPEND RM_RE5_SOURCES src/mod.cpp src/effects_pack.cpp src/music.cpp src/style_voice.cpp src/gun_looks.cpp src/intermission_panel.cpp src/ui_glyphs.cpp
                                src/leaderboard_net.cpp src/mod_extract.cpp)
     set(RM_RE5_WITH_CORE ON)
 else()
@@ -88,7 +88,7 @@ target_compile_features(rm_re5 PRIVATE cxx_std_20)
 target_compile_definitions(rm_re5 PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_compile_options(rm_re5 PRIVATE /W4 /permissive- /utf-8 /EHsc)
 target_include_directories(rm_re5 PRIVATE src ${RM_THIRD_PARTY}/nlohmann/include)
-target_link_libraries(rm_re5 PRIVATE rm_minhook rm_imgui bcrypt d3d9 dxguid ole32 shell32 user32 windowscodecs)
+target_link_libraries(rm_re5 PRIVATE rm_minhook rm_imgui bcrypt d3d9 dxguid ole32 shell32 user32 windowscodecs winmm)
 if(RM_RE5_WITH_CORE)
     target_link_libraries(rm_re5 PRIVATE rm_core rm_unrar rm_lzma)
 endif()
