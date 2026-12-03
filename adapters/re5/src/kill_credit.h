@@ -1,0 +1,43 @@
+// Whose a kill is when no hit of the player's own made it (rm::KillEvent). The user's style run on the Deck, 2026-12-03
+// (HUNK, adapter.log 07:08-07:23): 26 kills of his hand grenades came in as hits by the grenade (`by=uWp06`), nobody's,
+// so the style gauge, the score and the missions never saw them ("killing with nades doesn't work, killing with nades
+// doesn't count for multiple weapon kills"); and his neck snaps from behind ended without a hit, counted at zero health
+// but neither as melee nor from behind ("melee from behind doesn't count (like neck snapper)").
+#pragma once
+
+#include <string_view>
+
+namespace rmre5::killcredit {
+
+/// A player's thrown or placed explosive: a hand grenade (uWp06, item 0x0106), an incendiary (uWp07), a flash grenade
+/// (uWp08), a proximity bomb (uWp0a). Only players have them; a Majini's dynamite is another class (uWp6d), and so are the
+/// stage's barrels (uOm...).
+inline bool ThrownExplosive(std::string_view cls) {
+    return cls == "uWp06" || cls == "uWp07" || cls == "uWp08" || cls == "uWp0a";
+}
+
+/// An enemy held in a player's move: its action is the enemy's side of it. The game has two (its class names):
+/// cEmAction_pl_act_attack_neck, the neck snap from behind (Excella's finisher too, up to 440 frames), and
+/// cEmAction_pl_act_attack_throw. The game ends it by setting the enemy's health, with no hit.
+struct Hold {
+    bool held = false;
+    bool back = false;  // the move from behind
+};
+inline Hold HoldOf(std::string_view enemyAction) {
+    Hold h;
+    h.held = enemyAction.rfind("cEmAction_pl_act_", 0) == 0;
+    h.back = enemyAction == "cEmAction_pl_act_attack_neck";
+    return h;
+}
+
+/// The seat whose grenade it was: the one that had a grenade in hand last (`grenadeAt`, a time per seat; a style run keeps
+/// them), the first when none did (solo has only that one).
+inline int ThrowerSeat(const double* grenadeAt, int seats) {
+    int best = 0;
+    for (int seat = 1; seat < seats; ++seat) {
+        if (grenadeAt[seat] > grenadeAt[best]) best = seat;
+    }
+    return best;
+}
+
+}  // namespace rmre5::killcredit

@@ -1,7 +1,8 @@
-// A style stage's 20-second missions (rm/missions.h; the user's Style Missions Workshop answers, 2026-12-02): the schedule
-// (10 s in, 20 on, 10 off), only missions the player can finish, the counts growing with the stage, each kind's rules, the
+// A style stage's missions (rm/missions.h; the user's Style Missions Workshop answers, 2026-12-02): the schedule
+// (10 s in, 30 on, 5 off since 2026-12-03), only missions the player can finish, the counts growing with the stage, each kind's rules, the
 // pay (a letter and points, a quarter more each in a row), a miss costing only the streak, the stage's tally, the shipped
 // missions.json and what the loader refuses.
+#include <set>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,7 @@
 
 #include "rm/missions.h"
 #include "rm/style.h"
+#include "rm/weapons.h"
 #include "test_support.h"
 
 using namespace rm;
@@ -86,18 +88,99 @@ MissionState Running(const MissionDef& m, int count) {
 
 }  // namespace
 
-TEST_CASE("missions come 10 seconds in, 20 seconds each and 10 apart: four in a two-minute stage", "[missions]") {
+TEST_CASE("missions come 10 seconds in, 30 seconds each and 5 apart: three in a two-minute stage", "[missions]") {
+    // 20 on and 10 off until 2026-12-03 (the user: "they go away too fast, you don't have time to compelete").
     MissionsConfig c;
     CHECK(missions::SlotAt(c, 5.0, 120.0).index == -1);
     const auto first = missions::SlotAt(c, 10.0, 120.0);
     CHECK(first.index == 0);
     CHECK(first.active);
-    CHECK(first.end == Catch::Approx(30.0));
-    CHECK_FALSE(missions::SlotAt(c, 35.0, 120.0).active);  // the gap
+    CHECK(first.end == Catch::Approx(40.0));
+    CHECK(missions::SlotAt(c, 39.0, 120.0).active);
+    CHECK_FALSE(missions::SlotAt(c, 42.0, 120.0).active);  // the gap
     CHECK(missions::SlotAt(c, 45.0, 120.0).index == 1);
-    CHECK(missions::SlotAt(c, 105.0, 120.0).index == 3);
-    CHECK(missions::SlotAt(c, 105.0, 120.0).active);  // the fourth ends with the stage
-    CHECK_FALSE(missions::SlotAt(c, 105.0, 110.0).active);  // one that would outlast the stage does not start
+    CHECK(missions::SlotAt(c, 80.0, 120.0).index == 2);
+    CHECK(missions::SlotAt(c, 109.0, 120.0).active);         // the third ends 10 s before the stage
+    CHECK_FALSE(missions::SlotAt(c, 116.0, 120.0).active);   // a fourth would outlast it: none
+    CHECK_FALSE(missions::SlotAt(c, 85.0, 100.0).active);    // one that would outlast the stage does not start
+}
+
+TEST_CASE("a gun type mission never asks for a gun of category_skip (the rocket launcher's one shot)", "[missions]") {
+    const json list = json::array({{{"id", "m_sidearm"}, {"name", "Sidearm"}, {"kind", "category"}, {"ask", "{n} kills with a {category}"},
+                                    {"count", 4}}});
+    const auto categories = [&](bool skip) {
+        ContentSources src = Sources(list);
+        json doc = json::parse(src.missions);
+        if (skip) doc["category_skip"] = {"shotgun"};
+        src.missions = doc.dump();
+        const auto content = test::Load(src);
+        std::set<std::string> seen;
+        for (std::uint64_t seed = 1; seed <= 24; ++seed) {
+            test::Harness h(content);
+            REQUIRE(h.rc.StartStyleRun("alpha", seed).ok());
+            REQUIRE(h.rc.DevGrantWeapon(MakeStartingWeapon("shotgun", "w_shotgun")).ok());
+            REQUIRE(h.rc.BeginArena(0.0).ok());
+            h.rc.MissionTick(10.0, {});
+            const auto m = h.rc.Mission(10.0);
+            REQUIRE(m);
+            if (!m->state.id.empty()) seen.insert(m->state.category);
+        }
+        return seen;
+    };
+    CHECK(categories(false).count("shotgun") == 1);  // carried, so asked for
+    const std::set<std::string> skipped = categories(true);
+    CHECK(skipped.count("shotgun") == 0);
+    CHECK_FALSE(skipped.empty());  // the pistol still is
+    // An unknown gun in the list is refused.
+    ContentSources bad = Sources(list);
+    json doc = json::parse(bad.missions);
+    doc["category_skip"] = {"no_such_gun"};
+    bad.missions = doc.dump();
+    CHECK_FALSE(Content::LoadFromStrings(bad).ok());
+}
+
+TEST_CASE("a grenade's kill (no gun, no melee) is its own weapon type for Mixed Arsenal and counts for Fire in the Hole", "[missions]") {
+    // The user's style run on the Deck, 2026-12-03: "killing with nades doesn't work, killing with nades doesn't count for
+    // multiple weapon kills" (the adapter gave them to nobody; it now sends them as KillEvent::grenade, by the player).
+    const json list = json::array({{{"id", "m_mixed"}, {"name", "Mixed"}, {"kind", "mixed"}, {"ask", "Kills with {n} different weapon types"},
+                                    {"count", 2}},
+                                   {{"id", "m_grenade"}, {"name", "Fire"}, {"kind", "grenade"}, {"ask", "2 kills with one grenade, {n} times"},
+                                    {"count", 1}}});
+    const auto content = test::Load(Sources(list));
+    KillEvent melee;
+    melee.by_player = true;
+    melee.was_melee = true;
+    melee.target_hp_max = 600.0;
+    KillEvent grenade;
+    grenade.by_player = true;
+    grenade.grenade = true;
+    grenade.target_hp_max = 600.0;
+    bool sawMixed = false, sawGrenade = false;
+    for (std::uint64_t seed = 1; seed <= 16 && !(sawMixed && sawGrenade); ++seed) {
+        test::Harness h(content);
+        REQUIRE(h.rc.StartStyleRun("alpha", seed).ok());
+        REQUIRE(h.rc.BeginArena(0.0).ok());
+        h.rc.MissionTick(10.0, {});
+        const std::string id = h.rc.Mission(10.0)->state.id;
+        if (id == "m_mixed" && !sawMixed) {
+            sawMixed = true;
+            melee.now = 11.0;
+            h.rc.OnEnemyKilled(melee);
+            CHECK_FALSE(h.rc.Mission(11.0)->state.done);
+            grenade.now = 12.0;
+            h.rc.OnEnemyKilled(grenade);
+            CHECK(h.rc.Mission(12.0)->state.done);  // melee and a grenade: two types
+        } else if (id == "m_grenade" && !sawGrenade) {
+            sawGrenade = true;
+            grenade.now = 11.0;
+            h.rc.OnEnemyKilled(grenade);
+            grenade.now = 11.2;
+            h.rc.OnEnemyKilled(grenade);
+            CHECK(h.rc.Mission(11.2)->state.done);  // two in one blast
+        }
+    }
+    CHECK(sawMixed);
+    CHECK(sawGrenade);
 }
 
 TEST_CASE("a mission's count grows from the first stage's to the last's; its ask names it; the streak pays a quarter more", "[missions]") {
@@ -362,8 +445,9 @@ TEST_CASE("the shipped missions.json loads: all 17 of the workshop, each kind's 
     CHECK(c.enabled);
     CHECK(c.missions.size() == 17);
     CHECK(c.first_at == Catch::Approx(10.0));
-    CHECK(c.length == Catch::Approx(20.0));
-    CHECK(c.gap == Catch::Approx(10.0));
+    CHECK(c.length == Catch::Approx(30.0));
+    CHECK(c.gap == Catch::Approx(5.0));
+    CHECK(c.category_skip == std::vector<std::string>{"rocket_launcher"});
     for (const char* id : {"m_closeup", "m_sidearm", "m_mixed", "m_chain", "m_untouched", "m_biggame", "m_double", "m_shatter", "m_element",
                            "m_edge", "m_climb", "m_headshots", "m_behind", "m_taunt", "m_knee", "m_combo", "m_grenade"}) {
         INFO(id);

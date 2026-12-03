@@ -2136,14 +2136,16 @@ void ParseStops(const Diag& file, const json& doc, StopsConfig& out) {
     }
 }
 
-// ---- missions.json: a style stage's 20-second missions (rm/missions.h) ----
+// ---- missions.json: a style stage's missions (rm/missions.h) ----
 void ParseMissions(const Diag& file, const json& doc, MissionsConfig& out) {
     if (!doc.is_object()) {
         file.Error("the document must be an object");
         return;
     }
     CheckKeys(file, doc, {"schema_version", "enabled", "first_at", "length", "gap", "letters", "points", "streak_step", "streak_max",
-                          "chain_seconds", "double_seconds", "edge_fraction", "showboat_seconds", "knee_seconds", "climb_letter", "missions"});
+                          "chain_seconds", "double_seconds", "edge_fraction", "showboat_seconds", "knee_seconds", "climb_letter",
+                          "category_skip", "missions"});
+    GetStringList(file, doc, "category_skip", out.category_skip, false);
     out.enabled = true;
     GetBool(file, doc, "enabled", out.enabled, false);
     const auto seconds = [&](const char* key, double& v, double lo, double hi) {
@@ -3645,6 +3647,11 @@ private:
         const Diag routes_d{&errors, &warnings, "routes.json"};
         const Diag eco_d{&errors, &warnings, "economy.json"};
         const Diag weapons_d{&errors, &warnings, "weapons.json"};
+
+        // The guns a gun type mission never asks for.
+        for (const std::string& id : c.missions_.category_skip) {
+            if (c.FindWeapon(id) == nullptr) Diag{&errors, &warnings, "missions.json"}.Error("category_skip references unknown weapon " + Q(id));
+        }
 
         // Perk references; normalise exclusions to be symmetric.
         for (PerkDef& p : c.perks_) {

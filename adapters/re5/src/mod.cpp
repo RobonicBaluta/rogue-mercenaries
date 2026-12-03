@@ -53,6 +53,7 @@
 #include "intermission_item_icons.h"
 #include "intermission_screens.h"
 #include "board_menus.h"
+#include "kill_credit.h"
 #include "leaderboard_net.h"
 #include "meta_menus.h"
 #include "loot_reel.h"
@@ -7739,6 +7740,30 @@ void RefillHeldRounds(int rounds) {
 }
 
 bool IsEliteUnit(std::uintptr_t unit);  // below
+bool OnlineArenaOwnsMatch();               // below
+
+// The seat of the human player nearest `unit` (the one holding it in a move); 0 in solo.
+int NearestSeat(std::uintptr_t unit) {
+    const int count = std::clamp(g->run->SeatCount(), 1, 4);
+    if (count <= 1) return 0;
+    float at[3];
+    UnitPosition(unit, at);
+    int best = 0;
+    float bestDistance = 1.0e30f;
+    for (int seat = 0; seat < count; ++seat) {
+        const std::uintptr_t player = seat == 0 ? engine::LocalPlayer() : engine::HumanPlayerInSlot(seat);
+        if (!player) continue;
+        float p[3];
+        UnitPosition(player, p);
+        const float d = (p[0] - at[0]) * (p[0] - at[0]) + (p[2] - at[2]) * (p[2] - at[2]);
+        if (d < bestDistance) {
+            bestDistance = d;
+            best = seat;
+        }
+    }
+    return best;
+}
+
 void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* how) {
     rm::KillEvent kill;
     kill.now = now;
@@ -7747,12 +7772,36 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
     kill.elite = IsEliteUnit(enemy);
     const auto victim = g_specialVictims.find(enemy);
     kill.by_player = victim != g_specialVictims.end() && now - victim->second < kSpecialKillCredit;
+    // An enemy held in a player's move (kill_credit.h: the neck snap from behind, a throw) dies with no hit: that player's
+    // melee kill, from behind for the back move, however long ago the player last hurt it (the user's style run on the Deck,
+    // 2026-12-03: "melee from behind doesn't count (like neck snapper)", "melee sometimes didn't register": three neck
+    // snaps came here as "health reached zero", none melee, none from behind).
+    const std::string heldIn = OnlineArenaOwnsMatch() ? std::string() : engine::CurrentActionName(enemy);
+    const killcredit::Hold hold = killcredit::HoldOf(heldIn);
+    std::optional<SeatTurn> holder;
+    if (hold.held) {
+        holder.emplace(NearestSeat(enemy));
+        kill.by_player = true;
+    }
     if (kill.by_player) {
         const auto arm = g_meleeSpecialVictims.find(enemy);
-        kill.was_melee = arm != g_meleeSpecialVictims.end() && now - arm->second < kSpecialKillCredit;
+        kill.was_melee = hold.held || (arm != g_meleeSpecialVictims.end() && now - arm->second < kSpecialKillCredit);
         kill.enemy_class = engine::ClassName(enemy);
         kill.target_hp_max = maxHp;
         kill.target_frozen = FrozenNow(enemy, now);  // a frozen one shatters (rm::ProcKind::Shatter)
+    }
+    if (hold.held) {
+        kill.from_behind = hold.back;
+        if (const auto knee = g_kneeAt.find(enemy); knee != g_kneeAt.end()) {
+            kill.knee = now - knee->second <= g->content->missions().knee_seconds;
+        }
+        if (const auto hp = engine::ReadHp(engine::LocalPlayer()); hp && hp->max > 0) {
+            kill.killer_hp_fraction = static_cast<double>(hp->hp) / static_cast<double>(hp->max);
+        }
+        if (LevelLog("kill_by:hold")) {
+            RM_LOGI("kill: %s held in player %d's move (%s), a melee kill%s%s", kill.enemy_class->c_str(), holder->seat() + 1, heldIn.c_str(),
+                    hold.back ? " from behind" : "", kill.knee ? ", a leg shot first" : "");
+        }
     }
     kill.target_is_boss = enemy == g->boss.unit;
     if (g_bossAddUnits.erase(enemy) > 0) QueueAddFall(enemy, now);  // an add that is a boss falls as one
@@ -7764,7 +7813,7 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
     RefillHeldRounds(out.refill_rounds);
     if (out.counted) {
         RM_LOGI("enemy %08X died (%s): counted, %d remain%s", static_cast<unsigned>(enemy), how, out.remaining,
-                kill.by_player ? " (by the special)" : "");
+                hold.held ? " (a melee kill in a player's hold)" : kill.by_player ? " (by the special)" : "");
     }
     if (kill.by_player) BuildKillNotice(out, now);
 }
@@ -14813,6 +14862,9 @@ struct ZeroHealthTrack {
 };
 std::map<std::uintptr_t, ZeroHealthTrack> g_zeroHealth;
 
+// Seconds a player's hold (kill_credit.h) may keep an enemy at zero health before the zero-health watch steps in.
+constexpr double kHoldGrace = 8.0;
+
 bool DyingAction(const std::string& action) {
     if (action.empty()) return true;  // no action any more
     for (const char* d : {"Die", "Dead", "Death", "Erase", "Flyoff", "HeadExplosion"}) {
@@ -14865,7 +14917,10 @@ void DriveZeroHealth(double now) {
         seen.insert(unit);
         ZeroHealthTrack& t = g_zeroHealth.try_emplace(unit, ZeroHealthTrack{now, false}).first->second;
         const std::string action = engine::CurrentActionName(unit);
-        if (DyingAction(action) || !CanReact(unit) || now - t.since < 1.0) continue;
+        // A player's hold (kill_credit.h: the neck snap, Excella's finisher, up to 440 frames) ends in the enemy's death by
+        // itself: it is left its time (the user's style run, 2026-12-03: HUNK's three neck snaps were blown away 1 s in).
+        const double grace = killcredit::HoldOf(action).held ? kHoldGrace : 1.0;
+        if (DyingAction(action) || !CanReact(unit) || now - t.since < grace) continue;
         const std::string cls = engine::ClassName(unit);
         if (!t.tried) {
             t.tried = true;
@@ -14881,14 +14936,14 @@ void DriveZeroHealth(double now) {
                 how = id >= 0 ? name : std::string("no death in its table");
             }
             if (logged++ < 16) {
-                RM_LOGI("zero health: %s %08X still in %s 1 s at zero: %s %s", cls.c_str(), static_cast<unsigned>(unit), action.c_str(),
-                        how.c_str(), started ? "started" : "refused");
+                RM_LOGI("zero health: %s %08X still in %s %.0f s at zero: %s %s", cls.c_str(), static_cast<unsigned>(unit), action.c_str(),
+                        grace, how.c_str(), started ? "started" : "refused");
             }
-        } else if (now - t.since >= 6.0) {
+        } else if (now - t.since >= grace + 5.0) {
             const bool gone = engine::DeleteUnit(unit);
             if (logged++ < 16) {
-                RM_LOGW("zero health: %s %08X still in %s 6 s at zero: taken out (%s)", cls.c_str(), static_cast<unsigned>(unit), action.c_str(),
-                        gone ? "ok" : "FAILED");
+                RM_LOGW("zero health: %s %08X still in %s %.0f s at zero: taken out (%s)", cls.c_str(), static_cast<unsigned>(unit),
+                        action.c_str(), grace + 5.0, gone ? "ok" : "FAILED");
             }
             if (gone) t.since = now + 1.0e9;  // asked once
         }
@@ -25422,7 +25477,12 @@ private:
                     static_cast<unsigned>(r.enemy), engine::ClassName(r.enemy).c_str(), r.attackerIsPlayer,
                     r.attackerIsLocal, r.hpBefore, r.hpAfter, r.maxHp, r.rawDamage, r.appliedDamage, r.killed, by.c_str());
         }
-        if (!r.killed && !r.attackerIsLocal && !r.onlineBinding.epoch) return;
+        // A thrown grenade's or a proximity bomb's hit is the player's (kill_credit.h; the user's style run on the Deck,
+        // 2026-12-03: 26 of HUNK's hand grenade kills were nobody's, `by=uWp06`).
+        const std::string thrownBy =
+            !r.attackerIsLocal && r.attacker != 0 && !r.onlineBinding.epoch ? engine::ClassName(r.attacker) : std::string();
+        const bool thrown = killcredit::ThrownExplosive(thrownBy);
+        if (!r.killed && !r.attackerIsLocal && !thrown && !r.onlineBinding.epoch) return;
         std::lock_guard lock(g->mutex);
         const bool online = OnlineArenaOwnsMatch();
         if (r.onlineBinding.epoch || online) {
@@ -25431,6 +25491,10 @@ private:
         }
         const double at = Now();
         PanelNativeHit(r, at);
+        if (!r.killed && thrown) {
+            g_specialVictims[r.enemy] = at;  // an incendiary's burn, a death soon after: the thrower's
+            return;
+        }
         if (!r.killed) {
             if (g_hitSamples.size() < 64) g_hitSamples.push_back({r.enemy, at + 0.25});
             g_specialVictims[r.enemy] = at;  // its death soon after is the player's (fire, a fall)
@@ -25451,9 +25515,26 @@ private:
                 ++seat;
             });
         }
-        SeatTurn turn(r.attackerIsLocal ? SeatTurn::OfUnit(r.attacker) : std::max(0, bombSeat));
+        // Any other thrown one's: the seat that last had a grenade in hand (the first in solo).
+        int thrownSeat = -1;
+        if (thrown && bombSeat < 0) {
+            double grenadeAt[4];
+            for (std::size_t i = 0; i < 4; ++i) grenadeAt[i] = g_missionWatch[i].grenadeAt;
+            thrownSeat = killcredit::ThrowerSeat(grenadeAt, std::clamp(g->run->SeatCount(), 1, 4));
+        }
+        SeatTurn turn(r.attackerIsLocal ? SeatTurn::OfUnit(r.attacker) : bombSeat >= 0 ? bombSeat : std::max(0, thrownSeat));
         auto kill = NativeKillEvent(r, Now());
-        kill.by_player = r.attackerIsLocal || bombSeat >= 0;
+        kill.by_player = r.attackerIsLocal || bombSeat >= 0 || thrownSeat >= 0;
+        if (thrown) {
+            kill.grenade = true;  // its own weapon type for the missions and the style gauge
+            if (const auto hp = engine::ReadHp(engine::LocalPlayer()); hp && hp->max > 0) {
+                kill.killer_hp_fraction = static_cast<double>(hp->hp) / static_cast<double>(hp->max);
+            }
+            if (LevelLog("kill_by:" + thrownBy)) {
+                RM_LOGI("kill: by a thrown %s (player %d's), %s, a grenade's", thrownBy.c_str(), turn.seat() + 1,
+                        engine::ClassName(r.enemy).c_str());
+            }
+        }
         kill.target_is_boss = r.enemy == g->boss.unit;  // before EnemyKillId forgets the boss
         kill.elite = g_elites.count(r.enemy) != 0;
         kill.target_frozen = StatusActive(r.enemy, kill.now, &ElementStatus::frozenUntil);

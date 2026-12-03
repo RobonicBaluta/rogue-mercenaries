@@ -225,6 +225,7 @@ if(RM_BUILD_TESTS)
         tests/test_receipts.cpp
         tests/test_leaderboard.cpp
         tests/test_board_menus.cpp
+        tests/test_kill_credit.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

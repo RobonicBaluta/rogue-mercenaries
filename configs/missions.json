@@ -1,10 +1,10 @@
 {
-  "_comment": "A style stage's 20-second missions (rm/missions.h; the user's Style Missions Workshop answers, 2026-12-02: look A, one after another 10 s apart, a letter and points, nothing lost on a miss but the streak, each in a row a quarter more and shown, counts growing through the run, one given, style runs only, each player their own, a MISSIONS row on the stage's end, the game's sound; all 17 kept). first_at: seconds into the stage of the first; length each one's; gap between two (a slot ending after the stage does not start). Done: the gauge gains `letters` letters (S stays full) and pays `points` times the letter's multiplier times the streak's (1 + streak_step for each done in a row before it, up to streak_max). Each mission: kind (kills, category, mixed, chain, untouched, big, double, frozen, element, edge, climb, headshots, behind, showboat, knee, combo, grenade), its ask ({n} the count, {category} a gun type it carries), count [stage 1's, the last stage's], weight, melee (kills: melee only). Only missions the player can finish come up: a gun type carried, a big one on the field, a Cryo or an elemental gun carried, a third of the health or less, the gauge below A.",
+  "_comment": "A style stage's missions (rm/missions.h; the user's Style Missions Workshop answers, 2026-12-02: look A, one after another, a letter and points, nothing lost on a miss but the streak, each in a row a quarter more and shown, counts growing through the run, one given, style runs only, each player their own, a MISSIONS row on the stage's end, the game's sound; all 17 kept). first_at: seconds into the stage of the first; length each one's; gap between two (a slot ending after the stage does not start). Done: the gauge gains `letters` letters (S stays full) and pays `points` times the letter's multiplier times the streak's (1 + streak_step for each done in a row before it, up to streak_max). Each mission: kind (kills, category, mixed, chain, untouched, big, double, frozen, element, edge, climb, headshots, behind, showboat, knee, combo, grenade), its ask ({n} the count, {category} a gun type it carries), count [stage 1's, the last stage's], weight, melee (kills: melee only). Only missions the player can finish come up: a gun type carried (not a gun of category_skip: the rocket launcher's one shot), a big one on the field, a Cryo or an elemental gun carried, a third of the health or less, the gauge below A. 2026-12-03 (the user: \"they go away too fast, you don't have time to compelete\"): 30 s each, 5 s apart (were 20 and 10), three a stage.",
   "schema_version": 1,
   "enabled": true,
   "first_at": 10,
-  "length": 20,
-  "gap": 10,
+  "length": 30,
+  "gap": 5,
   "letters": 1,
   "points": 300,
   "streak_step": 0.25,
@@ -15,6 +15,7 @@
   "showboat_seconds": 3.0,
   "knee_seconds": 4.0,
   "climb_letter": 3,
+  "category_skip": ["rocket_launcher"],
   "missions": [
     {"id": "m_closeup", "name": "Close and Personal", "kind": "kills", "melee": true, "ask": "{n} melee kills", "count": [3, 5]},
     {"id": "m_sidearm", "name": "Sidearm", "kind": "category", "ask": "{n} kills with a {category}", "count": [4, 6]},

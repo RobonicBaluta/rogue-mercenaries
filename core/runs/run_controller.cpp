@@ -1916,7 +1916,10 @@ void RunController::MissionTick(double now, MissionContext ctx) {
     ctx.cryo = false;
     ctx.element = false;
     for (const WeaponInstance& w : run_.weapons) {
-        if (const WeaponBaseDef* base = content_->FindWeapon(w.base_id)) ctx.categories.emplace_back(WeaponCategoryName(base->category));
+        const bool skip = std::find(mc.category_skip.begin(), mc.category_skip.end(), w.base_id) != mc.category_skip.end();
+        if (const WeaponBaseDef* base = content_->FindWeapon(w.base_id); base != nullptr && !skip) {
+            ctx.categories.emplace_back(WeaponCategoryName(base->category));
+        }
         if (!w.elements.empty()) ctx.element = true;
         if (std::find(w.elements.begin(), w.elements.end(), Element::Cryo) != w.elements.end()) ctx.cryo = true;
     }
@@ -2016,6 +2019,8 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             std::string kind = "other";
             if (melee) {
                 kind = "melee";
+            } else if (kill.grenade) {
+                kind = "grenade";  // a thrown one's kill, as the missions name it
             } else if (kill.weapon_id) {
                 const WeaponBaseDef* gun = content_->FindWeapon(*kill.weapon_id);
                 kind = gun != nullptr ? std::string(WeaponCategoryName(gun->category)) : *kill.weapon_id;

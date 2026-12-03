@@ -1,6 +1,7 @@
-// A style stage's 20-second missions (the user's Style Missions Workshop answers, 2026-12-02,
-// https://claude.ai/artifact/VeiAyTmKiX1aQiLRnQhKWy): one mission at a time, 20 seconds on and 10 off, the first 10 seconds
-// into the stage (four a 120-second stage); only ones the player can finish come up; done, the style gauge jumps a letter
+// A style stage's missions (the user's Style Missions Workshop answers, 2026-12-02,
+// https://claude.ai/artifact/VeiAyTmKiX1aQiLRnQhKWy): one mission at a time, 30 seconds on and 5 off, the first 10 seconds
+// into the stage (three a 120-second stage; 20 on and 10 off until 2026-12-03, the user: "they go away too fast, you don't
+// have time to complete"); only ones the player can finish come up; done, the style gauge jumps a letter
 // and pays points times the letter's multiplier, each mission in a row a quarter more (up to x2); missed, nothing is lost
 // but the streak; the counts grow through the run; each player has their own. configs/missions.json holds the list and
 // the numbers; the run controller keeps a seat's state in its arena (ArenaMetrics::missions).
@@ -47,8 +48,11 @@ struct MissionDef {
 struct MissionsConfig {
     bool enabled = false;
     double first_at = 10.0;  // seconds into the stage of the first
-    double length = 20.0;    // each one's time
-    double gap = 10.0;       // between two
+    double length = 30.0;    // each one's time
+    double gap = 5.0;        // between two
+    // Guns a gun type mission never asks for (weapons.json ids): the rocket launcher's one shot an arena asked "4 kills with
+    // a launcher" of HUNK twice in one stage (the user's style run on the Deck, 2026-12-03).
+    std::vector<std::string> category_skip;
     int letters = 1;         // gauge letters a done mission adds
     int points = 300;        // times the gauge letter's multiplier
     double streak_step = 0.25;
