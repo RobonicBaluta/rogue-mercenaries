@@ -312,7 +312,8 @@ std::optional<std::uint32_t> EnemyMayHurt(std::uintptr_t enemy, int region, int 
 bool DeleteUnit(std::uintptr_t unit);
 
 /// Fixes of the game's own code for what Mercenaries mode 2 never met before the mod (in memory,
-/// each behind its signature): Excella's finisher on a Majini (re5::addr::kDeadBombModeJump).
+/// each behind its signature): Excella's finisher on a Majini (re5::addr::kDeadBombModeJump); the flamethrower in
+/// the hands of Jill, Excella and Rebecca (re5::addr::kWp21HandLinkBodyCheck).
 void ApplyCodeFixes();
 /// Writes `size` code bytes at `address` when the bytes there are `expectedHex` ("75 0B"); false,
 /// nothing written, when they differ.

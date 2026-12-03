@@ -260,6 +260,20 @@ constexpr std::uintptr_t kFnWp21Fire = 0x00BA4E00;
 // (0x00C80630) for the flamethrower when the put is a charge (the action's +0x20 = 1) and a uWp21
 // exists (0x006187F0 with its DTI 0x01204314), by the co-op message 0x0078AC30 and by 0x00BBCED0.
 constexpr std::uintptr_t kFnWp21Charge = 0x00BA5470;
+// uWp21's hand link (static 2026-12-03): its pre action-update hook (0x00BA4FF0, from the vtable's 0x0102D25C) ties two of
+// its joints to the player every frame through two links (0x0085D530, thiscall: parent, joint, offset, turn), the gun's
+// at +0x1CD0 to the player's hand and the tank's at +0x1D00 to joint 2. The hand is the player's +0x2628 (Chris's) or
+// +0x262C (Sheva's) by +0x1AF9 (kWp21HandLinkHand), but the hand's offset by +0x1AF8, the body
+// (kWp21HandLinkBodyCheck): Sheva's body gets 0x010BCB6C (0, -4, 0) and the half turn 0x010BCBE0 (pi, pi, 0), which
+// only Sheva's hand needs. The game's own hold table (0x011B28C0 + row * 0xB0; the flamethrower's row 30, its item's
+// +0x3C) agrees: its half turn (0, 0, pi) is in the Sheva body + Sheva hand cell only, the Sheva body + Chris hand cell
+// all zero. The character table (0x010FC128) gives Sheva's body with Chris's hand to Jill (all four costumes),
+// Excella and Rebecca: they held the flamethrower turned round, its flame shot behind or beside them (the user on the
+// Deck, 2026-12-03: "it spawn the wrong way on jill battle suit ... shooting backwards or sideways"). The fix (engine
+// ApplyCodeFixes) makes the check read +0x1AF9: Chris (0, 0) and Sheva (1, 1) as before, the mixed ones Chris's hand's.
+// The jz that follows (0x00BA521A) uses that compare's flags; only movss and xorps lie between them.
+constexpr std::uintptr_t kWp21HandLinkBodyCheck = 0x00BA51D4;  // cmp byte [ebx+0x1AF8], 0
+constexpr std::uintptr_t kWp21HandLinkHand = 0x00BA5250;       // cmp byte [ebx+0x1AF9], 0; the hand's joint
 // The camera system, sCamera (sBioCamera, DTI 0x011B1950; static analysis 2026-11-11): its instance
 // here (set by its constructor 0x0043FB20, cleared by its destructor), its 8 viewports (property
 // mViewport, sCamera::Viewport 0x5E0 bytes each, from +0x30), each with its camera (mpCamera +4)
@@ -1280,6 +1294,12 @@ inline constexpr Signature kSignatures[] = {
     // push ecx; call 0x00C00770; add esp, 4; jmp +0A; push uEm14 DTI; call IsKindOf`.
     {"dead_bomb_mode_check", addr::kDeadBombModeCheck,
      "8B 15 A4 40 23 01 8B 82 2C 04 01 00 83 78 58 05 8B 4E 1C 75 0B 51 E8 57 FB FE FF 83 C4 04 EB 0A 68 D0 A9 1E 01"},
+    // `cmp byte [ebx+0x1AF8], 0; movss xmm0, [0x01249CF0]; movss xmm1, [0x01249CF4]; movss xmm2, [0x01249CF8]`
+    // (checked before the fix writes its +0x1AF9 there).
+    {"wp21_hand_link_body", addr::kWp21HandLinkBodyCheck,
+     "80 BB F8 1A 00 00 00 F3 0F 10 05 F0 9C 24 01 F3 0F 10 0D F4 9C 24 01 F3 0F 10 15 F8 9C 24 01"},
+    // `cmp byte [ebx+0x1AF9], 0; jnz +8; mov eax, [ebx+0x2628]; jmp +6; mov eax, [ebx+0x262C]`.
+    {"wp21_hand_link_hand", addr::kWp21HandLinkHand, "80 BB F9 1A 00 00 00 75 08 8B 83 28 26 00 00 EB 06 8B 83 2C 26 00 00"},
     {"segment_hit", addr::kFnSegmentHit, "55 8B EC 83 E4 F0 8B 55 08 F3 0F 10 52 08 F3 0F 5C 52 18"},
     {"change_action", addr::kFnChangeAction, "56 57 8B 7C 24 0C 81 FF 00 00 00 80 8B F1 74 5C"},
     {"player_change_action", addr::kFnPlayerChangeAction, "56 8B F1 80 BE 6C 2D 00 00 00 75 6C 8B 86 74 2A"},

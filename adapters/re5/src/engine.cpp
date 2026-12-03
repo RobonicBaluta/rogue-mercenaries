@@ -635,6 +635,18 @@ void ApplyCodeFixes() {
     } else {
         RM_LOGW("code fix: the bomb death's mode check is not as expected; Excella's finisher on a Majini may end the game");
     }
+    // The flamethrower ties its gun to the player's hand every frame with the hand's offset picked by the body, not by
+    // the hand: Jill, Excella and Rebecca (Sheva's body, Chris's hand) held it turned round, its flame going behind or
+    // beside them. Its check reads the hand's flag instead (re5_layout.h, kWp21HandLinkBodyCheck); Chris and Sheva
+    // are as before.
+    if (SignatureOk("wp21_hand_link_body") && SignatureOk("wp21_hand_link_hand")) {
+        static const unsigned char kHandFlag[] = {0x80, 0xBB, 0xF9, 0x1A, 0x00, 0x00, 0x00};
+        const bool ok = WriteCode(re5::addr::kWp21HandLinkBodyCheck, "80 BB F8 1A 00 00 00", kHandFlag, sizeof(kHandFlag));
+        RM_LOGI("code fix: the flamethrower's hand offset follows the hand (Jill, Excella, Rebecca hold it the right way): %s",
+                ok ? "applied" : "failed");
+    } else {
+        RM_LOGW("code fix: the flamethrower's hand link is not as expected; Jill, Excella and Rebecca may hold it turned round");
+    }
 }
 
 bool TurnTo(std::uintptr_t character, float yaw, int frames) {
