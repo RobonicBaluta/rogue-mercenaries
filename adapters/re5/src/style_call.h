@@ -1,9 +1,10 @@
 // Wesker's style calls (the user, 2026-12-03: "I want to have them play when you reach a new level, going up from D it
 // sounds C, going down from C it sounds D, they should cut eachother midphrase if you get a better and worse all the time
 // ... I want the single words also change the graphics to unveil the word ... (it dissapears afterwards)", "in style mode
-// only"; the preview https://claude.ai/artifact/K8FzqtDN6BrxyJSRwExZkY, its "Unroll"): each change of the style gauge's
-// letter within a stage calls its word, the newest call cutting the one before; the letter's slab unrolls the word as
-// he says it, holds it a moment, then folds back to the letter.
+// only"; the preview https://claude.ai/artifact/K8FzqtDN6BrxyJSRwExZkY; the user's pick of its three: "stamp"): each change
+// of the style gauge's letter within a stage calls its word, the newest call cutting the one before; as his voice starts
+// the whole word lands on the letter's slab (from 1.45 times its size, white turning to ink, the slab shaking), holds a
+// moment, then folds back to the letter.
 #pragma once
 
 #include <algorithm>
@@ -15,9 +16,11 @@
 namespace rmre5::stylecall {
 
 inline constexpr std::string_view kWords[5] = {"DISAPPOINTING!", "CHRIIIS!", "BETTER!", "ARROGANT!", "SATURATION!"};
-inline constexpr double kHold = 0.35;  // the whole word stays this long after its clip
-inline constexpr double kFold = 0.18;  // then folds back to the letter in this
-inline constexpr double kGrow = 0.09;  // each letter grows in over this
+inline constexpr double kHold = 0.35;   // the whole word stays this long after its clip
+inline constexpr double kFold = 0.18;   // then folds back to the letter in this
+inline constexpr double kStamp = 0.16;  // the word lands over this
+inline constexpr double kShake = 0.18;  // and the slab shakes for this
+inline constexpr float kStampFrom = 1.45f;  // the word's size as it lands, times its own
 
 /// A clip's length and where the voice runs in it (seconds).
 struct Clip {
@@ -49,37 +52,50 @@ inline int Step(State& s, long long key, int letter, double now) {
     return letter;
 }
 
-/// The word at `now`: how many of its characters show, how far the newest has grown in (0..1), and how far the whole has
-/// folded back (0 open .. 1 the letter alone). Inactive with no call or once it is over.
+/// The word at `now`: whether it has landed (as his voice starts; before, the letter alone), how far its landing has gone
+/// (0 just landed .. 1 settled), the slab's shake (game units), and how far the whole has folded back (0 open .. 1 the letter
+/// alone). Inactive with no call or once it is over.
 struct Reveal {
     bool active = false;
-    int shown = 1;
-    float grow = 1.0f;
+    bool landed = false;
+    float land = 1.0f;
+    float shakeX = 0.0f, shakeY = 0.0f;
     float fold = 0.0f;
 };
+
+/// The landing word's size, times its own: from kStampFrom down past 1 a little, then settled (an ease out with overshoot).
+inline float StampScale(float land) {
+    const float t = std::clamp(land, 0.0f, 1.0f) - 1.0f;
+    const float c1 = 1.70158f, c3 = c1 + 1.0f;
+    const float eased = 1.0f + c3 * t * t * t + c1 * t * t;
+    return kStampFrom - (kStampFrom - 1.0f) * eased;
+}
+
 inline Reveal RevealAt(const State& s, const Clip& c, double now) {
     Reveal r;
     if (s.calling < 0 || s.calling > 4) return r;
     const double age = now - s.at;
-    const int n = static_cast<int>(kWords[s.calling].size());
     const double end = c.length + kHold;
     if (age < 0.0 || age >= end + kFold) return r;
     r.active = true;
     if (age >= end) {
-        r.shown = n;
+        r.landed = true;
         r.fold = static_cast<float>((age - end) / kFold);
         return r;
     }
-    // Character j (1..n-1) comes at on + (off - on) * j / (n - 1): along with his voice; the first is the letter itself.
-    const double span = std::max(0.01, c.off - c.on);
-    double last = 0.0;
-    for (int j = 1; j < n; ++j) {
-        const double t = c.on + span * j / (n - 1);
-        if (age < t) break;
-        r.shown = j + 1;
-        last = t;
+    if (age < c.on) return r;  // the letter alone until his voice
+    r.landed = true;
+    const double since = age - c.on;
+    r.land = static_cast<float>(std::clamp(since / kStamp, 0.0, 1.0));
+    if (since < kShake) {
+        // The preview's shake: (2, -1) at a quarter, (-2, 1) at a half, (1, 0) at three quarters, still at the ends.
+        static constexpr float kX[5] = {0.0f, 2.0f, -2.0f, 1.0f, 0.0f}, kY[5] = {0.0f, -1.0f, 1.0f, 0.0f, 0.0f};
+        const double at = since / kShake * 4.0;
+        const int i = std::clamp(static_cast<int>(at), 0, 3);
+        const float f = static_cast<float>(at - i);
+        r.shakeX = kX[i] + (kX[i + 1] - kX[i]) * f;
+        r.shakeY = kY[i] + (kY[i + 1] - kY[i]) * f;
     }
-    r.grow = r.shown == 1 ? 1.0f : static_cast<float>(std::clamp((age - last) / kGrow, 0.0, 1.0));
     return r;
 }
 

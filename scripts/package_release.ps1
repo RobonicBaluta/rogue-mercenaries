@@ -158,6 +158,15 @@ if ($LASTEXITCODE -ne 0) { throw 'scripts\mod_folders.py failed' }
 # The menus' fonts (Kijuju Heat, 2026-11-29: Anton and Barlow Condensed, SIL Open Font License, their licenses beside them).
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\fonts') -File | Where-Object { $_.Extension -in '.ttf', '.txt' } |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\fonts') }
+# Wesker's style calls (style_voice.cpp; the user, 2026-12-03: "give the five file, that's no issue"): the game's own lines,
+# cut by scripts\wesker_calls into build\style_calls (kept out of the public repository). No package goes without them.
+$calls = Join-Path $repoRoot 'build\style_calls'
+New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'sounds\style') | Out-Null
+foreach ($letter in 'D', 'C', 'B', 'A', 'S') {
+    $clip = Join-Path $calls "$letter.wav"
+    if (-not (Test-Path -LiteralPath $clip)) { throw "build\style_calls\$letter.wav is missing: make them with scripts\wesker_calls\make_calls.py" }
+    Copy-Item -LiteralPath $clip -Destination (Join-Path $modFiles 'sounds\style')
+}
 
 # Text files: Windows line endings, the version filled in.
 function Write-Text([string]$text, [string]$dst, [string]$version) {

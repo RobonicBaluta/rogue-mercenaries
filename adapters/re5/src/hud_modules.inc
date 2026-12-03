@@ -98,39 +98,43 @@ constexpr ImU32 kHudWhite = IM_COL32(251, 238, 221, 255), kHudDim = IM_COL32(201
 constexpr ImU32 kHudGood = IM_COL32(166, 212, 111, 255), kHudWarn = IM_COL32(242, 140, 110, 255), kHudRed = IM_COL32(226, 65, 44, 255);
 constexpr ImU32 kHudAccent = IM_COL32(240, 138, 36, 255), kHudInk = IM_COL32(29, 15, 2, 255), kHudSlab = IM_COL32(28, 18, 11, 209);
 
-// Wesker's style calls (style_call.h): the stage's calls, and the letter's slab with his word unrolling out of it (the
-// preview's "Unroll": each character grows in as he says it, the slab stretching with it; held, it folds back to the letter).
+// Wesker's style calls (style_call.h): the stage's calls, and the letter's slab with his word stamped on it (the user's pick
+// on the preview, "stamp": as his voice starts the whole word lands, large and white to its own size and ink, clipped to the
+// slab, which shakes; held, it folds back to the letter).
 rmre5::stylecall::State g_styleCall;
+ImU32 MixHudColour(ImU32 a, ImU32 b, float t) {
+    const auto mix = [&](int shift) {
+        const float x = static_cast<float>((a >> shift) & 0xFF), y = static_cast<float>((b >> shift) & 0xFF);
+        return static_cast<ImU32>(std::lround(x + (y - x) * std::clamp(t, 0.0f, 1.0f))) << shift;
+    };
+    return mix(0) | mix(8) | mix(16) | mix(24);
+}
 void DrawStyleSlab(const HudPen& p, float x, char letter, ImU32 colour, const rmre5::stylecall::Reveal& r, bool calling) {
     const char first[2] = {letter, '\0'};
     const float firstW = HudPen::W(p.display, 34.0f, first);
-    const float left = x + 23.0f - firstW * 0.5f;
-    if (!r.active || !calling || g_styleCall.calling < 0 || g_styleCall.calling > 4) {
+    const float left = 23.0f - firstW * 0.5f;  // the letter's place in the slab, where the word starts too
+    if (!r.active || !r.landed || !calling || g_styleCall.calling < 0 || g_styleCall.calling > 4) {
         p.Slab(x, 2.0f, x + 46.0f, 44.0f, colour, 8.0f);
-        p.Text(p.display, 34.0f, left, 3.0f, kHudInk, first, 1.0f, false);
+        p.Text(p.display, 34.0f, x + left, 3.0f, kHudInk, first, 1.0f, false);
         return;
     }
     const std::string word(rmre5::stylecall::kWords[static_cast<std::size_t>(g_styleCall.calling)]);
-    const int n = static_cast<int>(word.size());
-    const auto widthOf = [&](int count) {
-        const std::string part = word.substr(0, static_cast<std::size_t>(std::clamp(count, 1, n)));
-        return std::max(46.0f, 23.0f - firstW * 0.5f + HudPen::W(p.display, 34.0f, part.c_str()) + 16.0f);
-    };
+    const float wordW = HudPen::W(p.display, 34.0f, word.c_str());
+    const float full = std::max(46.0f, left + wordW + 16.0f);
     if (r.fold > 0.0f) {
         const float t = std::min(1.0f, r.fold), eased = 1.0f - (1.0f - t) * (1.0f - t);
-        p.Slab(x, 2.0f, x + widthOf(n) + (46.0f - widthOf(n)) * eased, 44.0f, colour, 8.0f);
-        p.Text(p.display, 34.0f, left, 3.0f, kHudInk, first, 1.0f, false);
+        p.Slab(x, 2.0f, x + full + (46.0f - full) * eased, 44.0f, colour, 8.0f);
+        p.Text(p.display, 34.0f, x + left, 3.0f, kHudInk, first, 1.0f, false);
         return;
     }
-    const int shown = std::clamp(r.shown, 1, n);
-    const float before = widthOf(shown - 1), after = widthOf(shown);
-    p.Slab(x, 2.0f, x + before + (after - before) * r.grow, 44.0f, colour, 8.0f);
-    const std::string settled = word.substr(0, static_cast<std::size_t>(shown > 1 ? shown - 1 : 1));
-    const float settledW = p.Text(p.display, 34.0f, left, 3.0f, kHudInk, settled.c_str(), 1.0f, false);
-    if (shown > 1) {
-        const std::string newest = word.substr(static_cast<std::size_t>(shown - 1), 1);
-        p.Text(p.display, 34.0f, left + settledW, 3.0f + (1.0f - r.grow) * 7.0f, kHudInk, newest.c_str(), r.grow, false);
-    }
+    const float sx = x + r.shakeX, sy = r.shakeY;
+    p.Slab(sx, 2.0f + sy, sx + full, 44.0f + sy, colour, 8.0f);
+    // The landing word, scaled about its middle and kept inside the slab.
+    const float scale = rmre5::stylecall::StampScale(r.land);
+    const float tx = sx + left + wordW * 0.5f * (1.0f - scale), ty = 3.0f + sy + 17.0f * (1.0f - scale);
+    if (p.list) p.list->PushClipRect(p.P(sx, 2.0f + sy), p.P(sx + full, 44.0f + sy), true);
+    p.Text(p.display, 34.0f * scale, tx, ty, MixHudColour(IM_COL32(255, 255, 255, 255), kHudInk, r.land), word.c_str(), 1.0f, false);
+    if (p.list) p.list->PopClipRect();
 }
 
 // What changes at a moment the modules show for a while: the rank, the credits (per arena: g_panel resets with it).
