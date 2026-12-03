@@ -599,6 +599,21 @@ ONLINE LEADERBOARDS
       overrun".
     - New in 0.3.4i: taking a "?" on the run map opens its scene and its choices; in
       0.3.4h it closed at once and left you on the cleared arena.
+    - New in 0.3.5: Jill, Excella and Rebecca hold the flamethrower the right way round;
+      its flame went behind or beside them.
+    - New in 0.3.5: a kill by your hand, incendiary or flash grenade or proximity bomb
+      is yours: it fills the style gauge, scores, counts for your perks and the missions
+      (Fire in the Hole, and its own weapon type for Mixed Arsenal).
+    - New in 0.3.5: a neck snap from behind is a melee kill from behind (Ghost, Close
+      and Personal), and the enemy is no longer thrown off halfway through the move.
+    - New in 0.3.5: style missions last 30 seconds, three a stage, and never ask for
+      kills with the rocket launcher.
+    - New in 0.3.5: Wesker calls the style letters. Each new letter, up or down, he says
+      its word (Disappointing, Chriiis, Better, Arrogant, Saturation) and the word
+      stamps onto the letter; a quick change cuts him off. The lines are the game's own,
+      in RogueMercenaries\sounds\style.
+    - New in 0.3.5: Experimental Facility and Worship Area lose five spawn points where
+      enemies fell to their deaths before you met them.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
