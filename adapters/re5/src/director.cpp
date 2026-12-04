@@ -7,6 +7,7 @@
 
 #include <MinHook.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <map>
@@ -400,6 +401,7 @@ struct SpawnFieldDef {
     std::uint16_t offset;
     char type;
     bool em10;
+    const char* only = nullptr;  // a field of this descriptor class's own (none: by `em10`)
 };
 constexpr SpawnFieldDef kSpawnFields[] = {
     {"search_type", 0xB0, 'i', false}, {"search_forward", 0xB4, 'f', false}, {"search_circle", 0xB8, 'f', false},
@@ -413,8 +415,11 @@ constexpr SpawnFieldDef kSpawnFields[] = {
     // look. A Majini's montage picks its head; uEm21 (the megaphone Majini, one model, em2100) has
     // montage 0 in every placement of the game's (s100, s114, s400) and spawned headless without.
     {"model_type", 0x74, 'i', false},    {"montage", 0x7C, 'i', false},
+    // The Reaper's own (re5_layout.h kSetInfoEm34Startup): 2 its entrance in the game's Mercenaries, 1 the campaign's ambush.
+    {"startup", static_cast<std::uint16_t>(re5::off::kSetInfoEm34Startup), 'i', false, "cSetInfoEm34"},
 };
 constexpr std::size_t kArmField = 10;  // "arm"
+constexpr std::size_t kStartupField = 21;  // "startup"
 
 struct ResolvedInfo {
     std::string infoClass;  // empty: cannot spawn
@@ -581,8 +586,18 @@ std::uintptr_t Spawn(const SpawnSpec& spec) {
             if (warned.insert(name).second) RM_LOGW("director: unknown spawn field '%s' ignored", name.c_str());
             continue;
         }
-        if ((def->em10 && !info.em10Layout) || (!def->em10 && !info.enemyLayout)) continue;
+        if (def->only != nullptr ? info.infoClass != def->only : (def->em10 && !info.em10Layout) || (!def->em10 && !info.enemyLayout)) {
+            continue;
+        }
         add(*def, value);
+    }
+    // A Reaper comes as every Mercenaries one does (Startup 2) unless its profile says otherwise: left at 0 it stayed hidden
+    // until hit (a tester's run, 2026-12-04).
+    if (info.infoClass == kSpawnFields[kStartupField].only &&
+        std::none_of(spec.fields.begin(), spec.fields.end(), [](const auto& f) { return f.first == "startup"; })) {
+        add(kSpawnFields[kStartupField], 2);
+        static int said = 0;
+        if (said++ < 3) RM_LOGI("director: %s placed with Startup 2 (its entrance in the game's Mercenaries; 0 kept it hidden)", spec.unitClass.c_str());
     }
     // The weapon field (+0xF0 mArmId) is verified for cSetInfoEm10 (and what derives from it).
     if (spec.weapon >= 0 && info.em10Layout) add(kSpawnFields[kArmField], spec.weapon);

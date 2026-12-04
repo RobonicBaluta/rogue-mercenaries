@@ -979,6 +979,11 @@ constexpr std::size_t kSetInfoPosition = 0x20;    // float x, y, z
 constexpr std::size_t kSetInfoEm10Weapon = 0xF0;  // cSetInfoEm10 mArmId (0x70100 = default)
 constexpr std::size_t kSetInfoEm10Armed = 0xE9;   // cSetInfoEm10 mbArmed (1 in 179 of 187 surveyed descriptors)
 constexpr std::size_t kSetInfoEm10Mask = 0x108;   // cSetInfoEm10 mMaskType (-1 in every surveyed descriptor)
+// cSetInfoEm34 (the Reaper, uEm34; DTI 0x0120B86C, vtable 0x01049FA4) Startup: s32 at +0xE0 (its property lists 0x00CC8AB0 and
+// 0x00CC8B20, "Startup" type 6). Its Apply (0x00CC8C00) sets unit +0x1BB4 |= 0x200000 for 1 (the campaign's s307 and s314
+// Reapers) and |= 0x400000 for 2 (every Mercenaries and DLC Reaper: s401, s505, s703, s704); 0 sets neither, and the Reaper
+// stayed hidden until hit (a tester's run, 2026-12-04 12:35: "invisible until you hit the spot where it supposedly is").
+constexpr std::size_t kSetInfoEm34Startup = 0xE0;
 constexpr std::size_t kSetInfoAngleY = 0x34;      // cSetInfoCoord rotation about Y, radians (forward = sin, cos)
 constexpr std::size_t kSetInfoVtableApply = 0x18;
 constexpr std::size_t kEnemySetGroup = 0xD50;

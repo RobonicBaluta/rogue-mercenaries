@@ -403,6 +403,9 @@ TEST_CASE("the shipped enemy health: the big Majini variants at the game's own v
     CHECK(h.at("uEm13") == 4000);
     CHECK(h.at("uEm24") == 4000);
     CHECK(h.count("uEm10") == 0);  // a Majini keeps its own
+    // The Reaper at the Mines' own 1500 (it came with its descriptor's 10000; a tester's run, 2026-12-04).
+    REQUIRE(h.count("uEm34") == 1);
+    CHECK(h.at("uEm34") == 1500);
     const ContentLoadResult bad = Content::LoadFromStrings(test::EditFixture([](json&, json&, json&, json&, json& economy) {
         economy["enemy_health"] = json{{"uEm13", 0}, {"Majini", 100}};
     }));

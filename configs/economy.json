@@ -313,12 +313,13 @@
     }
   },
   "enemy_health": {
-    "_comment": "An enemy class's health when the director spawns it: the game's own Mercenaries set data (mLife in stage\\s40N\\soft\\merce_s40N_emNN, read with scripts/xfs_setinfo.py, 2026-11-23). The Majini variants the director places as Majini (cSetInfoEm10) otherwise come with a Majini's 1000: the fat Majini of the Mines and the Prison (uEm13) and the tribal big Majini of the Village and the Ruins (uEm24) 4000, the Gatling Majini (uEm23) 4000 and 6000 (5000 here), the megaphone Majini (uEm21) 1400. A class not listed keeps its own. The dogs (uEm30, Adjule; in no Mercenaries stage) 800, the most of their campaign placements (s104: 700 and 800).",
+    "_comment": "An enemy class's health when the director spawns it: the game's own Mercenaries set data (mLife in stage\\s40N\\soft\\merce_s40N_emNN, read with scripts/xfs_setinfo.py, 2026-11-23). The Majini variants the director places as Majini (cSetInfoEm10) otherwise come with a Majini's 1000: the fat Majini of the Mines and the Prison (uEm13) and the tribal big Majini of the Village and the Ruins (uEm24) 4000, the Gatling Majini (uEm23) 4000 and 6000 (5000 here), the megaphone Majini (uEm21) 1400. A class not listed keeps its own. The dogs (uEm30, Adjule; in no Mercenaries stage) 800, the most of their campaign placements (s104: 700 and 800). The Reaper (uEm34) 1500, the Mines' (s401: 16 of its 22, the rest 1000); left to its own it came with 10000 (a tester's run, 2026-12-04).",
     "uEm13": 4000,
     "uEm21": 1400,
     "uEm23": 5000,
     "uEm24": 4000,
-    "uEm30": 800
+    "uEm30": 800,
+    "uEm34": 1500
   },
   "enemy_damage": {
     "_comment": "The share of an enemy class's hits the player takes, times the route's and the perks' multipliers (2026-11-28, the user of the dogs: \"they hit too hard\"). A class not listed hits as it does.",
