@@ -616,6 +616,20 @@ ONLINE LEADERBOARDS
       in RogueMercenaries\sounds\style.
     - New in 0.3.5: Experimental Facility and Worship Area lose five spawn points where
       enemies fell to their deaths before you met them.
+    - New in 0.3.5a: on a PC whose graphics refuse the mod's start-up check of Direct3D,
+      the Rogue menu's own look and the HUD come up through the game's own device;
+      before, the menu looked like the game's plain one and nothing of the mod drew.
+    - New in 0.3.5a: Uroboros Aheri finished with the rocket launcher no longer crashes
+      the game after her death: her death counts at once and the arena ends as after any
+      other kill.
+    - New in 0.3.5a: split-screen co-op: player 2's guns keep their rarity and bonuses.
+      At an arena's end they were checked against player 1's inventory, and the ones
+      player 1 had none of went back to plain guns.
+    - New in 0.3.5a: Enhanced Movement: put its download, as it comes, into
+      RogueMercenaries\mods\Enhanced Movement, nothing else. The first start unpacks it;
+      from the next one it runs. MOD SETTINGS says ENHANCED MOVEMENT RUNNING, or what is
+      missing and the one thing to do.
+    - New in 0.3.5a: CREDITS: Nutelcio and Knabsi join WITH PERMISSION.
     - A rocket launcher, once bought, comes back at the start of every arena (into the
       storage if your grid is full). Selling it gives it up for good.
     - What does not fit in your nine cells waits in the storage of ORGANIZE INVENTORY.
