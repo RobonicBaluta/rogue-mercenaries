@@ -5,6 +5,9 @@ use to animate, add or change models, basically a gold mine for us, no?"). Read 
 (42 threads, 18 of them spam about email converters) and the first posts of every RE5 tool thread. Nothing downloaded,
 nothing run. Every download is off-site (Mediafire, Mega, Google Drive, Patreon, Nexus, GitHub).
 
+The user's downloads of these (and other RE5 tools: ARCtool, MT Framework Extender, CommonLibRE5, the trainer) live in
+`re5-tools/` at the repo's root since 2026-12-04, git-ignored, sorted by kind, with a README.txt listing each.
+
 ## What there is
 
 | Tool | Author, date | What it does | Formats | Needs | Notes |

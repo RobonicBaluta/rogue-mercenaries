@@ -3,6 +3,8 @@
 /logs/
 /research/references/*/
 /research/tools/
+# The user's downloaded RE5 tools (others' files, kept beside the mod, never committed); its README.txt lists them
+/re5-tools/
 /research/scratch/
 /research/tmp/
 *.user
