@@ -787,6 +787,30 @@ TEST_CASE("a boss's adds come at their time from map points and never count towa
     CHECK(none.adds_waiting() == 0);
 }
 
+// The Caves (the user, 2026-12-04: "I don't like any of the maps except the caves, that one give the same treatment as I do
+// for spawners and make sure that special enemy spawners are never behind walls only majini can climb"): in the rotation, its
+// big enemies' points the ones in its start's walkable area (scripts/special_points.py: 129 of 187; its east side is behind a
+// 90 cm ledge), its chests there too.
+TEST_CASE("the Caves: in the rotation, big enemies only from points they can walk from, its chests on that ground", "[director]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const MapDef* caves = r.content->FindMapByStage(313);
+    REQUIRE(caves != nullptr);
+    CHECK(caves->name == "Caves");
+    CHECK(caves->rotation);
+    CHECK(caves->points.size() == 187);
+    CHECK(caves->special_points.size() == 129);
+    for (const auto& p : caves->special_points) {
+        CHECK(std::find(caves->points.begin(), caves->points.end(), p) != caves->points.end());
+    }
+    // None of them on the far side of the ledge (east of x -7000 and below the start's floor, or the low pit).
+    CHECK(std::none_of(caves->special_points.begin(), caves->special_points.end(), [](const auto& p) { return p[1] < 3900.0; }));
+    CHECK(caves->chests.size() == 8);
+    for (const auto& c : caves->chests) {
+        CHECK(std::find(caves->special_points.begin(), caves->special_points.end(), c) != caves->special_points.end());
+    }
+}
+
 // A stop's hunter into a boss arena (the user, 2026-12-04: "the threat should also spawn with the boss and I'd say, make him an
 // elite too"): an add that waits for the boss, then comes as an elite with its banner, never part of the budget.
 TEST_CASE("a stop's hunter waits for the boss, then comes with him as an elite add with its banner", "[director]") {
