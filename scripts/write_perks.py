@@ -399,7 +399,7 @@ BUILDS = {
     },
     'chris_heavy_metal': {
         'name': 'Heavy Gunner', 'icon': 'gatling',
-        'summary': 'Every shop sells the Gatling gun for 100 supplies until he has it. Ammo stacks three times as high.',
+        'summary': 'Every shop sells the Gatling gun for 10,000 Naira until he has it. Ammo stacks three times as high.',
         'extra_weapons': ['gatling'], 'ammo_stack_mult': 3, 'shop_weapon': 'gatling', 'shop_weapon_price': 10000,
     },
     'sheva_tribal': {
