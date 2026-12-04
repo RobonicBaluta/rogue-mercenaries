@@ -27,6 +27,7 @@
 #include "overlay.h"
 #include "re5_layout.h"
 #include "late_hooks.h"
+#include "coop_pads.h"
 
 namespace rmre5::matchui {
 namespace {
@@ -383,7 +384,18 @@ void PublishView(int h, Host& host, int keyboardSeat) {
 // M10: a host per player while the run splits the screen, each player's pad known.
 void UpdateDual(bool overlayReady) {
     Model* model = g_model.load();
-    const bool dual = overlayReady && g_hud.split && g_pads[1] >= 0 && model && model->SplitSeats() >= 2;
+    const int seats = model ? model->SplitSeats() : 0;
+    const bool dual = overlayReady && g_hud.split && g_pads[1] >= 0 && seats >= 2;
+    // One screen in turns where there should be one each, said once until it changes (a tester, 2026-12-04: "when we play
+    // splitscreen we have to take our turns to shop": no line said so, cooppads.h).
+    {
+        static std::string told;
+        const std::string why = cooppads::WhyOneScreen(overlayReady, g_hud.split, g_pads[1], seats);
+        if (why != told) {
+            told = why;
+            if (!why.empty()) RM_LOGW("match ui: one screen for both players, in turns: %s", why.c_str());
+        }
+    }
     if (dual == g_dual) return;
     g_dual = dual;
     if (dual) {

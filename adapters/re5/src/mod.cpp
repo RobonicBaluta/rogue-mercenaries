@@ -117,6 +117,7 @@
 #include "plugin_host.h"
 #include "plugin_mods.h"
 #include "boss_armor.h"
+#include "coop_pads.h"
 
 #include "rm/content.h"
 #include "rm/diagnostics.h"
@@ -7523,10 +7524,19 @@ void LogRunMap() {
 // pad, player 1 the first other one (none: the keyboard). Then the lobby's fields with both players
 // in: the later arenas skip the lobby with them.
 void RecordCoopLobby() {
+    const auto gw = ReadOr<std::uintptr_t>(ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0) + re5::off::kGameWork, 0);
     if (g->p2Pad < 0) {
-        for (int user = 3; user >= 0 && g->p2Pad < 0; --user) {
-            if (XInputConnected(user)) g->p2Pad = user;
-        }
+        // Not seen joining: the game's own record of player 2's pad first (cooppads::PlayerTwoPad), then the XInput guess.
+        bool connected[4];
+        for (int user = 0; user < 4; ++user) connected[user] = XInputConnected(user);
+        const int record = gw ? ReadOr<std::int32_t>(gw + 0x658, -1) : -1;
+        g->p2Pad = cooppads::PlayerTwoPad(-1, record, connected);
+        unsigned long polls = 0;
+        for (int user = 0; user < 4; ++user) polls += XInputPolls(user);
+        if (polls == 0) RM_LOGW("co-op: the game has asked the mod's XInputGetState for no pad at all: its pads reach it another way here");
+        RM_LOGI("co-op: player 2's pad not seen joining: %s", g->p2Pad < 0 ? "none known"
+                                                              : g->p2Pad == record ? ("the game's lobby has it as pad " + std::to_string(record)).c_str()
+                                                                                    : ("the last XInput pad connected, " + std::to_string(g->p2Pad)).c_str());
     }
     if (g->p1Pad < -1) {
         g->p1Pad = -1;
@@ -7536,7 +7546,6 @@ void RecordCoopLobby() {
     }
     RM_LOGI("co-op: pads: player 1 %s, player 2 %s", g->p1Pad >= 0 ? ("XInput user " + std::to_string(g->p1Pad)).c_str() : "keyboard",
             g->p2Pad >= 0 ? ("XInput user " + std::to_string(g->p2Pad)).c_str() : "unknown");
-    const auto gw = ReadOr<std::uintptr_t>(ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0) + re5::off::kGameWork, 0);
     std::vector<std::pair<int, std::uint32_t>> fields;
     for (const int off : {0x490, 0x494, 0x610, 0x614, 0x618, 0x61C, 0x620, 0x624, 0x654, 0x658}) {
         fields.emplace_back(off, gw ? ReadOr<std::uint32_t>(gw + static_cast<std::size_t>(off), 0) : 0);
