@@ -85,12 +85,29 @@ def main():
                      'gun\'s while a run holds it, and shows its own picture.')]
         write(os.path.join(out, 'Weapons', folder, NOTE), lines)
 
+    # Enhanced Movement (plugin_mods.h; the user, 2026-12-04: "how do I make it so people understand easily what to do and
+    # that it works"): one rule, its download here, like a skin's.
+    em = ['Enhanced Movement, by Nutelcio',
+          'Its page: https://www.nexusmods.com/residentevil5goldedition/mods/1142',
+          'On its Files tab, get its main file, ENHANCED MOVEMENT (the Manual download button).', '',
+          para('Put the download into this folder as it is (.zip, .rar or .7z), or extract it here yourself. That is all: '
+               'nothing goes into the game\'s own folders, not its dinput8.dll, not its plugins or nativePC_MT folders. '
+               'Rogue Mercenaries unpacks it when the game starts, starts Enhanced Movement from here from the next start '
+               'on (so start the game twice the first time), and the game reads its moves from here.'), '',
+          para('To see that it works: the Rogue menu\'s MOD SETTINGS has a line for it, ENHANCED MOVEMENT RUNNING, and the '
+               'game\'s OPTIONS menu has its own page. When something is missing, that line says what, and the one thing '
+               'to do about it.'), '',
+          para('Installed already the way its own page says (its files in the game folder)? That works too, and the line '
+               'says RUNNING: you do not need it here as well.')]
+    write(os.path.join(out, 'Enhanced Movement', NOTE), em)
+
     how = ['ADDING MODS TO ROGUE MERCENARIES', '',
-           para('Rogue Mercenaries can use these mods from other creators: costumes (skins) and gun models. Each has a '
-                'folder here, made for its download:'), '',
-           '  Skins\\<name>\\     a costume',
-           '  Weapons\\<name>\\   a gun pack',
-           '  Custom\\           your own guns (see the README in it)', '',
+           para('Rogue Mercenaries can use these mods from other creators: costumes (skins), gun models and Enhanced '
+                'Movement. Each has a folder here, made for its download:'), '',
+           '  Skins\\<name>\\        a costume',
+           '  Weapons\\<name>\\      a gun pack',
+           '  Enhanced Movement\\   Enhanced Movement by Nutelcio (the note in it says how)',
+           '  Custom\\              your own guns (see the README in it)', '',
            para('1. Open the mod\'s folder and read the note in it: it says which page and which file to get.'),
            para('2. Download that file (the Manual download button on its Files tab). Put the archive into its folder as it is, '
                 'or extract the download into that folder yourself.'),

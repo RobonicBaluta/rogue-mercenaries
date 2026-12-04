@@ -107,6 +107,18 @@ the other mods from `plugins` and leaves those two out; Enhanced Movement's (a p
 loader's (RE5Fix's) loads Rogue Mercenaries from there. So Enhanced Movement installs as its own page says, before or after
 this mod. Only one copy ever runs (a named mutex per process).
 
+**Enhanced Movement in the mods folder** (the user, 2026-12-04: "how do I make it so people understand easily what to do
+and that it works so I don't ask them to do something that will not solve their issues"; `plugin_mods.h`): one rule, its
+download as it comes into `RogueMercenaries\mods\Enhanced Movement` (a drop folder with its note, `scripts/mod_folders.py`).
+The mod unpacks it there; from the next start, `DllMain` starts `RE5EnhancedMovement.dll` from there (either way the mod
+was loaded), and the game's opens of `nativePC_MT\pawn\pl\...` read that copy's motion files (a folder redirect; the game's
+own when the copy lacks one). Its folder put into `plugins\` as it comes works too: a folder's own `plugins\` loads and the
+scene's plugin loader (`ProductName` "Resident Evil 5 Plugin Loader", Enhanced Movement's `dinput8.dll`) is left out under
+any name, since it would load `plugins\` again and ends the game when one fails. MOD SETTINGS has an ENHANCED MOVEMENT line
+whenever something of it is there: RUNNING, or MOVES MISSING / RESTART THE GAME / COULD NOT START (error) / UNPACKING /
+NOT UNPACKED / NOT INSTALLED (its loader or `.ini` alone), each with the one step that state needs; the main menu's MOD
+SETTINGS shows "!" then. The log says `enhanced movement: runs from ...; its moves: N file(s), read from ...`.
+
 ### RE5 launcher console error on Windows
 
 If a console says `res = 1, err = 0x0000007e` at startup, the original RE5 launcher can print a stale error after it starts the game. To bypass that launcher, open Steam → Resident Evil 5 → Properties → General → Launch Options and enter the **actual path to your `re5dx9.exe`**, in quotes, followed by ` %COMMAND%`. For example:

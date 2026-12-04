@@ -72,6 +72,7 @@ int wmain() {
     const std::wstring here = Here();
     const std::wstring fix = here + L"dummy_plugin.dll";
     const std::wstring plain = here + L"plain_plugin.dll";
+    const std::wstring loader = here + L"loader_plugin.dll";  // the scene's plugin loader's version info
     wchar_t temp[MAX_PATH] = {};
     GetTempPathW(MAX_PATH, temp);
     const std::wstring game = std::wstring(temp) + L"rm_plugin_host_test_" + std::to_wstring(GetCurrentProcessId()) + L"\\";
@@ -80,6 +81,24 @@ int wmain() {
     CreateDirectoryW(game.c_str(), nullptr);
     CreateDirectoryW(plugins.c_str(), nullptr);
     CreateDirectoryW(folder.c_str(), nullptr);
+    // Enhanced Movement (plugin_mods.h): its folder put into plugins as it comes (its loader, its own plugins folder),
+    // its loader alone under another name, and copies in the mods folder (its drop folder, a download at the top, and one
+    // in Skins, where none is looked for).
+    const auto makeDirs = [](const std::wstring& path) {
+        for (std::size_t at = path.find(L'\\', 3); at != std::wstring::npos; at = path.find(L'\\', at + 1))
+            CreateDirectoryW(path.substr(0, at).c_str(), nullptr);
+    };
+    const std::wstring emFolder = plugins + L"ENHANCED MOVEMENT\\";
+    const std::wstring mods = game + L"RogueMercenaries\\mods\\";
+    const std::wstring emDrop = mods + L"Enhanced Movement\\EM 3.5\\ENHANCED MOVEMENT\\plugins\\";
+    const std::wstring emTop = mods + L"ENHANCED MOVEMENT 1142 3.5\\ENHANCED MOVEMENT\\plugins\\";
+    const std::wstring emSkins = mods + L"Skins\\Leon\\plugins\\";
+    for (const std::wstring* d : {&emFolder, &emDrop, &emTop, &emSkins}) makeDirs(*d);
+    makeDirs(emFolder + L"plugins\\");
+    const bool emReady = Copy(loader, emFolder + L"dinput8.dll") && Copy(plain, emFolder + L"plugins\\RE5EnhancedMovement.dll") &&
+                         Copy(loader, plugins + L"EnchancedMovement.dll") && Copy(plain, emDrop + L"RE5EnhancedMovement.dll") &&
+                         Copy(plain, emTop + L"RE5EnhancedMovement.dll") && Copy(plain, emSkins + L"RE5EnhancedMovement.dll");
+    Check(emReady, "Enhanced Movement's stand-ins made");
     bool ready = Copy(plain, plugins + L"a_plain.dll") && Copy(fix, plugins + L"b_fix.dll") && Copy(fix, plugins + L"c_fix2.dll") &&
                  Copy(fix, plugins + L"RogueMercenaries.dll") && Copy(plain, plugins + L"x.asi") && Copy(plain, game + L"y.asi") &&
                  Copy(plain, game + L"z.dll") &&          // a DLL next to the game: not a plugin
@@ -103,10 +122,12 @@ int wmain() {
                      e.chained ? L" (chained)" : L"", e.why);
     }
     const wchar_t* order[] = {L"plugins\\a_plain.dll", L"plugins\\b_fix.dll", L"plugins\\broken.dll", L"plugins\\c_fix2.dll",
-                              L"plugins\\dinput8.dll", L"plugins\\RogueMercenaries.dll", L"plugins\\x.asi",
+                              L"plugins\\dinput8.dll", L"plugins\\EnchancedMovement.dll", L"plugins\\RogueMercenaries.dll",
+                              L"plugins\\x.asi", L"ENHANCED MOVEMENT\\dinput8.dll", L"ENHANCED MOVEMENT\\plugins\\RE5EnhancedMovement.dll",
                               L"SomeMod\\dinput8.dll", L"SomeMod\\m.asi", L"_plugin_host_test_"};
     constexpr std::size_t kLooked = sizeof(order) / sizeof(order[0]);
-    Check(entries.size() == kLooked, "ten files looked at (6 .dll and 1 .asi in plugins, a folder's dinput8.dll and .asi, 1 .asi next to the game)");
+    Check(entries.size() == kLooked,
+          "13 files looked at (7 .dll and 1 .asi in plugins, two folders' dinput8.dll, one's own plugins, one's .asi, 1 .asi next to the game)");
     bool inOrder = entries.size() == kLooked;
     for (std::size_t i = 0; inOrder && i < kLooked - 1; ++i) {
         const std::wstring want = order[i];
@@ -114,7 +135,27 @@ int wmain() {
                   _wcsicmp(entries[i].path.c_str() + entries[i].path.size() - want.size(), want.c_str()) == 0;
     }
     inOrder = inOrder && entries.back().path == game + L"y.asi";
-    Check(inOrder, "plugins' .dll in name order, then their .asi, then a folder's dinput8.dll and .asi, then the game folder's .asi");
+    Check(inOrder, "plugins' .dll in name order, then their .asi, then each folder's dinput8.dll and .asi (and its own plugins), then the game folder's .asi");
+    // Enhanced Movement: the loader is left out under any name, the plugin from its folder's own plugins folder starts.
+    const auto* renamedLoader = Find(L"EnchancedMovement.dll");
+    Check(renamedLoader && renamedLoader->skipped && renamedLoader->loader && !renamedLoader->loaded &&
+              GetModuleHandleW((plugins + L"EnchancedMovement.dll").c_str()) == nullptr,
+          "the plugin loader renamed in plugins is left out as a loader, never loaded");
+    bool folderLoaderOut = false, emStarted = false;
+    for (const auto& e : entries) {
+        if (e.path == emFolder + L"dinput8.dll") folderLoaderOut = e.skipped && e.loader && !e.loaded;
+        if (e.path == emFolder + L"plugins\\RE5EnhancedMovement.dll") emStarted = e.loaded;
+    }
+    Check(folderLoaderOut, "Enhanced Movement's folder in plugins: its dinput8.dll (the loader) is left out");
+    Check(emStarted && GetModuleHandleW(L"RE5EnhancedMovement.dll") != nullptr, "and its plugins\\RE5EnhancedMovement.dll starts");
+    Check(rmre5::plugins::IsPluginLoader(loader) && !rmre5::plugins::IsPluginLoader(plain) && !rmre5::plugins::IsPluginLoader(fix),
+          "the loader is told by its version info, nothing else");
+    const auto copies = rmre5::plugins::FindEnhancedMovement(game);
+    Check(copies.size() == 3 && copies[0] == emFolder + L"plugins\\RE5EnhancedMovement.dll" && copies[1] == emDrop + L"RE5EnhancedMovement.dll" &&
+              copies[2] == emTop + L"RE5EnhancedMovement.dll",
+          "its copies: the one in plugins first, then mods\\Enhanced Movement's, then the mods folder's top's; none in Skins");
+    rmre5::plugins::LoadEnhancedMovement(game);
+    Check(entries.size() == kLooked, "running already: the mods folder's copies are not started too");
     const auto* a = Find(L"a_plain.dll");
     const auto* b = Find(L"b_fix.dll");
     const auto* c = Find(L"c_fix2.dll");
@@ -169,6 +210,24 @@ int wmain() {
     if (setC) setC(nullptr);
     hr = rmre5::plugins::DirectInput8Create(&Fallback, nullptr, 0x0800, IID_IUnknown, &out, nullptr);
     Check(hr == 0x00000022 && Calls(L"b_fix.dll") == 4, "and the next call goes through the first again");
+
+    // Another game with Enhanced Movement only in mods\Enhanced Movement (the one rule for players): it starts from there,
+    // once (the first copy stopped, as if this were a new game).
+    if (const HMODULE em = GetModuleHandleW(L"RE5EnhancedMovement.dll")) FreeLibrary(em);
+    const std::wstring game2 = std::wstring(temp) + L"rm_plugin_host_test2_" + std::to_wstring(GetCurrentProcessId()) + L"\\";
+    const std::wstring drop2 = game2 + L"RogueMercenaries\\mods\\Enhanced Movement\\ENHANCED MOVEMENT 3.5\\ENHANCED MOVEMENT\\plugins\\";
+    makeDirs(drop2);
+    makeDirs(game2 + L"plugins\\");
+    Check(GetModuleHandleW(L"RE5EnhancedMovement.dll") == nullptr && Copy(plain, drop2 + L"RE5EnhancedMovement.dll"),
+          "a second stand-in game, Enhanced Movement only in its mods folder");
+    const std::size_t before = entries.size();
+    rmre5::plugins::LoadEnhancedMovement(game2);
+    const HMODULE fromMods = GetModuleHandleW((drop2 + L"RE5EnhancedMovement.dll").c_str());
+    Check(entries.size() == before + 1 && entries.back().path == drop2 + L"RE5EnhancedMovement.dll" && entries.back().loaded &&
+              fromMods != nullptr && GetModuleHandleW(L"RE5EnhancedMovement.dll") == fromMods,
+          "only in mods\\Enhanced Movement: it starts from there");
+    rmre5::plugins::LoadEnhancedMovement(game2);
+    Check(entries.size() == before + 1, "and only once");
 
     std::printf(g_failures == 0 ? "ALL PASSED\n" : "%d FAILED\n", g_failures);
     return g_failures == 0 ? 0 : 1;

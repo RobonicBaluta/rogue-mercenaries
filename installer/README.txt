@@ -106,11 +106,13 @@ OTHER RE5 MODS (THE PLUGINS FOLDER)
       in plugins. When it handles the controls itself, the game's input goes through it;
       with several such mods, through each in turn.
     - A plugin (.dll) or an .asi file: put it into plugins.
-    - Enhanced Movement: install it the way its own page says, before or after Rogue
-      Mercenaries, its dinput8.dll too. Its dinput8.dll is a plugin loader: when it is the
-      game folder's, it loads Rogue Mercenaries from plugins (RogueMercenaries.dll, which
-      this package puts there; keep it); when this one is, it loads Enhanced Movement's
-      plugins\RE5EnhancedMovement.dll.
+    - Enhanced Movement (Nutelcio's, Nexus mod 1142): put its download, as it comes, into
+      RogueMercenaries\mods\Enhanced Movement, like a skin's. Nothing else: not its
+      dinput8.dll, not its plugins or nativePC_MT folders. The first start unpacks it;
+      from the next one it runs. MOD SETTINGS says ENHANCED MOVEMENT RUNNING when it
+      runs, or what is missing and the one thing to do. Installed already the way its
+      own page says? That works too (its dinput8.dll is a plugin loader: it loads Rogue
+      Mercenaries from plugins, so keep RogueMercenaries.dll there).
     - Another mod's dinput8.dll that loads other mods (the QoL fix, a plugin loader, an ASI
       loader): keep it in the game folder if you like and copy everything but this
       package's dinput8.dll; it loads Rogue Mercenaries from plugins (RogueMercenaries.dll,

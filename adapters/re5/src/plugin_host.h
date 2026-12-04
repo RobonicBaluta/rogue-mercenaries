@@ -25,16 +25,32 @@ struct Entry {
     DWORD error = 0;           // LoadLibrary's error (or an exception code) when it failed
     bool directInput = false;  // it exports DirectInput8Create (another mod's dinput8.dll)
     bool chained = false;      // the game's DirectInput goes through it (every such plugin, in load order)
+    bool loader = false;       // left out: the scene's plugin loader (Enhanced Movement's dinput8.dll is one)
     const char* why = "";
 };
 
 // Loads every .dll and then every .asi of <gameDir>\plugins, then of each folder in it (a mod's own
-// folder as it comes) its dinput8.dll and its .asi, then every .asi next to the game, each in name order
-// (case-insensitive); any name will do, dinput8.dll too, and a plugin's own DLLs are found next to it. Leaves out this DLL itself and copies of Rogue Mercenaries
-// (RogueMercenaries.dll or .asi: the plugin download of earlier versions). Called once, from
-// DllMain, only when this DLL is the game's dinput8.dll (the other mods' own load time).
+// folder as it comes) its dinput8.dll and its .asi, and the .dll and .asi of its own plugins folder when it
+// has one (Enhanced Movement's folder as it comes), then every .asi next to the game, each in name order
+// (case-insensitive); any name will do, dinput8.dll too, and a plugin's own DLLs are found next to it. Leaves out this DLL
+// itself, copies of Rogue Mercenaries (RogueMercenaries.dll or .asi: the plugin download of earlier versions) and the
+// scene's plugin loader under any name (it would load plugins\ again, and it ends the game when one of them fails). Called
+// once, from DllMain, only when this DLL is the game's dinput8.dll (the other mods' own load time).
 void LoadAll(HMODULE self, const std::wstring& gameDir);
 [[nodiscard]] const std::vector<Entry>& Entries();
+
+// Whether the DLL at `path` is the scene's plugin loader (its version info's ProductName, plugin_mods.h kLoaderProduct).
+bool IsPluginLoader(const std::wstring& path);
+
+// Enhanced Movement's plugin (RE5EnhancedMovement.dll) where players put it, the one to use first: the game's plugins\,
+// a folder in plugins\ as it comes (its plugins\ or itself), RogueMercenaries\mods\Enhanced Movement (up to two folders
+// down: its download unpacked there), then a folder at the mods folder's top (one down: a download dropped there).
+std::vector<std::wstring> FindEnhancedMovement(const std::wstring& gameDir);
+
+// Enhanced Movement from where players put it when plugins\ itself has none: the first copy FindEnhancedMovement lists,
+// unless it runs already. Called from DllMain either way (this DLL as the game's dinput8.dll after LoadAll, or as another
+// loader's plugin): the plugin starts at the game's start, as its own loader would start it.
+void LoadEnhancedMovement(const std::wstring& gameDir);
 
 using CreateFn = HRESULT(WINAPI*)(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN);
 // DirectInput8Create through every plugin that has one, in load order: the game's call to the first; a

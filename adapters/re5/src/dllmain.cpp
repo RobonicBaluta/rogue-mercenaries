@@ -63,8 +63,9 @@ DWORD StartMod() {
         const std::filesystem::path me(self);
         const bool proxy = me.parent_path() == paths.gameDir && _wcsicmp(me.filename().c_str(), L"dinput8.dll") == 0;
         RM_LOGI("loaded from %s (%s)", rm::PathText(me).c_str(), proxy ? "the game's dinput8.dll" : "a plugin of another loader");
-        // The other mods it loaded as the game's dinput8.dll (plugin_host, from DllMain).
-        if (proxy) {
+        // The other mods it loaded as the game's dinput8.dll (plugin_host, from DllMain); as another loader's plugin,
+        // Enhanced Movement when it was put in the mods folder.
+        if (proxy || !plugins::Entries().empty()) {
             const auto& entries = plugins::Entries();
             if (entries.empty()) RM_LOGI("plugins: none (other RE5 mods' .dll and .asi files go in plugins\\)");
             int loaded = 0;
@@ -220,6 +221,9 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
             std::wstring gameDir(exe);
             gameDir.resize(gameDir.find_last_of(L"\\/") + 1);
             if (_wcsicmp(self, (gameDir + L"dinput8.dll").c_str()) == 0) rmre5::plugins::LoadAll(module, gameDir);
+            // Enhanced Movement put in the mods folder (or its folder in plugins\, under another loader): started now, as
+            // its own loader would (plugin_mods.h).
+            rmre5::plugins::LoadEnhancedMovement(gameDir);
         }
         if (HANDLE thread = CreateThread(nullptr, 0, &Worker, nullptr, 0, nullptr)) {
             CloseHandle(thread);

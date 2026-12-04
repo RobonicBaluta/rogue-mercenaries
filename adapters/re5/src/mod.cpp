@@ -115,6 +115,7 @@
 #include "re5_layout.h"
 #include "version.h"
 #include "plugin_host.h"
+#include "plugin_mods.h"
 
 #include "rm/content.h"
 #include "rm/diagnostics.h"
@@ -1561,8 +1562,11 @@ std::filesystem::path GunDropFolder(const rm::SkinMod& mod) {
     const std::filesystem::path weapons = ModsFolder() / L"Weapons";
     return mod.drop_folder.empty() ? weapons : weapons / rm::PathFromText(mod.drop_folder);
 }
+// Enhanced Movement's (plugin_mods.h): its download unpacks there, and the game's start looks there for it.
+std::filesystem::path EmDropFolder() { return ModsFolder() / std::wstring(pluginmods::kEmDropFolder); }
 std::vector<std::filesystem::path> DropFolders() {
-    std::vector<std::filesystem::path> out = {ModsFolder(), ModsFolder() / L"Skins", ModsFolder() / L"Weapons", ModsFolder() / L"Custom"};
+    std::vector<std::filesystem::path> out = {ModsFolder(), ModsFolder() / L"Skins", ModsFolder() / L"Weapons", ModsFolder() / L"Custom",
+                                              EmDropFolder()};
     const auto add = [&out](std::filesystem::path p) {
         if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(std::move(p));
     };
@@ -1637,6 +1641,115 @@ void RetryUnpacksIn(const std::filesystem::path& folder) {
     g_unpacks.erase(std::remove_if(g_unpacks.begin(), g_unpacks.end(),
                                    [&](const Unpack& u) { return u.done && !u.ok && modfiles::IsBelowFolder(u.archive, folder); }),
                     g_unpacks.end());
+}
+
+// Enhanced Movement beside the mod (plugin_mods.h; the user, 2026-12-04): where the game reads its moves from, and MOD
+// SETTINGS' line for it, from what is there.
+std::wstring g_emMotionRoot;  // a copy's folder whose nativePC_MT\pawn\pl stands in for the game's ("" the game's own)
+int g_emMoves = 0;
+bool g_emMotionsKnown = false;
+
+// Its motion files in <pawnPl>\pl00|pl01|pl02\motion: pl0Nwp*.lmt (the game's own pl00_s701.lmt is none of them).
+int CountEmMotions(const std::filesystem::path& pawnPl) {
+    int n = 0;
+    for (const wchar_t* who : {L"pl00", L"pl01", L"pl02"}) {
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(pawnPl / who / L"motion", ec), end; !ec && it != end; it.increment(ec)) {
+            const std::string name = LowerAscii(rm::PathText(it->path().filename()));
+            if (name.size() > 10 && name.compare(0, 2, "pl") == 0 && name.compare(4, 2, "wp") == 0 &&
+                name.compare(name.size() - 4, 4, ".lmt") == 0)
+                ++n;
+        }
+    }
+    return n;
+}
+
+// Once it runs: its own copy's moves when that copy is not the game folder's; else the game folder's; else (run from the
+// game's plugins\ without them) another copy's that has them.
+void ResolveEmMotions() {
+    // The tick and the menus both ask: once found, the folder and the count stay as they are for the session.
+    static std::mutex once;
+    std::lock_guard lock(once);
+    if (g_emMotionsKnown) return;
+    const HMODULE em = GetModuleHandleW(std::wstring(pluginmods::kEmDll).c_str());
+    if (em == nullptr) return;
+    g_emMotionsKnown = true;
+    const fileredirect::PassThrough realFiles;
+    wchar_t file[MAX_PATH] = {};
+    GetModuleFileNameW(em, file, MAX_PATH);
+    const std::filesystem::path game = g->paths.gameDir;
+    const auto pawnPl = [](const std::filesystem::path& root) { return root / L"nativePC_MT" / L"pawn" / L"pl"; };
+    const auto isGame = [&](const std::filesystem::path& root) {
+        std::error_code ec;
+        return std::filesystem::equivalent(root, game, ec);
+    };
+    const std::filesystem::path root = pluginmods::CopyRoot(file);
+    std::string from = "the game's own nativePC_MT";
+    if (!isGame(root) && (g_emMoves = CountEmMotions(pawnPl(root))) > 0) {
+        g_emMotionRoot = root.wstring();
+    } else if ((g_emMoves = CountEmMotions(pawnPl(game))) == 0) {
+        for (const std::wstring& copy : plugins::FindEnhancedMovement(game.wstring())) {
+            const std::filesystem::path other = pluginmods::CopyRoot(copy);
+            if (isGame(other) || (g_emMoves = CountEmMotions(pawnPl(other))) == 0) continue;
+            g_emMotionRoot = other.wstring();
+            break;
+        }
+    }
+    if (!g_emMotionRoot.empty()) from = rm::PathText(std::filesystem::path(g_emMotionRoot) / L"nativePC_MT");
+    RM_LOGI("enhanced movement: runs from %s; its moves: %d file(s), read from %s", rm::PathText(std::filesystem::path(file)).c_str(),
+            g_emMoves, g_emMoves > 0 ? from.c_str() : "nowhere (none found)");
+}
+
+bool IsEmDownload(const std::filesystem::path& archive) {
+    return modfiles::IsBelowFolder(archive, EmDropFolder()) || pluginmods::HasText(archive.filename().wstring(), L"enhanced movement");
+}
+
+pluginmods::Status EmStatus() {
+    static pluginmods::Status last;
+    static double at = -100.0;
+    const double now = Now();
+    if (now - at < 2.0) return last;
+    at = now;
+    const fileredirect::PassThrough realFiles;
+    pluginmods::Facts f;
+    f.running = GetModuleHandleW(std::wstring(pluginmods::kEmDll).c_str()) != nullptr;
+    for (const plugins::Entry& e : plugins::Entries()) {
+        if (pluginmods::SameText(pluginmods::FileName(e.path), pluginmods::kEmDll)) {
+            f.foundAtStart = true;
+            if (!e.loaded && !e.skipped && f.startError == 0) f.startError = e.error;
+        }
+        // Its loader alone (a player, 2026-11-23: "I renamed its dinput8.dll to EnchancedMovement.dll, put that dll in my
+        // plugins folder ... there's no Enhanced Movement tab").
+        if (e.loader && (pluginmods::HasText(e.path, L"movement") || pluginmods::HasText(e.path, L"enhanc"))) f.loaderOnly = true;
+    }
+    f.foundNow = !plugins::FindEnhancedMovement(g->paths.gameDir.wstring()).empty();
+    std::error_code ec;
+    if (std::filesystem::exists(g->paths.gameDir / L"plugins" / std::wstring(pluginmods::kEmIni), ec)) f.loaderOnly = true;
+    {
+        std::lock_guard lock(g_unpackMutex);
+        for (const Unpack& u : g_unpacks) {
+            if (!IsEmDownload(u.archive)) continue;
+            if (!u.done) {
+                f.unpacking = true;
+            } else if (!u.ok && f.unpackProblem.empty()) {
+                std::string why = u.kind == modunpack::Kind::Unknown ? "not a ZIP, RAR or 7z file" : (u.why.empty() ? "no reason given" : u.why);
+                if (why.size() > 44) why = why.substr(0, 41) + "...";
+                f.unpackProblem = why;
+            }
+        }
+    }
+    if (f.running) {
+        ResolveEmMotions();
+        f.moves = g_emMoves;
+    }
+    const pluginmods::Status s = pluginmods::Judge(f);
+    if (s.value != last.value) {
+        std::string help = s.help;
+        std::replace(help.begin(), help.end(), '\n', ' ');
+        if (s.show) RM_LOGI("enhanced movement: %s (%s)", s.value.c_str(), help.c_str());
+    }
+    last = s;
+    return s;
 }
 
 // A mod skin's state from the last scan: why it is not installed ("" when it is), and whether its files
@@ -2806,6 +2919,14 @@ void UpdateModRedirects() {
     const auto musicRedirects = music::Redirects();
     redirects.insert(redirects.end(), musicRedirects.begin(), musicRedirects.end());
     key += "|music:" + music::RedirectKey();
+    // Enhanced Movement's moves from the copy it runs from, when that is not the game's own folder (plugin_mods.h): each
+    // of the game's opens of nativePC_MT\pawn\pl\... reads that copy's file when it has one, the game's own otherwise.
+    ResolveEmMotions();
+    if (!g_emMotionRoot.empty()) {
+        redirects.push_back({fileredirect::NormaliseTail(std::wstring(pluginmods::kMotionTail)),
+                             (std::filesystem::path(g_emMotionRoot) / L"nativePC_MT" / L"pawn" / L"pl").wstring()});
+        key += "|em";
+    }
     if (key == g_modRedirectSkin) return;
     g_modRedirectSkin = key;
     if (!effects.empty()) {
@@ -4915,9 +5036,16 @@ private:
                             screen.items.push_back(Item{"MAP EDITOR", "Start a run on any map, then F8 in the arena:\nadd or take out spawn points where you stand.",
                                                         false, 0, "flag"});
                             break;
-                        case MainRow::Settings:
-                            screen.items.push_back(Item{"MOD SETTINGS", "Change sniper scope behavior and the size\nof Rogue menus and combat HUDs.", false, 0, "badge"});
+                        case MainRow::Settings: {
+                            Item item{"MOD SETTINGS", "Change sniper scope behavior and the size\nof Rogue menus and combat HUDs.", false, 0, "badge"};
+                            // Enhanced Movement needs something (plugin_mods.h): said here too, its line in there.
+                            if (const pluginmods::Status em = EmStatus(); em.show && em.problem) {
+                                item.detail = "!";
+                                item.help = "Enhanced Movement: " + em.value + ".\nIts line in MOD SETTINGS says what to do.";
+                            }
+                            screen.items.push_back(std::move(item));
                             break;
+                        }
                         case MainRow::OnlineCoop: {
                             const bool available = engine::Caps().onlineSessions && engine::Caps().onlineSessionActions &&
                                                    online_sessions::GetStatus().hookInstalled && autopilot::OnlineFlowAvailable();
@@ -4956,6 +5084,12 @@ private:
                                             g->settings.musicRotation ? "Each arena plays one of the game's battle themes\n(the Mercenaries theme among them). Press for\nthe Mercenaries theme only."
                                                                       : "Every arena plays the Mercenaries theme, as the\ngame does. Press for the battle themes in turn.",
                                             false, 0, "star"});
+                // Enhanced Movement, when something of it is there (plugin_mods.h): whether it runs, or the one thing to do.
+                if (const pluginmods::Status em = EmStatus(); em.show) {
+                    Item item{"ENHANCED MOVEMENT   " + em.value, em.help, false, 0, "boot"};
+                    if (em.problem) item.detail = "!";
+                    screen.items.push_back(std::move(item));
+                }
                 screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
                 break;
             }
@@ -6581,8 +6715,14 @@ private:
                 break;
             }
             case ScreenId::ModSettings: {
-                if (index < 0 || index == 5) {
+                // After MUSIC: ENHANCED MOVEMENT's line when it shows (it only tells), then BACK.
+                const int emRow = EmStatus().show ? 5 : -1;
+                if (index < 0 || index == (emRow >= 0 ? 6 : 5)) {
                     d.outcome = Outcome::Back;
+                    break;
+                }
+                if (index == emRow) {
+                    d.outcome = Outcome::Denied;
                     break;
                 }
                 if (index == 2 || index == 3) {

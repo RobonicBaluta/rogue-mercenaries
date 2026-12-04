@@ -250,8 +250,9 @@ TEST_CASE("The shipped credits.json reads: its maker, who gave permission, the l
     CHECK(file.madeBy[0].name == "OsoLibertoso");  // the user's MADE BY name (their to-do page, 2026-12-02)
     // The user, 2026-12-02: "we got the blessing from Cond3mned and verdugo7 Gun Pack's Cond3mned24 and Super Weapon Pack
     // And Sounds's Angeltitilxyz".
-    // Then, 2026-12-04: "we got the blessing from Nutelcio and Knabsi" (Knabsi's two pages each a line).
-    REQUIRE(file.withPermission.size() == 5);
+    // Then, 2026-12-04: "we got the blessing from Nutelcio and Knabsi"; "we only ship the weapon mods ... he meant only
+    // gun" (Knabsi's M1911, not his Krauser costume).
+    REQUIRE(file.withPermission.size() == 4);
     CHECK(file.withPermission[0].name == "Cond3mned24");
     CHECK(file.withPermission[0].url == "https://www.nexusmods.com/residentevil5goldedition/mods/772");
     CHECK(file.withPermission[1].name == "Angeltitilxyz");
@@ -260,8 +261,6 @@ TEST_CASE("The shipped credits.json reads: its maker, who gave permission, the l
     CHECK(file.withPermission[2].url == "https://www.nexusmods.com/residentevil5goldedition/mods/770");
     CHECK(file.withPermission[3].name == "Knabsi");
     CHECK(file.withPermission[3].url == "https://www.nexusmods.com/residentevil5goldedition/mods/109");
-    CHECK(file.withPermission[4].name == "Knabsi");
-    CHECK(file.withPermission[4].url == "https://www.nexusmods.com/residentevil5goldedition/mods/112");
     for (const auto& l : file.withPermission) CHECK(metamenus::AllowedCreditsPage(l.url));  // a press opens each
     std::set<std::string> what;
     for (const auto& l : file.thanks) what.insert(l.what);
