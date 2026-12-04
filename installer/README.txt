@@ -616,6 +616,14 @@ ONLINE LEADERBOARDS
       in RogueMercenaries\sounds\style.
     - New in 0.3.5: Experimental Facility and Worship Area lose five spawn points where
       enemies fell to their deaths before you met them.
+    - New in 0.3.6: Endless: past the 13th arena each boss arena draws its bosses at
+      random among every one you have opened: three to choose from, then two, then one.
+      A boss's health past the game's limit (32767) now counts: your damage to it is cut
+      by how far past it was, so later bosses keep getting tougher.
+    - New in 0.3.6: Reapers come out to fight. They stayed hidden until something hit
+      them, and had 10000 health; now 1500, as in the game's Mercenaries.
+    - New in 0.3.6: Heavy Metal Chris's text: the Gatling in every shop costs 10,000
+      Naira (it said 100).
     - New in 0.3.5b: Bonus Time, the Mercenaries maps' own pickup that only gave the
       game's hidden points, now does something in a run. In a normal run it starts a
       BONUS TIME card, a mission with its own time (both players' kills count). Finish
