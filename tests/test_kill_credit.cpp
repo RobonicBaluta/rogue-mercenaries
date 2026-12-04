@@ -40,3 +40,17 @@ TEST_CASE("a grenade's kill goes to the seat that last had a grenade in hand, el
     const double first[4] = {14.0, 12.5, -100.0, -100.0};
     CHECK(ThrowerSeat(first, 2) == 0);
 }
+
+// A tester, 2026-12-04: "if you kill uroboros Aheri with a rocket launcher the game crash after the cutscene". The rocket's
+// one shot puts her into cEm42ActDead with her health untouched; the mod counts a boss dead in its own death action.
+TEST_CASE("a boss's own death action is its death; a killing attack or a damage fall is not", "[missions]") {
+    for (const char* death : {"cEm42ActDead", "cEm40ActDead", "cEm44ActDie", "cEm84ActDieNormal", "cEm83ActDieNormal"}) {
+        INFO(death);
+        CHECK(OwnDeath(death));
+    }
+    for (const char* other : {"cEm80ActAtkSyutoDie", "cEm82DmgLastPinionDie", "cEm42ActWait", "cEm42ActCoreEnter", "cEm42ActCoreDamage",
+                              "cEm80ActShrink", "cEmAction_pl_act_attack_neck", ""}) {
+        INFO(other);
+        CHECK_FALSE(OwnDeath(other));
+    }
+}

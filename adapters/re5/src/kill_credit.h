@@ -40,4 +40,14 @@ inline int ThrowerSeat(const double* grenadeAt, int seats) {
     return best;
 }
 
+/// A unit's own death action: the Uroboros' cEm40ActDead and cEm42ActDead (Aheri), Popokarimu's cEm44ActDie, the
+/// Ndesu/Gatling's cEm84ActDieNormal and cEm83ActDieNormal. Never an attack that kills (Wesker's knife-hand ends in
+/// cEm80ActAtkSyutoDie) and never a damage reaction (Uroboros Wesker's cEm82DmgLastPinionDie, the mod's own fall for him).
+/// A boss in one of these with health left died by the game's own rule: the rocket launcher's one shot took Uroboros Aheri
+/// from 32767 of 32767 straight into cEm42ActDead (a tester's run, 2026-12-03).
+inline bool OwnDeath(std::string_view action) {
+    if (action.find("Atk") != std::string_view::npos) return false;
+    return action.find("ActDead") != std::string_view::npos || action.find("ActDie") != std::string_view::npos;
+}
+
 }  // namespace rmre5::killcredit

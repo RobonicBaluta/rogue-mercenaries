@@ -7960,16 +7960,45 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
     if (kill.by_player) BuildKillNotice(out, now);
 }
 
+// Bosses counted dead as they began their own death with health left (DetectEnemyDeaths): their removal from the enemy
+// list later is not a second death.
+std::set<std::uintptr_t> g_ownDeaths;
+bool BossIsDown(std::uintptr_t unit);                            // with the boss's phases, below
+bool ClearBossEventFlags(std::uintptr_t unit, const char* why);  // with the boss's death, below
+
 void DetectEnemyDeaths(double now) {
     if (!g->match.inMatch || g->run->phase() != rm::Phase::ArenaActive) {
         g_enemyTracks.clear();
         g_directorMissingSince.clear();
+        g_ownDeaths.clear();
         return;
     }
     const auto states = engine::ReadEnemyStates();
     std::set<std::uintptr_t> listed;
     for (const engine::EnemyState& e : states) {
         listed.insert(e.object);
+        if (g_ownDeaths.count(e.object) > 0) continue;
+        // The arena's boss begun on its own death with health left (a tester, 2026-12-04: "if you kill uroboros Aheri with a
+        // rocket launcher the game crash after the cutscene"; their logs, twice: the rocket's one shot put her into
+        // cEm42ActDead at 32767 of 32767 and at 31779, nothing counted her dead, her death's event flags stayed set, its 13 s
+        // played out, and the game crashed as it removed her, re5dx9.exe+0x3F3B4B, esi her +0x2108). Dead now, as at zero:
+        // her flags are cleared before the story's scene they start (ClearDeadBossFlags) and the arena ends as it does then.
+        // The player's kill: in a run nothing else kills a boss.
+        if (e.object == g->boss.unit && e.hp > 1 && !OnlineArenaOwnsMatch() && !BossIsDown(e.object) &&
+            killcredit::OwnDeath(engine::CurrentActionName(e.object))) {
+            // The story's scene its start asked for, off at once (before a phase's own down, which may set its own).
+            ClearBossEventFlags(e.object, "its own death began with health left");
+            if (BossGoesDown(e.object, now)) continue;  // a phase left (MapBoss phases): it goes down instead
+            const auto tracked = g_enemyTracks.find(e.object);
+            const int maxHp = tracked != g_enemyTracks.end() && tracked->second.max > 0 ? tracked->second.max : e.max;
+            g_specialVictims[e.object] = now;
+            RM_LOGW("boss: %s began its own death at %d of %d health (%s): counted dead now", engine::ClassName(e.object).c_str(), e.hp, e.max,
+                    engine::CurrentActionName(e.object).c_str());
+            g_ownDeaths.insert(e.object);
+            g_enemyTracks.erase(e.object);
+            ReportEnemyDeath(e.object, maxHp, now, "began its own death with health left");
+            continue;
+        }
         auto it = g_enemyTracks.find(e.object);
         if (it == g_enemyTracks.end()) {
             if (e.hp > 0) g_enemyTracks[e.object] = EnemyTrack{e.hp, e.max, now, now};
