@@ -2458,6 +2458,11 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
                         {"fire_cooldown_max", 1, 0.1, 5.0}, {"melee_every", 1, 1.0, 120.0}, {"melee_range", 1, 100.0, 2000.0},
                         {"wide_fire_every", 1, 1.0, 120.0}, {"flinch_only_explosives", 1, 0.0, 1.0}, {"dodge_chance", 1, 0.0, 1.0},
                         {"dodge_aim_seconds", 1, 0.2, 10.0}, {"arm_dance", 1, 0.0, 1.0}, {"explosive_damage", 1, 0.0, 1.0},
+                        // Uroboros Aheri (adapters/re5 DriveAheri): seconds she waits before her cores come out, the share
+                        // of her health a break of her cores takes, and the shop bundles of ammo her adds' deaths and each
+                        // break give.
+                        {"core_wait", 1, 5.0, 600.0}, {"core_break_damage", 1, 0.0, 0.9}, {"slime_ammo", 1, 0.0, 5.0},
+                        {"tentacle_ammo", 1, 0.0, 5.0}, {"round_ammo", 1, 0.0, 5.0},
                     };
                     if (!tuning->is_object()) {
                         bd.Error("field 'tuning' must be an object");

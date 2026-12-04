@@ -12594,10 +12594,14 @@ void DriveDirector(double now) {
         }
         if (!r.elite.empty()) RegisterElite(unit, r.elite, now, eliteHealth);
         if (r.boss) {
-            g->boss = {unit, r.hp, now};
+            // The game keeps health in 16 bits: a boss scaled past 32767 has 32767 (Uroboros Aheri's 28000 at arena 8 came
+            // to 58240, and the health was written again every frame for 3 s, never taking).
+            const int health = std::min(r.hp, 32767);
+            g->boss = {unit, health, now};
             StartBossWatch(r.unit_class);
-            RM_LOGI("director: boss %s (%s) spawned, health %d", r.unit_class.c_str(),
-                    arenaMap && arenaMap->boss ? arenaMap->boss->name.c_str() : "?", r.hp);
+            RM_LOGI("director: boss %s (%s) spawned, health %d%s", r.unit_class.c_str(),
+                    arenaMap && arenaMap->boss ? arenaMap->boss->name.c_str() : "?", health,
+                    health < r.hp ? (" (" + std::to_string(r.hp) + " scaled, past the game's 32767)").c_str() : "");
         }
         const rm::Director* d = run.director();
         char forWhom[48] = "";
@@ -16424,6 +16428,118 @@ std::uintptr_t AheriBoss() {
     const std::uintptr_t boss = g->boss.unit;
     if (!boss || g->boss.dead || BossIsDown(boss) || engine::ClassName(boss) != "uEm42") return 0;
     return boss;
+}
+
+// Uroboros Aheri made more fun (the user, 2026-12-04: "Excella boss regeneration is bad, doesn't give enough ammo... She's a
+// horrible boss choice usually, lets make it more fun"). A tester's fight on 0.3.5 took 6 minutes, 4 of them with her waiting,
+// cores shut and untouchable (1:39, 1:17 and 1:06); breaking her cores (Round2Enter, DeathBeat, the "regenerate" scene) took
+// nothing off her; her slimes and tentacles drop nothing, so ammo came only from the deck's chests. Her map's boss tuning
+// (maps.json campaign_s511) sets each part: her cores come out after core_wait seconds of waiting (the game's own
+// cEm42ActCoreEnter, only while all four cores sit in their wait); each break of her cores takes core_break_damage of her
+// health (never the last of it); a slime's death gives the nearest player slime_ammo of a shop bundle (loadouts.json) of
+// ammo, a tentacle's tentacle_ammo, and each break every player round_ammo. The ammo is for a gun the player carries, drawn
+// at random among them, never the one in hand by rule (the user: "more than ammo held, basically ammo, because you can
+// exploit it by having a magnum on while killing the slime").
+struct AheriPace {
+    std::uintptr_t boss = 0;
+    std::string action;
+    double since = 0.0;
+    std::set<std::uintptr_t> alive;    // her adds seen alive
+    std::set<std::uintptr_t> dropped;  // her adds whose death gave its ammo
+};
+AheriPace g_aheriPace;
+
+// The rounds the guns in this turn's player's grid take, each once (the grenade launcher's loaded rounds among them).
+std::vector<std::uint32_t> CarriedAmmoItems() {
+    std::vector<std::uint32_t> out;
+    for (const auto& [id, count] : ReadInventory()) {
+        const std::uint32_t ammo = IsWeaponItem(id) ? AmmoItemForGun(id) : 0;
+        if (ammo != 0 && std::find(out.begin(), out.end(), ammo) == out.end()) out.push_back(ammo);
+    }
+    return out;
+}
+
+// `bundles` of a shop bundle of ammo for one of this turn's player's guns, drawn at random, into the grid or the storage.
+void GiveAheriAmmo(double bundles, const char* why) {
+    const std::vector<std::uint32_t> kinds = CarriedAmmoItems();
+    if (kinds.empty() || bundles <= 0.0) return;
+    static std::mt19937 rng(static_cast<unsigned>(GetTickCount64()));
+    const std::uint32_t item = kinds[std::uniform_int_distribution<std::size_t>(0, kinds.size() - 1)(rng)];
+    int bundle = 3;  // rounds the shop does not sell (the grenade launcher's): three
+    for (const rm::EquipmentDef& e : g->content->loadouts().equipment) {
+        if (e.game_item == static_cast<std::int64_t>(item) && e.bundle > 0) bundle = e.bundle;
+    }
+    const int count = std::max(1, static_cast<int>(std::lround(bundle * bundles)));
+    const int placed = GiveOrStash(why, item, count);
+    RM_LOGI("aheri: %s gives %d of %04X, one of %zu kinds carried (%d placed)", why, count, static_cast<unsigned>(item), kinds.size(), placed);
+    if (placed > 0) g->toasts.Push("+" + std::to_string(placed) + " " + GridItemName(item));
+}
+
+void DriveAheri(double now) {
+    const rm::MapDef* map = CurrentMap();
+    if (!map || !map->boss || map->boss->unit_class != "uEm42" || !g->match.inMatch || !g->run->HasActiveRun() ||
+        g->run->phase() != rm::Phase::ArenaActive || OnlineArenaOwnsMatch()) {
+        g_aheriPace = {};
+        return;
+    }
+    const rm::MapBoss& tune = *map->boss;
+    // Her adds' deaths (seen alive first; an address seen alive again is a new one).
+    const double slime = tune.Tuning("slime_ammo", 0.0), tentacle = tune.Tuning("tentacle_ammo", 0.0);
+    if (slime > 0.0 || tentacle > 0.0) {
+        for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+            const std::string cls = engine::ClassName(e.object);
+            const double share = cls == "uEm42Slime" ? slime : cls == "uEm42Tentacle" ? tentacle : 0.0;
+            if (share <= 0.0) continue;
+            if (e.hp > 0) {
+                g_aheriPace.alive.insert(e.object);
+                g_aheriPace.dropped.erase(e.object);
+                continue;
+            }
+            if (!g_aheriPace.alive.count(e.object) || !g_aheriPace.dropped.insert(e.object).second) continue;
+            g_aheriPace.alive.erase(e.object);
+            SeatTurn turn(NearestSeat(e.object));
+            GiveAheriAmmo(share, cls == "uEm42Slime" ? "a slime's death" : "a tentacle's death");
+        }
+    }
+    const std::uintptr_t boss = AheriBoss();
+    if (!boss) return;
+    const std::string action = engine::CurrentActionName(boss);
+    if (boss != g_aheriPace.boss || action != g_aheriPace.action) {
+        // A break of her cores: her death beat.
+        if (boss == g_aheriPace.boss && action == "cEm42ActDeathBeat") {
+            const auto hp = engine::ReadHp(boss);
+            const double share = tune.Tuning("core_break_damage", 0.0);
+            if (hp && hp->hp > 1 && share > 0.0) {
+                const int take = std::min(hp->hp - 1, static_cast<int>(std::lround(hp->max * share)));
+                const bool done = take > 0 && director::Damage(boss, take);
+                if (done) PanelHit(take, false, now);
+                RM_LOGI("aheri: her cores broke: %d of her health (%.0f%% of %d) %s", take, share * 100.0, hp->max, done ? "taken" : "NOT taken");
+            }
+            const double round = tune.Tuning("round_ammo", 0.0);
+            if (round > 0.0) ForEachSeatTurn([&] { GiveAheriAmmo(round, "the break of her cores"); });
+        }
+        g_aheriPace.boss = boss;
+        g_aheriPace.action = action;
+        g_aheriPace.since = now;
+    }
+    // Her cores out after core_wait seconds of her waiting, when all four sit in their own wait (none breaking or growing back).
+    const double wait = tune.Tuning("core_wait", 0.0);
+    if (wait <= 0.0 || action != "cEm42ActWait" || now - g_aheriPace.since < wait) return;
+    g_aheriPace.since = now;  // again after another wait, never every tick
+    std::string cores;
+    bool ready = true;
+    for (int i = 0; i < 4; ++i) {
+        const auto core = ReadOr<std::uintptr_t>(boss + 0x2104 + i * 4, 0);
+        const std::string state = core && engine::ClassName(core) == "uEm42Core" ? engine::CurrentActionName(core) : std::string("none");
+        cores += (i ? " " : "") + state;
+        if (state != "cEm42CActWait") ready = false;
+    }
+    if (!ready) {
+        RM_LOGI("aheri: %.0f s of waiting, but her cores are not all waiting (%s): hers to bring out", wait, cores.c_str());
+        return;
+    }
+    const bool started = StartActionSpec(boss, "cEm42ActCoreEnter");
+    RM_LOGI("aheri: her cores come out after %.0f s of waiting: %s", wait, started ? "started" : "refused");
 }
 
 void AheriFlameHit(std::uintptr_t boss, int region, double amount, double now) {
@@ -26014,6 +26130,7 @@ private:
             if (!onlineStart) loggedOnline = false;
         }
         { ProfileScope p("tick:DriveDirector"); DriveDirector(now); }
+        { ProfileScope p("tick:DriveAheri"); DriveAheri(now); }
         { ProfileScope p("tick:DriveBossFall"); DriveBossFall(now);
         ClearDeadBossFlags(now); }
         { ProfileScope p("tick:DriveBossDown"); DriveBossDown(now); DriveAddFalls(now); TameAddDeaths(now); DriveBossTuning(now); DriveBossFlinch(now); }

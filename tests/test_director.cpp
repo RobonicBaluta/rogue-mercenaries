@@ -984,6 +984,35 @@ TEST_CASE("a boss's tuning is validated, and the shipped bosses carry the user's
     CHECK(monarch->boss->Tuning("dodge_chance") == Catch::Approx(0.6));
 }
 
+// The user, 2026-12-04: "Excella boss regeneration is bad, doesn't give enough ammo... She's a horrible boss choice usually,
+// lets make it more fun". Uroboros Aheri: her waits cut, her core breaks worth her health, ammo from her adds.
+TEST_CASE("Uroboros Aheri: shorter waits, breaks that count, ammo from her adds, health in line", "[director]") {
+    auto errors = [](const std::string& tuning) {
+        ContentSources src = test::FixtureSources();
+        src.maps = std::string(R"({"schema_version": 1, "maps": [{"id": "a", "name": "A", "stage": 511, "points": [[0,0,0]], "boss": {"class": "uEm42", "name": "A", "tuning": )") +
+                   tuning + "}}]}";
+        return Content::LoadFromStrings(src).errors;
+    };
+    CHECK(errors(R"({"core_wait": 20, "core_break_damage": 0.2, "slime_ammo": 0.34, "tentacle_ammo": 1, "round_ammo": 1})").empty());
+    CHECK_FALSE(errors(R"({"core_wait": 1})").empty());            // never under 5 s: she still needs her own moves
+    CHECK_FALSE(errors(R"({"core_break_damage": 1})").empty());    // a break never kills her outright
+    CHECK_FALSE(errors(R"({"slime_ammo": 9})").empty());           // out of range
+
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const MapDef* deck = r.content->FindMapByStage(511);
+    REQUIRE(deck != nullptr);
+    REQUIRE(deck->boss);
+    CHECK(deck->boss->unit_class == "uEm42");
+    // 28000 times arena 8's scale went past the game's 32767; now at Jill's and Mkono's size once scaled.
+    CHECK(deck->boss->hp == 12000);
+    CHECK(deck->boss->Tuning("core_wait") == Catch::Approx(20));
+    CHECK(deck->boss->Tuning("core_break_damage") == Catch::Approx(0.2));
+    CHECK(deck->boss->Tuning("slime_ammo") == Catch::Approx(0.34));
+    CHECK(deck->boss->Tuning("tentacle_ammo") == Catch::Approx(1.0));
+    CHECK(deck->boss->Tuning("round_ammo") == Catch::Approx(1.0));
+}
+
 // Elite enemies (the user, 2026-11-23: "Elite enemies get unlocked once you beat stage 12, those get an element like
 // our weapons, and all of them have a special effect that you'll have to overcome").
 TEST_CASE("elites: a regular enemy is one by the arena's chance, with one of its elements", "[director]") {

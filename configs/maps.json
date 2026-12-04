@@ -5524,9 +5524,10 @@
         "class": "uEm42",
         "name": "Uroboros Aheri",
         "article": "",
-        "hp": 28000,
+        "hp": 12000,
         "spawn": [1248.0, 0.0, 21800.0],
         "facing": 0.0,
+        "tuning": {"core_wait": 20, "core_break_damage": 0.2, "slime_ammo": 0.34, "tentacle_ammo": 1.0, "round_ammo": 1.0},
         "music": "s_bgm016"
       }
     },
