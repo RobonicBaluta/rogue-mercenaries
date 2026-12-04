@@ -2467,6 +2467,8 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
                         // gunfire; each hit after the first in one animation takes repeat_damage of the one before, never
                         // below repeat_damage_floor (her aimed fire in full).
                         {"armor_every", 1, 1.0, 20.0}, {"repeat_damage", 1, 0.05, 1.0}, {"repeat_damage_floor", 1, 0.0, 1.0},
+                        // ... and 1: no saving her (the story's rescue refused, boss_armor.h RescueStep).
+                        {"no_rescue", 1, 0.0, 1.0},
                     };
                     if (!tuning->is_object()) {
                         bd.Error("field 'tuning' must be an object");

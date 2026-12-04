@@ -18,6 +18,7 @@
 #include "memory.h"
 #include "re5_layout.h"
 #include "late_hooks.h"
+#include "boss_armor.h"
 
 namespace rmre5 {
 
@@ -1071,16 +1072,25 @@ using ChangeActionFn = std::uint8_t(__fastcall*)(std::uintptr_t self, void* edx,
 ChangeActionFn g_origChangeAction = nullptr;
 std::atomic<std::uintptr_t> g_armoredUnit{0};
 std::atomic<int> g_armorRefusals{0};
+// The boss Jill who cannot be saved (SetNoRescue): every step of the story's rescue refused (boss_armor.h RescueStep).
+std::atomic<std::uintptr_t> g_noRescueUnit{0};
+std::atomic<int> g_rescueRefusals{0};
 
 std::uint8_t __fastcall ChangeActionDetour(std::uintptr_t self, void* edx, int id, int net, std::uintptr_t other, int priority, int extra) {
     const std::uintptr_t armored = g_armoredUnit.load(std::memory_order_relaxed);
-    if (armored != 0 && self == armored && id >= 0) {
+    const std::uintptr_t noRescue = g_noRescueUnit.load(std::memory_order_relaxed);
+    if (id >= 0 && self != 0 && (self == armored || self == noRescue)) {
         const auto count = ReadOr<std::uint32_t>(self + re5::off::kCharActionCount, 0);
         const auto data = ReadOr<std::uintptr_t>(self + re5::off::kCharActionData, 0);
         const auto action = static_cast<std::uint32_t>(id) < count && count <= 512 && data
                                 ? ReadOr<std::uintptr_t>(data + static_cast<std::size_t>(id) * 4, 0)
                                 : 0;
-        if (action && engine::ClassName(action).rfind("cEm84ActDmg", 0) == 0) {
+        const std::string name = action ? engine::ClassName(action) : std::string();
+        if (self == noRescue && bossarmor::RescueStep(name)) {
+            g_rescueRefusals.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
+        if (self == armored && bossarmor::HurtReaction(name)) {
             g_armorRefusals.fetch_add(1, std::memory_order_relaxed);
             return 0;
         }
@@ -1337,6 +1347,10 @@ void SetBossBodyShare(float share) { g_bossBodyShare.store(std::clamp(share, 0.0
 void SetActionArmor(std::uintptr_t unit) { g_armoredUnit.store(unit, std::memory_order_relaxed); }
 
 int TakeArmorRefusals() { return g_armorRefusals.exchange(0, std::memory_order_relaxed); }
+
+void SetNoRescue(std::uintptr_t unit) { g_noRescueUnit.store(unit, std::memory_order_relaxed); }
+
+int TakeRescueRefusals() { return g_rescueRefusals.exchange(0, std::memory_order_relaxed); }
 
 bool InstallAttachProbe() {
     if (!engine::Caps().twinGuns) return false;  // the unit_attach signature with the others

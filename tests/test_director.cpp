@@ -987,6 +987,8 @@ TEST_CASE("a boss's tuning is validated, and the shipped bosses carry the user's
     CHECK(monarch->boss->Tuning("armor_every") == Catch::Approx(3));
     CHECK(monarch->boss->Tuning("repeat_damage") == Catch::Approx(0.7));
     CHECK(monarch->boss->Tuning("repeat_damage_floor") == Catch::Approx(0.25));
+    CHECK(monarch->boss->Tuning("no_rescue") == Catch::Approx(1));  // "remove the possibility to "talk" to jill (boss) and "save" her"
+    CHECK_FALSE(errors(R"({"no_rescue": 2})").empty());
     CHECK_FALSE(errors(R"({"armor_every": 0.5})").empty());   // at least every attack
     CHECK_FALSE(errors(R"({"repeat_damage": 0})").empty());   // never a hit that does nothing
 }

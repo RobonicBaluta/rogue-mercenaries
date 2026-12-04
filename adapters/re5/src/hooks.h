@@ -217,6 +217,10 @@ void SetBossBodyShare(float share);
 /// lasts, whoever asks for them, so gunfire does not break it. The refusals since the last call.
 void SetActionArmor(std::uintptr_t unit);
 int TakeArmorRefusals();
+/// The boss Jill who cannot be saved (0: none): every step of the story's rescue (boss_armor.h RescueStep: the device's
+/// stagger that opens the prompt, being caught or pinned, the device torn off) is refused. The refusals since the last call.
+void SetNoRescue(std::uintptr_t unit);
+int TakeRescueRefusals();
 /// The run's boss while he has a phase left (0: none): no damage takes his last health point, so the
 /// game's own death never marks him dead (its mark turns every later hit away); the mod puts him down.
 void SetBossKeepsLastHealth(std::uintptr_t unit);

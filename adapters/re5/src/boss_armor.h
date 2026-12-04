@@ -34,6 +34,15 @@ inline bool Reaction(std::string_view action) {
 /// A hurt reaction an armoured attack refuses: any cEm84ActDmg... (never a death).
 inline bool HurtReaction(std::string_view action) { return action.rfind("cEm84ActDmg", 0) == 0; }
 
+/// A step of the story's way to save her (the user, 2026-12-04: "can you remove the possibility to "talk" to jill (boss) and
+/// "save" her?"; a tester's split-screen run, 16:27: a hit on the device on her chest staggered her (DmgCore), a player
+/// caught her (Caught) and tore it off (DownStripped, DownStrippedAtk)): the stagger that opens the prompt, being caught or
+/// pinned, and the device torn off. Her map's no_rescue refuses them all (hooks_combat ChangeAction).
+inline bool RescueStep(std::string_view action) {
+    return action == "cEm84ActDmgCore" || action == "cEm84ActCaught" || action.rfind("cEm84ActPinioned", 0) == 0 ||
+           action.rfind("cEm84ActStripped", 0) == 0 || action.rfind("cEm84ActDownStripped", 0) == 0;
+}
+
 /// The share of its damage the `nth` hit of a chain deals: the first in full, each one after `each` of the one before, never
 /// below `floor`.
 inline double RepeatShare(int nth, double each, double floor) {

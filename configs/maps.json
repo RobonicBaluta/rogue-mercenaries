@@ -5073,7 +5073,8 @@
           "explosive_damage": 0.5,
           "armor_every": 3,
           "repeat_damage": 0.7,
-          "repeat_damage_floor": 0.25
+          "repeat_damage_floor": 0.25,
+          "no_rescue": 1
         },
         "music": "s_bgm014"
       }

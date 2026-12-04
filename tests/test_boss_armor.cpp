@@ -31,6 +31,22 @@ TEST_CASE("Jill's aimed fire is the opening; her other attacks may be armoured",
     CHECK_FALSE(HurtReaction("cEm84ActRoll"));
 }
 
+// The user, 2026-12-04: "can you remove the possibility to "talk" to jill (boss) and "save" her?". A tester's run: DmgCore
+// (the device hit), Caught, DownStripped, DownStrippedAtk.
+TEST_CASE("every step of the story's rescue is one; nothing else of hers is", "[director]") {
+    for (const char* step : {"cEm84ActDmgCore", "cEm84ActCaught", "cEm84ActPinioned", "cEm84ActPinionedAtk", "cEm84ActStripped",
+                             "cEm84ActStrippedAtk", "cEm84ActStrippedEnd", "cEm84ActDownStripped", "cEm84ActDownStrippedAtk",
+                             "cEm84ActDownStrippedEnd"}) {
+        INFO(step);
+        CHECK(RescueStep(step));
+    }
+    for (const char* other : {"cEm84ActDmgNormalU", "cEm84ActDmgSpecial", "cEm84ActCatch", "cEm84ActAtckCatch", "cEm84ActDieNormal",
+                              "cEm84ActDieBlow", "cEm84ActWideFire", "cEm84ActRoll", "cEm84ActFire"}) {
+        INFO(other);
+        CHECK_FALSE(RescueStep(other));  // her own grab of a player (Catch, AtckCatch) and her death stay hers
+    }
+}
+
 TEST_CASE("one in X of her attacks is armoured", "[director]") {
     int armoured = 0;
     for (int i = 0; i < 1000; ++i) armoured += Armoured(i / 1000.0, 3.0) ? 1 : 0;

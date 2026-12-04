@@ -13660,6 +13660,8 @@ struct BossTuning {
     int armouredAttacks = 0;  // of her attacks this arena
     int attacks = 0;
     bossarmor::Chain chain;   // the hits on her since the animation they began in (Outgoing)
+    int rescueRefused = 0;    // steps of her rescue refused (no_rescue), logged every few seconds
+    double nextRescueLog = 0.0;
 } g_bossTuning;
 
 bool WriteProtectedFloats(std::uintptr_t address, const float* values, std::size_t count) {
@@ -13813,6 +13815,16 @@ void DriveJill(const rm::MapBoss& boss, std::uintptr_t unit, const std::string& 
     // fire one"). One in armor_every of her attacks, drawn as it begins, refuses her hurt reactions to the end (the
     // ChangeAction hook; an explosion still breaks it, Outgoing); her aimed fire never. A chain of hits ends as she moves on.
     if (bossarmor::ChainOver(t.chain, action)) t.chain = {};
+    // No saving her (the user, 2026-12-04: "can you remove the possibility to "talk" to jill (boss) and "save" her?"): her
+    // map's no_rescue refuses every step of the story's rescue (boss_armor.h RescueStep), the device's stagger that opens the
+    // prompt first.
+    SetNoRescue(boss.Tuning("no_rescue", 0.0) > 0.0 ? unit : 0);
+    t.rescueRefused += TakeRescueRefusals();
+    if (t.rescueRefused > 0 && now >= t.nextRescueLog) {
+        RM_LOGI("boss tuning: Jill cannot be saved: %d step(s) of her rescue refused (in %s)", t.rescueRefused, action.c_str());
+        t.rescueRefused = 0;
+        t.nextRescueLog = now + 5.0;
+    }
     if (action != t.lastAction) {
         const double every = boss.Tuning("armor_every", 0.0);
         const bool attack = bossarmor::Attack(action);
@@ -13985,11 +13997,13 @@ void DriveBossTuning(double now) {
     BossTuning& t = g_bossTuning;
     if (!boss || !unit || boss->tuning.empty()) {
         if (t.armoured) SetActionArmor(0);
+        if (t.unit) SetNoRescue(0);
         t = {};
         return;
     }
     if (t.unit != unit || t.generation != g->matchGeneration) {
         SetActionArmor(0);
+        SetNoRescue(0);
         t = {};
         t.unit = unit;
         t.generation = g->matchGeneration;
