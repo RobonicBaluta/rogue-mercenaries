@@ -440,12 +440,32 @@ void DrawHudModules(const PanelReading& s, double now) {
             shownLetter = letter;
         }
         const float pop = now - letterAt >= 0.0 && now - letterAt < 0.25 ? 1.1f : 1.0f;
+        // The clock's changes (Bonus Time, missions done and missed; the user's pick "the clock flashes"): its seconds stamp
+        // above it for two seconds, the clock gold (red for a loss) as they land.
+        static int shownClock = -1;
+        static double clockAt = -100.0;
+        if (s.clockSerial != shownClock) {
+            if (shownClock >= 0 && s.clockSerial > shownClock) clockAt = now;
+            shownClock = s.clockSerial;
+        }
+        const double clockFor = now - clockAt;
+        const bool stamping = clockFor >= 0.0 && clockFor < 2.0;
         DrawHudModule(c, L.style, 1.0f, pop, [&](const HudPen& p, ImVec2) {
             const hudlayout::Style& m = L.style;
             float x = 0.0f;
             const float h = 46.0f;
             if (m.clock) {
-                x += p.Text(p.display, 34.0f, x, 2.0f, hurry ? kHudRed : kHudWhite, left.c_str()) + 14.0f;
+                const ImU32 tint = stamping && clockFor < 0.6 ? (s.clockChange < 0.0 ? kHudRed : kHudGold) : hurry ? kHudRed : kHudWhite;
+                const float clockW = p.Text(p.display, 34.0f, x, 2.0f, tint, left.c_str());
+                if (stamping) {
+                    char stamp[24];
+                    if (s.clockChange == 0.0) std::snprintf(stamp, sizeof(stamp), "MAX");
+                    else std::snprintf(stamp, sizeof(stamp), "%+.0f S", s.clockChange);
+                    const float rise = static_cast<float>(std::min(1.0, clockFor / 0.3)) * 6.0f;
+                    p.Text(p.value, 16.0f, x + clockW * 0.5f - HudPen::W(p.value, 16.0f, stamp) * 0.5f, -14.0f - rise,
+                           s.clockChange < 0.0 ? kHudRed : s.clockChange == 0.0 ? kHudDim : kHudGold, stamp);
+                }
+                x += clockW + 14.0f;
             }
             if (m.gauge) {
                 const float slabX = x;
@@ -496,7 +516,7 @@ void DrawHudModules(const PanelReading& s, double now) {
         }
         const double pulse = now - progressAt[static_cast<std::size_t>(seat)];
         hudlayout::Mission m = L.mission;
-        if (s.split) m.x += (seat == 0 ? -0.55f : 0.55f) * m.width;
+        if (s.split && !s.bonusCard) m.x += (seat == 0 ? -0.55f : 0.55f) * m.width;
         const float flash = showDone && doneFor < 0.25 ? static_cast<float>(1.0 - doneFor / 0.25) : 0.0f;
         DrawHudModule(c, m, in * out, 1.0f, [&](const HudPen& p, ImVec2) {
             const float w = m.width, slide = (1.0f - in) * -10.0f;
@@ -504,7 +524,8 @@ void DrawHudModules(const PanelReading& s, double now) {
             p.Slab(0.0f, slide, w, slide + h, flash > 0.0f ? HudFade(kHudAccent, 0.35f + 0.65f * flash) : kHudSlab, 6.0f);
             p.Fill(6.0f, slide, w, slide + 3.0f, showMissed ? kHudRed : showDone ? kHudGood : kHudAccent);
             // ORDER, or the player's; the streak at the right.
-            const char* label = s.split ? (seat == 0 ? "P1 ORDER" : "P2 ORDER") : "ORDER";
+            // A normal arena's Bonus Time card (both players'): its own label.
+            const char* label = s.bonusCard ? "BONUS TIME" : s.split ? (seat == 0 ? "P1 ORDER" : "P2 ORDER") : "ORDER";
             p.Text(p.value, 11.0f, 10.0f, slide + 6.0f, kHudGold, label, 1.0f, false);
             if (L.mission.streak && ms.streak > 0) {
                 char streak[24];
@@ -515,7 +536,8 @@ void DrawHudModules(const PanelReading& s, double now) {
             p.Text(p.display, 20.0f, 10.0f, slide + 18.0f, kHudWhite, ms.name.c_str());
             if (showDone || showMissed) {
                 char result[40];
-                if (showDone) std::snprintf(result, sizeof(result), "DONE  +%lld", static_cast<long long>(ms.last_points));
+                if (showDone && s.bonusCard) std::snprintf(result, sizeof(result), "DONE  +%s  BETTER REWARD", rm::NairaText(s.bonusNaira).c_str());
+                else if (showDone) std::snprintf(result, sizeof(result), "DONE  +%lld", static_cast<long long>(ms.last_points));
                 else std::snprintf(result, sizeof(result), "MISSED  %d OF %d", ms.progress, ms.target);
                 p.Text(p.value, 15.0f, 10.0f, slide + 43.0f, showDone ? kHudGood : kHudWarn, result);
             } else {

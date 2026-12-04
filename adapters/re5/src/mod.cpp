@@ -7753,6 +7753,8 @@ struct MissionSeatWatch {
 };
 std::array<MissionSeatWatch, 4> g_missionWatch;
 std::unordered_map<std::uintptr_t, double> g_kneeAt;
+// Whether a style stage's missions or a normal arena's Bonus Time card want the leg shots and taunts watched (DriveMissions).
+bool g_missionFacts = false;
 struct LegWatch {
     std::uintptr_t enemy = 0;
     double until = 0.0;
@@ -14212,8 +14214,13 @@ struct PanelReading {
     bool styleOn = false;
     double styleLeft = 0.0, styleSeconds = 0.0, styleFill = 0.0, styleMult = 1.0;
     int styleLetter = 0;
-    // Its missions (rm/missions.h): each player's, as RunController::Mission gives it.
+    // Its missions (rm/missions.h): each player's, as RunController::Mission gives it. A normal arena: its Bonus Time card
+    // in the first (`bonusCard`, both players', `bonusNaira` what it pays), the clock's last change and its serial.
     std::array<std::optional<rm::RunController::MissionView>, 2> missions;
+    bool bonusCard = false;
+    std::int64_t bonusNaira = 0;
+    double clockChange = 0.0;
+    int clockSerial = 0;
 };
 
 bool CombatIntelEnabled() { return g->settings.infoPanel && overlay::MenuSurfaceReady(); }
@@ -14333,6 +14340,20 @@ std::optional<PanelReading> ReadPanel(double now) {
         for (int i = 0; i < (data.split ? 2 : 1); ++i) {
             rm::SeatScope own(run, i);
             data.missions[static_cast<std::size_t>(i)] = run.Mission(now);
+        }
+        data.clockChange = s.clock_change;
+        data.clockSerial = s.clock_serial;
+        if (!s.style) {
+            if (auto card = run.BonusMission(now)) {
+                const rm::BonusTimeConfig& bt = g->content->missions().bonus_time;
+                const auto& chests = g->content->economy().chests;
+                data.bonusCard = true;
+                data.bonusNaira = static_cast<std::int64_t>(std::llround(
+                    static_cast<double>(chests.supplies_base + chests.supplies_per_arena * (std::max(1, run.state().arena_index) - 1)) *
+                    bt.naira_chest_mult));
+                data.missions[0] = std::move(card);
+                data.missions[1].reset();
+            }
         }
         if (run.state().arenas.empty()) return std::nullopt;
         const auto& arena = run.state().arenas.back();
@@ -17261,7 +17282,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
     if (!ctx.weapon_id) return mult;
     std::string gun = *ctx.weapon_id;
     const bool melee = ctx.is_melee.value_or(false);
-    if (!melee && state.style && g_legWatches.size() < 64) g_legWatches.push_back({hit.enemy, now + 0.5});
+    if (!melee && (state.style || g_missionFacts) && g_legWatches.size() < 64) g_legWatches.push_back({hit.enemy, now + 0.5});
     // Where each gun hit lands, to see the head's part kind in a run (re5_layout.h kPartKindHead): ten a class and kind a match.
     if (!melee && LevelLog("hit_part:" + engine::ClassName(hit.enemy) + ":" + std::to_string(hit.part))) {
         RM_LOGI("hit part: a %s hit on %s, region %d, part kind %d%s (it is in %s)", gun.c_str(), engine::ClassName(hit.enemy).c_str(),
@@ -19183,9 +19204,24 @@ void HurtPlayers(double fraction, const char* why) {
 // ticked (it starts, ends, a Climb), their taunt seen (the game's provoke, a pad's R3 + L3: the user, "its done with
 // controller by pressing R3 + L3"), the legs shot (an enemy in DmgLeg, DmgKnee or DmgGGLeg within 0.5 s of a gun hit), a
 // grenade in their hands. Logs each mission given, done and missed.
+// An elite or a big one on the field (a Big Game mission can be finished).
+bool BigEnemyAlive() {
+    const int bigHp = g->content->economy().style.big_hp;
+    for (const auto& [unit, track] : g_enemyTracks) {
+        if (track.hp > 0 && (IsEliteUnit(unit) || track.max >= bigHp)) return true;
+    }
+    return false;
+}
+
 void DriveMissions(double now) {
     rm::RunController& run = *g->run;
-    if (!g->match.inMatch || !run.StyleRun() || run.phase() != rm::Phase::ArenaActive || !g->content->missions().enabled) {
+    const bool inArena = g->match.inMatch && run.phase() == rm::Phase::ArenaActive && g->content->missions().enabled;
+    const bool style = inArena && run.StyleRun();
+    // A normal arena's Bonus Time card (rm/missions.h BonusTimeConfig): its leg shots and taunts count too.
+    const auto bonus = inArena && !style ? run.BonusMission(now) : std::nullopt;
+    const bool card = bonus && bonus->state.Open(now);
+    g_missionFacts = style || card;
+    if (!style && !card) {
         g_legWatches.clear();
         g_kneeAt.clear();
         for (MissionSeatWatch& w : g_missionWatch) w = {};
@@ -19204,11 +19240,20 @@ void DriveMissions(double now) {
             ++it;
         }
     }
-    bool big = false;
-    const int bigHp = g->content->economy().style.big_hp;
-    for (const auto& [unit, track] : g_enemyTracks) {
-        if (track.hp > 0 && (IsEliteUnit(unit) || track.max >= bigHp)) big = true;
+    if (!style) {
+        // The card's taunts (Showboat, Full Combo): any player's.
+        ForEachSeatTurn([&] {
+            MissionSeatWatch& w = g_missionWatch[static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 3))];
+            const std::string action = engine::CurrentActionName(engine::LocalPlayer());
+            if (action == "cPlAction_pl_act_provoke" && w.lastAction != action) {
+                RM_LOGI("bonus time: player %d taunts", std::clamp(g_adapterSeat, 0, 3) + 1);
+                run.NoteTaunt(now);
+            }
+            w.lastAction = action;
+        });
+        return;
     }
+    const bool big = BigEnemyAlive();
     ForEachSeatTurn([&] {
         const int seat = std::clamp(g_adapterSeat, 0, 3);
         const std::uintptr_t player = engine::LocalPlayer();
@@ -19244,6 +19289,56 @@ void DriveMissions(double now) {
             RM_LOGI("missions: player %d: %s missed (%d of %d)", seat + 1, a.name.c_str(), a.progress, a.target);
         }
     });
+}
+
+// Mercenaries' Bonus Time pickup in a run (rm/missions.h BonusTimeConfig; the user's Hourglass Missions answers,
+// 2026-12-04): the pickup hook keeps who took one (world::TakeBonusPickups); a normal arena starts its card for that
+// player, a style stage gains its seconds. The card's time-out each frame; its start and end in the log.
+void DriveBonusTime(double now) {
+    rm::RunController& run = *g->run;
+    const rm::BonusTimeConfig& bt = g->content->missions().bonus_time;
+    const bool on = bt.enabled && run.HasActiveRun() && !OnlineArenaOwnsMatch();
+    world::WatchBonusItem(on ? static_cast<int>(bt.game_item) : -1);
+    const std::vector<std::uintptr_t> pickups = world::TakeBonusPickups();
+    static int loggedGiven = -1, loggedEnd = 0;
+    if (!on || !g->match.inMatch || run.phase() != rm::Phase::ArenaActive) {
+        for (const std::uintptr_t player : pickups) RM_LOGI("bonus time: picked up by %08X outside an arena, nothing", static_cast<unsigned>(player));
+        return;
+    }
+    for (const std::uintptr_t player : pickups) {
+        SeatTurn turn(run.SeatCount() > 1 ? SeatTurn::OfUnit(player) : 0);
+        rm::MissionContext ctx;
+        ctx.big_alive = BigEnemyAlive();
+        if (const auto hp = engine::ReadHp(player); hp && hp->max > 0) ctx.hp_fraction = static_cast<double>(hp->hp) / hp->max;
+        const double what = run.OnBonusTime(now, ctx);
+        if (run.StyleRun()) {
+            const auto left = run.ArenaTimeLeft(now);
+            RM_LOGI("bonus time: player %d, %+.0f s on the stage's clock (%.0f s left)", turn.seat() + 1, what, left.value_or(0.0));
+        } else if (what <= 0.0) {
+            RM_LOGI("bonus time: player %d, no card (no mission possible now)", turn.seat() + 1);
+        }
+    }
+    run.BonusTick(now);
+    if (const auto card = run.StyleRun() ? std::nullopt : run.BonusMission(now)) {
+        const rm::MissionState& c = card->state;
+        if (c.given != loggedGiven) {
+            loggedGiven = c.given;
+            loggedEnd = 0;
+            RM_LOGI("bonus time: player %d's card %s, '%s', %.0f s", run.state().arenas.empty() ? 1 : run.state().arenas.back().bonus_owner + 1,
+                    c.name.c_str(), c.text.c_str(), c.ends - c.started);
+        }
+        if (c.done && loggedEnd != 1) {
+            loggedEnd = 1;
+            RM_LOGI("bonus time: %s done (a tenth of the par at the clear, twice a chest's Naira, the next reward a rarity better)", c.name.c_str());
+        }
+        if (c.failed && loggedEnd != 2) {
+            loggedEnd = 2;
+            RM_LOGI("bonus time: %s missed or replaced (%d of %d); the next arena %.2fx enemies", c.name.c_str(), c.progress, c.target,
+                    run.state().stop_next.enemy_mult);
+        }
+    } else {
+        loggedGiven = -1;
+    }
 }
 
 void DriveStops(double now) {
@@ -26313,6 +26408,7 @@ private:
         { ProfileScope p("tick:DriveFallenPartnerCamera"); DriveFallenPartnerCamera(); }
         { ProfileScope p("tick:DriveStops"); DriveStops(now); }
         { ProfileScope p("tick:DriveMissions"); DriveMissions(now); }
+        { ProfileScope p("tick:DriveBonusTime"); DriveBonusTime(now); }
         { ProfileScope p("tick:SampleHitStates"); SampleHitStates(now); }
         // A run's campaign area keeps the player camera: its camera zones and scripted zone
         // cameras are off (user playtest 2026-11-08, the Volcano).

@@ -134,6 +134,23 @@ struct ArenaMetrics {
     std::array<std::int64_t, 5> style_letter_points{};
     // A style stage's 20-second missions (rm/missions.h), each seat's own.
     std::array<MissionState, 4> missions{};
+    // Bonus Time (rm/missions.h BonusTimeConfig). A normal arena's card (one at a time, both players' kills count) and the
+    // seat that picked it up; the cards given, done and missed; what the done ones owe each seat at the clear (Naira, a
+    // rarity on the next reward).
+    MissionState bonus;
+    int bonus_owner = 0;
+    int bonus_given = 0;
+    int bonus_done = 0;
+    int bonus_missed = 0;
+    std::array<std::int64_t, 4> bonus_naira{};
+    std::array<bool, 4> bonus_tier{};
+    bool bonus_cursed = false;  // a missed card already made the next arena harder (once an arena)
+    // A style stage's clock: the seconds it gained (the cap's), the last change (+30, +15, -5) and a count of them (the
+    // HUD's flash), the seconds over the cap (worth points at the run's end).
+    double style_added = 0.0;
+    double clock_change = 0.0;
+    int clock_serial = 0;
+    double spare_seconds = 0.0;
 };
 
 struct ArenaResult {
@@ -176,6 +193,12 @@ struct ArenaResult {
     int missions_given = 0;
     int missions_done = 0;
     std::int64_t mission_points = 0;
+    // Bonus Time (rm/missions.h BonusTimeConfig): a normal arena's cards given and done, and the score their share of the
+    // par added; a style stage's seconds gained.
+    int bonus_given = 0;
+    int bonus_done = 0;
+    std::int64_t bonus_points = 0;
+    double style_added = 0.0;
 };
 
 /// A box a style stage gave (rm/style.h): its tier (0 the worst of EconomyConfig::Style::tiers), that tier's rarity, and
@@ -622,6 +645,10 @@ struct RunSnapshot {
     bool style = false;
     double style_seconds_left = 0.0;
     double style_seconds = 0.0;
+    // A style stage's clock changes (Bonus Time, missions done and missed): the last one in seconds and its serial (a new
+    // one to flash on the clock).
+    double clock_change = 0.0;
+    int clock_serial = 0;
     int style_letter = 0;
     double style_fill = 0.0;
     double style_mult = 1.0;

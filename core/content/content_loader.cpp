@@ -2144,8 +2144,42 @@ void ParseMissions(const Diag& file, const json& doc, MissionsConfig& out) {
     }
     CheckKeys(file, doc, {"schema_version", "enabled", "first_at", "length", "gap", "letters", "points", "streak_step", "streak_max",
                           "chain_seconds", "double_seconds", "edge_fraction", "showboat_seconds", "knee_seconds", "climb_letter",
-                          "category_skip", "missions"});
+                          "category_skip", "missions", "bonus_time", "_comment"});
     GetStringList(file, doc, "category_skip", out.category_skip, false);
+    if (const json* bt = Get(doc, "bonus_time")) {
+        const Diag d = file.Sub(": bonus_time");
+        if (!bt->is_object()) {
+            d.Error("must be an object");
+        } else {
+            BonusTimeConfig& b = out.bonus_time;
+            CheckKeys(d, *bt, {"_comment", "enabled", "game_item", "par_share", "naira_chest_mult", "reward_tier_up", "miss_enemy_mult",
+                               "campaign_per_arena", "pickup_seconds", "stage_cap", "miss_seconds", "finale_cards", "finale_count_mult",
+                               "finale_pay_mult", "spare_second_points"});
+            b.enabled = true;
+            GetBool(d, *bt, "enabled", b.enabled, false);
+            if (const json* gi = Get(*bt, "game_item")) {
+                b.game_item = ItemIdValue(*gi);
+                if (b.game_item < 0 || b.game_item > 0xFFFF) d.Error("game_item must be an item id, 0x0000..0xFFFF");
+            }
+            const auto number = [&](const char* key, double& v, double lo, double hi) {
+                if (GetNumber(d, *bt, key, v, false)) CheckRange(d, key, v, lo, hi, true);
+            };
+            number("par_share", b.par_share, 0.0, 1.0);
+            number("naira_chest_mult", b.naira_chest_mult, 0.0, 10.0);
+            number("reward_tier_up", b.reward_tier_up, 0.0, 4.0);
+            number("miss_enemy_mult", b.miss_enemy_mult, 1.0, 3.0);
+            GetIntRange(d, *bt, "campaign_per_arena", b.campaign_per_arena, false, 0, 4);
+            number("pickup_seconds", b.pickup_seconds, 0.0, 120.0);
+            number("stage_cap", b.stage_cap, 0.0, 600.0);
+            number("miss_seconds", b.miss_seconds, 0.0, 60.0);
+            GetIntRange(d, *bt, "finale_cards", b.finale_cards, false, 0, 4);
+            number("finale_count_mult", b.finale_count_mult, 1.0, 5.0);
+            number("finale_pay_mult", b.finale_pay_mult, 1.0, 10.0);
+            if (GetInt(d, *bt, "spare_second_points", b.spare_second_points, false) && b.spare_second_points < 0) {
+                d.Error("field 'spare_second_points' must be >= 0");
+            }
+        }
+    }
     out.enabled = true;
     GetBool(file, doc, "enabled", out.enabled, false);
     const auto seconds = [&](const char* key, double& v, double lo, double hi) {
@@ -2173,7 +2207,9 @@ void ParseMissions(const Diag& file, const json& doc, MissionsConfig& out) {
         MissionDef m;
         if (!ReadId(file, e, m.id)) continue;
         const Diag d = file.Sub(": mission " + Q(m.id));
-        CheckKeys(d, e, {"id", "name", "kind", "ask", "count", "weight", "melee"});
+        CheckKeys(d, e, {"id", "name", "kind", "ask", "count", "weight", "melee", "seconds", "bonus"});
+        if (GetNumber(d, e, "seconds", m.seconds, false)) CheckRange(d, "seconds", m.seconds, 5.0, 300.0, true);
+        if (GetNumber(d, e, "bonus", m.bonus_seconds, false)) CheckRange(d, "bonus", m.bonus_seconds, 0.0, 120.0, true);
         GetString(d, e, "name", m.name, true);
         GetString(d, e, "ask", m.ask, true);
         std::string kind;

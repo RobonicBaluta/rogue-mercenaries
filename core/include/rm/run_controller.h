@@ -552,6 +552,16 @@ public:
         double now = 0.0;
     };
     [[nodiscard]] std::optional<MissionView> Mission(double now) const;
+    /// Bonus Time picked up (rm/missions.h BonusTimeConfig) by the active seat: a style stage gains its seconds (up to the
+    /// cap); a normal arena starts its card for that seat (a card under way ends unpaid), drawn among those `ctx` allows
+    /// (the run fills in the gun types and the stage). What happened: the seconds gained, or 1 for a card started; 0 none.
+    double OnBonusTime(double now, MissionContext ctx);
+    /// A normal arena's Bonus Time card: lets it go when its time is up (missed: the next arena a little harder). Call it
+    /// often (each frame).
+    void BonusTick(double now);
+    /// A normal arena's Bonus Time card now (its state; `length` its time); nullopt outside a normal arena, with Bonus Time
+    /// off or before the arena's first.
+    [[nodiscard]] std::optional<MissionView> BonusMission(double now) const;
     /// RewardSelection of a style run: every box's loot is the player's (a gun or an item with no room pays what
     /// ChooseReward would), then the shop. Once a stage.
     Status TakeStyleBoxes();
@@ -1049,6 +1059,14 @@ private:
     [[nodiscard]] bool EverySeatChoseReward() const;
     [[nodiscard]] bool EverySeatLeftShop() const;
     RunState::SeatStatus* ActiveSeatStatus();
+    // Bonus Time in a normal arena (OnBonusTime): the card's events. A kill of any seat's counts, a hit of any seat's fails
+    // an Untouched one, the active seat's taunt counts.
+    void BonusOnKill(ArenaMetrics& a, const KillEvent& kill, const WeaponInstance* weapon);
+    void BonusOnHit(ArenaMetrics& a, double now);
+    void BonusTaunt(double now);
+    void BonusDone(ArenaMetrics& a, double now);
+    /// The gun types, elements, stage and stages of a mission's draw (the active seat's guns).
+    void FillMissionContext(MissionContext& ctx) const;
     /// The character and its skin a seat may play, or the failure (StartRun's gates).
     Status CheckPlayable(std::string_view op, std::string_view character_id, std::string_view skin_id,
                          const CharacterDef*& ch, const SkinDef*& skin, int seat) const;

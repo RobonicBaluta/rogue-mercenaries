@@ -168,6 +168,8 @@ RunSnapshot RunController::Snapshot(double now) const {
                 s.par_seconds = a->style_seconds;
                 s.style_seconds = a->style_seconds;
                 s.style_seconds_left = std::max(0.0, a->start_time + a->style_seconds - now);
+                s.clock_change = a->clock_change;
+                s.clock_serial = a->clock_serial;
                 const StyleGaugeView gauge = StyleGauge(now);
                 s.style_letter = gauge.letter;
                 s.style_fill = gauge.fill;

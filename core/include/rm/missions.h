@@ -43,6 +43,39 @@ struct MissionDef {
     int count_last = 1;   // the last stage's (the stages between in a straight line)
     double weight = 1.0;
     bool melee = false;  // Kills: only melee kills
+    // Bonus Time (BonusTimeConfig, the user's answers "by mission" and "by how hard it is"): its card's length when a
+    // normal run's Bonus Time starts it (20 to 60), and the seconds a style stage gains when it is done (5 to 20).
+    double seconds = 30.0;
+    double bonus_seconds = 10.0;
+};
+
+/// Mercenaries' Bonus Time pickup (the game's item 0x0608: picked up, 30 seconds in which every kill in a combo scores at
+/// least 1,000 of the game's own points, research/re5-engine-map.md) as runs use it (the user's Hourglass Missions answers,
+/// 2026-12-04, https://claude.ai/artifact/6DUR1mKqdi272uCq4hNpKQ; "THE ONES THAT GIVE YOU MORE POINTS IN NORMAL MERCENARIES
+/// FOR A TIME ... THOSE are the ones I want to add missions to! and those should give more time on STYLE mode").
+/// A normal run: picked up, it starts a card from the style list (Climb aside) lasting its mission's `seconds`; both
+/// players' kills count, the one who picked it up is paid; a new one replaces a card under way (nothing paid). Done: a
+/// share of the arena's par on its score (at its clear), the Naira of `naira_chest_mult` chests and the next reward a
+/// rarity better, the picker's. Missed: the next arena's enemies a little more (a small curse). The maps that have none
+/// (campaign maps) get `campaign_per_arena` from the mod.
+/// A style stage: picked up, `pickup_seconds` on its clock; a style mission done adds its `bonus_seconds`, one missed
+/// takes `miss_seconds`; the stage gains at most `stage_cap` in all, the seconds over it are worth `spare_second_points`
+/// each at the run's end; once its clock lets them, `finale_cards` more cards come, harder and paying more.
+struct BonusTimeConfig {
+    bool enabled = false;
+    std::int64_t game_item = 0x0608;
+    double par_share = 0.10;
+    double naira_chest_mult = 2.0;
+    double reward_tier_up = 1.0;
+    double miss_enemy_mult = 1.15;
+    int campaign_per_arena = 1;
+    double pickup_seconds = 30.0;
+    double stage_cap = 45.0;
+    double miss_seconds = 5.0;
+    int finale_cards = 1;
+    double finale_count_mult = 1.5;
+    double finale_pay_mult = 2.0;
+    std::int64_t spare_second_points = 50;
 };
 
 struct MissionsConfig {
@@ -64,6 +97,7 @@ struct MissionsConfig {
     double knee_seconds = 4.0;
     int climb_letter = 3;  // A
     std::vector<MissionDef> missions;
+    BonusTimeConfig bonus_time;
 
     [[nodiscard]] const MissionDef* Find(std::string_view id) const;
 };
@@ -78,6 +112,7 @@ struct MissionContext {
     int letter = 0;          // the gauge's letter
     int stage = 1;
     int stages = 6;
+    bool style = true;       // a style stage (a normal run's Bonus Time card: no gauge, so no Climb)
 };
 
 /// One kill as a mission sees it.
@@ -140,6 +175,8 @@ struct MissionSlot {
 /// The slot at `t` seconds into a stage of `stage_seconds`: index 0 from first_at, each length + gap long; a slot that
 /// would end after the stage does not start.
 MissionSlot SlotAt(const MissionsConfig& c, double t, double stage_seconds);
+/// How many slots a stage of `stage_seconds` holds, each ending inside it (three in 120 seconds).
+int SlotsIn(const MissionsConfig& c, double stage_seconds);
 
 /// Whether `m` can be finished in `ctx`.
 bool Possible(const MissionsConfig& c, const MissionDef& m, const MissionContext& ctx);

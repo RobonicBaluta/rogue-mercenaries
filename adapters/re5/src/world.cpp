@@ -366,7 +366,25 @@ std::uintptr_t GroundItem(int handle) {
     }
 }
 
+std::atomic<int> g_bonusItem{-1};
+std::mutex g_bonusMutex;
+std::vector<std::uintptr_t> g_bonusPickups;
+int g_bonusHandle = -1;
+DWORD g_bonusAt = 0;
+
 int __fastcall PickUpDetour(std::uintptr_t self, void*, std::uintptr_t player, int handle) {
+    // Bonus Time picked up (its id before a rule could change it; one pickup of a handle within a second counts once).
+    if (const int watched = g_bonusItem.load(); watched >= 0 && player) {
+        if (const std::uintptr_t item = GroundItem(handle); item && ReadOr<std::uint16_t>(item + kGroundItemId, 0xFFFF) == watched) {
+            std::lock_guard<std::mutex> lock(g_bonusMutex);
+            const DWORD tick = GetTickCount();
+            if (handle != g_bonusHandle || tick - g_bonusAt > 1000) {
+                g_bonusHandle = handle;
+                g_bonusAt = tick;
+                if (g_bonusPickups.size() < 8) g_bonusPickups.push_back(player);
+            }
+        }
+    }
     DropRules rules;
     {
         std::lock_guard<std::mutex> lock(g_dropMutex);
@@ -614,6 +632,13 @@ std::vector<NearObject> ObjectsNear(const float pos[3], float radius, std::size_
     std::sort(out.begin(), out.end(), [](const NearObject& a, const NearObject& b) { return a.distance < b.distance; });
     if (out.size() > max) out.resize(max);
     return out;
+}
+
+void WatchBonusItem(int id) { g_bonusItem.store(id); }
+
+std::vector<std::uintptr_t> TakeBonusPickups() {
+    std::lock_guard<std::mutex> lock(g_bonusMutex);
+    return std::exchange(g_bonusPickups, {});
 }
 
 void BlockNativeChests(bool blocked) {

@@ -49,6 +49,12 @@ MissionSlot SlotAt(const MissionsConfig& c, double t, double stage_seconds) {
     return s;
 }
 
+int SlotsIn(const MissionsConfig& c, double stage_seconds) {
+    const double period = c.length + c.gap;
+    if (period <= 0.0 || c.length <= 0.0 || stage_seconds < c.first_at + c.length - 1e-6) return 0;
+    return static_cast<int>(std::floor((stage_seconds + 1e-6 - c.first_at - c.length) / period)) + 1;
+}
+
 namespace {
 
 bool Carries(const MissionContext& ctx, std::string_view category) {
@@ -83,7 +89,7 @@ bool Possible(const MissionsConfig& c, const MissionDef& m, const MissionContext
         case MissionKind::Frozen: return ctx.cryo;
         case MissionKind::Element: return ctx.element;
         case MissionKind::Edge: return ctx.hp_fraction < c.edge_fraction;
-        case MissionKind::Climb: return ctx.letter < c.climb_letter;
+        case MissionKind::Climb: return ctx.style && ctx.letter < c.climb_letter;
         default: return true;
     }
 }

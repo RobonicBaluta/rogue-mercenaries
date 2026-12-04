@@ -44,6 +44,10 @@ struct DropRules {
     std::uint32_t (*ownAmmo)(std::uint32_t id) = nullptr;
 };
 void SetDropRules(const DropRules& rules);
+/// Mercenaries' Bonus Time (rm/missions.h BonusTimeConfig): ground pickups of item `id` (-1: none watched) are kept, each
+/// the player unit that took it, for TakeBonusPickups (the pickup hook above).
+void WatchBonusItem(int id);
+std::vector<std::uintptr_t> TakeBonusPickups();
 
 /// Developer: logs every set record of the stage (enemies, objects, items: class, descriptor
 /// class and position), whether or not it was ever spawned. Returns the records logged.

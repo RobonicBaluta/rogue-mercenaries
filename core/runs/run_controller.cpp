@@ -1865,8 +1865,36 @@ namespace {
 // A style mission done (rm/missions.h; the user's answers: "the gauge jumps a letter, plus points", "each in a row pays a
 // quarter more"): the gauge (drained to now) gains its letters, S staying full, and the points are `points` times the
 // letter it reaches times the streak's multiplier. Returns them.
-std::int64_t PayMission(const EconomyConfig::Style& st, const MissionsConfig& mc, ArenaMetrics& a, MissionState& s, double now) {
-    const double streak = missions::StreakMult(mc, s.streak);
+// A style stage's clock gains `seconds` (negative: loses; rm/missions.h BonusTimeConfig), at most up to its own length
+// plus the cap; what the cap leaves out is spare (points at the stage's end); it never ends sooner than a second from now.
+// Returns the change.
+double StyleClock(const BonusTimeConfig& bt, ArenaMetrics& a, double seconds, double now) {
+    if (!bt.enabled || a.style_seconds <= 0.0 || seconds == 0.0) return 0.0;
+    double change = seconds;
+    if (seconds > 0.0) {
+        const double base = a.style_seconds - a.style_added;
+        change = std::clamp(base + bt.stage_cap - a.style_seconds, 0.0, seconds);
+        a.spare_seconds += seconds - change;
+    } else {
+        change = std::min(0.0, std::max(seconds, now - a.start_time + 1.0 - a.style_seconds));
+    }
+    a.style_seconds += change;
+    a.style_added += change;
+    a.clock_change = change;
+    ++a.clock_serial;
+    return change;
+}
+
+// Whether a style stage's mission slot is past the stage's own (one its gained time let in: a finale, BonusTimeConfig).
+bool FinaleSlot(const MissionsConfig& mc, const ArenaMetrics& a, int slot) {
+    return mc.bonus_time.enabled && slot >= missions::SlotsIn(mc, a.style_seconds - a.style_added);
+}
+
+std::int64_t PayMission(const EconomyConfig::Style& st, const MissionsConfig& mc, ArenaMetrics& a, MissionState& s, const MissionDef& m,
+                        double now) {
+    double streak = missions::StreakMult(mc, s.streak);
+    if (FinaleSlot(mc, a, s.slot)) streak *= mc.bonus_time.finale_pay_mult;
+    StyleClock(mc.bonus_time, a, m.bonus_seconds, now);
     a.style_gauge = style::Drained(st, a.style_gauge, now - a.style_gauge_at);
     a.style_gauge_at = now;
     a.style_gauge = std::min(style::GaugeMax(st), a.style_gauge + static_cast<double>(mc.letters) * st.step);
@@ -1900,40 +1928,42 @@ void RunController::MissionTick(double now, MissionContext ctx) {
         if (points > 0) e.Add("points", points);
         Emit(std::move(e));
     };
-    if (const MissionDef* m = mc.Find(s.id); m != nullptr && missions::OnLetter(mc, s, *m, letter, now)) emit("done", PayMission(st, mc, *a, s, now));
+    if (const MissionDef* m = mc.Find(s.id); m != nullptr && missions::OnLetter(mc, s, *m, letter, now)) {
+        emit("done", PayMission(st, mc, *a, s, *m, now));
+    }
     if (!s.id.empty() && !s.done && !s.failed && now >= s.ends) {
         s.failed = true;
         s.failed_at = s.ends;
         s.streak = 0;
+        StyleClock(mc.bonus_time, *a, -mc.bonus_time.miss_seconds, now);  // a miss costs a little time
         emit("missed", 0);
     }
     const missions::MissionSlot slot = missions::SlotAt(mc, now - a->start_time, a->style_seconds);
     if (!slot.active || slot.index == s.slot) return;
-    ctx.letter = letter;
-    ctx.stage = std::max(1, run_.arena_index);
-    ctx.stages = std::max(1, run_.arena_count);
-    ctx.categories.clear();
-    ctx.cryo = false;
-    ctx.element = false;
-    for (const WeaponInstance& w : run_.weapons) {
-        const bool skip = std::find(mc.category_skip.begin(), mc.category_skip.end(), w.base_id) != mc.category_skip.end();
-        if (const WeaponBaseDef* base = content_->FindWeapon(w.base_id); base != nullptr && !skip) {
-            ctx.categories.emplace_back(WeaponCategoryName(base->category));
-        }
-        if (!w.elements.empty()) ctx.element = true;
-        if (std::find(w.elements.begin(), w.elements.end(), Element::Cryo) != w.elements.end()) ctx.cryo = true;
+    // Past the stage's own slots only the finale cards come (its gained time let them in).
+    const bool finale = FinaleSlot(mc, *a, slot.index);
+    if (finale && slot.index >= missions::SlotsIn(mc, a->style_seconds - a->style_added) + mc.bonus_time.finale_cards) {
+        s.slot = slot.index;
+        return;
     }
+    ctx.letter = letter;
+    FillMissionContext(ctx);
     std::string category;
     const MissionDef* m = missions::Draw(mc, ctx, run_.seed ^ (0x9E3779B97F4A7C15ull * static_cast<std::uint64_t>(seat + 1)), slot.index,
                                          s.id, &category);
     s.slot = slot.index;
     if (m == nullptr) return;
-    missions::Start(s, *m, slot.index, missions::CountFor(*m, ctx.stage, ctx.stages), category, a->start_time + slot.start,
-                    a->start_time + slot.end);
-    emit("given", 0);
+    int count = missions::CountFor(*m, ctx.stage, ctx.stages);
+    if (finale) count = static_cast<int>(std::ceil(count * mc.bonus_time.finale_count_mult));
+    missions::Start(s, *m, slot.index, count, category, a->start_time + slot.start, a->start_time + slot.end);
+    emit(finale ? "finale" : "given", 0);
 }
 
 void RunController::NoteTaunt(double now) {
+    if (!run_.style) {
+        BonusTaunt(now);
+        return;
+    }
     const MissionsConfig& mc = content_->missions();
     ArenaMetrics* a = CurrentArena();
     if (!mc.enabled || !run_.active || !run_.style || run_.phase != Phase::ArenaActive || a == nullptr) return;
@@ -1947,7 +1977,7 @@ void RunController::NoteTaunt(double now) {
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "mission").Add("trigger", done ? "done" : "taunt").Add("mission", s.id).Add("seat", seat).Add("progress", s.progress)
         .Add("now", now);
-    if (done) e.Add("points", PayMission(content_->economy().style, mc, *a, s, now)).Add("streak", s.streak);
+    if (done) e.Add("points", PayMission(content_->economy().style, mc, *a, s, *m, now)).Add("streak", s.streak);
     Emit(std::move(e));
 }
 
@@ -1959,6 +1989,190 @@ std::optional<RunController::MissionView> RunController::Mission(double now) con
     v.state = a->missions[static_cast<std::size_t>(std::clamp(ActiveSeat(), 0, 3))];
     v.length = mc.length;
     v.next_mult = missions::StreakMult(mc, v.state.streak);
+    v.now = now;
+    return v;
+}
+
+void RunController::FillMissionContext(MissionContext& ctx) const {
+    const MissionsConfig& mc = content_->missions();
+    ctx.stage = std::max(1, run_.arena_index);
+    ctx.stages = std::max(1, run_.arena_count);
+    ctx.categories.clear();
+    ctx.cryo = false;
+    ctx.element = false;
+    for (const WeaponInstance& w : run_.weapons) {
+        const bool skip = std::find(mc.category_skip.begin(), mc.category_skip.end(), w.base_id) != mc.category_skip.end();
+        if (const WeaponBaseDef* base = content_->FindWeapon(w.base_id); base != nullptr && !skip) {
+            ctx.categories.emplace_back(WeaponCategoryName(base->category));
+        }
+        if (!w.elements.empty()) ctx.element = true;
+        if (std::find(w.elements.begin(), w.elements.end(), Element::Cryo) != w.elements.end()) ctx.cryo = true;
+    }
+}
+
+namespace {
+
+// A missed Bonus Time card: the next arena's enemies a little more (a small curse), once an arena.
+bool BonusCurse(const BonusTimeConfig& bt, ArenaMetrics& a, StopArenaMods& next) {
+    if (a.bonus_cursed || bt.miss_enemy_mult <= 1.0) return false;
+    a.bonus_cursed = true;
+    next.enemy_mult *= bt.miss_enemy_mult;
+    return true;
+}
+
+}  // namespace
+
+double RunController::OnBonusTime(double now, MissionContext ctx) {
+    const MissionsConfig& mc = content_->missions();
+    const BonusTimeConfig& bt = mc.bonus_time;
+    ArenaMetrics* a = CurrentArena();
+    if (!bt.enabled || !run_.active || run_.phase != Phase::ArenaActive || a == nullptr) return 0.0;
+    const int seat = std::clamp(ActiveSeat(), 0, 3);
+    if (run_.style) {
+        // A style stage: its seconds on the clock (the cap's; over it, spare).
+        const double spare = a->spare_seconds;
+        const double gained = StyleClock(bt, *a, bt.pickup_seconds, now);
+        Event e = MakeEvent(EventType::PerkTriggered);
+        e.Add("source", "bonus_time").Add("trigger", "seconds").Add("seat", seat).Add("seconds", gained)
+            .Add("spare", a->spare_seconds - spare).Add("stage_seconds", a->style_seconds).Add("now", now);
+        Emit(std::move(e));
+        return gained;
+    }
+    if (!mc.enabled) return 0.0;
+    MissionState& s = a->bonus;
+    if (s.Open(now)) {  // the new one replaces it: the old card ends, nothing paid
+        s.failed = true;
+        s.failed_at = now;
+        Event e = MakeEvent(EventType::PerkTriggered);
+        e.Add("source", "bonus_time").Add("trigger", "replaced").Add("mission", s.id).Add("progress", s.progress).Add("now", now);
+        Emit(std::move(e));
+    }
+    ctx.style = false;
+    FillMissionContext(ctx);
+    std::string category;
+    const MissionDef* m = missions::Draw(mc, ctx, run_.seed ^ (0xB0B05EC5ull + static_cast<std::uint64_t>(a->arena) * 0x9E3779B97F4A7C15ull),
+                                         a->bonus_given, s.id, &category);
+    if (m == nullptr) return 0.0;
+    missions::Start(s, *m, a->bonus_given, missions::CountFor(*m, ctx.stage, ctx.stages), category, now, now + m->seconds);
+    a->bonus_owner = seat;
+    ++a->bonus_given;
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "bonus_time").Add("trigger", "given").Add("mission", s.id).Add("text", s.text).Add("target", s.target)
+        .Add("seconds", m->seconds).Add("seat", seat).Add("now", now);
+    Emit(std::move(e));
+    return 1.0;
+}
+
+void RunController::BonusTick(double now) {
+    const MissionsConfig& mc = content_->missions();
+    ArenaMetrics* a = CurrentArena();
+    if (!mc.bonus_time.enabled || !run_.active || run_.style || run_.phase != Phase::ArenaActive || a == nullptr) return;
+    MissionState& s = a->bonus;
+    if (s.id.empty() || s.done || s.failed || now < s.ends) return;
+    s.failed = true;
+    s.failed_at = s.ends;
+    ++a->bonus_missed;
+    const bool cursed = BonusCurse(mc.bonus_time, *a, run_.stop_next);
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "bonus_time").Add("trigger", "missed").Add("mission", s.id).Add("progress", s.progress).Add("target", s.target)
+        .Add("curse", cursed).Add("now", now);
+    Emit(std::move(e));
+}
+
+void RunController::BonusDone(ArenaMetrics& a, double now) {
+    const BonusTimeConfig& bt = content_->missions().bonus_time;
+    const EconomyConfig& eco = content_->economy();
+    const auto owner = static_cast<std::size_t>(std::clamp(a.bonus_owner, 0, 3));
+    ++a.bonus_done;
+    ++a.bonus.finished;
+    // Twice a chest's Naira (a chest pays supplies_base, and supplies_per_arena more each arena after the first), and the
+    // next reward a rarity better: the picker's, at the clear.
+    const std::int64_t chest = eco.chests.supplies_base + eco.chests.supplies_per_arena * (std::max(1, run_.arena_index) - 1);
+    const auto naira = static_cast<std::int64_t>(std::llround(static_cast<double>(chest) * bt.naira_chest_mult));
+    a.bonus_naira[owner] += naira;
+    if (bt.reward_tier_up > 0.0) a.bonus_tier[owner] = true;
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "bonus_time").Add("trigger", "done").Add("mission", a.bonus.id).Add("seat", static_cast<int>(owner))
+        .Add("naira", naira).Add("now", now);
+    Emit(std::move(e));
+}
+
+void RunController::BonusOnKill(ArenaMetrics& a, const KillEvent& kill, const WeaponInstance* weapon) {
+    const MissionsConfig& mc = content_->missions();
+    MissionState& s = a.bonus;
+    const MissionDef* m = mc.bonus_time.enabled ? mc.Find(s.id) : nullptr;
+    if (m == nullptr || !s.Open(kill.now)) return;
+    MissionKill mk;
+    mk.now = kill.now;
+    mk.melee = kill.was_melee.value_or(false);
+    if (mk.melee) {
+        mk.kind = "melee";
+    } else if (kill.grenade) {
+        mk.kind = "grenade";
+    } else if (kill.weapon_id) {
+        const WeaponBaseDef* gun = content_->FindWeapon(*kill.weapon_id);
+        mk.kind = gun != nullptr ? std::string(WeaponCategoryName(gun->category)) : *kill.weapon_id;
+    }
+    mk.big = kill.elite || kill.target_is_boss || kill.target_hp_max >= static_cast<double>(content_->economy().style.big_hp);
+    mk.frozen = kill.target_frozen;
+    mk.elemental = weapon != nullptr && !weapon->elements.empty();
+    mk.headshot = kill.headshot;
+    mk.behind = kill.from_behind;
+    mk.knee = kill.knee;
+    mk.grenade = kill.grenade;
+    mk.hp_fraction = kill.killer_hp_fraction.value_or(1.0);
+    const int before = s.progress;
+    if (missions::OnKill(mc, s, *m, mk)) {
+        BonusDone(a, kill.now);
+    } else if (s.progress != before) {
+        Event e = MakeEvent(EventType::PerkTriggered, EventLevel::Debug);
+        e.Add("source", "bonus_time").Add("trigger", "progress").Add("mission", s.id).Add("progress", s.progress).Add("target", s.target)
+            .Add("seat", ActiveSeat()).Add("now", kill.now);
+        Emit(std::move(e));
+    }
+}
+
+void RunController::BonusOnHit(ArenaMetrics& a, double now) {
+    MissionState& s = a.bonus;
+    const MissionsConfig& mc = content_->missions();
+    const MissionDef* m = mc.bonus_time.enabled ? mc.Find(s.id) : nullptr;
+    if (m == nullptr || !s.Open(now)) return;
+    missions::OnHit(s, *m, now);
+    if (!s.failed) return;
+    ++a.bonus_missed;
+    const bool cursed = BonusCurse(mc.bonus_time, a, run_.stop_next);
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "bonus_time").Add("trigger", "missed").Add("mission", s.id).Add("why", "hit").Add("curse", cursed).Add("now", now);
+    Emit(std::move(e));
+}
+
+void RunController::BonusTaunt(double now) {
+    const MissionsConfig& mc = content_->missions();
+    ArenaMetrics* a = CurrentArena();
+    if (!mc.bonus_time.enabled || !run_.active || run_.phase != Phase::ArenaActive || a == nullptr) return;
+    MissionState& s = a->bonus;
+    const MissionDef* m = mc.Find(s.id);
+    if (m == nullptr || !s.Open(now)) return;
+    const int before = s.progress;
+    if (missions::OnTaunt(mc, s, *m, now)) {
+        BonusDone(*a, now);
+    } else if (s.progress != before) {
+        Event e = MakeEvent(EventType::PerkTriggered, EventLevel::Debug);
+        e.Add("source", "bonus_time").Add("trigger", "taunt").Add("mission", s.id).Add("progress", s.progress).Add("now", now);
+        Emit(std::move(e));
+    }
+}
+
+std::optional<RunController::MissionView> RunController::BonusMission(double now) const {
+    const MissionsConfig& mc = content_->missions();
+    const ArenaMetrics* a = CurrentArena();
+    if (!mc.enabled || !mc.bonus_time.enabled || !run_.active || run_.style || run_.phase != Phase::ArenaActive || a == nullptr ||
+        a->bonus.id.empty()) {
+        return std::nullopt;
+    }
+    MissionView v;
+    v.state = a->bonus;
+    v.length = std::max(1.0, a->bonus.ends - a->bonus.started);
     v.now = now;
     return v;
 }
@@ -2074,7 +2288,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                 mk.hp_fraction = kill.killer_hp_fraction.value_or(1.0);
                 const int before = ms.progress;
                 if (missions::OnKill(mc, ms, *m, mk)) {
-                    const std::int64_t paid = PayMission(st, mc, a, ms, kill.now);
+                    const std::int64_t paid = PayMission(st, mc, a, ms, *m, kill.now);
                     out.score_gained += paid;
                     Event me = MakeEvent(EventType::PerkTriggered);
                     me.Add("source", "mission").Add("trigger", "done").Add("mission", ms.id).Add("seat", ActiveSeat())
@@ -2105,6 +2319,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             a.last_kill_melee = playerKill && kill.was_melee.value_or(false);
         }
         if (playerKill) {
+            if (!run_.style && !add && within_budget) BonusOnKill(a, kill, weapon);  // a normal arena's Bonus Time card
             ++a.player_kills;
             ++a.seat_kills[static_cast<std::size_t>(ActiveSeat())];
             if (kill.was_melee.value_or(false)) {
@@ -2344,6 +2559,7 @@ void RunController::OnPlayerDamaged(const DamageEvent& damage) {
                 missions::OnHit(ms, *m, damage.now);
                 if (ms.failed) {
                     ms.streak = 0;
+                    StyleClock(content_->missions().bonus_time, a, -content_->missions().bonus_time.miss_seconds, damage.now);
                     Event me = MakeEvent(EventType::PerkTriggered);
                     me.Add("source", "mission").Add("trigger", "missed").Add("mission", ms.id).Add("why", "hit").Add("now", damage.now);
                     Emit(std::move(me));
@@ -2353,6 +2569,8 @@ void RunController::OnPlayerDamaged(const DamageEvent& damage) {
             se.Add("source", "style").Add("trigger", "hit").Add("from", style::kLetters[static_cast<std::size_t>(before)])
                 .Add("to", style::kLetters[static_cast<std::size_t>(style::LetterOf(st, a.style_gauge))]).Add("now", damage.now);
             Emit(std::move(se));
+        } else {
+            BonusOnHit(a, damage.now);  // a normal arena's Untouched Bonus Time card fails on any player's hit
         }
     }
     a.hp_max_seen = std::max(a.hp_max_seen, damage.hp_max);
@@ -2729,6 +2947,8 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     score::Clear bonus;
     score::Grade grade;
     style::Grade styleGrade;
+    const BonusTimeConfig& bonusTime = content_->missions().bonus_time;
+    std::int64_t bonusTimePoints = 0;
     if (run_.style) {
         // The style mode: the stage's points on its par (no clear bonuses: points come from style alone).
         styleGrade = style::GradeOf(eco.style, a.score, a.style_par);
@@ -2740,13 +2960,29 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
         bonus = score::ClearBonuses(eco.rating.score, a.score, a.damage_taken <= 0.0, elapsed, route.modifiers.par_time_seconds,
                                     a.last_kill_melee);
         a.score += bonus.Total();
+        // Bonus Time cards done (rm/missions.h): each a share of the arena's par on its score.
+        if (a.bonus_done > 0) {
+            const double par = static_cast<double>(std::max<std::int64_t>(0, a.worth)) * eco.rating.score.par_mult;
+            bonusTimePoints = static_cast<std::int64_t>(std::llround(par * bonusTime.par_share)) * a.bonus_done;
+            a.score += bonusTimePoints;
+        }
         grade = score::GradeOf(eco.rating.score, a.score, a.worth);
         rating = a.deaths > 0 ? Rating::C : grade.letter.value_or(Rating::C);
         if (a.deaths > 0) grade.plus = false;
     }
+    // A style stage's seconds over the cap (rm/missions.h BonusTimeConfig): points once it is over, after its rank.
+    if (run_.style && a.spare_seconds > 0.0 && bonusTime.enabled) {
+        bonusTimePoints = static_cast<std::int64_t>(std::llround(a.spare_seconds * static_cast<double>(bonusTime.spare_second_points)));
+        a.score += bonusTimePoints;
+    }
 
     CreditSupplies(ArenaTx(a.arena, "clear"),
                    RoundAmount(static_cast<double>(eco.supplies.per_arena_clear) * RewardMult(&route)), "arena_clear");
+    // Bonus Time cards done: their Naira, each picker's.
+    ForEachSeat([&](int seat) {
+        const std::int64_t naira = a.bonus_naira[static_cast<std::size_t>(std::clamp(seat, 0, 3))];
+        if (naira > 0) CreditSupplies(ArenaTx(a.arena, "bonus_time"), naira, "bonus_time", false);
+    });
     ForEachSeat([&](int) {
         // The build's own items on every clear (RE6 Chris's hand grenade).
         if (caps_.Has(cap::kInventory)) {
@@ -2820,6 +3056,10 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
         result.missions_done += ms.finished;
         result.mission_points += ms.points;
     }
+    result.bonus_given = a.bonus_given;
+    result.bonus_done = a.bonus_done;
+    result.bonus_points = bonusTimePoints;
+    result.style_added = a.style_added;
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) {
         result.arena_name = map->name;
         result.boss = map->boss.has_value();
@@ -2883,6 +3123,8 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
         run_.style_wheel.clear();
         run_.style_spins.clear();
         run_.reward_rarity_shift += std::max(0.0, a.stop.reward_mult - 1.0);  // a stop's doubled reward: a rarity better
+        // A Bonus Time card done by this seat (rm/missions.h): its next reward a rarity better.
+        if (a.bonus_tier[static_cast<std::size_t>(std::clamp(ActiveSeat(), 0, 3))]) run_.reward_rarity_shift += bonusTime.reward_tier_up;
         if (run_.style) {
             if (run_.arena_index < run_.arena_count) DrawStyleBoxes(result.style_marks);  // the boxes in place of the offer
         } else if (run_.arena_index < run_.arena_count && arenaPick != nullptr) {
