@@ -241,7 +241,10 @@ void KeepFlameStreamLook(int seat, bool firing);
 void SetFlameStreamSound(bool on);
 void MarkHooksInactive();
 bool InstallInputHooks(void* realDirectInput8Create);
-bool InstallD3d9Hooks();
+/// The overlay's Present and Reset: through a throwaway probe device, else through the game's own device once it is
+/// made. `gameDeviceOnly` (a developer's flag file, d3d9_game_device.flag in the data folder): no probe, the game's device
+/// straight away (the way a PC that refuses the probe goes).
+bool InstallD3d9Hooks(bool gameDeviceOnly = false);
 void RecordDirectInputCreate(const void* riid);
 
 }  // namespace rmre5

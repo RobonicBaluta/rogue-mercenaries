@@ -257,6 +257,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.infiniteAmmo = g_caps.inventory && SignatureOk("weapon_infinite_check") && SignatureOk("shot_infinite_check");
     g_caps.em84DieBlow = SignatureOk("em84_dieblow_gameover");
     g_caps.em82Tuning = SignatureOk("em82_set_pose") && SignatureOk("em82_pick_rage") && SignatureOk("em82_rage_timer");
+    g_caps.renderDevice = SignatureOk("render_instance_store") && SignatureOk("render_create_device");
     g_caps.em84Tuning = SignatureOk("em84_chance_read") && SignatureOk("em84_cooldown_a_read") && SignatureOk("em84_cooldown_b_read") &&
                         SignatureOk("em84_chance_data") && SignatureOk("em84_cooldown_a_data") && SignatureOk("em84_cooldown_b_data");
     g_caps.weaponScope = g_caps.inventory && g_caps.actions && SignatureOk("weapon_record") && SignatureOk("weapon_scope_read");
@@ -1586,6 +1587,12 @@ ActingPlayerScope::ActingPlayerScope(std::uintptr_t unit) : previous_(t_actingPl
 ActingPlayerScope::~ActingPlayerScope() { t_actingPlayer = previous_; }
 
 const std::array<std::uintptr_t, 4>& HumanPlayers();
+
+std::uintptr_t GameD3dDevice() {
+    if (!g_caps.renderDevice) return 0;
+    const auto render = ReadOr<std::uintptr_t>(re5::addr::kRenderInstance, 0);
+    return render ? ReadOr<std::uintptr_t>(render + re5::off::kRenderDevice, 0) : 0;
+}
 
 std::uintptr_t LocalPlayer() {
     if (t_actingPlayer) return t_actingPlayer;

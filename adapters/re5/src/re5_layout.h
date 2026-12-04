@@ -274,6 +274,14 @@ constexpr std::uintptr_t kFnWp21Charge = 0x00BA5470;
 // The jz that follows (0x00BA521A) uses that compare's flags; only movss and xorps lie between them.
 constexpr std::uintptr_t kWp21HandLinkBodyCheck = 0x00BA51D4;  // cmp byte [ebx+0x1AF8], 0
 constexpr std::uintptr_t kWp21HandLinkHand = 0x00BA5250;       // cmp byte [ebx+0x1AF9], 0; the hand's joint
+// The game's renderer and its Direct3D device (2026-12-04, verified-static; a tester's PC refused the mod's throwaway
+// probe device, "d3d9 probe device creation failed: 0x80070057", so no overlay and no Rogue menu look): the renderer's
+// constructor 0x00451580 stores itself at 0x012345D4 (`mov [0x012345D4], ebx` at 0x00451742); its setup 0x00450F10 keeps
+// Direct3DCreate9(0x20) at +0x3C and creates the device into +0x34 (`mov eax, [edi+0x3C]; mov edx, [eax]; lea ecx,
+// [edi+0x34]; push ecx` ... `mov edx, [edx+0x40]` IDirect3D9::CreateDevice, 0x00451458), then calls the device at +0x34.
+constexpr std::uintptr_t kRenderInstance = 0x012345D4;     // the renderer object (0 until it is built)
+constexpr std::uintptr_t kRenderInstanceStore = 0x0045173E;  // mov byte [ebx+0x1C], 1; mov [0x012345D4], ebx
+constexpr std::uintptr_t kRenderCreateDevice = 0x00451458;   // the CreateDevice call's out pointer, renderer +0x34
 // The camera system, sCamera (sBioCamera, DTI 0x011B1950; static analysis 2026-11-11): its instance
 // here (set by its constructor 0x0043FB20, cleared by its destructor), its 8 viewports (property
 // mViewport, sCamera::Viewport 0x5E0 bytes each, from +0x30), each with its camera (mpCamera +4)
@@ -1203,6 +1211,9 @@ constexpr std::size_t kLobbyRecordRow = 0x588;
 constexpr std::size_t kLobbyRecordStage = 0x5A8;
 constexpr std::size_t kGameWorkRecordMode = 0x58;
 constexpr std::size_t kGameWorkSeatRank = 0x610;
+// The renderer ([addr::kRenderInstance]): its IDirect3DDevice9* and IDirect3D9*.
+constexpr std::size_t kRenderDevice = 0x34;
+constexpr std::size_t kRenderDirect3D = 0x3C;
 // MtObject
 constexpr std::size_t kVtableGetDti = 0x10;  // vtable slot 4
 // MtDTI
@@ -1300,6 +1311,8 @@ inline constexpr Signature kSignatures[] = {
      "80 BB F8 1A 00 00 00 F3 0F 10 05 F0 9C 24 01 F3 0F 10 0D F4 9C 24 01 F3 0F 10 15 F8 9C 24 01"},
     // `cmp byte [ebx+0x1AF9], 0; jnz +8; mov eax, [ebx+0x2628]; jmp +6; mov eax, [ebx+0x262C]`.
     {"wp21_hand_link_hand", addr::kWp21HandLinkHand, "80 BB F9 1A 00 00 00 75 08 8B 83 28 26 00 00 EB 06 8B 83 2C 26 00 00"},
+    {"render_instance_store", addr::kRenderInstanceStore, "C6 43 1C 01 89 1D D4 45 23 01 F3 0F 11 43 28"},
+    {"render_create_device", addr::kRenderCreateDevice, "8B 47 3C 8B 10 8D 4F 34 51"},
     {"segment_hit", addr::kFnSegmentHit, "55 8B EC 83 E4 F0 8B 55 08 F3 0F 10 52 08 F3 0F 5C 52 18"},
     {"change_action", addr::kFnChangeAction, "56 57 8B 7C 24 0C 81 FF 00 00 00 80 8B F1 74 5C"},
     {"player_change_action", addr::kFnPlayerChangeAction, "56 8B F1 80 BE 6C 2D 00 00 00 75 6C 8B 86 74 2A"},

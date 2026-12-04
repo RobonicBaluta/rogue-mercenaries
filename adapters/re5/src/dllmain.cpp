@@ -128,7 +128,7 @@ DWORD StartMod() {
     }
     if (settings.disableD3d9Hooks) {
         RM_LOGW("dev: d3d9 hooks disabled");
-    } else if (!InstallD3d9Hooks()) {
+    } else if (!InstallD3d9Hooks(std::filesystem::exists(paths.dataDir / L"d3d9_game_device.flag"))) {
         RM_LOGE("d3d9 hooks failed: no overlay");
     }
     if (engine::Caps().buildIdentity) {

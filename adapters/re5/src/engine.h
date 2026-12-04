@@ -66,6 +66,7 @@ struct Verified {
     bool hudNameTables = false;  // the HUD's text names (the inventory tabs) can be the characters' own
     bool infiniteAmmo = false;  // a gun can be marked the game's own way to never run out (re5_layout.h kSlotInfiniteBit)
     bool em82Tuning = false;    // Uroboros Wesker's second form and rage can be set (maps.json boss tuning)
+    bool renderDevice = false;  // the game's own Direct3D device can be read (the overlay's way in when no probe device can be made)
     bool em84Tuning = false;    // the boss Jill's attack chance and fire cooldown tables can be patched
     bool em84DieBlow = false;   // the boss Jill's blow-away death's game over can be told apart (hooks_combat)
     bool seatMenuInput = false;  // M10: each split-screen player's own menu input (their screens of their own)
@@ -337,6 +338,9 @@ struct PlayersSnapshot {
     int localSlot = -1;  // best guess, see LocalPlayerSlot()
 };
 PlayersSnapshot ReadPlayers();
+/// The game's own IDirect3DDevice9 (its renderer's, re5_layout.h kRenderInstance), 0 before the game made it or without
+/// Caps().renderDevice.
+std::uintptr_t GameD3dDevice();
 /// The player the mod plays for: the local one (the first human player, control 0), or on this
 /// thread the unit an ActingPlayerScope names (M10 local co-op: the second player's turn).
 std::uintptr_t LocalPlayer();
