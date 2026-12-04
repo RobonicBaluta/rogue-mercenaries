@@ -616,6 +616,33 @@ ONLINE LEADERBOARDS
       in RogueMercenaries\sounds\style.
     - New in 0.3.5: Experimental Facility and Worship Area lose five spawn points where
       enemies fell to their deaths before you met them.
+    - New in 0.3.5b: Bonus Time, the Mercenaries maps' own pickup that only gave the
+      game's hidden points, now does something in a run. In a normal run it starts a
+      BONUS TIME card, a mission with its own time (both players' kills count). Finish
+      it: a tenth of the arena's par on its score, twice a chest's Naira and a better
+      next reward for the one who picked it up. Miss it: the next arena has a few more
+      enemies. A new one replaces a card under way.
+    - New in 0.3.5b: Bonus Time in a style run: +30 seconds on the stage's clock.
+      Missions done add 5 to 20 seconds by how hard they are, a missed one takes 5. A
+      stage gains at most 45 seconds; the seconds over that are worth points. A stage
+      that lasts past 2:25 gets a fourth, harder mission worth double.
+    - New in 0.3.5b: Hunted (the "?" stop): after your choice it says what is coming
+      ("The Executioner is coming.", "You hear a chainsaw in the distance."...), and
+      that one breaks in. Before a boss arena it comes in with the boss, as an elite.
+    - New in 0.3.5b: Enhanced Movement no longer turns itself off now and then at the
+      game's start (one of its checks found the mod's camera hook first). If it ever
+      does, MOD SETTINGS says TURNED ITSELF OFF instead of RUNNING.
+    - New in 0.3.5b: The daily run's first arena loads its character's special: Battle
+      Suit Jill's Twin Fury there had neither her moves nor her two guns.
+    - New in 0.3.5b: Uroboros Aheri: less health, her cores come out after 20 seconds of
+      waiting, breaking them takes a fifth of her health, and her slimes, tentacles and
+      each break give ammo for a gun you carry (not only the one in your hands).
+    - New in 0.3.5b: The boss Jill: one in three of her attacks carries on through
+      gunfire, and hits after the first during one attack do less and less (her aimed
+      shots at you are hurt in full). She can no longer be caught and saved as in the
+      story.
+    - New in 0.3.5b: Split-screen co-op: each player gets their own shop and upgrade
+      screens again on PCs where the mod could not see player 2's controller.
     - New in 0.3.5a: on a PC whose graphics refuse the mod's start-up check of Direct3D,
       the Rogue menu's own look and the HUD come up through the game's own device;
       before, the menu looked like the game's plain one and nothing of the mod drew.
