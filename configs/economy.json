@@ -348,7 +348,16 @@
     "chance": 0.35,
     "at": 0.5,
     "hp_mult": 1.0,
-    "classes": ["uEm22", "uEm20", "uEm26", "uEm23", "uEm13"]
+    "classes": ["uEm22", "uEm20", "uEm26", "uEm23", "uEm13"],
+    "warnings": {
+      "uEm20": "The Executioner is coming.",
+      "uEm26": "A hooded executioner is on your trail.",
+      "uEm22": "You hear a chainsaw in the distance.",
+      "uEm23": "Somewhere behind you, a gatling gun spins up.",
+      "uEm13": "Heavy footsteps follow you."
+    },
+    "warning": "You sense a hidden being.",
+    "boss_elite": true
   },
   "run_rosters": {
     "_comment": "Run-planned rosters (ROADMAP M3.3, rm::PlanRunRosters). When a run starts, every arena of its map from from_arena on (boss arenas aside) adds enemy classes of other maps to its map's own: up to normal_guests normal ones and, once the arena's threat level lets specials in, special_guests specials, within max_classes classes in all, at or under the arena's threat level, preferring classes the run has not fielded yet. A guest is its home map's roster entry (guests: class -> home map key; only listed classes travel). Guests take normal_share of the normal picks and special_share of the special ones. The first arena keeps its map's own enemies: its stage loads before the run exists. The adapter loads each arena's classes with its stage, with their weapons and plagas. always_from_level: guests that join every arena from that threat level on, ahead of the others and whatever max_classes (the dogs from level 4; the user, 2026-11-24: \"specially for the later stages get them to appear more\", then \"dogs too agressive\"). normal_guests_by_level, special_guests_by_level and max_classes_by_level (index level - 1) replace the flat counts (the user, 2026-11-30, on the Content Roadmap: more guests per arena, \"Lickers, Reapers and soldiers turning up beyond their own maps, by threat level\"); the Reapers come once an arena at most (enemy_threat max_per_arena).",

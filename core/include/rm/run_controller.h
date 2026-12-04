@@ -1065,6 +1065,9 @@ private:
     void BonusOnHit(ArenaMetrics& a, double now);
     void BonusTaunt(double now);
     void BonusDone(ArenaMetrics& a, double now);
+    /// A stop's hunter (Hunted): a break-in class drawn when the choice is made (its line said then), and that line.
+    [[nodiscard]] std::string PickHunter() const;
+    [[nodiscard]] std::string HunterLine(const std::string& unit_class) const;
     /// The gun types, elements, stage and stages of a mission's draw (the active seat's guns).
     void FillMissionContext(MissionContext& ctx) const;
     /// The character and its skin a seat may play, or the failure (StartRun's gates).

@@ -298,6 +298,9 @@ public:
     struct AddSpec {
         MapEnemy enemy;
         int hp = 0;
+        std::string elite;      // an elite's element or affix (SpawnRequest::elite); empty: a regular one
+        std::string banner;     // a break-in's name for the banner (SpawnRequest::break_in_name); empty: an ordinary add
+        bool with_boss = false; // waits until the boss has been asked for (a stop's hunter comes with him)
     };
     /// The boss calls in `adds` from `at` on (a BossPhase): they come from map points like any spawn
     /// (outside the alive cap), but are not part of the budget, so the arena still clears on the boss.

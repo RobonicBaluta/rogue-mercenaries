@@ -180,7 +180,7 @@ json StopModsToJson(const StopArenaMods& m) {
     json drop = json::array();
     for (const auto& [item, count] : m.supply_drop) drop.push_back({item, count});
     return {{"enemy_mult", Fin(m.enemy_mult)}, {"kill_naira_mult", Fin(m.kill_naira_mult)}, {"reward_mult", Fin(m.reward_mult)},
-            {"break_in_start", m.break_in_start}, {"easier", m.easier}, {"partner", m.partner}, {"supply_drop", std::move(drop)},
+            {"break_in_start", m.break_in_start}, {"break_in_class", m.break_in_class}, {"easier", m.easier}, {"partner", m.partner}, {"supply_drop", std::move(drop)},
             {"contract", m.contract}, {"contract_target", m.contract_target}, {"contract_naira", m.contract_naira},
             {"contract_reward", m.contract_reward}, {"fight", m.fight}, {"time_limit", Fin(m.time_limit)},
             {"fight_stop", m.fight_stop}, {"fight_choice", m.fight_choice}};
@@ -192,6 +192,7 @@ StopArenaMods StopModsFromJson(const json& j) {
     m.kill_naira_mult = Get(j, "kill_naira_mult", 1.0);
     m.reward_mult = Get(j, "reward_mult", 1.0);
     m.break_in_start = Get(j, "break_in_start", false);
+    m.break_in_class = Get(j, "break_in_class", std::string());
     m.easier = Get(j, "easier", false);
     m.partner = Get(j, "partner", false);
     for (const json& d : Get(j, "supply_drop", json::array())) {

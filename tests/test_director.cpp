@@ -787,6 +787,43 @@ TEST_CASE("a boss's adds come at their time from map points and never count towa
     CHECK(none.adds_waiting() == 0);
 }
 
+// A stop's hunter into a boss arena (the user, 2026-12-04: "the threat should also spawn with the boss and I'd say, make him an
+// elite too"): an add that waits for the boss, then comes as an elite with its banner, never part of the budget.
+TEST_CASE("a stop's hunter waits for the boss, then comes with him as an elite add with its banner", "[director]") {
+    MapDef map = TestMap(5);
+    map.boss = MapBoss{"uEm81", "Wesker", 8500};
+    map.boss->spawn = std::array<double, 3>{0, 0, 0};
+    map.boss->trigger = 1500.0;
+    Director d(map, 30, 3, 9);
+    Director::AddSpec hunter;
+    hunter.enemy = MapEnemy{"uEm20"};
+    hunter.hp = 8000;
+    hunter.elite = "fire";
+    hunter.banner = "Executioner Majini";
+    hunter.with_boss = true;
+    d.AddWave({hunter}, 0.0);
+    // The boss waits at his spot for the player to come near; so does the hunter.
+    CHECK(d.Tick(1.0, std::array<double, 3>{5000, 0, 0}).empty());
+    CHECK(d.adds_waiting() == 1);
+    const auto both = d.Tick(2.0, std::array<double, 3>{500, 0, 0});
+    REQUIRE(both.size() == 2);
+    CHECK(both[0].boss);
+    CHECK(both[1].add);
+    CHECK_FALSE(both[1].boss);
+    CHECK(both[1].unit_class == "uEm20");
+    CHECK(both[1].hp == 8000);
+    CHECK(both[1].elite == "fire");
+    CHECK(both[1].break_in);
+    CHECK(both[1].break_in_name == "Executioner Majini");
+    d.Spawned(both[0].ticket, "boss");
+    d.Spawned(both[1].ticket, "hunter");
+    CHECK(d.IsAdd("hunter"));
+    CHECK(d.Died("hunter"));
+    CHECK_FALSE(d.complete());  // the arena clears on the boss
+    CHECK(d.Died("boss"));
+    CHECK(d.complete());
+}
+
 // The finale's adds one by one (the user, 2026-11-28: "Wesker 13 stage make bosses appear 1 by 1"): add_every apart, a boss
 // among them last.
 TEST_CASE("a boss phase with add_every brings its adds one by one, a boss among them last", "[director]") {

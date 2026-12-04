@@ -288,3 +288,33 @@ TEST_CASE("the shipped stops.json loads: fifteen stops of three choices, their p
         CHECK(p->IsCurse());
     }
 }
+
+// Hunted names its hunter (the user, 2026-12-04: "the text should say "the executioner is coming" or "you hear a chainsaw in the
+// distance" or "you sense a hiden being""): a line for each big one that can break in, one for any other.
+TEST_CASE("the shipped break-ins: each big one has its line after Hunted's choice, and comes to a boss as an elite", "[stops]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const auto& cfg = r.content->economy().break_ins;
+    CHECK(cfg.boss_elite);
+    CHECK(cfg.warning == "You sense a hidden being.");
+    const auto line = [&](const std::string& cls) {
+        for (const auto& [c, l] : cfg.warnings) {
+            if (c == cls) return l;
+        }
+        return std::string();
+    };
+    for (const std::string& cls : cfg.classes) {
+        INFO(cls);
+        CHECK_FALSE(line(cls).empty());
+    }
+    CHECK(line("uEm20") == "The Executioner is coming.");  // the Executioner Majini
+    CHECK(line("uEm22").find("chainsaw") != std::string::npos);
+    const StopDef* hunted = r.content->stops().Find("hunted");
+    REQUIRE(hunted != nullptr);
+    CHECK(std::any_of(hunted->choices.begin(), hunted->choices.end(), [](const StopChoice& c) { return c.win.next.break_in_start; }));
+    // The loader refuses a line for something that is not an enemy class.
+    ContentSources bad = test::EditFixture([](nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json& eco) {
+        eco["break_ins"] = {{"enabled", false}, {"warnings", {{"chainsaw", "You hear a chainsaw."}}}};
+    });
+    CHECK_FALSE(Content::LoadFromStrings(bad).ok());
+}

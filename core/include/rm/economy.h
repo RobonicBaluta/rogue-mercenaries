@@ -377,6 +377,12 @@ struct EconomyConfig {
         double at = 0.5;
         double hp_mult = 1.0;
         std::vector<std::string> classes;
+        // What a stop's hunter (Hunted) is, said after the choice (the user, 2026-12-04: "the text should say "the executioner is
+        // coming" or "you hear a chainsaw in the distance" or "you sense a hiden being""): a line for each class, `warning` for
+        // any other. Into a boss arena it comes with the boss as an elite (`boss_elite`).
+        std::vector<std::pair<std::string, std::string>> warnings;
+        std::string warning = "You sense a hidden being.";
+        bool boss_elite = true;
     } break_ins;
 
     /// The daily run (rm/daily.h; the user, 2026-11-30, on the Content Roadmap: "one seed a day for everyone, its character

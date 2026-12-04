@@ -1792,10 +1792,30 @@ Status RunController::BeginArena(double now) {
                 }
             }
             // A big one breaking in midway (EconomyConfig::BreakIns, planned with the run): never in a boss or champion arena.
-            if (const std::optional<MapEnemy> big = map_stage_ == PlannedMapKey() ? PlannedBreakIn() : std::nullopt; big && !arena.boss) {
+            // A stop's hunter (Hunted) into a boss arena: it comes with the boss, an elite, as one of his adds (the arena still
+            // clears on the boss; the user, 2026-12-04: "the threat should also spawn with the boss and I'd say, make him an elite").
+            std::optional<Director::AddSpec> hunter;
+            if (const std::optional<MapEnemy> big = map_stage_ == PlannedMapKey() ? PlannedBreakIn() : std::nullopt;
+                big && (!arena.boss || (stopMods.break_in_start && stopMods.break_in_class == big->unit_class))) {
                 const auto& classes = content_->economy().champions.classes;
                 const auto named = std::find_if(classes.begin(), classes.end(), [&](const auto& c) { return c.unit_class == big->unit_class; });
-                if (named != classes.end()) {
+                if (named != classes.end() && arena.boss) {
+                    Director::AddSpec add;
+                    add.enemy = *big;
+                    add.enemy.max_alive = 0;
+                    add.hp = std::clamp(static_cast<int>(std::lround(named->hp * content_->economy().break_ins.hp_mult)), 1, 32000);
+                    add.banner = named->name;
+                    add.with_boss = true;
+                    // An elite whatever the elites' unlock: an affix (a mini-boss) when there are any, else an element.
+                    const EconomyConfig::Elites& elites = content_->economy().elites;
+                    const std::vector<std::string>& kinds = elites.affixes.empty() ? elites.elements : elites.affixes;
+                    if (content_->economy().break_ins.boss_elite && !kinds.empty()) {
+                        Rng rng = Rng::Derive(run_.seed, "stop_hunter_elite_" + std::to_string(run_.arena_index));
+                        add.elite = kinds[rng.Index(kinds.size())];
+                    }
+                    hunter = std::move(add);
+                    breakIn = big->unit_class;
+                } else if (named != classes.end()) {
                     ArenaThreat::BreakIn b;
                     b.enemy = *big;
                     b.enemy.max_alive = 0;
@@ -1809,6 +1829,7 @@ Status RunController::BeginArena(double now) {
             }
             if (run_.style) threat.timed_seconds = styleRules.seconds;  // specials and the big one by its time
             director_.emplace(arena, budget, route->difficulty_tier, streams_->director.Next(), threat);
+            if (hunter) director_->AddWave({*hunter}, now);
             director_->PickChests(content_->economy().chests.per_arena + run_.character.build.extra_chests);
             run_.arenas.back().budget = director_->budget();  // a boss arena: the boss alone
         }
@@ -3897,7 +3918,8 @@ Status RunController::ChooseRoute(std::size_t index, double now) {
         }
     }
     // A big one breaking into the next arena: a stop's (Hunted) or a curse's (Marked), when its node has none.
-    if (node != nullptr && node->break_in.empty() && (run_.stop_next.break_in_start || HasPerkEffect(EffectKind::BreakInEachArena))) {
+    if (node != nullptr && ((node->break_in.empty() && (run_.stop_next.break_in_start || HasPerkEffect(EffectKind::BreakInEachArena))) ||
+                            !run_.stop_next.break_in_class.empty())) {
         ForceBreakIn(*node, run_.map_layer + 1);
     }
     Event e = MakeEvent(EventType::RouteSelected);
@@ -4035,6 +4057,18 @@ void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view sour
     n.kill_naira_mult *= o.next.kill_naira_mult;
     n.reward_mult *= o.next.reward_mult;
     n.break_in_start = n.break_in_start || o.next.break_in_start;
+    // The hunter named at once (the user, 2026-12-04: "the text should say "the executioner is coming"..."): its line after
+    // the choice's, the same one breaks in.
+    if (o.next.break_in_start && n.break_in_class.empty()) {
+        n.break_in_class = PickHunter();
+        if (!n.break_in_class.empty()) {
+            const std::string line = HunterLine(n.break_in_class);
+            run_.stop_result += (run_.stop_result.empty() ? "" : " ") + line;
+            Event he = MakeEvent(EventType::PerkTriggered);
+            he.Add("source", std::string(source)).Add("trigger", "hunter").Add("class", n.break_in_class).Add("line", line);
+            Emit(std::move(he));
+        }
+    }
     n.easier = n.easier || o.next.easier;
     n.partner = n.partner || o.next.partner;
     n.supply_drop.insert(n.supply_drop.end(), o.next.supply_drop.begin(), o.next.supply_drop.end());
@@ -4225,9 +4259,35 @@ void RunController::OfferElementSwap() {
     target->element_offer = std::move(offer);
 }
 
+std::string RunController::PickHunter() const {
+    const EconomyConfig::BreakIns& cfg = content_->economy().break_ins;
+    if (!break_ins_ || !cfg.enabled) return {};
+    std::vector<std::string> picks;
+    for (const std::string& c : cfg.classes) {
+        if (GuestEntry(*content_, c)) picks.push_back(c);
+    }
+    if (picks.empty()) return {};
+    Rng rng = Rng::Derive(run_.seed, "stop_hunter_" + std::to_string(run_.map_layer + 1));
+    return picks[rng.Index(picks.size())];
+}
+
+std::string RunController::HunterLine(const std::string& unit_class) const {
+    const EconomyConfig::BreakIns& cfg = content_->economy().break_ins;
+    for (const auto& [cls, line] : cfg.warnings) {
+        if (cls == unit_class) return line;
+    }
+    return cfg.warning;
+}
+
 void RunController::ForceBreakIn(RunMapNode& node, int arena) {
     const EconomyConfig::BreakIns& cfg = content_->economy().break_ins;
-    if (!break_ins_ || !cfg.enabled || cfg.classes.empty() || node.champion || node.stop) return;
+    if (!break_ins_ || !cfg.enabled || node.champion || node.stop) return;
+    // A stop's hunter, named after its choice: that one, into any arena (a boss's: with the boss, BeginArena).
+    if (!run_.stop_next.break_in_class.empty()) {
+        node.break_in = run_.stop_next.break_in_class;
+        return;
+    }
+    if (cfg.classes.empty()) return;
     const MapDef* m = content_->FindMapByStage(node.map_key);
     if (m == nullptr || m->boss) return;
     std::vector<std::string> picks;

@@ -394,7 +394,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
             it = adds_queued_.erase(it);
             continue;
         }
-        if (now < it->at) {
+        if (now < it->at || (it->spec.with_boss && requested_ == 0)) {
             ++it;
             continue;
         }
@@ -421,6 +421,10 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
         }
         r.pos = map_.points[static_cast<std::size_t>(point)];
         if (it->spec.hp > 0) r.hp = static_cast<int>(std::lround(it->spec.hp * std::max(0.1, threat_.boss_hp_mult)));
+        r.elite = it->spec.elite;
+        if (!r.elite.empty()) elite_tickets_.insert(r.ticket);
+        r.break_in = !it->spec.banner.empty();
+        r.break_in_name = it->spec.banner;
         adds_pending_[r.ticket] = std::move(*it);
         it = adds_queued_.erase(it);
         out.push_back(std::move(r));

@@ -24,6 +24,7 @@ struct StopArenaMods {
     double kill_naira_mult = 1.0;  // Naira from its kills (The Nest's hatch: 2)
     double reward_mult = 1.0;      // its pick's rarity shift and its Credits (Hunted's face-off: 2)
     bool break_in_start = false;   // a big one breaks in at its start
+    std::string break_in_class;    // ... this one, named when the choice was made (Hunted's line; EconomyConfig::BreakIns warnings)
     bool easier = false;           // one tier easier (Hunted's long road): its budget and threat a step down
     bool partner = false;          // a computer partner fights it with the player (Josh on the radio)
     std::vector<std::pair<std::int64_t, int>> supply_drop;  // game items at its start

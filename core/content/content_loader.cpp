@@ -2906,7 +2906,23 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
         if (const json* s = Section(d, doc, "break_ins")) {
             const Diag bd = d.Sub(": break_ins");
             auto& b = eco.break_ins;
-            CheckKeys(bd, *s, {"_comment", "enabled", "from_arena", "from_level", "chance", "at", "hp_mult", "classes"});
+            CheckKeys(bd, *s, {"_comment", "enabled", "from_arena", "from_level", "chance", "at", "hp_mult", "classes", "warnings", "warning",
+                               "boss_elite"});
+            GetString(bd, *s, "warning", b.warning, false);
+            GetBool(bd, *s, "boss_elite", b.boss_elite, false);
+            if (const json* w = Get(*s, "warnings")) {
+                if (!w->is_object()) {
+                    bd.Error("field \"warnings\" must be an object of enemy class to its line");
+                } else {
+                    for (const auto& [cls, line] : w->items()) {
+                        if (cls.rfind("uEm", 0) != 0 || !line.is_string() || line.get<std::string>().empty()) {
+                            bd.Error("each warning must be an enemy class (uEm..) and its line");
+                        } else {
+                            b.warnings.emplace_back(cls, line.get<std::string>());
+                        }
+                    }
+                }
+            }
             GetBool(bd, *s, "enabled", b.enabled, false);
             GetIntRange(bd, *s, "from_arena", b.from_arena, false, 2, 50);
             GetIntRange(bd, *s, "from_level", b.from_level, false, 1, 10);
