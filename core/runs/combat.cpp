@@ -97,6 +97,13 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
     b.route_mult = route != nullptr ? route->modifiers.outgoing_damage_mult : 1.0;
     // A long run's later arenas: tougher enemies (EconomyConfig::Ladder).
     b.route_mult /= 1.0 + eco.ladder.toughness_per_arena * eco.ladder.Steps(run_.arena_index);
+    // A boss scaled past the game's health limit (EconomyConfig::Ladder::boss_hp_cap): it has the limit, and the player's damage
+    // to it is divided by how far past it was, so the whole of its health counts.
+    if (hit.target_is_boss && eco.ladder.boss_hp_cap > 0 && director_) {
+        if (const int scaled = director_->BossHp(); scaled > eco.ladder.boss_hp_cap) {
+            b.route_mult *= static_cast<double>(eco.ladder.boss_hp_cap) / static_cast<double>(scaled);
+        }
+    }
 
     std::optional<double> target_fraction;
     if (hit.target_hp && hit.target_hp_max && *hit.target_hp_max > 0.0) {

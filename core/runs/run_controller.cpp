@@ -467,7 +467,7 @@ const EconomyConfig::Ladder::Length* BossTier(const EconomyConfig::Ladder& ladde
 }  // namespace
 
 double RunController::BossHpMult(int map_key) const {
-    if (EndlessRun()) return EndlessBossHpMult(run_.arena_index);
+    if (EndlessRun()) return EndlessBossHpMult(run_.arena_index, map_key);
     const EconomyConfig::Ladder& ladder = content_->economy().ladder;
     const auto* length = ladder.enabled ? ladder.Find(run_.length_id) : nullptr;
     if (length == nullptr) return 1.0;
@@ -524,19 +524,46 @@ std::vector<RunController::EndlessTier> RunController::EndlessTiers() const {
 }
 
 std::vector<int> RunController::EndlessBossesAt(int arena) const {
-    const int every = content_->economy().ladder.endless.boss_every;
+    const EconomyConfig::Ladder::Endless& e = content_->economy().ladder.endless;
+    const int every = e.boss_every;
     const std::vector<EndlessTier> tiers = EndlessTiers();
     if (tiers.empty() || every <= 0 || arena <= 0 || arena % every != 0) return {};
+    if (e.scramble_after > 0 && arena > e.scramble_after && !e.scramble_choices.empty()) {
+        // Scrambled: every open boss once, drawn for this arena by the run's seed; fewer to choose from each boss arena.
+        std::vector<int> pool;
+        for (const EndlessTier& t : tiers) {
+            for (const int b : t.bosses) {
+                if (std::find(pool.begin(), pool.end(), b) == pool.end()) pool.push_back(b);
+            }
+        }
+        const int first = (e.scramble_after / every + 1) * every;
+        const auto step = static_cast<std::size_t>(std::max(0, (arena - first) / every));
+        const int count = e.scramble_choices[std::min(step, e.scramble_choices.size() - 1)];
+        Rng rng = Rng::Derive(run_.seed, "endless_scramble_" + std::to_string(arena));
+        rng.Shuffle(pool);
+        pool.resize(std::min(pool.size(), static_cast<std::size_t>(std::max(1, count))));
+        return pool;
+    }
     return tiers[static_cast<std::size_t>(arena / every - 1) % tiers.size()].bosses;
 }
 
-double RunController::EndlessBossHpMult(int arena) const {
+double RunController::EndlessBossHpMult(int arena, int map_key) const {
     const EconomyConfig::Ladder::Endless& e = content_->economy().ladder.endless;
     const std::vector<EndlessTier> tiers = EndlessTiers();
     if (tiers.empty() || e.boss_every <= 0 || arena <= 0 || arena % e.boss_every != 0) return 1.0;
     const std::size_t k = static_cast<std::size_t>(arena / e.boss_every - 1);
     const double round = static_cast<double>(k / tiers.size());
-    return tiers[k % tiers.size()].hp_mult * (1.0 + e.boss_hp_per_round * round);
+    double tier = tiers[k % tiers.size()].hp_mult;
+    // A scrambled arena's boss keeps its own length's multiplier.
+    if (map_key >= 0 && e.scramble_after > 0 && arena > e.scramble_after) {
+        for (const EndlessTier& t : tiers) {
+            if (std::find(t.bosses.begin(), t.bosses.end(), map_key) != t.bosses.end()) {
+                tier = t.hp_mult;
+                break;
+            }
+        }
+    }
+    return tier * (1.0 + e.boss_hp_per_round * round);
 }
 
 RunMap RunController::EndlessMap(int layers, Rng& rng) const {

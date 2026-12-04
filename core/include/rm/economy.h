@@ -503,8 +503,18 @@ struct EconomyConfig {
             int boss_every = 4;
             double boss_hp_per_round = 0.25;
             std::string paced_as;  // a length id; empty: the longest length
+            // Past arena `scramble_after` (the user, 2026-12-04: "after 13th stage we should just scramble them, and you get less
+            // and less options and they are selected at random"): each boss arena offers bosses drawn at random among every
+            // open one (the open lengths' choices and the finale's once beaten), as many as scramble_choices says for it (the
+            // first scrambled boss arena the first count, then the next, the last for every one after); each keeps its own
+            // length's boss_hp_mult with boss_hp_per_round more each time round. 0: never (the lengths in turn).
+            int scramble_after = 0;
+            std::vector<int> scramble_choices{3, 2, 1};
             [[nodiscard]] bool Is(std::string_view length_id) const { return !id.empty() && length_id == id; }
         } endless;
+        // The game keeps health in 16 bits: a boss scaled past this has this much, and the player's damage to it is divided
+        // by how far past it was, so its health still counts (the user, 2026-12-04: "the question is, do they scale?"). 0: none.
+        int boss_hp_cap = 0;
         int growth_from_arena = 5;
         double incoming_per_arena = 0.0;   // enemies hit harder by this much a step
         double toughness_per_arena = 0.0;  // the player's damage is divided by 1 + this a step

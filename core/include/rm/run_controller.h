@@ -613,7 +613,9 @@ public:
     /// Endless: the boss arena choices at `arena` (a multiple of boss_every; 1-based), in the order
     /// the run map offers them, and their health multiplier there.
     [[nodiscard]] std::vector<int> EndlessBossesAt(int arena) const;
-    [[nodiscard]] double EndlessBossHpMult(int arena) const;
+    /// ... and its health multiplier: the length's whose turn it is (a scrambled arena, EconomyConfig::Ladder::Endless
+    /// scramble_after: the length of `map_key`, the boss chosen), with boss_hp_per_round more each time round.
+    [[nodiscard]] double EndlessBossHpMult(int arena, int map_key = -1) const;
     /// Marks the active run failed ("abandoned"); call EndRun afterwards to bank.
     Status AbandonRun(double now);
 

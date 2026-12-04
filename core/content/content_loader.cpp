@@ -3538,9 +3538,10 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
         if (const json* s = Section(d, doc, "ladder")) {
             const Diag ld = d.Sub(": ladder");
             CheckKeys(ld, *s, {"enabled", "lengths", "finale", "endless", "growth_from_arena", "incoming_per_arena", "toughness_per_arena",
-                               "budget_per_arena"});
+                               "budget_per_arena", "boss_hp_cap", "_comment"});
             EconomyConfig::Ladder& l = eco.ladder;
             GetBool(ld, *s, "enabled", l.enabled, false);
+            GetIntRange(ld, *s, "boss_hp_cap", l.boss_hp_cap, false, 0, 1000000);
             GetIntRange(ld, *s, "growth_from_arena", l.growth_from_arena, false, 2, 20);
             if (GetNumber(ld, *s, "incoming_per_arena", l.incoming_per_arena, false)) CheckRange(ld, "incoming_per_arena", l.incoming_per_arena, 0.0, 1.0);
             if (GetNumber(ld, *s, "toughness_per_arena", l.toughness_per_arena, false)) CheckRange(ld, "toughness_per_arena", l.toughness_per_arena, 0.0, 1.0);
@@ -3584,7 +3585,17 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
             }
             if (const json* en = Get(*s, "endless")) {
                 const Diag nd = ld.Sub(": endless");
-                CheckKeys(nd, *en, {"id", "name", "unlocked_by", "boss_every", "boss_hp_per_round", "paced_as"});
+                CheckKeys(nd, *en, {"id", "name", "unlocked_by", "boss_every", "boss_hp_per_round", "paced_as", "scramble_after",
+                                    "scramble_choices"});
+                GetIntRange(nd, *en, "scramble_after", l.endless.scramble_after, false, 0, 1000);
+                if (const json* sc = Get(*en, "scramble_choices")) {
+                    l.endless.scramble_choices.clear();
+                    if (!sc->is_array() || sc->empty()) nd.Error("scramble_choices must be a list of counts");
+                    for (const json& c : sc->is_array() ? *sc : json::array()) {
+                        if (!c.is_number_integer() || c.get<int>() < 1 || c.get<int>() > 8) nd.Error("each scramble_choices count must be 1 to 8");
+                        else l.endless.scramble_choices.push_back(c.get<int>());
+                    }
+                }
                 GetString(nd, *en, "id", l.endless.id, true);
                 GetString(nd, *en, "name", l.endless.name, false);
                 GetString(nd, *en, "unlocked_by", l.endless.unlocked_by, false);

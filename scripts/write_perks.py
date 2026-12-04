@@ -1555,7 +1555,7 @@ e['keys'] = {
 # mes_system 1478-1484 runs in class order uEm40..uEm46: Uroboros, Mkono, Aheri, U-8, Popokarimu,
 # Ndesu, Irving); before that s308's boss was called Aheri, s511's Mkono and s304's a giant Uroboros.
 e['ladder'] = {
-    '_comment': 'Run lengths (EconomyConfig::Ladder, written by scripts/write_perks.py). A length ends on its easy boss until it is beaten, then on a choice of easy or hard; beating a hard one opens the length whose unlocked_by names it. Endless has no last arena: a boss every boss_every arenas, the bosses of the open lengths in turn, boss_hp_per_round stronger each time round. A run also fights every shorter length\'s boss at that length\'s arena. The finale is one more arena after its after length\'s boss in a run that beat a hard boss of every length in needs_hard. From growth_from_arena on, each arena adds budget_per_arena enemies, incoming_per_arena damage taken and toughness_per_arena (the player\'s damage divided by 1 + it) per step.',
+    '_comment': 'Run lengths (EconomyConfig::Ladder, written by scripts/write_perks.py). A length ends on its easy boss until it is beaten, then on a choice of easy or hard; beating a hard one opens the length whose unlocked_by names it. Endless has no last arena: a boss every boss_every arenas, the bosses of the open lengths in turn, boss_hp_per_round stronger each time round; past scramble_after each boss arena draws its bosses at random from every open one, as many as scramble_choices says (then its last count on). A boss scaled past boss_hp_cap (health is 16-bit in the game) has the cap and takes the player\'s damage divided by how far past it was. A run also fights every shorter length\'s boss at that length\'s arena. The finale is one more arena after its after length\'s boss in a run that beat a hard boss of every length in needs_hard. From growth_from_arena on, each arena adds budget_per_arena enemies, incoming_per_arena damage taken and toughness_per_arena (the player\'s damage divided by 1 + it) per step.',
     'enabled': True,
     'lengths': [
         {'id': 'short', 'name': 'Short', 'arenas': 4, 'easy_boss': 103, 'hard_boss': [304, 108]},
@@ -1577,12 +1577,18 @@ e['ladder'] = {
     # opened by an 8-arena run's boss; a boss every 4 arenas, the open lengths' in turn (then the
     # finale's once won), 25 percent stronger each time round; rewards and refines paced as the
     # 12-arena run's.
+    # Past the 13th arena (the user, 2026-12-04: "after 13th stage we should just scramble them, and you get less and less
+    # options and they are selected at random"): each boss arena draws from every open boss, 3 to choose from, then 2,
+    # then 1 from then on, each with its own length's boss_hp_mult and 25 percent more each time round.
     'endless': {'id': 'endless', 'name': 'Endless', 'unlocked_by': 'long:easy', 'boss_every': 4,
-                'boss_hp_per_round': 0.25, 'paced_as': 'marathon'},
+                'boss_hp_per_round': 0.25, 'paced_as': 'marathon', 'scramble_after': 13, 'scramble_choices': [3, 2, 1]},
     'growth_from_arena': 5,
     'incoming_per_arena': 0.08,
     'toughness_per_arena': 0.05,
     'budget_per_arena': 2,
+    # The game keeps health in 16 bits ("do they scale?", 2026-12-04): a boss scaled past 32767 has 32767 and takes the
+    # player's damage divided by how far past it was.
+    'boss_hp_cap': 32767,
 }
 if e != e_before:
     json.dump(e, open('configs/economy.json', 'w'), indent=2)

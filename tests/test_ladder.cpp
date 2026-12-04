@@ -706,6 +706,81 @@ TEST_CASE("endless bosses: the open lengths in turn, then the finale's once won"
     CHECK(w.rc.EndlessBossesAt(12) == std::vector<int>{200, 201});
 }
 
+// The user, 2026-12-04: "infinite runs what are the bosses? I think after 13th stage we should just scramble them, and you get
+// less and less options and they are selected at random, of course the question is, do they scale?"
+TEST_CASE("endless past scramble_after: every open boss drawn at random, fewer to choose from, each with its length's health", "[ladder][endless]") {
+    const auto sources = [] {
+        ContentSources src = EndlessSources();
+        nlohmann::json eco = nlohmann::json::parse(src.economy);
+        eco["ladder"]["endless"]["scramble_after"] = 7;
+        eco["ladder"]["endless"]["scramble_choices"] = {3, 2, 1};
+        src.economy = eco.dump();
+        return src;
+    };
+    Profile won;
+    won.stats.bosses_beaten = {"short:easy", "short:hard", "long:easy", "finale"};  // 200 and 201 twice, the finale's 202
+    test::Harness h(test::Load(sources()), won);
+    REQUIRE(h.rc.StartRun("alpha", 3, "", "endless").ok());
+    // Up to arena 7: the lengths in turn, as before.
+    CHECK(h.rc.EndlessBossesAt(3) == std::vector<int>{200, 201});
+    CHECK(h.rc.EndlessBossesAt(6) == std::vector<int>{200, 201});
+    // Past it: 3, then 2, then 1 drawn among 200, 201 and 202, none twice.
+    const auto drawn = [&](int arena) {
+        std::vector<int> b = h.rc.EndlessBossesAt(arena);
+        std::sort(b.begin(), b.end());
+        CHECK(std::adjacent_find(b.begin(), b.end()) == b.end());
+        for (const int k : b) CHECK((k == 200 || k == 201 || k == 202));
+        return b;
+    };
+    CHECK(drawn(9) == std::vector<int>{200, 201, 202});
+    CHECK(drawn(12).size() == 2);
+    CHECK(drawn(15).size() == 1);
+    CHECK(drawn(18).size() == 1);
+    CHECK(drawn(30).size() == 1);
+    CHECK(h.rc.EndlessBossesAt(10).empty());
+    // The same for the same seed.
+    test::Harness again(test::Load(sources()), won);
+    REQUIRE(again.rc.StartRun("alpha", 3, "", "endless").ok());
+    for (const int arena : {9, 12, 15, 18, 21}) CHECK(again.rc.EndlessBossesAt(arena) == h.rc.EndlessBossesAt(arena));
+    // Each its own length's health, 50 percent more each time round (three turns: short, long, the finale).
+    CHECK(h.rc.EndlessBossHpMult(9, 202) == Catch::Approx(2.0));   // the finale's, round 0
+    CHECK(h.rc.EndlessBossHpMult(9, 200) == Catch::Approx(1.0));   // short's
+    CHECK(h.rc.EndlessBossHpMult(12, 202) == Catch::Approx(3.0));  // round 1
+    CHECK(h.rc.EndlessBossHpMult(12, 200) == Catch::Approx(1.5));
+    CHECK(h.rc.EndlessBossHpMult(6, 200) == Catch::Approx(1.5));   // not scrambled: the long's turn
+}
+
+TEST_CASE("a boss scaled past the health cap has the cap and takes the player's damage divided by how far past it was", "[ladder]") {
+    ContentSources src = LadderSources();
+    nlohmann::json eco = nlohmann::json::parse(src.economy);
+    eco["ladder"]["boss_hp_cap"] = 4000;
+    src.economy = eco.dump();
+    test::Harness h(test::Load(src));
+    REQUIRE(h.rc.StartRun("alpha", 7).ok());
+    h.rc.SetMapStage(201);  // the Giant, 8000
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    REQUIRE(h.rc.director() != nullptr);
+    REQUIRE(h.rc.director()->BossHp() == 8000);
+    HitContext hit;
+    hit.now = 1.0;
+    hit.base_damage = 100.0;
+    const double plain = h.rc.ComputeOutgoingMultiplier(hit).breakdown.route_mult;
+    hit.target_is_boss = true;
+    CHECK(h.rc.ComputeOutgoingMultiplier(hit).breakdown.route_mult == Catch::Approx(plain * 0.5));
+    // Under the cap: as it was.
+    ContentSources under = LadderSources();
+    nlohmann::json eco2 = nlohmann::json::parse(under.economy);
+    eco2["ladder"]["boss_hp_cap"] = 32767;
+    under.economy = eco2.dump();
+    test::Harness u(test::Load(under));
+    REQUIRE(u.rc.StartRun("alpha", 7).ok());
+    u.rc.SetMapStage(201);
+    REQUIRE(u.rc.BeginArena(0.0).ok());
+    const double before = u.rc.ComputeOutgoingMultiplier(hit).breakdown.route_mult;
+    hit.target_is_boss = false;
+    CHECK(u.rc.ComputeOutgoingMultiplier(hit).breakdown.route_mult == Catch::Approx(before));
+}
+
 TEST_CASE("the shipped endless: opened by the 8-arena run, its bosses those of the open lengths", "[ladder][endless]") {
     ContentLoadResult loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
@@ -720,6 +795,13 @@ TEST_CASE("the shipped endless: opened by the 8-arena run, its bosses those of t
     CHECK(h.rc.EndlessBossesAt(4) == std::vector<int>{103, 304, 108});
     CHECK(h.rc.EndlessBossesAt(8) == std::vector<int>{308, 511, 309});
     CHECK(h.rc.EndlessBossesAt(12) == std::vector<int>{103, 304, 108});  // marathon not open yet
+    // Past the 13th: three of the six open ones, then two, then one.
+    CHECK(endless.scramble_after == 13);
+    CHECK(h.rc.EndlessBossesAt(16).size() == 3);
+    CHECK(h.rc.EndlessBossesAt(20).size() == 2);
+    CHECK(h.rc.EndlessBossesAt(24).size() == 1);
+    CHECK(h.rc.EndlessBossesAt(28).size() == 1);
+    CHECK(loaded.content->economy().ladder.boss_hp_cap == 32767);
 }
 
 namespace {
