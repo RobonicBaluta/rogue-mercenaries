@@ -23,3 +23,25 @@ TEST_CASE("RE5 Photo Mode's log says when its checks are over", "[compat]") {
     CHECK(PhotoModeChecked("Signature native pause update @ 0x00a308c0: mismatch\nHook installation skipped because signatures did not match\n"));
     CHECK(PhotoModeChecked("Game entry point not reached; disabled (no patch before the integrity check)\n"));
 }
+
+TEST_CASE("Enhanced Movement's log says when its checks are over", "[compat]") {
+    CHECK_FALSE(EnhancedMovementChecked(""));
+    CHECK_FALSE(EnhancedMovementChecked("Waiting for unpacked game code; no hooks are installed yet.\nStartup pending validation = 0x00000014\n"));
+    CHECK(EnhancedMovementChecked("Runtime ready after checks = 0x00000005\nHooks installed successfully. .131 uses native interpolation\n"));
+    CHECK(EnhancedMovementChecked("Runtime ready after checks = 0x00000005\nERROR: hook install failed; rollback attempted.\n"));
+}
+
+TEST_CASE("each checking mod keeps only the hooks it checks", "[compat]") {
+    const Checker& photo = kCheckers[0];
+    const Checker& em = kCheckers[1];
+    CHECK(std::wstring(photo.module) == kPhotoModeModule);
+    CHECK(std::wstring(em.module) == std::wstring(rmre5::pluginmods::kEmDll));
+    CHECK(std::wstring(em.log) == std::wstring(rmre5::pluginmods::kEmLog));
+    // Photo Mode checks all three of ours queued through latehooks; Enhanced Movement only the camera view (0x00835C20).
+    for (const std::uintptr_t target : {std::uintptr_t{0x00835C20}, std::uintptr_t{0x009F1020}, std::uintptr_t{0x00A308C0}}) {
+        CHECK(Checks(photo, target));
+    }
+    CHECK(Checks(em, 0x00835C20));
+    CHECK_FALSE(Checks(em, 0x009F1020));
+    CHECK_FALSE(Checks(em, 0x00A308C0));
+}

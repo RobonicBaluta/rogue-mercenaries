@@ -2,14 +2,20 @@
 // when I have your mod installed, it said something like asset didn't meet the signature"). RE5 Photo Mode (an .asi, built
 // with MinHook) reads the first bytes of 112 game functions once the game runs and leaves out all its hooks when one differs
 // ("Game signatures did not match."); ours were already on three of them: the camera view (the scene camera), the cockpit's
-// rings check and the pause screen's move (the match screens). With it loaded, those three are made only once it has checked
-// (its log says so, or after kLateHookWaitSeconds), so they chain after its own (MinHook takes its jump into our trampoline);
-// and our own signature check of the three takes another mod's jump at their start (re5::Signature::shared).
+// rings check and the pause screen's move (the match screens). Enhanced Movement does the same (2026-12-04, the user: "check
+// why EM doesn't work on my deck right now"; its log: "ERROR: hook install failed; rollback attempted."): before it hooks it
+// wants the camera view's first bytes as the game has them (55 8B EC 83 E4 F0, and the camera's vtable slot 0x00F6CA64 on
+// it), and our hook on it had gone on first. With such a mod loaded, our hooks on the functions it checks are made only once
+// it has checked (its log says so, or after kLateHookWaitMs), so they chain after its own (MinHook takes its jump into our
+// trampoline); and our own signature check of them takes another mod's jump at their start (re5::Signature::shared).
 #pragma once
 
+#include <cstdint>
 #include <initializer_list>
 #include <string>
 #include <string_view>
+
+#include "plugin_mods.h"
 
 namespace rmre5::sharedhooks {
 
@@ -45,5 +51,30 @@ inline bool PhotoModeChecked(std::string_view log) {
     }
     return false;
 }
+
+/// Whether Enhanced Movement's log says its checks are over: it hooked, or left everything out.
+inline bool EnhancedMovementChecked(std::string_view log) { return pluginmods::EmHookState(log) != pluginmods::EmHooks::Unknown; }
+
+/// A mod that checks game functions before it hooks them: its module, its log beside it, when the log says it has
+/// checked, and which of our hook targets it checks (0: every one queued through latehooks).
+struct Checker {
+    const char* name;
+    const wchar_t* module;
+    const wchar_t* log;
+    bool (*checked)(std::string_view log);
+    std::uintptr_t target;
+};
+
+inline constexpr std::uintptr_t kCameraView = 0x00835C20;  // re5::addr::kFnCameraView
+
+inline constexpr Checker kCheckers[] = {
+    // Photo Mode: the camera view, the cockpit's rings check and the pause screen's move (each queued through latehooks).
+    {"RE5 Photo Mode", kPhotoModeModule, kPhotoModeLog, &PhotoModeChecked, 0},
+    // Enhanced Movement (0.3.37; its check function's byte compares read statically, 2026-12-04): of ours, the camera view.
+    {"Enhanced Movement", L"RE5EnhancedMovement.dll", L"RE5EnhancedMovement.log", &EnhancedMovementChecked, kCameraView},
+};
+
+/// Whether `checker` checks our hook on `target`.
+inline bool Checks(const Checker& checker, std::uintptr_t target) { return checker.target == 0 || checker.target == target; }
 
 }  // namespace rmre5::sharedhooks

@@ -2,7 +2,9 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -17,13 +19,14 @@ struct Kept {
     void* detour = nullptr;
     void** original = nullptr;
     std::string what;
+    std::vector<const sharedhooks::Checker*> by;  // the loaded mods that check it
 };
 std::vector<Kept> g_kept;  // the startup thread's only
 
-HMODULE CheckingMod() { return GetModuleHandleW(sharedhooks::kPhotoModeModule); }
+bool Loaded(const sharedhooks::Checker& c) { return GetModuleHandleW(c.module) != nullptr; }
 
-// The checking mod's log, as written this session (empty when it is older than this process or unreadable).
-std::string LogThisSession(const std::filesystem::path& file) {
+// A file's text as written since this process started (empty when it is older or unreadable).
+std::string FileThisSession(const std::filesystem::path& file) {
     FILETIME created{}, exited{}, kernel{}, user{};
     GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
     HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
@@ -43,16 +46,30 @@ std::string LogThisSession(const std::filesystem::path& file) {
 
 }  // namespace
 
+std::string ModuleLog(const wchar_t* module, const wchar_t* logName) {
+    HMODULE mod = GetModuleHandleW(module);
+    if (mod == nullptr) return {};
+    wchar_t path[MAX_PATH] = {};
+    if (GetModuleFileNameW(mod, path, MAX_PATH) == 0) return {};
+    return FileThisSession(std::filesystem::path(path).parent_path() / logName);
+}
+
 bool Waiting() {
-    static const bool waiting = CheckingMod() != nullptr;
+    static const bool waiting = std::any_of(std::begin(sharedhooks::kCheckers), std::end(sharedhooks::kCheckers), Loaded);
     return waiting;
 }
 
 MH_STATUS Queue(std::uintptr_t target, void* detour, void** original, const char* what) {
-    if (Waiting()) {
-        g_kept.push_back({target, detour, original, what});
-        RM_LOGI("compat: hook %s at 0x%08X waits for RE5 Photo Mode (it checks that function before it hooks)", what,
-                static_cast<unsigned>(target));
+    std::vector<const sharedhooks::Checker*> by;
+    for (const sharedhooks::Checker& c : sharedhooks::kCheckers) {
+        if (Loaded(c) && sharedhooks::Checks(c, target)) by.push_back(&c);
+    }
+    if (!by.empty()) {
+        std::string names;
+        for (const sharedhooks::Checker* c : by) names += std::string(names.empty() ? "" : " and ") + c->name;
+        RM_LOGI("compat: hook %s at 0x%08X waits for %s (it checks that function before it hooks)", what, static_cast<unsigned>(target),
+                names.c_str());
+        g_kept.push_back({target, detour, original, what, std::move(by)});
         return MH_OK;
     }
     auto* fn = reinterpret_cast<void*>(target);
@@ -63,23 +80,25 @@ MH_STATUS Queue(std::uintptr_t target, void* detour, void** original, const char
 
 void ApplyLate() {
     if (g_kept.empty()) return;
-    std::filesystem::path log;
-    if (HMODULE mod = CheckingMod()) {
-        wchar_t path[MAX_PATH] = {};
-        GetModuleFileNameW(mod, path, MAX_PATH);
-        log = std::filesystem::path(path).parent_path() / sharedhooks::kPhotoModeLog;
+    std::vector<const sharedhooks::Checker*> waitFor;
+    for (const Kept& k : g_kept) {
+        for (const sharedhooks::Checker* c : k.by) {
+            if (std::find(waitFor.begin(), waitFor.end(), c) == waitFor.end()) waitFor.push_back(c);
+        }
     }
     const DWORD start = GetTickCount();
-    bool checked = false;
-    while (!log.empty() && GetTickCount() - start < sharedhooks::kLateHookWaitMs) {
-        if (sharedhooks::PhotoModeChecked(LogThisSession(log))) {
-            checked = true;
-            break;
+    for (const sharedhooks::Checker* c : waitFor) {
+        bool checked = false;
+        while (GetTickCount() - start < sharedhooks::kLateHookWaitMs) {
+            if (c->checked(ModuleLog(c->module, c->log))) {
+                checked = true;
+                break;
+            }
+            Sleep(250);
         }
-        Sleep(250);
+        RM_LOGI("compat: %s %s after %lu ms", c->name, checked ? "has checked its hooks" : "said nothing", GetTickCount() - start);
     }
-    RM_LOGI("compat: RE5 Photo Mode %s after %lu ms; our %zu hooks it checks go on now, after its own", checked ? "has checked its hooks" : "said nothing",
-            GetTickCount() - start, g_kept.size());
+    RM_LOGI("compat: our %zu hook(s) another mod checks go on now, after its own", g_kept.size());
     int made = 0;
     for (const Kept& k : g_kept) {
         auto* fn = reinterpret_cast<void*>(k.target);

@@ -116,6 +116,7 @@
 #include "version.h"
 #include "plugin_host.h"
 #include "plugin_mods.h"
+#include "late_hooks.h"
 #include "boss_armor.h"
 #include "coop_pads.h"
 
@@ -314,6 +315,7 @@ struct ModState {
     std::string selectedSkin;  // skin id for the selected character (empty = default)
     std::string selectedLength;  // the ladder length of the next run (empty = the first)
     std::string dailyPending;    // DAILY RUN armed (rm/daily.h): its day; the run starts as the day's with the match
+    std::string dailyCharacterId, dailySkinId;  // the day's character and skin when it fixes who ("": the menu's pick)
     bool stylePending = false;   // STYLE RUN armed (rm/style.h): the run starts as a style run with the match
     std::string onlineRunLength;  // M11b B1: the length of the online runs this player hosts (empty = the first)
     // M11b B9: CONTINUE ONLINE RUN armed (the menu on either machine, or a guest's lobby finding its saved run): the run's
@@ -1743,6 +1745,9 @@ pluginmods::Status EmStatus() {
     if (f.running) {
         ResolveEmMotions();
         f.moves = g_emMoves;
+        // Loaded is not running: it may have left all its hooks out (its log, beside its DLL; the user's Deck, 2026-12-04).
+        f.hooks = pluginmods::EmHookState(latehooks::ModuleLog(std::wstring(pluginmods::kEmDll).c_str(),
+                                                               std::wstring(pluginmods::kEmLog).c_str()));
     }
     const pluginmods::Status s = pluginmods::Judge(f);
     if (s.value != last.value) {
@@ -3609,6 +3614,23 @@ const rm::SkinDef* SelectedSkinDef(rm::RunController& run, std::string* name = n
     return rm::FindSkin(*def, skin->id);
 }
 
+// The character and skin the next run starts as, before it starts: an armed daily run's when the day fixes who, else the
+// menu's pick. The run's first stage loads before the run does, with what its build needs (BossArchiveForRun and the rest):
+// the user's Deck, 2026-12-04 11:06, the day's Battle Suit Jill on a menu pick of someone else: her first arena's Twin Fury
+// had neither her moves ("uEm84 not loaded") nor her guns ("uWp76 is not loaded here"), the arenas after it both.
+std::string StartingCharacterId(rm::RunController& run) {
+    if (!g->dailyPending.empty() && !g->dailyCharacterId.empty()) return g->dailyCharacterId;
+    return SelectedCharacterId(run);
+}
+
+const rm::SkinDef* StartingSkinDef(rm::RunController& run) {
+    if (!g->dailyPending.empty() && !g->dailyCharacterId.empty()) {
+        const rm::CharacterDef* c = run.content().FindCharacter(g->dailyCharacterId);
+        return c != nullptr ? rm::FindSkin(*c, g->dailySkinId) : nullptr;
+    }
+    return SelectedSkinDef(run);
+}
+
 // A character or skin by id: the character's name (with the skin's for a skin) and its costume
 // slot. False when the id is unknown.
 bool FindLook(const std::vector<rm::CharacterAvailability>& characters, const std::string& id, std::string& name,
@@ -4118,11 +4140,15 @@ bool ArmDaily(rm::RunController& run, const std::string& day) {
     rm::Rng draw = rm::Rng::Derive(plan.seed, "daily_first_map");
     const int first = keys[draw.Index(keys.size())];
     int costume = 0;
+    g->dailyCharacterId.clear();
+    g->dailySkinId.clear();
     if (g->content->economy().daily.fixed_character) {
         const rm::CharacterDef* c = g->content->FindCharacter(plan.character_id);
         const rm::SkinDef* s = c != nullptr ? rm::FindSkin(*c, plan.skin_id) : nullptr;
         if (s == nullptr) return false;
         costume = static_cast<int>(std::max<std::int64_t>(0, s->costume_index >= 0 ? s->costume_index : c->costume_index));
+        g->dailyCharacterId = plan.character_id;
+        g->dailySkinId = plan.skin_id;
     } else {
         costume = std::max(0, SelectedCostume(run));
     }
@@ -7613,6 +7639,8 @@ void HandleNativeMenu(double now) {
         g->rogueModePending = false;  // backed out to the Play menu
         if (!g->dailyPending.empty()) RM_LOGI("daily: %s left before its match", g->dailyPending.c_str());
         g->dailyPending.clear();
+        g->dailyCharacterId.clear();
+        g->dailySkinId.clear();
         if (std::exchange(g->stylePending, false)) RM_LOGI("style: left before its match");
         autopilot::Disarm("back at the Play menu");
         host::SetStageOverride(-1);
@@ -18977,7 +19005,7 @@ const char* PartnerClassForRun() {
         const rm::StopArenaMods* now = run.ArenaStopMods();
         if (run.state().stop_next.partner || (now != nullptr && now->partner)) return kBackupAlly.cls;
     }
-    const rm::SkinDef* chosen = active ? nullptr : SelectedSkinDef(run);
+    const rm::SkinDef* chosen = active ? nullptr : StartingSkinDef(run);
     if (!active && chosen == nullptr) return nullptr;
     const rm::SkinBuild& build = active ? run.state().character.build : chosen->build;
     for (int slot = 0; slot < 2; ++slot) {
@@ -19512,8 +19540,8 @@ const BossMotionSource* BossSourceFor(const std::string& character) {
 const char* BossArchiveForRun() {
     rm::RunController& run = *g->run;
     const bool active = run.HasActiveRun();
-    const rm::SkinDef* chosen = active ? nullptr : SelectedSkinDef(run);
-    const BossMotionSource* source = BossSourceFor(active ? run.state().character_id : SelectedCharacterId(run));
+    const rm::SkinDef* chosen = active ? nullptr : StartingSkinDef(run);
+    const BossMotionSource* source = BossSourceFor(active ? run.state().character_id : StartingCharacterId(run));
     if (source == nullptr || (!active && chosen == nullptr)) return nullptr;
     const rm::SkinBuild& build = active ? run.state().character.build : chosen->build;
     for (int slot = 0; slot < 2; ++slot) {
@@ -19522,7 +19550,7 @@ const char* BossArchiveForRun() {
     // Before the run (its first stage loads first) the character's trait may bring it (Krauser's Mutated Arm, 2026-11-30: his
     // first arenas had no thrust, "uEm80 not loaded").
     if (!active) {
-        const rm::CharacterDef* c = g->content->FindCharacter(SelectedCharacterId(run));
+        const rm::CharacterDef* c = g->content->FindCharacter(StartingCharacterId(run));
         const rm::PerkDef* trait = c != nullptr && !c->starting_passive.empty() ? g->content->FindPerk(c->starting_passive) : nullptr;
         for (int slot = 0; trait != nullptr && trait->build && slot < 2; ++slot) {
             if (BossSteps(trait->build->Special(slot).kind) != nullptr) return source->archive;
@@ -20212,13 +20240,13 @@ bool UroborosFormPossible() {
     if (run.HasActiveRun()) return run.TransformCharm() != nullptr;
     // No local run (online, M11b B6: its stages load before any run does): the skin chosen in the menu, when a charm of
     // its own or of its character's starting perk turns it (Wesker's Perfection brings the virus to Midnight).
-    const rm::SkinDef* skin = SelectedSkinDef(*g->run);
+    const rm::SkinDef* skin = StartingSkinDef(*g->run);
     if (skin == nullptr || !g->content) return false;
     const auto turns = [skin](const std::vector<rm::CharmDef>& charms) {
         return std::any_of(charms.begin(), charms.end(), [skin](const rm::CharmDef& c) { return c.transform.Any() && c.transform.skin == skin->id; });
     };
     if (turns(skin->build.charms)) return true;
-    const rm::CharacterDef* character = g->content->FindCharacter(SelectedCharacterId(*g->run));
+    const rm::CharacterDef* character = g->content->FindCharacter(StartingCharacterId(*g->run));
     const rm::PerkDef* passive = character && !character->starting_passive.empty() ? g->content->FindPerk(character->starting_passive) : nullptr;
     return passive != nullptr && passive->build && turns(passive->build->charms);
 }

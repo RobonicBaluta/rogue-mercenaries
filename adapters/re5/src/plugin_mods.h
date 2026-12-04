@@ -61,9 +61,32 @@ inline std::wstring CopyRoot(std::wstring_view dllPath) {
     return std::wstring(folder);
 }
 
+/// Its log (RE5EnhancedMovement.log beside its DLL), written as it starts.
+inline constexpr std::wstring_view kEmLog = L"RE5EnhancedMovement.log";
+
+/// What its log says of its hooks: it checks the first bytes of the game functions it needs, then hooks them all, or, when
+/// one differs, none ("ERROR: hook install failed; rollback attempted."; the user's Deck, 2026-12-04 10:51: our camera
+/// view hook, area_cameras.cpp, had gone on first; shared_hooks.h now keeps it until EM has checked).
+enum class EmHooks {
+    Unknown,    // nothing yet (still starting, or a version that says it otherwise)
+    Installed,  // "Hooks installed successfully."
+    Off,        // it left everything out: "hook install failed", "... nothing patched."
+};
+
+inline EmHooks EmHookState(std::string_view log) {
+    // This start's part: from its last "Waiting for unpacked game code" on, when the file holds more than one start.
+    if (const std::size_t at = log.rfind("Waiting for unpacked game code"); at != std::string_view::npos) log = log.substr(at);
+    if (log.find("Hooks installed successfully") != std::string_view::npos) return EmHooks::Installed;
+    if (log.find("hook install failed") != std::string_view::npos || log.find("nothing patched") != std::string_view::npos) {
+        return EmHooks::Off;
+    }
+    return EmHooks::Unknown;
+}
+
 /// What the mod sees of Enhanced Movement.
 struct Facts {
     bool running = false;          // its DLL is loaded in the game (from anywhere)
+    EmHooks hooks = EmHooks::Unknown;  // what its log says of its hooks this start
     bool foundAtStart = false;     // a copy was where the game's start looks (plugin_host.cpp FindEnhancedMovement)
     bool foundNow = false;         // a copy is there now (a download unpacked since the start)
     unsigned long startError = 0;  // the start's LoadLibrary error for a copy that did not load (0: none)
@@ -86,6 +109,13 @@ inline Status Judge(const Facts& f) {
     s.show = true;
     s.problem = true;
     if (f.running) {
+        if (f.hooks == EmHooks::Off) {
+            // Loaded, but it turned all its changes off: no step of the player's would help; its log says which function.
+            s.value = "TURNED ITSELF OFF";
+            s.help = "It started, then turned itself off: another\nmod had changed game code it needs. Send its\n"
+                     "RE5EnhancedMovement.log and the adapter.log.";
+            return s;
+        }
         if (f.moves > 0) {
             s.problem = false;
             s.value = "RUNNING";

@@ -103,8 +103,44 @@ TEST_CASE("only its loader (or its .ini) about: put the whole download in its fo
     CHECK(Judge(f).value == "RUNNING");
 }
 
+TEST_CASE("its log says whether its hooks went in, from this start's part", "[modfiles]") {
+    // The user's Deck, 2026-12-04 10:51 (EM 0.3.37's log as it was): checked, then left everything out.
+    const std::string off = "=== RE5 Enhanced Movement v0.3.37.6.211.33 ===\nWaiting for unpacked game code; no hooks are installed yet.\n"
+                            "Startup pending validation = 0x00000014\nRuntime ready after checks = 0x00000005\n"
+                            "ERROR: hook install failed; rollback attempted.\n";
+    CHECK(EmHookState(off) == EmHooks::Off);
+    CHECK(EmHookState("Waiting for unpacked game code; no hooks are installed yet.\nHooks installed successfully. .131 uses native\n") ==
+          EmHooks::Installed);
+    CHECK(EmHookState("ERROR: compatible runtime did not become ready within 120 seconds; nothing patched.\n") == EmHooks::Off);
+    CHECK(EmHookState("Waiting for unpacked game code; no hooks are installed yet.\nStartup pending validation = 0x00000089\n") ==
+          EmHooks::Unknown);  // still starting
+    CHECK(EmHookState("") == EmHooks::Unknown);
+    // A file with an earlier start in it: only the last start counts.
+    CHECK(EmHookState(off + "Waiting for unpacked game code; no hooks are installed yet.\nHooks installed successfully.\n") ==
+          EmHooks::Installed);
+    CHECK(EmHookState("Waiting for unpacked game code\nHooks installed successfully.\n" + off) == EmHooks::Off);
+}
+
+TEST_CASE("loaded but turned itself off: never RUNNING, and no step of the player's", "[modfiles]") {
+    Facts f;
+    f.running = true;
+    f.foundAtStart = true;
+    f.moves = 66;
+    f.hooks = EmHooks::Off;
+    const Status s = Judge(f);
+    CHECK(s.show);
+    CHECK(s.problem);
+    CHECK(s.value == "TURNED ITSELF OFF");
+    CHECK(s.help.find("RE5EnhancedMovement.log") != std::string::npos);
+    CHECK(s.help.find("mods\\Enhanced Movement") == std::string::npos);  // moving its files would not help
+    f.hooks = EmHooks::Installed;
+    CHECK(Judge(f).value == "RUNNING");
+    f.hooks = EmHooks::Unknown;  // still starting, or a version that says it otherwise
+    CHECK(Judge(f).value == "RUNNING");
+}
+
 TEST_CASE("each line of the help fits the menu's help box", "[modfiles]") {
-    std::vector<Facts> cases(7);
+    std::vector<Facts> cases(8);
     cases[0].running = true, cases[0].moves = 66;
     cases[1].running = true;
     cases[2].foundNow = true;
@@ -112,6 +148,7 @@ TEST_CASE("each line of the help fits the menu's help box", "[modfiles]") {
     cases[4].unpacking = true;
     cases[5].unpackProblem = std::string(44, 'x');  // EmStatus cuts the reason to 44
     cases[6].loaderOnly = true;
+    cases[7].running = true, cases[7].moves = 66, cases[7].hooks = EmHooks::Off;
     for (const Facts& f : cases) {
         const Status s = Judge(f);
         INFO(s.value << ": " << s.help);
