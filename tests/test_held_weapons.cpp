@@ -1,6 +1,7 @@
 // The run's guns follow what the player holds (2026-11-10, the user: "I get upgrades for weapons I
 // don't own anymore"), and a gun that "restocks" (the rocket launcher) comes back every arena.
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <set>
 
@@ -15,17 +16,22 @@ using namespace rm;
 
 namespace {
 
-// The adapter's inventory: what it was given, and whatever the test takes away (fired, sold).
+// The adapter's inventory: what it was given, and whatever the test takes away (fired, sold). Seat 0's grid is `held`;
+// another seat's (local co-op's player 2) is its own.
 struct FakeInventory final : InventoryPort {
     std::set<std::int64_t> held;
+    std::map<int, std::set<std::int64_t>> others;
+    std::set<int> asked;  // the seats Holds was asked about
     bool knows = true;
     int Give(std::int64_t game_item, int count, std::string_view) override {
         held.insert(game_item);
         return count;
     }
-    std::optional<bool> Holds(std::int64_t game_item) override {
+    std::optional<bool> Holds(std::int64_t game_item, int seat) override {
+        asked.insert(seat);
         if (!knows) return std::nullopt;
-        return held.count(game_item) > 0;
+        const std::set<std::int64_t>& grid = seat == 0 ? held : others[seat];
+        return grid.count(game_item) > 0;
     }
 };
 
@@ -99,6 +105,40 @@ TEST_CASE("a gun the inventory cannot vouch for stays", "[held-weapons]") {
     test::ClearArena(h.rc, 0.0);
     CHECK(Has(h.rc, "m29"));
     CHECK(Has(h.rc, "rocket_launcher"));
+}
+
+// A tester, 2026-12-04: "Sometimes the second player loses their exotic guns and it get replaced by a normal one. We got
+// it multiple times in our runs." Their log: seat 1's Epic shock SIG P226 left the run "not_held" the moment arena 3 was
+// cleared; player 1 held no P226. Each seat's guns are checked against that seat's own grid.
+TEST_CASE("co-op: at an arena's end each player's guns are checked against their own grid", "[held-weapons]") {
+    const auto c = Shipped();
+    test::Harness h(c);
+    FakeInventory inv;
+    Start(h, inv, *c);
+    REQUIRE(h.rc.AddSeat("sheva", "").ok());
+    {
+        SeatScope two(h.rc, 1);
+        REQUIRE(two.ok());
+        for (const WeaponInstance& w : h.rc.state().weapons) inv.others[1].insert(ItemOf(*c, w.base_id));
+        WeaponInstance exotic = MakeStartingWeapon("sig_p226", "w_p2_sig");
+        exotic.rarity = Rarity::Exotic;
+        REQUIRE(h.rc.DevGrantWeapon(exotic).ok());
+        inv.others[1].insert(ItemOf(*c, "sig_p226"));  // player 2 holds it; player 1 has no P226
+        REQUIRE(h.rc.DevGrantWeapon(MakeStartingWeapon("m500", "w_p2_m500")).ok());  // player 2 sold this one
+    }
+    inv.held.insert(ItemOf(*c, "m500"));  // player 1 holds an M500 of their own: it vouches for nobody else's
+    REQUIRE(!Has(h.rc, "sig_p226"));
+    test::ClearArena(h.rc, 0.0);
+    CHECK(inv.asked.count(0) == 1);
+    CHECK(inv.asked.count(1) == 1);
+    CHECK(Has(h.rc, "m29"));  // player 1's own, still held
+    SeatScope two(h.rc, 1);
+    REQUIRE(two.ok());
+    const auto& w = h.rc.state().weapons;
+    const auto sig = std::find_if(w.begin(), w.end(), [](const WeaponInstance& i) { return i.instance_id == "w_p2_sig"; });
+    REQUIRE(sig != w.end());  // kept, as it was
+    CHECK(sig->rarity == Rarity::Exotic);
+    CHECK_FALSE(Has(h.rc, "m500"));  // gone from player 2's grid: gone from player 2's run
 }
 
 TEST_CASE("without an inventory nothing is dropped", "[held-weapons]") {

@@ -4547,7 +4547,7 @@ void RunController::PruneLostWeapons() {
     for (auto it = run_.weapons.begin(); it != run_.weapons.end();) {
         const WeaponBaseDef* base = content_->FindWeapon(it->base_id);
         const bool lost = base != nullptr && base->game_item >= 0 && !base->restocks &&
-                          inventory_->Holds(base->game_item) == std::optional<bool>(false);
+                          inventory_->Holds(base->game_item, run_.active_seat) == std::optional<bool>(false);
         if (!lost) {
             ++it;
             continue;

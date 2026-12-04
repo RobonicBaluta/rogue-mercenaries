@@ -8422,9 +8422,9 @@ std::uintptr_t GameWorkPtr() {
 }
 
 // Every used slot record as (item id, count), in slot order.
-std::vector<std::pair<std::uint32_t, int>> ReadInventory() {
+// A player's inventory grid: (record id, count) for each filled slot.
+std::vector<std::pair<std::uint32_t, int>> ReadInventoryOf(std::uintptr_t player) {
     std::vector<std::pair<std::uint32_t, int>> out;
-    const auto player = engine::LocalPlayer();
     if (!engine::Caps().inventory || !player) return out;
     const auto inv = player + re5::off::kPlayerInventory;
     for (int i = 0; i < re5::off::kInventorySlots; ++i) {
@@ -8434,6 +8434,9 @@ std::vector<std::pair<std::uint32_t, int>> ReadInventory() {
     }
     return out;
 }
+
+// The inventory of the player the mod acts for now (a SeatTurn's player in local co-op).
+std::vector<std::pair<std::uint32_t, int>> ReadInventory() { return ReadInventoryOf(engine::LocalPlayer()); }
 
 bool IsWeaponItem(std::uint32_t id) { return IsWeaponRecord(ItemRecord(id), id); }
 
@@ -9678,12 +9681,24 @@ public:
         if (!g->match.inMatch) return 0;
         return GiveOrStash(std::string(source).c_str(), gameItem, count);
     }
-    // In the grid (any record) or the run's storage. Unknown while no player is in a match or the
-    // run sits in the Organize screen (the save data holds it then).
-    std::optional<bool> Holds(std::int64_t gameItem) override {
-        if (gameItem < 0 || !g->match.inMatch || !engine::Caps().inventory || !engine::LocalPlayer() || RunInItemBox()) return std::nullopt;
+    // The player of the run's `seat`: in local co-op the human player in that split-screen slot, else the local player.
+    // The core asks for each seat in turn at an arena's end, while the mod acts for no one in particular: player 1's
+    // grid stood in for player 2's there, and player 2's guns that player 1 had none of left the run (a tester, 2026-12-04:
+    // "Sometimes the second player loses their exotic guns and it get replaced by a normal one"; their log: an Epic shock
+    // SIG P226 of seat 1's gone "not_held" the moment arena 3 was cleared).
+    std::optional<bool> Holds(std::int64_t gameItem, int seat) override {
+        return HoldsOf(g->run->SeatCount() > 1 ? engine::HumanPlayerInSlot(seat) : engine::LocalPlayer(), gameItem);
+    }
+    // The player the mod acts for now (a SeatTurn's): its own checks (the rocket launcher's restock).
+    std::optional<bool> HoldsHere(std::int64_t gameItem) { return HoldsOf(engine::LocalPlayer(), gameItem); }
+
+private:
+    // In the grid (any record) or the run's storage. Unknown while that player is not in the match or the run sits in
+    // the Organize screen (the save data holds it then).
+    std::optional<bool> HoldsOf(std::uintptr_t player, std::int64_t gameItem) {
+        if (gameItem < 0 || player == 0 || !g->match.inMatch || !engine::Caps().inventory || RunInItemBox()) return std::nullopt;
         const std::uint32_t record = RecordItemId(static_cast<std::uint32_t>(gameItem));
-        for (const auto& [id, count] : ReadInventory()) {
+        for (const auto& [id, count] : ReadInventoryOf(player)) {
             if (id == record) return true;
         }
         return RunStashHolds(record);
@@ -9696,7 +9711,7 @@ InventoryBridge g_inventoryBridge;
 // you buy it"). Selling it in ORGANIZE gives it up (TakeRunFromSave).
 void RestockWeapons() {
     for (const std::int64_t item : g->run->RestockWeaponItems()) {
-        if (g_inventoryBridge.Holds(item).value_or(true)) continue;
+        if (g_inventoryBridge.HoldsHere(item).value_or(true)) continue;
         const int placed = GiveOrStash("restock", item, 1);
         const std::string name = GridItemName(static_cast<std::uint32_t>(item));
         RM_LOGI("restock: %04X %s", static_cast<unsigned>(item), placed > 0 ? "back for this arena" : "no room in the grid or the storage");
@@ -18600,7 +18615,7 @@ void DriveGunLevelPerks(double now) {
     const auto owned = run.RestockWeaponItems();
     if (std::find(owned.begin(), owned.end(), item) == owned.end()) return;
     const int perArena = 1 + rocket.steps / every;
-    if (g_inventoryBridge.Holds(item).value_or(true)) {
+    if (g_inventoryBridge.HoldsHere(item).value_or(true)) {
         s.rocketSeen = true;
         s.rocketGoneSince = -1.0;
         return;

@@ -349,9 +349,12 @@ struct InventoryPort {
     virtual ~InventoryPort() = default;
     /// Returns the units placed (0 = nothing fit).
     virtual int Give(std::int64_t game_item, int count, std::string_view source) = 0;
-    /// Whether the player has this item now, in the inventory or the run's storage; nullopt when it
-    /// cannot tell (no player, the Organize screen open). A gun it says is gone leaves the run.
-    virtual std::optional<bool> Holds(std::int64_t game_item) { (void)game_item; return std::nullopt; }
+    /// Whether the player of `seat` has this item now, in the inventory or the run's storage; nullopt
+    /// when it cannot tell (that player not in the match, the Organize screen open). A gun it says is
+    /// gone leaves that seat's run. The seat is the run's: the controller asks for each seat in turn
+    /// (an arena's end), so it is never "whoever the adapter acts for now" (a tester, 2026-12-04:
+    /// player 2's exotic guns left the run whenever player 1 held no gun of their kind).
+    virtual std::optional<bool> Holds(std::int64_t game_item, int seat) { (void)game_item; (void)seat; return std::nullopt; }
 };
 
 /// What a chest held (all already applied: supplies credited, items in the inventory).
