@@ -5070,7 +5070,10 @@
           "flinch_only_explosives": 1,
           "dodge_chance": 0.6,
           "dodge_aim_seconds": 1.5,
-          "explosive_damage": 0.5
+          "explosive_damage": 0.5,
+          "armor_every": 3,
+          "repeat_damage": 0.7,
+          "repeat_damage_floor": 0.25
         },
         "music": "s_bgm014"
       }

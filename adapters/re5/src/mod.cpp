@@ -116,6 +116,7 @@
 #include "version.h"
 #include "plugin_host.h"
 #include "plugin_mods.h"
+#include "boss_armor.h"
 
 #include "rm/content.h"
 #include "rm/diagnostics.h"
@@ -13646,6 +13647,10 @@ struct BossTuning {
     double upSince = -1.0;      // Jill above the player since (the balcony)
     double nextJumpDown = 0.0;
     unsigned picks = 0;  // which special or move comes next (in turn)
+    bool armoured = false;    // Jill's attack now cannot be broken by gunfire (boss_armor.h)
+    int armouredAttacks = 0;  // of her attacks this arena
+    int attacks = 0;
+    bossarmor::Chain chain;   // the hits on her since the animation they began in (Outgoing)
 } g_bossTuning;
 
 bool WriteProtectedFloats(std::uintptr_t address, const float* values, std::size_t count) {
@@ -13794,6 +13799,32 @@ void DriveUroborosWesker(const rm::MapBoss& boss, std::uintptr_t unit, const std
 
 void DriveJill(const rm::MapBoss& boss, std::uintptr_t unit, const std::string& action, double now) {
     BossTuning& t = g_bossTuning;
+    // Her flinches (boss_armor.h; the user, 2026-12-04: "make it that one in X attacks are not broken by shooting at her, and
+    // next shots after the first one deal decreasingly less damage until she finishes her animation, except for the focused
+    // fire one"). One in armor_every of her attacks, drawn as it begins, refuses her hurt reactions to the end (the
+    // ChangeAction hook; an explosion still breaks it, Outgoing); her aimed fire never. A chain of hits ends as she moves on.
+    if (bossarmor::ChainOver(t.chain, action)) t.chain = {};
+    if (action != t.lastAction) {
+        const double every = boss.Tuning("armor_every", 0.0);
+        const bool attack = bossarmor::Attack(action);
+        if (attack && !bossarmor::Attack(t.lastAction)) {
+            ++t.attacks;
+            const double roll = static_cast<double>((t.picks * 2654435761u + 977u) % 1000u) / 1000.0;
+            ++t.picks;
+            t.armoured = bossarmor::Armoured(roll, every);
+            SetActionArmor(t.armoured ? unit : 0);
+            if (t.armoured) {
+                ++t.armouredAttacks;
+                RM_LOGI("boss tuning: Jill's %s cannot be broken by gunfire (%d of her %d attacks so far)", action.c_str(), t.armouredAttacks,
+                        t.attacks);
+            }
+        } else if (!attack && t.armoured) {
+            t.armoured = false;
+            SetActionArmor(0);
+            const int refused = TakeArmorRefusals();
+            RM_LOGI("boss tuning: Jill's armoured attack ended (%s now): %d hurt reaction(s) refused", action.c_str(), refused);
+        }
+    }
     float distance = 0.0f;
     const std::uintptr_t player = NearestStanding(unit, distance);
     // Free to start something: not attacking, hurt, climbing, grabbed or dying.
@@ -13944,10 +13975,12 @@ void DriveBossTuning(double now) {
     const std::uintptr_t unit = g->boss.unit;
     BossTuning& t = g_bossTuning;
     if (!boss || !unit || boss->tuning.empty()) {
+        if (t.armoured) SetActionArmor(0);
         t = {};
         return;
     }
     if (t.unit != unit || t.generation != g->matchGeneration) {
+        SetActionArmor(0);
         t = {};
         t.unit = unit;
         t.generation = g->matchGeneration;
@@ -25643,7 +25676,7 @@ private:
     float Outgoing(const OutgoingHit& hit) {
         // An explosion's share on the arena's boss (maps.json boss tuning "explosive_damage"; the boss Jill, whom only an
         // explosion makes flinch: the user, 2026-11-28, "Jill (boss) lower damage taken from explosives").
-        double explosiveShare = 1.0;
+        double explosiveShare = 1.0;  // and Jill's repeat hits' (boss_armor.h)
         if (hit.enemy != 0) {
             std::lock_guard lock(g->mutex);
             if (BossIsDown(hit.enemy)) return 0.0f;  // down for its next phase (MapBoss phases)
@@ -25659,6 +25692,23 @@ private:
                 g_bossLastHit = {Now(), explosive};
                 const rm::MapDef* map = CurrentMap();
                 if (explosive && map && map->boss) explosiveShare = map->boss->Tuning("explosive_damage", 1.0);
+                // The boss Jill: an explosion breaks even an armoured attack; a gun's hits after the first in one animation
+                // take less and less, her aimed fire's in full (DriveJill).
+                if (map && map->boss && map->boss->unit_class == "uEm84" && hit.enemy == g_bossTuning.unit) {
+                    if (explosive) {
+                        if (g_bossTuning.armoured) SetActionArmor(0);
+                    } else if (const double each = map->boss->Tuning("repeat_damage", 0.0); each > 0.0) {
+                        const std::string doing = engine::CurrentActionName(hit.enemy);
+                        const double share =
+                            bossarmor::TakeHit(g_bossTuning.chain, doing, each, map->boss->Tuning("repeat_damage_floor", 0.2));
+                        explosiveShare *= share;
+                        static int logged = 0;
+                        if (share < 1.0 && logged++ < 12) {
+                            RM_LOGI("boss tuning: Jill's hit %d in %s takes %.0f%%", g_bossTuning.chain.hits, g_bossTuning.chain.first.c_str(),
+                                    share * 100.0);
+                        }
+                    }
+                }
             }
         }
         // Online (M11b B3): the host takes each player hit's attacker's run multiplier.

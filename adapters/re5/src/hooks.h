@@ -213,6 +213,10 @@ void SetBossAddUnits(const std::vector<std::uintptr_t>& units);
 /// The share of a body hit Uroboros Wesker takes when his own check refused it (not his open core;
 /// maps.json boss tuning "body_damage"; 1: all of it).
 void SetBossBodyShare(float share);
+/// The boss Jill in an armoured attack (boss_armor.h; 0: none): her hurt reactions (cEm84ActDmg...) are refused while it
+/// lasts, whoever asks for them, so gunfire does not break it. The refusals since the last call.
+void SetActionArmor(std::uintptr_t unit);
+int TakeArmorRefusals();
 /// The run's boss while he has a phase left (0: none): no damage takes his last health point, so the
 /// game's own death never marks him dead (its mark turns every later hit away); the mod puts him down.
 void SetBossKeepsLastHealth(std::uintptr_t unit);

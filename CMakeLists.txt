@@ -228,6 +228,7 @@ if(RM_BUILD_TESTS)
         tests/test_kill_credit.cpp
         tests/test_style_call.cpp
         tests/test_plugin_mods.cpp
+        tests/test_boss_armor.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

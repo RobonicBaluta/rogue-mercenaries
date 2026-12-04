@@ -982,6 +982,13 @@ TEST_CASE("a boss's tuning is validated, and the shipped bosses carry the user's
     CHECK(monarch->boss->Tuning("flinch_only_explosives") == Catch::Approx(1));
     CHECK(monarch->boss->Tuning("explosive_damage", 1.0) == Catch::Approx(0.5));  // half an explosion (the user, 2026-11-28)
     CHECK(monarch->boss->Tuning("dodge_chance") == Catch::Approx(0.6));
+    // The user, 2026-12-04: "make it that one in X attacks are not broken by shooting at her, and next shots after the first
+    // one deal decreasingly less damage until she finishes her animation".
+    CHECK(monarch->boss->Tuning("armor_every") == Catch::Approx(3));
+    CHECK(monarch->boss->Tuning("repeat_damage") == Catch::Approx(0.7));
+    CHECK(monarch->boss->Tuning("repeat_damage_floor") == Catch::Approx(0.25));
+    CHECK_FALSE(errors(R"({"armor_every": 0.5})").empty());   // at least every attack
+    CHECK_FALSE(errors(R"({"repeat_damage": 0})").empty());   // never a hit that does nothing
 }
 
 // The user, 2026-12-04: "Excella boss regeneration is bad, doesn't give enough ammo... She's a horrible boss choice usually,

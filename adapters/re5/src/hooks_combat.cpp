@@ -1063,6 +1063,31 @@ void __fastcall AttachDetour(std::uintptr_t self, void* edx, std::uintptr_t pare
     g_origAttach(self, edx, parent, joint);
 }
 
+// The boss Jill's armour (SetActionArmor): ChangeAction (the base every character's request goes through, 0x00B59030,
+// thiscall (id, net flag, other party, priority, int), ret 0x14) refuses her hurt reactions while she is in an armoured
+// attack. A refusal is the game's own answer to a request below the current action's priority, so callers live with it.
+using ChangeActionFn = std::uint8_t(__fastcall*)(std::uintptr_t self, void* edx, int id, int net, std::uintptr_t other, int priority,
+                                                int extra);
+ChangeActionFn g_origChangeAction = nullptr;
+std::atomic<std::uintptr_t> g_armoredUnit{0};
+std::atomic<int> g_armorRefusals{0};
+
+std::uint8_t __fastcall ChangeActionDetour(std::uintptr_t self, void* edx, int id, int net, std::uintptr_t other, int priority, int extra) {
+    const std::uintptr_t armored = g_armoredUnit.load(std::memory_order_relaxed);
+    if (armored != 0 && self == armored && id >= 0) {
+        const auto count = ReadOr<std::uint32_t>(self + re5::off::kCharActionCount, 0);
+        const auto data = ReadOr<std::uintptr_t>(self + re5::off::kCharActionData, 0);
+        const auto action = static_cast<std::uint32_t>(id) < count && count <= 512 && data
+                                ? ReadOr<std::uintptr_t>(data + static_cast<std::size_t>(id) * 4, 0)
+                                : 0;
+        if (action && engine::ClassName(action).rfind("cEm84ActDmg", 0) == 0) {
+            g_armorRefusals.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
+    }
+    return g_origChangeAction(self, edx, id, net, other, priority, extra);
+}
+
 bool Hook(std::uintptr_t target, void* detour, void** original, const char* name) {
     auto* fn = reinterpret_cast<void*>(target);
     MH_STATUS status = MH_CreateHook(fn, detour, original);
@@ -1106,6 +1131,10 @@ bool InstallCombatHooks() {
     if (ok && caps.bossNoRefill) {
         Hook(re5::addr::kFnEm41Update, reinterpret_cast<void*>(&Em41UpdateDetour), reinterpret_cast<void**>(&g_origEm41Update),
              "uEm41 update (a run's boss keeps the damage it takes)");
+    }
+    if (ok && caps.actions) {
+        Hook(re5::addr::kFnChangeAction, reinterpret_cast<void*>(&ChangeActionDetour), reinterpret_cast<void**>(&g_origChangeAction),
+             "ChangeAction (the boss Jill's armoured attacks refuse her hurt reactions)");
     }
     if (ok && caps.partnerDeath) {
         Hook(re5::addr::kFnPlayerDeathEvent, reinterpret_cast<void*>(&DeathEventDetour), reinterpret_cast<void**>(&g_origDeathEvent),
@@ -1304,6 +1333,10 @@ void SetRunMatchHooks(bool on) { g_runMatchHooks.store(on, std::memory_order_rel
 void SetBossKeepsLastHealth(std::uintptr_t unit) { g_lastHealthBoss.store(unit, std::memory_order_relaxed); }
 
 void SetBossBodyShare(float share) { g_bossBodyShare.store(std::clamp(share, 0.0f, 1.0f), std::memory_order_relaxed); }
+
+void SetActionArmor(std::uintptr_t unit) { g_armoredUnit.store(unit, std::memory_order_relaxed); }
+
+int TakeArmorRefusals() { return g_armorRefusals.exchange(0, std::memory_order_relaxed); }
 
 bool InstallAttachProbe() {
     if (!engine::Caps().twinGuns) return false;  // the unit_attach signature with the others
