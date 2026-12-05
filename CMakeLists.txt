@@ -231,6 +231,7 @@ if(RM_BUILD_TESTS)
         tests/test_plugin_mods.cpp
         tests/test_boss_armor.cpp
         tests/test_coop_pads.cpp
+        tests/test_build_stacks.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

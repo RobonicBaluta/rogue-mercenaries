@@ -118,6 +118,7 @@
 #include "plugin_mods.h"
 #include "late_hooks.h"
 #include "boss_armor.h"
+#include "build_stacks.h"
 #include "coop_pads.h"
 
 #include "rm/content.h"
@@ -611,6 +612,8 @@ int ItemStackMax(std::uint32_t id) {
 // The skin build's stack sizes (M8, E13): the item records' maximum (dword 8) for the build's
 // items while its run lasts; slots created from then on stack that far. Put back when the run ends.
 std::map<std::uint32_t, std::int32_t> g_stackOriginal;
+// SyncBuildStackSlots' log lines per item this arena (a few, then one line if the game keeps setting the slot back).
+std::map<std::uint32_t, int> g_stackSlotLogs;
 
 bool WriteRecordInt(std::uintptr_t address, std::int32_t value) {
     if (SafeStore(address, value)) return true;
@@ -622,43 +625,22 @@ bool WriteRecordInt(std::uintptr_t address, std::int32_t value) {
     return ok;
 }
 
+void SyncBuildStackSlots();
+
 void ApplyBuildStacks() {
     const rm::SkinBuild& build = g->run->state().character.build;
-    auto apply = [](std::uint32_t id, auto&& wanted) {
+    for (const std::uint32_t id : buildstacks::Items(build.stack_max, build.ammo_stack_mult, build.stack_mult)) {
         const auto record = ItemRecord(id);
-        if (!record || IsWeaponRecord(record, id)) return;
+        if (!record || IsWeaponRecord(record, id)) continue;
         const auto current = ReadOr<std::int32_t>(record + 0x20, 0);
         if (!g_stackOriginal.count(id)) g_stackOriginal[id] = current;
-        const int max = wanted(g_stackOriginal[id]);
-        if (current == max || max < 1) return;
+        const int max = buildstacks::Wanted(build.stack_max, build.ammo_stack_mult, build.stack_mult, id, g_stackOriginal[id]);
+        if (max < 1 || current == max) continue;
         RM_LOGI("build: item %04X stacks to %d (was %d) -> %s", id, max, current, WriteRecordInt(record + 0x20, max) ? "ok" : "failed");
-        // The arena's slots of it are made before this (the game's loadout): each keeps its own maximum, so
-        // a larger stack reaches them too (the Perk Workshop, 2026-11-24, Ammo Belt: "check that it actually
-        // does it"; before, only slots made later grew).
-        if (const auto player = engine::LocalPlayer(); player && max > current) {
-            const auto inv = player + re5::off::kPlayerInventory;
-            for (int i = 0; i < re5::off::kInventorySlots; ++i) {
-                const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
-                if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) != 1 || ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) != id) continue;
-                if (ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0) < max) SafeStore<std::int32_t>(slot + re5::off::kSlotMax, max);
-            }
-        }
-    };
-    for (const auto& [item, max] : build.stack_max) {
-        apply(static_cast<std::uint32_t>(item), [max = max](int) { return max; });
     }
-    // Heavy Metal: every ammo stack (category 2) this many times its own size.
-    if (build.ammo_stack_mult > 1.0) {
-        for (std::uint32_t id = 0x0201; id <= 0x0211; ++id) {
-            apply(id, [&build](int original) { return static_cast<int>(std::lround(original * build.ammo_stack_mult)); });
-        }
-    }
-    // One item's stack times a factor (a style perk's: Sharpshooter's rifle rounds).
-    for (const auto& [item, mult] : build.stack_mult) {
-        const bool ammo = item >= 0x0201 && item <= 0x0211;
-        const double factor = mult * (ammo ? std::max(1.0, build.ammo_stack_mult) : 1.0);
-        apply(static_cast<std::uint32_t>(item), [factor](int original) { return static_cast<int>(std::lround(original * factor)); });
-    }
+    // The arena's slots are made before this (the game's loadout, the stage change's inventory): each keeps its own size.
+    g_stackSlotLogs.clear();
+    SyncBuildStackSlots();
 }
 
 void RestoreBuildStacks() {
@@ -8643,13 +8625,14 @@ void HideHolsteredFlamethrower(double now) {
     RM_LOGI("flamethrower: %s", hide ? "out of hand, its model hidden" : "in hand, its model shown");
 }
 
-// The build's stack sizes on the slots themselves: a slot keeps the maximum it was made with (Safari Chris's
-// bombs stood in cells of 4 and 5 with the item table at 10; the user on the Deck, 2026-11-23: "it doesn't
-// stack mines up to 10 like advertised"), so each of the player's slots of a stack_max item is raised to it.
+// The build's stack sizes on the slots themselves (build_stacks.h): a slot keeps the size it was made with (Safari Chris's
+// bombs stood in cells of 4 and 5 with the item table at 10; the user on the Deck, 2026-11-23: "it doesn't stack mines up to
+// 10 like advertised"), and the game makes the slots again at every stage, so each of the player's slots of an item the build
+// sizes is raised to it, every frame (Ammo Belt's ammo too: 2026-12-05, "it doesn't do anything after the first stage").
 void SyncBuildStackSlots() {
     if (!g->match.inMatch || !g->run->HasActiveRun()) return;
     const rm::SkinBuild& build = g->run->state().character.build;
-    if (build.stack_max.empty()) return;
+    if (build.stack_max.empty() && build.ammo_stack_mult <= 1.0 && build.stack_mult.empty()) return;
     const auto player = engine::LocalPlayer();
     if (!player) return;
     const auto inv = player + re5::off::kPlayerInventory;
@@ -8657,12 +8640,17 @@ void SyncBuildStackSlots() {
         const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
         if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) != 1) continue;
         const auto id = ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0);
-        for (const auto& [item, max] : build.stack_max) {
-            if (static_cast<std::uint32_t>(item) != id) continue;
-            const int have = ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0);
-            if (have <= 0 || have >= max) continue;
-            SafeStore<std::int32_t>(slot + re5::off::kSlotMax, max);
+        const auto original = g_stackOriginal.find(id);  // the game's own size, kept at the arena's start (ApplyBuildStacks)
+        if (original == g_stackOriginal.end()) continue;
+        const int max = buildstacks::Wanted(build.stack_max, build.ammo_stack_mult, build.stack_mult, id, original->second);
+        const int have = ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0);
+        if (max < 1 || have <= 0 || have >= max) continue;
+        SafeStore<std::int32_t>(slot + re5::off::kSlotMax, max);
+        const int logs = ++g_stackSlotLogs[id];
+        if (logs <= 4) {
             RM_LOGI("build: a slot of %04X stacks to %d (it held %d at most)", id, max, have);
+        } else if (logs == 5) {
+            RM_LOGW("build: the game keeps setting slots of %04X back to %d; raised to %d again each time", id, have, max);
         }
     }
 }
