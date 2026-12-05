@@ -616,6 +616,12 @@ ONLINE LEADERBOARDS
       in RogueMercenaries\sounds\style.
     - New in 0.3.5: Experimental Facility and Worship Area lose five spawn points where
       enemies fell to their deaths before you met them.
+    - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
+      75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
+      below the game's own stacks and changed nothing; the other perks and skins that
+      make a stack bigger had the same fault and now count from the game's stack too
+      (Sharpshooter's rifle rounds 60, Weapon Expert's handgun rounds 100, Heavy Metal
+      Chris's handgun rounds 150).
     - New in 0.3.6a: Ammo Belt and the other perks and skins that make stacks bigger
       (Sharpshooter, Weapon Expert, Point Man, Magnum Specialist...) work in every arena
       of a run: from the second arena on, the stacks you carried kept the game's size.
