@@ -54,3 +54,32 @@ TEST_CASE("a boss's own death action is its death; a killing attack or a damage 
         CHECK_FALSE(OwnDeath(other));
     }
 }
+
+TEST_CASE("split screen: a kill's perks are its killer's, a barrel's the last hurter's or nobody's", "[run]") {
+    // Player 2's own hit: theirs.
+    KillSeat k = KillerSeat(1, -1, -1, 0, true);
+    CHECK(k.seat == 1);
+    CHECK(k.perks);
+    // Player 2's grenade (the user's run with a friend, 2026-12-05: four came in as player 1's).
+    k = KillerSeat(-1, -1, 1, 0, true);
+    CHECK(k.seat == 1);
+    CHECK(k.perks);
+    // A bomb's owner before a thrower.
+    k = KillerSeat(-1, 0, 1, -1, true);
+    CHECK(k.seat == 0);
+    // A barrel's blast on an enemy player 2 hurt last: theirs.
+    k = KillerSeat(-1, -1, -1, 1, true);
+    CHECK(k.seat == 1);
+    CHECK(k.perks);
+    // A barrel's blast on an enemy nobody hurt: nobody's perks (it healed player 1 through Field Medic).
+    k = KillerSeat(-1, -1, -1, -1, true);
+    CHECK(k.seat == 0);
+    CHECK_FALSE(k.perks);
+    // Solo: the player's, perks and all, as always; who hurt it last does not matter.
+    k = KillerSeat(-1, -1, -1, -1, false);
+    CHECK(k.seat == 0);
+    CHECK(k.perks);
+    k = KillerSeat(-1, -1, -1, 1, false);
+    CHECK(k.seat == 0);
+    CHECK(k.perks);
+}

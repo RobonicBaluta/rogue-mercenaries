@@ -337,6 +337,7 @@ struct ModState {
     int p2Costume = -1;          // M10: player 2's costume slot in the run's first match
     int p1Pad = -2;              // M10: player 1's XInput user (-1 the keyboard, -2 not known yet)
     int p2Pad = -1;              // M10: player 2's XInput user (-1 not known yet)
+    int keyboardSeat = -1;       // M10: the split-screen player the keyboard belongs to (-1 not known: player 1)
     bool coopLobbyNeeded = false;  // M10: a resumed co-op run's next match shows the lobby (player 2 joins again)
     int itemBoxSeat = 0;         // M10: whose ORGANIZE INVENTORY the game's screen holds
     // M10: a split-screen run's NEXT ROUTE vote (the user, 2026-11-21: "when doing "exit shop" it
@@ -1180,6 +1181,7 @@ bool AutoCoopLobby() {
     if (two < 0) return false;
     g->p2Pad = two;
     g->p1Pad = one;
+    g->keyboardSeat = one < 0 ? 0 : -1;
     int keyboardPadIndex = 0;
     while (keyboardPadIndex == two && keyboardPadIndex < 3) ++keyboardPadIndex;
     const auto oneIndex = static_cast<std::uint32_t>(one >= 0 ? one : keyboardPadIndex);
@@ -2482,6 +2484,9 @@ void ActivateAdapterSeat(int seat) {
 
 // The XInput user of a seat's pad: player 1's (-1: the keyboard), player 2's.
 int PadUserOfSeat(int seat) { return seat == 0 ? (g->p1Pad >= -1 ? g->p1Pad : 0) : g->p2Pad; }
+// The player whose keys the keyboard's are (the special and scope keys): player 1, or player 2 when the game's split-screen
+// lobby gave them the keyboard (RecordCoopLobby; the user on the keyboard as player 2 with a friend, 2026-12-05).
+int KeyboardSeat() { return g->run->SeatCount() > 1 && g->keyboardSeat == 1 ? 1 : 0; }
 
 // The overlay's widgets on a player's half of the split screen (1280x720 layout lines).
 constexpr float kSplitHalfLines = 360.0f;
@@ -7575,8 +7580,34 @@ void RecordCoopLobby() {
             if (user != g->p2Pad && XInputConnected(user)) g->p1Pad = user;
         }
     }
-    RM_LOGI("co-op: pads: player 1 %s, player 2 %s", g->p1Pad >= 0 ? ("XInput user " + std::to_string(g->p1Pad)).c_str() : "keyboard",
-            g->p2Pad >= 0 ? ("XInput user " + std::to_string(g->p2Pad)).c_str() : "unknown");
+    // The game's own record wins over the lobby watch's guesses (cooppads::FromGameRecord; the user's run with a friend,
+    // 2026-12-05: the watch had the friend's controller as player 2's, the record had it right, and the shops swapped).
+    if (gw) {
+        bool connected[4];
+        for (int user = 0; user < 4; ++user) connected[user] = XInputConnected(user);
+        const int one = ReadOr<std::int32_t>(gw + 0x654, -1), two = ReadOr<std::int32_t>(gw + 0x658, -1);
+        if (const auto record = cooppads::FromGameRecord(one, two, connected)) {
+            if (record->one != g->p1Pad || record->two != g->p2Pad) {
+                RM_LOGI("co-op: the game's lobby has player 1 on pad %d and player 2 on pad %d; the lobby watch had %s and %s: "
+                        "the game's kept",
+                        one, two, g->p1Pad >= 0 ? ("XInput user " + std::to_string(g->p1Pad)).c_str() : "the keyboard",
+                        g->p2Pad >= 0 ? ("XInput user " + std::to_string(g->p2Pad)).c_str() : "nothing");
+            }
+            g->p1Pad = record->one;
+            g->p2Pad = record->two;
+            g->keyboardSeat = record->keyboard_seat;
+        } else {
+            g->keyboardSeat = g->p1Pad < 0 ? 0 : -1;
+            RM_LOGI("co-op: the game's lobby record (+654=%d +658=%d) is not two pads; the lobby watch's pads kept", one, two);
+        }
+    }
+    const auto padName = [](int pad) {
+        return pad < 0 ? std::string("the keyboard") : XInputConnected(pad) ? "XInput user " + std::to_string(pad)
+                                                                             : "pad " + std::to_string(pad) + " (no controller there)";
+    };
+    RM_LOGI("co-op: pads: player 1 %s, player 2 %s; the keyboard: %s", padName(g->p1Pad).c_str(),
+            g->p2Pad >= 0 ? padName(g->p2Pad).c_str() : "unknown",
+            g->keyboardSeat == 1 ? "player 2's" : g->keyboardSeat == 0 ? "player 1's" : "as the game has it");
     std::vector<std::pair<int, std::uint32_t>> fields;
     for (const int off : {0x490, 0x494, 0x610, 0x614, 0x618, 0x61C, 0x620, 0x624, 0x654, 0x658}) {
         fields.emplace_back(off, gw ? ReadOr<std::uint32_t>(gw + static_cast<std::size_t>(off), 0) : 0);
@@ -7898,6 +7929,28 @@ void BuildKillNotice(const rm::KillOutcome& outcome, double now);
 
 std::uintptr_t EquippedGunSlot();             // below
 bool LevelLog(const std::string& what);      // below
+
+// Split screen: whose a kill is when no hit of a player's made it (the user's run with a friend, 2026-12-05: "Field Medic's
+// ability is activated even when the other player is the one making the killing"; their log: four kills of player 2's
+// grenades came in as "a thrown uWp06 (player 1's)" and three a barrel's blast made, nobody's, and each healed player 1).
+// Each player's last moment with a grenade in hand, in every arena (kill_credit.h ThrowerSeat; until now kept only on a
+// style stage or under a Bonus Time card, so a normal arena gave every grenade kill to player 1).
+std::array<double, 4> g_grenadeHeldAt{-100.0, -100.0, -100.0, -100.0};
+void NoteGrenadeInHand(double now) {
+    if (const std::uintptr_t slot = EquippedGunSlot()) {
+        const std::uint32_t item = ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0);
+        if (item >= 0x0106 && item <= 0x0108) g_grenadeHeldAt[static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 3))] = now;
+    }
+}
+int GrenadeThrowerSeat() { return killcredit::ThrowerSeat(g_grenadeHeldAt.data(), std::clamp(g->run->SeatCount(), 1, 4)); }
+// The player whose hit last hurt an enemy, and when (EnemyHit): its later death of a burn, a fall or a barrel is theirs.
+std::map<std::uintptr_t, std::pair<int, double>> g_victimSeat;
+constexpr double kVictimSeatSeconds = 30.0;  // a burn the elements keep going outlasts kSpecialKillCredit
+int VictimSeat(std::uintptr_t enemy, double now) {
+    const auto it = g_victimSeat.find(enemy);
+    return it != g_victimSeat.end() && now - it->second.second < kVictimSeatSeconds ? it->second.first : -1;
+}
+
 // A build's kill refill (Scavenger, the user 2026-11-24: "killing enemies refills current weapon (not completely) on
 // chance"): `fraction` of the gun in hand's magazine back, at most to full.
 void RefillHeldGun(double fraction) {
@@ -7969,6 +8022,14 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
     if (hold.held) {
         holder.emplace(NearestSeat(enemy));
         kill.by_player = true;
+    } else if (g->run->SeatCount() > 1) {
+        // Split screen: a burn's or a fall's death is the player who last hurt it (VictimSeat); with nobody's hit, nobody's:
+        // no player's perks fire for it (it was player 1's until 2026-12-05).
+        if (const int seat = kill.by_player ? VictimSeat(enemy, now) : -1; seat >= 0) {
+            holder.emplace(seat);
+        } else if (!kill.by_player) {
+            kill.grant_seat_effects = false;
+        }
     }
     if (kill.by_player) {
         const auto arm = g_meleeSpecialVictims.find(enemy);
@@ -13405,9 +13466,9 @@ const std::vector<std::string>& SpecialPad(int slot) {
 
 // Held now, and on which device (for the log).
 bool SpecialComboDown(int slot, const char** source = nullptr) {
-    // M10: player 1 has the keyboard, the DirectInput pad and their XInput pad; player 2 their pad.
+    // M10: player 1 has the DirectInput pad and their XInput pad, player 2 their pad; the keyboard is KeyboardSeat()'s.
     const int seat = g->run->ActiveSeat();
-    if (seat == 0 && RawKeyDown(SpecialKey(slot))) {
+    if (seat == KeyboardSeat() && RawKeyDown(SpecialKey(slot))) {
         if (source) *source = "keyboard";
         return true;
     }
@@ -13498,17 +13559,18 @@ void RestoreScopes() {
     g_scopeSeats = {};
 }
 
-// The scope button: player 1's Z or their pad's right stick click; player 2's pad's.
+// The scope button: the keyboard player's Z (KeyboardSeat), player 1's pad's right stick click, player 2's pad's.
 bool ScopeButtonDown(int seat) {
     const auto joy = [](const char* name) {
         const auto it = g_joypadButtons.find(name);
         return it != g_joypadButtons.end() && RawJoyButton(it->second);
     };
     if (seat > 0) {
+        if (seat == KeyboardSeat() && RawKeyDown(g->settings.scopeKey)) return true;
         const unsigned short x = RawXInputButtonsOf(PadUserOfSeat(seat));
         return (x & XInputBit("RS")) != 0 && (x & XInputBit("LS")) == 0 && (x & XInputBit("LB")) == 0;
     }
-    if (RawKeyDown(g->settings.scopeKey)) return true;
+    if (KeyboardSeat() == 0 && RawKeyDown(g->settings.scopeKey)) return true;
     const unsigned short xbuttons = RawXInputButtons();
     // The right stick's click alone: with the left one, or with LB held (Wesker's burst, 2026-11-30), it is a special.
     const bool right = (xbuttons & XInputBit("RS")) != 0 || joy("RS");
@@ -14228,6 +14290,7 @@ struct PanelReading {
     // in the first (`bonusCard`, both players', `bonusNaira` what it pays), the clock's last change and its serial.
     std::array<std::optional<rm::RunController::MissionView>, 2> missions;
     bool bonusCard = false;
+    int bonusOwner = 0;  // the player whose pickup it pays (split screen's label)
     std::int64_t bonusNaira = 0;
     double clockChange = 0.0;
     int clockSerial = 0;
@@ -14363,6 +14426,7 @@ std::optional<PanelReading> ReadPanel(double now) {
                     bt.naira_chest_mult));
                 data.missions[0] = std::move(card);
                 data.missions[1].reset();
+                data.bonusOwner = run.state().arenas.empty() ? 0 : run.state().arenas.back().bonus_owner;
             }
         }
         if (run.state().arenas.empty()) return std::nullopt;
@@ -14546,6 +14610,7 @@ void DrawInfoPanel(double now) {
             cells.clear();
         }
     }
+    DrawSplitBonusCard(s, now);  // hud_modules.inc
 }
 
 // The move in progress.
@@ -22180,6 +22245,7 @@ void DriveSpecial(double now) {
         EndSpecialMove("arena over");
         g_specialVictims.clear();
         g_meleeSpecialVictims.clear();
+        g_victimSeat.clear();
         for (int slot = 0; slot < rm::kFormSlots; ++slot) g_comboHeld[slot] = SpecialComboDown(slot);
         g_busy = {};
         g_kept = {};
@@ -23252,7 +23318,7 @@ void UpdateMatchStatus() {
     // One view with the HUD's strip: the game's own ARENA text only when the layout keeps it (hud_layout.h gameline).
     if (!hud.split && CombatIntelEnabled() && !g_hudLayout.gameline.on && (hud.left.rfind("ARENA", 0) == 0 || hud.left.rfind("STAGE", 0) == 0))
         hud.left.clear();
-    matchui::SetPlayerPads(g->p1Pad, g->p2Pad);
+    matchui::SetPlayerPads(g->p1Pad, g->p2Pad, g->run->SeatCount() > 1 ? g->keyboardSeat : -1);
     SetMercHudCounter(OnlineArenaOwnsMatch() ? g->onlineWave.displayRemaining : counter);
     g_splitHud = hud;
     matchui::SetHud(hud);
@@ -23800,6 +23866,7 @@ bool ContinueRun() {
     if (g->coopLobbyNeeded) {
         g->p1Pad = -2;  // learned again in the lobby (WatchLobbyPads)
         g->p2Pad = -1;
+        g->keyboardSeat = -1;
     }
     const int costume = static_cast<int>(std::max<std::int64_t>(0, run.state().character.costume_index));
     const int planned = run.PlannedMapKey();
@@ -26001,11 +26068,13 @@ private:
         PanelNativeHit(r, at);
         if (!r.killed && thrown) {
             g_specialVictims[r.enemy] = at;  // an incendiary's burn, a death soon after: the thrower's
+            g_victimSeat[r.enemy] = {GrenadeThrowerSeat(), at};
             return;
         }
         if (!r.killed) {
             if (g_hitSamples.size() < 64) g_hitSamples.push_back({r.enemy, at + 0.25});
             g_specialVictims[r.enemy] = at;  // its death soon after is the player's (fire, a fall)
+            g_victimSeat[r.enemy] = {SeatTurn::OfUnit(r.attacker), at};
             return;
         }
         // A boss with a phase left goes down instead of dying (MapBoss phases), whatever took its last
@@ -26023,16 +26092,23 @@ private:
                 ++seat;
             });
         }
-        // Any other thrown one's: the seat that last had a grenade in hand (the first in solo).
-        int thrownSeat = -1;
-        if (thrown && bombSeat < 0) {
-            double grenadeAt[4];
-            for (std::size_t i = 0; i < 4; ++i) grenadeAt[i] = g_missionWatch[i].grenadeAt;
-            thrownSeat = killcredit::ThrowerSeat(grenadeAt, std::clamp(g->run->SeatCount(), 1, 4));
-        }
-        SeatTurn turn(r.attackerIsLocal ? SeatTurn::OfUnit(r.attacker) : bombSeat >= 0 ? bombSeat : std::max(0, thrownSeat));
+        // Any other thrown one's: the seat that last had a grenade in hand (the first in solo; g_grenadeHeldAt).
+        const int thrownSeat = thrown && bombSeat < 0 ? GrenadeThrowerSeat() : -1;
+        // Anything else (a barrel's blast, the stage): split screen, the player who last hurt it, else nobody's: no player's
+        // perks fire for it (it was player 1's until 2026-12-05). Solo: the player's, as before.
+        const bool split = g->run->SeatCount() > 1;
+        const killcredit::KillSeat killer = killcredit::KillerSeat(r.attackerIsLocal ? SeatTurn::OfUnit(r.attacker) : -1, bombSeat,
+                                                                   thrownSeat, split ? VictimSeat(r.enemy, at) : -1, split);
+        SeatTurn turn(killer.seat);
         auto kill = NativeKillEvent(r, Now());
         kill.by_player = r.attackerIsLocal || bombSeat >= 0 || thrownSeat >= 0;
+        kill.grant_seat_effects = killer.perks;
+        if (split && !kill.by_player && LevelLog("kill_nobody")) {
+            const std::string by = r.attacker ? engine::ClassName(r.attacker) : std::string("-");
+            RM_LOGI("kill: %s by %s, no player's hit: %s", engine::ClassName(r.enemy).c_str(), by.c_str(),
+                    killer.perks ? ("player " + std::to_string(killer.seat + 1) + "'s, who hurt it last").c_str()
+                                 : "nobody's (no player's perks)");
+        }
         if (thrown) {
             kill.grenade = true;  // its own weapon type for the missions and the style gauge
             if (const auto hp = engine::ReadHp(engine::LocalPlayer()); hp && hp->max > 0) {
@@ -26361,6 +26437,7 @@ private:
         { ProfileScope playersScope("tick:players");
         ForEachSeatTurn([&] {
             ApplyHeals();
+            NoteGrenadeInHand(now);
             WithSpecialsRun([&] { DriveSpecial(now); }, true);  // M11b B6: online, the host's seat 0 or the guest's shadow
             WithSpecialsRun([&] { DriveArrows(now); }, true);   // Krauser's (skins round 1), online too (2026-11-30)
             DriveGuestRounds();  // a guest's headshot rounds back from the host (M11b B3)

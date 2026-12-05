@@ -133,6 +133,7 @@ std::mutex g_mutex;  // the game thread (move) and the mod tick
 Host g_hosts[2];      // solo or player 1, then the second couch player's stack
 bool g_dual = false;  // M10: a host per player
 int g_pads[2] = {-2, -2};
+int g_keyboardSeat = -1;  // SetPlayerPads
 Hud g_hud;
 std::vector<LabText> g_lab;  // developer: the UI lab's texts
 
@@ -281,8 +282,11 @@ Buttons SeatButtons(int seat) {
         b.trigger = ReadOr<std::uint32_t>(at + re5::off::kPadTrigger, 0);
         b.repeat = ReadOr<std::uint32_t>(at + re5::off::kPadRepeat, 0);
     }
+    // The keyboard's player as the lobby record has it (mod.cpp RecordCoopLobby), else the game's own switch.
     const int keyboard = ReadOr<std::int32_t>(pads + re5::off::kPadsKeyboardPlayer, 0);
-    const bool keys = seat == 0 ? (g_pads[0] < 0 || keyboard == 0) : (keyboard == 1 && g_pads[0] >= 0);
+    const bool keys = g_keyboardSeat >= 0 ? seat == g_keyboardSeat
+                      : seat == 0         ? (g_pads[0] < 0 || keyboard == 0)
+                                          : (keyboard == 1 && g_pads[0] >= 0);
     if (keys) {
         b.trigger |= KeyboardBits(re5::addr::kFnKeyboardTrigger, pads);
         b.repeat |= KeyboardBits(re5::addr::kFnKeyboardRepeat, pads);
@@ -402,7 +406,8 @@ void UpdateDual(bool overlayReady) {
         g_hosts[1] = Host{};
         g_hosts[1].stack.assign(1, Level{g_hosts[0].stack.front().id});
         g_hosts[1].latch = true;  // the press that led here must be released first
-        RM_LOGI("match ui: a screen for each player (player 1 on %d, player 2 on pad %d)", g_pads[0], g_pads[1]);
+        RM_LOGI("match ui: a screen for each player (player 1 on %d, player 2 on pad %d; the keyboard and mouse: %s)", g_pads[0], g_pads[1],
+                g_keyboardSeat == 1 ? "player 2's" : g_keyboardSeat == 0 ? "player 1's" : "the game's switch");
     } else {
         g_hosts[1] = Host{};
         HideView(1);
@@ -606,7 +611,9 @@ void Frame(std::uintptr_t self, bool overlayReady) {
         for (int h = 0; h < 2; ++h) if (!g_hosts[h].stack.empty()) Rebuild(h);
     }
     int mouseSeat = 0;
-    if (g_dual && g_pads[0] >= 0) {
+    if (g_dual && g_keyboardSeat >= 0) {
+        mouseSeat = g_keyboardSeat;  // the mouse goes with the keyboard
+    } else if (g_dual && g_pads[0] >= 0) {
         const auto pads = ReadOr<std::uintptr_t>(re5::addr::kPadInstance, 0);
         if (pads && ReadOr<std::int32_t>(pads + re5::off::kPadsKeyboardPlayer, 0) == 1) mouseSeat = 1;
     }
@@ -833,11 +840,12 @@ void SetHud(const Hud& hud) {
     g_hud = hud;
 }
 
-void SetPlayerPads(int one, int two) {
+void SetPlayerPads(int one, int two, int keyboardSeat) {
     std::lock_guard lock(g_mutex);
     // Player 2's own screens need the game's seat-input helpers; without them, one screen in turns.
     g_pads[0] = one;
     g_pads[1] = engine::Caps().seatMenuInput ? two : -2;
+    g_keyboardSeat = keyboardSeat == 0 || keyboardSeat == 1 ? keyboardSeat : -1;
 }
 
 void SetSplitTextSize(int size) { g_splitTextSize = std::clamp(size, 0, 2); }

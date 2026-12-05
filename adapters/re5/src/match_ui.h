@@ -53,8 +53,9 @@ struct Hud {
 void SetHud(const Hud& hud);
 
 /// M10: the players' pads, as the game numbers them (its XInput user; -1 the keyboard, -2 not
-/// known). Player 2's own screens need theirs.
-void SetPlayerPads(int one, int two);
+/// known). Player 2's own screens need theirs. `keyboardSeat`: the player the keyboard and mouse belong to (0 or 1; -1 not
+/// known: the game's own keyboard switch, player 1 when they have no pad).
+void SetPlayerPads(int one, int two, int keyboardSeat = -1);
 /// User's saved Rogue menu text size: 0 standard, 1 large, 2 extra large.
 void SetSplitTextSize(int size);
 int MenuTextSize();

@@ -24,6 +24,40 @@ TEST_CASE("player 2's pad: seen joining, else the game's lobby record, else the 
     CHECK(PlayerTwoPad(-1, -1, none) == -1);
 }
 
+TEST_CASE("the game's lobby record says whose pad is whose", "[run]") {
+    const bool zero[4] = {true, false, false, false};
+    const bool none[4] = {false, false, false, false};
+    const bool two[4] = {true, true, false, false};
+    // The user's friend on the controller as player 1, the user on the keyboard as player 2 (their logs: "+654=0 +658=1").
+    auto p = FromGameRecord(0, 1, zero);
+    REQUIRE(p);
+    CHECK(p->one == 0);
+    CHECK(p->two == 1);
+    CHECK(p->keyboard_seat == 1);
+    // The tester's: the keyboard player 1, player 2 on pad 0 ("+654=1 +658=0").
+    p = FromGameRecord(1, 0, zero);
+    REQUIRE(p);
+    CHECK(p->one == -1);
+    CHECK(p->two == 0);
+    CHECK(p->keyboard_seat == 0);
+    // Two controllers: both as the game has them, the keyboard not known.
+    p = FromGameRecord(1, 0, two);
+    REQUIRE(p);
+    CHECK(p->one == 1);
+    CHECK(p->two == 0);
+    CHECK(p->keyboard_seat == -1);
+    // No controller the mod can see: the game's indexes as they are.
+    p = FromGameRecord(0, 1, none);
+    REQUIRE(p);
+    CHECK(p->one == 0);
+    CHECK(p->two == 1);
+    CHECK(p->keyboard_seat == -1);
+    // Not a record: out of range or the same index twice.
+    CHECK_FALSE(FromGameRecord(-1, 0, zero));
+    CHECK_FALSE(FromGameRecord(0, 4, zero));
+    CHECK_FALSE(FromGameRecord(1, 1, zero));
+}
+
 TEST_CASE("one screen in turns always says why", "[run]") {
     CHECK(std::string(WhyOneScreen(true, true, 0, 2)).empty());   // a screen each
     CHECK(std::string(WhyOneScreen(true, false, -1, 1)).empty()); // solo: nothing to explain

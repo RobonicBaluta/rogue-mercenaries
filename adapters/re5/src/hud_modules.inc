@@ -187,12 +187,11 @@ const HudMoments& UpdateHudMoments(const PanelReading& s, double now) {
     return mo;
 }
 
-void DrawHudModules(const PanelReading& s, double now) {
-    const hudlayout::Layout& L = g_hudLayout;
+// The HUD's canvas this frame: the fitted 1280x720 play area, its fonts. False with no display yet.
+bool HudCanvasNow(HudCanvas& c) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
-    HudCanvas c;
     c.base = std::min(display.x / 1280.0f, display.y / 720.0f);
-    if (c.base <= 0.0f) return;
+    if (c.base <= 0.0f) return false;
     c.list = ImGui::GetBackgroundDrawList();
     c.ox = (display.x - 1280.0f * c.base) * 0.5f;
     c.oy = (display.y - 720.0f * c.base) * 0.5f;
@@ -202,6 +201,109 @@ void DrawHudModules(const PanelReading& s, double now) {
     if (!c.value) c.value = c.body;
     c.display = overlay::DisplayFont(28.0f * c.base);
     if (!c.display) c.display = c.value;
+    return true;
+}
+
+// A mission card in `m`: `seat`'s order on a style stage, or a normal arena's Bonus Time card (in the first; `label` its
+// title). Split screen draws the Bonus Time card in each player's half (DrawSplitBonusCard), the same pulse for both.
+void DrawMissionCard(const HudCanvas& c, const hudlayout::Mission& m, const PanelReading& s, int seat, const char* label, double now) {
+    const auto& view = s.missions[static_cast<std::size_t>(seat)];
+    if (!view || view->state.id.empty()) return;
+    const rm::MissionState& ms = view->state;
+    const bool open = ms.Open(now);
+    const double doneFor = now - ms.done_at, missedFor = now - ms.failed_at;
+    const bool showDone = ms.done && doneFor < 2.4, showMissed = ms.failed && missedFor < 1.9;
+    if (!open && !showDone && !showMissed) return;
+    // Its entrance (0.3 s) and its leaving (the last 0.4 s of a result).
+    const float in = static_cast<float>(std::clamp((now - ms.started) / 0.3, 0.0, 1.0));
+    const float out = showDone ? static_cast<float>(std::clamp((2.4 - doneFor) / 0.4, 0.0, 1.0))
+                    : showMissed ? static_cast<float>(std::clamp((1.9 - missedFor) / 0.4, 0.0, 1.0)) : 1.0f;
+    // A mark gained pulses.
+    static std::array<int, 2> shownProgress{-1, -1};
+    static std::array<double, 2> progressAt{-100.0, -100.0};
+    static std::array<std::string, 2> shownId;
+    if (shownId[static_cast<std::size_t>(seat)] != ms.id + std::to_string(ms.slot)) {
+        shownId[static_cast<std::size_t>(seat)] = ms.id + std::to_string(ms.slot);
+        shownProgress[static_cast<std::size_t>(seat)] = ms.progress;
+    } else if (ms.progress > shownProgress[static_cast<std::size_t>(seat)]) {
+        shownProgress[static_cast<std::size_t>(seat)] = ms.progress;
+        progressAt[static_cast<std::size_t>(seat)] = now;
+    }
+    const double pulse = now - progressAt[static_cast<std::size_t>(seat)];
+    const float flash = showDone && doneFor < 0.25 ? static_cast<float>(1.0 - doneFor / 0.25) : 0.0f;
+    DrawHudModule(c, m, in * out, 1.0f, [&](const HudPen& p, ImVec2) {
+        const float w = m.width, slide = (1.0f - in) * -10.0f;
+        const float h = 74.0f;
+        p.Slab(0.0f, slide, w, slide + h, flash > 0.0f ? HudFade(kHudAccent, 0.35f + 0.65f * flash) : kHudSlab, 6.0f);
+        p.Fill(6.0f, slide, w, slide + 3.0f, showMissed ? kHudRed : showDone ? kHudGood : kHudAccent);
+        // ORDER, the player's, or BONUS TIME (`label`); the streak at the right.
+        p.Text(p.value, 11.0f, 10.0f, slide + 6.0f, kHudGold, label, 1.0f, false);
+        if (m.streak && ms.streak > 0) {
+            char streak[24];
+            std::snprintf(streak, sizeof(streak), "STREAK x%.2g", view->next_mult);
+            const float sw = HudPen::W(p.value, 11.0f, streak);
+            p.Text(p.value, 11.0f, w - 10.0f - sw, slide + 6.0f, kHudAccent, streak, 1.0f, false);
+        }
+        p.Text(p.display, 20.0f, 10.0f, slide + 18.0f, kHudWhite, ms.name.c_str());
+        if (showDone || showMissed) {
+            char result[40];
+            if (showDone && s.bonusCard) std::snprintf(result, sizeof(result), "DONE  +%s  BETTER REWARD", rm::NairaText(s.bonusNaira).c_str());
+            else if (showDone) std::snprintf(result, sizeof(result), "DONE  +%lld", static_cast<long long>(ms.last_points));
+            else std::snprintf(result, sizeof(result), "MISSED  %d OF %d", ms.progress, ms.target);
+            p.Text(p.value, 15.0f, 10.0f, slide + 43.0f, showDone ? kHudGood : kHudWarn, result);
+        } else {
+            p.Text(p.value, 13.0f, 10.0f, slide + 43.0f, kHudDim, ms.text.c_str(), 1.0f, false);
+        }
+        // The marks (up to 8; more as a count), then the time left.
+        const float py = slide + 60.0f;
+        if (ms.target > 1 && ms.target <= 8) {
+            const float pw = 16.0f, gap = 4.0f;
+            for (int i = 0; i < ms.target; ++i) {
+                const float x = 10.0f + i * (pw + gap);
+                const bool lit = i < ms.progress;
+                const bool newest = lit && i == ms.progress - 1 && pulse < 0.3;
+                const float grow = newest ? static_cast<float>(1.5 * (0.3 - pulse)) : 0.0f;
+                p.Slab(x - grow, py - grow, x + pw + grow, py + 6.0f + grow, lit ? (showMissed ? kHudWarn : kHudAccent) : IM_COL32(255, 255, 255, 46), 3.0f);
+            }
+        } else if (ms.target > 8) {
+            char count[24];
+            std::snprintf(count, sizeof(count), "%d / %d", ms.progress, ms.target);
+            p.Text(p.value, 12.0f, 10.0f, py - 4.0f, kHudAccent, count, 1.0f, false);
+        }
+        if (open) {
+            const double left = std::max(0.0, ms.ends - now), length = std::max(1.0, ms.ends - ms.started);
+            const float bx = ms.target > 1 && ms.target <= 8 ? 10.0f + ms.target * 20.0f + 8.0f : 70.0f;
+            const float share = static_cast<float>(std::clamp(left / length, 0.0, 1.0));
+            p.Fill(bx, py + 1.0f, w - 10.0f, py + 5.0f, IM_COL32(255, 255, 255, 36), 2.0f);
+            p.Fill(bx, py + 1.0f, bx + (w - 10.0f - bx) * share, py + 5.0f, left <= 5.0 ? kHudRed : kHudGold, 2.0f);
+        }
+        return ImVec2(w, h);
+    });
+}
+
+// Split screen's Bonus Time card (the user's run with a friend, 2026-12-05: "Clock challenges aren't implemented on Split
+// Screen"; their log: "bonus time: player 2's card Marksman, '3 headshot kills', 25 s", run and missed, never shown, as the
+// split screen's HUD drew only its strips). Both players' kills count, so each half shows it, at its top left (the game
+// draws its counter at the top middle of each half and the mod its strips at the right), with whose pickup it pays.
+void DrawSplitBonusCard(const PanelReading& s, double now) {
+    if (!s.bonusCard || !s.missions[0]) return;
+    HudCanvas c;
+    if (!HudCanvasNow(c)) return;
+    char label[24];
+    std::snprintf(label, sizeof(label), "BONUS TIME  P%d", std::clamp(s.bonusOwner, 0, 1) + 1);
+    for (int half = 0; half < 2; ++half) {
+        hudlayout::Mission m = g_hudLayout.mission;
+        m.anchor = hudlayout::Anchor::TopLeft;
+        m.x = 24.0f;
+        m.y = half == 0 ? 18.0f : 378.0f;
+        DrawMissionCard(c, m, s, 0, label, now);
+    }
+}
+
+void DrawHudModules(const PanelReading& s, double now) {
+    const hudlayout::Layout& L = g_hudLayout;
+    HudCanvas c;
+    if (!HudCanvasNow(c)) return;
     IDirect3DDevice9* device = overlay::FrameDevice();
     const PanelSeatReading& own = s.seats[static_cast<std::size_t>(s.owner)];
     const HudMoments& mo = UpdateHudMoments(s, now);
@@ -492,82 +594,9 @@ void DrawHudModules(const PanelReading& s, double now) {
     // clock: it slides in, its marks fill, its time runs down; done it flashes and shows its points, missed it says so; the streak
     // ("show it in the UI") as x1.25 and up. Split screen: each player's card, side by side. ----
     for (int seat = 0; seat < 2; ++seat) {
-        const auto& view = s.missions[static_cast<std::size_t>(seat)];
-        if (!view || view->state.id.empty()) continue;
-        const rm::MissionState& ms = view->state;
-        const bool open = ms.Open(now);
-        const double doneFor = now - ms.done_at, missedFor = now - ms.failed_at;
-        const bool showDone = ms.done && doneFor < 2.4, showMissed = ms.failed && missedFor < 1.9;
-        if (!open && !showDone && !showMissed) continue;
-        // Its entrance (0.3 s) and its leaving (the last 0.4 s of a result).
-        const float in = static_cast<float>(std::clamp((now - ms.started) / 0.3, 0.0, 1.0));
-        const float out = showDone ? static_cast<float>(std::clamp((2.4 - doneFor) / 0.4, 0.0, 1.0))
-                        : showMissed ? static_cast<float>(std::clamp((1.9 - missedFor) / 0.4, 0.0, 1.0)) : 1.0f;
-        // A mark gained pulses.
-        static std::array<int, 2> shownProgress{-1, -1};
-        static std::array<double, 2> progressAt{-100.0, -100.0};
-        static std::array<std::string, 2> shownId;
-        if (shownId[static_cast<std::size_t>(seat)] != ms.id + std::to_string(ms.slot)) {
-            shownId[static_cast<std::size_t>(seat)] = ms.id + std::to_string(ms.slot);
-            shownProgress[static_cast<std::size_t>(seat)] = ms.progress;
-        } else if (ms.progress > shownProgress[static_cast<std::size_t>(seat)]) {
-            shownProgress[static_cast<std::size_t>(seat)] = ms.progress;
-            progressAt[static_cast<std::size_t>(seat)] = now;
-        }
-        const double pulse = now - progressAt[static_cast<std::size_t>(seat)];
         hudlayout::Mission m = L.mission;
         if (s.split && !s.bonusCard) m.x += (seat == 0 ? -0.55f : 0.55f) * m.width;
-        const float flash = showDone && doneFor < 0.25 ? static_cast<float>(1.0 - doneFor / 0.25) : 0.0f;
-        DrawHudModule(c, m, in * out, 1.0f, [&](const HudPen& p, ImVec2) {
-            const float w = m.width, slide = (1.0f - in) * -10.0f;
-            const float h = 74.0f;
-            p.Slab(0.0f, slide, w, slide + h, flash > 0.0f ? HudFade(kHudAccent, 0.35f + 0.65f * flash) : kHudSlab, 6.0f);
-            p.Fill(6.0f, slide, w, slide + 3.0f, showMissed ? kHudRed : showDone ? kHudGood : kHudAccent);
-            // ORDER, or the player's; the streak at the right.
-            // A normal arena's Bonus Time card (both players'): its own label.
-            const char* label = s.bonusCard ? "BONUS TIME" : s.split ? (seat == 0 ? "P1 ORDER" : "P2 ORDER") : "ORDER";
-            p.Text(p.value, 11.0f, 10.0f, slide + 6.0f, kHudGold, label, 1.0f, false);
-            if (L.mission.streak && ms.streak > 0) {
-                char streak[24];
-                std::snprintf(streak, sizeof(streak), "STREAK x%.2g", view->next_mult);
-                const float sw = HudPen::W(p.value, 11.0f, streak);
-                p.Text(p.value, 11.0f, w - 10.0f - sw, slide + 6.0f, kHudAccent, streak, 1.0f, false);
-            }
-            p.Text(p.display, 20.0f, 10.0f, slide + 18.0f, kHudWhite, ms.name.c_str());
-            if (showDone || showMissed) {
-                char result[40];
-                if (showDone && s.bonusCard) std::snprintf(result, sizeof(result), "DONE  +%s  BETTER REWARD", rm::NairaText(s.bonusNaira).c_str());
-                else if (showDone) std::snprintf(result, sizeof(result), "DONE  +%lld", static_cast<long long>(ms.last_points));
-                else std::snprintf(result, sizeof(result), "MISSED  %d OF %d", ms.progress, ms.target);
-                p.Text(p.value, 15.0f, 10.0f, slide + 43.0f, showDone ? kHudGood : kHudWarn, result);
-            } else {
-                p.Text(p.value, 13.0f, 10.0f, slide + 43.0f, kHudDim, ms.text.c_str(), 1.0f, false);
-            }
-            // The marks (up to 8; more as a count), then the time left.
-            const float py = slide + 60.0f;
-            if (ms.target > 1 && ms.target <= 8) {
-                const float pw = 16.0f, gap = 4.0f;
-                for (int i = 0; i < ms.target; ++i) {
-                    const float x = 10.0f + i * (pw + gap);
-                    const bool lit = i < ms.progress;
-                    const bool newest = lit && i == ms.progress - 1 && pulse < 0.3;
-                    const float grow = newest ? static_cast<float>(1.5 * (0.3 - pulse)) : 0.0f;
-                    p.Slab(x - grow, py - grow, x + pw + grow, py + 6.0f + grow, lit ? (showMissed ? kHudWarn : kHudAccent) : IM_COL32(255, 255, 255, 46), 3.0f);
-                }
-            } else if (ms.target > 8) {
-                char count[24];
-                std::snprintf(count, sizeof(count), "%d / %d", ms.progress, ms.target);
-                p.Text(p.value, 12.0f, 10.0f, py - 4.0f, kHudAccent, count, 1.0f, false);
-            }
-            if (open) {
-                const double left = std::max(0.0, ms.ends - now), length = std::max(1.0, ms.ends - ms.started);
-                const float bx = ms.target > 1 && ms.target <= 8 ? 10.0f + ms.target * 20.0f + 8.0f : 70.0f;
-                const float share = static_cast<float>(std::clamp(left / length, 0.0, 1.0));
-                p.Fill(bx, py + 1.0f, w - 10.0f, py + 5.0f, IM_COL32(255, 255, 255, 36), 2.0f);
-                p.Fill(bx, py + 1.0f, bx + (w - 10.0f - bx) * share, py + 5.0f, left <= 5.0 ? kHudRed : kHudGold, 2.0f);
-            }
-            return ImVec2(w, h);
-        });
+        DrawMissionCard(c, m, s, seat, s.bonusCard ? "BONUS TIME" : s.split ? (seat == 0 ? "P1 ORDER" : "P2 ORDER") : "ORDER", now);
     }
 
     // ---- the boss bar: its health and phase, under the game's counter (online: a champion fight's, the host's reading) ----

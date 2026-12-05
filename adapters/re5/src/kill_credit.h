@@ -40,6 +40,21 @@ inline int ThrowerSeat(const double* grenadeAt, int seats) {
     return best;
 }
 
+/// Whose kill it is for the run's perks: the seat it runs in, and whether that seat's perks fire (Field Medic's heal, the
+/// on-kill Naira and items). The hitter's (`hitter`, -1 no player's hit); a proximity bomb's owner; a thrown grenade's
+/// thrower; else, split screen, the player who last hurt it (`lastHurt`, -1 none), and with none of those nobody's, no
+/// perks (the user's split-screen run with a friend, 2026-12-05: "Field Medic's ability is activated even when the other
+/// player is the one making the killing": a barrel's three kills healed player 1). Solo: the player's, perks and all.
+struct KillSeat {
+    int seat = 0;
+    bool perks = true;
+};
+inline KillSeat KillerSeat(int hitter, int bombSeat, int thrownSeat, int lastHurt, bool split) {
+    int seat = hitter >= 0 ? hitter : bombSeat >= 0 ? bombSeat : thrownSeat;
+    if (seat < 0 && split) seat = lastHurt;
+    return KillSeat{seat < 0 ? 0 : seat, seat >= 0 || !split};
+}
+
 /// A unit's own death action: the Uroboros' cEm40ActDead and cEm42ActDead (Aheri), Popokarimu's cEm44ActDie, the
 /// Ndesu/Gatling's cEm84ActDieNormal and cEm83ActDieNormal. Never an attack that kills (Wesker's knife-hand ends in
 /// cEm80ActAtkSyutoDie) and never a damage reaction (Uroboros Wesker's cEm82DmgLastPinionDie, the mod's own fall for him).
