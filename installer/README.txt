@@ -616,6 +616,9 @@ ONLINE LEADERBOARDS
       in RogueMercenaries\sounds\style.
     - New in 0.3.5: Experimental Facility and Worship Area lose five spawn points where
       enemies fell to their deaths before you met them.
+    - New in 0.3.6a: Ammo Belt and the other perks and skins that make stacks bigger
+      (Sharpshooter, Weapon Expert, Point Man, Magnum Specialist...) work in every arena
+      of a run: from the second arena on, the stacks you carried kept the game's size.
     - New in 0.3.6: Endless: past the 13th arena each boss arena draws its bosses at
       random among every one you have opened: three to choose from, then two, then one.
       A boss's health past the game's limit (32767) now counts: your damage to it is cut
