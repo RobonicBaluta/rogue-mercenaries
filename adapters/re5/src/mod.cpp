@@ -612,8 +612,21 @@ int ItemStackMax(std::uint32_t id) {
 // The skin build's stack sizes (M8, E13): the item records' maximum (dword 8) for the build's
 // items while its run lasts; slots created from then on stack that far. Put back when the run ends.
 std::map<std::uint32_t, std::int32_t> g_stackOriginal;
+// The game's own slot size (record +0xC, off::kItemRecordSlotMax) of the build's ammo and recovery items before the run:
+// the base of their build sizes (buildstacks::SlotSizeInRecord), written with the build's size and put back with
+// g_stackOriginal (2026-12-05: the +0x20 above is not what the game's slots take: handgun rounds 30 there, 50 in a slot).
+std::map<std::uint32_t, std::int32_t> g_stackSlotOriginal;
 // SyncBuildStackSlots' log lines per item this arena (a few, then one line if the game keeps setting the slot back).
 std::map<std::uint32_t, int> g_stackSlotLogs;
+
+// The size a build's factors multiply: the game's own slot size where the record holds it, else the mod's +0x20.
+int StackBase(std::uint32_t id) {
+    if (buildstacks::SlotSizeInRecord(id)) {
+        if (const auto it = g_stackSlotOriginal.find(id); it != g_stackSlotOriginal.end()) return it->second;
+    }
+    const auto it = g_stackOriginal.find(id);
+    return it != g_stackOriginal.end() ? it->second : 0;
+}
 
 bool WriteRecordInt(std::uintptr_t address, std::int32_t value) {
     if (SafeStore(address, value)) return true;
@@ -634,9 +647,15 @@ void ApplyBuildStacks() {
         if (!record || IsWeaponRecord(record, id)) continue;
         const auto current = ReadOr<std::int32_t>(record + 0x20, 0);
         if (!g_stackOriginal.count(id)) g_stackOriginal[id] = current;
-        const int max = buildstacks::Wanted(build.stack_max, build.ammo_stack_mult, build.stack_mult, id, g_stackOriginal[id]);
-        if (max < 1 || current == max) continue;
-        RM_LOGI("build: item %04X stacks to %d (was %d) -> %s", id, max, current, WriteRecordInt(record + 0x20, max) ? "ok" : "failed");
+        const bool inRecord = buildstacks::SlotSizeInRecord(id);
+        const auto slotSize = inRecord ? ReadOr<std::int32_t>(record + re5::off::kItemRecordSlotMax, 0) : 0;
+        if (inRecord && !g_stackSlotOriginal.count(id)) g_stackSlotOriginal[id] = slotSize;
+        const int max = buildstacks::Wanted(build.stack_max, build.ammo_stack_mult, build.stack_mult, id, StackBase(id));
+        if (max < 1 || (current == max && (!inRecord || slotSize == max))) continue;
+        // +0x20 for the mod's own stacking (ItemStackMax), +0xC for the slots the game makes from here on.
+        const bool ok = (current == max || WriteRecordInt(record + 0x20, max)) &&
+                        (!inRecord || slotSize == max || WriteRecordInt(record + re5::off::kItemRecordSlotMax, max));
+        RM_LOGI("build: item %04X stacks to %d (the game's %d) -> %s", id, max, StackBase(id), ok ? "ok" : "failed");
     }
     // The arena's slots are made before this (the game's loadout, the stage change's inventory): each keeps its own size.
     g_stackSlotLogs.clear();
@@ -645,10 +664,14 @@ void ApplyBuildStacks() {
 
 void RestoreBuildStacks() {
     for (const auto& [id, original] : g_stackOriginal) {
-        if (const auto record = ItemRecord(id)) WriteRecordInt(record + 0x20, original);
-        RM_LOGI("build: item %04X stacks to %d again", id, original);
+        const auto record = ItemRecord(id);
+        if (record) WriteRecordInt(record + 0x20, original);
+        const auto slotSize = g_stackSlotOriginal.find(id);
+        if (record && slotSize != g_stackSlotOriginal.end()) WriteRecordInt(record + re5::off::kItemRecordSlotMax, slotSize->second);
+        RM_LOGI("build: item %04X stacks to %d again", id, StackBase(id));
     }
     g_stackOriginal.clear();
+    g_stackSlotOriginal.clear();
 }
 
 // A run's guns keep their upgrade levels (re5_layout.h kSlotUpgrades) for the whole run. The match
@@ -8640,9 +8663,8 @@ void SyncBuildStackSlots() {
         const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
         if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) != 1) continue;
         const auto id = ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0);
-        const auto original = g_stackOriginal.find(id);  // the game's own size, kept at the arena's start (ApplyBuildStacks)
-        if (original == g_stackOriginal.end()) continue;
-        const int max = buildstacks::Wanted(build.stack_max, build.ammo_stack_mult, build.stack_mult, id, original->second);
+        if (!g_stackOriginal.count(id)) continue;  // not the build's (ApplyBuildStacks keeps each at the arena's start)
+        const int max = buildstacks::Wanted(build.stack_max, build.ammo_stack_mult, build.stack_mult, id, StackBase(id));
         const int have = ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0);
         if (max < 1 || have <= 0 || have >= max) continue;
         SafeStore<std::int32_t>(slot + re5::off::kSlotMax, max);

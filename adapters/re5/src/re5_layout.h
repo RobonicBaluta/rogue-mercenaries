@@ -732,7 +732,9 @@ constexpr std::uintptr_t kUnitManager = 0x012340B0;
 // [kGameFlow] + off::kGameFlowItemBox, waits for obj+0x3C and deletes it like the shop screen.
 constexpr std::uintptr_t kFnItemBoxCreate = 0x00A07980;
 // Item records: [kItemTableRoot + category*4] + index*0x48; dword 2 = magazine (weapons) or
-// pickup amount, dword 8 = stack maximum (-1 for weapons), dword 12 = kind (3 = weapon).
+// pickup amount, dword 3 (off::kItemRecordSlotMax) = a new slot's maximum, dword 8 = the mod's own
+// stack size (ItemStackMax; -1 for weapons; the game's slot creation never reads it: handgun rounds
+// 30 there, 50 in every slot), dword 12 = kind (3 = weapon).
 constexpr std::uintptr_t kItemTableRoot = 0x010EACF0;
 constexpr std::uint32_t kItemUnarmed = 0x0100;
 constexpr std::uint32_t kItemKnife = 0x0101;
@@ -964,6 +966,13 @@ constexpr std::size_t kInventoryBackGun = 0x484;
 constexpr std::size_t kSlotItemId = 0x4;   // int32
 constexpr std::size_t kSlotCount = 0x8;    // int32
 constexpr std::size_t kSlotMax = 0xC;      // int32 stack capacity
+// An item record's +0xC: the stack capacity a new slot of it gets. The slot builder 0x00C4E290 (from
+// Create 0x00C4B480 -> 0x007BD6A0 -> 0x00C4E4F0) writes slot +0xC from it when asked for -1, as the
+// stage's loadout and GiveItem do; category 1 (guns, grenades) takes the weapon table's
+// [0x011C06A0 + (index*0x7A + level)*4] instead. Ammo (static, 2026-12-05): handgun 50, machine gun
+// 150, shotgun and rifle 30, magnum and the six grenade rounds 12; the logs' full stacks agree
+// (`inventory snapshot ... 0201 x50`). AddToStacks 0x00C4BEE0 fills slots up to slot +0xC only.
+constexpr std::size_t kItemRecordSlotMax = 0xC;
 constexpr std::size_t kSlotValid = 0x29;   // uint8 == 1 for a used slot
 constexpr std::size_t kSlotEquipped = 0x1C;  // int32: 1 in the hands, 2 for the previous weapon
 // A weapon's upgrade levels, one byte per stat over two uint32 (M92F: byte 0 firepower, 2 reload,
