@@ -74,4 +74,13 @@ inline bool SlotSizeInRecord(std::uint32_t id) {
     return category == 2 || category == 3;
 }
 
+/// How many of `id` a slot the game makes now holds: its record's +0xC (`recordSlot`, with a build's raise written into
+/// it) where the game reads that, else the mod's +0x20 (`recordStack`). An online start predicts the game's creates with
+/// it (2026-12-05 22:50, S.T.A.R.S. Barry online: 12 magnum rounds laid out as two cells of the +0x20's 6, the game's
+/// create topped the first up to its 12 instead of making the second, "Host inventory could not be applied").
+inline int NewSlotSize(std::uint32_t id, int recordSlot, int recordStack) {
+    if (SlotSizeInRecord(id) && recordSlot > 0) return recordSlot;
+    return recordStack > 0 ? recordStack : 1;
+}
+
 }  // namespace rmre5::buildstacks

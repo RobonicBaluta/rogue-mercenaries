@@ -233,6 +233,7 @@ if(RM_BUILD_TESTS)
         tests/test_coop_pads.cpp
         tests/test_build_stacks.cpp
         tests/test_real_blasts.cpp
+        tests/test_shock_stuns.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

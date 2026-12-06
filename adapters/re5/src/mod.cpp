@@ -138,6 +138,7 @@
 #include "wesker_moves.h"
 #include "bomblets.h"
 #include "real_blasts.h"
+#include "shock_stuns.h"
 #include "ui_glyphs.h"
 #include "ui_prompts.h"
 
@@ -443,6 +444,15 @@ R Guarded(const char* where, R fallback, F&& body) {
     return fallback;
 }
 
+// Runs `body` in a stack frame of its own. The game's thread has little stack left where the menus build (about 56 KB at
+// an arena's end: a 0.3.6 log at 240 fps with Enhanced Movement, 2026-12-04 18:19:47, the stack probe of a 53,744-byte
+// frame faulting at its end): a big switch whose cases inline into one function gets every case's locals at once, so
+// each case of one goes through here and only the screen being built takes stack (scripts/stack_frames.py checks).
+template <class F>
+__declspec(noinline) void OwnFrame(F&& body) {
+    body();
+}
+
 rm::Capabilities VerifiedCapabilities() {
     const auto& caps = engine::Caps();
     const auto& status = Status();
@@ -609,6 +619,15 @@ int ItemStackMax(std::uint32_t id) {
     const auto record = ItemRecord(id);
     if (!record || IsWeaponRecord(record, id)) return 0;  // weapons do not stack
     return std::max(1, ReadOr<std::int32_t>(record + 0x20, 1));
+}
+
+// How many of `id` a slot the game makes now holds (buildstacks::NewSlotSize): ItemStackMax's +0x20 is the mod's own
+// stacking, the game's slot builder takes the record's +0xC for ammo and recovery items (magnum rounds 6 there, 12 here).
+int NewSlotStackMax(std::uint32_t id) {
+    const auto record = ItemRecord(id);
+    if (!record || IsWeaponRecord(record, id)) return 0;
+    return buildstacks::NewSlotSize(id, ReadOr<std::int32_t>(record + re5::off::kItemRecordSlotMax, 0),
+                                    ReadOr<std::int32_t>(record + 0x20, 1));
 }
 
 // The skin build's stack sizes (M8, E13): the item records' maximum (dword 8) for the build's
@@ -4933,7 +4952,7 @@ private:
         const rm::Profile& profile = run.profile();
         nativemenu::Screen screen;
         switch (id) {
-            case ScreenId::Main: {
+            case ScreenId::Main: OwnFrame([&] {
                 screen.header = "ROGUE MERCENARIES   " + Upper(CreditsLine());
                 screen.motion = "main";  // the credits in the header change on a purchase
                 screen.portrait = SelectedPortrait(run);
@@ -5098,9 +5117,8 @@ private:
                             break;
                     }
                 }
-                break;
-            }
-            case ScreenId::ModSettings: {
+            }); break;
+            case ScreenId::ModSettings: OwnFrame([&] {
                 screen.header = "MOD SETTINGS";
                 screen.items.push_back(Item{
                     std::string("SNIPER AIM   ") + (g->settings.sniperNormalAim ? "SHOULDER" : "VANILLA SCOPE"),
@@ -5130,9 +5148,8 @@ private:
                     screen.items.push_back(std::move(item));
                 }
                 screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
-                break;
-            }
-            case ScreenId::Leaderboards: {
+            }); break;
+            case ScreenId::Leaderboards: OwnFrame([&] {
                 // One board at a time (LB RB), the period on Y, a character on X; the answers fill it in as they come.
                 screen.header = "LEADERBOARDS";
                 screen.motion = "leaderboards";
@@ -5154,16 +5171,15 @@ private:
                         }
                     }
                 }
-                break;
-            }
-            case ScreenId::LeaderboardRun: {
+            }); break;
+            case ScreenId::LeaderboardRun: OwnFrame([&] {
                 // A run opened: its arenas beside the player's best; LB RB through the board's runs.
                 screen.header = "RUN";
                 screen.motion = "leaderboard run";
                 const int t = g_boards.openTab;
                 if (t < 0 || t >= static_cast<int>(g_boards.tabs.size()) || !g_boards.boards[static_cast<std::size_t>(t)].page) {
                     screen.empty_help = "This board is loading.";
-                    break;
+                    return;
                 }
                 boardmenus::RunCardInputs in;
                 in.tab = &g_boards.tabs[static_cast<std::size_t>(t)];
@@ -5177,9 +5193,8 @@ private:
                 screen.items = std::move(parts.items);
                 screen.boardRuns = parts.runs;
                 screen.focus = "run/" + g_boards.openPlayer;
-                break;
-            }
-            case ScreenId::LeaderboardName: {
+            }); break;
+            case ScreenId::LeaderboardName: OwnFrame([&] {
                 // A keyboard grid (the canvas's NameEntry): the D-pad, A, X, Y, LT and START, or a real keyboard.
                 screen.header = "YOUR NAME ON THE BOARDS";
                 screen.motion = "leaderboard name";
@@ -5194,9 +5209,8 @@ private:
                 auto parts = boardmenus::NameScreen(g_boards.draft, g_boards.lower, SteamName(), place, score);
                 screen.items = std::move(parts.items);
                 screen.nameKeys = parts.keys;
-                break;
-            }
-            case ScreenId::LeaderboardWelcome: {
+            }); break;
+            case ScreenId::LeaderboardWelcome: OwnFrame([&] {
                 // The first time (the canvas's FirstRun): the Steam name offered, what is sent; keep, choose, or don't send.
                 g_boards.welcomeShown = true;
                 screen.header = "LEADERBOARDS";
@@ -5204,9 +5218,8 @@ private:
                 auto parts = boardmenus::WelcomeScreen(SteamName(), g_boards.who.name, Plain);
                 screen.items = std::move(parts.items);
                 screen.welcome = parts.card;
-                break;
-            }
-            case ScreenId::OnlineCoop: {
+            }); break;
+            case ScreenId::OnlineCoop: OwnFrame([&] {
                 screen.header = "ONLINE CO-OP";
                 const bool available = engine::Caps().onlineSessions && engine::Caps().onlineSessionActions &&
                                        online_sessions::GetStatus().hookInstalled && autopilot::OnlineFlowAvailable();
@@ -5259,12 +5272,11 @@ private:
                     screen.items.push_back(std::move(abandon));
                 }
                 screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
-                break;
-            }
+            }); break;
             case ScreenId::OnlineRunLength:
-                screen = OnlineRunLengthScreen(run);
+                OwnFrame([&] { screen = OnlineRunLengthScreen(run); });
                 break;
-            case ScreenId::OnlineHostArena: {
+            case ScreenId::OnlineHostArena: OwnFrame([&] {
                 screen.header = "CHOOSE THE STARTING ARENA";
                 for (const int stage : online_maps::ArenaPool(*g->content)) {
                     Item row{Upper(online_maps::Name(stage)), "Start your next online run here.", false, 0, "flag"};
@@ -5274,16 +5286,14 @@ private:
                     screen.items.push_back(std::move(row));
                 }
                 screen.items.push_back(Item{"BACK", "Return to Online Co-op.", false, 0, ""});
-                break;
-            }
-            case ScreenId::OnlinePrivate: {
+            }); break;
+            case ScreenId::OnlinePrivate: OwnFrame([&] {
                 screen.header = "PRIVATE PARTY";
                 screen.items.push_back(Item{"HOST PRIVATE PARTY", "Create an invite-only RE5 lobby for two\nplayers. Invite your friend through Steam.", false, 0, "radio"});
                 screen.items.push_back(Item{"JOIN FRIEND'S INVITE", "Open this screen, then accept your friend's\nRE5 invitation in Steam.", false, 0, "person"});
                 screen.items.push_back(Item{"BACK", "Return to Online Co-op.", false, 0, ""});
-                break;
-            }
-            case ScreenId::OnlineLobby: {
+            }); break;
+            case ScreenId::OnlineLobby: OwnFrame([&] {
                 // The Rogue lobby (2026-11-29, the user: "can the flow be coop-> connect -> choose character, perks ->
                 // ready?", "also map select, add icon for each map"): both players in RE5's ready lobby choose here and
                 // press READY; RE5's ready (guest) and start (host) wait for it (autopilot::RogueLobbyActive).
@@ -5349,13 +5359,13 @@ private:
                     const auto showPick = [&](nativemenu::LobbyCard& card) {
                         const int costume = autopilot::RogueLobbyPartnerCostume();
                         if (costume < 0) return;
-                        for (const auto& c : run.Characters()) {
-                            for (const auto& skin : c.skins) {
-                                if (skin.costume_index != costume) continue;
-                                card.character = Plain(c.name);
-                                if (c.skins.size() > 1) card.skin = Plain(skin.name);
-                            }
-                            if (card.character.empty() && c.costume_index == costume) card.character = Plain(c.name);
+                        // The costume's own character (online_character_pick.h LobbyPickForCostume): a slot is shared by mod
+                        // skins (Chris's 0 is Leon's too), and the last match named a partner's Chris as Leon (2026-12-05).
+                        const OnlinePick pick = LobbyPickForCostume(run.content(), costume);
+                        if (const rm::CharacterDef* c = run.content().FindCharacter(pick.character)) {
+                            card.character = Plain(c->name);
+                            const rm::SkinDef* skin = rm::FindSkin(*c, pick.skin);
+                            if (skin != nullptr && c->skins.size() > 1) card.skin = Plain(skin->name);
                         }
                         card.portrait = costume;
                     };
@@ -5449,9 +5459,8 @@ private:
                 leave.key = "lobby/leave";
                 leave.button = "B";
                 screen.items.push_back(std::move(leave));
-                break;
-            }
-            case ScreenId::OnlineStatus: {
+            }); break;
+            case ScreenId::OnlineStatus: OwnFrame([&] {
                 screen.header = "ONLINE CO-OP";
                 const std::string message = g->onlineMenuMessage.empty() ? "ONLINE REQUEST" : g->onlineMenuMessage;
                 if (g->onlineMenuMode == 6) {
@@ -5463,9 +5472,8 @@ private:
                                                 true, 0, "radio"});
                 }
                 screen.items.push_back(Item{"BACK", "Return to Online Co-op.", false, 0, ""});
-                break;
-            }
-            case ScreenId::MapEditor: {
+            }); break;
+            case ScreenId::MapEditor: OwnFrame([&] {
                 // Every map of the mod (the rotation's, the bosses' and those kept out of it).
                 screen.header = "MAP EDITOR   CHOOSE A MAP";
                 for (const rm::MapDef* m : EditorMaps()) {
@@ -5482,9 +5490,8 @@ private:
                                 ".\nA run starts here; F8 in the arena opens the editor.";
                     screen.items.push_back(std::move(item));
                 }
-                break;
-            }
-            case ScreenId::WhichPlayer: {
+            }); break;
+            case ScreenId::WhichPlayer: OwnFrame([&] {
                 screen.header = "PERKS   " + Upper(CreditsLine());
                 screen.motion = "which player";
                 for (int player = 0; player < 2; ++player) {
@@ -5493,24 +5500,23 @@ private:
                     item.portrait = p.portrait;
                     screen.items.push_back(std::move(item));
                 }
-                break;
-            }
+            }); break;
             case ScreenId::RunResults:
-                screen = RunResultsScreen(run);
+                OwnFrame([&] { screen = RunResultsScreen(run); });
                 break;
             case ScreenId::RunDetails:
-                screen = RunDetailsScreen(run);
+                OwnFrame([&] { screen = RunDetailsScreen(run); });
                 break;
             case ScreenId::RunLength:
-                screen = RunLengthScreen(run);
+                OwnFrame([&] { screen = RunLengthScreen(run); });
                 break;
             case ScreenId::Daily:
-                screen = DailyScreen(run);
+                OwnFrame([&] { screen = DailyScreen(run); });
                 break;
             case ScreenId::Style:
-                screen = StyleScreen(run);
+                OwnFrame([&] { screen = StyleScreen(run); });
                 break;
-            case ScreenId::Characters: {
+            case ScreenId::Characters: OwnFrame([&] {
                 screen.header = "CHARACTERS";
                 screen.portraits = true;  // tiles with short names (the user's design, 2026-11-30)
                 const auto characters = run.Characters();
@@ -5598,9 +5604,8 @@ private:
                     item.help = Upper(Plain(c.name)) + "\n" + item.help;  // the strip's title: the full name
                     screen.items.push_back(std::move(item));
                 }
-                break;
-            }
-            case ScreenId::Perks: {
+            }); break;
+            case ScreenId::Perks: OwnFrame([&] {
                 // One slot per category; each row opens that category's list.
                 screen.header = "PERKS   " + Upper(CreditsLine());
                 screen.motion = "perks";
@@ -5626,9 +5631,8 @@ private:
                                                       : Plain(build.summary) + "\nPress to change skins.";
                     screen.items.push_back(std::move(item));
                 }
-                break;
-            }
-            case ScreenId::PerkList: {
+            }); break;
+            case ScreenId::PerkList: OwnFrame([&] {
                 const std::string character = SelectedCharacterId(run);
                 screen.header = Upper(std::string(rm::PerkCategoryName(g->perkCategory))) + "   " + Upper(CreditsLine());
                 screen.motion = "perks/" + std::string(rm::PerkCategoryName(g->perkCategory));  // buying one keeps it still
@@ -5653,9 +5657,8 @@ private:
                     else item.help += "\nPress to pick it for this slot.";
                     screen.items.push_back(std::move(item));
                 }
-                break;
-            }
-            case ScreenId::MatchResults: {
+            }); break;
+            case ScreenId::MatchResults: OwnFrame([&] {
                 const rm::RunSnapshot s = run.Snapshot(Now());
                 std::string summary = "Continue to see your rewards.";
                 if (s.last_result) {
@@ -5737,16 +5740,15 @@ private:
                                 screen.stageClear.passed, screen.stageClear.rank.empty() ? "none" : screen.stageClear.rank.c_str());
                     }
                 }
-                break;
-            }
-            case ScreenId::MatchElement: {
+            }); break;
+            case ScreenId::MatchElement: OwnFrame([&] {
                 screen.panel = nativemenu::Panel::Reward;
                 // A gun refined to Epic: two elements and a random one (the user, 2026-11-11).
                 const auto pending = run.PendingElementChoices();
                 screen.empty_help = "Nothing to choose. Press to continue.";
                 if (pending.empty()) {
                     screen.header = "ELEMENT";
-                    break;
+                    return;
                 }
                 const rm::ElementChoice& c = pending.front();
                 const rm::WeaponBaseDef* gun = g->content->FindWeapon(c.base_id);
@@ -5771,9 +5773,8 @@ private:
                 random.label = "RANDOM ELEMENT";
                 random.help = "Any of the five, each as likely: the rare ones too.\nWhat it draws is final.";
                 screen.items.push_back(std::move(random));
-                break;
-            }
-            case ScreenId::MatchRewards: {
+            }); break;
+            case ScreenId::MatchRewards: OwnFrame([&] {
                 const rm::RunSnapshot s = run.Snapshot(Now());
                 screen.panel = nativemenu::Panel::Reward;
                 if (s.style) {
@@ -5832,7 +5833,7 @@ private:
                             screen.items.push_back(std::move(item));
                         }
                     }
-                    break;
+                    return;
                 }
                 screen.header = "CHOOSE A REWARD" + RankRewardNote(s) + StashNote();
                 screen.empty_help = "Nothing to choose. Press to continue.";
@@ -5851,9 +5852,8 @@ private:
                 if (s.reroll_tokens > 0) {
                     screen.items.push_back(intermission::RewardReroll(s.reroll_tokens));
                 }
-                break;
-            }
-            case ScreenId::MatchShop: {
+            }); break;
+            case ScreenId::MatchShop: OwnFrame([&] {
                 const rm::RunSnapshot s = run.Snapshot(Now());
                 screen.panel = nativemenu::Panel::Shop;
                 screen.owner = InventoryOwner(run);
@@ -5928,9 +5928,8 @@ private:
                 // The tiles, four to a row (Shop B); past twelve the rest are listed beside them.
                 screen.gridColumns = 4;
                 screen.grid = std::min<int>(static_cast<int>(screen.items.size()), 12);
-                break;
-            }
-            case ScreenId::MatchOrganize: {
+            }); break;
+            case ScreenId::MatchOrganize: OwnFrame([&] {
                 screen.panel = nativemenu::Panel::Inventory;
                 screen.owner = InventoryOwner(run);
                 const auto grid = ReadGrid();
@@ -6033,14 +6032,13 @@ private:
                     }
                     screen.items.push_back(std::move(item));
                 }
-                break;
-            }
-            case ScreenId::ModSetup: {
+            }); break;
+            case ScreenId::ModSetup: OwnFrame([&] {
                 // A mod skin or character without its mod (2026-11-23, "streamline the process as much as we can").
                 ScanModSkins();
                 const rm::CharacterDef* owner = nullptr;
                 const rm::SkinDef* skin = FindModSkin(g_modSetupSkin, &owner);
-                if (skin == nullptr) break;
+                if (skin == nullptr) return;
                 const std::string title = owner != nullptr && owner->skins.size() > 0 && skin->mod->name.find(owner->name) == std::string::npos
                                               ? owner->name + " " + skin->name
                                               : skin->name;
@@ -6088,9 +6086,8 @@ private:
                 check.label = ready ? "BACK" : "CHECK AGAIN";
                 check.help = Plain(status);
                 screen.items.push_back(std::move(check));
-                break;
-            }
-            case ScreenId::MatchTester: {
+            }); break;
+            case ScreenId::MatchTester: OwnFrame([&] {
                 const rm::WeaponInstance* gun = TestElementGun();
                 const rm::WeaponBaseDef* def = gun != nullptr ? g->content->FindWeapon(gun->base_id) : nullptr;
                 screen.header = "TESTER";
@@ -6113,9 +6110,8 @@ private:
                 element.help = "The element its hits carry.";
                 element.locked = gun == nullptr;
                 screen.items.push_back(std::move(element));
-                break;
-            }
-            case ScreenId::MatchTestWeapon: {
+            }); break;
+            case ScreenId::MatchTestWeapon: OwnFrame([&] {
                 const rm::WeaponInstance* gun = TestElementGun();
                 screen.header = "TEST WEAPON";
                 for (const TestWeaponOption& o : TestWeaponOptions()) {
@@ -6138,14 +6134,13 @@ private:
                     }
                     screen.items.push_back(std::move(item));
                 }
-                break;
-            }
-            case ScreenId::MatchTestLevel: {
+            }); break;
+            case ScreenId::MatchTestLevel: OwnFrame([&] {
                 const rm::WeaponInstance* gun = TestElementGun();
                 const rm::WeaponBaseDef* def = gun != nullptr ? g->content->FindWeapon(gun->base_id) : nullptr;
                 screen.header = "TEST LEVEL   " + Upper(Plain(def != nullptr ? def->name : std::string("NO GUN")));
                 screen.empty_help = "No gun of the run in hand.";
-                if (gun == nullptr || def == nullptr) break;
+                if (gun == nullptr || def == nullptr) return;
                 const int max = std::max(1, g->content->economy().upgrades.max_level);
                 for (int level = 1; level <= max; ++level) {
                     Item item;
@@ -6155,14 +6150,13 @@ private:
                                       "%." + (more.empty() ? std::string() : " " + Capitalised(more) + "."));
                     screen.items.push_back(std::move(item));
                 }
-                break;
-            }
-            case ScreenId::MatchTestElement: {
+            }); break;
+            case ScreenId::MatchTestElement: OwnFrame([&] {
                 const rm::WeaponInstance* gun = TestElementGun();
                 const rm::WeaponBaseDef* def = gun != nullptr ? g->content->FindWeapon(gun->base_id) : nullptr;
                 screen.header = "TEST ELEMENT   " + Upper(Plain(def != nullptr ? def->name : std::string("NO GUN")));
                 screen.empty_help = "No gun of the run in hand.";
-                if (gun == nullptr) break;
+                if (gun == nullptr) return;
                 for (const TestElementOption& o : TestElementOptions()) {
                     const bool now = o.element ? !gun->elements.empty() && gun->elements.front() == *o.element && gun->element_evolved == o.evolved
                                                : gun->elements.empty();
@@ -6172,9 +6166,8 @@ private:
                     if (o.element) item.color = ElementColour(*o.element);
                     screen.items.push_back(std::move(item));
                 }
-                break;
-            }
-            case ScreenId::MatchWait: {
+            }); break;
+            case ScreenId::MatchWait: OwnFrame([&] {
                 screen.panel = nativemenu::Panel::Waiting;
                 // M10: this player is done; the other still chooses.
                 const int other = run.ActiveSeat() == 0 ? 2 : 1;
@@ -6192,9 +6185,8 @@ private:
                     if (static_cast<std::size_t>(pick) < offers.size())
                         screen.empty_help = "You voted for " + Plain(offers[pick].title) + ".\n" + screen.empty_help;
                 }
-                break;
-            }
-            case ScreenId::MatchRunOver: {
+            }); break;
+            case ScreenId::MatchRunOver: OwnFrame([&] {
                 const rm::RunSnapshot s = run.Snapshot(Now());
                 screen.panel = nativemenu::Panel::Results;
                 screen.header = "RUN COMPLETE";
@@ -6203,9 +6195,8 @@ private:
                 item.help = "All " + std::to_string(s.arena_count) + " arenas cleared.\n" +
                             Plural(s.credits_pending, "credit") + " banked when you leave.";
                 screen.items.push_back(std::move(item));
-                break;
-            }
-            case ScreenId::MatchRoute: {
+            }); break;
+            case ScreenId::MatchRoute: OwnFrame([&] {
                 const rm::RunSnapshot s = run.Snapshot(Now());
                 const bool voting = run.SeatCount() > 1;
                 screen = intermission::ArenaVote(voting, InventoryOwner(run));
@@ -6244,9 +6235,8 @@ private:
                     const auto& votes = RouteVotes(run).picks;
                     for (int seat = 0; seat < 2; ++seat) screen.map.votes[seat] = votes[static_cast<std::size_t>(seat)];
                 }
-                break;
-            }
-            case ScreenId::MatchStop: {
+            }); break;
+            case ScreenId::MatchStop: OwnFrame([&] {
                 // A "?" stop (rm/stops.h; the user's answers: the map's picture behind the text, one or two lines, odds in
                 // words, three choices).
                 const rm::StopDef* stop = run.CurrentStop();
@@ -6254,7 +6244,7 @@ private:
                 if (stop == nullptr) {
                     screen.header = "?";
                     screen.empty_help = "Nothing waits here.";
-                    break;
+                    return;
                 }
                 screen.header = Upper(Plain(stop->title));
                 screen.owner = InventoryOwner(run);
@@ -6293,12 +6283,11 @@ private:
                     }
                     screen.items.push_back(std::move(item));
                 }
-                break;
-            }
-            case ScreenId::Skins: {
+            }); break;
+            case ScreenId::Skins: OwnFrame([&] {
                 ScanModSkins();  // a mod unzipped while the game runs shows at once
                 const auto characters = run.Characters();
-                if (g->selectedCharacter < 0 || g->selectedCharacter >= static_cast<int>(characters.size())) break;
+                if (g->selectedCharacter < 0 || g->selectedCharacter >= static_cast<int>(characters.size())) return;
                 const auto& c = characters[g->selectedCharacter];
                 const rm::SkinAvailability* current = SelectedSkin(c);
                 screen.header = "SKINS   " + Upper(c.name);
@@ -6367,17 +6356,15 @@ private:
                     if (skinDef != nullptr && def != nullptr) item.moves = SkinMoves(run.content(), *def, *skinDef);  // under the tiles
                     screen.items.push_back(std::move(item));
                 }
-                break;
-            }
-            case ScreenId::Statistics: {
+            }); break;
+            case ScreenId::Statistics: OwnFrame([&] {
                 // The records and the last run (the old CREDITS screen's; the user, 2026-12-02: "separate statistics").
                 screen.header = "STATISTICS";
                 std::optional<bool> last;
                 if (const auto& summary = run.last_summary()) last = summary->completed;
                 screen.items = metamenus::StatisticsItems(run.content(), profile, last);
-                break;
-            }
-            case ScreenId::CreditShop: {
+            }); break;
+            case ScreenId::CreditShop: OwnFrame([&] {
                 // Everything Credits buy, a tab each kind (the user, 2026-12-02: "shop where you can spend your credits").
                 screen.panel = nativemenu::Panel::Shop;
                 screen.header = "SHOP";
@@ -6385,15 +6372,13 @@ private:
                 screen.credits = true;
                 screen.items = metamenus::ShopItems(run.content(), profile, Plain);
                 screen.empty_help = "Nothing is sold for Credits in this install.";
-                break;
-            }
-            case ScreenId::Credits: {
+            }); break;
+            case ScreenId::Credits: OwnFrame([&] {
                 // The people whose work is in the mod (the user, 2026-12-02: "credits where we will put modders who let us
                 // use their content"): configs/credits.json, then the supported mods, then the thanks.
                 screen.header = "CREDITS";
                 screen.items = metamenus::CreditsItems(run.content(), LoadCreditsFile(), Plain);
-                break;
-            }
+            }); break;
         }
         return screen;
     }
@@ -13012,14 +12997,9 @@ bool PartnerPlaysTurningSkin() {
     if (skinId.empty()) {
         const int costume = autopilot::RogueLobbyPartnerCostume();
         if (costume < 0) return false;
-        for (const auto& c : g->run->Characters()) {
-            for (const auto& sk : c.skins) {
-                if (sk.costume_index == costume) {
-                    characterId = c.id;
-                    skinId = sk.id;
-                }
-            }
-        }
+        const OnlinePick pick = LobbyPickForCostume(*g->content, costume);  // the costume's own, not the last skin in it
+        characterId = pick.character;
+        skinId = pick.skin;
     }
     return SkinTurns(characterId, skinId);
 }
@@ -15046,10 +15026,10 @@ constexpr double kElementTick = 0.5;
 constexpr double kReactionCooldown = 3.0;  // a reaction the mod starts, at most this often per enemy
 constexpr const char* kReactionClasses[] = {"uEm10", "uEm11", "uEm12", "uEm14"};
 
-enum class Reaction { Fire, Ice, Acid, Flash, Flyoff, Yoroke, HeadBurst, None };
-constexpr std::size_t kReactionKinds = 7;
+enum class Reaction { Fire, Ice, Acid, Flash, Flyoff, Yoroke, HeadBurst, Knee, None };
+constexpr std::size_t kReactionKinds = 8;
 constexpr const char* kReactionSuffix[kReactionKinds] = {"ActDmgFire",   "ActDmgIce",    "ActDmgSulfate",        "ActDmgFlash",
-                                                         "ActDmgFlyoff", "ActDmgYoroke", "ActDeadHeadExplosion"};
+                                                         "ActDmgFlyoff", "ActDmgYoroke", "ActDeadHeadExplosion", "ActDmgKnee"};
 
 struct ClassReactions {
     std::array<int, kReactionKinds> id{};
@@ -15062,6 +15042,8 @@ struct ElementStatus {
     double poisonUntil = 0.0, poisonDps = 0.0;
     double frozenUntil = 0.0;
     double nextTick = 0.0;
+    int shockStun = -1;            // the Shock element's stun it drew (shock_stuns.h), kept until shockStunUntil
+    double shockStunUntil = 0.0;
     double owed = 0.0;          // damage below one point, carried to the next tick
     double reactedAt = -100.0;  // the last reaction the mod started on it
     // Plague (evolved Toxic): while poisoned by it, its death lets out a cloud (PlagueOnDeath).
@@ -15288,6 +15270,27 @@ bool React(std::uintptr_t enemy, Reaction r, double now, bool force = false, boo
     if (!engine::StartAction(enemy, id, cr->name[k].c_str(), dead)) return false;
     st.reactedAt = now;
     return true;
+}
+
+// The Shock element's stun (shock_stuns.h): its knees, a stagger or its face, drawn once and kept shockstun::kKeep seconds per
+// enemy (a flame's ticks and a chain's jumps keep it); a class without a kneel takes the face's.
+bool ShockReact(std::uintptr_t enemy, double now, bool force = false) {
+    static std::mt19937 rng{std::random_device{}()};
+    ElementStatus& st = g_elementStatus[enemy];
+    if (st.shockStun < 0 || now >= st.shockStunUntil) {
+        st.shockStun = static_cast<int>(shockstun::Pick(std::uniform_real_distribution<double>(0.0, 1.0)(rng)));
+        st.shockStunUntil = now + shockstun::kKeep;
+    }
+    const auto stun = static_cast<shockstun::Stun>(st.shockStun);
+    Reaction r = stun == shockstun::Stun::Knee ? Reaction::Knee : stun == shockstun::Stun::Stagger ? Reaction::Yoroke : Reaction::Flash;
+    const ClassReactions* cr = ReactionsOf(enemy);
+    if (cr != nullptr && cr->id[static_cast<std::size_t>(r)] < 0) r = Reaction::Flash;
+    const bool ok = React(enemy, r, now, force);
+    if (ok && LevelLog(std::string("shock_stun:") + shockstun::Name(stun))) {
+        RM_LOGI("elements: a shock stuns %s %08X by %s (%s)", engine::ClassName(enemy).c_str(), static_cast<unsigned>(enemy),
+                shockstun::Name(stun), cr != nullptr ? cr->name[static_cast<std::size_t>(r)].c_str() : "?");
+    }
+    return ok;
 }
 
 // The mod's elemental damage. A Majini it kills takes `onKill` first: a dead one takes no action
@@ -16427,7 +16430,7 @@ void ApplyProc(const QueuedProc& q, double now) {
         case rm::ProcKind::Shock:
         case rm::ProcKind::Arc: {
             if (p.kind == rm::ProcKind::Shock && alive(q.enemy)) {
-                reacted = React(q.enemy, Reaction::Flash, now);
+                reacted = ShockReact(q.enemy, now);
                 PlayLook(p, q.enemy, now);
             }
             int left = p.targets > 0 ? p.targets : 99;
@@ -16440,7 +16443,7 @@ void ApplyProc(const QueuedProc& q, double now) {
                 if (p.kind == rm::ProcKind::Arc) jumpFrom = enemy;  // a chain: each jump from the last
                 if (ElementDamage(enemy, p.damage, now, Reaction::Flyoff)) {
                     ++reached;
-                    if (alive(enemy)) React(enemy, Reaction::Flash, now);
+                    if (alive(enemy)) ShockReact(enemy, now);
                 }
             }
             break;
@@ -17015,7 +17018,7 @@ void DriveFlameStream(double now) {
                             hp ? hp->max : -1);
                 }
             }
-            if (lookInPlace && g_flameStreamElement == rm::Element::Shock && hp && hp->hp > 0) React(enemy, Reaction::Flash, now);
+            if (lookInPlace && g_flameStreamElement == rm::Element::Shock && hp && hp->hp > 0) ShockReact(enemy, now);
         }
     }
     for (const auto& [el, evolved] : elements) {

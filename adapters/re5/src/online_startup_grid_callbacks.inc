@@ -28,7 +28,7 @@ bool PrepareOnlineTestHydra(std::uintptr_t owner, OnlineInventoryLocalView& view
     }
     const bool hasGun = FindRecord(owner, kMaxHydra.item) != 0;
     if (freeCells < (hasGun ? 0 : 1) + (reserve > shellRoom ? 1 : 0) ||
-        (reserve > shellRoom && ItemStackMax(kHydraShells) < reserve - shellRoom)) return false;
+        (reserve > shellRoom && NewSlotStackMax(kHydraShells) < reserve - shellRoom)) return false;
     if (!hasGun && (!valid() || GiveItem("online test Hydra", kMaxHydra.item, 1) != 1)) return false;
     if (!valid() || !ReadOnlineInventoryLocal(owner, view)) return false;
     const auto gun = std::find_if(view.cells.begin(), view.cells.end(), [](const Cell& c) { return c.item == kMaxHydra.item; });
@@ -257,7 +257,7 @@ OnlineInventoryLocalView ProvisionalOnlineGuestView(const online_inventory::Inve
         if (!cell.item) continue;
         const auto make = MakeItemId(cell.item);
         const auto record = ItemRecord(make);
-        int limit = record && IsWeaponRecord(record, make) ? ReadOr<std::int32_t>(record + 8, 0) : ItemStackMax(make);
+        int limit = record && IsWeaponRecord(record, make) ? ReadOr<std::int32_t>(record + 8, 0) : NewSlotStackMax(make);
         view.maxima[i] = std::max<int>(cell.count, std::max(0, limit));
     }
     return view;
@@ -306,6 +306,20 @@ void SetOnlineStartingGridCallbacks(online_startup::Callbacks& callbacks, std::u
         if (!plan.ok()) {
             RM_LOGW("online startup: host inventory plan refused (code=%d)", static_cast<int>(plan.error));
             return std::nullopt;
+        }
+        {  // the start each seat gets, its stacks as big as a slot the game makes now (NewSlotStackMax)
+            std::string cells[2];
+            for (int s = 0; s < 2; ++s) {
+                const auto& grid = s == 0 ? *hostTarget : *guestTarget;
+                for (std::size_t i = 0; i < grid.size(); ++i) {
+                    if (!grid[i].item) continue;
+                    char one[24];
+                    std::snprintf(one, sizeof(one), " C%u:%04Xx%u", static_cast<unsigned>(i), static_cast<unsigned>(grid[i].item),
+                                  static_cast<unsigned>(grid[i].count));
+                    cells[s] += one;
+                }
+            }
+            RM_LOGI("online startup: the starts: seat 0%s; seat 1%s", cells[0].c_str(), cells[1].c_str());
         }
         if (!guard(guardContext, epoch, 1, generation, player)) return std::nullopt;
         for (std::size_t i = 0; i < plan.count; ++i) {

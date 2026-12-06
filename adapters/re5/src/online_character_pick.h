@@ -42,6 +42,24 @@ struct OnlinePick {
     std::string skin;
 };
 
+// What the other player's RE5 lobby seat shows when only its costume slot is known (the lobby, before the arena's startup
+// sends the pick): the character whose own skin that costume is. A slot is shared (Chris BSAA's 0 is Leon's Darkside
+// Chronicles skin too, S.T.A.R.S. Barry's 16 six Piers skins): the last match was taken, so a partner's Chris showed as
+// Leon (the user, 2026-12-05). A slot only mod skins use names the first of them. Empty when nothing wears it.
+inline OnlinePick LobbyPickForCostume(const rm::Content& content, std::int64_t costume) {
+    for (const rm::CharacterDef& c : content.characters()) {
+        for (const rm::SkinDef& s : c.skins) {
+            if (!s.mod && s.costume_index == costume) return {c.id, s.id};
+        }
+    }
+    for (const rm::CharacterDef& c : content.characters()) {
+        for (const rm::SkinDef& s : c.skins) {
+            if (s.costume_index == costume) return {c.id, s.id};
+        }
+    }
+    return {};
+}
+
 // The local player's character and skin online: the menu's choice when the actor's class shows it, else the class's own
 // skin for the costume slot the game shows (or its first). A choice the menu would not start (locked, disabled, or a mod
 // skin whose files are missing) is refused, with `why`.

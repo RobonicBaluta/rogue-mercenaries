@@ -145,7 +145,7 @@ std::optional<online_inventory::ItemRule> OnlineInventoryLocalRule(void* opaque,
             std::int32_t magazine = 0;
             if (!SafeRead(table + 8, magazine)) return std::nullopt;
             maximum = magazine;
-        } else maximum = ItemStackMax(make);
+        } else maximum = NewSlotStackMax(make);  // what a slot the game makes now holds (not the mod's +0x20)
     }
     if (!known || maximum < 1 || maximum > online_inventory::kMaxCount) return std::nullopt;
     online_inventory::ItemRule rule;

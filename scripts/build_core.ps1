@@ -70,6 +70,14 @@ foreach ($b in $builds) {
     Write-Host "=== [$($b.Name)] ctest"
     & $ctest --test-dir $buildPath -C $Config --output-on-failure
     if ($LASTEXITCODE -ne 0) { Stop-Build "[$($b.Name)] tests failed" $LASTEXITCODE }
+
+    # The game's thread has little stack where the mod's hooks run (scripts/stack_frames.py): no big frames on it.
+    $dll = Join-Path $buildPath "adapters\re5\$Config\dinput8.dll"
+    if ($b.Arch -eq 'Win32' -and -not $CoreOnly -and (Test-Path $dll)) {
+        Write-Host "=== [$($b.Name)] stack frames"
+        & python -I (Join-Path $repoRoot 'scripts\stack_frames.py') $dll --top 8
+        if ($LASTEXITCODE -ne 0) { Stop-Build "[$($b.Name)] a stack frame over budget" $LASTEXITCODE }
+    }
 }
 
 Write-Host '=== build_core: all configured architectures built and tested'

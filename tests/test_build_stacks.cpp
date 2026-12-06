@@ -70,3 +70,17 @@ TEST_CASE("a fixed size, an item's own factor and the ammo factor: the last that
     const std::vector<std::uint32_t> items = Items(bombs, 1.5, rifleMult);
     CHECK(items.size() == 12);  // the bombs, the 11 ammo items (the rifle rounds once)
 }
+
+// An online start predicts the game's creates (2026-12-05 22:50, S.T.A.R.S. Barry: his 12 magnum rounds laid out as two cells
+// of the +0x20's 6, the game's create topped the first up to 12 instead of making the second, the start stopped).
+TEST_CASE("a new slot holds what the game's slot builder gives it: +0xC for ammo and herbs, +0x20 for the rest", "[builds]") {
+    for (const Row& r : kTable) {
+        CHECK(NewSlotSize(r.id, r.game, r.game / 2) == r.game);  // the record's +0xC, never the mod's smaller +0x20
+    }
+    CHECK(NewSlotSize(0x0209, 12, 6) == 12);  // Barry's magnum rounds: one cell of 12
+    CHECK(NewSlotSize(0x0301, 1, 1) == 1);    // a herb stacks to one
+    CHECK(NewSlotSize(0x0209, 18, 6) == 18);  // Ammo Belt's raise, written into +0xC, is what a new slot takes
+    CHECK(NewSlotSize(0x0106, 99, 4) == 4);   // a grenade (category 1): its size is not the record's +0xC
+    CHECK(NewSlotSize(0x0209, 0, 6) == 6);    // no +0xC read: the +0x20
+    CHECK(NewSlotSize(0x0209, 0, 0) == 1);    // nothing read: a stack of one
+}

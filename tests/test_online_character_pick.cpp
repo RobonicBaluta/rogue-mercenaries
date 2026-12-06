@@ -93,3 +93,20 @@ TEST_CASE("A claimed character and skin start the seat's run; nothing else does"
     REQUIRE(h.rc.SetOnlineSeatContext(0, jill).ok());
     CHECK_FALSE(h.rc.StartRun("jill", 1, "jill_battle_suit").ok());
 }
+
+// The lobby knows only the other seat's costume slot (2026-12-05, the user: "he chose Chris Redfield and it showed as Leon on
+// the menus"; the host played S.T.A.R.S. Barry, whose slot six Piers skins share).
+TEST_CASE("The lobby names the costume's own character, not a mod skin worn in the same slot", "[online][characters]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const Content& c = *r.content;
+    const auto pick = [&](std::int64_t costume) {
+        const rmre5::OnlinePick p = rmre5::LobbyPickForCostume(c, costume);
+        return p.character + "/" + p.skin;
+    };
+    CHECK(pick(0) == "chris/chris_bsaa");    // not leon/leon_dsc
+    CHECK(pick(16) == "barry/barry_stars");  // not a Piers skin
+    CHECK(pick(3) == "sheva/sheva_bsaa");    // not Ada or Claire
+    CHECK(pick(6) == "jill/jill_bsaa");      // not Claire or Sherry
+    CHECK(pick(99) == "/");                  // a slot nobody wears
+}
