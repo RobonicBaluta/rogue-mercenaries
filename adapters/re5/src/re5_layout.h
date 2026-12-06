@@ -463,6 +463,20 @@ constexpr std::uintptr_t kFnWp76Fire = 0x00BB2B20;
 constexpr std::uintptr_t kFnJointPosition = 0x00B56650;
 constexpr std::uintptr_t kDtiWp76 = 0x01204DE8;    // uWp76, the boss Jill's SMG
 constexpr std::uintptr_t kItemJointTable = 0x0111C1F0;  // her guns' joints and offsets: 0x30 per (gun * 2 + pose)
+// The hand grenade (uWp06, DTI 0x01203F6C, vtable 0x0102AF98, constructor 0x00B9A770; research/re5-engine-map.md "A thrown
+// grenade and effects at a place" and "A real explosion"), made with sItem's create as the boss's guns are. Its state (+0x14
+// 1, +0x15 2 by its own move, 0x00A75670 -> 0x00A757D0) runs its flight update (vtable +0x188, 0x00B9FF90) every frame;
+// that does nothing until its live byte (+0x1BB9, which the game's throw 0x00A79870 and drop 0x00BA8BD0 set) is set, then
+// counts its fuse (+0x1C80 by the frame up to its end +0x1C8C, the constructor's 0x00FF0300) and at the end goes off:
+// it stops being drawn (+0x88 with 0), starts its explosion's look at its place (cr0014 on the ground through 0x00772200,
+// another in the air through 0x00772D70), turns on its four blast attacks (its attack slots at +0x1290, 0x00C442D0: slot n
+// takes attack id +0x1C9C + 4n, the constructor's 0x4F..0x52, unless -1, and the filter +0x1CAC + 4n: 0xF, 0xF, 0xFFFF09F0,
+// 0xFFFF09F0), and, when its owner chain (+0xFDC, 0x00BC26F0) ends at a uPlayer, plays its explosion's sound through that
+// player (0x00B5B340: request 1, 3 or 0x33 of its sound request at +0x1454, which its setup sets; 0 in the constructor
+// 0x00B57FC0). Some seconds later it marks itself for deletion (+0x1A8, 0x00B98380: +0x1BD0 = 1).
+constexpr std::uintptr_t kDtiWp06 = 0x01203F6C;
+constexpr std::uintptr_t kVtableWp06 = 0x0102AF98;
+constexpr std::uintptr_t kFnWp06Flight = 0x00B9FF90;
 // cEm10ActDeadArmyBomb (Majini action 0x93), its update 0x00C10BA0, step 0: the effect of the
 // body's end. In game mode 5 (Reunion) any of uEm10/11/12/14/21/92 (0x00C00770) gets uEm14's
 // em140a, which Excella's own archive carries; in mode 2 only uEm14 does and the others ask for
@@ -999,6 +1013,14 @@ constexpr std::size_t kEnemySetGroup = 0xD50;
 constexpr std::size_t kEnemySetId = 0xD54;
 constexpr std::size_t kLinkUnitManager = 0x3830;
 constexpr std::size_t kUnitPosition = 0x30;       // float x, y, z of any uCoord unit
+// The hand grenade's (addr::kDtiWp06; its flight update 0x00B9FF90 reads them).
+constexpr std::size_t kGrenadeOwner = 0xFDC;        // the unit that threw it (its owner chain, 0x00BC26F0)
+constexpr std::size_t kGrenadeSoundRequest = 0x1454;  // its sound request, set by its setup (0 until then)
+constexpr std::size_t kGrenadeLive = 0x1BB9;        // byte: thrown (the flight update does nothing until it is set)
+constexpr std::size_t kGrenadeFuse = 0x1C80;        // float: its fuse, counted up by the frame ...
+constexpr std::size_t kGrenadeFuseEnd = 0x1C8C;     // float: ... to this, then it goes off
+constexpr std::size_t kGrenadeAttackIds = 0x1C9C;   // 4 x s32: its blast attacks' ids (-1: that one is not turned on)
+constexpr std::size_t kGrenadeGoneOff = 0x1C98;     // byte: set as it goes off
 constexpr std::size_t kEnemyArmId = 0x1BE4;       // uEm10 weapon id copied from the descriptor (+4: count)
 constexpr std::size_t kUnitRotation = 0x40;       // quaternion x, y, z, w of any uCoord unit (MT uCoord layout)
 // x, y, z scale of a uCoord unit: MT's uCoord keeps position, rotation, scale, then its local
@@ -1310,6 +1332,16 @@ inline constexpr Signature kSignatures[] = {
     {"weapon_capacity_levels", 0x00C4C0AD, "0F B6 49 23 25 FF 00 00 00 6B C0 7A 03 C1 8B 04 85 A0 06 1C 01 C2 04 00"},
     {"player_add", addr::kFnPlayerAdd, "56 8B 74 24 08 83 FE FF 57 8B F9 7E 13 83 FE 04 7D 0E 83 7C B7 24 00 74 07 5F 33 C0"},
     {"item_unit_create", addr::kFnItemUnitCreate, "8B 54 24 04 56 8B 35 90 60 1F 01 39 72 04 74 19 8B 42 10 85"},
+    // `push ebp; mov ebp, esp; and esp, -16; sub esp, 0x154; push ebx; push esi; push edi; mov esi, ecx; call 0x00B97280;
+    // xor ebx, ebx; cmp byte [esi+0x1C98], bl`: the hand grenade's flight update, its fields as the layout has them.
+    {"wp06_flight", addr::kFnWp06Flight, "55 8B EC 83 E4 F0 81 EC 54 01 00 00 53 56 57 8B F1"},
+    // In it: `xor ebx, ebx; cmp [esi+0x1C98], bl; jne ...; cmp [esi+0x1BB9], bl; je` (gone off, live) ...
+    {"wp06_flight_live", 0x00B9FFA6, "33 DB 38 9E 98 1C 00 00 0F 85 CE 0D 00 00 38 9E B9 1B 00 00 0F 84"},
+    // ... `addss xmm0, [esi+0x1C80]; movss xmm1, [esi+0x1C8C]; comiss xmm0, xmm1; movss [esi+0x1C80], xmm0` (the fuse) ...
+    {"wp06_flight_fuse", 0x00BA0194, "F3 0F 58 86 80 1C 00 00 F3 0F 10 8E 8C 1C 00 00 0F 2F C1 F3 0F 11 86 80 1C 00 00"},
+    // ... `mov eax, [esi+0x1C9C]; cmp eax, -1` (its first blast attack) and `mov ecx, [esi+0x1454]` (its sound request).
+    {"wp06_flight_attack", 0x00BA08E8, "8B 86 9C 1C 00 00 83 F8 FF"},
+    {"wp06_flight_sound", 0x00BA0CF8, "8B 8E 54 14 00 00"},
     {"unit_set_euler", addr::kFnUnitSetEuler, "55 8B EC 83 E4 F0 83 EC 74 0F 57 C0 F3 0F 10 25 34 34 0A 01"},
     {"unit_attach", addr::kFnUnitAttach, "8B 44 24 04 8B 54 24 08 89 41 18 89 51 1C C2 08 00"},
     {"wp76_fire", addr::kFnWp76Fire, "55 8B EC 83 E4 F0 81 EC 84 00 00 00 53 56 8B F1 57 8B 7E 18"},

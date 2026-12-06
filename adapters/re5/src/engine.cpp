@@ -21,6 +21,7 @@ namespace rmre5::engine {
 namespace {
 
 Verified g_caps;
+constexpr std::size_t kVtableGrenadeFlight = 0x188;  // the hand grenade's flight update (re5::addr::kFnWp06Flight)
 
 // The game's bytes; or, for a function another mod may hook first (re5::Signature::shared), its jump at the start and the
 // rest the game's (shared_hooks.h: RE5 Photo Mode).
@@ -264,6 +265,11 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.twinGuns = SignatureOk("item_unit_create") && SignatureOk("unit_set_euler") && SignatureOk("unit_attach") &&
                       SignatureOk("wp76_fire") && DtiName(re5::addr::kDtiWp76) == "uWp76";
     g_caps.jointPosition = SignatureOk("joint_position");
+    // The hand grenade's flight update as the layout reads it, its class by name and its vtable's flight slot.
+    g_caps.grenadeBlasts = SignatureOk("item_unit_create") && SignatureOk("wp06_flight") && SignatureOk("wp06_flight_live") &&
+                           SignatureOk("wp06_flight_fuse") && SignatureOk("wp06_flight_attack") && SignatureOk("wp06_flight_sound") &&
+                           DtiName(re5::addr::kDtiWp06) == "uWp06" &&
+                           ReadOr<std::uintptr_t>(re5::addr::kVtableWp06 + kVtableGrenadeFlight, 0) == re5::addr::kFnWp06Flight;
     return all;
 }
 
@@ -1194,6 +1200,83 @@ bool FireTwinGun(std::uintptr_t gun, const float muzzle[3], const float dir[3]) 
         return false;
     }
     return true;
+}
+
+namespace {
+bool IsBlastGrenade(std::uintptr_t grenade) {
+    return grenade != 0 && ReadOr<std::uintptr_t>(grenade, 0) == re5::addr::kVtableWp06 &&
+           VtableSlot(grenade, kVtableGrenadeFlight) == re5::addr::kFnWp06Flight;
+}
+std::uintptr_t CreateItemUnit(std::uintptr_t manager, std::uintptr_t dti, bool& faulted) {
+    __try {
+        return reinterpret_cast<ItemUnitCreateFn>(re5::addr::kFnItemUnitCreate)(manager, dti, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        faulted = true;
+        return 0;
+    }
+}
+// As the boss's guns: taken off hold (+4 bit 0x2000), so it moves; not drawn (it is never seen before it goes off); at
+// `pos`; its blast attacks off.
+bool PlaceBlastGrenade(std::uintptr_t grenade, const float pos[3]) {
+    __try {
+        *reinterpret_cast<std::uint32_t*>(grenade + 4) &= ~0x2000u;
+        for (int k = 0; k < 3; ++k) *reinterpret_cast<float*>(grenade + re5::off::kUnitPosition + k * 4) = pos[k];
+        for (int k = 0; k < 4; ++k) *reinterpret_cast<std::int32_t*>(grenade + re5::off::kGrenadeAttackIds + k * 4) = -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+}  // namespace
+
+std::uintptr_t MakeBlastGrenade(const float pos[3]) {
+    if (!g_caps.grenadeBlasts || !pos) return 0;
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kItemManager, 0);
+    if (!manager) return 0;
+    bool faulted = false;
+    const std::uintptr_t grenade = CreateItemUnit(manager, re5::addr::kDtiWp06, faulted);
+    if (faulted) {
+        RM_LOGW("grenade blasts: the create faulted; off");
+        g_caps.grenadeBlasts = false;
+        return 0;
+    }
+    if (!grenade) return 0;
+    if (!IsBlastGrenade(grenade)) {
+        RM_LOGW("grenade blasts: sItem's create gave a %s, not a hand grenade; off", ClassName(grenade).c_str());
+        g_caps.grenadeBlasts = false;
+        return 0;
+    }
+    if (!PlaceBlastGrenade(grenade, pos)) {
+        RM_LOGW("grenade blasts: placing it faulted; off");
+        g_caps.grenadeBlasts = false;
+        return 0;
+    }
+    return grenade;
+}
+
+bool BlastGrenadeSoundReady(std::uintptr_t grenade) {
+    return IsBlastGrenade(grenade) && ReadOr<std::uintptr_t>(grenade + re5::off::kGrenadeSoundRequest, 0) != 0;
+}
+
+bool SetOffBlastGrenade(std::uintptr_t grenade, std::uintptr_t owner) {
+    if (!g_caps.grenadeBlasts || !IsBlastGrenade(grenade)) return false;
+    const float end = ReadOr<float>(grenade + re5::off::kGrenadeFuseEnd, 0.0f);
+    __try {
+        // Its attacks again (its setup may have run after the create): it hurts nobody.
+        for (int k = 0; k < 4; ++k) *reinterpret_cast<std::int32_t*>(grenade + re5::off::kGrenadeAttackIds + k * 4) = -1;
+        *reinterpret_cast<std::uintptr_t*>(grenade + re5::off::kGrenadeOwner) = owner;
+        *reinterpret_cast<float*>(grenade + re5::off::kGrenadeFuse) = std::isfinite(end) && end > 0.0f ? end : 1000.0f;
+        *reinterpret_cast<std::uint8_t*>(grenade + re5::off::kGrenadeLive) = 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        RM_LOGW("grenade blasts: the set-off faulted; off");
+        g_caps.grenadeBlasts = false;
+        return false;
+    }
+    return true;
+}
+
+bool BlastGrenadeGoneOff(std::uintptr_t grenade) {
+    return IsBlastGrenade(grenade) && ReadOr<std::uint8_t>(grenade + re5::off::kGrenadeGoneOff, 0) != 0;
 }
 
 bool JointPosition(std::uintptr_t unit, int bone, float out[3]) {

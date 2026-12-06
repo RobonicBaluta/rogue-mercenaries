@@ -45,6 +45,7 @@ struct Verified {
     bool weaponScope = false;   // a gun's scope can be turned off (sniper rifles aim like any gun)
     bool twinGuns = false;      // the boss Jill's SMG units on the player (E16 spike, developer commands)
     bool jointPosition = false; // a character's bone in the world (E16: the twin guns' shots leave her hands)
+    bool grenadeBlasts = false; // the game's own hand grenade made and set off at a place (MakeBlastGrenade)
     bool hitAttacker = false;
     bool gameWork = false;   // mode/stage/merc timer layout
     bool mercCountdown = false;
@@ -299,6 +300,19 @@ std::string PlayerClassName(int character, int costume);
 /// for), deleted the MT way (+4 &= ~0x2000, +0x30). 0 / false when refused or faulted.
 std::uintptr_t CreateTwinGun();
 bool AttachTwinGun(std::uintptr_t gun, std::uintptr_t parent, int joint, const float offset[3], const float euler[3]);
+/// A real explosion (the user, 2026-12-06: "explosive should have explosions. Real ones"): the game's own hand grenade
+/// (uWp06, re5::addr::kDtiWp06) made at `pos` with sItem's create, as the boss's guns are; not drawn, not lit, its four
+/// blast attacks taken off (it hurts nobody: the mod deals the blast's damage). uWp06's archive must be loaded, else the
+/// game ends. 0 when refused or faulted.
+std::uintptr_t MakeBlastGrenade(const float pos[3]);
+/// Its setup has given it its sound request (it plays its explosion's sound through its owner).
+bool BlastGrenadeSoundReady(std::uintptr_t grenade);
+/// Lights it at once: owned by `owner` (a player: the game plays the explosion's sound through a thrown grenade's
+/// thrower; 0: none), its fuse at its end and live. Its next update hides it and plays the hand grenade's explosion where it
+/// is (the look, the sound, the scorch); it deletes itself a few seconds later. False when it is not one (gone) or faulted.
+bool SetOffBlastGrenade(std::uintptr_t grenade, std::uintptr_t owner);
+/// It has gone off (its own byte, set by its flight update).
+bool BlastGrenadeGoneOff(std::uintptr_t grenade);
 bool FireTwinGun(std::uintptr_t gun, const float muzzle[3], const float dir[3]);
 /// Where bone `bone` of `unit`'s model is in the world, the game's way (0x00B56650, which the
 /// boss Jill's guns use for their muzzles: her bones 11 and 6, the hands); a bone the model lacks

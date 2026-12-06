@@ -137,6 +137,7 @@
 #include "rm/zip.h"
 #include "wesker_moves.h"
 #include "bomblets.h"
+#include "real_blasts.h"
 #include "ui_glyphs.h"
 #include "ui_prompts.h"
 
@@ -15075,11 +15076,108 @@ struct ElementStatus {
 };
 std::map<std::uintptr_t, ElementStatus> g_elementStatus;
 
+// Real explosions (real_blasts.h): the hand grenades the mod made and has not yet set off, or set off in the last
+// kKnownFor seconds (their hits, if any, are nobody's: IsRealBlastGrenade).
+struct RealBlastGrenade {
+    std::uintptr_t grenade = 0;
+    std::uintptr_t owner = 0;  // the player whose blast it is (its sound goes through them), 0 none
+    int seat = 0;
+    double made = 0.0, litAt = -1.0;
+    std::string what;
+};
+std::vector<RealBlastGrenade> g_realBlasts;
+// The hand grenade's own explosion (its flight update 0x00B9FF90 starts {0, 0, 0, 0x14} at its place on the ground).
+constexpr const char* kHandGrenadeLook = "effect\\efl\\core\\cr0014";
+
+// A real explosion at `at` (feet height) for `seat`'s blast; `what` names it in the log. True when something was shown.
+bool RealBlast(const float at[3], int seat, const char* what, double now) {
+    const float place[3] = {at[0], at[1] + realblast::kLift, at[2]};
+    std::size_t waiting = 0;
+    for (const RealBlastGrenade& b : g_realBlasts) waiting += b.litAt < 0.0 ? 1 : 0;
+    const realblast::Choice choice = realblast::Choose(IsOnlineMercenaries(), engine::Caps().grenadeBlasts,
+                                                       !resources::Available() || resources::ArchiveLoaded("uWp06"), waiting);
+    std::uintptr_t grenade = 0;
+    if (choice.way == realblast::Way::Grenade) grenade = engine::MakeBlastGrenade(place);
+    if (grenade == 0) {
+        const char* why = choice.way == realblast::Way::Grenade ? "the grenade was not made" : choice.why;
+        const bool shown = engine::Caps().effectsAt && engine::StartEffectAt(kHandGrenadeLook, place, 1.0f) != 0;
+        if (LevelLog(std::string("real_blast_look:") + what)) {
+            RM_LOGI("explosions: %s: the hand grenade's look only, %s (%s)", what, shown ? "shown" : "not in memory", why);
+        }
+        return shown;
+    }
+    RealBlastGrenade b;
+    b.grenade = grenade;
+    b.seat = seat;
+    b.owner = engine::HumanPlayerInSlot(seat > 0 && seat < g->run->SeatCount() ? seat : 0);
+    b.made = now;
+    b.what = what;
+    g_realBlasts.push_back(std::move(b));
+    return true;
+}
+
+// Each tick: the made grenades set off (with their sound once their setup gave them one; at once when `hurry`), the old
+// ones forgotten.
+void DriveRealBlasts(double now, bool hurry) {
+    for (auto it = g_realBlasts.begin(); it != g_realBlasts.end();) {
+        RealBlastGrenade& b = *it;
+        if (b.litAt >= 0.0) {
+            if (now - b.litAt >= realblast::kKnownFor) {
+                it = g_realBlasts.erase(it);
+                continue;
+            }
+            if (!b.what.empty() && engine::BlastGrenadeGoneOff(b.grenade)) {
+                if (LevelLog("real_blast_off:" + b.what)) {
+                    RM_LOGI("explosions: %s went off %.2f s after it was made", b.what.c_str(), now - b.made);
+                }
+                b.what.clear();  // told
+            }
+            ++it;
+            continue;
+        }
+        const bool soundReady = engine::BlastGrenadeSoundReady(b.grenade);
+        realblast::Step step = realblast::WhenToSetOff(b.made, now, soundReady, b.owner != 0);
+        if (hurry && step == realblast::Step::Wait) step = realblast::Step::Silent;
+        if (step == realblast::Step::Wait) {
+            ++it;
+            continue;
+        }
+        const bool withSound = step == realblast::Step::WithSound;
+        if (!engine::SetOffBlastGrenade(b.grenade, withSound ? b.owner : 0)) {
+            RM_LOGW("explosions: %s: its grenade %08X is gone before it went off", b.what.c_str(), static_cast<unsigned>(b.grenade));
+            it = g_realBlasts.erase(it);
+            continue;
+        }
+        b.litAt = now;
+        if (LevelLog("real_blast:" + b.what)) {
+            RM_LOGI("explosions: %s: a hand grenade %08X set off %.2f s after it was made, %s", b.what.c_str(),
+                    static_cast<unsigned>(b.grenade), now - b.made,
+                    withSound ? ("its sound through player " + std::to_string(b.seat + 1) + "'s").c_str() : "without its sound (none yet)");
+        }
+        ++it;
+    }
+}
+
+// The arena is over: the made ones are the stage's to take away with it.
+void DropRealBlasts() { g_realBlasts.clear(); }
+
+// A hit's attacker is one of the mod's grenades: `seat` gets whose blast it was.
+bool IsRealBlastGrenade(std::uintptr_t unit, int* seat = nullptr) {
+    if (unit == 0) return false;
+    for (const RealBlastGrenade& b : g_realBlasts) {
+        if (b.grenade != unit) continue;
+        if (seat) *seat = b.seat;
+        return true;
+    }
+    return false;
+}
+
 struct QueuedProc {
     std::uintptr_t enemy = 0;  // the hit's target or the kill's victim
     float at[3] = {};          // where it was then
     rm::WeaponProc proc;
     int seat = -1;             // online (M11b B6): the seat whose hit or kill queued it
+    int localSeat = 0;         // the run's seat whose turn queued it (split screen: whose blast it is)
 };
 std::vector<QueuedProc> g_queuedProcs;
 int g_procSeat = -1;  // online: the seat of the proc being applied (ApplyProc), else -1
@@ -15863,6 +15961,7 @@ void QueueProcs(std::uintptr_t enemy, const std::vector<rm::WeaponProc>& procs, 
         QueuedProc q;
         q.enemy = enemy;
         q.seat = seat;
+        q.localSeat = g_adapterSeat;
         UnitPosition(enemy, q.at);
         q.proc = p;
         g_queuedProcs.push_back(std::move(q));
@@ -16387,8 +16486,14 @@ void ApplyProc(const QueuedProc& q, double now) {
         }
         case rm::ProcKind::Explode:
         case rm::ProcKind::Shatter: {
-            // The victim's head bursts (an explosion); everyone around takes the blast and is thrown.
-            if (p.kind == rm::ProcKind::Explode) reacted = React(q.enemy, Reaction::HeadBurst, now, true, true);
+            // The victim's head bursts in a real explosion (real_blasts.h: the game's own hand grenade going off there, its
+            // look and sound); everyone around takes the blast and is thrown.
+            if (p.kind == rm::ProcKind::Explode) {
+                reacted = React(q.enemy, Reaction::HeadBurst, now, true, true);
+                if (RealBlast(q.at, q.seat >= 0 ? q.seat : q.localSeat, p.evolved ? "Chain Reaction" : "Explosive", now)) {
+                    note = ", a real explosion";
+                }
+            }
             PlayLook(p, q.enemy, now);
             for (const auto& [enemy, d] : EnemiesNear(q.at, static_cast<float>(p.radius), q.enemy)) {
                 (void)d;
@@ -17601,10 +17706,8 @@ struct Bomblet {
     std::uintptr_t prop = 0, parent = 0;  // the grenade drawn on its way (a bare model unit on the player), 0 none
 };
 std::vector<Bomblet> g_bomblets;
-// The hand grenade (uWp06.arc, loaded with every run's stage as every gun and item is) and its own explosion (its flight
-// update 0x00B9FF90 starts {0, 0, 0, 0x14} at its place: effect\\efl\\core\\cr0014).
+// The hand grenade (uWp06.arc, loaded with every run's stage as every gun and item is); its own explosion is RealBlast's.
 constexpr const char* kBombletModel = "pawn\\wp\\wp06\\model\\wp0600";
-constexpr const char* kBombletLook = "effect\\efl\\core\\cr0014";
 std::uintptr_t g_bombletModel = 0;  // held while bomblets are drawn
 
 // `world` as the place of a unit attached to `parent`'s root: around the parent's position (+0x30), its rotation
@@ -18311,6 +18414,17 @@ void DriveElites(double now) {
         if (e.element == "explosive" && !e.blasted && now - e.diedAt >= el.blast_delay) {
             e.blasted = true;
             int hurt = 0, reached = 0;
+            // A real explosion where it died (real_blasts.h), its sound through the nearest player.
+            int nearest = 0;
+            float best = -1.0f;
+            for (const Standing& p : players) {
+                const float d = std::hypot(p.at[0] - e.at[0], p.at[2] - e.at[2]);
+                if (best < 0.0f || d < best) {
+                    best = d;
+                    nearest = p.seat;
+                }
+            }
+            RealBlast(e.at, nearest, "a volatile elite", now);
             for (const Standing& p : players) {
                 if (!within(e.at, p.at, el.blast_radius)) continue;
                 HurtPlayerBy(p.unit, p.seat, el.blast_fraction * p.blastMult, "a volatile elite's blast");
@@ -18656,9 +18770,12 @@ void DriveLevelHits(double now) {
             engine::SetUnitDrawn(it->prop, false);
             engine::DeleteUnit(it->prop);
         }
+        // A real explosion where it is (real_blasts.h: the hand grenade going off there, its look and sound; its look alone when
+        // the grenade cannot be made), its sound through the player it was thrown by.
+        const int seat = it->parent != 0 ? SeatTurn::OfUnit(it->parent) : 0;
         it->prop = 0;
         std::uintptr_t on = 0;
-        bool shown = engine::StartEffectAt(kBombletLook, at.data(), rmre5::bomblets::kLookScale) != 0;
+        bool shown = RealBlast(at.data(), seat, "a bomblet", now);
         const auto look = g->settings.elementEffects.find("cluster");
         const std::string paths = look != g->settings.elementEffects.end() ? look->second
                                                                            : "effect\\efl\\wp\\wp0a\\wp0a01|effect\\efl\\wp\\wp0a\\wp0a00|effect\\efl\\core\\cr0012";
@@ -25902,6 +26019,9 @@ private:
         double explosiveShare = 1.0;  // and Jill's repeat hits' (boss_armor.h)
         if (hit.enemy != 0) {
             std::lock_guard lock(g->mutex);
+            // One of the mod's own explosions (real_blasts.h): the mod deals its blast's damage; the grenade's (its attacks
+            // are off: this should never come) is none.
+            if (IsRealBlastGrenade(hit.attacker)) return 0.0f;
             if (BossIsDown(hit.enemy)) return 0.0f;  // down for its next phase (MapBoss phases)
             if (hit.enemy == g->boss.unit) {
                 bool launcher = false;
@@ -26066,9 +26186,12 @@ private:
         }
         const double at = Now();
         PanelNativeHit(r, at);
+        // One of the mod's own explosions (real_blasts.h): whose blast it was, not a thrown grenade's.
+        int realSeat = -1;
+        const bool real = thrown && IsRealBlastGrenade(r.attacker, &realSeat);
         if (!r.killed && thrown) {
             g_specialVictims[r.enemy] = at;  // an incendiary's burn, a death soon after: the thrower's
-            g_victimSeat[r.enemy] = {GrenadeThrowerSeat(), at};
+            g_victimSeat[r.enemy] = {real ? realSeat : GrenadeThrowerSeat(), at};
             return;
         }
         if (!r.killed) {
@@ -26093,7 +26216,7 @@ private:
             });
         }
         // Any other thrown one's: the seat that last had a grenade in hand (the first in solo; g_grenadeHeldAt).
-        const int thrownSeat = thrown && bombSeat < 0 ? GrenadeThrowerSeat() : -1;
+        const int thrownSeat = thrown && bombSeat < 0 ? (real ? realSeat : GrenadeThrowerSeat()) : -1;
         // Anything else (a barrel's blast, the stage): split screen, the player who last hurt it, else nobody's: no player's
         // perks fire for it (it was player 1's until 2026-12-05). Solo: the player's, as before.
         const bool split = g->run->SeatCount() > 1;
@@ -26109,7 +26232,7 @@ private:
                     killer.perks ? ("player " + std::to_string(killer.seat + 1) + "'s, who hurt it last").c_str()
                                  : "nobody's (no player's perks)");
         }
-        if (thrown) {
+        if (thrown && !real) {
             kill.grenade = true;  // its own weapon type for the missions and the style gauge
             if (const auto hp = engine::ReadHp(engine::LocalPlayer()); hp && hp->max > 0) {
                 kill.killer_hp_fraction = static_cast<double>(hp->hp) / static_cast<double>(hp->max);
@@ -26175,6 +26298,15 @@ private:
             IncomingDecision protectedHit;
             protectedHit.multiplier = 0.0f;
             return protectedHit;
+        }
+        if (IsRealBlastGrenade(hit.attacker)) {
+            // One of the mod's own explosions (real_blasts.h; its attacks are off, this should never come): nothing.
+            static int logged = 0;
+            if (logged++ < 5) RM_LOGW("explosions: a real blast's grenade hit a player for %d: taken away", hit.damage);
+            IncomingDecision none;
+            none.multiplier = 0.0f;
+            none.noReaction = true;
+            return none;
         }
         SeatTurn turn(SeatTurn::OfUnit(hit.player));
         rm::IncomingContext ctx;
@@ -26458,6 +26590,16 @@ private:
         { ProfileScope p("tick:DriveMapPictures"); DriveMapPictures(now); }
         { ProfileScope p("tick:DriveLevelHits"); DriveLevelHits(now); }
         { ProfileScope p("tick:DriveElites"); DriveElites(now); }
+        {
+            // The mod's real explosions (real_blasts.h): set off as soon as made once the arena is over (no waiting for a
+            // sound into the screens after it); forgotten when the match is (the stage takes its units away).
+            ProfileScope p("tick:DriveRealBlasts");
+            if (g->match.inMatch) {
+                DriveRealBlasts(now, g->run->phase() != rm::Phase::ArenaActive && !OnlineHostSpecialsSession());
+            } else {
+                DropRealBlasts();
+            }
+        }
         { ProfileScope p("tick:DriveOvercharge"); DriveOvercharge(now); }
         UpdateFallenPickFilter();
         { ProfileScope p("tick:DriveEnemyTints"); DriveEnemyTints(now); }
