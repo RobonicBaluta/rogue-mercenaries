@@ -5172,6 +5172,11 @@ private:
                                             g->settings.musicRotation ? "Each arena plays one of the game's battle themes\n(the Mercenaries theme among them). Press for\nthe Mercenaries theme only."
                                                                       : "Every arena plays the Mercenaries theme, as the\ngame does. Press for the battle themes in turn.",
                                             false, 0, "star"});
+                // The "Rogue Mercenaries - Play menu or F7" line (top_right_text.h; the user, 2026-12-06: "I'd say we should
+                // have a toggle in mod settings"): ALWAYS, MENUS ONLY or HIDDEN.
+                screen.items.push_back(Item{std::string("TOP RIGHT TEXT   ") + toprighttext::Value(g->settings.topRightText),
+                                            toprighttext::Help(g->settings.topRightText, g->settings.everythingUnlocked), false, 0,
+                                            "badge"});
                 // Enhanced Movement, when something of it is there (plugin_mods.h): whether it runs, or the one thing to do.
                 if (const pluginmods::Status em = EmStatus(); em.show) {
                     Item item{"ENHANCED MOVEMENT   " + em.value, em.help, false, 0, "boot"};
@@ -6774,9 +6779,9 @@ private:
                 break;
             }
             case ScreenId::ModSettings: {
-                // After MUSIC: ENHANCED MOVEMENT's line when it shows (it only tells), then BACK.
-                const int emRow = EmStatus().show ? 5 : -1;
-                if (index < 0 || index == (emRow >= 0 ? 6 : 5)) {
+                // After MUSIC and TOP RIGHT TEXT: ENHANCED MOVEMENT's line when it shows (it only tells), then BACK.
+                const int emRow = EmStatus().show ? 6 : -1;
+                if (index < 0 || index == (emRow >= 0 ? 7 : 6)) {
                     d.outcome = Outcome::Back;
                     break;
                 }
@@ -6812,10 +6817,13 @@ private:
                 } else if (index == 4) {
                     g->settings.musicRotation = !g->settings.musicRotation;
                     RM_LOGI("music: %s (MOD SETTINGS)", g->settings.musicRotation ? "the battle themes in turn" : "the Mercenaries theme only");
+                } else if (index == 5) {
+                    g->settings.topRightText = toprighttext::Next(g->settings.topRightText);
+                    RM_LOGI("top right text: %s (MOD SETTINGS)", toprighttext::Key(g->settings.topRightText));
                 } else {
                     break;
                 }
-                if (!SaveMenuSettings(g->paths, g->settings.sniperNormalAim, g->settings.splitMenuTextSize, g->settings.musicRotation)) {
+                if (!SaveMenuSettings(g->paths, g->settings)) {
                     RM_LOGW("menu settings: could not save %s", rm::PathText(g->paths.dataDir / L"menu_settings.json").c_str());
                 }
                 d.outcome = Outcome::Refresh;
@@ -27040,6 +27048,22 @@ int OfferCards(const std::vector<rm::OfferView>& offers, const char* buttonLabel
     return clicked;
 }
 
+// The "Rogue Mercenaries - Play menu or F7" line, outside a run: never online nor with the dev "hide_label", else as MOD
+// SETTINGS > TOP RIGHT TEXT says (top_right_text.h; MENUS ONLY: not while a player of this machine is in the world).
+bool TopRightLineShows() {
+    if (g->onlineWave.ownsMatch || g->onlineWave.disabled) return false;
+    if (g->settings.developerMode && g->settings.devHideLabel) return false;
+    const bool inWorld = !g->match.localClass.empty();
+    const bool shows = toprighttext::Shows(g->settings.topRightText, inWorld);
+    static int told = -1;  // the log says when MENUS ONLY takes it off or puts it back
+    if (g->settings.topRightText == toprighttext::kMenusOnly && told != static_cast<int>(shows)) {
+        told = static_cast<int>(shows);
+        RM_LOGI("top right text: the line %s (menus only; a player in the world: %s)", shows ? "shows" : "is hidden",
+                inWorld ? g->match.localClass.c_str() : "none");
+    }
+    return shows;
+}
+
 void DrawHud(const rm::RunSnapshot& s) {
     const bool online = OnlineArenaOwnsMatch() && g->onlineWave.displayPhase == 1;
     const bool intel = g->match.inMatch && CombatIntelEnabled() &&
@@ -27048,6 +27072,12 @@ void DrawHud(const rm::RunSnapshot& s) {
     if (intel && s.seat_count > 1 && g->toasts.Active().empty()) return;
     // One player: the intel box's head has the arena and the enemies left, its foot the messages (HUD A refined).
     if (intel && s.seat_count == 1) return;
+    // Nothing to say (no run, the line hidden, no online text, no message): no empty box in the corner.
+    const bool line = !s.run_active && !g->rogueModePending && TopRightLineShows();
+    if (!intel && !s.run_active && !g->rogueModePending && !line && g->onlineWave.displayPhase == 0 && !OnlineArenaOwnsMatch() &&
+        g->toasts.Active().empty()) {
+        return;
+    }
     if (intel) ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f), ImGuiCond_Always);
     else ImGui::SetNextWindowPos(ImVec2(vp->Size.x - 12.0f, 12.0f), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
     ImGui::SetNextWindowBgAlpha(0.55f);
@@ -27092,7 +27122,7 @@ void DrawHud(const rm::RunSnapshot& s) {
         ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.4f, 1.0f), "ROGUE MERCENARIES");
         ImGui::TextDisabled(autopilot::Armed() ? "Starting: Solo, random stage, your character"
                                                : "Solo, any stage, your character - the run starts with the match");
-    } else if (!g->onlineWave.ownsMatch && !g->onlineWave.disabled && !(g->settings.developerMode && g->settings.devHideLabel)) {
+    } else if (line) {
         ImGui::TextDisabled(g->settings.everythingUnlocked ? "Rogue Mercenaries (everything unlocked) - Play menu or F7" : "Rogue Mercenaries - Play menu or F7");
     }
     if (g->onlineWave.displayPhase == 1) {

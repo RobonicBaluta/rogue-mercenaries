@@ -238,6 +238,7 @@ if(RM_BUILD_TESTS)
         tests/test_shock_stuns.cpp
         tests/test_device_lost.cpp
         tests/test_element_looks.cpp
+        tests/test_top_right_text.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

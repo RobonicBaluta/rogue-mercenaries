@@ -41,6 +41,8 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                 settings.sniperNormalAim = json.value("sniper_normal_aim", settings.sniperNormalAim);
                 settings.musicRotation = json.value("music_rotation", settings.musicRotation);
                 settings.splitMenuTextSize = std::clamp(json.value("split_menu_text_size", settings.splitMenuTextSize), 0, 2);
+                // Not there (a file from 0.3.6c or before): MENUS ONLY, the default (the workshop "Top Right Text").
+                settings.topRightText = toprighttext::FromKey(json.value("top_right_text", std::string()), settings.topRightText);
             } catch (const std::exception&) {
                 // A broken per-user file leaves adapter.json's values and defaults in place.
             }
@@ -84,16 +86,17 @@ bool SaveElementLook(const Paths& paths, const std::vector<std::string>& kinds, 
     return static_cast<bool>(out);
 }
 
-bool SaveMenuSettings(const Paths& paths, bool sniperNormalAim, int splitMenuTextSize, bool musicRotation) {
+bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
     std::error_code ec;
     std::filesystem::create_directories(paths.dataDir, ec);
     if (ec) return false;
     std::ofstream out(paths.dataDir / L"menu_settings.json", std::ios::trunc);
     if (!out) return false;
     const nlohmann::json json = {
-        {"sniper_normal_aim", sniperNormalAim},
-        {"split_menu_text_size", std::clamp(splitMenuTextSize, 0, 2)},
-        {"music_rotation", musicRotation},
+        {"sniper_normal_aim", settings.sniperNormalAim},
+        {"split_menu_text_size", std::clamp(settings.splitMenuTextSize, 0, 2)},
+        {"music_rotation", settings.musicRotation},
+        {"top_right_text", toprighttext::Key(settings.topRightText)},
     };
     out << json.dump(2) << "\n";
     return static_cast<bool>(out);

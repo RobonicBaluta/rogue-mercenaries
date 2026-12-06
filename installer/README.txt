@@ -145,7 +145,8 @@ THE MODS FOLDER, READY FOR YOUR DOWNLOADS
   Custom is for guns of your own, made in Blender: its README.txt says how.
 
 PLAY
-  Start Resident Evil 5 from Steam. "Rogue Mercenaries" appears at the top right.
+  Start Resident Evil 5 from Steam. "Rogue Mercenaries" appears at the top right of
+  the game's menus (MOD SETTINGS > TOP RIGHT TEXT shows it always, or hides it).
   In the Play menu choose ROGUE MERCENARIES: it is the last row (press Up from the first
   row). Then:
     CONTINUE RUN - only after a run was interrupted (a quit or a crash): the arena you
@@ -166,6 +167,8 @@ PLAY
                    (LB and RB, or Q and E). Press a board's first row to load it again.
     MOD SETTINGS - sniper aim, the menus' text size, and the leaderboards: LEADERBOARDS
                    ON or OFF, and NAME (your name on them, picked a letter at a time).
+                   TOP RIGHT TEXT: the "Rogue Mercenaries" line ALWAYS, on the MENUS
+                   ONLY (from the start: gone while you play) or HIDDEN.
     CREDITS      - the people whose work is in the mod: the mod makers, the libraries,
                    the fonts and the game. Press a mod to open its page.
   Arrow keys move, Enter confirms, Esc goes back (on a controller: the game's own menu

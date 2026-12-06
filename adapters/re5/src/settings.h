@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "top_right_text.h"
+
 namespace rmre5 {
 
 struct Paths {
@@ -163,6 +165,8 @@ struct Settings {
     // Each arena of a run plays another track: the Mercenaries theme and the battle tracks take turns
     // (music.h; 2026-11-22, the user: "cycle through the games battle themes").
     bool musicRotation = true;
+    // MOD SETTINGS > TOP RIGHT TEXT (top_right_text.h): toprighttext::kAlways, kMenusOnly (the default) or kHidden.
+    int topRightText = toprighttext::kDefault;
     // The mod's own effects (rm/effects.h, effects_pack.h): <data>\\generated\\rmEffects.arc built from
     // the game's archives at start and loaded with a run's. Off: the game's own looks only.
     bool customEffects = true;
@@ -197,7 +201,7 @@ Settings LoadSettings(const Paths& paths, std::string* error);
 /// `streamElement` is not empty); false when the file could not be written.
 bool SaveElementLook(const Paths& paths, const std::vector<std::string>& kinds, const std::string& streamElement,
                      const std::string& path);
-/// Save player-facing mod menu settings in <data>\menu_settings.json.
-bool SaveMenuSettings(const Paths& paths, bool sniperNormalAim, int splitMenuTextSize, bool musicRotation);
+/// Save player-facing mod menu settings (sniper aim, menu text, music, top right text) in <data>\menu_settings.json.
+bool SaveMenuSettings(const Paths& paths, const Settings& settings);
 
 }  // namespace rmre5
