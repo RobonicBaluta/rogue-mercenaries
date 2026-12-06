@@ -22,3 +22,7 @@
 # Secrets kept next to the repo (never committed)
 re5_nexus_api_key.txt
 *api_key*.txt
+
+# Testers' logs (others' files: tools/bugdesk saves Discord reports in user-logs/discord/) and the desk's own state
+/user-logs/
+/tools/bugdesk/bugdesk-state.json

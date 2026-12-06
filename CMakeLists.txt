@@ -299,6 +299,15 @@ if(RM_BUILD_SIM)
     rm_project_warnings(rm_fxgen)
 endif()
 
+# --- testers' archived logs for tools/bugdesk: RAR and 7z through the mod's own readers --------
+if(WIN32)
+    add_executable(rm_unpack tools/rm_unpack.cpp adapters/re5/src/mod_extract.cpp)
+    target_link_libraries(rm_unpack PRIVATE bcrypt rm_unrar rm_lzma)
+    target_compile_definitions(rm_unpack PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_features(rm_unpack PRIVATE cxx_std_20)
+    rm_project_warnings(rm_unpack)
+endif()
+
 # --- RE5 adapter (x86 only; maintained separately) -------------------------------------------
 if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4 AND EXISTS ${CMAKE_SOURCE_DIR}/adapters/re5/CMakeLists.txt)
     add_subdirectory(adapters/re5)
