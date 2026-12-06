@@ -255,3 +255,118 @@ TEST_CASE("The heartbeat carries the enemies the host's elements hold for the gu
     over.snapshot.hud->statuses->count = np::ArenaStatuses::kMax + 1;
     CHECK_FALSE(aw::Encode(over, packet));
 }
+
+TEST_CASE("The online boss probe: its boss is arena 4's champion on any map, at a boss's health, named, with Majini adds",
+          "[online][online_champions][boss_probe]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& content = loaded.content;
+    // The developer's probe (adapter settings kDeveloperBossProbe): Wesker's Hangar.
+    const MapDef* hangar = content->FindMapByStage(506);
+    REQUIRE(hangar != nullptr);
+    REQUIRE(hangar->boss);
+    const EconomyConfig::Champions::Class wesker{hangar->boss->unit_class, hangar->boss->name, hangar->boss->hp};
+    auto host = std::make_unique<HostSession>(content, Profile{}, Capabilities::All());
+    REQUIRE(host->SetArenaPool(rmre5::online_maps::ArenaPool(*content)).ok());
+    REQUIRE(host->AllowOnlyClasses({"uEm10"}).ok());  // the Town Majini alone, as without online_more_enemies
+    REQUIRE(host->SetChampions(true).ok());
+    REQUIRE(host->SetBossChampion(wesker).ok());
+    REQUIRE(host->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1.0, "short").ok());
+    // Every node where the boss would be is his fight, whichever map; the run map names him there and nowhere else.
+    const auto view = host->controller()->Snapshot(1.0).run_map;
+    REQUIRE(view.size() >= 4);
+    for (std::size_t layer = 0; layer < view.size(); ++layer) {
+        for (const auto& node : view[layer]) {
+            INFO("layer " << layer << " stage " << node.map_key);
+            CHECK(node.champion_name == (layer == 3 ? wesker.name : std::string()));
+        }
+    }
+    double now = 2.0;
+    for (int arena = 1; arena < 4; ++arena) {
+        CHECK(host->Champion() == nullptr);
+        PlayArena(*host, now);
+    }
+    REQUIRE(host->controller()->state().arena_index == 4);
+    REQUIRE(host->Champion() != nullptr);
+    CHECK(host->Champion()->unit_class == wesker.unit_class);
+    CHECK(host->controller()->BossChampionNow());
+    CHECK(host->remaining() == 1);
+    // A boss's health: his own (no hp_mult), the short length's boss multiplier 1, co-op's 1.6.
+    const std::vector<PlayerSpot> players{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+    std::vector<SpawnRequest> first;
+    for (double t = now; t < now + 30.0 && first.empty(); t += 1.0) first = host->Tick(t, players);
+    REQUIRE(first.size() == 1);
+    CHECK(first[0].boss);
+    CHECK(first[0].unit_class == wesker.unit_class);
+    CHECK(first[0].hp == static_cast<int>(std::lround(wesker.hp * 1.6)));
+    REQUIRE(host->Spawned(first[0].ticket));
+    // His bar carries the boss champion's own kind (no class of economy.json's champions), the guest names him from its probe.
+    CHECK(host->ObserveChampion(first[0].hp, first[0].hp, now) == 0);
+    const auto hud = host->CombatHud(now);
+    REQUIRE(hud->champion);
+    CHECK(hud->champion->kind == np::kBossChampionKind);
+    CHECK(hud->champion->phases == 3);
+    // Past two thirds and one third: four adds each time, Town Majini only (the map's other classes cannot be made here).
+    CHECK(host->ObserveChampion(first[0].hp / 2, first[0].hp, now + 1.0) == 4);
+    CHECK(host->ObserveChampion(first[0].hp / 4, first[0].hp, now + 2.0) == 4);
+    std::vector<SpawnRequest> adds;
+    for (double t = now + 3.0; t < now + 30.0 && adds.size() < 8; t += 1.0) {
+        for (auto& r : host->Tick(t, players)) adds.push_back(r);
+    }
+    REQUIRE(adds.size() == 8);
+    for (const auto& a : adds) {
+        CHECK(a.add);
+        CHECK(a.unit_class == "uEm10");
+        REQUIRE(host->Spawned(a.ticket));
+        KillEvent kill;
+        kill.now = now + 40.0;
+        kill.by_player = false;
+        kill.grant_seat_effects = false;
+        CHECK(host->Killed(a.ticket, -1, kill).counted);
+    }
+    KillEvent kill;
+    kill.now = now + 41.0;
+    kill.by_player = true;
+    kill.enemy_class = wesker.unit_class;
+    REQUIRE(host->Killed(first[0].ticket, 0, kill).counted);
+    CHECK(host->remaining() == 0);
+    REQUIRE(host->FinishArena(now + 42.0).ok());
+}
+
+TEST_CASE("The boss probe's adds where the map's most common enemy cannot be made online: the most common that can",
+          "[online][online_champions][boss_probe]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& content = loaded.content;
+    // Last Platform (an online campaign area): more of uEm14 than of the Town Majini, and only the Majini made online
+    // without online_more_enemies.
+    const MapDef* platform = content->FindMapByStage(704);
+    REQUIRE(platform != nullptr);
+    const auto top = std::max_element(platform->roster.begin(), platform->roster.end(),
+                                      [](const MapEnemy& a, const MapEnemy& b) { return a.weight < b.weight; });
+    REQUIRE(top->unit_class != "uEm10");
+    const MapBoss& boss = *content->FindMapByStage(506)->boss;
+    auto host = std::make_unique<HostSession>(content, Profile{}, Capabilities::All());
+    REQUIRE(host->SetArenaPool({704}).ok());
+    REQUIRE(host->AllowOnlyClasses({"uEm10"}).ok());
+    REQUIRE(host->SetChampions(true).ok());
+    REQUIRE(host->SetBossChampion(EconomyConfig::Champions::Class{boss.unit_class, boss.name, boss.hp}).ok());
+    REQUIRE(host->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 704, 1.0, "short").ok());
+    double now = 2.0;
+    for (int arena = 1; arena < 4; ++arena) PlayArena(*host, now);
+    REQUIRE(host->controller()->PlannedMapKey() == 704);
+    REQUIRE(host->controller()->BossChampionNow());
+    const std::vector<PlayerSpot> players{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+    std::vector<SpawnRequest> first;
+    for (double t = now; t < now + 30.0 && first.empty(); t += 1.0) first = host->Tick(t, players);
+    REQUIRE(first.size() == 1);
+    CHECK(first[0].unit_class == boss.unit_class);
+    REQUIRE(host->Spawned(first[0].ticket));
+    CHECK(host->ObserveChampion(first[0].hp / 2, first[0].hp, now + 1.0) == 4);
+    std::vector<SpawnRequest> adds;
+    for (double t = now + 2.0; t < now + 30.0 && adds.size() < 4; t += 1.0) {
+        for (auto& r : host->Tick(t, players)) adds.push_back(r);
+    }
+    REQUIRE(adds.size() == 4);
+    for (const auto& a : adds) CHECK(a.unit_class == "uEm10");
+}

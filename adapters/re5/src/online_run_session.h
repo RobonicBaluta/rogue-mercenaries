@@ -150,6 +150,14 @@ public:
         return rm::Status::Success();
     }
 
+    // The online boss probe (M11b B8, 2026-12-06): with champion fights, each one's champion is this boss on any map
+    // (RunControllerOptions::boss_champion); nullopt: each map's heavyweight. Before Start.
+    rm::Status SetBossChampion(std::optional<rm::EconomyConfig::Champions::Class> boss) {
+        if (run_) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set the boss champion before starting");
+        bossChampion_ = std::move(boss);
+        return rm::Status::Success();
+    }
+
     // Elites online (M11b B6, 2026-11-30): RunControllerOptions::elites, so the host's profile (its bosses beaten, the
     // online run's) opens them as offline's does; the adapter's arena plays them on both machines. Before Start.
     rm::Status SetElites(bool on) {
@@ -180,6 +188,7 @@ public:
         options.capabilities = capabilities_;
         options.bosses = false;
         options.champions = champions_;
+        options.boss_champion = bossChampion_;
         options.elites = elites_;  // SetElites (M11b B6): off until the adapter's arena plays them
         options.break_ins = false;  // no big ones breaking in online yet
         options.named_guns = false;  // named guns stay offline until the wire carries them
@@ -263,6 +272,7 @@ public:
         options.capabilities = capabilities_;
         options.bosses = false;
         options.champions = champions_;
+        options.boss_champion = bossChampion_;
         options.elites = elites_;  // as Start
         options.break_ins = false;
         options.named_guns = false;
@@ -290,8 +300,10 @@ public:
         if (!candidate->DirectorActive())
             return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "online arena director was not created");
         if (allowedClasses_) {
-            for (const auto& enemy : candidate->director()->map().roster)
-                if (!allowedClasses_->count(enemy.unit_class)) candidate->DirectorClassUnavailable(enemy.unit_class);
+            // A champion fight's director holds its champion alone: its map's own classes (the adds) are marked too.
+            for (const auto* roster : {&candidate->director()->map().roster, &content_->FindMapByStage(stage)->roster})
+                for (const auto& enemy : *roster)
+                    if (!Allowed(enemy.unit_class)) candidate->DirectorClassUnavailable(enemy.unit_class);
         }
         std::vector<BoxItem> box;
         const nlohmann::json session = nlohmann::json::parse(own.value(), nullptr, false);
@@ -583,8 +595,10 @@ public:
         // A champion fight's champion, for both players' boss bar.
         if (const auto* champion = Champion(); champion != nullptr && championHealth_.second > 0) {
             const auto& classes = content_->economy().champions.classes;
-            const auto kind = static_cast<std::size_t>(champion - classes.data());
-            if (kind < classes.size() && kind <= UINT8_MAX) {
+            // The boss probe's boss is no class of the list: its own kind, which the guest names from its probe.
+            const auto kind = run_->BossChampionNow() ? std::size_t{netprobe::kBossChampionKind}
+                                                       : static_cast<std::size_t>(champion - classes.data());
+            if ((kind < classes.size() || kind == netprobe::kBossChampionKind) && kind <= UINT8_MAX) {
                 hud.champion = netprobe::ArenaChampion{static_cast<std::uint8_t>(kind),
                     static_cast<std::uint8_t>(std::clamp(run_->ChampionPhase(), 1, 8)), static_cast<std::uint8_t>(std::clamp(run_->ChampionPhases(), 1, 8)),
                     static_cast<std::uint32_t>(championHealth_.first), static_cast<std::uint32_t>(championHealth_.second)};
@@ -845,9 +859,11 @@ public:
         if (!status.ok()) return status;
         if (!run_->DirectorActive())
             return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "online arena director was not created");
+        // A champion fight's director holds its champion alone: its map's own classes (the adds) are marked too.
         if (allowedClasses_)
-            for (const auto& enemy : run_->director()->map().roster)
-                if (!allowedClasses_->count(enemy.unit_class)) run_->DirectorClassUnavailable(enemy.unit_class);
+            for (const auto* roster : {&run_->director()->map().roster, &map->roster})
+                for (const auto& enemy : *roster)
+                    if (!Allowed(enemy.unit_class)) run_->DirectorClassUnavailable(enemy.unit_class);
         resultsReady_.fill(false);
         championHealth_ = {};
         health_ = {};
@@ -1137,6 +1153,12 @@ private:
     std::vector<BoxItem> box_;
     std::uint8_t nextBoxId_ = 0;
     bool champions_ = false;
+    std::optional<rm::EconomyConfig::Champions::Class> bossChampion_;  // SetBossChampion
+    // A class the director may make: the allowlist's, and the boss champion's (the boss probe: its preload loads it on
+    // both machines, and seeing it there is the probe's test).
+    bool Allowed(const std::string& cls) const {
+        return !allowedClasses_ || allowedClasses_->count(cls) || (bossChampion_ && cls == bossChampion_->unit_class);
+    }
     bool elites_ = false;  // SetElites
     std::pair<int, int> championHealth_{};  // the champion's health and its most, as the host last read them
     std::array<std::string, 2> observedWeapons_{};
@@ -1153,10 +1175,12 @@ private:
 inline std::optional<std::uint32_t> ResumedArenaBudget(std::shared_ptr<const rm::Content> content, rm::Profile profile,
                                                        rm::Capabilities caps, std::vector<int> pool,
                                                        const std::vector<std::string>& classes, bool champions,
-                                                       std::string_view saved, int loaded, double now, bool elites = false) {
+                                                       std::string_view saved, int loaded, double now, bool elites = false,
+                                                       std::optional<rm::EconomyConfig::Champions::Class> bossChampion = std::nullopt) {
     HostSession scratch(std::move(content), std::move(profile), std::move(caps));
     if ((!pool.empty() && !scratch.SetArenaPool(std::move(pool)).ok()) || !scratch.AllowOnlyClasses(classes).ok() ||
-        !scratch.SetChampions(champions).ok() || !scratch.SetElites(elites).ok() || !scratch.Resume(saved, now, loaded).ok() ||
+        !scratch.SetChampions(champions).ok() || !scratch.SetBossChampion(std::move(bossChampion)).ok() ||
+        !scratch.SetElites(elites).ok() || !scratch.Resume(saved, now, loaded).ok() ||
         scratch.remaining() <= 0)
         return std::nullopt;
     return static_cast<std::uint32_t>(scratch.remaining());

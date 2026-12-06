@@ -613,7 +613,14 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   hits as on the host) Bosses and the finale online: the boss arena every 4 arenas, its phases and adds, the run completed and banked with
   its bonus and the bosses beaten. Check (2): a Short run completed online. 2026-11-29: the bosses' arenas are campaign
   stages and online sessions load only the five Duo stages, so the first step is a boss class spawned and replicated on
-  a Duo stage (after B7's classes), or campaign co-op sessions.
+  a Duo stage (after B7's classes), or campaign co-op sessions. 2026-12-06: the user's two-machine session (17:12-17:39,
+  six arenas, test DLL D0B5EA77) had the probe off (no `boss probe` line on either machine: it needed the F7 panel
+  before hosting). Now the probe rides the champion fight: with a probe the host's online run fights its boss where the
+  bosses would be (RunControllerOptions::boss_champion, HostSession::SetBossChampion: his own health times the boss
+  multipliers, the champion's adds at 2/3 and 1/3 from the classes the arena can make, both players' bar with its own
+  kind 0xFF, NEXT ROUTE's "Boss fight, Wesker"), and developer_mode without "online_boss_probe" probes 506 (Wesker), so
+  an ordinary online run hosted on the PC tests it at arena 4. Next, once he is seen on both machines: his phases'
+  own adds and downs, then his arena (506 rides the Duo replay as the campaign areas do).
 - [~] B9 (2026-11-30: layers 1 to 3 in code: the save at each map travel, the kept run, ABANDON, CONTINUE ONLINE RUN
   for both with the lobby's check, the resumed startup; not played) Resume: an online run's save point on the host,
   CONTINUE for both. Check (2).

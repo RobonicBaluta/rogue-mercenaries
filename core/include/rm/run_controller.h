@@ -312,6 +312,11 @@ struct RunControllerOptions {
     /// With bosses false: the arenas where a boss would be fought are champion fights (EconomyConfig::Champions, the
     /// user's pick for online runs until their bosses are seen on both machines).
     bool champions = false;
+    /// With champions: every champion fight's champion, on any map (the online boss probe, M11b B8, 2026-12-06: a boss
+    /// fought where an offline run fights its bosses, through the champion fight's spawn, boss bar and adds, until its own
+    /// arena works online). Its hp is a boss's: times the arena's boss multipliers only (not Champions::hp_mult). Unset:
+    /// each map's heavyweight (Champions::For).
+    std::optional<EconomyConfig::Champions::Class> boss_champion;
     /// False: no elites, whatever the profile has opened (online, until elites are seen on both machines: M11b B6; the
     /// online combat stops an arena on an elite request).
     bool elites = true;
@@ -435,6 +440,8 @@ public:
     /// once), it calls in Champions::adds of the map's regular enemies (Director::AddWave, at `now`). The adds called
     /// now; 0 when none (or no champion fight runs).
     int ChampionHealth(double share, double now);
+    /// This arena's champion is the run's boss champion (RunControllerOptions::boss_champion), not a map's heavyweight.
+    [[nodiscard]] bool BossChampionNow() const { return boss_champion_ && Champion() == boss_champion_.get(); }
     /// The champion's phase (1 + the add_at shares it fell past) and its phases in all (add_at's count + 1); 0 when no
     /// champion fight runs.
     [[nodiscard]] int ChampionPhase() const;
@@ -1110,14 +1117,19 @@ private:
     bool named_guns_ = true;  // RunControllerOptions::named_guns
     bool online_run_ = false;  // RunControllerOptions::online
     std::int64_t shot_payments_ = 0;  // shots paid in Naira (a stop's curse): their transaction ids
+    std::shared_ptr<const EconomyConfig::Champions::Class> boss_champion_;  // RunControllerOptions::boss_champion
     const EconomyConfig::Champions::Class* champion_ = nullptr;  // this arena's champion (a champion fight)
     std::size_t champion_adds_used_ = 0;                         // the add_at shares it fell past
-    std::optional<MapEnemy> champion_add_;  // its adds: the map's most common regular enemy (the boss's director has none)
+    // Its adds: the map's regular enemies, most common first (the boss's director has none); each wave the first the
+    // director can make (online: a class the adapter has not verified is unavailable).
+    std::vector<MapEnemy> champion_adds_;
     /// The arena pool the run map draws from: without bosses, its boss maps left out.
     [[nodiscard]] std::vector<int> MapPool() const;
     /// Without bosses and with champions: the nodes of the layers from `from_layer` on that stand where a boss arena
     /// would be (the ladder's boss arenas; endless every boss_every) are champion fights, where their map has one.
     void MarkChampions(std::size_t from_layer);
+    /// A map's champion: the run's boss champion (RunControllerOptions::boss_champion) on any map, else its heavyweight.
+    [[nodiscard]] const EconomyConfig::Champions::Class* ChampionFor(const MapDef& map) const;
     /// Offline (bosses on) with Champions::route_chance: each fork layer from route_from_arena on that is no boss layer
     /// and does not follow a layer that held one gets one champion node by that chance (two draws a layer from the
     /// run's own stream, so a grown endless map keeps the earlier layers' marks).

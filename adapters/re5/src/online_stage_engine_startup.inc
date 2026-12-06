@@ -141,8 +141,8 @@ struct OnlineExperimentalStartup {
             const bool pool = autopilot::CanChangeStage() && autopilot::OnlineFlowAvailable();  // the bind's nativeRematch
             const auto resumed = online_run::ResumedArenaBudget(g->content, online_run::OnlineRunProfile(g->run->profile()), localCaps,
                                                                 pool ? OnlineRoutePool() : std::vector<int>{},
-                                                                OnlineEnemyClasses(), g->settings.onlineMoreEnemies, going->resume,
-                                                                loadedStage, now, g->settings.onlineElites);
+                                                                OnlineEnemyClasses(), g->settings.onlineMoreEnemies || OnlineBossChampion(),
+                                                                going->resume, loadedStage, now, g->settings.onlineElites, OnlineBossChampion());
             if (!resumed) {
                 refused = true;
                 message = "Your saved online run could not go on here.";
@@ -174,10 +174,19 @@ struct OnlineExperimentalStartup {
         callbacks.arenaPool = OnlineRoutePool();  // the Duo stages and, since 2026-12-06, the campaign areas that work online
         callbacks.runLength = OnlineRunLengthId(*g->run);  // M11b B1: the host's choice in ONLINE CO-OP, while open
         // Champion fights at the boss arenas (the user's pick until bosses are seen online) come with the wider classes.
-        callbacks.champions = g->settings.onlineMoreEnemies;
+        // M11b B8 (2026-12-06): with the boss probe on, its boss is every one's champion (the developer config turns the
+        // probe on by itself, so an ordinary online run tests it at arena 4).
+        callbacks.bossChampion = OnlineBossChampion();
+        callbacks.champions = g->settings.onlineMoreEnemies || callbacks.bossChampion.has_value();
         callbacks.elites = g->settings.onlineElites;  // M11b B6: the host's profile opens them, as offline
-        if (host) RM_LOGI("online run: length %s, no boss arenas online yet%s", callbacks.runLength.empty() ? "(the first)" : callbacks.runLength.c_str(),
-                          callbacks.champions ? "; champion fights where the bosses would be" : "");
+        if (host && callbacks.bossChampion) {
+            RM_LOGI("online run: length %s; the boss probe's %s (%s, health %d) where the bosses would be",
+                    callbacks.runLength.empty() ? "(the first)" : callbacks.runLength.c_str(), callbacks.bossChampion->name.c_str(),
+                    callbacks.bossChampion->unit_class.c_str(), callbacks.bossChampion->hp);
+        } else if (host) {
+            RM_LOGI("online run: length %s, no boss arenas online yet%s", callbacks.runLength.empty() ? "(the first)" : callbacks.runLength.c_str(),
+                    callbacks.champions ? "; champion fights where the bosses would be" : "");
+        }
         if (host && callbacks.enemyClasses.size() > 1) {
             std::string list;
             for (const auto& cls : callbacks.enemyClasses) list += " " + cls;

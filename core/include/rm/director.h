@@ -290,6 +290,7 @@ public:
     /// The adapter cannot create this class at all here (its archive is not loaded): it is not
     /// picked again this arena. Call SpawnFailed for the request as well.
     void Unavailable(const std::string& unit_class);
+    [[nodiscard]] bool IsUnavailable(const std::string& unit_class) const { return unavailable_.count(unit_class) != 0; }
     /// A unit died or vanished. True (once) when it was one of ours (an add's death too: it is
     /// ours, but it does not count toward the budget; ask IsAdd first).
     bool Died(const std::string& unit_id);

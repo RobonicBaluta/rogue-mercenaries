@@ -105,6 +105,8 @@ struct Callbacks {
     // Champion fights where an offline run fights its bosses (the user's pick until bosses are seen online; they are the
     // heavyweights of the wider class list, so they come with it).
     bool champions = false;
+    // The online boss probe (M11b B8, 2026-12-06): with champions, every champion fight's champion is this boss.
+    std::optional<rm::EconomyConfig::Champions::Class> bossChampion;
     // Elites (M11b B6, 2026-11-30): the host's session makes them as offline's run does (its profile opens them).
     bool elites = false;
     // M11b B9, CONTINUE ONLINE RUN: a saved run goes on. The host's session comes from `resume` (HostSession::SaveResume's
@@ -452,6 +454,7 @@ private:
         }
         if (!session_->SetSeatContext(0, profile->host).ok() || !session_->SetSeatContext(1, profile->guest).ok() ||
             !session_->AllowOnlyClasses(callbacks_.enemyClasses).ok() || !session_->SetChampions(callbacks_.champions).ok() ||
+            !session_->SetBossChampion(callbacks_.bossChampion).ok() ||
             !session_->SetElites(callbacks_.elites).ok()) {
             Abort("Rogue run or advertised enemy budget is unsupported."); return false;
         }

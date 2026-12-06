@@ -12102,9 +12102,24 @@ std::vector<std::string> OnlineEnemyClasses() {
     return classes;
 }
 
+int OnlineBossProbeStage();
+
+// The online boss probe's boss as the run's boss champion (M11b B8, 2026-12-06): where an offline run fights its bosses,
+// the host's online run fights this boss through the champion fight's spawn, boss bar and adds, at its own health
+// (RunControllerOptions::boss_champion). nullopt: no probe, or its stage is no boss arena.
+std::optional<rm::EconomyConfig::Champions::Class> OnlineBossChampion() {
+    const int stage = OnlineBossProbeStage();
+    const rm::MapDef* map = stage >= 0 && g->content ? g->content->FindMapByStage(stage) : nullptr;
+    if (!map || !map->boss || map->boss->unit_class.empty() || map->boss->hp <= 0) return std::nullopt;
+    return rm::EconomyConfig::Champions::Class{map->boss->unit_class, map->boss->name, map->boss->hp};
+}
+
 // A class the director asked for that this arena can make: allowed, and (past the Town Majini) its archive in memory.
+// The boss probe's boss too, once its archive is in memory (its preload loads it with every online stage).
 bool OnlineSpawnableClass(const std::string& cls) {
     if (cls == "uEm10") return true;
+    if (const auto boss = OnlineBossChampion(); boss && cls == boss->unit_class)
+        return !resources::Available() || resources::ArchiveLoaded(cls.c_str());
     if (!g->settings.onlineMoreEnemies) return false;
     const auto classes = OnlineEnemyClasses();
     return std::find(classes.begin(), classes.end(), cls) != classes.end() &&
@@ -14422,6 +14437,14 @@ std::optional<PanelReading> ReadPanel(double now) {
                 named = g->onlineWave.generation;
                 g->toasts.Push("Champion: " + classes[state->champion->kind].name);
                 RM_LOGI("online combat: champion fight, the %s", classes[state->champion->kind].name.c_str());
+            } else if (named != g->onlineWave.generation && state->champion->kind == netprobe::kBossChampionKind) {
+                // M11b B8: the boss probe's boss (both machines know it: the guest's from its host's lobby).
+                named = g->onlineWave.generation;
+                const auto boss = OnlineBossChampion();
+                g->toasts.Push("Boss: " + (boss ? boss->name : std::string("the boss probe")));
+                RM_LOGI("online combat: boss probe fight, %s, health %u/%u, phase %u of %u (%s)", boss ? boss->name.c_str() : "(no probe here)",
+                        state->champion->hp, state->champion->max, state->champion->phase, state->champion->phases,
+                        g->onlineWave.isHost ? "host" : "guest");
             }
         }
         // M11b B6: this player's charm counter (the Uroboros Virus's stacks), from its specials' run.

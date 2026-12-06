@@ -404,7 +404,7 @@ RunSnapshot RunController::Snapshot(double now) const {
             v.boss_name = BossName(c, node.map_key);
             if (node.champion) {
                 if (const MapDef* m = c.FindMapByStage(node.map_key)) {
-                    if (const auto* champion = c.economy().champions.For(*m)) v.champion_name = champion->name;
+                    if (const auto* champion = ChampionFor(*m)) v.champion_name = champion->name;
                 }
             }
             v.route_id = node.route_id;
@@ -441,7 +441,7 @@ RunSnapshot RunController::Snapshot(double now) const {
             rc.node >= 0 && at < layers.size() && static_cast<std::size_t>(rc.node) < layers[at].size() &&
             layers[at][static_cast<std::size_t>(rc.node)].champion) {
             if (const MapDef* m = c.FindMapByStage(rc.map_key)) {
-                if (const auto* found = c.economy().champions.For(*m)) champion = found->name;
+                if (const auto* found = ChampionFor(*m)) champion = found->name;
             }
         }
         // A "?" stop (rm/stops.h): what waits there is a surprise (the user's answer: the map shows just "?").
@@ -458,6 +458,9 @@ RunSnapshot RunController::Snapshot(double now) const {
             char buf[200];
             if (v.boss) {
                 std::snprintf(buf, sizeof(buf), "Boss fight, rewards x%.2f", r->reward_mult);
+            } else if (!champion.empty() && boss_champion_) {
+                // The online boss probe (RunControllerOptions::boss_champion): a boss where the run's bosses would be.
+                std::snprintf(buf, sizeof(buf), "Boss fight, %s, rewards x%.2f", champion.c_str(), r->reward_mult);
             } else if (!champion.empty()) {
                 // Offline a route champion's rewards are route_reward_mult times (online they stand where a boss would).
                 const double mult = r->reward_mult * (bosses_ ? c.economy().champions.route_reward_mult : 1.0);

@@ -65,6 +65,7 @@ RunController::RunController(std::shared_ptr<const Content> content, Profile pro
       damage_sample_every_(options.damage_sample_every),
       bosses_(options.bosses),
       champions_(options.champions),
+      boss_champion_(options.boss_champion ? std::make_shared<const EconomyConfig::Champions::Class>(*options.boss_champion) : nullptr),
       elites_(options.elites),
       break_ins_(options.break_ins),
       named_guns_(options.named_guns),
@@ -1755,7 +1756,7 @@ Status RunController::BeginArena(double now) {
     boss_add_kills_ = 0;
     champion_ = nullptr;
     champion_adds_used_ = 0;
-    champion_add_.reset();
+    champion_adds_.clear();
     std::string guests;
     std::string breakIn;
     if (caps_.Has(cap::kDirector)) {
@@ -1801,19 +1802,21 @@ Status RunController::BeginArena(double now) {
                                       (((!bosses_ && champions_) || (bosses_ && content_->economy().champions.route_chance > 0.0)) &&
                                        layer < layers.size() && nodeIndex < layers[layer].size() && layers[layer][nodeIndex].champion);
             if (championNode && !arena.boss) {
-                if (const auto* champion = content_->economy().champions.For(arena)) {
+                if (const auto* champion = ChampionFor(arena)) {
                     MapBoss boss;
                     boss.unit_class = champion->unit_class;
                     boss.name = champion->name;
-                    // The director multiplies it by the arena's boss_hp_mult (co-op's): at most 32000 after that.
+                    // The director multiplies it by the arena's boss_hp_mult (co-op's): at most 32000 after that. A heavyweight
+                    // times hp_mult; the boss champion (the online boss probe) is a boss already.
+                    const double own = boss_champion_ ? 1.0 : content_->economy().champions.hp_mult;
                     const int most = static_cast<int>(32000.0 / std::max(0.1, threat.boss_hp_mult));
-                    boss.hp = std::clamp(static_cast<int>(std::lround(champion->hp * content_->economy().champions.hp_mult * ChampionHpMult())),
-                                         1, std::max(1, most));
-                    // Its adds: the map's most common regular enemy (the boss's director keeps the boss alone).
+                    boss.hp = std::clamp(static_cast<int>(std::lround(champion->hp * own * ChampionHpMult())), 1, std::max(1, most));
+                    // Its adds: the map's regular enemies, most common first (the boss's director keeps the boss alone).
                     for (const MapEnemy& e : arena.roster) {
-                        if (!e.special && e.weight > 0.0 && e.unit_class != champion->unit_class &&
-                            (!champion_add_ || e.weight > champion_add_->weight)) champion_add_ = e;
+                        if (!e.special && e.weight > 0.0 && e.unit_class != champion->unit_class) champion_adds_.push_back(e);
                     }
+                    std::stable_sort(champion_adds_.begin(), champion_adds_.end(),
+                                     [](const MapEnemy& a, const MapEnemy& b) { return a.weight > b.weight; });
                     arena.boss = std::move(boss);
                     champion_ = champion;
                 }
@@ -2862,9 +2865,12 @@ int RunController::ChampionHealth(double share, double now) {
     int called = 0;
     while (champion_adds_used_ < c.add_at.size() && share <= c.add_at[champion_adds_used_]) {
         ++champion_adds_used_;
-        // The map's most common regular enemy (champion_add_, from its own roster).
+        // The map's most common regular enemy the director can make here (online, a class the adapter has not verified is
+        // unavailable: the next most common comes instead, so the fight keeps its adds).
         std::vector<Director::AddSpec> adds;
-        const MapEnemy* common = champion_add_ ? &*champion_add_ : nullptr;
+        const auto found = std::find_if(champion_adds_.begin(), champion_adds_.end(),
+                                        [&](const MapEnemy& e) { return !director_->IsUnavailable(e.unit_class); });
+        const MapEnemy* common = found != champion_adds_.end() ? &*found : nullptr;
         if (common == nullptr || c.adds <= 0) continue;
         for (int i = 0; i < c.adds; ++i) {
             Director::AddSpec spec;
@@ -2912,9 +2918,13 @@ void RunController::MarkChampions(std::size_t from_layer) {
         if (arena < 1 || layer < from_layer || layer >= layers.size()) continue;
         for (RunMapNode& node : layers[layer]) {
             const MapDef* map = content_->FindMapByStage(node.map_key);
-            node.champion = map != nullptr && !map->boss && eco.champions.For(*map) != nullptr;
+            node.champion = map != nullptr && !map->boss && ChampionFor(*map) != nullptr;
         }
     }
+}
+
+const EconomyConfig::Champions::Class* RunController::ChampionFor(const MapDef& map) const {
+    return boss_champion_ ? boss_champion_.get() : content_->economy().champions.For(map);
 }
 
 void RunController::MarkRouteChampions(std::uint64_t seed) {

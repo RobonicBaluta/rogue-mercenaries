@@ -166,6 +166,10 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
         settings.onlineMoreEnemies = json.value("online_more_enemies", settings.onlineMoreEnemies);
         settings.onlineElites = json.value("online_elites", settings.onlineElites);
         settings.onlineBossProbe = json.value("online_boss_probe", settings.onlineBossProbe);
+        // M11b B8 (2026-12-06): the developer config probes Wesker by itself, so an ordinary online run hosted there fights
+        // him at arena 4 (the user's two-machine test had the probe off: it needed the F7 panel before hosting). The panel's
+        // "off", or "online_boss_probe": -1, turns it off.
+        if (settings.developerMode && !json.contains("online_boss_probe")) settings.onlineBossProbe = Settings::kDeveloperBossProbe;
         settings.testCharacter = json.value("test_character", settings.testCharacter);
         settings.infoPanel = json.value("info_panel", settings.infoPanel);
         settings.scopeKey = json.value("scope_key_scancode", settings.scopeKey);
