@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-06T16:00:00+01:00",
+ "updated": "2026-12-06T16:59:44+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -266,17 +266,35 @@
    "area": "fixes",
    "priority": "now",
    "rank": 7,
-   "stage": "decided",
+   "stage": "building",
    "created": "2026-12-06T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
-   "progress": "Not read: the Deck was offline on Tailscale.",
-   "waiting": "The Deck online on Tailscale, and your approval of the SSH link when Claude connects.",
+   "updated": "2026-12-06T16:31:31+01:00",
+   "progress": "Read the Deck's logs: 5 crashes on 12-05 (0.3.6b). Two are a sold gun's last bullet left in the paused physics queue; fixing that. Next: 3 'Failed open file' crashes (wp6f00 on stage 202, om1202 twice)",
+   "waiting": "",
    "history": [
     {
      "at": "2026-12-06T16:00:00+01:00",
      "by": "claude",
      "stage": "decided",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-06T16:19:58+01:00",
+     "by": "you",
+     "stage": "decided",
+     "text": "Answered Claude: check now"
+    },
+    {
+     "at": "2026-12-06T16:20:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Connecting to the Deck over Tailscale SSH to read its crash logs"
+    },
+    {
+     "at": "2026-12-06T16:31:31+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Read the Deck's logs: 5 crashes on 12-05 (0.3.6b). Two are a sold gun's last bullet left in the paused physics queue; fixing that. Next: 3 'Failed open file' crashes (wp6f00 on stage 202, om1202 twice)"
     }
    ]
   },
@@ -441,10 +459,10 @@
    "area": "online",
    "priority": "next",
    "rank": 5,
-   "stage": "decided",
+   "stage": "testing",
    "created": "2026-11-29T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
-   "progress": "Research, no promise. Online sessions load only the five Duo stages.",
+   "updated": "2026-12-06T16:59:44+01:00",
+   "progress": "Online routes now go to 9 campaign areas (Civilian Checkpoint, The Bridge, Shanty Town, Drilling Facilities, the campaign's Ship Deck, Missile Area 2F, Engine Room, Caves, Last Platform; 4 more with online_more_enemies). No campaign co-op session needed: the area rides the Duo replay and both machines load it in place of Public Assembly. Runs still start on the 5 Mercenaries stages; The Port stays offline (its own Josh). Test DLL D0B5EA77 on this PC; both machines need it.",
    "workshop": {
     "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
     "title": "Online Co-op Decisions"
@@ -455,7 +473,58 @@
      "by": "claude",
      "stage": "decided",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-06T16:20:28+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-06T16:20:51+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the online code and the game's campaign co-op session (research first)"
+    },
+    {
+     "at": "2026-12-06T16:34:08+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Code written: campaign areas join online routes (10 areas with the town Majini), loaded on both machines through the Duo replay; building and testing"
+    },
+    {
+     "at": "2026-12-06T16:59:44+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Online routes now go to 9 campaign areas (Civilian Checkpoint, The Bridge, Shanty Town, Drilling Facilities, the campaign's Ship Deck, Missile Area 2F, Engine Room, Caves, Last Platform; 4 more with online_more_enemies). No campaign co-op session needed: the area rides the Duo replay and both machines load it in place of Public Assembly. Runs still start on the 5 Mercenaries stages; The Port stays offline (its own Josh). Test DLL D0B5EA77 on this PC; both machines need it.",
+     "commit": "a882800"
     }
+   ],
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Host on the PC, partner on the Deck (both on DLL D0B5EA77). Clear arena 1, then both vote a campaign area at NEXT ROUTE (e.g. Civilian Checkpoint): both screens load that area, not Public Assembly",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On the campaign area: you both start together at its start, Majini come and die on both screens, and the arena clears",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "From the campaign area travel on (another campaign area or a Mercenaries stage): the next arena loads on both screens and the run goes on",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The Port never shows up as an online route",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "a882800"
    ]
   },
   {
