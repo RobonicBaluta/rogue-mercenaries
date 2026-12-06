@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-06T17:55:23+01:00",
+ "updated": "2026-12-06T18:06:02+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -109,7 +109,7 @@
    "rank": 3,
    "stage": "testing",
    "created": "2026-12-05T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
+   "updated": "2026-12-06T17:57:23+01:00",
    "progress": "Built and packaged in 0.3.6c (7cc0c98). Steps and log lines: TESTING.md, the rows of 2026-12-05 and 2026-12-06. Both players need 0.3.6c.",
    "checks": [
     {
@@ -119,8 +119,8 @@
     },
     {
      "text": "The online lobby's partner card names their costume's character (Chris, not Leon).",
-     "result": "",
-     "note": ""
+     "result": "fail",
+     "note": "Says Chris when I selected both HUNK and Leon"
     }
    ],
    "links": [
@@ -631,9 +631,9 @@
    "area": "online",
    "priority": "next",
    "rank": 7,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-11-28T12:00:00+01:00",
-   "updated": "2026-12-06T17:55:23+01:00",
+   "updated": "2026-12-06T17:56:26+01:00",
    "progress": "Your 17:12-17:39 run (PC host, Deck guest) went six arenas, Public Assembly to The Mines, and neither log shows the slowdown: 64 fps on the PC in every arena, 60-114 on the Deck, both characters at normal speed (the Deck's Chris still ran 19.5 m in 5 s in arena 6), every hold and control lock let go within 1-2 s. Nothing to fix, so nothing new to install; both stay on test DLL D0B5EA77. One 1.3 s freeze on the PC in arena 5 (17:35:26), once, noted. The run ended when the Deck's game was closed in arena 6's shop (no crash) and is kept for CONTINUE ONLINE RUN.",
    "waiting": "",
    "history": [
@@ -661,12 +661,18 @@
      "stage": "testing",
      "text": "Your 17:12-17:39 run (PC host, Deck guest) went six arenas, Public Assembly to The Mines, and neither log shows the slowdown: 64 fps on the PC in every arena, 60-114 on the Deck, both characters at normal speed (the Deck's Chris still ran 19.5 m in 5 s in arena 6), every hold and control lock let go within 1-2 s. Nothing to fix, so nothing new to install; both stay on test DLL D0B5EA77. One 1.3 s freeze on the PC in arena 5 (17:35:26), once, noted. The run ended when the Deck's game was closed in arena 6's shop (no crash) and is kept for CONTINUE ONLINE RUN.",
      "commit": "bdf799a"
+    },
+    {
+     "at": "2026-12-06T17:56:26+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "checks": [
     {
      "text": "That run: in none of the six arenas did either character slow down or barely move. Tick it if that is what you saw; Not yet with the arena if one did (or if you felt the 1-2 s freeze on the PC in arena 5).",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -1889,9 +1895,54 @@
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
     }
    ]
+  },
+  {
+   "id": "is-there-a-way-to-hide-the-rogue-mercena",
+   "title": "Is there a way to hide the \"Rogue Mercenaries – Play menu or F7\" text at the top right? I couldn't find a setting for it",
+   "ask": "I'd say we should have a toggle in mod settings",
+   "source": "You, 2026-12-06",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 11,
+   "stage": "workshop",
+   "created": "2026-12-06T17:58:28+01:00",
+   "updated": "2026-12-06T18:06:02+01:00",
+   "history": [
+    {
+     "at": "2026-12-06T17:58:28+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-06T17:58:28+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-06T18:06:02+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Three picks for the MOD SETTINGS row that hides the top-right line: its values (shown/hidden, + menus only, or + for a moment), what it starts as for new installs and updates, and the row's name; plus a card for your own ideas"
+    }
+   ],
+   "progress": "Three picks for the MOD SETTINGS row that hides the top-right line: its values (shown/hidden, + menus only, or + for a moment), what it starts as for new installs and updates, and the row's name; plus a card for your own ideas",
+   "workshop": {
+    "url": "https://claude.ai/artifact/3X46csTb3Dz7ppR6QbJ4bz",
+    "title": "Top Right Text"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/3X46csTb3Dz7ppR6QbJ4bz",
+   "title": "Top Right Text",
+   "date": "2026-12-06",
+   "state": "open",
+   "about": "Three picks for the MOD SETTINGS row that hides the top-right line: its values (shown/hidden, + menus only, or + for a moment), what it starts as for new installs and updates, and the row's name; plus a card for your own ideas"
+  },
   {
    "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
    "title": "Next Plan",
