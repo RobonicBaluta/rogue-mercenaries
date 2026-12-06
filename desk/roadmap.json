@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-06T18:56:23+01:00",
+ "updated": "2026-12-06T19:21:17+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -464,8 +464,8 @@
    "rank": 4,
    "stage": "testing",
    "created": "2026-11-29T12:00:00+01:00",
-   "updated": "2026-12-06T18:49:36+01:00",
-   "progress": "Your 17:12 session had the probe off: neither log has a boss probe line (it needed F7 before hosting), and arena 4 (Ship Deck) was a normal arena. Now it needs nothing: on this PC's config the host's online run fights Wesker at arena 4, where offline runs have their boss, as that arena's boss. His health is a boss's (13600 there), with a boss bar and 'Boss: Wesker' on both screens and four Majini at two thirds and one third. The arena ends when he dies. Same DLL EFA294AE on the PC and the Deck.",
+   "updated": "2026-12-06T18:53:53+01:00",
+   "progress": "The DLL changed after my install: another session (Browse Hosts) put AEEECF51 on both the PC and the Deck at 18:51. It's built from the same code, Wesker at arena 4 included, and the hashes match on both machines, so the checks stay as they are.",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
@@ -508,6 +508,12 @@
      "stage": "testing",
      "text": "Your 17:12 session had the probe off: neither log has a boss probe line (it needed F7 before hosting), and arena 4 (Ship Deck) was a normal arena. Now it needs nothing: on this PC's config the host's online run fights Wesker at arena 4, where offline runs have their boss, as that arena's boss. His health is a boss's (13600 there), with a boss bar and 'Boss: Wesker' on both screens and four Majini at two thirds and one third. The arena ends when he dies. Same DLL EFA294AE on the PC and the Deck.",
      "commit": "fb6f11f"
+    },
+    {
+     "at": "2026-12-06T18:53:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The DLL changed after my install: another session (Browse Hosts) put AEEECF51 on both the PC and the Deck at 18:51. It's built from the same code, Wesker at arena 4 included, and the hashes match on both machines, so the checks stay as they are."
     }
    ],
    "checks": [
@@ -2077,9 +2083,127 @@
    "commits": [
     "fbdcbd2"
    ]
+  },
+  {
+   "id": "hud-names-for-two-players-on-one-charact",
+   "title": "HUD names for two players on one character",
+   "ask": "Online (and couch), two players in outfits of one base character (HUNK Mr. Death and Leon are both Chris's) both read CHRIS under their health ring: the game has one name picture per character for both players. Each player's own name needs its own picture.",
+   "source": "You, 2026-12-06: \"we appeared as Chris on eachothers screen and the UI said Chris\"",
+   "area": "online",
+   "priority": "next",
+   "rank": 12,
+   "stage": "testing",
+   "created": "2026-12-06T18:10:39+01:00",
+   "updated": "2026-12-06T19:21:17+01:00",
+   "history": [
+    {
+     "at": "2026-12-06T18:10:39+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-06T18:20:12+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop: yeah, so we need to fix that"
+    },
+    {
+     "at": "2026-12-06T18:27:54+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "How each player gets their own name (own picture per player / mod-drawn / no name when shared), what the partner's name says (character or Steam name), split screen (online first or both together), and whether Piers's BARRY goes in the same work"
+    },
+    {
+     "at": "2026-12-06T18:35:07+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-06T18:35:40+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Own name picture per player, character names, online and split screen in one version, Piers's BARRY fixed too"
+    },
+    {
+     "at": "2026-12-06T18:35:44+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the HUD name code and the game's name sprites: where each ring, the weapon ring and the inventory tabs pick their name picture"
+    },
+    {
+     "at": "2026-12-06T19:09:01+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built the per-player names (planner, spare spots, ring sprites per cockpit, inventory tab hook, Piers over Barry in cp26); now building and testing"
+    },
+    {
+     "at": "2026-12-06T19:21:17+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Each player on one base character now reads their own name: the second player's ring sprites (each cockpit's own, so online and split screen) point at a spare spot holding their name in the game's lettering; the inventory's two tabs print each player's own name; online names now come from each machine's pick (online named nobody before); Piers's ring says PIERS (cp26). Test DLL F8459D55 on the PC and the Deck, the name config with it.",
+     "commit": "87de2fd"
+    }
+   ],
+   "progress": "Each player on one base character now reads their own name: the second player's ring sprites (each cockpit's own, so online and split screen) point at a spare spot holding their name in the game's lettering; the inventory's two tabs print each player's own name; online names now come from each machine's pick (online named nobody before); Piers's ring says PIERS (cp26). Test DLL F8459D55 on the PC and the Deck, the name config with it.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/NQSbL5gwfjYpsVx57ykp7f",
+    "title": "Two Players, One Name"
+   },
+   "waiting": "",
+   "decisions": [
+    "Own picture per player: the partner's ring points at a spare spot of the HUD sheet with their name in the game's silver lettering, on both health rings, the weapon ring and the inventory tabs",
+    "The partner's ring says their character (HUNK, Leon), not their Steam name",
+    "Split screen together with online: one version fixes both, nothing ships until split screen works too",
+    "Piers's BARRY (cp26 sheet) gets fixed in this same work",
+    "Decided on the page without asking: same outfit twice reads the same name; Chris with Leon reads Chris and Leon; all four base characters; a computer partner counts; nothing new over the network; solo unchanged"
+   ],
+   "checks": [
+    {
+     "text": "Online, PC as Leon and Deck as HUNK (both Chris costumes): on the PC your ring says LEON and the partner's HUNK; on the Deck HUNK and LEON; the same while dying",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Chris with Leon (online or split screen): the Chris player's ring says CHRIS, the Leon player's LEON",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen with two characters on one base (Leon + HUNK, or Sherry + Claire): each half shows each player's own name on both rings",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Open the inventory: its two tabs print each player's own name (Leon / HUNK), not CHRIS twice",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Piers alone: his ring says PIERS, not BARRY; split screen Barry with Piers: BARRY and PIERS",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After the run, a plain match as Chris or Sheva: the game's own names are back",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "87de2fd"
+   ]
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/NQSbL5gwfjYpsVx57ykp7f",
+   "title": "Two Players, One Name",
+   "date": "2026-12-06",
+   "state": "answered",
+   "about": "How each player gets their own name (own picture per player / mod-drawn / no name when shared), what the partner's name says (character or Steam name), split screen (online first or both together), and whether Piers's BARRY goes in the same work"
+  },
   {
    "url": "https://claude.ai/artifact/3X46csTb3Dz7ppR6QbJ4bz",
    "title": "Top Right Text",
