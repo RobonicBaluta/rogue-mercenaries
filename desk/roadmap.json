@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-06T16:59:44+01:00",
+ "updated": "2026-12-06T17:01:15+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -266,10 +266,10 @@
    "area": "fixes",
    "priority": "now",
    "rank": 7,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-06T12:00:00+01:00",
-   "updated": "2026-12-06T16:31:31+01:00",
-   "progress": "Read the Deck's logs: 5 crashes on 12-05 (0.3.6b). Two are a sold gun's last bullet left in the paused physics queue; fixing that. Next: 3 'Failed open file' crashes (wp6f00 on stage 202, om1202 twice)",
+   "updated": "2026-12-06T17:01:15+01:00",
+   "progress": "The Deck's five crashes (0.3.6b, 2026-12-05) all have fixes. Two came from selling the gun in your hands in the shop: the next arena read the sold gun's last shots. Now they are dropped before the hands change. One came from Majini getting an arm form that was not loaded (wp6f00.mod on Village 202). Every form of an arm now loads on every map. Two came from Wesker's Majini adds on the Hangar (om1202.mod). Any Majini now brings those objects. Test DLL D0B5EA77 is on the Deck (over 0.3.6c, backup ~/rm-backups/test-02a92dbd-20261206-170054) and on this PC. It also carries the online-campaign work",
    "waiting": "",
    "history": [
     {
@@ -295,7 +295,34 @@
      "by": "claude",
      "stage": "building",
      "text": "Read the Deck's logs: 5 crashes on 12-05 (0.3.6b). Two are a sold gun's last bullet left in the paused physics queue; fixing that. Next: 3 'Failed open file' crashes (wp6f00 on stage 202, om1202 twice)"
+    },
+    {
+     "at": "2026-12-06T17:01:15+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The Deck's five crashes (0.3.6b, 2026-12-05) all have fixes. Two came from selling the gun in your hands in the shop: the next arena read the sold gun's last shots. Now they are dropped before the hands change. One came from Majini getting an arm form that was not loaded (wp6f00.mod on Village 202). Every form of an arm now loads on every map. Two came from Wesker's Majini adds on the Hangar (om1202.mod). Any Majini now brings those objects. Test DLL D0B5EA77 is on the Deck (over 0.3.6c, backup ~/rm-backups/test-02a92dbd-20261206-170054) and on this PC. It also carries the online-campaign work",
+     "commit": "0429e00"
     }
+   ],
+   "checks": [
+    {
+     "text": "Finish an arena firing right up to the last kill, then in the shop sell the gun in your hands, leave and pick a route: the next arena loads. Log: 'physics: N shot(s) of the frame before the pause ... dropped before the hands change'.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Play Village (202) and the Mercenaries maps 2 and 3 through their Majini waves: no crash with 'Failed open file ... wp6f00.mod'. Log: 'resources: list 4 (enemies) extras queued: ... 7015F 7016F'; if 'director: the save's stage reads ...' shows up, send me the log.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Reach Wesker at the Hangar (506) and kill his Majini adds: no crash with 'Failed open file ... om1202.mod'. Log: 'resources: list 4 (enemies) extras queued: ... uOm1202 uOm1203'.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "0429e00"
    ]
   },
   {
