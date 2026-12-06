@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bug Desk · Rogue Mercenaries</title>
+<title>Rogue Desk · Rogue Mercenaries</title>
 <style>
 :root {
   --bg: #15120e; --panel: #1d1914; --raised: #262019; --line: #3a3127; --text: #ece3d3; --dim: #a39684; --faint: #6f6455;
@@ -16,7 +16,15 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Se
 h1, h2, h3, .label, button, .btn, .chip, .pill, .steps { font-family: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; }
 button { cursor: pointer; }
 a { color: var(--gold); }
-.app { display: grid; grid-template-rows: auto auto auto 1fr; height: 100vh; }
+.app { display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+.sec { display: grid; min-height: 0; }
+.sec[hidden] { display: none; }
+.sec.bugs { grid-template-rows: auto auto 1fr; }
+.sec.docs { grid-template-rows: auto 1fr; }
+nav.sections { display: flex; gap: 2px; margin-left: 8px; }
+nav.sections button { border: 0; background: transparent; color: var(--dim); font: 600 13px Bahnschrift, sans-serif; letter-spacing: .08em; text-transform: uppercase; padding: 7px 11px; border-radius: 4px; }
+nav.sections button:hover { color: var(--text); }
+nav.sections button[aria-current="true"] { color: var(--gold-ink); background: var(--gold); }
 header { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--line); background: #110e0b; }
 header h1 { margin: 0; font-size: 18px; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); font-weight: 600; }
 header .where { color: var(--dim); font-size: 13px; }
@@ -148,8 +156,58 @@ textarea:focus, input:focus { outline: none; border-color: var(--gold); }
 .toast.err { border-color: var(--red); }
 .toast.good { border-color: var(--olive); }
 .spin { color: var(--gold); }
+.inline { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0 0; font-size: 13px; color: var(--dim); }
+.st-closed { color: var(--faint); }
+
+/* docs: roadmap, guides, walkthroughs */
+.doclist .group { font: 600 11.5px Bahnschrift, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); padding: 14px 16px 4px; }
+.docitem { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; padding: 9px 16px 10px; font: inherit; border-left: 3px solid transparent; }
+.docitem:hover { background: var(--panel); }
+.docitem[aria-current="true"] { background: var(--raised); border-left-color: var(--gold); }
+.docitem .t { font-weight: 600; }
+.docitem .s { color: var(--dim); font-size: 12.5px; margin-top: 2px; }
+.meter { height: 4px; background: var(--line); border-radius: 2px; margin-top: 7px; overflow: hidden; }
+.meter > i { display: block; height: 100%; background: var(--olive); }
+.bar .label { font: 600 12px Bahnschrift, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
+.md { max-width: 860px; line-height: 1.6; }
+.md h2 { font-size: 22px; margin: 26px 0 8px; }
+.md h3 { font-size: 17px; margin: 22px 0 6px; color: var(--text); letter-spacing: .02em; text-transform: none; font-weight: 600; }
+.md h4, .md h5 { font-size: 14px; margin: 18px 0 4px; color: var(--gold); letter-spacing: .06em; text-transform: uppercase; }
+.md p { margin: 8px 0; }
+.md ul, .md ol { margin: 6px 0 10px; padding-left: 24px; }
+.md li { margin: 3px 0; }
+.md li.task { list-style: none; margin-left: -22px; display: flex; gap: 9px; align-items: flex-start; }
+.md li.task input { margin-top: 5px; accent-color: var(--olive); width: 15px; height: 15px; flex: none; }
+.md li.task:has(input:checked) > span { color: var(--dim); text-decoration: line-through; text-decoration-color: var(--faint); }
+.md code { font: 12.5px Consolas, "Cascadia Mono", monospace; background: var(--raised); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; overflow-wrap: break-word; }
+.md pre { background: #0f0d0a; border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; overflow-x: auto; }
+.md pre code { background: none; border: 0; padding: 0; white-space: pre; overflow-wrap: normal; }
+.md blockquote { margin: 12px 0; padding: 8px 14px; border-left: 3px solid var(--line); background: var(--panel); border-radius: 0 6px 6px 0; }
+.md blockquote p { margin: 4px 0; }
+.md blockquote.tip { border-left-color: var(--olive); }
+.md blockquote.warn { border-left-color: var(--rust); background: #23160d; }
+.md blockquote.unv { border-left-color: var(--blue); border-left-style: dashed; }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 20px 0; }
+.md a.repo { text-decoration: none; border-bottom: 1px dotted var(--gold); }
+.md a.repo::after { content: " ↗"; font-size: 11px; color: var(--faint); }
+.tablewrap { overflow-x: auto; margin: 10px 0; }
+.md table { border-collapse: collapse; font-size: 13px; min-width: 60%; }
+.md th, .md td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; }
+.md th { background: var(--raised); font-family: Bahnschrift, sans-serif; letter-spacing: .04em; }
+.docmeta { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; color: var(--dim); font-size: 12.5px; margin: 4px 0 10px; }
+.rail { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 16px; padding: 0; list-style: none; }
+.rail button { border: 1px solid var(--line); background: var(--panel); color: var(--dim); border-radius: 14px; padding: 3px 10px; font: 12.5px Bahnschrift, sans-serif; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rail button.done { color: var(--olive); border-color: #3f4a23; }
+.rail button.done::before { content: "✓ "; }
+.rail button[aria-current="step"] { color: var(--gold-ink); background: var(--gold); border-color: var(--gold); }
+.stepcard { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 22px 16px; max-width: 900px; }
+.stepcard .of { font: 600 11.5px Bahnschrift, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); margin-top: 14px; }
+.stepcard > h3 { font-size: 21px; margin: 4px 0 6px; text-transform: none; color: var(--text); letter-spacing: .01em; }
+.stepnav { display: flex; gap: 8px; align-items: center; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.stepnav .grow { flex: 1; }
 @media (max-width: 820px) {
   main { grid-template-columns: 1fr; grid-template-rows: 45vh 1fr; }
+  nav.sections button { padding: 6px 7px; letter-spacing: .02em; }
   .list { border-right: 0; border-bottom: 1px solid var(--line); }
   header .where { display: none; }
   .hist li { grid-template-columns: 1fr; gap: 0; }
@@ -160,14 +218,20 @@ textarea:focus, input:focus { outline: none; border-color: var(--gold); }
 <body>
 <div class="app">
   <header>
-    <h1>Bug Desk</h1>
-    <span class="where">#bug-reports · Rogue Mercenaries Discord</span>
+    <h1>Rogue Desk</h1>
+    <nav class="sections" aria-label="Sections">
+      <button type="button" data-sec="bugs" aria-current="true">Bugs</button>
+      <button type="button" data-sec="roadmap" aria-current="false">Roadmap</button>
+      <button type="button" data-sec="guides" aria-current="false">Guides</button>
+      <button type="button" data-sec="walkthroughs" aria-current="false">Walkthroughs</button>
+    </nav>
     <span class="grow"></span>
     <span class="updated" id="updated"></span>
     <button class="btn" id="package" type="button" title="Ask Claude to package the fixed reports">Package fixes <span class="badge" id="pkgcount"></span></button>
     <button class="btn ghost" id="notify" type="button" title="Windows notifications when a report may be fixed or Claude needs you">🔔 Off</button>
     <button class="btn" id="refresh" type="button">Refresh</button>
   </header>
+  <section class="sec bugs" id="sec-bugs">
   <section class="now" id="now" aria-label="What Claude is on" hidden></section>
   <div class="bar">
     <div class="seg" role="group" aria-label="Show">
@@ -184,14 +248,25 @@ textarea:focus, input:focus { outline: none; border-color: var(--gold); }
     <nav class="list" id="list" aria-label="Bug reports"><div class="empty spin">Reading the forum…</div></nav>
     <section class="detail" id="detail"><div class="empty">Pick a report on the left.</div></section>
   </main>
+  </section>
+  <section class="sec docs" id="sec-docs" hidden>
+    <div class="bar">
+      <span class="label" id="docsec"></span>
+      <input type="search" id="docfilter" placeholder="Filter this page" aria-label="Filter this page">
+    </div>
+    <main>
+      <nav class="list doclist" id="doclist" aria-label="Pages"></nav>
+      <article class="detail" id="doc"><div class="empty">Pick a page on the left.</div></article>
+    </main>
+  </section>
 </div>
 <script>
 'use strict';
 const $ = (sel) => document.querySelector(sel);
 const S = { posts: [], progress: {}, meta: {}, filter: 'inbox', q: '', view: null, current: null, post: null, busy: false, actsStatus: null, notify: false };
 
-const STEP = { new: 0, sent: 1, working: 1, stuck: 1, fixed: 2, packaging: 3, packaged: 3, told: 4 };
-const LABEL = { new: 'new', sent: 'sent to Claude', working: 'Claude working', stuck: 'needs you', fixed: 'may be fixed', packaging: 'packaging', packaged: 'packaged', told: 'told' };
+const STEP = { new: 0, sent: 1, working: 1, stuck: 1, fixed: 2, packaging: 3, packaged: 3, told: 4, closed: 4 };
+const LABEL = { new: 'new', sent: 'sent to Claude', working: 'Claude working', stuck: 'needs you', fixed: 'may be fixed', packaging: 'packaging', packaged: 'packaged', told: 'told', closed: 'closed' };
 const TAB_EMPTY = {
   inbox: 'Nothing new: every open report is with Claude or done.',
   claude: 'Claude has nothing from the desk right now.',
@@ -241,7 +316,7 @@ const byName = (by) => by === 'claude' ? 'Claude' : by === 'you' ? 'You' : by ||
 
 function stage(p) {
   const s = desk(p).status;
-  if (s === 'told') return 'done';
+  if (s === 'told' || s === 'closed') return 'done';
   if (s === 'fixed') return 'fixed';
   if (s === 'packaging' || s === 'packaged') return 'tell';
   if (s === 'sent' || s === 'working' || s === 'stuck') return 'claude';
@@ -372,7 +447,7 @@ async function load(refresh) {
     renderAll();
     if (refresh && S.view === 'post' && S.current) openPost(S.current, true);
     if (S.view === 'package') renderPackage();
-    if (S.view === null) fromHash();
+    if (S.sec === 'bugs' && S.view === null) route();
   } catch (e) {
     $('#list').replaceChildren(el('div', { class: 'empty', text: `Could not read the forum: ${e.message}` }));
   } finally {
@@ -444,7 +519,7 @@ async function busy(btn, label, fn) {
 async function refreshProgressFromServer() {
   S.progress = await api('/api/progress');
   renderAll();
-  if (S.view === 'post') refreshProgress();
+  if (S.view === 'post') refreshProgress(true);
 }
 
 function button(label, onclick, cls, disabled) {
@@ -475,9 +550,9 @@ function setStatus(p, status, text, btn) {
 
 function renderSteps(d) {
   const cur = STEP[d.status] ?? 0;
-  const names = ['Reported', d.status === 'stuck' ? 'Needs you' : 'With Claude', 'May be fixed', d.status === 'packaging' ? 'Packaging…' : 'Packaged', 'Told'];
+  const names = ['Reported', d.status === 'stuck' ? 'Needs you' : 'With Claude', 'May be fixed', d.status === 'packaging' ? 'Packaging…' : 'Packaged', d.status === 'closed' ? 'Closed' : 'Told'];
   return el('ol', { class: 'steps', 'aria-label': 'Progress' }, names.map((n, i) => el('li', {
-    class: i < cur || (d.status === 'told' && i === cur) ? 'done' : i === cur ? 'cur' + (d.status === 'stuck' ? ' stuck' : '') : '',
+    class: i < cur || ((d.status === 'told' || d.status === 'closed') && i === cur) ? 'done' : i === cur ? 'cur' + (d.status === 'stuck' ? ' stuck' : '') : '',
     'aria-current': i === cur ? 'step' : null, text: n,
   })));
 }
@@ -581,22 +656,56 @@ function renderActs() {
       parts.push(el('div', { class: 'row' }, folder, discord, button('Already told them', (e) => setStatus(p, 'told', 'Told by hand (the bot\'s /fixed or a message)', e.currentTarget), 'ghost')));
       break;
     case 'told':
+    case 'closed':
       parts.push(el('div', { class: 'row' }, discord, folder, button('Reopen', (e) => setStatus(p, 'new', 'Reopened', e.currentTarget), 'ghost')));
       break;
+  }
+  if (d.status !== 'told' && d.status !== 'closed') {
+    parts.push(el('div', { class: 'row' },
+      ['fixed', 'packaging', 'packaged'].includes(d.status) ? null : button('Mark fixed…', () => manualForm(p, 'fixed'), 'ghost'),
+      button('Close…', () => manualForm(p, 'close'), 'ghost')));
+    parts.push(el('div', { id: 'manual' }));
   }
   box.replaceChildren(...parts);
   if (d.status === 'packaged') showTell(p);
 }
 
-function refreshProgress() {
+function manualForm(p, kind) {
+  const slot = $('#manual');
+  if (!slot) return;
+  const fixed = kind === 'fixed';
+  const ta = el('textarea', { placeholder: fixed ? 'What fixed it (optional: it goes in the history)' : 'Why it is closed (optional)' });
+  const cb = el('input', { type: 'checkbox' });
+  slot.replaceChildren(el('div', { class: 'box' + (fixed ? ' fixbox' : '') },
+    el('div', { class: 'label', text: fixed ? 'Mark it fixed' : 'Close this report' }), ta,
+    el('label', { class: 'inline' }, cb, el('span', { text: fixed
+      ? 'Also set the Fixed tag on the Discord post (no message, nobody is pinged)'
+      : 'Also close the Discord post (it is archived; it reopens by itself if anyone writes in it)' })),
+    el('div', { class: 'row' },
+      button(fixed ? 'Mark fixed' : 'Close it', (e) => busy(e.currentTarget, 'Saving…', async () => {
+        await api(`/api/post/${p.id}/${fixed ? 'fixed' : 'close'}`, { text: ta.value.trim(), discord: cb.checked });
+        toast(fixed ? 'Marked fixed: it waits in "May be fixed".' : 'Closed: it is in Done.', 'good');
+        await refreshProgressFromServer();
+        if (cb.checked) await load(false);
+      }), fixed ? 'primary' : 'danger'),
+      button('Cancel', () => slot.replaceChildren(), 'ghost')),
+    el('p', { class: 'hint', text: fixed
+      ? 'It moves to "May be fixed". From there, package it and tell the reporter, or close it.'
+      : 'It moves to Done without a message to the reporter. Reopen brings it back to the inbox.' })));
+  ta.focus();
+}
+
+function refreshProgress(force) {
   if (!S.post || !$('#prog')) return;
   renderProg();
   renderHist();
-  const d = desk(S.post);
-  if (d.status !== S.actsStatus && !$('#acts').contains(document.activeElement)) renderActs();
+  const d = desk(S.post), a = document.activeElement;
+  const typing = $('#acts').contains(a) && /^(TEXTAREA|INPUT)$/.test(a.tagName);
+  if (d.status !== S.actsStatus && (force || !typing)) renderActs();
 }
 
 async function openPost(id, quiet) {
+  if (S.sec !== 'bugs') showSection('bugs');
   S.view = 'post';
   S.current = id;
   if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
@@ -708,6 +817,7 @@ function showTell(p) {
 // ------------------------------------------------------------------------------------------------ packaging
 let pkgPicked = null;
 function openPackage(ids) {
+  if (S.sec !== 'bugs') showSection('bugs');
   S.view = 'package';
   S.current = null;
   if (location.hash !== '#package') history.replaceState(null, '', '#package');
@@ -771,18 +881,349 @@ for (const b of document.querySelectorAll('[data-filter]')) {
   });
 }
 $('#search').addEventListener('input', (e) => { S.q = e.target.value; renderList(); });
-$('#refresh').addEventListener('click', () => load(true));
+$('#refresh').addEventListener('click', () => {
+  if (S.sec === 'bugs') return load(true);
+  D.sec = null;  // the page list again, then the page
+  openDocRoute(S.sec, D.path);
+});
 $('#package').addEventListener('click', () => openPackage());
-function fromHash() {
-  const h = location.hash.slice(1);
-  if (h === 'package') openPackage();
-  else if (/^\d{15,22}$/.test(h) && S.posts.some((p) => p.id === h)) {
+
+// ------------------------------------------------------------------------------------------------ Markdown (a safe subset: text nodes only)
+function mdInline(text) {
+  const out = [];
+  const re = /`([^`]+)`|\*\*(.+?)\*\*|\*([^*\s](?:[^*]*?[^*\s])?)\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
+  let last = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(document.createTextNode(text.slice(last, m.index)));
+    if (m[1] != null) out.push(el('code', { text: m[1] }));
+    else if (m[2] != null) out.push(el('strong', {}, mdInline(m[2])));
+    else if (m[3] != null) out.push(el('em', {}, mdInline(m[3])));
+    else out.push(mdLink(m[4], m[5]));
+    last = re.lastIndex;
+  }
+  if (last < text.length) out.push(document.createTextNode(text.slice(last)));
+  return out;
+}
+
+function mdLink(label, href) {
+  if (/^https:\/\//i.test(href)) return el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, mdInline(label));
+  if (/^repo:/i.test(href)) {
+    const path = href.slice(5);
+    return el('a', { href: '#', class: 'repo', title: `Open ${safeDecode(path)}`, onclick: (e) => { e.preventDefault(); openRepo(path); } }, mdInline(label));
+  }
+  if (/^#[a-z0-9/-]+$/i.test(href)) return el('a', { href }, mdInline(label));  // another page of the desk
+  return el('span', {}, mdInline(label));
+}
+const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
+const BLOCK_START = /^(```|#{1,4}\s|\s*>|\s*([-*]|\d+\.)\s+|\s*\||(-{3,}|\*{3,})\s*$)/;
+
+function md(src, ctx) {
+  const lines = src.replace(/\r/g, '').split('\n');
+  const out = [];
+  let i = 0, m;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if (/^\s*```/.test(line)) {
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]);
+      i++;
+      out.push(el('pre', {}, el('code', { text: buf.join('\n') })));
+    } else if ((m = line.match(/^(#{1,4})\s+(.*)$/))) {
+      out.push(el('h' + (m[1].length + 1), {}, mdInline(m[2])));
+      i++;
+    } else if (/^(-{3,}|\*{3,})\s*$/.test(line)) {
+      out.push(el('hr'));
+      i++;
+    } else if (/^\s*\|/.test(line) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      const cells = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+      const head = cells(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(cells(lines[i++]));
+      out.push(el('div', { class: 'tablewrap' }, el('table', {},
+        el('thead', {}, el('tr', {}, head.map((c) => el('th', {}, mdInline(c))))),
+        el('tbody', {}, rows.map((r) => el('tr', {}, r.map((c) => el('td', {}, mdInline(c)))))))));
+    } else if (/^\s*>/.test(line)) {
+      const buf = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ''));
+      const kind = /^\s*\*\*(tip|careful|warning|unverified|note)\b/i.exec(buf.join('\n'));
+      const cls = kind ? { tip: 'tip', note: 'tip', careful: 'warn', warning: 'warn', unverified: 'unv' }[kind[1].toLowerCase()] : '';
+      out.push(el('blockquote', { class: cls }, md(buf.join('\n'), ctx)));
+    } else if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
+      const [list, next] = mdList(lines, i, ctx);
+      out.push(list);
+      i = next;
+    } else {
+      const buf = [lines[i++].trim()];
+      while (i < lines.length && lines[i].trim() && !BLOCK_START.test(lines[i])) buf.push(lines[i++].trim());
+      out.push(el('p', {}, mdInline(buf.join(' '))));
+    }
+  }
+  return out;
+}
+
+function mdList(lines, i, ctx) {
+  const itemRe = /^(\s*)([-*]|\d+\.)\s+(.*)$/;
+  const first = lines[i].match(itemRe);
+  const indent = first[1].length, ordered = /\d/.test(first[2]);
+  const list = el(ordered ? 'ol' : 'ul');
+  if (ordered && parseInt(first[2], 10) > 1) list.setAttribute('start', parseInt(first[2], 10));
+  const indentOf = (l) => l.match(/^\s*/)[0].length;
+  while (i < lines.length) {
+    const m = lines[i].match(itemRe);
+    if (!m || m[1].length !== indent || /\d/.test(m[2]) !== ordered) break;
+    const head = m[3];
+    i++;
+    const body = [];
+    while (i < lines.length) {
+      const l = lines[i];
+      if (!l.trim()) {
+        let j = i + 1;
+        while (j < lines.length && !lines[j].trim()) j++;
+        if (j < lines.length && indentOf(lines[j]) > indent) { body.push(''); i++; continue; }
+        break;
+      }
+      if (indentOf(l) <= indent) break;
+      body.push(l);
+      i++;
+    }
+    const li = el('li');
+    const task = head.match(/^\[([ xX])\]\s+(.*)$/);
+    if (task) {
+      li.className = 'task';
+      li.append(checkbox(task[2], task[1] !== ' ', ctx), el('span', {}, mdInline(task[2])));
+    } else {
+      li.append(...mdInline(head));
+    }
+    if (body.length) {
+      const min = Math.min(...body.filter((b) => b.trim()).map(indentOf));
+      const rest = body.map((b) => b.slice(min));
+      if (rest.every((b) => !b.trim() || !BLOCK_START.test(b))) li.append(' ', ...mdInline(rest.join(' ').trim()));
+      else li.append(...md(rest.join('\n'), ctx));
+    }
+    list.append(li);
+    let j = i;
+    while (j < lines.length && !lines[j].trim()) j++;
+    const nx = j < lines.length ? lines[j].match(itemRe) : null;
+    if (j > i && nx && nx[1].length === indent && /\d/.test(nx[2]) === ordered) i = j;
+  }
+  return [list, i];
+}
+
+const checkKey = (step, text) => `${step}|${text.trim().slice(0, 200)}`;
+function checkbox(text, preset, ctx) {
+  const key = checkKey(ctx.step, text);
+  const box = el('input', { type: 'checkbox', 'aria-label': text.slice(0, 80) });
+  box.checked = ctx.state.checks && key in ctx.state.checks ? true : preset && !(ctx.state.unchecked || {})[key];
+  box.addEventListener('change', () => saveCheck(ctx, key, box.checked));
+  return box;
+}
+async function saveCheck(ctx, key, done) {
+  ctx.state.checks ||= {};
+  if (done) ctx.state.checks[key] = true; else delete ctx.state.checks[key];
+  D.checks[ctx.doc] = ctx.state;
+  if (ctx.onChange) ctx.onChange();
+  try { await api('/api/checks', { doc: ctx.doc, key, done }); } catch (e) { toast('Not saved: ' + e.message, 'err'); }
+}
+function stepKeys(body, step) {
+  return [...body.matchAll(/^\s*[-*] \[[ xX]\]\s+(.*)$/gm)].map((m) => checkKey(step, m[1]));
+}
+function openRepo(path) {
+  api('/api/open', { path: safeDecode(path) }).then((j) => toast(`Opened ${j.opened} in ${j.in}.`)).catch((e) => toast(e.message, 'err'));
+}
+
+// ------------------------------------------------------------------------------------------------ roadmap, guides, walkthroughs
+const SEC_TITLE = { roadmap: 'Roadmap', guides: 'Guides', walkthroughs: 'Walkthroughs' };
+const D = { docs: [], checks: {}, sec: null, path: null, doc: null };
+
+function showSection(sec) {
+  S.sec = sec;
+  $('#sec-bugs').hidden = sec !== 'bugs';
+  $('#sec-docs').hidden = sec === 'bugs';
+  $('#package').hidden = sec !== 'bugs';
+  for (const b of document.querySelectorAll('[data-sec]')) b.setAttribute('aria-current', String(b.dataset.sec === sec));
+}
+const docHash = (path) => path === 'roadmap.md' ? 'roadmap' : path === 'ideas.md' ? 'ideas' : path.replace(/\.md$/, '');
+
+function walkCounts(doc, body) {
+  const st = D.checks[doc.path] || {};
+  if (body == null) {
+    const n = Object.keys(st.checks || {}).length;
+    return [Math.min(n, doc.checks), doc.checks];
+  }
+  const { steps } = splitSteps(body);
+  const keys = steps.flatMap((s, i) => stepKeys(s.body, i + 1));
+  return [keys.filter((k) => (st.checks || {})[k]).length, keys.length];
+}
+
+function renderDocList(sec) {
+  const box = $('#doclist');
+  box.replaceChildren();
+  const docs = D.docs.filter((d) => d.section === sec);
+  if (!docs.length) {
+    box.append(el('div', { class: 'empty', text: `Nothing in desk/${sec === 'roadmap' ? '' : sec + '/'} yet.` }));
+    return;
+  }
+  let group = null;
+  for (const d of docs) {
+    if (sec !== 'roadmap' && d.group && d.group !== group && d.group.toLowerCase() !== sec) { group = d.group; box.append(el('div', { class: 'group', text: group })); }
+    const [done, total] = sec === 'walkthroughs' ? walkCounts(d, D.doc && D.doc.path === d.path ? D.doc.body : null) : [0, 0];
+    box.append(el('button', { type: 'button', class: 'docitem', 'aria-current': String(D.path === d.path), onclick: () => { location.hash = docHash(d.path); } },
+      el('div', { class: 't', text: d.title }),
+      d.summary ? el('div', { class: 's', text: d.summary }) : null,
+      sec === 'walkthroughs' ? el('div', { class: 's', text: [d.time, `${d.steps} steps`, total ? `${done}/${total} checked` : ''].filter(Boolean).join(' · ') }) : null,
+      sec === 'walkthroughs' && total ? el('div', { class: 'meter' }, el('i', { style: `width:${Math.round((100 * done) / total)}%` })) : null));
+  }
+}
+
+async function openDocRoute(sec, path) {
+  showSection(sec);
+  $('#docsec').textContent = SEC_TITLE[sec];
+  $('#docfilter').hidden = sec === 'walkthroughs';
+  try {
+    if (D.sec !== sec) {
+      const j = await api('/api/docs');
+      D.docs = j.docs;
+      D.checks = j.checks || {};
+      D.sec = sec;
+    }
+  } catch (e) {
+    $('#doc').replaceChildren(el('div', { class: 'empty', text: `Could not list the pages: ${e.message}` }));
+    return;
+  }
+  path = path || (D.docs.find((d) => d.section === sec) || {}).path || null;
+  D.path = path;
+  renderDocList(sec);
+  if (!path) return $('#doc').replaceChildren(el('div', { class: 'empty', text: 'Nothing here yet.' }));
+  try {
+    const doc = await api('/api/doc?path=' + encodeURIComponent(path));
+    if (D.path !== path) return;
+    D.doc = doc;
+  } catch (e) {
+    return $('#doc').replaceChildren(el('div', { class: 'empty', text: e.message }));
+  }
+  $('#docfilter').value = '';
+  $('#doc').scrollTop = 0;
+  if (sec === 'walkthroughs') renderWalk(); else renderDoc();
+  renderDocList(sec);
+}
+
+function docHeader(d, extra) {
+  const meta = d.meta || {};
+  return [el('h2', { text: meta.title || d.path }),
+    el('div', { class: 'docmeta' }, meta.summary ? el('span', { text: meta.summary }) : null, extra,
+      el('span', { text: `updated ${ago(d.updated)}` }),
+      el('a', { href: '#', class: 'repo', onclick: (e) => { e.preventDefault(); openRepo('desk/' + d.path); }, text: 'the file' }))];
+}
+
+function renderDoc() {
+  const d = D.doc;
+  const state = (D.checks[d.path] ||= { checks: {}, step: 0 });
+  $('#doc').replaceChildren(...docHeader(d), el('div', { class: 'md' }, md(dropTitle(d.body), { doc: d.path, step: '', state })));
+}
+
+// The page's own "# Title" first line: the header above already shows the title.
+const dropTitle = (body) => body.replace(/^\s*# [^\n]*\n/, '');
+
+function splitSteps(body) {
+  const parts = dropTitle(body).replace(/\r/g, '').split(/^## /m);
+  const intro = parts.shift();
+  return { intro, steps: parts.map((p) => {
+    const nl = p.indexOf('\n');
+    return { title: (nl < 0 ? p : p.slice(0, nl)).trim(), body: nl < 0 ? '' : p.slice(nl + 1) };
+  }) };
+}
+
+function renderWalk() {
+  const d = D.doc, meta = d.meta || {};
+  const { intro, steps } = splitSteps(d.body);
+  const state = (D.checks[d.path] ||= { checks: {}, step: 0 });
+  let cur = Math.min(state.step || 0, steps.length);  // 0: the intro, 1..N: the steps
+  const art = $('#doc');
+  const keysOf = (i) => stepKeys(steps[i - 1].body, i);
+  const stepDone = (i) => { const k = keysOf(i); return k.length > 0 && k.every((x) => state.checks[x]); };
+  const count = el('span');
+  const railEl = el('ol', { class: 'rail', 'aria-label': 'Steps' });
+  const title = (s, i) => `${i}. ${s.title.replace(/^\d+[.)]\s*/, '')}`;
+
+  function refreshMarks() {
+    const all = steps.flatMap((s, i) => keysOf(i + 1));
+    count.textContent = `${all.filter((k) => state.checks[k]).length}/${all.length} checked`;
+    railEl.replaceChildren(
+      el('li', {}, el('button', { type: 'button', 'aria-current': cur === 0 ? 'step' : null, onclick: () => go(0), text: 'Start' })),
+      ...steps.map((s, i) => el('li', {}, el('button', {
+        type: 'button', class: stepDone(i + 1) ? 'done' : '', 'aria-current': cur === i + 1 ? 'step' : null, title: s.title, onclick: () => go(i + 1), text: title(s, i + 1),
+      }))));
+    renderDocList('walkthroughs');
+  }
+  function go(n) {
+    cur = Math.max(0, Math.min(steps.length, n));
+    state.step = cur;
+    api('/api/checks', { doc: d.path, step: cur }).catch(() => {});
+    draw();
+    art.scrollTop = 0;
+  }
+  function draw() {
+    const ctx = { doc: d.path, step: cur, state, onChange: refreshMarks };
+    const card = cur === 0
+      ? el('section', { class: 'stepcard' }, el('div', { class: 'of', text: 'Before you start' }), el('div', { class: 'md' }, md(intro, ctx)))
+      : el('section', { class: 'stepcard' }, el('div', { class: 'of', text: `Step ${cur} of ${steps.length}` }),
+        el('h3', { text: steps[cur - 1].title.replace(/^\d+[.)]\s*/, '') }), el('div', { class: 'md' }, md(steps[cur - 1].body, ctx)));
+    card.append(el('div', { class: 'stepnav' },
+      cur > 0 ? button('← Back', () => go(cur - 1), 'ghost') : null,
+      el('span', { class: 'grow' }),
+      cur < steps.length ? button(cur === 0 ? 'Start →' : 'Next →', () => go(cur + 1), 'primary')
+        : el('span', { class: 'hint', text: 'That was the last step.' })));
+    const reset = el('div', { class: 'row' });
+    reset.append(button('Start over…', () => reset.replaceChildren(el('span', { class: 'hint', text: 'Untick every box and go back to the start?' }),
+      button('Yes, start over', async () => {
+        await api('/api/checks', { doc: d.path, reset: true }).catch((e) => toast(e.message, 'err'));
+        state.checks = {};
+        go(0);
+      }, 'danger'), button('Cancel', () => draw(), 'ghost')), 'ghost'));
+    art.replaceChildren(...docHeader(d, [meta.time ? el('span', { class: 'chip', text: `⏱ ${meta.time}` }) : null,
+      ...(meta.needs ? meta.needs.split(',').map((n) => el('span', { class: 'chip', text: n.trim() })) : []), count]),
+    railEl, card, reset);
+    refreshMarks();
+  }
+  draw();
+}
+
+$('#docfilter').addEventListener('input', (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  for (const n of document.querySelectorAll('#doc .md li, #doc .md tbody tr, #doc .md p, #doc .md blockquote')) {
+    n.hidden = Boolean(q) && !n.textContent.toLowerCase().includes(q);
+  }
+});
+
+// ------------------------------------------------------------------------------------------------ routes
+function route() {
+  const h = safeDecode(location.hash.slice(1));
+  let m;
+  if (h === 'roadmap' || h === 'ideas') return openDocRoute('roadmap', h + '.md');
+  if ((m = h.match(/^(guides|walkthroughs)(?:\/([a-z0-9][a-z0-9-]*))?$/))) return openDocRoute(m[1], m[2] ? `${m[1]}/${m[2]}.md` : null);
+  showSection('bugs');
+  if (!S.posts.length) return;  // load() routes again once the posts are in
+  if (h === 'package') { if (S.view !== 'package') openPackage(); return; }
+  if (/^\d{15,22}$/.test(h) && S.posts.some((p) => p.id === h) && !(S.view === 'post' && S.current === h)) {
     const p = S.posts.find((x) => x.id === h);
     if (S.filter !== 'all' && stage(p) !== S.filter) document.querySelector(`[data-filter="${stage(p)}"]`)?.click();
     openPost(h);
   }
 }
-window.addEventListener('hashchange', () => { if (S.posts.length) fromHash(); });
+window.addEventListener('hashchange', route);
+for (const b of document.querySelectorAll('[data-sec]')) {
+  b.addEventListener('click', () => {
+    const sec = b.dataset.sec;
+    const want = sec !== 'bugs' ? sec : S.view === 'post' && S.current ? S.current : S.view === 'package' ? 'package' : 'bugs';
+    if (location.hash.slice(1) === want) route(); else location.hash = want;
+  });
+}
+S.sec = 'bugs';
+route();
 load(false);
 setInterval(() => { if (!document.hidden) poll(); }, 4000);
 setInterval(() => { if (!document.hidden && !S.busy) load(false); }, 120000);

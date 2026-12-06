@@ -27,3 +27,4 @@ re5_nexus_api_key.txt
 /user-logs/
 /tools/bugdesk/bugdesk-state.*
 /tools/bugdesk/__pycache__/
+/tools/bugdesk/checks.local.*

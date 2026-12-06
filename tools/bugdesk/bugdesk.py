@@ -1,5 +1,7 @@
-"""Bug desk: the Discord server's #bug-reports forum on a local page, each report's progress with Claude, and the steps
-after a fix (package it, tell the reporter in the thread with the build attached).
+"""Rogue Desk (tools/bugdesk): the Discord server's #bug-reports forum on a local page, each report's progress with
+Claude, and the steps after a fix (package it, tell the reporter in the thread with the build attached, or mark it
+fixed or close it by hand). Its other views read desk/: Roadmap (roadmap.md, ideas.md), Guides (guides/*.md) and
+Walkthroughs (walkthroughs/*.md, one step at a time; ticked boxes are kept in checks.local.json here).
 
     python tools/bugdesk/bugdesk.py                     the page, at http://127.0.0.1:8765 (VS Code: Run Task > Bug desk)
     python tools/bugdesk/bugdesk.py list                the posts and where each one stands
@@ -41,7 +43,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(os.path.abspath(__file__)).parent  # not resolve(): it turns G: (a subst drive) into D:\Proyectos
 
 
 def main_checkout(repo: Path) -> Path:
@@ -81,7 +83,11 @@ MAX_FILE = 200 << 20  # an attachment over 200 MB is not a log
 MAX_UNZIP = 1 << 30  # what one archive may unpack to
 UPLOAD_LIMIT = {0: 20 << 20, 1: 20 << 20, 2: 50 << 20, 3: 100 << 20}  # what may be attached per file, by the server's boost tier
 SNOWFLAKE = re.compile(r"^\d{15,22}$")
-STATUSES = ("new", "sent", "working", "stuck", "fixed", "packaging", "packaged", "told")
+STATUSES = ("new", "sent", "working", "stuck", "fixed", "packaging", "packaged", "told", "closed")
+DOCS = REPO / "desk"  # the Roadmap, Guides and Walkthroughs views: desk/roadmap.md, ideas.md, guides/*.md, walkthroughs/*.md
+# (not docs/: GitHub Pages can publish a docs/ folder of a public repo)
+DOC_PATH = re.compile(r"^(?:roadmap|ideas|(?:guides|walkthroughs)/[a-z0-9][a-z0-9\-]*)\.md$")
+CHECKS_FILE = REPO / "tools" / "bugdesk" / "checks.local.json"  # ticked boxes and the step each walkthrough is on
 TAG_FIXED, CLEARED_BY_FIX = "Fixed", {"Needs logs", "Confirmed", "Can't reproduce", "Fixed"}
 OK_COLOR = 0x2ECC71  # the bot's COLOR.ok
 
@@ -151,22 +157,131 @@ def git_head() -> str:
         return ""
 
 
-def open_vscode_url(url: str) -> bool:
-    """Hands a vscode:// link to the running VS Code through its own handler (the registry's command), without cmd.exe:
-    the Claude Code extension's /open?prompt= opens a Claude tab with the prompt typed in, for the user to send."""
+def vscode_exe() -> str | None:
+    """Code.exe from the vscode:// handler's registry command."""
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\vscode\shell\open\command") as k:
             command = winreg.QueryValue(k, None)
         exe = re.match(r'\s*"([^"]+)"', command).group(1)
-        subprocess.Popen([exe, "--open-url", "--", url], close_fds=True)
-        return True
+        return exe if Path(exe).exists() else None
     except (OSError, AttributeError, ImportError):
-        try:
+        return None
+
+
+def open_vscode_url(url: str) -> bool:
+    """Hands a vscode:// link to the running VS Code through its own handler, without cmd.exe: the Claude Code
+    extension's /open?prompt= opens a Claude tab with the prompt typed in, for the user to send."""
+    exe = vscode_exe()
+    try:
+        if exe:
+            subprocess.Popen([exe, "--open-url", "--", url], close_fds=True)
+        else:
             os.startfile(url)
-            return True
-        except OSError:
-            return False
+        return True
+    except OSError:
+        return False
+
+
+def open_in_repo(rel: str) -> dict:
+    """A repo: link from a guide: a folder opens in Explorer, a file in VS Code. Never runs a file."""
+    rel = urllib.parse.unquote(rel or "").replace("\\", "/").strip().lstrip("/")
+    target = REPO / rel
+    root = REPO.resolve()
+    real = target.resolve()
+    if real != root and root not in real.parents:
+        raise DeskError("only files in the repo")
+    if not real.exists():
+        raise DeskError(f"{rel} does not exist")
+    if real.is_dir():
+        os.startfile(str(target))
+        return {"opened": rel, "in": "Explorer"}
+    exe = vscode_exe()
+    if not exe:
+        raise DeskError("VS Code was not found to open the file")
+    subprocess.Popen([exe, "-r", str(target)], close_fds=True)
+    return {"opened": rel, "in": "VS Code"}
+
+
+# ---------------------------------------------------------------------------------------------------------------- docs
+
+def front_matter(text: str) -> tuple[dict, str]:
+    meta: dict = {}
+    text = text.lstrip("﻿")
+    if text.startswith("---\n") or text.startswith("---\r\n"):
+        end = re.search(r"\r?\n---\r?\n", text[3:])
+        if end:
+            for line in text[3:3 + end.start()].splitlines():
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    meta[k.strip().lower()] = v.strip().strip('"')
+            text = text[3 + end.end():]
+    with contextlib.suppress(ValueError, TypeError):
+        meta["order"] = float(meta.get("order", 99))
+    return meta, text
+
+
+def doc_section(rel: str) -> str:
+    return rel.split("/")[0] if "/" in rel else "roadmap"
+
+
+def list_docs() -> dict:
+    out = []
+    for p in sorted(DOCS.rglob("*.md")) if DOCS.exists() else []:
+        rel = p.relative_to(DOCS).as_posix()
+        if not DOC_PATH.match(rel):
+            continue
+        meta, body = front_matter(p.read_text(encoding="utf-8", errors="replace"))
+        out.append({"path": rel, "section": doc_section(rel), "title": meta.get("title") or p.stem, "summary": meta.get("summary", ""),
+                    "group": meta.get("group", ""), "order": meta.get("order", 99), "time": meta.get("time", ""),
+                    "needs": meta.get("needs", ""), "updated": dt.datetime.fromtimestamp(p.stat().st_mtime).astimezone().isoformat(timespec="seconds"),
+                    "steps": len(re.findall(r"(?m)^## ", body)), "checks": len(re.findall(r"(?m)^\s*[-*] \[[ xX]\] ", body))})
+    out.sort(key=lambda d: (d["section"], d["group"], d["order"], d["title"]))
+    return {"docs": out, "checks": load_checks()}
+
+
+def read_doc(rel: str) -> dict:
+    if not DOC_PATH.match(rel or ""):
+        raise DeskError("no such page")
+    p = DOCS / rel
+    if not p.exists():
+        raise DeskError(f"desk/{rel} is not written yet")
+    meta, body = front_matter(p.read_text(encoding="utf-8", errors="replace"))
+    return {"path": rel, "meta": meta, "body": body,
+            "updated": dt.datetime.fromtimestamp(p.stat().st_mtime).astimezone().isoformat(timespec="seconds")}
+
+
+_checks_lock = threading.Lock()
+
+
+def load_checks() -> dict:
+    try:
+        return json.loads(CHECKS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def set_check(body: dict) -> dict:
+    rel = str(body.get("doc", ""))
+    if not DOC_PATH.match(rel):
+        raise DeskError("no such page")
+    with _checks_lock:
+        data = load_checks()
+        d = data.setdefault(rel, {"checks": {}, "step": 0})
+        if body.get("reset"):
+            d.update({"checks": {}, "step": 0})
+        if "key" in body:
+            key = str(body["key"])[:300]
+            if body.get("done"):
+                d["checks"][key] = now_iso()
+            else:
+                d["checks"].pop(key, None)
+        if "step" in body:
+            d["step"] = max(0, min(int(body["step"]), 200))
+        tmp = CHECKS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(CHECKS_FILE)
+        return d
 
 
 def claude_link(prompt: str) -> str:
@@ -725,15 +840,7 @@ class Desk:
             if p.stat().st_size > limit:
                 raise DeskError(f"{n} is {human_size(p.stat().st_size)}: the bot can attach {human_size(limit)} at most")
             files.append(p)
-        # Tags as the bot's /fixed sets them: Needs logs, Confirmed and Can't reproduce go, Fixed comes.
-        names_to_id = {name: tid for tid, name in self.tags.items()}
-        applied = [x for x in t.get("applied_tags", []) if self.tags.get(x) not in CLEARED_BY_FIX][:4]
-        if TAG_FIXED in names_to_id:
-            applied.append(names_to_id[TAG_FIXED])
-        patch = {"applied_tags": applied}
-        if t.get("thread_metadata", {}).get("archived"):
-            patch["archived"] = False
-        self.dc.send_json("PATCH", f"/channels/{post_id}", patch)
+        self.tag_fixed(t)
         owner = t.get("owner_id")
         desc = [note] if note else []
         if files:
@@ -769,16 +876,61 @@ class Desk:
         self.ensure(refresh=True)
         return {"message": link}
 
+    def tag_fixed(self, t: dict) -> None:
+        """Tags as the bot's /fixed sets them: Needs logs, Confirmed and Can't reproduce go, Fixed comes. An archived
+        post is reopened to change it (Discord edits nothing else on an archived thread)."""
+        names_to_id = {name: tid for tid, name in self.tags.items()}
+        applied = [x for x in t.get("applied_tags", []) if self.tags.get(x) not in CLEARED_BY_FIX][:4]
+        if TAG_FIXED in names_to_id:
+            applied.append(names_to_id[TAG_FIXED])
+        patch = {"applied_tags": applied}
+        if t.get("thread_metadata", {}).get("archived"):
+            patch["archived"] = False
+        self.dc.send_json("PATCH", f"/channels/{t['id']}", patch)
+
     def set_status(self, post_id: str, status: str, text: str) -> dict:
         self.thread(post_id)
-        if status not in ("new", "fixed", "stuck", "told"):
+        if status not in ("new", "stuck", "told"):
             raise DeskError("that step is not set by hand")
 
         def mark(state):
             r = record(state, post_id)
-            step(r, status, "you", one_line(text, 600) or {"new": "Back to new", "fixed": "Marked may be fixed by hand",
-                                                         "stuck": "Waiting", "told": "Told by hand"}[status])
+            step(r, status, "you", one_line(text, 600) or {"new": "Back to new", "stuck": "Waiting", "told": "Told by hand"}[status])
         change_state(mark)
+        return {"ok": True}
+
+    def mark_fixed(self, post_id: str, text: str, discord: bool) -> dict:
+        """By hand: the report goes to "may be fixed" (then package and tell as usual). With discord, the post also
+        gets the Fixed tag, without a message."""
+        t = self.thread(post_id)
+        text = one_line(text, 600)
+        if discord:
+            self.tag_fixed(t)
+
+        def mark(state):
+            r = record(state, post_id)
+            if not r.get("fix"):
+                r["fix"] = {"summary": text or "Marked fixed by hand", "test": "", "tell": "", "commit": "", "at": now_iso()}
+            step(r, "fixed", "you", (text or "Marked fixed by hand") + (" (Fixed tag set on Discord)" if discord else ""))
+        change_state(mark)
+        if discord:
+            self.ensure(refresh=True)
+        return {"ok": True}
+
+    def close(self, post_id: str, text: str, discord: bool) -> dict:
+        """Done without a fix message. With discord, the post is archived: it leaves the forum's open list and comes
+        back by itself if anyone writes in it."""
+        t = self.thread(post_id)
+        text = one_line(text, 600)
+        if discord and not t.get("thread_metadata", {}).get("archived"):
+            self.dc.send_json("PATCH", f"/channels/{post_id}", {"archived": True})
+
+        def mark(state):
+            r = record(state, post_id)
+            step(r, "closed", "you", (text or "Closed") + (" (archived on Discord)" if discord else ""))
+        change_state(mark)
+        if discord:
+            self.ensure(refresh=True)
         return {"ok": True}
 
     def open_folder(self, post_id: str) -> dict:
@@ -892,6 +1044,10 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 self.run(desk.progress)
             elif url.path == "/api/files":
                 self.run(lambda: desk.files_for((q.get("version") or [""])[0]))
+            elif url.path == "/api/docs":
+                self.run(list_docs)
+            elif url.path == "/api/doc":
+                self.run(lambda: read_doc((q.get("path") or [""])[0]))
             elif m := re.fullmatch(r"/api/post/(\d+)", url.path):
                 self.run(lambda: desk.post(m.group(1)))
             else:
@@ -906,7 +1062,11 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(lambda: (lambda b: desk.ask_package(str(b.get("version", "")), [str(i) for i in b.get("ids", [])]))(self.body()))
             if path == "/api/open-dist":
                 return self.run(lambda: (os.startfile(str(DIST)), {"ok": True})[1])
-            m = re.fullmatch(r"/api/post/(\d+)/(fetch|send|tell|status|open-folder)", path)
+            if path == "/api/open":
+                return self.run(lambda: open_in_repo(str(self.body().get("path", ""))))
+            if path == "/api/checks":
+                return self.run(lambda: set_check(self.body()))
+            m = re.fullmatch(r"/api/post/(\d+)/(fetch|send|tell|status|fixed|close|open-folder)", path)
             if not m:
                 return self.reply(404, b"not found", "text/plain")
             pid, action = m.groups()
@@ -918,6 +1078,10 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(lambda: desk.send(pid, str(self.body().get("note", ""))))
             if action == "status":
                 return self.run(lambda: (lambda b: desk.set_status(pid, str(b.get("status", "")), str(b.get("text", ""))))(self.body()))
+            if action == "fixed":
+                return self.run(lambda: (lambda b: desk.mark_fixed(pid, str(b.get("text", "")), bool(b.get("discord"))))(self.body()))
+            if action == "close":
+                return self.run(lambda: (lambda b: desk.close(pid, str(b.get("text", "")), bool(b.get("discord"))))(self.body()))
             return self.run(lambda: (lambda b: desk.tell(pid, str(b.get("version", "")), str(b.get("note", "")),
                                                          [str(n) for n in b.get("files", [])]))(self.body()))
 
@@ -957,7 +1121,7 @@ def option(args: list[str], name: str) -> str:
 
 def cli_list(desk: Desk) -> None:
     posts = desk.posts(refresh=True)["posts"]
-    order = {s: i for i, s in enumerate(("stuck", "working", "sent", "fixed", "packaging", "packaged", "new", "told"))}
+    order = {s: i for i, s in enumerate(("stuck", "working", "sent", "fixed", "packaging", "packaged", "new", "told", "closed"))}
     posts.sort(key=lambda p: (p["archived"], order.get(p["desk"]["status"], 9), not p["logs"]))
     for p in posts:
         logs = f"{len(p['logs'])} log file(s)" if p["logs"] else "no logs"
