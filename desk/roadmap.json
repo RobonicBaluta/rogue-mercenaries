@@ -725,8 +725,8 @@
    "rank": 8,
    "stage": "testing",
    "created": "2026-11-28T12:00:00+01:00",
-   "updated": "2026-12-06T18:55:30+01:00",
-   "progress": "Your logs showed only RE5's costume slot crossing (Mr. Death = Chris's slot 14, Leon = Chris's slot 0), so each machine loaded and named that slot's own Chris. Now each player's pick goes into the Steam lobby and the other machine reads it before the arena loads: the lobby card names it and the partner's mod outfit loads on both machines (both have Mr. Death and Leon Definitive Edition). RE5's host rows had no ping (value 0.000), so Browse Hosts now reads each host's own lobby: its arena's picture, its pick (bust and name) and Steam's ping estimate; Quick Join takes the lowest ping. Test DLL A",
+   "updated": "2026-12-06T19:20:19+01:00",
+   "progress": "The test DLL is now F8459D55 on both the PC and the Deck (another session, 19:19: the HUD-names work for two players on one character added). It holds all of this card's changes (3a99647); the checks are the same.",
    "waiting": "",
    "commits": [
     "25cbaff",
@@ -763,6 +763,12 @@
      "stage": "testing",
      "text": "Your logs showed only RE5's costume slot crossing (Mr. Death = Chris's slot 14, Leon = Chris's slot 0), so each machine loaded and named that slot's own Chris. Now each player's pick goes into the Steam lobby and the other machine reads it before the arena loads: the lobby card names it and the partner's mod outfit loads on both machines (both have Mr. Death and Leon Definitive Edition). RE5's host rows had no ping (value 0.000), so Browse Hosts now reads each host's own lobby: its arena's picture, its pick (bust and name) and Steam's ping estimate; Quick Join takes the lowest ping. Test DLL A",
      "commit": "3a99647"
+    },
+    {
+     "at": "2026-12-06T19:20:19+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The test DLL is now F8459D55 on both the PC and the Deck (another session, 19:19: the HUD-names work for two players on one character added). It holds all of this card's changes (3a99647); the checks are the same."
     }
    ],
    "checks": [
