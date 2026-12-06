@@ -138,12 +138,206 @@ std::atomic<int> g_hostContinueArena{0};
 constexpr char kLobbyBossProbeKey[] = "RogueMercenariesBossProbe";
 std::atomic<int> g_hostBossProbe{-1};
 
+// ---- Each player's pick and Steam's relay network (2026-12-06) ----------------------------------------------------------
+// The pick ("character/skin", online_character_pick.h WearText): the player's lobby member data, the host's in the lobby's
+// data as well, so a searching guest's Browse Hosts lists it. The relay network's place ("ams=31+3/30+3,fra=..."): the host's
+// in its lobby's data, from which a guest's Steam estimates the ping between the two (no packet sent).
+constexpr char kLobbyWearKey[] = "RogueMercenariesWear";
+constexpr char kLobbyPingKey[] = "RogueMercenariesPing";
+constexpr std::size_t kWearLimit = 100;    // two ids of at most 48 and the slash
+constexpr std::size_t kPingLimit = 1100;   // Steam's k_cchMaxSteamNetworkingPingLocationString is 1024
+
+// ISteamMatchmaking009's slots past the ones above (RE5's own calls use 0x30, 0x44, 0x4C, 0x50, 0x70, 0x80 and 0x8C the same
+// way: 0x00410515, 0x0041074A, 0x004107A7, 0x00414311). A CSteamID comes back through a hidden pointer (MSVC member functions).
+using GetLobbyByIndexFn = std::uint64_t*(__thiscall*)(std::uintptr_t, std::uint64_t* out, int index);
+using GetMemberCountFn = int(__thiscall*)(std::uintptr_t, std::uint64_t lobby);
+using GetMemberByIndexFn = std::uint64_t*(__thiscall*)(std::uintptr_t, std::uint64_t* out, std::uint64_t lobby, int index);
+using GetMemberDataFn = const char*(__thiscall*)(std::uintptr_t, std::uint64_t lobby, std::uint64_t user, const char* key);
+using SetMemberDataFn = void(__thiscall*)(std::uintptr_t, std::uint64_t lobby, const char* key, const char* value);
+using GetLobbyOwnerFn = std::uint64_t*(__thiscall*)(std::uintptr_t, std::uint64_t* out, std::uint64_t lobby);
+
+// A Steam string read whole (printable ASCII, at most `limit` characters; empty for anything else).
+std::string ReadSteamText(std::uintptr_t value, std::size_t limit) {
+    if (!value) return {};
+    std::string text;
+    for (std::size_t i = 0; i <= limit; ++i) {
+        char c = 0;
+        if (!SafeRead(value + i, c)) return {};
+        if (!c) return text;
+        if (c < 0x20 || c > 0x7E) return {};
+        text.push_back(c);
+    }
+    return {};
+}
+
+std::string ReadLobbyText(std::uint64_t lobby, const char* key, std::size_t limit) {
+    const auto matchmaking = lobby ? Matchmaking() : 0;
+    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    const auto get = methods ? ReadOr<GetLobbyDataFn>(methods + 0x4C, nullptr) : nullptr;
+    return get ? ReadSteamText(reinterpret_cast<std::uintptr_t>(get(matchmaking, lobby, key)), limit) : std::string();
+}
+
+std::uint64_t CurrentLobby() {
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
+    return manager ? ReadOr<std::uint64_t>(manager + kLobbyId, 0) : 0;
+}
+
+// Steam's networking utilities (ISteamNetworkingUtils004, 003 else) from steamclient's own CreateInterface: RE5's Steam module
+// is older than them. Its user and pipe come from that module's exports, found from one of RE5's Steam imports.
+struct PingLocation {
+    unsigned char data[512];
+};
+using CreateInterfaceFn = void*(__cdecl*)(const char* version, int* result);
+using HandleFn = int(__cdecl*)();
+using GenericInterfaceFn = void*(__thiscall*)(void* client, int user, int pipe, const char* version);
+using InitRelayFn = void(__thiscall*)(void* utils);
+using LocalPingFn = float(__thiscall*)(void* utils, PingLocation* out);
+using EstimatePingFn = int(__thiscall*)(void* utils, const PingLocation* remote);
+using PingToTextFn = void(__thiscall*)(void* utils, const PingLocation* location, char* text, int size);
+using PingFromTextFn = bool(__thiscall*)(void* utils, const char* text, PingLocation* out);
+
+void* VirtualAt(void* object, int slot) { return (*reinterpret_cast<void***>(object))[slot]; }
+
+// Each Steam call on its own, guarded: a wrong interface costs the ping, never the game.
+void* CallGeneric(void* client, int user, int pipe, const char* version) {
+    __try {
+        return reinterpret_cast<GenericInterfaceFn>(VirtualAt(client, 12))(client, user, pipe, version);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+bool CallInitRelay(void* utils) {
+    __try {
+        reinterpret_cast<InitRelayFn>(VirtualAt(utils, 1))(utils);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+float CallLocalPing(void* utils, PingLocation* out) {
+    __try {
+        return reinterpret_cast<LocalPingFn>(VirtualAt(utils, 3))(utils, out);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -2.0f;
+    }
+}
+int CallEstimatePing(void* utils, const PingLocation* remote) {
+    __try {
+        return reinterpret_cast<EstimatePingFn>(VirtualAt(utils, 5))(utils, remote);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -3;
+    }
+}
+bool CallPingToText(void* utils, const PingLocation* location, char* text, int size) {
+    __try {
+        reinterpret_cast<PingToTextFn>(VirtualAt(utils, 6))(utils, location, text, size);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool CallPingFromText(void* utils, const char* text, PingLocation* out) {
+    __try {
+        return reinterpret_cast<PingFromTextFn>(VirtualAt(utils, 7))(utils, text, out);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+std::mutex g_wearMutex;
+std::string g_localWear;            // this player's pick (g_wearMutex)
+std::string g_partnerWear;          // the other player's as last read (g_wearMutex)
+std::uint64_t g_wearLobby = 0;      // the lobby the pick and place were last published in
+std::string g_wearPublished;
+bool g_pingPublished = false;
+void* g_netUtils = nullptr;
+std::atomic<int> g_netState{0};     // 0 not tried, 1 ready, -1 unavailable
+std::string g_localPing;            // this machine's place on the relay network (g_wearMutex; empty: not measured yet)
+DWORD g_netStartedAt = 0;
+
+// Steam's networking utilities, once (the relay network's measuring starts with them).
+void StartRelayNetwork() {
+    if (g_netState.load() != 0) return;
+    g_netState = -1;
+    const auto import = ReadOr<std::uintptr_t>(kSteamMatchmakingImport, 0);
+    HMODULE api = nullptr;
+    if (!import || !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                       reinterpret_cast<LPCWSTR>(import), &api)) {
+        RM_LOGW("online ping: RE5's Steam module not found; Browse Hosts shows no ping");
+        return;
+    }
+    const auto getUser = reinterpret_cast<HandleFn>(GetProcAddress(api, "SteamAPI_GetHSteamUser"));
+    const auto getPipe = reinterpret_cast<HandleFn>(GetProcAddress(api, "SteamAPI_GetHSteamPipe"));
+    const HMODULE steamClient = GetModuleHandleW(L"steamclient.dll");
+    const auto create = steamClient ? reinterpret_cast<CreateInterfaceFn>(GetProcAddress(steamClient, "CreateInterface")) : nullptr;
+    const int user = getUser ? getUser() : 0, pipe = getPipe ? getPipe() : 0;
+    void* client = create ? create("SteamClient017", nullptr) : nullptr;
+    if (!client || !user || !pipe) {
+        RM_LOGW("online ping: Steam's client is not reachable (user %d, pipe %d, client %s); Browse Hosts shows no ping", user, pipe,
+                client ? "found" : create ? "refused" : "no steamclient.dll");
+        return;
+    }
+    const char* version = "SteamNetworkingUtils004";
+    void* utils = CallGeneric(client, user, pipe, version);
+    if (!utils) utils = CallGeneric(client, user, pipe, version = "SteamNetworkingUtils003");
+    if (!utils || !CallInitRelay(utils)) {
+        RM_LOGW("online ping: Steam's networking utilities are not offered; Browse Hosts shows no ping");
+        return;
+    }
+    g_netUtils = utils;
+    g_netStartedAt = GetTickCount();
+    g_netState = 1;
+    RM_LOGI("online ping: Steam's relay network measuring (%s)", version);
+}
+
+// This machine's place on the relay network once Steam has measured it ("" not yet).
+std::string LocalPingText() {
+    {
+        std::lock_guard lock(g_wearMutex);
+        if (!g_localPing.empty()) return g_localPing;
+    }
+    if (g_netState.load() != 1) return {};
+    PingLocation location{};
+    const float age = CallLocalPing(g_netUtils, &location);
+    if (age < 0.0f) return {};
+    char text[1024] = {};
+    if (!CallPingToText(g_netUtils, &location, text, static_cast<int>(sizeof(text)))) return {};
+    text[sizeof(text) - 1] = 0;
+    std::string place = ReadSteamText(reinterpret_cast<std::uintptr_t>(text), kPingLimit);
+    if (place.find('=') == std::string::npos) return {};
+    RM_LOGI("online ping: this machine's place on Steam's relay network known after %.1f s (%zu characters)",
+            static_cast<double>(GetTickCount() - g_netStartedAt) / 1000.0, place.size());
+    std::lock_guard lock(g_wearMutex);
+    g_localPing = place;
+    return place;
+}
+
+// The estimate from here to a published place (ms; -1 unknown).
+int EstimatePing(const std::string& place) {
+    if (place.empty() || g_netState.load() != 1) return -1;
+    PingLocation remote{};
+    if (!CallPingFromText(g_netUtils, place.c_str(), &remote)) return -1;
+    const int ms = CallEstimatePing(g_netUtils, &remote);
+    return ms >= 0 && ms < 10000 ? ms : -1;
+}
+
 bool AdvertiseRogueLobby(std::uint64_t lobby) {
     const auto tag = DiscoveryTag();
     const auto matchmaking = Matchmaking();
     const auto methods = ReadOr<std::uintptr_t>(matchmaking, 0);
     const auto set = ReadOr<SetLobbyDataFn>(methods + 0x50, nullptr);
     if (!set || !lobby || tag.empty() || !set(matchmaking, lobby, kLobbyKey, tag.c_str())) return false;
+    {
+        // The host's pick and place, for a searching guest's Browse Hosts (DriveWear keeps them current).
+        std::string wear, place;
+        {
+            std::lock_guard lock(g_wearMutex);
+            wear = g_localWear;
+            place = g_localPing;
+        }
+        if (!wear.empty()) set(matchmaking, lobby, kLobbyWearKey, wear.c_str());
+        if (!place.empty()) set(matchmaking, lobby, kLobbyPingKey, place.c_str());
+    }
     const std::string map = std::to_string(autopilot::OnlineHostStage());
     if (!set(matchmaking, lobby, kLobbyMapKey, map.c_str())) RM_LOGW("online lobby: the arena could not be published (%s)", map.c_str());
     const std::string arenas = std::to_string(g_hostRunArenas.load());
@@ -207,6 +401,7 @@ void CaptureInviteTag(std::uint64_t lobby) {
     for (const char* key : kInviteValueKeys) {
         if (auto text = ReadLobbyDigits(lobby, key); !text.empty()) values[key] = std::move(text);
     }
+    if (auto wear = ReadLobbyText(lobby, kLobbyWearKey, kWearLimit); !wear.empty()) values[kLobbyWearKey] = std::move(wear);
     std::lock_guard lock(g_inviteMetadataMutex);
     if (g_metadataLobby != lobby) return;
     for (auto& [key, text] : values) g_inviteValues[key] = std::move(text);  // a later update adds, never erases
@@ -742,6 +937,117 @@ void SetHostBossProbe(int stage) { g_hostBossProbe = stage >= 0 && stage <= 9999
 std::optional<int> HostLobbyBossProbe() {
     const auto stage = Digits(HostLobbyValue(kLobbyBossProbeKey), 4);
     return stage ? std::optional<int>(static_cast<int>(*stage)) : std::nullopt;
+}
+
+void DriveWear(const std::string& localWear, bool active) {
+    {
+        std::lock_guard lock(g_wearMutex);
+        g_localWear = localWear;
+    }
+    if (!active || !g_discoveryLayout.load()) return;
+    StartRelayNetwork();
+    const std::string place = LocalPingText();
+    const int role = autopilot::OnlineEntryRole();
+    const auto lobby = CurrentLobby();
+    const auto matchmaking = lobby ? Matchmaking() : 0;
+    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    if (!methods) return;
+    const auto setLobby = ReadOr<SetLobbyDataFn>(methods + 0x50, nullptr);
+    const auto setMember = ReadOr<SetMemberDataFn>(methods + 0x64, nullptr);
+    const auto getMember = ReadOr<GetMemberDataFn>(methods + 0x60, nullptr);
+    const auto memberCount = ReadOr<GetMemberCountFn>(methods + 0x44, nullptr);
+    const auto memberAt = ReadOr<GetMemberByIndexFn>(methods + 0x48, nullptr);
+    const auto ownerOf = ReadOr<GetLobbyOwnerFn>(methods + 0x8C, nullptr);
+    if (!setLobby || !setMember || !getMember || !memberCount || !memberAt || !ownerOf) return;
+
+    // This player's pick (and a host's place) in this lobby, once each change.
+    if (lobby != g_wearLobby) {  // another session: its partner is another player too
+        g_wearLobby = lobby;
+        g_wearPublished.clear();
+        g_pingPublished = false;
+        std::lock_guard lock(g_wearMutex);
+        g_partnerWear.clear();
+    }
+    if (!localWear.empty() && localWear != g_wearPublished) {
+        setMember(matchmaking, lobby, kLobbyWearKey, localWear.c_str());
+        const bool listed = role == 0 && setLobby(matchmaking, lobby, kLobbyWearKey, localWear.c_str());
+        g_wearPublished = localWear;
+        RM_LOGI("online lobby: this player's pick %s published (member data%s)", localWear.c_str(), listed ? " and the host's listing" : "");
+    }
+    if (role == 0 && !place.empty() && !g_pingPublished) {
+        g_pingPublished = setLobby(matchmaking, lobby, kLobbyPingKey, place.c_str());
+        if (g_pingPublished) RM_LOGI("online lobby: this host's place on Steam's relay network published (ping estimates for guests)");
+    }
+
+    // The other player's: the host is the lobby's owner; a guest reads the host's listing (or the invite's copy of it), a host
+    // the member that is not itself.
+    std::uint64_t owner = 0;
+    ownerOf(matchmaking, &owner, lobby);
+    std::string partner;
+    const char* source = "";
+    if (role == 1) {
+        partner = ReadLobbyText(lobby, kLobbyWearKey, kWearLimit);
+        source = "the host's listing";
+        if (partner.empty() && owner) {
+            partner = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, owner, kLobbyWearKey)), kWearLimit);
+            source = "the host's member data";
+        }
+        if (partner.empty()) {
+            std::lock_guard lock(g_inviteMetadataMutex);
+            if (g_metadataLobby == lobby) {
+                const auto it = g_inviteValues.find(kLobbyWearKey);
+                if (it != g_inviteValues.end()) partner = it->second;
+                source = "the invitation's copy";
+            }
+        }
+    } else if (role == 0 && owner) {
+        const int members = std::clamp(memberCount(matchmaking, lobby), 0, 8);
+        for (int i = 0; i < members && partner.empty(); ++i) {
+            std::uint64_t member = 0;
+            memberAt(matchmaking, &member, lobby, i);
+            if (member && member != owner)
+                partner = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, member, kLobbyWearKey)), kWearLimit);
+        }
+        source = "the guest's member data";
+    }
+    if (role < 0 || partner.empty()) return;  // keep the last known through the arena's start and its replays
+    std::lock_guard lock(g_wearMutex);
+    if (partner != g_partnerWear) {
+        g_partnerWear = partner;
+        RM_LOGI("online lobby: the partner's pick %s (from %s)", partner.c_str(), source);
+    }
+}
+
+std::string PartnerWear() {
+    std::lock_guard lock(g_wearMutex);
+    return g_partnerWear;
+}
+
+std::vector<online_lobby::Listing> ListedHosts() {
+    std::vector<online_lobby::Listing> out;
+    const auto matchmaking = g_discoveryLayout.load() ? Matchmaking() : 0;
+    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    const auto lobbyAt = methods ? ReadOr<GetLobbyByIndexFn>(methods + 0x30, nullptr) : nullptr;
+    if (!lobbyAt) return out;
+    for (int i = 0; i < 32; ++i) {
+        std::uint64_t lobby = 0;
+        lobbyAt(matchmaking, &lobby, i);
+        if (!lobby) break;  // past the last result: k_steamIDNil
+        online_lobby::Listing listing;
+        listing.name = ReadLobbyText(lobby, "Name", 64);  // RE5's own value, its row's text
+        if (const auto stage = Digits(ReadLobbyDigits(lobby, kLobbyMapKey), 3); stage && online_maps::Supported(static_cast<int>(*stage)))
+            listing.stage = static_cast<int>(*stage);
+        listing.wear = ReadLobbyText(lobby, kLobbyWearKey, kWearLimit);
+        listing.ping = EstimatePing(ReadLobbyText(lobby, kLobbyPingKey, kPingLimit));
+        out.push_back(std::move(listing));
+    }
+    return out;
+}
+
+bool PingStillMeasuring() {
+    if (g_netState.load() != 1) return false;
+    std::lock_guard lock(g_wearMutex);
+    return g_localPing.empty() && GetTickCount() - g_netStartedAt < 15000;
 }
 
 std::uint64_t RoguePrivateLobbyId() {

@@ -110,3 +110,61 @@ TEST_CASE("The lobby names the costume's own character, not a mod skin worn in t
     CHECK(pick(6) == "jill/jill_bsaa");      // not Claire or Sherry
     CHECK(pick(99) == "/");                  // a slot nobody wears
 }
+
+// 2026-12-06, the user after a two-machine session: "I took hunk Mr Death and the other player was Leon Darkside Chronicles
+// and we appeared as Chris on eachothers screen and the UI said Chris". Each player's pick now crosses in the Steam lobby.
+TEST_CASE("A published pick reads back, and anything else is nothing", "[online][characters]") {
+    using rmre5::ParseWear;
+    using rmre5::WearText;
+    CHECK(WearText("hunk", "hunk_death") == "hunk/hunk_death");
+    CHECK(WearText("", "hunk_death").empty());
+    CHECK(WearText("hunk", "").empty());
+    const auto pick = ParseWear("leon/leon_dsc");
+    REQUIRE(pick);
+    CHECK(pick->character == "leon");
+    CHECK(pick->skin == "leon_dsc");
+    CHECK_FALSE(ParseWear(""));
+    CHECK_FALSE(ParseWear("leon"));
+    CHECK_FALSE(ParseWear("/leon_dsc"));
+    CHECK_FALSE(ParseWear("leon/"));
+    CHECK_FALSE(ParseWear("Leon/leon_dsc"));      // ids are lower case
+    CHECK_FALSE(ParseWear("leon/leon dsc"));
+    CHECK_FALSE(ParseWear("leon/leon_dsc/x"));
+    CHECK_FALSE(ParseWear("leon/../x"));
+    CHECK_FALSE(ParseWear(std::string(49, 'a') + "/x"));
+}
+
+TEST_CASE("The partner is named by their published pick when it is worn in their seat's costume slot", "[online][characters]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const Content& c = *r.content;
+    const auto partner = [&](std::string_view wear, std::int64_t costume) {
+        const rmre5::OnlinePick p = rmre5::PartnerPick(c, wear, costume);
+        return p.character + "/" + p.skin;
+    };
+    CHECK(rmre5::SkinCostume(c, "hunk_death") == 14);
+    CHECK(rmre5::SkinCostume(c, "leon_dsc") == 0);
+    CHECK(partner("hunk/hunk_death", 14) == "hunk/hunk_death");  // HUNK Mr. Death in Chris's slot 14
+    CHECK(partner("leon/leon_dsc", 0) == "leon/leon_dsc");        // Leon in Chris's 0
+    CHECK(partner("leon/leon_dsc", -1) == "leon/leon_dsc");       // the slot not known (the arena loading)
+    CHECK(partner("", 0) == "chris/chris_bsaa");                  // nothing published: the slot's own
+    CHECK(partner("leon/leon_dsc", 14) == "chris/chris_warrior"); // a pick not worn in their slot (one of them is late)
+    CHECK(partner("leon/hunk_death", 14) == "chris/chris_warrior"); // a skin of another character
+    CHECK(partner("nobody/nothing", 3) == "sheva/sheva_bsaa");
+    CHECK(partner("", -1) == "/");
+}
+
+TEST_CASE("This machine loads the partner's mod skin unless a local player wears that costume slot", "[online][characters]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const Content& c = *r.content;
+    using rmre5::PartnerSkinLoads;
+    // The session that showed both as Chris: HUNK Mr. Death (slot 14) here, Leon (slot 0) there.
+    CHECK(PartnerSkinLoads(c, {"leon", "leon_dsc"}, {"hunk_death"}));
+    CHECK(PartnerSkinLoads(c, {"hunk", "hunk_death"}, {"leon_dsc"}));
+    CHECK_FALSE(PartnerSkinLoads(c, {"chris", "chris_bsaa"}, {"hunk_death"}));   // the game's own costume: no files
+    CHECK_FALSE(PartnerSkinLoads(c, {"leon", "leon_dsc"}, {"chris_bsaa"}));       // slot 0 is this player's Chris
+    CHECK_FALSE(PartnerSkinLoads(c, {"hunk", "hunk_re2r"}, {"leon_jacket"}));     // both in Chris's slot 2
+    CHECK_FALSE(PartnerSkinLoads(c, {"leon", "leon_dsc"}, {"hunk_death", "leon_dsc"}));  // already worn here
+    CHECK_FALSE(PartnerSkinLoads(c, {"leon", "nothing"}, {}));
+}

@@ -130,6 +130,11 @@ online_lobby::SearchRetry g_searchRetry; // protected by g_browserMutex
 thread_local std::uint32_t t_blockBrowserButtons = 0;
 std::uint64_t g_browserRevision = 0;
 DWORD g_browserProgressAt = 0; // protected by g_browserMutex
+// M11b C3: when the last search settled, and its lobbies' listings (online_lobby::Listing), read again each second while the
+// list shows. Game menu thread only.
+std::uint64_t g_listSettledAt = 0;
+std::vector<online_lobby::Listing> g_listings;
+std::uint64_t g_listingsAt = 0;
 std::uint64_t g_shownInviteLobby = 0; // game menu thread only
 // M10 local co-op (Plan::mode, costume2, skip_lobby; SetLobby).
 std::atomic<int> g_mode{0};
@@ -861,9 +866,26 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
         if (pointer.revision && online_lobby::CanSelect(before, filtered, nativeCount, pointer.row)) {
             if (SafeStore<int>(self + re5::off::kMenuCursor, pointer.row) &&
                 pointer.action == online_lobby::PointerAction::Choose) t_injectBits = DecideMask();
-        } else if (g_onlineQuick.load() && online_lobby::CanSelect(before, filtered, nativeCount, 0) &&
-            !(buttons & cancel) && SafeStore<int>(self + re5::off::kMenuCursor, 0)) {
-            t_injectBits = DecideMask();
+        } else if (g_onlineQuick.load() && online_lobby::CanSelect(before, filtered, nativeCount, 0) && !(buttons & cancel)) {
+            // M11b C3: the host with the lowest ping (Steam's estimate), waiting a few seconds while it is still measured.
+            online_lobby::Browser rows;
+            {
+                std::lock_guard lock(g_browserMutex);
+                rows = g_browser;
+            }
+            const bool measuring = online_sessions::PingStillMeasuring() && GetTickCount64() - g_listSettledAt < 6000;
+            // (The list as the last frame read it: the frame after the search settles has it.)
+            const int pick = rows.count == nativeCount ? online_lobby::QuickJoinRow(rows.rows, rows.count, measuring) : -1;
+            if (pick >= 0 && SafeStore<int>(self + re5::off::kMenuCursor, pick)) {
+                static std::uint64_t loggedAt = 0;
+                if (GetTickCount64() - loggedAt > 3000) {
+                    loggedAt = GetTickCount64();
+                    const auto& row = rows.rows[static_cast<std::size_t>(pick)];
+                    RM_LOGI("online lobby: Quick Join picks row %d \"%s\" of %d (%s)", pick + 1, row.Text().c_str(), nativeCount,
+                            row.ping >= 0 ? (std::to_string(row.ping) + " ms, the lowest known").c_str() : "no ping known");
+                }
+                t_injectBits = DecideMask();
+            }
         } else if (retrySearch) t_injectBits = refreshButton;
     }
     // Also block native mouse selection when compatible filtering failed.
@@ -887,40 +909,15 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
         RM_LOGI("online invite: RE5 accepted the guest into the Mercenaries ready lobby");
     if (before == 2 && state == 3 && !invited) {
         RM_LOGI("online lobby: public search settled with %d selectable rows", ReadOr<int>(self + 0x190, -1));
-        // M11b C3 (2026-11-30): each row as RE5 built it (0x00A38620 from its session record: bytes 0x20..0x27, the record's
-        // 1..5 value less one at 0x28, its float at 0x2C), to tell which is the connection's quality and which its time
-        // before Browse Hosts shows them: a browse run's log says. Once a settled search.
-        const int rows = std::clamp(ReadOr<int>(self + 0x190, 0), 0, online_lobby::kMaxRows);
-        for (int i = 0; i < rows; ++i) {
-            const auto a = self + 0x1A0 + 0x30 * i;
-            std::array<char, 33> name{};
-            SafeCopy(name.data(), a, 32);
-            for (char& c : name) {
-                if (c && (static_cast<unsigned char>(c) < 32 || c == 127)) c = ' ';
-            }
-            RM_LOGI("online lobby: row %d \"%s\": %02X %02X %02X slots %u members %u %02X %04X level %d value %.3f", i + 1, name.data(),
-                    ReadOr<std::uint8_t>(a + 0x20, 0), ReadOr<std::uint8_t>(a + 0x21, 0), ReadOr<std::uint8_t>(a + 0x22, 0),
-                    ReadOr<std::uint8_t>(a + 0x23, 0), ReadOr<std::uint8_t>(a + 0x24, 0), ReadOr<std::uint8_t>(a + 0x25, 0),
-                    ReadOr<std::uint16_t>(a + 0x26, 0), ReadOr<std::int32_t>(a + 0x28, 0), ReadOr<float>(a + 0x2C, 0.0f));
-        }
-        // ... and what stands behind them (2026-11-30, the same run): the session manager's records in their sorted order
-        // (the byte table at +0x9A8, its count +0x9A0, as 0x00794250..0x007944B0 read them) and each Steam result the
-        // search's callback handed over (its index and its payload's first bytes), to match the rows to their lobbies.
-        const auto sessions = online_sessions::GetStatus();
-        if (sessions.manager) {
-            const int records = ReadOr<int>(sessions.manager + 0x9A0, -1);
-            std::string order;
-            for (int i = 0; i < std::clamp(records, 0, 32); ++i) order += " " + std::to_string(ReadOr<std::uint8_t>(sessions.manager + 0x9A8 + i, 0));
-            RM_LOGI("online lobby: manager %08X: %d records, sorted%s", static_cast<unsigned>(sessions.manager), records, order.c_str());
-        }
-        for (const auto& c : sessions.candidates) {
-            std::string hex;
-            for (std::size_t b = 0; b < c.payload.size() && b < 64; ++b) {
-                char two[4];
-                std::snprintf(two, sizeof(two), "%02X", c.payload[b]);
-                hex += two;
-            }
-            RM_LOGI("online lobby: result %u, %zu bytes: %s", c.index, c.payload.size(), hex.c_str());
+        // M11b C3: RE5's rows hold no connection value for a Rogue search (the Deck's browse of 2026-12-06: "level 0 value
+        // 0.000", 0 session records), so each row is matched to its Steam lobby by RE5's own "Name" there and shows what that
+        // lobby's host published: its arena, its pick and Steam's ping estimate. Once a settled search, each lobby found.
+        g_listSettledAt = GetTickCount64();
+        g_listings = online_sessions::ListedHosts();
+        g_listingsAt = g_listSettledAt;
+        for (const auto& l : g_listings) {
+            RM_LOGI("online lobby: listed \"%s\": arena %d, pick %s, ping %s", l.name.c_str(), l.stage, l.wear.empty() ? "-" : l.wear.c_str(),
+                    l.ping >= 0 ? (std::to_string(l.ping) + " ms").c_str() : online_sessions::PingStillMeasuring() ? "still measured" : "unknown");
         }
     }
     if (before == 3 && state == 4) {
@@ -935,12 +932,23 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
         view.state = online_lobby::State::Browsing;
         view.count = std::clamp(ReadOr<int>(self + 0x190, 0), 0, online_lobby::kMaxRows);
         view.cursor = std::clamp(ReadOr<int>(self + re5::off::kMenuCursor, 0), 0, std::max(0, view.count - 1));
+        // The listings again each second while the list shows (a ping estimate can come once this machine is measured).
+        if (!invited && GetTickCount64() - g_listingsAt >= 1000) {
+            g_listings = online_sessions::ListedHosts();
+            g_listingsAt = GetTickCount64();
+        }
         for (int i = 0; i < view.count; ++i) {
             const auto address = self + 0x1A0 + 0x30 * i;
             auto& row = view.rows[i];
             SafeCopy(row.name.data(), address, row.name.size());
             row.capacity = ReadOr<std::uint8_t>(address + 0x23, 0);
             row.members = ReadOr<std::uint8_t>(address + 0x24, 0);
+            if (const int l = invited ? -1 : online_lobby::ListingForRow(row.Text(), view.count, g_listings); l >= 0) {
+                const auto& listing = g_listings[static_cast<std::size_t>(l)];
+                row.stage = listing.stage;
+                row.wear = listing.wear;
+                row.ping = listing.ping;
+            }
         }
     } else if (state == 4 || state == 10 || (state >= 80 && state <= 82)) {
         view.state = online_lobby::State::Joining;

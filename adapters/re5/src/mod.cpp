@@ -2899,8 +2899,27 @@ PlayerRow PlayerRowOf(rm::RunController& run, int player) {
     return out;
 }
 
-// The skins worn now: each seat's in a run, else the menu's (player 2's too with PLAYERS 2).
+OnlinePick OnlinePartnerPick();  // below, with the online startup
+std::vector<std::string> WornSkinsHere();
+std::string g_partnerSkinWorn;  // the online partner's skin among WornSkins' (its files read here too), "" none
+
+// The skins worn now: each seat's in a run, else the menu's (player 2's too with PLAYERS 2); online, the partner's mod skin
+// too (2026-12-06: they showed as their costume slot's own Chris), from this machine's own copy of that mod.
 std::vector<std::string> WornSkins() {
+    std::vector<std::string> out = WornSkinsHere();
+    g_partnerSkinWorn.clear();
+    if (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6 && g->content) {
+        const OnlinePick partner = OnlinePartnerPick();
+        if (!partner.skin.empty() && PartnerSkinLoads(*g->content, partner, out)) {
+            g_partnerSkinWorn = partner.skin;
+            out.push_back(partner.skin);
+        }
+    }
+    return out;
+}
+
+// This machine's own players' skins: each seat's in a run, else the menu's (player 2's too with PLAYERS 2).
+std::vector<std::string> WornSkinsHere() {
     rm::RunController& run = *g->run;
     std::vector<std::string> out;
     if (run.HasActiveRun()) {
@@ -2949,7 +2968,15 @@ void UpdateModRedirects() {
     for (const std::string& id : holding) key += "gun:" + id + ",";
     for (const std::string& skin : WornSkins()) {
         const auto it = g_modSkinFiles.find(skin);
-        if (it == g_modSkinFiles.end()) continue;
+        if (it == g_modSkinFiles.end()) {
+            static std::string told;
+            if (skin == g_partnerSkinWorn && told != skin) {
+                told = skin;
+                RM_LOGI("mods: the online partner wears %s, whose mod is not in this mods folder: they show in its costume's own look here",
+                        skin.c_str());
+            }
+            continue;
+        }
         key += (key.empty() ? "" : ",") + skin;
         redirects.insert(redirects.end(), it->second.begin(), it->second.end());
         wearing.push_back(skin);
@@ -2975,7 +3002,8 @@ void UpdateModRedirects() {
     }
     fileredirect::SetRedirects(redirects);
     for (const std::string& skin : wearing) {
-        RM_LOGI("mods: %s wears its mod (%zu files read from the mods folder)", skin.c_str(), g_modSkinFiles[skin].size());
+        RM_LOGI("mods: %s wears its mod (%zu files read from the mods folder%s)", skin.c_str(), g_modSkinFiles[skin].size(),
+                skin == g_partnerSkinWorn ? "; the online partner's" : "");
     }
     for (const std::string& id : holding) {
         const auto& files = g_modWeaponFiles[id];
@@ -5362,15 +5390,19 @@ private:
                     const auto showPick = [&](nativemenu::LobbyCard& card) {
                         const int costume = autopilot::RogueLobbyPartnerCostume();
                         if (costume < 0) return;
-                        // The costume's own character (online_character_pick.h LobbyPickForCostume): a slot is shared by mod
-                        // skins (Chris's 0 is Leon's too), and the last match named a partner's Chris as Leon (2026-12-05).
-                        const OnlinePick pick = LobbyPickForCostume(run.content(), costume);
+                        // Their pick as they published it in the Steam lobby (2026-12-06, the user: "the UI said Chris" for
+                        // HUNK Mr. Death and Leon), else the costume's own character (online_character_pick.h PartnerPick): a
+                        // slot is shared by mod skins (Chris's 0 is Leon's too), and the last match named a partner's Chris
+                        // as Leon (2026-12-05).
+                        const OnlinePick pick = OnlinePartnerPick();
+                        card.portrait = costume;
                         if (const rm::CharacterDef* c = run.content().FindCharacter(pick.character)) {
                             card.character = Plain(c->name);
                             const rm::SkinDef* skin = rm::FindSkin(*c, pick.skin);
                             if (skin != nullptr && c->skins.size() > 1) card.skin = Plain(skin->name);
+                            card.portrait = BoardPortrait(pick.character, pick.skin);
+                            if (card.portrait < 0) card.portrait = costume;
                         }
-                        card.portrait = costume;
                     };
                     if (!host) {
                         other.state = "HOSTING";
@@ -13073,19 +13105,33 @@ bool SkinTurns(const std::string& characterId, const std::string& skinId) {
 bool PartnerPlaysTurningSkin() {
     const bool online = (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) || OnlineArenaOwnsMatch();
     if (!online || !g->content) return false;
-    std::string characterId, skinId;
-    if (g_onlineStageStartup && g_onlineStageStartup->bridge) {
-        characterId = g_onlineStageStartup->bridge->PeerCharacter();
-        skinId = g_onlineStageStartup->bridge->PeerSkin();
+    const OnlinePick pick = OnlinePartnerPick();
+    return !pick.skin.empty() && SkinTurns(pick.character, pick.skin);
+}
+
+// The other player's character and skin online (2026-12-06): the arena startup's once it has them (their claimed pick, checked
+// against their actor's class), else their pick as published in the Steam lobby, worn in the costume slot RE5's lobby holds for
+// their seat (else that slot's own skin; online_character_pick.h PartnerPick). Empty when none is known yet.
+OnlinePick OnlinePartnerPick() {
+    if (!g->content) return {};
+    if (g_onlineStageStartup && g_onlineStageStartup->bridge && !g_onlineStageStartup->bridge->PeerSkin().empty())
+        return {g_onlineStageStartup->bridge->PeerCharacter(), g_onlineStageStartup->bridge->PeerSkin()};
+    return PartnerPick(*g->content, online_sessions::PartnerWear(), autopilot::RogueLobbyPartnerCostume());
+}
+
+// Each player's pick in the Steam lobby (2026-12-06): this player's published, the partner's read and Steam's relay network
+// measured for the ping estimates (online_sessions::DriveWear), twice a second while the online menus run.
+void DriveOnlineWear(double now) {
+    static double next = 0.0;
+    if (now < next) return;
+    next = now + 0.5;
+    std::string wear;
+    const auto characters = g->run->Characters();
+    if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())) {
+        const auto& c = characters[static_cast<std::size_t>(g->selectedCharacter)];
+        if (const rm::SkinAvailability* skin = SelectedSkin(c)) wear = WearText(c.id, skin->id);
     }
-    if (skinId.empty()) {
-        const int costume = autopilot::RogueLobbyPartnerCostume();
-        if (costume < 0) return false;
-        const OnlinePick pick = LobbyPickForCostume(*g->content, costume);  // the costume's own, not the last skin in it
-        characterId = pick.character;
-        skinId = pick.skin;
-    }
-    return SkinTurns(characterId, skinId);
+    online_sessions::DriveWear(wear, g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6);
 }
 
 // Campaign areas online (2026-12-06): the campaign area this machine's online session loads next or plays now (-1: none):
@@ -26792,6 +26838,7 @@ private:
             if (firstLaunch && !launching) music::NextArena(mc.enabled, now);
             launching = firstLaunch;
         }
+        { ProfileScope p("tick:DriveOnlineWear"); DriveOnlineWear(now); }
         { ProfileScope p("tick:UpdateModRedirects"); UpdateModRedirects(); }
         { ProfileScope p("tick:TraceTwinShots"); TraceTwinShots(now); }
         { ProfileScope p("tick:DrivePartner"); DrivePartner(now); }
@@ -28480,7 +28527,20 @@ bool DrawOnlineLobby() {
         std::lock_guard lock(g->mutex);
         mode = g->onlineMenuMode;
     }
-    const auto browser = autopilot::GetOnlineBrowser();
+    auto browser = autopilot::GetOnlineBrowser();
+    {
+        // M11b C3: each listed host's pick by name, with its bust (a mod outfit's own picture when it is installed here).
+        std::lock_guard lock(g->mutex);
+        for (int i = 0; i < std::min(browser.count, online_lobby::kMaxRows) && g->content; ++i) {
+            auto& row = browser.rows[static_cast<std::size_t>(i)];
+            const auto pick = ParseWear(row.wear);
+            const rm::CharacterDef* c = pick ? g->content->FindCharacter(pick->character) : nullptr;
+            const rm::SkinDef* skin = c != nullptr ? rm::FindSkin(*c, pick->skin) : nullptr;
+            if (skin == nullptr) continue;
+            row.who = Plain(c->name) + (c->skins.size() > 1 ? " (" + Plain(skin->name) + ")" : std::string());
+            row.portrait = BoardPortrait(pick->character, pick->skin);
+        }
+    }
     nativemenu::Screen lobbyScreen;
     int lobbyCursor = 0;
     const bool rogueLobby = phase == OnlineEntryPhase::WaitingForPartner && RogueLobbyView(lobbyScreen, lobbyCursor);

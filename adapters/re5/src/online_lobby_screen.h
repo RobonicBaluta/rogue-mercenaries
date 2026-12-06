@@ -47,14 +47,26 @@ inline nativemenu::Screen LobbyScreen(autopilot::OnlineEntryPhase phase, int mod
                 else if (browser.count == 0) {
                     action("refresh", "SEARCH AGAIN", mode == 1 ? "No open lobbies yet. Quick Join also retries automatically."
                                                                 : "No open lobbies found. Your partner can choose Host Public.");
-                } else if (mode == 1) screen.empty_help = "Joining the first compatible lobby.";
+                } else if (mode == 1) screen.empty_help = "Joining the host with the best connection.";
                 else {
+                    // M11b C3: each host's arena (its picture on the row), character (its bust with the cursor here) and
+                    // Steam's ping estimate, as its lobby published them.
                     screen.panel = nativemenu::Panel::Menu;
                     for (int i = 0; i < std::min(browser.count, kMaxRows); ++i) {
                         const auto& hostRow = browser.rows[i];
-                        action("host/" + std::to_string(i), hostRow.DisplayName(i), "Join this host's Rogue run.");
-                        if (hostRow.capacity && hostRow.members <= hostRow.capacity)
-                            screen.items.back().detail = std::to_string(hostRow.members) + " / " + std::to_string(hostRow.capacity);
+                        std::string about;
+                        const auto add = [&about](const std::string& part) { about += (about.empty() ? "" : ",   ") + part; };
+                        if (!hostRow.who.empty()) add(hostRow.who);
+                        if (online_maps::Supported(hostRow.stage)) add(online_maps::Name(hostRow.stage));
+                        if (hostRow.ping >= 0) add("ping " + std::to_string(hostRow.ping) + " ms");
+                        action("host/" + std::to_string(i), hostRow.DisplayName(i),
+                               about.empty() ? "Join this host's Rogue run." : about + "\nJoin this host's Rogue run.");
+                        auto& item = screen.items.back();
+                        if (online_maps::Supported(hostRow.stage)) item.stage = hostRow.stage;
+                        item.portrait = hostRow.portrait;
+                        if (hostRow.ping >= 0) item.detail = std::to_string(hostRow.ping) + " ms";
+                        else if (hostRow.capacity && hostRow.members <= hostRow.capacity)
+                            item.detail = std::to_string(hostRow.members) + " / " + std::to_string(hostRow.capacity);
                     }
                 }
             }

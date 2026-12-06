@@ -2,8 +2,10 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 #include "online_identity.h"
+#include "online_lobby_browser.h"
 
 namespace rmre5::online_sessions {
 
@@ -54,6 +56,19 @@ std::optional<int> HostLobbyContinueArena();
 void SetHostBossProbe(int stage);
 std::optional<int> HostLobbyBossProbe();
 Status GetStatus();
+
+// Each player's pick in the lobby (2026-12-06, online_character_pick.h): "character/skin" in the player's Steam lobby member
+// data, the host's in the lobby's own data too (Browse Hosts lists it). Call on the game thread about twice a second while
+// the online menus run (`active`); it also starts Steam's relay network for the ping estimates and publishes this host's
+// place on it. PartnerWear is the other player's as last read ("" not known).
+void DriveWear(const std::string& localWear, bool active);
+std::string PartnerWear();
+
+// M11b C3: the lobbies the last host search found, with what each host published (online_lobby::Listing). Game thread.
+std::vector<online_lobby::Listing> ListedHosts();
+// True while this machine's own place on Steam's relay network is still being measured (ping estimates may come).
+bool PingStillMeasuring();
+
 // Clear copied results before entering RE5's native join flow so an older search cannot be joined.
 void ResetSearchStatus();
 

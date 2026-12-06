@@ -105,6 +105,80 @@ inline std::optional<OnlinePick> PickOnlineCharacter(const rm::Content& content,
     return std::nullopt;
 }
 
+// ---- The other player's pick before the arena loads (2026-12-06) ----
+// The user, after a two-machine session: "I took hunk Mr Death and the other player was Leon Darkside Chronicles and we
+// appeared as Chris on eachothers screen and the UI said Chris". Only RE5's costume slot crossed to the other machine (HUNK
+// Mr. Death is Chris's slot 14, Leon's Darkside Chronicles skin Chris's 0), so each machine loaded that slot's own Chris and
+// named him so. Each player now publishes "character/skin" in the Steam lobby (online_sessions::DriveWear) before the arena
+// loads; the other machine names that pick and reads its mod skin's files from its own mods folder.
+
+// A skin of any character, with the character it belongs to (null: none).
+inline const rm::SkinDef* FindAnySkin(const rm::Content& content, std::string_view skinId, const rm::CharacterDef** owner = nullptr) {
+    for (const rm::CharacterDef& c : content.characters()) {
+        for (const rm::SkinDef& s : c.skins) {
+            if (s.id != skinId) continue;
+            if (owner != nullptr) *owner = &c;
+            return &s;
+        }
+    }
+    return nullptr;
+}
+
+// The costume slot a skin is worn in (-1: none).
+inline std::int64_t SkinCostume(const rm::Content& content, std::string_view skinId) {
+    const rm::CharacterDef* owner = nullptr;
+    const rm::SkinDef* s = FindAnySkin(content, skinId, &owner);
+    if (s == nullptr) return -1;
+    return s->costume_index >= 0 ? s->costume_index : owner->costume_index;
+}
+
+// "character/skin" as the lobby carries it (empty when either is missing).
+inline std::string WearText(std::string_view character, std::string_view skin) {
+    if (character.empty() || skin.empty()) return {};
+    return std::string(character) + "/" + std::string(skin);
+}
+
+// A lobby value as a pick: two ids of a-z, 0-9 and _, each 1..48 long, joined by one '/'. Anything else is nothing.
+inline std::optional<OnlinePick> ParseWear(std::string_view text) {
+    const auto slash = text.find('/');
+    if (slash == std::string_view::npos) return std::nullopt;
+    const std::string_view character = text.substr(0, slash), skin = text.substr(slash + 1);
+    const auto id = [](std::string_view s) {
+        if (s.empty() || s.size() > 48) return false;
+        for (const char c : s) {
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
+        }
+        return true;
+    };
+    if (!id(character) || !id(skin)) return std::nullopt;
+    return OnlinePick{std::string(character), std::string(skin)};
+}
+
+// The other player's pick to name and load: what they published when this content has it and it is worn in the costume slot
+// RE5's lobby holds for their seat (or that slot is not known: -1), else the slot's own skin (LobbyPickForCostume).
+inline OnlinePick PartnerPick(const rm::Content& content, std::string_view wear, std::int64_t partnerCostume) {
+    if (const auto pick = ParseWear(wear)) {
+        const rm::CharacterDef* def = content.FindCharacter(pick->character);
+        if (def != nullptr && rm::FindSkin(*def, pick->skin) != nullptr &&
+            (partnerCostume < 0 || SkinCostume(content, pick->skin) == partnerCostume)) return *pick;
+    }
+    return partnerCostume >= 0 ? LobbyPickForCostume(content, partnerCostume) : OnlinePick{};
+}
+
+// Whether this machine reads the partner's mod skin's files: a mod skin, worn in a costume slot no local skin wears (one slot
+// is one model for both players there, and the local player's own look stays theirs).
+inline bool PartnerSkinLoads(const rm::Content& content, const OnlinePick& partner, const std::vector<std::string>& localSkins) {
+    const rm::CharacterDef* def = content.FindCharacter(partner.character);
+    const rm::SkinDef* skin = def != nullptr ? rm::FindSkin(*def, partner.skin) : nullptr;
+    if (skin == nullptr || !skin->mod) return false;
+    const std::int64_t costume = SkinCostume(content, partner.skin);
+    for (const std::string& local : localSkins) {
+        if (local == partner.skin) return false;  // already worn
+        if (costume >= 0 && SkinCostume(content, local) == costume) return false;
+    }
+    return true;
+}
+
 // What a seat's own profile holds for its character and skin, claimed by its owner like its perks: the run's online
 // gates (CheckCharacter, CheckSkin, a mod skin's files) then accept that pick and nothing else.
 inline void ClaimCharacter(const rm::Content& content, std::string_view character, std::string_view skin, rm::OnlineSeatContext& context) {

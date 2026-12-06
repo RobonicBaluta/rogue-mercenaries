@@ -799,3 +799,64 @@ TEST_CASE("The online vote shows the road so far and the choices as a map", "[in
     REQUIRE(model.Road().size() == 1);
     CHECK(model.Road()[0].stage == 7);
 }
+
+// M11b C3 (2026-12-06): Browse Hosts' rows carry what each host's Steam lobby published; Quick Join picks by ping.
+TEST_CASE("A host row takes the listing of its own name", "[online][online_lobby]") {
+    using namespace online_lobby;
+    const std::vector<Listing> listed{{"SUPER HOT", 0, "hunk/hunk_death", 23}, {"roboDECK", 2, "leon/leon_dsc", 140}};
+    CHECK(ListingForRow("SUPER HOT", 2, listed) == 0);
+    CHECK(ListingForRow("roboDECK", 2, listed) == 1);
+    CHECK(ListingForRow("someone else", 2, listed) == -1);
+    // One row and one listing go together whatever their names (a name RE5 shortened).
+    CHECK(ListingForRow("SUPER H", 1, {listed[0]}) == 0);
+    CHECK(ListingForRow("SUPER H", 2, {listed[0]}) == -1);
+    // Two hosts of one name: their listing only when both say the same.
+    CHECK(ListingForRow("Twin", 2, {{"Twin", 1, "chris/chris_bsaa", 30}, {"Twin", 1, "chris/chris_bsaa", 30}}) == 0);
+    CHECK(ListingForRow("Twin", 2, {{"Twin", 1, "chris/chris_bsaa", 30}, {"Twin", 3, "sheva/sheva_bsaa", 90}}) == -1);
+    CHECK(ListingForRow("x", 0, {}) == -1);
+}
+
+TEST_CASE("Quick Join picks the host with the lowest ping, waiting while pings are still measured", "[online][online_lobby]") {
+    using namespace online_lobby;
+    std::array<Row, kMaxRows> rows{};
+    rows[0].ping = 120;
+    rows[1].ping = 35;
+    rows[2].ping = 35;
+    CHECK(QuickJoinRow(rows, 3, false) == 1);  // the first of equals
+    CHECK(QuickJoinRow(rows, 3, true) == 1);   // all known: no wait
+    rows[2].ping = -1;
+    CHECK(QuickJoinRow(rows, 3, true) == -1);  // one still unknown while measuring
+    CHECK(QuickJoinRow(rows, 3, false) == 1);  // measuring over: the lowest known
+    for (auto& row : rows) row.ping = -1;
+    CHECK(QuickJoinRow(rows, 3, true) == -1);
+    CHECK(QuickJoinRow(rows, 3, false) == 0);  // nothing known: the first row, as before
+    CHECK(QuickJoinRow(rows, 0, false) == -1);
+}
+
+TEST_CASE("Browse Hosts shows each host's character, arena and ping", "[online][online_lobby]") {
+    using namespace online_lobby;
+    Browser browser;
+    browser.state = State::Browsing;
+    browser.count = 2;
+    browser.rows[0].name = {'S', 'U', 'P', 'E', 'R', ' ', 'H', 'O', 'T'};
+    browser.rows[0].stage = 0;
+    browser.rows[0].ping = 23;
+    browser.rows[0].who = "HUNK (Mr. Death)";
+    browser.rows[0].portrait = 115;
+    browser.rows[1].name = {'D', 'e', 'c', 'k'};
+    browser.rows[1].capacity = 2;
+    browser.rows[1].members = 1;
+    const auto screen = LobbyScreen(autopilot::OnlineEntryPhase::Connecting, 2, false, 0, -1, browser);
+    REQUIRE(screen.items.size() == 2);
+    CHECK(screen.items[0].label == "SUPER HOT");
+    CHECK(screen.items[0].help.find("HUNK (Mr. Death)") != std::string::npos);
+    CHECK(screen.items[0].help.find(online_maps::Name(0)) != std::string::npos);
+    CHECK(screen.items[0].help.find("ping 23 ms") != std::string::npos);
+    CHECK(screen.items[0].detail == "23 ms");
+    CHECK(screen.items[0].stage == 0);
+    CHECK(screen.items[0].portrait == 115);
+    // A host whose lobby published nothing: as before.
+    CHECK(screen.items[1].help == "Join this host's Rogue run.");
+    CHECK(screen.items[1].detail == "1 / 2");
+    CHECK(screen.items[1].stage == -1);
+}

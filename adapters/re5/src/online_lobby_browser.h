@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace rmre5::online_lobby {
 
@@ -11,11 +12,32 @@ namespace rmre5::online_lobby {
 // an index into the unfiltered results, not the cursor sent on a native join.
 constexpr int kMaxRows = 10;
 
+// M11b C3 (2026-12-06): what a listed host's Steam lobby carries beside RE5's own row. RE5's rows hold no connection value
+// for a Rogue search (the Deck's browse that day: every row "level 0 value 0.000", the session manager's records 0), so the
+// host publishes its arena, its pick and its place on Steam's relay network with its lobby (online_sessions.cpp), and the
+// guest estimates the ping from there without a packet sent.
+struct Listing {
+    std::string name;   // RE5's own lobby value "Name": the text of the host's row
+    int stage = -1;     // the host's starting arena (online_maps key)
+    std::string wear;   // the host's pick, "character/skin"
+    int ping = -1;      // Steam's estimate from this machine in ms (-1 unknown)
+    bool operator==(const Listing&) const = default;
+};
+
 struct Row {
     std::array<char, 32> name{};
     std::uint8_t members = 0;
     std::uint8_t capacity = 0;
+    // From its lobby's Listing (ListingForRow).
+    int stage = -1;
+    std::string wear;
+    int ping = -1;
+    // Filled by the menus for display only (the character's name and skin, its bust).
+    std::string who;
+    int portrait = -1;
     bool operator==(const Row&) const = default;
+
+    std::string Text() const { return std::string(name.begin(), std::find(name.begin(), name.end(), '\0')); }
 
     std::string DisplayName(int index) const {
         std::string result(name.begin(), std::find(name.begin(), name.end(), '\0'));
@@ -74,6 +96,40 @@ struct PointerRequest {
 
 inline bool CanSelect(int state, bool filtered, int count, int row) {
     return state == 3 && filtered && count > 0 && count <= kMaxRows && row >= 0 && row < count;
+}
+
+// The listing a row of `rowCount` rows stands for: the one listing named as the row, or the first of several so named when
+// they all agree; the only listing when there is one row and one listing. -1: none (two hosts of one name that differ).
+inline int ListingForRow(const std::string& rowName, int rowCount, const std::vector<Listing>& listings) {
+    int found = -1;
+    for (int i = 0; i < static_cast<int>(listings.size()); ++i) {
+        const Listing& l = listings[static_cast<std::size_t>(i)];
+        if (l.name != rowName) continue;
+        if (found < 0) found = i;
+        else if (!(l.stage == listings[static_cast<std::size_t>(found)].stage && l.wear == listings[static_cast<std::size_t>(found)].wear &&
+                   l.ping == listings[static_cast<std::size_t>(found)].ping)) return -1;
+    }
+    if (found < 0 && rowCount == 1 && listings.size() == 1) found = 0;
+    return found;
+}
+
+// Quick Join's row: the lowest ping of those known (the first of equals). While some row's ping is unknown and still being
+// measured, -1 (wait); then the lowest known, or the first row when none is known.
+inline int QuickJoinRow(const std::array<Row, kMaxRows>& rows, int count, bool stillMeasuring) {
+    count = std::clamp(count, 0, kMaxRows);
+    int best = -1;
+    bool allKnown = true;
+    for (int i = 0; i < count; ++i) {
+        const int ping = rows[static_cast<std::size_t>(i)].ping;
+        if (ping < 0) {
+            allKnown = false;
+            continue;
+        }
+        if (best < 0 || ping < rows[static_cast<std::size_t>(best)].ping) best = i;
+    }
+    if (count == 0) return -1;
+    if (!allKnown && stillMeasuring) return -1;
+    return best >= 0 ? best : 0;
 }
 
 // States 5 and 10's dialog substates require a decide before RE5 releases its
