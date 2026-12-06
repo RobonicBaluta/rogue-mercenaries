@@ -616,6 +616,30 @@ ONLINE LEADERBOARDS
       in RogueMercenaries\sounds\style.
     - New in 0.3.5: Experimental Facility and Worship Area lose five spawn points where
       enemies fell to their deaths before you met them.
+    - New in 0.3.6c: Poison staggers the enemy instead of playing the burning animation,
+      and a poison kill blows the Majini away. The plain Majini now turn green when
+      poisoned; they never took a colour (burning, frozen, poisoned or an elite's).
+    - New in 0.3.6c: no more crash a few seconds into a match with "D3DERR_DEVICELOST :
+      mpVertexBuffer->Lock" when the graphics driver resets: the game resets its screen
+      and goes on.
+    - New in 0.3.6c: no more crash as an arena ends at high frame rates (240 fps with
+      Enhanced Movement).
+    - New in 0.3.6c: the Explosive element, Chain Reaction, volatile elites and cluster
+      bomblets (Thunderclap's too) set off the game's own hand grenade explosion, with
+      its sound. Online they keep the look alone.
+    - New in 0.3.6c: Shock, Arc and the shock flamethrower stun each enemy one of three
+      ways for 3 seconds: to its knees, a stagger, or hands over its face.
+    - New in 0.3.6c: split screen with player 1 on a controller and player 2 on the
+      keyboard: each player's screens between arenas take their own input (they were
+      swapped), and the mouse is the keyboard player's.
+    - New in 0.3.6c: split screen: a kill is the player's who made it. Field Medic and
+      the other kill perks no longer fire for the partner's grenade kills or for a
+      barrel nobody shot.
+    - New in 0.3.6c: split screen shows the BONUS TIME card on both halves.
+    - New in 0.3.6c: online, hosting as S.T.A.R.S. Barry no longer stops the start with
+      "could not sync the inventory".
+    - New in 0.3.6c: the online lobby names the partner's character from their costume
+      (a partner's Chris showed as Leon).
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
