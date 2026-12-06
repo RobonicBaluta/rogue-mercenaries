@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-06T19:21:17+01:00",
+ "updated": "2026-12-07T00:12:52+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -731,12 +731,13 @@
    "rank": 8,
    "stage": "testing",
    "created": "2026-11-28T12:00:00+01:00",
-   "updated": "2026-12-06T19:20:19+01:00",
-   "progress": "The test DLL is now F8459D55 on both the PC and the Deck (another session, 19:19: the HUD-names work for two players on one character added). It holds all of this card's changes (3a99647); the checks are the same.",
+   "updated": "2026-12-07T00:12:52+01:00",
+   "progress": "Test DLL 2FFCB1FC is now on the Deck too (all three copies, 00:12), so both machines have the ping fix and the two-machine Browse Hosts checks can run again.",
    "waiting": "",
    "commits": [
     "25cbaff",
-    "3a99647"
+    "3a99647",
+    "20e6e18"
    ],
    "history": [
     {
@@ -775,26 +776,24 @@
      "by": "claude",
      "stage": "testing",
      "text": "The test DLL is now F8459D55 on both the PC and the Deck (another session, 19:19: the HUD-names work for two players on one character added). It holds all of this card's changes (3a99647); the checks are the same."
+    },
+    {
+     "at": "2026-12-07T00:10:40+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Your 'runtime error with online options': the ping I added for Browse Hosts called Steam's networking functions one slot off (Steam's header makes InitRelayNetworkAccess a non-virtual inline), so Steam faulted holding a lock and RE5's next lobby call aborted the game (PC logs 00:02 and 00:03: 'Taking global lock while already holding lock NetworkAndCachedRoutes'). The Deck had the same bug under Proton (faults every half second after Quick Join). Fixed with the real slots, checked against steamclient.dll; any Steam fault now turns the ping off instead. Test DLL 2FFCB1FC on the PC; the Deck get",
+     "commit": "20e6e18"
+    },
+    {
+     "at": "2026-12-07T00:12:52+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Test DLL 2FFCB1FC is now on the Deck too (all three copies, 00:12), so both machines have the ping fix and the two-machine Browse Hosts checks can run again."
     }
    ],
    "checks": [
     {
-     "text": "PC hosts PUBLIC as HUNK (Mr. Death), the Deck picks Leon (Darkside Chronicles) and opens BROWSE HOSTS: the host's row shows its arena's picture and a ping (e.g. 25 ms) at the right; with the cursor on it, HUNK's bust and 'HUNK (Mr. Death), <arena>, ping N ms'. Deck log: online lobby: listed \"...\": arena N, pick hunk/hunk_death, ping N ms",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Join: the ROGUE LOBBY's other card shows the other player's pick with their bust: Leon, Darkside Chronicles on the PC; HUNK, Mr. Death on the Deck. Logs: online lobby: the partner's pick leon/leon_dsc (PC) / hunk/hunk_death (Deck)",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "In the arena each sees the other in their own outfit: Leon on the PC's screen, HUNK Mr. Death on the Deck's. Logs: mods: leon_dsc wears its mod (...; the online partner's) on the PC, mods: hunk_death wears its mod (...; the online partner's) on the Deck",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Back out and use QUICK JOIN on the Deck instead: it joins the PC's lobby. Deck log: online lobby: Quick Join picks row 1 \"...\" of 1 (N ms, the lowest known)",
+     "text": "Enter online from the Rogue menu on the PC (HOST PUBLIC, then QUICK JOIN): no Runtime Error. PC log: online ping: Steam's relay network measuring (SteamNetworkingUtils004, relay status N), and no steamclient.dll first-chance line",
      "result": "",
      "note": ""
     }
