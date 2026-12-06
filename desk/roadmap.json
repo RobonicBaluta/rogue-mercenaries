@@ -462,10 +462,10 @@
    "area": "online",
    "priority": "next",
    "rank": 4,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-11-29T12:00:00+01:00",
-   "updated": "2026-12-06T17:52:30+01:00",
-   "progress": "Logs read: the probe was never switched on in the 17:12 session (no boss probe lines on either machine). Making it need no steps: on the PC's developer config the host's online run fights the probe's boss (Wesker) at arena 4 through the champion fight's path",
+   "updated": "2026-12-06T18:49:36+01:00",
+   "progress": "Your 17:12 session had the probe off: neither log has a boss probe line (it needed F7 before hosting), and arena 4 (Ship Deck) was a normal arena. Now it needs nothing: on this PC's config the host's online run fights Wesker at arena 4, where offline runs have their boss, as that arena's boss. His health is a boss's (13600 there), with a boss bar and 'Boss: Wesker' on both screens and four Majini at two thirds and one third. The arena ends when he dies. Same DLL EFA294AE on the PC and the Deck.",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
@@ -474,7 +474,8 @@
    "commits": [
     "00fddd5",
     "1a5644d",
-    "72e7d2c"
+    "72e7d2c",
+    "fb6f11f"
    ],
    "history": [
     {
@@ -500,6 +501,40 @@
      "by": "claude",
      "stage": "building",
      "text": "Logs read: the probe was never switched on in the 17:12 session (no boss probe lines on either machine). Making it need no steps: on the PC's developer config the host's online run fights the probe's boss (Wesker) at arena 4 through the champion fight's path"
+    },
+    {
+     "at": "2026-12-06T18:49:36+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Your 17:12 session had the probe off: neither log has a boss probe line (it needed F7 before hosting), and arena 4 (Ship Deck) was a normal arena. Now it needs nothing: on this PC's config the host's online run fights Wesker at arena 4, where offline runs have their boss, as that arena's boss. His health is a boss's (13600 there), with a boss bar and 'Boss: Wesker' on both screens and four Majini at two thirds and one third. The arena ends when he dies. Same DLL EFA294AE on the PC and the Deck.",
+     "commit": "fb6f11f"
+    }
+   ],
+   "checks": [
+    {
+     "text": "Host an online run on the PC (HOST PUBLIC or PRIVATE PARTY), the Deck joins: at arena 3's NEXT ROUTE the arena 4 choices read 'Boss fight, Wesker'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Arena 4 on the PC: Wesker comes alone, a boss bar with three PHASE pips and a 'Boss: Wesker' toast",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Arena 4 on the Deck: Wesker is there too, at the same spot, moving and attacking (not frozen, not invisible)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Shoot Wesker from the Deck: his bar goes down on both screens",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "At two thirds and one third of his health four Majini come; when he dies they die with him and the arena clears",
+     "result": "",
+     "note": ""
     }
    ]
   },
