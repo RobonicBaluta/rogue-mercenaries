@@ -447,6 +447,19 @@ constexpr std::uintptr_t kFnPlayerGameOver = 0x00B64B90;
 // uPlayer: the hands take the item of a cell, thiscall (cell, 1), what the game's weapon_change
 // action calls at its swap (research/re5-engine-map.md).
 constexpr std::uintptr_t kFnPlayerEquipCell = 0x00B73B50;
+// The physics system, sBioHavok (vtable kVtblPhysics; its constructor 0x007776F0 stores it in kSystemPhysics). Its base
+// (constructor 0x00D06FC0) holds an MtArray of the frame's shots at +0x38 (count off::kPhysicsShotCount, array
+// off::kPhysicsShots; each entry a ray and the gun that fired it, off::kPhysicsShotGun). Its step (0x007777E0, vtable +0x18)
+// calls the base's (0x00D08060): the shot pass (vtable +0x54, kFnPhysicsShotPass: what each shot hit is pushed, by the
+// gun's kind and whether its owner, off::kWeaponOwner, is an enemy), the world's step unless paused, then
+// kFnPhysicsShotsClear (thiscall, no arguments: each entry's ray back to its pool, the entries and the array freed). A
+// paused world does not step, so the last frame's shots wait for the next one; a gun freed meanwhile faults the pass
+// (the Deck, 2026-12-05: 0x007787F8 read a vtable of 1.0f, 0x00778831 a NULL cast, both right after the paused shop sold
+// the gun in the hands). Static 2026-12-06.
+constexpr std::uintptr_t kSystemPhysics = 0x0120C744;
+constexpr std::uintptr_t kVtblPhysics = 0x00F59B90;
+constexpr std::uintptr_t kFnPhysicsShotPass = 0x00778700;
+constexpr std::uintptr_t kFnPhysicsShotsClear = 0x00D073B0;
 // Twin guns (E16 spike): the boss Jill (uEm84) makes two uWp76 units with sItem's create of a uItem
 // class (thiscall on [kItemManager]: dti, 0; 0x007BD750, from 0x009398E0), sets their rotation
 // (thiscall: float euler[3], 0x00489CE0) and fires them with their +0x1C0 (0x00BB2B20 for uWp76:
@@ -1023,6 +1036,11 @@ constexpr std::size_t kLinkUnitManager = 0x3830;
 constexpr std::size_t kUnitPosition = 0x30;       // float x, y, z of any uCoord unit
 // The hand grenade's (addr::kDtiWp06; its flight update 0x00B9FF90 reads them).
 constexpr std::size_t kGrenadeOwner = 0xFDC;        // the unit that threw it (its owner chain, 0x00BC26F0)
+constexpr std::size_t kWeaponOwner = 0xFDC;         // any uWeapon's owner (a Majini's: 0x0085DC60; read by kFnPhysicsShotPass)
+// sBioHavok's shots of the frame (addr::kSystemPhysics, its base's MtArray at +0x38).
+constexpr std::size_t kPhysicsShotCount = 0x3C;    // int32
+constexpr std::size_t kPhysicsShots = 0x48;        // the entries' pointers
+constexpr std::size_t kPhysicsShotGun = 0x4;       // an entry's gun (uWeapon)
 constexpr std::size_t kGrenadeSoundRequest = 0x1454;  // its sound request, set by its setup (0 until then)
 constexpr std::size_t kGrenadeLive = 0x1BB9;        // byte: thrown (the flight update does nothing until it is set)
 constexpr std::size_t kGrenadeFuse = 0x1C80;        // float: its fuse, counted up by the frame ...
@@ -1315,6 +1333,10 @@ inline constexpr Signature kSignatures[] = {
     {"app_request_word", addr::kFnAppRequestWord,
      "56 8B F1 80 7E 1C 00 75 09 80 3D 2E 9C 24 01 00 74 0A 8D 46 04 50 FF 15 F8 A0 F4 00 0F B6 4C 24 0C 8B 54 24 08 09 94 8E 3C 04 01 00"},
     {"player_equip_cell", addr::kFnPlayerEquipCell, "56 57 8B 7C 24 0C 83 FF 0F 8B F1 75 13 57 8D 8E A0 21 00 00 E8 97 7F 0D 00"},
+    // The shot pass reads the count at +0x3C (`cmp dword [edi+0x3C], 0`) after its lock; the clear walks +0x3C/+0x48.
+    {"physics_shot_pass", addr::kFnPhysicsShotPass, "55 8B EC 83 E4 F0 81 EC 24 04 00 00 53 56 57 8B F9 8B 4F 24 89 7C 24 40"},
+    {"physics_shots_clear", addr::kFnPhysicsShotsClear,
+     "51 55 8B E9 8B 45 3C 57 33 FF 3B C7 89 44 24 08 7E 53 53 56 8B 45 48 8B 1C B8 8B 33 85 F6 74 2F"},
     {"weapon_record", 0x00770380, "8B 44 24 04 8B C8 81 E1 00 FF 00 00 81 F9 00 01 00 00 74 03 33 C0 C3 25 FF 00 00 00 8D 04 80 C1 E0 06 05 70 51 1B 01 C3"},
     {"weapon_scope_read", 0x00B699E2, "83 B8 98 00 00 00 00 75 24 A1 58 21 1B 01"},
     // `push ebp; mov ebp, esp; and esp, -16; sub esp, 0x14; push ebx; mov ebx, [ebp+8]; test ebx, ebx;

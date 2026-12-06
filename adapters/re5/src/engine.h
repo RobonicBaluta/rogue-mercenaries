@@ -41,6 +41,7 @@ struct Verified {
     bool partnerDeath = false;  // a partner's execution does not end the run
     bool partnerCamera = false; // a fallen computer partner's camera taken off the screen (kFnViewportsCamera)
     bool equipCell = false;     // the game's own change of the item in the hands
+    bool physicsShots = false;  // the physics system's shots of the frame, read and dropped (QueuedShots, DropQueuedShots)
     bool weaponLevels = false;  // a gun's capacity and reload levels (a SHOP upgrade raises them)
     bool weaponScope = false;   // a gun's scope can be turned off (sniper rifles aim like any gun)
     bool twinGuns = false;      // the boss Jill's SMG units on the player (E16 spike, developer commands)
@@ -190,6 +191,15 @@ std::uint32_t StartEffectAt(const char* path, const float pos[3], float scale = 
 bool SetUnitDrawn(std::uintptr_t unit, bool drawn);
 /// Stops an effect StartEffect (or the game) started; false when it could not.
 bool StopEffect(std::uint32_t id);
+/// The shots the physics system holds for its next step (re5::addr::kSystemPhysics): how many, and how many a gun of
+/// `owner` fired (its off::kWeaponOwner). Count -1: not readable.
+struct QueuedShots {
+    int count = -1;
+    int fromOwner = 0;
+};
+QueuedShots ReadQueuedShots(std::uintptr_t owner);
+/// Drops them the way the physics step does after its pass (re5::addr::kFnPhysicsShotsClear). False when it could not.
+bool DropQueuedShots();
 /// A texture (rTexture) by path, a reference held (ReleaseResource): looked up, else loaded as the game's ice look
 /// loads its own (0x009DAE90, flags 1). 0: none.
 std::uintptr_t TextureResource(const char* path);

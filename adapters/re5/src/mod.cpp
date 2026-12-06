@@ -47,6 +47,7 @@
 #include "boss_holds.h"
 #include "coop_targets.h"
 #include "lone_enemy.h"
+#include "majini_loads.h"
 #include "build_weapons.h"
 #include "online_character_pick.h"
 #include "u8_grenade.h"
@@ -9171,7 +9172,24 @@ bool RestoreAdapterResumeState(const std::string& text);
 static_assert(rm::kGridCellCount == kGridCells, "the layout planner's grid is the game's");
 constexpr int kCellKnife = 9, kCellOutside = 0xA, kCellUnarmed = 0xB;
 
+bool GamePaused();
+
+// The shots the last frame before a pause fired wait in the physics system for its next step, each with the gun that fired
+// it (engine::ReadQueuedShots). The paused shop's sale of the gun in the hands freed that gun, and the step faulted on it as
+// the world went on (the Deck, 2026-12-05: twice, 0x007787F8 and 0x00778831, the first frame after the route was picked).
+// While paused, the shots are dropped before the hands change, as the step drops them after each pass: only that one
+// frame's pushes on loose objects are lost.
+void DropPausedShots(std::uintptr_t player) {
+    if (!GamePaused()) return;
+    const engine::QueuedShots shots = engine::ReadQueuedShots(player);
+    if (shots.count <= 0) return;
+    const bool dropped = engine::DropQueuedShots();
+    RM_LOGI("physics: %d shot(s) of the frame before the pause (%d from this player's guns) %s before the hands change", shots.count,
+            shots.fromOwner, dropped ? "dropped" : "NOT dropped");
+}
+
 bool CallEquipCell(std::uintptr_t player, int cell) {
+    DropPausedShots(player);
     __try {
         reinterpret_cast<void(__thiscall*)(std::uintptr_t, int, int)>(re5::addr::kFnPlayerEquipCell)(player, cell, 1);
         return true;
@@ -12714,6 +12732,18 @@ void DriveDirector(double now) {
         RM_LOGI("director: %s (arm %llX, %zu fields) at %.0f %.0f %.0f -> %08X; %d alive, %d dead of %d%s", r.unit_class.c_str(),
                 static_cast<unsigned long long>(r.arm), r.fields.size(), pos[0], pos[1], pos[2], static_cast<unsigned>(unit),
                 d ? d->alive() : 0, d ? d->dead() : 0, d ? d->budget() : 0, forWhom);
+        // The game gives a Majini placed with 0x7015F or 0x70160 its chapter 3 form when the save's stage / 100 is 3
+        // (0x00CC71A4), whatever the area: once a match, say so when that differs from the arena's (the Deck's stage-202
+        // arena made a uWp6f, 2026-12-05; MajiniArmForms loads both forms everywhere since).
+        static int saveStageLogged = -1;
+        if ((r.arm == 0x7015F || r.arm == 0x70160) && saveStageLogged != g->matchGeneration) {
+            saveStageLogged = g->matchGeneration;
+            const int saved = host::SavedStage();
+            if ((saved / 100 == 3) != (CurrentMapKey() / 100 == 3)) {
+                RM_LOGI("director: the save's stage reads %d on arena stage %d: Majini arms %s their chapter 3 forms here", saved,
+                        CurrentMapKey(), saved / 100 == 3 ? "take" : "do not take");
+            }
+        }
     }
     TraceDirectorArena(now, player);
     RescueStuckEnemies(now, player);
@@ -13106,10 +13136,14 @@ void UpdatePreloads() {
                 for (const rm::SkinBuild::ChainItem& ci : b.chain_items) addItem(ci.item);
             }
         }
+        // An enemy's arm with every form the game can turn it into (MajiniArmForms: the Deck's uEm12 armed with 0x7015F
+        // made a uWp6f on stage 202 and ended the game, 2026-12-05).
         auto addWeapon = [&](std::int64_t arm) {
-            const auto id = static_cast<std::uint32_t>(arm);
-            if (arm > 0xFFFF && std::find(extras.enemyWeapons.begin(), extras.enemyWeapons.end(), id) == extras.enemyWeapons.end()) {
-                extras.enemyWeapons.push_back(id);
+            if (arm <= 0xFFFF || arm > 0xFFFFFFFF) return;
+            for (const std::uint32_t id : MajiniArmForms(static_cast<std::uint32_t>(arm))) {
+                if (std::find(extras.enemyWeapons.begin(), extras.enemyWeapons.end(), id) == extras.enemyWeapons.end()) {
+                    extras.enemyWeapons.push_back(id);
+                }
             }
         };
         // The chest statue (M4.1), so chests work on any stage.
@@ -13162,14 +13196,9 @@ void UpdatePreloads() {
                     extras.enemyClasses.push_back(name);
                 }
             };
-            // In chapter 3's areas (s3xx) the game hands a Majini given uWp5f a uWp6f and one
-            // given uWp60 a uWp63 (0x0072AB20: the save's stage number / 100 == 3): both load.
-            const bool chapter3 = map->stage / 100 == 3;
-            auto addArm = [&](std::int64_t arm) {
-                addWeapon(arm);
-                if (chapter3 && arm == 0x7015F) addWeapon(0x7016F);
-                if (chapter3 && arm == 0x70160) addWeapon(0x70163);
-            };
+            // A chapter 3 form (uWp5f's uWp6f, uWp60's uWp63) goes with its arm on every stage: the game picks it by the
+            // save's stage as the Majini is placed, not by the area (addWeapon, MajiniArmForms).
+            auto addArm = [&](std::int64_t arm) { addWeapon(arm); };
             // The class archive brings what the class itself needs (its parts, its own weapons,
             // uEm10Eff for the Majini; 0x007D5820); its descriptors' weapons and plagas are added.
             std::vector<rm::MapEnemy> enemies = map->roster;
@@ -13217,6 +13246,16 @@ void UpdatePreloads() {
                     probe->boss->name.c_str(), probe->preload.size());
         } else {
             RM_LOGW("resources: online boss probe %d is not a boss arena", bossProbe);
+        }
+    }
+    // A Majini's set record brings uOm1202 and uOm1203 (0x0072AB20); the director's have none, so a run with any Majini
+    // queues them (the Wesker arena's Majini add died needing om1202.mod on the Deck, 2026-12-05; the loader skips a
+    // stage's own).
+    if (std::any_of(extras.enemyClasses.begin(), extras.enemyClasses.end(), [](const std::string& c) { return IsMajiniClass(c); })) {
+        for (const char* name : kMajiniArchives) {
+            if (std::find(extras.enemyArchives.begin(), extras.enemyArchives.end(), name) == extras.enemyArchives.end()) {
+                extras.enemyArchives.push_back(name);
+            }
         }
     }
     world::SetStageLayouts(layouts);

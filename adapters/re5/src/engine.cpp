@@ -255,6 +255,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.partnerDeath = g_caps.partner && SignatureOk("player_death_event");
     g_caps.partnerCamera = g_caps.partnerDeath && SignatureOk("viewports_camera") && SignatureOk("death_camera_reset");
     g_caps.equipCell = g_caps.inventory && SignatureOk("player_equip_cell");
+    g_caps.physicsShots = SignatureOk("physics_shot_pass") && SignatureOk("physics_shots_clear");
     g_caps.weaponLevels = g_caps.inventory && SignatureOk("weapon_reload_levels") && SignatureOk("weapon_capacity_levels");
     g_caps.infiniteAmmo = g_caps.inventory && SignatureOk("weapon_infinite_check") && SignatureOk("shot_infinite_check");
     g_caps.em84DieBlow = SignatureOk("em84_dieblow_gameover");
@@ -811,6 +812,21 @@ bool CallEffectCreateAt(std::uintptr_t manager, std::uintptr_t list, std::uintpt
     return true;
 }
 
+bool CallPhysicsShotsClear(std::uintptr_t physics) {
+    __try {
+        reinterpret_cast<void(__thiscall*)(std::uintptr_t)>(re5::addr::kFnPhysicsShotsClear)(physics);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+// The physics system when it is the one the shot pass belongs to (its vtable is sBioHavok's), else 0.
+std::uintptr_t PhysicsSystem() {
+    const auto physics = ReadOr<std::uintptr_t>(re5::addr::kSystemPhysics, 0);
+    return physics && ReadOr<std::uintptr_t>(physics, 0) == re5::addr::kVtblPhysics ? physics : 0;
+}
+
 bool CallUnitSetDraw(std::uintptr_t unit, bool drawn) {
     __try {
         reinterpret_cast<void(__thiscall*)(std::uintptr_t, int)>(re5::addr::kFnUnitSetDraw)(unit, drawn ? 1 : 0);
@@ -907,6 +923,33 @@ bool SetUnitDrawn(std::uintptr_t unit, bool drawn) {
     return true;
 }
 
+
+QueuedShots ReadQueuedShots(std::uintptr_t owner) {
+    QueuedShots out;
+    const auto physics = g_caps.physicsShots ? PhysicsSystem() : 0;
+    if (!physics) return out;
+    const int count = ReadOr<std::int32_t>(physics + re5::off::kPhysicsShotCount, -1);
+    const auto array = ReadOr<std::uintptr_t>(physics + re5::off::kPhysicsShots, 0);
+    if (count < 0 || count > 4096 || (count > 0 && !array)) return out;
+    out.count = count;
+    for (int i = 0; owner && i < count; ++i) {
+        const auto entry = ReadOr<std::uintptr_t>(array + static_cast<std::size_t>(i) * 4, 0);
+        const auto gun = entry ? ReadOr<std::uintptr_t>(entry + re5::off::kPhysicsShotGun, 0) : 0;
+        if (gun && ReadOr<std::uintptr_t>(gun + re5::off::kWeaponOwner, 0) == owner) ++out.fromOwner;
+    }
+    return out;
+}
+
+bool DropQueuedShots() {
+    const auto physics = g_caps.physicsShots ? PhysicsSystem() : 0;
+    if (!physics) return false;
+    if (!CallPhysicsShotsClear(physics)) {
+        RM_LOGW("physics: dropping the queued shots faulted; it is off");
+        g_caps.physicsShots = false;
+        return false;
+    }
+    return true;
+}
 
 bool StopEffect(std::uint32_t id) {
     if (!g_caps.effectStop || id == 0 || id == 1) return false;

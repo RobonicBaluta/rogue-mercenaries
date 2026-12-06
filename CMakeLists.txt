@@ -166,6 +166,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_character_pick.cpp
         tests/test_incoming_profile.cpp
         tests/test_lone_enemy.cpp
+        tests/test_majini_loads.cpp
         tests/test_coop_targets.cpp
         tests/test_stage_pictures.cpp
         tests/test_hud_layout.cpp
