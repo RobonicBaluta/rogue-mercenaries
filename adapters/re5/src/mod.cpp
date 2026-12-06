@@ -139,6 +139,7 @@
 #include "bomblets.h"
 #include "real_blasts.h"
 #include "shock_stuns.h"
+#include "element_looks.h"
 #include "ui_glyphs.h"
 #include "ui_prompts.h"
 
@@ -15030,6 +15031,12 @@ enum class Reaction { Fire, Ice, Acid, Flash, Flyoff, Yoroke, HeadBurst, Knee, N
 constexpr std::size_t kReactionKinds = 8;
 constexpr const char* kReactionSuffix[kReactionKinds] = {"ActDmgFire",   "ActDmgIce",    "ActDmgSulfate",        "ActDmgFlash",
                                                          "ActDmgFlyoff", "ActDmgYoroke", "ActDeadHeadExplosion", "ActDmgKnee"};
+// A poison's reaction (element_looks.h): a stagger on its first hit, blown away as it kills (as Shock's and Explosive's
+// kills; a stagger's end 0x00BFE940 does nothing about zero health, so DriveZeroHealth would blow it away 1 s later). The
+// game's acid reaction (Reaction::Acid, DmgSulfate) plays the burning motion and its burning death, so a poisoned
+// Majini looked set on fire (Discord, 2026-12-04).
+constexpr Reaction kPoisonReaction = Reaction::Yoroke;
+constexpr Reaction kPoisonKillReaction = Reaction::Flyoff;
 
 struct ClassReactions {
     std::array<int, kReactionKinds> id{};
@@ -15825,7 +15832,7 @@ bool FlameBurn(std::uintptr_t enemy, double dps, double total, double now) {
 
 // The flamethrower's poison (Toxic's stream_*): one more stack of `dps` a second, at most every
 // `every` s and up to `maxStacks`; the stacks tick once a second until the enemy dies. Plague's
-// cloud as a hit's poison sets it. True when it took its acid reaction (its first stack).
+// cloud as a hit's poison sets it. True when it took its poison reaction (its first stack).
 constexpr double kStackTick = 1.0;
 bool PoisonStack(std::uintptr_t enemy, double dps, double every, int maxStacks, double now, double cloudFraction, double cloudRadius,
                  double cloudSeconds) {
@@ -15843,7 +15850,7 @@ bool PoisonStack(std::uintptr_t enemy, double dps, double every, int maxStacks, 
     }
     if (!first) return false;
     st.nextStackTick = now + kStackTick;
-    return React(enemy, Reaction::Acid, now);
+    return React(enemy, kPoisonReaction, now);
 }
 
 // The equipped gun's inventory record (0: none).
@@ -15941,7 +15948,7 @@ void PlayLook(const rm::WeaponProc& p, std::uintptr_t unit, double now) {
 }
 
 // Poisons it (a new poison keeps the higher rate and the later end); with Plague's numbers its
-// death lets out a cloud. True when it took its acid reaction.
+// death lets out a cloud. True when it took its poison reaction (kPoisonReaction).
 bool PoisonEnemy(std::uintptr_t enemy, double dps, double seconds, double now, double cloudFraction = 0.0, double cloudRadius = 0.0) {
     if (enemy == 0 || dps <= 0.0) return false;  // a boss is poisoned too
     ElementStatus& st = g_elementStatus[enemy];
@@ -15956,7 +15963,7 @@ bool PoisonEnemy(std::uintptr_t enemy, double dps, double seconds, double now, d
     }
     if (!fresh) return false;
     st.nextTick = std::max(st.nextTick, now + kElementTick);
-    return React(enemy, Reaction::Acid, now);
+    return React(enemy, kPoisonReaction, now);
 }
 
 void QueueProcs(std::uintptr_t enemy, const std::vector<rm::WeaponProc>& procs, int seat) {
@@ -17292,7 +17299,7 @@ void DriveElements(double now) {
             const double whole = std::floor(st.owed);
             if (whole >= 1.0) {
                 st.owed -= whole;
-                DotDamage(it->first, whole, now, Reaction::Acid);
+                DotDamage(it->first, whole, now, kPoisonKillReaction);
             }
         }
         if ((burning || poisoned) && now >= st.nextTick) {
@@ -17301,7 +17308,7 @@ void DriveElements(double now) {
             const double whole = std::floor(st.owed);
             if (whole >= 1.0) {
                 st.owed -= whole;
-                DotDamage(it->first, whole, now, burning ? Reaction::Fire : Reaction::Acid);
+                DotDamage(it->first, whole, now, burning ? Reaction::Fire : kPoisonKillReaction);
             }
         }
         ++it;
@@ -18010,7 +18017,15 @@ void PutTint(std::uintptr_t unit, EnemyTint& t, const std::string& kind) {
     if (kind.empty()) return;
     const auto list = ReadOr<std::uintptr_t>(unit + kUnitMaterials, 0);
     const int count = ReadOr<std::int32_t>(unit + kUnitMaterialCount, 0);
-    if (!list || count <= 0 || count > 128) return;
+    // The plain Majini's 136 or 149 materials took none while this stopped at 128 (element_looks.h).
+    if (!list || !elementlook::Tintable(count)) {
+        static std::set<std::string> told;  // once a class: it is asked again five times a second
+        if (told.size() < 64 && told.insert(engine::ClassName(unit)).second) {
+            RM_LOGW("enemy tints: %s %08X takes no %s tint: %d materials at %08X", engine::ClassName(unit).c_str(),
+                    static_cast<unsigned>(unit), kind.c_str(), count, static_cast<unsigned>(list));
+        }
+        return;
+    }
     const auto rgb = TintRgb(kind);
     for (int i = 0; i < count; ++i) {
         const auto material = ReadOr<std::uintptr_t>(list + static_cast<std::size_t>(i) * 4, 0);
@@ -18024,7 +18039,9 @@ void PutTint(std::uintptr_t unit, EnemyTint& t, const std::string& kind) {
     }
     t.kind = kind;
     static int told = 0;
-    if (told++ < 12) {
+    static std::set<std::string> toldKinds;  // and the first of each class's each kind (the plain Majini's among them)
+    const bool newKind = toldKinds.size() < 128 && toldKinds.insert(engine::ClassName(unit) + " " + kind).second;
+    if (told++ < 12 || newKind) {
         const std::array<float, 4> first = t.original.empty() ? std::array<float, 4>{} : t.original.front().second;
         RM_LOGI("enemy tints: %s %08X %s on %zu of %d materials (the game's first: %.2f %.2f %.2f %.2f)", engine::ClassName(unit).c_str(),
                 static_cast<unsigned>(unit), kind.c_str(), t.original.size(), count, first[0], first[1], first[2], first[3]);
