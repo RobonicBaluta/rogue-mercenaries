@@ -31,6 +31,7 @@ Built and packaged, not played yet. The steps and log lines are in [TESTING.md](
 - [ ] Shock stuns: Shock, Arc and the shock flamethrower make enemies kneel, stagger or cover their face for 3 s.
 - [ ] Poison: plain Majini turn green, and poison staggers them instead of the burning flail.
 - [ ] Device lost: press Win+Ctrl+Shift+B in a match. The game comes back and the match goes on.
+- [ ] The F8 map editor (test DLL CEB5308E on this PC, not in a package): tabs, the map view (does the drawing match the place, and how long does it take), clicking points onto it, big-enemy points, three tests at once, Undo. TESTING.md's row "The F8 map editor, reworked".
 
 ### Waiting on you (not tests)
 
