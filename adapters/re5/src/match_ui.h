@@ -22,8 +22,10 @@ enum class Presentation {
     LiveWorld,   // online intermission: show the screen while the game keeps ticking
 };
 
-/// Opens the screen stack at `first` with the requested world behavior; no-op when already open.
-void Open(nativemenu::ScreenId first, Presentation presentation = Presentation::PauseWorld);
+/// Opens the screen stack at `first` with the requested world behavior; no-op when already open. `seat` 0 or 1: a screen
+/// of that player's own (the tester's in the fight): in a split screen only their half shows it, and Back on its first
+/// screen closes it.
+void Open(nativemenu::ScreenId first, Presentation presentation = Presentation::PauseWorld, int seat = -1);
 /// Closes every screen and resumes the world.
 void Close();
 bool IsOpen();

@@ -281,6 +281,7 @@ struct ModState {
     bool organizeUiRequested = false;   // dev "organize" in co-op: the mod's grid screen (opened after the tick)
     bool elementPickRequested = false;  // the tester's special: its element screen (opened after the tick)
     bool elementPickOpen = false;       // that screen is the one open (it may stay open in the fight)
+    int elementPickSeat = 0;            // the player whose special asked for it (a split screen shows it on their half alone)
     std::string notice;       // short line shown instead of the status (chest contents)
     int organizePick = -1;    // ORGANIZE: grid cell picked up (-1 = none)
     double noticeUntil = 0.0;
@@ -9630,14 +9631,16 @@ void ClearSlot(std::uintptr_t slot);
 bool IsWeaponItem(std::uint32_t id);
 bool IsKnifeItem(std::uint32_t id);
 
-// The tester's pick (TestWeaponOptions): its run, its gun, and whether it still has to go into the grid.
+// The tester's pick (TestWeaponOptions): its run, its gun, and whether it still has to go into the grid. One for each
+// player of a split screen (both seats' turns hand out picks: player 1's took player 2's gun before 2026-12-06).
 struct TesterPick {
     std::string runId, base;
     bool pending = false;
 };
-TesterPick g_testerPick;
+std::array<TesterPick, 2> g_testerPicks;
+TesterPick& SeatTesterPick() { return g_testerPicks[g_adapterSeat == 1 ? 1 : 0]; }
 
-void RequestTesterWeapon(const std::string& base) { g_testerPick = {g->run->state().run_id, base, true}; }
+void RequestTesterWeapon(const std::string& base) { SeatTesterPick() = {g->run->state().run_id, base, true}; }
 
 std::vector<TestWeaponOption> TestWeaponOptions() {
     std::vector<TestWeaponOption> out;
@@ -9666,17 +9669,19 @@ bool IsAmmoItem(std::uint32_t id) { return id >= re5::addr::kItemHandgunAmmo && 
 const rm::WeaponBaseDef* TesterKeptWeapon() {
     const rm::RunState& state = g->run->state();
     if (!state.character.tester_only) return nullptr;
-    if (g_testerPick.runId == state.run_id && !g_testerPick.base.empty()) return g->content->FindWeapon(g_testerPick.base);
+    const TesterPick& pick = SeatTesterPick();
+    if (pick.runId == state.run_id && !pick.base.empty()) return g->content->FindWeapon(pick.base);
     if (state.weapons.size() == 1) return g->content->FindWeapon(state.weapons.front().base_id);
     return nullptr;
 }
 
 void DriveTesterPick(double now) {
     rm::RunController& run = *g->run;
-    if (!g_testerPick.pending || g_testerPick.runId != run.state().run_id) return;
+    TesterPick& pick = SeatTesterPick();
+    if (!pick.pending || pick.runId != run.state().run_id) return;
     if (!g->match.inMatch || run.phase() != rm::Phase::ArenaActive || !engine::LocalPlayer() || !engine::Caps().inventory) return;
-    g_testerPick.pending = false;
-    const rm::WeaponBaseDef* w = g->content->FindWeapon(g_testerPick.base);
+    pick.pending = false;
+    const rm::WeaponBaseDef* w = g->content->FindWeapon(pick.base);
     if (w == nullptr || w->game_item < 0) return;
     const int gun = GiveItem("tester", w->game_item, 1);
     int rounds = 0;
@@ -9685,7 +9690,7 @@ void DriveTesterPick(double now) {
     g_onlyBuild = {};
     g_onlyBuild.generation = g->matchGeneration;
     g_onlyBuild.since = now;
-    RM_LOGI("tester: %s into the grid (%s), %d rounds", w->id.c_str(), gun > 0 ? "given" : "not given", rounds);
+    RM_LOGI("tester: %s into player %d's grid (%s), %d rounds", w->id.c_str(), g_adapterSeat + 1, gun > 0 ? "given" : "not given", rounds);
     if (gun <= 0) g->toasts.Push(Plain(w->name) + ": no room in the grid");
 }
 
@@ -21823,7 +21828,8 @@ void StartSpecial(double now, int slot, const char* source) {
     if (sp.kind == "element_pick") {
         // The tester's: its element screen, opened after the tick (matchui::Open takes the lock).
         g->elementPickRequested = true;
-        RM_LOGI("special: element_pick [%s]", source);
+        g->elementPickSeat = g_adapterSeat;  // the seat whose turn pressed it (DriveSpecial runs in each seat's turn)
+        RM_LOGI("special: element_pick, player %d [%s]", g_adapterSeat + 1, source);
         return;
     }
     if (sp.kind == "dash") {
@@ -26431,7 +26437,7 @@ private:
             g->elementPickRequested = false;
             if (!matchui::IsOpen()) {
                 g->elementPickOpen = true;
-                matchui::Open(nativemenu::ScreenId::MatchTester, MatchScreenPresentation());
+                matchui::Open(nativemenu::ScreenId::MatchTester, MatchScreenPresentation(), g->elementPickSeat);
             }
         }
     }

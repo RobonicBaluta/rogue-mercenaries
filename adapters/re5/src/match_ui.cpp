@@ -132,6 +132,10 @@ struct Host {
 std::mutex g_mutex;  // the game thread (move) and the mod tick
 Host g_hosts[2];      // solo or player 1, then the second couch player's stack
 bool g_dual = false;  // M10: a host per player
+// A screen of one player's own opened in the fight (the tester's special): only their half shows it and Back on its
+// first screen closes it (the user, 2026-12-06: "when I use the change weapon power from tester char on splitscreen I
+// can't close it again": both halves had it, Back kept a split screen's first screen up, player 2's was refused).
+int g_soloSeat = -1;
 int g_pads[2] = {-2, -2};
 int g_keyboardSeat = -1;  // SetPlayerPads
 Hud g_hud;
@@ -167,12 +171,17 @@ void HideView(int h) {
     g_viewShown[h] = false;
 }
 
+// The player host `h`'s screens are built and decided for: their own on a split screen, the opener of a screen of one
+// player's own (also on one screen in turns), else -1 (the model's turn, UiSeat).
+int HostSeat(int h) { return g_soloSeat >= 0 ? g_soloSeat : g_dual ? h : -1; }
+
 void Rebuild(int h) {
     Host& host = g_hosts[h];
     if (host.stack.empty()) return;
     Model* model = g_model.load();
     const ScreenId id = host.stack.back().id;
-    host.screen = !model ? Screen{} : g_dual ? model->BuildFor(id, h) : model->Build(id);
+    const int seat = HostSeat(h);
+    host.screen = !model ? Screen{} : seat >= 0 ? model->BuildFor(id, seat) : model->Build(id);
     Focus& level = host.CurrentFocus();
     level.cursor = intermissionnav::RestoreCursor(host.screen, level.cursor, level.selectedKey);
     host.focusReplaced |= intermissionnav::FocusReplaced(host.screen, level.cursor, level.selectedKey);
@@ -184,6 +193,7 @@ void Rebuild(int h) {
 void CloseLocked() {
     for (Host& host : g_hosts) host = Host{};
     g_dual = false;
+    g_soloSeat = -1;
     HideView(0);
     HideView(1);
     g_open = false;
@@ -404,11 +414,26 @@ void UpdateDual(bool overlayReady) {
     g_dual = dual;
     if (dual) {
         g_hosts[1] = Host{};
-        g_hosts[1].stack.assign(1, Level{g_hosts[0].stack.front().id});
+        if (g_soloSeat == 1) {
+            // Player 2's own screen: theirs alone, player 1's half shows none.
+            g_hosts[1].stack = std::move(g_hosts[0].stack);
+            g_hosts[0] = Host{};
+            HideView(0);
+        } else if (g_soloSeat < 0 && !g_hosts[0].stack.empty()) {
+            g_hosts[1].stack.assign(1, Level{g_hosts[0].stack.front().id});
+        }
         g_hosts[1].latch = true;  // the press that led here must be released first
-        RM_LOGI("match ui: a screen for each player (player 1 on %d, player 2 on pad %d; the keyboard and mouse: %s)", g_pads[0], g_pads[1],
-                g_keyboardSeat == 1 ? "player 2's" : g_keyboardSeat == 0 ? "player 1's" : "the game's switch");
+        if (g_soloSeat >= 0) {
+            RM_LOGI("match ui: player %d's screen alone (player 1 on %d, player 2 on pad %d)", g_soloSeat + 1, g_pads[0], g_pads[1]);
+        } else {
+            RM_LOGI("match ui: a screen for each player (player 1 on %d, player 2 on pad %d; the keyboard and mouse: %s)", g_pads[0], g_pads[1],
+                    g_keyboardSeat == 1 ? "player 2's" : g_keyboardSeat == 0 ? "player 1's" : "the game's switch");
+        }
     } else {
+        if (g_soloSeat == 1 && g_hosts[0].stack.empty()) {
+            g_hosts[0].stack = std::move(g_hosts[1].stack);  // one screen again: player 2's own is the one
+            g_hosts[0].latch = true;
+        }
         g_hosts[1] = Host{};
         HideView(1);
         RM_LOGI("match ui: one screen for both players");
@@ -424,9 +449,9 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
     Host& host = g_hosts[h];
     if (host.stack.empty()) return true;
     Model* model = g_model.load();
-    if (g_dual && model) {
+    if (g_dual && model && g_soloSeat < 0) {
         // M10: a player's screens follow the run (a reward chosen, the shop left or a vote cast: a
-        // wait for the other; everyone done: the next screen).
+        // wait for the other; everyone done: the next screen). A player's own screen in the fight is no part of that.
         const ScreenId want = model->SeatScreen(h, host.stack.front().id);
         if (want != host.stack.front().id) {
             host.stack.assign(1, Level{want});
@@ -523,7 +548,8 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
     } else if ((decide || cancel) && !host.latch && model) {
         host.latch = true;
         const int index = decide ? level->cursor : -1;
-        const Decision d = g_dual ? model->DecideFor(id, index, h) : model->Decide(id, index);
+        const int seat = HostSeat(h);
+        const Decision d = seat >= 0 ? model->DecideFor(id, index, seat) : model->Decide(id, index);
         switch (d.outcome) {
             case Outcome::Stay: break;
             case Outcome::Denied: nativemenu::Sound(nativemenu::SoundKind::Deny, self); break;
@@ -541,7 +567,7 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
                 if (host.stack.size() > 1) {
                     host.stack.pop_back();
                     Rebuild(h);
-                } else if (g_dual) {
+                } else if (g_dual && g_soloSeat < 0) {
                     // M10: a player's first screen is where the run has them; it stays.
                     host.stack.assign(1, Level{model->SeatScreen(h, id)});
                     Rebuild(h);
@@ -650,7 +676,7 @@ void __fastcall PauseMoveDetour(std::uintptr_t self, void*) {
     if (!g_enabled.load()) return;
     std::lock_guard lock(g_mutex);
     const bool hud = !g_hud.notice.empty() || !g_hud.left.empty() || !g_hud.center.empty() || !g_hud.right.empty();
-    const bool open = g_open.load() && !g_hosts[0].stack.empty();
+    const bool open = g_open.load() && (!g_hosts[0].stack.empty() || !g_hosts[1].stack.empty());
     const bool overlayReady = overlay::MenuRendererReady();
     const bool wantsTexts = open ? !overlayReady : hud || !g_lab.empty();
     nativemenu::HoldTexts(wantsTexts);
@@ -741,12 +767,13 @@ void SetModel(Model* model) {
     g_model = model;
 }
 
-void Open(ScreenId first, Presentation presentation) {
+void Open(ScreenId first, Presentation presentation, int seat) {
     if (!g_enabled.load()) return;
     std::lock_guard lock(g_mutex);
     if (g_open.load()) return;
     for (Host& host : g_hosts) host = Host{};
     g_dual = false;
+    g_soloSeat = seat == 0 || seat == 1 ? seat : -1;
     g_hosts[0].stack.assign(1, Level{first});
     g_hosts[0].latch = true;  // the press that led here must be released first
     Rebuild(0);
@@ -754,7 +781,8 @@ void Open(ScreenId first, Presentation presentation) {
     const bool pauseWorld = presentation == Presentation::PauseWorld;
     if (pauseWorld) WriteAppFlags(re5::off::kAppPauseRequest, 0);
     g_pausedByUs = pauseWorld;
-    RM_LOGI("match ui: opened screen %d, world %s", static_cast<int>(first), pauseWorld ? "paused" : "live");
+    RM_LOGI("match ui: opened screen %d, world %s%s", static_cast<int>(first), pauseWorld ? "paused" : "live",
+            g_soloSeat == 1 ? ", player 2's own" : g_soloSeat == 0 ? ", player 1's own" : "");
 }
 
 void Close() {
@@ -815,6 +843,7 @@ bool OpenOwned(Model* owner, ScreenId first, Presentation presentation) {
     g_model = owner;
     for (Host& host : g_hosts) host = Host{};
     g_dual = false;
+    g_soloSeat = -1;
     g_hosts[0].stack.assign(1, Level{first});
     g_hosts[0].latch = true;
     Rebuild(0);
