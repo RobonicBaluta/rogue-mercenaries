@@ -11,6 +11,11 @@ class RunController;
 // window over the game: add a spawn point where the player stands, take out the map's point nearest
 // to him (one behind a door that never opens), put one back, set the arena's start, step through the
 // points (the player goes to each), spawn a test enemy at one, and see every point in the world.
+// 2026-12-06 (the user: "place special spawners, see the map layout right now, place from there
+// spawners, test more spawners at a time, better UI for F8"): tabs (Points, Map view, Tests,
+// Objects, Other maps; LB / RB), points for big enemies added directly, a top-down map of the floor
+// drawn with the game's collision rays (engine::CastSegment, a budget a tick) where a click adds a
+// point, up to 8 points tested at once, Undo, and a small map on screen while the window is closed.
 // The changes go to <data>\map_edits.json at once and the director uses them at once
 // (rm::RunController::SetMapEdits). On by adapter.json "map_editor": true; the file is read on any
 // install, so the edits play wherever it is.

@@ -1,9 +1,10 @@
 """Folds the map editor's changes (map_edits.json) into configs/maps.json, as the mod applies them
 (core rm::ApplyMapEdit): `clear` drops the map's own points, `removed` drops every point within half
 a metre of one, `added` points come after, `start` replaces the start, `start2` sets player 2's, `hidden`/`shown` go into or
-out of "hide_models" (any case). A map left without points keeps its own.
+out of "hide_models" (any case), `special` points into "special_points" and `unspecial` ones out of it (the
+big enemies' points). A map left without points keeps its own.
 
-  python scripts/fold_map_edits.py <map_edits.json> [--keep N ...] [--check]
+  python scripts/fold_map_edits.py <map_edits.json> [--check]
 
 --check only rewrites maps.json unchanged (the formatting round trip) and says whether it is equal.
 Afterwards the edits are in maps.json: the game's own map_edits.json must be emptied, or its added
@@ -74,6 +75,16 @@ def apply(entry, edit):
         out['hide_models'] = hide
     else:
         out.pop('hide_models', None)
+    # The big enemies' points (rm::ApplyMapEdit): the map's own but the unmarked ones, then the edit's marks.
+    own_special = entry.get('special_points', [])
+    special = [p for p in own_special if not any(near(p, u) for u in edit.get('unspecial', []))]
+    for p in edit.get('special', []):
+        if not any(near(p, q) for q in special):
+            special.append([round(v, 1) for v in p])
+    if special:
+        out['special_points'] = special
+    else:
+        out.pop('special_points', None)
     # Keep the key order: hide_models after layouts (or preload, or chests) when it is new.
     if 'hide_models' in out and 'hide_models' not in entry:
         ordered = {}
@@ -91,7 +102,8 @@ def apply(entry, edit):
             f"{' (all its own out)' if edit.get('clear') else ''}"
             f"{', start moved' if edit.get('start') else ''}"
             f"{', player 2 start ' + str(out.get('start2')) if edit.get('start2') else ''}"
-            f"{', hidden ' + str(out.get('hide_models')) if out.get('hide_models') != entry.get('hide_models') else ''}")
+            f"{', hidden ' + str(out.get('hide_models')) if out.get('hide_models') != entry.get('hide_models') else ''}"
+            f"{', big-enemy points ' + str(len(own_special)) + ' -> ' + str(len(special)) if special != own_special else ''}")
     return out, line
 
 
