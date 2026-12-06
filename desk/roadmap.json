@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-06T18:06:02+01:00",
+ "updated": "2026-12-06T18:56:23+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -1975,9 +1975,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 11,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-06T17:58:28+01:00",
-   "updated": "2026-12-06T18:06:02+01:00",
+   "updated": "2026-12-06T18:56:23+01:00",
    "history": [
     {
      "at": "2026-12-06T17:58:28+01:00",
@@ -1996,14 +1996,81 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Three picks for the MOD SETTINGS row that hides the top-right line: its values (shown/hidden, + menus only, or + for a moment), what it starts as for new installs and updates, and the row's name; plus a card for your own ideas"
+    },
+    {
+     "at": "2026-12-06T18:13:04+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-06T18:13:27+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "TOP RIGHT TEXT row in MOD SETTINGS: ALWAYS / MENUS ONLY / HIDDEN, starts as MENUS ONLY"
+    },
+    {
+     "at": "2026-12-06T18:13:27+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading where the line is drawn (DrawHud) and how MOD SETTINGS rows like MUSIC are saved"
+    },
+    {
+     "at": "2026-12-06T18:19:26+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Written: the TOP RIGHT TEXT row after MUSIC (ALWAYS / MENUS ONLY / HIDDEN, saved in menu_settings.json, MENUS ONLY when the file has none), the line hides while a player of this PC is in the world, no empty box when nothing shows; a unit test. Next: build and test once another session's build finishes"
+    },
+    {
+     "at": "2026-12-06T18:56:23+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "MOD SETTINGS has TOP RIGHT TEXT after MUSIC: ALWAYS, MENUS ONLY (the start for everyone, updates too) or HIDDEN, kept in menu_settings.json. MENUS ONLY keeps the line on the title screen and the game's menus and takes it off while your character is on screen; HIDDEN leaves no empty box in the corner. F7 and the Play menu row work whatever it says. In the PC's test DLL AEEECF51 (installed 18:52 with Browse Hosts, built from this code)",
+     "commit": "fbdcbd2"
     }
    ],
-   "progress": "Three picks for the MOD SETTINGS row that hides the top-right line: its values (shown/hidden, + menus only, or + for a moment), what it starts as for new installs and updates, and the row's name; plus a card for your own ideas",
+   "progress": "MOD SETTINGS has TOP RIGHT TEXT after MUSIC: ALWAYS, MENUS ONLY (the start for everyone, updates too) or HIDDEN, kept in menu_settings.json. MENUS ONLY keeps the line on the title screen and the game's menus and takes it off while your character is on screen; HIDDEN leaves no empty box in the corner. F7 and the Play menu row work whatever it says. In the PC's test DLL AEEECF51 (installed 18:52 with Browse Hosts, built from this code)",
    "workshop": {
     "url": "https://claude.ai/artifact/3X46csTb3Dz7ppR6QbJ4bz",
     "title": "Top Right Text"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Values: ALWAYS, MENUS ONLY, HIDDEN. MENUS ONLY keeps the line on the title screen and the game's menus and takes it off whenever a character is on screen (campaign, plain Mercenaries, the pause menu)",
+    "Starts as MENUS ONLY for new installs and for everyone updating from 0.3.6c",
+    "Row name: TOP RIGHT TEXT (your own words for it)",
+    "Decided on the page without asking, no notes against: row after MUSIC, kept in menu_settings.json; corner messages still show; the unlocked package's line follows the row and its help names the package; F7 and the Play menu work whatever the row says; adapter.json hide_label still works on top; same on the Deck"
+   ],
+   "checks": [
+    {
+     "text": "Rogue menu > MOD SETTINGS: TOP RIGHT TEXT sits after MUSIC and reads MENUS ONLY; its help ends 'This is the everything-unlocked package.'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MENUS ONLY: the title screen and the Play menu show the line at the top right; in a campaign chapter or plain Mercenaries it is gone, in their pause menu too, and it comes back once you quit to the menus",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Press the row once: ALWAYS, the line shows in the campaign again. Press again: HIDDEN, the line is gone from the menus too and no small empty box is left in the corner",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With HIDDEN, F7 and the Play menu's ROGUE MERCENARIES row still open the mod",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Restart the game: the row keeps what you last set",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "fbdcbd2"
+   ]
   }
  ],
  "workshops": [
@@ -2011,7 +2078,7 @@
    "url": "https://claude.ai/artifact/3X46csTb3Dz7ppR6QbJ4bz",
    "title": "Top Right Text",
    "date": "2026-12-06",
-   "state": "open",
+   "state": "answered",
    "about": "Three picks for the MOD SETTINGS row that hides the top-right line: its values (shown/hidden, + menus only, or + for a moment), what it starts as for new installs and updates, and the row's name; plus a card for your own ideas"
   },
   {
