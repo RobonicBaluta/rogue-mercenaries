@@ -1,7 +1,9 @@
 """Rogue Desk (tools/bugdesk): the Discord server's #bug-reports forum on a local page, each report's progress with
 Claude, and the steps after a fix (package it, tell the reporter in the thread with the build attached, or mark it
-fixed or close it by hand). Its other views read desk/: Roadmap (roadmap.md, ideas.md), Guides (guides/*.md) and
-Walkthroughs (walkthroughs/*.md, one step at a time; ticked boxes are kept in checks.local.json here).
+fixed or close it by hand). The Roadmap board (desk/roadmap.json, in git) takes each ask through the user's process:
+asked -> workshop (a page of questions) -> decided -> building -> to test -> done, with buttons that hand each step to
+Claude and Claude's `work` reports moving the cards. Its other views read desk/: Status (roadmap.md), Guides
+(guides/*.md) and Walkthroughs (walkthroughs/*.md, one step at a time; ticked boxes are kept in checks.local.json here).
 
     python tools/bugdesk/bugdesk.py                     the page, at http://127.0.0.1:8765 (VS Code: Run Task > Bug desk)
     python tools/bugdesk/bugdesk.py list                the posts and where each one stands
@@ -10,6 +12,10 @@ Walkthroughs (walkthroughs/*.md, one step at a time; ticked boxes are kept in ch
     python tools/bugdesk/bugdesk.py status ID fixed "what changed" --test "what to try" --tell "one line for the reporter"
     python tools/bugdesk/bugdesk.py status ID stuck "what you need from the user"
     python tools/bugdesk/bugdesk.py packaged VERSION ID [ID...]   after the version's zips are in dist/
+    python tools/bugdesk/bugdesk.py roadmap [ID]        the board, or one item in full
+    python tools/bugdesk/bugdesk.py ask "Name" "the user's words" [--area A] [--priority now|next|later|idea] [--source S]
+    python tools/bugdesk/bugdesk.py work ID STAGE "text" [--workshop URL --title T] [--decision D]... [--test T]...
+                                         [--commit X] [--version V] [--link L]...   (STAGE: a stage, stuck or note)
 
 A report goes: new -> sent (Send to Claude) -> working -> fixed ("may be fixed now") or stuck -> packaging (Ask Claude to
 package) -> packaged -> told (posted in its thread, Fixed tag, the build attached). Claude moves it with `status` and
@@ -88,6 +94,18 @@ DOCS = REPO / "desk"  # the Roadmap, Guides and Walkthroughs views: desk/roadmap
 # (not docs/: GitHub Pages can publish a docs/ folder of a public repo)
 DOC_PATH = re.compile(r"^(?:roadmap|ideas|(?:guides|walkthroughs)/[a-z0-9][a-z0-9\-]*)\.md$")
 CHECKS_FILE = REPO / "tools" / "bugdesk" / "checks.local.json"  # ticked boxes and the step each walkthrough is on
+# The Roadmap board: every ask from the user's words to a build (ask -> workshop -> decided -> building -> testing -> done).
+# In git (desk/roadmap.json), unlike the bug state: the plan travels with the code, between PCs too.
+ROADMAP = DOCS / "roadmap.json"
+ROADMAP_LOCK = REPO / "tools" / "bugdesk" / "roadmap.lock"
+STAGES = ("asked", "workshop", "decided", "building", "testing", "done", "dropped")
+PRIORITIES = ("now", "next", "later", "idea")
+AREAS = ("gameplay", "bosses", "characters", "weapons", "online", "menus", "maps", "fixes", "tools", "publishing")
+WORKSHOP_STATES = ("open", "answered", "built", "closed", "gone", "reference")
+SENDS = ("workshop", "answered", "decide", "build", "fix", "reply", "nudge")
+ITEM_ID = re.compile(r"^[a-z0-9][a-z0-9\-]{0,59}$")
+HTTPS = re.compile(r"^https://[^\s\"'<>]+$")
+LINK = re.compile(r"^(?:https://[^\s\"'<>]+|repo:[\w./\-]+|#[a-z0-9/\-]+)$")
 TAG_FIXED, CLEARED_BY_FIX = "Fixed", {"Needs logs", "Confirmed", "Can't reproduce", "Fixed"}
 OK_COLOR = 0x2ECC71  # the bot's COLOR.ok
 
@@ -291,17 +309,17 @@ def claude_link(prompt: str) -> str:
 # ---------------------------------------------------------------------------------------------------------------- progress
 
 @contextlib.contextmanager
-def state_lock():
-    """The page and Claude's `status` commands both write the state: one at a time."""
+def state_lock(lock: Path = LOCK_FILE):
+    """The page and Claude's `status`/`work` commands both write the state: one at a time."""
     deadline = time.time() + 10
     while True:
         try:
-            os.close(os.open(LOCK_FILE, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
             break
         except FileExistsError:
             with contextlib.suppress(OSError):
-                if time.time() - LOCK_FILE.stat().st_mtime > 30:  # left by a process that died
-                    LOCK_FILE.unlink()
+                if time.time() - lock.stat().st_mtime > 30:  # left by a process that died
+                    lock.unlink()
                     continue
             if time.time() > deadline:
                 raise DeskError("the desk's state stayed locked for 10 s; try again") from None
@@ -310,7 +328,7 @@ def state_lock():
         yield
     finally:
         with contextlib.suppress(OSError):
-            LOCK_FILE.unlink()
+            lock.unlink()
 
 
 def load_state() -> dict:
@@ -982,6 +1000,402 @@ def claude_packaged(version: str, ids: list[str]) -> str:
     return f"bug desk: {len(ids)} report(s) packaged in {version}" + ("" if files else f" (no RogueMercenaries-{version}*.zip in dist/ yet)")
 
 
+# ---------------------------------------------------------------------------------------------------------------- roadmap
+
+CLI = "python tools/bugdesk/bugdesk.py"
+STAGE_LABEL = {"asked": "Asked", "workshop": "Workshop", "decided": "Decided", "building": "Building", "testing": "To test",
+               "done": "Done", "dropped": "Decided against"}
+SEND_LABEL = {"workshop": "Sent to Claude: make a workshop", "answered": "Answered the workshop: sent to Claude to build",
+              "decide": "Answered the workshop: sent to Claude to record the decisions", "build": "Sent to Claude: build it",
+              "fix": "Did not pass the test: sent back to Claude", "reply": "Answered Claude", "nudge": "Back to Claude"}
+
+
+def load_roadmap() -> dict:
+    try:
+        doc = json.loads(ROADMAP.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        doc = {}
+    except ValueError as e:
+        raise DeskError(f"desk/roadmap.json does not read as JSON ({e}): fix it by hand or take it from git") from None
+    for key in ("items", "workshops", "milestones"):
+        doc.setdefault(key, [])
+    return doc
+
+
+def save_roadmap(doc: dict) -> None:
+    doc["updated"] = now_iso()
+    tmp = ROADMAP.with_suffix(".tmp")
+    tmp.write_bytes((json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))  # LF: the file is in git
+    tmp.replace(ROADMAP)
+
+
+def change_roadmap(fn):
+    with state_lock(ROADMAP_LOCK):
+        doc = load_roadmap()
+        result = fn(doc)
+        save_roadmap(doc)
+        return result
+
+
+def roadmap_stamp() -> str:
+    try:
+        return str(ROADMAP.stat().st_mtime_ns)
+    except OSError:
+        return "0"
+
+
+def roadmap_view(stamp: str = "") -> dict:
+    """The board's data; {"same": true} when the page already has this version of the file (its poll every 4 s)."""
+    mark = roadmap_stamp()
+    if stamp and stamp == mark:
+        return {"same": True, "stamp": mark}
+    doc = load_roadmap()
+    return {"stamp": mark, "updated": doc.get("updated"), "items": doc["items"], "workshops": doc["workshops"],
+            "milestones": doc["milestones"], "version": mod_version(), "stages": STAGES, "priorities": PRIORITIES, "areas": AREAS}
+
+
+def rm_find(doc: dict, item_id: str) -> dict:
+    for it in doc["items"]:
+        if it.get("id") == item_id:
+            return it
+    raise DeskError(f"no roadmap item {item_id!r} ({CLI} roadmap lists them)")
+
+
+def rm_step(it: dict, by: str, text: str, stage: str | None = None, **extra) -> None:
+    it["updated"] = now_iso()
+    if stage:
+        it["stage"] = stage
+    entry = {"at": it["updated"], "by": by, "stage": it.get("stage"), "text": one_line(text, 600)}
+    entry.update({k: v for k, v in extra.items() if v})
+    it.setdefault("history", []).append(entry)
+    del it["history"][:-40]
+
+
+def rm_new_id(doc: dict, title: str) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40].rstrip("-") or "ask"
+    taken = {i.get("id") for i in doc["items"]}
+    cand, n = base, 1
+    while cand in taken:
+        n += 1
+        cand = f"{base}-{n}"
+    return cand
+
+
+def rm_workshop(doc: dict, url: str, title: str = "", about: str = "", state: str = "") -> dict:
+    """The gallery's entry for a workshop page (added the first time a page is put on an item)."""
+    for w in doc["workshops"]:
+        if w.get("url") == url:
+            break
+    else:
+        w = {"url": url, "title": title or "Workshop", "date": dt.date.today().isoformat(), "state": "open", "about": about}
+        doc["workshops"].insert(0, w)
+    if title:
+        w["title"] = one_line(title, 120)
+    if about and not w.get("about"):
+        w["about"] = one_line(about, 300)
+    if state in WORKSHOP_STATES:
+        w["state"] = state
+    return w
+
+
+def rm_mark_built(doc: dict, url: str) -> None:
+    """A workshop is built once every item on it is done (or dropped)."""
+    items = [i for i in doc["items"] if (i.get("workshop") or {}).get("url") == url]
+    if items and all(i.get("stage") in ("done", "dropped") for i in items):
+        rm_workshop(doc, url, state="built")
+
+
+def rm_ask(title: str, ask: str, area: str, priority: str, source: str = "", by: str = "you") -> dict:
+    ask = (ask or "").replace("\r", "").strip()[:4000]
+    title = one_line(title, 120) or one_line(re.split(r"(?<=[.!?])\s", ask, maxsplit=1)[0], 90)
+    if not title:
+        raise DeskError("write what you want first")
+    if area and area not in AREAS:
+        raise DeskError(f"the area is one of {', '.join(AREAS)}")
+    if priority and priority not in PRIORITIES:
+        raise DeskError(f"the priority is one of {', '.join(PRIORITIES)}")
+    area, priority = area or "gameplay", priority or "next"
+
+    def make(doc):
+        rank = max([i.get("rank", 0) for i in doc["items"] if i.get("priority") == priority], default=0) + 1
+        today = dt.date.today().isoformat()
+        it = {"id": rm_new_id(doc, title), "title": title, "ask": ask,
+              "source": one_line(source, 300) or (f"You, {today}" if by == "you" else f"Claude, {today}"),
+              "area": area, "priority": priority, "rank": rank, "stage": "asked", "created": now_iso()}
+        rm_step(it, by, "Asked")
+        doc["items"].append(it)
+        return dict(it)
+    return change_roadmap(make)
+
+
+def rm_prompt(it: dict, what: str, note: str) -> str:
+    """The prompt a Send button types into a new Claude tab. The item itself is read with `roadmap ID`."""
+    t, i = one_line(it.get("title", ""), 90).replace('"', "'"), it["id"]
+    read = f"Read it first: {CLI} roadmap {i}"
+    report = (f"Report on the desk as you go: {CLI} work {i} building \"what you are on\"; if you need me, {CLI} work {i} stuck "
+              f"\"the question\"; once it is built, tested and installed, {CLI} work {i} testing \"what changed\" --test \"one thing "
+              f"for me to try\" (one --test for each) --commit <hash>.")
+    skill = ".claude/skills/re5-workshop/SKILL.md"
+    note = one_line(note, 800)
+    mine = f" My note: {note}" if note else ""
+    if what == "workshop":
+        return (f'Roadmap item "{t}" (desk id {i}). {read}. Make a workshop for it as {skill} says: an artifact page with every '
+                f"question this needs from me, options with pictures or mockups where a look is involved, your pick marked, a note on "
+                f"each, my answers kept in its store. Then put it on the desk: {CLI} work {i} workshop \"what the page asks\" "
+                f'--workshop <its URL> --title "<the page title>". Build nothing until I answer.{mine}')
+    if what in ("answered", "decide"):
+        url = (it.get("workshop") or {}).get("url") or "(no page on the desk: ask me where I answered)"
+        then = (f" Then build it as the skill says. {report}" if what == "answered"
+                else " Build nothing yet: I will send it to build from the desk.")
+        return (f'I answered the workshop for the roadmap item "{t}" (desk id {i}): {url} . {read}, then every answer in the '
+                f"page's store and its comments ({skill} says how). Record what I decided: {CLI} work {i} decided \"one line\" "
+                f'--decision "..." (one --decision for each).{then}{mine}')
+    if what == "build":
+        return (f'Build the roadmap item "{t}" (desk id {i}). {read}: the ask, what was decided and the workshop page if there '
+                f"is one. Build it as {skill} says. {report}{mine}")
+    if what == "fix":
+        return (f'The roadmap item "{t}" (desk id {i}) did not pass my test. What I saw: {note or "see the failed checks"}. '
+                f"{read}: its checks say which failed. Read the logs first (re5-playtest-logs), find why and fix it. {report}")
+    if what == "reply":
+        return (f'About the roadmap item "{t}" (desk id {i}), you asked me: "{one_line(it.get("waiting", ""), 400)}". '
+                f"My answer: {note}. {read}, then carry on. {report}")
+    return f'Back to the roadmap item "{t}" (desk id {i}).{mine} {read}. {report}'
+
+
+def rm_send(item_id: str, what: str, note: str) -> dict:
+    if what not in SENDS:
+        raise DeskError("unknown send")
+    note = (note or "").strip()
+    if what == "reply" and not note:
+        raise DeskError("write your answer first")
+
+    def go(doc):
+        it = rm_find(doc, item_id)
+        prompt = rm_prompt(it, what, note)
+        it["sent"] = {"what": what, "at": now_iso()}
+        if what == "reply":
+            it["waiting"] = ""
+        stage = "building" if what in ("build", "fix") else None
+        rm_step(it, "you", SEND_LABEL[what] + (f": {one_line(note, 400)}" if note else ""), stage)
+        return prompt
+    prompt = change_roadmap(go)
+    return {"prompt": prompt, "opened": open_vscode_url(claude_link(prompt))}
+
+
+def rm_edit(item_id: str, body: dict) -> dict:
+    """The page's own edits: the words, the lane, the area, a workshop page the user made elsewhere, decisions."""
+    def go(doc):
+        it = rm_find(doc, item_id)
+        said = []
+        if "title" in body:
+            title = one_line(str(body["title"]), 120)
+            if not title:
+                raise DeskError("a title is needed")
+            it["title"] = title
+            said.append("title")
+        if "ask" in body:
+            it["ask"] = str(body["ask"]).replace("\r", "").strip()[:4000]
+            said.append("the ask")
+        if "source" in body:
+            it["source"] = one_line(str(body["source"]), 300)
+        if body.get("area") in AREAS and body["area"] != it.get("area"):
+            it["area"] = body["area"]
+            said.append(f"area {body['area']}")
+        if body.get("priority") in PRIORITIES and body["priority"] != it.get("priority"):
+            it["priority"] = body["priority"]
+            it["rank"] = max([i.get("rank", 0) for i in doc["items"] if i.get("priority") == body["priority"]], default=0) + 1
+            said.append(f"moved to {body['priority']}")
+        if "waiting" in body and not str(body["waiting"]).strip():
+            it["waiting"] = ""
+            said.append("cleared what Claude was waiting for")
+        if "workshop_url" in body:
+            url = str(body["workshop_url"]).strip()
+            if url:
+                if not HTTPS.match(url):
+                    raise DeskError("a workshop is an https:// link")
+                w = rm_workshop(doc, url, str(body.get("workshop_title", "")))
+                it["workshop"] = {"url": url, "title": w["title"]}
+                said.append(f"workshop {w['title']}")
+                if it.get("stage") == "asked":
+                    it["stage"] = "workshop"
+            else:
+                it.pop("workshop", None)
+                said.append("workshop taken off")
+        if isinstance(body.get("decisions"), list):
+            it["decisions"] = [one_line(str(d), 400) for d in body["decisions"] if str(d).strip()][:40]
+            said.append("decisions")
+        if isinstance(body.get("links"), list):
+            links = [str(x).strip() for x in body["links"] if str(x).strip()]
+            bad = [x for x in links if not LINK.match(x)]
+            if bad:
+                raise DeskError(f"a link is https://..., repo:path or #page: {bad[0]}")
+            it["links"] = links[:30]
+            said.append("links")
+        if not said:
+            return it
+        rm_step(it, "you", "Edited: " + ", ".join(said))
+        return it
+    return change_roadmap(go)
+
+
+def rm_move(item_id: str, stage: str, text: str) -> dict:
+    if stage not in STAGES:
+        raise DeskError("unknown stage")
+
+    def go(doc):
+        it = rm_find(doc, item_id)
+        if it.get("stage") == stage:
+            return it
+        if stage in ("done", "dropped"):
+            it["waiting"] = ""
+            it.pop("sent", None)
+        if stage == "testing":
+            for c in it.get("checks") or []:
+                c["result"], c["note"] = "", ""
+        rm_step(it, "you", f"Moved to {STAGE_LABEL[stage]}" + (f": {one_line(text, 400)}" if text.strip() else ""), stage)
+        if stage in ("done", "dropped") and it.get("workshop"):
+            rm_mark_built(doc, it["workshop"]["url"])
+        return it
+    return change_roadmap(go)
+
+
+def rm_check(item_id: str, index: int, result: str, note: str) -> dict:
+    if result not in ("", "pass", "fail"):
+        raise DeskError("a check passes, fails or is not tried")
+
+    def go(doc):
+        it = rm_find(doc, item_id)
+        checks = it.get("checks") or []
+        if not 0 <= index < len(checks):
+            raise DeskError("no such check")
+        checks[index]["result"] = result
+        checks[index]["note"] = one_line(note, 400)
+        it["updated"] = now_iso()
+        return it
+    return change_roadmap(go)
+
+
+def rm_order(priority: str, ids: list[str]) -> dict:
+    """A lane of the Plan view in its new order (an item dragged in from another lane takes this one's priority)."""
+    if priority not in PRIORITIES:
+        raise DeskError("unknown lane")
+
+    def go(doc):
+        moved = []
+        for rank, item_id in enumerate(ids, 1):
+            it = rm_find(doc, str(item_id))
+            if it.get("priority") != priority:
+                moved.append(it)
+                it["priority"] = priority
+            it["rank"] = rank
+        for it in moved:
+            rm_step(it, "you", f"Moved to {priority}")
+        return {"ok": True}
+    return change_roadmap(go)
+
+
+def rm_delete(item_id: str) -> dict:
+    def go(doc):
+        it = rm_find(doc, item_id)
+        doc["items"].remove(it)
+        return {"deleted": item_id}
+    return change_roadmap(go)
+
+
+def rm_set_workshop(url: str, state: str) -> dict:
+    if state not in WORKSHOP_STATES:
+        raise DeskError("unknown workshop state")
+
+    def go(doc):
+        if not any(w.get("url") == url for w in doc["workshops"]):
+            raise DeskError("that page is not in the workshops")
+        return rm_workshop(doc, url, state=state)
+    return change_roadmap(go)
+
+
+def claude_work(item_id: str, stage: str, text: str, workshop: str = "", title: str = "", decisions: list[str] = (),
+                tests: list[str] = (), commit: str = "", version: str = "", links: list[str] = ()) -> str:
+    """Claude's side, from the tab it works in: where an item is now. `stuck` asks the user; `note` keeps the stage."""
+    if stage not in STAGES + ("stuck", "note"):
+        raise DeskError(f"the stage is one of {', '.join(STAGES)}, stuck or note")
+    if workshop and not HTTPS.match(workshop):
+        raise DeskError("--workshop takes the page's https:// link")
+    bad = [x for x in links if not LINK.match(x)]
+    if bad:
+        raise DeskError(f"--link takes https://..., repo:path or #page, not {bad[0]}")
+
+    def go(doc):
+        it = rm_find(doc, item_id)
+        it.pop("sent", None)  # Claude has it
+        if stage == "stuck":
+            it["waiting"] = one_line(text, 600)
+            rm_step(it, "claude", "Needs you: " + text)
+            return it
+        if text:
+            it["progress"] = one_line(text, 600)
+        if workshop:
+            w = rm_workshop(doc, workshop, title, about=text, state="open")
+            it["workshop"] = {"url": workshop, "title": w["title"]}
+        if decisions:
+            it["decisions"] = [one_line(d, 400) for d in decisions]
+            if it.get("workshop"):
+                rm_workshop(doc, it["workshop"]["url"], state="answered")
+        if tests:
+            it["checks"] = [{"text": one_line(t, 400), "result": "", "note": ""} for t in tests]
+        elif stage == "testing":
+            for c in it.get("checks") or []:
+                c["result"], c["note"] = "", ""
+        if commit and commit not in it.setdefault("commits", []):
+            it["commits"].append(commit)
+        if version:
+            it["version"] = version
+        for link in links:
+            if link not in it.setdefault("links", []):
+                it["links"].append(link)
+        new_stage = None if stage == "note" else stage
+        if new_stage:
+            it["waiting"] = ""  # moving on: what it waited for is settled
+        rm_step(it, "claude", text or STAGE_LABEL.get(stage, stage), new_stage, commit=commit, version=version)
+        if new_stage in ("done", "dropped") and it.get("workshop"):
+            rm_mark_built(doc, it["workshop"]["url"])
+        return it
+    it = change_roadmap(go)
+    return f"roadmap: {item_id} is {STAGE_LABEL[it['stage']]}" + (" and needs the user" if it.get("waiting") else "")
+
+
+def cli_roadmap(item_id: str = "") -> None:
+    doc = load_roadmap()
+    if item_id:
+        it = rm_find(doc, item_id)
+        print(f"{it['title']}  [{it['id']}]")
+        print(f"stage {STAGE_LABEL.get(it.get('stage'), it.get('stage'))}, priority {it.get('priority')} #{it.get('rank')}, area {it.get('area')}")
+        for key, label in (("ask", "Ask"), ("source", "From"), ("progress", "Claude's last word"), ("waiting", "Waits on the user"),
+                           ("version", "In version")):
+            if it.get(key):
+                print(f"\n{label}:\n  " + str(it[key]).replace("\n", "\n  "))
+        if it.get("workshop"):
+            print(f"\nWorkshop: {it['workshop'].get('title')} {it['workshop']['url']}")
+        if it.get("decisions"):
+            print("\nDecided:\n" + "\n".join(f"  - {d}" for d in it["decisions"]))
+        if it.get("checks"):
+            print("\nChecks for the user's test:")
+            for c in it["checks"]:
+                mark = {"pass": "PASS", "fail": "FAIL"}.get(c.get("result"), "----")
+                print(f"  [{mark}] {c['text']}" + (f"  (their note: {c['note']})" if c.get("note") else ""))
+        for key, label in (("links", "Links"), ("commits", "Commits")):
+            if it.get(key):
+                print(f"\n{label}: " + ", ".join(it[key]))
+        print("\nHistory:")
+        for h in it.get("history", [])[-12:]:
+            print(f"  {h['at'][:16].replace('T', ' ')}  {h['by']:6}  {STAGE_LABEL.get(h.get('stage'), h.get('stage')):9}  {h.get('text', '')}")
+        return
+    order = {s: n for n, s in enumerate(STAGES)}
+    pri = {p: n for n, p in enumerate(PRIORITIES)}
+    for it in sorted(doc["items"], key=lambda i: (order.get(i.get("stage"), 9), pri.get(i.get("priority"), 9), i.get("rank", 0))):
+        flags = (" NEEDS-USER" if it.get("waiting") else "") + (" SENT" if it.get("sent") else "")
+        print(f"{STAGE_LABEL.get(it.get('stage'), '?'):15} {it.get('priority', ''):5} {it['id']:32} {it['title']}{flags}")
+
+
 # ---------------------------------------------------------------------------------------------------------------- the page
 
 def serve(desk: Desk, port: int, open_browser: bool) -> None:
@@ -1048,6 +1462,8 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 self.run(list_docs)
             elif url.path == "/api/doc":
                 self.run(lambda: read_doc((q.get("path") or [""])[0]))
+            elif url.path == "/api/roadmap":
+                self.run(lambda: roadmap_view((q.get("stamp") or [""])[0]))
             elif m := re.fullmatch(r"/api/post/(\d+)", url.path):
                 self.run(lambda: desk.post(m.group(1)))
             else:
@@ -1066,6 +1482,8 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(lambda: open_in_repo(str(self.body().get("path", ""))))
             if path == "/api/checks":
                 return self.run(lambda: set_check(self.body()))
+            if path.startswith("/api/roadmap/"):
+                return self.run(lambda: self.roadmap(path[len("/api/roadmap/"):], self.body()))
             m = re.fullmatch(r"/api/post/(\d+)/(fetch|send|tell|status|fixed|close|open-folder)", path)
             if not m:
                 return self.reply(404, b"not found", "text/plain")
@@ -1084,6 +1502,32 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(lambda: (lambda b: desk.close(pid, str(b.get("text", "")), bool(b.get("discord"))))(self.body()))
             return self.run(lambda: (lambda b: desk.tell(pid, str(b.get("version", "")), str(b.get("note", "")),
                                                          [str(n) for n in b.get("files", [])]))(self.body()))
+
+        @staticmethod
+        def roadmap(action: str, b: dict):
+            if action == "ask":
+                it = rm_ask(str(b.get("title", "")), str(b.get("ask", "")), str(b.get("area", "")), str(b.get("priority", "")))
+                out = {"item": it}
+                if b.get("send") in ("workshop", "build"):
+                    out.update(rm_send(it["id"], b["send"], str(b.get("note", ""))))
+                return out
+            if action == "order":
+                return rm_order(str(b.get("priority", "")), [str(i) for i in b.get("ids", [])][:400])
+            if action == "workshop":
+                return rm_set_workshop(str(b.get("url", "")), str(b.get("state", "")))
+            m = re.fullmatch(r"item/([a-z0-9][a-z0-9\-]{0,59})/(edit|move|check|send|delete)", action)
+            if not m:
+                raise DeskError("no such roadmap action")
+            item_id, verb = m.groups()
+            if verb == "edit":
+                return rm_edit(item_id, b)
+            if verb == "move":
+                return rm_move(item_id, str(b.get("stage", "")), str(b.get("text", "")))
+            if verb == "check":
+                return rm_check(item_id, int(b.get("index", -1)), str(b.get("result", "")), str(b.get("note", "")))
+            if verb == "send":
+                return rm_send(item_id, str(b.get("what", "")), str(b.get("note", "")))
+            return rm_delete(item_id)
 
     server = None
     for p in range(port, port + 10):
@@ -1119,6 +1563,16 @@ def option(args: list[str], name: str) -> str:
     return ""
 
 
+def options(args: list[str], name: str) -> list[str]:
+    """Every value of a repeated option (--decision a --decision b)."""
+    out = []
+    while name in args:
+        value = option(args, name)
+        if value:
+            out.append(value)
+    return out
+
+
 def cli_list(desk: Desk) -> None:
     posts = desk.posts(refresh=True)["posts"]
     order = {s: i for i, s in enumerate(("stuck", "working", "sent", "fixed", "packaging", "packaged", "new", "told", "closed"))}
@@ -1149,6 +1603,30 @@ def main(argv: list[str]) -> int:
                 print("usage: bugdesk.py packaged VERSION ID [ID...]")
                 return 2
             print(claude_packaged(args[1], args[2:]))
+            return 0
+        if args and args[0] == "roadmap":
+            if len(args) > 2:
+                print("usage: bugdesk.py roadmap [ID]")
+                return 2
+            cli_roadmap(args[1] if len(args) == 2 else "")
+            return 0
+        if args and args[0] == "work":
+            extra = {"workshop": option(args, "--workshop"), "title": option(args, "--title"), "commit": option(args, "--commit"),
+                     "version": option(args, "--version"), "decisions": options(args, "--decision"),
+                     "tests": options(args, "--test"), "links": options(args, "--link")}
+            if len(args) not in (3, 4):
+                print('usage: bugdesk.py work ID STAGE|stuck|note "text" [--workshop URL --title "page"] [--decision "..."]... '
+                      '[--test "..."]... [--commit X] [--version V] [--link repo:path]...')
+                return 2
+            print(claude_work(args[1], args[2], args[3] if len(args) == 4 else "", **extra))
+            return 0
+        if args and args[0] == "ask":
+            area, priority, source = option(args, "--area"), option(args, "--priority"), option(args, "--source")
+            if len(args) not in (2, 3):
+                print('usage: bugdesk.py ask "title" ["what the user asked"] [--area A] [--priority now|next|later|idea] [--source "..."]')
+                return 2
+            it = rm_ask(args[1], args[2] if len(args) == 3 else "", area, priority, source, by="claude")
+            print(f"roadmap: asked {it['id']} ({it['priority']}, {it['area']})")
             return 0
         desk = Desk()
         if not args or args[0] == "serve":

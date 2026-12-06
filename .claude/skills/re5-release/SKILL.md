@@ -17,8 +17,11 @@ release go into one next version; never fold them into a release already made.
 2. `installer/README.txt`: one "New in <version>:" bullet per change, in player terms, wrapped at 88 columns, under
    the previous version's lines. README.md's feature text updated where numbers changed. TASKS.md entry for the
    version (what changed, tests, negative controls, DLL hash).
-3. The desk's Roadmap view (`desk/roadmap.md`, `desk/ideas.md`): the version and date at the top, what it ships
-   moved out of Now/Next, ideas it builds taken off the ideas list. Guides in `desk/guides/` whose commands changed.
+3. The desk's Roadmap: `desk/roadmap.md` (Status: the version, date, what is installed where) and the board
+   (`desk/roadmap.json`): each item the version ships that the user confirmed goes to Done with
+   `python tools/bugdesk/bugdesk.py work ID done "In <version>" --version <version>`; shipped but not played yet stays
+   To test with the version noted (`work ID note "In <version>" --version <version>`). Guides in `desk/guides/` whose
+   commands changed.
 4. Build and test (`re5-build-test`), commit on main (no feature branches; push only when asked).
 
 ## Package

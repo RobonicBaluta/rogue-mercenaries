@@ -25,7 +25,7 @@ You name versions. Closed betas carry a letter (`0.3.0a`, `0.3.2a`…); public o
 
 1. `adapters/re5/src/version.h`: set `kModVersion`.
 2. `installer/README.txt`: one `New in <version>:` bullet per change, in player terms, wrapped at 88 columns, under the previous version's lines. Update README.md's feature text where numbers changed. Add a TASKS.md entry for the version (what changed, tests, negative controls, DLL hash).
-3. The desk's Roadmap view (`desk/roadmap.md`, `desk/ideas.md`): the version and date at the top, what it ships moved out of Now and Next, and the ideas it builds taken off the list. Update any guide in `desk/guides/` whose commands changed.
+3. The desk's Roadmap: the Status page (`desk/roadmap.md`) gets the version, date and what is installed where. On the board (`desk/roadmap.json`), each item the version ships goes to Done once you confirmed it works (`python tools/bugdesk/bugdesk.py work ID done "In <version>" --version <version>`); items not played yet stay in To test with the version noted. Update any guide in `desk/guides/` whose commands changed.
 4. Build and test (see the Build and tests guide). Commit on main.
 
 ### 3. Package

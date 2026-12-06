@@ -1,0 +1,2010 @@
+{
+ "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
+ "updated": "2026-12-06T16:00:00+01:00",
+ "items": [
+  {
+   "id": "fixes-036c-split",
+   "title": "Split-screen fixes in 0.3.6c",
+   "ask": "Split screen: controller and keyboard together, kills counted per player, BONUS TIME on both halves.",
+   "source": "You, 2026-12-05, after a split-screen run with a friend: swapped shops, Field Medic on the other's kills, no Bonus Time card",
+   "area": "online",
+   "priority": "now",
+   "rank": 1,
+   "stage": "testing",
+   "created": "2026-12-05T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Built and packaged in 0.3.6c (7cc0c98). Steps and log lines: TESTING.md, the rows of 2026-12-05 and 2026-12-06.",
+   "checks": [
+    {
+     "text": "Player 1 on a controller, player 2 on the keyboard.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Each kill counts for the player who made it. Field Medic heals only on its owner's kills.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The BONUS TIME card shows on both halves.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "links": [
+    "repo:TESTING.md"
+   ],
+   "commits": [
+    "7cc0c98"
+   ],
+   "version": "0.3.6c",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "fixes-036c-effects",
+   "title": "Explosions, shock and poison in 0.3.6c",
+   "ask": "Element effects that look and act like the game's own.",
+   "source": "You, 2026-12-06: \"explosive should have explosions. Real ones\"; a tester on shock stuns via you; Discord \"Poison Element Bug\" (MrPatriot)",
+   "area": "gameplay",
+   "priority": "now",
+   "rank": 2,
+   "stage": "testing",
+   "created": "2026-12-05T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Built and packaged in 0.3.6c (7cc0c98). Steps and log lines: TESTING.md, the rows of 2026-12-05 and 2026-12-06.",
+   "checks": [
+    {
+     "text": "Real explosions: the Explosive element, Chain Reaction, volatile elites, cluster bomblets and Thunderclap go off like the game's hand grenade.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Shock stuns: Shock, Arc and the shock flamethrower make enemies kneel, stagger or cover their face for 3 s.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Poison: plain Majini turn green, and poison staggers them instead of the burning flail.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "links": [
+    "repo:TESTING.md"
+   ],
+   "commits": [
+    "7cc0c98"
+   ],
+   "version": "0.3.6c",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "fixes-036c-online",
+   "title": "Online fixes in 0.3.6c",
+   "ask": "Online sessions that start for every costume, and a lobby that names the partner's character.",
+   "source": "You, 2026-12-06, with the host's logs of 2026-12-05 (0.3.6b)",
+   "area": "online",
+   "priority": "now",
+   "rank": 3,
+   "stage": "testing",
+   "created": "2026-12-05T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Built and packaged in 0.3.6c (7cc0c98). Steps and log lines: TESTING.md, the rows of 2026-12-05 and 2026-12-06. Both players need 0.3.6c.",
+   "checks": [
+    {
+     "text": "Hosting as S.T.A.R.S. Barry starts without \"could not sync the inventory\".",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The online lobby's partner card names their costume's character (Chris, not Leon).",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "links": [
+    "repo:TESTING.md"
+   ],
+   "commits": [
+    "7cc0c98"
+   ],
+   "version": "0.3.6c",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "fixes-036c-crashes",
+   "title": "Crash fixes in 0.3.6c",
+   "ask": "No crash at an arena's end at 240 fps, and the game coming back from a lost device.",
+   "source": "You, 2026-12-06: \"Game crash at 240 fps When we finish a stage using enhanced movement\"; Discord \"game crash on ancient ruins\"",
+   "area": "fixes",
+   "priority": "now",
+   "rank": 4,
+   "stage": "testing",
+   "created": "2026-12-05T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Built and packaged in 0.3.6c (7cc0c98). Steps and log lines: TESTING.md, the rows of 2026-12-05 and 2026-12-06.",
+   "checks": [
+    {
+     "text": "No crash at an arena's end with Enhanced Movement at 240 fps.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Device lost: press Win+Ctrl+Shift+B in a match. The game comes back and the match goes on.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "links": [
+    "repo:TESTING.md"
+   ],
+   "commits": [
+    "0272791",
+    "7cc0c98"
+   ],
+   "version": "0.3.6c",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "map-editor-f8",
+   "title": "The F8 map editor, reworked",
+   "ask": "\"I mean for the dev, I should be able to place special spawners, see the map layout right now, place from there spawers, test more spawners at a time, better UI for F8...\"",
+   "source": "You, 2026-12-06 (the \"better dev tester package\")",
+   "area": "tools",
+   "priority": "now",
+   "rank": 5,
+   "stage": "testing",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Test DLL CEB5308E on this PC, not in a package. Tabs, a map view drawn from above (click to place), big-enemy points, up to 8 tests at once, Undo, a small map while the window is closed.",
+   "checks": [
+    {
+     "text": "The tabs (LB and RB) and the window.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The map view: the drawing matches the place, and how long it takes to draw.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Clicking points onto the map.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Big-enemy points.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Three tests at once.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Undo.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "links": [
+    "#guides/map-editor",
+    "repo:TESTING.md"
+   ],
+   "commits": [
+    "6b502ae"
+   ],
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "nexus-kit-036c",
+   "title": "0.3.6c on the Nexus kit page",
+   "ask": "The closed beta's changelog box on the Nexus kit page.",
+   "source": "The release routine (re5-release skill)",
+   "area": "publishing",
+   "priority": "now",
+   "rank": 6,
+   "stage": "decided",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Its box is not done. The kit page was not found from this PC's artifact server.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/MxJgcdmQjKrMVWhJg3ehyN",
+    "title": "Rogue Mercenaries Nexus Page"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "deck-crash-logs",
+   "title": "Read the Steam Deck's crash logs",
+   "ask": "The crashes on the Steam Deck, from its own logs.",
+   "source": "Your Deck playtests",
+   "area": "fixes",
+   "priority": "now",
+   "rank": 7,
+   "stage": "decided",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Not read: the Deck was offline on Tailscale.",
+   "waiting": "The Deck online on Tailscale, and your approval of the SSH link when Claude connects.",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "tester-036b-crashes",
+   "title": "A tester's 0.3.6b crashes",
+   "ask": "Crashes in the game's code at re5dx9.exe+0x25922, +0x57872 and +0x1179BC0.",
+   "source": "A tester's 0.3.6b crash reports",
+   "area": "fixes",
+   "priority": "now",
+   "rank": 8,
+   "stage": "decided",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Not investigated yet.",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "beside-base-gun",
+   "title": "A unique beside its base gun",
+   "ask": "Carry, for example, the M92F and the Red9 together, each with its own model and stats.",
+   "source": "Your Weapon Workshop note, 2026-12-01: \"it should be its own gun\"; Content Roadmap round 3; first on the Next Plan",
+   "area": "weapons",
+   "priority": "next",
+   "rank": 1,
+   "stage": "building",
+   "created": "2026-12-01T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "The research and a developer probe are built (88457dc). Your probe run on 2026-12-02 showed that two records of one gun work.",
+   "waiting": "The probe's second half (to-do t.beside2): carry a second, different gun and run the probe.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
+    "title": "Next Plan"
+   },
+   "links": [
+    "repo:research/beside.md"
+   ],
+   "commits": [
+    "88457dc"
+   ],
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "run-stops",
+   "title": "\"?\" stops on the run map",
+   "ask": "Random \"?\" encounters on the run map: text events or boss and elite fights, run-only perks and curses.",
+   "source": "Your Content Roadmap idea (2026-12-01); the Next Plan's p1.events",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 2,
+   "stage": "done",
+   "created": "2026-12-02T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Built in 0.3.4f. Nothing left on this card.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/Xf7ddhdPEiwuCa2xGVWn8T",
+    "title": "Run Events Workshop"
+   },
+   "decisions": [
+    "A stop on the run map, about one every four arenas",
+    "Three choices; a lost fight falls back",
+    "All 15 events kept",
+    "Run-only perks are new effects, never copies of existing perks",
+    "Online later"
+   ],
+   "links": [
+    "repo:research/run-stops-design.md",
+    "repo:configs/stops.json"
+   ],
+   "commits": [
+    "01a12bc"
+   ],
+   "version": "0.3.4f",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "cursed-daily",
+   "title": "Cursed Daily",
+   "ask": "An extra daily run with a modifier of the day, the same for everyone, where the curses come back.",
+   "source": "Content Roadmap round 3 (card modifiers): you picked \"daily\" on 2026-12-01; Next Plan note: \"Extra run called Cursed Daily\"",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 3,
+   "stage": "decided",
+   "created": "2026-12-01T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Not started. The curses it can use exist since 0.3.4f.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
+    "title": "Next Plan"
+   },
+   "decisions": [
+    "An extra daily run called Cursed Daily",
+    "A modifier of the day, the same for everyone"
+   ],
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "online-bosses",
+   "title": "Bosses online (M11b B8)",
+   "ask": "A real boss arena every four arenas online, with its phases and adds.",
+   "source": "Online Decisions pick bosses \"probe\", 2026-11-29; Next on the Next Plan, 2026-12-01",
+   "area": "online",
+   "priority": "next",
+   "rank": 4,
+   "stage": "building",
+   "created": "2026-11-29T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "The developer boss probe (00fddd5, 1a5644d) and champion fights at arenas 4, 8 and 12 (72e7d2c) are in.",
+   "waiting": "A two-machine online session (PC and Deck, or a friend) with the boss probe.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
+    "title": "Online Co-op Decisions"
+   },
+   "commits": [
+    "00fddd5",
+    "1a5644d",
+    "72e7d2c"
+   ],
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "online-campaign",
+   "title": "Campaign arenas online",
+   "ask": "Online runs on campaign areas, which needs the game's campaign co-op session.",
+   "source": "Online Decisions pick campaign \"later\" (2026-11-29), changed to Next on the Next Plan (2026-12-01)",
+   "area": "online",
+   "priority": "next",
+   "rank": 5,
+   "stage": "decided",
+   "created": "2026-11-29T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Research, no promise. Online sessions load only the five Duo stages.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
+    "title": "Online Co-op Decisions"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "own-guns-in-runs",
+   "title": "Your own guns in runs",
+   "ask": "Guns you model in Blender with Albam, as uniques and as looks, sold in the shop.",
+   "source": "You, 2026-12-01: \"let's make a plan for me to model weapons and stuff myself\"; Next Plan Part 2",
+   "area": "weapons",
+   "priority": "next",
+   "rank": 6,
+   "stage": "building",
+   "created": "2026-12-01T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Step 1 is built: the mods\\Custom folder and TEST WEAPON (0.3.3e, 938a396). The shop drops come after the unique beside its base gun.",
+   "waiting": "Your Albam round trip (to-do g.m92f): export the M92F unchanged into mods\\Custom and check that it looks the same in a run.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
+    "title": "Next Plan"
+   },
+   "decisions": [
+    "Start now, with the M92F",
+    "Both kinds: uniques and looks",
+    "Sold in the shop",
+    "Claude installs Albam (done)"
+   ],
+   "links": [
+    "#guides/gun-pictures"
+   ],
+   "commits": [
+    "938a396"
+   ],
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "online-slowdown",
+   "title": "The online slowdown after two arenas (M11b A5)",
+   "ask": "Your report: \"both characters stop working like you can barely move\".",
+   "source": "The M11b plan, 2026-11-28",
+   "area": "online",
+   "priority": "next",
+   "rank": 7,
+   "stage": "building",
+   "created": "2026-11-28T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "The 29 and 30 November logs did not show it.",
+   "waiting": "A five-arena online session: its samples decide the fix.",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "online-browse-hosts",
+   "title": "Browse Hosts with map, character and ping (M11b C3)",
+   "ask": "Browse Hosts shows each host's map, character and ping; Quick Join picks by ping.",
+   "source": "The M11b plan, 2026-11-28, from your \"stable online version that can be accessed from friends and also from online without region limit\"",
+   "area": "online",
+   "priority": "next",
+   "rank": 8,
+   "stage": "building",
+   "created": "2026-11-28T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Each row's fields are logged (25cbaff); the screens wait on a session's logs.",
+   "waiting": "A two-machine session's Browse Hosts logs.",
+   "commits": [
+    "25cbaff"
+   ],
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "online-more-enemies",
+   "title": "More enemy types online by default (M11b B7)",
+   "ask": "The offline enemy variety in online runs too.",
+   "source": "Online Decisions pick enemies \"test\", 2026-11-29",
+   "area": "online",
+   "priority": "next",
+   "rank": 9,
+   "stage": "building",
+   "created": "2026-11-29T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "They come only with online_more_enemies or the host's F7 panel, off by default until seen on both machines.",
+   "waiting": "A two-machine session with more enemy types on.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
+    "title": "Online Co-op Decisions"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "online-no-test-label",
+   "title": "Online without the \"test\" label (M11b D1, D2)",
+   "ask": "The README and Nexus online text made final, then a soak run: a Long run on two machines, then one with a friend abroad.",
+   "source": "The M11b plan, 2026-11-28",
+   "area": "publishing",
+   "priority": "next",
+   "rank": 10,
+   "stage": "building",
+   "created": "2026-11-28T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "The README and Nexus texts carry an \"early test\" disclaimer; the soak run is not done.",
+   "waiting": "The soak run on two machines.",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "charm-batch",
+   "title": "A new charm batch",
+   "ask": "Charms: items made from the game's own, with their pictures, effects and drops.",
+   "source": "Your Later list (2026-11-23: \"New items made from the game's own\"); \"later\" on the Content Roadmap and the Next Plan",
+   "area": "gameplay",
+   "priority": "later",
+   "rank": 1,
+   "stage": "asked",
+   "created": "2026-11-23T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "workshop": {
+    "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
+    "title": "Next Plan"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "infinite-ammo",
+   "title": "Infinite ammo as a reward",
+   "ask": "A rare reward: one gun that never runs dry for an arena, or a charm that does it while carried.",
+   "source": "Your Later list, 2026-11-23; \"later\" on the Next Plan, 2026-12-01",
+   "area": "weapons",
+   "priority": "later",
+   "rank": 2,
+   "stage": "asked",
+   "created": "2026-11-23T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "The effect exists: the Chicago Typewriter and the Frailty and Empty Pockets curses use no ammo.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
+    "title": "Next Plan"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "jill-gunner",
+   "title": "The second Jill, the gunner (uEm83)",
+   "ask": "A boss choice at arena 8 or an add in the finale, with a look of her own.",
+   "source": "Your Later list, 2026-11-23; \"later\" on the Next Plan, 2026-12-01",
+   "area": "bosses",
+   "priority": "later",
+   "rank": 3,
+   "stage": "asked",
+   "created": "2026-11-23T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Found on 2026-11-08: she spawns and fights, but looks like the first Jill.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
+    "title": "Next Plan"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "own-music",
+   "title": "Your own music",
+   "ask": "A music folder whose tracks join the rotation or play for a boss.",
+   "source": "Your Later list, 2026-11-23: \"Boss music, or your own tracks\"; \"later\" on the Next Plan",
+   "area": "maps",
+   "priority": "later",
+   "rank": 4,
+   "stage": "asked",
+   "created": "2026-11-23T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "The game's own boss themes are in since 0.3.3c. The game's track format (.sngw) needs research first.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
+    "title": "Next Plan"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "longer-runs-stops",
+   "title": "Longer runs for the \"?\" stops",
+   "ask": "More arenas in each run length, since stops and elite fights take time.",
+   "source": "Your note on the Run Events Workshop (q.count), 2026-12-02",
+   "area": "gameplay",
+   "priority": "later",
+   "rank": 5,
+   "stage": "decided",
+   "created": "2026-12-02T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "research/run-stops-design.md calls the lengths a later step.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/Xf7ddhdPEiwuCa2xGVWn8T",
+    "title": "Run Events Workshop"
+   },
+   "links": [
+    "repo:research/run-stops-design.md"
+   ],
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "medals",
+   "title": "Medals",
+   "ask": "Four medals an arena from a list (Untouched, Under par, Chain of 10, 5 headshots and more), rated by how many are won.",
+   "source": "The Rating rework page, 2026-11-29: \"let the style and medals somewhere so we have them in mind, we can re-purpose them for other modes or different characters\"",
+   "area": "gameplay",
+   "priority": "later",
+   "rank": 6,
+   "stage": "decided",
+   "created": "2026-11-29T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Parked for another mode or character. The style meter from the same page is in, as STYLE RUN's gauge.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/Nr9VhhpSQXS3jw4BrNwFN9",
+    "title": "Rating rework"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "stops-online",
+   "title": "\"?\" stops online",
+   "ask": "The stops and their vote in online runs.",
+   "source": "Your Run Events Workshop answer q.online \"later\", 2026-12-02",
+   "area": "online",
+   "priority": "later",
+   "rank": 7,
+   "stage": "asked",
+   "created": "2026-12-02T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "workshop": {
+    "url": "https://claude.ai/artifact/Xf7ddhdPEiwuCa2xGVWn8T",
+    "title": "Run Events Workshop"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "bonus-time-campaign",
+   "title": "Bonus Time on campaign maps",
+   "ask": "The hourglass pickup on campaign arenas too.",
+   "source": "You, 2026-12-04: \"add bonus time to campaign maps\"; your Hourglass Missions pick \"campaign maps too\"",
+   "area": "maps",
+   "priority": "later",
+   "rank": 8,
+   "stage": "building",
+   "created": "2026-12-04T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "It works on Mercenaries maps since 0.3.5b (1d22482). Campaign maps need a way to place a ground item, which needs a look in game.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/6DUR1mKqdi272uCq4hNpKQ",
+    "title": "Hourglass Missions"
+   },
+   "commits": [
+    "1d22482"
+   ],
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "own-guns-files-only",
+   "title": "Your guns shipped as your files only",
+   "ask": "The mod builds the gun's archive at run time from your model files and the player's own game files, so no game file ships.",
+   "source": "The Next Plan, Part 2 step 6, 2026-12-01",
+   "area": "weapons",
+   "priority": "later",
+   "rank": 9,
+   "stage": "decided",
+   "created": "2026-12-01T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Today mods\\Custom reads your exported archive whole.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
+    "title": "Next Plan"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "leaderboards-web",
+   "title": "Leaderboards on the web",
+   "ask": "A web board beside the in-game one.",
+   "source": "Your Leaderboards plan answer where \"game_web\", 2026-12-02",
+   "area": "online",
+   "priority": "later",
+   "rank": 10,
+   "stage": "decided",
+   "created": "2026-12-02T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Not built (server/supabase/README.md, \"Not built yet\"). Your to-do ticks GitHub Pages as done.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/2tedTkTJJCF2sTyef3NAxN",
+    "title": "Leaderboards plan"
+   },
+   "links": [
+    "repo:server/supabase/README.md"
+   ],
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "leaderboards-steam",
+   "title": "A Steam link for leaderboards",
+   "ask": "A verified Steam mark through Steam sign-in.",
+   "source": "Your Leaderboards plan answer identity \"steam_link\", 2026-12-02",
+   "area": "online",
+   "priority": "later",
+   "rank": 11,
+   "stage": "decided",
+   "created": "2026-12-02T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Planned, not built.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/2tedTkTJJCF2sTyef3NAxN",
+    "title": "Leaderboards plan"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "leaderboards-moderation",
+   "title": "Leaderboard moderation",
+   "ask": "Hide and block from players' reports, and the daily's draw checked on the server.",
+   "source": "The leaderboards server's \"Not built yet\" list, 2026-12-03",
+   "area": "online",
+   "priority": "later",
+   "rank": 12,
+   "stage": "decided",
+   "created": "2026-12-03T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Reports are collected; nothing acts on them yet.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/2tedTkTJJCF2sTyef3NAxN",
+    "title": "Leaderboards plan"
+   },
+   "links": [
+    "repo:server/supabase/README.md"
+   ],
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "delete-my-entries",
+   "title": "DELETE MY ENTRIES",
+   "ask": "A way for a player to remove their leaderboard entries.",
+   "source": "Listed as not built in TASKS' 0.3.4b leaderboards entry, 2026-12-02",
+   "area": "menus",
+   "priority": "later",
+   "rank": 13,
+   "stage": "decided",
+   "created": "2026-12-02T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "workshop": {
+    "url": "https://claude.ai/artifact/2tedTkTJJCF2sTyef3NAxN",
+    "title": "Leaderboards plan"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "style-mission-sounds",
+   "title": "Sounds for style missions",
+   "ask": "The game's own sound when an order comes and when it is done.",
+   "source": "Your answer q.sound \"game\", Style Missions Workshop, 2026-12-02",
+   "area": "menus",
+   "priority": "later",
+   "rank": 14,
+   "stage": "building",
+   "created": "2026-12-02T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "The missions are in since 0.3.4g, but only the menus' tick plays until the game's pickup or bell sound is found.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/VeiAyTmKiX1aQiLRnQhKWy",
+    "title": "Style Missions Workshop"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "ship-gun-packs",
+   "title": "Ship the gun packs whose makers said yes",
+   "ask": "572, 772, 770 and 109 (the M1911 only), inside the packages and credited.",
+   "source": "You, 2026-12-01: \"remind me at some point to ask mod makers to have their mods inside mine and give them credit\"; weapon mods only, 2026-12-04",
+   "area": "publishing",
+   "priority": "later",
+   "rank": 15,
+   "stage": "building",
+   "created": "2026-12-01T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "The four are in CREDITS under WITH PERMISSION, but no package ships their files yet.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/E3PKbadk968KGea3f5c5L1",
+    "title": "Mod makers' messages"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "ask-gun-makers",
+   "title": "Ask the other weapon-pack makers",
+   "ask": "196 (RE4 VR Weapon Pack), 1206 (Revelations Legendary), 320 (Desert Eagle and AWP), and 772's co-makers.",
+   "source": "The same ask, 2026-12-01; the drafts were made that day",
+   "area": "publishing",
+   "priority": "later",
+   "rank": 16,
+   "stage": "decided",
+   "created": "2026-12-01T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "waiting": "Send the drafts (to-do m.send): 196, 1206, 320 and 772's co-makers have no yes yet.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/E3PKbadk968KGea3f5c5L1",
+    "title": "Mod makers' messages"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "costume-mods-inside",
+   "title": "Costume mods inside the mod",
+   "ask": "Skins without separate downloads.",
+   "source": "The mod makers' ask, 2026-12-01",
+   "area": "publishing",
+   "priority": "later",
+   "rank": 17,
+   "stage": "asked",
+   "created": "2026-12-01T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "You said on 2026-12-04: \"I don't want to include models yet\". The 18 costume pages come to 880 MB.",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "more-costume-skins",
+   "title": "More costume-mod skins",
+   "ask": "New characters and skins from costume mods.",
+   "source": "The Character and Skin Workshops, 2026-11-30",
+   "area": "characters",
+   "priority": "later",
+   "rank": 18,
+   "stage": "asked",
+   "created": "2026-11-30T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Your answers of 2026-12-01 say no more costume mods for now.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/RYBnwMrPrJaHuRxi5cy7gz",
+    "title": "Skin Workshop"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "more-boss-classes",
+   "title": "More boss classes",
+   "ask": "uEm60 (s305), which needs its story setup, and the odd ones: uEm46 (Irving's sea monster, s205) and uEm52 (s109).",
+   "source": "ROADMAP M6, \"more bosses as content allows\", 2026-11-02",
+   "area": "bosses",
+   "priority": "later",
+   "rank": 19,
+   "stage": "asked",
+   "created": "2026-11-02T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "None of them is in maps.json.",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "aheri-bonus",
+   "title": "A bonus for picking Uroboros Aheri",
+   "ask": "A reward for choosing her on the run map.",
+   "source": "You, 2026-12-04: \"if she is still more annoying than the other options we will add a bonus for picking her over the others\"",
+   "area": "bosses",
+   "priority": "idea",
+   "rank": 1,
+   "stage": "asked",
+   "created": "2026-12-04T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Her rework is in 0.3.5b.",
+   "waiting": "Is she still worse than Mkono and Jill after her rework? Your call.",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "perk-items",
+   "title": "Perk items for dull skin perks",
+   "ask": "An item that carries a skin's perk, so plain perks get something to hold.",
+   "source": "You, 2026-11-23: \"We need to think how to add new items that are perk related for boring or uninteresting skin specific perk\"",
+   "area": "characters",
+   "priority": "idea",
+   "rank": 2,
+   "stage": "asked",
+   "created": "2026-11-23T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "The first batch of picks is built (fc7244b). The Perk Workshop page no longer opens, so the next batch needs a new workshop.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/B9ANXWvXKXMervmK2SdGpj",
+    "title": "Perk Workshop"
+   },
+   "commits": [
+    "fc7244b"
+   ],
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "style-showdown",
+   "title": "Split-screen STYLE RUN as a showdown",
+   "ask": "A versus between the two players.",
+   "source": "Your note on q.coop, Style Missions Workshop, 2026-12-02: \"Splitscreen style should be a showdown, see how can be the best while in coop. like a versus\"",
+   "area": "online",
+   "priority": "idea",
+   "rank": 3,
+   "stage": "asked",
+   "created": "2026-12-02T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "The gauge and the score are still the team's.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/VeiAyTmKiX1aQiLRnQhKWy",
+    "title": "Style Missions Workshop"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "net-skin-pick",
+   "title": "Your character and skin pick sent over the network",
+   "ask": "So a partner's mod skin (such as Leon) shows as itself in the lobby, not as its costume's character.",
+   "source": "Claude, 2026-12-06, after the lobby name fix",
+   "area": "online",
+   "priority": "idea",
+   "rank": 4,
+   "stage": "asked",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Proposed, not answered yet.",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "wilsonso-anim-list",
+   "title": "Wilsonso's RE5 animation list",
+   "ask": "Motion ids by name, only on web.archive.org, which is blocked from here.",
+   "source": "The notes on the RE5 modding tools board, 2026-11-24 (you offered to download)",
+   "area": "tools",
+   "priority": "idea",
+   "rank": 5,
+   "stage": "asked",
+   "created": "2026-11-24T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "waiting": "Save the page from a browser into re5-tools.",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "style-missions",
+   "title": "Style missions",
+   "ask": "20-second missions on style stages that pay extra style.",
+   "source": "The Style Missions Workshop, 2026-12-02",
+   "area": "gameplay",
+   "priority": "later",
+   "rank": 20,
+   "stage": "done",
+   "created": "2026-12-02T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "In since 0.3.4g.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/VeiAyTmKiX1aQiLRnQhKWy",
+    "title": "Style Missions Workshop"
+   },
+   "version": "0.3.4g",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "bonus-time",
+   "title": "BONUS TIME, the hourglass",
+   "ask": "Mercenaries' hourglass pickup: a mission in normal runs, time in style runs.",
+   "source": "The Hourglass Missions page, 2026-12-04",
+   "area": "gameplay",
+   "priority": "later",
+   "rank": 21,
+   "stage": "done",
+   "created": "2026-12-04T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Built in 0.3.5b on Mercenaries maps.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/6DUR1mKqdi272uCq4hNpKQ",
+    "title": "Hourglass Missions"
+   },
+   "commits": [
+    "1d22482"
+   ],
+   "version": "0.3.5b",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "stage-clear",
+   "title": "The stage clear screen",
+   "ask": "A STYLE RUN stage's end: tally, points by letter, rank bar and the B loot reel.",
+   "source": "The Stage Clear Screen page, 2026-12-01",
+   "area": "menus",
+   "priority": "later",
+   "rank": 22,
+   "stage": "done",
+   "created": "2026-12-01T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Built on 2026-12-01.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/LBCfXD2vgD4eQ5KLxMCd9x",
+    "title": "Stage Clear Screen"
+   },
+   "commits": [
+    "f69fe00"
+   ],
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "leaderboards",
+   "title": "Online leaderboards",
+   "ask": "Leaderboards for daily, style and normal runs.",
+   "source": "The Leaderboards plan, 2026-12-02",
+   "area": "online",
+   "priority": "later",
+   "rank": 23,
+   "stage": "done",
+   "created": "2026-12-02T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "In the game since 0.3.4b.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/2tedTkTJJCF2sTyef3NAxN",
+    "title": "Leaderboards plan"
+   },
+   "version": "0.3.4b",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "leaderboards-screens",
+   "title": "The leaderboard screens, refined",
+   "ask": "Five game screens: board, opened run, name keyboard, first run, after-run place.",
+   "source": "The Leaderboards Refined canvas, 2026-12-02",
+   "area": "menus",
+   "priority": "later",
+   "rank": 24,
+   "stage": "done",
+   "created": "2026-12-02T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Built on 2026-12-02.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/CxsW5tjQMhMTo6h5wRGF8J",
+    "title": "Leaderboards Refined"
+   },
+   "commits": [
+    "a1e023b"
+   ],
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "run-end",
+   "title": "The run's end screen",
+   "ask": "The run's end: run rank, tally, every arena's letter, credits, unlocks, board place.",
+   "source": "The Run End Refined canvas, 2026-12-02",
+   "area": "menus",
+   "priority": "later",
+   "rank": 25,
+   "stage": "done",
+   "created": "2026-12-02T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Built on 2026-12-02 with your drawn answers.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/AoagZvpHkiz1S77oKLvgSo",
+    "title": "Run End Refined"
+   },
+   "commits": [
+    "317a3cc"
+   ],
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "unpacker",
+   "title": "RAR and 7z mod downloads unpacked by the mod",
+   "ask": "Mod downloads that stayed packed on Windows 10 and the Deck.",
+   "source": "The Mod Downloads Fix page, 2026-12-02 (you picked builtin)",
+   "area": "tools",
+   "priority": "later",
+   "rank": 26,
+   "stage": "done",
+   "created": "2026-12-02T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Built into 0.3.4d: UnRAR and the LZMA SDK inside the mod.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/Mv1ni2fGNAjAW2RttGMU7K",
+    "title": "Mod Downloads Fix"
+   },
+   "version": "0.3.4d",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "score-climb",
+   "title": "Arena rating: Score climb",
+   "ask": "How an arena is rated.",
+   "source": "The Rating rework page, 2026-11-29: \"I like score climb and the map vision\"",
+   "area": "gameplay",
+   "priority": "later",
+   "rank": 27,
+   "stage": "done",
+   "created": "2026-11-29T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "In since 0.3.2o.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/Nr9VhhpSQXS3jw4BrNwFN9",
+    "title": "Rating rework"
+   },
+   "version": "0.3.2o",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "wesker-rework",
+   "title": "Midnight Wesker's rework",
+   "ask": "Midnight Wesker's buttons and the Uroboros form's attacks.",
+   "source": "The Wesker Rework canvas, 2026-11-30",
+   "area": "characters",
+   "priority": "later",
+   "rank": 28,
+   "stage": "done",
+   "created": "2026-11-30T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Option A and the form's LB and face attacks, built on 2026-11-30.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/WqBXjVLAydmRL5d5tFGzzT",
+    "title": "Wesker Rework"
+   },
+   "version": "0.3.3a",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "split-vote",
+   "title": "The online vote's draw: Slant Split",
+   "ask": "The online route vote's draw on the loading card.",
+   "source": "The Split Vote Animation canvas, 2026-11-30: you picked C",
+   "area": "online",
+   "priority": "later",
+   "rank": 29,
+   "stage": "done",
+   "created": "2026-11-30T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Built on 2026-11-30.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/MGPytkQ7Wrgym1hnHLzMc8",
+    "title": "Split Vote Animation"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "character-select",
+   "title": "The character select rework",
+   "ask": "Slanted portraits sized by MENU TEXT, the skins grid, a picked skin back to the menu.",
+   "source": "The Character Select Rework canvas, 2026-11-30: \"yes, I like that\"",
+   "area": "menus",
+   "priority": "later",
+   "rank": 30,
+   "stage": "done",
+   "created": "2026-11-30T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Built on 2026-11-30.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/KWnBr3HnBQivomsotNuwTH",
+    "title": "Character Select Rework"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "weapon-looks",
+   "title": "Weapon mods as looks and uniques",
+   "ask": "Each weapon mod's look per gun: a look in runs, a unique of its own, or skip.",
+   "source": "The Weapon Workshop, 2026-12-01",
+   "area": "weapons",
+   "priority": "later",
+   "rank": 31,
+   "stage": "done",
+   "created": "2026-12-01T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "progress": "Answered and built on 2026-12-01.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/Si8gSeK8EDLJsGd5tgUjFy",
+    "title": "Weapon Workshop"
+   },
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "route-in-world",
+   "title": "Choosing the route in the world",
+   "ask": "Exit statues to break after the shop, tried on 2026-11-02.",
+   "source": "You: \"lets just make it a menu instead? its not working, and I don't see this being fun\". NEXT ROUTE stays a menu.",
+   "area": "maps",
+   "priority": "idea",
+   "rank": 6,
+   "stage": "dropped",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "timed-spawners",
+   "title": "Timed spawners in the map editor",
+   "ask": "Spawners with timers or waves.",
+   "source": "2026-11-20: a spawner is just one more spawn point. No timers or waves unless you ask.",
+   "area": "tools",
+   "priority": "idea",
+   "rank": 7,
+   "stage": "dropped",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "map-editor-players",
+   "title": "The map editor for players",
+   "ask": "The map editor in the packages.",
+   "source": "\"Keep it for development only\" (2026-11-23). Packages keep it off.",
+   "area": "tools",
+   "priority": "idea",
+   "rank": 8,
+   "stage": "dropped",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "element-lights",
+   "title": "Element lights on enemies and auras on guns",
+   "ask": "Glows for elements.",
+   "source": "\"Effects on weapons are too much, they obstruct visibility, just change the textures to a hue\" (2026-11-24). Statuses show as tints.",
+   "area": "gameplay",
+   "priority": "idea",
+   "rank": 9,
+   "stage": "dropped",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "random-curses",
+   "title": "Curses rolled by chance on routes",
+   "ask": "Curses as random route events.",
+   "source": "Off since 2026-11-28: \"keep no chance for curses we need to work and think it out\". They came back as a \"?\" stop's bad luck.",
+   "area": "gameplay",
+   "priority": "idea",
+   "rank": 10,
+   "stage": "dropped",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "copy-perks",
+   "title": "Run-only perks that copy existing perks",
+   "ask": "Adrenaline, Dressing, Grenadier, Weak Spot.",
+   "source": "\"No already existing perks, we should see this as artifacts, perks that are not already in the game\" (2026-12-02).",
+   "area": "gameplay",
+   "priority": "idea",
+   "rank": 11,
+   "stage": "dropped",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "savanna-rotation",
+   "title": "Savanna, Train Station and Desperate Escape in the rotation",
+   "ask": "More campaign maps as arenas.",
+   "source": "\"I don't like any of the maps except the caves\" (2026-12-04). Main Deck, Spencer Mansion and the campaign Public Assembly stay out too.",
+   "area": "maps",
+   "priority": "idea",
+   "rank": 12,
+   "stage": "dropped",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "more-costume-picks",
+   "title": "More costume picks from the search",
+   "ask": "Carlos, Chris CVX, Claire Scarlet Angel, Grace Ashcroft, Ada's Mercenaries attire, Leon RE4 with jacket, Western Gunslinger's revolvers.",
+   "source": "\"None of them\", \"Neither\", \"The pack is enough\" (2026-12-01).",
+   "area": "characters",
+   "priority": "idea",
+   "rank": 13,
+   "stage": "dropped",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "hunk-moves",
+   "title": "HUNK's own moves",
+   "ask": "HUNK with moves of his own.",
+   "source": "\"Keep Chris's moves\" (2026-12-01).",
+   "area": "characters",
+   "priority": "idea",
+   "rank": 14,
+   "stage": "dropped",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "play-on-alone",
+   "title": "Playing on alone after a partner drops online",
+   "ask": "The run going on solo after a drop.",
+   "source": "On 2026-11-30 you asked for \"a way to continue playing the same run together after someone dropped\": CONTINUE ONLINE RUN.",
+   "area": "online",
+   "priority": "idea",
+   "rank": 15,
+   "stage": "dropped",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  },
+  {
+   "id": "brand-new-guns",
+   "title": "Brand-new guns in the item table's empty records",
+   "ask": "New guns in unused records.",
+   "source": "Round 3 (2026-12-01): you picked the unique beside its base gun instead.",
+   "area": "weapons",
+   "priority": "idea",
+   "rank": 16,
+   "stage": "dropped",
+   "created": "2026-12-06T12:00:00+01:00",
+   "updated": "2026-12-06T16:00:00+01:00",
+   "history": [
+    {
+     "at": "2026-12-06T16:00:00+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    }
+   ]
+  }
+ ],
+ "workshops": [
+  {
+   "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
+   "title": "Next Plan",
+   "date": "2026-12-01",
+   "state": "answered",
+   "about": "Every unbuilt ask in your order, and Part 2: modelling your own guns with Blender and Albam."
+  },
+  {
+   "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
+   "title": "Online Co-op Decisions",
+   "date": "2026-11-29",
+   "state": "answered",
+   "about": "Bosses, storage, run length, drop-outs, campaign areas and enemies online."
+  },
+  {
+   "url": "https://claude.ai/artifact/Xf7ddhdPEiwuCa2xGVWn8T",
+   "title": "Run Events Workshop",
+   "date": "2026-12-02",
+   "state": "built",
+   "about": "The \"?\" stops: 18 questions, 15 events, 12 run-only perks, 5 curses."
+  },
+  {
+   "url": "https://claude.ai/artifact/VeiAyTmKiX1aQiLRnQhKWy",
+   "title": "Style Missions Workshop",
+   "date": "2026-12-02",
+   "state": "built",
+   "about": "20-second missions on style stages, and the style made harder."
+  },
+  {
+   "url": "https://claude.ai/artifact/6DUR1mKqdi272uCq4hNpKQ",
+   "title": "Hourglass Missions",
+   "date": "2026-12-04",
+   "state": "built",
+   "about": "BONUS TIME: the hourglass pickup as a mission in normal runs and time in style runs."
+  },
+  {
+   "url": "https://claude.ai/artifact/4VmFZ5qDDRzNutzRZvvCrm",
+   "title": "Content Roadmap",
+   "date": "2026-11-30",
+   "state": "answered",
+   "about": "The next content updates, in rounds; rounds 1 and 2 built, round 3 asked on 2026-12-01."
+  },
+  {
+   "url": "https://claude.ai/artifact/2tedTkTJJCF2sTyef3NAxN",
+   "title": "Leaderboards plan",
+   "date": "2026-12-02",
+   "state": "built",
+   "about": "Online leaderboards for daily, style and normal runs: the plan and your ten decisions."
+  },
+  {
+   "url": "https://claude.ai/artifact/CxsW5tjQMhMTo6h5wRGF8J",
+   "title": "Leaderboards Refined",
+   "date": "2026-12-02",
+   "state": "built",
+   "about": "Five game screens for the leaderboards: board, opened run, name keyboard, first run, after-run place."
+  },
+  {
+   "url": "https://claude.ai/artifact/AoagZvpHkiz1S77oKLvgSo",
+   "title": "Run End Refined",
+   "date": "2026-12-02",
+   "state": "built",
+   "about": "The run's end screen mocked up, with seven question stickies."
+  },
+  {
+   "url": "https://claude.ai/artifact/Mv1ni2fGNAjAW2RttGMU7K",
+   "title": "Mod Downloads Fix",
+   "date": "2026-12-02",
+   "state": "built",
+   "about": "Why RAR and 7z downloads stayed packed on Windows 10 and the Deck, and the unpacker you picked."
+  },
+  {
+   "url": "https://claude.ai/artifact/LBCfXD2vgD4eQ5KLxMCd9x",
+   "title": "Stage Clear Screen",
+   "date": "2026-12-01",
+   "state": "built",
+   "about": "A STYLE RUN stage's end mocked up: tally, points by letter, rank bar, the B loot reel."
+  },
+  {
+   "url": "https://claude.ai/artifact/Ty8SSdpnosY5paw1iknrU6",
+   "title": "Loot Box Workshop",
+   "date": "2026-12-01",
+   "state": "built",
+   "about": "How style boxes open (CS-inspired), the rarity palette and the weapons for the unlocks."
+  },
+  {
+   "url": "https://claude.ai/artifact/Si8gSeK8EDLJsGd5tgUjFy",
+   "title": "Weapon Workshop",
+   "date": "2026-12-01",
+   "state": "built",
+   "about": "Each weapon mod's look per gun: a look in runs, a unique of its own, or skip."
+  },
+  {
+   "url": "https://claude.ai/artifact/7Bc5Rog9XPegmFcpZc3MB4",
+   "title": "Character Workshop",
+   "date": "2026-11-30",
+   "state": "answered",
+   "about": "Business Sheva's start, better starts per skin, costume mods to add."
+  },
+  {
+   "url": "https://claude.ai/artifact/RYBnwMrPrJaHuRxi5cy7gz",
+   "title": "Skin Workshop",
+   "date": "2026-11-30",
+   "state": "built",
+   "about": "How each added costume mod goes in, and round 1's follow-ups."
+  },
+  {
+   "url": "https://claude.ai/artifact/KWnBr3HnBQivomsotNuwTH",
+   "title": "Character Select Rework",
+   "date": "2026-11-30",
+   "state": "built",
+   "about": "Slanted portraits sized by MENU TEXT, the skins grid, a picked skin back to the menu."
+  },
+  {
+   "url": "https://claude.ai/artifact/WqBXjVLAydmRL5d5tFGzzT",
+   "title": "Wesker Rework",
+   "date": "2026-11-30",
+   "state": "built",
+   "about": "Midnight Wesker's buttons and the Uroboros form's attacks."
+  },
+  {
+   "url": "https://claude.ai/artifact/MGPytkQ7Wrgym1hnHLzMc8",
+   "title": "Split Vote Animation",
+   "date": "2026-11-30",
+   "state": "built",
+   "about": "The online route vote's draw on the loading card: C, Slant Split."
+  },
+  {
+   "url": "https://claude.ai/artifact/Nr9VhhpSQXS3jw4BrNwFN9",
+   "title": "Rating rework",
+   "date": "2026-11-29",
+   "state": "built",
+   "about": "How an arena is rated: Score climb picked; the style meter and medals kept for later."
+  },
+  {
+   "url": "https://claude.ai/artifact/JTLw2t2aJka66xhdCzbHbm",
+   "title": "Menu Style Board",
+   "date": "2026-11-29",
+   "state": "built",
+   "about": "The menus' look: look A to D, shape, motion, icons, the Play menu."
+  },
+  {
+   "url": "https://claude.ai/artifact/NMkF5WzSw7R9BCKQXmWjNL",
+   "title": "UI rework options",
+   "date": "2026-11-29",
+   "state": "built",
+   "about": "Run map, shop, rewards, HUD and lobby options; your picks refined."
+  },
+  {
+   "url": "https://claude.ai/artifact/Ger5QRPLp1fPNuVURXL3np",
+   "title": "Map Pictures",
+   "date": "2026-11-29",
+   "state": "built",
+   "about": "Each map's menu picture."
+  },
+  {
+   "url": "https://claude.ai/artifact/RBjQ15V2fwBYFNZjzGYyLU",
+   "title": "HUD Builder",
+   "date": "2026-11-29",
+   "state": "reference",
+   "about": "Your arena HUD layout, module by module; configs/hud.json comes from it."
+  },
+  {
+   "url": "https://claude.ai/artifact/B9ANXWvXKXMervmK2SdGpj",
+   "title": "Perk Workshop",
+   "date": "2026-11-24",
+   "state": "gone",
+   "about": "Perk items for skins with plain perks. The link no longer opens (2026-12-01)."
+  },
+  {
+   "url": "https://claude.ai/artifact/E3PKbadk968KGea3f5c5L1",
+   "title": "Mod makers' messages",
+   "date": "2026-12-01",
+   "state": "reference",
+   "about": "The drafts asking the weapon-pack makers to ship their packs inside the mod."
+  },
+  {
+   "url": "https://claude.ai/artifact/MxJgcdmQjKrMVWhJg3ehyN",
+   "title": "Rogue Mercenaries Nexus Page",
+   "date": "2026-12-04",
+   "state": "reference",
+   "about": "The Nexus upload kit for the public 0.3.6."
+  },
+  {
+   "url": "https://claude.ai/artifact/HDHm1RSyEhgX7FK8wuDyKn",
+   "title": "Rogue Mercenaries Questions",
+   "date": "2026-11-28",
+   "state": "reference",
+   "about": "The one page for questions Claude needs answered."
+  },
+  {
+   "url": "https://claude.ai/artifact/7sbxWZ2Y3S5pLazpSiiqXm",
+   "title": "Your to-do page",
+   "date": "2026-12-02",
+   "state": "gone",
+   "about": "Your tests, answers, publishing and accounts. The link no longer opens (2026-12-02)."
+  }
+ ],
+ "milestones": [
+  {
+   "id": "m1",
+   "title": "M1 The director",
+   "state": "done",
+   "left": "Nothing. The mod spawns, counts and clears every arena."
+  },
+  {
+   "id": "m2",
+   "title": "M2 No timer, no score",
+   "state": "done",
+   "left": "Nothing."
+  },
+  {
+   "id": "m3",
+   "title": "M3 Resources",
+   "state": "done",
+   "left": "Run-wide rosters and enemy threat are in. A guest class that misbehaves off its home stage leaves the pool."
+  },
+  {
+   "id": "m4",
+   "title": "M4 World objects",
+   "state": "done",
+   "left": "Chests are in. You dropped in-world exits on 2026-11-02."
+  },
+  {
+   "id": "m5",
+   "title": "M5 Arenas beyond Mercenaries",
+   "state": "done",
+   "left": "Of the four extra campaign areas, only the Caves joined the rotation (2026-12-04)."
+  },
+  {
+   "id": "m6",
+   "title": "M6 Bosses",
+   "state": "done",
+   "left": "The ladder's eight bosses are in. uEm46, uEm52, uEm60 and the second Jill (uEm83) are not."
+  },
+  {
+   "id": "m7",
+   "title": "M7 Between arenas, native-looking menus",
+   "state": "done",
+   "left": "ROADMAP's M7.1 still lists treasures (never in a run) and upgrades checked only on the M92F."
+  },
+  {
+   "id": "m8",
+   "title": "M8 Builds",
+   "state": "done",
+   "left": "Every skin has its build. Two balance passes are done, and tuning goes on from playtests."
+  },
+  {
+   "id": "m9",
+   "title": "M9 Ship",
+   "state": "partly",
+   "left": "Releases ship with both packages. The test matrix's cells with no full run (49 on 2026-11-24) need play."
+  },
+  {
+   "id": "m10",
+   "title": "M10 Local co-op (split screen)",
+   "state": "partly",
+   "left": "0.3.6c's split-screen fixes wait on your test. Your two-controller sign-off is open (TASKS item 10)."
+  },
+  {
+   "id": "m11",
+   "title": "M11 Online co-op (O0 to O6)",
+   "state": "partly",
+   "left": "O0 and the Rogue lobby (O0.5) are done. O1 to O4 work through M11b. O5 lacks bosses, and O6 is M11b's part D."
+  },
+  {
+   "id": "m11b",
+   "title": "M11b Online to a stable release",
+   "state": "partly",
+   "left": "Done: A1, A2, A4, C1. Partly: A3, A6, B1 to B7, B9, C2 to C4, D1. Open: A5 (the slowdown), B8 (bosses), D2 (a soak run)."
+  },
+  {
+   "id": "ui",
+   "title": "Shared interface (solo, couch, online)",
+   "state": "partly",
+   "left": "One menu renderer serves every Rogue screen in all three modes. No record of the acceptance pass (Deck size, 4K, ultrawide, the largest text)."
+  },
+  {
+   "id": "rating",
+   "title": "Arena rating: Score climb",
+   "state": "done",
+   "left": "In since 0.3.2o. The medals are parked, and the style meter lives on as STYLE RUN's gauge."
+  }
+ ]
+}

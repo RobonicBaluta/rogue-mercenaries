@@ -28,3 +28,5 @@ re5_nexus_api_key.txt
 /tools/bugdesk/bugdesk-state.*
 /tools/bugdesk/__pycache__/
 /tools/bugdesk/checks.local.*
+/tools/bugdesk/roadmap.lock
+/desk/roadmap.tmp

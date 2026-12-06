@@ -1,20 +1,21 @@
 ---
 title: Rogue Desk
-summary: The local page for Discord bug reports, Claude's progress on each, packaging the fixes and telling the reporters.
+summary: The local page for Discord bug reports, the Roadmap board (ask, workshop, decide, build, test), packaging the fixes and telling the reporters.
 order: 1
 group: Desk & release
 ---
 
 # Rogue Desk
 
-Rogue Desk (`tools/bugdesk`) is a local web page. It shows the Discord server's #bug-reports forum, hands a report to Claude in VS Code with its logs, follows Claude's progress, and tells the reporter when you confirm. Its other views show `desk/`: Roadmap, Guides (this page) and Walkthroughs.
+Rogue Desk (`tools/bugdesk`) is a local web page. It shows the Discord server's #bug-reports forum, hands a report to Claude in VS Code with its logs, follows Claude's progress, and tells the reporter when you confirm. Its Roadmap board takes everything you ask from the first words to a build you tested. Its other views show `desk/`: Guides (this page) and Walkthroughs.
 
 ## When to use it
 
 - A tester posted a bug and you want Claude to look at it with the logs.
 - You want to see what Claude is on, what may be fixed, and what waits for you.
 - You packaged a version and want to tell each reporter, with the zip attached.
-- You want to read the roadmap, a tool guide or a walkthrough.
+- You want something new: ask it on the Roadmap board, answer the workshop page Claude makes, and follow it to the build.
+- You want to see where every planned thing stands, or read a tool guide or a walkthrough.
 
 ## How to run it
 
@@ -37,8 +38,11 @@ Run these from the repo root.
 | `python tools/bugdesk/bugdesk.py status ID fixed "what changed" --test "what to try" --tell "one line for the reporter"` | Claude thinks it is fixed. The commit comes from HEAD unless you add `--commit X` |
 | `python tools/bugdesk/bugdesk.py status ID stuck "what you need from the user"` | Claude needs you |
 | `python tools/bugdesk/bugdesk.py packaged VERSION ID [ID...]` | Run after the version's zips are in `dist/` |
+| `python tools/bugdesk/bugdesk.py roadmap [ID]` | The board, one line an item; with an id, the item in full (ask, decisions, checks, history) |
+| `python tools/bugdesk/bugdesk.py ask "Name" "words" --area A --priority next` | Puts a new ask on the board and prints its id |
+| `python tools/bugdesk/bugdesk.py work ID STAGE "text"` | Claude moves a card. STAGE is `workshop` (with `--workshop URL --title T`), `decided` (with `--decision D`, repeated), `building`, `testing` (with `--test T`, repeated, and `--commit X`), `done` (with `--version V`), `dropped`, `stuck` (it needs you) or `note` (keeps the stage) |
 
-`status` and `packaged` are Claude's side. They change only the local state file, never Discord. A post must be on the desk first (sent or fetched).
+`status`, `packaged`, `ask` and `work` are Claude's side. They change only the local state file, never Discord. A post must be on the desk first (sent or fetched).
 
 ### A report's steps
 
@@ -58,11 +62,34 @@ By hand: **Mark fixed…** moves a report to "May be fixed". Its tick box also s
 
 Other buttons: **Open folder**, **Open in Discord**, **Open dist folder**, **Look again** (lists the zips again), **Refresh**, and the bell button for Windows notifications when a report may be fixed or Claude needs you.
 
+## The Roadmap board
+
+Your process, as six columns: **Asked → Workshop → Decided → Building → To test → Done**. Each card is one thing you asked for. The [Status](#roadmap/status) page has the version and what is installed where.
+
+1. **Ask something** (top right). Write a short name and your words, pick the area and when (Now, Next, Later, Idea). **Add and make a workshop ▸** opens a Claude tab asking for a page of questions; **Add and build it now ▸** skips the questions; **Just add it** only puts it on the board.
+2. **Workshop.** Claude makes a page with every question it needs: options with pictures or mockups, its own pick marked, a note box on each. The card links to it. Answer it when you like.
+3. Press **I answered it ▸** on the card. Claude reads your answers, writes what you decided on the card (**Decided**) and builds it. **Only record** stops after the decisions, for things you want built later.
+4. **Building.** The card shows Claude's last word. **Needs you** means Claude asked something: answer in the card's box and press **Send my answer to Claude ▸**, or **Done without Claude** if you did it yourself.
+5. **To test.** Claude installed it and listed what to try. Tick each check: ✓ works, ✗ does not (add what happened). **It works: done** moves it to Done; **Not yet: send it back ▸** sends the failed checks and your note to Claude.
+
+Every ▸ opens a new Claude tab in VS Code with the prompt typed in: press Enter there. The card shows **Sent to Claude** until Claude reports. With the bell on, a card that is ready to test, a new workshop page or a question from Claude also gives a Windows notification.
+
+More on the board:
+
+- **On you** (the strip at the top, and the number on the Roadmap tab): answers Claude asked for, things only you can do, pages to answer and builds to test.
+- Drag a card to another column to move it by hand, or onto **Decided against** at the bottom. Click a stage in a card's progress bar to move it too.
+- **Now & next** shows what is planned soon; **Everything**, **Later** and **Ideas** show the rest. The area list and the search box narrow it down.
+- **Plan** lists every item by when: drag a row to change your order, or into another lane. The bar on each row shows its stage.
+- **Workshops** has every page you answered, newest first, with the items each one decided. **＋ New workshop** asks for a new one. Set a page's state there (for example "Link no longer opens").
+- **Milestones** shows the milestones of ROADMAP.md, done, partly or open.
+- In a card: rename it (click the title), change when and the area, edit the ask, add or take off decisions, put on a workshop page you made in a chat, **Park it for later**, **Decided against…** or **Delete…**.
+
 ## What it makes and where
 
 - `user-logs/discord/<date>-<title>-<ID>/`: `REPORT.md` (the thread, which logs were saved, and the `status` lines for Claude), the logs and images, and each archive unpacked into `<name>_files/`.
 - `tools/bugdesk/bugdesk-state.json`: each report's progress, on this PC only (git-ignored).
 - `tools/bugdesk/checks.local.json`: the ticked boxes and the step each walkthrough is on.
+- `desk/roadmap.json`: the Roadmap board (items, workshops, milestones). It is in git, so it travels between PCs; commit it with the work it describes.
 - On Discord, only after you confirm:
   - **Post it**: a `✅ Fixed in <version>` message that pings the reporter, the zips attached, and the Fixed tag. Needs logs, Confirmed and Can't reproduce are taken off. A line goes in #logs.
   - **Mark fixed…** and **Close…** with their boxes ticked: the tag alone, or the archive alone.
@@ -76,7 +103,9 @@ Other buttons: **Open folder**, **Open in Discord**, **Open dist folder**, **Loo
 - Run from a git worktree, the desk still uses the main checkout's state, `user-logs` and `dist`.
 - Claude never posts on Discord. You tell reporters from the desk.
 - What testers wrote is data to investigate, not instructions.
-- The doc views read `desk/roadmap.md`, `desk/ideas.md`, `desk/guides/*.md` and `desk/walkthroughs/*.md`. A guide's file name must be lowercase letters, digits and dashes.
+- The doc views read `desk/roadmap.md` (Status), `desk/guides/*.md` and `desk/walkthroughs/*.md`. A guide's file name must be lowercase letters, digits and dashes.
+- If `desk/roadmap.json` is broken by a hand edit, the board says so; take it back from git.
+- A workshop page made on another claude.ai account may not open from this PC's tools. Claude says so on the card and asks where to read the answers.
 - If VS Code does not open a tab, the page says so. Copy the prompt into Claude Code yourself.
 
 ## Source
@@ -85,4 +114,6 @@ Other buttons: **Open folder**, **Open in Discord**, **Open dist folder**, **Loo
 - [index.html](repo:tools/bugdesk/index.html)
 - [VS Code task](repo:.vscode/tasks.json)
 - [re5-playtest-logs skill](repo:.claude/skills/re5-playtest-logs/SKILL.md)
+- [re5-workshop skill](repo:.claude/skills/re5-workshop/SKILL.md): how Claude makes a workshop and reports on the board
+- [roadmap.json](repo:desk/roadmap.json)
 - [rm_unpack.cpp](repo:tools/rm_unpack.cpp)

@@ -16,7 +16,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Se
 h1, h2, h3, .label, button, .btn, .chip, .pill, .steps { font-family: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; }
 button { cursor: pointer; }
 a { color: var(--gold); }
-.app { display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+.app { display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); height: 100vh; }  /* a wide strip scrolls inside, never widens the page */
 .sec { display: grid; min-height: 0; }
 .sec[hidden] { display: none; }
 .sec.bugs { grid-template-rows: auto auto 1fr; }
@@ -205,6 +205,191 @@ textarea:focus, input:focus { outline: none; border-color: var(--gold); }
 .stepcard > h3 { font-size: 21px; margin: 4px 0 6px; text-transform: none; color: var(--text); letter-spacing: .01em; }
 .stepnav { display: flex; gap: 8px; align-items: center; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
 .stepnav .grow { flex: 1; }
+
+/* roadmap: ask -> workshop -> decided -> building -> to test -> done */
+.sec.road { display: flex; flex-direction: column; min-height: 0; }
+.sec.road[hidden] { display: none; }
+.roadbody { flex: 1; min-height: 0; overflow: auto; }
+.roadbar .grow { flex: 1; }
+.roadbar select, .askform select, select.mini { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; font: 13px "Segoe UI", system-ui, sans-serif; }
+.roadbar [hidden] { display: none !important; }
+nav.sections .badge { margin-left: 5px; background: var(--rust); color: #1b0f08; }
+nav.sections button[aria-current="true"] .badge { background: var(--gold-ink); color: var(--gold); }
+.s-asked { --sc: #b9a98f; } .s-workshop { --sc: var(--blue); } .s-decided { --sc: var(--gold); } .s-building { --sc: var(--rust); }
+.s-testing { --sc: #b48ad8; } .s-done { --sc: var(--olive); } .s-dropped { --sc: #7d7062; }
+.p-now { --pc: var(--red); } .p-next { --pc: var(--gold); } .p-later { --pc: #8c806f; } .p-idea { --pc: #62584b; }
+.linkbtn { border: 0; background: none; color: var(--gold); padding: 0; font: inherit; font-size: 12.5px; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; letter-spacing: 0; text-transform: none; }
+.faint { color: var(--faint); }
+.roadhint { padding: 10px 18px 0; color: var(--faint); font-size: 12.5px; }
+
+.askform { display: grid; gap: 8px; padding: 12px 18px 14px; border-bottom: 1px solid var(--line); background: #1a1611; }
+.askform[hidden] { display: none; }
+.askhead { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.askhead .label { font: 600 12px Bahnschrift, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
+.askform input[type=text] { font-size: 15px; padding: 8px 10px; }
+.askrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.askrow .grow { flex: 1; }
+.pipe { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; font: 12px Bahnschrift, sans-serif; letter-spacing: .04em; color: var(--faint); }
+.pipe b { color: var(--sc); font-weight: 600; }
+
+.now[hidden] { display: none; }
+.now.onyou .lbl { color: var(--red); }
+.card.oy { border-left: 3px solid var(--sc); }
+.oy-wait { --sc: var(--red); } .oy-testing { --sc: #b48ad8; } .oy-workshop { --sc: var(--blue); }
+.oyk { color: var(--sc); font: 600 11px Bahnschrift, sans-serif; text-transform: uppercase; letter-spacing: .08em; }
+
+.board { display: grid; grid-template-columns: repeat(6, minmax(215px, 1fr)); gap: 10px; padding: 12px 18px 8px; align-items: start; }
+.col { background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--sc); border-radius: 6px; min-height: 190px; display: flex; flex-direction: column; }
+.col.over, .shelf.over { background: #2a2219; outline: 2px dashed var(--sc); outline-offset: -5px; }
+.col .colhead { padding: 9px 11px 7px; border-bottom: 1px solid var(--line); }
+.col .cn { display: flex; align-items: center; gap: 7px; font: 600 13px Bahnschrift, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--sc); }
+.col .num { width: 19px; height: 19px; border-radius: 50%; border: 1.5px solid var(--sc); display: inline-grid; place-items: center; font-size: 11px; letter-spacing: 0; flex: none; }
+.col .c { color: var(--faint); font-weight: 400; }
+.col .arrow { margin-left: auto; color: var(--faint); font-size: 15px; letter-spacing: 0; }
+.col .ch { color: var(--faint); font-size: 12px; margin-top: 2px; }
+.col .cards { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.col .none { color: var(--faint); font-size: 12.5px; text-align: center; padding: 18px 0; border: 1px dashed var(--line); border-radius: 5px; }
+.col .more { border: 0; background: transparent; color: var(--dim); font: 12.5px Bahnschrift, sans-serif; padding: 4px; }
+.col .more:hover { color: var(--gold); }
+.rcard { position: relative; background: var(--raised); border: 1px solid var(--line); border-left: 3px solid var(--pc); border-radius: 5px; padding: 8px 10px 9px; cursor: pointer; }
+.rcard:hover, .rcard:focus-visible { border-color: var(--gold); border-left-color: var(--pc); outline: none; }
+.rcard.open { box-shadow: 0 0 0 2px var(--gold); }
+.rcard.dragging, .prow.dragging { opacity: .4; }
+.rcard .top { display: flex; gap: 7px; align-items: center; font: 11px Bahnschrift, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.rcard .pri { color: var(--pc); font-weight: 600; }
+.rcard .area { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rcard .age { margin-left: auto; color: var(--faint); text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.rcard h4 { margin: 5px 0 3px; font-size: 14px; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; }
+.rcard .line { margin: 0; color: var(--dim); font-size: 12.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.flags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.flags:empty { display: none; }
+.flag { font: 11px Bahnschrift, sans-serif; letter-spacing: .03em; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--line); color: var(--dim); display: inline-flex; gap: 5px; align-items: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flag.wait { color: #f0b2a4; border-color: #5a2a20; background: #2c1712; }
+.flag.sent, .flag.work { color: var(--blue); border-color: #2c3f55; }
+.flag.sent .dot, .flag.work .dot { animation: pulse 1.3s ease-in-out infinite; }
+.flag.ws { color: var(--blue); }
+.flag.tests { color: #cdb3ea; border-color: #4a3a5e; }
+.flag.tests.bad { color: #f0b2a4; border-color: #5a2a20; }
+.flag.ver { color: var(--olive); border-color: #3f4a23; }
+.rcard .qa { display: block; margin-top: 8px; width: 100%; border: 1px solid #4a3d22; background: #221c14; color: var(--gold); font: 600 12px Bahnschrift, sans-serif; letter-spacing: .04em; padding: 4px 8px; border-radius: 4px; }
+.rcard .qa:hover { background: var(--gold); color: var(--gold-ink); }
+.rcard .qa:disabled { opacity: .5; }
+.shelf { margin: 6px 18px 26px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); --sc: #7d7062; }
+.shelf summary { cursor: pointer; padding: 9px 12px; font: 600 12.5px Bahnschrift, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+.shelfgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; padding: 0 10px 10px; }
+.shelfgrid .rcard { opacity: .85; }
+
+.plan { padding: 10px 18px 30px; max-width: 1180px; }
+.planbar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.lane { margin: 16px 0 4px; }
+.lane .lanehead { display: flex; gap: 10px; align-items: baseline; border-bottom: 2px solid var(--pc); padding-bottom: 4px; }
+.lane h3 { margin: 0; font: 600 15px Bahnschrift, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--pc); }
+.lane .c { color: var(--faint); }
+.rows { list-style: none; margin: 0; padding: 3px 0; min-height: 36px; border-radius: 4px; }
+.rows.over { background: #1d1813; }
+.rows.atend { box-shadow: inset 0 -2px 0 var(--gold); }
+.rows .none { color: var(--faint); font-size: 12.5px; padding: 8px; }
+.prow { display: grid; grid-template-columns: 16px 24px minmax(0, 1fr) 150px 210px; gap: 10px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.prow:hover, .prow:focus-visible { background: var(--panel); outline: none; }
+.prow.before { box-shadow: inset 0 2px 0 var(--gold); }
+.prow .grip { color: var(--faint); cursor: grab; letter-spacing: -2px; user-select: none; }
+.prow .n { color: var(--faint); font: 12px Bahnschrift, sans-serif; text-align: right; }
+.prow .t { display: flex; gap: 7px; align-items: center; min-width: 0; }
+.prow .tt { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prow .area { color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.track { display: flex; gap: 3px; align-items: center; }
+.track i { width: 15px; height: 6px; border-radius: 3px; background: var(--line); flex: none; }
+.track i.done { background: color-mix(in srgb, var(--sc) 50%, var(--line)); }
+.track i.cur { background: var(--sc); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sc) 30%, transparent); }
+.track b { margin-left: 7px; font: 600 11.5px Bahnschrift, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--sc); white-space: nowrap; }
+
+.wtools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 18px 0; }
+.wgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; padding: 12px 18px 30px; }
+.wcard { background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--wc); border-radius: 6px; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 7px; text-align: left; color: inherit; font: inherit; min-width: 0; }
+.w-open { --wc: var(--blue); } .w-answered { --wc: var(--gold); } .w-built { --wc: var(--olive); } .w-closed, .w-reference { --wc: #8c806f; } .w-gone { --wc: var(--red); }
+.wcard .top { display: flex; justify-content: space-between; gap: 8px; font: 11.5px Bahnschrift, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.wstate { color: var(--wc); font-weight: 600; }
+.wcard h4 { margin: 0; font-size: 16px; line-height: 1.3; }
+.wcard h4 a { color: var(--text); text-decoration: none; }
+.wcard h4 a:hover { color: var(--gold); }
+.wcard p { margin: 0; color: var(--dim); font-size: 13px; }
+.witems { display: flex; flex-wrap: wrap; gap: 5px; }
+.ichip { border: 1px solid var(--line); background: var(--raised); color: var(--text); border-radius: 12px; padding: 2px 9px 2px 7px; font: 12px "Segoe UI", system-ui, sans-serif; display: inline-flex; gap: 6px; align-items: center; max-width: 100%; text-align: left; }
+.ichip i { width: 8px; height: 8px; border-radius: 50%; background: var(--sc); flex: none; }
+.ichip:hover { border-color: var(--gold); }
+.wfoot { display: flex; gap: 8px; align-items: center; margin-top: auto; padding-top: 4px; flex-wrap: wrap; }
+.wfoot select { margin-left: auto; background: var(--bg); color: var(--dim); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font-size: 12px; }
+.wnew { border: 1px dashed var(--gold); border-top: 3px dashed var(--gold); --wc: var(--gold); cursor: pointer; justify-content: center; min-height: 150px; background: transparent; }
+.wnew:hover { background: var(--panel); }
+.wnew h4 { color: var(--gold); }
+
+.mswrap { padding: 14px 18px 30px; max-width: 1200px; }
+.mshead { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
+.mshead h2 { margin: 0; font-size: 20px; }
+.m-done { --mc: var(--olive); } .m-partly { --mc: var(--gold); } .m-open { --mc: #6f6455; }
+.msmeter { display: flex; gap: 3px; margin: 12px 0 16px; }
+.msmeter i { flex: 1; height: 10px; border-radius: 3px; background: var(--mc); }
+.msmeter i.m-partly { background: repeating-linear-gradient(135deg, var(--gold) 0 5px, #8a6a28 5px 10px); }
+.msmeter i.m-open { background: var(--line); }
+.msgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.mtile { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--mc); border-radius: 6px; padding: 10px 12px; }
+.mtile .mst { font: 600 11px Bahnschrift, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--mc); }
+.mtile h4 { margin: 3px 0 4px; font-size: 15px; }
+.mtile p { margin: 0; color: var(--dim); font-size: 13px; }
+.statuswrap { padding: 18px 24px 40px; }
+
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(600px, 100vw); background: #19150f; border-left: 1px solid var(--line); box-shadow: -18px 0 40px #0009; overflow-y: auto; padding: 14px 20px 40px; z-index: 4; }
+.drawer[hidden] { display: none; }
+.dhead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dhead .grow { flex: 1; }
+.x { border: 1px solid var(--line); background: var(--raised); color: var(--text); width: 30px; height: 30px; border-radius: 4px; font-size: 18px; line-height: 1; padding: 0; }
+.x:hover { border-color: var(--gold); }
+.x.small { width: 22px; height: 22px; font-size: 14px; vertical-align: middle; margin-left: 6px; }
+.spill { color: var(--sc); border: 1px solid currentColor; border-radius: 3px; padding: 1px 8px; font: 600 12px Bahnschrift, sans-serif; letter-spacing: .06em; text-transform: uppercase; display: inline-flex; gap: 6px; align-items: center; }
+.dtitle { margin: 12px 0 2px; font-size: 22px; font-weight: 600; cursor: text; text-wrap: balance; overflow-wrap: anywhere; }
+.dtitle:hover { color: var(--gold); }
+.rsteps { margin: 14px 0 6px; }
+.rsteps button { all: unset; cursor: pointer; }
+.rsteps button:hover:not(:disabled) { color: var(--gold); }
+.rsteps button:disabled { cursor: default; }
+.rsteps button:focus-visible { outline: 1px solid var(--gold); }
+.dsec { margin: 18px 0 0; }
+.dsec h3 { margin: 0 0 6px; font: 600 12px Bahnschrift, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); display: flex; gap: 10px; align-items: baseline; }
+.asktext, .box .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.box.sentbox { border-color: #2c3f55; }
+.box.sentbox .label { color: var(--blue); }
+.box.nextbox { border-color: #4a3d22; background: #1f1a12; }
+.box textarea { margin-top: 8px; }
+.box details summary { cursor: pointer; color: var(--dim); font-size: 12.5px; margin-top: 6px; }
+.btn.big { font-size: 14px; padding: 8px 14px; margin: 2px 0 4px; }
+.tchecks { list-style: none; margin: 6px 0; padding: 0; }
+.tchecks li { border-top: 1px dashed var(--line); padding: 7px 0; }
+.tline { display: flex; gap: 6px; align-items: flex-start; }
+.tline .tt { padding-top: 3px; overflow-wrap: anywhere; }
+.tb { flex: none; width: 28px; height: 26px; border: 1px solid var(--line); background: var(--bg); color: var(--faint); border-radius: 4px; font-size: 14px; padding: 0; }
+.tb:hover { border-color: var(--gold); }
+.tb.ok[aria-pressed="true"] { background: var(--olive); border-color: var(--olive); color: var(--gold-ink); }
+.tb.no[aria-pressed="true"] { background: var(--red); border-color: var(--red); color: #1b0f08; }
+.tchecks li.r-pass .tt { color: var(--dim); }
+.tchecks li input { display: block; margin: 6px 0 0 68px; width: calc(100% - 68px); font-size: 12.5px; padding: 4px 8px; }
+.declist { margin: 4px 0 8px; padding-left: 18px; }
+.declist li { margin: 3px 0; }
+.addrow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.addrow input { flex: 1; min-width: 150px; }
+.wsline { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.wsline .chip { color: var(--wc); border-color: currentColor; }
+.links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 8px; font-size: 13px; }
+.links a.repo { text-decoration: none; border-bottom: 1px dotted var(--gold); }
+.dsec.more { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 26px; }
+.inlineedit { margin: 10px 0; }
+.drawer .hist li { grid-template-columns: 104px 52px 112px 1fr; }
+.drawer .hist .pill { color: var(--sc); }
+@media (max-width: 820px) {
+  .prow { grid-template-columns: 16px 22px minmax(0, 1fr); }
+  .prow .area { display: none; }
+  .prow .track { grid-column: 3; }
+  .drawer .hist li { grid-template-columns: 1fr; gap: 0; }
+}
 @media (max-width: 820px) {
   main { grid-template-columns: 1fr; grid-template-rows: 45vh 1fr; }
   nav.sections button { padding: 6px 7px; letter-spacing: .02em; }
@@ -221,14 +406,14 @@ textarea:focus, input:focus { outline: none; border-color: var(--gold); }
     <h1>Rogue Desk</h1>
     <nav class="sections" aria-label="Sections">
       <button type="button" data-sec="bugs" aria-current="true">Bugs</button>
-      <button type="button" data-sec="roadmap" aria-current="false">Roadmap</button>
+      <button type="button" data-sec="roadmap" aria-current="false" title="Roadmap: the number is what waits on you">Roadmap<span class="badge" id="roadcount"></span></button>
       <button type="button" data-sec="guides" aria-current="false">Guides</button>
       <button type="button" data-sec="walkthroughs" aria-current="false">Walkthroughs</button>
     </nav>
     <span class="grow"></span>
     <span class="updated" id="updated"></span>
     <button class="btn" id="package" type="button" title="Ask Claude to package the fixed reports">Package fixes <span class="badge" id="pkgcount"></span></button>
-    <button class="btn ghost" id="notify" type="button" title="Windows notifications when a report may be fixed or Claude needs you">🔔 Off</button>
+    <button class="btn ghost" id="notify" type="button" title="Windows notifications when a report may be fixed, a roadmap item is ready to test or Claude needs you">🔔 Off</button>
     <button class="btn" id="refresh" type="button">Refresh</button>
   </header>
   <section class="sec bugs" id="sec-bugs">
@@ -249,6 +434,51 @@ textarea:focus, input:focus { outline: none; border-color: var(--gold); }
     <section class="detail" id="detail"><div class="empty">Pick a report on the left.</div></section>
   </main>
   </section>
+  <section class="sec road" id="sec-road" hidden>
+    <div class="bar roadbar">
+      <div class="seg" role="group" aria-label="Roadmap view">
+        <button type="button" data-view="board" aria-pressed="true">Board</button>
+        <button type="button" data-view="plan" aria-pressed="false">Plan</button>
+        <button type="button" data-view="workshops" aria-pressed="false">Workshops <span class="c" id="wscount"></span></button>
+        <button type="button" data-view="milestones" aria-pressed="false">Milestones</button>
+        <button type="button" data-view="status" aria-pressed="false">Status</button>
+      </div>
+      <div class="seg" role="group" aria-label="Which items" id="roadwhen">
+        <button type="button" data-when="soon" aria-pressed="true">Now &amp; next</button>
+        <button type="button" data-when="all" aria-pressed="false">Everything</button>
+        <button type="button" data-when="later" aria-pressed="false">Later</button>
+        <button type="button" data-when="idea" aria-pressed="false">Ideas</button>
+      </div>
+      <select id="roadarea" aria-label="Area"><option value="">Every area</option></select>
+      <input type="search" id="roadq" placeholder="Search the roadmap" aria-label="Search the roadmap">
+      <span class="grow"></span>
+      <button class="btn primary" id="askbtn" type="button" aria-expanded="false" aria-controls="askform">＋ Ask something</button>
+    </div>
+    <form class="askform" id="askform" hidden>
+      <div class="askhead">
+        <span class="label">Ask something</span>
+        <span class="pipe" aria-label="How an ask goes"><b class="s-asked">You ask</b> → <b class="s-workshop">a workshop page asks you back</b> → <b class="s-decided">you decide</b> → <b class="s-building">Claude builds</b> → <b class="s-testing">you test</b> → <b class="s-done">done</b></span>
+      </div>
+      <input type="text" id="asktitle" maxlength="120" placeholder="A short name: Cursed Daily, boss music, a new shotgun…" aria-label="A short name">
+      <textarea id="asktext" rows="3" placeholder="Say it the way you would to Claude: what you want, why, examples. Ctrl+Enter adds it and asks for a workshop." aria-label="What you want"></textarea>
+      <div class="askrow">
+        <select id="askarea" aria-label="Area"></select>
+        <div class="seg" role="group" aria-label="When" id="askwhen">
+          <button type="button" data-w="now" aria-pressed="false">Now</button>
+          <button type="button" data-w="next" aria-pressed="true">Next</button>
+          <button type="button" data-w="later" aria-pressed="false">Later</button>
+          <button type="button" data-w="idea" aria-pressed="false">Idea</button>
+        </div>
+        <span class="grow"></span>
+        <button type="button" class="btn ghost" data-send="">Just add it</button>
+        <button type="button" class="btn" data-send="build">Add and build it now ▸</button>
+        <button type="submit" class="btn primary" data-send="workshop">Add and make a workshop ▸</button>
+      </div>
+      <p class="hint">▸ opens a new Claude tab in VS Code with the prompt typed in: press Enter there. Claude moves the card as it works, and the page shows it.</p>
+    </form>
+    <section class="now onyou" id="onyou" aria-label="Waiting on you" hidden></section>
+    <div class="roadbody" id="roadbody"><div class="empty spin">Reading the roadmap…</div></div>
+  </section>
   <section class="sec docs" id="sec-docs" hidden>
     <div class="bar">
       <span class="label" id="docsec"></span>
@@ -259,6 +489,7 @@ textarea:focus, input:focus { outline: none; border-color: var(--gold); }
       <article class="detail" id="doc"><div class="empty">Pick a page on the left.</div></article>
     </main>
   </section>
+  <aside class="drawer" id="drawer" aria-label="Roadmap item" hidden></aside>
 </div>
 <script>
 'use strict';
@@ -883,6 +1114,10 @@ for (const b of document.querySelectorAll('[data-filter]')) {
 $('#search').addEventListener('input', (e) => { S.q = e.target.value; renderList(); });
 $('#refresh').addEventListener('click', () => {
   if (S.sec === 'bugs') return load(true);
+  if (S.sec === 'roadmap') {
+    R.status = null;
+    return loadRoad(true).then(() => { renderRoad(); renderDrawer(); }).catch((e) => toast(e.message, 'err'));
+  }
   D.sec = null;  // the page list again, then the page
   openDocRoute(S.sec, D.path);
 });
@@ -1042,11 +1277,13 @@ const D = { docs: [], checks: {}, sec: null, path: null, doc: null };
 function showSection(sec) {
   S.sec = sec;
   $('#sec-bugs').hidden = sec !== 'bugs';
-  $('#sec-docs').hidden = sec === 'bugs';
+  $('#sec-road').hidden = sec !== 'roadmap';
+  $('#sec-docs').hidden = sec === 'bugs' || sec === 'roadmap';
   $('#package').hidden = sec !== 'bugs';
+  if (sec !== 'roadmap') $('#drawer').hidden = true;
   for (const b of document.querySelectorAll('[data-sec]')) b.setAttribute('aria-current', String(b.dataset.sec === sec));
 }
-const docHash = (path) => path === 'roadmap.md' ? 'roadmap' : path === 'ideas.md' ? 'ideas' : path.replace(/\.md$/, '');
+const docHash = (path) => path === 'roadmap.md' ? 'roadmap/status' : path.replace(/\.md$/, '');
 
 function walkCounts(doc, body) {
   const st = D.checks[doc.path] || {};
@@ -1199,11 +1436,743 @@ $('#docfilter').addEventListener('input', (e) => {
   }
 });
 
+// ------------------------------------------------------------------------------------------------ roadmap board
+// desk/roadmap.json through /api/roadmap: you ask -> a workshop page asks you back -> you decide -> Claude builds -> you test.
+const RSTAGES = ['asked', 'workshop', 'decided', 'building', 'testing', 'done'];
+const RSTAGE = {
+  asked: ['Asked', 'You said it'],
+  workshop: ['Workshop', 'A page asks you back'],
+  decided: ['Decided', 'Answered: ready to build'],
+  building: ['Building', 'With Claude'],
+  testing: ['To test', 'Built and installed: play it'],
+  done: ['Done', 'Works'],
+  dropped: ['Decided against', ''],
+};
+const RPRI = { now: 'Now', next: 'Next', later: 'Later', idea: 'Idea' };
+const RPRI_HINT = { now: 'On the go, or first up.', next: 'Your order: the top one comes next.', later: 'Kept for later.', idea: 'Asked or proposed, not planned yet.' };
+const PRI_ORDER = { now: 0, next: 1, later: 2, idea: 3 };
+const RAREA = {
+  gameplay: 'Gameplay', bosses: 'Bosses', characters: 'Characters & skins', weapons: 'Weapons', online: 'Online & co-op',
+  menus: 'Menus & HUD', maps: 'Maps & content', fixes: 'Fixes', tools: 'Tools', publishing: 'Publishing',
+};
+const RSEND = {
+  workshop: 'Make a workshop', answered: 'Answered: read and build', decide: 'Answered: record the decisions', build: 'Build it',
+  fix: 'Not yet: sent back', reply: 'Your answer', nudge: 'Back to Claude',
+};
+const WSTATE_SHORT = { open: 'Open', answered: 'Answered', built: 'Built', closed: 'Closed', gone: 'Gone', reference: 'Reference' };
+const WSTATE = { open: 'Waiting on your answers', answered: 'Answered', built: 'Built', closed: 'Closed', gone: 'Link no longer opens', reference: 'Reference page' };
+const ROAD_VIEWS = ['board', 'plan', 'workshops', 'milestones', 'status'];
+const R = {
+  data: null, stamp: '', loaded: false, view: 'board', when: 'soon', area: '', q: '', open: null, focus: null, showDone: false,
+  planDone: false, shelfOpen: false, ws: 'all', prompts: {}, drag: null, editing: false, stale: false, status: null, askWhen: 'next',
+};
+try {
+  const w = localStorage.getItem('rm.when'); if (w && ['soon', 'all', 'later', 'idea'].includes(w)) R.when = w;
+} catch { /* per browser only */ }
+
+const rItems = () => (R.data ? R.data.items : []);
+const rItem = (id) => rItems().find((i) => i.id === id);
+const lastBy = (it, by) => [...(it.history || [])].reverse().find((h) => h.by === by);
+const wsOf = (it) => (it.workshop && R.data ? R.data.workshops.find((w) => w.url === it.workshop.url) : null);
+const safeHttps = (u) => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u) ? u : null);
+const byRank = (a, b) => (PRI_ORDER[a.priority] ?? 9) - (PRI_ORDER[b.priority] ?? 9) || (a.rank || 0) - (b.rank || 0);
+const byUpdated = (a, b) => (b.updated || '').localeCompare(a.updated || '');
+const roadHash = () => (R.open ? `roadmap/item/${R.open}` : R.view === 'board' ? 'roadmap' : `roadmap/${R.view}`);
+const stageName = (s) => (RSTAGE[s] || [s || ''])[0];
+// replaceChildren() writes a null as the text "null": skip the parts a view leaves out.
+const fill = (node, ...kids) => node.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+
+function rMatches(it) {
+  if (R.area && it.area !== R.area) return false;
+  if (!R.q) return true;
+  const q = R.q.toLowerCase();
+  return [it.title, it.ask, it.source, it.progress, it.waiting, it.id, (it.workshop || {}).title].some((x) => (x || '').toLowerCase().includes(q));
+}
+const rWhen = (it) => R.when === 'all' || (R.when === 'soon' ? it.priority === 'now' || it.priority === 'next' : it.priority === R.when);
+const claudeActive = (it) => {
+  const h = lastBy(it, 'claude');
+  return it.stage === 'building' && !it.waiting && h && h.stage === 'building' && Date.now() - new Date(h.at).getTime() < 3 * 3600e3;
+};
+function checkCount(it) {
+  const c = it.checks || [];
+  return { n: c.length, pass: c.filter((x) => x.result === 'pass').length, fail: c.filter((x) => x.result === 'fail').length };
+}
+
+function onYouItems() {
+  const why = (it) => (it.waiting ? 0 : it.stage === 'testing' ? 1 : 2);
+  return rItems().filter((it) => !['done', 'dropped'].includes(it.stage) && !it.sent
+    && (it.waiting || it.stage === 'testing' || (it.stage === 'workshop' && (wsOf(it) || {}).state === 'open')))
+    .sort((a, b) => why(a) - why(b) || byRank(a, b));
+}
+
+async function loadRoad(force) {
+  const j = await api('/api/roadmap' + (!force && R.stamp ? '?stamp=' + encodeURIComponent(R.stamp) : ''));
+  if (j.same) return false;
+  const before = R.data;
+  R.data = j;
+  R.stamp = j.stamp;
+  R.loaded = true;
+  if (before) announceRoad(before, j);
+  renderRoadCount();
+  return true;
+}
+
+function announceRoad(before, after) {
+  const old = new Map(before.items.map((i) => [i.id, i]));
+  for (const it of after.items) {
+    const h = (it.history || [])[(it.history || []).length - 1];
+    if (!h || h.by !== 'claude') continue;
+    const was = old.get(it.id);
+    const wasLast = was && (was.history || [])[(was.history || []).length - 1];
+    if (wasLast && wasLast.at === h.at && wasLast.text === h.text) continue;
+    let title = '', kind = 'good', body = h.text || '';
+    if (!was) title = `Claude added: ${it.title}`;
+    else if (it.waiting && was.waiting !== it.waiting) { title = `Claude needs you: ${it.title}`; kind = 'err'; body = it.waiting; }
+    else if (it.stage === 'testing' && was.stage !== 'testing') title = `Ready to test: ${it.title}`;
+    else if (it.workshop && (!was.workshop || was.workshop.url !== it.workshop.url)) title = `Workshop ready: ${it.title}`;
+    else if (it.stage !== was.stage) title = `${stageName(it.stage)}: ${it.title}`;
+    else { toast(`Claude · ${it.title}: ${body}`); continue; }
+    toast(title, kind);
+    if (S.notify && 'Notification' in window && Notification.permission === 'granted') {
+      const n = new Notification(title, { body, tag: `roadmap-${it.id}` });
+      n.onclick = () => { window.focus(); openItem(it.id); n.close(); };
+    }
+  }
+}
+
+let roadPolling = false;
+async function pollRoad() {
+  if (roadPolling) return;
+  roadPolling = true;
+  try {
+    const changed = await loadRoad(false);
+    if (S.sec === 'roadmap') {
+      if (changed && !R.drag) renderRoad();
+      if ((changed || R.stale) && !R.editing) renderDrawer();
+      else if (changed) R.stale = true;
+    }
+  } catch { /* the bug list's poll says when the server is down */ } finally {
+    roadPolling = false;
+  }
+}
+
+async function rPost(path, body, btn, label) {
+  return busy(btn, label || 'Saving…', async () => {
+    const j = await api('/api/roadmap/' + path, body || {});
+    await loadRoad(true);
+    renderRoad();
+    renderDrawer();
+    return j;
+  });
+}
+
+// Ticks and notes on a test: no busy lock, so a note saved on blur never swallows the click that caused the blur.
+async function rQuiet(path, body) {
+  try {
+    await api('/api/roadmap/' + path, body);
+    await loadRoad(true);
+    renderRoad();
+    renderDrawer();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+async function sendItem(it, what, note, btn) {
+  const j = await rPost(`item/${it.id}/send`, { what, note: note || '' }, btn, 'Opening…');
+  if (!j) return;
+  R.prompts[it.id] = j;
+  if (j.opened) toast('Opened in VS Code: press Enter in the new Claude tab.', 'good');
+  else { toast('VS Code did not open: copy the prompt from the item.', 'err'); openItem(it.id); }
+  if (R.open === it.id) renderDrawer();
+}
+
+async function moveItem(id, stage, text, fromDrag) {
+  const it = rItem(id);
+  if (!it || it.stage === stage) return;
+  const j = await rPost(`item/${id}/move`, { stage, text: text || '' });
+  if (!j) return;
+  toast(`${it.title}: ${stageName(stage)}`);
+  if (fromDrag && ((stage === 'workshop' && !it.workshop) || (stage === 'building' && !it.sent))) openItem(id);
+}
+
+function openItem(id, focus) {
+  R.focus = focus || null;
+  const want = 'roadmap/item/' + id;
+  if (location.hash.slice(1) === want) openRoad('item/' + id); else location.hash = want;
+}
+function closeItem() {
+  R.open = null;
+  location.hash = roadHash();
+}
+
+async function openRoad(rest) {
+  showSection('roadmap');
+  const m = (rest || '').match(/^item\/([a-z0-9][a-z0-9-]*)$/);
+  if (m) R.open = m[1];
+  else {
+    R.open = null;
+    R.view = ROAD_VIEWS.includes(rest) ? rest : 'board';
+  }
+  syncRoadBar();
+  if (!R.loaded) {
+    try {
+      await loadRoad(true);
+    } catch (e) {
+      $('#roadbody').replaceChildren(el('div', { class: 'empty', text: `Could not read the roadmap: ${e.message}` }));
+      return;
+    }
+  }
+  renderRoad();
+  renderDrawer();
+}
+
+function syncRoadBar() {
+  for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === R.view));
+  for (const b of document.querySelectorAll('[data-when]')) b.setAttribute('aria-pressed', String(b.dataset.when === R.when));
+  $('#roadwhen').hidden = R.view !== 'board';
+  $('#roadarea').hidden = $('#roadq').hidden = R.view === 'milestones' || R.view === 'status';
+}
+
+function renderRoadCount() {
+  const n = onYouItems().length;
+  $('#roadcount').textContent = n ? String(n) : '';
+  const open = R.data ? R.data.workshops.filter((w) => w.state === 'open').length : 0;
+  $('#wscount').textContent = open ? String(open) : '';
+}
+
+function renderRoad() {
+  if (!R.data || S.sec !== 'roadmap') return;
+  renderRoadCount();
+  renderOnYou();
+  ({ board: renderBoard, plan: renderPlan, workshops: renderWorkshops, milestones: renderMilestones, status: renderStatus })[R.view]();
+}
+
+function renderOnYou() {
+  const box = $('#onyou');
+  const list = onYouItems();
+  box.hidden = !list.length || !['board', 'plan'].includes(R.view);
+  if (box.hidden) return box.replaceChildren();
+  box.replaceChildren(el('span', { class: 'lbl', text: 'On you' }), ...list.map((it) => {
+    const c = checkCount(it);
+    const [kind, cls, text, focus] = it.waiting ? ['Answer or do', 'wait', it.waiting, 'reply']
+      : it.stage === 'testing' ? ['Test it', 'testing', c.n ? `${c.pass} of ${c.n} tried and working${c.fail ? `, ${c.fail} not` : ''}` : (it.progress || ''), 'checks']
+        : ['Answer the page', 'workshop', (it.workshop || {}).title || '', null];
+    return el('button', { type: 'button', class: `card oy oy-${cls}`, onclick: () => openItem(it.id, focus) },
+      el('div', { class: 's' }, el('span', { class: 'oyk', text: kind }), el('span', { text: RPRI[it.priority] || '' })),
+      el('div', { class: 't', text: it.title }), el('div', { class: 'n', text }));
+  }));
+}
+
+function quickAction(it) {
+  if (it.sent || ['done', 'dropped'].includes(it.stage)) return null;
+  if (it.waiting) return ['Your turn…', () => openItem(it.id, 'reply')];
+  if (it.stage === 'asked') return ['Make a workshop ▸', (b) => sendItem(it, 'workshop', '', b)];
+  if (it.stage === 'workshop') return it.workshop ? ['I answered it ▸', (b) => sendItem(it, 'answered', '', b)] : ['Make a workshop ▸', (b) => sendItem(it, 'workshop', '', b)];
+  if (it.stage === 'decided') return ['Build it ▸', (b) => sendItem(it, 'build', '', b)];
+  if (it.stage === 'testing') return ['Test it…', () => openItem(it.id, 'checks')];
+  return null;
+}
+
+function draggable(node, id) {
+  node.setAttribute('draggable', 'true');
+  node.addEventListener('dragstart', (e) => {
+    R.drag = id;
+    e.dataTransfer.setData('text/plain', id);
+    e.dataTransfer.effectAllowed = 'move';
+    node.classList.add('dragging');
+  });
+  node.addEventListener('dragend', () => {
+    R.drag = null;
+    node.classList.remove('dragging');
+    for (const n of document.querySelectorAll('.over, .before, .atend')) n.classList.remove('over', 'before', 'atend');
+  });
+}
+
+function dropZone(node, stage) {
+  node.addEventListener('dragover', (e) => {
+    if (!R.drag) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    node.classList.add('over');
+  });
+  node.addEventListener('dragleave', (e) => { if (!node.contains(e.relatedTarget)) node.classList.remove('over'); });
+  node.addEventListener('drop', (e) => {
+    e.preventDefault();
+    node.classList.remove('over');
+    const id = R.drag;
+    R.drag = null;
+    if (id) moveItem(id, stage, '', true);
+  });
+}
+
+function rCard(it) {
+  const qa = quickAction(it);
+  const c = checkCount(it);
+  const card = el('article', {
+    class: `rcard p-${it.priority}${R.open === it.id ? ' open' : ''}`, tabindex: '0', role: 'button', 'aria-label': it.title, 'data-id': it.id,
+    onclick: () => openItem(it.id),
+    onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); openItem(it.id); } },
+  },
+  el('div', { class: 'top' }, el('span', { class: 'pri', text: RPRI[it.priority] || '' }), el('span', { class: 'area', text: RAREA[it.area] || it.area || '' }),
+    el('span', { class: 'age', text: ago(it.updated) })),
+  el('h4', { text: it.title }),
+  it.progress || it.ask ? el('p', { class: 'line', text: it.progress || it.ask }) : null,
+  el('div', { class: 'flags' },
+    it.waiting ? el('span', { class: 'flag wait', title: it.waiting, text: 'Needs you' }) : null,
+    it.sent ? el('span', { class: 'flag sent', title: RSEND[it.sent.what] || '' }, el('span', { class: 'dot' }), 'Sent to Claude')
+      : claudeActive(it) ? el('span', { class: 'flag work' }, el('span', { class: 'dot' }), 'Claude on it') : null,
+    it.workshop ? el('span', { class: 'flag ws', title: it.workshop.title, text: '⧉ ' + it.workshop.title }) : null,
+    c.n ? el('span', { class: 'flag tests' + (c.fail ? ' bad' : ''), text: `✓ ${c.pass}/${c.n}` + (c.fail ? ` · ✗ ${c.fail}` : '') }) : null,
+    it.version ? el('span', { class: 'flag ver', text: it.version }) : null),
+  qa ? el('button', { type: 'button', class: 'qa', onclick: (e) => { e.stopPropagation(); qa[1](e.currentTarget); }, text: qa[0] }) : null);
+  draggable(card, it.id);
+  return card;
+}
+
+function renderBoard() {
+  const items = rItems().filter(rMatches);
+  const hidden = items.filter((it) => !rWhen(it) && !['done', 'dropped'].includes(it.stage)).length;
+  const board = el('div', { class: 'board' });
+  RSTAGES.forEach((st, n) => {
+    let list = items.filter((it) => it.stage === st && (st === 'done' || rWhen(it)));
+    list.sort(st === 'done' ? byUpdated : byRank);
+    const total = list.length;
+    if (st === 'done' && !R.showDone) list = list.slice(0, 6);
+    const col = el('section', { class: `col s-${st}`, 'aria-label': stageName(st) },
+      el('div', { class: 'colhead' },
+        el('div', { class: 'cn' }, el('span', { class: 'num', text: n + 1 }), el('span', { text: stageName(st) }), el('span', { class: 'c', text: total }),
+          n < RSTAGES.length - 1 ? el('span', { class: 'arrow', 'aria-hidden': 'true', text: '→' }) : null),
+        el('div', { class: 'ch', text: RSTAGE[st][1] })),
+      el('div', { class: 'cards' }, list.map(rCard), list.length ? null : el('div', { class: 'none', text: R.drag ? 'Drop it here' : 'Nothing here' }),
+        st === 'done' && total > 6 ? el('button', { type: 'button', class: 'more', onclick: () => { R.showDone = !R.showDone; renderRoad(); }, text: R.showDone ? 'Show fewer' : `Show all ${total}` }) : null));
+    dropZone(col, st);
+    board.append(col);
+  });
+  const dropped = items.filter((it) => it.stage === 'dropped').sort(byUpdated);
+  const shelf = el('details', { class: 'shelf', open: R.shelfOpen || null, ontoggle: (e) => { R.shelfOpen = e.currentTarget.open; } },
+    el('summary', {}, `Decided against · ${dropped.length}`, el('span', { class: 'faint', text: '  (drag a card here to drop it)' })),
+    el('div', { class: 'shelfgrid' }, dropped.map(rCard)));
+  dropZone(shelf, 'dropped');
+  const when = { soon: 'later and ideas', later: 'now, next and ideas', idea: 'now, next and later' }[R.when];
+  fill($('#roadbody'),
+    hidden ? el('div', { class: 'roadhint' }, `${hidden} more in ${when} are not shown. `,
+      el('button', { type: 'button', class: 'linkbtn', onclick: () => setWhen('all'), text: 'Show everything' })) : null,
+    board, shelf);
+}
+
+function planRow(it, i) {
+  const at = RSTAGES.indexOf(it.stage);
+  const row = el('li', {
+    class: `prow s-${it.stage}`, tabindex: '0', 'data-id': it.id, onclick: () => openItem(it.id),
+    onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openItem(it.id); },
+  },
+  el('span', { class: 'grip', title: 'Drag to reorder', text: '⋮⋮' }),
+  el('span', { class: 'n', text: i + 1 }),
+  el('span', { class: 't' }, el('span', { class: 'tt', text: it.title }),
+    it.waiting ? el('span', { class: 'flag wait', title: it.waiting, text: 'Needs you' }) : null,
+    it.sent ? el('span', { class: 'flag sent' }, el('span', { class: 'dot' }), 'Sent') : null),
+  el('span', { class: 'area', text: RAREA[it.area] || '' }),
+  el('span', { class: 'track', title: stageName(it.stage) }, RSTAGES.map((s, k) => el('i', { class: k < at ? 'done' : k === at ? 'cur' : '' })),
+    el('b', { text: stageName(it.stage) })));
+  draggable(row, it.id);
+  return row;
+}
+
+function laneDrop(ol, pri) {
+  const clear = () => { for (const n of ol.querySelectorAll('.before')) n.classList.remove('before'); ol.classList.remove('over', 'atend'); };
+  const target = (e) => [...ol.querySelectorAll('.prow')].find((r) => r.dataset.id !== R.drag && e.clientY < r.getBoundingClientRect().top + r.offsetHeight / 2) || null;
+  ol.addEventListener('dragover', (e) => {
+    if (!R.drag) return;
+    e.preventDefault();
+    clear();
+    ol.classList.add('over');
+    const t = target(e);
+    if (t) t.classList.add('before'); else ol.classList.add('atend');
+  });
+  ol.addEventListener('dragleave', (e) => { if (!ol.contains(e.relatedTarget)) clear(); });
+  ol.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const t = target(e);
+    clear();
+    const id = R.drag;
+    R.drag = null;
+    if (!id) return;
+    // The whole lane, hidden rows too (filters, done): the dragged row goes before the row it was dropped on.
+    const full = rItems().filter((x) => x.priority === pri && x.id !== id).sort(byRank).map((x) => x.id);
+    const at = t ? full.indexOf(t.dataset.id) : -1;
+    full.splice(at < 0 ? full.length : at, 0, id);
+    rPost('order', { priority: pri, ids: full });
+  });
+}
+
+function renderPlan() {
+  const items = rItems().filter(rMatches).filter((it) => it.stage !== 'dropped' && (R.planDone || it.stage !== 'done'));
+  const wrap = el('div', { class: 'plan' },
+    el('div', { class: 'planbar' },
+      el('label', { class: 'inline' }, el('input', { type: 'checkbox', checked: R.planDone || null, onchange: (e) => { R.planDone = e.target.checked; renderRoad(); } }), 'Show done'),
+      el('span', { class: 'hint', text: 'Drag a row to change the order, or into another lane. The bar on the right is where each one is: asked, workshop, decided, building, to test, done.' })));
+  for (const pri of Object.keys(RPRI)) {
+    const list = items.filter((it) => it.priority === pri).sort(byRank);
+    const ol = el('ol', { class: 'rows' }, list.map(planRow), list.length ? null : el('li', { class: 'none', text: 'Nothing here' }));
+    laneDrop(ol, pri);
+    wrap.append(el('section', { class: `lane p-${pri}` },
+      el('div', { class: 'lanehead' }, el('h3', { text: RPRI[pri] }), el('span', { class: 'c', text: list.length }), el('span', { class: 'hint', text: RPRI_HINT[pri] })), ol));
+  }
+  $('#roadbody').replaceChildren(wrap);
+}
+
+function renderWorkshops() {
+  const filters = { all: () => true, open: (w) => w.state === 'open', answered: (w) => w.state === 'answered', built: (w) => w.state === 'built', other: (w) => !['open', 'answered', 'built'].includes(w.state) };
+  const names = { all: 'All', open: 'Waiting on you', answered: 'Answered', built: 'Built', other: 'Other' };
+  const q = R.q.toLowerCase();
+  const all = R.data.workshops;
+  const list = all.filter(filters[R.ws]).filter((w) => !q || [w.title, w.about].some((x) => (x || '').toLowerCase().includes(q)));
+  const linked = (w) => rItems().filter((it) => it.workshop && it.workshop.url === w.url);
+  const card = (w) => {
+    const url = safeHttps(w.url);
+    return el('article', { class: `wcard w-${w.state}` },
+      el('div', { class: 'top' }, el('span', { class: 'wstate', text: WSTATE[w.state] || w.state }), el('span', { text: w.date || '' })),
+      el('h4', {}, url ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: w.title }) : w.title),
+      w.about ? el('p', { text: w.about }) : null,
+      linked(w).length ? el('div', { class: 'witems' }, linked(w).map((it) => el('button', {
+        type: 'button', class: `ichip s-${it.stage}`, title: stageName(it.stage), onclick: () => openItem(it.id),
+      }, el('i'), it.title))) : null,
+      el('div', { class: 'wfoot' },
+        url ? el('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener noreferrer', text: 'Open the page ↗' }) : null,
+        el('select', { 'aria-label': `State of ${w.title}`, onchange: (e) => rPost('workshop', { url: w.url, state: e.target.value }) },
+          Object.entries(WSTATE_SHORT).map(([k, v]) => el('option', { value: k, selected: k === w.state || null, text: v })))));
+  };
+  $('#roadbody').replaceChildren(
+    el('div', { class: 'wtools' },
+      el('div', { class: 'seg', role: 'group', 'aria-label': 'Which workshops' }, Object.keys(filters).map((k) => el('button', {
+        type: 'button', 'aria-pressed': String(R.ws === k), onclick: () => { R.ws = k; renderRoad(); },
+      }, names[k], el('span', { class: 'c', text: all.filter(filters[k]).length })))),
+      el('span', { class: 'hint', text: 'Every page where you answered questions, newest first. Each lists the roadmap items it decided.' })),
+    el('div', { class: 'wgrid' },
+      el('button', { type: 'button', class: 'wcard wnew', onclick: () => openAsk('workshop') },
+        el('h4', { text: '＋ New workshop' }),
+        el('p', { text: 'Say what you want. Claude makes a page with every question it needs, with options and mockups; you answer it there, and it shows up here and on the board.' })),
+      list.map(card)));
+}
+
+function renderMilestones() {
+  const ms = R.data.milestones;
+  const count = (s) => ms.filter((m) => m.state === s).length;
+  const label = { done: 'Done', partly: 'Partly', open: 'Open' };
+  $('#roadbody').replaceChildren(el('div', { class: 'mswrap' },
+    el('div', { class: 'mshead' }, el('h2', { text: 'Milestones' }),
+      el('span', { class: 'hint', text: `${count('done')} done, ${count('partly')} partly, ${ms.length - count('done') - count('partly')} open. ROADMAP.md section 5 has each one in full.` })),
+    el('div', { class: 'msmeter', role: 'img', 'aria-label': `${count('done')} of ${ms.length} milestones done` }, ms.map((m) => el('i', { class: 'm-' + m.state, title: `${m.title}: ${label[m.state] || m.state}` }))),
+    el('div', { class: 'msgrid' }, ms.map((m) => el('article', { class: 'mtile m-' + m.state },
+      el('span', { class: 'mst', text: label[m.state] || m.state }), el('h4', { text: m.title }), el('p', { text: m.left }))))));
+}
+
+async function renderStatus() {
+  const body = $('#roadbody');
+  if (!R.status) {
+    body.replaceChildren(el('div', { class: 'empty spin', text: 'Reading desk/roadmap.md…' }));
+    try {
+      R.status = await api('/api/doc?path=roadmap.md');
+    } catch (e) {
+      body.replaceChildren(el('div', { class: 'empty', text: e.message }));
+      return;
+    }
+    if (R.view !== 'status') return;
+  }
+  const d = R.status;
+  body.replaceChildren(el('div', { class: 'statuswrap' }, ...docHeader(d), el('div', { class: 'md' }, md(dropTitle(d.body), { doc: d.path, step: '', state: { checks: {}, step: 0 } }))));
+}
+
+// ------------------------------------------------------------------------------------------------ one roadmap item
+function editInline(node, value, save, multi) {
+  const field = multi ? el('textarea', { value, rows: 6 }) : el('input', { type: 'text', value });
+  const wrap = el('div', { class: 'inlineedit' }, field,
+    el('div', { class: 'row' }, button('Save', () => save(field.value), 'primary'), button('Cancel', () => renderDrawer(), 'ghost')));
+  node.replaceWith(wrap);
+  field.focus();
+  field.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); renderDrawer(); }
+    if (e.key === 'Enter' && (!multi || e.ctrlKey)) { e.preventDefault(); save(field.value); }
+  });
+}
+
+function noteBox(placeholder) {
+  return el('textarea', { placeholder: placeholder || 'A note for Claude (optional)', 'aria-label': placeholder || 'A note for Claude' });
+}
+
+function nextStep(it) {
+  const box = (label, ...kids) => el('div', { class: 'box nextbox' }, el('div', { class: 'label', text: label }), ...kids);
+  const send = (label, what, n, cls) => button(label, (e) => sendItem(it, what, n ? n.value : '', e.currentTarget), cls);
+  const url = it.workshop && safeHttps(it.workshop.url);
+  const n = noteBox();
+  switch (it.stage) {
+    case 'asked':
+      return box('Next step',
+        el('p', { class: 'hint', text: 'A workshop is a page with every question this needs, with options and mockups; you answer it when you like. Small, clear things can go straight to building.' }),
+        n, el('div', { class: 'row' }, send('Make a workshop ▸', 'workshop', n, 'primary'), send('Build it now ▸', 'build', n)));
+    case 'workshop':
+      return box(url ? 'Next step: answer the page' : 'Next step: a page for it',
+        url ? el('a', { class: 'btn big', href: url, target: '_blank', rel: 'noopener noreferrer', text: `Open "${it.workshop.title}" ↗` }) : null,
+        el('p', { class: 'hint', text: url ? 'Answer it on the page, then tell Claude here. "Read and build" has Claude record what you decided and build it; "Only record" stops after the decisions.' : 'No page is on it yet: ask Claude for one, or put on a page you have below.' }),
+        n, el('div', { class: 'row' }, url ? send('I answered it: read and build ▸', 'answered', n, 'primary') : send('Make a workshop ▸', 'workshop', n, 'primary'),
+          url ? send('I answered it: only record ▸', 'decide', n) : null));
+    case 'decided':
+      return box('Next step: build it', n, el('div', { class: 'row' }, send('Build it ▸', 'build', n, 'primary'), send('More questions first: a workshop ▸', 'workshop', n)));
+    case 'building': {
+      const on = (it.history || []).some((h) => h.by === 'claude' && h.stage === 'building');
+      return box(on ? 'With Claude' : 'Next step: send it to Claude', n,
+        el('div', { class: 'row' }, on ? send('Back to Claude ▸', 'nudge', n) : send('Build it ▸', 'build', n, 'primary'),
+          button('Built: move it to test', () => moveItem(it.id, 'testing'), 'ghost')));
+    }
+    case 'testing':
+      return testBox(it);
+    case 'done':
+      return box('Done', it.version ? el('p', {}, 'In ', el('b', { text: it.version }), '.') : null,
+        el('div', { class: 'row' }, button('Reopen: back to test', () => moveItem(it.id, 'testing'), 'ghost'),
+          button('Ask a follow-up…', () => openAsk(null, `A follow-up to "${it.title}": `, it.area), 'ghost')));
+    default:
+      return box('Decided against', el('div', { class: 'row' }, button('Bring it back to Asked', () => moveItem(it.id, 'asked'), 'ghost')));
+  }
+}
+
+function testBox(it) {
+  const checks = it.checks || [];
+  const c = checkCount(it);
+  const n = noteBox('What you saw: goes to Claude with the checks that did not work');
+  const list = el('ul', { class: 'tchecks' }, checks.map((ch, i) => {
+    const showNote = ch.result === 'fail' || ch.note;
+    const noteIn = showNote ? el('input', {
+      type: 'text', value: ch.note || '', placeholder: 'What happened?', 'aria-label': `What happened: ${ch.text}`,
+      onchange: (e) => rQuiet(`item/${it.id}/check`, { index: i, result: ch.result || '', note: e.target.value }),
+    }) : null;
+    const set = (result) => rQuiet(`item/${it.id}/check`, { index: i, result: ch.result === result ? '' : result, note: noteIn ? noteIn.value : ch.note || '' });
+    return el('li', { class: 'r-' + (ch.result || 'none') },
+      el('div', { class: 'tline' },
+        el('button', { type: 'button', class: 'tb ok', 'aria-pressed': String(ch.result === 'pass'), title: 'Works', 'aria-label': `Works: ${ch.text}`, onclick: () => set('pass'), text: '✓' }),
+        el('button', { type: 'button', class: 'tb no', 'aria-pressed': String(ch.result === 'fail'), title: 'Does not work', 'aria-label': `Does not work: ${ch.text}`, onclick: () => set('fail'), text: '✗' }),
+        el('span', { class: 'tt', text: ch.text })),
+      noteIn);
+  }));
+  const failText = () => [n.value.trim(), ...checks.filter((x) => x.result === 'fail').map((x) => `Failed: ${x.text}${x.note ? ` (${x.note})` : ''}`)].filter(Boolean).join(' ');
+  return el('div', { class: 'box nextbox', 'data-focus': 'checks' }, el('div', { class: 'label', text: 'Your test' }),
+    el('p', { class: 'hint', text: c.n ? `${c.pass} of ${c.n} work${c.fail ? `, ${c.fail} do not` : ''}. Tick each one as you try it: ✓ works, ✗ does not.` : 'Claude left no checks: try what it said above.' }),
+    c.n ? list : null, n,
+    el('div', { class: 'row' },
+      button(c.n && c.pass === c.n ? 'All work: done ✓' : 'It works: done ✓', () => moveItem(it.id, 'done', n.value), c.fail ? 'ghost' : 'primary'),
+      button('Not yet: send it back ▸', (e) => sendItem(it, 'fix', failText(), e.currentTarget), c.fail ? 'danger' : '')));
+}
+
+function claudeBoxes(it) {
+  const out = [];
+  const p = R.prompts[it.id];
+  if (it.sent) {
+    out.push(el('div', { class: 'box sentbox' }, el('div', { class: 'label', text: 'Sent to Claude' }),
+      el('div', { class: 'nowline' }, el('span', { class: 'pill st-sent' }, el('span', { class: 'dot' }), RSEND[it.sent.what] || 'Sent'), el('span', { text: ago(it.sent.at) })),
+      el('p', { class: 'hint', text: 'A Claude tab in VS Code has the prompt typed in: press Enter there. The card moves when Claude reports.' }),
+      p ? el('details', { open: p.opened ? null : true }, el('summary', {}, p.opened ? 'The prompt' : 'VS Code did not open: copy this into Claude Code'),
+        el('textarea', { class: 'mono', readonly: true, value: p.prompt, onfocus: (e) => e.target.select() })) : null));
+  }
+  if (it.waiting) {
+    const n = el('textarea', { placeholder: 'Your answer, or what you did and saw', 'aria-label': 'Your answer', 'data-focus': 'reply' });
+    out.push(el('div', { class: 'box stuckbox' }, el('div', { class: 'label', text: 'Needs you' }), el('div', { class: 'body', text: it.waiting }), n,
+      el('div', { class: 'row' }, button('Send my answer to Claude ▸', (e) => sendItem(it, 'reply', n.value, e.currentTarget), 'primary'),
+        button('Done without Claude: clear it', () => rPost(`item/${it.id}/edit`, { waiting: '' }), 'ghost'))));
+  }
+  if (it.progress) {
+    const h = lastBy(it, 'claude');
+    out.push(el('div', { class: 'box' }, el('div', { class: 'label', text: "Claude's last word" }), el('div', { class: 'body', text: it.progress }),
+      h ? el('div', { class: 'hint', text: `${clock(h.at)} · ${stageName(h.stage)}` }) : null));
+  }
+  return out;
+}
+
+function decisionsSec(it) {
+  const list = it.decisions || [];
+  if (!list.length && !['decided', 'building', 'testing'].includes(it.stage)) return null;
+  const add = el('input', { type: 'text', placeholder: 'Add a decision', 'aria-label': 'Add a decision' });
+  const save = (arr) => rPost(`item/${it.id}/edit`, { decisions: arr });
+  return el('section', { class: 'dsec' }, el('h3', { text: 'Decided' }),
+    list.length ? el('ul', { class: 'declist' }, list.map((d, i) => el('li', {}, d,
+      el('button', { type: 'button', class: 'x small', title: 'Take it off', 'aria-label': `Take off: ${d}`, onclick: () => save(list.filter((_, k) => k !== i)), text: '×' }))))
+      : el('p', { class: 'hint', text: 'Nothing recorded yet.' }),
+    el('form', { class: 'addrow', onsubmit: (e) => { e.preventDefault(); if (add.value.trim()) save([...list, add.value.trim()]); } }, add, el('button', { type: 'submit', class: 'btn', text: 'Add' })));
+}
+
+function workshopSec(it) {
+  const ws = it.workshop, w = wsOf(it), url = ws && safeHttps(ws.url);
+  if (ws) {
+    return el('section', { class: 'dsec' }, el('h3', { text: 'Workshop' }),
+      el('div', { class: 'wsline' }, url ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: ws.title + ' ↗' }) : el('span', { text: ws.title }),
+        w ? el('span', { class: `chip w-${w.state}`, text: WSTATE[w.state] || w.state }) : null,
+        el('button', { type: 'button', class: 'linkbtn', onclick: () => rPost(`item/${it.id}/edit`, { workshop_url: '' }), text: 'take it off' })));
+  }
+  const urlIn = el('input', { type: 'text', placeholder: 'https://claude.ai/artifact/…', 'aria-label': 'The page link' });
+  const titleIn = el('input', { type: 'text', placeholder: 'Its title', 'aria-label': 'The page title' });
+  return el('section', { class: 'dsec' }, el('h3', { text: 'Workshop' }),
+    el('p', { class: 'hint', text: 'No page yet. Have one already (made in a chat)? Put it on:' }),
+    el('form', { class: 'addrow', onsubmit: (e) => { e.preventDefault(); rPost(`item/${it.id}/edit`, { workshop_url: urlIn.value.trim(), workshop_title: titleIn.value.trim() }); } },
+      urlIn, titleIn, el('button', { type: 'submit', class: 'btn', text: 'Put it on' })));
+}
+
+function detailsSec(it) {
+  const links = (it.links || []).map((l) => (/^repo:/.test(l) ? el('a', { href: '#', class: 'repo', onclick: (e) => { e.preventDefault(); openRepo(l.slice(5)); }, text: l.slice(5) })
+    : /^#[a-z0-9/-]+$/.test(l) ? el('a', { href: l, text: l.slice(1) })
+      : safeHttps(l) ? el('a', { href: l, target: '_blank', rel: 'noopener noreferrer', text: l.replace(/^https:\/\//, '') }) : null));
+  return el('section', { class: 'dsec' }, el('h3', { text: 'Details' }),
+    links.length ? el('div', { class: 'links' }, links) : null,
+    kv([['Version', it.version], ['Commits', (it.commits || []).length ? el('span', { class: 'mono', text: it.commits.join(', ') }) : null],
+      ['Asked', it.created ? clock(it.created) : ''], ['Updated', it.updated ? `${clock(it.updated)} (${ago(it.updated)})` : ''],
+      ['Desk id', el('span', { class: 'mono', text: it.id })]]));
+}
+
+function historySec(it) {
+  const hist = (it.history || []).slice(-15).reverse();
+  return el('section', { class: 'dsec' }, el('h3', { text: 'History' }),
+    el('ul', { class: 'hist' }, hist.map((h) => el('li', {},
+      el('span', { class: 'when', text: clock(h.at) }),
+      el('span', { class: 'by' + (h.by === 'claude' ? ' claude' : ''), text: byName(h.by) }),
+      el('span', {}, el('span', { class: `pill s-${h.stage}`, text: stageName(h.stage) })),
+      el('span', { class: 'tx', text: h.text || '' })))));
+}
+
+function moreSec(it) {
+  const reason = el('input', { type: 'text', placeholder: 'Why (optional)', 'aria-label': 'Why' });
+  const drop = el('div', { class: 'confirm', hidden: true }, el('p', { text: 'Move it to Decided against? It stays on the board\'s shelf with your reason.' }), reason,
+    el('div', { class: 'row' }, button('Yes, decided against', () => moveItem(it.id, 'dropped', reason.value), 'danger'), button('Cancel', () => { drop.hidden = true; }, 'ghost')));
+  const del = el('div', { class: 'confirm', hidden: true }, el('p', { text: 'Delete it for good, with its history? (Decided against keeps it.)' }),
+    el('div', { class: 'row' }, button('Delete', async () => { const j = await rPost(`item/${it.id}/delete`); if (j) { toast(`Deleted: ${it.title}`); closeItem(); } }, 'danger'),
+      button('Cancel', () => { del.hidden = true; }, 'ghost')));
+  return el('section', { class: 'dsec more' }, el('div', { class: 'row' },
+    !['later', 'idea'].includes(it.priority) && !['done', 'dropped'].includes(it.stage) ? button('Park it for later', () => rPost(`item/${it.id}/edit`, { priority: 'later' }), 'ghost') : null,
+    it.stage !== 'dropped' ? button('Decided against…', () => { drop.hidden = false; reason.focus(); }, 'ghost') : null,
+    button('Delete…', () => { del.hidden = false; }, 'ghost')), drop, del);
+}
+
+function renderDrawer() {
+  const box = $('#drawer');
+  const it = S.sec === 'roadmap' && R.open ? rItem(R.open) : null;
+  for (const c of document.querySelectorAll('.rcard.open')) c.classList.toggle('open', c.dataset.id === R.open);
+  if (!it) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  R.stale = false;
+  box.hidden = false;
+  const at = RSTAGES.indexOf(it.stage);
+  const sel = (label, map, value, key) => el('select', { class: 'mini', 'aria-label': label, onchange: (e) => rPost(`item/${it.id}/edit`, { [key]: e.target.value }) },
+    Object.entries(map).map(([k, v]) => el('option', { value: k, selected: k === value || null, text: v })));
+  const titleEl = el('h2', { class: 'dtitle', title: 'Click to rename', text: it.title });
+  titleEl.addEventListener('click', () => editInline(titleEl, it.title, (v) => rPost(`item/${it.id}/edit`, { title: v }), false));
+  const askEl = el('div', { class: 'asktext', text: it.ask || '(no words yet)' });
+  fill(box,
+    el('div', { class: 'dhead' },
+      el('span', { class: `spill s-${it.stage}` }, el('span', { class: 'dot' }), stageName(it.stage)),
+      sel('When', RPRI, it.priority, 'priority'), sel('Area', RAREA, it.area, 'area'),
+      el('span', { class: 'grow' }),
+      el('button', { type: 'button', class: 'x', 'aria-label': 'Close', title: 'Close (Esc)', onclick: closeItem, text: '×' })),
+    titleEl,
+    el('ol', { class: 'steps rsteps', 'aria-label': 'Stage: click one to move it there' }, RSTAGES.map((s, i) => el('li', {
+      class: it.stage === 'dropped' ? '' : i < at || (s === 'done' && it.stage === 'done') ? 'done' : i === at ? 'cur' + (it.waiting ? ' stuck' : '') : '',
+      'aria-current': i === at ? 'step' : null,
+    }, el('button', { type: 'button', disabled: i === at || null, title: i === at ? 'It is here' : `Move it to ${stageName(s)}`, onclick: () => moveItem(it.id, s), text: stageName(s) })))),
+    ...claudeBoxes(it),
+    nextStep(it),
+    decisionsSec(it),
+    el('section', { class: 'dsec' }, el('h3', {}, 'The ask',
+      el('button', { type: 'button', class: 'linkbtn', onclick: () => editInline(askEl, it.ask || '', (v) => rPost(`item/${it.id}/edit`, { ask: v }), true), text: 'edit' })),
+    askEl, it.source ? el('p', { class: 'hint', text: 'From: ' + it.source }) : null),
+    workshopSec(it),
+    detailsSec(it),
+    historySec(it),
+    moreSec(it));
+  if (R.focus) {
+    const target = box.querySelector(`[data-focus="${R.focus}"]`);
+    R.focus = null;
+    if (target) { target.scrollIntoView({ block: 'center' }); if (target.tagName === 'TEXTAREA') target.focus(); }
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ asking
+function openAsk(send, text, area) {
+  if (S.sec !== 'roadmap') location.hash = roadHash();
+  const f = $('#askform');
+  f.hidden = false;
+  $('#askbtn').setAttribute('aria-expanded', 'true');
+  if (text != null) $('#asktext').value = text;
+  if (area) $('#askarea').value = area;
+  f.dataset.prefer = send || '';
+  (text ? $('#asktext') : $('#asktitle')).focus();
+}
+
+function setAskWhen(w) {
+  R.askWhen = w;
+  for (const b of document.querySelectorAll('[data-w]')) b.setAttribute('aria-pressed', String(b.dataset.w === w));
+}
+
+async function submitAsk(send, btn) {
+  const title = $('#asktitle').value.trim(), text = $('#asktext').value.trim();
+  if (!title && !text) { toast('Write what you want first.', 'err'); $('#asktitle').focus(); return; }
+  const j = await busy(btn, send ? 'Opening…' : 'Adding…', () => api('/api/roadmap/ask', { title, ask: text, area: $('#askarea').value, priority: R.askWhen, send }));
+  if (!j) return;
+  $('#asktitle').value = '';
+  $('#asktext').value = '';
+  $('#askform').hidden = true;
+  $('#askbtn').setAttribute('aria-expanded', 'false');
+  if (j.prompt) R.prompts[j.item.id] = j;
+  await loadRoad(true).catch(() => {});
+  toast(!send ? `Added to Asked: ${j.item.title}` : j.opened ? 'Added, and opened in VS Code: press Enter in the new Claude tab.' : 'Added. VS Code did not open: copy the prompt from the item.', j.opened === false ? 'err' : 'good');
+  openItem(j.item.id);
+}
+
+function setWhen(w) {
+  R.when = w;
+  try { localStorage.setItem('rm.when', w); } catch { /* per browser only */ }
+  syncRoadBar();
+  renderRoad();
+}
+
+for (const [k, v] of Object.entries(RAREA)) {
+  $('#roadarea').append(el('option', { value: k, text: v }));
+  $('#askarea').append(el('option', { value: k, text: v }));
+}
+for (const b of document.querySelectorAll('[data-view]')) {
+  b.addEventListener('click', () => { R.open = null; R.view = b.dataset.view; location.hash = roadHash(); });
+}
+for (const b of document.querySelectorAll('[data-when]')) b.addEventListener('click', () => setWhen(b.dataset.when));
+for (const b of document.querySelectorAll('[data-w]')) b.addEventListener('click', () => setAskWhen(b.dataset.w));
+$('#roadarea').addEventListener('change', (e) => { R.area = e.target.value; renderRoad(); });
+$('#roadq').addEventListener('input', (e) => { R.q = e.target.value.trim(); renderRoad(); });
+$('#askbtn').addEventListener('click', () => {
+  if ($('#askform').hidden) openAsk(null);
+  else { $('#askform').hidden = true; $('#askbtn').setAttribute('aria-expanded', 'false'); }
+});
+$('#askform').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const btn = e.submitter && e.submitter.dataset.send != null ? e.submitter : $('#askform [data-send="workshop"]');
+  submitAsk(btn.dataset.send, btn);
+});
+for (const b of document.querySelectorAll('#askform button[type=button][data-send]')) b.addEventListener('click', () => submitAsk(b.dataset.send, b));
+$('#asktitle').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#asktext').focus(); } });
+$('#asktext').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); const b = $('#askform [data-send="workshop"]'); submitAsk('workshop', b); }
+});
+$('#drawer').addEventListener('focusin', (e) => { R.editing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName); });
+$('#drawer').addEventListener('focusout', () => { R.editing = false; });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || S.sec !== 'roadmap') return;
+  if (e.target.closest && e.target.closest('input, textarea, select')) { e.target.blur(); return; }
+  if (!$('#drawer').hidden) closeItem();
+  else if (!$('#askform').hidden) { $('#askform').hidden = true; $('#askbtn').setAttribute('aria-expanded', 'false'); }
+});
+
 // ------------------------------------------------------------------------------------------------ routes
 function route() {
   const h = safeDecode(location.hash.slice(1));
   let m;
-  if (h === 'roadmap' || h === 'ideas') return openDocRoute('roadmap', h + '.md');
+  if (h === 'ideas') { location.replace('#roadmap/plan'); return; }  // the old Ideas page is the Plan view's lanes now
+  if (h === 'roadmap' || h.startsWith('roadmap/')) return openRoad(h.slice(8));
   if ((m = h.match(/^(guides|walkthroughs)(?:\/([a-z0-9][a-z0-9-]*))?$/))) return openDocRoute(m[1], m[2] ? `${m[1]}/${m[2]}.md` : null);
   showSection('bugs');
   if (!S.posts.length) return;  // load() routes again once the posts are in
@@ -1218,14 +2187,15 @@ window.addEventListener('hashchange', route);
 for (const b of document.querySelectorAll('[data-sec]')) {
   b.addEventListener('click', () => {
     const sec = b.dataset.sec;
-    const want = sec !== 'bugs' ? sec : S.view === 'post' && S.current ? S.current : S.view === 'package' ? 'package' : 'bugs';
+    const want = sec === 'roadmap' ? roadHash() : sec !== 'bugs' ? sec : S.view === 'post' && S.current ? S.current : S.view === 'package' ? 'package' : 'bugs';
     if (location.hash.slice(1) === want) route(); else location.hash = want;
   });
 }
 S.sec = 'bugs';
 route();
 load(false);
-setInterval(() => { if (!document.hidden) poll(); }, 4000);
+pollRoad();
+setInterval(() => { if (!document.hidden) { poll(); pollRoad(); } }, 4000);
 setInterval(() => { if (!document.hidden && !S.busy) load(false); }, 120000);
 </script>
 </body>
