@@ -13,27 +13,56 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
-h1, h2, .label, button, .chip { font-family: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; }
+h1, h2, h3, .label, button, .btn, .chip, .pill, .steps { font-family: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; }
 button { cursor: pointer; }
 a { color: var(--gold); }
-.app { display: grid; grid-template-rows: auto auto 1fr; height: 100vh; }
+.app { display: grid; grid-template-rows: auto auto auto 1fr; height: 100vh; }
 header { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--line); background: #110e0b; }
 header h1 { margin: 0; font-size: 18px; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); font-weight: 600; }
 header .where { color: var(--dim); font-size: 13px; }
 header .grow { flex: 1; }
-header .counts { display: flex; gap: 14px; color: var(--dim); font-size: 13px; }
-header .counts b { color: var(--text); font-weight: 600; }
 .updated { color: var(--faint); font-size: 12px; }
-.btn { border: 1px solid var(--line); background: var(--raised); color: var(--text); padding: 6px 12px; border-radius: 4px; font-size: 13px; letter-spacing: .03em; }
+.updated.down { color: var(--red); }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--raised); color: var(--text); padding: 6px 12px; border-radius: 4px; font-size: 13px; letter-spacing: .03em; text-decoration: none; }
 .btn:hover { border-color: var(--gold); }
 .btn:disabled { opacity: .45; cursor: default; border-color: var(--line); }
 .btn.primary { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); font-weight: 600; }
 .btn.primary:hover { filter: brightness(1.08); }
+.btn.danger { background: var(--rust); border-color: var(--rust); color: #1b0f08; font-weight: 600; }
+.btn.ghost { background: transparent; }
+.badge { background: var(--olive); color: var(--gold-ink); border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 700; }
+.badge:empty { display: none; }
+
+/* what Claude is on right now */
+.now { display: flex; gap: 10px; overflow-x: auto; padding: 10px 18px; border-bottom: 1px solid var(--line); background: #18140f; align-items: stretch; }
+.now .lbl { flex: 0 0 auto; align-self: center; font: 600 11.5px Bahnschrift, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); writing-mode: initial; padding-right: 4px; }
+.card { flex: 0 0 auto; width: 290px; text-align: left; border: 1px solid var(--line); background: var(--panel); color: inherit; border-radius: 6px; padding: 8px 11px; font: inherit; }
+.card:hover { border-color: var(--gold); }
+.card .s { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px; color: var(--faint); }
+.card .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 4px 0 2px; }
+.card .n { color: var(--dim); font-size: 12.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card.stuck { border-color: #5a2a20; }
+.pill { font-size: 11.5px; letter-spacing: .04em; padding: 1px 7px; border-radius: 3px; border: 1px solid currentColor; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; }
+.st-new { color: var(--faint); }
+.st-sent { color: var(--blue); }
+.st-working { color: var(--gold); }
+.st-working .dot { animation: pulse 1.3s ease-in-out infinite; }
+.st-stuck { color: var(--red); }
+.st-fixed { color: var(--olive); }
+.st-packaging, .st-packaged { color: var(--blue); }
+.st-packaging .dot { animation: pulse 1.3s ease-in-out infinite; }
+.st-told { color: var(--faint); }
+@keyframes pulse { 50% { opacity: .2; } }
+@media (prefers-reduced-motion: reduce) { .dot { animation: none !important; } }
+
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
-.seg button { border: 0; background: transparent; color: var(--dim); padding: 5px 11px; font-size: 13px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.seg button { border: 0; background: transparent; color: var(--dim); padding: 5px 11px; font-size: 13px; display: inline-flex; gap: 6px; align-items: center; }
+.seg button .c { color: var(--faint); font-size: 12px; }
 .seg button[aria-pressed="true"] { background: var(--raised); color: var(--gold); }
-.bar input[type=search] { flex: 1; min-width: 160px; max-width: 360px; background: var(--bg); border: 1px solid var(--line); color: var(--text); padding: 6px 10px; border-radius: 4px; }
+.seg button.hot .c { color: var(--olive); font-weight: 700; }
+.bar input[type=search] { flex: 1; min-width: 160px; max-width: 320px; background: var(--bg); border: 1px solid var(--line); color: var(--text); padding: 6px 10px; border-radius: 4px; }
 main { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; min-height: 0; }
 .list { overflow-y: auto; border-right: 1px solid var(--line); }
 .post { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; padding: 11px 16px 12px; font: inherit; border-left: 3px solid transparent; }
@@ -41,8 +70,9 @@ main { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; min-heigh
 .post[aria-current="true"] { background: var(--raised); border-left-color: var(--gold); }
 .post .t { font-weight: 600; font-size: 14.5px; margin-bottom: 5px; overflow-wrap: anywhere; }
 .post.done .t { color: var(--dim); }
+.post .last { color: var(--dim); font-size: 12.5px; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meta { color: var(--dim); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
-.chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 5px 0 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 5px 0 6px; align-items: center; }
 .chip { font-size: 11.5px; letter-spacing: .04em; padding: 1px 7px; border-radius: 3px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
 .chip.crash { color: var(--red); border-color: #5a2a20; }
 .chip.fixed { color: var(--olive); border-color: #3f4a23; }
@@ -50,18 +80,57 @@ main { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; min-heigh
 .chip.needs { color: var(--faint); border-style: dashed; }
 .chip.logs { color: var(--gold-ink); background: var(--gold); border-color: var(--gold); font-weight: 600; }
 .chip.nologs { color: var(--faint); }
-.chip.sent { color: var(--olive); border-color: #3f4a23; }
-.chip.saved { color: var(--blue); border-color: #2c3f55; }
 .chip.arch { color: var(--faint); }
 .detail { overflow-y: auto; padding: 18px 24px 40px; min-width: 0; }
 .detail h2 { margin: 0 0 6px; font-size: 22px; font-weight: 600; letter-spacing: .02em; overflow-wrap: anywhere; text-wrap: balance; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; }
-.hint { color: var(--faint); font-size: 12.5px; margin: 4px 0 0; max-width: 70ch; }
+.detail h3 { margin: 22px 0 4px; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); font-weight: 600; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 4px; }
+.hint { color: var(--faint); font-size: 12.5px; margin: 6px 0 0; max-width: 72ch; }
 .box { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 12px 14px; margin: 14px 0; }
 .box .label { font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--gold); margin-bottom: 6px; }
+.box.fixbox { border-color: #3f4a23; }
+.box.fixbox .label { color: var(--olive); }
+.box.stuckbox { border-color: #5a2a20; }
+.box.stuckbox .label { color: var(--red); }
 .box code, .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; }
 .box ul { margin: 4px 0 0; padding-left: 18px; }
-.box textarea { width: 100%; min-height: 70px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 8px; font: 12.5px Consolas, monospace; resize: vertical; }
+.kv { display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; font-size: 13.5px; }
+.kv dt { color: var(--faint); }
+.kv dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+textarea, input[type=text] { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 7px 9px; font: 13px "Segoe UI", system-ui, sans-serif; }
+textarea { min-height: 64px; resize: vertical; }
+textarea.mono { font: 12.5px Consolas, monospace; }
+input.version { width: 9em; font-family: Consolas, monospace; }
+textarea:focus, input:focus { outline: none; border-color: var(--gold); }
+.field { margin: 10px 0; }
+.field > span { display: block; font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+.checks label { display: flex; gap: 9px; align-items: flex-start; padding: 5px 0; font-size: 13.5px; border-top: 1px dashed var(--line); }
+.checks label:first-child { border-top: 0; }
+.checks label.off { color: var(--faint); }
+.checks small { display: block; color: var(--faint); font-size: 12px; }
+.confirm { border: 1px solid var(--rust); background: #2a1a10; padding: 10px 12px; border-radius: 6px; margin-top: 10px; }
+.confirm p { margin: 0 0 6px; }
+
+/* progress */
+.steps { display: flex; list-style: none; padding: 0; margin: 16px 0 8px; max-width: 720px; }
+.steps li { flex: 1; position: relative; padding-top: 17px; font-size: 12px; color: var(--faint); letter-spacing: .04em; min-width: 0; }
+.steps li::before { content: ""; position: absolute; top: 5px; left: 0; right: 0; height: 2px; background: var(--line); }
+.steps li::after { content: ""; position: absolute; top: 0; left: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--bg); border: 2px solid var(--line); }
+.steps li.done { color: var(--dim); }
+.steps li.done::before { background: var(--olive); }
+.steps li.done::after { background: var(--olive); border-color: var(--olive); }
+.steps li.cur { color: var(--text); font-weight: 600; }
+.steps li.cur::after { background: var(--gold); border-color: var(--gold); box-shadow: 0 0 0 4px #d4a23c2e; }
+.steps li.cur.stuck::after { background: var(--red); border-color: var(--red); box-shadow: 0 0 0 4px #d0573f2e; }
+.nowline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--dim); }
+.nowline .body { flex-basis: 100%; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 80ch; }
+.hist { list-style: none; margin: 4px 0 0; padding: 0; max-width: 900px; }
+.hist li { display: grid; grid-template-columns: 112px 62px 108px 1fr; gap: 8px; padding: 5px 0; border-top: 1px dashed var(--line); font-size: 13px; align-items: baseline; }
+.hist .when { color: var(--faint); font-size: 12px; }
+.hist .by { color: var(--dim); }
+.hist .by.claude { color: var(--gold); }
+.hist .tx { overflow-wrap: anywhere; white-space: pre-wrap; }
+
 .msg { border-top: 1px solid var(--line); padding: 12px 0; }
 .msg .who { font-weight: 600; }
 .msg .when { color: var(--faint); font-size: 12px; margin-left: 8px; }
@@ -75,13 +144,16 @@ main { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; min-heigh
 .thumbs img { max-width: 220px; max-height: 150px; border-radius: 4px; border: 1px solid var(--line); display: block; }
 .thumbs video { max-width: 320px; max-height: 200px; border-radius: 4px; border: 1px solid var(--line); }
 .empty { color: var(--faint); padding: 40px 24px; text-align: center; }
-.toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--gold); color: var(--text); padding: 9px 16px; border-radius: 6px; max-width: min(640px, 90vw); box-shadow: 0 8px 24px #0008; }
+.toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--gold); color: var(--text); padding: 9px 16px; border-radius: 6px; max-width: min(640px, 90vw); box-shadow: 0 8px 24px #0008; z-index: 5; }
 .toast.err { border-color: var(--red); }
+.toast.good { border-color: var(--olive); }
 .spin { color: var(--gold); }
 @media (max-width: 820px) {
   main { grid-template-columns: 1fr; grid-template-rows: 45vh 1fr; }
   .list { border-right: 0; border-bottom: 1px solid var(--line); }
-  header .counts { display: none; }
+  header .where { display: none; }
+  .hist li { grid-template-columns: 1fr; gap: 0; }
+  .kv { grid-template-columns: 1fr; }
 }
 </style>
 </head>
@@ -91,16 +163,20 @@ main { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; min-heigh
     <h1>Bug Desk</h1>
     <span class="where">#bug-reports · Rogue Mercenaries Discord</span>
     <span class="grow"></span>
-    <span class="counts" id="counts"></span>
     <span class="updated" id="updated"></span>
+    <button class="btn" id="package" type="button" title="Ask Claude to package the fixed reports">Package fixes <span class="badge" id="pkgcount"></span></button>
+    <button class="btn ghost" id="notify" type="button" title="Windows notifications when a report may be fixed or Claude needs you">🔔 Off</button>
     <button class="btn" id="refresh" type="button">Refresh</button>
   </header>
+  <section class="now" id="now" aria-label="What Claude is on" hidden></section>
   <div class="bar">
     <div class="seg" role="group" aria-label="Show">
-      <button type="button" data-filter="todo" aria-pressed="true">To do</button>
-      <button type="button" data-filter="open" aria-pressed="false">Open</button>
-      <button type="button" data-filter="logs" aria-pressed="false">With logs</button>
-      <button type="button" data-filter="all" aria-pressed="false">All</button>
+      <button type="button" data-filter="inbox" aria-pressed="true">Inbox <span class="c"></span></button>
+      <button type="button" data-filter="claude" aria-pressed="false">With Claude <span class="c"></span></button>
+      <button type="button" data-filter="fixed" aria-pressed="false">May be fixed <span class="c"></span></button>
+      <button type="button" data-filter="tell" aria-pressed="false">To tell <span class="c"></span></button>
+      <button type="button" data-filter="done" aria-pressed="false">Done <span class="c"></span></button>
+      <button type="button" data-filter="all" aria-pressed="false">All <span class="c"></span></button>
     </div>
     <input type="search" id="search" placeholder="Search titles, people, versions" aria-label="Search">
   </div>
@@ -112,7 +188,18 @@ main { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; min-heigh
 <script>
 'use strict';
 const $ = (sel) => document.querySelector(sel);
-const S = { posts: [], filter: 'todo', q: '', current: null, busy: false };
+const S = { posts: [], progress: {}, meta: {}, filter: 'inbox', q: '', view: null, current: null, post: null, busy: false, actsStatus: null, notify: false };
+
+const STEP = { new: 0, sent: 1, working: 1, stuck: 1, fixed: 2, packaging: 3, packaged: 3, told: 4 };
+const LABEL = { new: 'new', sent: 'sent to Claude', working: 'Claude working', stuck: 'needs you', fixed: 'may be fixed', packaging: 'packaging', packaged: 'packaged', told: 'told' };
+const TAB_EMPTY = {
+  inbox: 'Nothing new: every open report is with Claude or done.',
+  claude: 'Claude has nothing from the desk right now.',
+  fixed: 'Nothing waiting for a test or a package.',
+  tell: 'No packaged fixes waiting to be told.',
+  done: 'Nothing done yet.',
+  all: 'No reports match.',
+};
 
 function el(tag, attrs, ...kids) {
   const n = document.createElement(tag);
@@ -120,16 +207,18 @@ function el(tag, attrs, ...kids) {
     if (v == null || v === false) continue;
     if (k === 'class') n.className = v;
     else if (k === 'text') n.textContent = v;
+    else if (k === 'value') n.value = v;
     else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
     else n.setAttribute(k, v === true ? '' : v);
   }
-  for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) n.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
   return n;
 }
 const safeUrl = (u) => typeof u === 'string' && /^https:\/\/(cdn\.discordapp\.com|media\.discordapp\.net|discord\.com)\//.test(u) ? u : null;
 
-async function api(path, post) {
-  const r = await fetch(path, post ? { method: 'POST', headers: { 'X-Bugdesk': '1' } } : {});
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: 'POST', headers: { 'X-Bugdesk': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
   const j = await r.json().catch(() => ({ error: r.statusText }));
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
@@ -138,85 +227,152 @@ async function api(path, post) {
 function ago(iso) {
   if (!iso) return '';
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (s < 90) return 'just now';
+  if (s < 60) return 'just now';
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min ago`;
   if (s < 86400 * 14) return `${Math.round(s / 86400)} d ago`;
   return new Date(iso).toLocaleDateString();
 }
 const clock = (iso) => iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 const size = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
-const isDone = (p) => p.archived || p.tags.includes('Fixed');
+const desk = (p) => S.progress[p.id] || p.desk || { status: 'new', history: [] };
+const lastStep = (d) => (d.history || [])[(d.history || []).length - 1] || null;
+const byName = (by) => by === 'claude' ? 'Claude' : by === 'you' ? 'You' : by || '';
 
-let toastTimer = null;
-function toast(text, err) {
-  document.querySelector('.toast')?.remove();
-  const t = el('div', { class: 'toast' + (err ? ' err' : ''), role: 'status', text });
-  document.body.append(t);
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.remove(), err ? 9000 : 5000);
+function stage(p) {
+  const s = desk(p).status;
+  if (s === 'told') return 'done';
+  if (s === 'fixed') return 'fixed';
+  if (s === 'packaging' || s === 'packaged') return 'tell';
+  if (s === 'sent' || s === 'working' || s === 'stuck') return 'claude';
+  return (p.archived || p.tags.includes('Fixed')) ? 'done' : 'inbox';
 }
 
+let toastTimer = null;
+function toast(text, kind) {
+  document.querySelector('.toast')?.remove();
+  const t = el('div', { class: 'toast' + (kind ? ' ' + kind : ''), role: 'status', text });
+  document.body.append(t);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.remove(), kind === 'err' ? 9000 : 6000);
+}
+
+function pill(d, withTime) {
+  const t = withTime ? ` · ${ago(d.updated || d.sent)}` : '';
+  return el('span', { class: `pill st-${d.status}` }, el('span', { class: 'dot' }), LABEL[d.status] + t);
+}
 function tagChip(name) {
   const cls = /crash/i.test(name) ? 'crash' : /fixed/i.test(name) ? 'fixed' : /confirmed/i.test(name) ? 'confirmed' : /needs logs/i.test(name) ? 'needs' : '';
   return el('span', { class: 'chip ' + cls, text: name });
 }
-
-function statusChips(p) {
+function postChips(p) {
+  const d = desk(p);
   return [
+    d.status !== 'new' ? pill(d) : null,
     p.logs.length ? el('span', { class: 'chip logs', text: `📎 ${p.logs.length} log${p.logs.length > 1 ? 's' : ''}` }) : el('span', { class: 'chip nologs', text: 'no logs' }),
-    p.sent ? el('span', { class: 'chip sent', text: `sent ${ago(p.sent)}` }) : p.fetched ? el('span', { class: 'chip saved', text: 'saved' }) : null,
     p.archived ? el('span', { class: 'chip arch', text: 'archived' }) : null,
+    p.tags.map(tagChip),
   ];
+}
+
+// ------------------------------------------------------------------------------------------------ the strip and the list
+function renderNow() {
+  const box = $('#now');
+  const active = S.posts.filter((p) => ['stuck', 'working', 'sent'].includes(desk(p).status));
+  const order = { stuck: 0, working: 1, sent: 2 };
+  active.sort((a, b) => (order[desk(a).status] - order[desk(b).status]) || ((desk(b).updated || '').localeCompare(desk(a).updated || '')));
+  const packaging = {};
+  for (const p of S.posts) {
+    const d = desk(p);
+    if (d.status !== 'packaging') continue;
+    const v = (lastStep(d) || {}).version || '?';
+    (packaging[v] ||= { since: d.updated, posts: [] }).posts.push(p);
+  }
+  const cards = active.map((p) => {
+    const d = desk(p), last = lastStep(d);
+    const note = d.status === 'sent' ? 'Waiting for Enter in its Claude tab, then for Claude\'s first update.' : (last && last.text) || '';
+    return el('button', { type: 'button', class: 'card' + (d.status === 'stuck' ? ' stuck' : ''), onclick: () => openPost(p.id) },
+      el('div', { class: 's' }, pill(d), el('span', { text: ago(d.updated || d.sent) })),
+      el('div', { class: 't', text: p.title }),
+      el('div', { class: 'n', text: note }));
+  });
+  for (const [v, g] of Object.entries(packaging)) {
+    cards.push(el('button', { type: 'button', class: 'card', onclick: openPackage },
+      el('div', { class: 's' }, pill({ status: 'packaging' }), el('span', { text: ago(g.since) })),
+      el('div', { class: 't', text: `Version ${v}` }),
+      el('div', { class: 'n', text: `${g.posts.length} fix${g.posts.length > 1 ? 'es' : ''}: ${g.posts.map((p) => p.title).join(' · ')}` })));
+  }
+  box.hidden = !cards.length;
+  box.replaceChildren(el('span', { class: 'lbl', text: 'Claude now' }), ...cards);
 }
 
 function visible() {
   const q = S.q.trim().toLowerCase();
-  let list = S.posts.filter((p) => {
-    if (S.filter === 'todo' && (isDone(p) || p.sent)) return false;
-    if (S.filter === 'open' && isDone(p)) return false;
-    if (S.filter === 'logs' && !p.logs.length) return false;
+  const list = S.posts.filter((p) => {
+    if (S.filter !== 'all' && stage(p) !== S.filter) return false;
     if (q && !`${p.title} ${p.author} ${p.versions.join(' ')} ${p.tags.join(' ')}`.toLowerCase().includes(q)) return false;
     return true;
   });
-  // Open first, those with logs first, then the newest activity.
-  list.sort((a, b) => (isDone(a) - isDone(b)) || (!a.logs.length - !b.logs.length) || ((b.activity || '').localeCompare(a.activity || '')));
+  if (S.filter === 'inbox' || S.filter === 'all') {
+    list.sort((a, b) => ((stage(a) === 'done') - (stage(b) === 'done')) || (!a.logs.length - !b.logs.length) || ((b.activity || '').localeCompare(a.activity || '')));
+  } else {
+    list.sort((a, b) => (desk(b).updated || b.activity || '').localeCompare(desk(a).updated || a.activity || ''));
+  }
   return list;
+}
+
+function renderTabs() {
+  const n = { inbox: 0, claude: 0, fixed: 0, tell: 0, done: 0, all: S.posts.length };
+  for (const p of S.posts) n[stage(p)]++;
+  for (const b of document.querySelectorAll('[data-filter]')) {
+    b.querySelector('.c').textContent = n[b.dataset.filter] || '';
+    b.classList.toggle('hot', ['fixed', 'tell'].includes(b.dataset.filter) && n[b.dataset.filter] > 0);
+  }
+  const fixed = S.posts.filter((p) => desk(p).status === 'fixed').length;
+  $('#pkgcount').textContent = fixed || '';
+  const waiting = S.posts.filter((p) => ['fixed', 'stuck', 'packaged'].includes(desk(p).status)).length;
+  document.title = (waiting ? `(${waiting}) ` : '') + 'Bug Desk · Rogue Mercenaries';
 }
 
 function renderList() {
   const box = $('#list');
   const list = visible();
   box.replaceChildren();
-  if (!list.length) {
-    box.append(el('div', { class: 'empty', text: S.filter === 'todo' ? 'Nothing waiting: every open report was sent or is fixed.' : 'No reports match.' }));
-    return;
-  }
+  if (!list.length) return box.append(el('div', { class: 'empty', text: TAB_EMPTY[S.filter] }));
   for (const p of list) {
+    const d = desk(p), last = lastStep(d);
     box.append(el('button', {
-      type: 'button', class: 'post' + (isDone(p) ? ' done' : ''), 'aria-current': String(S.current === p.id),
+      type: 'button', class: 'post' + (stage(p) === 'done' ? ' done' : ''), 'aria-current': String(S.view === 'post' && S.current === p.id),
       onclick: () => openPost(p.id),
     },
     el('div', { class: 't', text: p.title }),
-    el('div', { class: 'chips' }, statusChips(p), p.tags.map(tagChip)),
+    el('div', { class: 'chips' }, postChips(p)),
     el('div', { class: 'meta' }, el('span', { text: p.author }), el('span', { text: ago(p.activity) }), el('span', { text: `💬 ${p.messages}` }),
-      p.versions.length ? el('span', { class: 'mono', text: p.versions.join(' ') }) : null)));
+      p.versions.length ? el('span', { class: 'mono', text: p.versions.join(' ') }) : null),
+    d.status !== 'new' && last && last.text ? el('div', { class: 'last', text: `${byName(last.by)}: ${last.text}` }) : null));
   }
-  const open = S.posts.filter((p) => !isDone(p));
-  $('#counts').replaceChildren(
-    el('span', {}, el('b', { text: open.length }), ' open'),
-    el('span', {}, el('b', { text: open.filter((p) => p.logs.length).length }), ' with logs'),
-    el('span', {}, el('b', { text: open.filter((p) => !p.sent).length }), ' not sent'));
 }
 
+function renderAll() {
+  renderNow();
+  renderTabs();
+  renderList();
+}
+
+// ------------------------------------------------------------------------------------------------ loading and live progress
 async function load(refresh) {
   try {
     $('#refresh').disabled = true;
-    const j = await api('/api/posts' + (refresh ? '?refresh=1' : ''));
+    const [j, prog] = await Promise.all([api('/api/posts' + (refresh ? '?refresh=1' : '')), api('/api/progress')]);
     S.posts = j.posts;
-    $('#updated').textContent = `updated ${clock(j.updated)}`;
-    renderList();
-    if (S.current && S.posts.some((p) => p.id === S.current)) openPost(S.current, true);
+    S.meta = j.meta || {};
+    S.progress = prog;
+    $('#updated').textContent = `forum read ${clock(j.updated)}`;
+    $('#updated').classList.remove('down');
+    renderAll();
+    if (refresh && S.view === 'post' && S.current) openPost(S.current, true);
+    if (S.view === 'package') renderPackage();
+    if (S.view === null) fromHash();
   } catch (e) {
     $('#list').replaceChildren(el('div', { class: 'empty', text: `Could not read the forum: ${e.message}` }));
   } finally {
@@ -224,48 +380,251 @@ async function load(refresh) {
   }
 }
 
-function resultBox(label, ...body) {
-  return el('div', { class: 'box' }, el('div', { class: 'label', text: label }), ...body);
+const NEWS = {
+  fixed: (p) => [`May be fixed: ${p.title}`, (desk(p).fix || {}).test ? `Try: ${desk(p).fix.test}` : 'Claude finished: see what to test.'],
+  stuck: (p) => [`Claude needs you: ${p.title}`, (lastStep(desk(p)) || {}).text || ''],
+  packaged: (p) => [`Packaged: ${p.title}`, `In ${(desk(p).package || {}).version || 'the new version'}: tell the reporter.`],
+};
+function announce(p) {
+  const d = desk(p), f = NEWS[d.status];
+  if (!f || (lastStep(d) || {}).by !== 'claude') return;
+  const [title, body] = f(p);
+  toast(title, d.status === 'stuck' ? 'err' : 'good');
+  if (S.notify && 'Notification' in window && Notification.permission === 'granted') {
+    const n = new Notification(title, { body, tag: `bugdesk-${p.id}` });
+    n.onclick = () => { window.focus(); openPost(p.id); n.close(); };
+  }
 }
 
-async function act(kind, p, btn) {
+let polling = false;
+async function poll() {
+  if (polling || !S.posts.length) return;
+  polling = true;
+  try {
+    const prog = await api('/api/progress');
+    const before = S.progress;
+    S.progress = prog;
+    $('#updated').classList.remove('down');
+    const changed = Object.keys(prog).filter((id) => !before[id] || before[id].updated !== prog[id].updated || before[id].status !== prog[id].status);
+    if (changed.length || Object.keys(before).length !== Object.keys(prog).length) {
+      renderAll();
+      for (const id of changed) {
+        const p = S.posts.find((x) => x.id === id);
+        if (p && before[id] && before[id].status !== prog[id].status) announce(p);
+      }
+      if (S.view === 'post' && S.post && changed.includes(S.post.id)) refreshProgress();
+      if (S.view === 'package') renderPackage(true);
+    } else {
+      renderNow();  // the times in it
+    }
+  } catch {
+    $('#updated').textContent = 'the desk server is not answering';
+    $('#updated').classList.add('down');
+  } finally {
+    polling = false;
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ one report
+async function busy(btn, label, fn) {
   if (S.busy) return;
   S.busy = true;
-  const old = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = kind === 'send' ? 'Saving logs…' : 'Working…';
-  const out = $('#out');
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = label; }
   try {
-    if (kind === 'send') {
-      const j = await api(`/api/post/${p.id}/send`, true);
-      out.replaceChildren(resultBox('Sent to Claude',
-        el('div', { text: j.opened ? 'VS Code has a new Claude Code tab with this prompt typed in. Press Enter there to start.' : 'VS Code did not open: copy the prompt below into Claude Code.' }),
-        el('textarea', { readonly: true, text: j.prompt, onfocus: (e) => e.target.select() }),
-        el('div', { class: 'hint' }, 'Saved in ', el('code', { text: j.folder + '/' }))));
-      toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'Copy the prompt into Claude Code.');
-    } else if (kind === 'fetch') {
-      const j = await api(`/api/post/${p.id}/fetch`, true);
-      out.replaceChildren(resultBox('Saved in the project',
-        el('div', {}, el('code', { text: j.folder + '/' }), ' with REPORT.md'),
-        el('ul', {}, j.files.map((f) => el('li', {}, el('code', { text: f.name }), ` ${size(f.size)}, ${f.kind}, by ${f.by}`, f.unpacked ? ` → ${f.unpacked} (${f.unpacked_files} files)` : '', f.note ? el('span', { class: 'hint', text: ` (${f.note})` }) : null)),
-          j.notes.map((n) => el('li', { text: n })))));
-      toast('Saved in the project.');
-    } else if (kind === 'prompt') {
-      const j = await api(`/api/post/${p.id}/prompt`, true);
-      let copied = false;
-      try { await navigator.clipboard.writeText(j.prompt); copied = true; } catch { /* shown below to copy by hand */ }
-      out.replaceChildren(resultBox(copied ? 'Prompt copied' : 'Prompt (select and copy)', el('textarea', { readonly: true, text: j.prompt, onfocus: (e) => e.target.select() })));
-      toast(copied ? 'Prompt copied: paste it into Claude Code.' : 'Select the prompt and copy it.');
-    } else if (kind === 'folder') {
-      await api(`/api/post/${p.id}/open-folder`, true);
-    }
-    await load(false);
+    return await fn();
   } catch (e) {
-    toast(e.message, true);
+    toast(e.message, 'err');
   } finally {
     S.busy = false;
-    btn.disabled = false;
-    btn.textContent = old;
+    if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = old; }
+  }
+}
+
+async function refreshProgressFromServer() {
+  S.progress = await api('/api/progress');
+  renderAll();
+  if (S.view === 'post') refreshProgress();
+}
+
+function button(label, onclick, cls, disabled) {
+  return el('button', { type: 'button', class: 'btn ' + (cls || ''), disabled, onclick, text: label });
+}
+
+function promptBox(label, j) {
+  return el('div', { class: 'box' }, el('div', { class: 'label', text: label }),
+    el('div', { text: j.opened ? 'VS Code has a new Claude tab with this prompt typed in. Press Enter there to start.' : 'VS Code did not open: copy the prompt into Claude Code.' }),
+    el('textarea', { class: 'mono', readonly: true, value: j.prompt, onfocus: (e) => e.target.select() }));
+}
+
+function sendToClaude(p, note, btn) {
+  return busy(btn, 'Saving logs…', async () => {
+    const j = await api(`/api/post/${p.id}/send`, { note: note || '' });
+    $('#out').replaceChildren(promptBox(note ? 'Sent back to Claude' : 'Sent to Claude', j));
+    toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'Copy the prompt into Claude Code.');
+    await refreshProgressFromServer();
+  });
+}
+
+function setStatus(p, status, text, btn) {
+  return busy(btn, 'Saving…', async () => {
+    await api(`/api/post/${p.id}/status`, { status, text: text || '' });
+    await refreshProgressFromServer();
+  });
+}
+
+function renderSteps(d) {
+  const cur = STEP[d.status] ?? 0;
+  const names = ['Reported', d.status === 'stuck' ? 'Needs you' : 'With Claude', 'May be fixed', d.status === 'packaging' ? 'Packaging…' : 'Packaged', 'Told'];
+  return el('ol', { class: 'steps', 'aria-label': 'Progress' }, names.map((n, i) => el('li', {
+    class: i < cur || (d.status === 'told' && i === cur) ? 'done' : i === cur ? 'cur' + (d.status === 'stuck' ? ' stuck' : '') : '',
+    'aria-current': i === cur ? 'step' : null, text: n,
+  })));
+}
+
+function kv(pairs) {
+  return el('dl', { class: 'kv' }, pairs.filter(([, v]) => v).map(([k, v]) => [el('dt', { text: k }), el('dd', {}, v)]));
+}
+
+function renderProg() {
+  const p = S.post, d = desk(p), last = lastStep(d), box = $('#prog');
+  const parts = [renderSteps(d)];
+  if (last) {
+    parts.push(el('div', { class: 'nowline' }, pill(d), el('span', { text: `${byName(last.by)} · ${ago(last.at)}` }),
+      last.text && d.status !== 'stuck' ? el('div', { class: 'body', text: last.text }) : null));
+  }
+  if (d.status === 'stuck' && last) {
+    parts.push(el('div', { class: 'box stuckbox' }, el('div', { class: 'label', text: 'Claude needs you' }),
+      el('div', { text: last.text || 'Claude stopped and is waiting for you.' }),
+      el('p', { class: 'hint', text: 'Answer it in the Claude tab it is in. If that tab is closed, send it back below with your answer.' })));
+  }
+  if (d.fix) {
+    parts.push(el('div', { class: 'box fixbox' }, el('div', { class: 'label', text: d.status === 'fixed' ? 'May be fixed now' : 'The fix' }),
+      kv([['What changed', d.fix.summary], ['Try this', d.fix.test], ['For the reporter', d.fix.tell],
+        ['Commit', d.fix.commit ? el('span', { class: 'mono', text: d.fix.commit }) : null], ['Finished', clock(d.fix.at)]])));
+  }
+  if (d.package) parts.push(el('p', { class: 'hint' }, 'In version ', el('b', { text: d.package.version }), d.package.files && d.package.files.length ? ` (${d.package.files.join(', ')})` : ''));
+  if (d.told && d.told.message && safeUrl(d.told.message)) {
+    parts.push(el('p', { class: 'hint' }, `Told ${clock(d.told.at)}: `, el('a', { href: safeUrl(d.told.message), target: '_blank', rel: 'noopener', text: 'the message in Discord' })));
+  }
+  box.replaceChildren(...parts);
+}
+
+function renderHist() {
+  const d = desk(S.post), items = (d.history || []).slice().reverse();
+  $('#hist').replaceChildren(...(items.length ? items.map((h) => el('li', {},
+    el('span', { class: 'when', text: clock(h.at) }),
+    el('span', { class: 'by' + (h.by === 'claude' ? ' claude' : ''), text: byName(h.by) }),
+    el('span', {}, pill({ status: h.status })),
+    el('span', { class: 'tx', text: h.text || '' }))) : [el('li', {}, el('span', { class: 'tx', text: 'Nothing yet: Send to Claude starts it.' }))]));
+}
+
+function noteField(placeholder) {
+  return el('textarea', { placeholder, 'aria-label': placeholder });
+}
+
+function backToClaude(p, label) {
+  const ta = noteField('What you saw (it goes into the prompt)');
+  return el('div', { class: 'box' }, el('div', { class: 'label', text: label }), ta,
+    el('div', { class: 'row' }, button('Send back to Claude', (e) => sendToClaude(p, ta.value.trim() || 'It is still happening.', e.currentTarget), 'primary')),
+    el('p', { class: 'hint', text: 'Opens a new Claude tab with the report and your note. If its first tab is still open, you can answer there instead.' }));
+}
+
+function renderActs() {
+  const p = S.post, d = desk(p), box = $('#acts');
+  S.actsStatus = d.status;
+  const discord = safeUrl(p.url) ? el('a', { class: 'btn', href: safeUrl(p.url), target: '_blank', rel: 'noopener', text: 'Open in Discord' }) : null;
+  const folder = button('Open folder', (e) => busy(e.currentTarget, 'Opening…', () => api(`/api/post/${p.id}/open-folder`, {})), '', !d.folder);
+  const parts = [];
+  switch (d.status) {
+    case 'new':
+      parts.push(el('div', { class: 'row' }, button('Send to Claude', (e) => sendToClaude(p, '', e.currentTarget), 'primary'),
+        button('Save to project', (e) => busy(e.currentTarget, 'Saving…', async () => {
+          const j = await api(`/api/post/${p.id}/fetch`, {});
+          $('#out').replaceChildren(el('div', { class: 'box' }, el('div', { class: 'label', text: 'Saved in the project' }),
+            el('div', {}, el('code', { text: j.folder + '/' }), ' with REPORT.md'),
+            el('ul', {}, j.files.map((f) => el('li', {}, el('code', { text: f.name }), ` ${size(f.size)}, ${f.kind}, by ${f.by}`,
+              f.unpacked ? ` → ${f.unpacked} (${f.unpacked_files} files)` : '', f.note ? el('span', { class: 'hint', text: ` (${f.note})` }) : null)),
+            j.notes.map((n) => el('li', { text: n })))));
+          await refreshProgressFromServer();
+        })), folder, discord));
+      parts.push(el('p', { class: 'hint', text: p.logs.length
+        ? `Send saves the post and its ${p.logs.length} log file(s) in user-logs/discord/, unpacks them, and opens a Claude tab in VS Code with a prompt pointing at them. Claude reports its progress here.`
+        : 'No logs in this post: Claude gets the text and pictures only. Asking the reporter for logs (/logs in Discord) usually helps more.' }));
+      break;
+    case 'sent':
+    case 'working':
+      parts.push(el('div', { class: 'row' }, folder, discord,
+        button('Send again (new tab)', (e) => sendToClaude(p, '', e.currentTarget), 'ghost'),
+        button('Back to inbox', (e) => setStatus(p, 'new', '', e.currentTarget), 'ghost')));
+      parts.push(el('p', { class: 'hint', text: d.status === 'sent'
+        ? 'The Claude tab opened with the prompt typed in. Press Enter there; this turns to "Claude working" with its first update.'
+        : 'Claude updates this as it goes. It marks the report "may be fixed" when it is done, with what to test.' }));
+      break;
+    case 'stuck':
+      parts.push(backToClaude(p, 'Answer in a new tab'));
+      parts.push(el('div', { class: 'row' }, folder, discord));
+      break;
+    case 'fixed':
+      parts.push(el('div', { class: 'row' }, button('Package it…', () => openPackage([p.id]), 'primary'),
+        button('Tell them it\'s fixed…', () => showTell(p)), folder, discord));
+      parts.push(el('div', { id: 'tell' }));
+      parts.push(backToClaude(p, 'Not fixed? Back to Claude'));
+      break;
+    case 'packaging':
+      parts.push(el('p', { class: 'hint', text: `Waiting for Claude to package ${(lastStep(d) || {}).version || 'the version'}. It turns to "packaged" when its zips are in dist/.` }));
+      parts.push(el('div', { class: 'row' }, button('Tell them it\'s fixed…', () => showTell(p)), folder, discord));
+      parts.push(el('div', { id: 'tell' }));
+      break;
+    case 'packaged':
+      parts.push(el('div', { id: 'tell' }));
+      parts.push(el('div', { class: 'row' }, folder, discord, button('Already told them', (e) => setStatus(p, 'told', 'Told by hand (the bot\'s /fixed or a message)', e.currentTarget), 'ghost')));
+      break;
+    case 'told':
+      parts.push(el('div', { class: 'row' }, discord, folder, button('Reopen', (e) => setStatus(p, 'new', 'Reopened', e.currentTarget), 'ghost')));
+      break;
+  }
+  box.replaceChildren(...parts);
+  if (d.status === 'packaged') showTell(p);
+}
+
+function refreshProgress() {
+  if (!S.post || !$('#prog')) return;
+  renderProg();
+  renderHist();
+  const d = desk(S.post);
+  if (d.status !== S.actsStatus && !$('#acts').contains(document.activeElement)) renderActs();
+}
+
+async function openPost(id, quiet) {
+  S.view = 'post';
+  S.current = id;
+  if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
+  renderList();
+  const box = $('#detail');
+  if (!quiet) box.replaceChildren(el('div', { class: 'empty spin', text: 'Reading the post…' }));
+  try {
+    const p = await api(`/api/post/${id}`);
+    if (S.view !== 'post' || S.current !== id) return;
+    S.post = p;
+    box.replaceChildren(
+      el('h2', { text: p.title }),
+      el('div', { class: 'chips' }, p.logs.length ? el('span', { class: 'chip logs', text: `📎 ${p.logs.length} log${p.logs.length > 1 ? 's' : ''}` }) : el('span', { class: 'chip nologs', text: 'no logs' }),
+        p.archived ? el('span', { class: 'chip arch', text: 'archived' }) : null, p.tags.map(tagChip)),
+      el('div', { class: 'meta' }, el('span', { text: `by ${p.author}` }), el('span', { text: `posted ${clock(p.created)}` }),
+        el('span', { text: `last activity ${ago(p.activity)}` }), p.versions.length ? el('span', { class: 'mono', text: p.versions.join(' ') }) : null),
+      el('div', { id: 'prog' }),
+      el('div', { id: 'acts' }),
+      el('div', { id: 'out' }),
+      el('h3', { text: 'Progress' }),
+      el('ul', { class: 'hist', id: 'hist' }),
+      el('h3', { text: 'The thread' }),
+      el('div', {}, p.thread.map(renderMessage)));
+    renderProg();
+    renderActs();
+    renderHist();
+  } catch (e) {
+    box.replaceChildren(el('div', { class: 'empty', text: `Could not read the post: ${e.message}` }));
   }
 }
 
@@ -283,36 +642,126 @@ function renderMessage(m) {
       : el('a', { href: safeUrl(a.url), target: '_blank', rel: 'noopener' }, el('img', { src: safeUrl(a.url), alt: a.name, loading: 'lazy' })))) : null);
 }
 
-async function openPost(id, quiet) {
-  S.current = id;
-  renderList();
-  const box = $('#detail');
-  if (!quiet) box.replaceChildren(el('div', { class: 'empty spin', text: 'Reading the post…' }));
-  try {
-    const p = await api(`/api/post/${id}`);
-    if (S.current !== id) return;
-    const keepOut = quiet ? $('#out')?.cloneNode(true) : null;
-    const btn = (label, kind, cls, disabled) => el('button', { type: 'button', class: 'btn ' + (cls || ''), disabled, onclick: (e) => act(kind, p, e.currentTarget), text: label });
-    box.replaceChildren(
-      el('h2', { text: p.title }),
-      el('div', { class: 'chips' }, statusChips(p), p.tags.map(tagChip)),
-      el('div', { class: 'meta' }, el('span', { text: `by ${p.author}` }), el('span', { text: `posted ${clock(p.created)}` }),
-        el('span', { text: `last activity ${ago(p.activity)}` }), p.versions.length ? el('span', { class: 'mono', text: p.versions.join(' ') }) : null),
-      el('div', { class: 'actions' },
-        btn('Send to Claude', 'send', 'primary'),
-        btn('Save to project', 'fetch'),
-        btn('Copy prompt', 'prompt'),
-        btn('Open folder', 'folder', '', !p.folder),
-        safeUrl(p.url) ? el('a', { class: 'btn', href: safeUrl(p.url), target: '_blank', rel: 'noopener', text: 'Open in Discord' }) : null),
-      el('p', { class: 'hint', text: p.logs.length
-        ? `Send saves the post and its ${p.logs.length} log file(s) in user-logs/discord/, unpacks them, and opens a Claude tab in VS Code with a prompt pointing at them.`
-        : 'No logs in this post: Claude gets the text and pictures only. Asking the reporter for logs (/logs in Discord) usually helps more.' }),
-      keepOut || el('div', { id: 'out' }),
-      el('div', {}, p.thread.map(renderMessage)));
-  } catch (e) {
-    box.replaceChildren(el('div', { class: 'empty', text: `Could not read the post: ${e.message}` }));
+// ------------------------------------------------------------------------------------------------ telling the reporter
+function showTell(p) {
+  const slot = $('#tell');
+  if (!slot) return;
+  const d = desk(p);
+  const version = el('input', { type: 'text', class: 'version', value: (d.package || {}).version || (lastStep(d) || {}).version || S.meta.suggested || '', 'aria-label': 'Version' });
+  const note = el('textarea', { value: (d.fix || {}).tell || '', placeholder: 'A line or two for the reporter, in player terms' });
+  const files = el('div', { class: 'checks' });
+  const confirm = el('div');
+  let timer = null;
+
+  async function loadFiles() {
+    files.replaceChildren(el('div', { class: 'hint', text: 'Looking in dist/…' }));
+    try {
+      const j = await api('/api/files?version=' + encodeURIComponent(version.value.trim()));
+      if (!j.files.length) {
+        files.replaceChildren(el('div', { class: 'hint', text: `No RogueMercenaries-${version.value.trim()}*.zip in dist/ yet: it posts without a file, or package first.` }));
+        return;
+      }
+      files.replaceChildren(...j.files.map((f) => {
+        const forYou = /-installer/i.test(f.name), unlocked = /-unlocked/i.test(f.name);
+        const box = el('input', { type: 'checkbox', value: f.name, disabled: !f.fits, 'data-size': f.size });
+        box.checked = f.fits && !forYou && !unlocked;
+        const why = !f.fits ? `too big for Discord here (${size(j.limit)} a file)` : forYou ? 'your own installer: not for players' : unlocked ? 'everything unlocked: for testers only' : '';
+        return el('label', { class: f.fits ? '' : 'off' }, box, el('span', {}, el('span', { class: 'mono', text: f.name }), ` ${size(f.size)}`, why ? el('small', { text: why }) : null));
+      }));
+    } catch (e) {
+      files.replaceChildren(el('div', { class: 'hint', text: e.message }));
+    }
   }
+  version.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(loadFiles, 400); });
+
+  function ask(btn) {
+    const v = version.value.trim();
+    if (!/^\d+\.\d+\.\d+[a-z]?$/.test(v)) return toast('The version looks like 0.3.6c.', 'err');
+    const chosen = [...files.querySelectorAll('input:checked')].map((b) => b.value);
+    const total = [...files.querySelectorAll('input:checked')].reduce((n, b) => n + Number(b.dataset.size || 0), 0);
+    btn.disabled = true;
+    confirm.replaceChildren(el('div', { class: 'confirm' },
+      el('p', {}, 'This posts in the public thread ', el('b', { text: `“${p.title}”` }), `, pings ${p.author}, sets the Fixed tag (Needs logs, Confirmed and Can't reproduce come off) and notes it in #logs.`),
+      el('p', { text: chosen.length ? `Attached for anyone in the server to download: ${chosen.join(', ')} (${size(total)}).` : 'No file attached.' }),
+      el('div', { class: 'row' },
+        button('Post it', (e) => busy(e.currentTarget, 'Posting…', async () => {
+          const j = await api(`/api/post/${p.id}/tell`, { version: v, note: note.value, files: chosen });
+          toast('Posted in the thread.', 'good');
+          await refreshProgressFromServer();
+          await load(false);
+          if (S.view === 'post' && S.current === p.id) openPost(p.id, true);
+          return j;
+        }), 'danger'),
+        button('Cancel', () => { confirm.replaceChildren(); btn.disabled = false; }, 'ghost'))));
+  }
+
+  const postBtn = button('Post in the thread…', (e) => ask(e.currentTarget), 'primary');
+  slot.replaceChildren(el('div', { class: 'box' }, el('div', { class: 'label', text: 'Tell them it\'s fixed' }),
+    el('label', { class: 'field' }, el('span', { text: 'Fixed in version' }), version),
+    el('label', { class: 'field' }, el('span', { text: 'Message (under "✅ Fixed in <version>")' }), note),
+    el('div', { class: 'field' }, el('span', { text: 'Attach' }), files),
+    el('div', { class: 'row' }, postBtn, button('Open dist folder', (e) => busy(e.currentTarget, 'Opening…', () => api('/api/open-dist', {}))), button('Look again', loadFiles, 'ghost')),
+    confirm));
+  loadFiles();
 }
+
+// ------------------------------------------------------------------------------------------------ packaging
+let pkgPicked = null;
+function openPackage(ids) {
+  S.view = 'package';
+  S.current = null;
+  if (location.hash !== '#package') history.replaceState(null, '', '#package');
+  pkgPicked = Array.isArray(ids) ? new Set(ids) : null;
+  renderList();
+  renderPackage();
+}
+
+function renderPackage(live) {
+  const box = $('#detail');
+  if (live && box.contains(document.activeElement)) return;  // not while typing the version
+  const fixed = S.posts.filter((p) => desk(p).status === 'fixed');
+  const waiting = S.posts.filter((p) => desk(p).status === 'packaging');
+  const version = el('input', { type: 'text', class: 'version', value: (box.querySelector('input.version') || {}).value || S.meta.suggested || '', 'aria-label': 'Version' });
+  const list = el('div', { class: 'checks' }, fixed.length ? fixed.map((p) => {
+    const d = desk(p), c = el('input', { type: 'checkbox', value: p.id });
+    c.checked = pkgPicked ? pkgPicked.has(p.id) : true;
+    c.addEventListener('change', () => { pkgPicked ||= new Set(fixed.map((x) => x.id)); c.checked ? pkgPicked.add(p.id) : pkgPicked.delete(p.id); });
+    return el('label', {}, c, el('span', {}, el('b', { text: p.title }), el('small', { text: [(d.fix || {}).summary, (d.fix || {}).commit].filter(Boolean).join(' · ') })));
+  }) : el('div', { class: 'hint', text: 'No report is "may be fixed" right now.' }));
+  box.replaceChildren(
+    el('h2', { text: 'Package the fixes' }),
+    el('p', { class: 'hint', text: `Claude makes the version the re5-release way: the version number, the changelog, the build, the zips in dist/ and the installs. Then each report below turns to "packaged" and waits in "To tell". Current version: ${S.meta.version || '?'}.` }),
+    el('label', { class: 'field' }, el('span', { text: 'Version (you name it; a letter is a closed beta)' }), version),
+    el('div', { class: 'field' }, el('span', { text: 'Fixed in it' }), list),
+    el('div', { class: 'row' }, button('Ask Claude to package', (e) => {
+      const ids = [...list.querySelectorAll('input:checked')].map((b) => b.value);
+      return busy(e.currentTarget, 'Opening…', async () => {
+        const j = await api('/api/package', { version: version.value.trim(), ids });
+        $('#pkgout').replaceChildren(promptBox(`Packaging ${version.value.trim()}`, j));
+        toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'Copy the prompt into Claude Code.');
+        await refreshProgressFromServer();
+      });
+    }, 'primary', !fixed.length), button('Open dist folder', (e) => busy(e.currentTarget, 'Opening…', () => api('/api/open-dist', {})))),
+    el('div', { id: 'pkgout' }),
+    waiting.length ? el('h3', { text: 'Already with Claude' }) : null,
+    waiting.length ? el('div', { class: 'checks' }, waiting.map((p) => el('label', {}, pill(desk(p)),
+      el('span', {}, el('b', { text: p.title }), el('small', { text: `${(lastStep(desk(p)) || {}).version || ''} · asked ${ago(desk(p).updated)}` }))))) : null);
+}
+
+// ------------------------------------------------------------------------------------------------ notifications
+function setNotify(on) {
+  S.notify = on;
+  $('#notify').textContent = on ? '🔔 On' : '🔔 Off';
+  try { localStorage.setItem('bugdesk.notify', on ? '1' : '0'); } catch { /* per browser only */ }
+}
+$('#notify').addEventListener('click', async () => {
+  if (!('Notification' in window)) return toast('This browser has no notifications.', 'err');
+  if (S.notify) return setNotify(false);
+  const r = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+  if (r === 'granted') { setNotify(true); toast('Notifications on: when a report may be fixed, is packaged or Claude needs you.'); }
+  else toast('The browser said no to notifications.', 'err');
+});
+try { if (localStorage.getItem('bugdesk.notify') === '1' && 'Notification' in window && Notification.permission === 'granted') setNotify(true); } catch { /* none */ }
 
 for (const b of document.querySelectorAll('[data-filter]')) {
   b.addEventListener('click', () => {
@@ -323,7 +772,19 @@ for (const b of document.querySelectorAll('[data-filter]')) {
 }
 $('#search').addEventListener('input', (e) => { S.q = e.target.value; renderList(); });
 $('#refresh').addEventListener('click', () => load(true));
+$('#package').addEventListener('click', () => openPackage());
+function fromHash() {
+  const h = location.hash.slice(1);
+  if (h === 'package') openPackage();
+  else if (/^\d{15,22}$/.test(h) && S.posts.some((p) => p.id === h)) {
+    const p = S.posts.find((x) => x.id === h);
+    if (S.filter !== 'all' && stage(p) !== S.filter) document.querySelector(`[data-filter="${stage(p)}"]`)?.click();
+    openPost(h);
+  }
+}
+window.addEventListener('hashchange', () => { if (S.posts.length) fromHash(); });
 load(false);
+setInterval(() => { if (!document.hidden) poll(); }, 4000);
 setInterval(() => { if (!document.hidden && !S.busy) load(false); }, 120000);
 </script>
 </body>

@@ -3,7 +3,7 @@
   "tasks": [
     {
       "label": "Bug desk",
-      "detail": "The Discord #bug-reports forum on a local page; Send to Claude hands a report and its logs to Claude Code",
+      "detail": "The Discord #bug-reports forum on a local page: send reports to Claude, follow its progress, package the fixes, tell the reporters",
       "type": "process",
       "command": "python",
       "args": ["${workspaceFolder}/tools/bugdesk/bugdesk.py"],
