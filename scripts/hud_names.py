@@ -3,8 +3,9 @@
 another one's costume slots: the game draws "Chris" and "Sheva" from the cockpit texture
 id\\eng\\cockpit\\cp03 (top left strip) and "Jill" and "Wesker" from the item picture sheet
 id\\jpn\\cockpit\\cp05, so Leon, Ada, Sherry, Piers and the others need their own art in the same
-style (a flared serif in brushed silver, bevelled, with a dark outline). The adapter writes a name's
-tile over the game's while a run plays as that character (hud_names.cpp).
+style (a flared serif in brushed silver, bevelled, with a dark outline); Barry's (which Piers wears) is in
+the Gold edition's id\jpn\cockpit\cp26. The adapter writes a name's tile over the game's while a run plays as
+that character, and a second player on the same base character's in that base's spare spot (hud_names.cpp).
 
   python scripts/hud_names.py compare CP03_PNG OUT_PNG      fonts side by side with the original
   python scripts/hud_names.py build TEX_DIR OUT_DIR          the tiles and fingerprints in configs/hud_names
@@ -41,7 +42,30 @@ ITEM_BASELINES = {'jill': 44, 'wesker': 45}
 # the game's only as far as it must (Sherry's y, Claire's l).
 ITEM_ROWS = {'jill': (2, 53), 'wesker': (0, 49)}
 # The characters over Jill's or Wesker's slots and their box (Latin in every language, as the game's own there).
-ITEM_NAMES = {'sherry': ('Sherry', 'jill'), 'claire': ('Claire', 'jill'), 'piers': ('Piers', 'wesker')}
+ITEM_NAMES = {'sherry': ('Sherry', 'jill'), 'claire': ('Claire', 'jill')}
+# cp26, the Gold edition's Reunion names (512 x 512, one for every language): "Barry", which the life HUD's sprites
+# 1p_barry_birth and the others draw from (0, 306)-(124, 360); his glyphs stand on rows 306..356 ("y" included), left with
+# a 1 px margin. Piers wears Barry's slot (the Piers Nivans Pack, 2026-12-02): his ring said BARRY (2026-12-06, the user:
+# fix it in the same work).
+REUNION_SLOTS = {'barry': (0, 304, 124, 360)}
+REUNION_BASELINES = {'barry': 44}
+REUNION_ROWS = {'barry': (2, 52)}
+REUNION_NAMES = {'piers': ('Piers', 'barry')}
+# The game's image rect of each base's name on the rings (cp_life_360(_dc).lsp, every ring and state alike).
+RECTS = {'chris': (0, 1, 128, 51), 'sheva': (130, 1, 260, 51), 'jill': (800, 918, 920, 970),
+         'wesker': (816, 972, 976, 1022), 'barry': (0, 306, 124, 360)}
+# Two players on one base character (2026-12-06, the user: "own picture per player"): the second one's name goes in the
+# base's spare spot, a box of the same sheet the same size as the box whose tiles fill it, and that player's ring sprites
+# show it (their image rect moved to `rect`). Chris's and Sheva's are each other's boxes (cp03 has no room besides), used
+# only when no one stands on the base they borrow; Barry's is Excella's ("Excella" right of "Barry"; Rebecca's ascenders
+# close under it). Jill's and Wesker's are empty spots of cp05 (no item picture or charm there: lsp/used_cp05).
+SPARES = {
+    'chris': {'box': (128, 0, 256, 56), 'rect': (128, 1, 256, 51), 'tiles': 'chris', 'borrows': ['sheva']},
+    'sheva': {'box': (0, 0, 128, 56), 'rect': (0, 1, 128, 51), 'tiles': 'chris', 'borrows': ['chris']},
+    'jill': {'box': (484, 1636, 604, 1692), 'rect': (484, 1638, 604, 1690), 'tiles': 'jill'},
+    'wesker': {'box': (612, 1636, 772, 1688), 'rect': (612, 1636, 772, 1686), 'tiles': 'wesker'},
+    'barry': {'box': (128, 304, 252, 360), 'rect': (128, 306, 252, 360), 'tiles': 'barry', 'borrows': ['excella', 'rebecca']},
+}
 FONT = 'pala.ttf'
 SIZE = 55          # Palatino's ascenders then stand as tall as the game's (about 40 px)
 CONDENSE = 0.85    # the game's face is narrower
@@ -156,24 +180,41 @@ def item_fingerprint(tex):
     return f'{h:016x}'
 
 
+def reunion_fingerprint(tex):
+    """FNV-1a 64 of cp26's raw DXT5 blocks under Barry's box (block rows by block rows), as the adapter reads them."""
+    width = struct.unpack_from('<H', tex, 0x0C)[0]
+    pitch = width // 4 * 16
+    h = 0xcbf29ce484222325
+    for x0, y0, x1, y1 in REUNION_SLOTS.values():
+        for by in range(y0 // 4, y1 // 4):
+            row = tex[0x2C + by * pitch + x0 // 4 * 16: 0x2C + by * pitch + x1 // 4 * 16]
+            for b in row:
+                h = ((h ^ b) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return f'{h:016x}'
+
+
 # The Russian HUD names its characters in Cyrillic.
 NAMES_RUS = {'leon': 'Леон', 'ada': 'Ада', 'hunk': 'ХАНК', 'krauser': 'Краузер', 'claire': 'Клэр'}
 
 
 def build(tex_dir, out_dir):
-    """tex_dir: every language's cp03 and the cp05 extracted by arc_extract.py (id_<lang>_cockpit_cp03_...,
-    id_jpn_cockpit_cp05_...)."""
+    """tex_dir: every language's cp03, the cp05 and the cp26 extracted by arc_extract.py (id_<lang>_cockpit_cp03_...,
+    id_jpn_cockpit_cp05_..., id_jpn_cockpit_cp26_...)."""
     os.makedirs(out_dir, exist_ok=True)
     fingerprints = {}
     item_fingerprints = {}
+    reunion_fingerprints = {}
     for f in sorted(os.listdir(tex_dir)):
         if 'cockpit_cp05_360' in f:
             item_fingerprints[item_fingerprint(open(os.path.join(tex_dir, f), 'rb').read())] = 'latin'
+        if 'cockpit_cp26_360' in f:
+            reunion_fingerprints[reunion_fingerprint(open(os.path.join(tex_dir, f), 'rb').read())] = 'latin'
         if 'cockpit_cp03_360' not in f:
             continue
         lang = f.split('_')[1]
         fingerprints[fingerprint(open(os.path.join(tex_dir, f), 'rb').read())] = 'rus' if lang == 'rus' else 'latin'
     assert item_fingerprints, 'no cp05 in ' + tex_dir
+    assert reunion_fingerprints, 'no cp26 in ' + tex_dir
     names = {}
     for script, table in (('latin', NAMES), ('rus', NAMES_RUS)):
         for cid, name in table.items():
@@ -188,13 +229,28 @@ def build(tex_dir, out_dir):
         file = f'{cid}_{slot}.png'
         tile.save(os.path.join(out_dir, file))
         names.setdefault(cid, {}).setdefault('latin', {})[slot] = file
+    for cid, (name, slot) in REUNION_NAMES.items():
+        x0, y0, x1, y1 = REUNION_SLOTS[slot]
+        tile = render(name, SIZE, FONT, x1 - x0, y1 - y0, REUNION_BASELINES[slot], rows=REUNION_ROWS[slot])
+        file = f'{cid}_{slot}.png'
+        tile.save(os.path.join(out_dir, file))
+        names.setdefault(cid, {}).setdefault('latin', {})[slot] = file
+    boxes = {**SLOTS, **ITEM_SLOTS, **REUNION_SLOTS}
+    for base, spare in SPARES.items():
+        w, h = spare['box'][2] - spare['box'][0], spare['box'][3] - spare['box'][1]
+        t = boxes[spare['tiles']]
+        assert (w, h) == (t[2] - t[0], t[3] - t[1]), base + "'s spare is not its tiles' box's size"
     meta = {
         'about': 'The HUD names of characters that wear another one\'s costume slots, written over the game\'s '
-                 '"Chris" and "Sheva" in the cockpit texture cp03 and "Jill" and "Wesker" in the item picture sheet '
-                 'cp05 (scripts/hud_names.py).',
-        'boxes': {**{k: list(v) for k, v in SLOTS.items()}, **{k: list(v) for k, v in ITEM_SLOTS.items()}},
+                 '"Chris" and "Sheva" in the cockpit texture cp03, "Jill" and "Wesker" in the item picture sheet '
+                 'cp05 and "Barry" in the Reunion names\' cp26, and in each base\'s spare spot for a second player on '
+                 'it (scripts/hud_names.py).',
+        'boxes': {k: list(v) for k, v in boxes.items()},
+        'rects': {k: list(v) for k, v in RECTS.items()},
+        'spares': {k: {**v, 'box': list(v['box']), 'rect': list(v['rect'])} for k, v in SPARES.items()},
         'fingerprints': fingerprints,
         'item_fingerprints': item_fingerprints,
+        'reunion_fingerprints': reunion_fingerprints,
         'names': names,
         # The inventory tabs and a cockpit label print the name as text (the executable's ASCII tables
         # at 0x011341E8 and 0x01123460); these stand in for "Chris" and "Sheva" there.
@@ -202,7 +258,7 @@ def build(tex_dir, out_dir):
     }
     open(os.path.join(out_dir, 'hud_names.json'), 'w', encoding='utf-8', newline='\n').write(
         json.dumps(meta, indent=2, ensure_ascii=False) + '\n')
-    print('built', sorted(names), 'fingerprints', len(fingerprints))
+    print('built', sorted(names), 'fingerprints', len(fingerprints), len(item_fingerprints), len(reunion_fingerprints))
 
 
 if __name__ == '__main__':

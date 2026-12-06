@@ -4,36 +4,51 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <vector>
+
+#include "hud_names_plan.h"
 
 struct IDirect3DDevice9;
 
 // The characters' own names on the HUD (the user, 2026-11-21: "Try to add the correct names of the
-// characters in game"). The weapon rings and the inventory tabs draw "Chris" and "Sheva" from the
-// cockpit texture id\<language>\cockpit\cp03 (its top left strip; layouts cp_life_360 and
-// cp_bukislot_360), and "Jill" and "Wesker" from the item picture sheet id\jpn\cockpit\cp05 (the
-// life HUD's sprites 1p_jill_birth and 1p_wesker_birth; 2026-11-30, the user: "sherry appears as
-// Jill"), whichever character wears those costume slots: Leon wears Chris's, Ada Sheva's, Sherry Jill's,
-// Piers Wesker's.
+// characters in game"). The health rings draw "Chris" and "Sheva" from the cockpit texture
+// id\<language>\cockpit\cp03 (its top left strip; layout cp_life_360(_dc)), "Jill" and "Wesker" from the item picture
+// sheet id\jpn\cockpit\cp05 (2026-11-30, the user: "sherry appears as Jill") and the Reunion four's from the Gold
+// edition's id\jpn\cockpit\cp26 (Barry's, which Piers wears: his ring said BARRY), whichever character wears those
+// costume slots: Leon and HUNK wear Chris's, Ada, Krauser and Claire Sheva's, Sherry and Claire Jill's, Piers Barry's.
 // While a run plays as one of them their name is written over the game's in that texture, in the
 // same style (configs\hud_names, made by scripts/hud_names.py), and the game's bytes are put back
 // when it ends. Nothing on disk changes: the loaded texture is found from the HUD objects and known
 // by the bytes of its name boxes (a fingerprint per language).
+//
+// Two players on one base character (2026-12-06, hud_names_plan.h): the second name goes in that base's spare spot and
+// that player's ring sprites, in each cockpit, show it. The inventory's tabs print each player's own name (the tab name
+// hook), and the executable's text tables say the base box's name.
 namespace rmre5::hudnames {
 
 /// The folder with hud_names.json and its tiles; read once.
 void SetDirectory(const std::filesystem::path& dir);
-/// The game's characters whose names a run's character may stand in for: Chris and Sheva have a picture box in cp03, Jill
-/// and Wesker one in cp05, and each its text name (the executables' tables, entries 0 to 3).
-constexpr int kNameEntries = 4;
-/// Mod tick: the character whose name goes in for each of Chris, Sheva, Jill and Wesker ("" keeps the game's own), and
-/// the HUD objects the texture is found from (the two cockpits, 0 when none).
-void SetWanted(const std::array<std::string, kNameEntries>& wanted, std::uintptr_t cockpit0, std::uintptr_t cockpit1);
+
+/// A player the game lists (sPlayer's slot order): the unit, its game character (the class id's), the name picture it
+/// wants ("" the game's own) and its name as text ("" the game's).
+struct Player {
+    std::uintptr_t unit = 0;
+    int character = -1;
+    std::string name;
+    std::string label;
+};
+/// Mod tick (the game's thread), twice a second: the players listed now (none outside a run's match), the cockpits the
+/// texture is found from (0 when none) and the live cockpits whose ring sprites follow the plan (each checked by its class).
+void SetPlayers(const std::vector<Player>& players, std::uintptr_t cockpit0, std::uintptr_t cockpit1,
+                const std::vector<std::uintptr_t>& liveCockpits);
 /// True when `character` has a name of its own here (name tiles, or a text name).
 bool HasName(const std::string& character);
 /// `character`'s name as text ("HUNK"); "" when it has none here.
 std::string Label(const std::string& character);
-/// Render thread (the overlay's frame): finds the texture, writes or puts back the boxes.
+/// Render thread (the overlay's frame): finds the textures, writes or puts back the boxes.
 void OnDraw(IDirect3DDevice9* device);
+/// Startup: the inventory tabs' name read (0x00A70529) hooked, so each tab prints its own player's name.
+bool InstallTabHook();
 /// Developer: the next search logs every texture it meets.
 void Probe();
 /// Developer: logs every texture within reach of `object` (a worker thread).

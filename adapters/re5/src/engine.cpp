@@ -174,6 +174,8 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.cockpitRings = g_caps.playerDeathChecks && SignatureOk("cockpit_rings_check");
     g_caps.menuRowGlow = SignatureOk("menu_row_glow") && SignatureOk("layout_name") && SignatureOk("layout_element");
     g_caps.hudNameTables = SignatureOk("inventory_name_read") && SignatureOk("cockpit_name_read");
+    g_caps.hudTabNames = g_caps.hudNameTables && SignatureOk("inventory_tab_owner");
+    g_caps.hudRingSprites = SignatureOk("cockpit_name_sprite");
     g_caps.seatMenuInput = SignatureOk("menu_input") && SignatureOk("pad_trigger_bits") && SignatureOk("pad_repeat_bits") &&
                            SignatureOk("keyboard_trigger") && SignatureOk("keyboard_repeat") && SignatureOk("menu_list_step") &&
                            SignatureOk("menu_navigate_keyboard") && SignatureOk("menu_direction_masks");

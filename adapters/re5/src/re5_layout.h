@@ -650,6 +650,28 @@ constexpr std::uintptr_t kFnMenuListStep = 0x009E35D0;
 // the inventory tabs (read at 0x00A70529) and a cockpit label (read at 0x009F34D6).
 constexpr std::uintptr_t kInventoryNameTable = 0x011341E8;
 constexpr std::uintptr_t kCockpitNameTable = 0x01123460;
+// The inventory grid's tab names (static 2026-12-06): its draw (0x00A703D0, this = uIdWpSlot00) prints up to two tabs,
+// tab i's name the inventory table's entry for the character byte at +0x35 + i; the grid's set-up (0x00A74266) writes
+// +0x35 from its owner (+0x2C)'s class id and +0x36 from the owner's partner (kFnPlayerPartner (1), kept at +0x30). The
+// read at 0x00A70529 (`mov ebp, [eax*4 + kInventoryNameTable]`, 7 bytes, tab index in ebx, the grid in esi) is hooked so
+// each tab prints its own player's name; the hook resumes at 0x00A70530.
+constexpr std::uintptr_t kFnInventoryTabName = 0x00A70529;
+constexpr std::uintptr_t kInventoryTabNameResume = 0x00A70530;
+constexpr std::uintptr_t kWpSlotOwner = 0x2C;
+constexpr std::uintptr_t kWpSlotPartner = 0x30;
+// The cockpit's ring names (static 2026-12-06): 0x009ED1C0 (thiscall (cockpit, ring), ret 4; ring 0 the cockpit's player
+// +0x1A0, 1 its partner +0x1A4) shows the sprite kCockpitNameSprites[ring][state][character] of the cockpit's 0x291
+// sprites at +0x12D0 (state +0x1AC: 0 alive, 1 dying; character from the unit's class id, DTI +0x20, bits 8..15:
+// Chris 0, Sheva 1, Jill 2, Wesker 3, Josh 4, Excella 5, Barry 6, Rebecca 7): a table of two pointers (rings) to two
+// pointers (states) to eight sprite indices (138.. 1p_chris_birth, 167.. 2p_chris_birth, 631.. 1p_barry_birth in
+// cp_life_360_dc). A sprite (cSprite) keeps its image rect (mImageRect, four int32 pixels of its texture) at +0x24
+// (setter 0x009E32A0); nothing else writes it for these sprites. A cockpit's layout is its own (slot 15 + its player's
+// number at +0x194, 0x009F8010): split screen's two cockpits have their own sprites.
+constexpr std::uintptr_t kCockpitNameSprites = 0x01122924;
+constexpr std::uintptr_t kCockpitSprites = 0x12D0;
+constexpr int kCockpitSpriteCount = 0x291;
+constexpr std::uintptr_t kSpriteImageRect = 0x24;
+constexpr std::uintptr_t kDtiClassId = 0x20;  // a unit class's id: 1 << 24 | character << 8 | costume
 constexpr std::uintptr_t kMenuMaskRight = 0x01121C70;
 constexpr std::uintptr_t kMenuMaskLeft = 0x01121C74;
 constexpr std::uintptr_t kMenuMaskDown = 0x01121C78;
@@ -1442,6 +1464,10 @@ inline constexpr Signature kSignatures[] = {
     {"shot_infinite_check", 0x00C8A188, "E8 73 20 FC FF 84 C0 0F 85"},
     // The HUD's text names (addr::kInventoryNameTable): the two reads of the tables.
     {"inventory_name_read", 0x00A70529, "8B 2C 85 E8 41 13 01 C1 E1 18 8D 7C 24 50"},
+    // The inventory grid's tab characters (+0x35 the owner's, from +0x2C's class id) and the cockpit's name sprite pick
+    // (addr::kCockpitNameSprites, +0x1AC the state, +0x12D0 the sprites).
+    {"inventory_tab_owner", 0x00A74266, "8B 4E 2C 8B 11 8B 42 10 FF D0 8B 40 20 C1 E8 08 3C 08 88 46 35"},
+    {"cockpit_name_sprite", 0x009ED1F4, "8B 40 20 C1 E8 08 25 FF FF 00 00 83 F8 08 7C 02 33 C0 8B 96 AC 01 00 00 0F B6 CB 8B 0C 8D 24 29 12 01 8B 14 91 8B 04 82 3D 91 02 00 00"},
     {"cockpit_name_read", 0x009F34D6, "8B 04 85 60 34 12 01 8D 54 24 7C 83 C4 0C"},
     {"smessage_get_dti", 0x007E06E0, "B8 F4 26 1B 01 C3"},
     {"menu_row_glow", addr::kFnMenuRowGlow, "83 EC 20 56 8B F1 83 7E 78 09 57 0F 85 BC 00 00 00"},

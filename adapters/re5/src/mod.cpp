@@ -12920,46 +12920,62 @@ void UpdateHudSides(double now) {
 }
 
 // The characters' own names on the HUD (hud_names; the user, 2026-11-21: "Try to add the correct
-// names of the characters in game"): a run's player wearing another character's costume slots
-// (Leon and HUNK Chris's, Ada, Krauser and Claire Sheva's, Claire and Sherry Jill's, Piers Wesker's; 2026-11-30: "make
-// it for all the others") gets their name for that character's while the match plays. Two players on one base character
-// share it: the game's name stays. Twice a second.
+// names of the characters in game"): a player wearing another character's costume slots (Leon and HUNK Chris's, Ada,
+// Krauser and Claire Sheva's, Claire and Sherry Jill's, Piers Barry's; 2026-11-30: "make it for all the others") gets
+// their name for that character's while the match plays. Two players on one base character each get their own
+// (2026-12-06, the user: "we appeared as Chris on eachothers screen and the UI said Chris"; hud_names_plan.h): the game's
+// players are listed in their slots with the character their class is (the one whose name sprite the game shows), named
+// by the run's seat of that slot (solo, split screen) or, online (no run here: the session's), by this machine's own pick
+// for its player and the partner's published pick for the other. A computer partner keeps the game's name. Twice a
+// second.
+std::string OnlineLocalCharacter() {
+    if (g_onlineStageStartup && g_onlineStageStartup->bridge && !g_onlineStageStartup->bridge->LocalCharacter().empty())
+        return g_onlineStageStartup->bridge->LocalCharacter();
+    const auto characters = g->run->Characters();
+    if (g->selectedCharacter < 0 || g->selectedCharacter >= static_cast<int>(characters.size())) return {};
+    return characters[static_cast<std::size_t>(g->selectedCharacter)].id;
+}
+
 void UpdateHudNames(double now) {
     static double next = 0.0;
     if (now < next) return;
     next = now + 0.5;
-    constexpr int kEntries = hudnames::kNameEntries;
-    std::array<std::string, kEntries> box;
+    std::vector<hudnames::Player> players;
+    std::vector<std::uintptr_t> cockpits;
     rm::RunController& run = *g->run;
-    if (g->match.inMatch && run.HasActiveRun()) {
-        static const char* const kBase[kEntries] = {"chris", "sheva", "jill", "wesker"};
-        bool claimed[kEntries] = {false, false, false, false};
-        bool clash[kEntries] = {false, false, false, false};
-        for (int seat = 0; seat < std::max(1, run.SeatCount()); ++seat) {
-            rm::SeatScope scope(run, seat);
-            const std::string id = run.state().character_id;
-            int costume = -1;
-            if (const rm::CharacterDef* c = g->content->FindCharacter(id)) {
-                for (const rm::SkinDef& s : c->skins) {
-                    if (s.id == run.state().skin_id) costume = static_cast<int>(s.costume_index);
-                }
+    const bool online = InRogueOnlineMatch();  // the slots are not this machine's seats there, even with a saved run
+    const bool inRun = run.HasActiveRun();
+    if (g->match.inMatch && (inRun || online)) {
+        const auto list = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
+        for (int slot = 0; list && slot < 4; ++slot) {
+            const auto unit = ReadOr<std::uintptr_t>(list + re5::off::kSPlayerList + static_cast<std::size_t>(slot) * 4, 0);
+            if (!unit || !engine::IsKindOf(unit, re5::addr::kDtiUPlayer)) continue;
+            hudnames::Player p;
+            p.unit = unit;
+            const auto dti = engine::DtiOf(unit);
+            const auto classId = dti ? ReadOr<std::uint32_t>(dti + re5::addr::kDtiClassId, 0) : 0u;
+            const int character = static_cast<int>((classId >> 8) & 0xFFFF);
+            p.character = classId != 0 && character < hudnames::kGameCharacters ? character : -1;
+            std::string id;
+            if (online) {
+                id = ReadOr<int>(unit + re5::off::kPlayerControl, -1) == 0 ? OnlineLocalCharacter() : OnlinePartnerPick().character;
+            } else if (slot < std::max(1, run.SeatCount())) {
+                rm::SeatScope scope(run, slot);
+                id = run.state().character_id;
             }
-            for (int b = 0; b < kEntries; ++b) {
-                const rm::CharacterDef* base = g->content->FindCharacter(kBase[b]);
-                const bool onBase = base != nullptr && std::any_of(base->skins.begin(), base->skins.end(),
-                                                                    [&](const rm::SkinDef& s) { return s.costume_index == costume; });
-                if (!onBase) continue;
-                const std::string name = id != kBase[b] && hudnames::HasName(id) ? id : std::string();
-                if (claimed[b] && box[static_cast<std::size_t>(b)] != name) clash[b] = true;
-                claimed[b] = true;
-                box[static_cast<std::size_t>(b)] = name;
+            if (!id.empty() && hudnames::GameCharacterOf(id) < 0 && hudnames::HasName(id)) {
+                p.name = id;
+                p.label = hudnames::Label(id);
             }
-        }
-        for (int b = 0; b < kEntries; ++b) {
-            if (clash[b]) box[static_cast<std::size_t>(b)].clear();
+            players.push_back(std::move(p));
+            const auto cockpit = ReadOr<std::uintptr_t>(unit + re5::addr::kPlayerHudCockpit, 0);
+            if (cockpit && ReadOr<std::uintptr_t>(cockpit, 0) == re5::addr::kVtableCockpit &&
+                std::find(cockpits.begin(), cockpits.end(), cockpit) == cockpits.end()) {
+                cockpits.push_back(cockpit);
+            }
         }
     }
-    hudnames::SetWanted(box, CockpitObject(0), CockpitObject(1));
+    hudnames::SetPlayers(players, CockpitObject(0), CockpitObject(1), cockpits);
 }
 
 // The run's element guns, each player's (gun_looks.h): their pictures and models in the element's

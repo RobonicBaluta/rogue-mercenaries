@@ -7,6 +7,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -39,13 +40,12 @@ TEST_CASE("Every character on another one's costumes has its own name on the HUD
             INFO(s.at("id").get<std::string>() << " over " << slot->second << "'s slot");
             // ... and as the picture over the game's on the weapon rings: Chris's and Sheva's in cp03 (each language's, both
             // scripts), Jill's and Wesker's in cp05 (one for every language, Latin; 2026-11-30, the user: "sherry appears as
-            // Jill"). The Reunion four's names are in cp26, which no character here may wear yet without its pictures.
+            // Jill"), Barry's in cp26 (one for every language, Latin; Piers's, 2026-12-06: his ring said BARRY). Excella's,
+            // Josh's and Rebecca's have no pictures here: no character may wear them yet.
             const bool cp03 = slot->second == "chris" || slot->second == "sheva";
             const bool cp05 = slot->second == "jill" || slot->second == "wesker";
-            // Piers over Barry (the Piers Nivans Pack, 2026-12-02, the user's pick of model): his ring says BARRY until cp26's
-            // pictures are made; the only one let through.
-            if (id == "piers" && slot->second == "barry") continue;
-            REQUIRE((cp03 || cp05));
+            const bool cp26 = slot->second == "barry";
+            REQUIRE((cp03 || cp05 || cp26));
             REQUIRE(names.at("names").contains(id));
             REQUIRE(names.at("boxes").contains(slot->second));
             const std::vector<const char*> scripts = cp03 ? std::vector<const char*>{"latin", "rus"} : std::vector<const char*>{"latin"};
@@ -59,7 +59,37 @@ TEST_CASE("Every character on another one's costumes has its own name on the HUD
         }
         ++checked;
     }
-    CHECK(checked >= 7);  // Leon, Ada, HUNK, Claire, Krauser, Piers (his name only), Sherry
-    // The item sheet's boxes are known by their own fingerprint.
+    CHECK(checked >= 7);  // Leon, Ada, HUNK, Claire, Krauser, Piers, Sherry
+    // The item sheet's and the Reunion names' boxes are known by their own fingerprints.
     CHECK_FALSE(names.at("item_fingerprints").empty());
+    CHECK_FALSE(names.at("reunion_fingerprints").empty());
+}
+
+TEST_CASE("Each base's spare spot fits the tiles that fill it", "[characters]") {
+    // Two players on one base character (2026-12-06, the user: "own picture per player"): the second name goes in the base's
+    // spare spot, filled with the tiles of a box its size (hud_names.cpp loads none that is not).
+    std::ifstream namesFile(std::filesystem::path(RM_SOURCE_DIR) / "configs" / "hud_names" / "hud_names.json");
+    REQUIRE(namesFile);
+    const nlohmann::json names = nlohmann::json::parse(namesFile);
+    const auto size = [](const nlohmann::json& b) {
+        return std::pair<int, int>{b.at(2).get<int>() - b.at(0).get<int>(), b.at(3).get<int>() - b.at(1).get<int>()};
+    };
+    for (const char* base : {"chris", "sheva", "jill", "wesker", "barry"}) {
+        INFO(base);
+        REQUIRE(names.at("boxes").contains(base));
+        REQUIRE(names.at("rects").contains(base));
+        REQUIRE(names.at("spares").contains(base));
+        const auto& spare = names.at("spares").at(base);
+        const std::string tiles = spare.at("tiles").get<std::string>();
+        REQUIRE(names.at("boxes").contains(tiles));
+        CHECK(size(spare.at("box")) == size(names.at("boxes").at(tiles)));
+        for (const auto& v : spare.at("box")) CHECK(v.get<int>() % 4 == 0);  // whole DXT blocks
+        // The game's rect, moved: it stays inside the spare box (a row of slack, as the game's).
+        const auto& rect = spare.at("rect");
+        const auto& box = spare.at("box");
+        CHECK(rect.at(0).get<int>() >= box.at(0).get<int>());
+        CHECK(rect.at(2).get<int>() <= box.at(2).get<int>());
+        CHECK(rect.at(1).get<int>() >= box.at(1).get<int>());
+        CHECK(rect.at(3).get<int>() <= box.at(3).get<int>());
+    }
 }

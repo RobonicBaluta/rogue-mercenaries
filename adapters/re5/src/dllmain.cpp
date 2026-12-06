@@ -14,6 +14,7 @@
 #include "area_cameras.h"
 #include "stage_fixes.h"
 #include "hooks.h"
+#include "hud_names.h"
 #include "late_hooks.h"
 #include "log.h"
 #include "menu_mouse.h"
@@ -135,6 +136,7 @@ DWORD StartMod() {
         InstallFatalErrorHook();
         InstallBufferLockHooks();
         engine::ApplyCodeFixes();
+        hudnames::InstallTabHook();  // each inventory tab its own player's name (hud_names.h)
     }
     if (settings.disableCombatHooks) {
         RM_LOGW("dev: combat hooks disabled");

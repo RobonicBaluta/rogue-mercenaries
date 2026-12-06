@@ -212,6 +212,7 @@ if(RM_BUILD_TESTS)
         tests/test_mod_file_scan.cpp
         tests/test_mod_unpack.cpp
         tests/test_hud_names.cpp
+        tests/test_hud_names_plan.cpp
         tests/test_bomblets.cpp
         tests/test_online_elites.cpp
         tests/test_daily.cpp

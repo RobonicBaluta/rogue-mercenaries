@@ -1,5 +1,5 @@
 {
-  "about": "The HUD names of characters that wear another one's costume slots, written over the game's \"Chris\" and \"Sheva\" in the cockpit texture cp03 and \"Jill\" and \"Wesker\" in the item picture sheet cp05 (scripts/hud_names.py).",
+  "about": "The HUD names of characters that wear another one's costume slots, written over the game's \"Chris\" and \"Sheva\" in the cockpit texture cp03, \"Jill\" and \"Wesker\" in the item picture sheet cp05 and \"Barry\" in the Reunion names' cp26, and in each base's spare spot for a second player on it (scripts/hud_names.py).",
   "boxes": {
     "chris": [
       0,
@@ -24,7 +24,132 @@
       972,
       976,
       1024
+    ],
+    "barry": [
+      0,
+      304,
+      124,
+      360
     ]
+  },
+  "rects": {
+    "chris": [
+      0,
+      1,
+      128,
+      51
+    ],
+    "sheva": [
+      130,
+      1,
+      260,
+      51
+    ],
+    "jill": [
+      800,
+      918,
+      920,
+      970
+    ],
+    "wesker": [
+      816,
+      972,
+      976,
+      1022
+    ],
+    "barry": [
+      0,
+      306,
+      124,
+      360
+    ]
+  },
+  "spares": {
+    "chris": {
+      "box": [
+        128,
+        0,
+        256,
+        56
+      ],
+      "rect": [
+        128,
+        1,
+        256,
+        51
+      ],
+      "tiles": "chris",
+      "borrows": [
+        "sheva"
+      ]
+    },
+    "sheva": {
+      "box": [
+        0,
+        0,
+        128,
+        56
+      ],
+      "rect": [
+        0,
+        1,
+        128,
+        51
+      ],
+      "tiles": "chris",
+      "borrows": [
+        "chris"
+      ]
+    },
+    "jill": {
+      "box": [
+        484,
+        1636,
+        604,
+        1692
+      ],
+      "rect": [
+        484,
+        1638,
+        604,
+        1690
+      ],
+      "tiles": "jill"
+    },
+    "wesker": {
+      "box": [
+        612,
+        1636,
+        772,
+        1688
+      ],
+      "rect": [
+        612,
+        1636,
+        772,
+        1686
+      ],
+      "tiles": "wesker"
+    },
+    "barry": {
+      "box": [
+        128,
+        304,
+        252,
+        360
+      ],
+      "rect": [
+        128,
+        306,
+        252,
+        360
+      ],
+      "tiles": "barry",
+      "borrows": [
+        "excella",
+        "rebecca"
+      ]
+    }
   },
   "fingerprints": {
     "20c5614954b584a3": "latin",
@@ -37,6 +162,9 @@
   },
   "item_fingerprints": {
     "bbb18f8b057ebbe2": "latin"
+  },
+  "reunion_fingerprints": {
+    "f630ad905c3d5a71": "latin"
   },
   "names": {
     "leon": {
@@ -97,7 +225,7 @@
     },
     "piers": {
       "latin": {
-        "wesker": "piers_wesker.png"
+        "barry": "piers_barry.png"
       }
     }
   },

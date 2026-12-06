@@ -14,13 +14,16 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
+#include <MinHook.h>
 #include <nlohmann/json.hpp>
 
 #include "engine.h"
 #include "icons.h"
+#include "late_hooks.h"
 #include "log.h"
 #include "memory.h"
 #include "re5_layout.h"
@@ -29,19 +32,23 @@
 namespace rmre5::hudnames {
 namespace {
 
-// The picture boxes: 0 "Chris" (player 1's base character) and 1 "Sheva" in cp03, 2 "Jill" and 3 "Wesker" in cp05.
-constexpr int kBoxes = 4;
-static_assert(kBoxes == kNameEntries, "a picture box for each name entry");
-constexpr const char* kBoxNames[kBoxes] = {"chris", "sheva", "jill", "wesker"};
-// The textures the boxes are in: cp03 (512x512 DXT5, each language's own) and cp05, the item picture sheet (1024x1760
-// DXT5, one for every language; the mod's charms draw their pictures elsewhere in it), each known by its fingerprint.
-constexpr int kSheets = 2;
+// The picture boxes: box b (< kBases) is base b's own name, where the game's is (Chris's and Sheva's in cp03, Jill's and
+// Wesker's in cp05, Barry's in cp26); box kBases + b its spare spot, the same size, in the same sheet (hud_names_plan.h).
+constexpr int kBoxes = 2 * kBases;
+// The textures the boxes are in: cp03 (512x512 DXT5, each language's own), cp05, the item picture sheet (1024x1760 DXT5,
+// one for every language; the mod's charms draw their pictures elsewhere in it) and the Gold edition's cp26 (512x512 DXT5,
+// one for every language: the Reunion four's names), each known by its fingerprint.
+constexpr int kSheets = 3;
 struct SheetDef {
     const char* tail;
     UINT width, height;
+    const char* fingerprints;  // hud_names.json's key
 };
-constexpr SheetDef kSheetDefs[kSheets] = {{"\\cockpit\\cp03_360_NOMIP_BM", 512, 512}, {"\\cockpit\\cp05_360_NOMIP_BM", 1024, 1760}};
-constexpr int kSheetOfBox[kBoxes] = {0, 0, 1, 1};
+constexpr SheetDef kSheetDefs[kSheets] = {{"\\cockpit\\cp03_360_NOMIP_BM", 512, 512, "fingerprints"},
+                                          {"\\cockpit\\cp05_360_NOMIP_BM", 1024, 1760, "item_fingerprints"},
+                                          {"\\cockpit\\cp26_360_NOMIP_BM", 512, 512, "reunion_fingerprints"}};
+constexpr int kSheetOfBase[kBases] = {0, 0, 1, 1, 2};
+constexpr int SheetOfBox(int box) { return kSheetOfBase[box % kBases]; }
 // The search from the HUD objects: pointers followed this deep, objects read this far.
 constexpr int kSearchDepth = 4;
 constexpr std::size_t kObjectBytes = 0x300;
@@ -50,24 +57,37 @@ constexpr std::size_t kMaxVisited = 30000;
 struct Box {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
 };
+bool operator==(const Box& a, const Box& b) { return a.x0 == b.x0 && a.y0 == b.y0 && a.x1 == b.x1 && a.y1 == b.y1; }
+
+std::string BoxName(int box) { return std::string(kBaseNames[box % kBases]) + (box >= kBases ? " spare" : ""); }
 
 std::mutex g_mutex;
 std::filesystem::path g_dir;
 bool g_loaded = false;
 bool g_configOk = false;
 std::array<Box, kBoxes> g_boxes;
-std::array<std::map<std::uint64_t, std::string>, kSheets> g_fingerprints;   // per sheet -> "latin" / "rus"
-std::map<std::string, std::map<std::string, std::array<std::string, kBoxes>>> g_names;  // id -> script -> files
+std::array<bool, kBoxes> g_boxListed{};                    // a spare spot hud_names.json does not give stays unused
+std::array<Box, kBases> g_rects;                           // the game's image rect of each base's name (its ring sprites')
+std::array<Box, kBases> g_spareRects;                      // ... and where the spare spot puts it
+std::array<std::string, kBases> g_spareTiles;              // the box whose tiles fill a spare spot (the same size)
+std::array<SpareRule, kBases> g_spareRules;
+std::array<std::map<std::uint64_t, std::string>, kSheets> g_fingerprints;  // per sheet -> "latin" / "rus"
+std::map<std::string, std::map<std::string, std::map<std::string, std::string>>> g_names;  // id -> script -> box -> file
 std::map<std::string, std::vector<unsigned char>> g_tiles;                 // file -> DXT5 blocks ({} failed)
 std::map<std::string, std::string> g_labels;                                // id -> its name as text ("Leon")
 
-std::array<std::string, kBoxes> g_wanted;                  // the picture boxes (Chris, Sheva, Jill, Wesker)
-std::array<std::string, kNameEntries> g_wantedLabels;      // the text names (Chris, Sheva, Jill, Wesker)
+std::array<std::string, kBoxes> g_wanted;  // the character whose tile goes in each box ("" the game's)
 std::uintptr_t g_roots[2] = {0, 0};
 bool g_probe = false;
 DWORD g_lastSearch = 0;
 
 // ---- the configuration ----------------------------------------------------------------------
+
+bool ReadBoxJson(const nlohmann::json& v, Box& box) {
+    if (!v.is_array() || v.size() != 4) return false;
+    box = {v.at(0).get<int>(), v.at(1).get<int>(), v.at(2).get<int>(), v.at(3).get<int>()};
+    return true;
+}
 
 void LoadConfig() {
     g_loaded = true;
@@ -78,39 +98,63 @@ void LoadConfig() {
     }
     try {
         const nlohmann::json j = nlohmann::json::parse(in);
-        for (int b = 0; b < kBoxes; ++b) {
-            const auto& v = j.at("boxes").at(kBoxNames[b]);
-            g_boxes[static_cast<std::size_t>(b)] = {v.at(0).get<int>(), v.at(1).get<int>(), v.at(2).get<int>(), v.at(3).get<int>()};
+        for (int b = 0; b < kBases; ++b) {
+            const auto i = static_cast<std::size_t>(b);
+            if (!ReadBoxJson(j.at("boxes").at(kBaseNames[b]), g_boxes[i])) throw std::runtime_error(std::string("box ") + kBaseNames[b]);
+            g_boxListed[i] = true;
+            if (j.contains("rects") && j.at("rects").contains(kBaseNames[b])) ReadBoxJson(j.at("rects").at(kBaseNames[b]), g_rects[i]);
+            if (!j.contains("spares") || !j.at("spares").contains(kBaseNames[b])) continue;
+            const auto& spare = j.at("spares").at(kBaseNames[b]);
+            const auto s = static_cast<std::size_t>(kBases + b);
+            if (!ReadBoxJson(spare.at("box"), g_boxes[s]) || !ReadBoxJson(spare.at("rect"), g_spareRects[i])) continue;
+            g_spareTiles[i] = spare.value("tiles", std::string(kBaseNames[b]));
+            for (const auto& c : spare.value("borrows", nlohmann::json::array())) {
+                const int character = GameCharacterOf(c.get<std::string>());
+                if (character >= 0) g_spareRules[i].borrows.push_back(character);
+            }
+            g_boxListed[s] = g_rects[i].x1 > g_rects[i].x0;  // a spare needs the game's rect to move from
+            g_spareRules[i].exists = g_boxListed[s];
         }
-        for (const auto& [hash, script] : j.at("fingerprints").items()) {
-            g_fingerprints[0][std::stoull(hash, nullptr, 16)] = script.get<std::string>();
-        }
-        if (j.contains("item_fingerprints")) {
-            for (const auto& [hash, script] : j.at("item_fingerprints").items()) {
-                g_fingerprints[1][std::stoull(hash, nullptr, 16)] = script.get<std::string>();
+        for (int s = 0; s < kSheets; ++s) {
+            if (!j.contains(kSheetDefs[s].fingerprints)) continue;
+            for (const auto& [hash, script] : j.at(kSheetDefs[s].fingerprints).items()) {
+                g_fingerprints[static_cast<std::size_t>(s)][std::stoull(hash, nullptr, 16)] = script.get<std::string>();
             }
         }
         for (const auto& [id, scripts] : j.at("names").items()) {
             for (const auto& [script, boxes] : scripts.items()) {
                 auto& files = g_names[id][script];
-                for (int b = 0; b < kBoxes; ++b) files[static_cast<std::size_t>(b)] = boxes.value(kBoxNames[b], std::string());
+                for (const auto& [box, file] : boxes.items()) files[box] = file.get<std::string>();
             }
         }
         if (j.contains("labels")) {
             for (const auto& [id, label] : j.at("labels").items()) g_labels[id] = label.get<std::string>();
         }
         for (int b = 0; b < kBoxes; ++b) {
+            if (!g_boxListed[static_cast<std::size_t>(b)]) continue;
             const Box& box = g_boxes[static_cast<std::size_t>(b)];
-            const SheetDef& sheet = kSheetDefs[kSheetOfBox[b]];
+            const SheetDef& sheet = kSheetDefs[SheetOfBox(b)];
             if (box.x0 < 0 || box.y0 < 0 || box.x1 > static_cast<int>(sheet.width) || box.y1 > static_cast<int>(sheet.height) ||
                 box.x0 % 4 || box.y0 % 4 || box.x1 % 4 || box.y1 % 4 || box.x1 <= box.x0 || box.y1 <= box.y0) {
-                RM_LOGW("hud names: the %s box is not whole 4x4 blocks inside its texture", kBoxNames[b]);
+                RM_LOGW("hud names: the %s box is not whole 4x4 blocks inside its texture", BoxName(b).c_str());
                 return;
+            }
+            if (b >= kBases) {
+                // The spare takes the tiles of a base box (Sheva's Chris's, the same height, a few pixels narrower): its size.
+                const std::string& tiles = g_spareTiles[static_cast<std::size_t>(b - kBases)];
+                const auto from = std::find_if(std::begin(kBaseNames), std::end(kBaseNames), [&](const char* n) { return tiles == n; });
+                const Box& own = g_boxes[static_cast<std::size_t>(from == std::end(kBaseNames) ? b - kBases : from - std::begin(kBaseNames))];
+                if (from == std::end(kBaseNames) || box.x1 - box.x0 != own.x1 - own.x0 || box.y1 - box.y0 != own.y1 - own.y0) {
+                    RM_LOGW("hud names: the %s box is not the size of its tiles' box; not used", BoxName(b).c_str());
+                    g_boxListed[static_cast<std::size_t>(b)] = false;
+                    g_spareRules[static_cast<std::size_t>(b - kBases)].exists = false;
+                }
             }
         }
         g_configOk = true;
-        RM_LOGI("hud names: %zu characters, %zu texture fingerprints and %zu of the item sheet", g_names.size(), g_fingerprints[0].size(),
-                g_fingerprints[1].size());
+        RM_LOGI("hud names: %zu characters, texture fingerprints %zu / %zu / %zu, spare spots for %d of %d bases", g_names.size(),
+                g_fingerprints[0].size(), g_fingerprints[1].size(), g_fingerprints[2].size(),
+                static_cast<int>(std::count_if(g_spareRules.begin(), g_spareRules.end(), [](const SpareRule& r) { return r.exists; })), kBases);
     } catch (const std::exception& e) {
         RM_LOGW("hud names: hud_names.json: %s", e.what());
     }
@@ -265,9 +309,9 @@ bool WriteBox(IDirect3DTexture9* t, const Box& box, const std::vector<unsigned c
     return ok;
 }
 
-// The fingerprint of a sheet's boxes' bytes, FNV-1a 64: cp03's over the block rows from the texture's top left to its
-// boxes' right and bottom (scripts/hud_names.py fingerprint), cp05's over its boxes alone, Jill's then Wesker's
-// (item_fingerprint: the rest of that sheet is the charms' pictures').
+// The fingerprint of a sheet's own boxes' bytes, FNV-1a 64: cp03's over the block rows from the texture's top left to its
+// boxes' right and bottom (scripts/hud_names.py fingerprint), cp05's and cp26's over their own boxes alone, in base order
+// (item_fingerprint, reunion_fingerprint: the rest of those sheets is item pictures). The spare spots are not in it.
 std::uint64_t Fingerprint(IDirect3DTexture9* t, int sheet) {
     std::uint64_t h = 0xcbf29ce484222325ull;
     std::vector<unsigned char> bytes;
@@ -276,8 +320,8 @@ std::uint64_t Fingerprint(IDirect3DTexture9* t, int sheet) {
     };
     if (sheet == 0) {
         Box all{0, 0, 0, 0};
-        for (int b = 0; b < kBoxes; ++b) {
-            if (kSheetOfBox[b] != 0) continue;
+        for (int b = 0; b < kBases; ++b) {
+            if (kSheetOfBase[b] != 0) continue;
             all.x1 = std::max(all.x1, g_boxes[static_cast<std::size_t>(b)].x1);
             all.y1 = std::max(all.y1, g_boxes[static_cast<std::size_t>(b)].y1);
         }
@@ -285,15 +329,15 @@ std::uint64_t Fingerprint(IDirect3DTexture9* t, int sheet) {
         add();
         return h;
     }
-    for (int b = 0; b < kBoxes; ++b) {
-        if (kSheetOfBox[b] != sheet) continue;
+    for (int b = 0; b < kBases; ++b) {
+        if (kSheetOfBase[b] != sheet) continue;
         if (!ReadBox(t, g_boxes[static_cast<std::size_t>(b)], bytes)) return 0;
         add();
     }
     return h;
 }
 
-// A cp03 or cp05 the names are written in.
+// A cp03, cp05 or cp26 the names are written in.
 struct Target {
     std::uintptr_t resource = 0;
     std::string path;
@@ -430,7 +474,7 @@ void Forget(Target& t) {
     t.texture = nullptr;
 }
 
-// Render thread: the found rTextures that are a known cp03 or cp05 become targets.
+// Render thread: the found rTextures that are a known cp03, cp05 or cp26 become targets.
 void TakeFound() {
     for (std::uintptr_t resource : g_found) {
         if (g_rejected.count(resource) ||
@@ -454,7 +498,9 @@ void TakeFound() {
         const auto known = prints.find(print);
         bool read = known != prints.end();
         for (int b = 0; b < kBoxes && read; ++b) {
-            if (kSheetOfBox[b] == target.sheet) read = ReadBox(t, g_boxes[static_cast<std::size_t>(b)], target.original[static_cast<std::size_t>(b)]);
+            if (SheetOfBox(b) == target.sheet && g_boxListed[static_cast<std::size_t>(b)]) {
+                read = ReadBox(t, g_boxes[static_cast<std::size_t>(b)], target.original[static_cast<std::size_t>(b)]);
+            }
         }
         if (!read) {
             RM_LOGW("hud names: %s not taken (texture %s, fingerprint %016llX)", target.path.c_str(),
@@ -471,60 +517,79 @@ void TakeFound() {
     g_found.clear();
 }
 
+// The tile file box `box` takes for `id` in `script` ("" none: the game's bytes stay).
+std::string TileFile(const std::string& id, const std::string& script, int box) {
+    const auto character = g_names.find(id);
+    if (character == g_names.end()) return {};
+    const auto files = character->second.find(script);
+    if (files == character->second.end()) return {};
+    const std::string key = box < kBases ? kBaseNames[box] : g_spareTiles[static_cast<std::size_t>(box - kBases)];
+    const auto file = files->second.find(key);
+    return file == files->second.end() ? std::string() : file->second;
+}
+
+// Writes each box's wanted tile or the game's bytes. The game's bytes go back first and the tiles after: a spare spot lies
+// in another base's box (Chris's in Sheva's), and the two are never both wanted at once (the plan's borrow rule).
 void Apply(Target& target, const std::array<std::string, kBoxes>& want) {
-    for (int b = 0; b < kBoxes; ++b) {
-        if (kSheetOfBox[b] != target.sheet) continue;  // the other texture's
-        const auto i = static_cast<std::size_t>(b);
-        std::string desired = want[i];
-        const std::vector<unsigned char>* blocks = &target.original[i];
-        if (!desired.empty()) {
-            const auto id = g_names.find(desired);
-            std::string file;
-            if (id != g_names.end()) {
-                const auto script = id->second.find(target.script);
-                if (script != id->second.end()) file = script->second[i];
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int b = 0; b < kBoxes; ++b) {
+            const auto i = static_cast<std::size_t>(b);
+            if (SheetOfBox(b) != target.sheet || !g_boxListed[i]) continue;  // the other textures'
+            std::string desired = want[i];
+            const std::vector<unsigned char>* blocks = &target.original[i];
+            if (!desired.empty()) {
+                const std::string file = TileFile(desired, target.script, b);
+                const std::vector<unsigned char>& tile = file.empty() ? target.original[i] : Tile(file, g_boxes[i]);
+                if (file.empty() || tile.empty()) desired.clear();
+                else blocks = &tile;
             }
-            const std::vector<unsigned char>& tile = file.empty() ? target.original[i] : Tile(file, g_boxes[i]);
-            if (file.empty() || tile.empty()) desired.clear();
-            else blocks = &tile;
-        }
-        if (desired == target.applied[i]) continue;
-        if (WriteBox(target.texture, g_boxes[i], *blocks)) {
-            RM_LOGI("hud names: %s: the %s box shows %s", target.path.c_str(), kBoxNames[b], desired.empty() ? "the game's name" : desired.c_str());
-            target.applied[i] = desired;
-        } else {
-            static int fails = 0;
-            if (fails++ < 5) RM_LOGW("hud names: %s: the %s box could not be written", target.path.c_str(), kBoxNames[b]);
+            if (desired == target.applied[i] || desired.empty() != (pass == 0)) continue;
+            if (WriteBox(target.texture, g_boxes[i], *blocks)) {
+                RM_LOGI("hud names: %s: the %s box shows %s", target.path.c_str(), BoxName(b).c_str(), desired.empty() ? "the game's" : desired.c_str());
+                target.applied[i] = desired;
+            } else {
+                static int fails = 0;
+                if (fails++ < 5) RM_LOGW("hud names: %s: the %s box could not be written", target.path.c_str(), BoxName(b).c_str());
+            }
         }
     }
 }
 
-}  // namespace
-
-void SetDirectory(const std::filesystem::path& dir) {
-    std::lock_guard lock(g_mutex);
-    g_dir = dir;
+// Whether every loaded texture of box `box`'s sheet shows `id` there (at least one loaded).
+bool Shown(int box, const std::string& id) {
+    bool any = false;
+    for (const Target& t : g_targets) {
+        if (t.sheet != SheetOfBox(box)) continue;
+        if (t.applied[static_cast<std::size_t>(box)] != id) return false;
+        any = true;
+    }
+    return any;
 }
 
-// The HUD's text names: the executable's tables of the characters' names (entry 0 "Chris", 1
-// "Sheva", 2 "Jill", 3 "Wesker"; the cockpit's has these four, the inventory's four more) point at these
-// while a run plays as another character in those slots (2026-11-30: Jill's and Wesker's too).
-constexpr std::uintptr_t kNameTables[] = {re5::addr::kInventoryNameTable, re5::addr::kCockpitNameTable};
-constexpr const char* kGameNames[kNameEntries] = {"Chris", "Sheva", "Jill", "Wesker"};
-std::array<std::array<char, 24>, kNameEntries> g_labelText{};
-std::array<std::array<std::uintptr_t, kNameEntries>, 2> g_labelOriginal{};
-std::array<std::string, kNameEntries> g_labelShown;
+// ---- the text names (the executable's tables) -------------------------------------------------
+//
+// The tables of the characters' names (entry per game character: 0 "Chris", 1 "Sheva", 2 "Jill", 3 "Wesker", 6 "Barry";
+// the inventory's has all eight, the cockpit's the first four) point at these while a run plays as another character in
+// those slots: each base box's name. The inventory's tabs ask the tab name hook first.
 
-void ApplyLabels() {
+constexpr std::uintptr_t kNameTables[] = {re5::addr::kInventoryNameTable, re5::addr::kCockpitNameTable};
+constexpr int kNameTableEntries[] = {8, 4};
+constexpr const char* kGameNames[kBases] = {"Chris", "Sheva", "Jill", "Wesker", "Barry"};
+std::array<std::array<char, 24>, kBases> g_labelText{};
+std::array<std::array<std::uintptr_t, kBases>, 2> g_labelOriginal{};
+std::array<std::string, kBases> g_labelShown;
+
+void ApplyLabels(const std::array<std::string, kBases>& wanted) {
     if (!engine::Caps().hudNameTables) return;
-    for (int b = 0; b < kNameEntries; ++b) {
+    for (int b = 0; b < kBases; ++b) {
         const auto i = static_cast<std::size_t>(b);
-        const auto label = g_labels.find(g_wantedLabels[i]);
-        const std::string text = g_wantedLabels[i].empty() || label == g_labels.end() ? std::string() : label->second.substr(0, 23);
+        const auto label = g_labels.find(wanted[i]);
+        const std::string text = wanted[i].empty() || label == g_labels.end() ? std::string() : label->second.substr(0, 23);
         if (text == g_labelShown[i]) continue;
         const auto ours = reinterpret_cast<std::uintptr_t>(g_labelText[i].data());
         for (std::size_t t = 0; t < std::size(kNameTables); ++t) {
-            const std::uintptr_t entry = kNameTables[t] + i * 4;
+            if (kBaseCharacter[b] >= kNameTableEntries[t]) continue;
+            const std::uintptr_t entry = kNameTables[t] + static_cast<std::uintptr_t>(kBaseCharacter[b]) * 4;
             const auto current = ReadOr<std::uintptr_t>(entry, 0);
             if (text.empty()) {
                 if (current == ours && g_labelOriginal[t][i]) SafeStore(entry, g_labelOriginal[t][i]);
@@ -545,7 +610,9 @@ void ApplyLabels() {
             std::memcpy(buffer.data(), text.c_str(), text.size());
             g_labelText[i] = buffer;
             for (std::size_t t = 0; t < std::size(kNameTables); ++t) {
-                if (g_labelOriginal[t][i]) SafeStore(kNameTables[t] + i * 4, ours);
+                if (kBaseCharacter[b] < kNameTableEntries[t] && g_labelOriginal[t][i]) {
+                    SafeStore(kNameTables[t] + static_cast<std::uintptr_t>(kBaseCharacter[b]) * 4, ours);
+                }
             }
         }
         RM_LOGI("hud names: the text names say %s for %s", text.empty() ? "the game's" : text.c_str(), kGameNames[b]);
@@ -553,14 +620,189 @@ void ApplyLabels() {
     }
 }
 
-void SetWanted(const std::array<std::string, kNameEntries>& wanted, std::uintptr_t cockpit0, std::uintptr_t cockpit1) {
+// ---- the inventory's tabs (the tab name hook) ---------------------------------------------------
+//
+// Each listed player's unit and its name as text (null: the game's own for its character), read by the hook on the
+// game's draw: atomics, the texts interned for the session (a handful of names).
+
+constexpr int kTabPlayers = 4;
+std::array<std::atomic<std::uintptr_t>, kTabPlayers> g_tabUnit{};
+std::array<std::atomic<const char*>, kTabPlayers> g_tabText{};
+std::array<std::uintptr_t, 8> g_gameNames{};  // the inventory table's own entries, read before any change
+std::set<std::string> g_interned;
+std::uintptr_t g_tabResume = re5::addr::kInventoryTabNameResume;
+void* g_tabOriginal = nullptr;
+
+const char* Intern(const std::string& text) {
+    if (text.empty()) return nullptr;
+    return g_interned.insert(text.substr(0, 23)).first->c_str();
+}
+
+// The name tab `tab` (0 the grid's player, 1 its partner) of inventory grid `grid` prints; `character` the game's index.
+const char* __cdecl TabName(std::uint32_t character, std::uintptr_t grid, std::uint32_t tab) {
+    const auto unit = ReadOr<std::uintptr_t>(grid + (tab ? re5::addr::kWpSlotPartner : re5::addr::kWpSlotOwner), 0);
+    for (int k = 0; unit && k < kTabPlayers; ++k) {
+        if (g_tabUnit[static_cast<std::size_t>(k)].load(std::memory_order_relaxed) != unit) continue;
+        if (const char* text = g_tabText[static_cast<std::size_t>(k)].load(std::memory_order_relaxed)) return text;
+        if (character < g_gameNames.size() && g_gameNames[character]) return reinterpret_cast<const char*>(g_gameNames[character]);
+        break;
+    }
+    // As the game: the table's entry.
+    return reinterpret_cast<const char*>(ReadOr<std::uintptr_t>(re5::addr::kInventoryNameTable + character * 4, g_gameNames[0]));
+}
+
+// At 0x00A70529, `mov ebp, [eax*4 + table]`: ebp takes TabName(eax, esi, ebx) instead; then on past the 7 bytes.
+__declspec(naked) void TabNameDetour() {
+    __asm {
+        pushfd
+        pushad
+        push ebx
+        push esi
+        push eax
+        call TabName
+        add esp, 12
+        mov [esp + 8], eax
+        popad
+        popfd
+        jmp dword ptr [g_tabResume]
+    }
+}
+
+// ---- the ring sprites --------------------------------------------------------------------------
+//
+// Each live cockpit's two rings: the ring whose player's name is in its base's spare spot shows that spot (the base's
+// sprites, alive and dying, of that ring); every other name sprite the game's rect. Each sprite's own rect is kept the
+// first time it is seen (the layouts' rects are the game's), and a rect already moved is known by the spare's.
+
+std::map<std::uintptr_t, Box> g_spriteRects;  // sprite -> the game's rect
+std::set<std::string> g_spriteTold;
+
+Box Moved(const Box& r, int base, int sign) {
+    const auto i = static_cast<std::size_t>(base);
+    const Box& from = g_rects[i];
+    const Box& to = g_spareRects[i];
+    return {r.x0 + sign * (to.x0 - from.x0), r.y0 + sign * (to.y0 - from.y0), r.x1 + sign * (to.x1 - from.x1), r.y1 + sign * (to.y1 - from.y1)};
+}
+
+bool Inside(const Box& r, const Box& box) { return r.x0 >= box.x0 && r.x1 <= box.x1 && r.y0 >= box.y0 - 4 && r.y1 <= box.y1 + 4 && r.x1 > r.x0; }
+
+// The sprite index of `ring`'s name for `character` in `state` (-1: none).
+int NameSprite(int ring, int state, int character) {
+    const auto rings = ReadOr<std::uintptr_t>(re5::addr::kCockpitNameSprites + static_cast<std::uintptr_t>(ring) * 4, 0);
+    const auto states = rings ? ReadOr<std::uintptr_t>(rings + static_cast<std::uintptr_t>(state) * 4, 0) : 0;
+    const int index = states ? ReadOr<std::int32_t>(states + static_cast<std::uintptr_t>(character) * 4, -1) : -1;
+    return index >= 0 && index < re5::addr::kCockpitSpriteCount ? index : -1;
+}
+
+void UpdateRings(const std::vector<Player>& players, const Plan& plan, const std::vector<std::uintptr_t>& cockpits) {
+    if (!engine::Caps().hudRingSprites) return;
+    if (players.empty()) {
+        g_spriteRects.clear();  // outside a match: the cockpits and their sprites may be gone
+        return;
+    }
+    for (const std::uintptr_t cockpit : cockpits) {
+        for (int ring = 0; ring < 2; ++ring) {
+            const auto unit = ReadOr<std::uintptr_t>(cockpit + (ring ? re5::addr::kCockpitPartner : re5::addr::kCockpitPlayer), 0);
+            int spareBase = -1;
+            for (std::size_t k = 0; unit && k < players.size(); ++k) {
+                if (players[k].unit != unit || !plan.useSpare[k]) continue;
+                const int base = BaseOfCharacter(players[k].character);
+                if (base >= 0 && Shown(kBases + base, plan.spare[static_cast<std::size_t>(base)])) spareBase = base;
+            }
+            for (int base = 0; base < kBases; ++base) {
+                if (!g_boxListed[static_cast<std::size_t>(kBases + base)]) continue;
+                for (int state = 0; state < 2; ++state) {
+                    const int index = NameSprite(ring, state, kBaseCharacter[base]);
+                    const auto sprite = index < 0 ? 0 : ReadOr<std::uintptr_t>(cockpit + re5::addr::kCockpitSprites + static_cast<std::uintptr_t>(index) * 4, 0);
+                    Box current;
+                    if (!sprite || !SafeRead(sprite + re5::addr::kSpriteImageRect, current)) continue;
+                    auto known = g_spriteRects.find(sprite);
+                    if (known == g_spriteRects.end()) {
+                        Box game = current;
+                        if (!Inside(current, g_boxes[static_cast<std::size_t>(base)])) {
+                            game = Moved(current, base, -1);  // left moved by an earlier match's run
+                            if (!Inside(current, g_boxes[static_cast<std::size_t>(kBases + base)]) || !Inside(game, g_boxes[static_cast<std::size_t>(base)])) {
+                                const std::string what = std::string(kBaseNames[base]) + std::to_string(index);
+                                if (g_spriteTold.insert(what).second) {
+                                    RM_LOGW("hud names: cockpit sprite %d (%s's name) has the rect (%d,%d)-(%d,%d), not the game's; left alone", index,
+                                            kBaseNames[base], current.x0, current.y0, current.x1, current.y1);
+                                }
+                                continue;
+                            }
+                        }
+                        known = g_spriteRects.emplace(sprite, game).first;
+                    }
+                    const Box want = base == spareBase ? Moved(known->second, base, 1) : known->second;
+                    if (want == current) continue;
+                    if (SafeStore(sprite + re5::addr::kSpriteImageRect, want) && state == 0) {
+                        RM_LOGI("hud names: cockpit %08X, %s ring: %s's name from %s", static_cast<unsigned>(cockpit), ring ? "the partner's" : "its player's",
+                                kBaseNames[base], base == spareBase ? "the spare spot" : "its own box");
+                    }
+                }
+            }
+        }
+    }
+}
+
+}  // namespace
+
+void SetDirectory(const std::filesystem::path& dir) {
+    std::lock_guard lock(g_mutex);
+    g_dir = dir;
+}
+
+void SetPlayers(const std::vector<Player>& players, std::uintptr_t cockpit0, std::uintptr_t cockpit1,
+                const std::vector<std::uintptr_t>& liveCockpits) {
     std::lock_guard lock(g_mutex);
     if (!g_loaded) LoadConfig();
-    g_wanted = wanted;
-    g_wantedLabels = wanted;
+    std::vector<PlanUnit> units;
+    for (const Player& p : players) units.push_back({p.character, p.name});
+    const Plan plan = PlanNames(units, g_spareRules);
+    static std::string lastPlan;
+    std::string described;
+    for (int b = 0; b < kBases; ++b) {
+        const auto i = static_cast<std::size_t>(b);
+        g_wanted[i] = plan.main[i];
+        g_wanted[static_cast<std::size_t>(kBases + b)] = plan.spare[i];
+        if (!plan.main[i].empty() || !plan.spare[i].empty()) {
+            described += " " + std::string(kBaseNames[b]) + "=" + (plan.main[i].empty() ? "game's" : plan.main[i]);
+            if (!plan.spare[i].empty()) described += "+" + plan.spare[i];
+        }
+    }
+    if (described != lastPlan) {
+        RM_LOGI("hud names: the boxes:%s", described.empty() ? " the game's" : described.c_str());
+        lastPlan = described;
+    }
     g_roots[0] = cockpit0;
     g_roots[1] = cockpit1;
-    if (g_configOk) ApplyLabels();
+    if (!g_configOk) return;
+    ApplyLabels(plan.main);
+    for (int k = 0; k < kTabPlayers; ++k) {
+        const auto i = static_cast<std::size_t>(k);
+        const bool listed = static_cast<std::size_t>(k) < players.size();
+        g_tabText[i].store(listed ? Intern(players[i].label) : nullptr, std::memory_order_relaxed);
+        g_tabUnit[i].store(listed ? players[i].unit : 0, std::memory_order_relaxed);
+    }
+    UpdateRings(players, plan, liveCockpits);
+}
+
+bool InstallTabHook() {
+    if (!engine::Caps().hudTabNames) {
+        RM_LOGW("hud names: the inventory's tab code is not the one expected; its tabs keep the table's names");
+        return false;
+    }
+    for (std::size_t c = 0; c < g_gameNames.size(); ++c) {
+        g_gameNames[c] = ReadOr<std::uintptr_t>(re5::addr::kInventoryNameTable + c * 4, 0);
+    }
+    const MH_STATUS status = latehooks::Queue(re5::addr::kFnInventoryTabName, reinterpret_cast<void*>(&TabNameDetour), &g_tabOriginal,
+                                              "inventory tab name");
+    if (status != MH_OK) {
+        RM_LOGE("hud names: hook inventory tab name at 0x%08X failed: %s", static_cast<unsigned>(re5::addr::kFnInventoryTabName),
+                MH_StatusToString(status));
+        return false;
+    }
+    RM_LOGI("hud names: the inventory tab name hook queued");
+    return true;
 }
 
 bool HasName(const std::string& character) {
@@ -581,8 +823,13 @@ void Probe() {
     g_probe = true;
     g_lastSearch = 0;
     for (const Target& t : g_targets) {
-        RM_LOGW("hud names probe: target %s, boxes %s / %s / %s / %s", t.path.c_str(), t.applied[0].c_str(), t.applied[1].c_str(),
-                t.applied[2].c_str(), t.applied[3].c_str());
+        std::string boxes;
+        for (int b = 0; b < kBoxes; ++b) {
+            if (SheetOfBox(b) == t.sheet && g_boxListed[static_cast<std::size_t>(b)]) {
+                boxes += " " + BoxName(b) + "=" + (t.applied[static_cast<std::size_t>(b)].empty() ? "-" : t.applied[static_cast<std::size_t>(b)]);
+            }
+        }
+        RM_LOGW("hud names probe: target %s:%s", t.path.c_str(), boxes.c_str());
     }
 }
 
@@ -627,9 +874,14 @@ void OnDraw(IDirect3DDevice9* device) {
     }
     RunLab();
     const bool any = std::any_of(g_wanted.begin(), g_wanted.end(), [](const std::string& w) { return !w.empty(); }) || !g_labRequests.empty();
-    // Looked for (on a worker) while a name is wanted and none is found, at most every 10 s.
-    const bool labWaits = !g_labRequests.empty();
-    if ((any || g_probe) && (g_targets.empty() || labWaits) && !g_searching.load() && (g_roots[0] || g_roots[1])) {
+    // Looked for (on a worker) while a name is wanted and a wanted name's texture is not found, at most every 10 s (cp03,
+    // cp05 and cp26 are found together; a sheet nobody's name is in need not be).
+    bool missing = !g_labRequests.empty();
+    for (int b = 0; b < kBoxes && !missing; ++b) {
+        if (g_wanted[static_cast<std::size_t>(b)].empty()) continue;
+        missing = std::none_of(g_targets.begin(), g_targets.end(), [b](const Target& t) { return t.sheet == SheetOfBox(b); });
+    }
+    if ((any || g_probe) && (missing || g_probe) && !g_searching.load() && (g_roots[0] || g_roots[1])) {
         const DWORD now = GetTickCount();
         if (!g_lastSearch || now - g_lastSearch >= 10000) {
             g_lastSearch = now;
