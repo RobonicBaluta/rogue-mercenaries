@@ -14,7 +14,7 @@ struct OnlineArenaChests {
     int generation = -1;
     bool host = false;
     std::uintptr_t owner = 0;
-    std::uint8_t stage = 0;
+    int stage = 0;
     std::array<std::uintptr_t, 64> statues{};
     std::array<double, 64> retryAt{};
     std::deque<unsigned> requests;

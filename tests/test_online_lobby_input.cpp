@@ -17,7 +17,10 @@ TEST_CASE("The online host menu offers only stages with a matching native world"
         CHECK_FALSE(Supported(key));
         CHECK(NativeStage(key) == -1);
     }
-    for (const int stage : {-1, 1, 107, 402}) CHECK(FromNativeStage(stage) == -1);
+    for (const int stage : {-1, 1, 402, 430}) CHECK(FromNativeStage(stage) == -1);
+    // A campaign area (2026-12-06) is its own stage number, set up on the carrier row (test_online_campaign.cpp).
+    CHECK(FromNativeStage(107) == 107);
+    CHECK(NativeRow(107) == kCampaignCarrierRow);
 }
 
 TEST_CASE("Rogue submits each entry decision only when its native screen accepts input",

@@ -76,12 +76,8 @@ public:
     // The vote as the run's map (Route C online): the road so far, where the players are, the choices (each row its map).
     static void AddRoadMap(nativemenu::Screen& screen, const online_intermission::View& view, const std::vector<Played>& road) {
         using State = nativemenu::MapNode::State;
-        const auto stageOf = [](const std::string& title) {
-            for (const auto& s : online_maps::kStages) {
-                if (title == s.name) return s.key;
-            }
-            return -1;
-        };
+        // A row's map by its name: a Duo stage's or (2026-12-06) a campaign area's.
+        const auto stageOf = [](const std::string& title) { return online_maps::FromName(title); };
         nativemenu::RunMap map;
         for (std::size_t i = 0; i < road.size(); ++i) {
             nativemenu::MapNode node;

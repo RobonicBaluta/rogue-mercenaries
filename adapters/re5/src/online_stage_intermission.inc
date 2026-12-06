@@ -44,7 +44,7 @@ public:
         mapRequest_ = view->acknowledged + 1;
         nextMapSend_ = now + 0.35;
         netprobe::SendIntermissionAction({epoch_, view->revision, mapRequest_, online_intermission::Kind::ReadyForMap,
-                                         static_cast<std::uint8_t>(stage)});
+                                         online_maps::WireCode(stage)});
         return false;
     }
 
@@ -265,7 +265,7 @@ private:
             const bool replay = view.destination != loadedStage_ || (arena.hasSnapshot && !arena.snapshotStale &&
                                 arena.snapshot.epoch == epoch_ && arena.snapshot.fallenSeats);
             const bool valid = seat == 1 && action.epoch == epoch_ && action.viewRevision == view.revision &&
-                view.phase == Phase::Chosen && view.destination == action.choice && replay &&
+                view.phase == Phase::Chosen && view.destination == online_maps::FromWire(action.choice) && replay &&
                 online_maps::Supported(view.destination) && session_->ResolvedRouteVote().has_value();
             const bool accepted = valid && hostTravelArmed_;
             if (valid && !hostTravelArmed_) {

@@ -8,16 +8,56 @@
 
 namespace rmre5::online_maps {
 
+namespace detail {
+inline bool HasMajini(const rm::MapDef& map) {
+    return std::any_of(map.roster.begin(), map.roster.end(), [](const auto& enemy) { return enemy.unit_class == "uEm10" && enemy.weight > 0; });
+}
+}  // namespace detail
+
+// The maps an online run may START on (the host's HOST ARENA list): the Duo stages whose roster has the Town Majini. A run
+// starts where RE5's own lobby takes both players.
 inline std::vector<int> ArenaPool(const rm::Content& content) {
     std::vector<int> result;
     for (const auto& stage : kStages) {
         const auto* map = content.FindMapByStage(stage.key);
-        if (map && !map->boss && std::any_of(map->roster.begin(), map->roster.end(), [](const auto& enemy) {
-                return enemy.unit_class == "uEm10" && enemy.weight > 0;
-            }))
-            result.push_back(stage.key);
+        if (map && !map->boss && detail::HasMajini(*map)) result.push_back(stage.key);
     }
     return result;
+}
+
+// Campaign areas that stay offline: the Port (s113) adds its own computer partner, Josh, with the game's add-player (slot 2,
+// control 1), which a Duo session has no seat for on the other machine.
+inline constexpr std::array<int, 1> kOfflineOnly{{113}};
+constexpr bool OfflineOnly(int key) {
+    for (const int stage : kOfflineOnly) if (stage == key) return true;
+    return false;
+}
+
+// A campaign area an online run can travel to (2026-12-06, "Campaign arenas online"): in the run rotation, not a boss's,
+// not offline-only, and with enemies the online director spawns there: the Town Majini, or with adapter.json
+// online_more_enemies any regular class of its own roster (loaded with the area on both machines).
+inline bool OnlineCampaignArea(const rm::MapDef& map, bool moreEnemies) {
+    return IsCampaign(map.stage) && map.rotation && !map.boss && !OfflineOnly(map.stage) && !map.roster.empty() &&
+           (moreEnemies || detail::HasMajini(map));
+}
+
+// The maps an online run's routes go to: the Duo stages it may start on, then (`campaign`: the host's campaign_arenas
+// setting) the campaign areas that work online, in maps.json's order.
+inline std::vector<int> RoutePool(const rm::Content& content, bool campaign, bool moreEnemies) {
+    std::vector<int> result = ArenaPool(content);
+    if (!campaign) return result;
+    for (const auto& map : content.maps()) {
+        if (OnlineCampaignArea(map, moreEnemies) && std::find(result.begin(), result.end(), map.stage) == result.end())
+            result.push_back(map.stage);
+    }
+    return result;
+}
+
+// Every campaign area's name, so both machines name a key the same way (logs, the route's map, the loading card).
+inline void RegisterCampaignAreas(const rm::Content& content) {
+    for (const auto& map : content.maps()) {
+        if (IsCampaign(map.stage)) SetCampaignName(map.stage, map.name);
+    }
 }
 
 }  // namespace rmre5::online_maps

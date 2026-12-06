@@ -436,11 +436,12 @@ void BeginOnlineMapRematch(OnlineExperimentalStartup& startup, int stage, double
     // so a host's save is never ahead of its guest's (2026-11-30: the host could not capture, the guest had saved arena 3,
     // the host's save said arena 2, and CONTINUE ONLINE RUN could not go on). The guest keeps its part before too.
     if (!startup.host) SaveOnlineContinuation(startup, gear, stage);
-    g_onlineMapRematch.emplace(OnlineRematch{{live, startup.generation, stage, now + 95, static_cast<int>(startup.stage)},
+    g_onlineMapRematch.emplace(OnlineRematch{{live, startup.generation, stage, now + 95, startup.stage},
         std::move(gear), startup.epoch, a.localSlot, a.peerSlot, now});
     g->onlineWave.message = std::string("Traveling to ") + online_maps::Name(stage) + ".";
     if (startup.host && g_onlineStageIntermission) g_onlineStageIntermission->HostTravelArmed();  // the guest's receipt can go now
-    RM_LOGI("online map: %s captured equipment and armed native replay %u -> %d", startup.host ? "host" : "guest", startup.stage, stage);
+    RM_LOGI("online map: %s captured equipment and armed native replay %d -> %d (%s%s)", startup.host ? "host" : "guest", startup.stage, stage,
+            online_maps::Name(stage), online_maps::IsCampaign(stage) ? ", a campaign area on the Duo carrier row" : "");
 }
 
 void TickOnlineMapRematch(double now) {
@@ -536,7 +537,7 @@ void TickOnlineMapRematch(double now) {
             StopOnlineStage("The Rogue run could not advance to the selected arena."); return;
         }
         const auto budget = static_cast<std::uint32_t>(session->remaining());
-        next = {transfer.epoch + 1, 1, budget, budget, netprobe::ArenaPhase::Preparing, static_cast<std::uint8_t>(destination)};
+        next = {transfer.epoch + 1, 1, budget, budget, netprobe::ArenaPhase::Preparing, destination};
         if (!netprobe::PublishArenaSnapshot(next)) { StopOnlineStage("Could not announce the new arena."); return; }
     } else {
         if (!a.hasSnapshot || a.snapshotStale) return;

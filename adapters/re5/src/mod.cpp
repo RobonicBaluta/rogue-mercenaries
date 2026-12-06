@@ -9975,6 +9975,29 @@ bool MoveToMapStart(const char* when) {
 }
 int g_startMovedGeneration = -1;
 
+// Campaign areas online (2026-12-06): the campaign area of the running online match on this machine (nullptr: none).
+const rm::MapDef* OnlineCampaignMap() {
+    if (!g->content || !InRogueOnlineMatch()) return nullptr;
+    const int key = host::OnlineStageKey();
+    return online_maps::IsCampaign(key) ? g->content->FindMapByStage(key) : nullptr;
+}
+
+// An online campaign area puts each player at one of its entrances, as the campaign does: each machine moves its own player
+// to the map's start (its partner's copy follows over the network), the host to the start, the guest to player 2's (else the
+// host's), as maps.json has them on both machines. True when there is nothing more to do.
+int g_onlineStartMovedGeneration = -1;
+bool MoveOnlineToCampaignStart(const rm::MapDef& map, const char* when) {
+    const auto work = engine::ReadGameWork();
+    if (!work || !work->object) return false;
+    const auto hostSeat = ReadOr<std::int32_t>(work->object + 0x574, -1);
+    const auto localSeat = ReadOr<std::int32_t>(work->object + 0x578, -1);
+    if (hostSeat < 0 || hostSeat >= 4 || localSeat < 0 || localSeat >= 4) return false;
+    const bool host = hostSeat == localSeat;
+    const std::optional<std::array<double, 3>>& start = host || !map.start2 ? map.start : map.start2;
+    if (!start) return true;
+    return MoveUnitToStart(engine::LocalPlayer(), *start, kStartTolerance, when, host ? "player" : "player 2");
+}
+
 // An arena began: the director's grace starts, and the HUD names the map and the route (or the
 // boss) for a few seconds (M5.3).
 int g_arenaGeneration = -1;        // the match the arena began in (-1: none watched)
@@ -12005,8 +12028,9 @@ bool OnlineWaveConditions(double now, bool& localHost, std::vector<rm::PlayerSpo
     if (host < 0 || host >= 4 || local < 0 || local >= 4) return refuse("no host or local slot");
     localHost = host == local;
     const int stage = host::OnlineStageKey();
+    // The host's game work holds the stage's row (a campaign area's carrier row: online_maps::NativeRow).
     if (!online_maps::Supported(stage) || (localHost &&
-        ReadOr<std::int32_t>(work->object + re5::off::kGameWorkStage, -1) != stage)) return refuse("the stage is not the online one");
+        ReadOr<std::int32_t>(work->object + re5::off::kGameWorkStage, -1) != online_maps::NativeRow(stage))) return refuse("the stage is not the online one");
     if (now >= g->onlineWave.nextResourceCheck) {
         g->onlineWave.nextResourceCheck = now + 1.0;
         g->onlineWave.resourceReady = resources::Available() && resources::ArchiveLoaded("uEm10");
@@ -12055,11 +12079,20 @@ director::SpawnSpec NativeDirectorSpawn(const rm::SpawnRequest& request, std::sp
 // M11b B7 (2026-11-29): the classes the host's online director may spawn. The Town Majini (uEm10) is the one verified on two
 // machines; with adapter.json "online_more_enemies" every regular class of the online maps' rosters joins it (each Duo stage
 // loads its own; a class whose archive is not in memory when asked for is dropped from that arena, OnlineSpawnableClass).
+// The maps an online run's routes go to (2026-12-06, "Campaign arenas online"): the Duo stages, then the campaign areas
+// whose enemies the online director spawns (online_maps::RoutePool), unless adapter.json campaign_arenas is false or the
+// stage override hook is missing. The host's alone: its session's routes; the guest follows the host's choices.
+std::vector<int> OnlineRoutePool() {
+    if (!g->content) return {};
+    return online_maps::RoutePool(*g->content, g->settings.campaignArenas && host::Available(), g->settings.onlineMoreEnemies);
+}
+
 std::vector<std::string> OnlineEnemyClasses() {
     std::vector<std::string> classes{"uEm10"};
     if (!g->settings.onlineMoreEnemies || !g->content) return classes;
-    for (const auto& stage : online_maps::kStages) {
-        const auto* map = g->content->FindMapByStage(stage.key);
+    // Each map's own classes: the Duo stages load theirs, a campaign area its preload (UpdatePreloads).
+    for (const int key : OnlineRoutePool()) {
+        const auto* map = g->content->FindMapByStage(key);
         if (!map || map->boss) continue;
         for (const auto& enemy : map->roster) {
             if (enemy.weight > 0 && std::find(classes.begin(), classes.end(), enemy.unit_class) == classes.end())
@@ -13040,6 +13073,29 @@ bool PartnerPlaysTurningSkin() {
     return SkinTurns(characterId, skinId);
 }
 
+// Campaign areas online (2026-12-06): the campaign area this machine's online session loads next or plays now (-1: none):
+// the route's destination once its replay is armed, the loaded online stage in a match, else the first match's (a saved run
+// going on there: the host's own arena, the guest's from its host's lobby, read once a second).
+int OnlineCampaignArea() {
+    int stage = autopilot::OnlineRematchStage();
+    if (stage < 0 && g->match.inMatch) stage = host::OnlineStageKey();
+    if (stage < 0 && !g->match.inMatch && !autopilot::OnlineRematchArmed()) {
+        const int role = autopilot::OnlineEntryRole();
+        if (role == 0) {
+            stage = autopilot::OnlineHostStage();
+        } else if (role == 1) {
+            static double nextRead = 0.0;
+            static int lobby = -1;
+            if (const double now = Now(); now >= nextRead) {
+                nextRead = now + 1.0;
+                lobby = online_sessions::HostLobbyStage().value_or(-1);
+            }
+            stage = lobby;
+        }
+    }
+    return online_maps::IsCampaign(stage) ? stage : -1;
+}
+
 // M3: from START RUN on, every load of the run brings every item the content hands out with the
 // player's items (rewards, the shop, chests and carried-over purchases may hold any of them)
 // and the armed stage's roster with its enemies (a class or weapon the stage does not use
@@ -13063,6 +13119,9 @@ void UpdatePreloads() {
     const bool uroboros = runLoads && (UroborosFormPossible() || partnerTurns);
     // M11b B8's probe (the host's own; a guest's from its host's lobby): its boss with every online stage.
     const int bossProbe = onlineLoads ? OnlineBossProbeStage() : -1;
+    // An online run's campaign area: its archives, roster and ladders load as an offline run's do (2026-12-06).
+    const int onlineCampaign = onlineLoads ? OnlineCampaignArea() : -1;
+    static int lastOnlineCampaign = -2;
     static int lastProbe = -2;
     static int lastStage = -2;
     static bool lastUroboros = false;
@@ -13078,9 +13137,10 @@ void UpdatePreloads() {
     const bool effects = runLoads && !effectspack::Ready().empty();
     if (runLoads == lastRun && onlineLoads == lastOnline && CurrentMapKey() == lastStage && guests == lastGuests && bossArchive == lastBoss &&
         partnerClass == lastPartner && effects == lastEffects && mapeditor::Serial() == lastEdits && uroboros == lastUroboros &&
-        partnerTurns == lastPartnerTurns && bossProbe == lastProbe) {
+        partnerTurns == lastPartnerTurns && bossProbe == lastProbe && onlineCampaign == lastOnlineCampaign) {
         return;
     }
+    lastOnlineCampaign = onlineCampaign;
     lastProbe = bossProbe;
     lastUroboros = uroboros;
     lastPartnerTurns = partnerTurns;
@@ -13184,9 +13244,14 @@ void UpdatePreloads() {
                 }
             }
         }
-        const rm::MapDef* own = onlineLoads ? nullptr : CurrentMap();
+        // Online: the campaign area the session goes to, as maps.json has it on both machines (a Duo stage loads its own).
+        const rm::MapDef* own = onlineLoads ? (onlineCampaign >= 0 ? g->content->FindMapByStage(onlineCampaign) : nullptr) : CurrentMap();
         const std::optional<rm::MapDef> map =
-            own == nullptr ? std::nullopt : planned ? g->run->ArenaMap(CurrentMapKey()) : std::optional<rm::MapDef>(*own);
+            own == nullptr ? std::nullopt : planned && !onlineLoads ? g->run->ArenaMap(CurrentMapKey()) : std::optional<rm::MapDef>(*own);
+        if (map && onlineLoads) {
+            RM_LOGI("resources: online campaign area %d (%s): its %zu archives and %zu roster classes go with the next loads",
+                    map->stage, map->name.c_str(), map->preload.size(), map->roster.size());
+        }
         if (map) {
             extras.enemyArchives = map->preload;
             layouts = map->layouts;
@@ -13263,6 +13328,8 @@ void UpdatePreloads() {
     std::vector<std::string> hidden;
     if (runLoads && !onlineLoads) {
         if (const std::optional<rm::MapDef> arena = g->run->ArenaMap(CurrentMapKey())) hidden = arena->hide_models;
+    } else if (onlineCampaign >= 0) {
+        if (const rm::MapDef* area = g->content->FindMapByStage(onlineCampaign)) hidden = area->hide_models;
     }
     world::SetHiddenModels(g_devHiddenModels ? *g_devHiddenModels : hidden);
     RM_LOGI("resources: %s, stage %d: %zu player items, %zu enemy classes, %zu enemy weapons and %zu archives go with every load",
@@ -21698,10 +21765,12 @@ std::array<JumpWatch, 4> g_jumps;
 
 void DriveJumpDown(double now) {
     rm::RunController& run = *g->run;
-    const int seat = std::clamp(run.ActiveSeat(), 0, 3);
+    // Online, on a campaign area (2026-12-06): this machine's own player, against that area's places.
+    const rm::MapDef* online = run.HasActiveRun() ? nullptr : OnlineCampaignMap();
+    const int seat = online ? 0 : std::clamp(run.ActiveSeat(), 0, 3);
     JumpWatch& w = g_jumps[static_cast<std::size_t>(seat)];
     const auto local = engine::LocalPlayer();
-    if (!local || !g->match.inMatch || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive) {
+    if (!local || !g->match.inMatch || (!online && (!run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive))) {
         w.jumping = false;
         return;
     }
@@ -21718,7 +21787,7 @@ void DriveJumpDown(double now) {
         for (int k = 0; k < 3; ++k) w.before[k] = at[k];
         return;
     }
-    const rm::MapDef* map = CurrentMap();
+    const rm::MapDef* map = online ? online : CurrentMap();
     if (!w.jumping) {
         w.jumping = true;
         w.since = now;
@@ -26581,6 +26650,10 @@ private:
             MoveToMapStart("match start")) {
             g_startMovedGeneration = g->matchGeneration;
         }
+        if (g->match.inMatch && !g->run->HasActiveRun() && g_onlineStartMovedGeneration != g->matchGeneration) {
+            if (const rm::MapDef* area = OnlineCampaignMap(); area && MoveOnlineToCampaignStart(*area, "online match start"))
+                g_onlineStartMovedGeneration = g->matchGeneration;
+        }
         if (!g_onlineMapRematch && !autopilot::ReturningFromOnlineMatch() && autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::Idle &&
             g->match.inMatch && IsOnlineMercenaries()) {
             autopilot::FinishOnlineEntry();
@@ -26706,14 +26779,18 @@ private:
         { ProfileScope p("tick:SampleHitStates"); SampleHitStates(now); }
         // A run's campaign area keeps the player camera: its camera zones and scripted zone
         // cameras are off (user playtest 2026-11-08, the Volcano).
-        areacams::SetRunWantsOff(g->run->HasActiveRun() && CurrentMapKey() >= kFirstCampaignStage);
+        // Online too, on a campaign area (2026-12-06).
+        const bool onlineCampaign = OnlineCampaignMap() != nullptr;
+        areacams::SetRunWantsOff((g->run->HasActiveRun() && CurrentMapKey() >= kFirstCampaignStage) || onlineCampaign);
         {
             // From the moment a run's start is armed until that run is over (a start the autopilot
-            // gave up on lets go after 90 s): stage 100's story checks are off (stage_fixes.h).
+            // gave up on lets go after 90 s): stage 100's story checks are off (stage_fixes.h). Online, while the online
+            // menus or an online session are open: a run there may travel to Civilian Checkpoint (2026-12-06).
             static double runStartArmedAt = -1.0e9;
             if (autopilot::Armed()) runStartArmedAt = now;
-            const bool runWanted = g->run->HasActiveRun() || now - runStartArmedAt < 90.0;
-            stagefix::SetInRun(g->run->HasActiveRun(), runWanted, g->match.inMatch);
+            const bool onlineRun = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
+            const bool runWanted = g->run->HasActiveRun() || now - runStartArmedAt < 90.0 || onlineRun;
+            stagefix::SetInRun(g->run->HasActiveRun() || onlineCampaign, runWanted, g->match.inMatch);
         }
         // The run's boss takes gunfire where its own check would refuse it (Uroboros Wesker).
         SetBossTakesGunfire(g->boss.unit);
@@ -27569,6 +27646,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
         return;
     }
     g->content = loaded.content;
+    online_maps::RegisterCampaignAreas(*g->content);  // the campaign areas' names online (both machines name them alike)
     auto profilePath = paths.dataDir / std::string(rm::ProfileFileName(settings.everythingUnlocked));
     if (settings.uiDemo) {
         // Fresh throwaway profile; the player's real profile is never touched.

@@ -29,12 +29,19 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   items, loads a gun with its rounds, and has a TEAM BOX you both share: put ammo, healing
   items or grenades in, and either of you takes them out at a shop.
 
-  Not there yet: online arenas are the five Mercenaries stages RE5 plays online (Public
-  Assembly, The Mines, Missile Area, Ship Deck, Prison), with the basic Majini only and
-  no boss. A run of 4, 8 or 12 arenas is that many regular arenas; ENDLESS goes on until
-  both of you fall. At the end each player banks the Credits they earned.
+  A run starts on one of the five Mercenaries stages RE5 plays online (Public Assembly,
+  The Mines, Missile Area, Ship Deck, Prison); its routes also go to campaign areas,
+  as solo runs do: Civilian Checkpoint, The Bridge, Shanty Town, Drilling Facilities,
+  the campaign's Ship Deck, Missile Area 2nd Floor, Engine Room, Caves and Last
+  Platform. Both PCs load the area; each player starts at its entrance.
+  "campaign_arenas": false in the host's adapter.json keeps them out.
+  Not there yet: the basic Majini only and no boss. A run of 4, 8 or 12 arenas is that
+  many regular arenas; ENDLESS goes on until both of you fall. At the end each player
+  banks the Credits they earned.
   To test more, set "online_more_enemies": true in adapter.json on both PCs: the stages'
-  other enemies come too, and arenas 4, 8 and 12 (endless: every 4th) are CHAMPION
+  other enemies come too, four more campaign areas join the routes (the campaign's
+  Village, Ancient Village, Worship Area, Power Station), and arenas 4, 8 and 12
+  (endless: every 4th) are CHAMPION
   fights, the stage's own heavyweight with a boss bar, calling in Majini as it weakens.
   If one player falls, the other can finish the arena; the next arena brings them back.
   If the run stalls, send adapter.log from each PC and say which player hosted.

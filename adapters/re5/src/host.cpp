@@ -16,6 +16,7 @@
 #include "host_early_gate.h"
 #include "log.h"
 #include "memory.h"
+#include "online_sessions.h"
 #include "re5_layout.h"
 
 namespace rmre5::host {
@@ -37,30 +38,47 @@ std::uintptr_t SavedStageField() {
     return save + static_cast<std::size_t>(slot) * re5::off::kSaveSlotStride + re5::off::kSaveStage;
 }
 
+// The online key a managed Duo setup loads (-1: none or unknown): the route vote's on a replay, else the first match's,
+// the host's own HOST ARENA (or saved run's arena) and the guest's from its host's lobby.
+int OnlineSetupStage(bool host) {
+    if (autopilot::OnlineRematchArmed()) return autopilot::OnlineRematchStage();
+    if (host) return autopilot::OnlineHostStage();
+    return online_sessions::HostLobbyStage().value_or(-1);
+}
+
 void __cdecl SetupDetour() {
     const int voted = autopilot::OnlineRematchStage();
-    const auto before = voted >= 0 ? engine::ReadGameWork() : std::nullopt;
+    const auto before = autopilot::OnlineEntryRole() >= 0 ? engine::ReadGameWork() : std::nullopt;
+    // Campaign areas online (2026-12-06): the campaign area this online setup loads in place of its carrier row, on both
+    // machines (-1: a Duo stage, as RE5 negotiated it).
+    int onlineCampaign = -1;
     if (before && before->object && before->mercMode == 1 && autopilot::OnlineEntryRole() >= 0 &&
         ReadOr<std::uint8_t>(before->object + 0x56C, 0) != 0) {
-        // Supply the voted Mercenaries row to the same native table lookup
-        // that handles the ready lobby. Verify its actual scene result below.
         const auto hostSeat = ReadOr<int>(before->object + 0x574, -1);
         const auto localSeat = ReadOr<int>(before->object + 0x578, -1);
         const bool host = autopilot::OnlineEntryRole() == 0;
         if (hostSeat >= 0 && hostSeat < 4 && localSeat >= 0 && localSeat < 4 && host == (hostSeat == localSeat)) {
-            if (SafeStore<int>(before->object + re5::off::kGameWorkStage, voted) && host) ArmEarlyOnlineGate(voted);
+            // Supply the voted Mercenaries row (a campaign area's carrier row) to the same native table lookup that
+            // handles the ready lobby. Verify its actual scene result below.
+            if (voted >= 0 && SafeStore<int>(before->object + re5::off::kGameWorkStage, online_maps::NativeRow(voted)) && host)
+                ArmEarlyOnlineGate(voted);
+            if (const int stage = OnlineSetupStage(host); online_maps::IsCampaign(stage)) onlineCampaign = stage;
         }
     }
     g_origSetup();
     const int role = autopilot::OnlineEntryRole();
-    // A solo campaign override can outlive its stage selection. A managed
-    // Steam session always uses the stage negotiated by RE5.
-    const int stage = role < 0 ? g_override.load() : -1;
+    // A solo campaign override can outlive its stage selection. A managed Steam session uses the stage negotiated by RE5,
+    // or the online run's campaign area in place of its carrier row (both machines load the same one).
+    const int stage = role < 0 ? g_override.load() : onlineCampaign;
     const std::uintptr_t field = SavedStageField();
     const int chosen = field ? ReadOr<std::int32_t>(field, -1) : -1;
-    if (stage >= 0 && field) {
+    if (stage >= 0 && field && (role < 0 || chosen == online_maps::NativeStage(online_maps::kCampaignCarrierRow))) {
         SafeStore<std::int32_t>(field, stage);
-        RM_LOGI("host: match setup chose stage %d; loading stage %d instead", chosen, stage);
+        RM_LOGI("host: match setup chose stage %d; loading stage %d instead%s", chosen, stage,
+                role < 0 ? "" : role == 0 ? " (the online run's campaign area, as host)" : " (the online run's campaign area, as guest)");
+    } else if (stage >= 0) {
+        RM_LOGW("host: the online run's campaign area %d is not loaded: the setup chose stage %d, not the carrier's %d", stage,
+                chosen, online_maps::NativeStage(online_maps::kCampaignCarrierRow));
     } else {
         RM_LOGI("host: match setup chose stage %d", chosen);
     }
@@ -78,7 +96,7 @@ void __cdecl SetupDetour() {
     if (acquired) {
         director::BlockNativeSpawns(true);
         RM_LOGI("host: early Rogue online spawn gate acquired for stage %d", loaded);
-    } else if (online_maps::FromNativeStage(loaded) >= 0) {
+    } else if (role >= 0 && online_maps::FromNativeStage(loaded) >= 0) {
         RM_LOGD("host: early online gate not acquired (online host=%d merc_mode=%d session=%u host=%d local=%d)",
                 onlineHost ? 1 : 0, work ? work->mercMode : -1,
                 work && work->object ? static_cast<unsigned>(ReadOr<std::uint8_t>(work->object + 0x56C, 0)) : 0u,

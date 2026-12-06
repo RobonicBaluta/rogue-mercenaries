@@ -48,7 +48,7 @@ template<class Publish, class Bind>
 PreparationBindResult PublishPreparingAndBind(std::uint64_t epoch, std::uint32_t budget, Publish publish, Bind bind, int stage = 0) {
     PreparationBindResult result;
     if (!epoch || !budget || budget > 1000 || !online_maps::Supported(stage)) return result;
-    const auto key = static_cast<std::uint8_t>(stage);
+    const int key = stage;
     const netprobe::ArenaSnapshot preparing{epoch, 1, budget, budget, netprobe::ArenaPhase::Preparing, key};
     result.lastSequence = 1;
     if (!publish(preparing)) return result;
@@ -97,6 +97,9 @@ struct Callbacks {
     // The enemy classes the host's online director may spawn (M11b B7): the Town Majini, verified on two machines, unless
     // the adapter widens it.
     std::vector<std::string> enemyClasses{"uEm10"};
+    // The maps the run's routes go to (online_maps::RoutePool: the Duo stages, then the campaign areas that work online;
+    // 2026-12-06). Empty: the Duo stages alone (online_maps::ArenaPool).
+    std::vector<int> arenaPool;
     // The run length the host chose in ONLINE CO-OP (M11b B1; economy.json ladder id, empty = the first).
     std::string runLength;
     // Champion fights where an offline run fights its bosses (the user's pick until bosses are seen online; they are the
@@ -444,7 +447,7 @@ private:
         const auto profile = callbacks_.makeSandboxProfile(local_, *peer_, sharedCaps_);
         if (!profile) { Abort("The two player profiles cannot be represented safely."); return false; }
         session_ = std::make_unique<online_run::HostSession>(content_, profile->profile, sharedCaps_);
-        if (nativeRematch_ && !session_->SetArenaPool(online_maps::ArenaPool(*content_)).ok()) {
+        if (nativeRematch_ && !session_->SetArenaPool(callbacks_.arenaPool.empty() ? online_maps::ArenaPool(*content_) : callbacks_.arenaPool).ok()) {
             Abort("The online arena map pool could not be prepared."); return false;
         }
         if (!session_->SetSeatContext(0, profile->host).ok() || !session_->SetSeatContext(1, profile->guest).ok() ||

@@ -19,7 +19,7 @@ struct OnlineExperimentalStartup {
     std::uint32_t budget = 0;
     std::uint32_t sequence = 0;
     int generation = -1;
-    std::uint8_t stage = 0;
+    int stage = 0;  // the loaded map's online key (online_maps.h)
     std::uintptr_t owner = 0;
     std::uintptr_t deathPeer = 0;
     int deathGeneration = -1;
@@ -96,7 +96,7 @@ struct OnlineExperimentalStartup {
         if (!OnlineWaveConditions(now, actualHost, spots) || actualHost != arena.localIsHost) return false;
         const int loadedStage = rmre5::host::OnlineStageKey();
         if (!online_maps::Supported(loadedStage)) return false;
-        stage = static_cast<std::uint8_t>(loadedStage);
+        stage = loadedStage;
         host = actualHost;
         const nlohmann::json own = going ? nlohmann::json::parse(going->own, nullptr, false) : nlohmann::json();
         const auto ownInt = [&own](const char* key, int fallback) {  // never throws on the game's thread
@@ -140,7 +140,7 @@ struct OnlineExperimentalStartup {
             // The host's budget is the saved run's, from a session made as the bridge will make it.
             const bool pool = autopilot::CanChangeStage() && autopilot::OnlineFlowAvailable();  // the bind's nativeRematch
             const auto resumed = online_run::ResumedArenaBudget(g->content, online_run::OnlineRunProfile(g->run->profile()), localCaps,
-                                                                pool ? online_maps::ArenaPool(*g->content) : std::vector<int>{},
+                                                                pool ? OnlineRoutePool() : std::vector<int>{},
                                                                 OnlineEnemyClasses(), g->settings.onlineMoreEnemies, going->resume,
                                                                 loadedStage, now, g->settings.onlineElites);
             if (!resumed) {
@@ -171,6 +171,7 @@ struct OnlineExperimentalStartup {
             return OnlineValidateStartupSelection(selection, peer, catalog, shared);
         };
         callbacks.enemyClasses = OnlineEnemyClasses();  // M11b B7
+        callbacks.arenaPool = OnlineRoutePool();  // the Duo stages and, since 2026-12-06, the campaign areas that work online
         callbacks.runLength = OnlineRunLengthId(*g->run);  // M11b B1: the host's choice in ONLINE CO-OP, while open
         // Champion fights at the boss arenas (the user's pick until bosses are seen online) come with the wider classes.
         callbacks.champions = g->settings.onlineMoreEnemies;
@@ -235,8 +236,8 @@ struct OnlineExperimentalStartup {
             if (receipt.ok() && !receipt->already_banked) g->toasts.Push("Your saved online run was banked.");
         }
         message = "Preparing player selections and inventories.";
-        RM_LOGI("online startup: %s bound %s (stage %u) to epoch=%llu",
-                host ? "host" : "guest", online_maps::Name(stage), static_cast<unsigned>(stage),
+        RM_LOGI("online startup: %s bound %s (stage %d) to epoch=%llu",
+                host ? "host" : "guest", online_maps::Name(stage), stage,
                 static_cast<unsigned long long>(epoch));
         return true;
     }

@@ -181,7 +181,7 @@ struct ArenaSnapshot {
     std::uint32_t target = 0;
     std::uint32_t remaining = 0;
     ArenaPhase phase = ArenaPhase::Active;
-    std::uint8_t stage = 0; // native Mercenaries menu index of the loaded map
+    int stage = 0; // the loaded map's online key (online_maps.h: a Duo row, or a campaign area's stage number); one byte on the wire
     bool playerDied = false; // Aborted with a native player death
     std::optional<ArenaHud> hud; // populated by the host while combat is active
     // Active: confirmed deaths. Cleared: owners needing revival on replay,
@@ -337,7 +337,7 @@ inline bool Encode(const Message& m, Packet& out) {
     Write32(out.data() + 40, m.snapshot.remaining);
     out[44] = static_cast<std::uint8_t>(m.snapshot.phase);
     out[45] = static_cast<std::uint8_t>((m.senderIsHost ? 1 : 0) | (m.resourcesReady ? 2 : 0) | (m.returning ? 4 : 0));
-    out[46] = m.snapshot.stage;
+    out[46] = online_maps::WireCode(m.snapshot.stage);
     out[47] = m.snapshot.playerDied ? 1 : 0;
     out[94] = m.snapshot.fallenSeats;
     Write32(out.data() + 124, m.snapshot.earnedHealHp[0]);
@@ -510,7 +510,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
     value.snapshot.target = Read32(bytes + 36);
     value.snapshot.remaining = Read32(bytes + 40);
     value.snapshot.phase = static_cast<ArenaPhase>(bytes[44]);
-    value.snapshot.stage = bytes[46];
+    value.snapshot.stage = online_maps::FromWire(bytes[46]);
     value.snapshot.playerDied = bytes[47] != 0;
     value.snapshot.fallenSeats = bytes[94];
     value.snapshot.earnedHealHp = {Read32(bytes + 124), Read32(bytes + 128)};

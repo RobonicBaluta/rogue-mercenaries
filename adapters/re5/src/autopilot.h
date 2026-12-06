@@ -71,6 +71,8 @@ int OnlineHostStage();
 // map screen and match setup may consume this one-shot selection.
 bool ArmOnlineRematch(bool host, int stage, std::uintptr_t session);
 int OnlineRematchStage();
+/// A map travel's replay is armed (its stage may read -1 while the session handle is checked): not a session's first match.
+bool OnlineRematchArmed();
 void EndOnlineRematch();
 bool BeginOnlineMatchReturn(bool host, bool afterDefeat = false);
 bool ReturningFromOnlineMatch();

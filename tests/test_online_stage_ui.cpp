@@ -673,13 +673,15 @@ TEST_CASE("The partner's vote rides in the view while the route is voted on or c
     REQUIRE(oi::wire::ValidView(view));
     oi::wire::Body body{};
     REQUIRE(oi::wire::EncodeBody(view, body));
-    CHECK(body[3] == 9);
+    CHECK(body[3] == 10);  // format 10: the maps as wire codes (2026-12-06)
     CHECK(body[oi::wire::kPartnerVoteOffset] == 2);
     oi::View back;
     REQUIRE(oi::wire::DecodeBody(body, view.epoch, view.revision, back));
     CHECK(back == view);
-    // Formats 7 and 8 (without it or without the voted maps) are refused, not misread.
+    // Formats 7, 8 and 9 (without it, without the voted maps, the maps' keys themselves) are refused, not misread.
     auto old = body;
+    old[3] = 9;
+    CHECK_FALSE(oi::wire::DecodeBody(old, view.epoch, view.revision, back));
     old[3] = 8;
     CHECK_FALSE(oi::wire::DecodeBody(old, view.epoch, view.revision, back));
     old[3] = 7;
@@ -704,8 +706,13 @@ TEST_CASE("The partner's vote rides in the view while the route is voted on or c
     voting.voteStages = {6, 7};
     CHECK_FALSE(oi::wire::ValidView(voting));
     auto unknown = settled;
-    unknown.voteStages[0] = 200;
+    unknown.voteStages[0] = 430;  // a Mercenaries stage number, not a map key
     CHECK_FALSE(oi::wire::ValidView(unknown));
+    unknown.voteStages[0] = 2;  // Village's row: no Duo world online
+    CHECK_FALSE(oi::wire::ValidView(unknown));
+    auto campaign = settled;  // a campaign area (2026-12-06): its stage number
+    campaign.voteStages[0] = 200;
+    CHECK(oi::wire::ValidView(campaign));
     // Only while voting or chosen; never past the byte's range.
     auto shop = view;
     shop.phase = oi::Phase::Shop;

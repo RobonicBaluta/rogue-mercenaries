@@ -624,6 +624,17 @@ Each step is done when its check passes; the ones marked (2) need two machines (
      the startup restores the session (Resume) and each player's grid from its own part; earnings go on in the same
      checkpoint, banked once at the run's end.
 
+- [~] B10 (2026-12-06, the Next Plan's p1.online_campaign "next", the desk's online-campaign) Campaign areas online. No
+  campaign co-op session after all: a campaign area rides a Duo match as offline runs' do. The route vote's replay gives
+  the setup the carrier row (Public Assembly's) and both machines' setup hook (host.cpp) loads the area's stage number in
+  its place; a saved run going on at one does the same for the first match (the guest reads it from the host's lobby, up to
+  three digits now). Keys are the run's own map keys (online_maps.h: Duo rows, campaign stage numbers); packets carry
+  one byte (WireCode: chapter * 32 + area). The host's routes go to online_maps::RoutePool: the five Duo stages, then the
+  campaign areas in rotation that are not a boss's, have the Town Majini (with online_more_enemies any regular roster),
+  and are not The Port (its own Josh, slot 2). Both machines preload the area (archives, roster, ladders, hidden objects),
+  put their own player at its start (the guest at start2), turn its camera zones and s100's story checks off, and refuse
+  its no_jump_down places. Check (2): a run through two campaign areas on both machines.
+
 **C. Sessions: friends and the whole world**
 - [x] C1 Worldwide search: Rogue's searches use Steam's worldwide distance (online_sessions.cpp). Check (2): a host in
   another region found.

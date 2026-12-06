@@ -659,6 +659,8 @@ void DriveEntry(std::uintptr_t self, MoveFn original, entry::Screen screen) {
     const auto phase = g_entryPhase.load();
     const int rematchStage = OnlineRematchStage();
     const int hostStage = rematchStage >= 0 ? rematchStage : g_onlineHostStage.load();
+    // The row the stage screen commits: a Duo stage's own, a campaign area's carrier row (its setup loads the area, host.cpp).
+    const int hostRow = online_maps::NativeRow(hostStage);
     constexpr std::uintptr_t stageMaskOffset = 0x194;
     std::uint32_t savedStageMask = 0;
     bool restoreStageMask = false;
@@ -668,12 +670,12 @@ void DriveEntry(std::uintptr_t self, MoveFn original, entry::Screen screen) {
         if (screen == entry::Screen::Stage && role == 0) {
             // RE5 checks this screen-local mask before committing the cursor to
             // game work. A Rogue stage may be locked in the player's stock mode.
-            if (!g_stageMaskVerified || !online_maps::Supported(hostStage) ||
+            if (!g_stageMaskVerified || !online_maps::Supported(hostStage) || hostRow < 0 || hostRow > 7 ||
                 !SafeRead(self + stageMaskOffset, savedStageMask) ||
-                !SafeStore<int>(self + re5::off::kMenuCursor, hostStage)) {
+                !SafeStore<int>(self + re5::off::kMenuCursor, hostRow)) {
                 FailOnlineEntry();
             } else {
-                const auto enabled = savedStageMask | (1u << hostStage);
+                const auto enabled = savedStageMask | (1u << hostRow);
                 if (savedStageMask != enabled) {
                     restoreStageMask = SafeStore(self + stageMaskOffset, enabled);
                     if (!restoreStageMask) FailOnlineEntry();
@@ -688,7 +690,7 @@ void DriveEntry(std::uintptr_t self, MoveFn original, entry::Screen screen) {
     if (restoreStageMask && !SafeStore(self + stageMaskOffset, savedStageMask)) FailOnlineEntry();
     const int after = ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0xff);
     if (screen == entry::Screen::Stage && role == 0 && current.state == kStateInput && after == 3 &&
-        ReadOr<int>(GameWork() + re5::off::kGameWorkStage, -1) != hostStage) FailOnlineEntry();
+        ReadOr<int>(GameWork() + re5::off::kGameWorkStage, -1) != hostRow) FailOnlineEntry();
     if (current.state != after) {
         RM_LOGI("online entry: screen=%d state=%d->%d seat=%d partner=%d", static_cast<int>(screen),
                 current.state, after, current.localSeat, current.partnerState);
@@ -1195,6 +1197,8 @@ int OnlineRematchStage() {
     const auto session = g_rematchSession.load();
     return session && session == netprobe::LiveSessionHandle() ? g_rematchStage.load() : -1;
 }
+
+bool OnlineRematchArmed() { return g_rematchSession.load() != 0; }
 
 void EndOnlineRematch() {
     if (g_rematchSession.exchange(0)) {

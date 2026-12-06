@@ -1,5 +1,6 @@
 #pragma once
 
+// View format 10 (2026-12-06: the maps as online_maps::WireCode, so a campaign area fits a byte; format 9 the key itself).
 // View format 9 (2026-11-30: each seat's voted map after the partner's vote, for the loading card's draw; format 8 the
 // partner's vote without them; format 7 neither; format 6 without the team box; format 4, three
 // packets and ten rows, before). The original-size packets carry a complete seat-specific catalog. Each purchase carries
@@ -36,7 +37,7 @@ constexpr std::size_t kBoxEntrySize = 5;
 constexpr std::size_t kPartnerVoteOffset = kBoxOffset + 1 + kBoxSlots * kBoxEntrySize;  // the partner's vote plus one (0: none)
 constexpr std::size_t kVoteStagesOffset = kPartnerVoteOffset + 1;  // P1's and P2's voted maps plus one (0: none)
 constexpr std::size_t kSpareOffset = kVoteStagesOffset + 2;  // zero up to the destination byte
-constexpr std::uint8_t kViewFormat = 9;
+constexpr std::uint8_t kViewFormat = 10;
 static_assert(kSpareOffset <= kBodySize - 1, "the team box ends before the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -86,7 +87,7 @@ inline bool ValidView(const View& v) {
         (v.partnerVote >= 0 && v.phase != Phase::Route && v.phase != Phase::Waiting && v.phase != Phase::Chosen)) return false;
     // Each seat's voted map: a map of the online pool, once the vote is settled.
     for (const int stage : v.voteStages) {
-        if (stage != -1 && (v.phase != Phase::Chosen || !online_maps::Supported(stage) || stage >= 0xFF)) return false;
+        if (stage != -1 && (v.phase != Phase::Chosen || !online_maps::Supported(stage))) return false;
     }
     if (!v.epoch || !v.revision || v.count > kMaxRows || !ValidPhase(v.phase) || !Printable(v.status, kStatusLimit) ||
         !Printable(v.owner, kOwnerLimit) ||
@@ -119,7 +120,8 @@ inline bool ValidView(const View& v) {
 }
 inline bool ValidAction(const Action& a) {
     return a.epoch && a.request && a.viewRevision && ValidKind(a.kind) &&
-           (a.kind != Kind::ReadyForMap || online_maps::Supported(a.choice)) &&
+           // ReadyForMap's choice: the destination's wire code (online_maps::WireCode).
+           (a.kind != Kind::ReadyForMap || online_maps::Supported(online_maps::FromWire(a.choice))) &&
            (CarriesGrid(a.kind) == (a.inventoryRevision != 0)) &&
            (CarriesGrid(a.kind) || a.buyerGrid == online_inventory::Inventory{}) &&
            // A sale names a cell of the seller's grid with an item in it (a gun may be empty).
@@ -161,8 +163,10 @@ inline bool EncodeBody(const View& v, Body& body) {
         Write16(e + 3, v.box[i].count);
     }
     body[kPartnerVoteOffset] = static_cast<std::uint8_t>(v.partnerVote + 1);
-    for (std::size_t i = 0; i < 2; ++i) body[kVoteStagesOffset + i] = static_cast<std::uint8_t>(v.voteStages[i] + 1);
-    body.back() = static_cast<std::uint8_t>(v.destination + 1);
+    // A map as its wire code plus one (0: none), so a campaign area's stage number fits (2026-12-06).
+    const auto code = [](int stage) { return static_cast<std::uint8_t>(stage == -1 ? 0 : online_maps::WireCode(stage) + 1); };
+    for (std::size_t i = 0; i < 2; ++i) body[kVoteStagesOffset + i] = code(v.voteStages[i]);
+    body.back() = code(v.destination);
     Write64(body.data() + 4, v.supplies); Write32(body.data() + 12, v.acknowledged);
     PutText(body.data() + 16, v.status, kStatusLimit);
     PutText(body.data() + 17 + kStatusLimit, v.owner, kOwnerLimit);
@@ -182,9 +186,11 @@ inline bool EncodeBody(const View& v, Body& body) {
 inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revision, View& out) {
     View v; v.epoch = epoch; v.revision = revision; v.phase = static_cast<Phase>(body[0]);
     v.receipt = static_cast<Receipt>(body[1]); v.count = body[2];
-    v.destination = static_cast<int>(body.back()) - 1;
+    // -2 for a code that names no map, which ValidView refuses.
+    const auto stageOf = [](std::uint8_t b) { return b == 0 ? -1 : online_maps::FromWire(b - 1) >= 0 ? online_maps::FromWire(b - 1) : -2; };
+    v.destination = stageOf(body.back());
     v.partnerVote = static_cast<int>(body[kPartnerVoteOffset]) - 1;
-    for (std::size_t i = 0; i < 2; ++i) v.voteStages[i] = static_cast<int>(body[kVoteStagesOffset + i]) - 1;
+    for (std::size_t i = 0; i < 2; ++i) v.voteStages[i] = stageOf(body[kVoteStagesOffset + i]);
     v.healFraction = std::bit_cast<double>(Read64(body.data() + kHealOffset));
     if (body[3] != kViewFormat || v.count > kMaxRows || !GetText(body.data() + 16, kStatusLimit, v.status) ||
         !GetText(body.data() + 17 + kStatusLimit, kOwnerLimit, v.owner)) return false;

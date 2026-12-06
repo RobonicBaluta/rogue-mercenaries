@@ -16,6 +16,7 @@
 #include "log.h"
 #include "memory.h"
 #include "online_handshake_codec.h"
+#include "online_maps.h"
 #include "re5_layout.h"
 
 namespace rmre5::online_sessions {
@@ -709,8 +710,9 @@ std::optional<std::uint64_t> Digits(const std::string& text, std::size_t digits)
 }
 
 std::optional<int> HostLobbyStage() {
-    const auto stage = Digits(HostLobbyValue(kLobbyMapKey), 1);  // one digit: a Mercenaries stage
-    return stage ? std::optional<int>(static_cast<int>(*stage)) : std::nullopt;
+    // A Duo stage's row (one digit) or, for a saved run going on at one (2026-12-06), a campaign area's stage number.
+    const auto stage = Digits(HostLobbyValue(kLobbyMapKey), 3);
+    return stage && online_maps::Supported(static_cast<int>(*stage)) ? std::optional<int>(static_cast<int>(*stage)) : std::nullopt;
 }
 
 void SetHostRunArenas(int arenas) { g_hostRunArenas = std::clamp(arenas, 0, 99); }
