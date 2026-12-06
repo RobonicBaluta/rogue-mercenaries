@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <climits>
 #include <map>
 #include <mutex>
 #include <string>
@@ -184,13 +185,32 @@ std::uint64_t CurrentLobby() {
 
 // Steam's networking utilities (ISteamNetworkingUtils004, 003 else) from steamclient's own CreateInterface: RE5's Steam module
 // is older than them. Its user and pipe come from that module's exports, found from one of RE5's Steam imports.
+//
+// The virtual slots, as steamclient's vtable for 003/004 has them (each slot's `ret N` read from steamclient.dll, 2026-12-07):
+//   0 AllocateMessage(int)            1 GetRelayNetworkStatus(status*)       2 GetLocalPingLocation(place&) -> float age
+//   3 EstimatePingTimeBetweenTwoLocations(a&, b&)  4 EstimatePingTimeFromLocalHost(place&)  5 ConvertPingLocationToString(place&, text, size)
+//   6 ParsePingLocationString(text, place&)        7 CheckPingDataUpToDate(float max age)
+// InitRelayNetworkAccess is NOT virtual: Valve's header makes it an inline CheckPingDataUpToDate(1e10f). Treating slot 1 as
+// InitRelayNetworkAccess called GetRelayNetworkStatus with a stack word as its pointer: steamclient faulted holding its
+// 'NetworkAndCachedRoutes' lock, and RE5's next Steam call (create or search a lobby) aborted the game with "Runtime Error!".
 struct PingLocation {
     unsigned char data[512];
 };
+struct RelayStatus {                // SteamRelayNetworkStatus_t (272 bytes), with room to spare
+    int avail;                      // ESteamNetworkingAvailability
+    int pingMeasurementInProgress;
+    int availNetworkConfig;
+    int availAnyRelay;
+    char debugMsg[256];
+    unsigned char spare[256];
+};
+constexpr int kSlotRelayStatus = 1, kSlotLocalPing = 2, kSlotEstimateFromHere = 4, kSlotPingToText = 5, kSlotPingFromText = 6,
+              kSlotCheckPingData = 7;
 using CreateInterfaceFn = void*(__cdecl*)(const char* version, int* result);
 using HandleFn = int(__cdecl*)();
 using GenericInterfaceFn = void*(__thiscall*)(void* client, int user, int pipe, const char* version);
-using InitRelayFn = void(__thiscall*)(void* utils);
+using RelayStatusFn = int(__thiscall*)(void* utils, RelayStatus* out);
+using CheckPingDataFn = bool(__thiscall*)(void* utils, float maxAgeSeconds);
 using LocalPingFn = float(__thiscall*)(void* utils, PingLocation* out);
 using EstimatePingFn = int(__thiscall*)(void* utils, const PingLocation* remote);
 using PingToTextFn = void(__thiscall*)(void* utils, const PingLocation* location, char* text, int size);
@@ -198,49 +218,77 @@ using PingFromTextFn = bool(__thiscall*)(void* utils, const char* text, PingLoca
 
 void* VirtualAt(void* object, int slot) { return (*reinterpret_cast<void***>(object))[slot]; }
 
-// Each Steam call on its own, guarded: a wrong interface costs the ping, never the game.
+// A fault inside steamclient leaves whatever lock it held taken, so a caught one is not harmless: the game can still abort on
+// its next Steam call. Each guard below therefore stops every later ping call for the session (g_netFaulted) and logs it.
+std::atomic<bool> g_netFaulted{false};
+void NoteSteamFault(const char* call) {
+    if (!g_netFaulted.exchange(true)) RM_LOGE("online ping: Steam's %s faulted; no more ping calls this session", call);
+}
+
 void* CallGeneric(void* client, int user, int pipe, const char* version) {
     __try {
         return reinterpret_cast<GenericInterfaceFn>(VirtualAt(client, 12))(client, user, pipe, version);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        NoteSteamFault("GetISteamGenericInterface");
         return nullptr;
     }
 }
-bool CallInitRelay(void* utils) {
+int CallRelayStatus(void* utils, RelayStatus* out) {
     __try {
-        reinterpret_cast<InitRelayFn>(VirtualAt(utils, 1))(utils);
+        return reinterpret_cast<RelayStatusFn>(VirtualAt(utils, kSlotRelayStatus))(utils, out);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        NoteSteamFault("GetRelayNetworkStatus");
+        return INT_MIN;
+    }
+}
+bool CallInitRelay(void* utils) {   // Valve's inline InitRelayNetworkAccess
+    __try {
+        reinterpret_cast<CheckPingDataFn>(VirtualAt(utils, kSlotCheckPingData))(utils, 1e10f);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        NoteSteamFault("CheckPingDataUpToDate");
         return false;
     }
 }
 float CallLocalPing(void* utils, PingLocation* out) {
     __try {
-        return reinterpret_cast<LocalPingFn>(VirtualAt(utils, 3))(utils, out);
+        return reinterpret_cast<LocalPingFn>(VirtualAt(utils, kSlotLocalPing))(utils, out);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        NoteSteamFault("GetLocalPingLocation");
         return -2.0f;
     }
 }
 int CallEstimatePing(void* utils, const PingLocation* remote) {
     __try {
-        return reinterpret_cast<EstimatePingFn>(VirtualAt(utils, 5))(utils, remote);
+        return reinterpret_cast<EstimatePingFn>(VirtualAt(utils, kSlotEstimateFromHere))(utils, remote);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        NoteSteamFault("EstimatePingTimeFromLocalHost");
         return -3;
     }
 }
 bool CallPingToText(void* utils, const PingLocation* location, char* text, int size) {
     __try {
-        reinterpret_cast<PingToTextFn>(VirtualAt(utils, 6))(utils, location, text, size);
+        reinterpret_cast<PingToTextFn>(VirtualAt(utils, kSlotPingToText))(utils, location, text, size);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        NoteSteamFault("ConvertPingLocationToString");
         return false;
     }
 }
 bool CallPingFromText(void* utils, const char* text, PingLocation* out) {
     __try {
-        return reinterpret_cast<PingFromTextFn>(VirtualAt(utils, 7))(utils, text, out);
+        return reinterpret_cast<PingFromTextFn>(VirtualAt(utils, kSlotPingFromText))(utils, text, out);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        NoteSteamFault("ParsePingLocationString");
         return false;
+    }
+}
+
+// ESteamNetworkingAvailability's values: anything else from slot 1 means the vtable is not the one above.
+bool KnownAvailability(int value) {
+    switch (value) {
+    case -102: case -101: case -100: case -10: case 0: case 1: case 2: case 3: case 100: return true;
+    default: return false;
     }
 }
 
@@ -280,14 +328,27 @@ void StartRelayNetwork() {
     const char* version = "SteamNetworkingUtils004";
     void* utils = CallGeneric(client, user, pipe, version);
     if (!utils) utils = CallGeneric(client, user, pipe, version = "SteamNetworkingUtils003");
-    if (!utils || !CallInitRelay(utils)) {
+    if (!utils) {
         RM_LOGW("online ping: Steam's networking utilities are not offered; Browse Hosts shows no ping");
+        return;
+    }
+    // Slot 1 returns the status's first field: both must be an availability, or the slots are not the ones above.
+    RelayStatus status{};
+    status.avail = INT_MIN;
+    const int avail = CallRelayStatus(utils, &status);
+    if (g_netFaulted.load() || avail != status.avail || !KnownAvailability(avail)) {
+        RM_LOGW("online ping: %s does not answer as expected (relay status %d, field %d); Browse Hosts shows no ping", version, avail,
+                status.avail);
+        return;
+    }
+    if (!CallInitRelay(utils)) {
+        RM_LOGW("online ping: Steam's relay network would not start; Browse Hosts shows no ping");
         return;
     }
     g_netUtils = utils;
     g_netStartedAt = GetTickCount();
     g_netState = 1;
-    RM_LOGI("online ping: Steam's relay network measuring (%s)", version);
+    RM_LOGI("online ping: Steam's relay network measuring (%s, relay status %d)", version, avail);
 }
 
 // This machine's place on the relay network once Steam has measured it ("" not yet).
@@ -296,7 +357,7 @@ std::string LocalPingText() {
         std::lock_guard lock(g_wearMutex);
         if (!g_localPing.empty()) return g_localPing;
     }
-    if (g_netState.load() != 1) return {};
+    if (g_netState.load() != 1 || g_netFaulted.load()) return {};
     PingLocation location{};
     const float age = CallLocalPing(g_netUtils, &location);
     if (age < 0.0f) return {};
@@ -314,7 +375,7 @@ std::string LocalPingText() {
 
 // The estimate from here to a published place (ms; -1 unknown).
 int EstimatePing(const std::string& place) {
-    if (place.empty() || g_netState.load() != 1) return -1;
+    if (place.empty() || g_netState.load() != 1 || g_netFaulted.load()) return -1;
     PingLocation remote{};
     if (!CallPingFromText(g_netUtils, place.c_str(), &remote)) return -1;
     const int ms = CallEstimatePing(g_netUtils, &remote);
