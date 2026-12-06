@@ -541,12 +541,18 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   Check (2): an unreachable Majini is moved, the last one found or finished.
 - [x] A4 (2026-11-28: the DLL's bytes in the identity; dev multipliers off in an online arena) The compatibility tag carries the DLL's own hash, not only the version string (test builds keep "0.3.2l"), and the
   per-machine damage multipliers stay off online. Check: unit test of the tag; two different DLLs refuse each other.
-- [ ] A5 The slowdown after two rounds ("both characters stop working like you can barely move"): read the `online hold:`
+- [~] A5 The slowdown after two rounds ("both characters stop working like you can barely move"): read the `online hold:`
   and `online sample:` lines of the next run and fix its cause. Check (2): five arenas without it. 2026-11-30: the 29 and
   30 Nov sessions' logs (PC and Deck, up to arena 3) show none: about 64 frames a second on the PC, 60 to 98 on the Deck,
   motion at the game's speeds (Wesker's moves aside), the start's hold released in 1 to 2 s, no input block; the samples
   had only each machine's own player, so they now take every player of the match (the partner's copy too) and the link
-  (the guest's readiness heard, the host's heartbeat's age).
+  (the guest's readiness heard, the host's heartbeat's age). 2026-12-06: the 17:12-17:39 session (PC host, Deck guest,
+  test DLL D0B5EA77; the user: "I got even further") played six arenas (Public Assembly, Caves, Civilian Checkpoint,
+  Ship Deck, The Bridge, The Mines) with none of it: the PC 320 frames per 5 s in every arena, the Deck 300 to 570,
+  layer speeds 1.00 (1.11 only in reloads, 9 samples on each machine), each start's hold released in 1 to 2 s, every
+  Rogue screen's control hold released on both, the guest still running 19.5 m in 5 s in arena 6, the mod's cost flat
+  at about 0.4 ms a frame. The check passes by the logs; it waits on the user's word. One 1.3 s freeze on the host only
+  (arena 5, 17:35:25.9, one director spawn's look set up, 1 of 380), not seen again.
 - [~] A6 Disconnects and quits: the run banks for both, the survivor gets a clear screen and the way back. 2026-11-29: a
   stopped arena banked already (SettleOnlineProfile) but left the player in RE5's own Mercenaries, its enemies spawning
   (the PC's 0.3.2m test); now the stop shows its reason and "The run is banked. Back to the online menu in N s", then ends
