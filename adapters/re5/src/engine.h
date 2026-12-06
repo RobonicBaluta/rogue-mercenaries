@@ -83,6 +83,7 @@ struct Verified {
     bool actionPrompts = false;
     bool timeBonus = false;     // time-bonus pickups and the countdown add (chests)
     bool fatalHandler = false;  // the engine's fatal error handler (its message is logged)
+    bool bufferLocks = false;   // the renderer's dynamic buffer locks (a device lost there is survived)
     bool itemBox = false;       // the campaign Organize/Buy screen can be created (M7, research)
     bool matchSetup = false;    // the Mercenaries match setup and the save's stage field
     bool worldObjects = false;  // the object manager: set spawn, create, set records

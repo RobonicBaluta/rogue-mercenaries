@@ -133,6 +133,7 @@ DWORD StartMod() {
     }
     if (engine::Caps().buildIdentity) {
         InstallFatalErrorHook();
+        InstallBufferLockHooks();
         engine::ApplyCodeFixes();
     }
     if (settings.disableCombatHooks) {

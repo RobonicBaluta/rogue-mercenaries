@@ -42,6 +42,7 @@ set(RM_RE5_SOURCES
     src/hooks_merc.cpp
     src/hooks_input.cpp
     src/hooks_d3d9.cpp
+    src/device_lost.cpp
     src/overlay.cpp
     src/icons.cpp
     src/hud_names.cpp

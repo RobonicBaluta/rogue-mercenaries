@@ -68,7 +68,9 @@ HRESULT STDMETHODCALLTYPE PresentDetour(IDirect3DDevice9* device, const RECT* sr
         RecordModFrameCost(QpcNow() - start);
         t_inPresent = false;
     }
-    return g_origPresent(device, src, dst, window, dirty);
+    const HRESULT hr = g_origPresent(device, src, dst, window, dirty);
+    NoteDevicePresent(device, hr);
+    return hr;
 }
 
 HRESULT STDMETHODCALLTYPE SwapPresentDetour(IDirect3DSwapChain9* chain, const RECT* src, const RECT* dst, HWND window,
@@ -96,6 +98,7 @@ HRESULT STDMETHODCALLTYPE ResetDetour(IDirect3DDevice9* device, D3DPRESENT_PARAM
         overlay::OnAfterReset();
     }
     RM_LOGI("IDirect3DDevice9::Reset -> 0x%08lX", static_cast<unsigned long>(hr));
+    NoteDeviceReset(hr);
     return hr;
 }
 

@@ -576,6 +576,14 @@ constexpr std::uintptr_t kSaveData = 0x011B2158;
 // report callback (FatalAppExitA through 0x00422D00) and exits. Callers include
 // "ERROR!!!! sActionButton::setResource : no resource" and "Failed open file. %s %d".
 constexpr std::uintptr_t kFnGameFatalError = 0x006CFEF0;
+// The renderer's dynamic buffer locks (fastcall, the game's buffer in EDX; device_lost.h has its fields): the vertex
+// one takes a byte (append: NOOVERWRITE, else DISCARD) and returns with `ret 4`, the index one takes none. Each marks the
+// buffer locked (+0xC bit 0x8000), calls Lock (vtable +0x2C) into +0x14 and hands the result to the D3D result check
+// 0x0045B3F0 (HRESULT in EAX, the call's text in ECX: any error is the fatal error, `D3DERR_DEVICELOST : mpVertexBuffer->
+// Lock(...)`), then returns +0x14. Their callers unlock only a buffer marked locked. The frame build 0x004581F0 calls
+// both (0x00458236, 0x0045823B); 0x005EC3A0 copies one vertex buffer into another; 9 and 6 callers in all.
+constexpr std::uintptr_t kFnVertexBufferLock = 0x005ECE00;
+constexpr std::uintptr_t kFnIndexBufferLock = 0x005ED080;
 // Class by class id (FUN_006D0690, cdecl): hash buckets at 0x012386A0, chain +0x14, id +0x20.
 constexpr std::uintptr_t kFnClassById = 0x006D0690;
 // Play menu screen (uIdStartUp01) per-frame move, and the menu input query
@@ -1512,6 +1520,10 @@ inline constexpr Signature kSignatures[] = {
     // `movzx ebx, word [edx*2 + 0x010CB9B0]`: the stage choice's stage number.
     {"merc_stage_table_use", 0x00BF506B, "0F B7 1C 55 B0 B9 0C 01"},
     {"game_fatal_error", addr::kFnGameFatalError, "8B 4C 24 08 81 EC 00 04 00 00 8D 84 24 0C 04 00 00 50 51 8D"},
+    {"vertex_buffer_lock", addr::kFnVertexBufferLock,
+     "8B 4A 0C F7 C1 00 80 00 00 74 05 33 C0 C2 04 00 8B 42 10 81 C9 00 80 00 00 85 C0 89 4A 0C 74 EB 56 8D 72 14 C7 06 00 00 00 00 F6 C1 02"},
+    {"index_buffer_lock", addr::kFnIndexBufferLock,
+     "8B 42 0C A9 00 80 00 00 74 03 33 C0 C3 8B 4A 10 0D 00 80 00 00 85 C9 89 42 0C 74 EE A8 02 56 8D 72 14 C7 06 00 00 00 00"},
     {"class_by_id", addr::kFnClassById, "8B 4C 24 04 8B C1 C1 E8 04 25 FF 0F 00 00 8B 04 85 A0 86 23 01 85 C0 74"},
     // The element count the clear loop reads: `mov eax, [ecx+0xC]; ret`.
     {"layout_element_count", 0x00CDADA0, "8B 41 0C C3"},

@@ -215,6 +215,7 @@ bool VerifySignatures(unsigned timeoutMs) {
                     SignatureOk("unit_attach") && SignatureOk("motion_list_set") && SignatureOk("resource_get") &&
                     SignatureOk("joint_link_apply");
     g_caps.fatalHandler = SignatureOk("game_fatal_error");
+    g_caps.bufferLocks = SignatureOk("vertex_buffer_lock") && SignatureOk("index_buffer_lock");
     g_caps.stageLayouts = SignatureOk("stage_layouts") && SignatureOk("register_layout");
     g_caps.itemBox = SignatureOk("itembox_create") && SignatureOk("unit_register");
     g_caps.matchSetup = g_caps.gameWork && SignatureOk("merc_match_setup") && SignatureOk("merc_stage_table_use");

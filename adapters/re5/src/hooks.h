@@ -253,6 +253,12 @@ bool InstallInputHooks(void* realDirectInput8Create);
 /// made. `gameDeviceOnly` (a developer's flag file, d3d9_game_device.flag in the data folder): no probe, the game's device
 /// straight away (the way a PC that refuses the probe goes).
 bool InstallD3d9Hooks(bool gameDeviceOnly = false);
+/// device_lost.cpp: the renderer's dynamic buffer locks (0x005ECE00, 0x005ED080) as the game's, but a device lost at the
+/// lock hands the frame spare memory instead of the game's fatal error (device_lost.h). Queued with the other hooks.
+bool InstallBufferLockHooks();
+/// The game's Present result and Reset result, for device_lost.cpp's log (`device` an IDirect3DDevice9*).
+void NoteDevicePresent(void* device, long hr);
+void NoteDeviceReset(long hr);
 void RecordDirectInputCreate(const void* riid);
 
 }  // namespace rmre5

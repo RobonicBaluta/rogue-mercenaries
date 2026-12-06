@@ -234,6 +234,7 @@ if(RM_BUILD_TESTS)
         tests/test_build_stacks.cpp
         tests/test_real_blasts.cpp
         tests/test_shock_stuns.cpp
+        tests/test_device_lost.cpp
         tests/test_element_looks.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
