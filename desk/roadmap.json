@@ -723,13 +723,14 @@
    "area": "online",
    "priority": "next",
    "rank": 8,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-11-28T12:00:00+01:00",
-   "updated": "2026-12-06T17:50:35+01:00",
-   "progress": "Reading the two-machine session's logs: why HUNK Mr Death and Leon Darkside Chronicles showed as Chris",
+   "updated": "2026-12-06T18:55:30+01:00",
+   "progress": "Your logs showed only RE5's costume slot crossing (Mr. Death = Chris's slot 14, Leon = Chris's slot 0), so each machine loaded and named that slot's own Chris. Now each player's pick goes into the Steam lobby and the other machine reads it before the arena loads: the lobby card names it and the partner's mod outfit loads on both machines (both have Mr. Death and Leon Definitive Edition). RE5's host rows had no ping (value 0.000), so Browse Hosts now reads each host's own lobby: its arena's picture, its pick (bust and name) and Steam's ping estimate; Quick Join takes the lowest ping. Test DLL A",
    "waiting": "",
    "commits": [
-    "25cbaff"
+    "25cbaff",
+    "3a99647"
    ],
    "history": [
     {
@@ -749,6 +750,41 @@
      "by": "claude",
      "stage": "building",
      "text": "Reading the two-machine session's logs: why HUNK Mr Death and Leon Darkside Chronicles showed as Chris"
+    },
+    {
+     "at": "2026-12-06T18:10:32+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Logs read: only RE5's costume slot crossed (Mr. Death = Chris slot 14, Leon = Chris slot 0), so each machine loaded plain Chris; RE5's host rows have no ping (level 0, value 0.000). Built: each pick crosses in the Steam lobby before the arena loads, the partner's mod skin loads on both machines, lobby card and Browse Hosts rows name it, Steam relay ping + Quick Join by ping. Waiting to build (another session's build is running)."
+    },
+    {
+     "at": "2026-12-06T18:55:30+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Your logs showed only RE5's costume slot crossing (Mr. Death = Chris's slot 14, Leon = Chris's slot 0), so each machine loaded and named that slot's own Chris. Now each player's pick goes into the Steam lobby and the other machine reads it before the arena loads: the lobby card names it and the partner's mod outfit loads on both machines (both have Mr. Death and Leon Definitive Edition). RE5's host rows had no ping (value 0.000), so Browse Hosts now reads each host's own lobby: its arena's picture, its pick (bust and name) and Steam's ping estimate; Quick Join takes the lowest ping. Test DLL A",
+     "commit": "3a99647"
+    }
+   ],
+   "checks": [
+    {
+     "text": "PC hosts PUBLIC as HUNK (Mr. Death), the Deck picks Leon (Darkside Chronicles) and opens BROWSE HOSTS: the host's row shows its arena's picture and a ping (e.g. 25 ms) at the right; with the cursor on it, HUNK's bust and 'HUNK (Mr. Death), <arena>, ping N ms'. Deck log: online lobby: listed \"...\": arena N, pick hunk/hunk_death, ping N ms",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Join: the ROGUE LOBBY's other card shows the other player's pick with their bust: Leon, Darkside Chronicles on the PC; HUNK, Mr. Death on the Deck. Logs: online lobby: the partner's pick leon/leon_dsc (PC) / hunk/hunk_death (Deck)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In the arena each sees the other in their own outfit: Leon on the PC's screen, HUNK Mr. Death on the Deck's. Logs: mods: leon_dsc wears its mod (...; the online partner's) on the PC, mods: hunk_death wears its mod (...; the online partner's) on the Deck",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Back out and use QUICK JOIN on the Deck instead: it joins the PC's lobby. Deck log: online lobby: Quick Join picks row 1 \"...\" of 1 (N ms, the lowest known)",
+     "result": "",
+     "note": ""
     }
    ]
   },
