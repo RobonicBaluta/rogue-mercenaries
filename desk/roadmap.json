@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-07T19:55:34+01:00",
+ "updated": "2026-12-07T20:08:14+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -2983,9 +2983,9 @@
    "area": "menus",
    "priority": "next",
    "rank": 18,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-07T19:16:20+01:00",
-   "updated": "2026-12-07T19:55:34+01:00",
+   "updated": "2026-12-07T20:08:14+01:00",
    "history": [
     {
      "at": "2026-12-07T19:16:20+01:00",
@@ -3034,9 +3034,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Shop songs written (player, the game's music fade, the three shops, header line); building and testing"
+    },
+    {
+     "at": "2026-12-07T20:08:14+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Shop songs built (47c82b4) and installed: DLL 634BD4BA on the PC and the Deck. A song marked for the shops plays in the run's SHOP and its ORGANIZE, the Merchant and his pick, the online SHOP and the Rogue menu's SHOP; only the game's music fades under it (clicks stay); it carries on where it left off; a line in the SHOP's header names it. Goin' Rogue has no shop/ song yet, so the test install's music.json treats Breaking In as one (the repo's stays as the folders say).",
+     "commit": "47c82b4"
     }
    ],
-   "progress": "Shop songs written (player, the game's music fade, the three shops, header line); building and testing",
+   "progress": "Shop songs built (47c82b4) and installed: DLL 634BD4BA on the PC and the Deck. A song marked for the shops plays in the run's SHOP and its ORGANIZE, the Merchant and his pick, the online SHOP and the Rogue menu's SHOP; only the game's music fades under it (clicks stay); it carries on where it left off; a line in the SHOP's header names it. Goin' Rogue has no shop/ song yet, so the test install's music.json treats Breaking In as one (the repo's stays as the folders say).",
    "workshop": {
     "url": "https://claude.ai/artifact/Gpw2jNTLGHKN72jWnK5Wwv",
     "title": "Shop Songs"
@@ -3050,6 +3057,51 @@
     "Where it starts: Where it left off. The song carries on from the last visit (fading in); at its end the next shop song starts; a new run starts from the top",
     "How it shows: A line in the SHOP's header, ♪ SONG, Artist / Album, beside the Naira, for as long as it plays",
     "Decided without asking (no note against them): shop/ or shops/ folder; plays from opening to leaving, ORGANIZE keeps it; several shop songs take turns, never twice in a row; the mod's own player; evened loudness and loop points; EVERYTHING takes turns across owned albums; split screen until both leave; online each player their own; volume restored at next launch after a crash; the jukebox lists sh"
+   ],
+   "checks": [
+    {
+     "text": "Run SHOP: with MUSIC on GOIN' ROGUE, open the SHOP after an arena: Breaking In fades in while the arena's song fades out, and clicks and buys stay at full volume",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The SHOP's header shows a note, BREAKING IN and Chelas / Goin' Rogue beside the Naira while it plays",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "ORGANIZE from the SHOP (the mod's or the game's): the song keeps playing",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Leave the SHOP: the song fades out and the arena's music comes back; the next SHOP carries on from where it stopped, not from the top",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A Back-Room Merchant stop: his screen and the pick after it play the shop song too",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rogue menu SHOP: the shop song plays instead of the menu song; Y on GOIN' ROGUE plays the taste (menu song still out, clicks loud), then the shop song comes back where it was",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MUSIC on BATTLE THEMES or MERCENARIES: the shops sound as before (no shop song)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A new run's first SHOP starts the song from the top",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "47c82b4"
    ]
   },
   {
