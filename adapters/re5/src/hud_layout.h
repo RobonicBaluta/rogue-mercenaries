@@ -42,6 +42,8 @@ struct GameLine : Module {};  // RE5's own "ARENA 3 OF 12" text: on or off only
 struct Style : Module { bool clock = true, gauge = true, mult = true; float width = 200.0f; };
 // A style stage's 20-second missions (rm/missions.h, the user's look A, "a bit less space"): the order card under the clock.
 struct Mission : Module { float width = 250.0f; bool streak = true; };
+// The Rogue soundtracks (rm/albums.h, the user's pick, 2026-12-07): as an arena begins, the album song it plays and who made it.
+struct NowPlaying : Module { float seconds = 4.0f; };
 
 struct Layout {
     Strip strip;
@@ -58,6 +60,7 @@ struct Layout {
     GameLine gameline;
     Style style;
     Mission mission;
+    NowPlaying nowplaying;
 };
 
 inline Layout Defaults() {
@@ -77,6 +80,7 @@ inline Layout Defaults() {
     at(l.gameline, Anchor::TopLeft, 174, 118);
     at(l.style, Anchor::TopCenter, 0, 24);
     at(l.mission, Anchor::TopCenter, 0, 80);
+    at(l.nowplaying, Anchor::BottomCenter, 0, 120);
     l.gameline.on = false;  // the strip has the arena
     return l;
 }
@@ -201,9 +205,10 @@ inline Layout Parse(const nlohmann::json& doc, std::vector<std::string>* errors 
         flag(*m, "mission", "streak", l.mission.streak);
         number(*m, "mission", "width", 160.0f, 500.0f, l.mission.width);
     }
+    if (const auto* m = common("nowplaying", l.nowplaying, true)) number(*m, "nowplaying", "seconds", 1.0f, 10.0f, l.nowplaying.seconds);
     for (const auto& [key, value] : mods.items()) {
         static const char* const kKnown[] = {"strip", "score", "next", "details", "credits", "rank", "boss",
-                                             "virus", "specials", "weapon", "messages", "gameline", "style", "mission"};
+                                             "virus", "specials", "weapon", "messages", "gameline", "style", "mission", "nowplaying"};
         if (std::find_if(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return key == k; }) == std::end(kKnown))
             note("hud layout: no module \"" + key + "\"");
         (void)value;

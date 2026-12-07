@@ -49,6 +49,7 @@ add_library(rm_core STATIC
     core/common/gun_models.cpp
     core/common/costume_looks.cpp
     core/common/music.cpp
+    core/common/albums.cpp
     core/common/screen_fx.cpp
     core/common/dxt.cpp
     core/rng/rng.cpp
@@ -159,6 +160,7 @@ if(RM_BUILD_TESTS)
         tests/test_music.cpp
         tests/test_builds.cpp
         tests/test_threat.cpp
+        tests/test_albums.cpp
         tests/test_rosters.cpp
         tests/test_ladder.cpp
         tests/test_rarity.cpp

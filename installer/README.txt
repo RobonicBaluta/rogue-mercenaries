@@ -160,8 +160,10 @@ PLAY
     PERKS        - three slots: Style, Supply, Support. Locked perks are red and show
                    their price in Credits; press one to buy it.
     SHOP         - spend your Credits: the guns and the perks for sale, a tab each kind
-                   (LB and RB, or Q and E, change tabs).
+                   (LB and RB, or Q and E, change tabs). MUSIC, when the package has
+                   albums: the Rogue soundtracks; Y plays a taste of each song.
     STATISTICS   - your records, the best daily and style runs, and your last run.
+                   MUSIC plays any song of the albums you own, start to end.
     LEADERBOARDS - the online leaderboards: today's daily, solo runs by length, endless,
                    co-op and style runs, everyone's best and your own place, a tab each
                    (LB and RB, or Q and E). Press a board's first row to load it again.
@@ -169,6 +171,9 @@ PLAY
                    ON or OFF, and NAME (your name on them, picked a letter at a time).
                    TOP RIGHT TEXT: the "Rogue Mercenaries" line ALWAYS, on the MENUS
                    ONLY (from the start: gone while you play) or HIDDEN.
+                   MUSIC: MERCENARIES (the theme), BATTLE THEMES (the game's in turn),
+                   an album you own (its songs in the arenas, the boss fights and the
+                   menus) or EVERYTHING (your albums among the battle themes).
     CREDITS      - the people whose work is in the mod: its makers (MrPatriot made the
                    skins' portraits), the mod makers, the libraries, the fonts and the
                    game. Press a mod to open its page.

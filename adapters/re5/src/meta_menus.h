@@ -22,6 +22,7 @@
 
 #include "intermission_screens.h"
 #include "native_menu.h"
+#include "rm/albums.h"
 #include "rm/characters.h"
 #include "rm/content.h"
 #include "rm/daily.h"
@@ -132,6 +133,107 @@ inline std::vector<nativemenu::Item> ShopItems(const rm::Content& content, const
         }
     }
     return items;
+}
+
+// ---- the Rogue soundtracks ----------------------------------------------------------------------------------------
+// (the user, 2026-12-07: "Custom sountracks ... unlock them via store with credits"; on the workshop: "We will make albums
+// ... once you buy the album you can select it"): the SHOP's MUSIC tab sells albums, STATISTICS' MUSIC page plays them.
+
+inline constexpr const char* kMusicTab = "MUSIC";
+
+/// An album's picture: its cover (icons' "music/<album>/<cover>", the .png left off), else a star.
+inline std::string AlbumIcon(const rm::music::Album& a) {
+    std::string cover = a.cover;
+    if (cover.size() > 4 && cover.compare(cover.size() - 4, 4, ".png") == 0) cover.resize(cover.size() - 4);
+    return cover.empty() ? std::string("star") : "music/" + a.id + "/" + cover;
+}
+
+/// "#C9A227" as 0xFFC9A227 (0: none).
+inline std::uint32_t HexColour(const std::string& hex) {
+    if (hex.size() != 7 || hex[0] != '#') return 0;
+    std::uint32_t v = 0;
+    for (std::size_t i = 1; i < 7; ++i) {
+        const char c = hex[i];
+        const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (d < 0) return 0;
+        v = v << 4 | static_cast<std::uint32_t>(d);
+    }
+    return 0xFF000000u | v;
+}
+
+/// The SHOP's MUSIC tab: an album a row (key "album/<id>"), its cover, its price or OWNED, its songs in its help; Y plays
+/// a taste of each song in turn (`tasting`: the track key whose taste plays, "album:<album>/<track>", or empty).
+inline std::vector<nativemenu::Item> AlbumShopItems(const rm::music::Catalog& catalog, const rm::StringSet& owned, std::int64_t balance,
+                                                     const std::string& tasting = {}, const TextFn& plain = Same) {
+    std::vector<nativemenu::Item> items;
+    for (const rm::music::Album& a : catalog.albums) {
+        nativemenu::Item item;
+        item.key = "album/" + a.id;
+        item.label = Caps(plain(a.title));
+        item.category = kMusicTab;
+        item.icon = AlbumIcon(a);
+        item.color = HexColour(a.color);
+        const bool mine = owned.count(a.id) > 0;
+        item.price = mine ? -1 : a.price;
+        item.detail = mine ? "OWNED" : Caps(rm::CreditsText(a.price));
+        item.locked = mine || a.price > balance;
+        std::vector<std::string> titles;
+        std::string playing;
+        for (const rm::music::AlbumTrack& t : a.tracks) {
+            titles.push_back(plain(t.title));
+            if (rm::music::TrackKey(a.id, t.id) == tasting) playing = plain(t.title);
+        }
+        std::string help = "An album" + (a.composer.empty() ? std::string() : " by " + plain(a.composer)) + ": " +
+                           Count(static_cast<std::int64_t>(a.tracks.size()), "song", "songs") + ".\n" + Join(titles) + ".\n";
+        help += playing.empty() ? std::string("Y: hear a taste of each song in turn.") : "Now playing: " + playing + ". Y: the next song.";
+        help += mine ? "\nYours: pick it on MOD SETTINGS' MUSIC." : "\nOnce bought, pick it on MOD SETTINGS' MUSIC: it plays in\nthe arenas, the boss fights and the menus.";
+        if (!mine && a.price > balance) help += "\nShort by " + rm::CreditsText(a.price - balance) + ".";
+        item.help = std::move(help);
+        items.push_back(std::move(item));
+    }
+    return items;
+}
+
+/// STATISTICS' MUSIC page: every song of the albums owned, a row each (key "track/<album>/<track>"); `playing` the one
+/// the jukebox plays (its key, "album:<album>/<track>").
+inline std::vector<nativemenu::Item> JukeboxItems(const rm::music::Catalog& catalog, const rm::StringSet& owned, const std::string& playing,
+                                                  const TextFn& plain = Same) {
+    std::vector<nativemenu::Item> items;
+    for (const rm::music::Album& a : catalog.albums) {
+        if (owned.count(a.id) == 0) continue;
+        for (const rm::music::AlbumTrack& t : a.tracks) {
+            nativemenu::Item item;
+            item.key = "track/" + a.id + "/" + t.id;
+            item.label = Caps(plain(t.title));
+            item.icon = AlbumIcon(a);
+            item.color = HexColour(a.color);
+            const bool now = rm::music::TrackKey(a.id, t.id) == playing;
+            item.detail = now ? "PLAYING" : Caps(plain(a.title));
+            item.help = plain(t.title) + ", from " + plain(a.title) + (a.composer.empty() ? std::string() : " by " + plain(a.composer)) + ".\n" +
+                        (now ? "Press to stop. The next song plays after it." : "Press to play it, start to end; the next song follows.");
+            items.push_back(std::move(item));
+        }
+    }
+    return items;
+}
+
+/// STATISTICS' row that opens the MUSIC page (key "music"); locked with no album owned.
+inline nativemenu::Item JukeboxRow(const rm::music::Catalog& catalog, const rm::StringSet& owned) {
+    std::int64_t songs = 0, albums = 0;
+    for (const rm::music::Album& a : catalog.albums) {
+        if (owned.count(a.id) == 0) continue;
+        ++albums;
+        songs += static_cast<std::int64_t>(a.tracks.size());
+    }
+    nativemenu::Item item;
+    item.key = "music";
+    item.label = "MUSIC";
+    item.icon = "star";
+    item.locked = songs == 0;
+    item.detail = songs == 0 ? std::string() : Caps(Count(songs, "song", "songs"));
+    item.help = songs == 0 ? std::string("Albums from the SHOP's MUSIC tab play here.")
+                           : "Listen to your " + Count(albums, "album", "albums") + ", any song, start to end.";
+    return item;
 }
 
 // ---- STATISTICS -----------------------------------------------------------------------------------------------------

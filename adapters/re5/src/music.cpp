@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <random>
 
@@ -29,9 +30,26 @@ std::filesystem::path g_game;  // ...\nativePC_MT
 std::filesystem::path g_dataDir;
 std::string g_theme;  // its path, lower case
 bool g_themeRead = false;
-rm::music::Rotation g_rotation{(static_cast<std::uint64_t>(std::random_device{}()) << 32) | std::random_device{}()};
+std::uint64_t Seed() { return (static_cast<std::uint64_t>(std::random_device{}()) << 32) | std::random_device{}(); }
+rm::music::Rotation g_rotation{Seed()};      // the arenas
+rm::music::Rotation g_bossRotation{Seed()};  // the boss arenas, when they have more than one
+rm::music::Rotation g_menuRotation{Seed()};  // the menus' slots
 int g_opensLogged = 0;
 double g_armedAt = -1.0e9;  // when the last arena's track was chosen
+
+// What MOD SETTINGS and the profile say (the last Tick's).
+rm::music::Catalog g_catalog;
+rm::StringSet g_owned;
+rm::music::Setting g_setting;
+std::filesystem::path g_musicDir;
+std::string g_configKey;  // changes with the three
+
+// The game's own menu tracks the menus' slots are (the user's runs, 2026-11-22 to 12-04: bgm003 opens at the title menu,
+// where the Rogue menu opens before a run; bgm007 at the stage screen, where it opens between arenas and after a run;
+// bgm008, the results screen's, stays the game's: a few seconds, then bgm007).
+constexpr const char* kTitleMenuTrack = "sound\\bgm\\oto\\bgm\\bgm\\bgm003";
+constexpr const char* kStageScreenTrack = "sound\\bgm\\oto\\bgm\\bgm\\bgm007";
+constexpr const char* kGameOwn = "@game";  // in the menus' pool: the slot's own track
 
 // The next arena's track waits until the track in the theme's place no longer plays (the user's crashes,
 // 2026-11-22 21:16 and 21:32: swapped as the match was ending, and again 2 s after its end, the playing
@@ -52,31 +70,52 @@ Pending g_pending;
 bool g_inMatch = false;
 double g_matchOverAt = -1.0e9;
 
-// The track in the theme's place (none while the theme is its own).
-struct Patch {
-    bool on = false;
-    int list = -1;
-    std::size_t index = 0;  // the theme's entry
-    std::string track;
-    std::wstring tail, target;
+// A track that can play in a slot: one of the game's (by its path, lower case) or an album's (rm::music::TrackKey).
+struct Source {
+    std::string key;
+    rm::music::StreamEntry entry;  // its numbers (an album track's from its file)
+    std::filesystem::path file;
+    std::string label;             // for the log
+    bool album = false;
+    std::string title, composer, albumTitle;
 };
-Patch g_patch;
+std::map<std::string, Source> g_albumSources;  // read once each (by key and file)
 
-// What the track takes in the game's memory (the user's runs, 2026-11-22, "themes don't loop"): every
-// copy of the theme's stream list (the file as it is on disk: per entry its path's offset, size, length,
-// channels, loop start, loop end; three of them in a match, the list's resource one of them) and every
-// info block holding the theme's numbers as length, channels, size, loop start, loop end (one). With
-// these the first arena's track looped. A search by the theme's loop points alone had also found the
-// mod's own data (its parsed list, its locals on the stack) and changed it, which broke the later
-// arenas: these are found by their layout, which none of the mod's has.
-struct GameCopies {
-    bool searched = false;
-    int list = -1;                      // the theme's list
-    std::vector<std::uintptr_t> lists;  // each copy's first entry
-    std::vector<std::uintptr_t> infos;  // each info block's length field
+// An entry of the game's lists another track can play in.
+struct Slot {
+    const char* name;
+    std::string path;      // its entry (lower case)
+    int list = -1;
+    std::size_t index = 0;
+    // What plays in it (none: its own track).
+    bool on = false;
+    std::string track;     // the source's key
+    std::string label;
+    std::wstring tail, target;
+    bool hasNumbers = false;
+    rm::music::StreamEntry numbers;  // what its entry holds in memory now (its own while off)
+    std::vector<std::uintptr_t> infos;  // the info blocks holding its numbers
+    bool openedSinceSearch = false;     // its track was opened (an info block may have been made) since the last search
 };
-GameCopies g_copies;
+enum SlotId { kTheme = 0, kTitleMenu = 1, kStageScreen = 2 };
+std::array<Slot, 3> g_slots = {Slot{"the Mercenaries theme", {}}, Slot{"the title menu", kTitleMenuTrack}, Slot{"the stage screen", kStageScreenTrack}};
+
+// What the tracks take in the game's memory (the user's runs, 2026-11-22, "themes don't loop"): every copy of the list
+// (the file as it is on disk: per entry its path's offset, size, length, channels, loop start, loop end; three of them in
+// a match, the list's resource one of them) and every info block holding a slot's numbers as length, channels, size,
+// loop start, loop end (one for the theme). With these the first arena's track looped. A search by the theme's loop
+// points alone had also found the mod's own data (its parsed list, its locals on the stack) and changed it, which broke
+// the later arenas: these are found by their layout, which none of the mod's has.
+std::array<std::vector<std::uintptr_t>, 2> g_copies;  // per list, each copy's first entry
+std::array<bool, 2> g_searched = {false, false};
 constexpr std::size_t kRecord = 0x18;
+
+// The menus' slots: changed at the first stream of the session (before any menu track has played) and in each match
+// once its own track has played a few seconds (the menus' tracks have given way).
+bool g_menuTrackOpened = false;
+bool g_menusSet = false;            // at the session's start
+double g_themeOpenedAt = -1.0;      // in this match
+bool g_menusSwappedThisMatch = false;
 
 std::string Lower(std::string s) {
     for (char& c : s) c = c == '/' ? '\\' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -119,19 +158,6 @@ void LoadLists() {
 // names another (its stream's path, no extension).
 constexpr const char* kDefaultTheme = "sound\\bgm\\oto\\bgm\\s_bgm\\s_bgm020";
 
-void ReadTheme() {
-    if (g_themeRead || g_dataDir.empty()) return;
-    g_themeRead = true;
-    g_theme = kDefaultTheme;
-    std::ifstream in(g_dataDir / L"music_theme.txt");
-    std::string line;
-    if (in && std::getline(in, line)) {
-        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-        if (!line.empty()) g_theme = Lower(line);
-    }
-    RM_LOGI("music: the Mercenaries theme is %s%s", g_theme.c_str(), g_theme == kDefaultTheme ? "" : " (music_theme.txt)");
-}
-
 struct Found {
     int list = -1;
     std::size_t index = 0;
@@ -148,9 +174,101 @@ std::optional<Found> FindEntry(const std::string& lowerPath) {
     return std::nullopt;
 }
 
+void ReadTheme() {
+    if (g_themeRead || g_dataDir.empty()) return;
+    g_themeRead = true;
+    g_theme = kDefaultTheme;
+    std::ifstream in(g_dataDir / L"music_theme.txt");
+    std::string line;
+    if (in && std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (!line.empty()) g_theme = Lower(line);
+    }
+    RM_LOGI("music: the Mercenaries theme is %s%s", g_theme.c_str(), g_theme == kDefaultTheme ? "" : " (music_theme.txt)");
+    g_slots[kTheme].path = g_theme;
+}
+
+// Each slot's entry in the lists, once they are read.
+void ResolveSlots() {
+    for (Slot& s : g_slots) {
+        if (s.list >= 0 || s.path.empty()) continue;
+        if (const auto f = FindEntry(s.path)) {
+            s.list = f->list;
+            s.index = f->index;
+            if (!s.hasNumbers) {
+                s.numbers = f->entry();
+                s.hasNumbers = true;
+            }
+        }
+    }
+}
+
+const rm::music::StreamEntry& Own(const Slot& s) { return g_lists[static_cast<std::size_t>(s.list)].entries[s.index]; }
+
 bool FileExists(const std::filesystem::path& p) {
     const DWORD a = GetFileAttributesW(p.c_str());
     return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+// An album track's numbers, from its file (read once).
+std::optional<Source> AlbumSource(const std::string& key) {
+    if (const auto it = g_albumSources.find(key); it != g_albumSources.end()) return it->second;
+    std::string albumId, trackId;
+    if (!rm::music::SplitTrackKey(key, albumId, trackId)) return std::nullopt;
+    const rm::music::Album* album = g_catalog.Find(albumId);
+    const rm::music::AlbumTrack* track = album != nullptr ? album->FindTrack(trackId) : nullptr;
+    if (track == nullptr) return std::nullopt;
+    const std::filesystem::path file = TrackFile(g_musicDir, *album, *track);
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    if (!in) {
+        RM_LOGW("music: %s has no file (%s)", key.c_str(), rm::PathText(file).c_str());
+        return std::nullopt;
+    }
+    const std::streamoff size = in.tellg();
+    const std::size_t want = 65536;
+    std::vector<std::uint8_t> head(static_cast<std::size_t>(std::min<std::streamoff>(size, want)));
+    std::vector<std::uint8_t> tail(head.size());
+    in.seekg(0);
+    in.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()));
+    in.seekg(size - static_cast<std::streamoff>(tail.size()));
+    in.read(reinterpret_cast<char*>(tail.data()), static_cast<std::streamsize>(tail.size()));
+    rm::music::OggInfo info;
+    std::string error;
+    if (!in || !rm::music::ProbeOgg(head, tail, info, &error)) {
+        RM_LOGW("music: %s is not a stream the game can play (%s)", key.c_str(), error.c_str());
+        return std::nullopt;
+    }
+    if (info.rate != 48000 || info.channels != 2) {
+        RM_LOGW("music: %s is %u Hz, %d channels; the game's slots want 48000 Hz stereo (scripts/music_pack.py makes it so)", key.c_str(),
+                static_cast<unsigned>(info.rate), info.channels);
+        return std::nullopt;
+    }
+    Source s;
+    s.key = key;
+    s.entry = rm::music::EntryFor(info, static_cast<std::uint32_t>(size), *track, key);
+    s.file = file;
+    s.album = true;
+    s.title = track->title;
+    s.composer = album->composer;
+    s.albumTitle = album->title;
+    s.label = album->title + ": " + track->title;
+    RM_LOGI("music: %s, %.1f s, loops %.2f-%.2f s, %lld bytes", s.label.c_str(), s.entry.length / 48000.0, s.entry.loop_start / 48000.0,
+            s.entry.loop_end / 48000.0, static_cast<long long>(size));
+    g_albumSources[key] = s;
+    return s;
+}
+
+std::optional<Source> SourceOf(const std::string& key) {
+    if (rm::music::IsTrackKey(key)) return AlbumSource(key);
+    const auto f = FindEntry(key);
+    if (!f) return std::nullopt;
+    Source s;
+    s.key = key;
+    s.entry = f->entry();
+    s.file = g_game / (f->entry().path + ".sngw");
+    s.label = f->entry().Leaf();
+    if (!FileExists(s.file)) return std::nullopt;
+    return s;
 }
 
 std::uint32_t At(std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0xDEADBEEFu); }
@@ -166,28 +284,30 @@ bool RecordIs(std::uintptr_t record, const rm::music::StreamEntry& e, bool numbe
     return !numbers || (At(record + 4) == e.size && At(record + 8) == e.length);
 }
 
-// A copy of the list in memory whose first entry is at `first`: its first, second and last entries
-// as on disk, and the theme's entry by its path's offset (its numbers may be a track's).
-bool ListCopyAt(std::uintptr_t first, const List& l, std::size_t themeIndex) {
-    const auto& e = l.entries;
-    if (e.size() < 3 || themeIndex >= e.size()) return false;
-    for (const std::size_t i : {std::size_t{0}, std::size_t{1}, e.size() - 1}) {
-        if (i != themeIndex && !RecordIs(first + i * kRecord, e[i], true)) return false;
+bool IsSlotIndex(int list, std::size_t index) {
+    for (const Slot& s : g_slots) {
+        if (s.list == list && s.index == index) return true;
     }
-    return RecordIs(first + themeIndex * kRecord, e[themeIndex], false);
+    return false;
+}
+
+// A copy of list `l` in memory whose first entry is at `first`: its first, second and last entries as on disk (those
+// that are no slot's), and each slot's entry by its path (its numbers may be a track's).
+bool ListCopyAt(std::uintptr_t first, int list) {
+    const auto& e = g_lists[static_cast<std::size_t>(list)].entries;
+    if (e.size() < 3) return false;
+    for (const std::size_t i : {std::size_t{0}, std::size_t{1}, e.size() - 1}) {
+        if (!IsSlotIndex(list, i) && !RecordIs(first + i * kRecord, e[i], true)) return false;
+    }
+    for (const Slot& s : g_slots) {
+        if (s.list == list && !RecordIs(first + s.index * kRecord, e[s.index], false)) return false;
+    }
+    return true;
 }
 
 // An info block holding one track's numbers (length, channels, size, loop start, loop end).
 bool InfoHolds(std::uintptr_t at, const rm::music::StreamEntry& e) {
     return At(at) == e.length && At(at + 4) == e.channels && At(at + 8) == e.size && At(at + 12) == e.loop_start && At(at + 16) == e.loop_end;
-}
-bool InfoHoldsATrack(std::uintptr_t at) {
-    for (const List& l : g_lists) {
-        for (const auto& e : l.entries) {
-            if (InfoHolds(at, e)) return true;
-        }
-    }
-    return false;
 }
 
 void WriteRecord(std::uintptr_t first, std::size_t index, const rm::music::StreamEntry& v) {
@@ -207,15 +327,33 @@ void WriteInfo(std::uintptr_t at, const rm::music::StreamEntry& v) {
     SafeStore<std::uint32_t>(at + 16, v.loop_end);
 }
 
-// Every copy of the list and every info block holding the theme's numbers (called with the theme's
-// numbers in place), in the process's own writable memory.
-void FindGameCopies(const Found& theme) {
-    const List& l = g_lists[static_cast<std::size_t>(theme.list)];
-    const auto& e = l.entries;
-    const rm::music::StreamEntry& t = theme.entry();
-    g_copies = {};
-    g_copies.searched = true;
-    g_copies.list = theme.list;
+std::string Hex(std::uintptr_t a) {
+    char text[12];
+    std::snprintf(text, sizeof(text), "%08X", static_cast<unsigned>(a));
+    return std::string(text);
+}
+
+// Every copy of list `list` and every info block holding one of its slots' numbers (their own, or what they were given),
+// in the process's own writable memory.
+void FindGameCopies(int list) {
+    const auto& e = g_lists[static_cast<std::size_t>(list)].entries;
+    if (e.empty()) return;
+    auto& copies = g_copies[static_cast<std::size_t>(list)];
+    copies.clear();
+    g_searched[static_cast<std::size_t>(list)] = true;
+    // The numbers to look for: each of this list's slots, its own and what it holds now.
+    struct Want {
+        Slot* slot;
+        rm::music::StreamEntry numbers;
+    };
+    std::vector<Want> wants;
+    for (Slot& s : g_slots) {
+        if (s.list != list) continue;
+        s.infos.clear();
+        s.openedSinceSearch = false;
+        wants.push_back({&s, Own(s)});
+        if (s.hasNumbers && (s.numbers.length != Own(s).length || s.numbers.size != Own(s).size)) wants.push_back({&s, s.numbers});
+    }
     const DWORD started = GetTickCount();
     std::size_t scanned = 0;
     constexpr std::size_t kChunk = 0x10000, kOverlap = 0x20;
@@ -248,11 +386,14 @@ void FindGameCopies(const Found& theme) {
                         std::uint32_t len = 0, path = 0;
                         std::memcpy(&len, buf.data() + o + 4, 4);
                         std::memcpy(&path, buf.data() + o - 4, 4);
-                        if (len == e[0].length && PathFieldIs(path, e[0]) && ListCopyAt(chunk + o - 4, l, theme.index)) add(g_copies.lists, chunk + o - 4);
-                    } else if (d == t.length) {
+                        if (len == e[0].length && PathFieldIs(path, e[0]) && ListCopyAt(chunk + o - 4, list)) add(copies, chunk + o - 4);
+                    }
+                    for (const Want& w : wants) {
+                        if (d != w.numbers.length) continue;
                         std::uint32_t v[4] = {};
                         std::memcpy(v, buf.data() + o + 4, 16);
-                        if (v[0] == t.channels && v[1] == t.size && v[2] == t.loop_start && v[3] == t.loop_end) add(g_copies.infos, chunk + o);
+                        if (v[0] == w.numbers.channels && v[1] == w.numbers.size && v[2] == w.numbers.loop_start && v[3] == w.numbers.loop_end)
+                            add(w.slot->infos, chunk + o);
                     }
                 }
             }
@@ -260,102 +401,202 @@ void FindGameCopies(const Found& theme) {
         at = end;
     }
     std::string where;
-    const auto hex = [](std::uintptr_t a) {
-        char text[12];
-        std::snprintf(text, sizeof(text), "%08X", static_cast<unsigned>(a));
-        return std::string(text);
-    };
-    for (const std::uintptr_t a : g_copies.lists) where += " list " + hex(a);
-    for (const std::uintptr_t a : g_copies.infos) where += " info " + hex(a);
-    RM_LOGI("music: %zu copies of the list and %zu info blocks in %zu MB of the game's memory (%lu ms):%s", g_copies.lists.size(),
-            g_copies.infos.size(), scanned >> 20, GetTickCount() - started, where.c_str());
+    for (const std::uintptr_t a : copies) where += " list " + Hex(a);
+    for (const Want& w : wants) {
+        for (const std::uintptr_t a : w.slot->infos) {
+            const std::string item = " info " + Hex(a) + " (" + w.slot->name + ")";
+            if (where.find(item) == std::string::npos) where += item;
+        }
+    }
+    RM_LOGI("music: %zu copies of %s in %zu MB of the game's memory (%lu ms):%s", copies.size(), Narrow(g_lists[static_cast<std::size_t>(list)].file).c_str(),
+            scanned >> 20, GetTickCount() - started, where.c_str());
 }
 
-// Each copy and info block takes `v`'s numbers (the theme's, or a track's); what no longer is one is
-// left alone. False when one is gone (looked for again).
-bool WriteCopies(const Found& theme, const rm::music::StreamEntry& v) {
-    const List& l = g_lists[static_cast<std::size_t>(theme.list)];
+// Slot `s` takes `v`'s numbers in every copy and info block known; false when one is gone (looked for again).
+bool WriteSlot(Slot& s, const rm::music::StreamEntry& v) {
     bool all = true;
-    for (const std::uintptr_t first : g_copies.lists) {
-        if (ListCopyAt(first, l, theme.index)) {
-            WriteRecord(first, theme.index, v);
+    for (const std::uintptr_t first : g_copies[static_cast<std::size_t>(s.list)]) {
+        if (ListCopyAt(first, s.list)) {
+            WriteRecord(first, s.index, v);
         } else {
             all = false;
         }
     }
-    for (const std::uintptr_t info : g_copies.infos) {
-        if (InfoHoldsATrack(info)) {
+    for (const std::uintptr_t info : s.infos) {
+        if (InfoHolds(info, s.numbers) || InfoHolds(info, Own(s))) {
             WriteInfo(info, v);
         } else {
             all = false;
         }
     }
+    s.numbers = v;
+    s.hasNumbers = true;
     return all;
 }
 
-void Restore() {
-    if (!g_patch.on) return;
-    const Found theme{g_patch.list, g_patch.index};
-    WriteCopies(theme, theme.entry());  // the theme's own numbers, from the file on disk
-    RM_LOGI("music: the theme is its own again (it was %s)", g_patch.track.c_str());
-    g_patch = {};
+// The copies and info blocks known still there, else looked for again: also when a slot's track was opened since the
+// last search and none of its info blocks is known (the game makes one as it first plays a track, and keeps it). The
+// search only reads, so it is made whenever that is so, a slot's track playing or not; the writes wait for their moment.
+bool EnsureCopies(int list) {
+    auto& copies = g_copies[static_cast<std::size_t>(list)];
+    bool fine = g_searched[static_cast<std::size_t>(list)] && !copies.empty();
+    for (const std::uintptr_t first : copies) fine = fine && ListCopyAt(first, list);
+    for (const Slot& s : g_slots) {
+        if (s.list != list) continue;
+        for (const std::uintptr_t info : s.infos) fine = fine && (InfoHolds(info, s.numbers) || InfoHolds(info, Own(s)));
+        if (s.openedSinceSearch && s.infos.empty()) fine = false;
+    }
+    if (!fine) FindGameCopies(list);
+    return !copies.empty();
 }
 
-bool Apply(const Found& theme, const Found& track) {
-    Restore();
-    const rm::music::StreamEntry& src = track.entry();
-    const std::filesystem::path file = g_game / (src.path + ".sngw");
-    if (!FileExists(file)) return false;
-    // With the theme's numbers in place: the copies known still there, else looked for again.
-    if (!g_copies.searched || g_copies.list != theme.list || !WriteCopies(theme, theme.entry()) || g_copies.lists.empty()) FindGameCopies(theme);
-    if (g_copies.lists.empty()) {
-        RM_LOGW("music: no copy of the theme's list in memory");
+void Restore(Slot& s) {
+    if (!s.on || s.list < 0) return;
+    EnsureCopies(s.list);
+    WriteSlot(s, Own(s));  // its own numbers, from the file on disk
+    RM_LOGI("music: %s plays its own track again (it played %s)", s.name, s.label.c_str());
+    s.on = false;
+    s.track.clear();
+    s.label.clear();
+    s.tail.clear();
+    s.target.clear();
+}
+
+bool Apply(Slot& s, const Source& src) {
+    if (s.list < 0) return false;
+    if (!rm::music::FitsThemeSlot(Own(s), src.entry)) {
+        RM_LOGW("music: %s has %u channels, %s %u: it cannot play there", src.label.c_str(), static_cast<unsigned>(src.entry.channels), s.name,
+                static_cast<unsigned>(Own(s).channels));
         return false;
     }
-    WriteCopies(theme, src);
-    Patch p;
-    p.on = true;
-    p.list = theme.list;
-    p.index = theme.index;
-    p.track = src.Leaf();
-    const std::string tail = Lower(theme.entry().path) + ".sngw";
-    p.tail = fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end()));
-    p.target = file.wstring();
-    g_patch = p;
+    if (!FileExists(src.file)) return false;
+    if (!EnsureCopies(s.list)) {
+        RM_LOGW("music: no copy of %s's list in memory", s.name);
+        return false;
+    }
+    WriteSlot(s, src.entry);
+    s.on = true;
+    s.track = src.key;
+    s.label = src.label;
+    const std::string tail = Lower(Own(s).path) + ".sngw";
+    s.tail = fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end()));
+    s.target = src.file.wstring();
     return true;
+}
+
+// `pick` (a game path, an album key, or the slot's own) into slot `s`, its own track when it cannot.
+void PlayIn(Slot& s, const std::string& pick) {
+    if (s.list < 0) return;
+    if (pick.empty() || pick == kGameOwn || pick == s.path) {
+        if (s.on) Restore(s);
+        return;
+    }
+    if (s.on && s.track == pick) return;
+    const auto src = SourceOf(pick);
+    if (!src || !Apply(s, *src)) {
+        Restore(s);
+        RM_LOGW("music: %s could not play in %s's place; its own track plays", pick.c_str(), s.name);
+        return;
+    }
+    RM_LOGI("music: %s plays %s (%.0f s; %zu list copies, %zu info blocks)", s.name, src->label.c_str(), src->entry.length / 48000.0,
+            g_copies[static_cast<std::size_t>(s.list)].size(), s.infos.size());
+}
+
+rm::music::Pools CurrentPools() {
+    return rm::music::PoolsFor(rm::music::Effective(g_setting, g_catalog, g_owned), g_catalog, g_owned);
+}
+
+// The menus' slots, at a moment none of their tracks plays.
+void SetMenus(const char* when) {
+    LoadLists();
+    ResolveSlots();
+    const rm::music::Pools pools = CurrentPools();
+    std::vector<std::string> pool = pools.menu;
+    if (pools.menu_game || pool.empty()) pool.push_back(kGameOwn);
+    g_menuRotation.SetPool(pool);
+    const bool gameOnly = pool.size() == 1 && pool[0] == kGameOwn;
+    if (gameOnly && !g_slots[kTitleMenu].on && !g_slots[kStageScreen].on) return;
+    RM_LOGI("music: the menus' tracks %s (%zu in their turns)", when, pool.size());
+    for (const SlotId id : {kTitleMenu, kStageScreen}) PlayIn(g_slots[static_cast<std::size_t>(id)], gameOnly ? std::string(kGameOwn) : g_menuRotation.Next());
+}
+
+void ApplyPick(const std::string& pick) {
+    Slot& theme = g_slots[kTheme];
+    if (theme.list < 0) return;
+    if (pick == g_theme) {
+        Restore(theme);
+        RM_LOGI("music: this arena plays the Mercenaries theme");
+        return;
+    }
+    PlayIn(theme, pick);
+    if (theme.on && theme.track == pick) RM_LOGI("music: this arena plays %s in the theme's place", theme.label.c_str());
 }
 
 }  // namespace
 
-void ApplyPick(const std::string& pick);  // below, with NextArena
+std::filesystem::path TrackFile(const std::filesystem::path& musicDir, const rm::music::Album& album, const rm::music::AlbumTrack& track) {
+    return musicDir / rm::PathFromText(album.id) / rm::PathFromText(track.file);
+}
 
 void Tick(const Context& c) {
     if (!c.dataDir.empty()) g_dataDir = c.dataDir;
+    if (c.catalog != nullptr && c.owned != nullptr) {
+        std::string key = rm::music::SettingText(c.setting) + "|" + std::to_string(c.catalog->albums.size()) + "|" + rm::PathText(c.musicDir);
+        for (const std::string& id : *c.owned) key += "," + id;
+        if (key != g_configKey) {
+            g_configKey = key;
+            g_catalog = *c.catalog;
+            g_owned = *c.owned;
+            g_setting = c.setting;
+            g_musicDir = c.musicDir;
+            g_albumSources.clear();
+            const auto eff = rm::music::Effective(g_setting, g_catalog, g_owned);
+            RM_LOGI("music: MUSIC is %s (plays as %s), %zu of %zu albums owned", rm::music::SettingText(g_setting).c_str(),
+                    rm::music::SettingText(eff).c_str(), g_owned.size(), g_catalog.albums.size());
+        }
+    }
     const auto opens = fileredirect::TakeStreamOpens();
     if (!opens.empty()) {
         LoadLists();
         ReadTheme();
+        ResolveSlots();
     }
-    const auto themeEntry = g_theme.empty() ? std::nullopt : FindEntry(g_theme);
+    const Slot& themeSlot = g_slots[kTheme];
     for (const std::wstring& w : opens) {
         std::string path = Lower(Narrow(w));
         const std::size_t sound = path.find("sound\\");
         if (sound != std::string::npos) path = path.substr(sound);
         if (path.size() > 5 && path.compare(path.size() - 5, 5, ".sngw") == 0) path.resize(path.size() - 5);
         const auto f = FindEntry(path);
-        const bool theTheme = f && themeEntry && f->list == themeEntry->list && f->index == themeEntry->index;
+        const bool theTheme = f && themeSlot.list == f->list && themeSlot.index == f->index;
+        const Slot* slot = nullptr;
+        for (const Slot& s : g_slots) {
+            if (f && s.list == f->list && s.index == f->index) slot = &s;
+        }
         if (g_opensLogged++ < 120) {
             RM_LOGI("music: the game opens %s (%s%s)", path.c_str(), !f ? "in no list" : f->entry().Loops() ? "loops" : "once",
-                    g_patch.on && theTheme ? (", read as " + g_patch.track).c_str() : "");
+                    slot != nullptr && slot->on ? (", read as " + slot->label).c_str() : "");
         }
+        if (slot == &g_slots[kTitleMenu] || slot == &g_slots[kStageScreen]) g_menuTrackOpened = true;
+        for (Slot& s : g_slots) {
+            if (&s == slot) s.openedSinceSearch = true;
+        }
+        if (theTheme && c.inMatch && g_themeOpenedAt < 0.0) g_themeOpenedAt = c.now;
         // Another track of the lists after the match: the one in the theme's place is giving way.
         if (f && !theTheme && g_pending.on && g_pending.sawEnd && !c.inMatch) {
             if (g_pending.others++ == 0) g_pending.otherAt = c.now;
         }
     }
+    // The menus' slots at the session's first stream (the title logo, before any menu track has played).
+    if (!opens.empty() && !g_menusSet && !g_menuTrackOpened) {
+        g_menusSet = true;
+        SetMenus("set as the game starts");
+    }
     // Between matches only: the armed track once the one in the theme's place has given way, the theme's
     // own numbers back once no run is on (two minutes after the last arena was armed).
     if (c.inMatch && !g_inMatch) {
+        g_themeOpenedAt = -1.0;
+        g_menusSwappedThisMatch = false;
         if (g_pending.on && g_pending.sawEnd) {
             RM_LOGW("music: the match began before %s could be swapped in; the theme as it is", g_pending.pick.c_str());
             g_pending = {};
@@ -366,7 +607,15 @@ void Tick(const Context& c) {
         if (g_pending.on) g_pending.sawEnd = true;
     }
     g_inMatch = c.inMatch;
-    if (c.inMatch) return;
+    if (c.inMatch) {
+        // In a match whose own track has played 5 s: the menus' tracks are long over.
+        if (!g_menusSwappedThisMatch && g_themeOpenedAt >= 0.0 && c.now - g_themeOpenedAt >= 5.0) {
+            g_menusSwappedThisMatch = true;
+            g_menusSet = true;
+            SetMenus("set in the match");
+        }
+        return;
+    }
     const bool givenWay = g_pending.others >= 2 || (g_pending.otherAt >= 0.0 && c.now - g_pending.otherAt >= 1.0);
     if (g_pending.on && g_pending.sawEnd && (givenWay || c.now - g_matchOverAt >= 30.0)) {
         const std::string pick = g_pending.pick;
@@ -375,80 +624,95 @@ void Tick(const Context& c) {
         RM_LOGI("music: %.1f s after the match, %d other tracks opened: the swap", c.now - g_matchOverAt, others);
         ApplyPick(pick);
     }
-    if (g_patch.on && (!c.enabled || (!c.inRun && c.now - g_armedAt > 120.0))) Restore();
+    if (g_slots[kTheme].on && !c.inRun && c.now - g_armedAt > 120.0) Restore(g_slots[kTheme]);
 }
 
-void NextArena(bool enabled, double now, const std::string& bossTrack) {
+void NextArena(double now, const std::string& bossTrack) {
     g_armedAt = now;
     LoadLists();
     ReadTheme();
-    if (!enabled || g_theme.empty()) {
+    ResolveSlots();
+    const Slot& themeSlot = g_slots[kTheme];
+    if (g_theme.empty() || themeSlot.list < 0) {
+        if (!g_theme.empty()) RM_LOGW("music: the theme %s is in no list; the music stays", g_theme.c_str());
         g_pending = {true, g_theme, false};
         return;
     }
-    if (!FindEntry(g_theme)) {
-        RM_LOGW("music: the theme %s is in no list; the music stays", g_theme.c_str());
-        g_pending = {true, g_theme, false};
-        return;
-    }
-    const rm::music::StreamEntry& themeEntry = FindEntry(g_theme)->entry();
-    std::vector<std::string> pool = {g_theme};
+    const rm::music::StreamEntry& themeEntry = Own(themeSlot);
+    const rm::music::Pools pools = CurrentPools();
+    std::vector<std::string> pool;
+    if (pools.theme) pool.push_back(g_theme);
     std::vector<std::string> known;  // every track of the lists, for a boss's
     for (const List& l : g_lists) {
         for (const rm::music::StreamEntry& e : l.entries) {
             known.push_back(Lower(e.path));
-            if (rm::music::IsBattleTrack(e) && rm::music::FitsThemeSlot(themeEntry, e) && FileExists(g_game / (e.path + ".sngw")))
+            if (pools.battle && rm::music::IsBattleTrack(e) && rm::music::FitsThemeSlot(themeEntry, e) && FileExists(g_game / (e.path + ".sngw")))
                 pool.push_back(Lower(e.path));
         }
     }
+    for (const std::string& key : pools.arena) {
+        if (SourceOf(key)) pool.push_back(key);
+    }
+    if (pool.empty()) pool.push_back(g_theme);  // an album whose files are missing: the theme
     g_rotation.SetPool(pool);
-    // A boss's arena: the campaign's track for it (Content Roadmap round 3, 2026-12-01); the rotation goes on after.
-    std::string boss = rm::music::FindTrack(known, bossTrack);
-    if (!boss.empty() && !FileExists(g_game / (FindEntry(boss) ? FindEntry(boss)->entry().path + ".sngw" : boss + ".sngw"))) boss.clear();
-    if (!bossTrack.empty() && boss.empty()) RM_LOGW("music: the boss's track %s is in no list or has no file; the rotation plays", bossTrack.c_str());
-    if (const auto entry = boss.empty() ? std::nullopt : FindEntry(boss); entry && !rm::music::FitsThemeSlot(themeEntry, entry->entry())) {
-        RM_LOGI("music: the boss's track %s has %u channels, the theme %u: it cannot play in the theme's place; the rotation plays",
-                bossTrack.c_str(), static_cast<unsigned>(entry->entry().channels), static_cast<unsigned>(themeEntry.channels));
-        boss.clear();
+    // A boss's arena: the campaign's track for it (Content Roadmap round 3, 2026-12-01) and/or an album's boss songs.
+    std::vector<std::string> bossPool;
+    if (!bossTrack.empty()) {
+        if (pools.boss_campaign) {
+            std::string boss = rm::music::FindTrack(known, bossTrack);
+            const auto entry = boss.empty() ? std::nullopt : FindEntry(boss);
+            if (!entry || !FileExists(g_game / (entry->entry().path + ".sngw"))) {
+                RM_LOGW("music: the boss's track %s is in no list or has no file", bossTrack.c_str());
+            } else if (!rm::music::FitsThemeSlot(themeEntry, entry->entry())) {
+                RM_LOGI("music: the boss's track %s has %u channels, the theme %u: it cannot play in the theme's place", bossTrack.c_str(),
+                        static_cast<unsigned>(entry->entry().channels), static_cast<unsigned>(themeEntry.channels));
+            } else {
+                bossPool.push_back(boss);
+            }
+        }
+        for (const std::string& key : pools.boss) {
+            if (SourceOf(key)) bossPool.push_back(key);
+        }
     }
-    g_pending = {true, boss.empty() ? g_rotation.Next() : boss, false};
-    if (!boss.empty()) {
-        RM_LOGI("music: the next arena is a boss's: it plays %s, its campaign track (swapped once no track plays)", bossTrack.c_str());
+    std::string pick;
+    if (!bossPool.empty()) {
+        g_bossRotation.SetPool(bossPool);
+        pick = g_bossRotation.Next();
+        RM_LOGI("music: the next arena is a boss's (%s): it plays %s (%zu tracks for bosses; swapped once no track plays)", bossTrack.c_str(),
+                pick.c_str(), bossPool.size());
     } else {
+        pick = g_rotation.Next();
         RM_LOGI("music: the next arena plays %s (%zu tracks take turns; swapped once no track plays)",
-                g_pending.pick == g_theme ? "the Mercenaries theme" : FindEntry(g_pending.pick) ? FindEntry(g_pending.pick)->entry().Leaf().c_str() : "?",
-                pool.size());
+                pick == g_theme ? "the Mercenaries theme" : pick.c_str(), pool.size());
     }
+    g_pending = {true, pick, false};
     if (!g_inMatch) {
         // From the menus: nothing of the theme plays.
-        const std::string pick = g_pending.pick;
         g_pending = {};
         ApplyPick(pick);
     }
 }
 
-void ApplyPick(const std::string& pick) {
-    const auto theme = FindEntry(g_theme);
-    if (!theme || pick == g_theme) {
-        Restore();
-        if (theme) RM_LOGI("music: this arena plays the Mercenaries theme");
-        return;
-    }
-    const auto track = FindEntry(pick);
-    if (!track || !rm::music::FitsThemeSlot(theme->entry(), track->entry()) || !Apply(*theme, *track)) {
-        Restore();
-        RM_LOGW("music: %s could not take the theme's place; the theme plays", pick.c_str());
-        return;
-    }
-    RM_LOGI("music: this arena plays %s in the theme's place (%.0f s; %zu list copies and %zu info blocks)", track->entry().Leaf().c_str(),
-            track->entry().length / 48000.0, g_copies.lists.size(), g_copies.infos.size());
-}
-
 std::vector<fileredirect::Redirect> Redirects() {
-    if (!g_patch.on) return {};
-    return {fileredirect::Redirect{g_patch.tail, g_patch.target}};
+    std::vector<fileredirect::Redirect> out;
+    for (const Slot& s : g_slots) {
+        if (s.on) out.push_back(fileredirect::Redirect{s.tail, s.target});
+    }
+    return out;
 }
 
-std::string RedirectKey() { return g_patch.on ? Narrow(g_patch.target) : std::string(); }
+std::string RedirectKey() {
+    std::string key;
+    for (const Slot& s : g_slots) key += s.on ? Narrow(s.target) + ";" : std::string(";");
+    return key;
+}
+
+std::optional<AlbumPlaying> ArenaAlbumTrack() {
+    const Slot& s = g_slots[kTheme];
+    if (!s.on || !rm::music::IsTrackKey(s.track)) return std::nullopt;
+    const auto src = AlbumSource(s.track);
+    if (!src) return std::nullopt;
+    return AlbumPlaying{s.track, src->title, src->composer, src->albumTitle};
+}
 
 }  // namespace rmre5::music

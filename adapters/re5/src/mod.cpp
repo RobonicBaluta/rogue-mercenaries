@@ -80,6 +80,7 @@
 #include "memory.h"
 #include "map_editor.h"
 #include "music.h"
+#include "music_player.h"
 #include "menu_mouse.h"
 #include "menu_probe.h"
 #include "net_probe.h"
@@ -261,6 +262,7 @@ struct MatchState {
 struct ModState {
     Paths paths;
     Settings settings;
+    rm::music::Catalog albums;  // configs\music.json: the Rogue soundtracks whose files this install has
     std::mutex mutex;  // serializes every RunController call (game and render paths)
     std::shared_ptr<const rm::Content> content;
     std::vector<std::string> contentErrors;
@@ -1455,7 +1457,7 @@ void ArmMap(int key, int costume) {
     autopilot::Arm(plan);
     // The next match's track; a boss's arena plays the campaign's own for that boss (MapBoss::music).
     const rm::MapDef* armed = g->content->FindMapByStage(key);
-    music::NextArena(g->settings.musicRotation, Now(), armed != nullptr && armed->boss ? armed->boss->music : std::string());
+    music::NextArena(Now(), armed != nullptr && armed->boss ? armed->boss->music : std::string());
 }
 
 // The director map of the stage being played. maps.json keys Mercenaries maps by their stage
@@ -3881,7 +3883,209 @@ metamenus::CreditsFile LoadCreditsFile() {
     if (!in) return {};
     std::ostringstream text;
     text << in.rdbuf();
-    return metamenus::ParseCredits(text.str());
+    auto file = metamenus::ParseCredits(text.str());
+    // The soundtracks' composers only where their albums are (a public package has an album once its composer said yes).
+    if (g->albums.albums.empty()) {
+        std::erase_if(file.madeBy, [](const metamenus::CreditLine& c) { return c.kind == "music"; });
+    }
+    return file;
+}
+
+// ---- the Rogue soundtracks (rm/albums.h, music.h, music_player.h; the user, 2026-12-07: albums bought in the SHOP, picked
+// on MOD SETTINGS' MUSIC, playing "Bosses, arenas, menus, everything", a taste in the SHOP and a jukebox) ------------------
+
+// <mod>\music: each album's converted songs and cover (scripts/music_pack.py; a closed beta's package has them, a public
+// one only an album its composer said yes to).
+std::filesystem::path MusicDir() { return g->paths.modDir / L"music"; }
+
+// configs\music.json, at the start: the albums whose every song is in this install (the others are not sold).
+void LoadAlbums(const Paths& paths) {
+    rm::music::Catalog all;
+    std::ifstream in(paths.configDir / L"music.json", std::ios::binary);
+    if (!in) {
+        RM_LOGI("music: no configs\\music.json, no albums");
+        return;
+    }
+    try {
+        std::string error;
+        all = rm::music::ParseCatalog(nlohmann::json::parse(in), &error);
+        if (!error.empty()) RM_LOGW("music: configs\\music.json: %s", error.c_str());
+    } catch (const std::exception& e) {
+        RM_LOGW("music: configs\\music.json unreadable: %s", e.what());
+        return;
+    }
+    const std::filesystem::path dir = paths.modDir / L"music";
+    for (rm::music::Album& a : all.albums) {
+        std::string missing;
+        for (const rm::music::AlbumTrack& t : a.tracks) {
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(music::TrackFile(dir, a, t), ec)) missing += (missing.empty() ? "" : ", ") + t.file;
+        }
+        if (!missing.empty()) {
+            RM_LOGI("music: album %s is not in this install (no %s): not sold", a.id.c_str(), missing.c_str());
+            continue;
+        }
+        RM_LOGI("music: album %s, \"%s\" by %s, %zu songs, %lld Credits", a.id.c_str(), a.title.c_str(), a.composer.c_str(), a.tracks.size(),
+                static_cast<long long>(a.price));
+        g->albums.albums.push_back(std::move(a));
+    }
+}
+
+// The albums the player owns: bought ones, every one on the unlocked package (as everything else is there).
+rm::StringSet OwnedAlbums() {
+    rm::StringSet owned;
+    if (g->settings.everythingUnlocked) {
+        for (const rm::music::Album& a : g->albums.albums) owned.insert(a.id);
+    } else if (g->run) {
+        for (const std::string& id : g->run->profile().unlocked_albums) owned.insert(id);
+    }
+    return owned;
+}
+
+rm::music::Setting MusicSetting() { return rm::music::ParseSetting(g->settings.music, g->settings.musicRotation); }
+
+// MOD SETTINGS' MUSIC row: what it says and its help.
+nativemenu::Item MusicSettingsRow() {
+    const rm::StringSet owned = OwnedAlbums();
+    const rm::music::Setting chosen = MusicSetting();
+    const rm::music::Setting s = rm::music::Effective(chosen, g->albums, owned);
+    const rm::music::Album* album = s.choice == rm::music::Choice::Album ? g->albums.Find(s.album) : nullptr;
+    std::string value = "BATTLE THEMES", help;
+    switch (s.choice) {
+        case rm::music::Choice::Mercenaries:
+            value = "MERCENARIES";
+            help = "Every arena plays the Mercenaries theme, as the\ngame does.";
+            break;
+        case rm::music::Choice::Album:
+            value = album != nullptr ? metamenus::Caps(Plain(album->title)) : "ALBUM";
+            help = album != nullptr ? "Your album " + Plain(album->title) + (album->composer.empty() ? std::string() : " by " + Plain(album->composer)) +
+                                          ":\nits songs in the arenas, the boss fights and the menus\n(the menus from your next arena on)."
+                                    : std::string();
+            break;
+        case rm::music::Choice::Everything:
+            value = "EVERYTHING";
+            help = "The battle themes take turns with your albums'\nsongs; a boss and the menus may play an album's\nsong made for them.";
+            break;
+        default:
+            help = "Each arena plays one of the game's battle themes\n(the Mercenaries theme among them).";
+            break;
+    }
+    const rm::music::Setting next = rm::music::NextSetting(s, g->albums, owned);
+    const rm::music::Album* nextAlbum = next.choice == rm::music::Choice::Album ? g->albums.Find(next.album) : nullptr;
+    help += "\nPress for " + std::string(next.choice == rm::music::Choice::Mercenaries   ? "the Mercenaries theme only"
+                                         : next.choice == rm::music::Choice::BattleThemes ? "the battle themes in turn"
+                                         : next.choice == rm::music::Choice::Everything   ? "EVERYTHING"
+                                         : nextAlbum != nullptr                           ? Plain(nextAlbum->title)
+                                                                                          : "the next") + ".";
+    if (owned.empty() && !g->albums.albums.empty()) help += "\nAlbums from the SHOP's MUSIC tab join this list.";
+    return nativemenu::Item{"MUSIC   " + value, help, false, 0, "star"};
+}
+
+// The SHOP's rows: guns and perks (meta_menus.h), then the albums.
+std::vector<nativemenu::Item> ShopRows(const rm::RunController& run) {
+    auto items = metamenus::ShopItems(run.content(), run.profile(), Plain);
+    const std::string current = musicplayer::Current();
+    const std::string tasting = current.rfind("taste:", 0) == 0 ? current.substr(6) : std::string();
+    auto albums = metamenus::AlbumShopItems(g->albums, OwnedAlbums(), run.profile().credits.balance(), tasting, Plain);
+    items.insert(items.end(), std::make_move_iterator(albums.begin()), std::make_move_iterator(albums.end()));
+    return items;
+}
+
+// STATISTICS' rows: the records (meta_menus.h), then MUSIC (the jukebox) before the last run.
+std::vector<nativemenu::Item> StatisticsRows(const rm::RunController& run) {
+    std::optional<bool> last;
+    if (const auto& summary = run.last_summary()) last = summary->completed;
+    auto items = metamenus::StatisticsItems(run.content(), run.profile(), last);
+    if (!g->albums.albums.empty()) {
+        const auto lastRun = std::find_if(items.begin(), items.end(), [](const nativemenu::Item& i) { return i.key == "last_run"; });
+        items.insert(lastRun, metamenus::JukeboxRow(g->albums, OwnedAlbums()));
+    }
+    return items;
+}
+
+std::string PlayingJukeboxTrack() {
+    const std::string current = musicplayer::Current();
+    return current.rfind("jukebox:", 0) == 0 ? current.substr(8) : std::string();
+}
+
+// A track key's album and track, or none.
+std::pair<const rm::music::Album*, const rm::music::AlbumTrack*> AlbumTrackOf(const std::string& key) {
+    std::string albumId, trackId;
+    if (!rm::music::SplitTrackKey(key, albumId, trackId)) return {nullptr, nullptr};
+    const rm::music::Album* a = g->albums.Find(albumId);
+    return {a, a != nullptr ? a->FindTrack(trackId) : nullptr};
+}
+
+// The jukebox plays a song, start to end.
+void JukeboxPlay(const rm::music::Album& a, const rm::music::AlbumTrack& t) {
+    musicplayer::Play(music::TrackFile(MusicDir(), a, t), "jukebox:" + rm::music::TrackKey(a.id, t.id));
+}
+
+// The SHOP's taste: Y on an album plays 20 s of its next song (from its loop's start, else 30 s in); after the last, none.
+void TasteNext(const rm::music::Album& a) {
+    const std::string current = musicplayer::Current();
+    std::size_t next = 0;
+    if (current.rfind("taste:", 0) == 0) {
+        const auto [album, track] = AlbumTrackOf(current.substr(6));
+        if (album == &a && track != nullptr) next = static_cast<std::size_t>(track - a.tracks.data()) + 1;
+    }
+    if (next >= a.tracks.size()) {
+        musicplayer::Stop();
+        RM_LOGI("music: the SHOP's taste of %s is over", a.id.c_str());
+        return;
+    }
+    const rm::music::AlbumTrack& t = a.tracks[next];
+    musicplayer::Play(music::TrackFile(MusicDir(), a, t), "taste:" + rm::music::TrackKey(a.id, t.id), t.loop_start > 0.0 ? t.loop_start : 30.0, 20.0);
+}
+
+// The album song the arena plays (music::ArenaAlbumTrack), copied each tick for the HUD's card, drawn without the lock.
+std::mutex g_nowPlayingMutex;
+std::optional<music::AlbumPlaying> g_nowPlaying;
+
+// Each tick: the jukebox's next song when one ends; the player stopped once its page is left (half a second off it: a
+// rebuild is not a leave); the SHOP's help made new when a taste ends.
+void DriveMusicPlayer(double now) {
+    static double awayFrom = -1.0;
+    {
+        auto song = music::ArenaAlbumTrack();
+        std::lock_guard lock(g_nowPlayingMutex);
+        g_nowPlaying = std::move(song);
+    }
+    const std::string finished = musicplayer::TakeFinished();
+    const bool shop = nativemenu::IsShowing(nativemenu::ScreenId::CreditShop);
+    const bool jukebox = nativemenu::IsShowing(nativemenu::ScreenId::Jukebox);
+    if (!finished.empty()) {
+        if (finished.rfind("jukebox:", 0) == 0 && jukebox) {
+            // The next song of the page's order, round again after the last.
+            const auto items = metamenus::JukeboxItems(g->albums, OwnedAlbums(), finished.substr(8));
+            std::size_t at = 0;
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                if (items[i].detail == "PLAYING") at = i + 1;
+            }
+            if (!items.empty()) {
+                const std::string key = items[at % items.size()].key;  // "track/<album>/<track>"
+                const std::size_t slash = key.find('/', 6);
+                const auto [a, t] = AlbumTrackOf(rm::music::TrackKey(key.substr(6, slash - 6), key.substr(slash + 1)));
+                if (a != nullptr && t != nullptr) JukeboxPlay(*a, *t);
+            }
+        }
+        nativemenu::RequestRefresh();
+    }
+    const std::string current = musicplayer::Current();
+    if (current.empty()) {
+        awayFrom = -1.0;
+        return;
+    }
+    const bool here = current.rfind("taste:", 0) == 0 ? shop : jukebox;
+    if (here) {
+        awayFrom = -1.0;
+    } else if (awayFrom < 0.0) {
+        awayFrom = now;
+    } else if (now - awayFrom > 0.5) {
+        RM_LOGI("music: %s stopped (its page was left)", current.c_str());
+        musicplayer::Stop();
+        awayFrom = -1.0;
+    }
 }
 
 // A CREDITS row's page in the browser: a mod's page or a library's on GitHub, nothing else (meta_menus.h).
@@ -5488,6 +5692,18 @@ private:
                                                            : p.who + "\nPress to choose who you play.",
                                       false, 0, "person"};
                             if (!p.none && p.who.size() > 1) {
+            case ScreenId::CreditShop: {
+                if (button != "Y") break;
+                const auto items = ShopRows(run);
+                if (index < 0 || index >= static_cast<int>(items.size())) break;
+                const std::string& key = items[static_cast<std::size_t>(index)].key;
+                const rm::music::Album* album = key.rfind("album/", 0) == 0 ? g->albums.Find(key.substr(6)) : nullptr;
+                if (album == nullptr) break;
+                TasteNext(*album);
+                d.outcome = Outcome::Refresh;
+                d.focus = key;
+                break;
+            }
                                 item.detail = Upper(p.who.substr(0, p.who.size() - 1));  // "CHRIS REDFIELD, SAFARI"
                                 item.portrait = p.portrait;
                             }
@@ -5569,10 +5785,7 @@ private:
                                             "Your name on the online leaderboards.\nPress to change it.", !g_boards.loaded, 0, "person"});
                 // The arenas' music (a tester, 2026-12-02: "Can it just be the Mercenaries music instead?"; the user: "I will
                 // probably add it as a setting in the mod settings").
-                screen.items.push_back(Item{std::string("MUSIC   ") + (g->settings.musicRotation ? "BATTLE THEMES" : "MERCENARIES"),
-                                            g->settings.musicRotation ? "Each arena plays one of the game's battle themes\n(the Mercenaries theme among them). Press for\nthe Mercenaries theme only."
-                                                                      : "Every arena plays the Mercenaries theme, as the\ngame does. Press for the battle themes in turn.",
-                                            false, 0, "star"});
+                screen.items.push_back(MusicSettingsRow());  // the battle themes, the theme, the albums (MusicSettingsRow)
                 // The "Rogue Mercenaries - Play menu or F7" line (top_right_text.h; the user, 2026-12-06: "I'd say we should
                 // have a toggle in mod settings"): ALWAYS, MENUS ONLY or HIDDEN.
                 screen.items.push_back(Item{std::string("TOP RIGHT TEXT   ") + toprighttext::Value(g->settings.topRightText),
@@ -6806,9 +7019,7 @@ private:
             case ScreenId::Statistics: OwnFrame([&] {
                 // The records and the last run (the old CREDITS screen's; the user, 2026-12-02: "separate statistics").
                 screen.header = "STATISTICS";
-                std::optional<bool> last;
-                if (const auto& summary = run.last_summary()) last = summary->completed;
-                screen.items = metamenus::StatisticsItems(run.content(), profile, last);
+                screen.items = StatisticsRows(run);
             }); break;
             case ScreenId::CreditShop: OwnFrame([&] {
                 // Everything Credits buy, a tab each kind (the user, 2026-12-02: "shop where you can spend your credits").
@@ -6816,7 +7027,7 @@ private:
                 screen.header = "SHOP";
                 screen.money = profile.credits.balance();
                 screen.credits = true;
-                screen.items = metamenus::ShopItems(run.content(), profile, Plain);
+                screen.items = ShopRows(run);
                 screen.empty_help = "Nothing is sold for Credits in this install.";
             }); break;
             case ScreenId::Credits: OwnFrame([&] {
@@ -7102,6 +7313,12 @@ private:
                         d.next = ScreenId::OnlineStatus;
                         break;
                     }
+            case ScreenId::Jukebox: OwnFrame([&] {
+                // STATISTICS' MUSIC: the albums owned, any song (the user's pick on the Custom Soundtracks workshop).
+                screen.header = "MUSIC";
+                screen.items = metamenus::JukeboxItems(g->albums, OwnedAlbums(), PlayingJukeboxTrack(), Plain);
+                screen.empty_help = "Albums from the SHOP's MUSIC tab play here.";
+            }); break;
                     g->onlineMenuMode = 6;
                     g->onlineMenuMessage = "STEAM INVITE";
                     online_sessions::ClearPrivateHostIntent();
@@ -7221,8 +7438,11 @@ private:
                     g->settings.splitMenuTextSize = (g->settings.splitMenuTextSize + 1) % 3;
                     matchui::SetSplitTextSize(g->settings.splitMenuTextSize);
                 } else if (index == 4) {
-                    g->settings.musicRotation = !g->settings.musicRotation;
-                    RM_LOGI("music: %s (MOD SETTINGS)", g->settings.musicRotation ? "the battle themes in turn" : "the Mercenaries theme only");
+                    const rm::StringSet owned = OwnedAlbums();
+                    const auto next = rm::music::NextSetting(rm::music::Effective(MusicSetting(), g->albums, owned), g->albums, owned);
+                    g->settings.music = rm::music::SettingText(next);
+                    g->settings.musicRotation = next.choice != rm::music::Choice::Mercenaries;  // what older builds read
+                    RM_LOGI("music: %s (MOD SETTINGS)", g->settings.music.c_str());
                 } else if (index == 5) {
                     g->settings.topRightText = toprighttext::Next(g->settings.topRightText);
                     RM_LOGI("top right text: %s (MOD SETTINGS)", toprighttext::Key(g->settings.topRightText));
@@ -7928,9 +8148,7 @@ private:
                 break;
             }
             case ScreenId::Statistics: {
-                std::optional<bool> last;
-                if (const auto& summary = run.last_summary()) last = summary->completed;
-                const auto items = metamenus::StatisticsItems(run.content(), run.profile(), last);
+                const auto items = StatisticsRows(run);
                 if (index >= 0 && index < static_cast<int>(items.size()) && items[static_cast<std::size_t>(index)].key == "last_run") {
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::RunResults;
@@ -7939,7 +8157,7 @@ private:
             }
             case ScreenId::CreditShop: {
                 // The row's key names what it sells ("weapon/<id>", "perk/<id>"); an owned one is not sold again.
-                const auto items = metamenus::ShopItems(run.content(), run.profile(), Plain);
+                const auto items = ShopRows(run);
                 if (index < 0 || index >= static_cast<int>(items.size())) break;
                 const std::string& key = items[static_cast<std::size_t>(index)].key;
                 if (key.rfind("weapon/", 0) == 0) {
@@ -8228,6 +8446,9 @@ struct MissionSeatWatch {
     double grenadeAt = -100.0;
     int loggedGiven = 0;  // the log's: the missions given so far, and how the last one ended (1 done, 2 missed)
     int loggedEnd = 0;
+                } else if (index >= 0 && index < static_cast<int>(items.size()) && items[static_cast<std::size_t>(index)].key == "music") {
+                    d.outcome = items[static_cast<std::size_t>(index)].locked ? Outcome::Denied : Outcome::Push;
+                    d.next = ScreenId::Jukebox;
 };
 std::array<MissionSeatWatch, 4> g_missionWatch;
 std::unordered_map<std::uintptr_t, double> g_kneeAt;
@@ -8246,9 +8467,33 @@ bool BackMove(const std::string& action) {
     return action == "cPlAction_pl_act_attack_neck" || action.rfind("cPlAction_pl_act_plaga_stick", 0) == 0;
 }
 bool FacingAway(std::uintptr_t enemy, std::uintptr_t player) {
+                } else if (key.rfind("album/", 0) == 0) {
+                    const rm::music::Album* album = g->albums.Find(key.substr(6));
+                    if (album == nullptr || OwnedAlbums().count(album->id) || run.profile().credits.balance() < album->price) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    const auto receipt = run.PurchaseAlbum(album->id, album->price);
+                    Report(receipt.ok() ? rm::Status::Success() : receipt.status(), ("menu album " + album->id).c_str());
+                    d.outcome = receipt.ok() ? Outcome::Refresh : Outcome::Denied;
+                    d.focus = key;
     float fx = 0.0f, fz = 0.0f;
     if (!PlayerFacing(enemy, fx, fz)) return false;
     float e[3], p[3];
+            case ScreenId::Jukebox: {
+                // A song plays start to end (the next follows); pressing the one playing stops it.
+                const auto items = metamenus::JukeboxItems(g->albums, OwnedAlbums(), PlayingJukeboxTrack(), Plain);
+                if (index < 0 || index >= static_cast<int>(items.size())) break;
+                const nativemenu::Item& row = items[static_cast<std::size_t>(index)];
+                const std::size_t slash = row.key.find('/', 6);
+                const auto [album, track] = AlbumTrackOf(rm::music::TrackKey(row.key.substr(6, slash - 6), row.key.substr(slash + 1)));
+                if (album == nullptr || track == nullptr) break;
+                if (row.detail == "PLAYING") musicplayer::Stop();
+                else JukeboxPlay(*album, *track);
+                d.outcome = Outcome::Refresh;
+                d.focus = row.key;
+                break;
+            }
     UnitPosition(enemy, e);
     UnitPosition(player, p);
     const float dx = p[0] - e[0], dz = p[2] - e[2];
@@ -27667,7 +27912,10 @@ private:
         { ProfileScope p("tick:DriveEffectGallery"); DriveEffectGallery(now); }
         {
             music::Context mc;
-            mc.enabled = g->settings.musicRotation;
+            mc.catalog = &g->albums;
+            mc.owned = &ownedAlbums;
+            mc.setting = MusicSetting();
+            mc.musicDir = MusicDir();
             mc.inRun = g->run->HasActiveRun() || OnlineArenaOwnsMatch() || g_onlineMapRematch.has_value();
             mc.inMatch = g->match.inMatch;
             mc.dataDir = g->paths.dataDir;
@@ -27678,7 +27926,7 @@ private:
             static bool launching = false;
             const bool firstLaunch = !mc.inMatch && !g_onlineMapRematch && g->onlineMenuMode != 0 &&
                                      entryPhase == autopilot::OnlineEntryPhase::Starting;
-            if (firstLaunch && !launching) music::NextArena(mc.enabled, now);
+            if (firstLaunch && !launching) music::NextArena(now);
             launching = firstLaunch;
         }
         { ProfileScope p("tick:DriveOnlineWear"); DriveOnlineWear(now); }
@@ -28093,6 +28341,7 @@ void DrawIdle(const rm::RunSnapshot& s) {
     if (!onlineMode && (startRunPressed || EnterPressed()) &&
         g->selectedCharacter < static_cast<int>(characters.size())) {
         std::uint64_t seed = std::strtoull(seedText, nullptr, 10);
+            const rm::StringSet ownedAlbums = OwnedAlbums();
         if (seed == 0) {
             LARGE_INTEGER counter;
             QueryPerformanceCounter(&counter);
@@ -28100,6 +28349,7 @@ void DrawIdle(const rm::RunSnapshot& s) {
         }
         run.SetArenaPool(RotationMaps(), CurrentMapKey());
         Report(run.StartRun(characters[g->selectedCharacter].id, seed), "start run");
+            DriveMusicPlayer(now);
         for (const auto& perk : g->settings.devGrantPerks) {
             Report(run.DevGrantPerk(perk), ("dev grant " + perk).c_str());
         }
@@ -29093,6 +29343,9 @@ void DrawFloorRings() {
     if (g_floorRings.empty() || !g->match.inMatch) {
         g_floorRings.clear();
         return;
+    LoadAlbums(paths);
+    icons::SetMusicDirectory(paths.modDir / L"music");
+    musicplayer::Configure(paths.dataDir);
     }
     const auto views = engine::ReadCameraViews();
     if (views.empty()) return;

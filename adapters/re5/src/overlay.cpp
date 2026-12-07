@@ -18,6 +18,7 @@
 #include "imgui_impl_dx9.h"
 #include "imgui_impl_win32.h"
 #include "dev_audio.h"
+#include "music_player.h"
 #include "mod.h"
 #include "dev_capture.h"
 #include "map_capture.h"
@@ -112,6 +113,7 @@ bool IsInputMessage(UINT msg) {
 LRESULT CALLBACK WndProc(HWND window, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (msg == WM_CLOSE) {
         RestoreDevAudioOnExit();
+        musicplayer::Shutdown();  // the game's volume back if a Rogue soundtrack played in the menus
         ModFlush();  // the profile's background save before the game goes
     }
     if (msg == WM_KEYDOWN && g_textCapture.load() && !g_focused.load()) {

@@ -37,6 +37,7 @@ std::string_view UnlockKindName(UnlockKind k) {
         case UnlockKind::Character: return "character";
         case UnlockKind::Perk: return "perk";
         case UnlockKind::Weapon: return "weapon";
+        case UnlockKind::Album: return "album";
     }
     return "character";
 }
@@ -968,7 +969,19 @@ Result<UnlockReceipt> RunController::PurchaseUnlock(UnlockKind kind, std::string
                 target = &profile_.unlocked_weapons;
             }
             break;
+        case UnlockKind::Album:
+            break;  // PurchaseAlbum: its price is not in the content
     }
+    return BuyUnlock(kind, id, cost, enabled, target);
+}
+
+Result<UnlockReceipt> RunController::PurchaseAlbum(std::string_view id, std::int64_t cost) {
+    return BuyUnlock(UnlockKind::Album, id, cost, !id.empty(), &profile_.unlocked_albums);
+}
+
+Result<UnlockReceipt> RunController::BuyUnlock(UnlockKind kind, std::string_view id, std::int64_t cost, bool enabled, StringSet* target) {
+    constexpr std::string_view op = "purchase_unlock";
+    if (run_.active) return Fail(op, ErrorCode::RunInProgress, "unlocks can only be bought between runs");
     const std::string label = std::string(UnlockKindName(kind)) + " '" + std::string(id) + "'";
     if (target == nullptr) return Fail(op, ErrorCode::UnknownId, "unknown " + label);
     if (!enabled) return Fail(op, ErrorCode::Disabled, label + " is not available yet");

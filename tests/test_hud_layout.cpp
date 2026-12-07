@@ -95,3 +95,16 @@ TEST_CASE("The shipped HUD layout reads without a wrong value", "[hud]") {
     for (const auto& e : errors) UNSCOPED_INFO(e);
     CHECK(errors.empty());
 }
+
+TEST_CASE("The now-playing card (the Rogue soundtracks) is a module: bottom centre for 4 s, moved or hidden by the layout", "[hud]") {
+    const hudlayout::Layout d = hudlayout::Defaults();
+    CHECK(d.nowplaying.on);
+    CHECK(d.nowplaying.anchor == hudlayout::Anchor::BottomCenter);
+    CHECK(d.nowplaying.seconds == 4.0f);
+    std::vector<std::string> errors;
+    const auto l = hudlayout::Parse(nlohmann::json::parse(R"({"modules": {"nowplaying": {"on": false, "anchor": "top_left", "seconds": 6}}})"), &errors);
+    CHECK(errors.empty());
+    CHECK_FALSE(l.nowplaying.on);
+    CHECK(l.nowplaying.anchor == hudlayout::Anchor::TopLeft);
+    CHECK(l.nowplaying.seconds == 6.0f);
+}

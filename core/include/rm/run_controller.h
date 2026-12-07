@@ -267,7 +267,7 @@ struct IncomingProfile {
 /// hit would kill and a charge is left (the caller counts the charge). Inactive: x1.
 IncomingResult ApplyIncomingProfile(const IncomingProfile& profile, const IncomingContext& incoming, const EconomyConfig& economy);
 
-enum class UnlockKind { Character, Perk, Weapon };
+enum class UnlockKind { Character, Perk, Weapon, Album };
 std::string_view UnlockKindName(UnlockKind k);
 
 struct UnlockReceipt {
@@ -496,6 +496,9 @@ public:
     /// Spends credits on a character/perk/weapon unlock (tx "unlock:<kind>:<id>") and saves.
     /// Not allowed while a run is active. Rolled back if saving fails.
     Result<UnlockReceipt> PurchaseUnlock(UnlockKind kind, std::string_view id);
+    /// Spends `cost` credits on a Rogue soundtrack album (tx "unlock:album:<id>"; its price is configs\music.json's, which
+    /// the content does not hold), as PurchaseUnlock does.
+    Result<UnlockReceipt> PurchaseAlbum(std::string_view id, std::int64_t cost);
     /// A crash-interrupted run left in the profile (see ActiveRunCheckpoint).
     [[nodiscard]] const std::optional<ActiveRunCheckpoint>& interrupted_run() const;
     /// Banks an interrupted run's pending credits at the death rate (idempotent by run id).
@@ -1018,6 +1021,7 @@ private:
     Status Fail(std::string_view operation, ErrorCode code, std::string message) const;
 
     Status SaveProfile(std::string_view reason);
+    Result<UnlockReceipt> BuyUnlock(UnlockKind kind, std::string_view id, std::int64_t cost, bool enabled, StringSet* target);
     const CharacterDef* Character() const;
     const RouteDef* Route() const;
     ArenaMetrics* CurrentArena();

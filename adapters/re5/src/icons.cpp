@@ -16,6 +16,7 @@ namespace rmre5::icons {
 namespace {
 
 std::filesystem::path g_dir;
+std::filesystem::path g_musicDir;
 IDirect3DDevice9* g_device = nullptr;
 std::map<std::string, IDirect3DTexture9*> g_textures;  // nullptr: tried and failed
 
@@ -52,8 +53,11 @@ bool Decode(const std::filesystem::path& file, UINT& width, UINT& height, std::v
 }
 
 IDirect3DTexture9* Load(IDirect3DDevice9* device, const std::string& name) {
+    // "charm/<id>": configs\charms\<id>.png; "music/<album>/<cover>": an album's cover, <mod>\music\<album>\<cover>.png.
     const auto file = name.starts_with("charm/")
         ? g_dir.parent_path() / "charms" / (std::filesystem::path(name).filename().wstring() + L".png")
+        : name.starts_with("music/") && !g_musicDir.empty()
+        ? g_musicDir / (std::wstring(name.begin() + 6, name.end()) + L".png")  // album ids and covers are plain ASCII
         : g_dir / (std::wstring(name.begin(), name.end()) + L".png");
     UINT width = 0, height = 0;
     std::vector<unsigned char> pixels;
@@ -84,6 +88,7 @@ IDirect3DTexture9* Load(IDirect3DDevice9* device, const std::string& name) {
 }  // namespace
 
 void SetDirectory(const std::filesystem::path& dir) { g_dir = dir; }
+void SetMusicDirectory(const std::filesystem::path& dir) { g_musicDir = dir; }
 
 bool DecodePng(const std::filesystem::path& file, unsigned& width, unsigned& height, std::vector<unsigned char>& pixels) {
     UINT w = 0, h = 0;

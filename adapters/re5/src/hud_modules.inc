@@ -485,6 +485,34 @@ void DrawHudModules(const PanelReading& s, double now) {
         });
     }
 
+    // ---- now playing: the album song an arena plays, for a few seconds as it begins (the Rogue soundtracks) ----
+    if (g->arenaBeganAt >= 0.0) {
+        std::optional<music::AlbumPlaying> song;
+        {
+            std::lock_guard lock(g_nowPlayingMutex);
+            song = g_nowPlaying;
+        }
+        if (song) {
+            const std::string title = metamenus::Caps(Plain(song->title));
+            const std::string by = Plain(song->composer.empty() ? song->album : song->composer + "  /  " + song->album);
+            DrawHudModule(c, L.nowplaying, hudlayout::FadeAfter(g->arenaBeganAt, now, L.nowplaying.seconds), 1.0f, [&](const HudPen& p, ImVec2) {
+                const float w = std::max(HudPen::W(p.value, 17.0f, title.c_str()), HudPen::W(p.value, 12.0f, by.c_str())) + 52.0f;
+                p.Slab(0.0f, 0.0f, w, 44.0f, IM_COL32(24, 17, 10, 200), 8.0f);
+                p.Fill(8.0f, 6.0f, 10.0f, 38.0f, kHudGold);
+                // A note: its head and stem, in gold.
+                if (p.list) {
+                    const ImU32 gold = HudFade(kHudGold, p.alpha);
+                    p.list->AddCircleFilled(p.P(22.0f, 29.0f), p.S(4.5f), gold);
+                    p.list->AddLine(p.P(26.0f, 29.0f), p.P(26.0f, 12.0f), gold, std::max(1.0f, p.S(2.0f)));
+                    p.list->AddLine(p.P(26.0f, 12.0f), p.P(32.0f, 16.0f), gold, std::max(1.0f, p.S(2.0f)));
+                }
+                p.Text(p.value, 17.0f, 40.0f, 4.0f, kHudGold, title.c_str());
+                p.Text(p.value, 12.0f, 40.0f, 25.0f, IM_COL32(222, 210, 188, 235), by.c_str());
+                return ImVec2(w, 44.0f);
+            });
+        }
+    }
+
     // ---- the rank badge: on a new rank for a while, or always ----
     if (s.rating) {
         const char* letter = s.plus ? "S+" : RatingLetter(*s.rating);

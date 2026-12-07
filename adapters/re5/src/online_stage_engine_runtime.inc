@@ -492,7 +492,7 @@ void TickOnlineMapRematch(double now) {
         if (now - transfer.readyAt < (startup.host ? 0.8 : 2.0)) return;
         transfer.ending = true;
         g_onlineStageUiHost.RequestClose();
-        music::NextArena(g->settings.musicRotation, now);
+        music::NextArena(now);
         SetMercTimerFloor(-1.0f);
         RequestMercMatchEnd();
         RM_LOGI("online map: native Duo replay requested for %s", online_maps::Name(destination));

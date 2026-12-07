@@ -101,6 +101,35 @@ TEST_CASE("perk and weapon unlocks gate offers", "[economy]") {
     CHECK(h.rc.DevGrantPerk("jackpot").ok());
 }
 
+TEST_CASE("a Rogue soundtrack album is bought once, for its price, between runs", "[economy][music]") {
+    // 2026-12-07, the user: "once you buy the album you can select it"; 150 Credits (configs\music.json's price).
+    Profile poor;
+    poor.credits = Ledger(100);
+    test::Harness broke(test::LoadFixture(), poor);
+    CHECK(broke.rc.PurchaseAlbum("chelas-test", 150).code() == ErrorCode::InsufficientFunds);
+    CHECK(broke.rc.profile().unlocked_albums.empty());
+
+    Profile rich;
+    rich.credits = Ledger(1000);
+    test::Harness h(test::LoadFixture(), rich);
+    CHECK(h.rc.PurchaseAlbum("", 150).code() == ErrorCode::Disabled);
+    const Result<UnlockReceipt> receipt = h.rc.PurchaseAlbum("chelas-test", 150);
+    REQUIRE(receipt.ok());
+    CHECK(receipt->cost == 150);
+    CHECK(h.rc.profile().credits.balance() == 850);
+    CHECK(h.rc.profile().unlocked_albums == StringSet{"chelas-test"});
+    CHECK(h.rc.profile().credits.Contains("unlock:album:chelas-test"));
+    CHECK(h.rc.PurchaseAlbum("chelas-test", 150).code() == ErrorCode::AlreadyUnlocked);
+    CHECK(h.rc.profile().credits.balance() == 850);
+    // Not a character, perk or weapon: PurchaseUnlock knows no album's price.
+    CHECK(h.rc.PurchaseUnlock(UnlockKind::Album, "other").code() == ErrorCode::UnknownId);
+    CHECK(h.rc.profile().unlocked_characters.count("chelas-test") == 0);
+
+    REQUIRE(h.rc.StartRun("alpha", 1).ok());
+    CHECK(h.rc.PurchaseAlbum("second", 150).code() == ErrorCode::RunInProgress);
+    CHECK(h.rc.profile().credits.balance() == 850);
+}
+
 TEST_CASE("developer supplies are credited once per call", "[economy]") {
     test::Harness h(test::LoadFixture());
     CHECK(h.rc.DevGrantSupplies(50).code == ErrorCode::NoActiveRun);

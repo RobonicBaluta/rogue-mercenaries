@@ -167,6 +167,28 @@ foreach ($letter in 'D', 'C', 'B', 'A', 'S') {
     if (-not (Test-Path -LiteralPath $clip)) { throw "build\style_calls\$letter.wav is missing: make them with scripts\wesker_calls\make_calls.py" }
     Copy-Item -LiteralPath $clip -Destination (Join-Path $modFiles 'sounds\style')
 }
+# The Rogue soundtracks (configs\music.json, rm/albums.h; the user, 2026-12-07): each album's songs and cover, made from the
+# composer's masters by scripts\music_pack.py into build\music\<album>\ (the masters are not in the public repository). A
+# closed beta (a lettered version, 0.3.7a) has every album; a public release only those whose composer said yes to public
+# releases ("public": true); the mod sells only an album whose songs are there.
+$closedBeta = $Version -match '[a-z]$'
+foreach ($album in (Get-Content -LiteralPath (Join-Path $repoRoot 'configs\music.json') -Raw | ConvertFrom-Json).albums) {
+    if (-not $closedBeta -and -not $album.public) {
+        Write-Host "music: album $($album.id) left out (closed betas only until its composer says yes to public releases)"
+        continue
+    }
+    $made = Join-Path $repoRoot "build\music\$($album.id)"
+    $into = Join-Path $modFiles "music\$($album.id)"
+    New-Item -ItemType Directory -Force -Path $into | Out-Null
+    $files = @($album.tracks | ForEach-Object { if ($_.file) { $_.file } else { "$($_.id).sngw" } })
+    if ($album.cover) { $files += $album.cover }
+    foreach ($file in $files) {
+        $src = Join-Path $made $file
+        if (-not (Test-Path -LiteralPath $src)) { throw "build\music\$($album.id)\$file is missing: make it with python scripts\music_pack.py" }
+        Copy-Item -LiteralPath $src -Destination $into
+    }
+    Write-Host "music: album $($album.id), $($album.tracks.Count) songs"
+}
 
 # Text files: Windows line endings, the version filled in.
 function Write-Text([string]$text, [string]$dst, [string]$version) {

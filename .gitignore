@@ -30,3 +30,6 @@ re5_nexus_api_key.txt
 /tools/bugdesk/checks.local.*
 /tools/bugdesk/roadmap.lock
 /desk/roadmap.tmp
+
+# The composers' masters for the Rogue soundtracks (not public: scripts/music_pack.py converts them for packages)
+/core/music/

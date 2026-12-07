@@ -246,11 +246,15 @@ TEST_CASE("CREDITS lists the makers, those who gave their permission, every supp
 
 TEST_CASE("The shipped credits.json reads: its maker, who gave permission, the libraries, the fonts and the game", "[menu]") {
     const auto file = metamenus::ParseCredits(rm::test::ReadText(rm::test::ConfigDir() / "credits.json"));
-    REQUIRE(file.madeBy.size() == 2);
+    REQUIRE(file.madeBy.size() == 3);
     CHECK(file.madeBy[0].name == "OsoLibertoso");  // the user's MADE BY name (their to-do page, 2026-12-02)
     // The user, 2026-12-07: "you have portraits made by MrPatriot (credit him for the portraits from now on)".
     CHECK(file.madeBy[1].name == "MrPatriot");
     CHECK(file.madeBy[1].kind == "portraits");
+    // The Rogue soundtracks' composer (the Custom Soundtracks workshop, 2026-12-07: composer "Chelas"); the mod drops a
+    // "music" line from CREDITS while the package has no album.
+    CHECK(file.madeBy[2].name == "Chelas");
+    CHECK(file.madeBy[2].kind == "music");
     const auto rows = metamenus::CreditsItems(*Shipped(), file);
     REQUIRE(rows.size() >= 2);
     CHECK(rows[0].detail == "MADE BY");
@@ -302,4 +306,45 @@ TEST_CASE("The menu's SHOP shows Credits where the shops between arenas show Nai
     const auto view = matchui::MenuView(screen, 0, offset, false, 0);
     CHECK(view.credits);
     CHECK(view.money == 1080);
+}
+
+// The Rogue soundtracks (the user, 2026-12-07: albums bought in the SHOP with Credits, a taste with Y, a jukebox under
+// STATISTICS): the album rows and the jukebox's.
+TEST_CASE("The SHOP's MUSIC tab sells albums; STATISTICS' MUSIC plays the owned ones", "[menu]") {
+    const auto catalog = rm::music::ParseCatalog(nlohmann::json::parse(R"({"albums": [
+      {"id": "test", "title": "Test Album", "composer": "Chelas", "cover": "cover.png", "color": "#C9A227", "price": 150,
+       "tracks": [{"id": "burst", "title": "Granade Burst Tech"}, {"id": "area-1", "title": "Area 1"}]}]})"));
+    rm::StringSet owned;
+    auto rows = metamenus::AlbumShopItems(catalog, owned, 100);
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].key == "album/test");
+    CHECK(rows[0].category == "MUSIC");
+    CHECK(rows[0].label == "TEST ALBUM");
+    CHECK(rows[0].icon == "music/test/cover");  // the cover, through icons' "music/" names
+    CHECK(rows[0].color == 0xFFC9A227u);
+    CHECK(rows[0].price == 150);
+    CHECK(rows[0].locked);  // 100 Credits: short
+    CHECK(rows[0].help.find("by Chelas") != std::string::npos);
+    CHECK(rows[0].help.find("Granade Burst Tech and Area 1") != std::string::npos);
+    CHECK(rows[0].help.find("Short by") != std::string::npos);
+    rows = metamenus::AlbumShopItems(catalog, owned, 500, "album:test/area-1");
+    CHECK_FALSE(rows[0].locked);
+    CHECK(rows[0].help.find("Now playing: Area 1") != std::string::npos);
+    CHECK(metamenus::JukeboxItems(catalog, owned, "").empty());
+    CHECK(metamenus::JukeboxRow(catalog, owned).locked);
+
+    owned.insert("test");
+    rows = metamenus::AlbumShopItems(catalog, owned, 500);
+    CHECK(rows[0].detail == "OWNED");
+    CHECK(rows[0].price == -1);
+    CHECK(rows[0].locked);
+    const auto row = metamenus::JukeboxRow(catalog, owned);
+    CHECK_FALSE(row.locked);
+    CHECK(row.detail == "2 SONGS");
+    const auto songs = metamenus::JukeboxItems(catalog, owned, "album:test/burst");
+    REQUIRE(songs.size() == 2);
+    CHECK(songs[0].key == "track/test/burst");
+    CHECK(songs[0].detail == "PLAYING");
+    CHECK(songs[1].label == "AREA 1");
+    CHECK(songs[1].detail == "TEST ALBUM");
 }

@@ -3,7 +3,8 @@
   "schema_version": 1,
   "made_by": [
     {"name": "OsoLibertoso", "what": "Rogue Mercenaries"},
-    {"name": "MrPatriot", "what": "The portraits of the costume mods' skins", "kind": "portraits"}
+    {"name": "MrPatriot", "what": "The portraits of the costume mods' skins", "kind": "portraits"},
+    {"name": "Chelas", "what": "The Rogue soundtracks: the albums in the SHOP's MUSIC tab", "kind": "music"}
   ],
   "with_permission": [
     {"name": "Cond3mned24", "what": "Cond3mned and verdugo7 Gun Pack", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/772"},

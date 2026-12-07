@@ -1,0 +1,30 @@
+{
+  "_comment": "Rogue soundtracks (desk item need-to-add-custom-soundtracks, 2026-12-07). Each album is bought in the SHOP's MUSIC tab and picked on MOD SETTINGS' MUSIC row. A track's plays: arena, boss, menu (none: wherever its album plays). loop_start/loop_end in seconds (none: the whole track loops). source: the composer's master, converted by scripts/music_pack.py into build/music/<album>/<file> (the masters are not in the public repo). public: false ships in closed betas only, until the composer says yes to public releases.",
+  "albums": [
+    {
+      "id": "chelas-test",
+      "title": "Test Album",
+      "composer": "Chelas",
+      "cover": "cover.png",
+      "color": "#C9A227",
+      "price": 150,
+      "public": false,
+      "tracks": [
+        {
+          "id": "granade-burst-tech",
+          "title": "Granade Burst Tech",
+          "file": "granade-burst-tech.sngw",
+          "source": "core/music/Granade Burst Tech.mp3",
+          "plays": []
+        },
+        {
+          "id": "area-1",
+          "title": "Area 1",
+          "file": "area-1.sngw",
+          "source": "core/music/area 1 (Nombre provisorio) mix1.mp3",
+          "plays": []
+        }
+      ]
+    }
+  ]
+}

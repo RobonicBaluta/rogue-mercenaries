@@ -40,6 +40,7 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                 const auto json = nlohmann::json::parse(in);
                 settings.sniperNormalAim = json.value("sniper_normal_aim", settings.sniperNormalAim);
                 settings.musicRotation = json.value("music_rotation", settings.musicRotation);
+                settings.music = json.value("music", settings.music);
                 settings.splitMenuTextSize = std::clamp(json.value("split_menu_text_size", settings.splitMenuTextSize), 0, 2);
                 // Not there (a file from 0.3.6c or before): MENUS ONLY, the default (the workshop "Top Right Text").
                 settings.topRightText = toprighttext::FromKey(json.value("top_right_text", std::string()), settings.topRightText);
@@ -95,7 +96,8 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
     const nlohmann::json json = {
         {"sniper_normal_aim", settings.sniperNormalAim},
         {"split_menu_text_size", std::clamp(settings.splitMenuTextSize, 0, 2)},
-        {"music_rotation", settings.musicRotation},
+        {"music_rotation", settings.musicRotation},  // older builds read this one
+        {"music", settings.music},
         {"top_right_text", toprighttext::Key(settings.topRightText)},
     };
     out << json.dump(2) << "\n";

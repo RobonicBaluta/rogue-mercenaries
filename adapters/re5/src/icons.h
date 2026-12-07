@@ -12,6 +12,8 @@ struct IDirect3DDevice9;
 namespace rmre5::icons {
 
 void SetDirectory(const std::filesystem::path& dir);
+/// The albums' folder (<mod>\music): an icon named "music/<album>/<cover>" is that album's cover picture (a PNG).
+void SetMusicDirectory(const std::filesystem::path& dir);
 
 /// Render thread, inside the overlay's frame: the texture for icons\<name>.png as an ImGui
 /// texture id, 0 if it is missing or cannot be decoded (logged once per name).

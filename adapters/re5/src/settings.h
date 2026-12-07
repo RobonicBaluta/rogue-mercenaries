@@ -165,6 +165,9 @@ struct Settings {
     // Each arena of a run plays another track: the Mercenaries theme and the battle tracks take turns
     // (music.h; 2026-11-22, the user: "cycle through the games battle themes").
     bool musicRotation = true;
+    // MOD SETTINGS > MUSIC (rm/albums.h, the Rogue soundtracks, 2026-12-07): "mercenaries", "battle", "album:<id>" or
+    // "everything"; empty (settings from before): musicRotation says (true the battle themes, false the theme).
+    std::string music;
     // MOD SETTINGS > TOP RIGHT TEXT (top_right_text.h): toprighttext::kAlways, kMenusOnly (the default) or kHidden.
     int topRightText = toprighttext::kDefault;
     // The mod's own effects (rm/effects.h, effects_pack.h): <data>\\generated\\rmEffects.arc built from

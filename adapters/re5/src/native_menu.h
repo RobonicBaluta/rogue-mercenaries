@@ -53,7 +53,8 @@ enum class ScreenId {
     MatchStop,   // a "?" stop's scene and its three choices (rm/stops.h, 2026-12-02)
     // The refined LEADERBOARDS (board_menus.h, 2026-12-03): a run opened from the board; the first time's card.
     LeaderboardRun,
-    LeaderboardWelcome
+    LeaderboardWelcome,
+    Jukebox  // STATISTICS' MUSIC: the albums owned, any song (the Rogue soundtracks, 2026-12-07)
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on

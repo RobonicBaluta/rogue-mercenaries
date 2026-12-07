@@ -30,6 +30,12 @@ target_include_directories(rm_imgui PUBLIC ${RM_THIRD_PARTY}/imgui ${RM_THIRD_PA
 target_compile_features(rm_imgui PUBLIC cxx_std_17)
 target_compile_options(rm_imgui PRIVATE /W0)
 
+# stb_vorbis (public domain): decodes the Rogue soundtracks' Ogg files for the jukebox and the SHOP's taste (music_player.cpp).
+add_library(rm_stb_vorbis STATIC ${RM_THIRD_PARTY}/stb/stb_vorbis.c)
+target_include_directories(rm_stb_vorbis SYSTEM INTERFACE ${RM_THIRD_PARTY}/stb)
+target_compile_definitions(rm_stb_vorbis PRIVATE STB_VORBIS_NO_PUSHDATA_API _CRT_SECURE_NO_WARNINGS)
+target_compile_options(rm_stb_vorbis PRIVATE /W0)
+
 set(RM_RE5_SOURCES
     src/dllmain.cpp
     src/proxy.cpp
@@ -74,7 +80,7 @@ set(RM_RE5_SOURCES
     dinput8.def)
 
 if(TARGET rm_core AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/mod.cpp)
-    list(APPEND RM_RE5_SOURCES src/mod.cpp src/effects_pack.cpp src/beside_pack.cpp src/look_pack.cpp src/music.cpp src/style_voice.cpp src/gun_looks.cpp src/intermission_panel.cpp src/ui_glyphs.cpp
+    list(APPEND RM_RE5_SOURCES src/mod.cpp src/effects_pack.cpp src/beside_pack.cpp src/look_pack.cpp src/music.cpp src/music_player.cpp src/style_voice.cpp src/gun_looks.cpp src/intermission_panel.cpp src/ui_glyphs.cpp
                                src/leaderboard_net.cpp src/mod_extract.cpp)
     set(RM_RE5_WITH_CORE ON)
 else()
@@ -91,7 +97,7 @@ target_compile_options(rm_re5 PRIVATE /W4 /permissive- /utf-8 /EHsc)
 target_include_directories(rm_re5 PRIVATE src ${RM_THIRD_PARTY}/nlohmann/include)
 target_link_libraries(rm_re5 PRIVATE rm_minhook rm_imgui bcrypt d3d9 dxguid ole32 shell32 user32 windowscodecs winmm)
 if(RM_RE5_WITH_CORE)
-    target_link_libraries(rm_re5 PRIVATE rm_core rm_unrar rm_lzma)
+    target_link_libraries(rm_re5 PRIVATE rm_core rm_unrar rm_lzma rm_stb_vorbis)
 endif()
 # Keep the PDB for crash triage; it never ships inside the game folder.
 target_link_options(rm_re5 PRIVATE /DEBUG /OPT:REF /OPT:ICF)

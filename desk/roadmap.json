@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-07T16:31:37+01:00",
+ "updated": "2026-12-07T18:00:06+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -2206,9 +2206,9 @@
    "area": "online",
    "priority": "next",
    "rank": 12,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-06T18:10:39+01:00",
-   "updated": "2026-12-07T15:45:28+01:00",
+   "updated": "2026-12-07T16:33:03+01:00",
    "history": [
     {
      "at": "2026-12-06T18:10:39+01:00",
@@ -2326,9 +2326,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Fixed in 2888e88: a second player in the same costume slot now gets their own look (body model, textures, face). Building the test DLL and running the negative controls, then installing on the PC and Deck"
+    },
+    {
+     "at": "2026-12-07T16:33:03+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Each machine showed both players in its own look because a costume slot (Barry's, which Piers replaces) holds one model per machine. Now the second player in a slot gets their own copy of their outfit (body, textures, face), built once and saved, loaded with the arena and put on their body; their moves stay the slot's. It works online (from the partner's pick) and on a split screen, which now lets Barry and Piers play together. Test DLL 528141BD on the PC and the Deck (it also has the Red9 and the menu fix); the Deck got the PC's configs too, so both match online. If a pair is picked for the f",
+     "commit": "2888e88"
     }
    ],
-   "progress": "Fixed in 2888e88: a second player in the same costume slot now gets their own look (body model, textures, face). Building the test DLL and running the negative controls, then installing on the PC and Deck",
+   "progress": "Each machine showed both players in its own look because a costume slot (Barry's, which Piers replaces) holds one model per machine. Now the second player in a slot gets their own copy of their outfit (body, textures, face), built once and saved, loaded with the arena and put on their body; their moves stay the slot's. It works online (from the partner's pick) and on a split screen, which now lets Barry and Piers play together. Test DLL 528141BD on the PC and the Deck (it also has the Red9 and the menu fix); the Deck got the PC's configs too, so both match online. If a pair is picked for the f",
    "workshop": {
     "url": "https://claude.ai/artifact/NQSbL5gwfjYpsVx57ykp7f",
     "title": "Two Players, One Name"
@@ -2343,20 +2350,31 @@
    ],
    "checks": [
     {
-     "text": "Online, the PC as Piers hosting and the Deck as Barry: the arena keeps going past the first seconds (no return to ONLINE CO-OP), the rings read PIERS and BARRY; the PC's log has no 'online stage: stopped' line",
-     "result": "pass",
+     "text": "Online, the PC as Piers hosting and the Deck as Barry: on both screens Piers looks like Piers and Barry like Barry (clothes and face); each log has a \"looks: ... wears its own look ... beside its costume slot's\" line",
+     "result": "",
      "note": ""
     },
     {
-     "text": "Optional: the same pair with the Deck hosting: the arena keeps going too",
-     "result": "pass",
+     "text": "The same pair with the Deck as Piers and the PC as Barry: each sees the other in their own look",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen, player 1 Barry and player 2 Piers (SKINS now lets player 2 take Piers): both in their own look",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Tell me which character select screen did not show the mod characters (the Rogue CHARACTERS screen, RE5's own lobby, or the partner's card)",
+     "result": "",
      "note": ""
     }
    ],
    "commits": [
     "87de2fd",
     "d5016e1",
-    "0702a59"
+    "0702a59",
+    "2888e88"
    ]
   },
   {
@@ -2554,9 +2572,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 15,
-   "stage": "asked",
+   "stage": "building",
    "created": "2026-12-07T16:21:44+01:00",
-   "updated": "2026-12-07T16:21:44+01:00",
+   "updated": "2026-12-07T17:03:47+01:00",
    "history": [
     {
      "at": "2026-12-07T16:21:44+01:00",
@@ -2569,15 +2587,185 @@
      "by": "you",
      "stage": "asked",
      "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-07T16:33:44+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Ten questions: how MUSIC picks the tracks (two more values, a playlist, or just joining), which arenas (bosses, menus), a track per area or any, the price, a 20 s taste in the SHOP, loop points (with a tool to set them by ear), a now-playing card, the SHOP picture (cassette, cover, badge), the composer's credit and whether it ships publicly, and whether your own MP3s fold in"
+    },
+    {
+     "at": "2026-12-07T16:49:45+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-07T17:01:31+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-07T17:02:36+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Albums of tracks (menu, boss, arena songs), bought in the SHOP and picked on MUSIC; everywhere: arenas, bosses, menus"
+    },
+    {
+     "at": "2026-12-07T17:03:47+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the music swap and the mod's audio player: albums go in the Mercenaries theme's slot (arenas, bosses) and the menu tracks' slots"
     }
    ],
-   "sent": {
-    "what": "workshop",
-    "at": "2026-12-07T16:21:44+01:00"
-   }
+   "progress": "Reading the music swap and the mod's audio player: albums go in the Mercenaries theme's slot (arenas, bosses) and the menu tracks' slots",
+   "workshop": {
+    "url": "https://claude.ai/artifact/9FTteisdzQLqaFE5g5KkXH",
+    "title": "Custom Soundtracks"
+   },
+   "waiting": "",
+   "decisions": [
+    "How you choose: two more values on MUSIC (your pick 'values'); with albums: MUSIC goes MERCENARIES, BATTLE THEMES, each album you own by name, EVERYTHING (your albums mixed into the battle themes' turns)",
+    "Your idea: 'We will make albums, this is a test, but I will come with song for menu, songs for bosses, songs for normal play. once you buy the album you can select it.' So the SHOP sells albums; each track is tagged menu, boss or arena; the two samples are a test album",
+    "Where: 'Bosses, arenas, menus, everything' (your note over the 'arenas and menus' pick): an album plays in normal arenas, boss arenas and the Rogue menus; an album with no boss or menu song yet plays its other songs there",
+    "Part of the run: any track, any arena; one never plays twice in a row",
+    "Price: 150 Credits (per album, as you buy albums); every album owned on the unlocked package",
+    "Listening: a 20-second taste in the SHOP's MUSIC tab (Y) and a jukebox: a MUSIC page under STATISTICS that plays any track you own",
+    "End of a track: loop points (intro once, then loops between start and end; a track with no points loops whole); 'This can change with future releases', so the points live in a config, easy to change",
+    "Now playing: a card for 4 seconds as the arena starts (title and composer), a HUD module the HUD builder can move or hide",
+    "Picture: cover art, one square cover per album (with albums, a cover each); the test album gets a cover made for it until Chelas's art comes",
+    "Credit: composer Chelas (in CREDITS, README, Nexus description, changelogs); closed betas only until Chelas says yes to public releases",
+    "Your own MP3s: not in this work; 'Your own music' stays its own card"
+   ]
+  },
+  {
+   "id": "shop-upgrade",
+   "title": "shop upgrade",
+   "ask": "weapon upgrades should tell you what statistics upgadre you get so basically now -> after, refinement, when open should have a small animation revealing the affix",
+   "source": "You, 2026-12-07",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 16,
+   "stage": "building",
+   "created": "2026-12-07T17:08:53+01:00",
+   "updated": "2026-12-07T17:43:21+01:00",
+   "history": [
+    {
+     "at": "2026-12-07T17:08:53+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-07T17:08:53+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-07T17:20:54+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Six questions: how an upgrade shows now -> after (only what changes / the whole gun / campaign bars), percent or the game's own figures, a tick when bought; whether a refine's new bonus stays secret until bought, the reveal (card / reel / in place), and where it plays"
+    },
+    {
+     "at": "2026-12-07T17:22:44+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-07T17:23:25+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All six answered with the marked picks, no notes or ideas: only what changes, in percent, numbers tick over on buy; a refine's new bonus secret until bought, revealed on a card, at every refine between arenas"
+    },
+    {
+     "at": "2026-12-07T17:23:28+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the shop code: how upgrades and refines are offered, bought and written today"
+    },
+    {
+     "at": "2026-12-07T17:43:21+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core done (upgrade lines now -> after, refine's new bonus secret in the shop and reward texts, tests); now the shop's description box, the tick on buy and the refine reveal card"
+    }
+   ],
+   "progress": "Core done (upgrade lines now -> after, refine's new bonus secret in the shop and reward texts, tests); now the shop's description box, the tick on buy and the refine reveal card",
+   "workshop": {
+    "url": "https://claude.ai/artifact/TvtP1EhWq5hQXb3cYYWSuU",
+    "title": "Shop Upgrade"
+   },
+   "waiting": "",
+   "decisions": [
+    "Layout: Only what changes - one line per stat the upgrade moves (damage, rounds, reload, fire rate, piercing, critical, the special guns' level extras): now -> after in green; the rest stays on the gun in ORGANIZE",
+    "Numbers: Percent from the gun's start (damage +8% -> +16%, reload time -5% -> -10%, fire rate +9% -> +18%); rounds and piercing as counts",
+    "When you buy an upgrade: the numbers tick over to their after values and flash green, then the tile goes BOUGHT (under a second)",
+    "Refine's new bonus: secret (? ? ?) until bought or picked as a reward; the sure parts still show (new rarity, bonuses grow now -> after, element choice at Epic, evolution at Legendary)",
+    "The reveal: a card rises over the screen - the gun, its rarity chip turns, its bonuses tick to their new numbers, the new bonus lands with a pop (about 2.5 s); a press skips to the end, the next closes it",
+    "Where: every refine between arenas (shop, reward, ? stop); a chest's refine in the arena keeps its one-line notice",
+    "Decided on the page too: upgrade/refine tiles show the gun picture with a star badge; tile keeps LV 2 > 3; reveal before CHOOSE AN ELEMENT; online/split plays on the buyer's screen only"
+   ]
+  },
+  {
+   "id": "check-some-item-prices",
+   "title": "check some item prices",
+   "ask": "they are weird, like the rotten egg is 0, the heal spray is cheaper then a mixed herb...\ndo the same with all the other items, to check that everythings is alright, also when you select an item from the inventory stash you should be able to select the slot to make it go there, instead of having to go up to \"move to inventory\"",
+   "source": "You, 2026-12-07",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 17,
+   "stage": "building",
+   "created": "2026-12-07T17:14:50+01:00",
+   "updated": "2026-12-07T18:00:06+01:00",
+   "history": [
+    {
+     "at": "2026-12-07T17:14:50+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-07T17:14:50+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-07T17:15:02+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the shop's price table and the stash's move-to-inventory menu"
+    },
+    {
+     "at": "2026-12-07T18:00:06+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Prices fixed (rotten egg and the other unsold items now sell, the spray above the mixed herb, heals by what they heal); a stored item now goes to the cell you press. Building and testing in its own worktree."
+    }
+   ],
+   "progress": "Prices fixed (rotten egg and the other unsold items now sell, the spray above the mixed herb, heals by what they heal); a stored item now goes to the cell you press. Building and testing in its own worktree.",
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/TvtP1EhWq5hQXb3cYYWSuU",
+   "title": "Shop Upgrade",
+   "date": "2026-12-07",
+   "state": "answered",
+   "about": "Six questions: how an upgrade shows now -> after (only what changes / the whole gun / campaign bars), percent or the game's own figures, a tick when bought; whether a refine's new bonus stays secret until bought, the reveal (card / reel / in place), and where it plays"
+  },
+  {
+   "url": "https://claude.ai/artifact/9FTteisdzQLqaFE5g5KkXH",
+   "title": "Custom Soundtracks",
+   "date": "2026-12-07",
+   "state": "answered",
+   "about": "Ten questions: how MUSIC picks the tracks (two more values, a playlist, or just joining), which arenas (bosses, menus), a track per area or any, the price, a 20 s taste in the SHOP, loop points (with a tool to set them by ear), a now-playing card, the SHOP picture (cassette, cover, badge), the composer's credit and whether it ships publicly, and whether your own MP3s fold in"
+  },
   {
    "url": "https://claude.ai/artifact/NQSbL5gwfjYpsVx57ykp7f",
    "title": "Two Players, One Name",
