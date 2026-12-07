@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-07T18:00:06+01:00",
+ "updated": "2026-12-07T19:05:03+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -2572,9 +2572,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 15,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-07T16:21:44+01:00",
-   "updated": "2026-12-07T17:03:47+01:00",
+   "updated": "2026-12-07T19:05:03+01:00",
    "history": [
     {
      "at": "2026-12-07T16:21:44+01:00",
@@ -2617,9 +2617,22 @@
      "by": "claude",
      "stage": "building",
      "text": "Reading the music swap and the mod's audio player: albums go in the Mercenaries theme's slot (arenas, bosses) and the menu tracks' slots"
+    },
+    {
+     "at": "2026-12-07T18:16:15+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and committed (e6dce9d): SHOP MUSIC tab, MOD SETTINGS MUSIC values, album songs in arenas, bosses and menus, STATISTICS jukebox, now-playing card. Building that commit alone to install on the PC."
+    },
+    {
+     "at": "2026-12-07T19:05:03+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Albums in the SHOP's MUSIC tab (Chelas's Test Album, 150 Credits), picked on MOD SETTINGS' MUSIC; album songs in arenas, boss arenas and menus; STATISTICS > MUSIC jukebox; a 4 s now-playing card. On the PC and the Deck: DLL DF9CE1F8 plus music.json and the album files.",
+     "commit": "15933b4"
     }
    ],
-   "progress": "Reading the music swap and the mod's audio player: albums go in the Mercenaries theme's slot (arenas, bosses) and the menu tracks' slots",
+   "progress": "Albums in the SHOP's MUSIC tab (Chelas's Test Album, 150 Credits), picked on MOD SETTINGS' MUSIC; album songs in arenas, boss arenas and menus; STATISTICS > MUSIC jukebox; a 4 s now-playing card. On the PC and the Deck: DLL DF9CE1F8 plus music.json and the album files.",
    "workshop": {
     "url": "https://claude.ai/artifact/9FTteisdzQLqaFE5g5KkXH",
     "title": "Custom Soundtracks"
@@ -2637,6 +2650,46 @@
     "Picture: cover art, one square cover per album (with albums, a cover each); the test album gets a cover made for it until Chelas's art comes",
     "Credit: composer Chelas (in CREDITS, README, Nexus description, changelogs); closed betas only until Chelas says yes to public releases",
     "Your own MP3s: not in this work; 'Your own music' stays its own card"
+   ],
+   "checks": [
+    {
+     "text": "Deck (normal package): the SHOP's MUSIC tab shows TEST ALBUM with its cover for 150 Credits; Y plays 20 s of each song in turn while the game's sound goes quiet, then it comes back. Buy it.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS > MUSIC cycles MERCENARIES, BATTLE THEMES, TEST ALBUM, EVERYTHING (on the PC's unlocked package the album is owned from the start).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On TEST ALBUM each arena and boss arena plays one of Chelas's two songs, never the same one twice in a row, and a card with the song, Chelas and the album shows at the bottom centre for 4 s as the arena begins.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After the first arena on TEST ALBUM, the Rogue menu between arenas and the title menu play album songs too.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "STATISTICS > MUSIC lists both songs: pressing one plays it start to end, then the next; pressing it again stops it; leaving the page stops it and the game's sound comes back.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "EVERYTHING: album songs come up among the game's battle themes from arena to arena.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "CREDITS lists Chelas under MADE BY as MUSIC.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "15933b4"
    ]
   },
   {
@@ -2802,6 +2855,80 @@
    ],
    "progress": "Prices fixed (rotten egg and the other unsold items now sell, the spray above the mixed herb, heals by what they heal); a stored item now goes to the cell you press. Building and testing in its own worktree.",
    "waiting": ""
+  },
+  {
+   "id": "make-packages-from-the-board",
+   "title": "Make packages from the board",
+   "ask": "add to bugdesk a way to make packages inside the kanban view, it shows all the things done and not tested and a test list for testers and dev.",
+   "source": "You, 2026-12-07: \"add to bugdesk a way to make packages inside the kanban view, it shows all the things done and not tested and a test list for testers and dev.\"",
+   "area": "tools",
+   "priority": "now",
+   "rank": 10,
+   "stage": "testing",
+   "created": "2026-12-07T18:25:27+01:00",
+   "updated": "2026-12-07T18:42:42+01:00",
+   "history": [
+    {
+     "at": "2026-12-07T18:25:27+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-07T18:25:28+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "A Package view on the Roadmap board: everything since the last version (built and not tested, done, bug fixes, commits on no card), a testers' list and a dev checklist, and Ask Claude to package"
+    },
+    {
+     "at": "2026-12-07T18:42:42+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Roadmap > Package: everything since 0.3.6c in groups (built not tested, may be fixed, shipped before, done, still building, commits on no card, not committed), a Next package strip over the board, a testers' list (editable, Copy) and a dev checklist with each check's ticks; Ask Claude to package writes both lists to dist/ and puts the package on the board. Restart the desk (Run Task > Bug desk) for it.",
+     "commit": "cd2a6da"
+    }
+   ],
+   "progress": "Roadmap > Package: everything since 0.3.6c in groups (built not tested, may be fixed, shipped before, done, still building, commits on no card, not committed), a Next package strip over the board, a testers' list (editable, Copy) and a dev checklist with each check's ticks; Ask Claude to package writes both lists to dist/ and puts the package on the board. Restart the desk (Run Task > Bug desk) for it.",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Roadmap > Board: a 'Next package' strip over the columns counts what is built and not tested, done and on no card since 0.3.6c; 'Make a package…' opens the Package view",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Package view: the five cards in To test since 0.3.6c are under 'Built, not tested', the three 0.3.6c fix cards under 'Shipped before', and the done ones under 'Tested and done'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Untick a card: it leaves both test lists (For testers and For you) within a second; tick it back and it returns",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "For testers: no log lines or DLL hashes in it; type in it, then tick a card: your text stays, and 'Back to the cards' words' brings the generated one back; Copy pastes it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "For you (dev): tick a check ✓ or ✗ there and the same card on the board shows it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Ask Claude to package ▸ with the next version: a Claude tab opens, dist/ has RogueMercenaries-<v>-tests.txt and -tests-dev.md, and the strip says it is with Claude (Forget it… under 'Packages asked from here' takes it back)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "cd2a6da"
+   ],
+   "links": [
+    "repo:tools/bugdesk/index.html",
+    "#guides/desk"
+   ]
   }
  ],
  "workshops": [
@@ -3115,5 +3242,6 @@
    "state": "done",
    "left": "In since 0.3.2o. The medals are parked, and the style meter lives on as STYLE RUN's gauge."
   }
- ]
+ ],
+ "packages": []
 }
