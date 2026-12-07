@@ -57,6 +57,17 @@ std::optional<std::int64_t> WeaponUpgradeCost(const OfferContext& ctx, const Wea
     return UpgradeCost(ctx.content->economy(), w.level, uncapped);
 }
 
+bool OwnsBase(const OfferContext& ctx, std::string_view base_id) {
+    if (ctx.owned_weapons == nullptr) return false;
+    return std::any_of(ctx.owned_weapons->begin(), ctx.owned_weapons->end(),
+                       [&](const WeaponInstance& o) { return o.base_id == base_id && (!ctx.beside || o.named_id.empty()); });
+}
+
+bool OwnsNamed(const OfferContext& ctx, std::string_view named_id) {
+    if (ctx.owned_weapons == nullptr || named_id.empty()) return false;
+    return std::any_of(ctx.owned_weapons->begin(), ctx.owned_weapons->end(), [&](const WeaponInstance& o) { return o.named_id == named_id; });
+}
+
 std::vector<const WeaponBaseDef*> OfferableWeapons(const OfferContext& ctx) {
     std::vector<const WeaponBaseDef*> out;
     if (ctx.content == nullptr) return out;
@@ -65,10 +76,7 @@ std::vector<const WeaponBaseDef*> OfferableWeapons(const OfferContext& ctx) {
     for (const WeaponBaseDef& w : ctx.content->weapons()) {
         if (!w.enabled) continue;
         if (ctx.placeable_weapons != nullptr && ctx.placeable_weapons->find(w.id) == ctx.placeable_weapons->end()) continue;
-        if (ctx.owned_weapons != nullptr &&
-            std::any_of(ctx.owned_weapons->begin(), ctx.owned_weapons->end(), [&w](const WeaponInstance& o) { return o.base_id == w.id; })) {
-            continue;
-        }
+        if (OwnsBase(ctx, w.id)) continue;
         if (w.unlock_cost_credits > 0 &&
             (ctx.unlocked_weapons == nullptr ||
              ctx.unlocked_weapons->find(w.id) == ctx.unlocked_weapons->end())) {
@@ -164,15 +172,20 @@ bool NamedAvailable(const OfferContext& ctx, const NamedWeaponDef& named) {
 }
 
 namespace {
-// A named gun in the offer, by ctx.named_chance: one whose base the offer could hold (`weapons`), in place of the offer's
-// weapon, else its last choice. A pack unique only with its mod (NamedAvailable).
+// A named gun in the offer, by ctx.named_chance: one whose base the offer could hold (`weapons`), or with ctx.beside one whose
+// base the run holds (it comes beside it), in place of the offer's weapon, else its last choice. Never one the run holds; a
+// pack unique only with its mod (NamedAvailable).
 void OfferNamed(Rng& rng, const OfferContext& ctx, const Capabilities& caps, const std::vector<const WeaponBaseDef*>& weapons,
                 const InstanceIdSource& next_instance_id, std::vector<RewardChoice>& out) {
     if (ctx.named_chance <= 0.0 || out.empty() || !rng.Chance(ctx.named_chance)) return;
     std::vector<const NamedWeaponDef*> named;
     for (const NamedWeaponDef& n : ctx.content->named_weapons()) {
-        if (!NamedAvailable(ctx, n)) continue;
-        if (std::any_of(weapons.begin(), weapons.end(), [&n](const WeaponBaseDef* w) { return w->id == n.base; })) named.push_back(&n);
+        if (!NamedAvailable(ctx, n) || OwnsNamed(ctx, n.id)) continue;
+        const bool offered = std::any_of(weapons.begin(), weapons.end(), [&n](const WeaponBaseDef* w) { return w->id == n.base; });
+        const bool beside = ctx.beside && ctx.owned_weapons != nullptr &&
+                            std::any_of(ctx.owned_weapons->begin(), ctx.owned_weapons->end(),
+                                        [&n](const WeaponInstance& o) { return o.base_id == n.base; });
+        if (offered || beside) named.push_back(&n);
     }
     if (named.empty()) return;
     const NamedWeaponDef* n = named[rng.Index(named.size())];
@@ -209,6 +222,15 @@ void ApplyRank(const Rng& reward_rng, const OfferContext& ctx, const Capabilitie
         if (c.kind == RewardKind::Weapon) {
             const WeaponBaseDef* base = ctx.content->FindWeapon(c.weapon.base_id);
             if (base == nullptr) return;
+            // A unique offered beside its base gun the run holds: never a plain one of that base (it would take the run's own
+            // gun's place), Naira of the rarity instead.
+            if (!c.weapon.named_id.empty() && OwnsBase(ctx, base->id)) {
+                c = RewardChoice{};
+                c.kind = RewardKind::Supplies;
+                c.supplies = SuppliesBundle(eco, r, ctx.reward_mult, 0);
+                c.rarity = r;
+                return;
+            }
             c.weapon = GenerateWeapon(rng, *ctx.content, caps, base->id, r, c.weapon.instance_id,
                                       ctx.character != nullptr ? BuildElementsFor(ctx.character->build.gun_elements,
                                                                                   ctx.character->build.gun_elements_categories, base)
@@ -418,7 +440,7 @@ std::vector<RewardChoice> GenerateBoxLoot(Rng& rng, const OfferContext& ctx, Rar
             if (ctx.named_chance > 0.0 && RarityIndex(tier) >= RarityIndex(Rarity::Legendary) && rng.Chance(ctx.named_chance)) {
                 std::vector<const NamedWeaponDef*> of;
                 for (const NamedWeaponDef& n : ctx.content->named_weapons()) {
-                    if (n.base == base->id && NamedAvailable(ctx, n)) of.push_back(&n);
+                    if (n.base == base->id && NamedAvailable(ctx, n) && !OwnsNamed(ctx, n.id)) of.push_back(&n);
                 }
                 if (!of.empty()) named = of[rng.Index(of.size())];
             }

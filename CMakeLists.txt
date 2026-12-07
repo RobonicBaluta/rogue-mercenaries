@@ -46,6 +46,7 @@ add_library(rm_core STATIC
     core/common/status.cpp
     core/common/inflate.cpp
     core/common/effects.cpp
+    core/common/gun_models.cpp
     core/common/music.cpp
     core/common/screen_fx.cpp
     core/common/dxt.cpp
@@ -217,6 +218,8 @@ if(RM_BUILD_TESTS)
         tests/test_online_elites.cpp
         tests/test_daily.cpp
         tests/test_named_guns.cpp
+        tests/test_beside_base.cpp
+        tests/test_gun_models.cpp
         tests/test_style.cpp
         tests/test_build_weapons.cpp
         tests/test_shared_hooks.cpp

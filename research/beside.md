@@ -58,3 +58,36 @@ The user: "they all look the same, and I could switch to them no problem".
    record's levels and rounds its own gun's; the named gun's model on its record's object from its own resource (the
    renamed copy), the base gun's look left the game's; its picture on its own (the menus already have it).
 3. The user's own guns' drops: always in the shop (p2.drops), now that they can sit beside their base gun.
+
+## The second half (2026-12-07, adapter.log 10:21:50-10:23:23)
+
+The user: "carried shotgun and pistol, cloned pistol, shotgun model took over the other".
+
+- **A model put on a record's weapon object stays** (verified-runtime): `beside probe: the copy wears 0104's model: yes`; the
+  copy's object kept the shotgun's model (1539C0E0) through switching (hands 0/1/2) and firing; the first M92F kept its own
+  (152EB630).
+- **Rounds are per record through firing**: the copy 10 -> 2, the first 50 -> 49, each its own. No reload was seen.
+- **Levels stay per record** (as on 2026-12-02).
+
+## The build (2026-12-07)
+
+- Core (`tests/test_beside_base.cpp`, `tests/test_gun_models.cpp`): `RunController::GunsBesideBase()` (weapons by id, not an
+  online run). Then a gun takes the place of the run's gun of the same base and the same unique only; uniques are offered
+  (rewards, stops, shop) when the run holds a gun of their base but never a unique it holds (`OwnsBase`, `OwnsNamed`); a hit
+  or kill names the gun's instance (`HitContext`/`KillEvent::weapon_instance_id`), so a unique's traits and kill effects are
+  its own; `DropWeapon` and the lost-gun prune go by instance (`InventoryPort::HoldsWeapon`); a gun placed by the core goes
+  through `InventoryPort::GiveWeapon` with its instance; the carried layout keeps two cells of one item when they name two
+  guns (`WantedCell::gun`).
+- The unique's archive (`rm/gun_models.h`, `besidepack`): from the mod's uWpNN.arc, its model (the base gun's model path) and
+  the textures it names that the archive holds, renamed under `pawn\wp\rm\<named id>\` (a long id by a hash), the model's
+  64-byte fields to match; written to `<data>\generated\beside\<named id>.arc`, redirected as
+  `Image\Archive\rmBeside_<named id>.arc` and loaded with the run's loads. The base gun keeps the game's own archive. A
+  unique held alone still has its base gun's archive read from the mod (its sounds and motions too); beside its base gun it
+  has its model and textures only (the base gun's sounds).
+- Adapter: each grid record is one of the run's guns (`RecordGun`: a tag where the record is made, by cell over a stage
+  change, a resume and the game's Organize screen; untagged, the plain gun first). Its levels (a unique's by its named id),
+  magazine bonus, infinite ammo, level perks and named traits are its own; `DriveBesideModels` puts the unique's model on
+  its record's object (`engine::LoadedModel` + `SetModel`) from the load after its archive was built (the next stage). The
+  ORGANIZE rows name the unique; the game's ring and grid show the item's picture for both records (the unique's picture is
+  painted on its base gun's cut only while it is the only gun of its base).
+- Not yet: a unique's element tint (gun_looks tints by item), its own sounds beside its base gun.

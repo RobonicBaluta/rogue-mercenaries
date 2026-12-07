@@ -76,7 +76,16 @@ struct OfferContext {
     int rank_marks = -1;
     /// An online seat's offer: only its items and Naira reach the player (online_stage_reward_inventory.h).
     bool online = false;
+    /// The run keeps a unique beside its base gun (RunController::GunsBesideBase): a gun's base counts as held only by a
+    /// plain gun of it, and a unique is offered while the run holds its base, not while it holds that unique.
+    bool beside = false;
 };
+
+/// The run holds a gun of `base_id` that counts against offering another of it: any of that base, or with ctx.beside only a
+/// plain one (no unique).
+bool OwnsBase(const OfferContext& ctx, std::string_view base_id);
+/// The run holds the unique `named_id`.
+bool OwnsNamed(const OfferContext& ctx, std::string_view named_id);
 
 /// A named gun can be offered here: not a pack unique whose mod was not found.
 bool NamedAvailable(const OfferContext& ctx, const NamedWeaponDef& named);

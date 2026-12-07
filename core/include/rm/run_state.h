@@ -81,6 +81,7 @@ struct ItemGrant {
     std::int64_t game_item = -1;
     int count = 1;
     std::string source;  // perk id
+    std::string weapon_instance;  // a gun of the run's: its instance (InventoryPort::GiveWeapon), "" any other grant
 };
 
 struct ArenaMetrics {

@@ -95,8 +95,10 @@ std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
                    ? BuildElementsFor(ctx.character->build.gun_elements, ctx.character->build.gun_elements_categories, base)
                    : std::vector<Element>{};
     };
-    const auto owned = [&owned_weapons](std::string_view id) {
-        return std::any_of(owned_weapons.begin(), owned_weapons.end(), [id](const WeaponInstance& w) { return w.base_id == id; });
+    // With a unique beside its base gun (ctx.beside) only a plain gun of a base holds it: the base sells beside its unique.
+    const auto owned = [&owned_weapons, &ctx](std::string_view id) {
+        return std::any_of(owned_weapons.begin(), owned_weapons.end(),
+                           [id, &ctx](const WeaponInstance& w) { return w.base_id == id && (!ctx.beside || w.named_id.empty()); });
     };
     // A build's own gun (Heavy Metal's Gatling) is in every shop, with no unlock, until bought:
     // without it the build is the weakest there is (user playtest 2026-11-04).

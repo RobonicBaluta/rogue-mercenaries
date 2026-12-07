@@ -36,6 +36,7 @@
 #include "dev_audio.h"
 #include "engine.h"
 #include "effects_pack.h"
+#include "beside_pack.h"
 #include "file_redirect.h"
 #include "mod_file_scan.h"
 #include "mod_unpack.h"
@@ -127,6 +128,7 @@
 #include "rm/effects.h"
 #include "rm/screen_fx.h"
 #include "rm/gun_levels.h"
+#include "rm/gun_models.h"
 #include "rm/inventory_plan.h"
 #include "rm/profile.h"
 #include "rm/rosters.h"
@@ -312,6 +314,7 @@ struct ModState {
         std::array<std::uint32_t, 9> cells{};             // item id per grid cell (ORGANIZE layout)
         std::array<int, 9> counts{};                      // and its count
         int hp = -1;            // player health at the transition (-1 = unknown)
+        std::array<std::string, 9> guns{};                // the run's gun (instance id) per cell: a unique beside its base gun
     } transition;
     bool autoOpenedForPhase = false;
     rm::Phase lastPhase = rm::Phase::Idle;
@@ -708,6 +711,9 @@ struct RunWeaponLevels {
     std::string runId;
     std::map<std::uint32_t, WeaponLevels> byItem;
     std::map<std::uint32_t, int> shopSteps;  // SHOP upgrades already counted in byItem's capacity and reload
+    // A unique's own (research/beside.md: each its own levels beside its base gun), by its named id; and its SHOP steps.
+    std::map<std::string, WeaponLevels> byGun;
+    std::map<std::string, int> gunSteps;
 };
 RunWeaponLevels g_weaponLevels;
 
@@ -716,8 +722,46 @@ std::map<std::uint32_t, WeaponLevels>& RunLevels() {
         g_weaponLevels.runId = g->run->state().run_id;
         g_weaponLevels.byItem.clear();
         g_weaponLevels.shopSteps.clear();
+        g_weaponLevels.byGun.clear();
+        g_weaponLevels.gunSteps.clear();
     }
     return g_weaponLevels.byItem;
+}
+
+// The run's gun a grid record is, and the key its levels are kept by (defined with the records' guns, below RunNamedGun):
+// a unique's named id, "" for any other gun (its item's). Its levels from its item's only while it is the sole gun of its
+// base (levels kept before the uniques had their own); a unique beside its base gun starts from its own record's.
+const rm::WeaponInstance* RecordGun(std::uintptr_t record);
+bool SoleGunOfBase(std::uintptr_t record);
+std::string GunLevelKey(std::uintptr_t record) {
+    const rm::WeaponInstance* w = RecordGun(record);
+    return w != nullptr ? w->named_id : std::string();
+}
+const WeaponLevels* KnownLevels(std::uintptr_t record, std::uint32_t id, const std::string& key) {
+    auto& items = RunLevels();
+    if (!key.empty()) {
+        if (const auto it = g_weaponLevels.byGun.find(key); it != g_weaponLevels.byGun.end()) return &it->second;
+        if (!SoleGunOfBase(record)) return nullptr;
+    }
+    const auto it = items.find(id);
+    return it != items.end() ? &it->second : nullptr;
+}
+void StoreLevels(std::uint32_t id, const std::string& key, const WeaponLevels& levels) {
+    if (key.empty()) {
+        RunLevels()[id] = levels;
+    } else {
+        RunLevels();
+        g_weaponLevels.byGun[key] = levels;
+    }
+}
+int& CountedSteps(std::uintptr_t record, std::uint32_t id, const std::string& key) {
+    RunLevels();
+    if (key.empty()) return g_weaponLevels.shopSteps[id];
+    const auto it = g_weaponLevels.gunSteps.find(key);
+    if (it != g_weaponLevels.gunSteps.end()) return it->second;
+    const auto item = g_weaponLevels.shopSteps.find(id);
+    const int from = item != g_weaponLevels.shopSteps.end() && SoleGunOfBase(record) && !g_weaponLevels.byGun.count(key) ? item->second : 0;
+    return g_weaponLevels.gunSteps[key] = from;
 }
 
 WeaponLevels SlotLevels(std::uintptr_t slot) {
@@ -736,7 +780,7 @@ WeaponLevels WithoutInfinite(WeaponLevels levels) {
 void RecordWeaponLevels() {
     if (!g->run->HasActiveRun()) return;
     for (const GridCell& c : ReadGrid()) {
-        if (c.record && ItemStackMax(c.id) == 0) RunLevels()[c.id] = WithoutInfinite(SlotLevels(c.record));
+        if (c.record && ItemStackMax(c.id) == 0) StoreLevels(c.id, GunLevelKey(c.record), WithoutInfinite(SlotLevels(c.record)));
     }
 }
 
@@ -748,6 +792,11 @@ int ShopUpgradesOf(std::uint32_t id) {
         if (base != nullptr && base->game_item >= 0 && RecordItemId(static_cast<std::uint32_t>(base->game_item)) == id) steps = std::max(steps, w.level - 1);
     }
     return steps;
+}
+// A grid record's: its own gun's level (a unique beside its base gun has its own), else its item's highest.
+int ShopUpgradesOfRecord(const GridCell& c) {
+    if (const rm::WeaponInstance* w = RecordGun(c.record)) return std::max(0, w->level - 1);
+    return ShopUpgradesOf(c.id);
 }
 
 // The run's fire speed levels (the user, 2026-11-23: "new upgrade lines (fire speed, piercing)"): the game gives
@@ -836,7 +885,7 @@ void RaiseForShopUpgrades(const GridCell& c, WeaponLevels& levels, int steps) {
             after.pierce, tables.pierce[at(after.pierce)], before.critical, after.critical);
 }
 
-int MagazineBonus(std::uint32_t recordId);  // its levels' rounds more (weapons.json per_level magazine), below
+int RecordMagazineBonus(std::uintptr_t record);  // its gun's levels' rounds more (weapons.json per_level magazine), below
 
 // A gun record's max (+0xC) is its full magazine at the capacity level it was made with (dev inv:
 // the SIG 556 at level 5 max 65, the M92F at 10 max 50). The game's reload reads the level live, the
@@ -854,7 +903,7 @@ void SyncGunMax(const GridCell& c) {
     if (level >= rm::kGunStatLevels) return;
     const int capacity = GunTables(raw).capacity[static_cast<std::size_t>(level)];
     const int max = ReadOr<std::int32_t>(c.record + re5::off::kSlotMax, 0);
-    const int bonus = capacity > 0 ? MagazineBonus(c.id) : 0;
+    const int bonus = capacity > 0 ? RecordMagazineBonus(c.record) : 0;
     if (capacity <= 0 || max <= 1 || capacity + bonus == max) return;  // no table entry, or no magazine (stun rod, rocket launcher)
     SafeStore<std::int32_t>(c.record + re5::off::kSlotMax, capacity + bonus);
     RM_LOGI("upgrades: %04X magazine %d -> %d (capacity level %d, +%d by its levels)", c.id, max, capacity + bonus, level, bonus);
@@ -862,25 +911,28 @@ void SyncGunMax(const GridCell& c) {
 
 void ApplyWeaponLevels() {
     if (!g->run->HasActiveRun()) return;
-    auto& levels = RunLevels();
     for (const GridCell& c : ReadGrid()) {
         if (!c.record) continue;
-        auto it = levels.find(c.id);
+        // Each gun's own: a unique beside its base gun by its named id (GunLevelKey), any other by its item.
+        const std::string key = GunLevelKey(c.record);
+        const WeaponLevels* known = KnownLevels(c.record, c.id, key);
+        std::optional<WeaponLevels> run = known != nullptr ? std::optional<WeaponLevels>(*known) : std::nullopt;
         const bool gun = ItemStackMax(c.id) == 0;
-        int& counted = g_weaponLevels.shopSteps[c.id];
-        const int due = gun && engine::Caps().weaponLevels ? ShopUpgradesOf(c.id) : counted;
+        int& counted = CountedSteps(c.record, c.id, key);
+        const int due = gun && engine::Caps().weaponLevels ? ShopUpgradesOfRecord(c) : counted;
         bool upgraded = false;
         if (due > counted) {
-            WeaponLevels raised = it != levels.end() ? it->second : WithoutInfinite(SlotLevels(c.record));
+            WeaponLevels raised = run ? *run : WithoutInfinite(SlotLevels(c.record));
             RaiseForShopUpgrades(c, raised, due - counted);
             counted = due;
-            it = levels.insert_or_assign(c.id, raised).first;
+            StoreLevels(c.id, key, raised);
+            run = raised;
             upgraded = gun;
         }
-        if (it != levels.end()) {
+        if (run) {
             // The run's levels, with the slot's own infinite mark kept.
             const WeaponLevels slot = SlotLevels(c.record);
-            WeaponLevels want = WithoutInfinite(it->second);
+            WeaponLevels want = WithoutInfinite(*run);
             want[0] |= slot[0] & kInfiniteLevelBit;
             if (slot != want) {
                 SafeStore(c.record + re5::off::kSlotUpgrades, want[0]);
@@ -1063,6 +1115,168 @@ const rm::NamedWeaponDef* RunNamedGun(const rm::RunState& state, std::string_vie
     return nullptr;
 }
 
+// ---- A unique beside its base gun (research/beside.md; the Next Plan's first card, the user's 2026-12-01 "it should be its
+// own gun"; the probe of 2026-12-07: a second record of a gun keeps its own rounds, levels and a model put on it) -------------
+// A solo or couch run holds a unique and its base gun together (rm::RunController::GunsBesideBase): two records of one game
+// item in the grid, each one of the run's guns, with its own rounds, levels, traits and model. Which record is which: its
+// tag, set where the record is made (GiveRunGun; by cell after a stage change, a resume and the game's Organize screen); a
+// record without one is the first of its base's guns no tagged record of that player claims, the plain one first.
+struct RecordGunTag {
+    std::uint32_t item = 0;  // the record's item when tagged: a record cleared and made again as another item drops it
+    int generation = 0;      // the match's (a new match's records may sit where an old one's were)
+    std::string instance;    // rm::WeaponInstance::instance_id
+};
+struct RecordGunTags {
+    std::string runId;
+    std::map<std::uintptr_t, RecordGunTag> byRecord;
+};
+RecordGunTags g_recordGuns;
+
+std::map<std::uintptr_t, RecordGunTag>& RecordTags() {
+    const std::string& run = g->run->state().run_id;
+    if (g_recordGuns.runId != run) {
+        g_recordGuns.runId = run;
+        g_recordGuns.byRecord.clear();
+    }
+    return g_recordGuns.byRecord;
+}
+
+bool GunsBeside() { return g->run->HasActiveRun() && g->run->GunsBesideBase(); }
+
+void TagRecord(std::uintptr_t record, const std::string& instance) {
+    if (!record || instance.empty()) return;
+    RecordTags()[record] = RecordGunTag{SlotItemId(record), g->matchGeneration, instance};
+}
+
+// The record's tag while it is still this match's record of that item; nullptr otherwise.
+const std::string* RecordTag(std::uintptr_t record) {
+    auto& tags = RecordTags();
+    const auto t = tags.find(record);
+    if (t == tags.end() || t->second.generation != g->matchGeneration || t->second.item != SlotItemId(record)) return nullptr;
+    return &t->second.instance;
+}
+
+// The run's guns of a base: the plain one first, then the uniques in the run's order.
+std::vector<const rm::WeaponInstance*> RunGunsOfBase(const rm::RunState& state, std::string_view base) {
+    std::vector<const rm::WeaponInstance*> out;
+    for (const bool plain : {true, false}) {
+        for (const rm::WeaponInstance& w : state.weapons) {
+            if (w.base_id == base && w.named_id.empty() == plain) out.push_back(&w);
+        }
+    }
+    return out;
+}
+
+const rm::WeaponInstance* RunGunById(const rm::RunState& state, std::string_view instance) {
+    for (const rm::WeaponInstance& w : state.weapons) {
+        if (w.instance_id == instance) return &w;
+    }
+    return nullptr;
+}
+
+// A player's valid records of a record item, in slot order.
+std::vector<std::uintptr_t> RecordsOf(std::uintptr_t player, std::uint32_t recordId) {
+    std::vector<std::uintptr_t> out;
+    if (!player) return out;
+    const auto inv = player + re5::off::kPlayerInventory;
+    for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+        const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
+        if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) == 1 && SlotItemId(slot) == recordId) out.push_back(slot);
+    }
+    return out;
+}
+
+// Each of a player's records of a gun item and the run's gun it is: the tagged ones theirs, the others the rest in order
+// (nullptr: a record more than the run has guns of it). `untaggedSkip`: a gun only a tagged record can be (one just given,
+// whose record is being made).
+std::vector<std::pair<std::uintptr_t, const rm::WeaponInstance*>> AssignGuns(const rm::RunState& state, std::uintptr_t player,
+                                                                             std::uint32_t recordId, std::string_view untaggedSkip = {}) {
+    std::vector<std::pair<std::uintptr_t, const rm::WeaponInstance*>> out;
+    const rm::WeaponBaseDef* base = WeaponForItem(recordId);
+    if (base == nullptr) return out;
+    std::vector<const rm::WeaponInstance*> free = RunGunsOfBase(state, base->id);
+    for (const std::uintptr_t r : RecordsOf(player, recordId)) out.emplace_back(r, nullptr);
+    for (auto& [record, gun] : out) {
+        const std::string* tag = RecordTag(record);
+        if (tag == nullptr) continue;
+        const auto it = std::find_if(free.begin(), free.end(), [tag](const rm::WeaponInstance* w) { return w->instance_id == *tag; });
+        if (it == free.end()) continue;
+        gun = *it;
+        free.erase(it);
+    }
+    if (!untaggedSkip.empty()) {
+        free.erase(std::remove_if(free.begin(), free.end(), [untaggedSkip](const rm::WeaponInstance* w) { return w->instance_id == untaggedSkip; }),
+                   free.end());
+    }
+    for (auto& [record, gun] : out) {
+        if (gun != nullptr || free.empty()) continue;
+        gun = free.front();
+        free.erase(free.begin());
+    }
+    return out;
+}
+
+// The run's gun a record of `player` is; nullptr for none of the run's.
+const rm::WeaponInstance* RecordGunOf(const rm::RunState& state, std::uintptr_t player, std::uintptr_t record) {
+    if (!record) return nullptr;
+    const std::uint32_t recordId = SlotItemId(record);
+    const rm::WeaponBaseDef* base = WeaponForItem(recordId);
+    if (base == nullptr) return nullptr;
+    const auto guns = RunGunsOfBase(state, base->id);
+    if (guns.size() <= 1) return guns.empty() ? nullptr : guns.front();  // the usual: one gun of its base
+    for (const auto& [r, gun] : AssignGuns(state, player, recordId)) {
+        if (r == record) return gun;
+    }
+    return guns.front();  // not one of this player's records
+}
+const rm::WeaponInstance* RecordGun(std::uintptr_t record) {
+    return g->run->HasActiveRun() ? RecordGunOf(g->run->state(), engine::LocalPlayer(), record) : nullptr;
+}
+bool SoleGunOfBase(std::uintptr_t record) {
+    const rm::WeaponBaseDef* base = record && g->run->HasActiveRun() ? WeaponForItem(SlotItemId(record)) : nullptr;
+    return base == nullptr || RunGunsOfBase(g->run->state(), base->id).size() <= 1;
+}
+// The record's gun's instance id ("" for none of the run's guns).
+std::string RecordGunId(std::uintptr_t record) {
+    const rm::WeaponInstance* w = RecordGun(record);
+    return w != nullptr ? w->instance_id : std::string();
+}
+
+// The unique a record is (weapons.json "named"); nullptr for a plain gun (or none of the run's).
+const rm::NamedWeaponDef* RecordNamedGun(std::uintptr_t record) {
+    const rm::WeaponInstance* w = RecordGun(record);
+    return w != nullptr ? rm::NamedOf(*g->content, *w) : nullptr;
+}
+
+// The unique a hit's gun is: its instance's (HitContext::weapon_instance_id) when that is of this base, else the base's
+// first (RunNamedGun).
+const rm::NamedWeaponDef* ShotNamedGun(const rm::RunState& state, std::string_view base, const std::optional<std::string>& instance) {
+    if (instance) {
+        if (const rm::WeaponInstance* w = RunGunById(state, *instance); w != nullptr && w->base_id == base) return rm::NamedOf(*g->content, *w);
+    }
+    return RunNamedGun(state, base);
+}
+
+// A player's guns of a run's base item, records and the storage (ORGANIZE) together: does it hold `weapon`? The tagged
+// records' guns and the others in order (AssignGuns), then as many of the rest as the storage holds of the item.
+int RunStashCount(std::uint32_t recordId);  // with the run's storage, below
+bool HoldsRunGun(std::uintptr_t player, const rm::WeaponInstance& weapon, std::uint32_t recordId) {
+    std::vector<const rm::WeaponInstance*> rest;
+    const rm::WeaponBaseDef* base = WeaponForItem(recordId);
+    if (base == nullptr) return false;
+    rest = RunGunsOfBase(g->run->state(), base->id);
+    for (const auto& [record, gun] : AssignGuns(g->run->state(), player, recordId)) {
+        if (gun == nullptr) continue;
+        if (gun->instance_id == weapon.instance_id) return true;
+        rest.erase(std::remove(rest.begin(), rest.end(), gun), rest.end());
+    }
+    const int stashed = RunStashCount(recordId);
+    for (int i = 0; i < static_cast<int>(rest.size()) && i < stashed; ++i) {
+        if (rest[static_cast<std::size_t>(i)]->instance_id == weapon.instance_id) return true;
+    }
+    return false;
+}
+
 // A named gun that never runs out (Chicago Typewriter) is in the run.
 bool AnyNamedInfinite() {
     for (const rm::WeaponInstance& w : g->run->state().weapons) {
@@ -1071,10 +1285,13 @@ bool AnyNamedInfinite() {
     return false;
 }
 
-bool InfiniteForBuild(std::uint32_t id) {
-    const rm::WeaponBaseDef* w = WeaponForItem(id);
+// A grid record's gun never runs out: its unique's own (a unique beside its base gun only on its own record), or the build's.
+bool InfiniteForRecord(std::uintptr_t record) {
+    const rm::WeaponBaseDef* w = WeaponForItem(SlotItemId(record));
     if (w == nullptr) return false;
-    if (const rm::NamedWeaponDef* n = RunNamedGun(g->run->state(), w->id); n != nullptr && n->infinite_ammo) return true;
+    const rm::WeaponInstance* gun = RecordGun(record);
+    const rm::NamedWeaponDef* n = gun != nullptr ? rm::NamedOf(*g->content, *gun) : RunNamedGun(g->run->state(), w->id);
+    if (n != nullptr && n->infinite_ammo) return true;
     const rm::SkinBuild& build = g->run->state().character.build;
     if (build.infinite_ammo.Empty()) return false;  // an empty filter would allow every gun
     return build.infinite_ammo.Allows(w->id, rm::WeaponCategoryName(w->category));
@@ -1093,7 +1310,7 @@ void KeepInfiniteGuns() {
     const bool curseOn = CurseInfinite();
     for (const GridCell& c : ReadGrid()) {
         if (!c.record || WeaponForItem(c.id) == nullptr) continue;
-        const bool own = InfiniteForBuild(c.id);
+        const bool own = InfiniteForRecord(c.record);
         const std::uintptr_t at = c.record + re5::off::kSlotLevelCapacity;
         const std::uint8_t level = ReadOr<std::uint8_t>(at, 0);
         // Empty Pockets with no Naira left: the guns spend ammo again (a gun infinite of its own stays so).
@@ -1302,6 +1519,9 @@ using intermission::RarityColour;
 std::map<std::string, std::vector<fileredirect::Redirect>> g_modSkinFiles;  // installed mod skin -> its redirects
 // A unique gun whose weapon mod the scan found (NamedWeaponDef::mod) -> its redirects (its base gun's archive from the mod).
 std::map<std::string, std::vector<fileredirect::Redirect>> g_modWeaponFiles;
+// The uniques held beside their base guns whose own archive is built and redirected (UpdateModRedirects): named id -> the
+// path their model loads at (besidepack::ModelPath).
+std::map<std::string, std::string> g_besideModels;
 std::map<std::string, int> g_modPortraits;  // installed mod skin -> its picture's portrait slot
 std::string g_modRedirectSkin = "-";  // the skin whose redirects are set ("" none, "-" never set)
 bool g_devRedirects = false;          // dev redirect set them by hand: left alone
@@ -2479,6 +2699,7 @@ struct AdapterSeat {
     int hp = -1;
     BuildHealthState buildHealth;
     int organizePick = -1;
+    std::array<std::string, 9> guns{};
 };
 std::array<AdapterSeat, 2> g_adapterSeats;
 int g_adapterSeat = 0;
@@ -2488,6 +2709,7 @@ void SwapAdapterSeat(AdapterSeat& s) {
     swap(g->transition.carry, s.carry);
     swap(g->transition.cells, s.cells);
     swap(g->transition.counts, s.counts);
+    swap(g->transition.guns, s.guns);
     swap(g->transition.hp, s.hp);
     swap(g_buildHealth, s.buildHealth);
     swap(g->organizePick, s.organizePick);
@@ -2954,18 +3176,54 @@ void UpdateModRedirects() {
     // The unique guns the run holds whose weapon mod was found (NamedWeaponDef::mod): their base gun's archive read from the
     // mod, for the loads from now on (the next stage's); the game's own gun again once none is held.
     std::vector<std::string> holding;
+    // A unique held beside another gun of its base (any player's; research/beside.md): its own archive (besidepack: its model
+    // and textures under paths of their own), loaded beside the base gun's game archive, its model put on its own record
+    // (DriveBesideModels). Online runs keep one gun of each base: the base gun's archive from the mod, as before.
+    std::vector<std::string> beside;
+    std::map<std::string, std::string> besideModels;  // named id -> its model's path, built and redirected
     if (g->run->HasActiveRun()) {
+        std::map<std::string, int> perBase;  // the guns of each base the players hold
+        for (int seat = 0; seat < std::max(1, g->run->SeatCount()); ++seat) {
+            rm::SeatScope scope(*g->run, seat);
+            for (const rm::WeaponInstance& w : g->run->state().weapons) ++perBase[w.base_id];
+        }
+        const bool besideRun = g->run->GunsBesideBase();
         for (int seat = 0; seat < std::max(1, g->run->SeatCount()); ++seat) {
             rm::SeatScope scope(*g->run, seat);
             for (const rm::WeaponInstance& w : g->run->state().weapons) {
                 const auto it = w.named_id.empty() ? g_modWeaponFiles.end() : g_modWeaponFiles.find(w.named_id);
-                if (it == g_modWeaponFiles.end() || std::find(holding.begin(), holding.end(), w.named_id) != holding.end()) continue;
-                holding.push_back(w.named_id);
-                redirects.insert(redirects.end(), it->second.begin(), it->second.end());
+                if (it == g_modWeaponFiles.end() || std::find(holding.begin(), holding.end(), w.named_id) != holding.end() ||
+                    std::find(beside.begin(), beside.end(), w.named_id) != beside.end()) {
+                    continue;
+                }
+                const rm::WeaponBaseDef* base = besideRun && perBase[w.base_id] > 1 ? g->content->FindWeapon(w.base_id) : nullptr;
+                if (base == nullptr || base->game_item <= 0) {
+                    holding.push_back(w.named_id);
+                    redirects.insert(redirects.end(), it->second.begin(), it->second.end());
+                    continue;
+                }
+                beside.push_back(w.named_id);
+                // Its mod's copy of the base gun's archive (uWpNN.arc), the one its model is built from.
+                const std::string archiveName = GunArchiveName(*base);
+                const std::string baseModel = rm::gunmodel::BaseModelPath(archiveName);
+                const std::wstring wantTail = fileredirect::NormaliseTail(std::wstring(archiveName.begin(), archiveName.end()));
+                std::filesystem::path source;
+                for (const fileredirect::Redirect& r : it->second) {
+                    const std::wstring tail = fileredirect::NormaliseTail(r.tail);
+                    if (tail.size() >= wantTail.size() && tail.compare(tail.size() - wantTail.size(), wantTail.size(), wantTail) == 0) source = r.target;
+                }
+                besidepack::Request(g->paths, w.named_id, source, baseModel);
+                const std::filesystem::path built = besidepack::Ready(w.named_id);
+                if (built.empty()) continue;  // the base gun's look until it is built (from the loads after that)
+                const std::string tail = "Image\\Archive\\" + rm::gunmodel::BesideArchiveName(w.named_id) + ".arc";
+                redirects.push_back({fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end())), built.wstring()});
+                besideModels[w.named_id] = besidepack::ModelPath(w.named_id);
             }
         }
     }
     for (const std::string& id : holding) key += "gun:" + id + ",";
+    for (const auto& [id, model] : besideModels) key += "beside:" + id + ",";
+    g_besideModels = besideModels;  // the loads' (UpdatePreloads) and the records' (DriveBesideModels)
     for (const std::string& skin : WornSkins()) {
         const auto it = g_modSkinFiles.find(skin);
         if (it == g_modSkinFiles.end()) {
@@ -3009,6 +3267,10 @@ void UpdateModRedirects() {
         const auto& files = g_modWeaponFiles[id];
         RM_LOGI("mods: the run holds %s: its look from %s for the next loads", id.c_str(),
                 files.empty() ? "?" : rm::PathText(std::filesystem::path(files.front().target).filename()).c_str());
+    }
+    for (const auto& [id, model] : besideModels) {
+        RM_LOGI("mods: the run holds %s beside its base gun: its own archive %s.arc (model %s) for the next loads", id.c_str(),
+                rm::gunmodel::BesideArchiveName(id).c_str(), model.c_str());
     }
 }
 
@@ -4621,7 +4883,7 @@ std::vector<std::pair<std::uint32_t, int>> StashRecords();
 int CombineCells(int from, int to, std::string& why, bool stash = true);
 bool LoadsGun(const GridCell& from, const GridCell& to);  // rounds on the gun that takes them (ORGANIZE), below
 bool IsWeaponItem(std::uint32_t id);
-void DriveBesideProbe();  // the unique beside its base gun's developer probe, by the Developer panel
+void DriveBesideModels(double now);  // a unique beside its base gun wears its own model (below)
 std::vector<OrganizeRow> LocalOrganizeRows(int pick, int stashCount) {
     return OrganizeRows(pick, stashCount, g->run->SeatCount() == 1 && NativeItemBoxReady());
 }
@@ -5996,6 +6258,11 @@ private:
                         if (c.record) {
                             item.icon = GridItemIcon(c.id);
                             item.gameItem = static_cast<std::uint32_t>(c.id);
+                            // A unique's record: its own name and picture (beside its base gun, the two told apart).
+                            if (const rm::NamedWeaponDef* n = RecordNamedGun(c.record)) {
+                                item.label = Upper(Plain(n->name));
+                                item.namedGun = n->id;
+                            }
                             if (ReadOr<int>(c.record + re5::off::kSlotEquipped, 0) == 1) item.detail = "EQUIPPED";
                             if (c.count != 1 || WeaponForItem(c.id)) item.detail += (item.detail.empty() ? "x" : "  x") + std::to_string(c.count);
                         }
@@ -7807,6 +8074,13 @@ void UnitPosition(std::uintptr_t unit, float out[3]);  // below
 bool PlayerFacing(std::uintptr_t player, float& fx, float& fz);  // below
 std::uintptr_t EquippedGunSlot();  // below
 
+// The run's gun in the player's hands (its record's, RecordGun): a unique beside its base gun is told from it. None when
+// the hands hold no gun of the run's.
+std::optional<std::string> HeldGunInstance() {
+    const std::string id = RecordGunId(EquippedGunSlot());
+    return id.empty() ? std::nullopt : std::optional<std::string>(id);
+}
+
 // A style stage's missions (rm/missions.h; DriveMissions below): each player's last action (a taunt starting) and when a
 // grenade was last in their hands; the enemies seen in a leg reaction after a gun hit (Knee Breaker), and the hits to
 // watch for one.
@@ -7853,6 +8127,7 @@ rm::KillEvent NativeKillEvent(const EnemyHitResult& hit, double now) {
     kill.overkill = std::max(0, hit.appliedDamage - hit.hpBefore);
     if (hit.attackerIsLocal && hit.attacker == engine::LocalPlayer()) {
         kill.weapon_id = EquippedWeaponBaseId();
+        kill.weapon_instance_id = HeldGunInstance();
         kill.was_melee = engine::InMeleeAction(hit.attacker);
         // What each kind of kill came from (Excella's injection, the back moves, headshots): ten lines an action a match.
         const std::string action = engine::CurrentActionName(hit.attacker);
@@ -8242,7 +8517,10 @@ struct StartGunSwap {
 };
 std::vector<StartGunSwap> g_startGunSwaps;
 
-int GiveItem(const char* source, std::int64_t gameItem, int count) {
+// `second`: a gun is made though a record of it is held (a unique beside its base gun, GiveRunGun). `madeRecord`: the gun's
+// record (the one held already when it is not made again).
+int GiveItem(const char* source, std::int64_t gameItem, int count, bool second = false, std::uintptr_t* madeRecord = nullptr) {
+    if (madeRecord != nullptr) *madeRecord = 0;
     const auto player = engine::LocalPlayer();
     if (!engine::Caps().inventory || !player || gameItem < 0 || count <= 0) return 0;
     const auto inventory = player + re5::off::kPlayerInventory;
@@ -8265,9 +8543,10 @@ int GiveItem(const char* source, std::int64_t gameItem, int count) {
     const auto table = ReadOr<std::uintptr_t>(re5::addr::kItemTableRoot + ((id >> 8) & 0xFF) * 4, 0);
     const auto record = table ? table + (id & 0xFF) * 0x48 : 0;
     if (IsWeaponRecord(record, static_cast<std::uint32_t>(id))) {
-        if (stack) {
+        if (stack && !second) {
             // Already held (e.g. a build's starting gun the costume carries too): never a second one.
             RM_LOGI("%s: weapon %04X is already held, not created again", source, id);
+            if (madeRecord != nullptr) *madeRecord = stack;
             return 1;
         }
         if (!WeaponModelLoaded(static_cast<std::uint32_t>(id))) {
@@ -8290,7 +8569,9 @@ int GiveItem(const char* source, std::int64_t gameItem, int count) {
         }
         const int magazine = std::max(1, ReadOr<std::int32_t>(record + 8, 1));
         const auto made = create(inventory, id, magazine, -1, -1, -1, 0xD, 0, 0, 0, 0, 0, 0, 0, 0, 0, player, 0, 0);
-        RM_LOGI("%s: weapon %04X created with %d rounds -> %s", source, id, magazine, made ? "ok" : "no slot");
+        RM_LOGI("%s: weapon %04X created with %d rounds -> %s%s", source, id, magazine, made ? "ok" : "no slot",
+                stack ? " (a second record of it, beside the one held)" : "");
+        if (madeRecord != nullptr) *madeRecord = made;
         // A new record cannot be the back gun yet: a cache pointing at it is a discarded record's.
         ForgetBackGun(made, "a new gun took a discarded record");
         if (made) {
@@ -9193,6 +9474,8 @@ void SnapshotInventory() {
     for (std::size_t c = 0; c < grid.size(); ++c) {
         g->transition.cells[c] = grid[c].record ? grid[c].id : 0;
         g->transition.counts[c] = grid[c].record ? grid[c].count : 0;
+        // Which of the run's guns each cell holds, so a unique beside its base gun is itself again in the next match.
+        g->transition.guns[c] = grid[c].record && WeaponForItem(grid[c].id) != nullptr ? RecordGunId(grid[c].record) : std::string();
     }
     RecordWeaponLevels();
     std::string text;
@@ -9449,7 +9732,7 @@ void ApplyCarriedInventory() {
     for (std::size_t c = 0; c < layout.size(); ++c) {
         const std::uint32_t id = g->transition.cells[c];
         if (id == 0) continue;
-        layout[c] = rm::WantedCell{id, g->transition.counts[c], IsWeaponItem(id)};
+        layout[c] = rm::WantedCell{id, g->transition.counts[c], IsWeaponItem(id), g->transition.guns[c]};
         anyCell = true;
     }
     if (!anyCell) {
@@ -9468,9 +9751,11 @@ void ApplyCarriedInventory() {
     for (int i = 0; i < re5::off::kInventorySlots; ++i) {
         const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
         if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) != 1) continue;
+        // A record of this match tagged with one of the run's guns (after the game's Organize screen) keeps to its cell.
+        const std::string* tag = RecordTag(slot);
         records.push_back(rm::GridRecord{static_cast<int>(slots.size()), SlotItemId(slot), ReadOr<std::int32_t>(slot + kSlotCell, -1),
                                          ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0),
-                                         ReadOr<std::int32_t>(slot + re5::off::kSlotEquipped, 0) == 1});
+                                         ReadOr<std::int32_t>(slot + re5::off::kSlotEquipped, 0) == 1, tag != nullptr ? *tag : std::string()});
         slots.push_back(slot);
     }
     const rm::GridPlan plan = rm::PlanGrid(records, layout);
@@ -9513,7 +9798,8 @@ void ApplyCarriedInventory() {
     for (const auto& [cell, what] : plan.create) {
         std::uintptr_t record = 0;
         if (what.weapon) {
-            if (GiveItem("carried", what.item, 1) > 0) record = FindRecord(player, what.item);
+            // Its own record, beside another of its item the layout keeps (a unique beside its base gun).
+            if (GiveItem("carried", what.item, 1, !what.gun.empty(), &record) <= 0) record = 0;
         } else {
             record = MakeStackRecord(player, what.item);
         }
@@ -9528,9 +9814,24 @@ void ApplyCarriedInventory() {
     for (const rm::WantedCell& extra : plan.surplus) KeepInRunStash(extra.item, std::max(0, extra.count), "is a second of a gun");
     RM_LOGI("inventory: layout applied: %zu gone, %zu left the hands, %zu moved, %zu recounted, %d made of %zu, %zu to the storage", plan.clear.size(),
             plan.out_of_hand.size(), plan.move.size(), plan.set_count.size(), made, plan.create.size(), plan.surplus.size());
+    // Each cell's record is the run's gun the layout names: a unique beside its base gun is itself again (its rounds above,
+    // its levels below, its model by DriveBesideModels).
+    {
+        auto& tags = RecordTags();
+        for (int i = 0; i < re5::off::kInventorySlots; ++i) tags.erase(inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize);
+        const auto grid = ReadGrid();
+        std::string tagged;
+        for (std::size_t c = 0; c < grid.size(); ++c) {
+            if (!grid[c].record || g->transition.guns[c].empty() || grid[c].id != g->transition.cells[c]) continue;
+            TagRecord(grid[c].record, g->transition.guns[c]);
+            if (!SoleGunOfBase(grid[c].record)) tagged += " " + std::to_string(c + 1) + ":" + g->transition.guns[c];
+        }
+        if (!tagged.empty()) RM_LOGI("inventory: guns beside their base's other, by cell:%s", tagged.c_str());
+    }
     g->transition.carry.clear();
     g->transition.cells = {};
     g->transition.counts = {};
+    g->transition.guns = {};
     SyncHandCell();
     ApplyWeaponLevels();
     // Two records in a cell are what this replaced: said if it ever comes back.
@@ -9656,6 +9957,49 @@ int GiveOrStash(const char* source, std::int64_t id, int count) {
         return KeepInRunStash(item, magazine, "did not fit") > 0 ? 1 : 0;
     }
     return placed + KeepInRunStash(item, count - placed, "did not fit");
+}
+
+// One of the run's guns into the grid as a record of its own (research/beside.md): the record of the gun it takes the place
+// of (the same base and unique) becomes it; else beside a gun of its base, a second record of the item; else as GiveOrStash.
+// The record is tagged with the gun, so its rounds, levels, traits and model are its own. A gun with no room waits in the
+// run's storage; taken out, it is the gun of its base no record claims.
+int GiveRunGun(const rm::WeaponInstance& weapon, std::int64_t gameItem, const char* source) {
+    const auto player = engine::LocalPlayer();
+    if (gameItem < 0 || !GunsBeside() || !engine::Caps().inventory || !player) return GiveOrStash(source, gameItem, 1);
+    const std::uint32_t item = RecordItemId(static_cast<std::uint32_t>(gameItem));
+    const auto held = AssignGuns(g->run->state(), player, item, weapon.instance_id);
+    for (const auto& [record, gun] : held) {
+        if (gun == nullptr) continue;
+        if (gun->instance_id == weapon.instance_id) {
+            TagRecord(record, weapon.instance_id);  // made already (the shop's grant, then its queued copy)
+            return 1;
+        }
+        if (gun->base_id == weapon.base_id && gun->named_id == weapon.named_id) {
+            TagRecord(record, weapon.instance_id);
+            RM_LOGI("%s: %04X's record becomes %s (%s)", source, item, weapon.instance_id.c_str(),
+                    weapon.named_id.empty() ? "the plain gun" : weapon.named_id.c_str());
+            return 1;
+        }
+    }
+    // A record no gun of the run's claims (the one this gun took the place of in the run): it becomes this one.
+    for (const auto& [record, gun] : held) {
+        if (gun != nullptr) continue;
+        TagRecord(record, weapon.instance_id);
+        RM_LOGI("%s: %04X's unclaimed record becomes %s", source, item, weapon.instance_id.c_str());
+        return 1;
+    }
+    std::uintptr_t made = 0;
+    const int placed = GiveItem(source, gameItem, 1, !held.empty(), &made);
+    if (placed > 0 && made) {
+        TagRecord(made, weapon.instance_id);
+        RM_LOGI("%s: %04X record %08X is %s (%s)%s", source, item, static_cast<unsigned>(made), weapon.instance_id.c_str(),
+                weapon.named_id.empty() ? "the plain gun" : weapon.named_id.c_str(), held.empty() ? "" : ", beside its base's other");
+        return 1;
+    }
+    if (placed > 0) return placed;
+    const auto record = ItemRecord(static_cast<std::uint32_t>(MakeItemId(item)));
+    const int magazine = record ? std::max(1, ReadOr<std::int32_t>(record + 8, 1)) : 1;
+    return KeepInRunStash(item, magazine, "did not fit") > 0 ? 1 : 0;
 }
 
 // The hands take the gun of `cell` the way the weapon ring has them: the game's own weapon_change
@@ -9854,7 +10198,9 @@ void ApplyItemGrants() {
     for (const rm::ItemGrant& grant : g->run->ConsumeItemGrants()) {
         const bool fromPerk = grant.source != "reward" && grant.source != "shop";
         const std::string label = (fromPerk ? "perk " : "") + grant.source;
-        if (GiveOrStash(label.c_str(), grant.game_item, grant.count) == 0) {
+        // One of the run's guns: its own record (a unique beside its base gun).
+        const rm::WeaponInstance* gun = grant.weapon_instance.empty() ? nullptr : RunGunById(g->run->state(), grant.weapon_instance);
+        if (gun != nullptr ? GiveRunGun(*gun, grant.game_item, label.c_str()) == 0 : GiveOrStash(label.c_str(), grant.game_item, grant.count) == 0) {
             g->toasts.Push(label + ": inventory and storage full");
         }
     }
@@ -9881,6 +10227,18 @@ public:
     }
     // The player the mod acts for now (a SeatTurn's): its own checks (the rocket launcher's restock).
     std::optional<bool> HoldsHere(std::int64_t gameItem) { return HoldsOf(engine::LocalPlayer(), gameItem); }
+    // One of the run's guns as a record of its own (GiveRunGun: a unique beside its base gun).
+    int GiveWeapon(const rm::WeaponInstance& weapon, std::int64_t gameItem, std::string_view source) override {
+        if (!g->match.inMatch) return 0;
+        return GiveRunGun(weapon, gameItem, std::string(source).c_str());
+    }
+    // Beside its base gun a gun is held while a record (or the storage) is it (HoldsRunGun), not any record of the item.
+    std::optional<bool> HoldsWeapon(const rm::WeaponInstance& weapon, std::int64_t gameItem, int seat) override {
+        const std::uintptr_t player = g->run->SeatCount() > 1 ? engine::HumanPlayerInSlot(seat) : engine::LocalPlayer();
+        const std::optional<bool> any = HoldsOf(player, gameItem);
+        if (!any || !*any || !GunsBeside()) return any;
+        return HoldsRunGun(player, weapon, RecordItemId(static_cast<std::uint32_t>(gameItem)));
+    }
 
 private:
     // In the grid (any record) or the run's storage. Unknown while that player is not in the match or the run sits in
@@ -13220,11 +13578,18 @@ void UpdatePreloads() {
     static int lastEdits = -1;
     // The mod's own effects with a run's loads, once built and redirected (UpdateModRedirects).
     const bool effects = runLoads && !effectspack::Ready().empty();
+    // The uniques' own archives beside their base guns, once built and redirected (UpdateModRedirects).
+    std::vector<std::string> besideArchives;
+    if (runLoads) {
+        for (const auto& [id, model] : g_besideModels) besideArchives.push_back(rm::gunmodel::BesideArchiveName(id));
+    }
+    static std::vector<std::string> lastBeside;
     if (runLoads == lastRun && onlineLoads == lastOnline && CurrentMapKey() == lastStage && guests == lastGuests && bossArchive == lastBoss &&
         partnerClass == lastPartner && effects == lastEffects && mapeditor::Serial() == lastEdits && uroboros == lastUroboros &&
-        partnerTurns == lastPartnerTurns && bossProbe == lastProbe && onlineCampaign == lastOnlineCampaign) {
+        partnerTurns == lastPartnerTurns && bossProbe == lastProbe && onlineCampaign == lastOnlineCampaign && besideArchives == lastBeside) {
         return;
     }
+    lastBeside = besideArchives;
     lastOnlineCampaign = onlineCampaign;
     lastProbe = bossProbe;
     lastUroboros = uroboros;
@@ -13386,6 +13751,8 @@ void UpdatePreloads() {
         if (!guestLine.empty()) RM_LOGI("resources: stage %d brings the run's guests:%s", CurrentMapKey(), guestLine.c_str());
     }
     if (effects) extras.enemyArchives.push_back(rm::fx::kEffectsArchive);
+    for (const std::string& archive : besideArchives) extras.enemyArchives.push_back(archive);
+    if (!besideArchives.empty()) RM_LOGI("resources: %zu unique(s) beside their base guns load their own archives", besideArchives.size());
     // M11b B8, first step: the developer's boss probe loads with every online stage on this machine (the host's own setting or
     // panel; a guest's from its host's lobby, OnlineBossProbeStage).
     if (onlineLoads && bossProbe >= 0) {
@@ -15675,6 +16042,8 @@ void UpdateCharms(double now) {
         ForEachSeatTurn([&] {
             for (const rm::WeaponInstance& w : run.state().weapons) {
                 if (w.named_id.empty()) continue;
+                // Beside its base gun the cut is the base gun's too (the game shows the item's picture for both records).
+                if (RunGunsOfBase(run.state(), w.base_id).size() > 1) continue;
                 const std::filesystem::path own = gunlooks::NamedPicture(w.named_id);
                 const rm::WeaponBaseDef* def = own.empty() ? nullptr : run.content().FindWeapon(w.base_id);
                 if (def == nullptr || def->game_item <= 0 || !namedCuts.insert(static_cast<std::uint32_t>(def->game_item)).second) continue;
@@ -17542,18 +17911,37 @@ GunLevel GunLevelIn(const rm::RunState& state, const std::string& baseId) {
     return out;
 }
 GunLevel RunGunLevel(const std::string& baseId) { return GunLevelIn(g->run->state(), baseId); }
+// A hit's gun's: its instance's own level when that is of this base (a unique beside its base gun), else GunLevelIn's.
+GunLevel ShotGunLevel(const rm::RunState& state, const std::string& baseId, const std::optional<std::string>& instance) {
+    if (instance) {
+        if (const rm::WeaponInstance* w = RunGunById(state, *instance); w != nullptr && w->base_id == baseId) {
+            return GunLevel{g->content->FindWeapon(baseId), std::max(0, w->level - 1)};
+        }
+    }
+    return GunLevelIn(state, baseId);
+}
+// A grid record's gun's (the local player's run).
+GunLevel RecordGunLevel(std::uintptr_t record) {
+    const rm::WeaponBaseDef* base = record ? WeaponForItem(SlotItemId(record)) : nullptr;
+    if (base == nullptr || !g->run->HasActiveRun()) return GunLevel{base, 0};
+    if (const rm::WeaponInstance* w = RecordGun(record)) return GunLevel{base, std::max(0, w->level - 1)};
+    return RunGunLevel(base->id);
+}
 
-// A named gun's rounds more (Striker's), on top of its levels'.
-int NamedMagazine(std::string_view base) {
-    const rm::NamedWeaponDef* n = g->run->HasActiveRun() ? RunNamedGun(g->run->state(), base) : nullptr;
+// A named gun's rounds more (Striker's), on top of its levels': the record's own unique's.
+int RecordNamedMagazine(std::uintptr_t record) {
+    const rm::WeaponBaseDef* base = record && g->run->HasActiveRun() ? WeaponForItem(SlotItemId(record)) : nullptr;
+    if (base == nullptr) return 0;
+    const rm::WeaponInstance* gun = RecordGun(record);
+    const rm::NamedWeaponDef* n = gun != nullptr ? rm::NamedOf(*g->content, *gun) : RunNamedGun(g->run->state(), base->id);
     return n != nullptr ? n->magazine : 0;
 }
 
-int MagazineBonus(std::uint32_t recordId) {
-    const rm::WeaponBaseDef* w = WeaponForItem(recordId);
-    if (w == nullptr || !g->run->HasActiveRun()) return 0;
-    const int levels = w->per_level.magazine > 0 ? w->per_level.magazine * RunGunLevel(w->id).steps : 0;
-    return levels + NamedMagazine(w->id);
+int RecordMagazineBonus(std::uintptr_t record) {
+    const GunLevel lv = RecordGunLevel(record);
+    if (lv.base == nullptr || !g->run->HasActiveRun()) return 0;
+    const int levels = lv.base->per_level.magazine > 0 ? lv.base->per_level.magazine * lv.steps : 0;
+    return levels + RecordNamedMagazine(record);
 }
 
 bool LevelChance(double pctPerLevel, int steps) {
@@ -17748,7 +18136,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
         }
     }
     // A named gun's traits (weapons.json "named"): its pierce, its knock-down, its headshot that kills, a launcher's bomblets.
-    if (const rm::NamedWeaponDef* named = !melee ? RunNamedGun(state, gun) : nullptr) {
+    if (const rm::NamedWeaponDef* named = !melee ? ShotNamedGun(state, gun, ctx.weapon_instance_id) : nullptr) {
         const double hitDamage = hit.damage * multiplier * mult;
         float where[3];
         UnitPosition(hit.enemy, where);
@@ -17785,7 +18173,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
         }
         if (named->bomblets > 0 && (gun == "grenade_launcher" || gun == "rocket_launcher")) NoteLauncherBlast(*named, hit.enemy, where, hitDamage, now);
     }
-    const GunLevel lv = GunLevelIn(state, gun);
+    const GunLevel lv = ShotGunLevel(state, gun, ctx.weapon_instance_id);
     if (lv.base == nullptr || lv.steps <= 0 || !lv.perks().Any()) return mult;
     if (melee && gun != "stun_rod") return mult;  // a kick is no shot
     const rm::WeaponLevelPerks& pl = lv.perks();
@@ -19236,8 +19624,8 @@ void DriveGunLevelPerks(double now) {
         const int last = s.magCount;
         s.magCount = count;
         const rm::WeaponBaseDef* w = WeaponForItem(raw);
-        const GunLevel lv = w != nullptr ? RunGunLevel(w->id) : GunLevel{};
-        const int named = w != nullptr ? NamedMagazine(w->id) : 0;
+        const GunLevel lv = w != nullptr ? RecordGunLevel(slot) : GunLevel{};  // the record's own gun's (a unique beside its base gun)
+        const int named = w != nullptr ? RecordNamedMagazine(slot) : 0;
         if (w != nullptr && (lv.steps > 0 || named > 0)) {
             const rm::WeaponLevelPerks& pl = w->per_level;
             const int max = ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0);
@@ -22778,7 +23166,9 @@ void WatchEquippedWeapon(double now) {
         return;
     }
     const auto id = EquippedWeaponBaseId();
-    const std::string base = id ? *id : std::string();
+    // The run's gun in the hands by its instance (a unique beside its base gun has a card of its own), else its base.
+    const auto instance = id ? HeldGunInstance() : std::nullopt;
+    const std::string base = instance ? *instance : id ? *id : std::string();
     if (base != g_cardWeapon) {
         g_cardWeapon = base;
         g_cardUntil = base.empty() ? -1.0 : now + g_hudLayout.weapon.seconds;  // the HUD layout's time (hud_layout.h)
@@ -22792,7 +23182,10 @@ void DrawWeaponCard() {
     const rm::RunSnapshot s = run.Snapshot(now);
     const rm::WeaponView* w = nullptr;
     for (const rm::WeaponView& v : s.weapons) {
-        if (v.base_id == g_cardWeapon) w = &v;
+        if (v.instance_id == g_cardWeapon) w = &v;
+    }
+    for (const rm::WeaponView& v : s.weapons) {
+        if (w == nullptr && v.base_id == g_cardWeapon) w = &v;
     }
     if (w == nullptr) return;
     std::vector<std::pair<std::string, ImU32>> lines;
@@ -23907,6 +24300,7 @@ struct RunInBox {
     // player left there (bought, or moved out of the grid); back in the storage next visit.
     std::vector<std::array<std::uint8_t, 12>> stash;
     std::array<std::uint32_t, kGridCells> cells{};  // the grid written
+    std::array<std::string, kGridCells> guns{};     // and the run's gun of each cell's record (a unique beside its base gun)
     std::vector<std::int64_t> restockBefore;  // restocking guns held when the screen opened
     std::int64_t worth = 0;  // what the grid and the stash sold for when the screen opened (SaleWorth)
 };
@@ -23930,6 +24324,14 @@ bool RunStashHolds(std::uint32_t recordId) {
         if (RecordItemId(static_cast<std::uint32_t>(r[0] | (r[1] << 8))) == recordId) return true;
     }
     return false;
+}
+int RunStashCount(std::uint32_t recordId) {
+    if (g_runInBox.runId != g->run->state().run_id) return 0;
+    int count = 0;
+    for (const auto& r : g_runInBox.stash) {
+        if (RecordItemId(static_cast<std::uint32_t>(r[0] | (r[1] << 8))) == recordId) ++count;
+    }
+    return count;
 }
 bool RunInItemBox() { return g_itemBox != 0 && g_runInBox.active; }
 
@@ -24070,9 +24472,10 @@ bool PutCellInStash(int cell, std::string& why) {
 
 // What a sale pays: the run's shop's value (half its price), credited to the shared supplies; a
 // sold gun leaves the run.
-std::int64_t PaySale(std::uint32_t id, int count) {
+// `gun`: which of the run's guns (a unique beside its base gun: RecordGunId of the record sold, StashedGunId); "" any.
+std::int64_t PaySale(std::uint32_t id, int count, const std::string& gun = {}) {
     const std::int64_t value = g->run->SaleValue(MakeItemId(RecordItemId(id)), std::max(0, count));
-    if (IsWeaponItem(id)) Report(g->run->DropWeapon(MakeItemId(RecordItemId(id)), "sold"), "gun sold");
+    if (IsWeaponItem(id)) Report(g->run->DropWeapon(MakeItemId(RecordItemId(id)), "sold", gun), "gun sold");
     if (value > 0) Report(g->run->AdjustSupplies(value, "sold"), "sale");
     RM_LOGI("organize: player %d sold %04X x%d for %lld", g->run->ActiveSeat() + 1, id, count, static_cast<long long>(value));
     return value;
@@ -24089,8 +24492,20 @@ std::int64_t SellCell(int cell) {
         if (!why.empty()) g->toasts.Push(why);
         return 0;
     }
+    const std::string gun = RecordGunId(c.record);  // before the record goes
     ClearSlot(c.record);
-    return PaySale(c.id, c.count);
+    return PaySale(c.id, c.count, gun);
+}
+
+// The run's gun a stored gun of `recordId` is: the first of its base's guns no record of the player's is (HoldsRunGun).
+std::string StashedGunId(std::uint32_t recordId) {
+    const rm::WeaponBaseDef* base = WeaponForItem(recordId);
+    if (base == nullptr || !g->run->HasActiveRun()) return {};
+    std::vector<const rm::WeaponInstance*> rest = RunGunsOfBase(g->run->state(), base->id);
+    for (const auto& [record, gun] : AssignGuns(g->run->state(), engine::LocalPlayer(), recordId)) {
+        rest.erase(std::remove(rest.begin(), rest.end(), gun), rest.end());
+    }
+    return rest.empty() ? std::string() : rest.front()->instance_id;
 }
 
 std::int64_t SellStash(int index) {
@@ -24099,8 +24514,9 @@ std::int64_t SellStash(int index) {
     const auto id = static_cast<std::uint32_t>(record[0] | (record[1] << 8));
     const int count = record[2] | (record[3] << 8);
     if (g->run->SaleValue(MakeItemId(RecordItemId(id)), count) <= 0) return 0;
+    const std::string gun = IsWeaponItem(id) ? StashedGunId(RecordItemId(id)) : std::string();
     EraseStashRecord(index);
-    return PaySale(id, count);
+    return PaySale(id, count, gun);
 }
 
 // The adapter's part of a run's resume point (rm::RunController::SaveResumePoint), taken at a
@@ -24113,6 +24529,7 @@ std::string AdapterResumeState() {
     j["carry"] = std::move(carry);
     j["cells"] = g->transition.cells;
     j["counts"] = g->transition.counts;
+    j["guns"] = g->transition.guns;
     j["hp"] = g->transition.hp;
     nlohmann::json stash = nlohmann::json::array();
     for (const auto& record : g_runInBox.stash) {
@@ -24130,13 +24547,19 @@ std::string AdapterResumeState() {
     for (const auto& [id, l] : RunLevels()) levels[std::to_string(id)] = {l[0], l[1]};
     j["levels"] = std::move(levels);
     j["level_steps"] = g_weaponLevels.shopSteps;
+    // The uniques' own (beside their base guns), by named id.
+    nlohmann::json gunLevels = nlohmann::json::object();
+    for (const auto& [id, l] : g_weaponLevels.byGun) gunLevels[id] = {l[0], l[1]};
+    j["gun_levels"] = std::move(gunLevels);
+    j["gun_steps"] = g_weaponLevels.gunSteps;
     // M10: player 2's (a co-op run): their carried inventory and health, and the costume they wore.
     if (g->run->SeatCount() > 1) {
-        const AdapterSeat& two = g_adapterSeat == 1 ? AdapterSeat{g->transition.carry, g->transition.cells, g->transition.counts, g->transition.hp, {}}
+        const AdapterSeat& two = g_adapterSeat == 1 ? AdapterSeat{g->transition.carry, g->transition.cells, g->transition.counts, g->transition.hp, {}, -1,
+                                                                  g->transition.guns}
                                                     : g_adapterSeats[1];
         nlohmann::json carry2 = nlohmann::json::array();
         for (const auto& [id, count] : two.carry) carry2.push_back({id, count});
-        j["seat2"] = {{"carry", std::move(carry2)}, {"cells", two.cells}, {"counts", two.counts}, {"hp", two.hp}};
+        j["seat2"] = {{"carry", std::move(carry2)}, {"cells", two.cells}, {"counts", two.counts}, {"guns", two.guns}, {"hp", two.hp}};
         j["p2_costume"] = g->p2Costume;
     }
     return j.dump();
@@ -24152,6 +24575,7 @@ bool RestoreAdapterResumeState(const std::string& text) {
         }
         if (j.contains("cells")) g->transition.cells = j.at("cells").get<std::array<std::uint32_t, 9>>();
         if (j.contains("counts")) g->transition.counts = j.at("counts").get<std::array<int, 9>>();
+        if (j.contains("guns")) g->transition.guns = j.at("guns").get<std::array<std::string, 9>>();
         g->transition.hp = j.value("hp", -1);
         g_runInBox.runId = g->run->state().run_id;
         g_runInBox.remainder = j.value("remainder", std::int64_t{0});
@@ -24171,6 +24595,11 @@ bool RestoreAdapterResumeState(const std::string& text) {
         }
         g_weaponLevels.shopSteps.clear();
         if (j.contains("level_steps")) g_weaponLevels.shopSteps = j.at("level_steps").get<std::map<std::uint32_t, int>>();
+        g_weaponLevels.byGun.clear();
+        const nlohmann::json gunLevels = j.value("gun_levels", nlohmann::json::object());
+        for (const auto& [key, l] : gunLevels.items()) g_weaponLevels.byGun[key] = {l.at(0).get<std::uint32_t>(), l.at(1).get<std::uint32_t>()};
+        g_weaponLevels.gunSteps.clear();
+        if (j.contains("gun_steps")) g_weaponLevels.gunSteps = j.at("gun_steps").get<std::map<std::string, int>>();
         // M10: player 2's (the adapter's seat 0 is active here: no SeatTurn outside a tick).
         g_adapterSeats[1] = {};
         if (j.contains("seat2")) {
@@ -24179,6 +24608,7 @@ bool RestoreAdapterResumeState(const std::string& text) {
             for (const auto& e : s.value("carry", nlohmann::json::array())) two.carry.emplace_back(e.at(0).get<std::uint32_t>(), e.at(1).get<int>());
             if (s.contains("cells")) two.cells = s.at("cells").get<std::array<std::uint32_t, 9>>();
             if (s.contains("counts")) two.counts = s.at("counts").get<std::array<int, 9>>();
+            if (s.contains("guns")) two.guns = s.at("guns").get<std::array<std::string, 9>>();
             two.hp = s.value("hp", -1);
             RM_LOGI("resume: player 2: %zu carried records, health %d", two.carry.size(), two.hp);
         }
@@ -24258,7 +24688,9 @@ void PutRunInSave(std::uintptr_t save) {
         WriteSaveGrid(save + block + 0x420, nullptr);  // Sheva
     }
     for (int c = 0; c < kGridCells; ++c) {
-        g_runInBox.cells[static_cast<std::size_t>(c)] = grid[static_cast<std::size_t>(c)].record ? grid[static_cast<std::size_t>(c)].id : 0;
+        const GridCell& cell = grid[static_cast<std::size_t>(c)];
+        g_runInBox.cells[static_cast<std::size_t>(c)] = cell.record ? cell.id : 0;
+        g_runInBox.guns[static_cast<std::size_t>(c)] = cell.record && WeaponForItem(cell.id) != nullptr ? RecordGunId(cell.record) : std::string();
     }
     g_runInBox.checked = false;
     for (std::size_t at = kSaveStorageFrom; at < kSaveStorageTo; ++at) SafeStore<std::uint8_t>(save + at, 0);
@@ -24316,6 +24748,23 @@ void TakeRunFromSave(std::uintptr_t save) {
     g->transition.carry.clear();
     g->transition.cells = {};
     g->transition.counts = {};
+    g->transition.guns = {};
+    // Which gun each record is: the screen's record r was cell r's when it opened (WriteSaveGrid); a record of a gun's item
+    // that is not where its own was takes the first of that item's guns not taken yet (a unique beside its base gun).
+    std::array<bool, kGridCells> gunTaken{};
+    const auto gunOfRecord = [&gunTaken](int r, std::uint32_t id) -> std::string {
+        const auto take = [&gunTaken](std::size_t c) {
+            gunTaken[c] = true;
+            return g_runInBox.guns[c];
+        };
+        if (r >= 0 && r < kGridCells && !gunTaken[static_cast<std::size_t>(r)] && g_runInBox.cells[static_cast<std::size_t>(r)] == id) {
+            return take(static_cast<std::size_t>(r));
+        }
+        for (std::size_t c = 0; c < g_runInBox.cells.size(); ++c) {
+            if (!gunTaken[c] && g_runInBox.cells[c] == id) return take(c);
+        }
+        return {};
+    };
     // What is not in the nine cells (the knife, unarmed) stays as it is.
     if (const auto player = engine::LocalPlayer()) {
         const auto inv = player + re5::off::kPlayerInventory;
@@ -24337,6 +24786,8 @@ void TakeRunFromSave(std::uintptr_t save) {
         g->transition.carry.emplace_back(id, count);
         g->transition.cells[static_cast<std::size_t>(cell)] = id;
         g->transition.counts[static_cast<std::size_t>(cell)] = count;
+        const std::string gun = WeaponForItem(id) != nullptr ? gunOfRecord(r, RecordItemId(id)) : std::string();
+        g->transition.guns[static_cast<std::size_t>(cell)] = gun;
         char buf[64];
         std::snprintf(buf, sizeof(buf), " %d:%04Xx%d", cell, id, count);
         text += buf;
@@ -24344,11 +24795,21 @@ void TakeRunFromSave(std::uintptr_t save) {
             WeaponLevels levels = WithoutInfinite(SlotLevels(rec));
             // Out of the storage with none (a gun the stage change could not place goes there
             // without its levels): the run's levels for it stay, they never go down in a run.
-            const auto known = RunLevels().find(id);
-            if (levels == WeaponLevels{} && known != RunLevels().end()) levels = known->second;
-            RunLevels()[id] = levels;
+            // A unique beside its base gun keeps its own (by its named id, GunLevelKey).
+            const rm::WeaponInstance* w = gun.empty() ? nullptr : RunGunById(g->run->state(), gun);
+            const std::string key = w != nullptr ? w->named_id : std::string();
+            auto& items = RunLevels();
+            const WeaponLevels* known = nullptr;
+            if (key.empty()) {
+                if (const auto it = items.find(id); it != items.end()) known = &it->second;
+            } else if (const auto it = g_weaponLevels.byGun.find(key); it != g_weaponLevels.byGun.end()) {
+                known = &it->second;
+            }
+            if (levels == WeaponLevels{} && known != nullptr) levels = *known;
+            StoreLevels(id, key, levels);
             std::snprintf(buf, sizeof(buf), "[%08X %08X]", levels[0], levels[1]);
             text += buf;
+            if (!key.empty()) text += "(" + key + ")";
         }
     }
     RM_LOGI("itembox: the run's grid from the screen:%s", text.c_str());
@@ -24740,6 +25201,41 @@ void LogProfile(double now) {
         line += part;
     }
     if (!line.empty()) RM_LOGI("profile:%s", line.c_str());
+}
+
+// "named <id>" (dev.command, and the Developer panel's unique beside the gun in hand): the named gun into the run as a reward
+// makes it (weapons.json "named"), a weapon mod's look from the next arena's load (2026-12-01: testing the weapon pack without
+// waiting for a boss's reward). One gun of each base: the run's gun of its base becomes it. Beside its base gun
+// (research/beside.md): a gun of its own, in a record of its own; the same unique held already becomes the new one.
+void DevGrantNamed(rm::RunController& run, const std::string& id) {
+    const rm::NamedWeaponDef* n = g->content->FindNamedWeapon(id);
+    if (n == nullptr) {
+        RM_LOGW("dev named %s: no such named gun", id.c_str());
+        return;
+    }
+    const bool beside = GunsBeside();
+    rm::Rng rng(static_cast<std::uint64_t>(Now() * 1000.0));
+    rm::WeaponInstance w = rm::MakeNamedWeapon(rng, *g->content, run.capabilities(), *n, std::string());
+    for (const auto& existing : run.state().weapons) {
+        if (existing.base_id == n->base && (!beside || existing.named_id == n->id)) w.instance_id = existing.instance_id;
+    }
+    const bool held = !w.instance_id.empty();
+    const rm::WeaponBaseDef* base = g->content->FindWeapon(n->base);
+    // Not held yet: its game item handed over as a reward hands it (the grid, else the run's storage).
+    if (!beside && !held && base != nullptr && base->game_item > 0) {
+        RM_LOGW("dev named %s: its %s handed over (%d)", id.c_str(), n->base.c_str(), GiveOrStash("dev named", base->game_item, 1));
+    }
+    const rm::Status s = run.DevGrantWeapon(w);
+    if (beside && !held && s.ok() && base != nullptr && base->game_item > 0) {
+        const rm::WeaponInstance* made = nullptr;
+        for (const auto& existing : run.state().weapons) {
+            if (existing.named_id == n->id) made = &existing;
+        }
+        if (made != nullptr) RM_LOGW("dev named %s: its own record (%d)", id.c_str(), GiveRunGun(*made, base->game_item, "dev named"));
+    }
+    RM_LOGW("dev named %s on the %s: %s%s; its look %s", id.c_str(), n->base.c_str(), s.ok() ? "held" : s.message.c_str(),
+            beside && !held ? " beside the run's other guns of its base" : "",
+            g_modWeaponFiles.count(id) ? "found (from the next arena's load)" : n->mod ? "not found in the mods folder" : "none");
 }
 
 // Developer automation: <data>\dev.command holds one command per file drop.
@@ -25716,25 +26212,7 @@ void PollDevCommand(double now) {
         RM_LOGW("dev gun %s %s: %zu elements, %zu effects: %s", base.c_str(), rm::RarityName(w.rarity).data(), w.elements.size(),
                 w.affixes.size(), s.ok() ? "held" : s.message.c_str());
     } else if (command.rfind("named ", 0) == 0 && run.HasActiveRun()) {
-        // "named <id>": the run's gun of that named gun's base becomes it (weapons.json "named"), as a reward makes it; a weapon
-        // mod's look from the next arena's load (2026-12-01: testing the weapon pack without waiting for a boss's reward).
-        const std::string id = command.substr(6);
-        if (const rm::NamedWeaponDef* n = g->content->FindNamedWeapon(id)) {
-            rm::Rng rng(static_cast<std::uint64_t>(Now() * 1000.0));
-            rm::WeaponInstance w = rm::MakeNamedWeapon(rng, *g->content, run.capabilities(), *n, std::string());
-            for (const auto& existing : run.state().weapons) {
-                if (existing.base_id == n->base) w.instance_id = existing.instance_id;
-            }
-            // Not held yet: its game item handed over as a reward hands it (the grid, else the run's storage).
-            if (const rm::WeaponBaseDef* base = g->content->FindWeapon(n->base); w.instance_id.empty() && base != nullptr && base->game_item > 0) {
-                RM_LOGW("dev named %s: its %s handed over (%d)", id.c_str(), n->base.c_str(), GiveOrStash("dev named", base->game_item, 1));
-            }
-            const rm::Status s = run.DevGrantWeapon(w);
-            RM_LOGW("dev named %s on the %s: %s; its look %s", id.c_str(), n->base.c_str(), s.ok() ? "held" : s.message.c_str(),
-                    g_modWeaponFiles.count(id) ? "found (from the next arena's load)" : n->mod ? "not found in the mods folder" : "none");
-        } else {
-            RM_LOGW("dev named %s: no such named gun", id.c_str());
-        }
+        DevGrantNamed(run, command.substr(6));
     } else if (command.rfind("fx ", 0) == 0 || command == "gallery") {
         // "fx <path>": that effect list on the nearest enemy (if it is in memory); "gallery": the
         // effect gallery on or off (settings effect_gallery).
@@ -26296,6 +26774,7 @@ private:
         rm::HitContext ctx;
         ctx.now = Now();
         ctx.weapon_id = EquippedWeaponBaseId();
+        ctx.weapon_instance_id = HeldGunInstance();
         ctx.is_melee = engine::InMeleeAction(hit.attacker);
         ctx.base_damage = hit.damage;
         ctx.target_hp = hit.targetHp;
@@ -26970,7 +27449,7 @@ private:
             if (g->match.inMatch && engine::LocalPlayer() && g->run->phase() != rm::Phase::Idle && ReadMercTimer().recent) {
                 ApplyItemGrants();
                 DriveTesterPick(now);
-                if (g->settings.developerMode && g_adapterSeat == 0) DriveBesideProbe();
+                DriveBesideModels(now);
                 DriveOnlyBuildWeapons(now);
                 DriveWeaponLevels(now);
                 DriveStanceFix();
@@ -27556,125 +28035,97 @@ void DrawOnlineTest() {
     }
 }
 
-// ---- the unique beside its base gun: a developer probe first (the Next Plan's first card; the user, 2026-12-01: "start with
-// the next in line") ---------------------------------------------------------------------------------------------------
-// Two records of one gun in the grid, each with its own weapon object (record +0x2C, research/re5-engine-map.md "Weapon
-// models by path"): does the game take a second one (GiveItem refuses it today), do the two keep their own rounds and
-// levels, which one goes into the hands, and does one keep a model of its own (another carried gun's model on the copy's
-// object). Logged as "beside probe:" for 90 seconds after each button, on change only.
-struct BesideProbe {
-    std::uintptr_t first = 0, copy = 0;
-    std::uint32_t item = 0;
-    double until = 0.0;
-    std::string last;
+// ---- a unique beside its base gun: its own model on its own record (research/beside.md; the probe of 2026-12-07: a model put
+// on a record's weapon object, record +0x2C, stays through switching, holstering and firing) ------------------------------
+// Each tick in each player's turn: the records of a base the run holds two guns of are tagged with the gun they are now (a
+// later change of the run's guns never swaps them), and a unique's record whose own archive is loaded (UpdateModRedirects,
+// UpdatePreloads: from the load after it was built) wears its model when its object wears another. A model looked up and
+// not in memory is looked up again a second later.
+struct BesideDress {
+    int generation = -1;
+    std::map<std::uintptr_t, std::uintptr_t> worn;  // weapon object -> the model put on it
+    std::map<std::uintptr_t, double> retryAt;       // weapon object -> when to look its model up again
+    std::set<std::string> told;                     // the log's: each unique's first dressing (and miss) a match
 };
-BesideProbe g_beside;
+std::array<BesideDress, 2> g_besideDress;
 
-std::string BesideRecordText(std::uintptr_t record) {
-    if (!record) return "none";
-    const auto unit = ReadOr<std::uintptr_t>(record + 0x2C, 0);
-    const auto model = unit ? ReadOr<std::uintptr_t>(unit + re5::addr::kUnitModel, 0) : 0;
-    char text[220];
-    std::snprintf(text, sizeof(text), "%08X item %04X valid %d cell %d rounds %d hands %d object %08X model %08X levels %08X %08X",
-                  static_cast<unsigned>(record), SlotItemId(record), ReadOr<std::uint8_t>(record + re5::off::kSlotValid, 0),
-                  ReadOr<std::int32_t>(record + kSlotCell, -1), ReadOr<std::int32_t>(record + re5::off::kSlotCount, -1),
-                  ReadOr<std::int32_t>(record + re5::off::kSlotEquipped, -1), static_cast<unsigned>(unit), static_cast<unsigned>(model),
-                  ReadOr<std::uint32_t>(record + re5::off::kSlotUpgrades, 0), ReadOr<std::uint32_t>(record + re5::off::kSlotUpgrades + 4, 0));
-    return text;
-}
-
-// A second record of the gun in the hands, in a free cell, made as GiveItem makes a gun (a full magazine).
-void BesideProbeCopy() {
+void DriveBesideModels(double now) {
+    if (!g->match.inMatch || !GunsBeside() || !engine::Caps().inventory) return;
     const auto player = engine::LocalPlayer();
-    if (!engine::Caps().inventory || !player) {
-        RM_LOGW("beside probe: no player or no inventory");
-        return;
-    }
-    const auto grid = ReadGrid();
-    std::uintptr_t held = 0;
-    std::uint32_t id = 0;
-    int freeCell = -1;
-    for (int c = 0; c < kGridCells; ++c) {
-        const GridCell& cell = grid[static_cast<std::size_t>(c)];
-        if (!cell.record) {
-            if (freeCell < 0) freeCell = c;
-        } else if (ReadOr<std::int32_t>(cell.record + re5::off::kSlotEquipped, 0) == 1) {
-            held = cell.record;
-            id = cell.id;
+    if (!player) return;
+    BesideDress& d = g_besideDress[g_adapterSeat == 1 ? 1 : 0];
+    if (d.generation != g->matchGeneration) d = BesideDress{g->matchGeneration, {}, {}, {}};
+    const rm::RunState& state = g->run->state();
+    std::map<std::string, int> perBase;
+    for (const rm::WeaponInstance& w : state.weapons) ++perBase[w.base_id];
+    for (const auto& [baseId, count] : perBase) {
+        const rm::WeaponBaseDef* base = count > 1 ? g->content->FindWeapon(baseId) : nullptr;
+        if (base == nullptr || base->game_item <= 0) continue;
+        for (const auto& [record, gun] : AssignGuns(state, player, RecordItemId(static_cast<std::uint32_t>(base->game_item)))) {
+            if (gun == nullptr) continue;
+            if (RecordTag(record) == nullptr) TagRecord(record, gun->instance_id);
+            const auto model = gun->named_id.empty() ? g_besideModels.end() : g_besideModels.find(gun->named_id);
+            if (model == g_besideModels.end() || !engine::Caps().models) continue;
+            const auto unit = ReadOr<std::uintptr_t>(record + 0x2C, 0);
+            if (!unit) continue;
+            const auto wearing = ReadOr<std::uintptr_t>(unit + re5::addr::kUnitModel, 0);
+            if (const auto w = d.worn.find(unit); w != d.worn.end() && w->second == wearing && wearing != 0) continue;
+            if (const auto r = d.retryAt.find(unit); r != d.retryAt.end() && now < r->second) continue;
+            const std::uintptr_t own = engine::LoadedModel(model->second.c_str());
+            if (!own) {
+                d.retryAt[unit] = now + 1.0;
+                if (d.told.insert("miss:" + gun->named_id).second) {
+                    RM_LOGI("beside: %s's model %s is not in memory yet (from the next stage's load); it looks like its base gun",
+                            gun->named_id.c_str(), model->second.c_str());
+                }
+                continue;
+            }
+            const bool on = wearing == own || engine::SetModel(unit, own);
+            engine::ReleaseResource(own);
+            if (on) {
+                d.worn[unit] = ReadOr<std::uintptr_t>(unit + re5::addr::kUnitModel, 0);
+                if (d.told.insert(gun->named_id).second) {
+                    RM_LOGI("beside: %s's record %08X wears its own model (%s) beside its base gun", gun->named_id.c_str(),
+                            static_cast<unsigned>(record), model->second.c_str());
+                }
+            } else {
+                d.retryAt[unit] = now + 1.0;
+                RM_LOGW("beside: %s's model could not be put on its record %08X", gun->named_id.c_str(), static_cast<unsigned>(record));
+            }
         }
     }
-    if (!held || !IsWeaponItem(id)) {
-        RM_LOGW("beside probe: no gun in the hands (item %04X)", id);
-        return;
-    }
-    if (freeCell < 0) {
-        RM_LOGW("beside probe: no free cell in the grid");
-        return;
-    }
-    const int makeId = static_cast<int>(MakeItemId(id));
-    const auto table = ReadOr<std::uintptr_t>(re5::addr::kItemTableRoot + ((makeId >> 8) & 0xFF) * 4, 0);
-    const auto record = table ? table + (makeId & 0xFF) * 0x48 : 0;
-    const int magazine = std::max(1, ReadOr<std::int32_t>(record + 8, 1));
-    using CreateFn = std::uintptr_t(__thiscall*)(std::uintptr_t inventory, int item, int count, int a, int b, int c, int flags, int a1,
-                                                 int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, std::uintptr_t player,
-                                                 int position, int zero);
-    const auto create = reinterpret_cast<CreateFn>(re5::addr::kFnInventoryCreate);
-    const auto made = create(player + re5::off::kPlayerInventory, makeId, magazine, -1, -1, -1, 0xD, 0, 0, 0, 0, 0, 0, 0, 0, 0, player, 0, 0);
-    ForgetBackGun(made, "the beside probe's copy took a discarded record");
-    if (made) {
-        const int cell = ReadOr<std::int32_t>(made + kSlotCell, -1);
-        if (cell < 0 || cell >= kGridCells) SafeStore<std::int32_t>(made + kSlotCell, freeCell);
-    }
-    g_beside = {held, made, id, Now() + 90.0, {}};
-    RM_LOGI("beside probe: a second %04X with %d rounds -> %s", id, magazine, made ? "made" : "refused");
-    RM_LOGI("beside probe: first %s", BesideRecordText(held).c_str());
-    RM_LOGI("beside probe: copy  %s", BesideRecordText(made).c_str());
 }
 
-// The copy's weapon object takes another carried gun's model: does a record keep a model of its own (in the hands, on the
-// holster, through a reload and a switch)?
-void BesideProbeModel() {
-    if (!g_beside.copy) {
-        RM_LOGW("beside probe: make the copy first");
+// The Developer panel's: a unique of the gun in the hands' base, beside it (its own record, its look from the next stage).
+void DevUniqueBeside() {
+    rm::RunController& run = *g->run;
+    const auto held = EquippedWeaponBaseId();
+    if (!run.HasActiveRun() || !held) {
+        RM_LOGW("dev beside: no run or no gun of the run's in the hands");
         return;
     }
-    std::uintptr_t other = 0;
-    for (const GridCell& c : ReadGrid()) {
-        if (c.record && c.record != g_beside.first && c.record != g_beside.copy && IsWeaponItem(c.id) && c.id != g_beside.item) {
-            other = c.record;
-            break;
-        }
-    }
-    const auto otherUnit = other ? ReadOr<std::uintptr_t>(other + 0x2C, 0) : 0;
-    const auto copyUnit = ReadOr<std::uintptr_t>(g_beside.copy + 0x2C, 0);
-    if (!otherUnit || !copyUnit || !engine::Caps().models) {
-        RM_LOGW("beside probe: no other gun's object (%08X), no copy's (%08X) or no model set (%d)", static_cast<unsigned>(otherUnit),
-                static_cast<unsigned>(copyUnit), engine::Caps().models);
+    if (!GunsBeside()) {
+        RM_LOGW("dev beside: this run keeps one gun of each base (online, or weapons not by id)");
         return;
     }
-    const auto model = engine::HoldModel(otherUnit);
-    const bool worn = model && engine::SetModel(copyUnit, model);
-    if (model) engine::ReleaseResource(model);
-    RM_LOGI("beside probe: the copy wears %04X's model: %s", SlotItemId(other), worn ? "yes" : "no");
-    g_beside.until = Now() + 90.0;
-    g_beside.last.clear();
-}
-
-// Each tick for 90 seconds after a button: the two records, logged when anything of theirs changes.
-void DriveBesideProbe() {
-    if (!g_beside.copy || Now() > g_beside.until) return;
-    const std::string now = "first " + BesideRecordText(g_beside.first) + " | copy " + BesideRecordText(g_beside.copy);
-    if (now == g_beside.last) return;
-    g_beside.last = now;
-    RM_LOGI("beside probe: %s", now.c_str());
+    const rm::NamedWeaponDef* pick = nullptr;
+    for (const rm::NamedWeaponDef& n : g->content->named_weapons()) {
+        if (pick != nullptr || n.base != *held) continue;
+        const bool owned = std::any_of(run.state().weapons.begin(), run.state().weapons.end(), [&n](const rm::WeaponInstance& w) { return w.named_id == n.id; });
+        if (!owned) pick = &n;
+    }
+    if (pick == nullptr) {
+        RM_LOGW("dev beside: no unique of the %s the run does not hold already", held->c_str());
+        return;
+    }
+    DevGrantNamed(run, pick->id);
 }
 
 void DrawDeveloper(const rm::RunSnapshot& s) {
     if (!ImGui::CollapsingHeader("Developer")) return;
     probe::DrawDeveloperPanel();
     // The unique beside its base gun (the Next Plan's first card): what the game does with two records of one gun.
-    if (g->match.inMatch && ImGui::Button("Beside probe: a second copy of the gun in hand")) BesideProbeCopy();
-    if (g_beside.copy && ImGui::Button("Beside probe: the copy wears another carried gun's model")) BesideProbeModel();
+    if (g->match.inMatch && ImGui::Button("A unique beside the gun in hand")) DevUniqueBeside();
     ImGui::Text("capabilities: %s", g->run->capabilities().ToString().c_str());
     ImGui::Text("match: in=%d mode=%d stage=%d timer=%.1f local=%s hp=%d/%d", g->match.inMatch, g->match.mode,
                 g->match.stage, g->match.timer, g->match.localClass.c_str(), g->match.localHp, g->match.localMaxHp);

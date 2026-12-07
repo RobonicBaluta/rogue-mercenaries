@@ -170,6 +170,7 @@ const ArenaMetrics* RunController::CurrentArena() const {
 }
 
 bool RunController::WeaponIdMode() const { return caps_.Has(cap::kWeaponId); }
+bool RunController::GunsBesideBase() const { return WeaponIdMode() && !online_run_; }
 
 std::string RunController::NextInstanceId() { return "w" + std::to_string(run_.next_weapon_serial++); }
 
@@ -201,6 +202,7 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
     ctx.rewards_ahead = !run_.style && RewardsAfterNextArena();
     ctx.shop_weapons = !run_.style;
     ctx.online = online_run_ || online != nullptr;
+    ctx.beside = GunsBesideBase();
     // Named guns (EconomyConfig::Rewards::named): likelier after a boss and a champion.
     if (named_guns_ && !content_->named_weapons().empty()) {
         const auto& named = content_->economy().rewards.named;
@@ -364,8 +366,12 @@ void RunController::GrantWeapon(WeaponInstance weapon, std::string_view source) 
         run_.weapons.clear();  // single sidearm slot
         run_.weapons.push_back(weapon);
     } else {
-        const auto it = std::find_if(run_.weapons.begin(), run_.weapons.end(),
-                                     [&weapon](const WeaponInstance& w) { return w.base_id == weapon.base_id; });
+        // One of each base, or beside its base one of each base and unique (research/beside.md): a new gun takes the place of
+        // the run's own of the same base and the same unique (none: the plain one).
+        const bool beside = GunsBesideBase();
+        const auto it = std::find_if(run_.weapons.begin(), run_.weapons.end(), [&weapon, beside](const WeaponInstance& w) {
+            return w.base_id == weapon.base_id && (!beside || w.named_id == weapon.named_id);
+        });
         if (it != run_.weapons.end()) {
             *it = weapon;
         } else {
@@ -374,7 +380,7 @@ void RunController::GrantWeapon(WeaponInstance weapon, std::string_view source) 
     }
     Event e = MakeEvent(EventType::PerkAcquired, EventLevel::Debug);
     e.Add("weapon_instance", weapon.instance_id).Add("weapon", weapon.base_id)
-        .Add("rarity", RarityName(weapon.rarity)).Add("affixes", weapon.affixes.size())
+        .Add("named", weapon.named_id).Add("rarity", RarityName(weapon.rarity)).Add("affixes", weapon.affixes.size())
         .Add("slot", WeaponIdMode() ? std::string_view("by_weapon_id") : kSidearmSlot).Add("source", source);
     Emit(std::move(e));
 }
@@ -2275,7 +2281,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
         out.counted = true;
         // Every player kill feeds combat state (kill streaks, after-melee); only kills inside
         // the budget pay out supplies/heals so stragglers cannot be farmed.
-        const WeaponInstance* weapon = playerKill ? ApplicableWeapon(kill.weapon_id, kill.was_melee) : nullptr;
+        const WeaponInstance* weapon = playerKill ? ApplicableWeapon(kill.weapon_id, kill.was_melee, kill.weapon_instance_id) : nullptr;
         // The style mode (rm/style.h): the player's kill fills the gauge (drained to now, then the kill's gain by its kind)
         // and pays its points times the letter it reaches.
         if (run_.style && playerKill && !add && within_budget) {
@@ -2652,11 +2658,11 @@ Status RunController::PlaceWeaponItem(const WeaponInstance& weapon, std::string_
     const WeaponBaseDef* base = content_->FindWeapon(weapon.base_id);
     if (base == nullptr || base->game_item < 0 || !caps_.Has(cap::kInventory)) return Status::Success();
     if (inventory_ != nullptr) {
-        if (inventory_->Give(base->game_item, 1, source) <= 0) {
+        if (inventory_->GiveWeapon(weapon, base->game_item, source) <= 0) {
             return Status::Error(ErrorCode::GrantFailed, "inventory full: " + base->name + " did not fit");
         }
     } else {
-        run_.item_grants.push_back(ItemGrant{base->game_item, 1, std::string(source)});
+        run_.item_grants.push_back(ItemGrant{base->game_item, 1, std::string(source), weapon.instance_id});
     }
     Event e = MakeEvent(EventType::ItemGranted);
     e.Add("weapon", base->id).Add("game_item", base->game_item).Add("source", source);
@@ -4213,7 +4219,10 @@ void RunController::BuildStopPick(const StopOutcome& o) {
         if (o.named_gun) {
             std::vector<const NamedWeaponDef*> named;
             for (const NamedWeaponDef& n : content_->named_weapons()) {
-                const bool held = std::any_of(run_.weapons.begin(), run_.weapons.end(), [&](const WeaponInstance& w) { return w.base_id == n.base; });
+                // Not one the run holds, nor (unless it comes beside its base gun) one of a base the run holds.
+                const bool held = std::any_of(run_.weapons.begin(), run_.weapons.end(), [&](const WeaponInstance& w) {
+                    return w.named_id == n.id || (!ctx.beside && w.base_id == n.base);
+                });
                 if (!held && NamedAvailable(ctx, n)) named.push_back(&n);
             }
             if (!named.empty()) {
@@ -4494,8 +4503,7 @@ Result<ChestReward> RunController::OpenChest(double now, std::optional<std::stri
     if (!placed && (charm_rarity || roll < eco.chests.weapon_chance)) {
         std::vector<const WeaponBaseDef*> bases = OfferableWeapons(ctx);
         std::erase_if(bases, [this, &ctx](const WeaponBaseDef* b) {
-            return !UsableWeapon(ctx, *b) ||
-                   std::any_of(run_.weapons.begin(), run_.weapons.end(), [b](const WeaponInstance& w) { return w.base_id == b->id; });
+            return !UsableWeapon(ctx, *b) || OwnsBase(ctx, b->id);
         });
         if (!bases.empty()) {
             const WeaponBaseDef* base = bases[rng.Index(bases.size())];
@@ -4555,7 +4563,8 @@ Status RunController::SwapStartingWeapon(std::string_view base_id) {
         return Status::Success();
     }
     const std::string previous = run_.loadout.weapon_id;
-    std::erase_if(run_.weapons, [&previous](const WeaponInstance& w) { return w.base_id == previous; });
+    // The plain one: a unique beside it stays (GunsBesideBase).
+    std::erase_if(run_.weapons, [&previous](const WeaponInstance& w) { return w.base_id == previous && w.named_id.empty(); });
     run_.loadout.weapon_id = base->id;
     // A gun the run already holds (a skin build's rolled starting gun) keeps its instance.
     const bool held = std::any_of(run_.weapons.begin(), run_.weapons.end(),
@@ -4865,12 +4874,22 @@ void RunController::ForgetOffersFor(const std::string& instance_id) {
     run_.shop_offers.erase(std::remove_if(run_.shop_offers.begin(), run_.shop_offers.end(), stale), run_.shop_offers.end());
 }
 
-Status RunController::DropWeapon(std::int64_t game_item, std::string_view reason) {
+Status RunController::DropWeapon(std::int64_t game_item, std::string_view reason, std::string_view instance_id) {
     if (!run_.active) return Fail("drop_weapon", ErrorCode::NoActiveRun, "no active run");
-    const auto it = std::find_if(run_.weapons.begin(), run_.weapons.end(), [this, game_item](const WeaponInstance& w) {
+    const auto of_item = [this, game_item](const WeaponInstance& w) {
         const WeaponBaseDef* base = content_->FindWeapon(w.base_id);
         return base != nullptr && base->game_item == game_item;
-    });
+    };
+    // The gun named (a unique beside its base gun), else the item's plain gun, else its first.
+    auto it = run_.weapons.end();
+    if (!instance_id.empty()) {
+        it = std::find_if(run_.weapons.begin(), run_.weapons.end(),
+                          [&](const WeaponInstance& w) { return w.instance_id == instance_id && of_item(w); });
+    }
+    if (it == run_.weapons.end()) {
+        it = std::find_if(run_.weapons.begin(), run_.weapons.end(), [&](const WeaponInstance& w) { return of_item(w) && w.named_id.empty(); });
+    }
+    if (it == run_.weapons.end()) it = std::find_if(run_.weapons.begin(), run_.weapons.end(), of_item);
     if (it == run_.weapons.end()) return Fail("drop_weapon", ErrorCode::UnknownId, "the run holds no gun " + std::to_string(game_item));
     Event e = MakeEvent(EventType::WeaponLost);
     e.Add("weapon", it->base_id).Add("weapon_instance", it->instance_id).Add("level", it->level).Add("reason", reason);
@@ -4886,7 +4905,7 @@ void RunController::PruneLostWeapons() {
     for (auto it = run_.weapons.begin(); it != run_.weapons.end();) {
         const WeaponBaseDef* base = content_->FindWeapon(it->base_id);
         const bool lost = base != nullptr && base->game_item >= 0 && !base->restocks &&
-                          inventory_->Holds(base->game_item, run_.active_seat) == std::optional<bool>(false);
+                          inventory_->HoldsWeapon(*it, base->game_item, run_.active_seat) == std::optional<bool>(false);
         if (!lost) {
             ++it;
             continue;

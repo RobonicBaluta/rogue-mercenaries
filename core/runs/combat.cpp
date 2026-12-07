@@ -26,15 +26,20 @@ std::string_view ProcKindName(ProcKind k) {
     return "burn";
 }
 
-const WeaponInstance* RunController::ApplicableWeapon(const std::optional<std::string>& weapon_id,
-                                                      const std::optional<bool>& melee) const {
+const WeaponInstance* RunController::ApplicableWeapon(const std::optional<std::string>& weapon_id, const std::optional<bool>& melee,
+                                                      const std::optional<std::string>& instance_id) const {
     if (melee.value_or(false)) return nullptr;  // weapon modifiers never apply to melee
     if (WeaponIdMode()) {
         if (!weapon_id) return nullptr;
+        // The gun the adapter names (one of two of a base: a unique beside its base gun), else the base's plain one, else its
+        // first.
+        const WeaponInstance* first = nullptr;
         for (const WeaponInstance& w : run_.weapons) {
-            if (w.base_id == *weapon_id) return &w;
+            if (w.base_id != *weapon_id) continue;
+            if (instance_id && w.instance_id == *instance_id) return &w;
+            if (first == nullptr || (!first->named_id.empty() && w.named_id.empty())) first = &w;
         }
-        return nullptr;
+        return first;
     }
     return run_.weapons.empty() ? nullptr : &run_.weapons.front();  // sidearm slot
 }
@@ -179,7 +184,7 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
         }
     }
 
-    const WeaponInstance* weapon = ApplicableWeapon(hit.weapon_id, hit.is_melee);
+    const WeaponInstance* weapon = ApplicableWeapon(hit.weapon_id, hit.is_melee, hit.weapon_instance_id);
     // The magazine's last round (Last Word), and a hit that kills outright (Execute, Last Word).
     const bool last_round = hit.magazine_left.has_value() && *hit.magazine_left <= 0;
     bool execute = false;

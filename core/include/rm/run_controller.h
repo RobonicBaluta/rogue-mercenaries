@@ -99,6 +99,9 @@ struct KillEvent {
     double now = 0.0;
     bool by_player = false;
     std::optional<std::string> weapon_id;
+    /// The run's gun in the hands (its instance id), when the adapter can tell which of two guns of one base it is (a unique
+    /// beside its base gun, research/beside.md); nullopt: the run's gun of weapon_id (its plain one first).
+    std::optional<std::string> weapon_instance_id;
     std::optional<bool> was_melee;
     std::optional<std::string> enemy_id;
     std::optional<std::string> enemy_class;  // the unit's class ("uEm10"): key drops
@@ -184,6 +187,7 @@ struct HitContext {
     std::optional<double> target_hp;      // needs "enemy_hp"
     std::optional<double> target_hp_max;
     std::optional<std::string> weapon_id;  // needs "weapon_id"
+    std::optional<std::string> weapon_instance_id;  // which of the run's guns of weapon_id (KillEvent::weapon_instance_id)
     std::optional<bool> is_melee;          // needs "melee_detect"
     std::optional<double> player_hp;       // optional; else last value seen in damage events
     std::optional<double> player_hp_max;
@@ -360,6 +364,18 @@ struct InventoryPort {
     /// (an arena's end), so it is never "whoever the adapter acts for now" (a tester, 2026-12-04:
     /// player 2's exotic guns left the run whenever player 1 held no gun of their kind).
     virtual std::optional<bool> Holds(std::int64_t game_item, int seat) { (void)game_item; (void)seat; return std::nullopt; }
+    /// One of the run's guns, `weapon` (game item `game_item`): the record the adapter makes or keeps for it is that gun, so
+    /// a unique beside its base gun is a second record of the base's item (research/beside.md). Units placed, as Give.
+    virtual int GiveWeapon(const WeaponInstance& weapon, std::int64_t game_item, std::string_view source) {
+        (void)weapon;
+        return Give(game_item, 1, source);
+    }
+    /// Whether the player of `seat` still has the run's gun `weapon` (its record, or a record of its item in the run's
+    /// storage that no other of the run's guns of its base stands for); nullopt when it cannot tell, as Holds.
+    virtual std::optional<bool> HoldsWeapon(const WeaponInstance& weapon, std::int64_t game_item, int seat) {
+        (void)weapon;
+        return Holds(game_item, seat);
+    }
 };
 
 /// What a chest held (all already applied: supplies credited, items in the inventory).
@@ -843,8 +859,13 @@ public:
     /// The run's guns that come back every arena (WeaponBaseDef::restocks), as game items: the
     /// adapter hands out one of each the player does not hold.
     [[nodiscard]] std::vector<std::int64_t> RestockWeaponItems() const;
-    /// A gun the player gave up (sold): it leaves the run, so it is not upgraded or restocked.
-    Status DropWeapon(std::int64_t game_item, std::string_view reason);
+    /// A gun the player gave up (sold): it leaves the run, so it is not upgraded or restocked. `instance_id`: which of the
+    /// run's guns of that item (a unique beside its base gun); empty: the first of the item, its plain one first.
+    Status DropWeapon(std::int64_t game_item, std::string_view reason, std::string_view instance_id = {});
+    /// The run holds a unique beside its base gun (research/beside.md; the user, 2026-12-01: "it should be its own gun"):
+    /// one gun of each base and of each unique, not one of each base. Off without weapon ids and online (each machine's
+    /// grid is its own there).
+    [[nodiscard]] bool GunsBesideBase() const;
     /// Guns refined to Epic waiting for their element (the user, 2026-11-11: two offered and a
     /// random one); the adapter asks between arenas, a chest's refine at the next screen.
     [[nodiscard]] std::vector<ElementChoice> PendingElementChoices() const;
@@ -1014,8 +1035,8 @@ private:
     /// The gun's elements, each with whether it plays evolved: its own (evolved on a Legendary
     /// gun), then the build's (gun_elements, the arena's element), each once.
     [[nodiscard]] std::vector<std::pair<Element, bool>> GunElements(const WeaponInstance& weapon) const;
-    const WeaponInstance* ApplicableWeapon(const std::optional<std::string>& weapon_id,
-                                           const std::optional<bool>& melee) const;
+    const WeaponInstance* ApplicableWeapon(const std::optional<std::string>& weapon_id, const std::optional<bool>& melee,
+                                           const std::optional<std::string>& instance_id = std::nullopt) const;
     std::string NextInstanceId();
     OfferContext MakeOfferContext(double rarity_shift) const;
     PerkGateInput MakeGateInput(CursePolicy curses) const;

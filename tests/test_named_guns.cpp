@@ -32,9 +32,10 @@ ContentSources NamedSources(double chance) {
     });
 }
 
-const WeaponInstance* Held(const RunState& s, std::string_view base) {
+// The run's named gun `id` (it may sit beside a plain gun of its base).
+const WeaponInstance* HeldNamed(const RunState& s, std::string_view id) {
     for (const WeaponInstance& w : s.weapons) {
-        if (w.base_id == base) return &w;
+        if (w.named_id == id) return &w;
     }
     return nullptr;
 }
@@ -117,16 +118,17 @@ TEST_CASE("a named gun is its base's legendary roll with its name, its uniques o
     CHECK(DescribeAffix(less) == "-25% damage");
 }
 
-TEST_CASE("a reward offer holds a named gun by its chance, never one of a gun the run holds", "[named]") {
+TEST_CASE("a reward offer holds a named gun by its chance, never one the run holds", "[named]") {
     test::Harness h(test::Load(NamedSources(1.0)));
     REQUIRE(h.rc.StartRun("alpha", 11).ok());
-    const std::string started = h.rc.state().loadout.weapon_id;  // pistol or shotgun
     const auto& offer = FirstOffer(h);
     const auto named = std::find_if(offer.begin(), offer.end(), [](const RewardChoice& c) { return !c.weapon.named_id.empty(); });
     REQUIRE(named != offer.end());
     CHECK(named->kind == RewardKind::Weapon);
     CHECK(named->rarity == Rarity::Legendary);
-    CHECK(named->weapon.base_id != started);  // the run holds that gun: its named one is never offered
+    // A named gun of the gun the run started with comes beside it (test_beside_base.cpp); never one the run holds.
+    CHECK(std::none_of(h.rc.state().weapons.begin(), h.rc.state().weapons.end(),
+                       [&](const WeaponInstance& w) { return w.named_id == named->weapon.named_id; }));
     // Its name in the views.
     const RunSnapshot snap = h.rc.Snapshot(1.0);
     const bool titled = std::any_of(snap.reward_offers.begin(), snap.reward_offers.end(), [](const OfferView& o) {
@@ -173,28 +175,31 @@ TEST_CASE("a named gun chosen: its kill reload, and its name kept through a resu
     const NamedWeaponDef* def = h.rc.content().FindNamedWeapon(id);
     REQUIRE(def != nullptr);
     REQUIRE(h.rc.ChooseReward(static_cast<std::size_t>(it - offer.begin())).ok());
-    const WeaponInstance* held = Held(h.rc.state(), base);
+    const WeaponInstance* held = HeldNamed(h.rc.state(), id);
     REQUIRE(held != nullptr);
-    CHECK(held->named_id == id);
+    CHECK(held->base_id == base);
+    const std::string instance = held->instance_id;
     REQUIRE(h.rc.LeaveShop().ok());
     REQUIRE(h.rc.ChooseRoute(0).ok());
     REQUIRE(h.rc.SaveResumePoint("{}").ok());
     // Its name in the resume point.
     RunState parsed;
     REQUIRE(ParseRunResume(h.rc.profile().active_run->resume, parsed).ok());
-    const WeaponInstance* kept = Held(parsed, base);
+    const WeaponInstance* kept = HeldNamed(parsed, id);
     REQUIRE(kept != nullptr);
-    CHECK(kept->named_id == id);
+    CHECK(kept->base_id == base);
     // A kill with it loads its rounds back; a kill with the gun the run started with does not.
     REQUIRE(h.rc.BeginArena(10.0).ok());
     KillEvent kill;
     kill.now = 11.0;
     kill.by_player = true;
     kill.weapon_id = base;
+    kill.weapon_instance_id = instance;  // the named one (a plain gun of its base may be beside it)
     kill.enemy_id = "e1";
     CHECK(h.rc.OnEnemyKilled(kill).refill_rounds == def->reload_on_kill);
     CHECK(def->reload_on_kill > 0);
     kill.weapon_id = started;
+    kill.weapon_instance_id.reset();
     kill.enemy_id = "e2";
     kill.now = 12.0;
     CHECK(h.rc.OnEnemyKilled(kill).refill_rounds == 0);

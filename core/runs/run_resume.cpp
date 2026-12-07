@@ -259,7 +259,11 @@ void PlayerToJson(const RunState& run, json& j) {
     j["loadout"] = {{"weapon_id", run.loadout.weapon_id}, {"items", std::move(items)}, {"budget", run.loadout.budget},
                     {"spent", run.loadout.spent}};
     json grants = json::array();
-    for (const ItemGrant& g : run.item_grants) grants.push_back({{"game_item", g.game_item}, {"count", g.count}, {"source", g.source}});
+    for (const ItemGrant& g : run.item_grants) {
+        json one = {{"game_item", g.game_item}, {"count", g.count}, {"source", g.source}};
+        if (!g.weapon_instance.empty()) one["weapon_instance"] = g.weapon_instance;
+        grants.push_back(std::move(one));
+    }
     j["item_grants"] = std::move(grants);
     j["perk_kill_counts"] = MapToJson(run.perk_kill_counts);
     j["stats"] = {{"damage", Fin(run.stats.damage)},         {"defense", Fin(run.stats.defense)}, {"max_health", Fin(run.stats.max_health)},
@@ -293,7 +297,8 @@ void PlayerFromJson(const json& j, RunState& r) {
                                               Get(i, "game_item", std::int64_t{-1})});
     }
     for (const json& g : Get(j, "item_grants", json::array())) {
-        r.item_grants.push_back(ItemGrant{Get(g, "game_item", std::int64_t{-1}), Get(g, "count", 1), Get(g, "source", std::string())});
+        r.item_grants.push_back(ItemGrant{Get(g, "game_item", std::int64_t{-1}), Get(g, "count", 1), Get(g, "source", std::string()),
+                                          Get(g, "weapon_instance", std::string())});
     }
     MapFromJson(Get(j, "perk_kill_counts", json::object()), r.perk_kill_counts);
     const json& st = Get(j, "stats", json::object());
