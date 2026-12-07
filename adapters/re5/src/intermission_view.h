@@ -37,6 +37,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.runEnd = screen.runEnd;
     view.stopScene = screen.stopScene;
     view.stopReveal = screen.stopReveal;
+    view.refineReveal = screen.refineReveal;
     view.takeAll = screen.takeAll;
     view.board = screen.board;
     view.boardRuns = screen.boardRuns;
@@ -50,6 +51,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.cursor = cursor;
     view.help = view.totalItems ? screen.items[cursor].help : screen.empty_help;
     if (view.totalItems) view.moves = screen.items[cursor].moves;
+    if (view.totalItems) view.sections = screen.items[cursor].sections;
     if (view.totalItems && screen.items[cursor].portrait >= 0) view.portrait = screen.items[cursor].portrait;
     view.stage = view.totalItems && screen.items[cursor].stage >= 0 ? screen.items[cursor].stage : screen.stage;
     auto layout = intermissionlayout::Make(compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());

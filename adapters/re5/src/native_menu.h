@@ -196,6 +196,46 @@ struct MoveLine {
     bool operator==(const MoveLine&) const = default;
 };
 
+// The shop's upgrade and refine lines (the user's Shop Upgrade workshop, 2026-12-07: "weapon upgrades should tell you what
+// statistics upgadre you get so basically now -> after"): a row is its label, now, an arrow and after (green); a secret row
+// reads "? ? ?" with `after` as its hint (a refine's new bonus before it is bought). Once the item is bought its rows show
+// `after` alone; the overlay ticks them over as it is bought.
+struct StatRow {
+    std::string label, now, after;
+    std::uint32_t nowArgb = 0, afterArgb = 0;  // 0xAARRGGBB; 0: the panel's
+    bool secret = false;
+    bool operator==(const StatRow&) const = default;
+};
+// A titled group of rows, or a line of text, in the description (in place of the item's help, which the game's own menu
+// still shows).
+struct StatSection {
+    std::string title;
+    std::vector<StatRow> rows;
+    std::string text;
+    bool operator==(const StatSection&) const = default;
+};
+
+// A refine's reveal (the workshop's "Card", 2026-12-07): over the screen after a refine is bought or picked, a card rises with
+// the gun, its rarity chip turns, its bonuses tick to their new numbers and what it gained lands with a pop. A press skips to
+// the end, the next closes it (and shows the next card: a style stage's boxes can refine two guns).
+struct RefineCard {
+    std::string gun;  // "H&K P8"
+    std::uint32_t gameItem = 0;
+    std::string namedGun;
+    std::string from, to;  // "RARE", "EPIC"
+    std::uint32_t fromArgb = 0, toArgb = 0;
+    std::vector<StatRow> grow;   // its bonuses, now -> after
+    std::vector<StatRow> gains;  // label "NEW BONUS" or "NEW EFFECT", `now` what it is
+    std::string element;         // its element's evolution ("" none)
+    std::string next;            // the press's word at the end: "Choose its element", "Continue"
+    bool operator==(const RefineCard&) const = default;
+};
+struct RefineReveal {
+    std::uint32_t id = 0;  // 0: none; a new one plays
+    std::vector<RefineCard> cards;
+    bool operator==(const RefineReveal&) const = default;
+};
+
 struct Item {
     std::string label;
     std::string help;   // full description shown when focused
@@ -219,6 +259,7 @@ struct Item {
     std::string namedGun;
     std::string badge;  // a portrait tile's tag ("MOD"; Screen::portraits)
     std::vector<MoveLine> moves;  // a portrait tile's moves, listed under the tiles while the cursor is on it
+    std::vector<StatSection> sections;  // an upgrade's or a refine's lines, drawn in place of `help` (StatSection)
 };
 
 // NEXT ROUTE's run map (Route C): every arena of the run by layer, the road taken, the choices now.
@@ -402,6 +443,7 @@ struct Screen {
     RunEnd runEnd;            // the run's end, played over the panel (id 0: none)
     StopScene stopScene;      // a "?" stop's screen (id 0: not one)
     StopReveal stopReveal;    // a stop choice's reveal, over the screen that follows it (id 0: none)
+    RefineReveal refineReveal;  // a refine's reveal, over the screen after it was bought or picked (id 0: none)
     // Every item is the player's (a style stage's boxes; the user, 2026-12-01: "make it so you understand you get
     // everything"): no row stands out as a choice, A takes them all.
     bool takeAll = false;

@@ -773,12 +773,14 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         // One action per press, whichever device: the latch opens once nothing is held.
         if (!decide && !cancel && !mouse.leftHeld && !mouse.rightHeld) g_buttonLatch = false;
         // The run's end still playing (2026-12-02): A or a click ends it; the next press goes on (X and Y go on at once).
-        const std::uint32_t playing = g_screen.runEnd.id != 0      ? g_screen.runEnd.id
-                                      : g_screen.stageClear.id != 0 ? g_screen.stageClear.id
-                                                                    : g_screen.stopReveal.id;  // a stop's reveal: a press ends it
+        const std::uint32_t playing = g_screen.runEnd.id != 0         ? g_screen.runEnd.id
+                                      : g_screen.stageClear.id != 0   ? g_screen.stageClear.id
+                                      : g_screen.refineReveal.id != 0 ? g_screen.refineReveal.id  // a refine's card: A or B
+                                                                      : g_screen.stopReveal.id;  // a stop's reveal: a press ends it
+        const bool cardBack = cancel && playing != 0 && playing == g_screen.refineReveal.id;
         if (screenChanged) {
             // This frame's press went to the screen's own button (above).
-        } else if (decide && !shortcut && !g_buttonLatch && showPanel && matchui::AnimationPlaying(0, playing)) {
+        } else if ((decide || cardBack) && !shortcut && !g_buttonLatch && showPanel && matchui::AnimationPlaying(0, playing)) {
             g_buttonLatch = true;
             matchui::EndAnimation(0, playing);
             PlaySound(re5::addr::kFnMenuSoundMove, self);

@@ -958,6 +958,114 @@ void ApplyWeaponLevels() {
     }
 }
 
+// The SHOP steps already in a gun's kept levels (CountedSteps, read only: an upgrade's lines are drawn before
+// ApplyWeaponLevels counts them).
+int CountedStepsNow(std::uintptr_t record, std::uint32_t id, const std::string& key) {
+    RunLevels();
+    if (key.empty()) {
+        const auto it = g_weaponLevels.shopSteps.find(id);
+        return it != g_weaponLevels.shopSteps.end() ? it->second : 0;
+    }
+    if (const auto it = g_weaponLevels.gunSteps.find(key); it != g_weaponLevels.gunSteps.end()) return it->second;
+    const auto item = g_weaponLevels.shopSteps.find(id);
+    return item != g_weaponLevels.shopSteps.end() && (record == 0 || SoleGunOfBase(record)) && !g_weaponLevels.byGun.count(key) ? item->second
+                                                                                                                                 : 0;
+}
+
+// The game's own tables' lines of a SHOP upgrade of `gun` from `level` (the user's Shop Upgrade workshop, 2026-12-07: "what
+// statistics upgadre you get so basically now -> after"): its levels as its grid record holds them (the run's kept ones
+// first, as ApplyWeaponLevels), with the SHOP steps not yet in them, then one step more (rm::RaiseGunLevels), each stat only
+// where it moves. A gun in the storage has the levels the run keeps for it; none known, no lines. Kept by run, gun and level:
+// once bought, ApplyWeaponLevels puts the step in its levels and the lines stay the ones it was bought with.
+std::vector<rm::StatChange> GunTableUpgradeLines(const rm::WeaponInstance& gun, int level) {
+    static std::map<std::string, std::vector<rm::StatChange>> kept;
+    const std::string cacheKey = g->run->state().run_id + "/" + gun.instance_id + "/" + std::to_string(level);
+    const rm::WeaponBaseDef* base = g->content->FindWeapon(gun.base_id);
+    if (!engine::Caps().weaponLevels || base == nullptr || base->game_item < 0) return {};
+    const std::uint32_t id = RecordItemId(static_cast<std::uint32_t>(base->game_item));
+    if ((id & 0xFF00) != 0x100 || id >= 0x150) return {};
+    std::uintptr_t record = 0;
+    for (const GridCell& c : ReadGrid()) {
+        if (!c.record || c.id != id || ItemStackMax(c.id) != 0) continue;
+        const rm::WeaponInstance* held = RecordGun(c.record);
+        if (held != nullptr && held->instance_id != gun.instance_id) continue;
+        record = c.record;
+        break;
+    }
+    const std::string key = record ? GunLevelKey(record) : gun.named_id;
+    WeaponLevels levels{};
+    if (const WeaponLevels* known = record ? KnownLevels(record, id, key) : nullptr) {
+        levels = *known;
+    } else if (record) {
+        levels = WithoutInfinite(SlotLevels(record));
+    } else {
+        RunLevels();
+        const auto byGun = key.empty() ? g_weaponLevels.byGun.end() : g_weaponLevels.byGun.find(key);
+        const auto byItem = g_weaponLevels.byItem.find(id);
+        if (byGun != g_weaponLevels.byGun.end()) levels = byGun->second;
+        else if (byItem != g_weaponLevels.byItem.end()) levels = byItem->second;
+        else return kept.count(cacheKey) ? kept[cacheKey] : std::vector<rm::StatChange>{};
+    }
+    const int counted = CountedStepsNow(record, id, key);
+    if (counted > level - 1) return kept.count(cacheKey) ? kept[cacheKey] : std::vector<rm::StatChange>{};  // bought: as it was offered
+    const rm::GunLevelTables tables = GunTables(id);
+    const rm::GunStatLevels stored{static_cast<int>((levels[0] >> 24) & 0x7F), static_cast<int>((levels[0] >> 16) & 0xFF),
+                                   static_cast<int>((levels[0] >> 8) & 0xFF), static_cast<int>((levels[1] >> 16) & 0xFF),
+                                   static_cast<int>((levels[1] >> 8) & 0xFF)};
+    const rm::GunStatLevels now = rm::RaiseGunLevels(tables, stored, level - 1 - counted);
+    auto lines = rm::GunTableChanges(tables, now, rm::RaiseGunLevels(tables, now, 1));
+    if (kept.size() > 64) kept.clear();
+    kept[cacheKey] = lines;
+    return lines;
+}
+
+// An online SHOP upgrade's lines (the Shop Upgrade workshop, 2026-12-07; online_stage_ui::Model::SetUpgradeLines): this
+// player's own gun record of `gun`, its levels as they stand (the steps bought before are in them by now: ApplyOnlineGunSteps),
+// one step more; the damage its level adds and its level extras from the content. Kept for the shop's view (`epoch`), so a
+// bought upgrade keeps the lines it was bought with once its step is in the record.
+const rm::WeaponBaseDef* WeaponForItem(std::uint32_t id);  // below
+std::vector<nativemenu::StatSection> OnlineUpgradeSections(std::uint16_t gun, int toLevel, std::uint64_t epoch) {
+    static std::mutex lock;
+    static std::map<std::string, std::vector<nativemenu::StatSection>> kept;
+    const std::string key = std::to_string(epoch) + "/" + std::to_string(gun) + "/" + std::to_string(toLevel);
+    std::lock_guard guard(lock);
+    if (const auto it = kept.find(key); it != kept.end()) return it->second;
+    const rm::Content& content = *g->content;
+    std::vector<rm::StatChange> lines;
+    const auto damage = [&](int level) { return rm::LevelDamageBonus(content.economy(), level) * 100.0; };
+    if (toLevel >= 2 && damage(toLevel - 1) != damage(toLevel)) {
+        char now[16], after[16];
+        std::snprintf(now, sizeof(now), "+%.0f%%", damage(toLevel - 1));
+        std::snprintf(after, sizeof(after), "+%.0f%%", damage(toLevel));
+        lines.push_back({"DAMAGE", now, after});
+    }
+    const std::uint32_t id = RecordItemId(gun);
+    if (engine::Caps().weaponLevels && (id & 0xFF00) == 0x100 && id < 0x150) {
+        for (const GridCell& c : ReadGrid()) {
+            if (!c.record || c.id != id || ItemStackMax(c.id) != 0) continue;
+            const WeaponLevels levels = WithoutInfinite(SlotLevels(c.record));
+            const rm::GunLevelTables tables = GunTables(id);
+            const rm::GunStatLevels now{static_cast<int>((levels[0] >> 24) & 0x7F), static_cast<int>((levels[0] >> 16) & 0xFF),
+                                        static_cast<int>((levels[0] >> 8) & 0xFF), static_cast<int>((levels[1] >> 16) & 0xFF),
+                                        static_cast<int>((levels[1] >> 8) & 0xFF)};
+            for (rm::StatChange& line : rm::GunTableChanges(tables, now, rm::RaiseGunLevels(tables, now, 1))) lines.push_back(std::move(line));
+            break;
+        }
+    }
+    if (const rm::WeaponBaseDef* base = WeaponForItem(id); base != nullptr && base->per_level.Any() && toLevel >= 2) {
+        for (rm::StatChange& line : rm::LevelPerkChanges(base->per_level, toLevel - 2, toLevel - 1)) lines.push_back(std::move(line));
+    }
+    std::vector<nativemenu::StatSection> out;
+    if (!lines.empty()) {
+        nativemenu::StatSection s;
+        for (const rm::StatChange& line : lines) s.rows.push_back({line.label, line.now, line.after});
+        out.push_back(std::move(s));
+    }
+    if (kept.size() > 64) kept.clear();
+    kept[key] = out;
+    return out;
+}
+
 // M11b B5 (2026-11-29): an online run's SHOP upgrades on this player's own guns. The host's session keeps the run's guns
 // (their damage counts there); each shop view names the seat's guns' upgrade steps (online_intermission::View::gunSteps)
 // and the owner raises its gun records by the steps not applied yet, as solo (ApplyWeaponLevels): capacity, reload, fire
@@ -4106,6 +4214,135 @@ void LogOffersOnce(const char* what, const std::vector<rm::OfferView>& offers) {
     RM_LOGI("%s offers:%s", what, line.c_str());
 }
 
+// ---- the shop's upgrade and refine lines and a refine's reveal (the user's Shop Upgrade workshop, 2026-12-07,
+// https://claude.ai/artifact/TvtP1EhWq5hQXb3cYYWSuU: "weapon upgrades should tell you what statistics upgadre you get so
+// basically now -> after, refinement, when open should have a small animation revealing the affix"). Their answers: only
+// what changes, in percent; numbers tick over on buying; a refine's new bonus secret until bought or picked; a card reveals
+// it, at every refine between arenas (a chest's in the arena keeps its line) ----
+
+std::vector<nativemenu::StatRow> StatRows(const std::vector<rm::StatChange>& lines) {
+    std::vector<nativemenu::StatRow> rows;
+    for (const rm::StatChange& c : lines) rows.push_back({c.label, c.now, c.after});
+    return rows;
+}
+
+// An upgrade's lines: every stat it moves, now -> after: its damage first, then the game's own tables' (rounds, reload, fire
+// rate, piercing, critical), then its level extras.
+std::vector<nativemenu::StatSection> UpgradeSections(const rm::OfferView& o) {
+    std::vector<rm::StatChange> lines = o.stats;
+    for (const rm::WeaponInstance& w : g->run->state().weapons) {
+        if (w.instance_id != o.id) continue;
+        const auto table = GunTableUpgradeLines(w, o.level);
+        const auto at = !lines.empty() && lines.front().label == "DAMAGE" ? lines.begin() + 1 : lines.begin();
+        lines.insert(at, table.begin(), table.end());
+        break;
+    }
+    if (lines.empty()) return {};
+    nativemenu::StatSection s;
+    s.rows = StatRows(lines);
+    return {s};
+}
+
+// A refine's lines: its tier, its bonuses now -> after, its gains ("? ? ?" until it is bought or picked: `revealed`), then its
+// element (the choice at Epic, the evolution at Legendary). `take`: "buy" in the shop, "take" for a reward.
+std::vector<nativemenu::StatSection> RefineSections(const rm::OfferView& o, bool revealed, const char* take) {
+    const rm::RefineSummary& r = o.refine;
+    std::vector<nativemenu::StatSection> out;
+    const std::string from(rm::RarityName(r.from)), to(rm::RarityName(r.to));
+    out.push_back({"", {{"RARITY", Capitalised(from), Capitalised(to), RarityColour(from), RarityColour(to)}}, ""});
+    if (!r.grow.empty()) out.push_back({"ITS BONUSES GROW", StatRows(r.grow), ""});
+    if (!r.gains.empty()) {
+        const bool effects = std::all_of(r.gains.begin(), r.gains.end(), [](const auto& gain) { return gain.effect; });
+        nativemenu::StatSection gains{r.gains.size() > 1 ? "NEW BONUSES" : effects ? "NEW EFFECT" : "NEW BONUS", {}, ""};
+        for (const auto& gain : r.gains) {
+            if (revealed) gains.rows.push_back({"", gain.text, "", RarityColour(to)});
+            else gains.rows.push_back({"", "? ? ?", std::string("Revealed when you ") + take + " it", 0, 0, true});
+        }
+        out.push_back(std::move(gains));
+    }
+    if (!r.element.empty()) out.push_back({r.element_choice ? "THEN" : "ITS ELEMENT", {}, r.element + "."});
+    return out;
+}
+
+// A shop refine as it was offered (its gun as it was then): kept while it is not bought, returned once it is; nullptr when
+// it was bought before this shop was drawn.
+const rm::OfferView* OfferedRefine(const std::string& runId, const std::string& key, const rm::OfferView& o) {
+    static std::map<std::string, rm::OfferView> offered;
+    const std::string at = runId + "/" + key + "/" + std::string(rm::RarityName(o.refine.to));
+    if (!o.purchased) {
+        if (offered.size() > 32) offered.clear();
+        offered[at] = o;
+    }
+    const auto it = offered.find(at);
+    return it != offered.end() ? &it->second : nullptr;
+}
+
+// A refine among the rewards: its gun's picture with the star, its lines with its gains secret until it is taken.
+void RefineReward(nativemenu::Item& item, const rm::OfferView& o) {
+    if (const rm::WeaponBaseDef* gun = g->content->FindWeapon(o.base_id); gun != nullptr && gun->game_item > 0)
+        item.gameItem = static_cast<std::uint32_t>(gun->game_item);
+    item.namedGun = o.named_id;
+    item.sections = RefineSections(o, false, "take");
+}
+
+// The game font's help for the same lines (the overlay draws the rows; the game's own menu, without it, these).
+std::string SectionsHelp(const std::vector<nativemenu::StatSection>& sections) {
+    std::string out;
+    for (const auto& s : sections) {
+        for (const auto& r : s.rows) {
+            std::string label = r.label;
+            for (std::size_t i = 1; i < label.size(); ++i) label[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(label[i])));
+            out += (out.empty() ? "" : "\n") + label + " " + r.now + (r.after.empty() ? "" : " to " + r.after);
+        }
+    }
+    return Plain(out);
+}
+
+// A refine's card from its offer (as offered: the snapshot before it was bought or picked).
+nativemenu::RefineCard RefineCardOf(const rm::OfferView& o) {
+    nativemenu::RefineCard card;
+    card.gun = Upper(o.title.rfind("Refine ", 0) == 0 ? o.title.substr(7) : o.title);
+    if (const rm::WeaponBaseDef* base = g->content->FindWeapon(o.base_id); base != nullptr && base->game_item > 0)
+        card.gameItem = static_cast<std::uint32_t>(base->game_item);
+    card.namedGun = o.named_id;
+    const std::string from(rm::RarityName(o.refine.from)), to(rm::RarityName(o.refine.to));
+    card.from = Upper(from);
+    card.to = Upper(to);
+    card.fromArgb = RarityColour(from);
+    card.toArgb = RarityColour(to);
+    card.grow = StatRows(o.refine.grow);
+    for (const auto& gain : o.refine.gains) card.gains.push_back({gain.effect ? "NEW EFFECT" : "NEW BONUS", gain.text, ""});
+    if (!o.refine.element_choice) card.element = o.refine.element;
+    card.next = o.refine.element_choice ? "Choose its element" : "Continue";
+    return card;
+}
+
+// The refines just bought or picked, played over the next screens of the seat that took them until a press closes them (the
+// overlay's clock) or the next arena begins.
+struct PendingRefineReveal {
+    nativemenu::RefineReveal reveal;
+    int seat = 0;
+    std::string runId;
+};
+PendingRefineReveal g_refineReveal;
+
+void QueueRefineReveal(const rm::RunController& run, const std::vector<rm::OfferView>& refines) {
+    if (refines.empty()) return;
+    static std::uint32_t serial = 0;
+    PendingRefineReveal p;
+    p.seat = run.ActiveSeat();
+    p.runId = run.state().run_id;
+    p.reveal.id = static_cast<std::uint32_t>(rm::Fnv1a64(p.runId + "/refine/" + std::to_string(++serial)) | 1u);
+    for (const rm::OfferView& o : refines) {
+        p.reveal.cards.push_back(RefineCardOf(o));
+        std::string gains;
+        for (const auto& gain : o.refine.gains) gains += (gains.empty() ? "" : "; ") + gain.text;
+        RM_LOGI("refine: the card for %s, %s -> %s, revealing %s", o.title.c_str(), std::string(rm::RarityName(o.refine.from)).c_str(),
+                std::string(rm::RarityName(o.refine.to)).c_str(), gains.empty() ? "nothing new" : gains.c_str());
+    }
+    g_refineReveal = std::move(p);
+}
+
 // Help line for a reward or shop offer in the game font (letters, digits, space, comma, period).
 std::string OfferDetail(const rm::OfferView& o) {
     if (o.kind == "upgrade" && !o.detail.empty()) return Plain(o.detail) + "\nMore rounds, faster reload and fire, as levels allow.";
@@ -5574,6 +5811,7 @@ private:
         SeatTurn turn(seat);
         MenuPlayerScope menuPlayer(id);
         nativemenu::Screen screen = BuildLocked(id);
+        AttachRefineReveal(id, screen);
         if (g->coopPlayers == 2 && (id == ScreenId::Characters || id == ScreenId::Skins || id == ScreenId::Perks || id == ScreenId::PerkList)) {
             screen.header = "PLAYER " + std::to_string(g->menuPlayer + 1) + "   " + screen.header;
         }
@@ -5581,6 +5819,21 @@ private:
             id == ScreenId::MatchElement || id == ScreenId::MatchWait || id == ScreenId::MatchRunOver)
             screen.owner = InventoryOwner(*g->run);
         return screen;
+    }
+
+    // A refine's card over the screens between arenas of the seat that took it (QueueRefineReveal); gone once the next arena
+    // begins or the run ends.
+    void AttachRefineReveal(ScreenId id, nativemenu::Screen& screen) {
+        const rm::RunController& run = *g->run;
+        if (g_refineReveal.reveal.id == 0) return;
+        if (!run.HasActiveRun() || run.phase() == rm::Phase::ArenaActive || run.state().run_id != g_refineReveal.runId) {
+            g_refineReveal = {};
+            return;
+        }
+        const bool between = id == ScreenId::MatchShop || id == ScreenId::MatchRewards || id == ScreenId::MatchElement ||
+                             id == ScreenId::MatchRoute || id == ScreenId::MatchOrganize || id == ScreenId::MatchWait ||
+                             id == ScreenId::MatchRunOver;
+        if (between && run.ActiveSeat() == g_refineReveal.seat) screen.refineReveal = g_refineReveal.reveal;
     }
 
     nativemenu::Decision DecideTurn(ScreenId id, int index, int seatOfScreen = -1) {
@@ -6478,6 +6731,7 @@ private:
                         for (const auto& o : box.loot) {
                             Item item = intermission::Reward(g->content.get(), o.kind, o.id, o.title, o.detail, o.rarity, screen.items.size());
                             if (o.kind == "weapon") item.namedGun = o.named_id;  // its own picture while its mod is found
+                            if (o.kind == "refine") RefineReward(item, o);
                             item.level = (item.level.empty() ? std::string() : item.level + "   ") + Upper(box.rarity) + " BOX";  // "PERK   RARE BOX"
                             if (o.kind == "weapon" && gridFull) {
                                 item.detail = "TO STORAGE";
@@ -6496,6 +6750,7 @@ private:
                 for (const auto& o : s.reward_offers) {
                     Item item = intermission::Reward(g->content.get(), o.kind, o.id, o.title, o.detail, o.rarity, screen.items.size());
                     if (o.kind == "weapon") item.namedGun = o.named_id;  // its own picture while its mod is found
+                    if (o.kind == "refine") RefineReward(item, o);
                     if (o.kind == "weapon" && gridFull) {
                         // No grid cell: the gun goes to the storage (KeepInRunStash).
                         item.detail = "TO STORAGE";
@@ -6531,6 +6786,20 @@ private:
                     item.price = o.purchased ? -1 : o.price;
                     item.detail = o.purchased ? "BOUGHT" : rm::NairaText(o.price);
                     item.help = OfferDetail(o);
+                    if (o.kind == "upgrade" || o.kind == "refine") {
+                        // The gun's own picture with the star in its corner, and what it does line by line (the Shop
+                        // Upgrade workshop, 2026-12-07); a refine's new bonus "? ? ?" until it is bought.
+                        if (const rm::WeaponBaseDef* gun = g->content->FindWeapon(o.base_id); gun != nullptr && gun->game_item > 0)
+                            item.gameItem = static_cast<std::uint32_t>(gun->game_item);
+                        item.namedGun = o.named_id;
+                        if (o.kind == "upgrade") {
+                            item.sections = UpgradeSections(o);
+                            if (!item.sections.empty()) item.help = SectionsHelp(item.sections);
+                        } else if (const rm::OfferView* offered = OfferedRefine(s.run_id, item.key, o)) {
+                            // Bought: the gun is the refined one now, so its lines are the ones it was offered with, revealed.
+                            item.sections = RefineSections(*offered, o.purchased, "buy");
+                        }
+                    }
                     item.color = RarityColour(o.rarity);
                     item.locked = o.purchased || o.price > s.supplies;
                     if (o.kind == "weapon" && !o.purchased && gridFull) {
@@ -7645,11 +7914,14 @@ private:
                         d.outcome = Outcome::Denied;
                         break;
                     }
+                    std::vector<rm::OfferView> refines;
                     for (const auto& box : before.style_boxes) {
                         for (const auto& o : box.loot) {
                             RM_LOGI("style: %s box gave %s %s (%s)", box.rarity.c_str(), o.kind.c_str(), o.title.c_str(), o.rarity.c_str());
+                            if (o.kind == "refine") refines.push_back(o);
                         }
                     }
+                    QueueRefineReveal(run, refines);  // a card for each refine the boxes gave
                     d.outcome = Outcome::Push;
                     d.next = run.phase() == rm::Phase::Shop ? ScreenId::MatchShop : ScreenId::MatchRunOver;
                     if (!run.PendingElementChoices().empty()) {  // a gun waiting for its element: that first
@@ -7666,6 +7938,7 @@ private:
                     if (!st.ok()) { d.outcome = Outcome::Denied; break; }
                     const rm::OfferView& o = s.reward_offers[static_cast<std::size_t>(index)];
                     RM_LOGI("reward chosen: %s %s (%s): %s", o.kind.c_str(), o.title.c_str(), o.rarity.c_str(), o.detail.c_str());
+                    if (o.kind == "refine") QueueRefineReveal(run, {o});  // its card over the next screen
                     if (run.phase() == rm::Phase::RewardSelection && run.PendingElementChoices().empty()) {
                         d.outcome = Outcome::Refresh;  // M10: the other player's turn
                         break;
@@ -7699,6 +7972,7 @@ private:
                         const rm::OfferView& o = s.shop_offers[static_cast<std::size_t>(index)];
                         RM_LOGI("shop: bought %s %s (%s) for %lld", o.kind.c_str(), o.title.c_str(), o.rarity.c_str(),
                                 static_cast<long long>(o.price));
+                        if (o.kind == "refine") QueueRefineReveal(run, {o});  // its card over the shop (or its element)
                     }
                     d.outcome = st.ok() ? Outcome::Refresh : Outcome::Denied;
                     if (st.ok() && !run.PendingElementChoices().empty()) {  // refined to Epic: its element, then back here

@@ -538,10 +538,12 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
     // before accepting a new controller press. A click already matched its visible row identity.
     if (host.focusReplaced && keyDecide && !click) host.latch = true;
     // The stage's end or a box reel still playing (2026-12-01): a press ends it; the next one goes on.
-    const std::uint32_t playing = host.screen.stageClear.id != 0 ? host.screen.stageClear.id
-                                  : host.screen.roulette.id != 0  ? host.screen.roulette.id
-                                                                  : host.screen.stopReveal.id;  // a stop's reveal
-    if (decide && !host.latch && overlayReady && AnimationPlaying(h, playing)) {
+    const std::uint32_t playing = host.screen.stageClear.id != 0   ? host.screen.stageClear.id
+                                  : host.screen.roulette.id != 0     ? host.screen.roulette.id
+                                  : host.screen.refineReveal.id != 0 ? host.screen.refineReveal.id  // a refine's card: A or B
+                                                                     : host.screen.stopReveal.id;  // a stop's reveal
+    const bool cardBack = cancel && playing != 0 && playing == host.screen.refineReveal.id;
+    if ((decide || cardBack) && !host.latch && overlayReady && AnimationPlaying(h, playing)) {
         host.latch = true;
         EndAnimation(h, playing);
         nativemenu::Sound(nativemenu::SoundKind::Move, self);

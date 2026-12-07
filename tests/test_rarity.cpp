@@ -338,6 +338,12 @@ TEST_CASE("rarity remake: refines from the rewards, the shop and chests", "[weap
         const auto view = h.rc.Snapshot(1.0).reward_offers.back();
         CHECK(view.title == "Refine Shotgun");
         CHECK(view.detail.rfind("Becomes Epic.", 0) == 0);
+        // Its new bonus is a secret until it is taken (the Shop Upgrade workshop, 2026-12-07); the view keeps it for the reveal.
+        REQUIRE_FALSE(view.refine.gains.empty());
+        CHECK(view.detail.find("revealed when you take it") != std::string::npos);
+        for (const auto& gain : view.refine.gains) CHECK(view.detail.find(gain.text) == std::string::npos);
+        CHECK(view.refine.from == Rarity::Rare);
+        CHECK(view.refine.to == Rarity::Epic);
         REQUIRE(h.rc.ContinueToRewards().ok());
         REQUIRE(h.rc.ChooseReward(2).ok());
         const auto it = std::find_if(h.rc.state().weapons.begin(), h.rc.state().weapons.end(),

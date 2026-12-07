@@ -16,6 +16,7 @@
 #include "rm/routes.h"
 #include "rm/stops.h"
 #include "rm/shop.h"
+#include "rm/upgrade_stats.h"
 #include "rm/weapons.h"
 
 namespace rm {
@@ -581,6 +582,13 @@ struct OfferView {
     /// The named gun a weapon, refine or upgrade offer is (its id; "" for any other): the menus show its own picture.
     std::string named_id;
     std::int64_t amount = 0;   // supplies: the Naira
+    /// An upgrade: what it moves, now -> after (rm::UpgradeStats; the adapter adds the game's own tables' lines). A refine:
+    /// its bonuses now -> after (refine.grow). The Shop Upgrade workshop, 2026-12-07.
+    std::vector<StatChange> stats;
+    int level = 0;          // an upgrade: the gun's level it raises (its target_level)
+    std::string base_id;    // an upgrade or a refine: its gun's base (weapons.json id), for its picture
+    /// A refine: its sure and secret parts (rm::DescribeRefine); `detail` keeps the secret (rm::RefineText).
+    RefineSummary refine;
 };
 
 struct RunMapNodeView {

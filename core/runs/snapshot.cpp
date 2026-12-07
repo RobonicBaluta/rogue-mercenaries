@@ -9,6 +9,7 @@
 #include "rm/run_controller.h"
 #include "rm/score.h"
 #include "rm/style.h"
+#include "rm/upgrade_stats.h"
 
 namespace rm {
 namespace {
@@ -55,43 +56,13 @@ std::string JoinAffixes(const WeaponInstance& w, const Content& content) {
     return out.empty() ? std::string("no affixes") : out;
 }
 
-std::string Capitalised(std::string_view s) {
-    std::string out(s);
-    if (!out.empty() && out[0] >= 'a' && out[0] <= 'z') out[0] = static_cast<char>(out[0] - 'a' + 'A');
-    return out;
-}
-
-// What a refine adds: the new elements, effects and bonuses, and how much the old bonuses grow.
-std::string RefineDetail(const WeaponInstance* now, const WeaponInstance& refined, const Content& content) {
-    std::string out = "Becomes " + Capitalised(RarityName(refined.rarity)) + ".";
-    std::vector<std::string> gains;
-    for (Element e : refined.elements) {
-        if (now == nullptr || std::find(now->elements.begin(), now->elements.end(), e) == now->elements.end()) {
-            gains.push_back(DescribeElement(e, &content, refined.element_evolved));
-        } else if (refined.element_evolved && !now->element_evolved) {
-            const ElementDef* d = content.FindElement(e);
-            gains.push_back((d != nullptr ? d->name : std::string(ElementName(e))) + " evolves into " +
-                            DescribeElement(e, &content, true));
-        }
-    }
-    if (refined.elements.empty() && !refined.element_offer.empty() && (now == nullptr || now->element_offer.empty())) {
-        gains.push_back("Choose its element: " + OfferNames(refined.element_offer, content) + ", or a random one");
-    }
-    for (const Affix& a : refined.affixes) {
-        const bool had = now != nullptr && std::any_of(now->affixes.begin(), now->affixes.end(), [&a](const Affix& x) {
-            return x.kind == a.kind && x.unique_id == a.unique_id;
-        });
-        if (!had) gains.push_back(DescribeAffix(a, &content));
-    }
-    for (const std::string& g : gains) out += " " + g + ".";
-    if (now != nullptr) {
-        const auto& rules = content.economy().weapon_rarity;
-        const double from = rules[RarityIndex(now->rarity)].magnitude_mult;
-        const double to = rules[RarityIndex(refined.rarity)].magnitude_mult;
-        const bool has_bonus = std::any_of(now->affixes.begin(), now->affixes.end(), [](const Affix& a) { return !IsUniqueAffix(a.kind); });
-        if (has_bonus && from > 0.0 && to > from) out += " Its bonuses grow by " + Percent(to / from - 1.0) + ".";
-    }
-    return out;
+// A refine offer's parts (rm::DescribeRefine) and its line: what it adds by chance stays secret until it is bought or picked
+// (the user's Shop Upgrade workshop, 2026-12-07: "Secret: ? ? ?"); the rest shows.
+void FillRefine(OfferView& v, const WeaponInstance* held, const WeaponInstance& refined, const Content& content, const char* secret) {
+    v.refine = DescribeRefine(held, refined, content);
+    v.stats = v.refine.grow;
+    v.base_id = refined.base_id;
+    v.detail = RefineText(v.refine, content, false, secret);
 }
 
 // The maps.json name of an arena's map key; empty when unknown.
@@ -276,7 +247,7 @@ RunSnapshot RunController::Snapshot(double now) const {
                     if (w.instance_id == r.target_instance_id) held = &w;
                 }
                 v.title = "Refine " + WeaponName(r.weapon, c);
-                v.detail = RefineDetail(held, r.weapon, c);
+                FillRefine(v, held, r.weapon, c, "revealed when you take it");
                 v.named_id = held != nullptr ? held->named_id : r.weapon.named_id;
                 break;
             }
@@ -340,8 +311,12 @@ RunSnapshot RunController::Snapshot(double now) const {
                 v.detail = "Damage from its level " + Percent(atLevel) + " now, " + Percent(afterUpgrade) + " after";
                 // A gun with more than damage by level (weapons.json per_level: the special guns'), at the
                 // levels above 1 it has after the upgrade (o.target_level).
+                v.level = o.target_level;
                 for (const WeaponInstance& w : run_.weapons) {
                     if (w.instance_id != o.target_instance_id) continue;
+                    v.base_id = w.base_id;
+                    // Each line it moves, now -> after (the Shop Upgrade workshop, 2026-12-07: "only what changes").
+                    v.stats = UpgradeStats(c, w, o.target_level);
                     const WeaponBaseDef* base = c.FindWeapon(w.base_id);
                     if (base == nullptr || !base->per_level.Any()) break;
                     v.detail += ", after: " + DescribeLevelPerks(base->per_level, o.target_level);
@@ -363,7 +338,7 @@ RunSnapshot RunController::Snapshot(double now) const {
                     if (w.instance_id == o.target_instance_id) held = &w;
                 }
                 v.title = "Refine " + WeaponName(o.weapon, c);
-                v.detail = RefineDetail(held, o.weapon, c);
+                FillRefine(v, held, o.weapon, c, "revealed when you buy it");
                 v.named_id = held != nullptr ? held->named_id : o.weapon.named_id;
                 break;
             }

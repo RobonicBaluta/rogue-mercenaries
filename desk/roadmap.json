@@ -2649,7 +2649,7 @@
    "rank": 16,
    "stage": "building",
    "created": "2026-12-07T17:08:53+01:00",
-   "updated": "2026-12-07T17:43:21+01:00",
+   "updated": "2026-12-07T18:29:05+01:00",
    "history": [
     {
      "at": "2026-12-07T17:08:53+01:00",
@@ -2692,9 +2692,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Core done (upgrade lines now -> after, refine's new bonus secret in the shop and reward texts, tests); now the shop's description box, the tick on buy and the refine reveal card"
+    },
+    {
+     "at": "2026-12-07T18:29:05+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built: upgrade lines now -> after, the buy tick, the refine's secret and its card; all 929 tests pass (x64), new test proven by a negative control; building the game DLL to install"
     }
    ],
-   "progress": "Core done (upgrade lines now -> after, refine's new bonus secret in the shop and reward texts, tests); now the shop's description box, the tick on buy and the refine reveal card",
+   "progress": "Built: upgrade lines now -> after, the buy tick, the refine's secret and its card; all 929 tests pass (x64), new test proven by a negative control; building the game DLL to install",
    "workshop": {
     "url": "https://claude.ai/artifact/TvtP1EhWq5hQXb3cYYWSuU",
     "title": "Shop Upgrade"

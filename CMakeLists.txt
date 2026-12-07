@@ -57,6 +57,7 @@ add_library(rm_core STATIC
     core/characters/characters.cpp
     core/perks/perks.cpp
     core/weapons/weapons.cpp
+    core/weapons/upgrade_stats.cpp
     core/economy/ledger.cpp
     core/economy/shop.cpp
     core/encounters/routes.cpp
@@ -150,6 +151,7 @@ if(RM_BUILD_TESTS)
         tests/test_inventory_plan.cpp
         tests/test_intermission_storage.cpp
         tests/test_gun_levels.cpp
+        tests/test_upgrade_stats.cpp
         tests/test_unlock_all.cpp
         tests/test_held_weapons.cpp
         tests/test_supplies.cpp

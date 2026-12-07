@@ -901,6 +901,7 @@ void DriveOnlineStage(double now) {
             const std::string objective = online_maps::Name(exchange.snapshot.stage);
             g_onlineStageUiHost.ViewModel().SetArenaContext(g->content, character ? role + "  " + character->name : role,
                                                           wave.arenaNumber, objective, exchange.snapshot.stage);
+            g_onlineStageUiHost.ViewModel().SetUpgradeLines(OnlineUpgradeSections);  // an upgrade's lines, now -> after
             bool begun = false;
             if (wave.isHost) {
                 auto* session = startup.bridge->Session();

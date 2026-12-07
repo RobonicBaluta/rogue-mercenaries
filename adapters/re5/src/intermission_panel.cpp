@@ -26,6 +26,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -306,6 +307,15 @@ ImU32 LabelColor(const ViewRow& row) {
     return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255);
 }
 
+// An upgrade's or a refine's gun picture carries a small star in its top right corner (the Shop Upgrade workshop, 2026-12-07:
+// "the gun's own picture with a small star in its corner"): `right` and `top` are the picture's corner, `side` its size.
+template <typename Row>
+void StarBadge(const Canvas& c, const Row& row, float right, float top, float side) {
+    if (row.icon != "star" || !row.gameItem) return;
+    const float s = std::clamp(side * 0.36f, 12.0f, 30.0f);
+    c.Icon("star", right - s * 0.85f, top - s * 0.1f, s, IM_COL32(255, 255, 255, 255));
+}
+
 // The shop's tile (Shop B): its icon over its name, an upgrade's levels, its price; a shortcut's button in its corner.
 void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRow& row, Rect box) {
     c.Slab(box, row.selected ? kGold : kCell, kTileSlant);
@@ -314,9 +324,11 @@ void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRo
     const ImU32 name = row.selected ? kInk : bought ? kMuted : row.locked ? kShort : LabelColor(row);
     const float h = box.Height(), pad = std::max(4.0f, h * 0.06f);
     const float icon = row.gameItem ? std::min(h * 0.42f, 62.0f) : std::min(h * 0.3f, 44.0f);
-    c.ItemOrIcon(row, (box.left + box.right - icon) * 0.5f, box.top + pad * (row.gameItem ? 0.8f : 1.4f), icon,
-                 bought ? IM_COL32(255, 255, 255, 110) : IM_COL32(255, 255, 255, 255),
-                 bought ? IM_COL32(255, 255, 255, 110) : IM_COL32(255, 255, 255, 255));
+    if (c.ItemOrIcon(row, (box.left + box.right - icon) * 0.5f, box.top + pad * (row.gameItem ? 0.8f : 1.4f), icon,
+                     bought ? IM_COL32(255, 255, 255, 110) : IM_COL32(255, 255, 255, 255),
+                     bought ? IM_COL32(255, 255, 255, 110) : IM_COL32(255, 255, 255, 255)) &&
+        row.gameItem)
+        StarBadge(c, row, (box.left + box.right + icon) * 0.5f, box.top + pad * 0.8f, icon);
     const float nameSize = std::max(12.0f, layout.rowSize * 0.68f), small = std::max(11.0f, layout.detailSize * 0.68f);
     const float nameTop = box.top + pad * 1.6f + icon;
     const float priceSize = layout.detailSize * 0.8f;
@@ -385,6 +397,8 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
         c.Frame({box.left, top, box.left + tile, top + tile}, kRowLine);
         if (!c.ItemPicture(row.gameItem, row.namedGun, box.left + 1.0f, top + 1.0f, tile - 2.0f))
             c.Icon(row.icon, box.left + tile * 0.15f, top + tile * 0.15f, tile * 0.7f, IM_COL32(255, 255, 255, 255));
+        else
+            StarBadge(c, row, box.left + tile, top, tile);
         box.left += tile + 12.0f;
     } else if (c.ItemOrIcon(row, box.left, (box.top + box.bottom - iconSize) * 0.5f, iconSize, color)) {
         box.left += iconSize + 9.0f;
@@ -417,6 +431,187 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
         return;
     }
     c.Line(row.label, box, layout.rowSize, color);
+}
+
+// ---- an upgrade's and a refine's lines (the user's Shop Upgrade workshop, 2026-12-07: "weapon upgrades should tell you what
+// statistics upgadre you get so basically now -> after"; nativemenu::StatSection) ----
+
+// "+8%" -> "+16%" at k: the first number of each, from one to the other, written as `after` writes it; text without a number
+// turns at the end.
+ImU32 Mix2(ImU32 a, ImU32 b, float k) {
+    const auto channel = [&](unsigned shift) {
+        const float x = static_cast<float>((a >> shift) & 0xFF), y = static_cast<float>((b >> shift) & 0xFF);
+        return static_cast<ImU32>(std::clamp(x + (y - x) * k, 0.0f, 255.0f)) << shift;
+    };
+    return channel(IM_COL32_R_SHIFT) | channel(IM_COL32_G_SHIFT) | channel(IM_COL32_B_SHIFT) | channel(IM_COL32_A_SHIFT);
+}
+
+std::string LerpStat(const std::string& now, const std::string& after, float k) {
+    if (k >= 1.0f) return after;
+    const auto number = [](const std::string& s, std::size_t& at, std::size_t& len, int& decimals) {
+        for (std::size_t i = 0; i < s.size(); ++i) {
+            if (!std::isdigit(static_cast<unsigned char>(s[i]))) continue;
+            std::size_t from = i, to = i;
+            if (from > 0 && (s[from - 1] == '-' || s[from - 1] == '+')) --from;
+            while (to < s.size() && (std::isdigit(static_cast<unsigned char>(s[to])) || s[to] == '.')) ++to;
+            const std::size_t dot = s.find('.', i);
+            decimals = dot != std::string::npos && dot < to ? static_cast<int>(to - dot - 1) : 0;
+            at = from;
+            len = to - from;
+            return true;
+        }
+        return false;
+    };
+    std::size_t na = 0, nl = 0, aa = 0, al = 0;
+    int nd = 0, ad = 0;
+    if (!number(now, na, nl, nd) || !number(after, aa, al, ad)) return k < 1.0f ? now : after;
+    const double a = std::atof(now.substr(na, nl).c_str()), b = std::atof(after.substr(aa, al).c_str());
+    const double v = a + (b - a) * k;
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), after[aa] == '+' && v >= 0.0 ? "+%.*f" : "%.*f", ad, v);
+    return after.substr(0, aa) + buf + after.substr(aa + al);
+}
+
+// An arrow pointing right, `w` wide, in the middle of `r`'s height.
+void StatArrow(const Canvas& c, float left, float w, float top, float bottom, ImU32 colour) {
+    const float y = (top + bottom) * 0.5f, head = std::min(w * 0.45f, (bottom - top) * 0.35f);
+    c.draw->AddLine(c.At(left, y), c.At(left + w - head * 0.6f, y), colour, std::max(1.0f, 1.6f * c.scale));
+    c.draw->AddTriangleFilled(c.At(left + w - head, y - head * 0.7f), c.At(left + w, y), c.At(left + w - head, y + head * 0.7f), colour);
+}
+
+ImU32 Argb(std::uint32_t argb, ImU32 fallback) {
+    if (argb == 0) return fallback;
+    return IM_COL32((argb >> 16) & 255, (argb >> 8) & 255, argb & 255, 255);
+}
+
+float SectionsHeight(const Canvas& c, const std::vector<nativemenu::StatSection>& sections, float size, float width) {
+    float h = 0.0f;
+    for (std::size_t i = 0; i < sections.size(); ++i) {
+        const auto& s = sections[i];
+        if (i > 0) h += size * 0.45f;
+        if (!s.title.empty()) h += size * 0.72f + 7.0f;
+        h += static_cast<float>(s.rows.size()) * size * 1.28f;
+        if (!s.text.empty()) h += c.WrappedHeight(s.text, size * 0.9f, width);
+    }
+    return h;
+}
+
+// The rows in `box`: a title in small capitals over a rule, each row its label left and now -> after right (after green); a
+// secret row "? ? ?" and its hint. `done`: the item is bought, its rows show after alone; `tick` (0..1, -1 none) while they tick
+// over to it.
+void DrawSections(const Canvas& c, Rect box, const std::vector<nativemenu::StatSection>& sections, float size, bool done, float tick) {
+    float h = SectionsHeight(c, sections, size, box.Width());
+    if (h > box.Height() && h > 0.0f) {
+        size *= std::max(0.7f, box.Height() / h);  // a long refine: smaller rows before any is cut
+        h = SectionsHeight(c, sections, size, box.Width());
+    }
+    c.draw->PushClipRect(c.At(box.left, box.top), c.At(box.right, box.bottom), true);
+    float y = box.top;
+    const float label = size * 0.8f, value = size;
+    const ImU32 flash = tick >= 0.0f && tick < 1.0f ? Mix2(kGreen, kPaper, 0.5f * std::sin(tick * 3.14159f)) : kGreen;
+    for (std::size_t i = 0; i < sections.size(); ++i) {
+        const auto& s = sections[i];
+        if (i > 0) y += size * 0.45f;
+        if (!s.title.empty()) {
+            c.Line(s.title, {box.left, y, box.right, y + size * 0.72f}, size * 0.62f, kGold);
+            c.Fill({box.left, y + size * 0.72f + 2.0f, box.right, y + size * 0.72f + 3.0f}, kRule);
+            y += size * 0.72f + 7.0f;
+        }
+        for (const nativemenu::StatRow& r : s.rows) {
+            const Rect row{box.left, y, box.right, y + size * 1.28f};
+            y = row.bottom;
+            if (r.secret) {
+                // "? ? ?" and what reveals it.
+                const float w = c.Width(r.now, value) + 1.0f;
+                c.Line(r.now, {row.left, row.top, row.left + w, row.bottom}, value, kGold);
+                c.Line(r.after, {row.left + w + 12.0f, row.top, row.right, row.bottom}, label, kMuted, true);
+                continue;
+            }
+            const ImU32 nowColour = Argb(r.nowArgb, kPaper), afterColour = Argb(r.afterArgb, kGreen);
+            if (r.after.empty()) {
+                // One value: a label and it, or it alone across the row.
+                if (r.label.empty()) {
+                    c.Line(r.now, row, value, Argb(r.nowArgb, kPaper));
+                    continue;
+                }
+                const float w = std::min(c.Width(r.now, value) + 1.0f, row.Width() * 0.6f);
+                c.Line(r.now, {row.right - w, row.top, row.right, row.bottom}, value, nowColour, true);
+                c.Line(r.label, {row.left, row.top, row.right - w - 10.0f, row.bottom}, label, kMuted);
+                continue;
+            }
+            float right = row.right;
+            if (done) {
+                // Bought: its new value alone, ticking over to it as it is bought.
+                const std::string shown = tick >= 0.0f ? LerpStat(r.now, r.after, tick) : r.after;
+                const float w = std::max(c.Width(shown, value), c.Width(r.after, value)) + 1.0f;
+                c.Line(shown, {right - w, row.top, right, row.bottom}, value, r.afterArgb ? afterColour : flash, true);
+                right -= w;
+            } else {
+                const float wa = c.Width(r.after, value) + 1.0f, arrow = value * 0.9f, wn = c.Width(r.now, value) + 1.0f;
+                c.Line(r.after, {right - wa, row.top, right, row.bottom}, value, afterColour, true);
+                right -= wa + 7.0f;
+                StatArrow(c, right - arrow, arrow, row.top, row.bottom, kMuted);
+                right -= arrow + 7.0f;
+                c.Line(r.now, {right - wn, row.top, right, row.bottom}, value, nowColour, true);
+                right -= wn;
+            }
+            c.Line(r.label, {row.left, row.top, right - 10.0f, row.bottom}, label, kMuted);
+        }
+        if (!s.text.empty()) {
+            const float th = c.WrappedHeight(s.text, size * 0.9f, box.Width());
+            c.Block(s.text, {box.left, y, box.right, y + th}, size * 0.9f, kPaper);
+            y += th;
+        }
+    }
+    c.draw->PopClipRect();
+}
+
+// An upgrade bought (the workshop's "Numbers tick over"): the cursor's item going from not bought to bought ticks its lines over
+// for kTickSeconds, its tile keeping its price until they are done, then BOUGHT.
+struct BuyTick {
+    std::string key;     // the cursor's item last frame
+    bool bought = false;  // ...whether it was bought then
+    std::string price;   // ...and its tile's price
+    std::string ticking;  // the item ticking ("" none)
+    std::string tickPrice;
+    double at = -10.0;
+};
+BuyTick g_buyTick[2];
+constexpr float kTickSeconds = 0.85f;
+
+void UpdateBuyTick(const View& v, int seat, double now) {
+    BuyTick& t = g_buyTick[seat == 1 ? 1 : 0];
+    const ViewRow* selected = nullptr;
+    for (const ViewRow& row : v.rows) {
+        if (row.selected) selected = &row;
+    }
+    if (selected == nullptr || v.panel != nativemenu::Panel::Shop) {
+        t.key.clear();
+        return;
+    }
+    const bool bought = selected->detail == "BOUGHT";
+    if (selected->key == t.key && !t.bought && bought && !v.sections.empty() && selected->key.rfind("offer/upgrade/", 0) == 0) {
+        t.ticking = selected->key;
+        t.tickPrice = t.price;
+        t.at = now;
+    }
+    t.key = selected->key;
+    t.bought = bought;
+    t.price = selected->detail;
+}
+
+// The tick of `key` now (0..1), or -1 when it is not ticking.
+float BuyTickAt(int seat, const std::string& key, double now) {
+    const BuyTick& t = g_buyTick[seat == 1 ? 1 : 0];
+    if (key.empty() || t.ticking != key) return -1.0f;
+    const float k = static_cast<float>((now - t.at) / kTickSeconds);
+    if (k >= 1.0f || k < 0.0f) return -1.0f;
+    return 1.0f - (1.0f - k) * (1.0f - k) * (1.0f - k);
+}
+
+// The tile's price while its lines tick over (empty: as it is).
+std::string BuyTickPrice(int seat, const ViewRow& row, double now) {
+    return BuyTickAt(seat, row.key, now) >= 0.0f ? g_buyTick[seat == 1 ? 1 : 0].tickPrice : std::string();
 }
 
 // Paging retains the user's chosen type size even on one couch viewport.
@@ -545,6 +740,8 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
         c.Frame({box.left, box.top, box.left + iconSide, box.top + iconSide}, LabelColor(*selected));
         if (!c.ItemPicture(selected->gameItem, selected->namedGun, box.left + 2.0f, box.top + 2.0f, iconSide - 4.0f))
             c.Icon(selected->icon, box.left + iconSide * 0.14f, box.top + iconSide * 0.14f, iconSide * 0.72f, IM_COL32(255, 255, 255, 255));
+        else
+            StarBadge(c, *selected, box.left + iconSide, box.top, iconSide);
     }
     if (v.totalItems == 0 && !v.help.empty()) {
         const float inset = box.Width() * 0.08f;
@@ -561,8 +758,10 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
         // The name and its second line beside the icon; the help under both.
         nameHeight = std::max(labelHeight + (selected->level.empty() ? 0.0f : layout.detailSize), iconSide);
     }
-    const float gap = selected && !v.help.empty() ? (v.compact ? 7.0f : 13.0f) : 0.0f;
-    const float helpHeight = v.help.empty() ? 0.0f : c.WrappedHeight(v.help, layout.helpSize, box.Width());
+    // An upgrade's or a refine's lines in place of its help (they shrink to fit rather than page).
+    const bool statLines = !v.sections.empty();
+    const float gap = selected && (!v.help.empty() || statLines) ? (v.compact ? 7.0f : 13.0f) : 0.0f;
+    const float helpHeight = statLines || v.help.empty() ? 0.0f : c.WrappedHeight(v.help, layout.helpSize, box.Width());
     auto& state = g_detailPages[seat];
     if (nameHeight + gap + helpHeight > box.Height()) {
         const std::string text = selected ? selected->label + "\n" + v.help : v.help;
@@ -601,6 +800,11 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
         box.top += nameHeight + gap;
     }
     if (stopT < 0.0f) {
+        if (statLines) {
+            const bool bought = selected != nullptr && selected->detail == "BOUGHT";
+            DrawSections(c, box, v.sections, layout.helpSize, bought, BuyTickAt(seat, selected ? selected->key : std::string(), ImGui::GetTime()));
+            return;
+        }
         c.Block(v.help, box, layout.helpSize, kPaper);
         return;
     }
@@ -3064,6 +3268,167 @@ void DrawStopReveal(const Canvas& c, const Layout& layout, const nativemenu::Sto
     MoveVertices(c, start, 0.0f, 0.0f, a);
 }
 
+// ---- a refine's reveal (nativemenu::RefineReveal; the user's Shop Upgrade workshop, 2026-12-07: "refinement, when open should
+// have a small animation revealing the affix", their pick "Card") ----
+// Over the screen after a refine is bought or picked: the card rises with the gun, REFINED and its name; its rarity chip turns
+// over from the old tier to the new one and the gun's frame takes the new colour; its bonuses tick to their new numbers; then
+// each gain lands with a pop, its element's evolution after them. About 2.5 s; a press skips to the end, the next closes it
+// (or shows the next card).
+struct CardClock {
+    std::uint32_t id = 0;
+    std::size_t card = 0;
+    double at = 0.0;
+    bool closed = false;
+};
+CardClock g_cardClock[2];
+
+constexpr float kCardTurnAt = 0.45f, kCardTurn = 0.35f;  // the rarity chip turns over
+constexpr float kCardGrowAt = 0.85f, kCardGrow = 0.6f;   // the bonuses tick
+constexpr float kCardGainAt = 1.55f, kCardGainEvery = 0.3f, kCardPop = 0.32f;
+
+float CardSeconds(const nativemenu::RefineCard& card) {
+    float end = kCardGainAt + kCardGainEvery * static_cast<float>(card.gains.size());
+    if (!card.element.empty()) end += 0.35f;
+    return std::max(end, kCardGrowAt + kCardGrow) + 0.25f;
+}
+
+void DrawRefineCard(const Canvas& c, const Layout& layout, const View& v, const nativemenu::RefineCard& card, float t, float total,
+                    std::size_t index, std::size_t count) {
+    const float k = v.compact ? 0.62f : 1.0f;
+    const float in = EaseOut3(Progress(t, 0.0f, 0.3f));
+    c.Fill(layout.panel, IM_COL32(0, 0, 0, static_cast<int>(150 * in)));
+    const float pad = 24.0f * k, pic = 118.0f * k, rowH = std::max(layout.helpSize * 1.25f, 30.0f * k);
+    const float valueSize = layout.helpSize, labelSize = layout.helpSize * 0.82f;
+    const float gainSize = layout.helpSize;
+    const float w = std::min(640.0f * k + 40.0f * (1.0f - k), layout.panel.Width() - 40.0f);
+    // The gains wrap at the card's width (a legendary effect is a sentence).
+    float gainsH = 0.0f;
+    for (const auto& g : card.gains) gainsH += std::max(rowH, c.WrappedHeight(g.now, gainSize, w - pad * 2.0f - 70.0f * k) + 8.0f * k);
+    const float elementH = card.element.empty() ? 0.0f : c.WrappedHeight(card.element, labelSize, w - pad * 2.0f) + 8.0f * k;
+    const float footH = layout.detailSize + 14.0f * k;
+    const float h = std::min(pad + pic + 16.0f * k + rowH * static_cast<float>(card.grow.size()) + 6.0f * k + gainsH + elementH + footH + pad * 0.6f,
+                             layout.panel.Height() - 16.0f);
+    const float cx = (layout.panel.left + layout.panel.right) * 0.5f, cy = (layout.panel.top + layout.panel.bottom) * 0.5f;
+    const float lift = (1.0f - in) * 26.0f * k;
+    const Rect box{cx - w * 0.5f, cy - h * 0.5f + lift, cx + w * 0.5f, cy + h * 0.5f + lift};
+    const int start = c.draw->VtxBuffer.Size;
+    c.Slab(box, kPanel, kRowSlant);
+    c.SlabFrame(box, kRule, kRowSlant);
+    c.Stripes({box.left + kRowSlant, box.top, box.right, box.top + 7.0f * k}, Fade(kGold, 0.85f));
+    c.draw->PushClipRect(c.At(box.left, box.top), c.At(box.right, box.bottom), true);
+
+    // The chip turns over: its width shrinks to nothing and opens on the new tier.
+    const float turn = Progress(t, kCardTurnAt, kCardTurn);
+    const bool turned = turn >= 0.5f;
+    const ImU32 fromColour = FromArgb(card.fromArgb, kMuted), toColour = FromArgb(card.toArgb, kGold);
+    const ImU32 tier = turned ? toColour : fromColour;
+    // The gun's picture, framed in its tier's colour, with the refine's star.
+    const Rect frame{box.left + pad, box.top + pad, box.left + pad + pic, box.top + pad + pic};
+    c.Fill(frame, kCell);
+    c.Frame(frame, turned ? Mix(fromColour, toColour, std::min(1.0f, (turn - 0.5f) * 2.0f)) : fromColour, turned ? 2.0f : 1.0f);
+    c.ItemPicture(card.gameItem, card.namedGun, frame.left + 3.0f, frame.top + 3.0f, pic - 6.0f);
+    const float star = std::clamp(pic * 0.3f, 14.0f, 34.0f);
+    c.Icon("star", frame.right - star * 0.85f, frame.top - star * 0.1f, star, IM_COL32(255, 255, 255, 255));
+    // REFINED, the gun's name, the chip.
+    const float textLeft = frame.right + 22.0f * k;
+    float y = frame.top + 2.0f;
+    c.Line(count > 1 ? "REFINED   " + std::to_string(index + 1) + " OF " + std::to_string(count) : std::string("REFINED"),
+           {textLeft, y, box.right - pad, y + layout.detailSize * 0.8f}, layout.detailSize * 0.72f, kGold);
+    y += layout.detailSize * 0.8f + 4.0f * k;
+    const float nameSize = layout.titleSize * (v.compact ? 0.9f : 1.05f);
+    c.Title(card.gun, {textLeft, y, box.right - pad, y + nameSize}, nameSize, kPaper);
+    y += nameSize + 10.0f * k;
+    {
+        const std::string& word = turned ? card.to : card.from;
+        const float size = layout.detailSize * 0.82f;
+        const int chipStart = c.draw->VtxBuffer.Size;
+        const float cw = Chip(c, word, textLeft, y, size, tier);
+        const float squash = turn > 0.0f && turn < 1.0f ? std::fabs(std::cos(turn * 3.14159f)) : 1.0f;
+        TransformVertices(c.draw, chipStart, c.At(textLeft + cw * 0.5f, y + (size + 8.0f) * 0.5f), std::max(squash, 0.04f), 1.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+        // Where it came from, small, once it has turned.
+        if (turned && !card.from.empty()) {
+            const float a = std::min(1.0f, (turn - 0.5f) * 2.0f);
+            c.Line("FROM " + card.from, {textLeft + cw + 12.0f, y, box.right - pad, y + size + 8.0f}, size * 0.8f, Fade(kMuted, a));
+        }
+    }
+
+    // Its bonuses, ticking to their new numbers.
+    y = frame.bottom + 16.0f * k;
+    const float grow = EaseOut3(Progress(t, kCardGrowAt, kCardGrow));
+    for (const nativemenu::StatRow& r : card.grow) {
+        const Rect row{box.left + pad, y, box.right - pad, y + rowH};
+        const std::string shown = LerpStat(r.now, r.after, grow);
+        const ImU32 colour = grow <= 0.0f ? kPaper : grow < 1.0f ? Mix(kGreen, kPaper, 0.5f * std::sin(grow * 3.14159f)) : kGreen;
+        const float vw = std::max(c.Width(shown, valueSize), c.Width(r.after, valueSize)) + 1.0f;
+        c.Line(shown, {row.right - vw, row.top, row.right, row.bottom}, valueSize, colour, true);
+        c.Line(r.label, {row.left, row.top, row.right - vw - 10.0f, row.bottom}, labelSize, kMuted);
+        c.Fill({row.left, row.bottom - 1.0f, row.right, row.bottom}, Fade(kRowLine, 0.6f));
+        y = row.bottom;
+    }
+    y += 6.0f * k;
+    // What it gained: each lands with a pop.
+    for (std::size_t i = 0; i < card.gains.size(); ++i) {
+        const nativemenu::StatRow& g = card.gains[i];
+        const float at = kCardGainAt + kCardGainEvery * static_cast<float>(i);
+        const float textW = w - pad * 2.0f - 70.0f * k;
+        const float gh = std::max(rowH, c.WrappedHeight(g.now, gainSize, textW) + 8.0f * k);
+        if (t >= at) {
+            const float pop = Progress(t, at, kCardPop);
+            const int gainStart = c.draw->VtxBuffer.Size;
+            const float tagH = std::min(rowH - 6.0f * k, layout.detailSize * 0.9f);
+            const float tw = Tag(c, g.label == "NEW EFFECT" ? "EFFECT" : "NEW", box.left + pad, y + (rowH - tagH) * 0.5f, tagH, toColour, kInk);
+            c.Block(g.now, {box.left + pad + std::max(tw, 58.0f * k) + 12.0f * k, y + 4.0f * k, box.right - pad, y + gh}, gainSize, toColour);
+            const float s = 1.0f + 0.45f * (1.0f - EaseOutBack(pop));
+            TransformVertices(c.draw, gainStart, c.At(box.left + pad + 30.0f * k, y + gh * 0.5f), s, s, 0.0f, 0.0f, 0.0f, std::clamp(pop * 2.5f, 0.0f, 1.0f));
+        }
+        y += gh;
+    }
+    // Its element's evolution (Legendary), after the gains.
+    if (!card.element.empty()) {
+        const float at = kCardGainAt + kCardGainEvery * static_cast<float>(card.gains.size());
+        if (t >= at) {
+            const float a = EaseOut3(Progress(t, at, 0.35f));
+            const int elementStart = c.draw->VtxBuffer.Size;
+            c.Block(card.element, {box.left + pad, y + 4.0f * k, box.right - pad, y + elementH}, labelSize, kPaper);
+            MoveVertices(c, elementStart, 0.0f, (1.0f - a) * 8.0f * c.scale, a);
+        }
+        y += elementH;
+    }
+    c.draw->PopClipRect();
+    // The press: skip while it plays, then the next step.
+    std::vector<Prompt> row;
+    AddPrompt(row, v, "A", t < total ? std::string("Skip") : card.next.empty() ? std::string("Continue") : card.next);
+    c.Prompts(row, {box.left + pad, box.bottom - footH - pad * 0.3f, box.right - pad - kRowSlant, box.bottom - pad * 0.3f},
+              layout.detailSize * 0.8f, kMuted);
+    MoveVertices(c, start, 0.0f, 0.0f, in);
+}
+
+// The card's clock on this seat: a new reveal starts at its first card; a press skips to the card's end, the next one goes to
+// the next card or closes it.
+void DrawRefineReveal(const Canvas& c, const Layout& layout, const View& v, int seat, double now) {
+    const nativemenu::RefineReveal& r = v.refineReveal;
+    if (r.id == 0 || r.cards.empty()) return;
+    CardClock& clock = g_cardClock[seat == 1 ? 1 : 0];
+    if (clock.id != r.id) clock = {r.id, 0, now, false};
+    if (clock.closed) return;
+    clock.card = std::min(clock.card, r.cards.size() - 1);
+    float total = CardSeconds(r.cards[clock.card]);
+    if (EndRequested(seat, r.id)) {
+        if (now - clock.at < static_cast<double>(total)) {
+            clock.at = now - static_cast<double>(total);
+        } else if (clock.card + 1 < r.cards.size()) {
+            ++clock.card;
+            clock.at = now;
+            total = CardSeconds(r.cards[clock.card]);
+        } else {
+            clock.closed = true;
+            return;
+        }
+    }
+    MarkPlaying(seat, r.id);
+    DrawRefineCard(c, layout, v, r.cards[clock.card], static_cast<float>(now - clock.at), total, clock.card, r.cards.size());
+}
+
 void DrawIntermissionPanel(const View& v, int seat) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
@@ -3221,9 +3586,17 @@ void DrawIntermissionPanel(const View& v, int seat) {
         DrawRunMap(c, layout, v, selected);
     } else if (!rouletteBusy) {
         int listed = 0, cells = 0, order = 1;
+        UpdateBuyTick(v, seat, now);
         for (const ViewRow& row : v.rows) {
             const int start = c.draw->VtxBuffer.Size;
-            DrawRow(c, body, v, row, body.Row(row.cell ? cells++ : listed++, row.cell));
+            // An upgrade just bought keeps its price on its tile while its lines tick over.
+            if (const std::string price = row.cell ? BuyTickPrice(seat, row, now) : std::string(); !price.empty()) {
+                ViewRow shown = row;
+                shown.detail = price;
+                DrawRow(c, body, v, shown, body.Row(row.cell ? cells++ : listed++, row.cell));
+            } else {
+                DrawRow(c, body, v, row, body.Row(row.cell ? cells++ : listed++, row.cell));
+            }
             Rise(c, start, motion, now, order++, 18.0f);
             if (row.selected) Slide(c, start, motion, now);
         }
@@ -3253,6 +3626,8 @@ void DrawIntermissionPanel(const View& v, int seat) {
             DrawStopReveal(c, layout, v.stopReveal, t, total);
         }
     }
+    // A refine's reveal over the screen after it; a press skips, the next closes it.
+    DrawRefineReveal(c, layout, v, seat, now);
     // The footer's buttons keep clear of the panel's slanted bottom right corner.
     Rect footer = layout.footer;
     footer.right -= kPanelSlant * 1.25f;

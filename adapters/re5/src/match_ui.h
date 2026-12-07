@@ -133,6 +133,8 @@ struct View {
     nativemenu::RunEnd runEnd;          // the run's end (nativemenu::Screen::runEnd), played over the panel
     nativemenu::StopScene stopScene;    // a "?" stop's screen (nativemenu::Screen::stopScene)
     nativemenu::StopReveal stopReveal;  // a stop choice's reveal (nativemenu::Screen::stopReveal), over the panel
+    nativemenu::RefineReveal refineReveal;  // a refine's reveal (nativemenu::Screen::refineReveal), over the panel
+    std::vector<nativemenu::StatSection> sections;  // the cursor item's upgrade or refine lines (nativemenu::Item::sections)
     bool takeAll = false;  // nativemenu::Screen::takeAll: every row the player's
     // The refined LEADERBOARDS' screens (nativemenu::Screen's; none: not one) and the cursor's item.
     std::shared_ptr<const nativemenu::BoardTable> board;

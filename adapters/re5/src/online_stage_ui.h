@@ -14,6 +14,8 @@
 // Native matchui supplies keyboard, controller and mouse navigation and latches.
 #include <array>
 #include <cstdint>
+#include <cstdlib>
+#include <functional>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -63,6 +65,13 @@ public:
             if (road_.size() < static_cast<std::size_t>(arena)) road_.resize(static_cast<std::size_t>(arena));
             road_[static_cast<std::size_t>(arena - 1)].stage = stage;
         }
+    }
+    // An online upgrade's lines (the Shop Upgrade workshop, 2026-12-07: "now -> after"): the adapter's, from this player's own
+    // gun record (its item) and the level the upgrade reaches; none set (the tests), its text alone.
+    using UpgradeLines = std::function<std::vector<nativemenu::StatSection>(std::uint16_t gun, int toLevel, std::uint64_t epoch)>;
+    void SetUpgradeLines(UpgradeLines lines) {
+        std::lock_guard lock(mutex_);
+        upgradeLines_ = std::move(lines);
     }
     // The online road so far: each arena's map and letter (kept between arenas; the vote's map).
     struct Played {
@@ -574,6 +583,7 @@ private:
                 // M11b B5: an upgrade or a refine of one of your guns, done in the host's run (Shop B's UPGRADES tab).
                 item.key = "offer/upgrade/" + std::to_string(row.choice);
                 item.icon = "star";
+                item.gameItem = row.gameItem;  // its gun's picture, the star in its corner (the Shop Upgrade workshop)
                 item.category = "UPGRADES";
                 for (char& c : item.label) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
                 if (std::string name, level; intermission::SplitUpgradeTitle(row.title, name, level)) {
@@ -581,6 +591,11 @@ private:
                     item.label = name;
                     item.level = level;
                     item.help = row.detail + "\nMore rounds, faster reload and fire, as levels allow.";
+                    const auto to = row.title.rfind(" to Lv ");
+                    if (upgradeLines_ && row.gameItem && to != std::string::npos) {
+                        item.sections = upgradeLines_(row.gameItem, std::atoi(row.title.c_str() + to + 7), view.epoch);
+                        if (!item.sections.empty()) item.help = row.detail;
+                    }
                 } else {
                     item.help = row.detail.empty() ? std::string("Raises a gun one rarity.") : row.detail;
                 }
@@ -659,6 +674,7 @@ private:
     std::vector<Played> road_;
     mutable std::mutex mutex_;
     std::shared_ptr<const rm::Content> content_;
+    UpgradeLines upgradeLines_;
     std::string owner_, objective_;
     std::optional<netprobe::ArenaClear> clear_;
     nativemenu::StageClear stageClear_;  // the stage's end, played on the results (id 0: none yet)
