@@ -1,5 +1,5 @@
 {
-  "_comment": "Item catalog for the shop and the rewards (price in Naira: the game's own gold price of a unit, its shop table at 0x0112C4E8, times the bundle; bundle = units per reward) and the starting loadout roll. budget is 0: every run starts with the character's pistol only (supply perks add items and weapons through item_on_start); set a budget to roll equipment from this list again (max_items caps distinct entries, the RE5 inventory has nine slots). game_item is the RE5 inventory id ((category << 8) | index).",
+  "_comment": "Item catalog for the shop and the rewards (price in Naira for the bundle: a unit's worth times the bundle; bundle = units per reward) and the starting loadout roll. A unit's worth (scripts/write_perks.py UNIT_PRICE): ammo and grenades at the game's own gold price (its shop table at 0x0112C4E8), heals by the health they give back (4 Naira a point, the game's green herb: 1000 for 250; a mix costs what its herbs do; the spray 1000 over the G+R mix). values: what a unit of an item the shop never sells is worth (eggs, the G+G mix, the launcher's other rounds); selling pays half, as for the catalog's. budget is 0: every run starts with the character's pistol only (supply perks add items and weapons through item_on_start); set a budget to roll equipment from this list again (max_items caps distinct entries, the RE5 inventory has nine slots). game_item is the RE5 inventory id ((category << 8) | index).",
   "schema_version": 1,
   "budget": 0,
   "default_weapon_cost": 25,
@@ -45,7 +45,7 @@
       "cost": 15,
       "max": 2,
       "game_item": 772,
-      "price": 1000,
+      "price": 5000,
       "bundle": 1
     },
     {
@@ -63,7 +63,7 @@
       "cost": 6,
       "max": 1,
       "game_item": 774,
-      "price": 2000,
+      "price": 3000,
       "bundle": 1
     },
     {
@@ -72,7 +72,7 @@
       "cost": 12,
       "max": 1,
       "game_item": 777,
-      "price": 5000,
+      "price": 4000,
       "bundle": 1
     },
     {
@@ -142,5 +142,67 @@
       ]
     }
   ],
-  "max_items": 2
+  "max_items": 2,
+  "values": [
+    {
+      "game_item": 310,
+      "name": "Rotten Egg",
+      "price": 2500
+    },
+    {
+      "game_item": 316,
+      "name": "White Egg",
+      "price": 800
+    },
+    {
+      "game_item": 317,
+      "name": "Brown Egg",
+      "price": 2000
+    },
+    {
+      "game_item": 318,
+      "name": "Gold Egg",
+      "price": 4000
+    },
+    {
+      "game_item": 775,
+      "name": "Herb (G and G)",
+      "price": 2000
+    },
+    {
+      "game_item": 769,
+      "name": "Green Herb",
+      "price": 1000
+    },
+    {
+      "game_item": 770,
+      "name": "Red Herb",
+      "price": 3000
+    },
+    {
+      "game_item": 519,
+      "name": "Acid Rounds",
+      "price": 200
+    },
+    {
+      "game_item": 520,
+      "name": "Nitrogen Rounds",
+      "price": 400
+    },
+    {
+      "game_item": 526,
+      "name": "Flame Rounds",
+      "price": 200
+    },
+    {
+      "game_item": 527,
+      "name": "Flash Rounds",
+      "price": 50
+    },
+    {
+      "game_item": 528,
+      "name": "Electric Rounds",
+      "price": 100
+    }
+  ]
 }

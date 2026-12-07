@@ -35,6 +35,21 @@ inline std::uint32_t CombineResult(std::uint32_t a, std::uint32_t b) {
     return 0;
 }
 
+// What pressing a grid cell does with a stored item picked in ORGANIZE (the user, 2026-12-07: "when you select an item from
+// the inventory stash you should be able to select the slot to make it go there, instead of having to go up to 'move to
+// inventory'"): an empty cell takes it; a herb it mixes with makes the mix there; a gun it is the rounds of loads from it; a
+// stack of the same item fills from it; anything else swaps places with it (that item to the storage). The knife stays.
+// `cellId` 0: the cell is empty. `stackable`: the two are one item that stacks. `loads`: the stored rounds fit the cell's gun.
+enum class StashPut { Move, Combine, Load, Stack, Swap, Refuse };
+inline StashPut StashPutKind(std::uint32_t stashId, std::uint32_t cellId, bool stackable, bool loads, bool knife) {
+    if (cellId == 0) return StashPut::Move;
+    if (knife) return StashPut::Refuse;
+    if (CombineResult(stashId, cellId) != 0) return StashPut::Combine;
+    if (loads) return StashPut::Load;
+    if (stashId == cellId && stackable) return StashPut::Stack;
+    return StashPut::Swap;
+}
+
 inline int AfterStashRemoval(int selection, int erasedIndex) {
     if (selection == kStashPick + erasedIndex) return -1;
     return selection > kStashPick + erasedIndex ? selection - 1 : selection;

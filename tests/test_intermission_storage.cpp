@@ -36,6 +36,18 @@ TEST_CASE("Removing a shared storage record preserves the other controller's sel
     CHECK(AfterStashRemoval(kStashPick + 2, 1) == kStashPick + 1);
 }
 
+// A stored item picked in ORGANIZE goes to the cell pressed (the user, 2026-12-07: "select the slot to make it go there").
+TEST_CASE("a stored item goes where the player presses", "[organize]") {
+    CHECK(StashPutKind(0x0304, 0, false, false, false) == StashPut::Move);       // an empty cell takes it
+    CHECK(StashPutKind(0x0305, 0x0306, false, false, false) == StashPut::Combine);  // a green herb on a red one: the mix
+    CHECK(StashPutKind(0x0305, 0x0305, false, false, false) == StashPut::Combine);
+    CHECK(StashPutKind(0x0201, 0x0102, false, true, false) == StashPut::Load);   // handgun rounds on the M92F
+    CHECK(StashPutKind(0x0201, 0x0201, true, false, false) == StashPut::Stack);  // rounds on rounds
+    CHECK(StashPutKind(0x0106, 0x0106, false, false, false) == StashPut::Swap);  // the same item that does not stack
+    CHECK(StashPutKind(0x0102, 0x0304, false, false, false) == StashPut::Swap);  // anything else trades places
+    CHECK(StashPutKind(0x0102, 0x0101, false, false, true) == StashPut::Refuse);  // the knife stays
+}
+
 // ORGANIZE combines as the game's item box does (its table at 0x01146A00; the user, 2026-11-28: "I can merge, sell, conveniently?").
 TEST_CASE("organize combines herbs by the game's own table", "[organize]") {
     CHECK(CombineResult(0x0305, 0x0305) == 0x0307u);  // green + green

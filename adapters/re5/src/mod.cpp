@@ -1187,6 +1187,8 @@ std::string GridItemName(std::uint32_t id) {
     for (const rm::EquipmentDef& e : g->content->loadouts().equipment) {
         if (e.game_item == static_cast<std::int64_t>(id)) return e.name;
     }
+    // One the shop never sells but prices (loadouts.json values: the eggs, the G+G mix, the launcher's other rounds).
+    if (const rm::ItemValueDef* v = g->content->loadouts().FindValue(static_cast<std::int64_t>(id)); v && !v->name.empty()) return v->name;
     if (IsKnifeItem(id)) return "Knife";
     switch (id) {
         case 0x010A: return "Proximity Bomb";
@@ -5469,6 +5471,8 @@ std::vector<OrganizeRow> LocalOrganizeRows(int pick, int stashCount) {
 }
 bool TakeFromStash(int index, std::string& why);
 bool PutCellInStash(int cell, std::string& why);
+StashPut StashPutOn(std::uint32_t stashId, const GridCell& c);
+int PlaceStashInCell(int index, int cell, std::string& why);
 std::int64_t SellCell(int cell);
 std::int64_t SellStash(int index);
 
@@ -6903,8 +6907,18 @@ private:
                                                    : "Press to move it here.";
                             if (result || loads) item.color = 0xFF7CDC7Cu;
                         } else if (pickedStash) {
-                            item.help = "Use TAKE FROM STORAGE to add this item to your inventory.";
-                            item.locked = true;
+                            // The stored item goes where the player presses (the user, 2026-12-07: "select the slot to make
+                            // it go there").
+                            const StashPut put = StashPutOn(pickedId, c);
+                            const std::uint32_t result = put == StashPut::Combine ? CombineResult(pickedId, c.id) : 0;
+                            item.help = put == StashPut::Move      ? "Press to put it here."
+                                        : put == StashPut::Combine ? "Press to combine them into " + Plain(GridItemName(result)) + "."
+                                        : put == StashPut::Load    ? "Press to load the gun with the rounds."
+                                        : put == StashPut::Stack   ? "Press to put them together."
+                                        : put == StashPut::Swap    ? "Press to swap: this item goes to storage."
+                                                                   : "The knife stays in its cell.";
+                            item.locked = put == StashPut::Refuse;
+                            if (put == StashPut::Combine || put == StashPut::Load) item.color = 0xFF7CDC7Cu;
                         } else {
                             item.locked = !c.record;
                             item.help = c.record ? "Press to pick it up." : "An empty cell.";
@@ -6936,7 +6950,7 @@ private:
                         item.key = "take";
                         item.label = "TAKE FROM STORAGE";
                         item.icon = "box";
-                        item.help = "Add this item to your inventory. Matching stacks fill first.";
+                        item.help = "Add this item to your inventory. Matching stacks fill first.\nOr press a cell above to put it there.";
                     } else if (row.kind == OrganizeRow::Sell) {
                         const std::int64_t value = g->run->SaleValue(MakeItemId(RecordItemId(pickedId)), std::max(0, pickedCount));
                         item.key = "sell";
@@ -8038,7 +8052,13 @@ private:
                 d.outcome = Outcome::Refresh;
                 if (row.kind == OrganizeRow::Cell) {
                     if (pickedStash) {
-                        d.outcome = Outcome::Denied;
+                        // The stored item into the pressed cell (PlaceStashInCell: moved, mixed, loaded, stacked or swapped).
+                        if (PlaceStashInCell(pick - kStashPick, row.index, why) > 0) {
+                            pick = -1;
+                        } else {
+                            d.outcome = Outcome::Denied;
+                        }
+                        if (!why.empty()) g->toasts.Push(why);
                     } else if (!pickedCell) {
                         if (!grid[static_cast<std::size_t>(row.index)].record) {
                             d.outcome = Outcome::Denied;
@@ -25304,6 +25324,140 @@ bool TakeFromStash(int index, std::string& why) {
     }
     RM_LOGI("organize: player %d took %04X x%d out of the storage", g->run->ActiveSeat() + 1, id, placed);
     return true;
+}
+
+// What a stored item does on a grid cell (StashPutKind, organize_rows.h), with the game's facts it needs.
+StashPut StashPutOn(std::uint32_t stashId, const GridCell& c) {
+    if (!c.record) return StashPut::Move;
+    const bool stackable = c.id == stashId && ItemStackMax(stashId) > 1 && !IsWeaponItem(stashId);
+    const bool loads = IsAmmoItem(stashId) && AmmoItemForGun(c.id) == stashId;
+    const bool knife = c.id == re5::addr::kItemUnarmed || IsKnifeItem(c.id);
+    return StashPutKind(stashId, c.id, stackable, loads, knife);
+}
+
+// The first cell empty in `before` that holds a record now (where an item just taken out of the storage went); -1 none.
+int NewGridCell(const std::array<GridCell, kGridCells>& before) {
+    const auto now = ReadGrid();
+    for (int c = 0; c < kGridCells; ++c) {
+        if (!before[static_cast<std::size_t>(c)].record && now[static_cast<std::size_t>(c)].record) return c;
+    }
+    return -1;
+}
+
+// A stored record put in the cell the player pressed (StashPutKind): 1 done, -1 refused with `why`.
+int PlaceStashInCell(int index, int cell, std::string& why) {
+    if (g_runInBox.runId != g->run->state().run_id || index < 0 || index >= static_cast<int>(g_runInBox.stash.size()) ||
+        cell < 0 || cell >= kGridCells) {
+        return -1;
+    }
+    const auto id = static_cast<std::uint32_t>(g_runInBox.stash[static_cast<std::size_t>(index)][0] |
+                                               (g_runInBox.stash[static_cast<std::size_t>(index)][1] << 8));
+    const int count = g_runInBox.stash[static_cast<std::size_t>(index)][2] | (g_runInBox.stash[static_cast<std::size_t>(index)][3] << 8);
+    const GridCell target = ReadGrid()[static_cast<std::size_t>(cell)];
+    const auto leave = [index](int left) {  // what stays of the stored record
+        if (left <= 0) {
+            EraseStashRecord(index);
+            return;
+        }
+        auto& r = g_runInBox.stash[static_cast<std::size_t>(index)];
+        r[2] = static_cast<std::uint8_t>(left & 0xFF);
+        r[3] = static_cast<std::uint8_t>((left >> 8) & 0xFF);
+    };
+    const int seat = g->run->ActiveSeat() + 1;
+    switch (StashPutOn(id, target)) {
+        case StashPut::Refuse:
+            why = "The knife stays in its cell";
+            return -1;
+        case StashPut::Combine: {
+            const std::uint32_t result = CombineResult(id, target.id);
+            if (!FreeHands(target.record, why)) return -1;
+            TakeOneFrom(target.record);
+            leave(count - 1);
+            const auto before = ReadGrid();
+            if (GiveItem("combine", result, 1) <= 0) {
+                KeepInRunStash(result, 1, "a combination with no room");
+            } else if (!ReadGrid()[static_cast<std::size_t>(cell)].record) {
+                if (const int made = NewGridCell(before); made >= 0) SwapGridCells(made, cell);
+            }
+            RM_LOGI("organize: player %d mixed the stored %04X with cell %d's %04X -> %04X", seat, id, cell + 1, target.id, result);
+            g->toasts.Push("Combined: " + GridItemName(result));
+            return 1;
+        }
+        case StashPut::Load: {
+            const int max = ReadOr<std::int32_t>(target.record + re5::off::kSlotMax, 0);
+            const int have = ReadOr<std::int32_t>(target.record + re5::off::kSlotCount, 0);
+            if ((ReadOr<std::uint8_t>(target.record + re5::off::kSlotLevelCapacity, 0) & re5::off::kSlotInfiniteBit) != 0) {
+                why = "That gun never runs out";
+                return -1;
+            }
+            if (max <= 1 || have >= max) {
+                why = max <= 1 ? "That gun is not loaded with rounds" : "That gun is full";
+                return -1;
+            }
+            const int moved = std::min(max - have, count);
+            if (moved <= 0 || !SafeStore<std::int32_t>(target.record + re5::off::kSlotCount, have + moved)) return -1;
+            leave(count - moved);
+            RM_LOGI("organize: player %d loaded cell %d's %04X with %d stored %04X (%d -> %d of %d)", seat, cell + 1, target.id, moved, id,
+                    have, have + moved, max);
+            g->toasts.Push("Loaded " + GridItemName(target.id) + ": " + std::to_string(have + moved) + " / " + std::to_string(max));
+            return 1;
+        }
+        case StashPut::Stack: {
+            // The slot's own size where it is bigger (a build's stack sizes make the game's slots bigger).
+            const int room = std::max(ItemStackMax(id), ReadOr<std::int32_t>(target.record + re5::off::kSlotMax, 0)) - target.count;
+            if (room <= 0) {
+                why = "That stack is full";
+                return -1;
+            }
+            const int moved = std::min(room, count);
+            if (!SafeStore<std::int32_t>(target.record + re5::off::kSlotCount, target.count + moved)) return -1;
+            leave(count - moved);
+            RM_LOGI("organize: player %d put %d stored %04X on cell %d (now x%d)", seat, moved, id, cell + 1, target.count + moved);
+            return 1;
+        }
+        case StashPut::Move:
+        case StashPut::Swap:
+            break;
+    }
+    // The stored item takes the cell; what is there goes to the storage first (a full grid has no other room, and the gun of
+    // the same kind held there would refuse the stored one). Checked before anything moves: what cannot come out here.
+    const auto local = engine::LocalPlayer();
+    if (IsWeaponItem(id)) {
+        const std::uintptr_t held = local ? FindRecord(local, id) : 0;
+        if (held && held != target.record) {
+            why = "You have one already";
+            return -1;
+        }
+        if (!WeaponModelLoaded(MakeItemId(id))) {
+            why = "That gun cannot come out on this stage";
+            return -1;
+        }
+    }
+    if (target.record && !PutCellInStash(cell, why)) return -1;  // the hands' gun: they take another weapon first
+    const auto before = ReadGrid();
+    if (!TakeFromStash(index, why)) {
+        // Back as it was: the cell's item out of the storage again (the last record of it, the one just kept).
+        if (target.record) {
+            std::string ignored;
+            for (int i = static_cast<int>(g_runInBox.stash.size()) - 1; i >= 0; --i) {
+                const auto& r = g_runInBox.stash[static_cast<std::size_t>(i)];
+                if (static_cast<std::uint32_t>(r[0] | (r[1] << 8)) != target.id) continue;
+                TakeFromStash(i, ignored);
+                break;
+            }
+        }
+        return -1;
+    }
+    // Where it went (a stack of its own may have taken it all): moved to the pressed cell when that is empty.
+    if (!ReadGrid()[static_cast<std::size_t>(cell)].record) {
+        if (const int made = NewGridCell(before); made >= 0) SwapGridCells(made, cell);
+    }
+    if (target.record) {
+        RM_LOGI("organize: player %d put the stored %04X in cell %d (its %04X to the storage)", seat, id, cell + 1, target.id);
+    } else {
+        RM_LOGI("organize: player %d put the stored %04X in cell %d", seat, id, cell + 1);
+    }
+    return 1;
 }
 
 // A grid cell of the active player into the run's storage.

@@ -2653,7 +2653,7 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
 }
 
 void ParseLoadouts(const Diag& file, const json& doc, LoadoutConfig& out) {
-    CheckKeys(file, doc, {"schema_version", "budget", "default_weapon_cost", "max_items", "weapon_cost", "equipment"});
+    CheckKeys(file, doc, {"schema_version", "budget", "default_weapon_cost", "max_items", "weapon_cost", "equipment", "values"});
     if (GetInt(file, doc, "budget", out.budget, false) && out.budget < 0) file.Error("field 'budget' must be >= 0");
     std::int64_t max_items = 0;
     if (GetInt(file, doc, "max_items", max_items, false) && (max_items < 0 || max_items > 24)) {
@@ -2708,6 +2708,29 @@ void ParseLoadouts(const Diag& file, const json& doc, LoadoutConfig& out) {
             d.Error("duplicate equipment id");
         }
         out.equipment.push_back(std::move(item));
+    }
+    // What a unit of an item the shop never sells is worth (rm::ItemValueDef): not one the catalog prices, never twice.
+    if (doc.find("values") == doc.end()) return;
+    const json* values = ListField(file, doc, "values");
+    if (values == nullptr) return;
+    for (std::size_t i = 0; i < values->size(); ++i) {
+        const json& v = (*values)[i];
+        Diag d = file.Sub(": values[" + std::to_string(i) + "]");
+        if (!v.is_object()) {
+            d.Error("entry must be an object");
+            continue;
+        }
+        CheckKeys(d, v, {"game_item", "name", "price"});
+        ItemValueDef value;
+        if (GetInt(d, v, "game_item", value.game_item, true) && value.game_item < 0) d.Error("field 'game_item' must be >= 0");
+        GetString(d, v, "name", value.name, true);
+        if (GetInt(d, v, "price", value.price, true) && value.price < 0) d.Error("field 'price' must be >= 0");
+        if (std::any_of(out.equipment.begin(), out.equipment.end(),
+                        [&](const EquipmentDef& e) { return e.game_item == value.game_item && e.price > 0; })) {
+            d.Error("the catalog (equipment) prices this item already");
+        }
+        if (out.FindValue(value.game_item) != nullptr) d.Error("duplicate game_item");
+        out.values.push_back(std::move(value));
     }
 }
 

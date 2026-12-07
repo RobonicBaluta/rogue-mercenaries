@@ -1365,8 +1365,44 @@ CATALOG_EXTRA = [
 for extra in CATALOG_EXTRA:
     if not any(e['id'] == extra['id'] for e in l['equipment']):
         l['equipment'].append(extra)
-l['_comment'] = ("Item catalog for the shop and the rewards (price in Naira: the game's own gold price of a unit, its shop table at "
-                 "0x0112C4E8, times the bundle; bundle = units per reward) and the starting loadout roll. "
+# What one unit is worth in Naira (the user, 2026-12-07: "they are weird, like the rotten egg is 0, the heal spray is cheaper
+# then a mixed herb... do the same with all the other items"). The game's shop table (0x0112C4E8: item, gold, chapter) where
+# it makes sense: ammo by the round, the grenades. Heals by what they heal (the game's item records, float +0x18: green herb
+# 250 of 1000, G+G 600, G+R 1000, spray 1000; eggs 200, 500, 1000; the rotten egg -500, it is thrown), 4 Naira a point from
+# the game's own green herb (1000 for 250): a red herb is what it adds to a green one (750), a mix costs what its two herbs
+# do, the spray (the full heal in one press, the shop's own) 1000 over the G+R mix. The game's table priced the spray at
+# 1000, its herbs at 1000/2000/4000/5000 and the rotten egg at 20000; the proximity bomb at 300 (a hand grenade's blast you
+# set: 1500 here). Catalog price = unit x bundle.
+UNIT_PRICE = {
+    'hand_grenade': 2500, 'flash_grenade': 1000, 'incendiary_grenade': 2000, 'proximity_bomb': 1500,
+    'first_aid_spray': 5000, 'green_herb': 1000, 'red_herb': 3000, 'mixed_herb': 4000,
+    'handgun_ammo': 20, 'shotgun_shells': 50, 'machine_gun_ammo': 10, 'rifle_ammo': 60, 'magnum_ammo': 200,
+    'explosive_rounds': 400,
+}
+for e in l['equipment']:
+    if e['id'] in UNIT_PRICE:
+        e['price'] = UNIT_PRICE[e['id']] * e.get('bundle', 1)
+# Items a run can hold that the shop never sells: what a unit is worth (a sale pays half, as for the catalog's).
+l['values'] = [
+    {'game_item': 0x0136, 'name': 'Rotten Egg', 'price': 2500},       # thrown like a grenade (eaten: -500)
+    {'game_item': 0x013C, 'name': 'White Egg', 'price': 800},         # 200 health
+    {'game_item': 0x013D, 'name': 'Brown Egg', 'price': 2000},        # 500
+    {'game_item': 0x013E, 'name': 'Gold Egg', 'price': 4000},         # 1000, as the G+R mix
+    {'game_item': 0x0307, 'name': 'Herb (G and G)', 'price': 2000},   # two green herbs (600 health); the font has no +
+    {'game_item': 0x0301, 'name': 'Green Herb', 'price': 1000},       # the herbs as the world holds them
+    {'game_item': 0x0302, 'name': 'Red Herb', 'price': 3000},
+    {'game_item': 0x0207, 'name': 'Acid Rounds', 'price': 200},       # the launcher's other rounds: the game's
+    {'game_item': 0x0208, 'name': 'Nitrogen Rounds', 'price': 400},
+    {'game_item': 0x020E, 'name': 'Flame Rounds', 'price': 200},
+    {'game_item': 0x020F, 'name': 'Flash Rounds', 'price': 50},
+    {'game_item': 0x0210, 'name': 'Electric Rounds', 'price': 100},
+]
+l['_comment'] = ("Item catalog for the shop and the rewards (price in Naira for the bundle: a unit's worth times the bundle; "
+                 "bundle = units per reward) and the starting loadout roll. A unit's worth (scripts/write_perks.py UNIT_PRICE): "
+                 "ammo and grenades at the game's own gold price (its shop table at 0x0112C4E8), heals by the health they give "
+                 "back (4 Naira a point, the game's green herb: 1000 for 250; a mix costs what its herbs do; the spray 1000 over "
+                 "the G+R mix). values: what a unit of an item the shop never sells is worth (eggs, the G+G mix, the launcher's "
+                 "other rounds); selling pays half, as for the catalog's. "
                  "budget is 0: every run starts with the character's pistol only (supply perks add items and weapons through "
                  "item_on_start); set a budget to roll equipment from this list again (max_items caps distinct entries, the RE5 "
                  "inventory has nine slots). game_item is the RE5 inventory id ((category << 8) | index).")

@@ -66,6 +66,13 @@ struct EquipmentDef {
     /// Items the shop and the rewards can hand out: priced and backed by a game item.
     [[nodiscard]] bool Offerable() const { return price > 0 && game_item >= 0; }
 };
+/// An item a run can hold that the shop never sells (an egg, the G+G mix, the launcher's other rounds): what one unit is
+/// worth in Naira (loadouts.json values). Selling pays half, as for the catalog's (rm::ItemSaleValue).
+struct ItemValueDef {
+    std::int64_t game_item = -1;
+    std::string name;
+    std::int64_t price = 0;
+};
 struct LoadoutConfig {
     std::int64_t budget = 0;
     std::int64_t default_weapon_cost = 0;
@@ -74,9 +81,16 @@ struct LoadoutConfig {
     int max_items = 0;
     StringMap<std::int64_t> weapon_cost;  // by weapon category name
     std::vector<EquipmentDef> equipment;
+    std::vector<ItemValueDef> values;
     [[nodiscard]] const EquipmentDef* FindEquipment(std::string_view id) const {
         for (const EquipmentDef& e : equipment) {
             if (e.id == id) return &e;
+        }
+        return nullptr;
+    }
+    [[nodiscard]] const ItemValueDef* FindValue(std::int64_t game_item) const {
+        for (const ItemValueDef& v : values) {
+            if (v.game_item == game_item) return &v;
         }
         return nullptr;
     }

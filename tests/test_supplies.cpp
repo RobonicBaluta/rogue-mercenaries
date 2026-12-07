@@ -108,6 +108,62 @@ TEST_CASE("a recovery item the catalog does not list sells for the unlisted pric
     CHECK(shipped.content->economy().shop.unlisted_sale > 0);
 }
 
+// The user, 2026-12-07: "they are weird, like the rotten egg is 0, the heal spray is cheaper then a mixed herb... do the same
+// with all the other items": an item the shop never sells but loadouts.json values prices sells for half its worth, and is
+// never offered; a value for an item the catalog prices already is refused.
+TEST_CASE("an item the shop never sells sells for half its worth", "[economy]") {
+    ContentSources sources = test::FixtureSources();
+    sources.loadouts = R"({"schema_version": 1, "equipment": [{"id": "spray", "name": "Spray", "cost": 1, "game_item": 772, "price": 20}],
+                           "values": [{"game_item": 310, "name": "Rotten Egg", "price": 30}]})";
+    const auto content = test::Load(sources);
+    REQUIRE(content->loadouts().FindValue(310) != nullptr);
+    test::Harness h(content);
+    REQUIRE(h.rc.StartRun("alpha", 3).ok());
+    CHECK(h.rc.SaleValue(310, 1) == 15);  // a weapon-category item (0x0136): before, nothing
+    CHECK(h.rc.SaleValue(310, 3) == 45);
+    CHECK(h.rc.SaleValue(772, 1) == 10);
+    CHECK(content->loadouts().FindEquipment("Rotten Egg") == nullptr);  // not in the catalog: never offered
+
+    sources.loadouts = R"({"schema_version": 1, "equipment": [{"id": "spray", "name": "Spray", "cost": 1, "game_item": 772, "price": 20}],
+                           "values": [{"game_item": 772, "name": "Spray", "price": 30}]})";
+    const ContentLoadResult twice = Content::LoadFromStrings(sources);
+    CHECK_FALSE(twice.ok());
+}
+
+// The shipped prices in order: heals by the health they give back (the game's item records: green herb 250, G+G 600, G+R and
+// the spray 1000, eggs 200/500/1000), a mix what its herbs cost, the spray above the mix; every item a run can hold sells.
+TEST_CASE("the shipped item prices make sense side by side", "[economy]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const LoadoutConfig& l = r.content->loadouts();
+    const auto unit = [&l](std::int64_t game_item) -> std::int64_t {
+        for (const EquipmentDef& e : l.equipment) {
+            if (e.game_item == game_item && e.price > 0) return e.price / e.bundle;
+        }
+        const ItemValueDef* v = l.FindValue(game_item);
+        return v != nullptr ? v->price : 0;
+    };
+    const std::int64_t green = unit(0x0305), red = unit(0x0306), gg = unit(0x0307), gr = unit(0x0309), spray = unit(0x0304);
+    CHECK(green == 1000);              // the game's own
+    CHECK(gg == 2 * green);            // a mix costs what its herbs do
+    CHECK(gr == green + red);
+    CHECK(spray > gr);                 // the spray: never cheaper than the mixed herb
+    CHECK(gr > gg);                    // a full heal over 600
+    CHECK(unit(0x013C) < unit(0x013D));  // eggs: white, brown, gold by what they heal
+    CHECK(unit(0x013D) < unit(0x013E));
+    CHECK(unit(0x013E) == gr);         // the gold egg heals all, as the G+R mix
+    CHECK(unit(0x0136) == unit(0x0106));  // the rotten egg is thrown: a hand grenade's
+    CHECK(unit(0x0301) == green);      // the world's herbs are the same herbs
+    CHECK(unit(0x0302) == red);
+    // Every item a Mercenaries run can hold has a worth: grenades, bombs, eggs, every round, every heal.
+    for (const std::int64_t item : {0x0106, 0x0107, 0x0108, 0x010A, 0x0136, 0x013C, 0x013D, 0x013E, 0x0201, 0x0202, 0x0203,
+                                    0x0204, 0x0206, 0x0207, 0x0208, 0x0209, 0x020E, 0x020F, 0x0210, 0x0301, 0x0302, 0x0304,
+                                    0x0305, 0x0306, 0x0307, 0x0309}) {
+        INFO(item);
+        CHECK(ItemSaleValue(*r.content, item, 1, Rarity::Common) > 0);
+    }
+}
+
 // Naira at the game's values (the user, 2026-11-28: "values based on the games values too, so it makes sense, no to have guns that
 // are bought for 50 naira"): 1 Naira is one of the game's gold; a gun's price follows the game's own (its shop table), eased past
 // 10000, by rarity; the catalog's items are the game's unit prices times the bundle.

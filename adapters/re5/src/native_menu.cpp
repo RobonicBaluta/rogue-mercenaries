@@ -1385,8 +1385,13 @@ std::string GameItemName(std::uint32_t item) {
                 std::uint16_t glyph[2] = {};
                 if (!SafeCopy(glyph, text + i * 4, sizeof(glyph)) || (glyph[0] == 0 && glyph[1] == 0x0401)) break;
                 const std::uint16_t c = glyph[0];
-                if (c == 0 && glyph[1] == 0x0403) out += ' ';
-                else if (c >= 0x38 && c <= 0x6A && c % 2 == 0) out += static_cast<char>('A' + (c - 0x38) / 2);
+                // A control code carries its parameter (>= 0x100) in the second field: a line break is a space, the
+                // rest are not letters (one after the items' names read as the digit 0: "Egg (Rotten)0", 2026-12-04).
+                if (glyph[1] >= 0x100) {
+                    if (c == 0 && glyph[1] == 0x0403) out += ' ';
+                    continue;
+                }
+                if (c >= 0x38 && c <= 0x6A && c % 2 == 0) out += static_cast<char>('A' + (c - 0x38) / 2);
                 else if (c >= 0x6C && c <= 0x9E && c % 2 == 0) out += static_cast<char>('a' + (c - 0x6C) / 2);
                 else if (c <= 18 && c % 2 == 0) out += static_cast<char>('0' + c / 2);
                 else if (c == 0x1C) out += ' ';

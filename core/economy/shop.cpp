@@ -41,7 +41,9 @@ std::int64_t ItemSaleValue(const Content& content, std::int64_t game_item, std::
         if (e.game_item != game_item || e.price <= 0) continue;
         return e.price * count / (2 * std::max<std::int64_t>(1, e.bundle));
     }
-    // A recovery item the catalog does not list (an egg, a mix of herbs): economy shop.unlisted_sale a unit.
+    // One the shop never sells (an egg, the G+G mix; the user, 2026-12-07: "the rotten egg is 0"): its worth's half a unit.
+    if (const ItemValueDef* v = content.loadouts().FindValue(game_item)) return v->price * count / 2;
+    // A recovery item neither lists: economy shop.unlisted_sale a unit.
     if ((game_item >> 8) == 3) return eco.shop.unlisted_sale * count;
     return 0;
 }
