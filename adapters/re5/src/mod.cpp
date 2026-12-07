@@ -4986,6 +4986,13 @@ int CombineCells(int from, int to, std::string& why, bool stash = true);
 bool LoadsGun(const GridCell& from, const GridCell& to);  // rounds on the gun that takes them (ORGANIZE), below
 bool IsWeaponItem(std::uint32_t id);
 void DriveBesideModels(double now);  // a unique beside its base gun wears its own model (below)
+// The uniques beside their base guns whose picture shows in a spare spot of the item picture sheet (UpdateCharms:
+// gun_looks.h kSpareSpotXY): (seat, instance) -> spot. Their item's cut stays their base gun's (UpdateGunLooks).
+std::map<std::pair<int, std::string>, int> g_besideSpots;
+// Each seat's records the HUD draws from their own spot this tick (DriveBesideModels), handed to the hooks after the seats'
+// turns (PublishBesidePictures).
+std::map<int, std::vector<BesidePicture>> g_besidePictureSeats;
+void PublishBesidePictures();  // below DriveBesideModels
 std::vector<OrganizeRow> LocalOrganizeRows(int pick, int stashCount) {
     return OrganizeRows(pick, stashCount, g->run->SeatCount() == 1 && NativeItemBoxReady());
 }
@@ -13593,6 +13600,8 @@ void UpdateGunLooks(double now) {
             for (const rm::WeaponInstance& w : run.state().weapons) {
                 const rm::WeaponBaseDef* def = w.elements.empty() ? nullptr : g->content->FindWeapon(w.base_id);
                 if (def == nullptr || def->game_item < 0) continue;
+                // A unique beside its base gun shows its element in its own spot (UpdateCharms): the item's cut is the base gun's.
+                if (g_besideSpots.count({seat, w.instance_id})) continue;
                 guns.push_back({static_cast<std::uint32_t>(def->game_item), std::string(rm::ElementName(w.elements.front())), w.element_evolved});
             }
         }
@@ -16294,6 +16303,8 @@ void UpdateCharms(double now) {
     next = now + 0.5;
     rm::RunController& run = *g->run;
     std::vector<gunlooks::Picture> pictures;
+    std::vector<gunlooks::SparePicture> spares;
+    std::map<std::pair<int, std::string>, int> spots;
     std::map<std::uint32_t, std::string> names;
     if (run.HasActiveRun()) {
         // The flamethrower's own picture in its cut (itembox_guard: treasure 0x047E's), not the Gatling's; the Samurai Edge's
@@ -16306,8 +16317,26 @@ void UpdateCharms(double now) {
         ForEachSeatTurn([&] {
             for (const rm::WeaponInstance& w : run.state().weapons) {
                 if (w.named_id.empty()) continue;
-                // Beside its base gun the cut is the base gun's too (the game shows the item's picture for both records).
-                if (RunGunsOfBase(run.state(), w.base_id).size() > 1) continue;
+                // Beside its base gun the item's cut stays the base gun's: the unique's picture goes in a spare spot of the sheet,
+                // which the HUD draws its own record from (the user, 2026-12-07: "the icon is still the normal pistol";
+                // DriveBesideModels, hooks_combat.cpp). Spots run out: the base gun's picture then.
+                if (RunGunsOfBase(run.state(), w.base_id).size() > 1) {
+                    const std::filesystem::path own = gunlooks::NamedPicture(w.named_id);
+                    if (own.empty() || !engine::Caps().besidePictures) continue;
+                    if (static_cast<int>(spares.size()) >= gunlooks::kSpareSpots) {
+                        static std::set<std::string> told;
+                        if (told.insert(w.instance_id).second) {
+                            RM_LOGW("beside: no spare picture spot left for %s (%d taken); it shows its base gun's picture",
+                                    w.named_id.c_str(), gunlooks::kSpareSpots);
+                        }
+                        continue;
+                    }
+                    const int spot = static_cast<int>(spares.size());
+                    spares.push_back({spot, own, w.elements.empty() ? std::string() : std::string(rm::ElementName(w.elements.front())),
+                                      w.element_evolved});
+                    spots[{g_adapterSeat, w.instance_id}] = spot;
+                    continue;
+                }
                 const std::filesystem::path own = gunlooks::NamedPicture(w.named_id);
                 const rm::WeaponBaseDef* def = own.empty() ? nullptr : run.content().FindWeapon(w.base_id);
                 if (def == nullptr || def->game_item <= 0 || !namedCuts.insert(static_cast<std::uint32_t>(def->game_item)).second) continue;
@@ -16379,6 +16408,15 @@ void UpdateCharms(double now) {
         }, true);
     }
     gunlooks::SetPictures(std::move(pictures));
+    if (spots != g_besideSpots) {
+        for (const auto& [key, spot] : spots) {
+            RM_LOGI("beside: seat %d's %s shows its own picture in the item sheet's spare spot %d (%d,%d)", key.first, key.second.c_str(), spot,
+                    gunlooks::kSpareSpotXY[spot][0], gunlooks::kSpareSpotXY[spot][1]);
+        }
+        if (spots.empty()) RM_LOGI("beside: no unique beside its base gun shows a picture of its own now");
+        g_besideSpots = std::move(spots);
+    }
+    gunlooks::SetSparePictures(std::move(spares));
     static std::map<std::uint32_t, std::string> named;
     if (names.empty() && !named.empty()) {
         nativemenu::RestoreItemNames();
@@ -18259,6 +18297,7 @@ struct LevelHit {
     int count = 0;
     bool poison = false;
     std::string gun;
+    std::string named;  // the unique that fired (a pierce's log: the Red9 beside its SIG P226 is told from it)
     int seat = -1;  // online (M11b B3): the shooter's seat on the host, whose kills these are (g_procSeat)
 };
 std::vector<LevelHit> g_levelHits;
@@ -18420,6 +18459,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
             h.damage = hitDamage * named->pierce_pct / 100.0;
             h.count = std::max(1, named->pierce_count);
             h.gun = gun;
+            h.named = named->id;
             g_levelHits.push_back(std::move(h));
         }
         if (named->headshot_kill && !boss && shooterHere) {
@@ -19477,10 +19517,16 @@ void DriveLevelHits(double now) {
                 std::sort(behind.begin(), behind.end());
                 const std::size_t reach = std::min(behind.size(), static_cast<std::size_t>(std::max(1, h.count)));
                 for (std::size_t k = 0; k < reach; ++k) {
-                    DotDamage(behind[k].second, h.damage, now, Reaction::Flyoff);
-                    if (LevelLog("pierce:" + h.gun)) {
-                        RM_LOGI("level perks: the %s's shot goes through to %s, %.0f damage (%zu behind)", h.gun.c_str(),
-                                engine::ClassName(behind[k].second).c_str(), h.damage, behind.size());
+                    const std::uintptr_t enemy = behind[k].second;
+                    DotDamage(enemy, h.damage, now, Reaction::Flyoff);
+                    // The one behind is seen to be hit (the user, 2026-12-07: the Red9's pierce showed nothing): a stagger, its
+                    // knees where its class has no stagger; a kill blows it away already (DotDamage).
+                    bool reacted = false;
+                    if (alive(enemy)) reacted = React(enemy, Reaction::Yoroke, now, true) || React(enemy, Reaction::Knee, now, true);
+                    if (LevelLog("pierce:" + h.gun + h.named)) {
+                        RM_LOGI("level perks: the %s%s%s's shot goes through to %s, %.0f damage (%zu behind)%s", h.gun.c_str(),
+                                h.named.empty() ? "" : " (", h.named.empty() ? "" : (h.named + ")").c_str(), engine::ClassName(enemy).c_str(),
+                                h.damage, behind.size(), !alive(enemy) ? ", killed" : reacted ? ", it staggers" : ", no reaction (busy)");
                     }
                 }
                 break;
@@ -27708,6 +27754,7 @@ private:
         UpdateHudSides(now);
         UpdateGunLooks(now);
         UpdateCharms(now);
+        g_besidePictureSeats.clear();  // this tick's (DriveBesideModels), to the HUD after the turns
         ForEachSeatTurn([&] {
             if (g->run->phase() == rm::Phase::ArenaActive && g->match.inMatch) ApplyBuildHealth();  // gains mid-arena
             // Items earned by perks, rewards and the shop wait until the player is in a match.
@@ -27721,6 +27768,7 @@ private:
                 KeepInfiniteGuns();
             }
         });
+        PublishBesidePictures();
         { ProfileScope p("tick:DriveScope"); DriveRunScopes(now); }
         if (g->settings.developerMode) ProbeScene();
         PollDevCommand(now);
@@ -28311,8 +28359,25 @@ struct BesideDress {
     std::map<std::uintptr_t, std::uintptr_t> worn;  // weapon object -> the model put on it
     std::map<std::uintptr_t, double> retryAt;       // weapon object -> when to look its model up again
     std::set<std::string> told;                     // the log's: each unique's first dressing (and miss) a match
+    // The log's (the user, 2026-12-07: "the red9 took the appearance of the normal pistol after switching back and forth"):
+    // each base's records as last told (record -> object, model, in the hands), and how many lines this match.
+    struct Seen {
+        std::uintptr_t unit = 0, model = 0;
+        int hands = -1;
+        std::uint32_t item = 0;  // the record's item when last told, and its gun (not compared)
+        std::string gun;
+        bool operator==(const Seen& o) const { return unit == o.unit && model == o.model && hands == o.hands; }
+    };
+    std::map<std::uintptr_t, Seen> seen;
+    int lines = 0;
 };
 std::array<BesideDress, 2> g_besideDress;
+constexpr int kBesideDressLines = 40;  // the log's lines about a match's dressing, past the first ones
+
+// A model's path ("" for none).
+std::string ModelPathOf(std::uintptr_t model) {
+    return model ? ReadCString(model + re5::addr::kResourcePath, 64) : std::string();
+}
 
 void DriveBesideModels(double now) {
     if (!g->match.inMatch || !GunsBeside() || !engine::Caps().inventory) return;
@@ -28323,18 +28388,32 @@ void DriveBesideModels(double now) {
     const rm::RunState& state = g->run->state();
     std::map<std::string, int> perBase;
     for (const rm::WeaponInstance& w : state.weapons) ++perBase[w.base_id];
+    std::set<std::uintptr_t> present;  // the records looked at this tick (a record told before and gone since is told)
     for (const auto& [baseId, count] : perBase) {
         const rm::WeaponBaseDef* base = count > 1 ? g->content->FindWeapon(baseId) : nullptr;
         if (base == nullptr || base->game_item <= 0) continue;
         for (const auto& [record, gun] : AssignGuns(state, player, RecordItemId(static_cast<std::uint32_t>(base->game_item)))) {
             if (gun == nullptr) continue;
             if (RecordTag(record) == nullptr) TagRecord(record, gun->instance_id);
+            // Its own picture in the HUD once its spot shows it (UpdateCharms, gun_looks; drawn there by hooks_combat.cpp).
+            if (const auto spot = g_besideSpots.find({g_adapterSeat, gun->instance_id}); spot != g_besideSpots.end() && gunlooks::SpareShown(spot->second)) {
+                g_besidePictureSeats[g_adapterSeat].push_back(BesidePicture{player, record, ReadOr<std::uint32_t>(record + re5::off::kSlotItemId, 0),
+                                                                            gunlooks::kSpareSpotXY[spot->second][0], gunlooks::kSpareSpotXY[spot->second][1]});
+            }
             const auto model = gun->named_id.empty() ? g_besideModels.end() : g_besideModels.find(gun->named_id);
             if (model == g_besideModels.end() || !engine::Caps().models) continue;
             const auto unit = ReadOr<std::uintptr_t>(record + 0x2C, 0);
             if (!unit) continue;
             const auto wearing = ReadOr<std::uintptr_t>(unit + re5::addr::kUnitModel, 0);
             if (const auto w = d.worn.find(unit); w != d.worn.end() && w->second == wearing && wearing != 0) continue;
+            // Dressed before and wearing another now: what put it back, and when (the hands, a reload, a stage's load).
+            if (const auto w = d.worn.find(unit); w != d.worn.end() && wearing != 0 && d.lines < kBesideDressLines) {
+                ++d.lines;
+                RM_LOGI("beside: %s's record %08X (cell %d, %s) wears %s again (object %08X, model %08X): its own goes back on",
+                        gun->named_id.c_str(), static_cast<unsigned>(record), ReadOr<std::int32_t>(record + kSlotCell, -1),
+                        ReadOr<std::int32_t>(record + re5::off::kSlotEquipped, 0) == 1 ? "in the hands" : "not in the hands",
+                        ModelPathOf(wearing).c_str(), static_cast<unsigned>(unit), static_cast<unsigned>(wearing));
+            }
             if (const auto r = d.retryAt.find(unit); r != d.retryAt.end() && now < r->second) continue;
             const std::uintptr_t own = engine::LoadedModel(model->second.c_str());
             if (!own) {
@@ -28358,7 +28437,67 @@ void DriveBesideModels(double now) {
                 RM_LOGW("beside: %s's model could not be put on its record %08X", gun->named_id.c_str(), static_cast<unsigned>(record));
             }
         }
+        // Each record of the base as it is now, told when its object, its model or the hands change (bounded a match): what each
+        // of the two guns wears when the hands switch between them.
+        for (const auto& [record, gun] : AssignGuns(state, player, RecordItemId(static_cast<std::uint32_t>(base->game_item)))) {
+            const auto unit = ReadOr<std::uintptr_t>(record + 0x2C, 0);
+            const auto model = unit ? ReadOr<std::uintptr_t>(unit + re5::addr::kUnitModel, 0) : 0;
+            const int hands = ReadOr<std::int32_t>(record + re5::off::kSlotEquipped, 0);
+            const BesideDress::Seen now3{unit, model, hands};
+            present.insert(record);
+            auto& last = d.seen[record];
+            last.item = ReadOr<std::uint32_t>(record + re5::off::kSlotItemId, 0);
+            last.gun = gun == nullptr ? "a" : gun->named_id.empty() ? "the plain" : gun->named_id;
+            if (last == now3 || d.lines >= kBesideDressLines) continue;
+            last.unit = now3.unit;
+            last.model = now3.model;
+            last.hands = now3.hands;
+            ++d.lines;
+            RM_LOGI("beside: %s record %08X (cell %d, %s): object %08X wears %s", gun == nullptr ? "a" : gun->named_id.empty() ? "the plain" : gun->named_id.c_str(),
+                    static_cast<unsigned>(record), ReadOr<std::int32_t>(record + kSlotCell, -1),
+                    hands == 1 ? "in the hands" : hands == 2 ? "the last in the hands" : "put away", static_cast<unsigned>(unit),
+                    model ? ModelPathOf(model).c_str() : "no model");
+        }
     }
+    // A record told before that is no longer a record of its item (the user's run 14, 2026-12-07: the Red9 was "not held" at
+    // the stage's end, nothing in the log said where its record went): when it went. One still there but not looked at (its
+    // base now one gun) is forgotten quietly.
+    for (auto it = d.seen.begin(); it != d.seen.end();) {
+        if (present.count(it->first)) {
+            ++it;
+            continue;
+        }
+        const bool still = ReadOr<std::uint8_t>(it->first + re5::off::kSlotValid, 0) == 1 &&
+                           ReadOr<std::uint32_t>(it->first + re5::off::kSlotItemId, 0) == it->second.item;
+        if (!still && d.lines < kBesideDressLines) {
+            ++d.lines;
+            RM_LOGI("beside: %s record %08X (item %04X) is gone from the grid (now item %04X, valid %d)", it->second.gun.c_str(),
+                    static_cast<unsigned>(it->first), it->second.item, ReadOr<std::uint32_t>(it->first + re5::off::kSlotItemId, 0),
+                    ReadOr<std::uint8_t>(it->first + re5::off::kSlotValid, 0));
+        }
+        it = d.seen.erase(it);
+    }
+}
+
+// The seats' records with a picture of their own (DriveBesideModels, this tick's turns) to the HUD's hooks; told when they change.
+void PublishBesidePictures() {
+    std::vector<BesidePicture> all;
+    for (const auto& [seat, pictures] : g_besidePictureSeats) all.insert(all.end(), pictures.begin(), pictures.end());
+    static std::vector<BesidePicture> told;
+    static int lines = 0;
+    if (all != told && lines < kBesideDressLines) {
+        ++lines;
+        std::string list;
+        for (const BesidePicture& p : all) {
+            char part[80];
+            std::snprintf(part, sizeof(part), " %08X (cell %d) at %d,%d", static_cast<unsigned>(p.record),
+                          ReadOr<std::int32_t>(p.record + re5::off::kSlotCell, -1), p.x, p.y);
+            list += part;
+        }
+        RM_LOGI("beside: the HUD draws %zu record(s) from their own picture:%s", all.size(), list.empty() ? " none" : list.c_str());
+    }
+    told = all;
+    SetBesidePictures(std::move(all));
 }
 
 // The Developer panel's: a unique of the gun in the hands' base, beside it (its own record, its look from the next stage).
@@ -28386,11 +28525,54 @@ void DevUniqueBeside() {
     DevGrantNamed(run, pick->id);
 }
 
+// The Developer panel's: the unique `id` beside a plain gun of its base, the plain one handed over first when the run holds
+// none (2026-12-07: the Red9 is the SIG P226's now; its test needs the two without finding a SIG P226).
+void DevNamedBesideBase(const std::string& id) {
+    rm::RunController& run = *g->run;
+    const rm::NamedWeaponDef* n = g->content->FindNamedWeapon(id);
+    const rm::WeaponBaseDef* base = n != nullptr ? g->content->FindWeapon(n->base) : nullptr;
+    if (!run.HasActiveRun() || base == nullptr || base->game_item <= 0) {
+        RM_LOGW("dev beside %s: no run, or no such unique of a game gun", id.c_str());
+        return;
+    }
+    if (!GunsBeside()) {
+        RM_LOGW("dev beside %s: this run keeps one gun of each base (online, or weapons not by id)", id.c_str());
+        return;
+    }
+    const auto plain = [&] {
+        for (const rm::WeaponInstance& w : run.state().weapons) {
+            if (w.base_id == n->base && w.named_id.empty()) return &w;
+        }
+        return static_cast<const rm::WeaponInstance*>(nullptr);
+    };
+    if (plain() == nullptr) {
+        const rm::Status s = run.DevGrantWeapon(rm::MakeStartingWeapon(n->base, std::string()));
+        const rm::WeaponInstance* made = s.ok() ? plain() : nullptr;
+        RM_LOGW("dev beside %s: a plain %s first: %s (%d)", id.c_str(), n->base.c_str(), s.ok() ? "held" : s.message.c_str(),
+                made != nullptr ? GiveRunGun(*made, base->game_item, "dev beside") : -1);
+    }
+    DevGrantNamed(run, id);
+}
+
 void DrawDeveloper(const rm::RunSnapshot& s) {
     if (!ImGui::CollapsingHeader("Developer")) return;
     probe::DrawDeveloperPanel();
     // The unique beside its base gun (the Next Plan's first card): what the game does with two records of one gun.
     if (g->match.inMatch && ImGui::Button("A unique beside the gun in hand")) DevUniqueBeside();
+    if (g->match.inMatch && !g->content->named_weapons().empty()) {
+        static std::string pick = "red9";
+        const auto& named = g->content->named_weapons();
+        if (g->content->FindNamedWeapon(pick) == nullptr) pick = named.front().id;
+        ImGui::SetNextItemWidth(160.0f);
+        if (ImGui::BeginCombo("##beside_named", pick.c_str())) {
+            for (const rm::NamedWeaponDef& n : named) {
+                if (ImGui::Selectable((n.id + " (" + n.base + ")").c_str(), n.id == pick)) pick = n.id;
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Beside its base gun")) DevNamedBesideBase(pick);
+    }
     ImGui::Text("capabilities: %s", g->run->capabilities().ToString().c_str());
     ImGui::Text("match: in=%d mode=%d stage=%d timer=%.1f local=%s hp=%d/%d", g->match.inMatch, g->match.mode,
                 g->match.stage, g->match.timer, g->match.localClass.c_str(), g->match.localHp, g->match.localMaxHp);

@@ -1482,9 +1482,12 @@ def weapon_look(mod, archive, size, sheet=False):
 
 
 w['named'] = [
-    {'id': 'red9', 'name': 'Red9', 'base': 'm92f', 'pierce_pct': 60, 'pierce_count': 1,
+    # The RE4 VR pack's Red9 is its SIG P226 (uWp11.arc: textures wep0300_*, and the pack's own item picture of the P226 is the
+    # broom-handle Mauser); its M92F (uWp02.arc, wep_002_handGun_*) is RE4's plain Handgun (the user, 2026-12-07: "are you sure the
+    # red9 is the red9? It looks nothing like the red9 to me").
+    {'id': 'red9', 'name': 'Red9', 'base': 'sig_p226', 'pierce_pct': 60, 'pierce_count': 1,
      'description': 'Its shots go through one enemy into the next, at 60 percent.',
-     'mod': weapon_look('re4vr', 'uWp02.arc', 4315224, sheet=True)},
+     'mod': weapon_look('re4vr', 'uWp11.arc', 2484832, sheet=True)},
     {'id': 'broken_butterfly', 'name': 'Broken Butterfly', 'base': 'm29', 'knockdown': True,
      'description': 'Every hit knocks a regular enemy down.',
      'picture': 'broken_butterfly.png', 'mod': weapon_look('super', 'uWp0b.arc', 4060426)},

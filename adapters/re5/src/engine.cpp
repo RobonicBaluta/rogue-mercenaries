@@ -176,6 +176,8 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.hudNameTables = SignatureOk("inventory_name_read") && SignatureOk("cockpit_name_read");
     g_caps.hudTabNames = g_caps.hudNameTables && SignatureOk("inventory_tab_owner");
     g_caps.hudRingSprites = SignatureOk("cockpit_name_sprite");
+    g_caps.besidePictures = SignatureOk("cockpit_item_sprite") && SignatureOk("cockpit_ring_picture") && SignatureOk("cockpit_ring_item") &&
+                            SignatureOk("cockpit_ring_copy") && SignatureOk("wpslot_cells") && SignatureOk("wpslot_cell_copy");
     g_caps.seatMenuInput = SignatureOk("menu_input") && SignatureOk("pad_trigger_bits") && SignatureOk("pad_repeat_bits") &&
                            SignatureOk("keyboard_trigger") && SignatureOk("keyboard_repeat") && SignatureOk("menu_list_step") &&
                            SignatureOk("menu_navigate_keyboard") && SignatureOk("menu_direction_masks");

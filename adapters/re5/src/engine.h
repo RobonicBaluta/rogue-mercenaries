@@ -68,6 +68,7 @@ struct Verified {
     bool hudNameTables = false;  // the HUD's text names (the inventory tabs) can be the characters' own
     bool hudTabNames = false;    // each inventory tab can print its own player's name (the tab name hook)
     bool hudRingSprites = false; // the cockpit's ring name sprites are the known tables (a player's own name spot)
+    bool besidePictures = false; // the HUD's ring and grid item pictures are the known code (a unique's own beside its base gun)
     bool infiniteAmmo = false;  // a gun can be marked the game's own way to never run out (re5_layout.h kSlotInfiniteBit)
     bool em82Tuning = false;    // Uroboros Wesker's second form and rage can be set (maps.json boss tuning)
     bool renderDevice = false;  // the game's own Direct3D device can be read (the overlay's way in when no probe device can be made)

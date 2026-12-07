@@ -671,6 +671,22 @@ constexpr std::uintptr_t kCockpitNameSprites = 0x01122924;
 constexpr std::uintptr_t kCockpitSprites = 0x12D0;
 constexpr int kCockpitSpriteCount = 0x291;
 constexpr std::uintptr_t kSpriteImageRect = 0x24;
+// The HUD's item pictures (static 2026-12-07, research/beside.md). A cockpit's sprite of an item's picture: 0x009F1CB0
+// (thiscall (cockpit, item), ret 4) walks the {item, sprite index} pairs from kCockpitItemSprites (to item 0: 0x0101.. at
+// 46.., 0x0112 at 624) and returns cockpit +0x12D0 + index * 4. Each frame the cockpit's ring picture (kFnCockpitRingPicture,
+// thiscall (cockpit, state, ring), ret 8; ring 0 the cockpit's player +0x1A0, 1 its partner +0x1A4; the item at state
+// +0x18) copies that sprite's image rect (+0x24, 16 bytes) and texture (+0x48) into its ring sprite (cockpit +0x1CEC +
+// ring * 4) and draws it. Each frame its move (0x00A741B0) shows it, the inventory grid's cells (kFnWpSlotCells, fastcall
+// (grid)) do the same for its player (+0x2C, p 0) and that one's partner (+0x30, p 1): side = p ^ (+0x38 != 0), cell c's
+// record (0x00C4B700 by cell, its item +4) copies its item's sprite of that unit's own cockpit (unit +0x2640) into the
+// grid's sprite +0x4A80 + kWpSlotCellSprites[c + side * 9] * 4 (0x00A73D81). Two records of one item draw one picture.
+constexpr std::uintptr_t kCockpitItemSprites = 0x01122D10;
+constexpr std::uintptr_t kFnCockpitRingPicture = 0x009F1D70;
+constexpr std::uintptr_t kCockpitRingStateItem = 0x18;
+constexpr std::uintptr_t kFnWpSlotCells = 0x00A732C0;
+constexpr std::uintptr_t kWpSlotCellSprites = 0x01133FB8;
+constexpr std::uintptr_t kWpSlotSprites = 0x4A80;
+constexpr int kWpSlotCells = 9;
 constexpr std::uintptr_t kDtiClassId = 0x20;  // a unit class's id: 1 << 24 | character << 8 | costume
 // The cockpit's layout (static 2026-12-07): its set-up 0x009F3BF0 (uIdCockpit00's slot 5 0x009F8010 calls it) loads
 // "id\cockpit\cp_life_360_dc" (0x00FA04A8, the Gold edition's) in game modes 3, 4 and 5 (game work +0x58; 5 Reunion)
@@ -1045,6 +1061,7 @@ constexpr std::size_t kSlotMax = 0xC;      // int32 stack capacity
 constexpr std::size_t kItemRecordSlotMax = 0xC;
 constexpr std::size_t kSlotValid = 0x29;   // uint8 == 1 for a used slot
 constexpr std::size_t kSlotEquipped = 0x1C;  // int32: 1 in the hands, 2 for the previous weapon
+constexpr std::size_t kSlotCell = 0x18;      // int32: the record's cell of the inventory grid, 0..8 (mod.cpp ORGANIZE)
 // A weapon's upgrade levels, one byte per stat over two uint32 (M92F: byte 0 firepower, 2 reload,
 // 3 capacity, 5 critical); read live (a reload fills to the capacity level). Mercenaries guns come
 // with levels set (M92F 0A000005 00000200: capacity 10 = 50 rounds).
@@ -1486,6 +1503,18 @@ inline constexpr Signature kSignatures[] = {
      "8B 0D A4 40 23 01 8B 89 2C 04 01 00 8B 41 58 83 F8 03 74 13 83 F8 04 74 0E 83 F8 05 74 09 6A 01 68 C4 04 FA 00 EB 07 6A 01 68 A8 04 FA 00"},
     {"cockpit_name_sprite", 0x009ED1F4,"8B 40 20 C1 E8 08 25 FF FF 00 00 83 F8 08 7C 02 33 C0 8B 96 AC 01 00 00 0F B6 CB 8B 0C 8D 24 29 12 01 8B 14 91 8B 04 82 3D 91 02 00 00"},
     {"cockpit_name_read", 0x009F34D6, "8B 04 85 60 34 12 01 8D 54 24 7C 83 C4 0C"},
+    // The HUD's item pictures (addr::kCockpitItemSprites): the sprite lookup (its table, +0x12D0 the sprites), the ring's
+    // head (+0x1A0 / +0x1A4 by its ring byte), its item read (`mov eax, [ebp+0x18]; cmp eax, 0x135`) and copy (`movzx ecx,
+    // ring; mov esi, [edi+ecx*4+0x1CEC]`, +0x24 and +0x2C, +0x48), the grid's head and its cell's copy (`mov ecx,
+    // [edx*4+kWpSlotCellSprites]; mov edi, [esi+ecx*4+0x4A80]`, +0x24 and +0x2C).
+    {"cockpit_item_sprite", 0x009F1CB0,
+     "A1 10 2D 12 01 85 C0 56 BA 10 2D 12 01 74 12 8B 74 24 08 3B F0 74 10 8B 42 08 83 C2 08 85 C0 75 F2 33 C0 5E C2 04 00 8B 42 04 8B 84 81 D0 12 00 00 5E C2 04 00"},
+    {"cockpit_ring_picture", addr::kFnCockpitRingPicture, "83 EC 08 80 7C 24 10 00 57 8B F9 75 08 8B 87 A0 01 00 00 EB 06 8B 87 A4 01 00 00 8B 0D DC 27 1B 01", 8},
+    {"cockpit_ring_item", 0x009F1DA4, "8B 45 18 3D 35 01 00 00"},
+    {"cockpit_ring_copy", 0x009F1DCC,
+     "0F B6 4C 24 18 56 8B B4 8F EC 1C 00 00 85 F6 0F 84 92 00 00 00 C6 46 08 01 F3 0F 7E 40 24 66 0F D6 46 24 F3 0F 7E 40 2C 66 0F D6 46 2C 8B 50 48"},
+    {"wpslot_cells", addr::kFnWpSlotCells, "55 8B EC 83 E4 F8 83 EC 70 53 55 56 8B F1 83 7E 2C 00 57", 6},
+    {"wpslot_cell_copy", 0x00A73D81, "8B 0C 95 B8 3F 13 01 8B BC 8E 80 4A 00 00 85 FF 74 23 F3 0F 7E 40 24 66 0F D6 47 24 F3 0F 7E 40 2C 66 0F D6 47 2C"},
     {"smessage_get_dti", 0x007E06E0, "B8 F4 26 1B 01 C3"},
     {"menu_row_glow", addr::kFnMenuRowGlow, "83 EC 20 56 8B F1 83 7E 78 09 57 0F 85 BC 00 00 00"},
     {"layout_name", addr::kFnLayoutName, "53 8B 5C 24 08 85 DB 56 8B F1 74 5C"},

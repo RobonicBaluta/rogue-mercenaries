@@ -477,7 +477,7 @@
     {
       "id": "red9",
       "name": "Red9",
-      "base": "m92f",
+      "base": "sig_p226",
       "pierce_pct": 60,
       "pierce_count": 1,
       "description": "Its shots go through one enemy into the next, at 60 percent.",
@@ -489,8 +489,8 @@
         "drop_folder": "RE4 VR Weapon Pack",
         "files": [
           {
-            "name": "uWp02.arc",
-            "size": 4315224
+            "name": "uWp11.arc",
+            "size": 2484832
           }
         ],
         "portrait": {

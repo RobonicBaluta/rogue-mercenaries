@@ -142,6 +142,19 @@ void SetDeathEventPass(bool pass);
 /// M10: the human players standing (hp above 0) as the game tick last saw them; a co-op player who
 /// falls while one of them stands is not "dead" to the game's own checks (no split-screen freeze).
 void SetCoopStanding(std::uintptr_t first, std::uintptr_t second);
+/// A unique beside its base gun shows its own picture in the HUD (mod.cpp DriveBesideModels, research/beside.md): a unit's
+/// record whose picture is another cut of the item picture sheet than its item's, with its top left at (x, y) (the size
+/// stays the item's). The cockpit's ring draws it while the record is in the hands, the inventory grid in the record's cell.
+struct BesidePicture {
+    std::uintptr_t unit = 0, record = 0;
+    std::uint32_t item = 0;  // the record's item (+4)
+    int x = 0, y = 0;
+    bool operator==(const BesidePicture& o) const {
+        return unit == o.unit && record == o.record && item == o.item && x == o.x && y == o.y;
+    }
+};
+/// Mod tick: every local player's records that draw a picture of their own now (empty: none; the hooks then do nothing).
+void SetBesidePictures(std::vector<BesidePicture> pictures);
 /// M10: the may-take-item check's partner lookup through the mod (on) or the game's own (off).
 bool SetPickupPartnerPatch(bool on);
 /// M10: the match's game task (aGame), or 0.

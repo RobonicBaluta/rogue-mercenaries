@@ -90,4 +90,29 @@ The user: "carried shotgun and pistol, cloned pistol, shotgun model took over th
   its record's object (`engine::LoadedModel` + `SetModel`) from the load after its archive was built (the next stage). The
   ORGANIZE rows name the unique; the game's ring and grid show the item's picture for both records (the unique's picture is
   painted on its base gun's cut only while it is the only gun of its base).
-- Not yet: a unique's element tint (gun_looks tints by item), its own sounds beside its base gun.
+- Not yet: a unique's element tint on its model (gun_looks tints a gun folder's textures; its picture has it since the
+  pictures below), its own sounds beside its base gun.
+
+## The user's test (2026-12-07, adapter.prev.log 12:39-12:52)
+
+The user: "It is the same model and everything is fine, but the icon is still the normal pistol. ... are you sure the red9
+is the red9?"; the pierce "neither did that"; after switching back and forth "the red9 took the appearance of the normal
+pistol".
+
+- **The Red9 was on the wrong gun.** In the RE4 VR pack (Nexus 196) uWp02.arc (the M92F's) is RE4's plain Handgun
+  (textures `wep_002_handGun_*`) and uWp11.arc (the SIG P226's) is the Red9 (`wep0300_*`; the pack's own item picture in
+  the P226's cut is the broom-handle Mauser). The `red9` unique is the SIG P226's now (write_perks.py). Two plain-looking
+  pistols explain "the same model" and, likely, "took the appearance of the normal pistol": the log has no line of its
+  model going back; `DriveBesideModels` now logs each record's object, model and hands when they change (40 lines a match)
+  and any re-dress.
+- **The pierce fired** (`level perks: the m92f's shot goes through to ...`, 12:40:17, 2 behind) but its damage
+  (`DotDamage`) has no reaction unless it kills, so nothing showed. The one behind now staggers (`React` Yoroke, else
+  Knee); the log names the unique and the reaction.
+- **The pictures** (static, research/re5-engine-map.md "The HUD's item pictures"): the cockpit has one picture sprite per
+  item and the ring and the grid copy its rect for any record of that item. The unique's picture now goes in a spare spot of
+  the item sheet (`gunlooks::SetSparePictures`: (772,1628) and (876,1628), the only 102x102 spots empty in the game's sheet
+  and clear of hud_names' spare boxes; a third unique beside its base gun shows the base gun's picture, logged), with its
+  element; the base gun's cut keeps the base gun's picture and element. hooks_combat.cpp: the ring's call is made with the
+  sprite's rect moved to the spot while the unique's record is in the hands (and put back after), and the grid's cell of the
+  unique's record gets the moved rect after the game filled it. Not covered: the Organize/item box screens' pictures (their
+  own table, `0x01128C70`).

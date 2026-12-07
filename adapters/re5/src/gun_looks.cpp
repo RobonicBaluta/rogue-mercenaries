@@ -73,6 +73,7 @@ std::map<std::uint32_t, std::string> g_folders;  // item -> "wp02"
 Options g_options;
 std::vector<Gun> g_wanted;
 std::vector<Picture> g_wantedPictures;
+std::vector<SparePicture> g_wantedSpares;  // the spare spots' pictures (SetSparePictures)
 bool g_changed = false;
 DWORD g_lastLook = 0;
 
@@ -583,6 +584,28 @@ void SetPictures(std::vector<Picture> pictures) {
     g_changed = true;
 }
 
+void SetSparePictures(std::vector<SparePicture> pictures) {
+    std::lock_guard lock(g_mutex);
+    const auto same = [](const SparePicture& a, const SparePicture& b) {
+        return a.spot == b.spot && a.png == b.png && a.element == b.element && a.evolved == b.evolved;
+    };
+    if (pictures.size() == g_wantedSpares.size() && std::equal(pictures.begin(), pictures.end(), g_wantedSpares.begin(), same)) return;
+    g_wantedSpares = std::move(pictures);
+    g_changed = true;
+}
+
+bool SpareShown(int spot) {
+    if (spot < 0 || spot >= kSpareSpots) return false;
+    std::lock_guard lock(g_mutex);
+    const auto wanted = std::find_if(g_wantedSpares.begin(), g_wantedSpares.end(), [spot](const SparePicture& p) { return p.spot == spot; });
+    if (wanted == g_wantedSpares.end()) return false;
+    const auto key = std::make_pair(kSpareSpotXY[spot][0], kSpareSpotXY[spot][1]);
+    return std::any_of(g_sheets.begin(), g_sheets.end(), [&](const auto& s) {
+        const auto w = s.second.written.find(key);
+        return w != s.second.written.end() && w->second.look.picture == wanted->png;
+    });
+}
+
 void SetWanted(std::vector<Gun> guns) {
     std::lock_guard lock(g_mutex);
     const auto same = [](const Gun& a, const Gun& b) { return a.item == b.item && a.element == b.element && a.evolved == b.evolved; };
@@ -792,7 +815,7 @@ void OnDraw(IDirect3DDevice9* device) {
     std::lock_guard lock(g_mutex);
     if (!g_loaded) LoadConfig();
     if (!g_ok) return;
-    if (g_wanted.empty() && g_wantedPictures.empty() && !AnySheetWritten() && g_models.empty()) return;
+    if (g_wanted.empty() && g_wantedPictures.empty() && g_wantedSpares.empty() && !AnySheetWritten() && g_models.empty()) return;
     // Looked at once a second (a texture loaded again since, or released), at once when the guns changed.
     const DWORD now = GetTickCount();
     if (!g_changed && now - g_lastLook < 1000) return;
@@ -819,6 +842,13 @@ void OnDraw(IDirect3DDevice9* device) {
             look.made = made::Find(own.png.filename().string());
             pictures[key] = std::make_pair(p->second, look);
         }
+    }
+    for (const SparePicture& spare : g_wantedSpares) {  // the uniques beside their base guns: a spot of their own
+        if (spare.spot < 0 || spare.spot >= kSpareSpots || spare.png.empty()) continue;
+        const int x = kSpareSpotXY[spare.spot][0], y = kSpareSpotXY[spare.spot][1];
+        Look look{spare.element, spare.evolved, spare.png};
+        look.made = made::Find(spare.png.filename().string());
+        pictures[std::make_pair(x, y)] = std::make_pair(Rect{x, y, x + kSpareSpotSize, y + kSpareSpotSize}, look);
     }
     std::vector<std::uintptr_t> sheets;
     std::vector<textures::Loaded> maps;

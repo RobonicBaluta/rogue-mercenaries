@@ -86,6 +86,22 @@ struct Cut {
     int sheetWidth = 0, sheetHeight = 0;
 };
 bool PictureCut(std::uint32_t item, Cut& out);
+/// The item picture sheet's spare spots (2026-12-07): 102x102 cuts no item draws from, empty in the game's sheet and clear
+/// of hud_names' spare boxes (configs\hud_names\hud_names.json "spares"). A unique beside its base gun shows its own picture
+/// in one (research/beside.md: the HUD draws its record from there) while its base gun keeps the item's cut. Top left corners.
+inline constexpr int kSpareSpots = 2;
+inline constexpr int kSpareSpotXY[kSpareSpots][2] = {{772, 1628}, {876, 1628}};
+inline constexpr int kSpareSpotSize = 102;
+struct SparePicture {
+    int spot = 0;
+    std::filesystem::path png;  // a named gun's picture (NamedPicture)
+    std::string element;        // its element's colours and badge ("": none)
+    bool evolved = false;
+};
+/// Mod tick: the spare spots' pictures now. Empty: every spot the sheet's own (empty) again.
+void SetSparePictures(std::vector<SparePicture> pictures);
+/// Whether a loaded sheet shows spot `spot`'s wanted picture now.
+bool SpareShown(int spot);
 /// The overlay's thread: a named gun's own picture for the menus, a whole texture; false when it has none now (its base
 /// gun's then, MenuPictureOf).
 bool MenuPictureOfNamed(IDirect3DDevice9* device, const std::string& named, MenuPicture& out);

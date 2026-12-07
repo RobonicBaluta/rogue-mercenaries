@@ -55,7 +55,7 @@ Counts are mods (a mod with three variants of one gun counts once). The two HD t
 
 | Mod | Kind | Look | File |
 |---|---|---|---|
-| [196](https://www.nexusmods.com/residentevil5goldedition/mods/196) RE4 VR Weapon Pack | model | an RE4 VR handgun (which one is not said; Leon's Handgun or the Red9?) (guess) | 366 "RE4 VR Weapons Project" (MAIN, 98.6 MB) |
+| [196](https://www.nexusmods.com/residentevil5goldedition/mods/196) RE4 VR Weapon Pack | model | RE4's plain Handgun (its uWp02.arc's textures wep_002_handGun_*; checked 2026-12-07) | 366 "RE4 VR Weapons Project" (MAIN, 98.6 MB) |
 | [572](https://www.nexusmods.com/residentevil5goldedition/mods/572) Super Weapon Pack And Sounds | model | RE4 Remake Handgun Over M92f | 1247 "Super Weapon Pack" (MAIN, 103.6 MB) |
 | [627](https://www.nexusmods.com/residentevil5goldedition/mods/627) Gears of War pack | model | Snub pistol (guess) | 1413 "Gears of War - Weapons" (MAIN, 28.9 MB) |
 | [770](https://www.nexusmods.com/residentevil5goldedition/mods/770) CUSTOM WEAPONS PACK by Nutelcio | model | Samurai Edge (with a laser variant) / custom handgun | 1861 "custom weapons PACK" (MAIN, 331.9 MB); 1864 "separated weapons" (MAIN, 351.7 MB); 1867 "Samurai Edge over M92F Handgun" (MAIN, 24.0 MB) |
@@ -91,7 +91,7 @@ Counts are mods (a mod with three variants of one gun counts once). The two HD t
 
 | Mod | Kind | Look | File |
 |---|---|---|---|
-| [196](https://www.nexusmods.com/residentevil5goldedition/mods/196) RE4 VR Weapon Pack | model | an RE4 VR handgun (Blacktail, Punisher or Red9?) (guess) | 366 "RE4 VR Weapons Project" (MAIN, 98.6 MB) |
+| [196](https://www.nexusmods.com/residentevil5goldedition/mods/196) RE4 VR Weapon Pack | model | the Red9 (its uWp11.arc's textures wep0300_*, and the pack's own item picture in the P226's cut is the broom-handle Mauser; checked 2026-12-07: the mod's `red9` unique is the SIG P226's) | 366 "RE4 VR Weapons Project" (MAIN, 98.6 MB) |
 | [109](https://www.nexusmods.com/residentevil5goldedition/mods/109) M1911 Silenced | model | M1911 silenced | 195 "M1911-Silenced" (MAIN, 2.1 MB) |
 | [572](https://www.nexusmods.com/residentevil5goldedition/mods/572) Super Weapon Pack And Sounds | model | RE2 Remake Claire´s Revolver OVer Sig Handgun | 1247 "Super Weapon Pack" (MAIN, 103.6 MB) |
 | [772](https://www.nexusmods.com/residentevil5goldedition/mods/772) Cond3mned and verdugo7 Gun Pack | model | a verdugo7/izacky model (not named on the page) | 1868 "Cond3mned and verdugo7 Gun Pack" (MAIN, 52.1 MB) |
@@ -289,7 +289,7 @@ uWp29 is S.T.A.R.S. Wesker's Samurai Edge (0x0129, the one in weapons.json). Bar
 
 | Mod | Kind | Look | File |
 |---|---|---|---|
-| [196](https://www.nexusmods.com/residentevil5goldedition/mods/196) RE4 VR Weapon Pack | model | an RE4 VR shotgun look (not said) (guess) | 366 "RE4 VR Weapons Project" (MAIN, 98.6 MB) |
+| [196](https://www.nexusmods.com/residentevil5goldedition/mods/196) RE4 VR Weapon Pack | model | the Striker (its uWp19.arc's textures wep0800_*; checked 2026-12-07) | 366 "RE4 VR Weapons Project" (MAIN, 98.6 MB) |
 | [572](https://www.nexusmods.com/residentevil5goldedition/mods/572) Super Weapon Pack And Sounds | model | Skull SHaker Over Hydra | 1247 "Super Weapon Pack" (MAIN, 103.6 MB) |
 | [770](https://www.nexusmods.com/residentevil5goldedition/mods/770) CUSTOM WEAPONS PACK by Nutelcio | model | a Nutelcio pack look (the page does not say which look each gun gets) | 1861 "custom weapons PACK" (MAIN, 331.9 MB); 1864 "separated weapons" (MAIN, 351.7 MB) |
 | [1029](https://www.nexusmods.com/residentevil5goldedition/mods/1029) Dante Weapons Pack | model | Devil May Cry shotgun (Coyote-A?) (guess) | 2427 "Dante Weapons Pack" (MAIN, 51.4 MB) |
@@ -303,7 +303,7 @@ uWp29 is S.T.A.R.S. Wesker's Samurai Edge (0x0129, the one in weapons.json). Bar
 
 | Mod | Kind | Look | File |
 |---|---|---|---|
-| [196](https://www.nexusmods.com/residentevil5goldedition/mods/196) RE4 VR Weapon Pack | model | probably the Striker (both drum-fed shotguns) (guess) | 366 "RE4 VR Weapons Project" (MAIN, 98.6 MB) |
+| [196](https://www.nexusmods.com/residentevil5goldedition/mods/196) RE4 VR Weapon Pack | model | RE4's Riot Gun, not the Striker (that one is the Hydra's, uWp19; checked 2026-12-07) | 366 "RE4 VR Weapons Project" (MAIN, 98.6 MB) |
 | [572](https://www.nexusmods.com/residentevil5goldedition/mods/572) Super Weapon Pack And Sounds | model | BEAR COMMANDER OVER STRIKER | 1247 "Super Weapon Pack" (MAIN, 103.6 MB) |
 | [821](https://www.nexusmods.com/residentevil5goldedition/mods/821) REQUIEM COLLECTION | model | RE9 Requiem look (which per gun is not said) | 2039 "REQUIEM COLLECTION" (MAIN, 193.4 MB) |
 | [772](https://www.nexusmods.com/residentevil5goldedition/mods/772) Cond3mned and verdugo7 Gun Pack | model | a verdugo7/izacky model (not named on the page) | 1868 "Cond3mned and verdugo7 Gun Pack" (MAIN, 52.1 MB) |

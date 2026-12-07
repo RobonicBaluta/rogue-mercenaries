@@ -476,6 +476,112 @@ bool __fastcall WpSlotUiVisibleDetour(std::uintptr_t self, void* edx) {
     return shown;
 }
 
+// ---- a unique beside its base gun: its own picture in the HUD (re5::addr::kCockpitItemSprites, research/beside.md) ----
+// The game draws both records of one item from the item's one picture sprite (the user, 2026-12-07: "the icon is still the
+// normal pistol"). The ring's picture (kFnCockpitRingPicture) is drawn with the sprite's rect moved to the unique's spot
+// for that one call while its record is in the hands; the grid's cell of its record (kFnWpSlotCells) gets the moved rect
+// after the game filled it from the sprite. The sprite itself is the game's again before anything else reads it.
+std::mutex g_besidePicturesMutex;
+std::vector<BesidePicture> g_besidePictures;
+std::atomic<bool> g_anyBesidePicture{false};
+
+struct SpriteRect {
+    std::int32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    bool operator==(const SpriteRect& o) const { return x0 == o.x0 && y0 == o.y0 && x1 == o.x1 && y1 == o.y1; }
+};
+
+// The cockpit's sprite of `item`'s picture, as the game's 0x009F1CB0 finds it; 0 for none.
+std::uintptr_t CockpitItemSprite(std::uintptr_t cockpit, std::uint32_t item) {
+    if (!cockpit || item == 0) return 0;
+    for (std::uintptr_t entry = re5::addr::kCockpitItemSprites;; entry += 8) {
+        const auto it = ReadOr<std::uint32_t>(entry, 0);
+        if (it == 0 || entry >= re5::addr::kCockpitItemSprites + 8 * 512) return 0;
+        if (it != item) continue;
+        const auto index = ReadOr<std::int32_t>(entry + 4, -1);
+        if (index < 0 || index >= re5::addr::kCockpitSpriteCount) return 0;
+        return ReadOr<std::uintptr_t>(cockpit + re5::addr::kCockpitSprites + static_cast<std::uintptr_t>(index) * 4, 0);
+    }
+}
+
+// The pictures of `unit` whose record is still a valid record of its item.
+std::vector<BesidePicture> BesidePicturesOf(std::uintptr_t unit) {
+    std::vector<BesidePicture> out;
+    if (!unit) return out;
+    std::lock_guard lock(g_besidePicturesMutex);
+    for (const BesidePicture& p : g_besidePictures) {
+        if (p.unit != unit || ReadOr<std::uint8_t>(p.record + re5::off::kSlotValid, 0) != 1 ||
+            ReadOr<std::uint32_t>(p.record + re5::off::kSlotItemId, 0) != p.item) {
+            continue;
+        }
+        out.push_back(p);
+    }
+    return out;
+}
+
+SpriteRect MovedRect(const SpriteRect& game, int x, int y) { return {x, y, x + (game.x1 - game.x0), y + (game.y1 - game.y0)}; }
+
+using RingPictureFn = void(__fastcall*)(std::uintptr_t cockpit, void* edx, std::uintptr_t state, std::uint32_t ring);
+RingPictureFn g_origRingPicture = nullptr;
+
+void __fastcall RingPictureDetour(std::uintptr_t cockpit, void* edx, std::uintptr_t state, std::uint32_t ring) {
+    if (!g_anyBesidePicture.load(std::memory_order_relaxed) || !state) return g_origRingPicture(cockpit, edx, state, ring);
+    const auto unit = ReadOr<std::uintptr_t>(cockpit + ((ring & 0xFF) == 0 ? re5::addr::kCockpitPlayer : re5::addr::kCockpitPartner), 0);
+    const auto item = ReadOr<std::uint32_t>(state + re5::addr::kCockpitRingStateItem, 0);
+    const BesidePicture* own = nullptr;
+    const std::vector<BesidePicture> pictures = item != 0 && item != 0x135 ? BesidePicturesOf(unit) : std::vector<BesidePicture>{};
+    for (const BesidePicture& p : pictures) {
+        if (p.item == item && ReadOr<std::int32_t>(p.record + re5::off::kSlotEquipped, 0) == 1) own = &p;
+    }
+    const std::uintptr_t sprite = own != nullptr ? CockpitItemSprite(cockpit, item) : 0;
+    SpriteRect game;
+    if (!sprite || !SafeRead(sprite + re5::addr::kSpriteImageRect, game) ||
+        !SafeStore(sprite + re5::addr::kSpriteImageRect, MovedRect(game, own->x, own->y))) {
+        return g_origRingPicture(cockpit, edx, state, ring);
+    }
+    static std::atomic<int> logged{0};
+    if (logged.fetch_add(1) < 4) {
+        RM_LOGI("beside: the ring of %08X shows record %08X's own picture at %d,%d (item %04X's is at %d,%d)", static_cast<unsigned>(unit),
+                static_cast<unsigned>(own->record), own->x, own->y, item, game.x0, game.y0);
+    }
+    g_origRingPicture(cockpit, edx, state, ring);
+    SafeStore(sprite + re5::addr::kSpriteImageRect, game);
+}
+
+using WpSlotCellsFn = void(__fastcall*)(std::uintptr_t grid, void* edx);  // ends in a plain ret
+WpSlotCellsFn g_origWpSlotCells = nullptr;
+
+void __fastcall WpSlotCellsDetour(std::uintptr_t grid, void* edx) {
+    g_origWpSlotCells(grid, edx);
+    if (!g_anyBesidePicture.load(std::memory_order_relaxed) || !grid) return;
+    const bool swapped = ReadOr<std::uint8_t>(grid + re5::addr::kWpSlotSide, 0) != 0;
+    for (int p = 0; p < 2; ++p) {
+        const auto unit = ReadOr<std::uintptr_t>(grid + (p == 0 ? re5::addr::kWpSlotUiPlayer : re5::addr::kWpSlotUiPartner), 0);
+        const std::vector<BesidePicture> pictures = BesidePicturesOf(unit);
+        if (pictures.empty()) continue;
+        const auto cockpit = ReadOr<std::uintptr_t>(unit + re5::addr::kPlayerHudCockpit, 0);
+        const int side = p ^ (swapped ? 1 : 0);
+        for (const BesidePicture& b : pictures) {
+            const auto cell = ReadOr<std::int32_t>(b.record + re5::off::kSlotCell, -1);
+            if (cell < 0 || cell >= re5::addr::kWpSlotCells) continue;
+            const auto index = ReadOr<std::int32_t>(re5::addr::kWpSlotCellSprites + static_cast<std::uintptr_t>(cell + side * re5::addr::kWpSlotCells) * 4, -1);
+            const auto target = index >= 0 ? ReadOr<std::uintptr_t>(grid + re5::addr::kWpSlotSprites + static_cast<std::uintptr_t>(index) * 4, 0) : 0;
+            const auto source = CockpitItemSprite(cockpit, b.item);
+            SpriteRect game, now;
+            // Only a cell the game just filled from the item's picture (its rect the sprite's): any other is left alone.
+            if (!target || !source || !SafeRead(source + re5::addr::kSpriteImageRect, game) || !SafeRead(target + re5::addr::kSpriteImageRect, now) ||
+                !(now == game)) {
+                continue;
+            }
+            SafeStore(target + re5::addr::kSpriteImageRect, MovedRect(game, b.x, b.y));
+            static std::atomic<int> logged{0};
+            if (logged.fetch_add(1) < 4) {
+                RM_LOGI("beside: the grid's cell %d of %08X shows record %08X's own picture at %d,%d (item %04X's is at %d,%d)", cell,
+                        static_cast<unsigned>(unit), static_cast<unsigned>(b.record), b.x, b.y, b.item, game.x0, game.y0);
+            }
+        }
+    }
+}
+
 // The may-take-item check's partner (re5::addr::kPickupPartnerCall). Its one call of the
 // partner lookup goes here instead: while the player is the only one standing in a co-op match
 // (the partner a fall) it has no partner, so a pickup is decided by the player's own inventory;
@@ -1186,6 +1292,28 @@ bool InstallCombatHooks() {
                     MH_StatusToString(status));
         }
     }
+    if (ok && caps.besidePictures) {
+        // A unique beside its base gun: its own picture in the ring and the grid (late_hooks.h, as the rings check above).
+        const struct {
+            std::uintptr_t target;
+            void* detour;
+            void** original;
+            const char* what;
+        } hud[] = {{re5::addr::kFnCockpitRingPicture, reinterpret_cast<void*>(&RingPictureDetour), reinterpret_cast<void**>(&g_origRingPicture),
+                    "cockpit ring picture"},
+                   {re5::addr::kFnWpSlotCells, reinterpret_cast<void*>(&WpSlotCellsDetour), reinterpret_cast<void**>(&g_origWpSlotCells),
+                    "inventory grid cells"}};
+        for (const auto& h : hud) {
+            const MH_STATUS status = latehooks::Queue(h.target, h.detour, h.original, h.what);
+            if (status == MH_OK) {
+                RM_LOGI("hook %s (a unique's own picture beside its base gun) at 0x%08X queued", h.what, static_cast<unsigned>(h.target));
+            } else {
+                RM_LOGE("hook %s at 0x%08X failed: %s", h.what, static_cast<unsigned>(h.target), MH_StatusToString(status));
+            }
+        }
+    } else if (ok) {
+        RM_LOGW("beside: the HUD's item picture code is not the one expected; a unique beside its base gun shows its base gun's picture");
+    }
     if (ok && caps.playerDeathChecks) {
         Hook(re5::addr::kFnPlayerDeadOrFrozen, reinterpret_cast<void*>(&DeadOrFrozenDetour), reinterpret_cast<void**>(&g_origDeadOrFrozen),
              "player dead-or-frozen check (a co-op fall does not freeze the other player)");
@@ -1273,6 +1401,13 @@ bool SetPickupPartnerPatch(bool on) {
 void SetCoopStanding(std::uintptr_t first, std::uintptr_t second) {
     g_standing[0] = first;
     g_standing[1] = second;
+}
+
+void SetBesidePictures(std::vector<BesidePicture> pictures) {
+    std::lock_guard lock(g_besidePicturesMutex);
+    if (pictures == g_besidePictures) return;
+    g_besidePictures = std::move(pictures);
+    g_anyBesidePicture = !g_besidePictures.empty();
 }
 
 void SetFlameStreamSound(bool on) { g_streamSound = on; }
