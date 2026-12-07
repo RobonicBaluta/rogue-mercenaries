@@ -60,7 +60,19 @@ The list's filters are **Inbox**, **With Claude**, **May be fixed**, **To tell**
 
 By hand: **Mark fixed…** moves a report to "May be fixed". Its tick box also sets the Fixed tag on Discord, without a message. **Close…** moves it to Done. Its tick box also archives the Discord post, which reopens by itself if anyone writes in it. **Reopen** and **Back to inbox** set it back to new.
 
-Other buttons: **Open folder**, **Open in Discord**, **Open dist folder**, **Look again** (lists the zips again), **Refresh**, and the bell button for Windows notifications when a report may be fixed or Claude needs you.
+Other buttons: **Open folder**, **Open in Discord**, **Open dist folder**, **Look again** (lists the zips again) and **Refresh**.
+
+## The bell: what changed
+
+The bell in the header counts the changes since you last looked: Claude's steps on roadmap cards and bug reports, new posts and replies on Discord. Your own clicks never count. It rings when something new comes in while the page is open.
+
+- **Activity** lists every change, newest first, by day. **Latest cards** lists each card or report once, the most recently changed first, with where it is now and its number of new changes.
+- Filter by **Claude**, **Roadmap**, **Reports** (the desk's steps and Discord) or **Discord**, and tick **Unread only**.
+- **On you now** at the top links to what waits for you: questions, cards to test, workshops to answer, fixes to tell.
+- Click a change to open its card or report. Opening a card or report any way marks its changes read; **Mark all read** clears the rest. A gold dot marks the board cards, plan rows and reports with changes you have not seen.
+- **Windows pop-ups** (at the bottom of the bell) also sends a Windows notification when a report may be fixed or is packaged, a card is ready to test, a workshop page is up or Claude needs you.
+
+The read marks are kept in this browser. The first time, nothing is new: the feed still shows what came before.
 
 ## The Roadmap board
 
@@ -72,7 +84,7 @@ Your process, as six columns: **Asked → Workshop → Decided → Building → 
 4. **Building.** The card shows Claude's last word. **Needs you** means Claude asked something: answer in the card's box and press **Send my answer to Claude ▸**, or **Done without Claude** if you did it yourself.
 5. **To test.** Claude installed it and listed what to try. Tick each check: ✓ works, ✗ does not (add what happened). **It works: done** moves it to Done; **Not yet: send it back ▸** sends the failed checks and your note to Claude.
 
-Every ▸ opens a new Claude tab in VS Code with the prompt typed in: press Enter there. The card shows **Sent to Claude** until Claude reports. With the bell on, a card that is ready to test, a new workshop page or a question from Claude also gives a Windows notification.
+Every ▸ opens a new Claude tab in VS Code with the prompt typed in: press Enter there. The card shows **Sent to Claude** until Claude reports. With **Windows pop-ups** on (in the bell), a card that is ready to test, a new workshop page or a question from Claude also gives a Windows notification.
 
 More on the board:
 

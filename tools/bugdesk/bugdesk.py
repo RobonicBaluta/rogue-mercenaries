@@ -4,6 +4,8 @@ fixed or close it by hand). The Roadmap board (desk/roadmap.json, in git) takes 
 asked -> workshop (a page of questions) -> decided -> building -> to test -> done, with buttons that hand each step to
 Claude and Claude's `work` reports moving the cards. Its other views read desk/: Status (roadmap.md), Guides
 (guides/*.md) and Walkthroughs (walkthroughs/*.md, one step at a time; ticked boxes are kept in checks.local.json here).
+The bell in the header lists what changed since the user last looked (both histories, Discord's new posts and replies);
+its read marks stay in the browser.
 
     python tools/bugdesk/bugdesk.py                     the page, at http://127.0.0.1:8765 (VS Code: Run Task > Bug desk)
     python tools/bugdesk/bugdesk.py list                the posts and where each one stands
@@ -649,6 +651,10 @@ class Desk:
             "versions": sorted(versions),
             "url": f"https://discord.com/channels/{self.dc.guild}/{t['id']}",
             "desk": public_record(state.get(t["id"])),
+            # the bell's feed: the thread's latest replies from people (the bot's own posts are the desk's)
+            "recent": [{"author": author_name(m), "time": m.get("timestamp") or snowflake_time(m.get("id")),
+                        "text": one_line(m.get("content") or "", 160), "files": len(m.get("attachments") or [])}
+                       for m in msgs[1:] if not (m.get("author") or {}).get("bot")][-5:],
         }
 
     def posts(self, refresh: bool = False) -> dict:
