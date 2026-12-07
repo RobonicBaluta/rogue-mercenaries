@@ -4,12 +4,12 @@
 // but not always"; 2026-12-07, the Rogue soundtracks: albums bought in the SHOP, picked on MOD SETTINGS' MUSIC, playing
 // "Bosses, arenas, menus, everything"). The game plays every track itself, from its stream lists: a few of the lists'
 // entries are slots another track can play in. The Mercenaries theme's (s_bgm020, which every match opens as it starts;
-// <data>\music_theme.txt names another) plays each arena's and boss arena's track; the title menu's (bgm003) and the stage
-// screen's (bgm007, where the Rogue menu opens between arenas) play an album's menu songs. A slot's file is read from the
+// <data>\music_theme.txt names another) plays each arena's and boss arena's track. The slot's file is read from the
 // track's (a file redirect: a game track's .sngw, or an album's converted one under <mod>\music\<album>\) and its entry in
-// the game's loaded list, and the info block made from it, take the track's size, length and loop points. A slot is only
+// the game's loaded list, and the info block made from it, take the track's size, length and loop points. The slot is only
 // changed while its own track is not playing (a change under a playing track crashed the game, 2026-11-22). No game file
-// is changed.
+// is changed. The menus' album songs play through the mod's own player (mod.cpp, the Music Overlaps answers of
+// 2026-12-07): the game's menu tracks keep their own music, and this tells which of them the game opened last.
 
 #include <filesystem>
 #include <optional>
@@ -29,6 +29,7 @@ struct Context {
     bool inMatch = false;                          // a match is on (its track may be playing: no swap of the theme's then)
     std::filesystem::path dataDir;
     std::filesystem::path musicDir;                // <mod>\music: the albums' files
+    std::vector<std::string> characters;           // the run's players on this PC (character ids): their songs join the arenas
     double now = 0.0;
 };
 
@@ -39,6 +40,9 @@ void Tick(const Context& c);
 /// (Tick), never under a playing track. `bossTrack`: a boss arena's campaign track (MapBoss::music), which the battle
 /// themes play there (an album plays its boss songs).
 void NextArena(double now, const std::string& bossTrack = {});
+/// The run's players on this PC (character ids): their character songs join the arenas' turns from the next NextArena.
+/// Tick sets it from its Context too.
+void SetCharacters(const std::vector<std::string>& characters);
 /// The file redirects of the tracks playing in the slots, and a key that changes with them.
 std::vector<fileredirect::Redirect> Redirects();
 std::string RedirectKey();
@@ -47,8 +51,23 @@ std::string RedirectKey();
 struct AlbumPlaying {
     std::string key;  // rm::music::TrackKey
     std::string title, composer, album;
+    std::string albumId;
 };
 std::optional<AlbumPlaying> ArenaAlbumTrack();
+
+/// The game's own music as the menus' song needs it: the kind of track the game opened last and when (the clock Tick is
+/// given). Menu: the title menu's or the stage screen's (bgm003, bgm007); Results: the results screen's (bgm008); Other:
+/// any other (an arena's, the campaign's).
+enum class GameTrack { None, Menu, Results, Other };
+struct GameMusic {
+    GameTrack last = GameTrack::None;
+    double at = -1.0;
+    int opens = 0;  // tracks opened so far
+};
+GameMusic LastGameTrack();
+/// An arena was armed (NextArena) and its match has not begun yet (a run between two arenas, or loading its first): the
+/// menus the game passes through on the way are no stretch of menus.
+bool ArenaOnItsWay(double now);
 
 /// An album track's converted file.
 std::filesystem::path TrackFile(const std::filesystem::path& musicDir, const rm::music::Album& album, const rm::music::AlbumTrack& track);

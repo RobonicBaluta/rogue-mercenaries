@@ -4,8 +4,9 @@
 // I'd say to unlock them via store with credits"; their idea on the workshop: "We will make albums ... I will come with
 // song for menu, songs for bosses, songs for normal play. once you buy the album you can select it"). Albums are listed in
 // configs\music.json: each is bought in the SHOP's MUSIC tab and picked on MOD SETTINGS' MUSIC row. Its songs play
-// through the game's own music player: an arena's in the Mercenaries theme's place, a boss arena's too, the menus' in the
-// title menu's and stage screen's places. A song marked for none of the three plays wherever its album does.
+// through the game's own music player in the arenas (the Mercenaries theme's place, a boss arena's too) and through the
+// mod's own player in the menus and the shops. A song marked for no place plays wherever its album does. The places are
+// set on Rogue Desk's Albums page (the user's Music Overlaps answer, 2026-12-07), else by the album's folders.
 // The files are Ogg Vorbis, 48 kHz stereo, made from the composer's masters when the package is built
 // (scripts/music_pack.py), as the game's own .sngw streams are.
 
@@ -23,7 +24,8 @@
 namespace rm::music {
 
 // Shop: the shops (the user's Shop Songs answers, 2026-12-07): the run's SHOP and its ORGANIZE, the Back-Room Merchant and
-// the Rogue menu's SHOP play it through the mod's own player, never the game's (only a song marked for them).
+// the Rogue menu's SHOP play it through the mod's own player, never the game's (only a song marked for them). Arena is the
+// places' BATTLE (the user's Music Overlaps ask, 2026-12-07: "menu, shop, battle, boss, character"): "battle" reads as it.
 enum class Plays { Arena, Boss, Menu, Shop };
 
 struct AlbumTrack {
@@ -31,16 +33,18 @@ struct AlbumTrack {
     std::string title;
     std::string file;          // the converted stream under <data>\music\<album id>\ ("granade-burst-tech.sngw")
     std::string source;        // the composer's file the package converts (not shipped)
-    std::vector<Plays> plays;  // where it plays; empty (and `later` empty): wherever its album does
-    // Places this build plays no song yet, kept so such a song stays out of the others: "character:<id>" (the user,
-    // 2026-12-07: "how can I select what song is supposed to be menu or shop or boss ... the future posibility to add
-    // character songs"). scripts/music_pack.py sets both from the album folder's subfolders.
+    std::vector<Plays> plays;  // where it plays; empty (and `characters`, `later` empty): wherever its album does
+    // "character:<id>" places: the characters (configs\characters.json ids) whose runs it joins the arenas' turns in (the
+    // user's Music Overlaps answers, 2026-12-07: "Joins the battle songs", "Per character": every costume of theirs).
+    std::vector<std::string> characters;
+    // Places this build does not know, kept so such a song stays out of the others.
     std::vector<std::string> later;
     double loop_start = -1.0;  // seconds; below 0: from the file's own LoopStart comment, else the whole track loops
     double loop_end = -1.0;
     [[nodiscard]] bool MarkedFor(Plays p) const;
+    [[nodiscard]] bool ForCharacter(std::string_view character_id) const;
     /// Marked for nothing: it plays wherever its album does.
-    [[nodiscard]] bool Unmarked() const { return plays.empty() && later.empty(); }
+    [[nodiscard]] bool Unmarked() const { return plays.empty() && characters.empty() && later.empty(); }
 };
 
 struct Album {
@@ -61,8 +65,8 @@ struct Catalog {
 };
 
 /// configs\music.json: {"albums": [{id, title, composer, cover, color, price, public, tracks: [{id, title, file, source,
-/// plays: ["arena"|"boss"|"menu"|"shop"], loop_start, loop_end}]}]}. An album or track without an id is skipped (`error` says
-/// so); a track without a file gets "<id>.sngw".
+/// plays: ["arena"|"battle"|"boss"|"menu"|"shop"|"character:<id>"], loop_start, loop_end}]}]}. An album or track without an
+/// id is skipped (`error` says so); a track without a file gets "<id>.sngw".
 Catalog ParseCatalog(const nlohmann::json& json, std::string* error = nullptr);
 
 /// A track's key in the music's turns ("album:<album>/<track>"), and back.
@@ -109,13 +113,40 @@ struct Pools {
     std::vector<std::string> shop;     // album tracks the shops play (none: the shops sound as the game makes them)
 };
 /// MERCENARIES: the theme everywhere (bosses too, as before). BATTLE THEMES: the theme and the battle themes, a boss its
-/// campaign track. An album: only its songs: arenas its arena songs, bosses its boss songs, the menus its menu songs, each
-/// falling back to all its songs. EVERYTHING: the battle themes' turns with every owned album's arena songs; a boss its
-/// campaign track or an album's boss song; the menus the game's or an album's menu song (marked ones only).
+/// campaign track. An album: only its songs: arenas its arena songs, bosses its boss songs (none: the arenas' songs, the
+/// Music Overlaps answer "with no boss songs, the battle songs play"), the menus its menu songs, each falling back to all
+/// its songs. EVERYTHING: the battle themes' turns with every owned album's arena songs; a boss its campaign track or an
+/// album's boss song; the menus the game's or an album's menu song (marked ones only).
 /// The shops, under every setting, only songs marked for them (the user's Shop Songs answers, 2026-12-07: an album with
 /// none changes nothing, and MERCENARIES and BATTLE THEMES keep the game's music): an album its shop songs, EVERYTHING
 /// every owned album's.
-Pools PoolsFor(const Setting& effective, const Catalog& catalog, const StringSet& owned);
+/// `characters`: the run's players on this PC (split screen: both; online: this PC's own). Their character songs join the
+/// arenas' turns, under an album or EVERYTHING (the Music Overlaps answers, 2026-12-07: "Joins the battle songs", split
+/// screen "Take turns"); the bosses and the menus keep theirs.
+Pools PoolsFor(const Setting& effective, const Catalog& catalog, const StringSet& owned, const std::vector<std::string>& characters = {});
+
+// ---- the menus' song (the user's Music Overlaps answer, 2026-12-07: "One menu song throughout") ---------------------------
+// A menu song starts as the run ends and carries on through every menu screen (the run's end, the stage screen, the Rogue
+// menu, the title menu) without restarting; at its end the next menu song starts; the next run's first arena stops it. It
+// plays through the mod's own player with the game's menu music faded out under it, so only one song is heard. The songs
+// take turns as the shops' do (ShopVisit and ShopSongEnded, with the stretch between two runs in place of the run).
+
+/// The game's own menu music in the menus' turns (EVERYTHING): no song of the mod's, the game's music as it plays.
+inline constexpr const char* kGameMenuMusic = "@game";
+/// The menus' turns: the album songs for the menus, and kGameMenuMusic where the game's own may play (with no album song,
+/// it alone).
+std::vector<std::string> MenuPool(const Pools& pools);
+
+// ---- the mod's player ---------------------------------------------------------------------------------------------------
+
+struct Envelope {
+    float level = 1.0f;  // 0..1
+    bool done = false;   // the play is over: its end, its taste's end or a stop's fade
+};
+/// The player's level `played` seconds into a play: up from 0 over `fade_in`; down over the last `fade_out` seconds before
+/// `limit` (<= 0: no limit); down over `stop_fade` from a stop asked at `stop_at` (< 0: none). A fade-in's silent start is
+/// never the end (the 20:42 log of 2026-12-07: every play from 0 s ended at once, the shop song restarted 152 times).
+Envelope PlayEnvelope(double played, double fade_in, double limit, double fade_out, double stop_at, double stop_fade);
 
 // ---- the shops' song (the user's Shop Songs answers, 2026-12-07) --------------------------------------------------------
 // "Where it left off": a song carries on from where the last shop visit left it; at its end the next shop song starts

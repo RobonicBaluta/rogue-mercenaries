@@ -15,18 +15,13 @@ The masters (core/music/) are the composer's and are not in the public repo; the
 (closed betas, or public ones once the album is marked public).
 
 The album folders say what each song is for (the user, 2026-12-07: "how can I select what song is supposed to be menu or
-shop or boss we also want for the future posibility to add character songs"):
-
-    core/music/<Album title>/            a song here plays anywhere the album does; an image here is its cover
-    core/music/<Album title>/arena/      (or normal/) the arenas
-    core/music/<Album title>/boss/       the boss arenas
-    core/music/<Album title>/menu/       the menus: the title menu and the Rogue menu between arenas
-    core/music/<Album title>/shop/       the shops: the run's SHOP and its ORGANIZE, the Merchant, the Rogue menu's SHOP
-    core/music/<Album title>/character/<Name>/   a character's songs (not played yet, the same)
+shop or boss we also want for the future posibility to add character songs"); scripts/music_places.py lists the folders
+(arena/ or battle/, boss/, menu/, shop/, character/<Name>/). Rogue Desk's Albums page sets a song's places by hand (the
+user's Music Overlaps answer, 2026-12-07: "A page on Rogue Desk"): such a song ("plays_from": "desk") keeps them here.
 
 A song's title is its file name; a song in two folders plays in both. The sync keeps what configs/music.json says beyond
-that (composer, price, colour, public, a song's title or loop points) and adds a new album as Chelas's, 150 Credits,
-closed betas only.
+that (composer, price, colour, public, a song's title, loop points, the desk's places) and adds a new album as Chelas's,
+150 Credits, closed betas only.
 """
 import argparse
 import json
@@ -41,14 +36,11 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import lfilter, resample_poly
 
-ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from music_places import MASTERS, ROOT, scan_album, slug  # noqa: E402  (the folders' places, shared with Rogue Desk)
+
 CONFIG = ROOT / "configs" / "music.json"
 OUT = ROOT / "build" / "music"
-MASTERS = ROOT / "core" / "music"
-AUDIO = {".mp3", ".wav", ".flac", ".ogg", ".aif", ".aiff"}
-IMAGES = {".jpg", ".jpeg", ".png"}
-ROLES = {"arena": "arena", "arenas": "arena", "normal": "arena", "boss": "boss", "bosses": "boss", "menu": "menu",
-         "menus": "menu", "shop": "shop", "shops": "shop"}
 COVER_SIZE = 512
 TARGET_LUFS = -19.0   # the game's battle themes' median
 PEAK_CEILING = 0.89   # -1 dBFS: never louder than that after the gain
@@ -219,58 +211,6 @@ def probe(path):
 
 # ---- the album folders -> configs/music.json ------------------------------------------------------------------------
 
-def slug(text):
-    """An id from a name: "Goin' Rogue" -> "goin-rogue", "Breaking in" -> "breaking-in"."""
-    out, dash = [], False
-    for ch in text.lower().replace("'", "").replace("\u2019", ""):
-        if ch.isascii() and ch.isalnum():
-            out.append(ch)
-            dash = False
-        elif not dash and out:
-            out.append("-")
-            dash = True
-    return "".join(out).strip("-")
-
-
-def song_title(stem):
-    """A file name as a title: each word's first letter up ("Breaking in" -> "Breaking In")."""
-    return " ".join(w[:1].upper() + w[1:] for w in stem.split())
-
-
-def scan_album(folder):
-    """The album folder's cover and songs: {id: (title, source, set of places)}."""
-    songs, cover = {}, None
-
-    def add(f, place):
-        sid = slug(f.stem)
-        if not sid:
-            print(f"  {f}: no usable name, skipped", file=sys.stderr)
-            return
-        title, source, places = songs.get(sid, (song_title(f.stem), f.relative_to(ROOT).as_posix(), set()))
-        if place:
-            places.add(place)
-        songs[sid] = (title, source, places)
-
-    for f in sorted(folder.iterdir(), key=lambda p: p.name.lower()):
-        if f.is_file() and f.suffix.lower() in AUDIO:
-            add(f, None)
-        elif f.is_file() and f.suffix.lower() in IMAGES and cover is None:
-            cover = f
-        elif f.is_dir() and f.name.lower() in ROLES:
-            for g in sorted(f.rglob("*"), key=lambda p: p.as_posix().lower()):
-                if g.is_file() and g.suffix.lower() in AUDIO:
-                    add(g, ROLES[f.name.lower()])
-        elif f.is_dir() and f.name.lower() in ("character", "characters"):
-            for who in sorted(f.iterdir(), key=lambda p: p.name.lower()):
-                if who.is_dir():
-                    for g in sorted(who.rglob("*"), key=lambda p: p.as_posix().lower()):
-                        if g.is_file() and g.suffix.lower() in AUDIO:
-                            add(g, "character:" + slug(who.name))
-        elif f.is_dir():
-            print(f"  {f.name}/: not a place (arena, boss, menu, shop, character/<Name>); its songs are left out", file=sys.stderr)
-    return cover, songs
-
-
 def sync(cfg):
     """configs/music.json's albums made from core/music/'s folders, keeping what the file says beyond the folders."""
     if not MASTERS.is_dir():
@@ -280,7 +220,7 @@ def sync(cfg):
     composers = {a.get("composer") for a in old if a.get("composer")}
     albums = []
     for folder in sorted((d for d in MASTERS.iterdir() if d.is_dir()), key=lambda d: d.name.lower()):
-        cover, songs = scan_album(folder)
+        cover, songs = scan_album(folder, warn=lambda text: print(text, file=sys.stderr))
         if not songs:
             print(f"{folder.name}: no songs yet, left out")
             continue
@@ -304,7 +244,9 @@ def sync(cfg):
             t = dict(before.get(sid, {"id": sid, "title": title}))
             t["source"] = source
             t.pop("file", None)  # "<id>.sngw"
-            if places:
+            if t.get("plays_from") == "desk":
+                pass  # set on Rogue Desk's Albums page: kept
+            elif places:
                 t["plays"] = sorted(places)
             else:
                 t.pop("plays", None)

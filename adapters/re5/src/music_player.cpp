@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "log.h"
+#include "rm/albums.h"
 #include "rm/common.h"
 
 #define STB_VORBIS_HEADER_ONLY
@@ -264,12 +265,11 @@ bool PlayOne(const Request& r) {
                 }
                 const std::size_t i = static_cast<std::size_t>(t);
                 const bool past = srcEnd && i >= srcBase + src.size() / 2;
-                float env = 1.0f;
-                const double secs = outDone / out.rate;
-                if (secs < fadeIn) env = static_cast<float>(secs / fadeIn);
-                if (r.o.max > 0.0) env = std::min(env, static_cast<float>((outLimit - outDone) / (kFadeOut * out.rate)));
-                if (stopping) env = std::min(env, static_cast<float>(1.0 - (outDone - fadeAt) / (stopFade * out.rate)));
-                if (past || outDone >= outLimit || env <= 0.0f) {
+                // The fade-in's silent first frame is not the end (rm::music::PlayEnvelope).
+                const rm::music::Envelope level = rm::music::PlayEnvelope(outDone / out.rate, fadeIn, r.o.max > 0.0 ? span : 0.0, kFadeOut,
+                                                                          stopping ? fadeAt / out.rate : -1.0, stopFade);
+                float env = level.level;
+                if (past || outDone >= outLimit || level.done) {
                     done = true;
                     env = 0.0f;
                 }

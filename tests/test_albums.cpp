@@ -245,7 +245,7 @@ TEST_CASE("albums: a converted stream's numbers", "[music]") {
 TEST_CASE("albums: a shop or a character song stays out of the arenas, the bosses and the menus", "[music]") {
     // The user, 2026-12-07: "how can I select what song is supposed to be menu or shop or boss we also want for the future
     // posibility to add character songs". Their album folder's subfolders say it (scripts/music_pack.py); a shop song plays
-    // in the shops only (the Shop Songs answers, 2026-12-07), a character song nowhere yet.
+    // in the shops only (the Shop Songs answers, 2026-12-07), a character song only in its character's runs.
     const auto json = nlohmann::json::parse(R"({"albums": [
       {"id": "mix", "tracks": [{"id": "any"}, {"id": "shop", "plays": ["shop"]}, {"id": "wesker", "plays": ["character:wesker"]},
                                {"id": "both", "plays": ["menu", "shop", "shop"]}]},
@@ -258,7 +258,11 @@ TEST_CASE("albums: a shop or a character song stays out of the arenas, the bosse
     CHECK_FALSE(mix->FindTrack("shop")->Unmarked());
     CHECK(mix->FindTrack("shop")->plays == std::vector<Plays>{Plays::Shop});
     CHECK(mix->FindTrack("shop")->later.empty());
-    CHECK(mix->FindTrack("wesker")->later == std::vector<std::string>{"character:wesker"});
+    CHECK(mix->FindTrack("wesker")->characters == std::vector<std::string>{"wesker"});
+    CHECK(mix->FindTrack("wesker")->later.empty());
+    CHECK(mix->FindTrack("wesker")->ForCharacter("wesker"));
+    CHECK_FALSE(mix->FindTrack("wesker")->ForCharacter("sheva"));
+    CHECK_FALSE(mix->FindTrack("wesker")->Unmarked());
     CHECK(mix->FindTrack("both")->plays == std::vector<Plays>{Plays::Menu, Plays::Shop});  // no repeats
     CHECK(mix->FindTrack("both")->later.empty());
     const rm::StringSet owned = {"mix", "shops"};
@@ -271,6 +275,96 @@ TEST_CASE("albums: a shop or a character song stays out of the arenas, the bosse
     p = PoolsFor(Setting{Choice::Album, "shops"}, c, owned);
     CHECK(p.arena == std::vector<std::string>{"album:shops/only"});
     CHECK(p.shop == std::vector<std::string>{"album:shops/only"});
+}
+
+TEST_CASE("albums: a character's songs join the battle songs in their runs", "[music]") {
+    // The user's Music Overlaps answers (2026-12-07): "Joins the battle songs" ("Their songs join the battle songs' turns
+    // when you play them ... Bosses keep the boss songs and the menus keep the menu songs"), "Per character" (every costume
+    // of theirs), split screen "Take turns" (both players' songs in the turns), online: this PC's own player's.
+    const auto json = nlohmann::json::parse(R"({"albums": [
+      {"id": "a", "tracks": [{"id": "fight", "plays": ["battle"]}, {"id": "boss", "plays": ["boss"]}, {"id": "menu", "plays": ["menu"]},
+                             {"id": "wesker", "plays": ["character:wesker"]}, {"id": "sheva", "plays": ["character:sheva", "menu"]},
+                             {"id": "both", "plays": ["character:wesker", "character:sheva"]}]},
+      {"id": "b", "tracks": [{"id": "any"}, {"id": "jill", "plays": ["character:jill"]}]}
+    ]})");
+    const Catalog c = ParseCatalog(json);
+    const rm::StringSet owned = {"a", "b"};
+    const Album* a = c.Find("a");
+    REQUIRE(a != nullptr);
+    CHECK(a->FindTrack("fight")->plays == std::vector<Plays>{Plays::Arena});  // BATTLE is the arenas
+    // Nobody's songs: the battle songs alone.
+    Pools p = PoolsFor(Setting{Choice::Album, "a"}, c, owned);
+    CHECK(p.arena == std::vector<std::string>{"album:a/fight"});
+    // Playing Wesker: his songs join the turns; the bosses and the menus keep theirs.
+    p = PoolsFor(Setting{Choice::Album, "a"}, c, owned, {"wesker"});
+    CHECK(p.arena == std::vector<std::string>{"album:a/fight", "album:a/wesker", "album:a/both"});
+    CHECK(p.boss == std::vector<std::string>{"album:a/boss"});
+    CHECK(p.menu == std::vector<std::string>{"album:a/menu", "album:a/sheva"});
+    // Split screen, Wesker and Sheva: both players' songs take turns, a song for both of them once.
+    p = PoolsFor(Setting{Choice::Album, "a"}, c, owned, {"wesker", "sheva"});
+    CHECK(p.arena == std::vector<std::string>{"album:a/fight", "album:a/wesker", "album:a/sheva", "album:a/both"});
+    // Another character's song stays out.
+    CHECK(PoolsFor(Setting{Choice::Album, "b"}, c, owned, {"wesker"}).arena == std::vector<std::string>{"album:b/any"});
+    // EVERYTHING: every owned album's songs for the players join the battle themes' turns.
+    p = PoolsFor(Setting{Choice::Everything, {}}, c, owned, {"jill", "sheva"});
+    CHECK(p.battle);
+    CHECK(p.arena == std::vector<std::string>{"album:a/fight", "album:a/sheva", "album:a/both", "album:b/any", "album:b/jill"});
+    CHECK(p.boss == std::vector<std::string>{"album:a/boss"});
+    // MERCENARIES and BATTLE THEMES play no album, so no character song either.
+    CHECK(PoolsFor(Setting{Choice::BattleThemes, {}}, c, owned, {"wesker"}).arena.empty());
+    CHECK(PoolsFor(Setting{Choice::Mercenaries, {}}, c, owned, {"wesker"}).arena.empty());
+}
+
+TEST_CASE("albums: with no boss songs a boss arena plays the battle songs", "[music]") {
+    // The user's Music Overlaps answer (2026-12-07), "Every boss alike": "BOSS is one place. Every boss arena plays a boss
+    // song, taking turns; with no boss songs, the battle songs play."
+    const auto json = nlohmann::json::parse(R"({"albums": [
+      {"id": "a", "tracks": [{"id": "fight", "plays": ["arena"]}, {"id": "menu", "plays": ["menu"]}, {"id": "wesker", "plays": ["character:wesker"]}]}
+    ]})");
+    const Catalog c = ParseCatalog(json);
+    const Pools p = PoolsFor(Setting{Choice::Album, "a"}, c, {"a"}, {"wesker"});
+    CHECK(p.boss == std::vector<std::string>{"album:a/fight"});  // not the menu song, nor Wesker's
+}
+
+TEST_CASE("albums: the menus' turns", "[music]") {
+    // The user's Music Overlaps answer (2026-12-07): "One menu song throughout". An album: its menu songs only; EVERYTHING:
+    // the game's own menu music among the albums' menu songs; MERCENARIES and BATTLE THEMES: the game's own alone.
+    const Catalog c = TwoAlbums();
+    const rm::StringSet owned = {"test", "full"};
+    CHECK(MenuPool(PoolsFor(Setting{Choice::Album, "full"}, c, owned)) == std::vector<std::string>{"album:full/menu"});
+    CHECK(MenuPool(PoolsFor(Setting{Choice::Album, "test"}, c, owned)) == std::vector<std::string>{"album:test/burst", "album:test/area-1"});
+    CHECK(MenuPool(PoolsFor(Setting{Choice::Everything, {}}, c, owned)) == std::vector<std::string>{"album:full/menu", kGameMenuMusic});
+    CHECK(MenuPool(PoolsFor(Setting{Choice::Mercenaries, {}}, c, owned)) == std::vector<std::string>{kGameMenuMusic});
+    CHECK(MenuPool(PoolsFor(Setting{Choice::BattleThemes, {}}, c, owned)) == std::vector<std::string>{kGameMenuMusic});
+    // One stretch of menus: its song where it was left; the next stretch (after a run): the next song from the top.
+    const std::vector<std::string> pool = {"album:full/menu", "album:test/burst"};
+    ShopSongPick pick = ShopVisit(ShopSongMemory{"menus:0", "album:full/menu", 42.0}, pool, "menus:0", 1);
+    CHECK(pick.key == "album:full/menu");
+    CHECK(pick.from == 42.0);
+    pick = ShopVisit(ShopSongMemory{"menus:0", "album:full/menu", 42.0}, pool, "menus:1", 1);
+    CHECK(pick.key == "album:test/burst");
+    CHECK(pick.from == 0.0);
+}
+
+TEST_CASE("albums: the player's fade-in is not a song's end", "[music]") {
+    // The 20:42 log of 2026-12-07: a play's 0.15 s fade-in made its first frame silent and the player took that for the
+    // song's end, so the shop song started 152 times and the jukebox and the SHOP's taste never made a sound.
+    Envelope e = PlayEnvelope(0.0, 0.15, 0.0, 0.6, -1.0, 0.25);
+    CHECK_FALSE(e.done);
+    CHECK(e.level == 0.0f);
+    e = PlayEnvelope(0.075, 0.15, 0.0, 0.6, -1.0, 0.25);
+    CHECK_FALSE(e.done);
+    CHECK(e.level == Catch::Approx(0.5f));
+    CHECK(PlayEnvelope(30.0, 0.15, 0.0, 0.6, -1.0, 0.25).level == 1.0f);
+    // A taste of 20 s: down over its last 0.6 s, over at its end.
+    CHECK(PlayEnvelope(19.7, 0.15, 20.0, 0.6, -1.0, 0.25).level == Catch::Approx(0.5f));
+    CHECK_FALSE(PlayEnvelope(19.7, 0.15, 20.0, 0.6, -1.0, 0.25).done);
+    CHECK(PlayEnvelope(20.0, 0.15, 20.0, 0.6, -1.0, 0.25).done);
+    // A stop asked at 10 s: down over 0.25 s, then over.
+    CHECK(PlayEnvelope(10.125, 0.15, 0.0, 0.6, 10.0, 0.25).level == Catch::Approx(0.5f));
+    CHECK(PlayEnvelope(10.25, 0.15, 0.0, 0.6, 10.0, 0.25).done);
+    // A stop during the fade-in is still the end of it.
+    CHECK(PlayEnvelope(0.30, 1.0, 0.0, 0.6, 0.05, 0.25).done);
 }
 
 TEST_CASE("albums: the shops play only songs marked for them", "[music]") {
@@ -356,11 +450,13 @@ TEST_CASE("albums: the shipped catalogue is Chelas's Goin' Rogue", "[music]") {
     CHECK(a.cover == "cover.png");
     CHECK(a.price == 150);
     CHECK_FALSE(a.public_release);  // closed betas only until Chelas says yes to public releases
-    REQUIRE(a.tracks.size() == 2);
+    REQUIRE(a.tracks.size() == 3);
     for (const AlbumTrack& t : a.tracks) {
         CHECK(t.source.rfind("core/music/Goin' Rogue/", 0) == 0);
         CHECK(t.file == t.id + ".sngw");
+        CHECK(t.later.empty());  // every place is one this build plays
     }
     CHECK(a.FindTrack("breaking-in") != nullptr);
     CHECK(a.FindTrack("granade-burst-tech") != nullptr);
+    CHECK(a.FindTrack("patrols-reaper") != nullptr);  // in the album folder since 2026-12-07 20:52
 }

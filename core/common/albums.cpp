@@ -8,7 +8,7 @@ namespace rm::music {
 namespace {
 
 bool PlaysFrom(std::string_view s, Plays& out) {
-    if (s == "arena") out = Plays::Arena;
+    if (s == "arena" || s == "battle") out = Plays::Arena;
     else if (s == "boss") out = Plays::Boss;
     else if (s == "menu") out = Plays::Menu;
     else if (s == "shop") out = Plays::Shop;
@@ -55,6 +55,10 @@ std::uint32_t Samples(double seconds) { return static_cast<std::uint32_t>(std::l
 }  // namespace
 
 bool AlbumTrack::MarkedFor(Plays p) const { return std::find(plays.begin(), plays.end(), p) != plays.end(); }
+
+bool AlbumTrack::ForCharacter(std::string_view character_id) const {
+    return !character_id.empty() && std::find(characters.begin(), characters.end(), character_id) != characters.end();
+}
 
 const AlbumTrack* Album::FindTrack(std::string_view track_id) const {
     for (const AlbumTrack& t : tracks) {
@@ -108,10 +112,13 @@ Catalog ParseCatalog(const nlohmann::json& json, std::string* error) {
                     for (const nlohmann::json& w : *p) {
                         Plays where{};
                         if (!w.is_string() || w.get<std::string>().empty()) continue;
-                        if (PlaysFrom(w.get<std::string>(), where)) {
+                        const std::string place = w.get<std::string>();
+                        if (PlaysFrom(place, where)) {
                             if (!track.MarkedFor(where)) track.plays.push_back(where);
-                        } else if (std::find(track.later.begin(), track.later.end(), w.get<std::string>()) == track.later.end()) {
-                            track.later.push_back(w.get<std::string>());  // a place played in a later build (a character)
+                        } else if (place.rfind("character:", 0) == 0 && place.size() > 10) {
+                            if (!track.ForCharacter(place.substr(10))) track.characters.push_back(place.substr(10));
+                        } else if (std::find(track.later.begin(), track.later.end(), place) == track.later.end()) {
+                            track.later.push_back(place);  // a place a later build plays
                         }
                     }
                 }
@@ -220,10 +227,21 @@ Setting Effective(const Setting& s, const Catalog& catalog, const StringSet& own
     return s;
 }
 
-Pools PoolsFor(const Setting& effective, const Catalog& catalog, const StringSet& owned) {
+Pools PoolsFor(const Setting& effective, const Catalog& catalog, const StringSet& owned, const std::vector<std::string>& characters) {
     Pools p;
     const auto keys = [](const Album& a, const std::vector<const AlbumTrack*>& tracks, std::vector<std::string>& into) {
-        for (const AlbumTrack* t : tracks) into.push_back(TrackKey(a.id, t->id));
+        for (const AlbumTrack* t : tracks) {
+            std::string key = TrackKey(a.id, t->id);
+            if (std::find(into.begin(), into.end(), key) == into.end()) into.push_back(std::move(key));
+        }
+    };
+    // The players' character songs, in the album's order (a song for both players once).
+    const auto characterSongs = [&characters](const Album& a) {
+        std::vector<const AlbumTrack*> out;
+        for (const AlbumTrack& t : a.tracks) {
+            if (std::any_of(characters.begin(), characters.end(), [&t](const std::string& c) { return t.ForCharacter(c); })) out.push_back(&t);
+        }
+        return out;
     };
     switch (effective.choice) {
         case Choice::Mercenaries:
@@ -242,7 +260,9 @@ Pools PoolsFor(const Setting& effective, const Catalog& catalog, const StringSet
             p.theme = false;
             p.menu_game = false;
             keys(*a, TracksFor(*a, Plays::Arena, true), p.arena);
-            keys(*a, TracksFor(*a, Plays::Boss, true), p.boss);
+            const std::vector<const AlbumTrack*> boss = TracksFor(*a, Plays::Boss, false);
+            keys(*a, boss.empty() ? TracksFor(*a, Plays::Arena, true) : boss, p.boss);
+            keys(*a, characterSongs(*a), p.arena);
             keys(*a, TracksFor(*a, Plays::Menu, true), p.menu);
             keys(*a, TracksFor(*a, Plays::Shop, false), p.shop);
             break;
@@ -253,6 +273,7 @@ Pools PoolsFor(const Setting& effective, const Catalog& catalog, const StringSet
             for (const Album& a : catalog.albums) {
                 if (owned.count(a.id) == 0) continue;
                 keys(a, TracksFor(a, Plays::Arena, true), p.arena);
+                keys(a, characterSongs(a), p.arena);
                 keys(a, TracksFor(a, Plays::Boss, false), p.boss);
                 keys(a, TracksFor(a, Plays::Menu, false), p.menu);
                 keys(a, TracksFor(a, Plays::Shop, false), p.shop);
@@ -282,6 +303,24 @@ ShopSongPick ShopSongEnded(std::string_view ended, const std::vector<std::string
     ShopSongPick next{NextShopSong(pool, ended, random), 0.0};
     if (!next.key.empty() && next.key == ended && loop_start > 0.0) next.from = loop_start;
     return next;
+}
+
+std::vector<std::string> MenuPool(const Pools& pools) {
+    std::vector<std::string> out = pools.menu;
+    if (pools.menu_game || out.empty()) out.emplace_back(kGameMenuMusic);
+    return out;
+}
+
+Envelope PlayEnvelope(double played, double fade_in, double limit, double fade_out, double stop_at, double stop_fade) {
+    Envelope e;
+    double level = 1.0, ending = 1.0;
+    if (fade_in > 0.0 && played < fade_in) level = std::max(0.0, played) / fade_in;
+    if (limit > 0.0) ending = std::min(ending, fade_out > 0.0 ? (limit - played) / fade_out : (played < limit ? 1.0 : 0.0));
+    if (stop_at >= 0.0) ending = std::min(ending, stop_fade > 0.0 ? 1.0 - (played - stop_at) / stop_fade : 0.0);
+    // Only the end's fades end a play; the fade-in starts it silent.
+    e.done = ending <= 0.0;
+    e.level = e.done ? 0.0f : static_cast<float>(std::clamp(std::min(level, ending), 0.0, 1.0));
+    return e;
 }
 
 bool ProbeOgg(const std::vector<std::uint8_t>& head, const std::vector<std::uint8_t>& tail, OggInfo& out, std::string* error) {

@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-07T20:19:26+01:00",
+ "updated": "2026-12-07T21:42:31+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -3272,9 +3272,88 @@
      "text": "Asked"
     }
    ]
+  },
+  {
+   "id": "music-overlaps",
+   "title": "Music overlaps",
+   "ask": "I finished a run and the music from the album I selected started to overlap, it was too much, also I need a way to select which song is for what. menu, shop, battle, boss, character (and for which).",
+   "source": "You, 2026-12-07",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 19,
+   "stage": "building",
+   "created": "2026-12-07T20:50:34+01:00",
+   "updated": "2026-12-07T21:42:31+01:00",
+   "history": [
+    {
+     "at": "2026-12-07T20:50:34+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-07T20:50:34+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-07T21:02:38+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Seven questions: what plays in the menus after a run (one song throughout / each screen / the game's), where songs' places are set (in game / Rogue Desk / folders), the in-game look (tags, grid, tab per place), boss songs per boss, what a character song does, character or costume, split screen. Found in the 20:44 log: the game starts the stage screen's and title menu's tracks 20 ms apart after a run (both album songs, 42 s together), and the shop song restarted 152 times (fade-in counted as its end; jukebox and taste silent too). Both fixes need no answer."
+    },
+    {
+     "at": "2026-12-07T21:11:34+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-07T21:12:22+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered: one menu song throughout, places set on a Rogue Desk Albums page, every boss alike, character songs join the battle songs (per character), split screen takes turns, and a new now-playing card"
+    },
+    {
+     "at": "2026-12-07T21:12:25+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the music code: the menu tracks after a run, the player's fade-in, music_pack.py and Rogue Desk"
+    },
+    {
+     "at": "2026-12-07T21:42:31+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built: one menu song through the mod's player (the game's two menu tracks keep their own music), the player's fade-in fix, character songs joining the battles, boss songs falling back to the battle songs, the new song card, and Rogue Desk's Albums page; building the test DLL"
+    }
+   ],
+   "progress": "Built: one menu song through the mod's player (the game's two menu tracks keep their own music), the player's fade-in fix, character songs joining the battles, boss songs falling back to the battle songs, the new song card, and Rogue Desk's Albums page; building the test DLL",
+   "workshop": {
+    "url": "https://claude.ai/artifact/JpQSSE7rbAFEuKMWHkM73L",
+    "title": "Music Overlaps"
+   },
+   "waiting": "",
+   "decisions": [
+    "Menus: One menu song throughout. A menu song starts when the run ends and carries on through every menu screen (run's end, stage screen, Rogue menu, title menu) without restarting; when it ends the next menu song starts; the next run's first arena stops it.",
+    "Where: A page on Rogue Desk. An Albums view on the PC's Rogue Desk: put each song on MENU, SHOP, BATTLE, BOSS or a character; it writes music.json for the next package. Players get the album as set there (no in-game editor, so the look question is skipped).",
+    "Bosses: Every boss alike. BOSS is one place; every boss arena plays a boss song, taking turns; with no boss songs the battle songs play.",
+    "Character songs: Join the battle songs. When you play that character, their songs join the battle songs' turns in the arenas (heard often, not every arena); bosses keep boss songs, menus keep menu songs.",
+    "For which: Per character. A song is for Wesker and every Wesker costume plays it.",
+    "Split screen: Take turns. Both players' character songs join the arenas' turns, so each player's theme comes round over a run.",
+    "Your idea: the song announcement in game gets the album cover, the song's name bigger, then 'from [album name]', then 'by [author]'.",
+    "Fixed whatever the answers: only one song at a time after a run (album menu songs through the mod's own player, the game's menu music faded under them), and a song's fade-in no longer counts as its end (shop songs, the jukebox and the SHOP's taste play again), with a test."
+   ]
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/JpQSSE7rbAFEuKMWHkM73L",
+   "title": "Music Overlaps",
+   "date": "2026-12-07",
+   "state": "answered",
+   "about": "Seven questions: what plays in the menus after a run (one song throughout / each screen / the game's), where songs' places are set (in game / Rogue Desk / folders), the in-game look (tags, grid, tab per place), boss songs per boss, what a character song does, character or costume, split screen. Found in the 20:44 log: the game starts the stage screen's and title menu's tracks 20 ms apart after a run (both album songs, 42 s together), and the shop song restarted 152 times (fade-in counted as its end; jukebox and taste silent too). Both fixes need no answer."
+  },
   {
    "url": "https://claude.ai/artifact/Gpw2jNTLGHKN72jWnK5Wwv",
    "title": "Shop Songs",

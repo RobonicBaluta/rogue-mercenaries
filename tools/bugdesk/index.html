@@ -516,6 +516,54 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
   .hist li { grid-template-columns: 1fr; gap: 0; }
   .kv { grid-template-columns: 1fr; }
 }
+
+/* the Albums page: each song's places (the Music Overlaps answer, 2026-12-07) */
+.sec.albums { grid-template-rows: auto 1fr; }
+.albwrap { overflow: auto; padding: 18px; }
+.albgrid { display: grid; grid-template-columns: minmax(330px, 1fr) minmax(360px, 1.15fr); gap: 18px; align-items: start; max-width: 1400px; }
+@media (max-width: 900px) { .albgrid { grid-template-columns: 1fr; } }
+.albhead { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
+.albhead img, .albhead .nocover { width: 92px; height: 92px; border-radius: 6px; border: 1px solid var(--line); object-fit: cover; flex: 0 0 auto; }
+.albhead .nocover { display: grid; place-items: center; background: var(--raised); color: var(--gold); font-size: 34px; }
+.albhead h2 { margin: 0; font-size: 20px; letter-spacing: .06em; color: var(--gold); }
+.albhead .by { color: var(--dim); font-size: 13px; }
+.albnote { color: var(--dim); font-size: 12.5px; margin: 0 0 12px; }
+.albwarn { border: 1px solid #5a2a20; background: #24140f; color: #f0c7b4; border-radius: 6px; padding: 8px 11px; font-size: 12.5px; margin-bottom: 10px; }
+.song { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 9px 11px; margin-bottom: 9px; cursor: grab; }
+.song:hover { border-color: #5b4a35; }
+.song.dragging { opacity: .5; }
+.song .top { display: flex; gap: 10px; align-items: center; }
+.song .t { font: 600 15px Bahnschrift, sans-serif; letter-spacing: .04em; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song .src { font-size: 11.5px; color: var(--faint); }
+.playbtn { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--gold); background: transparent; color: var(--gold); font-size: 12px; flex: 0 0 auto; }
+.playbtn[aria-pressed="true"] { background: var(--gold); color: var(--gold-ink); }
+.playbtn:disabled { opacity: .35; cursor: default; }
+.places { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; align-items: center; }
+.place { border: 1px solid var(--line); background: var(--bg); color: var(--dim); font: 600 11.5px Bahnschrift, sans-serif; letter-spacing: .1em; padding: 4px 9px; border-radius: 3px; }
+.place[aria-pressed="true"] { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); }
+.place.implied[aria-pressed="true"] { background: #4a3a1c; color: var(--gold); border-color: #7a6030; border-style: dashed; }
+.place.char[aria-pressed="true"] { background: var(--rust); border-color: var(--rust); color: #1b0f08; }
+.places select { background: var(--bg); border: 1px solid var(--line); color: var(--dim); font: 12px "Segoe UI", sans-serif; padding: 3px 6px; border-radius: 3px; }
+.song .state { margin-top: 7px; font-size: 12px; color: var(--faint); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.song .state.desk { color: var(--olive); }
+.linkbtn { border: 0; background: none; color: var(--gold); padding: 0; font: 12px "Segoe UI", sans-serif; text-decoration: underline; }
+.zones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.zone { border: 1px dashed #4b3e30; background: #19150f; border-radius: 7px; padding: 10px 11px; min-height: 96px; }
+.zone.over { border-color: var(--gold); border-style: solid; background: #2a2114; }
+.zone h3 { margin: 0; font-size: 13.5px; letter-spacing: .14em; color: var(--gold); text-transform: uppercase; }
+.zone .what { font-size: 11.5px; color: var(--faint); margin: 2px 0 7px; }
+.zone .in { display: flex; flex-wrap: wrap; gap: 5px; }
+.zone .none { font-size: 12px; color: var(--faint); font-style: italic; }
+.zpill { display: inline-flex; align-items: center; gap: 5px; background: var(--raised); border: 1px solid var(--line); border-radius: 3px; padding: 2px 4px 2px 8px; font-size: 12.5px; }
+.zpill.implied { border-style: dashed; color: var(--dim); }
+.zpill button { border: 0; background: none; color: var(--faint); font-size: 14px; line-height: 1; padding: 0 3px; }
+.zpill button:hover { color: var(--red); }
+.charzones h3 { margin: 16px 0 8px; font-size: 13.5px; letter-spacing: .14em; color: var(--rust); text-transform: uppercase; }
+.charzones .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 7px; }
+.charzones .zone { min-height: 58px; padding: 7px 9px; }
+.charzones .zone h4 { margin: 0 0 5px; font: 600 12px Bahnschrift, sans-serif; letter-spacing: .08em; color: var(--text); text-transform: uppercase; }
+.albgame { font-size: 12.5px; color: var(--dim); }
+.albgame.same { color: var(--olive); }
 </style>
 </head>
 <body>
@@ -527,6 +575,7 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
       <button type="button" data-sec="roadmap" aria-current="false" title="Roadmap: the number is what waits on you">Roadmap<span class="badge" id="roadcount"></span></button>
       <button type="button" data-sec="guides" aria-current="false">Guides</button>
       <button type="button" data-sec="walkthroughs" aria-current="false">Walkthroughs</button>
+      <button type="button" data-sec="albums" aria-current="false" title="Where each album song plays: menus, shops, battles, bosses, characters">Albums</button>
     </nav>
     <span class="grow"></span>
     <span class="updated" id="updated"></span>
@@ -613,6 +662,17 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
       <nav class="list doclist" id="doclist" aria-label="Pages"></nav>
       <article class="detail" id="doc"><div class="empty">Pick a page on the left.</div></article>
     </main>
+  </section>
+  <section class="sec albums" id="sec-albums" hidden>
+    <div class="bar">
+      <span class="label">Albums</span>
+      <select id="albpick" aria-label="Album" hidden></select>
+      <span class="albgame" id="albgame"></span>
+      <span class="grow" style="flex:1"></span>
+      <button class="btn primary" id="albtogame" type="button" title="Copies configs/music.json and the converted songs to this PC's game (close the game first)">Put it in my game</button>
+    </div>
+    <div class="albwrap" id="albbody"><div class="empty spin">Reading configs/music.json…</div></div>
+    <audio id="albaudio" preload="none" hidden></audio>
   </section>
   <aside class="drawer" id="drawer" aria-label="Roadmap item" hidden></aside>
 </div>
@@ -1626,7 +1686,9 @@ function showSection(sec) {
   S.sec = sec;
   $('#sec-bugs').hidden = sec !== 'bugs';
   $('#sec-road').hidden = sec !== 'roadmap';
-  $('#sec-docs').hidden = sec === 'bugs' || sec === 'roadmap';
+  $('#sec-albums').hidden = sec !== 'albums';
+  $('#sec-docs').hidden = sec === 'bugs' || sec === 'roadmap' || sec === 'albums';
+  if (sec !== 'albums') { const a = $('#albaudio'); if (a && !a.paused) { a.pause(); A.playing = null; } }
   $('#package').hidden = sec !== 'bugs';
   if (sec !== 'roadmap') $('#drawer').hidden = true;
   for (const b of document.querySelectorAll('[data-sec]')) b.setAttribute('aria-current', String(b.dataset.sec === sec));
@@ -2819,10 +2881,160 @@ document.addEventListener('keydown', (e) => {
   else if (!$('#askform').hidden) { $('#askform').hidden = true; $('#askbtn').setAttribute('aria-expanded', 'false'); }
 });
 
+// ------------------------------------------------------------------------------------------------ albums
+// Where each album song plays (the user's Music Overlaps answer, 2026-12-07: "A page on Rogue Desk": "drag each song onto
+// MENU, SHOP, BATTLE, BOSS or a character. It writes music.json for the next package"). A song with no place set plays
+// anywhere its album does (shown dashed); one set here keeps these places until "Back to its folder's places".
+const A = { data: null, album: '', playing: null, busy: false, drag: null };
+const PLACES = [
+  ['menu', 'Menu', 'One song from a run\'s end to the next run: the run\'s end, the stage screen, the Rogue menu, the title menu.'],
+  ['shop', 'Shop', 'Every shop: the run\'s SHOP and ORGANIZE, the Merchant, the Rogue menu\'s SHOP. The game\'s music fades under it.'],
+  ['arena', 'Battle', 'The arenas: the battle songs take turns.'],
+  ['boss', 'Boss', 'Every boss arena alike, taking turns. With no boss song, the battle songs play.'],
+];
+const PLACE_NAME = Object.fromEntries(PLACES.map(([id, name]) => [id, name.toUpperCase()]));
+// Anywhere (no place set): what the album plays it in. The shops only play songs set for them.
+const IMPLIED = ['menu', 'arena', 'boss'];
+const albCur = () => (A.data ? A.data.albums.find((a) => a.id === A.album) || A.data.albums[0] : null);
+const shown = (t) => (t.places.length ? t.places.filter((p) => p !== 'nowhere') : IMPLIED);
+const charName = (id) => (A.data.characters.find((c) => c.id === id) || { name: id }).name;
+
+async function openAlbums() {
+  showSection('albums');
+  if (!A.data) await loadAlbums();
+  else renderAlbums();
+}
+async function loadAlbums() {
+  try {
+    A.data = await api('/api/albums');
+  } catch (e) {
+    $('#albbody').replaceChildren(el('div', { class: 'empty', text: `Could not read the albums: ${e.message}` }));
+    return;
+  }
+  renderAlbums();
+}
+async function setPlaces(t, places) {
+  if (A.busy) return;
+  A.busy = true;
+  try {
+    A.data = await api('/api/albums/places', { album: albCur().id, track: t.id, places });
+    renderAlbums();
+  } catch (e) {
+    toast(`Not saved: ${e.message}`, 'err');
+  } finally {
+    A.busy = false;
+  }
+}
+function togglePlace(t, place, on) {
+  const now = shown(t);
+  const want = on ?? !now.includes(place);
+  if (want === now.includes(place)) return;
+  setPlaces(t, want ? [...now, place] : now.filter((p) => p !== place));
+}
+function playSong(t) {
+  const a = $('#albaudio');
+  if (A.playing === t.id) { a.pause(); A.playing = null; renderAlbums(); return; }
+  a.src = `/api/albums/song?album=${encodeURIComponent(albCur().id)}&track=${encodeURIComponent(t.id)}`;
+  a.play().then(() => { A.playing = t.id; renderAlbums(); }).catch((e) => toast(`Could not play it: ${e.message}`, 'err'));
+}
+$('#albaudio').addEventListener('ended', () => { A.playing = null; renderAlbums(); });
+
+function songCard(t) {
+  const now = shown(t);
+  const implied = !t.places.length;
+  const nowhere = t.places.length === 1 && t.places[0] === 'nowhere';
+  const chars = now.filter((p) => p.startsWith('character:')).map((p) => p.slice(10));
+  const pick = el('select', { 'aria-label': `Add a character for ${t.title}`, onchange: (e) => { if (e.target.value) togglePlace(t, 'character:' + e.target.value, true); } },
+    el('option', { value: '', text: '+ Character' }),
+    A.data.characters.filter((c) => !chars.includes(c.id)).map((c) => el('option', { value: c.id, text: c.name })));
+  let state;
+  if (nowhere) state = 'Nowhere in a run: only the jukebox plays it.';
+  else if (implied) state = 'No place set: it plays anywhere the album does (the menus, the battles, the bosses), not in the shops.';
+  else state = t.desk ? 'Set here.' : 'From its folder.';
+  const card = el('div', { class: 'song', draggable: 'true', 'data-id': t.id },
+    el('div', { class: 'top' },
+      el('button', { type: 'button', class: 'playbtn', 'aria-pressed': String(A.playing === t.id), disabled: !t.audio || null,
+        'aria-label': (A.playing === t.id ? 'Stop ' : 'Play ') + t.title, title: t.audio ? 'Listen' : 'Its file is not on this PC', onclick: () => playSong(t) },
+      A.playing === t.id ? '■' : '▶'),
+      el('div', { style: 'flex:1;min-width:0' }, el('div', { class: 't', text: t.title }),
+        el('div', { class: 'src', text: t.built ? '' : 'Not converted yet: python scripts/music_pack.py' }))),
+    el('div', { class: 'places', role: 'group', 'aria-label': `Where ${t.title} plays` },
+      PLACES.map(([id, name]) => el('button', { type: 'button', class: 'place' + (implied && id !== 'shop' ? ' implied' : ''), 'aria-pressed': String(now.includes(id)),
+        onclick: () => togglePlace(t, id), text: name.toUpperCase() })),
+      chars.map((c) => el('button', { type: 'button', class: 'place char', 'aria-pressed': 'true', title: `Take it off ${charName(c)}`, onclick: () => togglePlace(t, 'character:' + c, false), text: charName(c).toUpperCase() + ' ×' })),
+      pick),
+    el('div', { class: 'state' + (t.desk ? ' desk' : '') }, state,
+      t.desk && t.folder ? el('button', { type: 'button', class: 'linkbtn', onclick: () => setPlaces(t, 'folders'), text: 'Back to its folder\'s places' }) : null));
+  card.addEventListener('dragstart', (e) => { A.drag = t.id; card.classList.add('dragging'); e.dataTransfer.setData('text/plain', t.id); e.dataTransfer.effectAllowed = 'copy'; });
+  card.addEventListener('dragend', () => { A.drag = null; card.classList.remove('dragging'); });
+  return card;
+}
+
+function zone(place, title, what, tracks, tag) {
+  const z = el(tag || 'div', { class: 'zone', 'aria-label': `${title}: drop a song here` },
+    tag ? el('h4', { text: title }) : el('h3', { text: title }), what ? el('div', { class: 'what', text: what }) : null);
+  const inside = tracks.filter((t) => shown(t).includes(place));
+  z.append(el('div', { class: 'in' }, inside.length ? inside.map((t) => el('span', { class: 'zpill' + (t.places.length ? '' : ' implied'), title: t.places.length ? '' : 'No place set: anywhere' },
+    t.title, el('button', { type: 'button', 'aria-label': `Take ${t.title} off ${title}`, onclick: () => togglePlace(t, place, false), text: '×' }))) : el('span', { class: 'none', text: place === 'shop' ? 'None: the shops keep the game\'s music' : place === 'boss' ? 'None: the battle songs play' : 'Drop a song here' })));
+  z.addEventListener('dragover', (e) => { if (A.drag) { e.preventDefault(); z.classList.add('over'); } });
+  z.addEventListener('dragleave', () => z.classList.remove('over'));
+  z.addEventListener('drop', (e) => {
+    e.preventDefault();
+    z.classList.remove('over');
+    const t = albCur().tracks.find((x) => x.id === (e.dataTransfer.getData('text/plain') || A.drag));
+    if (t) togglePlace(t, place, true);
+  });
+  return z;
+}
+
+function renderAlbums() {
+  if (!A.data || S.sec !== 'albums') return;
+  const pickSel = $('#albpick');
+  pickSel.hidden = A.data.albums.length < 2;
+  pickSel.replaceChildren(...A.data.albums.map((a) => el('option', { value: a.id, text: a.title })));
+  const a = albCur();
+  if (a) { A.album = a.id; pickSel.value = a.id; }
+  const g = A.data.game;
+  const gl = $('#albgame');
+  gl.className = 'albgame' + (g.same ? ' same' : '');
+  gl.textContent = !g.found ? 'Your game was not found in Steam\'s libraries.' : g.same ? 'Your game has these places.' : 'Your game has other places: Put it in my game (the game closed), then they play at its next start.';
+  $('#albtogame').disabled = !g.found || null;
+  if (!a) { $('#albbody').replaceChildren(el('div', { class: 'empty', text: 'No album in configs/music.json yet.' })); return; }
+  const warns = [];
+  if (a.unlisted.length) warns.push(el('div', { class: 'albwarn', text: `In the album folder but not in configs/music.json yet: ${a.unlisted.join(', ')}. Run python scripts/music_pack.py.` }));
+  const left = el('div', {},
+    el('div', { class: 'albhead' },
+      a.cover ? el('img', { src: `/api/albums/cover?album=${encodeURIComponent(a.id)}`, alt: `${a.title} cover` }) : el('div', { class: 'nocover', text: '♪' }),
+      el('div', {}, el('h2', { text: a.title }), el('div', { class: 'by', text: `${a.composer ? 'by ' + a.composer + ' · ' : ''}${a.tracks.length} songs${a.public ? '' : ' · closed betas only'}` }))),
+    el('p', { class: 'albnote', text: 'Drag a song onto a place, or press its buttons. A character\'s songs join the battle songs in that character\'s runs (every costume of theirs). Each change is saved to configs/music.json for the next package.' }),
+    warns, a.tracks.map(songCard));
+  const right = el('div', {},
+    el('div', { class: 'zones' }, PLACES.map(([id, name, what]) => zone(id, name, what, a.tracks))),
+    el('div', { class: 'charzones' }, el('h3', { text: 'Characters' }),
+      el('div', { class: 'grid' }, A.data.characters.map((c) => zone('character:' + c.id, c.name, '', a.tracks, 'div')))));
+  // Character zones: their own title line (h4), set in zone() by the tag argument.
+  $('#albbody').replaceChildren(el('div', { class: 'albgrid' }, left, right));
+}
+$('#albpick').addEventListener('change', (e) => { A.album = e.target.value; renderAlbums(); });
+$('#albtogame').addEventListener('click', async () => {
+  const b = $('#albtogame');
+  b.disabled = true;
+  try {
+    const r = await api('/api/albums/to-game', {});
+    toast(`In your game: music.json${r.copied ? ` and ${r.copied} file(s)` : ''}. They play from the game's next start.`);
+    await loadAlbums();
+  } catch (e) {
+    toast(e.message, 'err');
+  } finally {
+    b.disabled = false;
+  }
+});
+
 // ------------------------------------------------------------------------------------------------ routes
 function route() {
   const h = safeDecode(location.hash.slice(1));
   let m;
+  if (h === 'albums') return openAlbums();
   if (h === 'ideas') { location.replace('#roadmap/plan'); return; }  // the old Ideas page is the Plan view's lanes now
   if (h === 'package') { location.replace('#roadmap/package'); return; }  // packages are made on the board now
   if (h === 'roadmap' || h.startsWith('roadmap/')) return openRoad(h.slice(8));

@@ -485,7 +485,9 @@ void DrawHudModules(const PanelReading& s, double now) {
         });
     }
 
-    // ---- now playing: the album song an arena plays, for a few seconds as it begins (the Rogue soundtracks) ----
+    // ---- now playing: the album song an arena plays, for a few seconds as it begins (the Rogue soundtracks). The user's
+    // idea on the Music Overlaps workshop (2026-12-07): "it should also include the album cover and be like [name of the
+    // song] bigger then next line "from [album name] and last line by [author]". ----
     if (g->arenaBeganAt >= 0.0) {
         std::optional<music::AlbumPlaying> song;
         {
@@ -494,21 +496,38 @@ void DrawHudModules(const PanelReading& s, double now) {
         }
         if (song) {
             const std::string title = metamenus::Caps(Plain(song->title));
-            const std::string by = Plain(song->composer.empty() ? song->album : song->composer + "  /  " + song->album);
+            const std::string from = "from " + Plain(song->album);
+            const std::string by = song->composer.empty() ? std::string() : "by " + Plain(song->composer);
+            const rm::music::Album* album = g->albums.Find(song->albumId);
+            const auto coverTex = device && album != nullptr && !album->cover.empty() ? icons::Texture(device, metamenus::AlbumIcon(*album)) : 0;
             DrawHudModule(c, L.nowplaying, hudlayout::FadeAfter(g->arenaBeganAt, now, L.nowplaying.seconds), 1.0f, [&](const HudPen& p, ImVec2) {
-                const float w = std::max(HudPen::W(p.value, 17.0f, title.c_str()), HudPen::W(p.value, 12.0f, by.c_str())) + 52.0f;
-                p.Slab(0.0f, 0.0f, w, 44.0f, IM_COL32(24, 17, 10, 200), 8.0f);
-                p.Fill(8.0f, 6.0f, 10.0f, 38.0f, kHudGold);
-                // A note: its head and stem, in gold.
-                if (p.list) {
-                    const ImU32 gold = HudFade(kHudGold, p.alpha);
-                    p.list->AddCircleFilled(p.P(22.0f, 29.0f), p.S(4.5f), gold);
-                    p.list->AddLine(p.P(26.0f, 29.0f), p.P(26.0f, 12.0f), gold, std::max(1.0f, p.S(2.0f)));
-                    p.list->AddLine(p.P(26.0f, 12.0f), p.P(32.0f, 16.0f), gold, std::max(1.0f, p.S(2.0f)));
+                constexpr float kPad = 8.0f, kCover = 58.0f, kH = kCover + 2.0f * kPad;
+                const float tx = kPad + kCover + 12.0f;
+                const float textW = std::max({HudPen::W(p.value, 21.0f, title.c_str()), HudPen::W(p.value, 13.0f, from.c_str()),
+                                              by.empty() ? 0.0f : HudPen::W(p.value, 13.0f, by.c_str())});
+                const float w = tx + textW + 16.0f;
+                p.Slab(0.0f, 0.0f, w, kH, IM_COL32(24, 17, 10, 210), 8.0f);
+                if (coverTex && p.list) {
+                    p.list->AddImage(static_cast<ImTextureID>(coverTex), p.P(kPad, kPad), p.P(kPad + kCover, kPad + kCover), ImVec2(0, 0), ImVec2(1, 1),
+                                     HudFade(IM_COL32(255, 255, 255, 255), p.alpha));
+                    p.list->AddRect(p.P(kPad, kPad), p.P(kPad + kCover, kPad + kCover), HudFade(IM_COL32(233, 193, 112, 90), p.alpha), 0.0f, 0,
+                                    std::max(1.0f, p.S(1.0f)));
+                } else {
+                    // No cover: a gold note on the album's square.
+                    p.Fill(kPad, kPad, kPad + kCover, kPad + kCover, IM_COL32(58, 40, 24, 230));
+                    if (p.list) {
+                        const ImU32 gold = HudFade(kHudGold, p.alpha);
+                        const float cx = kPad + kCover * 0.5f, cy = kPad + kCover * 0.5f;
+                        p.list->AddCircleFilled(p.P(cx - 4.0f, cy + 9.0f), p.S(7.0f), gold);
+                        p.list->AddLine(p.P(cx + 2.5f, cy + 9.0f), p.P(cx + 2.5f, cy - 16.0f), gold, std::max(1.0f, p.S(3.0f)));
+                        p.list->AddLine(p.P(cx + 2.5f, cy - 16.0f), p.P(cx + 12.0f, cy - 10.0f), gold, std::max(1.0f, p.S(3.0f)));
+                    }
                 }
-                p.Text(p.value, 17.0f, 40.0f, 4.0f, kHudGold, title.c_str());
-                p.Text(p.value, 12.0f, 40.0f, 25.0f, IM_COL32(222, 210, 188, 235), by.c_str());
-                return ImVec2(w, 44.0f);
+                const float top = by.empty() ? kPad + 8.0f : kPad - 1.0f;
+                p.Text(p.value, 21.0f, tx, top, kHudGold, title.c_str());
+                p.Text(p.value, 13.0f, tx, top + 27.0f, IM_COL32(232, 222, 202, 240), from.c_str());
+                if (!by.empty()) p.Text(p.value, 13.0f, tx, top + 45.0f, IM_COL32(201, 167, 138, 230), by.c_str());
+                return ImVec2(w, kH);
             });
         }
     }

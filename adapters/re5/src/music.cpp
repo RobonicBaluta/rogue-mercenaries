@@ -33,7 +33,6 @@ bool g_themeRead = false;
 std::uint64_t Seed() { return (static_cast<std::uint64_t>(std::random_device{}()) << 32) | std::random_device{}(); }
 rm::music::Rotation g_rotation{Seed()};      // the arenas
 rm::music::Rotation g_bossRotation{Seed()};  // the boss arenas, when they have more than one
-rm::music::Rotation g_menuRotation{Seed()};  // the menus' slots
 int g_opensLogged = 0;
 double g_armedAt = -1.0e9;  // when the last arena's track was chosen
 
@@ -43,13 +42,17 @@ rm::StringSet g_owned;
 rm::music::Setting g_setting;
 std::filesystem::path g_musicDir;
 std::string g_configKey;  // changes with the three
+std::vector<std::string> g_characters;  // the run's players on this PC: their character songs join the arenas' turns
 
-// The game's own menu tracks the menus' slots are (the user's runs, 2026-11-22 to 12-04: bgm003 opens at the title menu,
-// where the Rogue menu opens before a run; bgm007 at the stage screen, where it opens between arenas and after a run;
-// bgm008, the results screen's, stays the game's: a few seconds, then bgm007).
+// The game's own menu tracks (the user's runs, 2026-11-22 to 12-04: bgm003 opens at the title menu, where the Rogue menu
+// opens before a run; bgm007 at the stage screen, after a run and, skipped, between arenas; bgm008 at the results screen,
+// a few seconds, then bgm007). Until 0.3.6d an album's menu songs played in bgm003's and bgm007's places; after a run the
+// game opens both 20 ms apart, so two songs played at once (the user, 2026-12-07: "the music from the album I selected
+// started to overlap"). They keep their own tracks now: the menus' album songs play through the mod's own player
+// (mod.cpp's menu songs), with the game's music faded out under them.
 constexpr const char* kTitleMenuTrack = "sound\\bgm\\oto\\bgm\\bgm\\bgm003";
 constexpr const char* kStageScreenTrack = "sound\\bgm\\oto\\bgm\\bgm\\bgm007";
-constexpr const char* kGameOwn = "@game";  // in the menus' pool: the slot's own track
+constexpr const char* kResultsTrack = "sound\\bgm\\oto\\bgm\\bgm\\bgm008";
 
 // The next arena's track waits until the track in the theme's place no longer plays (the user's crashes,
 // 2026-11-22 21:16 and 21:32: swapped as the match was ending, and again 2 s after its end, the playing
@@ -97,8 +100,8 @@ struct Slot {
     std::vector<std::uintptr_t> infos;  // the info blocks holding its numbers
     bool openedSinceSearch = false;     // its track was opened (an info block may have been made) since the last search
 };
-enum SlotId { kTheme = 0, kTitleMenu = 1, kStageScreen = 2 };
-std::array<Slot, 3> g_slots = {Slot{"the Mercenaries theme", {}}, Slot{"the title menu", kTitleMenuTrack}, Slot{"the stage screen", kStageScreenTrack}};
+enum SlotId { kTheme = 0 };
+std::array<Slot, 1> g_slots = {Slot{"the Mercenaries theme", {}}};
 
 // What the tracks take in the game's memory (the user's runs, 2026-11-22, "themes don't loop"): every copy of the list
 // (the file as it is on disk: per entry its path's offset, size, length, channels, loop start, loop end; three of them in
@@ -110,12 +113,9 @@ std::array<std::vector<std::uintptr_t>, 2> g_copies;  // per list, each copy's f
 std::array<bool, 2> g_searched = {false, false};
 constexpr std::size_t kRecord = 0x18;
 
-// The menus' slots: changed at the first stream of the session (before any menu track has played) and in each match
-// once its own track has played a few seconds (the menus' tracks have given way).
-bool g_menuTrackOpened = false;
-bool g_menusSet = false;            // at the session's start
-double g_themeOpenedAt = -1.0;      // in this match
-bool g_menusSwappedThisMatch = false;
+// The game's last track opened, and when the last match began (the menus' song, mod.cpp).
+GameMusic g_last;
+double g_matchStartedAt = -1.0e9;
 
 std::string Lower(std::string s) {
     for (char& c : s) c = c == '/' ? '\\' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -487,7 +487,7 @@ bool Apply(Slot& s, const Source& src) {
 // `pick` (a game path, an album key, or the slot's own) into slot `s`, its own track when it cannot.
 void PlayIn(Slot& s, const std::string& pick) {
     if (s.list < 0) return;
-    if (pick.empty() || pick == kGameOwn || pick == s.path) {
+    if (pick.empty() || pick == s.path) {
         if (s.on) Restore(s);
         return;
     }
@@ -503,21 +503,7 @@ void PlayIn(Slot& s, const std::string& pick) {
 }
 
 rm::music::Pools CurrentPools() {
-    return rm::music::PoolsFor(rm::music::Effective(g_setting, g_catalog, g_owned), g_catalog, g_owned);
-}
-
-// The menus' slots, at a moment none of their tracks plays.
-void SetMenus(const char* when) {
-    LoadLists();
-    ResolveSlots();
-    const rm::music::Pools pools = CurrentPools();
-    std::vector<std::string> pool = pools.menu;
-    if (pools.menu_game || pool.empty()) pool.push_back(kGameOwn);
-    g_menuRotation.SetPool(pool);
-    const bool gameOnly = pool.size() == 1 && pool[0] == kGameOwn;
-    if (gameOnly && !g_slots[kTitleMenu].on && !g_slots[kStageScreen].on) return;
-    RM_LOGI("music: the menus' tracks %s (%zu in their turns)", when, pool.size());
-    for (const SlotId id : {kTitleMenu, kStageScreen}) PlayIn(g_slots[static_cast<std::size_t>(id)], gameOnly ? std::string(kGameOwn) : g_menuRotation.Next());
+    return rm::music::PoolsFor(rm::music::Effective(g_setting, g_catalog, g_owned), g_catalog, g_owned, g_characters);
 }
 
 void ApplyPick(const std::string& pick) {
@@ -533,6 +519,14 @@ void ApplyPick(const std::string& pick) {
 }
 
 }  // namespace
+
+void SetCharacters(const std::vector<std::string>& characters) {
+    if (characters == g_characters) return;
+    g_characters = characters;
+    std::string who;
+    for (const std::string& id : g_characters) who += (who.empty() ? "" : ", ") + id;
+    RM_LOGI("music: the players' characters for their songs: %s", who.empty() ? "none" : who.c_str());
+}
 
 std::filesystem::path TrackFile(const std::filesystem::path& musicDir, const rm::music::Album& album, const rm::music::AlbumTrack& track) {
     return musicDir / rm::PathFromText(album.id) / rm::PathFromText(track.file);
@@ -555,6 +549,7 @@ void Tick(const Context& c) {
                     rm::music::SettingText(eff).c_str(), g_owned.size(), g_catalog.albums.size());
         }
     }
+    SetCharacters(c.characters);
     const auto opens = fileredirect::TakeStreamOpens();
     if (!opens.empty()) {
         LoadLists();
@@ -577,26 +572,26 @@ void Tick(const Context& c) {
             RM_LOGI("music: the game opens %s (%s%s)", path.c_str(), !f ? "in no list" : f->entry().Loops() ? "loops" : "once",
                     slot != nullptr && slot->on ? (", read as " + slot->label).c_str() : "");
         }
-        if (slot == &g_slots[kTitleMenu] || slot == &g_slots[kStageScreen]) g_menuTrackOpened = true;
         for (Slot& s : g_slots) {
             if (&s == slot) s.openedSinceSearch = true;
         }
-        if (theTheme && c.inMatch && g_themeOpenedAt < 0.0) g_themeOpenedAt = c.now;
+        // What the game plays now, for the menus' song: the menus' tracks, the results screen's, or any other.
+        const GameTrack kind = path == kTitleMenuTrack || path == kStageScreenTrack ? GameTrack::Menu
+                               : path == kResultsTrack                             ? GameTrack::Results
+                                                                                   : GameTrack::Other;
+        if (kind != g_last.last) RM_LOGI("music: the game's music is now %s (%s)", kind == GameTrack::Menu ? "the menus'" : kind == GameTrack::Results ? "the results screen's" : "another track", path.c_str());
+        g_last.last = kind;
+        g_last.at = c.now;
+        ++g_last.opens;
         // Another track of the lists after the match: the one in the theme's place is giving way.
         if (f && !theTheme && g_pending.on && g_pending.sawEnd && !c.inMatch) {
             if (g_pending.others++ == 0) g_pending.otherAt = c.now;
         }
     }
-    // The menus' slots at the session's first stream (the title logo, before any menu track has played).
-    if (!opens.empty() && !g_menusSet && !g_menuTrackOpened) {
-        g_menusSet = true;
-        SetMenus("set as the game starts");
-    }
     // Between matches only: the armed track once the one in the theme's place has given way, the theme's
     // own numbers back once no run is on (two minutes after the last arena was armed).
     if (c.inMatch && !g_inMatch) {
-        g_themeOpenedAt = -1.0;
-        g_menusSwappedThisMatch = false;
+        g_matchStartedAt = c.now;
         if (g_pending.on && g_pending.sawEnd) {
             RM_LOGW("music: the match began before %s could be swapped in; the theme as it is", g_pending.pick.c_str());
             g_pending = {};
@@ -607,15 +602,7 @@ void Tick(const Context& c) {
         if (g_pending.on) g_pending.sawEnd = true;
     }
     g_inMatch = c.inMatch;
-    if (c.inMatch) {
-        // In a match whose own track has played 5 s: the menus' tracks are long over.
-        if (!g_menusSwappedThisMatch && g_themeOpenedAt >= 0.0 && c.now - g_themeOpenedAt >= 5.0) {
-            g_menusSwappedThisMatch = true;
-            g_menusSet = true;
-            SetMenus("set in the match");
-        }
-        return;
-    }
+    if (c.inMatch) return;
     const bool givenWay = g_pending.others >= 2 || (g_pending.otherAt >= 0.0 && c.now - g_pending.otherAt >= 1.0);
     if (g_pending.on && g_pending.sawEnd && (givenWay || c.now - g_matchOverAt >= 30.0)) {
         const std::string pick = g_pending.pick;
@@ -712,7 +699,13 @@ std::optional<AlbumPlaying> ArenaAlbumTrack() {
     if (!s.on || !rm::music::IsTrackKey(s.track)) return std::nullopt;
     const auto src = AlbumSource(s.track);
     if (!src) return std::nullopt;
-    return AlbumPlaying{s.track, src->title, src->composer, src->albumTitle};
+    std::string albumId, trackId;
+    rm::music::SplitTrackKey(s.track, albumId, trackId);
+    return AlbumPlaying{s.track, src->title, src->composer, src->albumTitle, albumId};
 }
+
+GameMusic LastGameTrack() { return g_last; }
+
+bool ArenaOnItsWay(double now) { return g_armedAt > g_matchStartedAt && now - g_armedAt < 90.0; }
 
 }  // namespace rmre5::music

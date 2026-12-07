@@ -1796,6 +1796,213 @@ def cli_package(version: str = "") -> None:
     print("\n" + plan["lists"]["testers"] + "\n" + plan["lists"]["dev"])
 
 
+# ---------------------------------------------------------------------------------------------------------------- albums
+# The Albums page (the user's Music Overlaps answer, 2026-12-07: "A page on Rogue Desk": "drag each song onto MENU, SHOP,
+# BATTLE, BOSS or a character. It writes music.json for the next package. Players get the album the way you set it").
+# configs/music.json holds each song's places; scripts/music_places.py reads the album folders' (a song's first places, and
+# what "Back to its folder's places" puts back). "Put it in my game" copies music.json and the converted songs to this PC's
+# Resident Evil 5 (the game closed), so the places can be heard before a package.
+
+MUSIC_JSON = REPO / "configs" / "music.json"
+MUSIC_BUILT = REPO / "build" / "music"
+_music_lock = threading.Lock()
+PLACE_WORDS = {"menu", "shop", "arena", "boss"}
+
+
+def music_places():
+    scripts = str(REPO / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import music_places as mp  # noqa: PLC0415 - the repo's scripts/, found once the desk runs
+    return mp
+
+
+def read_music() -> dict:
+    try:
+        return json.loads(MUSIC_JSON.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise DeskError(f"configs/music.json could not be read: {e}") from None
+
+
+def write_music(cfg: dict) -> None:
+    tmp = MUSIC_JSON.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    os.replace(tmp, MUSIC_JSON)
+
+
+def album_cover(a: dict) -> Path | None:
+    for p in ([REPO / a["cover_source"]] if a.get("cover_source") else []) + [MUSIC_BUILT / a.get("id", "") / (a.get("cover") or "cover.png"),
+                                                                             REPO / "configs" / "music" / a.get("id", "") / (a.get("cover") or "cover.png")]:
+        if p.is_file():
+            return p
+    return None
+
+
+def find_game() -> Path | None:
+    """This PC's Resident Evil 5 with the mod in it, from Steam's library folders."""
+    roots: list[Path] = []
+    try:
+        import winreg  # noqa: PLC0415 - Windows only
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
+            steam = Path(winreg.QueryValueEx(k, "SteamPath")[0])
+        roots.append(steam)
+        vdf = steam / "steamapps" / "libraryfolders.vdf"
+        if vdf.is_file():
+            for m in re.finditer(r'"path"\s+"([^"]+)"', vdf.read_text(encoding="utf-8", errors="replace")):
+                roots.append(Path(m.group(1).replace("\\\\", "\\")))
+    except OSError:
+        pass
+    for r in roots:
+        game = r / "steamapps" / "common" / "Resident Evil 5"
+        if (game / "RogueMercenaries").is_dir():
+            return game
+    return None
+
+
+def game_running() -> bool:
+    try:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq re5dx9.exe", "/NH"], capture_output=True, text=True, timeout=10,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "re5dx9.exe" in out.lower()
+
+
+def albums_view() -> dict:
+    mp = music_places()
+    cfg = read_music()
+    albums = []
+    for a in cfg.get("albums", []):
+        folder = mp.folder_places(a)
+        listed = {t.get("id") for t in a.get("tracks", [])}
+        tracks = []
+        for t in a.get("tracks", []):
+            plays = t.get("plays") or []
+            tracks.append({
+                "id": t["id"], "title": t.get("title", t["id"]), "places": plays,  # []: anywhere the album plays
+                "desk": t.get("plays_from") == "desk", "folder": folder.get(t["id"]),  # None: not in the album folder
+                "audio": bool(t.get("source")) and (REPO / t["source"]).is_file(),
+                "built": (MUSIC_BUILT / a["id"] / t.get("file", t["id"] + ".sngw")).is_file(),
+            })
+        albums.append({"id": a["id"], "title": a.get("title", a["id"]), "composer": a.get("composer", ""),
+                       "color": a.get("color", "#C9A227"), "public": bool(a.get("public")), "cover": album_cover(a) is not None,
+                       "tracks": tracks, "unlisted": sorted(set(folder) - listed)})
+    game = find_game()
+    same = False
+    if game:
+        installed = game / "RogueMercenaries" / "configs" / "music.json"
+        same = installed.is_file() and installed.read_bytes() == MUSIC_JSON.read_bytes()
+    return {"albums": albums, "characters": [{"id": c, "name": n} for c, n in mp.characters()],
+            "game": {"found": bool(game), "path": str(game or ""), "same": same}}
+
+
+def set_places(b: dict) -> dict:
+    """One song's places: a list (MENU "menu", SHOP "shop", BATTLE "arena", BOSS "boss", "character:<id>"; none: nowhere),
+    or "folders": back to its album folder's."""
+    mp = music_places()
+    album_id, track_id, places = str(b.get("album", "")), str(b.get("track", "")), b.get("places")
+    characters = {c for c, _ in mp.characters()}
+    with _music_lock:
+        cfg = read_music()
+        album = next((a for a in cfg.get("albums", []) if a.get("id") == album_id), None)
+        track = next((t for t in (album or {}).get("tracks", []) if t.get("id") == track_id), None)
+        if track is None:
+            raise DeskError(f"no song {album_id}/{track_id} in configs/music.json")
+        if places == "folders":
+            folder = mp.folder_places(album)
+            if track_id not in folder:
+                raise DeskError(f"{track.get('title', track_id)} is in no album folder to read its places from")
+            track.pop("plays_from", None)
+            if folder[track_id]:
+                track["plays"] = folder[track_id]
+            else:
+                track.pop("plays", None)
+        else:
+            if not isinstance(places, list) or len(places) > 64:
+                raise DeskError("bad places")
+            clean = []
+            for p in places:
+                p = str(p)
+                ok = p in PLACE_WORDS or (p.startswith("character:") and p[10:] in characters)
+                if not ok:
+                    raise DeskError(f"no such place: {p}")
+                if p not in clean:
+                    clean.append(p)
+            order = {"menu": 0, "shop": 1, "arena": 2, "boss": 3}
+            clean.sort(key=lambda p: (order.get(p, 9), p))
+            # In the file's own order: plays, then plays_from, the rest as it was.
+            rebuilt = {}
+            for k, v in track.items():
+                if k in ("plays", "plays_from"):
+                    continue
+                rebuilt[k] = v
+                if k == "source":
+                    rebuilt["plays"] = clean or [mp.NOWHERE]
+                    rebuilt["plays_from"] = "desk"
+            rebuilt.setdefault("plays", clean or [mp.NOWHERE])
+            rebuilt.setdefault("plays_from", "desk")
+            track.clear()
+            track.update(rebuilt)
+        write_music(cfg)
+    return albums_view()
+
+
+def music_file(q: dict, kind: str) -> tuple[Path, str]:
+    """An album's cover, or a song's master, for the page (files of the repo's album folders and build only)."""
+    cfg = read_music()
+    album = next((a for a in cfg.get("albums", []) if a.get("id") == (q.get("album") or [""])[0]), None)
+    if album is None:
+        raise DeskError("no such album")
+    if kind == "cover":
+        path = album_cover(album)
+    else:
+        track = next((t for t in album.get("tracks", []) if t.get("id") == (q.get("track") or [""])[0]), None)
+        path = REPO / track["source"] if track and track.get("source") else None
+    if path is None or not path.is_file():
+        raise DeskError("no such file")
+    real, roots = path.resolve(), [(REPO / "core" / "music").resolve(), MUSIC_BUILT.resolve(), (REPO / "configs" / "music").resolve()]
+    if not any(r in real.parents for r in roots):
+        raise DeskError("not an album file")
+    types = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".mp3": "audio/mpeg", ".ogg": "audio/ogg",
+             ".wav": "audio/wav", ".flac": "audio/flac"}
+    return path, types.get(path.suffix.lower(), "application/octet-stream")
+
+
+def albums_to_game() -> dict:
+    """configs/music.json and each album's converted songs and cover into this PC's game (closed), the old music.json kept
+    beside it once (music.json.before-desk)."""
+    game = find_game()
+    if game is None:
+        raise DeskError("Resident Evil 5 with Rogue Mercenaries was not found in Steam's library folders")
+    if game_running():
+        raise DeskError("Close Resident Evil 5 first: the game reads the albums as it starts")
+    cfg = read_music()
+    missing = []
+    for a in cfg.get("albums", []):
+        for t in a.get("tracks", []):
+            if not (MUSIC_BUILT / a["id"] / t.get("file", t["id"] + ".sngw")).is_file():
+                missing.append(t.get("title", t["id"]))
+    if missing:
+        raise DeskError(f"Not converted yet: {', '.join(missing)}. Run python scripts/music_pack.py first.")
+    mod = game / "RogueMercenaries"
+    copied = 0
+    for a in cfg.get("albums", []):
+        dst = mod / "music" / a["id"]
+        dst.mkdir(parents=True, exist_ok=True)
+        for f in (MUSIC_BUILT / a["id"]).iterdir():
+            if f.is_file() and f.suffix.lower() in (".sngw", ".png"):
+                target = dst / f.name
+                if not target.is_file() or target.read_bytes() != f.read_bytes():
+                    target.write_bytes(f.read_bytes())
+                    copied += 1
+    installed = mod / "configs" / "music.json"
+    keep = installed.with_name("music.json.before-desk")
+    if installed.is_file() and not keep.exists():
+        keep.write_bytes(installed.read_bytes())
+    installed.write_bytes(MUSIC_JSON.read_bytes())
+    return {"ok": True, "game": str(game), "copied": copied, "kept": keep.name if keep.exists() else ""}
+
+
 # ---------------------------------------------------------------------------------------------------------------- the page
 
 def serve(desk: Desk, port: int, open_browser: bool) -> None:
@@ -1820,6 +2027,19 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
+
+        def send_file(self, path: Path, ctype: str) -> None:
+            """A file, whole or the byte range asked (a song's player seeks with ranges)."""
+            data = path.read_bytes()
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", "").strip())
+            if m and (m.group(1) or m.group(2)):
+                size = len(data)
+                start = int(m.group(1)) if m.group(1) else max(0, size - int(m.group(2)))
+                end = min(size - 1, int(m.group(2))) if m.group(1) and m.group(2) else size - 1
+                if start >= size or start > end:
+                    return self.reply(416, b"", ctype, {"Content-Range": f"bytes */{size}"})
+                return self.reply(206, data[start:end + 1], ctype, {"Content-Range": f"bytes {start}-{end}/{size}", "Accept-Ranges": "bytes"})
+            self.reply(200, data, ctype, {"Accept-Ranges": "bytes"})
 
         def run(self, fn) -> None:
             try:
@@ -1848,7 +2068,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             q = urllib.parse.parse_qs(url.query)
             if url.path == "/":
                 csp = ("default-src 'self'; img-src 'self' https://cdn.discordapp.com https://media.discordapp.net; "
-                       "media-src https://cdn.discordapp.com https://media.discordapp.net; style-src 'self' 'unsafe-inline'; "
+                       "media-src 'self' https://cdn.discordapp.com https://media.discordapp.net; style-src 'self' 'unsafe-inline'; "
                        "script-src 'self' 'unsafe-inline'; connect-src 'self'")
                 page = (HERE / "index.html").read_bytes()  # each time: an edited page shows on reload
                 self.reply(200, page, "text/html; charset=utf-8", {"Content-Security-Policy": csp})
@@ -1867,6 +2087,14 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             elif url.path == "/api/package-plan":
                 skip = [x for x in (q.get("skip") or [""])[0].split(",") if x][:400]
                 self.run(lambda: package_plan(skip, desk.titles(), (q.get("version") or [""])[0].strip()))
+            elif url.path == "/api/albums":
+                self.run(albums_view)
+            elif url.path in ("/api/albums/cover", "/api/albums/song"):
+                try:
+                    path, ctype = music_file(q, "cover" if url.path.endswith("cover") else "song")
+                except DeskError as e:
+                    return self.reply(404, str(e).encode("utf-8"), "text/plain; charset=utf-8")
+                self.send_file(path, ctype)
             elif m := re.fullmatch(r"/api/post/(\d+)", url.path):
                 self.run(lambda: desk.post(m.group(1)))
             else:
@@ -1888,6 +2116,10 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(lambda: open_in_repo(str(self.body().get("path", ""))))
             if path == "/api/checks":
                 return self.run(lambda: set_check(self.body()))
+            if path == "/api/albums/places":
+                return self.run(lambda: set_places(self.body()))
+            if path == "/api/albums/to-game":
+                return self.run(albums_to_game)
             if path.startswith("/api/roadmap/"):
                 return self.run(lambda: self.roadmap(path[len("/api/roadmap/"):], self.body()))
             m = re.fullmatch(r"/api/post/(\d+)/(fetch|send|tell|status|fixed|close|open-folder)", path)

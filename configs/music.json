@@ -1,5 +1,5 @@
 {
-  "_comment": "Rogue soundtracks (desk item need-to-add-custom-soundtracks, 2026-12-07). Made by python scripts/music_pack.py from the album folders in core/music/ (the composer's masters, not in the public repo): a folder is an album (its name the title, an image in it the cover), a song in it plays wherever the album does, one in arena/, boss/, menu/, shop/ or character/<Name>/ there only (a shop song plays in every shop, through the mod's own player, with the game's music faded out under it; character songs are not played yet). Kept from here on each sync: composer, price, color, public, a song's title and loop_start/loop_end in seconds (none: the whole song loops). Each album is bought in the SHOP's MUSIC tab and picked on MOD SETTINGS' MUSIC row. public: false ships in closed betas only, until the composer says yes to public releases.",
+  "_comment": "Rogue soundtracks (desk items need-to-add-custom-soundtracks and music-overlaps, 2026-12-07). Made by python scripts/music_pack.py from the album folders in core/music/ (the composer's masters, not in the public repo): a folder is an album (its name the title, an image in it the cover), a song in it plays wherever the album does, one in arena/ (or battle/), boss/, menu/, shop/ or character/<Name>/ there only. Rogue Desk's Albums page sets a song's places by hand (\"plays_from\": \"desk\", kept by each sync): plays lists menu (one menu song from a run's end to the next run, through the mod's own player), shop (every shop, the game's music faded under it), arena (BATTLE: the arenas' turns), boss (every boss arena; none: the battle songs) and character:<id> (configs/characters.json ids: it joins the arenas' turns in that character's runs); none: anywhere the album plays; [\"nowhere\"]: no place in a run. Kept from here on each sync: composer, price, color, public, a song's title, loop_start/loop_end in seconds (none: the whole song loops) and the desk's places. Each album is bought in the SHOP's MUSIC tab and picked on MOD SETTINGS' MUSIC row. public: false ships in closed betas only, until the composer says yes to public releases.",
   "albums": [
     {
       "id": "goin-rogue",
@@ -21,6 +21,11 @@
           "id": "granade-burst-tech",
           "title": "Granade Burst Tech",
           "source": "core/music/Goin' Rogue/Granade Burst Tech.mp3"
+        },
+        {
+          "id": "patrols-reaper",
+          "title": "Patrols Reaper",
+          "source": "core/music/Goin' Rogue/Patrols Reaper.mp3"
         }
       ]
     }
