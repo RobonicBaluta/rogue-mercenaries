@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-07T12:24:40+01:00",
+ "updated": "2026-12-07T16:31:37+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -109,17 +109,17 @@
    "rank": 3,
    "stage": "testing",
    "created": "2026-12-05T12:00:00+01:00",
-   "updated": "2026-12-06T17:57:23+01:00",
+   "updated": "2026-12-07T10:17:37+01:00",
    "progress": "Built and packaged in 0.3.6c (7cc0c98). Steps and log lines: TESTING.md, the rows of 2026-12-05 and 2026-12-06. Both players need 0.3.6c.",
    "checks": [
     {
      "text": "Hosting as S.T.A.R.S. Barry starts without \"could not sync the inventory\".",
-     "result": "",
+     "result": "fail",
      "note": ""
     },
     {
      "text": "The online lobby's partner card names their costume's character (Chris, not Leon).",
-     "result": "fail",
+     "result": "pass",
      "note": "Says Chris when I selected both HUNK and Leon"
     }
    ],
@@ -273,9 +273,9 @@
    "area": "fixes",
    "priority": "now",
    "rank": 7,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-06T12:00:00+01:00",
-   "updated": "2026-12-06T17:01:15+01:00",
+   "updated": "2026-12-07T10:05:27+01:00",
    "progress": "The Deck's five crashes (0.3.6b, 2026-12-05) all have fixes. Two came from selling the gun in your hands in the shop: the next arena read the sold gun's last shots. Now they are dropped before the hands change. One came from Majini getting an arm form that was not loaded (wp6f00.mod on Village 202). Every form of an arm now loads on every map. Two came from Wesker's Majini adds on the Hangar (om1202.mod). Any Majini now brings those objects. Test DLL D0B5EA77 is on the Deck (over 0.3.6c, backup ~/rm-backups/test-02a92dbd-20261206-170054) and on this PC. It also carries the online-campaign work",
    "waiting": "",
    "history": [
@@ -309,22 +309,28 @@
      "stage": "testing",
      "text": "The Deck's five crashes (0.3.6b, 2026-12-05) all have fixes. Two came from selling the gun in your hands in the shop: the next arena read the sold gun's last shots. Now they are dropped before the hands change. One came from Majini getting an arm form that was not loaded (wp6f00.mod on Village 202). Every form of an arm now loads on every map. Two came from Wesker's Majini adds on the Hangar (om1202.mod). Any Majini now brings those objects. Test DLL D0B5EA77 is on the Deck (over 0.3.6c, backup ~/rm-backups/test-02a92dbd-20261206-170054) and on this PC. It also carries the online-campaign work",
      "commit": "0429e00"
+    },
+    {
+     "at": "2026-12-07T10:05:27+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "checks": [
     {
      "text": "Finish an arena firing right up to the last kill, then in the shop sell the gun in your hands, leave and pick a route: the next arena loads. Log: 'physics: N shot(s) of the frame before the pause ... dropped before the hands change'.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Play Village (202) and the Mercenaries maps 2 and 3 through their Majini waves: no crash with 'Failed open file ... wp6f00.mod'. Log: 'resources: list 4 (enemies) extras queued: ... 7015F 7016F'; if 'director: the save's stage reads ...' shows up, send me the log.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Reach Wesker at the Hangar (506) and kill his Majini adds: no crash with 'Failed open file ... om1202.mod'. Log: 'resources: list 4 (enemies) extras queued: ... uOm1202 uOm1203'.",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -361,10 +367,10 @@
    "area": "weapons",
    "priority": "next",
    "rank": 1,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-01T12:00:00+01:00",
-   "updated": "2026-12-07T12:24:55+01:00",
-   "progress": "The test DLL is now C1BA92AB on the PC and the Deck, in place of B3F07D59: d691bf6 unchanged plus the online Piers with Barry fix (0702a59), one build for both tests. On the Deck the Red9 keeps the M92F look (no RE4 VR uWp02.arc there).",
+   "updated": "2026-12-07T16:27:31+01:00",
+   "progress": "The Red9 is now on the SIG P226: the RE4 VR pack's real Red9 is its SIG P226 file; its M92F file is RE4's plain Handgun, which is why it looked like a normal pistol. The Red9 now has its own picture in the inventory grid and in the weapon circle (a free spot on the item sheet). Its pierce now makes the enemy behind stagger; before, it did damage but showed nothing. New log lines track each gun's look through switching and catch a gun that disappears (in your 12:46 run the Red9 was dropped at the stage's end). New: F7 > Developer > pick red9 > Beside its base gun gives a plain SIG P226 first. O",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
@@ -375,7 +381,8 @@
    ],
    "commits": [
     "88457dc",
-    "d691bf6"
+    "d691bf6",
+    "1dea499"
    ],
    "history": [
     {
@@ -420,47 +427,69 @@
      "by": "claude",
      "stage": "testing",
      "text": "The test DLL is now C1BA92AB on the PC and the Deck, in place of B3F07D59: d691bf6 unchanged plus the online Piers with Barry fix (0702a59), one build for both tests. On the Deck the Red9 keeps the M92F look (no RE4 VR uWp02.arc there)."
+    },
+    {
+     "at": "2026-12-07T14:39:25+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Did not pass the test: sent back to Claude: It is the same model and everything is fine, but the icon is still the normal pistol. BTW, check the model, are you sure the red9 is the red9? It looks nothing like the red9 to me Failed: Shoot two Majini standing in a line with the Red9: the one behind is hit too (its pierce). With the M92F it is not. (Neither did that) Failed: Clear the stage: in the next stage the Red9 has its own model in your"
+    },
+    {
+     "at": "2026-12-07T14:39:40+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the logs of your test: why the Red9 lost its look after switching, why it doesn't pierce, the ring picture, and which model the Red9 mod really is"
+    },
+    {
+     "at": "2026-12-07T14:58:51+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found why: the RE4 VR pack's Red9 is its SIG P226 (uWp11.arc); its M92F is RE4's plain Handgun, so the Red9 moves to the SIG P226. The pierce does fire (log 12:40:17, 2 behind) but shows nothing on the one behind: adding a stagger. Building the Red9's own picture in the ring and grid (spare spots on the item sheet), and logs for the model through switching."
+    },
+    {
+     "at": "2026-12-07T15:15:18+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Red9 moved to the SIG P226 (the pack's real Red9), pierce stagger, and the Red9's own picture in the HUD ring and inventory grid written (a free spot on the item sheet + two HUD hooks). Waiting for the shared build folder to build and test."
+    },
+    {
+     "at": "2026-12-07T16:10:37+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The Red9 is now on the SIG P226: the RE4 VR pack's real Red9 is its SIG P226 file; its M92F file is RE4's plain Handgun, which is why it looked like a normal pistol. The Red9 now has its own picture in the inventory grid and in the weapon circle (a free spot on the item sheet). Its pierce now makes the enemy behind stagger; before, it did damage but showed nothing. New log lines track each gun's look through switching and catch a gun that disappears (in your 12:46 run the Red9 was dropped at the stage's end). New: F7 > Developer > pick red9 > Beside its base gun gives a plain SIG P226 first. O",
+     "commit": "1dea499"
+    },
+    {
+     "at": "2026-12-07T16:27:31+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "checks": [
     {
-     "text": "Solo run, M92F in your hands: F7 > Developer > 'A unique beside the gun in hand'. The M92F stays and a second M92F appears in a free cell; ORGANIZE names that cell RED9.",
-     "result": "",
+     "text": "F7 > Developer > pick red9 > Beside its base gun (in a run): a SIG P226 and the Red9 come in cells of their own. Open the inventory: the Red9's cell shows the RE4 Red9 picture (the broom-handle Mauser), the SIG P226's cell the game's own picture.",
+     "result": "pass",
      "note": ""
     },
     {
-     "text": "Switch between the two and shoot: each keeps its own rounds, and switching to the Red9 shows its own weapon card (RED9).",
-     "result": "",
+     "text": "Hold the Red9: the weapon circle shows the Red9 picture. Switch to the SIG P226: it shows the SIG P226 picture.",
+     "result": "pass",
      "note": ""
     },
     {
-     "text": "Shoot two Majini standing in a line with the Red9: the one behind is hit too (its pierce). With the M92F it is not.",
-     "result": "",
+     "text": "Shoot two Majini standing in a line with the Red9: the one behind staggers or drops to its knees. With the SIG P226 nothing goes through.",
+     "result": "pass",
      "note": ""
     },
     {
-     "text": "Clear the stage: in the next stage the Red9 has its own model in your hands and on your back, and the M92F has the game's own. Both are still in their cells.",
-     "result": "",
+     "text": "Clear the stage: in the next stage the Red9 has the RE4 Red9 model (the Mauser with the long barrel) in your hands and on your back, the SIG P226 the game's own. Switch back and forth several times: each keeps its look.",
+     "result": "pass",
      "note": ""
     },
     {
-     "text": "Shop: upgrade one of the two. Only that one gets bigger magazines and the other upgrades.",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "ORGANIZE: sell one of them. The other stays with its own name.",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Without the button: when a reward or the shop offers the Red9 while you hold the M92F, taking it keeps the M92F (before this, it replaced it).",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Quit at the route choice, then CONTINUE RUN: both guns come back in their cells, and the Red9 is still RED9 with its own model.",
-     "result": "",
+     "text": "After the stage clear both guns are still in their cells and the Red9 is still in the run (its card and its pierce still work).",
+     "result": "pass",
      "note": ""
     }
    ]
@@ -2066,9 +2095,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 11,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-06T17:58:28+01:00",
-   "updated": "2026-12-06T18:56:23+01:00",
+   "updated": "2026-12-07T09:32:24+01:00",
    "history": [
     {
      "at": "2026-12-06T17:58:28+01:00",
@@ -2118,6 +2147,12 @@
      "stage": "testing",
      "text": "MOD SETTINGS has TOP RIGHT TEXT after MUSIC: ALWAYS, MENUS ONLY (the start for everyone, updates too) or HIDDEN, kept in menu_settings.json. MENUS ONLY keeps the line on the title screen and the game's menus and takes it off while your character is on screen; HIDDEN leaves no empty box in the corner. F7 and the Play menu row work whatever it says. In the PC's test DLL AEEECF51 (installed 18:52 with Browse Hosts, built from this code)",
      "commit": "fbdcbd2"
+    },
+    {
+     "at": "2026-12-07T09:32:24+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "progress": "MOD SETTINGS has TOP RIGHT TEXT after MUSIC: ALWAYS, MENUS ONLY (the start for everyone, updates too) or HIDDEN, kept in menu_settings.json. MENUS ONLY keeps the line on the title screen and the game's menus and takes it off while your character is on screen; HIDDEN leaves no empty box in the corner. F7 and the Play menu row work whatever it says. In the PC's test DLL AEEECF51 (installed 18:52 with Browse Hosts, built from this code)",
@@ -2135,27 +2170,27 @@
    "checks": [
     {
      "text": "Rogue menu > MOD SETTINGS: TOP RIGHT TEXT sits after MUSIC and reads MENUS ONLY; its help ends 'This is the everything-unlocked package.'",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "MENUS ONLY: the title screen and the Play menu show the line at the top right; in a campaign chapter or plain Mercenaries it is gone, in their pause menu too, and it comes back once you quit to the menus",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Press the row once: ALWAYS, the line shows in the campaign again. Press again: HIDDEN, the line is gone from the menus too and no small empty box is left in the corner",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "With HIDDEN, F7 and the Play menu's ROGUE MERCENARIES row still open the mod",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Restart the game: the row keeps what you last set",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -2171,9 +2206,9 @@
    "area": "online",
    "priority": "next",
    "rank": 12,
-   "stage": "testing",
+   "stage": "building",
    "created": "2026-12-06T18:10:39+01:00",
-   "updated": "2026-12-07T12:23:35+01:00",
+   "updated": "2026-12-07T15:45:28+01:00",
    "history": [
     {
      "at": "2026-12-06T18:10:39+01:00",
@@ -2267,9 +2302,33 @@
      "stage": "testing",
      "text": "Not a game crash: the host's run stopped the arena 1 s in because it refused Piers (a mod in Barry's costume slot 16) with Barry, the split-screen rule that one machine can't show two outfits from one slot. Online each machine shows that slot for its own player, so online runs now take the pair (split screen still refuses it); each machine shows both players in its own player's look and the names tell them apart. A stopped start now logs its real reason. Test DLL C1BA92AB on the PC and the Deck (it also carries the unique beside its base gun).",
      "commit": "0702a59"
+    },
+    {
+     "at": "2026-12-07T14:45:16+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Did not pass the test: sent back to Claude: Problem is, mod characters don't appear on character select screen and in game they look like the selected model, so if Piers and Barry are selected, the one that selected barry see 2 barry's and the one that selected Piers sees 2 Piers's"
+    },
+    {
+     "at": "2026-12-07T14:45:34+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the logs of the Piers + Barry online match and how mod characters load: why each machine shows both players in its own player's look, and why the partner's mod character isn't on the select screen"
+    },
+    {
+     "at": "2026-12-07T15:11:43+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found it: the match ran (no stop), but one costume slot is one model file per machine, so each showed both players in its own player's look. Building each player's own look: the partner's model, textures and face copied under their own names, loaded beside the slot's, put on the partner's body; split screen takes Barry with Piers the same way. Waiting on a shared build folder."
+    },
+    {
+     "at": "2026-12-07T15:45:28+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Fixed in 2888e88: a second player in the same costume slot now gets their own look (body model, textures, face). Building the test DLL and running the negative controls, then installing on the PC and Deck"
     }
    ],
-   "progress": "Not a game crash: the host's run stopped the arena 1 s in because it refused Piers (a mod in Barry's costume slot 16) with Barry, the split-screen rule that one machine can't show two outfits from one slot. Online each machine shows that slot for its own player, so online runs now take the pair (split screen still refuses it); each machine shows both players in its own player's look and the names tell them apart. A stopped start now logs its real reason. Test DLL C1BA92AB on the PC and the Deck (it also carries the unique beside its base gun).",
+   "progress": "Fixed in 2888e88: a second player in the same costume slot now gets their own look (body model, textures, face). Building the test DLL and running the negative controls, then installing on the PC and Deck",
    "workshop": {
     "url": "https://claude.ai/artifact/NQSbL5gwfjYpsVx57ykp7f",
     "title": "Two Players, One Name"
@@ -2285,12 +2344,12 @@
    "checks": [
     {
      "text": "Online, the PC as Piers hosting and the Deck as Barry: the arena keeps going past the first seconds (no return to ONLINE CO-OP), the rings read PIERS and BARRY; the PC's log has no 'online stage: stopped' line",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Optional: the same pair with the Deck hosting: the arena keeps going too",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -2301,6 +2360,46 @@
    ]
   },
   {
+   "id": "new-portraits",
+   "title": "New portraits",
+   "ask": "G:\\Projects\\re5mod\\core\\portraits you have portraits made by MrPatriot (credit him for the portraits from now on)",
+   "source": "You, 2026-12-07",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 13,
+   "stage": "building",
+   "created": "2026-12-07T14:48:23+01:00",
+   "updated": "2026-12-07T14:53:11+01:00",
+   "history": [
+    {
+     "at": "2026-12-07T14:48:23+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-07T14:48:23+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-07T14:48:34+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the new portraits in core/portraits and where the game's character portraits are drawn"
+    },
+    {
+     "at": "2026-12-07T14:53:11+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Shipping MrPatriot's 28 portraits as configs/portraits/<skin>.png, pointing each skin at its own, DXT5 in memory; crediting him in CREDITS"
+    }
+   ],
+   "progress": "Shipping MrPatriot's 28 portraits as configs/portraits/<skin>.png, pointing each skin at its own, DXT5 in memory; crediting him in CREDITS",
+   "waiting": ""
+  },
+  {
    "id": "rogue-desk-notification-bell",
    "title": "Rogue Desk notification bell",
    "ask": "add to the kanban bug desk a notification bell inside the app, to see what changed, what is the latested cards that have been changed etc...",
@@ -2308,9 +2407,9 @@
    "area": "tools",
    "priority": "now",
    "rank": 9,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-07T15:47:11+01:00",
-   "updated": "2026-12-07T15:58:23+01:00",
+   "updated": "2026-12-07T16:28:52+01:00",
    "history": [
     {
      "at": "2026-12-07T15:47:11+01:00",
@@ -2336,6 +2435,12 @@
      "stage": "testing",
      "text": "The bell is in the header, left of Refresh. Activity lists every change by day: Claude's and your steps on cards and reports, and new Discord posts and replies. Latest cards lists each card once, newest first, with where it is now. Unread changes get a count on the bell and a gold dot on the card. Restart the desk for the Discord replies.",
      "commit": "abac48b"
+    },
+    {
+     "at": "2026-12-07T16:28:52+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "progress": "The bell is in the header, left of Refresh. Activity lists every change by day: Claude's and your steps on cards and reports, and new Discord posts and replies. Latest cards lists each card once, newest first, with where it is now. Unread changes get a count on the bell and a gold dot on the card. Restart the desk for the Discord replies.",
@@ -2343,27 +2448,27 @@
    "checks": [
     {
      "text": "Stop the Bug desk task and start it again (Run Task > Bug desk), then reload: the bell sits left of Refresh with no number (the first time, nothing counts as new). Open it: Activity lists today's and yesterday's changes, and Latest cards lists each card or report once, newest first.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Leave the page open while Claude reports on a card: the bell rings and shows 1, and that card (or report) gets a gold dot. Click the change in the bell: the card opens and the number and the dot go away.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "In the bell, the Claude, Roadmap, Reports and Discord filters and Unread only narrow the list; Mark all read clears the number and every dot.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "With a roadmap card open, the card panel starts under the header: the bell and Refresh can still be clicked. Escape closes the bell first, then the card.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Windows pop-ups at the bottom of the bell turns Windows notifications on and off, like the old bell button did.",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -2373,6 +2478,103 @@
    "links": [
     "repo:desk/guides/desk.md"
    ]
+  },
+  {
+   "id": "when-i-select-a-character-the-manu-crash",
+   "title": "When I select a character the manu crashes and sends me to the main menu",
+   "ask": "When I select a character the manu crashes and sends me to the main menu as I said and the portraits are still the old ones and not the ones provided by MrPatriot",
+   "source": "You, 2026-12-07",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 14,
+   "stage": "testing",
+   "created": "2026-12-07T16:04:40+01:00",
+   "updated": "2026-12-07T16:31:37+01:00",
+   "history": [
+    {
+     "at": "2026-12-07T16:04:40+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-07T16:04:41+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-07T16:05:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the logs from your last run to find the character-select crash and why the portraits are the old ones"
+    },
+    {
+     "at": "2026-12-07T16:12:03+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found it in your 16:03 log: the SKINS screen looked through the whole mods folder (840 ms at start-up), and the Play menu read that wait as closed. Building the fix: the menu waits for real game frames, the folder is looked at again only when it changes; then MrPatriot's portraits (9db22ff, never installed) go in with it"
+    },
+    {
+     "at": "2026-12-07T16:31:37+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Fixed and installed (DLL 528141BD on the PC). Your 16:03 log showed the cause. When you picked a character, the SKINS screen looked through the whole mods folder (5.7 GB, almost a second), and the menu read that wait as 'closed' and threw you back to the main menu. Now the menu only counts as closed when the game really runs on without it, and SKINS looks at the mods folder again only when something in it changed. The old portraits: your 16:03 run still had the older DLL and pictures. MrPatriot's 28 portraits went in at 16:09 (with the Red9 test build) and are in this DLL too. The Red9 beside-",
+     "commit": "f671080"
+    }
+   ],
+   "progress": "Fixed and installed (DLL 528141BD on the PC). Your 16:03 log showed the cause. When you picked a character, the SKINS screen looked through the whole mods folder (5.7 GB, almost a second), and the menu read that wait as 'closed' and threw you back to the main menu. Now the menu only counts as closed when the game really runs on without it, and SKINS looks at the mods folder again only when something in it changed. The old portraits: your 16:03 run still had the older DLL and pictures. MrPatriot's 28 portraits went in at 16:09 (with the Red9 test build) and are in this DLL too. The Red9 beside-",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "ROGUE MERCENARIES > CHARACTERS: pick Chris, then a skin. The menu stays open and you're back on the Rogue menu with PLAYER 1 showing that skin. Do it again with Sheva, Leon and Piers: it never drops you to the game's main menu.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SKINS of Piers, HUNK, Leon and Chris: the mod skins show MrPatriot's busts (Piers in his six looks, HUNK in his gas mask) on the menu's background, not the old screenshots.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Open SKINS a few times for different characters: it opens straight away, without the half-second freeze it had before.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "f671080"
+   ]
+  },
+  {
+   "id": "need-to-add-custom-soundtracks",
+   "title": "need to add custom soundtracks",
+   "ask": "Custom sountracks instead of the mercenaries or the battle theme in the menu, I'd say to unlock them via store with credits.\nfor now we have a sample G:\\Projects\\re5mod\\core\\music here.",
+   "source": "You, 2026-12-07",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 15,
+   "stage": "asked",
+   "created": "2026-12-07T16:21:44+01:00",
+   "updated": "2026-12-07T16:21:44+01:00",
+   "history": [
+    {
+     "at": "2026-12-07T16:21:44+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-07T16:21:44+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    }
+   ],
+   "sent": {
+    "what": "workshop",
+    "at": "2026-12-07T16:21:44+01:00"
+   }
   }
  ],
  "workshops": [
@@ -2387,7 +2589,7 @@
    "url": "https://claude.ai/artifact/3X46csTb3Dz7ppR6QbJ4bz",
    "title": "Top Right Text",
    "date": "2026-12-06",
-   "state": "answered",
+   "state": "built",
    "about": "Three picks for the MOD SETTINGS row that hides the top-right line: its values (shown/hidden, + menus only, or + for a moment), what it starts as for new installs and updates, and the row's name; plus a card for your own ideas"
   },
   {
