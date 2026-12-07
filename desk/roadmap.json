@@ -363,8 +363,8 @@
    "rank": 1,
    "stage": "testing",
    "created": "2026-12-01T12:00:00+01:00",
-   "updated": "2026-12-07T12:24:40+01:00",
-   "progress": "The test now runs on DLL C1BA92AB (on the PC and the Deck). It holds this work unchanged plus the online Piers/Barry fix: one DLL for both tests. On the Deck the Red9 keeps the M92F look, because the Deck doesn't have its mod files.",
+   "updated": "2026-12-07T12:24:55+01:00",
+   "progress": "The test DLL is now C1BA92AB on the PC and the Deck, in place of B3F07D59: d691bf6 unchanged plus the online Piers with Barry fix (0702a59), one build for both tests. On the Deck the Red9 keeps the M92F look (no RE4 VR uWp02.arc there).",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
@@ -414,6 +414,12 @@
      "by": "claude",
      "stage": "testing",
      "text": "The test now runs on DLL C1BA92AB (on the PC and the Deck). It holds this work unchanged plus the online Piers/Barry fix: one DLL for both tests. On the Deck the Red9 keeps the M92F look, because the Deck doesn't have its mod files."
+    },
+    {
+     "at": "2026-12-07T12:24:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The test DLL is now C1BA92AB on the PC and the Deck, in place of B3F07D59: d691bf6 unchanged plus the online Piers with Barry fix (0702a59), one build for both tests. On the Deck the Red9 keeps the M92F look (no RE4 VR uWp02.arc there)."
     }
    ],
    "checks": [
