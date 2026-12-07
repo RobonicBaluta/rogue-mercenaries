@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-07T12:10:02+01:00",
+ "updated": "2026-12-07T12:24:40+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -363,8 +363,8 @@
    "rank": 1,
    "stage": "testing",
    "created": "2026-12-01T12:00:00+01:00",
-   "updated": "2026-12-07T12:10:02+01:00",
-   "progress": "Built and installed (test DLL B3F07D59 on the PC; the Deck stays FC8FC63D). In a solo or split-screen run a unique now comes beside its base gun instead of replacing it: two M92F records in the grid, each its own gun with its own rounds, upgrades, traits, kill effects, weapon card and ORGANIZE name. From the next stage the unique wears its own model, built from its mod's archive; the M92F keeps the game's. Selling one keeps the other; stage changes and CONTINUE RUN keep both in their cells. Online still keeps one gun per base. Known: the game's own ring shows the M92F picture for both, and bes",
+   "updated": "2026-12-07T12:24:40+01:00",
+   "progress": "The test now runs on DLL C1BA92AB (on the PC and the Deck). It holds this work unchanged plus the online Piers/Barry fix: one DLL for both tests. On the Deck the Red9 keeps the M92F look, because the Deck doesn't have its mod files.",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
@@ -408,6 +408,12 @@
      "stage": "testing",
      "text": "Built and installed (test DLL B3F07D59 on the PC; the Deck stays FC8FC63D). In a solo or split-screen run a unique now comes beside its base gun instead of replacing it: two M92F records in the grid, each its own gun with its own rounds, upgrades, traits, kill effects, weapon card and ORGANIZE name. From the next stage the unique wears its own model, built from its mod's archive; the M92F keeps the game's. Selling one keeps the other; stage changes and CONTINUE RUN keep both in their cells. Online still keeps one gun per base. Known: the game's own ring shows the M92F picture for both, and bes",
      "commit": "d691bf6"
+    },
+    {
+     "at": "2026-12-07T12:24:40+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The test now runs on DLL C1BA92AB (on the PC and the Deck). It holds this work unchanged plus the online Piers/Barry fix: one DLL for both tests. On the Deck the Red9 keeps the M92F look, because the Deck doesn't have its mod files."
     }
    ],
    "checks": [
