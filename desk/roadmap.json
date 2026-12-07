@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-07T19:16:20+01:00",
+ "updated": "2026-12-07T19:53:22+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -2574,7 +2574,7 @@
    "rank": 15,
    "stage": "testing",
    "created": "2026-12-07T16:21:44+01:00",
-   "updated": "2026-12-07T19:05:03+01:00",
+   "updated": "2026-12-07T19:53:22+01:00",
    "history": [
     {
      "at": "2026-12-07T16:21:44+01:00",
@@ -2630,9 +2630,16 @@
      "stage": "testing",
      "text": "Albums in the SHOP's MUSIC tab (Chelas's Test Album, 150 Credits), picked on MOD SETTINGS' MUSIC; album songs in arenas, boss arenas and menus; STATISTICS > MUSIC jukebox; a 4 s now-playing card. On the PC and the Deck: DLL DF9CE1F8 plus music.json and the album files.",
      "commit": "15933b4"
+    },
+    {
+     "at": "2026-12-07T19:53:22+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Chelas's album Goin' Rogue (Breaking In, Granade Burst Tech, his cover) in the SHOP's MUSIC tab for 150 Credits, picked on MOD SETTINGS' MUSIC; its songs in arenas, boss arenas and menus; STATISTICS > MUSIC jukebox; a 4 s now-playing card. Albums come from core/music/<Album>/ (subfolders arena, boss, menu, shop, character/<Name> set where a song plays). On the PC and the Deck: DLL DF9CE1F8 plus music.json and music/goin-rogue.",
+     "commit": "ddc0cb7"
     }
    ],
-   "progress": "Albums in the SHOP's MUSIC tab (Chelas's Test Album, 150 Credits), picked on MOD SETTINGS' MUSIC; album songs in arenas, boss arenas and menus; STATISTICS > MUSIC jukebox; a 4 s now-playing card. On the PC and the Deck: DLL DF9CE1F8 plus music.json and the album files.",
+   "progress": "Chelas's album Goin' Rogue (Breaking In, Granade Burst Tech, his cover) in the SHOP's MUSIC tab for 150 Credits, picked on MOD SETTINGS' MUSIC; its songs in arenas, boss arenas and menus; STATISTICS > MUSIC jukebox; a 4 s now-playing card. Albums come from core/music/<Album>/ (subfolders arena, boss, menu, shop, character/<Name> set where a song plays). On the PC and the Deck: DLL DF9CE1F8 plus music.json and music/goin-rogue.",
    "workshop": {
     "url": "https://claude.ai/artifact/9FTteisdzQLqaFE5g5KkXH",
     "title": "Custom Soundtracks"
@@ -2653,22 +2660,22 @@
    ],
    "checks": [
     {
-     "text": "Deck (normal package): the SHOP's MUSIC tab shows TEST ALBUM with its cover for 150 Credits; Y plays 20 s of each song in turn while the game's sound goes quiet, then it comes back. Buy it.",
+     "text": "Deck (normal package): the SHOP's MUSIC tab shows GOIN' ROGUE with your cover for 150 Credits; Y plays 20 s of each song in turn while the game's sound goes quiet, then it comes back. Buy it.",
      "result": "",
      "note": ""
     },
     {
-     "text": "MOD SETTINGS > MUSIC cycles MERCENARIES, BATTLE THEMES, TEST ALBUM, EVERYTHING (on the PC's unlocked package the album is owned from the start).",
+     "text": "MOD SETTINGS > MUSIC cycles MERCENARIES, BATTLE THEMES, GOIN' ROGUE, EVERYTHING (on the PC's unlocked package the album is owned from the start).",
      "result": "",
      "note": ""
     },
     {
-     "text": "On TEST ALBUM each arena and boss arena plays one of Chelas's two songs, never the same one twice in a row, and a card with the song, Chelas and the album shows at the bottom centre for 4 s as the arena begins.",
+     "text": "On GOIN' ROGUE each arena and boss arena plays Breaking In or Granade Burst Tech, never the same one twice in a row, and a card with the song, Chelas and the album shows at the bottom centre for 4 s as the arena begins.",
      "result": "",
      "note": ""
     },
     {
-     "text": "After the first arena on TEST ALBUM, the Rogue menu between arenas and the title menu play album songs too.",
+     "text": "After the first arena on GOIN' ROGUE, the Rogue menu between arenas and the title menu play its songs too.",
      "result": "",
      "note": ""
     },
@@ -2678,7 +2685,7 @@
      "note": ""
     },
     {
-     "text": "EVERYTHING: album songs come up among the game's battle themes from arena to arena.",
+     "text": "EVERYTHING: Goin' Rogue's songs come up among the game's battle themes from arena to arena.",
      "result": "",
      "note": ""
     },
@@ -2689,7 +2696,8 @@
     }
    ],
    "commits": [
-    "15933b4"
+    "15933b4",
+    "ddc0cb7"
    ]
   },
   {
@@ -2975,16 +2983,67 @@
    "area": "menus",
    "priority": "next",
    "rank": 18,
-   "stage": "asked",
+   "stage": "building",
    "created": "2026-12-07T19:16:20+01:00",
-   "updated": "2026-12-07T19:16:20+01:00",
+   "updated": "2026-12-07T19:45:29+01:00",
    "history": [
     {
      "at": "2026-12-07T19:16:20+01:00",
      "by": "claude",
      "stage": "asked",
      "text": "Asked"
+    },
+    {
+     "at": "2026-12-07T19:19:26+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-07T19:29:06+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Six questions: which shops play a shop song (the run's SHOP, the Merchant stop, the Rogue menu's SHOP), what happens to the arena's song and the game's clicks under it, what an album with no shop song does, whether the game's own MUSIC settings get one, where the song starts each visit (top, where it left off, loop point), and how it shows (a header line, the now-playing card, nothing)"
+    },
+    {
+     "at": "2026-12-07T19:36:53+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-07T19:37:52+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All six picks taken: every shop, only the game's music goes down, carry on where it left off, a header line"
+    },
+    {
+     "at": "2026-12-07T19:37:58+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the album player and the three shops to hook shop songs in"
+    },
+    {
+     "at": "2026-12-07T19:45:29+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found the game's music volume (the sound manager's BGM scale): wiring shop songs into the run's SHOP, the Merchant and the Rogue menu's SHOP"
     }
+   ],
+   "progress": "Found the game's music volume (the sound manager's BGM scale): wiring shop songs into the run's SHOP, the Merchant and the Rogue menu's SHOP",
+   "workshop": {
+    "url": "https://claude.ai/artifact/Gpw2jNTLGHKN72jWnK5Wwv",
+    "title": "Shop Songs"
+   },
+   "waiting": "",
+   "decisions": [
+    "Which shops: Every shop. The run's SHOP (and its ORGANIZE), the Back-Room Merchant stop and the Rogue menu's SHOP all play the album's shop song; in the Rogue menu's SHOP the Y taste of an album takes over for its 20 s, then the shop song comes back",
+    "Under it: Only the game's music goes. The arena's song fades out under the shop song and comes back on leaving; clicks, buys and voices stay at full volume (if the game's music volume can't be found, fall back to turning the whole game down and say so on the card)",
+    "An album with no shop song: Nothing changes. Only songs in shop/ play in shops; without one the arena's song plays on, as today",
+    "With the game's own music (MERCENARIES, BATTLE THEMES): The arena's song, as today. Shop songs come with albums",
+    "Where it starts: Where it left off. The song carries on from the last visit (fading in); at its end the next shop song starts; a new run starts from the top",
+    "How it shows: A line in the SHOP's header, ♪ SONG, Artist / Album, beside the Naira, for as long as it plays",
+    "Decided without asking (no note against them): shop/ or shops/ folder; plays from opening to leaving, ORGANIZE keeps it; several shop songs take turns, never twice in a row; the mod's own player; evened loudness and loop points; EVERYTHING takes turns across owned albums; split screen until both leave; online each player their own; volume restored at next launch after a crash; the jukebox lists sh"
    ]
   },
   {
@@ -3009,6 +3068,13 @@
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/Gpw2jNTLGHKN72jWnK5Wwv",
+   "title": "Shop Songs",
+   "date": "2026-12-07",
+   "state": "answered",
+   "about": "Six questions: which shops play a shop song (the run's SHOP, the Merchant stop, the Rogue menu's SHOP), what happens to the arena's song and the game's clicks under it, what an album with no shop song does, whether the game's own MUSIC settings get one, where the song starts each visit (top, where it left off, loop point), and how it shows (a header line, the now-playing card, nothing)"
+  },
   {
    "url": "https://claude.ai/artifact/TvtP1EhWq5hQXb3cYYWSuU",
    "title": "Shop Upgrade",
