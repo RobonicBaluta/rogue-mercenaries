@@ -5,8 +5,8 @@
 // song for menu, songs for bosses, songs for normal play. once you buy the album you can select it"). Albums are listed in
 // configs\music.json: each is bought in the SHOP's MUSIC tab and picked on MOD SETTINGS' MUSIC row. Its songs play
 // through the game's own music player in the arenas (the Mercenaries theme's place, a boss arena's too) and through the
-// mod's own player in the menus and the shops. A song marked for no place plays wherever its album does. The places are
-// set on Rogue Desk's Albums page (the user's Music Overlaps answer, 2026-12-07), else by the album's folders.
+// mod's own player in the menus and the shops. A song marked for no place fills those no song is marked for. The places
+// are set on Rogue Desk's Albums page (the user's Music Overlaps answer, 2026-12-07), else by the album's folders.
 // The files are Ogg Vorbis, 48 kHz stereo, made from the composer's masters when the package is built
 // (scripts/music_pack.py), as the game's own .sngw streams are.
 
@@ -33,7 +33,7 @@ struct AlbumTrack {
     std::string title;
     std::string file;          // the converted stream under <data>\music\<album id>\ ("granade-burst-tech.sngw")
     std::string source;        // the composer's file the package converts (not shipped)
-    std::vector<Plays> plays;  // where it plays; empty (and `characters`, `later` empty): wherever its album does
+    std::vector<Plays> plays;  // where it plays; empty (and `characters`, `later` empty): where no song is marked
     // "character:<id>" places: the characters (configs\characters.json ids) whose runs it joins the arenas' turns in (the
     // user's Music Overlaps answers, 2026-12-07: "Joins the battle songs", "Per character": every costume of theirs).
     std::vector<std::string> characters;
@@ -43,7 +43,7 @@ struct AlbumTrack {
     double loop_end = -1.0;
     [[nodiscard]] bool MarkedFor(Plays p) const;
     [[nodiscard]] bool ForCharacter(std::string_view character_id) const;
-    /// Marked for nothing: it plays wherever its album does.
+    /// Marked for nothing: it plays in the places no song of its album is marked for (TracksFor).
     [[nodiscard]] bool Unmarked() const { return plays.empty() && characters.empty() && later.empty(); }
 };
 

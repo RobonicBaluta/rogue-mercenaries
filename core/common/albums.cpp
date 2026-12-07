@@ -159,8 +159,8 @@ std::vector<const AlbumTrack*> TracksFor(const Album& album, Plays where, bool f
         if (t.MarkedFor(where)) out.push_back(&t);
     }
     if (out.empty() && fallback) {
-        // Unmarked songs play anywhere; a song marked only for elsewhere (a shop or a character song too) comes in only
-        // when nothing else would.
+        // Unmarked songs fill a place no song is marked for; one marked only for elsewhere (a shop or character song) only
+        // comes in when nothing else would.
         for (const AlbumTrack& t : album.tracks) {
             if (t.Unmarked()) out.push_back(&t);
         }

@@ -459,4 +459,19 @@ TEST_CASE("albums: the shipped catalogue is Chelas's Goin' Rogue", "[music]") {
     CHECK(a.FindTrack("breaking-in") != nullptr);
     CHECK(a.FindTrack("granade-burst-tech") != nullptr);
     CHECK(a.FindTrack("patrols-reaper") != nullptr);  // in the album folder since 2026-12-07 20:52
+    // The places the user set on Rogue Desk > Albums for 0.3.6e (2026-12-07): Patrols Reaper the menus', the shops' and the
+    // battles', Granade Burst Tech the bosses', Breaking In the menus', the battles' and the bosses'. A song left with no
+    // place stays out of every place another song is set for (TracksFor): Breaking In, unplaced beside the other two, was
+    // heard in no run, only in the jukebox. Every shipped song plays somewhere in a run.
+    const Pools p = PoolsFor(Setting{Choice::Album, "goin-rogue"}, c, rm::StringSet{"goin-rogue"});
+    CHECK(p.arena == std::vector<std::string>{"album:goin-rogue/breaking-in", "album:goin-rogue/patrols-reaper"});
+    CHECK(p.boss == std::vector<std::string>{"album:goin-rogue/breaking-in", "album:goin-rogue/granade-burst-tech"});
+    CHECK(p.menu == std::vector<std::string>{"album:goin-rogue/breaking-in", "album:goin-rogue/patrols-reaper"});
+    CHECK(p.shop == std::vector<std::string>{"album:goin-rogue/patrols-reaper"});
+    for (const AlbumTrack& t : a.tracks) {
+        const std::string key = TrackKey(a.id, t.id);
+        const auto in = [&key](const std::vector<std::string>& pool) { return std::find(pool.begin(), pool.end(), key) != pool.end(); };
+        INFO(key);
+        CHECK((in(p.arena) || in(p.boss) || in(p.menu) || in(p.shop)));
+    }
 }

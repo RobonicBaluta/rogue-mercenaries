@@ -1879,7 +1879,7 @@ def albums_view() -> dict:
         for t in a.get("tracks", []):
             plays = t.get("plays") or []
             tracks.append({
-                "id": t["id"], "title": t.get("title", t["id"]), "places": plays,  # []: anywhere the album plays
+                "id": t["id"], "title": t.get("title", t["id"]), "places": plays,  # []: where no song is set (TracksFor)
                 "desk": t.get("plays_from") == "desk", "folder": folder.get(t["id"]),  # None: not in the album folder
                 "audio": bool(t.get("source")) and (REPO / t["source"]).is_file(),
                 "built": (MUSIC_BUILT / a["id"] / t.get("file", t["id"] + ".sngw")).is_file(),

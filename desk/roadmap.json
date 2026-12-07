@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-07T21:51:50+01:00",
+ "updated": "2026-12-07T22:16:09+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -3283,7 +3283,7 @@
    "rank": 19,
    "stage": "testing",
    "created": "2026-12-07T20:50:34+01:00",
-   "updated": "2026-12-07T21:51:50+01:00",
+   "updated": "2026-12-07T22:13:19+01:00",
    "history": [
     {
      "at": "2026-12-07T20:50:34+01:00",
@@ -3333,9 +3333,16 @@
      "stage": "testing",
      "text": "Built and installed on the PC (test DLL 11A82EC0 over 0.3.6d; the Deck stays 0.3.6d): the game's menu music is its own again and one album song plays through the menus with the game's music faded under it; the player's fade-in no longer ends a song (shop songs no longer restart, the jukebox and the SHOP taste make sound); character songs join the battle songs in that character's runs; a boss with no boss songs plays the battle songs; the song card shows the cover, the name big, from <album>, by <author>; Rogue Desk > Albums sets each song's places and puts them in the game",
      "commit": "fcaa292"
+    },
+    {
+     "at": "2026-12-07T22:13:19+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6e",
+     "version": "0.3.6e"
     }
    ],
-   "progress": "Built and installed on the PC (test DLL 11A82EC0 over 0.3.6d; the Deck stays 0.3.6d): the game's menu music is its own again and one album song plays through the menus with the game's music faded under it; the player's fade-in no longer ends a song (shop songs no longer restart, the jukebox and the SHOP taste make sound); character songs join the battle songs in that character's runs; a boss with no boss songs plays the battle songs; the song card shows the cover, the name big, from <album>, by <author>; Rogue Desk > Albums sets each song's places and puts them in the game",
+   "progress": "In 0.3.6e",
    "workshop": {
     "url": "https://claude.ai/artifact/JpQSSE7rbAFEuKMWHkM73L",
     "title": "Music Overlaps"
@@ -3395,7 +3402,38 @@
    ],
    "commits": [
     "fcaa292"
-   ]
+   ],
+   "version": "0.3.6e"
+  },
+  {
+   "id": "ascension-levels-once-you-finish-uroboro",
+   "title": "ascension levels once you finish uroboros wesker",
+   "ask": "basically each ascension you get a debuff that makes the run harder, also we need to rework the leaderboards 1 to show what ascension you were playing, and 2 the character filter is horrible we need to have something else there",
+   "source": "You, 2026-12-07",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 20,
+   "stage": "asked",
+   "created": "2026-12-07T22:16:09+01:00",
+   "updated": "2026-12-07T22:16:09+01:00",
+   "history": [
+    {
+     "at": "2026-12-07T22:16:09+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-07T22:16:09+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    }
+   ],
+   "sent": {
+    "what": "workshop",
+    "at": "2026-12-07T22:16:09+01:00"
+   }
   }
  ],
  "workshops": [
@@ -3725,6 +3763,47 @@
   }
  ],
  "packages": [
+  {
+   "version": "0.3.6e",
+   "since": "0.3.6d",
+   "base": "44a319d",
+   "head": "3f403cb",
+   "asked": "2026-12-07T22:00:20+01:00",
+   "state": "asked",
+   "items": {
+    "untested": [
+     "music-overlaps"
+    ],
+    "shipped": [],
+    "done": [],
+    "building": []
+   },
+   "bugs": [],
+   "skipped": [
+    "fixes-036c-split",
+    "fixes-036c-crashes",
+    "fixes-036c-online",
+    "map-editor-f8",
+    "online-bosses",
+    "online-browse-hosts",
+    "hud-names-for-two-players-on-one-charact",
+    "when-i-select-a-character-the-manu-crash",
+    "shop-upgrade",
+    "check-some-item-prices",
+    "make-packages-from-the-board",
+    "need-to-add-custom-soundtracks",
+    "shop-songs"
+   ],
+   "files": [],
+   "lists": {
+    "testers": "dist/RogueMercenaries-0.3.6e-tests.txt",
+    "dev": "dist/RogueMercenaries-0.3.6e-tests-dev.md"
+   },
+   "testers": "**Rogue Mercenaries 0.3.6e: what to test**\nNew since 0.3.6d. Try what you can and say what you tried. Anything wrong goes in #bug-reports with your logs (/logs in Discord says how).\n\n**Music overlaps**\n- STATISTICS > MUSIC (the jukebox) and the SHOP's Y taste now make sound\n- Start a run: the menu song fades as the arena begins and the arena song plays; between arenas no menu song comes in\n- At an arena's start the song card shows the album cover on the left, the song's name big, then from Goin' Rogue, then by Chelas\n- Rogue Desk > Albums (game closed): drag Patrols Reaper onto your character (e.g. Barry), press Put it in my game, then play a run as that character: it comes up among the arenas' songs, and not for another character\n- A boss arena with an album that has no boss song plays its battle songs\n- MUSIC on BATTLE THEMES or MERCENARIES: the menus play the game's own menu music\n",
+   "dev": "# 0.3.6e: dev test list\n\nSince 0.3.6d (44a319d, 2026-12-07 20:19) up to 3f403cb: 2 commit(s), 2 changed and 7 new file(s) not committed. Written 2026-12-07 22:00 by the Rogue Desk.\n\n## Built, not tested (1)\n\n### Music overlaps · `music-overlaps`\nCommits since 0.3.6d: fcaa292. Claude's last word: Built and installed on the PC (test DLL 11A82EC0 over 0.3.6d; the Deck stays 0.3.6d): the game's menu music is its own again and one album song plays through the menus with the game's music faded under it; the player's fade-in no longer ends a song (shop songs no longer restart, the jukebox and the SHOP taste make sound); character songs join the battle songs in that character's runs; a boss with…\n- [ ] Finish a run with MUSIC on GOIN' ROGUE: only one song plays through the stage screen, the Rogue menu and the title menu, never two at once, and it does not restart between menus (log: menu song: the menus (stretch N ...), then menu song: album:goin-rogue/... from 0.0 s)\n- [ ] In the Rogue menu open SHOP: Breaking In plays steadily without restarting, and leaving the shop brings the menu song back where it was (log: back where it was left)\n- [ ] STATISTICS > MUSIC (the jukebox) and the SHOP's Y taste now make sound\n- [ ] Start a run: the menu song fades as the arena begins and the arena song plays; between arenas no menu song comes in\n- [ ] At an arena's start the song card shows the album cover on the left, the song's name big, then from Goin' Rogue, then by Chelas\n- [ ] Rogue Desk > Albums (game closed): drag Patrols Reaper onto your character (e.g. Barry), press Put it in my game, then play a run as that character: it comes up among the arenas' songs, and not for another character\n- [ ] A boss arena with an album that has no boss song plays its battle songs\n- [ ] MUSIC on BATTLE THEMES or MERCENARIES: the menus play the game's own menu music\n\n## Left out of these lists (13)\n\nTheir code is in the build all the same.\n- Split-screen fixes in 0.3.6c · `fixes-036c-split`\n- Crash fixes in 0.3.6c · `fixes-036c-crashes`\n- Online fixes in 0.3.6c · `fixes-036c-online`\n- The F8 map editor, reworked · `map-editor-f8`\n- Bosses online (M11b B8) · `online-bosses`\n- Browse Hosts with map, character and ping (M11b C3) · `online-browse-hosts`\n- HUD names for two players on one character · `hud-names-for-two-players-on-one-charact`\n- When I select a character the manu crashes and sends me to the main menu · `when-i-select-a-character-the-manu-crash`\n- shop upgrade · `shop-upgrade`\n- check some item prices · `check-some-item-prices`\n- Make packages from the board · `make-packages-from-the-board`\n- need to add custom soundtracks · `need-to-add-custom-soundtracks`\n- Shop songs · `shop-songs`\n\n## Not committed\n\n2 changed and 7 new file(s): commit them or leave them out before packaging.\n- .mcp.json\n- configs/music.json\n- core/portraits/\n- rogue-mercenaries-banner-v2.png\n- rogue-mercenaries-banner.png\n- scripts/__pycache__/\n- third_party/Nexu mods links.txt\n- tools/buddy.cmd\n- tools/buddy.py\n",
+   "edited": false,
+   "note": ""
+  },
   {
    "version": "0.3.6d",
    "since": "0.3.6c",

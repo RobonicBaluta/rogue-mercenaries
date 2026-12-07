@@ -696,6 +696,23 @@ ONLINE LEADERBOARDS
       Bridge, Shanty Town, Engine Room and five more), loaded on both machines.
     - New in 0.3.6d: three crashes fixed: the arena after selling the gun in your hands
       in the shop, Majini on Village (Campaign), and Wesker's Majini on the Hangar.
+    - New in 0.3.6e: one song at a time in the menus. After a run one of the album's
+      songs plays through the stage screen, the Rogue menu and the title menu, with the
+      game's menu music faded under it, and carries on without restarting until the
+      next arena begins (two songs played at once). A shop song, a taste or the jukebox
+      pauses it, and it comes back where it was. MUSIC on MERCENARIES or BATTLE THEMES
+      keeps the game's own menu music.
+    - New in 0.3.6e: STATISTICS > MUSIC (the jukebox) and the SHOP's Y taste make sound
+      again, and a shop song no longer starts over and over.
+    - New in 0.3.6e: the card as an arena begins shows the album's cover, the song's
+      name big, then the album and its composer.
+    - New in 0.3.6e: a boss arena on an album with no boss song plays the album's battle
+      songs, and an album's songs for a character join the battle songs in that
+      character's runs.
+    - New in 0.3.6e: Goin' Rogue has a third song, Patrols Reaper, and each song has its
+      places: Breaking In and Patrols Reaper take turns in the arenas and the menus,
+      Breaking In and Granade Burst Tech in the boss arenas, and Patrols Reaper is its
+      shop song.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

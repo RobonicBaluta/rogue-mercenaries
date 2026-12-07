@@ -3,7 +3,7 @@
 The places (the user, 2026-12-07, Music Overlaps: "I need a way to select which song is for what. menu, shop, battle, boss,
 character (and for which)"):
 
-    core/music/<Album title>/            a song here plays anywhere the album does; an image here is its cover
+    core/music/<Album title>/            a song here fills the places no song is set for; an image: its cover
     core/music/<Album title>/arena/      (or battle/, normal/) the arenas: BATTLE
     core/music/<Album title>/boss/       every boss arena
     core/music/<Album title>/menu/       the menus: one menu song from a run's end to the next run
@@ -13,7 +13,8 @@ character (and for which)"):
 The folders give a song its first places; Rogue Desk's Albums page sets them song by song (the user's answer: "A page on
 Rogue Desk"), and a song set there keeps the desk's places ("plays_from": "desk") until "Back to its folder's places".
 In configs/music.json a song's "plays" lists "arena", "boss", "menu", "shop" and "character:<id>" (configs/characters.json
-ids); none: it plays anywhere its album does; ["nowhere"]: in no place of a run (the jukebox still lists it).
+ids); none: it fills the menus, the battles and the bosses where no song of its album is set for them (rm::music::TracksFor);
+["nowhere"]: in no place of a run (the jukebox still lists it).
 
 Light on purpose (no audio libraries): scripts/music_pack.py and tools/bugdesk/bugdesk.py both import it.
 """

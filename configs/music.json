@@ -1,5 +1,5 @@
 {
-  "_comment": "Rogue soundtracks (desk items need-to-add-custom-soundtracks and music-overlaps, 2026-12-07). Made by python scripts/music_pack.py from the album folders in core/music/ (the composer's masters, not in the public repo): a folder is an album (its name the title, an image in it the cover), a song in it plays wherever the album does, one in arena/ (or battle/), boss/, menu/, shop/ or character/<Name>/ there only. Rogue Desk's Albums page sets a song's places by hand (\"plays_from\": \"desk\", kept by each sync): plays lists menu (one menu song from a run's end to the next run, through the mod's own player), shop (every shop, the game's music faded under it), arena (BATTLE: the arenas' turns), boss (every boss arena; none: the battle songs) and character:<id> (configs/characters.json ids: it joins the arenas' turns in that character's runs); none: anywhere the album plays; [\"nowhere\"]: no place in a run. Kept from here on each sync: composer, price, color, public, a song's title, loop_start/loop_end in seconds (none: the whole song loops) and the desk's places. Each album is bought in the SHOP's MUSIC tab and picked on MOD SETTINGS' MUSIC row. public: false ships in closed betas only, until the composer says yes to public releases.",
+  "_comment": "Rogue soundtracks (desk items need-to-add-custom-soundtracks and music-overlaps, 2026-12-07). Made by python scripts/music_pack.py from the album folders in core/music/ (the composer's masters, not in the public repo): a folder is an album (its name the title, an image in it the cover), a song in it plays wherever the album does, one in arena/ (or battle/), boss/, menu/, shop/ or character/<Name>/ there only. Rogue Desk's Albums page sets a song's places by hand (\"plays_from\": \"desk\", kept by each sync): plays lists menu (one menu song from a run's end to the next run, through the mod's own player), shop (every shop, the game's music faded under it), arena (BATTLE: the arenas' turns), boss (every boss arena; none: the battle songs) and character:<id> (configs/characters.json ids: it joins the arenas' turns in that character's runs); none: the menus, the battles and the bosses where no song of the album is set for them (rm::music::TracksFor); [\"nowhere\"]: no place in a run. Kept from here on each sync: composer, price, color, public, a song's title, loop_start/loop_end in seconds (none: the whole song loops) and the desk's places. Each album is bought in the SHOP's MUSIC tab and picked on MOD SETTINGS' MUSIC row. public: false ships in closed betas only, until the composer says yes to public releases.",
   "albums": [
     {
       "id": "goin-rogue",
@@ -15,17 +15,33 @@
         {
           "id": "breaking-in",
           "title": "Breaking In",
-          "source": "core/music/Goin' Rogue/Breaking in.mp3"
+          "source": "core/music/Goin' Rogue/Breaking in.mp3",
+          "plays": [
+            "menu",
+            "arena",
+            "boss"
+          ],
+          "plays_from": "desk"
         },
         {
           "id": "granade-burst-tech",
           "title": "Granade Burst Tech",
-          "source": "core/music/Goin' Rogue/Granade Burst Tech.mp3"
+          "source": "core/music/Goin' Rogue/Granade Burst Tech.mp3",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
         },
         {
           "id": "patrols-reaper",
           "title": "Patrols Reaper",
-          "source": "core/music/Goin' Rogue/Patrols Reaper.mp3"
+          "source": "core/music/Goin' Rogue/Patrols Reaper.mp3",
+          "plays": [
+            "menu",
+            "shop",
+            "arena"
+          ],
+          "plays_from": "desk"
         }
       ]
     }

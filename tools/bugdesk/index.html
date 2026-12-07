@@ -2883,8 +2883,9 @@ document.addEventListener('keydown', (e) => {
 
 // ------------------------------------------------------------------------------------------------ albums
 // Where each album song plays (the user's Music Overlaps answer, 2026-12-07: "A page on Rogue Desk": "drag each song onto
-// MENU, SHOP, BATTLE, BOSS or a character. It writes music.json for the next package"). A song with no place set plays
-// anywhere its album does (shown dashed); one set here keeps these places until "Back to its folder's places".
+// MENU, SHOP, BATTLE, BOSS or a character. It writes music.json for the next package"). A song with no place set fills
+// the places no song of its album is set for (shown dashed); one set here keeps these places until "Back to its
+// folder's places".
 const A = { data: null, album: '', playing: null, busy: false, drag: null };
 const PLACES = [
   ['menu', 'Menu', 'One song from a run\'s end to the next run: the run\'s end, the stage screen, the Rogue menu, the title menu.'],
@@ -2893,10 +2894,16 @@ const PLACES = [
   ['boss', 'Boss', 'Every boss arena alike, taking turns. With no boss song, the battle songs play.'],
 ];
 const PLACE_NAME = Object.fromEntries(PLACES.map(([id, name]) => [id, name.toUpperCase()]));
-// Anywhere (no place set): what the album plays it in. The shops only play songs set for them.
+// No place set: the game's rule (rm::music::TracksFor, PoolsFor): such a song fills the menus, the battles and the bosses
+// only where no song of its album is set for them (a boss with no boss song plays the battle songs); the shops only play
+// songs set for them. 2026-12-07: this page showed it in every one, and Breaking In, unplaced beside two placed songs,
+// was in fact heard in no run.
 const IMPLIED = ['menu', 'arena', 'boss'];
+const IMPLIED_NAME = { menu: 'the menus', arena: 'the battles', boss: 'the bosses' };
+const setFor = (place) => (albCur()?.tracks || []).some((o) => o.places.includes(place));
+const impliedFor = () => IMPLIED.filter((p) => !setFor(p) && (p !== 'boss' || !setFor('arena')));
 const albCur = () => (A.data ? A.data.albums.find((a) => a.id === A.album) || A.data.albums[0] : null);
-const shown = (t) => (t.places.length ? t.places.filter((p) => p !== 'nowhere') : IMPLIED);
+const shown = (t) => (t.places.length ? t.places.filter((p) => p !== 'nowhere') : impliedFor());
 const charName = (id) => (A.data.characters.find((c) => c.id === id) || { name: id }).name;
 
 async function openAlbums() {
@@ -2949,7 +2956,8 @@ function songCard(t) {
     A.data.characters.filter((c) => !chars.includes(c.id)).map((c) => el('option', { value: c.id, text: c.name })));
   let state;
   if (nowhere) state = 'Nowhere in a run: only the jukebox plays it.';
-  else if (implied) state = 'No place set: it plays anywhere the album does (the menus, the battles, the bosses), not in the shops.';
+  else if (implied && now.length) state = `No place set: it plays where no song is set (now ${now.map((p) => IMPLIED_NAME[p]).join(', ')}), not in the shops.`;
+  else if (implied) state = 'No place set, and every place has a song set: it plays in no run, only the jukebox has it. Give it its places.';
   else state = t.desk ? 'Set here.' : 'From its folder.';
   const card = el('div', { class: 'song', draggable: 'true', 'data-id': t.id },
     el('div', { class: 'top' },
@@ -2959,7 +2967,7 @@ function songCard(t) {
       el('div', { style: 'flex:1;min-width:0' }, el('div', { class: 't', text: t.title }),
         el('div', { class: 'src', text: t.built ? '' : 'Not converted yet: python scripts/music_pack.py' }))),
     el('div', { class: 'places', role: 'group', 'aria-label': `Where ${t.title} plays` },
-      PLACES.map(([id, name]) => el('button', { type: 'button', class: 'place' + (implied && id !== 'shop' ? ' implied' : ''), 'aria-pressed': String(now.includes(id)),
+      PLACES.map(([id, name]) => el('button', { type: 'button', class: 'place' + (implied && now.includes(id) ? ' implied' : ''), 'aria-pressed': String(now.includes(id)),
         onclick: () => togglePlace(t, id), text: name.toUpperCase() })),
       chars.map((c) => el('button', { type: 'button', class: 'place char', 'aria-pressed': 'true', title: `Take it off ${charName(c)}`, onclick: () => togglePlace(t, 'character:' + c, false), text: charName(c).toUpperCase() + ' ×' })),
       pick),
@@ -2974,7 +2982,7 @@ function zone(place, title, what, tracks, tag) {
   const z = el(tag || 'div', { class: 'zone', 'aria-label': `${title}: drop a song here` },
     tag ? el('h4', { text: title }) : el('h3', { text: title }), what ? el('div', { class: 'what', text: what }) : null);
   const inside = tracks.filter((t) => shown(t).includes(place));
-  z.append(el('div', { class: 'in' }, inside.length ? inside.map((t) => el('span', { class: 'zpill' + (t.places.length ? '' : ' implied'), title: t.places.length ? '' : 'No place set: anywhere' },
+  z.append(el('div', { class: 'in' }, inside.length ? inside.map((t) => el('span', { class: 'zpill' + (t.places.length ? '' : ' implied'), title: t.places.length ? '' : 'No place set: it fills this place while no song is set for it' },
     t.title, el('button', { type: 'button', 'aria-label': `Take ${t.title} off ${title}`, onclick: () => togglePlace(t, place, false), text: '×' }))) : el('span', { class: 'none', text: place === 'shop' ? 'None: the shops keep the game\'s music' : place === 'boss' ? 'None: the battle songs play' : 'Drop a song here' })));
   z.addEventListener('dragover', (e) => { if (A.drag) { e.preventDefault(); z.classList.add('over'); } });
   z.addEventListener('dragleave', () => z.classList.remove('over'));
