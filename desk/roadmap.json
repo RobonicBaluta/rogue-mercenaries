@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-07T21:42:31+01:00",
+ "updated": "2026-12-07T21:51:50+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -3281,9 +3281,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 19,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-07T20:50:34+01:00",
-   "updated": "2026-12-07T21:42:31+01:00",
+   "updated": "2026-12-07T21:51:50+01:00",
    "history": [
     {
      "at": "2026-12-07T20:50:34+01:00",
@@ -3326,9 +3326,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Built: one menu song through the mod's player (the game's two menu tracks keep their own music), the player's fade-in fix, character songs joining the battles, boss songs falling back to the battle songs, the new song card, and Rogue Desk's Albums page; building the test DLL"
+    },
+    {
+     "at": "2026-12-07T21:51:50+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built and installed on the PC (test DLL 11A82EC0 over 0.3.6d; the Deck stays 0.3.6d): the game's menu music is its own again and one album song plays through the menus with the game's music faded under it; the player's fade-in no longer ends a song (shop songs no longer restart, the jukebox and the SHOP taste make sound); character songs join the battle songs in that character's runs; a boss with no boss songs plays the battle songs; the song card shows the cover, the name big, from <album>, by <author>; Rogue Desk > Albums sets each song's places and puts them in the game",
+     "commit": "fcaa292"
     }
    ],
-   "progress": "Built: one menu song through the mod's player (the game's two menu tracks keep their own music), the player's fade-in fix, character songs joining the battles, boss songs falling back to the battle songs, the new song card, and Rogue Desk's Albums page; building the test DLL",
+   "progress": "Built and installed on the PC (test DLL 11A82EC0 over 0.3.6d; the Deck stays 0.3.6d): the game's menu music is its own again and one album song plays through the menus with the game's music faded under it; the player's fade-in no longer ends a song (shop songs no longer restart, the jukebox and the SHOP taste make sound); character songs join the battle songs in that character's runs; a boss with no boss songs plays the battle songs; the song card shows the cover, the name big, from <album>, by <author>; Rogue Desk > Albums sets each song's places and puts them in the game",
    "workshop": {
     "url": "https://claude.ai/artifact/JpQSSE7rbAFEuKMWHkM73L",
     "title": "Music Overlaps"
@@ -3343,6 +3350,51 @@
     "Split screen: Take turns. Both players' character songs join the arenas' turns, so each player's theme comes round over a run.",
     "Your idea: the song announcement in game gets the album cover, the song's name bigger, then 'from [album name]', then 'by [author]'.",
     "Fixed whatever the answers: only one song at a time after a run (album menu songs through the mod's own player, the game's menu music faded under them), and a song's fade-in no longer counts as its end (shop songs, the jukebox and the SHOP's taste play again), with a test."
+   ],
+   "checks": [
+    {
+     "text": "Finish a run with MUSIC on GOIN' ROGUE: only one song plays through the stage screen, the Rogue menu and the title menu, never two at once, and it does not restart between menus (log: menu song: the menus (stretch N ...), then menu song: album:goin-rogue/... from 0.0 s)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In the Rogue menu open SHOP: Breaking In plays steadily without restarting, and leaving the shop brings the menu song back where it was (log: back where it was left)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "STATISTICS > MUSIC (the jukebox) and the SHOP's Y taste now make sound",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Start a run: the menu song fades as the arena begins and the arena song plays; between arenas no menu song comes in",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "At an arena's start the song card shows the album cover on the left, the song's name big, then from Goin' Rogue, then by Chelas",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rogue Desk > Albums (game closed): drag Patrols Reaper onto your character (e.g. Barry), press Put it in my game, then play a run as that character: it comes up among the arenas' songs, and not for another character",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A boss arena with an album that has no boss song plays its battle songs",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MUSIC on BATTLE THEMES or MERCENARIES: the menus play the game's own menu music",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "fcaa292"
    ]
   }
  ],
