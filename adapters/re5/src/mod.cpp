@@ -5451,6 +5451,18 @@ private:
         rm::RunController& run = *g->run;
         nativemenu::Decision d;
         switch (id) {
+            case ScreenId::CreditShop: {
+                if (button != "Y") break;
+                const auto items = ShopRows(run);
+                if (index < 0 || index >= static_cast<int>(items.size())) break;
+                const std::string& key = items[static_cast<std::size_t>(index)].key;
+                const rm::music::Album* album = key.rfind("album/", 0) == 0 ? g->albums.Find(key.substr(6)) : nullptr;
+                if (album == nullptr) break;
+                TasteNext(*album);
+                d.outcome = Outcome::Refresh;
+                d.focus = key;
+                break;
+            }
             case ScreenId::Leaderboards: {
                 const auto parts = BoardsParts(run);
                 const int tab = index >= 0 && index < static_cast<int>(parts.items.size())
@@ -5692,18 +5704,6 @@ private:
                                                            : p.who + "\nPress to choose who you play.",
                                       false, 0, "person"};
                             if (!p.none && p.who.size() > 1) {
-            case ScreenId::CreditShop: {
-                if (button != "Y") break;
-                const auto items = ShopRows(run);
-                if (index < 0 || index >= static_cast<int>(items.size())) break;
-                const std::string& key = items[static_cast<std::size_t>(index)].key;
-                const rm::music::Album* album = key.rfind("album/", 0) == 0 ? g->albums.Find(key.substr(6)) : nullptr;
-                if (album == nullptr) break;
-                TasteNext(*album);
-                d.outcome = Outcome::Refresh;
-                d.focus = key;
-                break;
-            }
                                 item.detail = Upper(p.who.substr(0, p.who.size() - 1));  // "CHRIS REDFIELD, SAFARI"
                                 item.portrait = p.portrait;
                             }
@@ -7030,6 +7030,12 @@ private:
                 screen.items = ShopRows(run);
                 screen.empty_help = "Nothing is sold for Credits in this install.";
             }); break;
+            case ScreenId::Jukebox: OwnFrame([&] {
+                // STATISTICS' MUSIC: the albums owned, any song (the user's pick on the Custom Soundtracks workshop).
+                screen.header = "MUSIC";
+                screen.items = metamenus::JukeboxItems(g->albums, OwnedAlbums(), PlayingJukeboxTrack(), Plain);
+                screen.empty_help = "Albums from the SHOP's MUSIC tab play here.";
+            }); break;
             case ScreenId::Credits: OwnFrame([&] {
                 // The people whose work is in the mod (the user, 2026-12-02: "credits where we will put modders who let us
                 // use their content"): configs/credits.json, then the supported mods, then the thanks.
@@ -7313,12 +7319,6 @@ private:
                         d.next = ScreenId::OnlineStatus;
                         break;
                     }
-            case ScreenId::Jukebox: OwnFrame([&] {
-                // STATISTICS' MUSIC: the albums owned, any song (the user's pick on the Custom Soundtracks workshop).
-                screen.header = "MUSIC";
-                screen.items = metamenus::JukeboxItems(g->albums, OwnedAlbums(), PlayingJukeboxTrack(), Plain);
-                screen.empty_help = "Albums from the SHOP's MUSIC tab play here.";
-            }); break;
                     g->onlineMenuMode = 6;
                     g->onlineMenuMessage = "STEAM INVITE";
                     online_sessions::ClearPrivateHostIntent();
@@ -8152,6 +8152,9 @@ private:
                 if (index >= 0 && index < static_cast<int>(items.size()) && items[static_cast<std::size_t>(index)].key == "last_run") {
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::RunResults;
+                } else if (index >= 0 && index < static_cast<int>(items.size()) && items[static_cast<std::size_t>(index)].key == "music") {
+                    d.outcome = items[static_cast<std::size_t>(index)].locked ? Outcome::Denied : Outcome::Push;
+                    d.next = ScreenId::Jukebox;
                 }
                 break;
             }
@@ -8170,7 +8173,31 @@ private:
                     const rm::PerkDef* perk = run.content().FindPerk(perkId);
                     if (perk == nullptr || run.profile().unlocked_perks.count(perkId)) d.outcome = Outcome::Denied;
                     else purchase(rm::UnlockKind::Perk, perkId, perk->unlock_cost_credits);
+                } else if (key.rfind("album/", 0) == 0) {
+                    const rm::music::Album* album = g->albums.Find(key.substr(6));
+                    if (album == nullptr || OwnedAlbums().count(album->id) || run.profile().credits.balance() < album->price) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    const auto receipt = run.PurchaseAlbum(album->id, album->price);
+                    Report(receipt.ok() ? rm::Status::Success() : receipt.status(), ("menu album " + album->id).c_str());
+                    d.outcome = receipt.ok() ? Outcome::Refresh : Outcome::Denied;
+                    d.focus = key;
                 }
+                break;
+            }
+            case ScreenId::Jukebox: {
+                // A song plays start to end (the next follows); pressing the one playing stops it.
+                const auto items = metamenus::JukeboxItems(g->albums, OwnedAlbums(), PlayingJukeboxTrack(), Plain);
+                if (index < 0 || index >= static_cast<int>(items.size())) break;
+                const nativemenu::Item& row = items[static_cast<std::size_t>(index)];
+                const std::size_t slash = row.key.find('/', 6);
+                const auto [album, track] = AlbumTrackOf(rm::music::TrackKey(row.key.substr(6, slash - 6), row.key.substr(slash + 1)));
+                if (album == nullptr || track == nullptr) break;
+                if (row.detail == "PLAYING") musicplayer::Stop();
+                else JukeboxPlay(*album, *track);
+                d.outcome = Outcome::Refresh;
+                d.focus = row.key;
                 break;
             }
             case ScreenId::Credits: {
@@ -8446,9 +8473,6 @@ struct MissionSeatWatch {
     double grenadeAt = -100.0;
     int loggedGiven = 0;  // the log's: the missions given so far, and how the last one ended (1 done, 2 missed)
     int loggedEnd = 0;
-                } else if (index >= 0 && index < static_cast<int>(items.size()) && items[static_cast<std::size_t>(index)].key == "music") {
-                    d.outcome = items[static_cast<std::size_t>(index)].locked ? Outcome::Denied : Outcome::Push;
-                    d.next = ScreenId::Jukebox;
 };
 std::array<MissionSeatWatch, 4> g_missionWatch;
 std::unordered_map<std::uintptr_t, double> g_kneeAt;
@@ -8467,33 +8491,9 @@ bool BackMove(const std::string& action) {
     return action == "cPlAction_pl_act_attack_neck" || action.rfind("cPlAction_pl_act_plaga_stick", 0) == 0;
 }
 bool FacingAway(std::uintptr_t enemy, std::uintptr_t player) {
-                } else if (key.rfind("album/", 0) == 0) {
-                    const rm::music::Album* album = g->albums.Find(key.substr(6));
-                    if (album == nullptr || OwnedAlbums().count(album->id) || run.profile().credits.balance() < album->price) {
-                        d.outcome = Outcome::Denied;
-                        break;
-                    }
-                    const auto receipt = run.PurchaseAlbum(album->id, album->price);
-                    Report(receipt.ok() ? rm::Status::Success() : receipt.status(), ("menu album " + album->id).c_str());
-                    d.outcome = receipt.ok() ? Outcome::Refresh : Outcome::Denied;
-                    d.focus = key;
     float fx = 0.0f, fz = 0.0f;
     if (!PlayerFacing(enemy, fx, fz)) return false;
     float e[3], p[3];
-            case ScreenId::Jukebox: {
-                // A song plays start to end (the next follows); pressing the one playing stops it.
-                const auto items = metamenus::JukeboxItems(g->albums, OwnedAlbums(), PlayingJukeboxTrack(), Plain);
-                if (index < 0 || index >= static_cast<int>(items.size())) break;
-                const nativemenu::Item& row = items[static_cast<std::size_t>(index)];
-                const std::size_t slash = row.key.find('/', 6);
-                const auto [album, track] = AlbumTrackOf(rm::music::TrackKey(row.key.substr(6, slash - 6), row.key.substr(slash + 1)));
-                if (album == nullptr || track == nullptr) break;
-                if (row.detail == "PLAYING") musicplayer::Stop();
-                else JukeboxPlay(*album, *track);
-                d.outcome = Outcome::Refresh;
-                d.focus = row.key;
-                break;
-            }
     UnitPosition(enemy, e);
     UnitPosition(player, p);
     const float dx = p[0] - e[0], dz = p[2] - e[2];
@@ -27911,6 +27911,7 @@ private:
         }
         { ProfileScope p("tick:DriveEffectGallery"); DriveEffectGallery(now); }
         {
+            const rm::StringSet ownedAlbums = OwnedAlbums();
             music::Context mc;
             mc.catalog = &g->albums;
             mc.owned = &ownedAlbums;
@@ -27921,6 +27922,7 @@ private:
             mc.dataDir = g->paths.dataDir;
             mc.now = now;
             music::Tick(mc);
+            DriveMusicPlayer(now);
             // The first native Duo launch begins after the partner is ready. A map
             // replay queues its own track while the previous match is still playing.
             static bool launching = false;
@@ -28341,7 +28343,6 @@ void DrawIdle(const rm::RunSnapshot& s) {
     if (!onlineMode && (startRunPressed || EnterPressed()) &&
         g->selectedCharacter < static_cast<int>(characters.size())) {
         std::uint64_t seed = std::strtoull(seedText, nullptr, 10);
-            const rm::StringSet ownedAlbums = OwnedAlbums();
         if (seed == 0) {
             LARGE_INTEGER counter;
             QueryPerformanceCounter(&counter);
@@ -28349,7 +28350,6 @@ void DrawIdle(const rm::RunSnapshot& s) {
         }
         run.SetArenaPool(RotationMaps(), CurrentMapKey());
         Report(run.StartRun(characters[g->selectedCharacter].id, seed), "start run");
-            DriveMusicPlayer(now);
         for (const auto& perk : g->settings.devGrantPerks) {
             Report(run.DevGrantPerk(perk), ("dev grant " + perk).c_str());
         }
@@ -28916,6 +28916,9 @@ void ModInit(const Paths& paths, const Settings& settings) {
     portraits::SetGameDirectory(paths.gameDir);
     portraits::LoadStagePictures(paths.configDir / L"map_pictures.json");
     LoadHudLayout(paths.configDir / L"hud.json");
+    LoadAlbums(paths);
+    icons::SetMusicDirectory(paths.modDir / L"music");
+    musicplayer::Configure(paths.dataDir);
     LoadJoypadMapping();
     for (const auto& w : loaded.warnings) RM_LOGW("content: %s", w.c_str());
     for (const auto& e : loaded.errors) RM_LOGE("content: %s", e.c_str());
@@ -29343,9 +29346,6 @@ void DrawFloorRings() {
     if (g_floorRings.empty() || !g->match.inMatch) {
         g_floorRings.clear();
         return;
-    LoadAlbums(paths);
-    icons::SetMusicDirectory(paths.modDir / L"music");
-    musicplayer::Configure(paths.dataDir);
     }
     const auto views = engine::ReadCameraViews();
     if (views.empty()) return;

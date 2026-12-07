@@ -158,9 +158,9 @@ if(RM_BUILD_TESTS)
         tests/test_unzip.cpp
         tests/test_effects.cpp
         tests/test_music.cpp
+        tests/test_albums.cpp
         tests/test_builds.cpp
         tests/test_threat.cpp
-        tests/test_albums.cpp
         tests/test_rosters.cpp
         tests/test_ladder.cpp
         tests/test_rarity.cpp
