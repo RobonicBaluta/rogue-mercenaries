@@ -152,6 +152,7 @@ bool VerifySignatures(unsigned timeoutMs) {
                       SignatureOk("menu_sound_deny") && SignatureOk("menu_ball_index") &&
                       SignatureOk("playmenu_cancel_mask");
     g_caps.menuMoveSound = g_caps.playMenu && SignatureOk("menu_sound_move");
+    g_caps.musicVolume = SignatureOk("sound_manager_ctor") && SignatureOk("sound_bgm_volume") && SignatureOk("ssound_set_bgm_master");
     g_caps.setupScreens = g_caps.gameWork && SignatureOk("menu_input") && SignatureOk("startup20_move") &&
                           SignatureOk("startup21_move") && SignatureOk("startup22_move") &&
                           SignatureOk("startup21_stage_write") && SignatureOk("startup22_character_write");
@@ -1199,6 +1200,15 @@ std::uintptr_t ClassById(std::uint32_t classId) {
     }
 }
 
+// The save's option block (its language, music and effects volumes), as 0x007A2F90 reads it: [kSaveData] + [+0x20] * 0x8C74.
+std::uintptr_t SaveOptions() {
+    const auto save = ReadOr<std::uintptr_t>(re5::addr::kSaveData, 0);
+    if (!save) return 0;
+    const auto slot = ReadOr<std::int32_t>(save + re5::off::kSaveSlotIndex, -1);
+    if (slot < 0 || slot > 7) return 0;
+    return save + static_cast<std::size_t>(slot) * re5::off::kSaveLanguageStride;
+}
+
 std::uintptr_t PlayerAreaBase() {
     const auto save = ReadOr<std::uintptr_t>(re5::addr::kSaveData, 0);
     if (!save) return 0;
@@ -1939,6 +1949,36 @@ bool CallPersonaName(char* buffer, int size) {
     return true;
 }
 }  // namespace
+
+int OptionsMusicVolume() {
+    const std::uintptr_t options = SaveOptions();
+    if (!options) return -1;
+    const auto v = ReadOr<std::int32_t>(options + re5::off::kSaveMusicVolume, -1);
+    return v >= 0 && v <= 100 ? v : -1;
+}
+
+bool SetMusicScale(float scale) {
+    if (!g_caps.musicVolume) return false;
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kSoundManager, 0);
+    if (!manager || ReadOr<std::uintptr_t>(manager, 0) != 0x00F602A0) return false;  // not made yet (its vtable, re5_layout.h)
+    scale = std::clamp(scale, 0.0f, 1.0f);
+    if (!SafeStore<float>(manager + re5::off::kSoundBgmScale, scale)) {
+        RM_LOGW("music volume: the sound manager's scale could not be written; the shop songs turn the whole game down");
+        g_caps.musicVolume = false;
+        return false;
+    }
+    // sSound's BGM master at once, as the manager's next update sets it (0x007A2F90): a frame of the game's own music at
+    // its old level at most, and the same level if that update is not running under a screen.
+    const int option = OptionsMusicVolume();
+    const auto fade = ReadOr<float>(manager + re5::off::kSoundBgmFade, -1.0f);
+    const auto sound = ReadOr<std::uintptr_t>(re5::addr::kSSound, 0);
+    if (option >= 0 && fade >= 0.0f && fade <= 1.0f && sound) {
+        const float level = static_cast<float>(option) * 0.01f * scale * fade * 127.0f;
+        const auto master = static_cast<std::int32_t>(std::clamp(level, 0.0f, 127.0f));  // truncated, as the game's
+        SafeStore<std::int32_t>(sound + re5::off::kSSoundBgmMaster, master);
+    }
+    return true;
+}
 
 std::string SteamPersonaName() {
     if (!BytesMatch(re5::addr::kFnSteamPersonaName, re5::addr::kSteamPersonaNameBytes)) return {};

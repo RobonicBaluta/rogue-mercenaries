@@ -39,7 +39,7 @@ constexpr double kFadeIn = 0.15, kFadeOut = 0.6, kStopFade = 0.25;
 struct Request {
     std::filesystem::path file;
     std::string id;
-    double from = 0.0, max = 0.0;
+    PlayOptions o;
 };
 
 std::mutex g_mutex;
@@ -50,6 +50,7 @@ bool g_started = false;
 std::string g_current;   // under g_mutex
 std::string g_finished;  // under g_mutex
 std::atomic<double> g_position{0.0}, g_length{0.0};
+std::atomic<double> g_stopFade{kStopFade};  // the fade of the next stop (Stop's)
 std::filesystem::path g_marker;
 std::mutex g_duckMutex;
 bool g_ducked = false;
@@ -169,10 +170,16 @@ bool PlayOne(const Request& r) {
     const stb_vorbis_info info = stb_vorbis_get_info(v);
     const double srcRate = info.sample_rate;
     const double total = stb_vorbis_stream_length_in_samples(v) / srcRate;
-    const double from = std::clamp(r.from, 0.0, std::max(0.0, total - 1.0));
-    if (from > 0.0) stb_vorbis_seek(v, static_cast<unsigned>(from * srcRate));
-    const double span = r.max > 0.0 ? std::min(r.max, total - from) : total - from;
     g_length = total;
+    if (r.o.from > 0.0 && r.o.from >= total - 2.0) {
+        // Left at its very end: played out (a shop song goes on to the next one).
+        RM_LOGI("music player: %s from %.1f s is at its end (%.1f s)", r.id.c_str(), r.o.from, total);
+        stb_vorbis_close(v);
+        return true;
+    }
+    const double from = std::clamp(r.o.from, 0.0, std::max(0.0, total - 1.0));
+    if (from > 0.0) stb_vorbis_seek(v, static_cast<unsigned>(from * srcRate));
+    const double span = r.o.max > 0.0 ? std::min(r.o.max, total - from) : total - from;
     g_position = from;
 
     IMMDeviceEnumerator* enumerator = nullptr;
@@ -206,8 +213,17 @@ bool PlayOne(const Request& r) {
         const double outLimit = span * out.rate;
         double outDone = 0.0;
         double fadeAt = -1.0;  // output frame where a stop's fade began
-        DuckTo(0.0);  // reads the game's volume: the track plays at it
-        const float gain = std::clamp(g_gameVolume, 0.05f, 1.0f);
+        double stopFade = kStopFade;
+        float gameVolume = 1.0f;
+        if (r.o.duckGame) {
+            DuckTo(0.0);  // reads the game's volume: the track plays at it
+            gameVolume = g_gameVolume;
+        } else {
+            Unduck(true);  // a taste's duck before it, if any
+            if (!GameVolume(&gameVolume, nullptr)) gameVolume = 1.0f;
+        }
+        const float gain = std::clamp(gameVolume, 0.05f, 1.0f) * std::clamp(r.o.gain, 0.0f, 1.0f);
+        const double fadeIn = std::max(0.01, r.o.fadeIn);
         const auto frame = [&](std::size_t i, int c) -> float {
             if (i < srcBase) i = srcBase;
             const std::size_t k = i - srcBase;
@@ -221,9 +237,10 @@ bool PlayOne(const Request& r) {
             if (!stopping && Pending()) {
                 stopping = true;
                 fadeAt = outDone;
+                stopFade = std::max(0.05, g_stopFade.load());
             }
             const double sinceStart = (GetTickCount() - began) / 1000.0;
-            DuckTo(sinceStart / kDuckRamp);
+            if (r.o.duckGame) DuckTo(sinceStart / kDuckRamp);
             UINT32 padding = 0;
             if (FAILED(client->GetCurrentPadding(&padding))) break;
             const UINT32 room = frames - padding;
@@ -249,9 +266,9 @@ bool PlayOne(const Request& r) {
                 const bool past = srcEnd && i >= srcBase + src.size() / 2;
                 float env = 1.0f;
                 const double secs = outDone / out.rate;
-                if (secs < kFadeIn) env = static_cast<float>(secs / kFadeIn);
-                if (r.max > 0.0) env = std::min(env, static_cast<float>((outLimit - outDone) / (kFadeOut * out.rate)));
-                if (stopping) env = std::min(env, static_cast<float>(1.0 - (outDone - fadeAt) / (kStopFade * out.rate)));
+                if (secs < fadeIn) env = static_cast<float>(secs / fadeIn);
+                if (r.o.max > 0.0) env = std::min(env, static_cast<float>((outLimit - outDone) / (kFadeOut * out.rate)));
+                if (stopping) env = std::min(env, static_cast<float>(1.0 - (outDone - fadeAt) / (stopFade * out.rate)));
                 if (past || outDone >= outLimit || env <= 0.0f) {
                     done = true;
                     env = 0.0f;
@@ -321,6 +338,7 @@ void Worker() {
             r = std::move(*g_request);
             g_request.reset();
             g_current = r.id;
+            g_position = r.o.from;  // Position is this track's from here on (Playing)
         }
         const bool ended = PlayOne(r);
         bool next = false;
@@ -361,8 +379,16 @@ void Configure(const std::filesystem::path& dataDir) {
 }
 
 void Play(const std::filesystem::path& file, const std::string& id, double fromSeconds, double maxSeconds) {
+    PlayOptions o;
+    o.from = fromSeconds;
+    o.max = maxSeconds;
+    Play(file, id, o);
+}
+
+void Play(const std::filesystem::path& file, const std::string& id, const PlayOptions& o) {
     std::lock_guard lock(g_mutex);
-    g_request = Request{file, id, fromSeconds, maxSeconds};
+    g_request = Request{file, id, o};
+    g_stopFade = kStopFade;  // what plays now gives way quickly
     g_finished.clear();
     if (!g_started) {
         g_started = true;
@@ -371,10 +397,11 @@ void Play(const std::filesystem::path& file, const std::string& id, double fromS
     g_wake.notify_all();
 }
 
-void Stop() {
+void Stop(double fadeSeconds) {
     std::lock_guard lock(g_mutex);
     g_request.reset();
     if (g_current.empty()) return;
+    g_stopFade = fadeSeconds;
     g_stop = true;
     g_wake.notify_all();
 }
@@ -382,6 +409,11 @@ void Stop() {
 std::string Current() {
     std::lock_guard lock(g_mutex);
     return g_request ? g_request->id : g_current;
+}
+
+std::string Playing() {
+    std::lock_guard lock(g_mutex);
+    return g_current;
 }
 
 double Position() { return g_position.load(); }
@@ -392,6 +424,21 @@ std::string TakeFinished() {
     std::string f = std::move(g_finished);
     g_finished.clear();
     return f;
+}
+
+namespace {
+std::mutex g_lineMutex;
+ShopLine g_line;
+}  // namespace
+
+void SetShopLine(ShopLine line) {
+    std::lock_guard lock(g_lineMutex);
+    g_line = std::move(line);
+}
+
+ShopLine CurrentShopLine() {
+    std::lock_guard lock(g_lineMutex);
+    return g_line;
 }
 
 void Shutdown() {

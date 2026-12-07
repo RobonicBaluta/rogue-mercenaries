@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-07T19:53:22+01:00",
+ "updated": "2026-12-07T19:55:34+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -2985,7 +2985,7 @@
    "rank": 18,
    "stage": "building",
    "created": "2026-12-07T19:16:20+01:00",
-   "updated": "2026-12-07T19:45:29+01:00",
+   "updated": "2026-12-07T19:55:34+01:00",
    "history": [
     {
      "at": "2026-12-07T19:16:20+01:00",
@@ -3028,9 +3028,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Found the game's music volume (the sound manager's BGM scale): wiring shop songs into the run's SHOP, the Merchant and the Rogue menu's SHOP"
+    },
+    {
+     "at": "2026-12-07T19:55:34+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Shop songs written (player, the game's music fade, the three shops, header line); building and testing"
     }
    ],
-   "progress": "Found the game's music volume (the sound manager's BGM scale): wiring shop songs into the run's SHOP, the Merchant and the Rogue menu's SHOP",
+   "progress": "Shop songs written (player, the game's music fade, the three shops, header line); building and testing",
    "workshop": {
     "url": "https://claude.ai/artifact/Gpw2jNTLGHKN72jWnK5Wwv",
     "title": "Shop Songs"

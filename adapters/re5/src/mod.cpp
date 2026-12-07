@@ -4145,7 +4145,160 @@ void TasteNext(const rm::music::Album& a) {
         return;
     }
     const rm::music::AlbumTrack& t = a.tracks[next];
-    musicplayer::Play(music::TrackFile(MusicDir(), a, t), "taste:" + rm::music::TrackKey(a.id, t.id), t.loop_start > 0.0 ? t.loop_start : 30.0, 20.0);
+    musicplayer::PlayOptions o;
+    o.from = t.loop_start > 0.0 ? t.loop_start : 30.0;
+    o.max = 20.0;
+    // In the SHOP only the game's music goes under it, as under its shop song (DriveShopSongs); the whole game without that.
+    o.duckGame = !engine::Caps().musicVolume;
+    musicplayer::Play(music::TrackFile(MusicDir(), a, t), "taste:" + rm::music::TrackKey(a.id, t.id), o);
+}
+
+// ---- the shops' songs (the user's Shop Songs answers, 2026-12-07; desk item shop-songs) -----------------------------------
+// Every shop plays an album's shop song: the run's SHOP and the ORGANIZE opened from it (the game's own too), the Back-Room
+// Merchant ("?" stop) and the pick it hands over, the online SHOP, and the Rogue menu's SHOP, where Y's taste takes over and
+// the shop song comes back after it. Only songs marked for the shops (rm::music::Pools::shop): an album without one, and
+// the game's own music (MERCENARIES, BATTLE THEMES), leave the shops as they were. It plays through the mod's player; under
+// it only the game's music goes (engine::SetMusicScale: the arena's or the menu's song fades out and back), clicks, buys and
+// voices stay (without that capability the whole game goes down, as under the jukebox). The song carries on where the last
+// visit left it, the next one at its end, a new run from the top (rm::music::ShopVisit); a line in the SHOP's header names
+// it. Split screen: one run's phase, so it plays while either player shops. Online: each player's own MUSIC, on their PC.
+
+enum class ShopPlace { None, RunShop, Merchant, OnlineShop, MenuShop };
+
+const char* ShopPlaceName(ShopPlace p) {
+    switch (p) {
+        case ShopPlace::RunShop: return "the run's SHOP";
+        case ShopPlace::Merchant: return "the Back-Room Merchant";
+        case ShopPlace::OnlineShop: return "the online SHOP";
+        case ShopPlace::MenuShop: return "the Rogue menu's SHOP";
+        default: return "no shop";
+    }
+}
+
+bool OnlineShopShowing();  // below, with the online screens' host
+
+ShopPlace CurrentShopPlace() {
+    if (nativemenu::IsShowing(nativemenu::ScreenId::CreditShop)) return ShopPlace::MenuShop;
+    if (OnlineShopShowing()) return ShopPlace::OnlineShop;
+    if (!g->run || !g->match.inMatch || !g->run->HasActiveRun()) return ShopPlace::None;
+    const rm::RunController& run = *g->run;
+    const rm::RunState& s = run.state();
+    // The SHOP's phase holds while its ORGANIZE (the mod's or the game's) is up, and while one player waits for the other.
+    if (run.phase() == rm::Phase::Shop) return ShopPlace::RunShop;
+    if (run.phase() == rm::Phase::Stop && s.stop_id == "merchant") return ShopPlace::Merchant;
+    if (run.phase() == rm::Phase::RewardSelection && s.stop_pick && !s.results.empty() && s.results.back().stop_id == "merchant")
+        return ShopPlace::Merchant;  // his long case or his vials: the pick he hands over
+    return ShopPlace::None;
+}
+
+struct ShopSongs {
+    rm::music::ShopSongMemory memory;  // the song and where it was left
+    bool stopping = false;             // its stop asked (fading out): the game's music comes back under the fade
+    float scale = 1.0f;                // the game's music, as set (engine::SetMusicScale)
+    bool gameDown = false;             // logged: the game's music is (going) down
+    double lastTick = -1.0;
+    double awayFrom = -1.0;            // the shops left at (a rebuild between two screens is no leave)
+    ShopPlace place = ShopPlace::None;
+    std::string lineKey;               // the header line's song
+    std::mt19937_64 random{static_cast<std::uint64_t>(GetTickCount64())};
+};
+ShopSongs g_shopSongs;
+
+constexpr double kShopSongFadeIn = 1.0;    // a visit's song comes in (mid-phrase, from where it was left)
+constexpr double kShopSongFadeOut = 0.8;   // and goes as the shop closes
+constexpr double kShopSongLeave = 0.6;     // seconds off every shop before it goes
+constexpr double kGameMusicFade = 0.6;     // the game's music out and back in
+
+void PlayShopSong(const rm::music::ShopSongPick& pick, const std::string& run, const char* why) {
+    const auto [a, t] = AlbumTrackOf(pick.key);
+    if (a == nullptr || t == nullptr) return;
+    musicplayer::PlayOptions o;
+    o.from = pick.from;
+    o.max = t->loop_end > pick.from + 2.0 ? t->loop_end - pick.from : 0.0;  // its loop's end is its end here
+    o.duckGame = !engine::Caps().musicVolume;
+    o.fadeIn = kShopSongFadeIn;
+    const int option = engine::OptionsMusicVolume();
+    o.gain = option >= 0 ? static_cast<float>(option) / 100.0f : 1.0f;  // the Options music slider, as the game's music
+    musicplayer::Play(music::TrackFile(MusicDir(), *a, *t), "shop:" + pick.key, o);
+    g_shopSongs.memory = rm::music::ShopSongMemory{run, pick.key, pick.from};
+    g_shopSongs.stopping = false;
+    RM_LOGI("shop song: %s from %.1f s in %s (%s; Options music %d)", pick.key.c_str(), pick.from, why,
+            o.duckGame ? "the whole game turned down" : "the game's music faded out", option);
+}
+
+// Each tick, from DriveMusicPlayer with the track that played to its end (if any).
+void DriveShopSongs(double now, const std::string& finished) {
+    ShopSongs& s = g_shopSongs;
+    const double dt = s.lastTick < 0.0 ? 0.0 : std::clamp(now - s.lastTick, 0.0, 0.25);
+    s.lastTick = now;
+    const ShopPlace place = CurrentShopPlace();
+    if (place != s.place) {
+        RM_LOGI("shop song: %s -> %s", ShopPlaceName(s.place), ShopPlaceName(place));
+        s.place = place;
+    }
+    const bool inShop = place != ShopPlace::None;
+    const std::string current = musicplayer::Current();
+    const std::string playing = musicplayer::Playing();
+    const bool ours = current.rfind("shop:", 0) == 0;
+    const bool tasting = current.rfind("taste:", 0) == 0;
+    if (!ours) s.stopping = false;
+    // Where the song is, as it plays (the next visit carries on from there).
+    if (ours && playing == current) {
+        s.memory.key = playing.substr(5);
+        s.memory.position = musicplayer::Position();
+    }
+
+    std::vector<std::string> pool;
+    if (inShop || ours) {
+        const rm::StringSet owned = OwnedAlbums();
+        pool = rm::music::PoolsFor(rm::music::Effective(MusicSetting(), g->albums, owned), g->albums, owned).shop;
+        if (engine::OptionsMusicVolume() == 0) pool.clear();  // the game's music is off in Options: no shop song either
+    }
+    const std::string run = place == ShopPlace::OnlineShop ? std::string("online")
+                            : g->run && g->run->HasActiveRun() ? g->run->state().run_id
+                                                               : std::string();
+    if (inShop) s.awayFrom = -1.0;
+    if (inShop && !pool.empty()) {
+        if (finished.rfind("shop:", 0) == 0) {
+            const std::string key = finished.substr(5);
+            const auto [a, t] = AlbumTrackOf(key);
+            PlayShopSong(rm::music::ShopSongEnded(key, pool, t != nullptr ? t->loop_start : -1.0, s.random()), run, "its turn");
+        } else if (!ours && !tasting) {
+            PlayShopSong(rm::music::ShopVisit(s.memory, pool, run, s.random()), run, ShopPlaceName(place));
+        }
+    } else if (ours && !s.stopping) {
+        if (s.awayFrom < 0.0) s.awayFrom = now;
+        if (inShop || now - s.awayFrom >= kShopSongLeave) {  // left, or its album no longer has shop songs
+            RM_LOGI("shop song: %s stops at %.1f s (%s)", current.c_str(), s.memory.position, inShop ? "no shop song now" : "the shop was left");
+            musicplayer::Stop(kShopSongFadeOut);
+            s.stopping = true;
+        }
+    }
+
+    // The game's music: out under the shop song (and under a taste in the SHOP), back as it goes.
+    const bool fadeGame = (ours && !s.stopping) || (tasting && inShop);
+    const float target = fadeGame && engine::Caps().musicVolume ? 0.0f : 1.0f;
+    if (fadeGame != s.gameDown) {
+        s.gameDown = fadeGame;
+        if (engine::Caps().musicVolume) RM_LOGI("shop song: the game's music %s", fadeGame ? "fades out" : "comes back");
+    }
+    if (target < 1.0f || s.scale < 1.0f) {
+        const float step = static_cast<float>(dt / kGameMusicFade);
+        s.scale = target < s.scale ? std::max(target, s.scale - step) : std::min(target, s.scale + step);
+        if (!engine::SetMusicScale(s.scale)) s.scale = 1.0f;
+    }
+
+    // The SHOP's header line, while the song plays in a shop.
+    const std::string lineKey = inShop && ours && !s.stopping && playing == current ? playing.substr(5) : std::string();
+    if (lineKey != s.lineKey) {
+        s.lineKey = lineKey;
+        musicplayer::ShopLine line;
+        if (const auto [a, t] = AlbumTrackOf(lineKey); a != nullptr && t != nullptr) {
+            line.title = metamenus::Caps(Plain(t->title));
+            line.by = Plain(a->composer.empty() ? a->title : a->composer + "  /  " + a->title);
+        }
+        musicplayer::SetShopLine(std::move(line));
+    }
 }
 
 // The album song the arena plays (music::ArenaAlbumTrack), copied each tick for the HUD's card, drawn without the lock.
@@ -4181,8 +4334,9 @@ void DriveMusicPlayer(double now) {
         }
         nativemenu::RequestRefresh();
     }
+    DriveShopSongs(now, finished);
     const std::string current = musicplayer::Current();
-    if (current.empty()) {
+    if (current.empty() || current.rfind("shop:", 0) == 0) {  // a shop song goes when its shops do (DriveShopSongs)
         awayFrom = -1.0;
         return;
     }
@@ -8509,6 +8663,9 @@ private:
 MenuModel g_menuModel;
 
 #include "online_stage_ui_host.inc"
+
+// The online SHOP is this player's screen (the shop songs, DriveShopSongs).
+bool OnlineShopShowing() { return g_onlineStageUiHost.ViewModel().ShowingShop(); }
 
 // Native menu flow: the run starts with the match, using the character the
 // player picked in the game's own character select.

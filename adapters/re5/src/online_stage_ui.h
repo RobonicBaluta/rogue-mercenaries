@@ -181,6 +181,12 @@ public:
         organizer_ = {};
     }
     Phase CurrentPhase() const { std::lock_guard lock(mutex_); return phase_; }
+    /// The online SHOP (or the ORGANIZE opened from it) is this player's screen: the shop songs play (the user's Shop Songs
+    /// answers, 2026-12-07; each player hears their own).
+    bool ShowingShop() const {
+        std::lock_guard lock(mutex_);
+        return phase_ != Phase::Hidden && phase_ != Phase::Failed && intermissionView_.has_value() && intermissionView_->phase == online_intermission::Phase::Shop;
+    }
     bool AtSessionEnd() const {
         std::lock_guard lock(mutex_);
         return phase_ == Phase::Failed || (phase_ == Phase::Done &&

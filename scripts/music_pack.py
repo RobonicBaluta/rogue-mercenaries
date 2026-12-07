@@ -21,7 +21,7 @@ shop or boss we also want for the future posibility to add character songs"):
     core/music/<Album title>/arena/      (or normal/) the arenas
     core/music/<Album title>/boss/       the boss arenas
     core/music/<Album title>/menu/       the menus: the title menu and the Rogue menu between arenas
-    core/music/<Album title>/shop/       the shops (not played yet: such a song stays out of the other places)
+    core/music/<Album title>/shop/       the shops: the run's SHOP and its ORGANIZE, the Merchant, the Rogue menu's SHOP
     core/music/<Album title>/character/<Name>/   a character's songs (not played yet, the same)
 
 A song's title is its file name; a song in two folders plays in both. The sync keeps what configs/music.json says beyond

@@ -173,7 +173,8 @@ PLAY
                    ONLY (from the start: gone while you play) or HIDDEN.
                    MUSIC: MERCENARIES (the theme), BATTLE THEMES (the game's in turn),
                    an album you own (its songs in the arenas, the boss fights and the
-                   menus) or EVERYTHING (your albums among the battle themes).
+                   menus) or EVERYTHING (your albums among the battle themes). An
+                   album's shop songs play in every shop, the game's music faded out.
     CREDITS      - the people whose work is in the mod: its makers (MrPatriot made the
                    skins' portraits), the mod makers, the libraries, the fonts and the
                    game. Press a mod to open its page.

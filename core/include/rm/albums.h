@@ -22,7 +22,9 @@
 
 namespace rm::music {
 
-enum class Plays { Arena, Boss, Menu };
+// Shop: the shops (the user's Shop Songs answers, 2026-12-07): the run's SHOP and its ORGANIZE, the Back-Room Merchant and
+// the Rogue menu's SHOP play it through the mod's own player, never the game's (only a song marked for them).
+enum class Plays { Arena, Boss, Menu, Shop };
 
 struct AlbumTrack {
     std::string id;
@@ -30,8 +32,8 @@ struct AlbumTrack {
     std::string file;          // the converted stream under <data>\music\<album id>\ ("granade-burst-tech.sngw")
     std::string source;        // the composer's file the package converts (not shipped)
     std::vector<Plays> plays;  // where it plays; empty (and `later` empty): wherever its album does
-    // Places this build plays no song yet, kept so such a song stays out of the others: "shop", "character:<id>" (the
-    // user, 2026-12-07: "how can I select what song is supposed to be menu or shop or boss ... the future posibility to add
+    // Places this build plays no song yet, kept so such a song stays out of the others: "character:<id>" (the user,
+    // 2026-12-07: "how can I select what song is supposed to be menu or shop or boss ... the future posibility to add
     // character songs"). scripts/music_pack.py sets both from the album folder's subfolders.
     std::vector<std::string> later;
     double loop_start = -1.0;  // seconds; below 0: from the file's own LoopStart comment, else the whole track loops
@@ -59,7 +61,7 @@ struct Catalog {
 };
 
 /// configs\music.json: {"albums": [{id, title, composer, cover, color, price, public, tracks: [{id, title, file, source,
-/// plays: ["arena"|"boss"|"menu"], loop_start, loop_end}]}]}. An album or track without an id is skipped (`error` says
+/// plays: ["arena"|"boss"|"menu"|"shop"], loop_start, loop_end}]}]}. An album or track without an id is skipped (`error` says
 /// so); a track without a file gets "<id>.sngw".
 Catalog ParseCatalog(const nlohmann::json& json, std::string* error = nullptr);
 
@@ -104,12 +106,41 @@ struct Pools {
     std::vector<std::string> boss;     // album tracks a boss arena may play (none, nor campaign: the arena turns)
     bool menu_game = true;             // the menus may play the game's own tracks
     std::vector<std::string> menu;     // album tracks the menus may play
+    std::vector<std::string> shop;     // album tracks the shops play (none: the shops sound as the game makes them)
 };
 /// MERCENARIES: the theme everywhere (bosses too, as before). BATTLE THEMES: the theme and the battle themes, a boss its
 /// campaign track. An album: only its songs: arenas its arena songs, bosses its boss songs, the menus its menu songs, each
 /// falling back to all its songs. EVERYTHING: the battle themes' turns with every owned album's arena songs; a boss its
 /// campaign track or an album's boss song; the menus the game's or an album's menu song (marked ones only).
+/// The shops, under every setting, only songs marked for them (the user's Shop Songs answers, 2026-12-07: an album with
+/// none changes nothing, and MERCENARIES and BATTLE THEMES keep the game's music): an album its shop songs, EVERYTHING
+/// every owned album's.
 Pools PoolsFor(const Setting& effective, const Catalog& catalog, const StringSet& owned);
+
+// ---- the shops' song (the user's Shop Songs answers, 2026-12-07) --------------------------------------------------------
+// "Where it left off": a song carries on from where the last shop visit left it; at its end the next shop song starts
+// (never the same one twice in a row while there is another; a lone one again from its loop's start); a new run starts
+// from the top again.
+
+struct ShopSongMemory {
+    std::string run;        // the run it was heard in (empty: the Rogue menu's SHOP, no run on)
+    std::string key;        // the song last playing in a shop (TrackKey; empty: none yet)
+    double position = 0.0;  // where it was left, in seconds
+};
+
+struct ShopSongPick {
+    std::string key;    // TrackKey; empty: none (no shop song in the pool)
+    double from = 0.0;  // seconds
+};
+
+/// The next song of `pool` after `last`: any but `last` while there is another (`random` picks), else the lone one.
+std::string NextShopSong(const std::vector<std::string>& pool, std::string_view last, std::uint64_t random);
+/// A shop opens: the remembered song where it was left, while it is still in `pool` and the run is the same; else the
+/// next song from the top.
+ShopSongPick ShopVisit(const ShopSongMemory& memory, const std::vector<std::string>& pool, std::string_view run, std::uint64_t random);
+/// The song `ended` played to its end (or its loop's end): the next one from the top, or, alone in `pool`, it again from
+/// `loop_start` (below 0: the top).
+ShopSongPick ShopSongEnded(std::string_view ended, const std::vector<std::string>& pool, double loop_start, std::uint64_t random);
 
 // ---- the streams --------------------------------------------------------------------------------------------------
 

@@ -11,6 +11,7 @@ bool PlaysFrom(std::string_view s, Plays& out) {
     if (s == "arena") out = Plays::Arena;
     else if (s == "boss") out = Plays::Boss;
     else if (s == "menu") out = Plays::Menu;
+    else if (s == "shop") out = Plays::Shop;
     else return false;
     return true;
 }
@@ -110,7 +111,7 @@ Catalog ParseCatalog(const nlohmann::json& json, std::string* error) {
                         if (PlaysFrom(w.get<std::string>(), where)) {
                             if (!track.MarkedFor(where)) track.plays.push_back(where);
                         } else if (std::find(track.later.begin(), track.later.end(), w.get<std::string>()) == track.later.end()) {
-                            track.later.push_back(w.get<std::string>());  // a place played in a later build (shop, a character)
+                            track.later.push_back(w.get<std::string>());  // a place played in a later build (a character)
                         }
                     }
                 }
@@ -243,6 +244,7 @@ Pools PoolsFor(const Setting& effective, const Catalog& catalog, const StringSet
             keys(*a, TracksFor(*a, Plays::Arena, true), p.arena);
             keys(*a, TracksFor(*a, Plays::Boss, true), p.boss);
             keys(*a, TracksFor(*a, Plays::Menu, true), p.menu);
+            keys(*a, TracksFor(*a, Plays::Shop, false), p.shop);
             break;
         }
         case Choice::Everything:
@@ -253,10 +255,33 @@ Pools PoolsFor(const Setting& effective, const Catalog& catalog, const StringSet
                 keys(a, TracksFor(a, Plays::Arena, true), p.arena);
                 keys(a, TracksFor(a, Plays::Boss, false), p.boss);
                 keys(a, TracksFor(a, Plays::Menu, false), p.menu);
+                keys(a, TracksFor(a, Plays::Shop, false), p.shop);
             }
             break;
     }
     return p;
+}
+
+std::string NextShopSong(const std::vector<std::string>& pool, std::string_view last, std::uint64_t random) {
+    if (pool.empty()) return {};
+    std::vector<const std::string*> others;
+    for (const std::string& k : pool) {
+        if (k != last) others.push_back(&k);
+    }
+    if (others.empty()) return pool.front();
+    return *others[static_cast<std::size_t>(random % others.size())];
+}
+
+ShopSongPick ShopVisit(const ShopSongMemory& memory, const std::vector<std::string>& pool, std::string_view run, std::uint64_t random) {
+    const bool listed = std::find(pool.begin(), pool.end(), memory.key) != pool.end();
+    if (!memory.key.empty() && listed && memory.run == run) return ShopSongPick{memory.key, std::max(0.0, memory.position)};
+    return ShopSongPick{NextShopSong(pool, memory.key, random), 0.0};
+}
+
+ShopSongPick ShopSongEnded(std::string_view ended, const std::vector<std::string>& pool, double loop_start, std::uint64_t random) {
+    ShopSongPick next{NextShopSong(pool, ended, random), 0.0};
+    if (!next.key.empty() && next.key == ended && loop_start > 0.0) next.from = loop_start;
+    return next;
 }
 
 bool ProbeOgg(const std::vector<std::uint8_t>& head, const std::vector<std::uint8_t>& tail, OggInfo& out, std::string* error) {

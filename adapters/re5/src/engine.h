@@ -53,6 +53,7 @@ struct Verified {
     bool mercIntro = false;      // the match's intro can be skipped (main state 6, kFnMercStartState)
     bool playMenu = false;  // native "Rogue Mercenaries" entry in the Play menu
     bool menuMoveSound = false;  // the menus' cursor-move tick (the mod's lists, mouse or keys)
+    bool musicVolume = false;    // the game's music alone turned down (the sound manager's BGM scale: the shop songs)
     bool setupScreens = false;  // Mercenaries setup screens (direct start)
     bool onlineSetupScreen = false;  // native Mercenaries Host/Join picker (O0 menu handoff)
     bool onlineBrowserScreen = false; // native Steam host list, wrapped by Rogue's lobby browser
@@ -435,6 +436,13 @@ HitPart ReadHitPart(std::uintptr_t unit, std::uintptr_t hit);
 /// The player's Steam name as Steam gives it (UTF-8), through the game's own SteamFriends call (re5::addr::kFnSteamPersonaName);
 /// empty when its bytes differ, Steam answers none or the call faults. Game or menu thread.
 std::string SteamPersonaName();
+
+/// The game's music alone at `scale` (0..1) of what it would be: the sound manager's BGM scale, and sSound's BGM master
+/// set to match at once (re5_layout.h addr::kSoundManager). Clicks, buys, voices and the other sounds stay as they are.
+/// False (nothing written) without Caps().musicVolume or the manager; a fault turns the capability off. Any thread.
+bool SetMusicScale(float scale);
+/// The Options music volume, 0..100 (the save's option block); -1 when it cannot be read.
+int OptionsMusicVolume();
 
 // Character id used by the core for a uPlayer subclass ("chris", "sheva", ...).
 std::string CharacterIdForClass(const std::string& className);

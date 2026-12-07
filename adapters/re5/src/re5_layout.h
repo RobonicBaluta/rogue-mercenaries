@@ -634,6 +634,20 @@ constexpr std::uintptr_t kFnMenuRowColor = 0x00A17350;
 constexpr std::uintptr_t kFnSteamPersonaName = 0x007144D0;
 constexpr std::uintptr_t kSteamFriendsImport = 0x00F4A440;
 constexpr const char* kSteamPersonaNameBytes = "56 FF 15 40 A4 F4 00 8B 10 8B C8 8B 02 FF D0 85 C0";
+// The game's sound manager (the shop songs, 2026-12-07: the user's answer "only the game's music goes"): [kSoundManager],
+// vtable 0x00F602A0, made by 0x007A4170 (it stores itself there; the menus' sounds go through it too). Each frame its
+// update (vtable +0x18, 0x007A44F0) runs 0x007A2F90, which sets sSound's ([kSSound]) five category volumes, 0..127, through
+// their setters (0x00494B90 SE, 0x00494BB0 BGM, 0x00494BD0 env, 0x00494BF0 voice, 0x00494C10 system): BGM = (int)(the
+// Options music volume (the save's option block, 0..100) * 0.01 * scale * fade * 127), truncated (FLDCW | 0xC00). The fade
+// (off::kSoundBgmFade) moves toward a target the game's own volume modes set (0x007A3D70: pauses, loading, its event
+// mutes); the scale (off::kSoundBgmScale) is 1.0 from the constructor and written by nothing else in the game, so the mod
+// turns the game's music alone down with it. sSound's BgmMasterVol (off::kSSoundBgmMaster) feeds each playing voice's
+// level (0x0048E680 by the voice's category, read by 0x0048D5C0 from three voice updates). verified-static (2026-12-07)
+constexpr std::uintptr_t kSoundManager = 0x011B1D0C;
+constexpr std::uintptr_t kSSound = 0x01249C60;
+constexpr std::uintptr_t kFnSoundVolumes = 0x007A2F90;
+constexpr std::uintptr_t kFnSoundManagerCtor = 0x007A4170;
+constexpr std::uintptr_t kFnSSoundSetBgmMaster = 0x00494BB0;
 constexpr std::uintptr_t kFnMenuSoundDecide = 0x009E4A70;
 constexpr std::uintptr_t kFnMenuSoundCancel = 0x009E4A50;
 // M10: the pieces of Navigate and of the menu input query, for one player's own pad. The pad object
@@ -1291,6 +1305,15 @@ constexpr int kMessageLanguages = 11;
 constexpr std::size_t kSaveSlotIndex = 0x20;
 constexpr std::size_t kSaveLanguageStride = 0x8C74;
 constexpr std::size_t kSaveLanguage = 0x70;
+// The same option block's music and effects volumes, 0..100 (Options' sliders): 0x007A2F90 reads +0x74 for the BGM category
+// and +0x78 for the others.
+constexpr std::size_t kSaveMusicVolume = 0x74;
+// The sound manager ([addr::kSoundManager]): the BGM category's scale (1.0; the mod's), its fade (0..1, the game's), the
+// last level it set (0..127); sSound's ([addr::kSSound]) BgmMasterVol (0..127).
+constexpr std::size_t kSoundBgmScale = 0x564;
+constexpr std::size_t kSoundBgmFade = 0x54C;
+constexpr std::size_t kSoundBgmLevel = 0x520;
+constexpr std::size_t kSSoundBgmMaster = 0x3FDD4;
 constexpr std::size_t kRMessagePath = 0x04;    // char[] resource path
 constexpr std::size_t kRMessageTypeCrc = 0x5C; // 0x10C460E6 for rMessage
 constexpr std::size_t kRMessageTable = 0x60;   // const uint16_t** per-message pointers
@@ -1527,6 +1550,14 @@ inline constexpr Signature kSignatures[] = {
     {"menu_navigate", addr::kFnMenuNavigate, "A1 A4 40 23 01 80 B8 28 04 01 00 00 53 56 57 8B D9"},
     {"menu_row_color", addr::kFnMenuRowColor, "0F B6 54 24 0C 8B 44 24 10 0F AF 54 81 78"},
     {"menu_sound_decide", addr::kFnMenuSoundDecide, "51 8B 0D 0C 1D 1B 01 6A 45 E8"},
+    // The sound manager stores itself (`mov [esi], 0x00F602A0; mov [0x011B1D0C], esi`); its BGM volume (`mov eax,
+    // [0x011B2158]; mov ecx, [eax+0x20]; imul ecx, ecx, 0x8C74; ... fild [ecx+eax+0x74]; ... fmul [0x00F59C04]; fmul
+    // [esi+0x564]; fmul [esi+0x54C]; fmul [0x010BCB50]; ... fistp; mov [esi+0x520], eax; mov ecx, [0x01249C60]`); sSound's
+    // BGM setter (clamps to 127, `mov [ecx+0x3FDD4], eax`).
+    {"sound_manager_ctor", addr::kFnSoundManagerCtor + 0x11, "C7 06 A0 02 F6 00 89 35 0C 1D 1B 01"},
+    {"sound_bgm_volume", addr::kFnSoundVolumes + 0x4CF,
+     "A1 58 21 1B 01 8B 48 20 69 C9 74 8C 00 00 D9 7C 24 06 DB 44 01 74 0F B7 44 24 06 0D 00 0C 00 00 89 44 24 08 D8 0D 04 9C F5 00 D8 8E 64 05 00 00 D8 8E 4C 05 00 00 D8 0D 50 CB 0B 01 D9 6C 24 08 DF 7C 24 08 8B 44 24 08 89 86 20 05 00 00 8B 0D 60 9C 24 01"},
+    {"ssound_set_bgm_master", addr::kFnSSoundSetBgmMaster, "8B 44 24 04 83 F8 7F 76 05 B8 7F 00 00 00 89 81 D4 FD 03 00 C2 04 00"},
     {"menu_sound_cancel", addr::kFnMenuSoundCancel, "51 8B 0D 0C 1D 1B 01 6A 4E E8"},
     {"menu_sound_deny", addr::kFnMenuSoundDeny, "51 8B 0D 0C 1D 1B 01 6A 47 E8"},
     {"menu_sound_move", addr::kFnMenuSoundMove, "51 8B 0D 0C 1D 1B 01 6A 42 E8"},

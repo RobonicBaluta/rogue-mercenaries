@@ -1,5 +1,6 @@
 // Rogue soundtracks (the user, 2026-12-07: albums bought in the SHOP, picked on MUSIC, playing in the arenas, the boss
 // arenas and the menus): the catalogue, MUSIC's values, what plays where, and the converted streams' numbers.
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -243,8 +244,8 @@ TEST_CASE("albums: a converted stream's numbers", "[music]") {
 
 TEST_CASE("albums: a shop or a character song stays out of the arenas, the bosses and the menus", "[music]") {
     // The user, 2026-12-07: "how can I select what song is supposed to be menu or shop or boss we also want for the future
-    // posibility to add character songs". Their album folder's subfolders say it (scripts/music_pack.py); this build plays
-    // no shop or character song yet, and keeps them out of the places it plays.
+    // posibility to add character songs". Their album folder's subfolders say it (scripts/music_pack.py); a shop song plays
+    // in the shops only (the Shop Songs answers, 2026-12-07), a character song nowhere yet.
     const auto json = nlohmann::json::parse(R"({"albums": [
       {"id": "mix", "tracks": [{"id": "any"}, {"id": "shop", "plays": ["shop"]}, {"id": "wesker", "plays": ["character:wesker"]},
                                {"id": "both", "plays": ["menu", "shop", "shop"]}]},
@@ -255,19 +256,91 @@ TEST_CASE("albums: a shop or a character song stays out of the arenas, the bosse
     REQUIRE(mix != nullptr);
     CHECK(mix->FindTrack("any")->Unmarked());
     CHECK_FALSE(mix->FindTrack("shop")->Unmarked());
-    CHECK(mix->FindTrack("shop")->plays.empty());
-    CHECK(mix->FindTrack("shop")->later == std::vector<std::string>{"shop"});
+    CHECK(mix->FindTrack("shop")->plays == std::vector<Plays>{Plays::Shop});
+    CHECK(mix->FindTrack("shop")->later.empty());
     CHECK(mix->FindTrack("wesker")->later == std::vector<std::string>{"character:wesker"});
-    CHECK(mix->FindTrack("both")->plays == std::vector<Plays>{Plays::Menu});
-    CHECK(mix->FindTrack("both")->later == std::vector<std::string>{"shop"});  // no repeats
+    CHECK(mix->FindTrack("both")->plays == std::vector<Plays>{Plays::Menu, Plays::Shop});  // no repeats
+    CHECK(mix->FindTrack("both")->later.empty());
     const rm::StringSet owned = {"mix", "shops"};
     Pools p = PoolsFor(Setting{Choice::Album, "mix"}, c, owned);
     CHECK(p.arena == std::vector<std::string>{"album:mix/any"});
     CHECK(p.boss == std::vector<std::string>{"album:mix/any"});
     CHECK(p.menu == std::vector<std::string>{"album:mix/both"});
+    CHECK(p.shop == std::vector<std::string>{"album:mix/shop", "album:mix/both"});  // "a song in shop/ and arena/ plays in both"
     // An album of shop songs alone still plays them (nothing else would), as an album marked only for elsewhere does.
     p = PoolsFor(Setting{Choice::Album, "shops"}, c, owned);
     CHECK(p.arena == std::vector<std::string>{"album:shops/only"});
+    CHECK(p.shop == std::vector<std::string>{"album:shops/only"});
+}
+
+TEST_CASE("albums: the shops play only songs marked for them", "[music]") {
+    // The user's Shop Songs answers (2026-12-07): an album with no shop song changes nothing ("keep"); the game's own music
+    // (MERCENARIES, BATTLE THEMES) keeps the arena's song in the shops ("keep"); EVERYTHING: every owned album's shop songs.
+    const auto json = nlohmann::json::parse(R"({"albums": [
+      {"id": "a", "tracks": [{"id": "fight"}, {"id": "buy", "plays": ["shop"]}, {"id": "menu", "plays": ["menu"]}]},
+      {"id": "b", "tracks": [{"id": "fight"}, {"id": "browse", "plays": ["shop", "arena"]}]},
+      {"id": "none", "tracks": [{"id": "fight"}, {"id": "menu", "plays": ["menu"]}]},
+      {"id": "unowned", "tracks": [{"id": "sale", "plays": ["shop"]}]}
+    ]})");
+    const Catalog c = ParseCatalog(json);
+    const rm::StringSet owned = {"a", "b", "none"};
+    CHECK(PoolsFor(Setting{Choice::Album, "a"}, c, owned).shop == std::vector<std::string>{"album:a/buy"});
+    CHECK(PoolsFor(Setting{Choice::Album, "b"}, c, owned).shop == std::vector<std::string>{"album:b/browse"});
+    CHECK(PoolsFor(Setting{Choice::Album, "b"}, c, owned).arena == std::vector<std::string>{"album:b/browse"});
+    CHECK(PoolsFor(Setting{Choice::Album, "none"}, c, owned).shop.empty());  // its "anywhere" and menu songs stay out
+    CHECK(PoolsFor(Setting{Choice::Mercenaries, {}}, c, owned).shop.empty());
+    CHECK(PoolsFor(Setting{Choice::BattleThemes, {}}, c, owned).shop.empty());
+    CHECK(PoolsFor(Setting{Choice::Everything, {}}, c, owned).shop == std::vector<std::string>{"album:a/buy", "album:b/browse"});
+    // An album no longer owned plays as BATTLE THEMES: no shop song.
+    CHECK(PoolsFor(Effective(Setting{Choice::Album, "unowned"}, c, owned), c, owned).shop.empty());
+}
+
+TEST_CASE("albums: a shop song carries on where the last visit left it", "[music]") {
+    // The user's Shop Songs answers (2026-12-07), "Where it left off": "The song carries on from where your last visit left
+    // it. At its end the next shop song starts. A new run starts from the top again"; several shop songs take turns,
+    // never the same one twice in a row.
+    const std::vector<std::string> pool = {"album:a/one", "album:a/two", "album:a/three"};
+    CHECK(NextShopSong({}, "", 7).empty());
+    CHECK(NextShopSong({"album:a/one"}, "album:a/one", 7) == "album:a/one");  // alone: it again
+    for (std::uint64_t r = 0; r < 12; ++r) {
+        const std::string next = NextShopSong(pool, "album:a/two", r);
+        CHECK(next != "album:a/two");
+        CHECK(std::find(pool.begin(), pool.end(), next) != pool.end());
+    }
+    CHECK(NextShopSong(pool, "", 0) == "album:a/one");
+    CHECK(NextShopSong(pool, "", 2) == "album:a/three");
+
+    // The first visit: a song from the top.
+    ShopSongMemory m;
+    ShopSongPick p = ShopVisit(m, pool, "run-1", 1);
+    CHECK(p.key == "album:a/two");
+    CHECK(p.from == 0.0);
+    // The next visit of the run: where it was left.
+    m = ShopSongMemory{"run-1", p.key, 75.5};
+    p = ShopVisit(m, pool, "run-1", 1);
+    CHECK(p.key == "album:a/two");
+    CHECK(p.from == 75.5);
+    // A new run: from the top again, the next song.
+    p = ShopVisit(m, pool, "run-2", 0);
+    CHECK(p.key == "album:a/one");
+    CHECK(p.from == 0.0);
+    // The Rogue menu's SHOP after the run: not the run's song any more.
+    CHECK(ShopVisit(m, pool, "", 0).from == 0.0);
+    // The song no longer a shop song (MUSIC changed): another from the top.
+    p = ShopVisit(ShopSongMemory{"run-1", "album:b/gone", 40.0}, pool, "run-1", 2);
+    CHECK(p.key == "album:a/three");
+    CHECK(p.from == 0.0);
+    // No shop song at all: none.
+    CHECK(ShopVisit(m, {}, "run-1", 0).key.empty());
+
+    // A song's end: the next one from the top; a lone one again from its loop's start (the top without one).
+    p = ShopSongEnded("album:a/one", pool, 18.0, 0);
+    CHECK(p.key == "album:a/two");
+    CHECK(p.from == 0.0);
+    p = ShopSongEnded("album:a/one", {"album:a/one"}, 18.0, 0);
+    CHECK(p.key == "album:a/one");
+    CHECK(p.from == 18.0);
+    CHECK(ShopSongEnded("album:a/one", {"album:a/one"}, -1.0, 0).from == 0.0);
 }
 
 TEST_CASE("albums: the shipped catalogue is Chelas's Goin' Rogue", "[music]") {

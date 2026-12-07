@@ -8,6 +8,7 @@
 #include "intermission_view.h"
 #include "lobby_layout.h"
 #include "match_ui.h"
+#include "music_player.h"
 #include "overlay.h"
 #include "portraits.h"
 #include "rm/economy.h"
@@ -3475,6 +3476,32 @@ void DrawIntermissionPanel(const View& v, int seat) {
         title.right -= moneyWidth + 16.0f;
     }
     title.left += kPanelSlant * 0.6f;  // clear of the slanted corner
+    // The shop song (the user's Shop Songs answers, 2026-12-07: "a line in the SHOP's header", small, beside the Naira, for
+    // as long as the song plays): a note, the song's title, its composer and album; the album first to go when it is tight.
+    if (const musicplayer::ShopLine song = musicplayer::CurrentShopLine(); !song.title.empty() && !v.loading && v.lobby.cards.empty()) {
+        const float size = layout.detailSize, small = layout.detailSize * 0.82f, note = layout.detailSize * 0.9f;
+        const float room = title.Width() - c.Width(v.header, layout.titleSize * 1.12f) - 32.0f;
+        const float titleWidth = c.Width(song.title, size) + 2.0f;
+        float byWidth = song.by.empty() ? 0.0f : c.Width(song.by, small) + 2.0f;
+        float width = note + 6.0f + titleWidth + (byWidth > 0.0f ? 10.0f + byWidth : 0.0f);
+        if (width > room && byWidth > 0.0f) {
+            width -= 10.0f + byWidth;
+            byWidth = 0.0f;
+        }
+        width = std::min(width, room);
+        if (width > note + 6.0f + 60.0f) {
+            const float left = title.right - width, mid = (title.top + title.bottom) * 0.5f;
+            const float stem = left + note * 0.62f, thick = std::max(1.0f, 2.0f * c.scale);
+            c.draw->AddCircleFilled(c.At(left + note * 0.36f, mid + note * 0.3f), note * 0.27f * c.scale, kDust);
+            c.draw->AddLine(c.At(stem, mid + note * 0.3f), c.At(stem, mid - note * 0.48f), kDust, thick);
+            c.draw->AddLine(c.At(stem, mid - note * 0.48f), c.At(stem + note * 0.34f, mid - note * 0.26f), kDust, thick);
+            const float x = left + note + 6.0f;
+            const float titleRight = byWidth > 0.0f ? x + titleWidth : title.right;
+            c.Line(song.title, {x, title.top, titleRight, title.bottom}, size, kDust);
+            if (byWidth > 0.0f) c.Line(song.by, {titleRight + 10.0f, title.top, title.right, title.bottom}, small, kMuted);
+            title.right = left - 16.0f;
+        }
+    }
     c.Title(v.header, title, layout.titleSize * 1.12f, kGold);
     c.Fill({layout.header.left + kPanelSlant * 0.6f, title.bottom, layout.header.right, title.bottom + 3.0f}, kRule);
     Rise(c, panelStart, motion, now, 0, 30.0f);
