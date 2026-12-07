@@ -2161,7 +2161,7 @@
    "rank": 12,
    "stage": "testing",
    "created": "2026-12-06T18:10:39+01:00",
-   "updated": "2026-12-06T19:21:17+01:00",
+   "updated": "2026-12-07T12:23:35+01:00",
    "history": [
     {
      "at": "2026-12-06T18:10:39+01:00",
@@ -2211,9 +2211,53 @@
      "stage": "testing",
      "text": "Each player on one base character now reads their own name: the second player's ring sprites (each cockpit's own, so online and split screen) point at a spare spot holding their name in the game's lettering; the inventory's two tabs print each player's own name; online names now come from each machine's pick (online named nobody before); Piers's ring says PIERS (cp26). Test DLL F8459D55 on the PC and the Deck, the name config with it.",
      "commit": "87de2fd"
+    },
+    {
+     "at": "2026-12-07T09:44:51+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Did not pass the test: sent back to Claude: Failed: Piers alone: his ring says PIERS, not BARRY; split screen Barry with Piers: BARRY and PIERS (The Ring says nothing, but the inventory says Piers. You can't split screen Barry and Piers)"
+    },
+    {
+     "at": "2026-12-07T09:45:03+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the logs and the Piers name code: why his ring shows no name (the inventory's PIERS works) and why Barry with Piers can't be picked for split screen"
+    },
+    {
+     "at": "2026-12-07T10:08:04+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Piers's ring was blank because plain Mercenaries loads a HUD layout with no Barry, Josh, Excella or Rebecca name sprites (only the Gold edition's modes load the one that has them), and the name search never reached Barry's name sheet (cp26). Now Mercenaries uses the Gold edition's layout, as Reunion does (the same HUD plus those names), and the search starts from the name sprites. Barry with Piers can't share a match offline: one costume slot and one model file, so the menu refuses the pair. Test DLL FC8FC63D on the PC and the Deck.",
+     "commit": "d5016e1"
+    },
+    {
+     "at": "2026-12-07T10:15:55+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Did not pass the test: sent back to Claude: Failed: Optional, online: the PC as Piers and the Deck as Barry read PIERS and BARRY (They do read like that but the online match crashes)"
+    },
+    {
+     "at": "2026-12-07T10:16:07+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the PC's and the Deck's logs of the online Piers + Barry match: where and why it crashed"
+    },
+    {
+     "at": "2026-12-07T10:29:52+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found it: the names worked, but the host's run refused Piers (a mod in Barry's costume slot 16) with Barry as if one machine had to show both, so the arena stopped 1 s in (PC 10:15:12). Online each machine keeps its own player's look, so online runs now take the pair; building and testing"
+    },
+    {
+     "at": "2026-12-07T12:23:35+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Not a game crash: the host's run stopped the arena 1 s in because it refused Piers (a mod in Barry's costume slot 16) with Barry, the split-screen rule that one machine can't show two outfits from one slot. Online each machine shows that slot for its own player, so online runs now take the pair (split screen still refuses it); each machine shows both players in its own player's look and the names tell them apart. A stopped start now logs its real reason. Test DLL C1BA92AB on the PC and the Deck (it also carries the unique beside its base gun).",
+     "commit": "0702a59"
     }
    ],
-   "progress": "Each player on one base character now reads their own name: the second player's ring sprites (each cockpit's own, so online and split screen) point at a spare spot holding their name in the game's lettering; the inventory's two tabs print each player's own name; online names now come from each machine's pick (online named nobody before); Piers's ring says PIERS (cp26). Test DLL F8459D55 on the PC and the Deck, the name config with it.",
+   "progress": "Not a game crash: the host's run stopped the arena 1 s in because it refused Piers (a mod in Barry's costume slot 16) with Barry, the split-screen rule that one machine can't show two outfits from one slot. Online each machine shows that slot for its own player, so online runs now take the pair (split screen still refuses it); each machine shows both players in its own player's look and the names tell them apart. A stopped start now logs its real reason. Test DLL C1BA92AB on the PC and the Deck (it also carries the unique beside its base gun).",
    "workshop": {
     "url": "https://claude.ai/artifact/NQSbL5gwfjYpsVx57ykp7f",
     "title": "Two Players, One Name"
@@ -2228,38 +2272,20 @@
    ],
    "checks": [
     {
-     "text": "Online, PC as Leon and Deck as HUNK (both Chris costumes): on the PC your ring says LEON and the partner's HUNK; on the Deck HUNK and LEON; the same while dying",
+     "text": "Online, the PC as Piers hosting and the Deck as Barry: the arena keeps going past the first seconds (no return to ONLINE CO-OP), the rings read PIERS and BARRY; the PC's log has no 'online stage: stopped' line",
      "result": "",
      "note": ""
     },
     {
-     "text": "Chris with Leon (online or split screen): the Chris player's ring says CHRIS, the Leon player's LEON",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Split screen with two characters on one base (Leon + HUNK, or Sherry + Claire): each half shows each player's own name on both rings",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Open the inventory: its two tabs print each player's own name (Leon / HUNK), not CHRIS twice",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Piers alone: his ring says PIERS, not BARRY; split screen Barry with Piers: BARRY and PIERS",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "After the run, a plain match as Chris or Sheva: the game's own names are back",
+     "text": "Optional: the same pair with the Deck hosting: the arena keeps going too",
      "result": "",
      "note": ""
     }
    ],
    "commits": [
-    "87de2fd"
+    "87de2fd",
+    "d5016e1",
+    "0702a59"
    ]
   }
  ],
