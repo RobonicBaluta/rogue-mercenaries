@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-07T20:08:14+01:00",
+ "updated": "2026-12-07T20:19:26+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -12,8 +12,8 @@
    "rank": 1,
    "stage": "testing",
    "created": "2026-12-05T12:00:00+01:00",
-   "updated": "2026-12-06T17:42:02+01:00",
-   "progress": "Built and packaged in 0.3.6c (7cc0c98). Steps and log lines: TESTING.md, the rows of 2026-12-05 and 2026-12-06.",
+   "updated": "2026-12-07T20:18:29+01:00",
+   "progress": "In 0.3.6d",
    "checks": [
     {
      "text": "Player 1 on a controller, player 2 on the keyboard.",
@@ -37,13 +37,20 @@
    "commits": [
     "7cc0c98"
    ],
-   "version": "0.3.6c",
+   "version": "0.3.6d",
    "history": [
     {
      "at": "2026-12-06T16:00:00+01:00",
      "by": "claude",
      "stage": "testing",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-07T20:18:29+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ]
   },
@@ -109,8 +116,8 @@
    "rank": 3,
    "stage": "testing",
    "created": "2026-12-05T12:00:00+01:00",
-   "updated": "2026-12-07T10:17:37+01:00",
-   "progress": "Built and packaged in 0.3.6c (7cc0c98). Steps and log lines: TESTING.md, the rows of 2026-12-05 and 2026-12-06. Both players need 0.3.6c.",
+   "updated": "2026-12-07T20:18:28+01:00",
+   "progress": "In 0.3.6d",
    "checks": [
     {
      "text": "Hosting as S.T.A.R.S. Barry starts without \"could not sync the inventory\".",
@@ -129,13 +136,20 @@
    "commits": [
     "7cc0c98"
    ],
-   "version": "0.3.6c",
+   "version": "0.3.6d",
    "history": [
     {
      "at": "2026-12-06T16:00:00+01:00",
      "by": "claude",
      "stage": "testing",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-07T20:18:28+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ]
   },
@@ -149,8 +163,8 @@
    "rank": 4,
    "stage": "testing",
    "created": "2026-12-05T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
-   "progress": "Built and packaged in 0.3.6c (7cc0c98). Steps and log lines: TESTING.md, the rows of 2026-12-05 and 2026-12-06.",
+   "updated": "2026-12-07T20:18:29+01:00",
+   "progress": "In 0.3.6d",
    "checks": [
     {
      "text": "No crash at an arena's end with Enhanced Movement at 240 fps.",
@@ -170,13 +184,20 @@
     "0272791",
     "7cc0c98"
    ],
-   "version": "0.3.6c",
+   "version": "0.3.6d",
    "history": [
     {
      "at": "2026-12-06T16:00:00+01:00",
      "by": "claude",
      "stage": "testing",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-07T20:18:29+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ]
   },
@@ -190,8 +211,8 @@
    "rank": 5,
    "stage": "testing",
    "created": "2026-12-06T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
-   "progress": "Test DLL CEB5308E on this PC, not in a package. Tabs, a map view drawn from above (click to place), big-enemy points, up to 8 tests at once, Undo, a small map while the window is closed.",
+   "updated": "2026-12-07T20:18:28+01:00",
+   "progress": "In 0.3.6d",
    "checks": [
     {
      "text": "The tabs (LB and RB) and the window.",
@@ -237,8 +258,16 @@
      "by": "claude",
      "stage": "testing",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-07T20:18:28+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "nexus-kit-036c",
@@ -275,8 +304,8 @@
    "rank": 7,
    "stage": "done",
    "created": "2026-12-06T12:00:00+01:00",
-   "updated": "2026-12-07T10:05:27+01:00",
-   "progress": "The Deck's five crashes (0.3.6b, 2026-12-05) all have fixes. Two came from selling the gun in your hands in the shop: the next arena read the sold gun's last shots. Now they are dropped before the hands change. One came from Majini getting an arm form that was not loaded (wp6f00.mod on Village 202). Every form of an arm now loads on every map. Two came from Wesker's Majini adds on the Hangar (om1202.mod). Any Majini now brings those objects. Test DLL D0B5EA77 is on the Deck (over 0.3.6c, backup ~/rm-backups/test-02a92dbd-20261206-170054) and on this PC. It also carries the online-campaign work",
+   "updated": "2026-12-07T20:18:31+01:00",
+   "progress": "In 0.3.6d",
    "waiting": "",
    "history": [
     {
@@ -315,6 +344,13 @@
      "by": "you",
      "stage": "done",
      "text": "Moved to Done"
+    },
+    {
+     "at": "2026-12-07T20:18:31+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
    "checks": [
@@ -336,7 +372,8 @@
    ],
    "commits": [
     "0429e00"
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "tester-036b-crashes",
@@ -369,8 +406,8 @@
    "rank": 1,
    "stage": "done",
    "created": "2026-12-01T12:00:00+01:00",
-   "updated": "2026-12-07T16:27:31+01:00",
-   "progress": "The Red9 is now on the SIG P226: the RE4 VR pack's real Red9 is its SIG P226 file; its M92F file is RE4's plain Handgun, which is why it looked like a normal pistol. The Red9 now has its own picture in the inventory grid and in the weapon circle (a free spot on the item sheet). Its pierce now makes the enemy behind stagger; before, it did damage but showed nothing. New log lines track each gun's look through switching and catch a gun that disappears (in your 12:46 run the Red9 was dropped at the stage's end). New: F7 > Developer > pick red9 > Beside its base gun gives a plain SIG P226 first. O",
+   "updated": "2026-12-07T20:18:30+01:00",
+   "progress": "In 0.3.6d",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
@@ -464,6 +501,13 @@
      "by": "you",
      "stage": "done",
      "text": "Moved to Done"
+    },
+    {
+     "at": "2026-12-07T20:18:30+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
    "checks": [
@@ -492,7 +536,8 @@
      "result": "pass",
      "note": ""
     }
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "run-stops",
@@ -573,8 +618,8 @@
    "rank": 4,
    "stage": "testing",
    "created": "2026-11-29T12:00:00+01:00",
-   "updated": "2026-12-06T18:53:53+01:00",
-   "progress": "The DLL changed after my install: another session (Browse Hosts) put AEEECF51 on both the PC and the Deck at 18:51. It's built from the same code, Wesker at arena 4 included, and the hashes match on both machines, so the checks stay as they are.",
+   "updated": "2026-12-07T20:18:27+01:00",
+   "progress": "In 0.3.6d",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
@@ -623,6 +668,13 @@
      "by": "claude",
      "stage": "testing",
      "text": "The DLL changed after my install: another session (Browse Hosts) put AEEECF51 on both the PC and the Deck at 18:51. It's built from the same code, Wesker at arena 4 included, and the hashes match on both machines, so the checks stay as they are."
+    },
+    {
+     "at": "2026-12-07T20:18:27+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
    "checks": [
@@ -651,7 +703,8 @@
      "result": "",
      "note": ""
     }
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "online-campaign",
@@ -663,8 +716,8 @@
    "rank": 5,
    "stage": "done",
    "created": "2026-11-29T12:00:00+01:00",
-   "updated": "2026-12-06T17:40:38+01:00",
-   "progress": "Online routes now go to 9 campaign areas (Civilian Checkpoint, The Bridge, Shanty Town, Drilling Facilities, the campaign's Ship Deck, Missile Area 2F, Engine Room, Caves, Last Platform; 4 more with online_more_enemies). No campaign co-op session needed: the area rides the Duo replay and both machines load it in place of Public Assembly. Runs still start on the 5 Mercenaries stages; The Port stays offline (its own Josh). Test DLL D0B5EA77 on this PC; both machines need it.",
+   "updated": "2026-12-07T20:18:32+01:00",
+   "progress": "In 0.3.6d",
    "workshop": {
     "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
     "title": "Online Co-op Decisions"
@@ -706,6 +759,13 @@
      "by": "you",
      "stage": "done",
      "text": "Moved to Done: Both Players were Chris in the other's eyes, and have the normal inventory instead of the one that the actual host had."
+    },
+    {
+     "at": "2026-12-07T20:18:32+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
    "waiting": "",
@@ -733,7 +793,8 @@
    ],
    "commits": [
     "a882800"
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "own-guns-in-runs",
@@ -783,8 +844,8 @@
    "rank": 7,
    "stage": "done",
    "created": "2026-11-28T12:00:00+01:00",
-   "updated": "2026-12-06T17:56:26+01:00",
-   "progress": "Your 17:12-17:39 run (PC host, Deck guest) went six arenas, Public Assembly to The Mines, and neither log shows the slowdown: 64 fps on the PC in every arena, 60-114 on the Deck, both characters at normal speed (the Deck's Chris still ran 19.5 m in 5 s in arena 6), every hold and control lock let go within 1-2 s. Nothing to fix, so nothing new to install; both stay on test DLL D0B5EA77. One 1.3 s freeze on the PC in arena 5 (17:35:26), once, noted. The run ended when the Deck's game was closed in arena 6's shop (no crash) and is kept for CONTINUE ONLINE RUN.",
+   "updated": "2026-12-07T20:18:31+01:00",
+   "progress": "In 0.3.6d",
    "waiting": "",
    "history": [
     {
@@ -817,6 +878,13 @@
      "by": "you",
      "stage": "done",
      "text": "Moved to Done"
+    },
+    {
+     "at": "2026-12-07T20:18:31+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
    "checks": [
@@ -828,7 +896,8 @@
    ],
    "commits": [
     "bdf799a"
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "online-browse-hosts",
@@ -840,8 +909,8 @@
    "rank": 8,
    "stage": "testing",
    "created": "2026-11-28T12:00:00+01:00",
-   "updated": "2026-12-07T00:12:52+01:00",
-   "progress": "Test DLL 2FFCB1FC is now on the Deck too (all three copies, 00:12), so both machines have the ping fix and the two-machine Browse Hosts checks can run again.",
+   "updated": "2026-12-07T20:18:27+01:00",
+   "progress": "In 0.3.6d",
    "waiting": "",
    "commits": [
     "25cbaff",
@@ -898,6 +967,13 @@
      "by": "claude",
      "stage": "testing",
      "text": "Test DLL 2FFCB1FC is now on the Deck too (all three copies, 00:12), so both machines have the ping fix and the two-machine Browse Hosts checks can run again."
+    },
+    {
+     "at": "2026-12-07T20:18:27+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
    "checks": [
@@ -906,7 +982,8 @@
      "result": "",
      "note": ""
     }
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "online-more-enemies",
@@ -2097,7 +2174,7 @@
    "rank": 11,
    "stage": "done",
    "created": "2026-12-06T17:58:28+01:00",
-   "updated": "2026-12-07T09:32:24+01:00",
+   "updated": "2026-12-07T20:18:31+01:00",
    "history": [
     {
      "at": "2026-12-06T17:58:28+01:00",
@@ -2153,9 +2230,16 @@
      "by": "you",
      "stage": "done",
      "text": "Moved to Done"
+    },
+    {
+     "at": "2026-12-07T20:18:31+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
-   "progress": "MOD SETTINGS has TOP RIGHT TEXT after MUSIC: ALWAYS, MENUS ONLY (the start for everyone, updates too) or HIDDEN, kept in menu_settings.json. MENUS ONLY keeps the line on the title screen and the game's menus and takes it off while your character is on screen; HIDDEN leaves no empty box in the corner. F7 and the Play menu row work whatever it says. In the PC's test DLL AEEECF51 (installed 18:52 with Browse Hosts, built from this code)",
+   "progress": "In 0.3.6d",
    "workshop": {
     "url": "https://claude.ai/artifact/3X46csTb3Dz7ppR6QbJ4bz",
     "title": "Top Right Text"
@@ -2196,7 +2280,8 @@
    ],
    "commits": [
     "fbdcbd2"
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "hud-names-for-two-players-on-one-charact",
@@ -2208,7 +2293,7 @@
    "rank": 12,
    "stage": "testing",
    "created": "2026-12-06T18:10:39+01:00",
-   "updated": "2026-12-07T16:33:03+01:00",
+   "updated": "2026-12-07T20:18:26+01:00",
    "history": [
     {
      "at": "2026-12-06T18:10:39+01:00",
@@ -2333,9 +2418,16 @@
      "stage": "testing",
      "text": "Each machine showed both players in its own look because a costume slot (Barry's, which Piers replaces) holds one model per machine. Now the second player in a slot gets their own copy of their outfit (body, textures, face), built once and saved, loaded with the arena and put on their body; their moves stay the slot's. It works online (from the partner's pick) and on a split screen, which now lets Barry and Piers play together. Test DLL 528141BD on the PC and the Deck (it also has the Red9 and the menu fix); the Deck got the PC's configs too, so both match online. If a pair is picked for the f",
      "commit": "2888e88"
+    },
+    {
+     "at": "2026-12-07T20:18:26+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
-   "progress": "Each machine showed both players in its own look because a costume slot (Barry's, which Piers replaces) holds one model per machine. Now the second player in a slot gets their own copy of their outfit (body, textures, face), built once and saved, loaded with the arena and put on their body; their moves stay the slot's. It works online (from the partner's pick) and on a split screen, which now lets Barry and Piers play together. Test DLL 528141BD on the PC and the Deck (it also has the Red9 and the menu fix); the Deck got the PC's configs too, so both match online. If a pair is picked for the f",
+   "progress": "In 0.3.6d",
    "workshop": {
     "url": "https://claude.ai/artifact/NQSbL5gwfjYpsVx57ykp7f",
     "title": "Two Players, One Name"
@@ -2375,7 +2467,8 @@
     "d5016e1",
     "0702a59",
     "2888e88"
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "new-portraits",
@@ -2427,7 +2520,7 @@
    "rank": 9,
    "stage": "done",
    "created": "2026-12-07T15:47:11+01:00",
-   "updated": "2026-12-07T16:28:52+01:00",
+   "updated": "2026-12-07T20:18:30+01:00",
    "history": [
     {
      "at": "2026-12-07T15:47:11+01:00",
@@ -2459,9 +2552,16 @@
      "by": "you",
      "stage": "done",
      "text": "Moved to Done"
+    },
+    {
+     "at": "2026-12-07T20:18:30+01:00",
+     "by": "claude",
+     "stage": "done",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
-   "progress": "The bell is in the header, left of Refresh. Activity lists every change by day: Claude's and your steps on cards and reports, and new Discord posts and replies. Latest cards lists each card once, newest first, with where it is now. Unread changes get a count on the bell and a gold dot on the card. Restart the desk for the Discord replies.",
+   "progress": "In 0.3.6d",
    "waiting": "",
    "checks": [
     {
@@ -2495,7 +2595,8 @@
    ],
    "links": [
     "repo:desk/guides/desk.md"
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "when-i-select-a-character-the-manu-crash",
@@ -2507,7 +2608,7 @@
    "rank": 14,
    "stage": "testing",
    "created": "2026-12-07T16:04:40+01:00",
-   "updated": "2026-12-07T16:31:37+01:00",
+   "updated": "2026-12-07T20:18:26+01:00",
    "history": [
     {
      "at": "2026-12-07T16:04:40+01:00",
@@ -2539,9 +2640,16 @@
      "stage": "testing",
      "text": "Fixed and installed (DLL 528141BD on the PC). Your 16:03 log showed the cause. When you picked a character, the SKINS screen looked through the whole mods folder (5.7 GB, almost a second), and the menu read that wait as 'closed' and threw you back to the main menu. Now the menu only counts as closed when the game really runs on without it, and SKINS looks at the mods folder again only when something in it changed. The old portraits: your 16:03 run still had the older DLL and pictures. MrPatriot's 28 portraits went in at 16:09 (with the Red9 test build) and are in this DLL too. The Red9 beside-",
      "commit": "f671080"
+    },
+    {
+     "at": "2026-12-07T20:18:26+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
-   "progress": "Fixed and installed (DLL 528141BD on the PC). Your 16:03 log showed the cause. When you picked a character, the SKINS screen looked through the whole mods folder (5.7 GB, almost a second), and the menu read that wait as 'closed' and threw you back to the main menu. Now the menu only counts as closed when the game really runs on without it, and SKINS looks at the mods folder again only when something in it changed. The old portraits: your 16:03 run still had the older DLL and pictures. MrPatriot's 28 portraits went in at 16:09 (with the Red9 test build) and are in this DLL too. The Red9 beside-",
+   "progress": "In 0.3.6d",
    "waiting": "",
    "checks": [
     {
@@ -2562,7 +2670,8 @@
    ],
    "commits": [
     "f671080"
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "need-to-add-custom-soundtracks",
@@ -2574,7 +2683,7 @@
    "rank": 15,
    "stage": "testing",
    "created": "2026-12-07T16:21:44+01:00",
-   "updated": "2026-12-07T19:53:22+01:00",
+   "updated": "2026-12-07T20:18:24+01:00",
    "history": [
     {
      "at": "2026-12-07T16:21:44+01:00",
@@ -2637,9 +2746,16 @@
      "stage": "testing",
      "text": "Chelas's album Goin' Rogue (Breaking In, Granade Burst Tech, his cover) in the SHOP's MUSIC tab for 150 Credits, picked on MOD SETTINGS' MUSIC; its songs in arenas, boss arenas and menus; STATISTICS > MUSIC jukebox; a 4 s now-playing card. Albums come from core/music/<Album>/ (subfolders arena, boss, menu, shop, character/<Name> set where a song plays). On the PC and the Deck: DLL DF9CE1F8 plus music.json and music/goin-rogue.",
      "commit": "ddc0cb7"
+    },
+    {
+     "at": "2026-12-07T20:18:24+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
-   "progress": "Chelas's album Goin' Rogue (Breaking In, Granade Burst Tech, his cover) in the SHOP's MUSIC tab for 150 Credits, picked on MOD SETTINGS' MUSIC; its songs in arenas, boss arenas and menus; STATISTICS > MUSIC jukebox; a 4 s now-playing card. Albums come from core/music/<Album>/ (subfolders arena, boss, menu, shop, character/<Name> set where a song plays). On the PC and the Deck: DLL DF9CE1F8 plus music.json and music/goin-rogue.",
+   "progress": "In 0.3.6d",
    "workshop": {
     "url": "https://claude.ai/artifact/9FTteisdzQLqaFE5g5KkXH",
     "title": "Custom Soundtracks"
@@ -2698,7 +2814,8 @@
    "commits": [
     "15933b4",
     "ddc0cb7"
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "shop-upgrade",
@@ -2710,7 +2827,7 @@
    "rank": 16,
    "stage": "testing",
    "created": "2026-12-07T17:08:53+01:00",
-   "updated": "2026-12-07T19:01:00+01:00",
+   "updated": "2026-12-07T20:18:25+01:00",
    "history": [
     {
      "at": "2026-12-07T17:08:53+01:00",
@@ -2766,9 +2883,16 @@
      "stage": "testing",
      "text": "The shop's upgrades list what they change, now -> after (only what moves, in percent from the gun's start), with the gun's picture and a star on the tile; buying one ticks the numbers over, flashes them green, then BOUGHT. A refine shows its rarity and its growing bonuses; its new bonus reads ? ? ? until you buy or take it, then a card reveals it. Test DLL DF9CE1F8 on the PC and the Deck. Not built: the refine's card online (needs a new online message); a chest's refine in the arena keeps its one-line notice.",
      "commit": "a8a5960"
+    },
+    {
+     "at": "2026-12-07T20:18:25+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
-   "progress": "The shop's upgrades list what they change, now -> after (only what moves, in percent from the gun's start), with the gun's picture and a star on the tile; buying one ticks the numbers over, flashes them green, then BOUGHT. A refine shows its rarity and its growing bonuses; its new bonus reads ? ? ? until you buy or take it, then a card reveals it. Test DLL DF9CE1F8 on the PC and the Deck. Not built: the refine's card online (needs a new online message); a chest's refine in the arena keeps its one-line notice.",
+   "progress": "In 0.3.6d",
    "workshop": {
     "url": "https://claude.ai/artifact/TvtP1EhWq5hQXb3cYYWSuU",
     "title": "Shop Upgrade"
@@ -2822,7 +2946,8 @@
    ],
    "commits": [
     "a8a5960"
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "check-some-item-prices",
@@ -2834,7 +2959,7 @@
    "rank": 17,
    "stage": "testing",
    "created": "2026-12-07T17:14:50+01:00",
-   "updated": "2026-12-07T19:36:10+01:00",
+   "updated": "2026-12-07T20:18:25+01:00",
    "history": [
     {
      "at": "2026-12-07T17:14:50+01:00",
@@ -2866,9 +2991,16 @@
      "stage": "testing",
      "text": "Prices fixed: the First Aid Spray costs more than the Mixed Herb now, heals are priced by how much they heal, and the rotten egg, the other eggs, the G+G herb and the launcher's other rounds sell for half their worth (they sold for 0). Names lost their stray 0. In ORGANIZE, a stored item goes to the cell you press (move, mix, load, stack or swap). In the test DLL DF9CE1F8 already on the PC and the Deck.",
      "commit": "ad1718e"
+    },
+    {
+     "at": "2026-12-07T20:18:25+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
-   "progress": "Prices fixed: the First Aid Spray costs more than the Mixed Herb now, heals are priced by how much they heal, and the rotten egg, the other eggs, the G+G herb and the launcher's other rounds sell for half their worth (they sold for 0). Names lost their stray 0. In ORGANIZE, a stored item goes to the cell you press (move, mix, load, stack or swap). In the test DLL DF9CE1F8 already on the PC and the Deck.",
+   "progress": "In 0.3.6d",
    "waiting": "",
    "checks": [
     {
@@ -2899,7 +3031,8 @@
    ],
    "commits": [
     "ad1718e"
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "make-packages-from-the-board",
@@ -2911,7 +3044,7 @@
    "rank": 10,
    "stage": "testing",
    "created": "2026-12-07T18:25:27+01:00",
-   "updated": "2026-12-07T18:42:42+01:00",
+   "updated": "2026-12-07T20:18:25+01:00",
    "history": [
     {
      "at": "2026-12-07T18:25:27+01:00",
@@ -2931,9 +3064,16 @@
      "stage": "testing",
      "text": "Roadmap > Package: everything since 0.3.6c in groups (built not tested, may be fixed, shipped before, done, still building, commits on no card, not committed), a Next package strip over the board, a testers' list (editable, Copy) and a dev checklist with each check's ticks; Ask Claude to package writes both lists to dist/ and puts the package on the board. Restart the desk (Run Task > Bug desk) for it.",
      "commit": "cd2a6da"
+    },
+    {
+     "at": "2026-12-07T20:18:25+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
-   "progress": "Roadmap > Package: everything since 0.3.6c in groups (built not tested, may be fixed, shipped before, done, still building, commits on no card, not committed), a Next package strip over the board, a testers' list (editable, Copy) and a dev checklist with each check's ticks; Ask Claude to package writes both lists to dist/ and puts the package on the board. Restart the desk (Run Task > Bug desk) for it.",
+   "progress": "In 0.3.6d",
    "waiting": "",
    "checks": [
     {
@@ -2973,7 +3113,8 @@
    "links": [
     "repo:tools/bugdesk/index.html",
     "#guides/desk"
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "shop-songs",
@@ -2985,7 +3126,7 @@
    "rank": 18,
    "stage": "testing",
    "created": "2026-12-07T19:16:20+01:00",
-   "updated": "2026-12-07T20:08:14+01:00",
+   "updated": "2026-12-07T20:18:24+01:00",
    "history": [
     {
      "at": "2026-12-07T19:16:20+01:00",
@@ -3041,9 +3182,16 @@
      "stage": "testing",
      "text": "Shop songs built (47c82b4) and installed: DLL 634BD4BA on the PC and the Deck. A song marked for the shops plays in the run's SHOP and its ORGANIZE, the Merchant and his pick, the online SHOP and the Rogue menu's SHOP; only the game's music fades under it (clicks stay); it carries on where it left off; a line in the SHOP's header names it. Goin' Rogue has no shop/ song yet, so the test install's music.json treats Breaking In as one (the repo's stays as the folders say).",
      "commit": "47c82b4"
+    },
+    {
+     "at": "2026-12-07T20:18:24+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6d",
+     "version": "0.3.6d"
     }
    ],
-   "progress": "Shop songs built (47c82b4) and installed: DLL 634BD4BA on the PC and the Deck. A song marked for the shops plays in the run's SHOP and its ORGANIZE, the Merchant and his pick, the online SHOP and the Rogue menu's SHOP; only the game's music fades under it (clicks stay); it carries on where it left off; a line in the SHOP's header names it. Goin' Rogue has no shop/ song yet, so the test install's music.json treats Breaking In as one (the repo's stays as the folders say).",
+   "progress": "In 0.3.6d",
    "workshop": {
     "url": "https://claude.ai/artifact/Gpw2jNTLGHKN72jWnK5Wwv",
     "title": "Shop Songs"
@@ -3102,7 +3250,8 @@
    ],
    "commits": [
     "47c82b4"
-   ]
+   ],
+   "version": "0.3.6d"
   },
   {
    "id": "character-songs",
@@ -3444,5 +3593,61 @@
    "left": "In since 0.3.2o. The medals are parked, and the style meter lives on as STYLE RUN's gauge."
   }
  ],
- "packages": []
+ "packages": [
+  {
+   "version": "0.3.6d",
+   "since": "0.3.6c",
+   "base": "7cc0c98",
+   "head": "eee8935",
+   "asked": "2026-12-07T20:09:42+01:00",
+   "state": "packaged",
+   "items": {
+    "untested": [
+     "shop-songs",
+     "need-to-add-custom-soundtracks",
+     "check-some-item-prices",
+     "shop-upgrade",
+     "make-packages-from-the-board",
+     "hud-names-for-two-players-on-one-charact",
+     "when-i-select-a-character-the-manu-crash",
+     "online-browse-hosts",
+     "online-bosses",
+     "map-editor-f8"
+    ],
+    "shipped": [
+     "fixes-036c-online",
+     "fixes-036c-split",
+     "fixes-036c-crashes"
+    ],
+    "done": [
+     "rogue-desk-notification-bell",
+     "beside-base-gun",
+     "deck-crash-logs",
+     "is-there-a-way-to-hide-the-rogue-mercena",
+     "online-slowdown",
+     "online-campaign"
+    ],
+    "building": []
+   },
+   "bugs": [],
+   "skipped": [],
+   "files": [
+    "RogueMercenaries-0.3.6d-installer.zip",
+    "RogueMercenaries-0.3.6d-plugin.zip",
+    "RogueMercenaries-0.3.6d-unlocked-installer.zip",
+    "RogueMercenaries-0.3.6d-unlocked-plugin.zip",
+    "RogueMercenaries-0.3.6d-unlocked.zip",
+    "RogueMercenaries-0.3.6d.zip"
+   ],
+   "lists": {
+    "testers": "dist/RogueMercenaries-0.3.6d-tests.txt",
+    "dev": "dist/RogueMercenaries-0.3.6d-tests-dev.md"
+   },
+   "testers": "**Rogue Mercenaries 0.3.6d: what to test**\nNew since 0.3.6c. Try what you can and say what you tried. Anything wrong goes in #bug-reports with your logs (/logs in Discord says how).\n\n**Goin' Rogue, Chelas's album**\n- Normal package: the SHOP's MUSIC tab shows GOIN' ROGUE with its cover for 150 Credits; Y plays 20 s of each song in turn while the game's sound goes quiet, then it comes back. Buy it.\n- MOD SETTINGS > MUSIC goes MERCENARIES, BATTLE THEMES, GOIN' ROGUE, EVERYTHING (on the unlocked package the album is yours from the start).\n- On GOIN' ROGUE each arena and boss arena plays Breaking In or Granade Burst Tech, never the same one twice in a row, and a card with the song, Chelas and the album shows at the bottom centre for 4 s as the arena begins.\n- After the first arena on GOIN' ROGUE, the Rogue menu between arenas and the title menu play its songs too.\n- STATISTICS > MUSIC lists both songs: pressing one plays it start to end, then the next; pressing it again stops it; leaving the page stops it and the game's sound comes back.\n- EVERYTHING: Goin' Rogue's songs come up among the game's battle themes from arena to arena.\n- The shops keep the game's music on GOIN' ROGUE (the album has no shop song yet).\n- CREDITS lists Chelas under MADE BY as MUSIC.\n\n**Item prices and ORGANIZE**\n- Shop: a First Aid Spray costs 5000, a Mixed Herb 4000, a Red Herb 3000, a Green Herb 1000.\n- ORGANIZE INVENTORY with a Rotten Egg: its name has no 0 after it and SELL shows +1250 (it had no sale value); a Gold Egg +2000, a Herb (G and G) +1000.\n- Put an item in storage, pick it in the storage list, press an empty cell: it goes into that cell.\n- Pick a stored item and press a cell holding something else: they swap places (that item goes to storage).\n- A stored Green Herb pressed on a Red Herb in the grid makes the Mixed Herb in that cell; stored handgun ammo pressed on the handgun loads it.\n\n**Shop upgrades and refines**\n- In the shop between arenas, cursor on an UPGRADE: its tile shows the gun's picture with a small gold star and LV 2 > 3; the description lists only what moves, NOW -> AFTER in percent from the gun's start (DAMAGE, and ROUNDS, RELOAD TIME, FIRE RATE, PIERCING as the gun allows; FUEL, REACH and such on special guns); a stat already at its top is left out.\n- Buy that upgrade: in under a second the numbers tick over to the new ones, flash green, then the tile says BOUGHT.\n- A REFINE in the shop: RARITY e.g. RARE -> EPIC, ITS BONUSES GROW now -> after, and NEW BONUS reads ? ? ? (Revealed when you buy it); the same in a reward pick (Revealed when you take it) and at a ? stop.\n- Buy or take a refine: a card rises over the screen (the gun, its rarity chip turns to the new colour, its bonuses tick, the new bonus pops in, about 2.5 s); A or B skips to its end, the next press closes it.\n- A refine to Epic: the card first, then CHOOSE AN ELEMENT; a refine to Legendary: the element's evolution is on the card.\n- Split screen: when player 2 buys a refine the card plays on player 2's half only; player 1 keeps shopping.\n- Online: an upgrade in the shop shows the same lines and the gun's picture with the star (a refine shows its text; no card online yet).\n\n**Two players on one character (Piers with Barry; needs the Piers Nivans Pack)**\n- Online, one player as Piers and the other as S.T.A.R.S. Barry: the arena starts, and on both screens Piers looks like Piers and Barry like Barry (clothes and face).\n- The same with the other player hosting: each sees the other in their own look.\n- Split screen, player 1 Barry and player 2 Piers (SKINS now lets player 2 take Piers): both in their own look.\n- Each player's ring and inventory tab show their own name; Piers's ring says PIERS.\n- If a character select screen does not show the mod characters, say which (the Rogue CHARACTERS screen, RE5's own lobby, or the partner's card online).\n\n**Picking a character, and the skins' new portraits**\n- ROGUE MERCENARIES > CHARACTERS: pick Chris, then a skin. The menu stays open and you're back on the Rogue menu with PLAYER 1 showing that skin. Again with Sheva, Leon and Piers: it never drops you to the game's main menu.\n- SKINS of Piers, HUNK, Leon and Chris (the costume mods you have): the mod skins show MrPatriot's new portraits (Piers in his six looks, HUNK in his gas mask), not the old screenshots.\n- Open SKINS a few times for different characters: it opens straight away, without the half-second freeze it had before.\n\n**Online: Browse Hosts and your partner's pick**\n- ONLINE CO-OP > BROWSE HOSTS: each host's row shows their arena's picture, their character and a ping; QUICK JOIN takes the host with the lowest ping.\n- In the lobby the partner's card shows the character and skin they picked, with its bust (Leon, HUNK...), not their costume's own character; if you have the same costume mod, you see their mod outfit in the arena too.\n\n**Also new**\n- MOD SETTINGS > TOP RIGHT TEXT: the \"Play menu or F7\" line at the top right ALWAYS, MENUS ONLY (the start: off while your character is on screen) or HIDDEN.\n- In solo and split-screen runs a unique gun comes beside its base gun instead of replacing it (the M92F and the Red9 together), each with its own level and picture; with the RE4 VR pack the Red9 looks like the Red9.\n- Online routes go to campaign areas too (Civilian Checkpoint, The Bridge, Shanty Town, Drilling Facilities, Ship Deck, Missile Area 2F, Engine Room, Caves, Last Platform).\n- Crash fixes: the arena after selling the gun in your hands in the shop, Majini on Village (Campaign), Wesker's Majini on the Hangar.\n\n__Still to test from 0.3.6c__\n\n**Online**\n- Hosting as S.T.A.R.S. Barry: the run starts (no \"could not sync the inventory\").\n\n**Split screen**\n- Each kill counts for the player who made it. Field Medic heals only on its owner's kills.\n- The BONUS TIME card shows on both halves.\n\n**Crashes**\n- No crash at an arena's end with Enhanced Movement at 240 fps.\n- Device lost: press Win+Ctrl+Shift+B in a match. The game comes back and the match goes on.\n",
+   "dev": "# 0.3.6d: dev test list\n\nSince 0.3.6c (7cc0c98, 2026-12-06 13:35) up to eee8935: 55 commit(s), 1 changed and 7 new file(s) not committed. Written 2026-12-07 20:09 by the Rogue Desk.\n\nPackaged 2026-12-07 20:17: DLL 51D3BC069176986A in all six zips (eee8935 plus the 0.3.6d commit: version, changelog, and the package script's album step, which overwrote the zip's staging folder). Installed: 0.3.6d unlocked on your PC (adapter.json kept), the normal 0.3.6d on the Deck; both keep the shop-songs test music.json (Breaking In marked for the shops). The testers' list leaves out what only your machines can run: the shop songs (the zips' Goin' Rogue has no shop song), the online boss probe (developer_mode), the F8 editor (map_editor) and the tester's menu (test_character).\n\n## Built, not tested (10)\n\n### Shop songs · `shop-songs`\nCommits since 0.3.6c: 47c82b4. Claude's last word: Shop songs built (47c82b4) and installed: DLL 634BD4BA on the PC and the Deck. A song marked for the shops plays in the run's SHOP and its ORGANIZE, the Merchant and his pick, the online SHOP and the Rogue menu's SHOP; only the game's music fades under it (clicks stay); it carries on where it left off; a line in the SHOP's header names it. Goin' Rogue has no shop/ song yet, so the test install's…\nIn 0.3.6d: the package's Goin' Rogue has no shop/ song, so the zips play no shop song (testers only check that the shops keep the game's music). Your PC and the Deck keep the test music.json over 0.3.6d (Breaking In marked for the shops) so these checks still run there.\n- [ ] Run SHOP: with MUSIC on GOIN' ROGUE, open the SHOP after an arena: Breaking In fades in while the arena's song fades out, and clicks and buys stay at full volume\n- [ ] The SHOP's header shows a note, BREAKING IN and Chelas / Goin' Rogue beside the Naira while it plays\n- [ ] ORGANIZE from the SHOP (the mod's or the game's): the song keeps playing\n- [ ] Leave the SHOP: the song fades out and the arena's music comes back; the next SHOP carries on from where it stopped, not from the top\n- [ ] A Back-Room Merchant stop: his screen and the pick after it play the shop song too\n- [ ] Rogue menu SHOP: the shop song plays instead of the menu song; Y on GOIN' ROGUE plays the taste (menu song still out, clicks loud), then the shop song comes back where it was\n- [ ] MUSIC on BATTLE THEMES or MERCENARIES: the shops sound as before (no shop song)\n- [ ] A new run's first SHOP starts the song from the top\n\n### need to add custom soundtracks · `need-to-add-custom-soundtracks`\nCommits since 0.3.6c: 15933b4, ddc0cb7. Claude's last word: Chelas's album Goin' Rogue (Breaking In, Granade Burst Tech, his cover) in the SHOP's MUSIC tab for 150 Credits, picked on MOD SETTINGS' MUSIC; its songs in arenas, boss arenas and menus; STATISTICS > MUSIC jukebox; a 4 s now-playing card. Albums come from core/music/<Album>/ (subfolders arena, boss, menu, shop, character/<Name> set where a song plays). On the PC and the Deck: DLL DF9CE1F8 plus…\n- [ ] Deck (normal package): the SHOP's MUSIC tab shows GOIN' ROGUE with your cover for 150 Credits; Y plays 20 s of each song in turn while the game's sound goes quiet, then it comes back. Buy it.\n- [ ] MOD SETTINGS > MUSIC cycles MERCENARIES, BATTLE THEMES, GOIN' ROGUE, EVERYTHING (on the PC's unlocked package the album is owned from the start).\n- [ ] On GOIN' ROGUE each arena and boss arena plays Breaking In or Granade Burst Tech, never the same one twice in a row, and a card with the song, Chelas and the album shows at the bottom centre for 4 s as the arena begins.\n- [ ] After the first arena on GOIN' ROGUE, the Rogue menu between arenas and the title menu play its songs too.\n- [ ] STATISTICS > MUSIC lists both songs: pressing one plays it start to end, then the next; pressing it again stops it; leaving the page stops it and the game's sound comes back.\n- [ ] EVERYTHING: Goin' Rogue's songs come up among the game's battle themes from arena to arena.\n- [ ] CREDITS lists Chelas under MADE BY as MUSIC.\n\n### check some item prices · `check-some-item-prices`\nCommits since 0.3.6c: ad1718e. Claude's last word: Prices fixed: the First Aid Spray costs more than the Mixed Herb now, heals are priced by how much they heal, and the rotten egg, the other eggs, the G+G herb and the launcher's other rounds sell for half their worth (they sold for 0). Names lost their stray 0. In ORGANIZE, a stored item goes to the cell you press (move, mix, load, stack or swap). In the test DLL DF9CE1F8 already on the PC and…\n- [ ] Shop: a First Aid Spray costs 5000, a Mixed Herb 4000, a Red Herb 3000, a Green Herb 1000\n- [ ] ORGANIZE INVENTORY with a Rotten Egg: its name reads ROTTEN EGG (no 0 after it) and SELL shows +1250 instead of no sale value (a Gold Egg +2000, a Herb (G and G) +1000)\n- [ ] Put an item in storage, pick it in the storage list, press an empty cell: it goes into that cell\n- [ ] Pick a stored item and press a cell holding something else: they swap places (that item goes to storage)\n- [ ] A stored Green Herb pressed on a Red Herb in the grid makes the Mixed Herb in that cell; stored handgun ammo pressed on the handgun loads it\n\n### shop upgrade · `shop-upgrade`\nCommits since 0.3.6c: a8a5960. Claude's last word: The shop's upgrades list what they change, now -> after (only what moves, in percent from the gun's start), with the gun's picture and a star on the tile; buying one ticks the numbers over, flashes them green, then BOUGHT. A refine shows its rarity and its growing bonuses; its new bonus reads ? ? ? until you buy or take it, then a card reveals it. Test DLL DF9CE1F8 on the PC and the Deck. Not…\n- [ ] Shop between arenas, cursor on an UPGRADE: its tile shows the gun's picture with a small gold star and LV 2 > 3; the description lists only what moves, NOW -> AFTER in percent from the gun's start (DAMAGE, and ROUNDS, RELOAD TIME, FIRE RATE, PIERCING as the gun's table allows; FUEL, REACH and such on special guns); a stat already at its top is left out\n- [ ] Buy that upgrade: in under a second the numbers tick over to the new ones, flash green, then the tile says BOUGHT\n- [ ] A REFINE in the shop: RARITY e.g. RARE -> EPIC, ITS BONUSES GROW now -> after, and NEW BONUS reads ? ? ? (Revealed when you buy it); the same in a reward pick (Revealed when you take it) and at a ? stop\n- [ ] Buy or take a refine: a card rises over the screen (the gun, its rarity chip turns to the new colour, its bonuses tick, the new bonus pops in, about 2.5 s); A or B skips to its end, the next press closes it\n- [ ] A refine to Epic: the card first, then CHOOSE AN ELEMENT; a refine to Legendary: the element's evolution is on the card\n- [ ] Split screen: when player 2 buys a refine the card plays on player 2's half only; player 1 keeps shopping\n- [ ] Online (PC and Deck, both on 0.3.6d): an upgrade in the shop shows the same lines and the gun's picture with the star (a refine shows its text; no card online yet)\n\n### Make packages from the board · `make-packages-from-the-board` (desk tools: not in the zips)\nCommits since 0.3.6c: cd2a6da. Claude's last word: Roadmap > Package: everything since 0.3.6c in groups (built not tested, may be fixed, shipped before, done, still building, commits on no card, not committed), a Next package strip over the board, a testers' list (editable, Copy) and a dev checklist with each check's ticks; Ask Claude to package writes both lists to dist/ and puts the package on the board. Restart the desk (Run Task > Bug desk)…\n- [ ] Roadmap > Board: a 'Next package' strip over the columns counts what is built and not tested, done and on no card since 0.3.6c; 'Make a package…' opens the Package view\n- [ ] Package view: the five cards in To test since 0.3.6c are under 'Built, not tested', the three 0.3.6c fix cards under 'Shipped before', and the done ones under 'Tested and done'\n- [ ] Untick a card: it leaves both test lists (For testers and For you) within a second; tick it back and it returns\n- [ ] For testers: no log lines or DLL hashes in it; type in it, then tick a card: your text stays, and 'Back to the cards' words' brings the generated one back; Copy pastes it\n- [ ] For you (dev): tick a check ✓ or ✗ there and the same card on the board shows it\n- [ ] Ask Claude to package ▸ with the next version: a Claude tab opens, dist/ has RogueMercenaries-<v>-tests.txt and -tests-dev.md, and the strip says it is with Claude (Forget it… under 'Packages asked from here' takes it back)\n\n### HUD names for two players on one character · `hud-names-for-two-players-on-one-charact`\nCommits since 0.3.6c: 87de2fd, d5016e1, 0702a59, 2888e88. Claude's last word: Each machine showed both players in its own look because a costume slot (Barry's, which Piers replaces) holds one model per machine. Now the second player in a slot gets their own copy of their outfit (body, textures, face), built once and saved, loaded with the arena and put on their body; their moves stay the slot's. It works online (from the partner's pick) and on a split screen, which now…\n- [ ] Online, the PC as Piers hosting and the Deck as Barry: on both screens Piers looks like Piers and Barry like Barry (clothes and face); each log has a \"looks: ... wears its own look ... beside its costume slot's\" line\n- [ ] The same pair with the Deck as Piers and the PC as Barry: each sees the other in their own look\n- [ ] Split screen, player 1 Barry and player 2 Piers (SKINS now lets player 2 take Piers): both in their own look\n- [ ] Tell me which character select screen did not show the mod characters (the Rogue CHARACTERS screen, RE5's own lobby, or the partner's card)\n\n### When I select a character the manu crashes and sends me to the main menu · `when-i-select-a-character-the-manu-crash`\nCommits since 0.3.6c: f671080. Claude's last word: Fixed and installed (DLL 528141BD on the PC). Your 16:03 log showed the cause. When you picked a character, the SKINS screen looked through the whole mods folder (5.7 GB, almost a second), and the menu read that wait as 'closed' and threw you back to the main menu. Now the menu only counts as closed when the game really runs on without it, and SKINS looks at the mods folder again only when…\n- [ ] ROGUE MERCENARIES > CHARACTERS: pick Chris, then a skin. The menu stays open and you're back on the Rogue menu with PLAYER 1 showing that skin. Do it again with Sheva, Leon and Piers: it never drops you to the game's main menu.\n- [ ] SKINS of Piers, HUNK, Leon and Chris: the mod skins show MrPatriot's busts (Piers in his six looks, HUNK in his gas mask) on the menu's background, not the old screenshots.\n- [ ] Open SKINS a few times for different characters: it opens straight away, without the half-second freeze it had before.\n\n### Browse Hosts with map, character and ping (M11b C3) · `online-browse-hosts`\nCommits since 0.3.6c: 3a99647, 20e6e18. Claude's last word: Test DLL 2FFCB1FC is now on the Deck too (all three copies, 00:12), so both machines have the ping fix and the two-machine Browse Hosts checks can run again.\nIn 0.3.6d. The testers' list also has the card's earlier checks: each BROWSE HOSTS row shows the host's arena picture, character and ping, QUICK JOIN takes the lowest ping, and the lobby's partner card shows the partner's own pick with its bust (their mod outfit in the arena when this machine has the mod).\n- [ ] Enter online from the Rogue menu on the PC (HOST PUBLIC, then QUICK JOIN): no Runtime Error. PC log: online ping: Steam's relay network measuring (SteamNetworkingUtils004, relay status N), and no steamclient.dll first-chance line\n\n### Bosses online (M11b B8) · `online-bosses`\nCommits since 0.3.6c: fb6f11f. Claude's last word: The DLL changed after my install: another session (Browse Hosts) put AEEECF51 on both the PC and the Deck at 18:51. It's built from the same code, Wesker at arena 4 included, and the hashes match on both machines, so the checks stay as they are.\nIn 0.3.6d: the boss probe runs only with developer_mode on the host (your PC's adapter.json has it, so host from the PC); it is not in the testers' list.\n- [ ] Host an online run on the PC (HOST PUBLIC or PRIVATE PARTY), the Deck joins: at arena 3's NEXT ROUTE the arena 4 choices read 'Boss fight, Wesker'\n- [ ] Arena 4 on the PC: Wesker comes alone, a boss bar with three PHASE pips and a 'Boss: Wesker' toast\n- [ ] Arena 4 on the Deck: Wesker is there too, at the same spot, moving and attacking (not frozen, not invisible)\n- [ ] Shoot Wesker from the Deck: his bar goes down on both screens\n- [ ] At two thirds and one third of his health four Majini come; when he dies they die with him and the arena clears\n\n### The F8 map editor, reworked · `map-editor-f8` (in the DLL, but only with \"map_editor\": true in adapter.json, which your PC has: not in the testers' list)\nCommits since 0.3.6c: 6b502ae. Claude's last word: Test DLL CEB5308E on this PC, not in a package. Tabs, a map view drawn from above (click to place), big-enemy points, up to 8 tests at once, Undo, a small map while the window is closed. Now in 0.3.6d's DLL.\n- [ ] The tabs (LB and RB) and the window.\n- [ ] The map view: the drawing matches the place, and how long it takes to draw.\n- [ ] Clicking points onto the map.\n- [ ] Big-enemy points.\n- [ ] Three tests at once.\n- [ ] Undo.\n\n## Shipped before, still not tested (3)\n\n### Online fixes in 0.3.6c · `fixes-036c-online`\nIn 0.3.6c. Claude's last word: Built and packaged in 0.3.6c (7cc0c98). Steps and log lines: TESTING.md, the rows of 2026-12-05 and 2026-12-06. Both players need 0.3.6c.\n- [ ] ✗ Hosting as S.T.A.R.S. Barry starts without \"could not sync the inventory\". (You marked it ✗ with no note. Since then 0702a59 lets an online start take Piers with Barry, and a stopped start names its step and reason in the log: try it again on 0.3.6d. Still in the testers' list.)\n- [x] The online lobby's partner card names their costume's character (Chris, not Leon). (your note: Says Chris when I selected both HUNK and Leon)\n\n### Split-screen fixes in 0.3.6c · `fixes-036c-split`\nIn 0.3.6c. Claude's last word: Built and packaged in 0.3.6c (7cc0c98). Steps and log lines: TESTING.md, the rows of 2026-12-05 and 2026-12-06.\n- [x] Player 1 on a controller, player 2 on the keyboard.\n- [ ] Each kill counts for the player who made it. Field Medic heals only on its owner's kills.\n- [ ] The BONUS TIME card shows on both halves.\n\n### Crash fixes in 0.3.6c · `fixes-036c-crashes`\nIn 0.3.6c. Claude's last word: Built and packaged in 0.3.6c (7cc0c98). Steps and log lines: TESTING.md, the rows of 2026-12-05 and 2026-12-06.\n- [ ] No crash at an arena's end with Enhanced Movement at 240 fps.\n- [ ] Device lost: press Win+Ctrl+Shift+B in a match. The game comes back and the match goes on.\n\n## Tested and done (6)\n\n### Rogue Desk notification bell · `rogue-desk-notification-bell` (desk tools: not in the zips)\nCommits since 0.3.6c: abac48b. Claude's last word: The bell is in the header, left of Refresh. Activity lists every change by day: Claude's and your steps on cards and reports, and new Discord posts and replies. Latest cards lists each card once, newest first, with where it is now. Unread changes get a count on the bell and a gold dot on the card. Restart the desk for the Discord replies.\n\n### A unique beside its base gun · `beside-base-gun`\nCommits since 0.3.6c: d691bf6, 1dea499. Claude's last word: The Red9 is now on the SIG P226: the RE4 VR pack's real Red9 is its SIG P226 file; its M92F file is RE4's plain Handgun, which is why it looked like a normal pistol. The Red9 now has its own picture in the inventory grid and in the weapon circle (a free spot on the item sheet). Its pierce now makes the enemy behind stagger; before, it did damage but showed nothing. New log lines track each gun's…\n\n### Read the Steam Deck's crash logs · `deck-crash-logs`\nCommits since 0.3.6c: 0429e00. Claude's last word: The Deck's five crashes (0.3.6b, 2026-12-05) all have fixes. Two came from selling the gun in your hands in the shop: the next arena read the sold gun's last shots. Now they are dropped before the hands change. One came from Majini getting an arm form that was not loaded (wp6f00.mod on Village 202). Every form of an arm now loads on every map. Two came from Wesker's Majini adds on the Hangar…\n\n### Is there a way to hide the \"Rogue Mercenaries – Play menu or F7\" text at the top right? I couldn't find a setting for it · `is-there-a-way-to-hide-the-rogue-mercena`\nCommits since 0.3.6c: fbdcbd2. Claude's last word: MOD SETTINGS has TOP RIGHT TEXT after MUSIC: ALWAYS, MENUS ONLY (the start for everyone, updates too) or HIDDEN, kept in menu_settings.json. MENUS ONLY keeps the line on the title screen and the game's menus and takes it off while your character is on screen; HIDDEN leaves no empty box in the corner. F7 and the Play menu row work whatever it says. In the PC's test DLL AEEECF51 (installed 18:52…\n\n### The online slowdown after two arenas (M11b A5) · `online-slowdown`\nCommits since 0.3.6c: bdf799a. Claude's last word: Your 17:12-17:39 run (PC host, Deck guest) went six arenas, Public Assembly to The Mines, and neither log shows the slowdown: 64 fps on the PC in every arena, 60-114 on the Deck, both characters at normal speed (the Deck's Chris still ran 19.5 m in 5 s in arena 6), every hold and control lock let go within 1-2 s. Nothing to fix, so nothing new to install; both stay on test DLL D0B5EA77. One 1.3 s…\n\n### Campaign arenas online · `online-campaign`\nCommits since 0.3.6c: a882800. Claude's last word: Online routes now go to 9 campaign areas (Civilian Checkpoint, The Bridge, Shanty Town, Drilling Facilities, the campaign's Ship Deck, Missile Area 2F, Engine Room, Caves, Last Platform; 4 more with online_more_enemies). No campaign co-op session needed: the area rides the Duo replay and both machines load it in place of Public Assembly. Runs still start on the 5 Mercenaries stages; The Port…\n\n## Commits on no card (5)\n\n- e6dce9d The Rogue soundtracks: albums bought in the SHOP's MUSIC tab, picked on MOD SETTINGS' MUSIC, in arenas, bosses and menus\n- 9db22ff MrPatriot's portraits for 28 mod skins, DXT5 in memory, credited in CREDITS\n- 1689fca Rogue Desk: the Roadmap board (ask, workshop, decide, build, test)\n- 6fd8fbb Tester menu in split screen: the presser's half alone, B closes it (the tester character needs \"test_character\": true in adapter.json: your PC only, not in the testers' list)\n- 6bb7905 Rogue Desk: mark fixed and close by hand; Roadmap, Guides and Walkthroughs views\n\n## Not committed\n\n1 changed and 7 new file(s): commit them or leave them out before packaging.\nLeft out of the 0.3.6d commit, and none of them is in a zip: .mcp.json (your MCP servers), core/portraits/ (MrPatriot's originals; the shipped copies are configs/portraits), the two banners, scripts/__pycache__/, third_party/Nexu mods links.txt, tools/buddy.cmd and tools/buddy.py.\n- .mcp.json\n- core/portraits/\n- rogue-mercenaries-banner-v2.png\n- rogue-mercenaries-banner.png\n- scripts/__pycache__/\n- third_party/Nexu mods links.txt\n- tools/buddy.cmd\n- tools/buddy.py\n",
+   "edited": false,
+   "note": "",
+   "packaged": "2026-12-07T20:19:26+01:00"
+  }
+ ]
 }

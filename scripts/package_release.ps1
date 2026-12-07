@@ -180,12 +180,13 @@ foreach ($album in (Get-Content -LiteralPath (Join-Path $repoRoot 'configs\music
     $made = Join-Path $repoRoot "build\music\$($album.id)"
     $into = Join-Path $modFiles "music\$($album.id)"
     New-Item -ItemType Directory -Force -Path $into | Out-Null
-    $files = @($album.tracks | ForEach-Object { if ($_.file) { $_.file } else { "$($_.id).sngw" } })
-    if ($album.cover) { $files += $album.cover }
-    foreach ($file in $files) {
-        $src = Join-Path $made $file
-        if (-not (Test-Path -LiteralPath $src)) { throw "build\music\$($album.id)\$file is missing: make it with python scripts\music_pack.py" }
-        Copy-Item -LiteralPath $src -Destination $into
+    # Not $files: that is the ZIP's staging root, written to below (0.3.6d's first try put plugins\README.txt there).
+    $albumFiles = @($album.tracks | ForEach-Object { if ($_.file) { $_.file } else { "$($_.id).sngw" } })
+    if ($album.cover) { $albumFiles += $album.cover }
+    foreach ($albumFile in $albumFiles) {
+        $albumSrc = Join-Path $made $albumFile
+        if (-not (Test-Path -LiteralPath $albumSrc)) { throw "build\music\$($album.id)\$albumFile is missing: make it with python scripts\music_pack.py" }
+        Copy-Item -LiteralPath $albumSrc -Destination $into
     }
     Write-Host "music: album $($album.id), $($album.tracks.Count) songs"
 }

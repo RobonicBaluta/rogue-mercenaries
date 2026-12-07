@@ -657,6 +657,45 @@ ONLINE LEADERBOARDS
       "could not sync the inventory".
     - New in 0.3.6c: the online lobby names the partner's character from their costume
       (a partner's Chris showed as Leon).
+    - New in 0.3.6d: the Rogue soundtracks. Chelas's album Goin' Rogue is in the SHOP's
+      MUSIC tab for 150 Credits (Y plays a taste of each song). MOD SETTINGS' MUSIC then
+      picks MERCENARIES, BATTLE THEMES, GOIN' ROGUE or EVERYTHING: its songs play in the
+      arenas, the boss arenas and the menus, and a card names the song as an arena
+      begins. STATISTICS > MUSIC plays the songs you own. An album's shop songs will
+      play in every shop with the game's music faded under them; Goin' Rogue has none
+      yet.
+    - New in 0.3.6d: an upgrade in the shop lists what it changes, now -> after (damage,
+      rounds, reload, fire rate, piercing...), and the numbers tick over when you buy
+      it. A refine's new bonus is a secret until you buy or take it: a card reveals it.
+    - New in 0.3.6d: prices that make sense: a First Aid Spray costs 5000, more than a
+      Mixed Herb (4000). The eggs, the Herb (G+G) and the grenade launcher's other
+      rounds sell for half their worth (they sold for nothing), and item names lost a
+      stray 0.
+    - New in 0.3.6d: ORGANIZE: pick a stored item, then press a cell: it goes there,
+      mixes with the herb there, loads its gun, stacks, or swaps places with what was
+      there.
+    - New in 0.3.6d: in solo and split-screen runs a unique gun comes beside its base
+      gun instead of replacing it (the M92F and the Red9 together), each with its own
+      level, rounds and picture. With the RE4 VR pack the Red9 looks like the Red9, and
+      its pierce staggers the enemy behind.
+    - New in 0.3.6d: two players on one costume slot (Piers with Barry) each wear their
+      own look, online and in split screen, where SKINS now lets player 2 take Piers.
+      Each player's ring and inventory tab show their own name, and the rings of Barry,
+      Josh, Excella, Rebecca and Piers name them.
+    - New in 0.3.6d: MrPatriot's portraits for 28 costume mods' skins in SKINS and
+      CHARACTERS. Skin pictures take a quarter of the memory they did.
+    - New in 0.3.6d: picking a character no longer closes the Rogue menu, and SKINS
+      opens without a pause.
+    - New in 0.3.6d: MOD SETTINGS > TOP RIGHT TEXT: the "Play menu or F7" line ALWAYS,
+      MENUS ONLY (the default: off while your character is on screen) or HIDDEN.
+    - New in 0.3.6d: online, BROWSE HOSTS shows each host's arena, character and ping,
+      and QUICK JOIN takes the closest. The partner's own pick shows in the lobby and in
+      the arena, their mod outfit too if you have the mod (it showed as the costume's
+      own character).
+    - New in 0.3.6d: online runs go to campaign areas too (Civilian Checkpoint, The
+      Bridge, Shanty Town, Engine Room and five more), loaded on both machines.
+    - New in 0.3.6d: three crashes fixed: the arena after selling the gun in your hands
+      in the shop, Majini on Village (Campaign), and Wesker's Majini on the Hangar.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

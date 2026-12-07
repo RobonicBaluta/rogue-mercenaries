@@ -1,21 +1,21 @@
 ---
 title: Status
-summary: Where Rogue Mercenaries stands at 0.3.6c: the version, what is installed where, the bug desk. The lists are on the Roadmap board.
+summary: Where Rogue Mercenaries stands at 0.3.6d: the version, what is installed where, the bug desk. The lists are on the Roadmap board.
 order: 1
 group: Roadmap
 ---
 
 # Status
 
-Written on 2026-12-06. The plan's items (asked, workshops, decided, building, to test, done and decided against) are on the [Roadmap board](#roadmap), kept in [desk/roadmap.json](repo:desk/roadmap.json). Its [Plan](#roadmap/plan) view has them in your order, [Workshops](#roadmap/workshops) every page you answered, and [Milestones](#roadmap/milestones) the milestones of [ROADMAP.md](repo:ROADMAP.md) section 5.
+Written on 2026-12-07. The plan's items (asked, workshops, decided, building, to test, done and decided against) are on the [Roadmap board](#roadmap), kept in [desk/roadmap.json](repo:desk/roadmap.json). Its [Plan](#roadmap/plan) view has them in your order, [Workshops](#roadmap/workshops) every page you answered, and [Milestones](#roadmap/milestones) the milestones of [ROADMAP.md](repo:ROADMAP.md) section 5.
 
 ## Where it stands
 
-- **Version:** 0.3.6c, a closed beta packaged on 2026-12-06 at 13:34 (commit 7cc0c98, DLL 02A92DBD). It holds everything since 0.3.6b.
-- **Installed:** 0.3.6c unlocked on this PC (desktop-rjc1qut), with test DLL CEB5308E (the F8 map editor) over it. The normal 0.3.6c is on the Steam Deck.
+- **Version:** 0.3.6d, a closed beta packaged on 2026-12-07 at 20:17 (DLL 51D3BC06). It holds everything since 0.3.6c: Goin' Rogue and the shop songs, item prices and ORGANIZE, the shop's upgrade lines and refine card, two looks in one costume slot, MrPatriot's portraits, Browse Hosts, campaign arenas online, TOP RIGHT TEXT, a unique beside its base gun, the Deck's crash fixes. Its test lists: dist/RogueMercenaries-0.3.6d-tests.txt (testers) and -tests-dev.md (you).
+- **Installed:** 0.3.6d unlocked on this PC (desktop-rjc1qut), the normal 0.3.6d on the Steam Deck. Both keep the shop-songs test music.json (Breaking In marked for the shops; the package's album has no shop song) until that test ends.
 - **Last public release:** 0.3.6 (2026-12-04).
-- **Bug desk:** the two Discord reports (Poison Element Bug, game crash on ancient ruins) are fixed in 0.3.6c, and both reporters were told at 14:00.
-- **The main PC (desktop-ejb6m8p)** still runs test DLL D398785E over 0.3.6b. Put 0.3.6c unlocked there when you are back on it.
+- **Bug desk:** no reports in 0.3.6d. The two Discord reports of 0.3.6c (Poison Element Bug, game crash on ancient ruins) were told on 2026-12-06.
+- **The main PC (desktop-ejb6m8p)** still runs test DLL D398785E over 0.3.6b. Put 0.3.6d unlocked there when you are back on it.
 
 ## How the board works
 
