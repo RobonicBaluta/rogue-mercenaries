@@ -2647,9 +2647,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 16,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-07T17:08:53+01:00",
-   "updated": "2026-12-07T18:29:05+01:00",
+   "updated": "2026-12-07T19:01:00+01:00",
    "history": [
     {
      "at": "2026-12-07T17:08:53+01:00",
@@ -2698,9 +2698,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Built: upgrade lines now -> after, the buy tick, the refine's secret and its card; all 929 tests pass (x64), new test proven by a negative control; building the game DLL to install"
+    },
+    {
+     "at": "2026-12-07T19:01:00+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The shop's upgrades list what they change, now -> after (only what moves, in percent from the gun's start), with the gun's picture and a star on the tile; buying one ticks the numbers over, flashes them green, then BOUGHT. A refine shows its rarity and its growing bonuses; its new bonus reads ? ? ? until you buy or take it, then a card reveals it. Test DLL DF9CE1F8 on the PC and the Deck. Not built: the refine's card online (needs a new online message); a chest's refine in the arena keeps its one-line notice.",
+     "commit": "a8a5960"
     }
    ],
-   "progress": "Built: upgrade lines now -> after, the buy tick, the refine's secret and its card; all 929 tests pass (x64), new test proven by a negative control; building the game DLL to install",
+   "progress": "The shop's upgrades list what they change, now -> after (only what moves, in percent from the gun's start), with the gun's picture and a star on the tile; buying one ticks the numbers over, flashes them green, then BOUGHT. A refine shows its rarity and its growing bonuses; its new bonus reads ? ? ? until you buy or take it, then a card reveals it. Test DLL DF9CE1F8 on the PC and the Deck. Not built: the refine's card online (needs a new online message); a chest's refine in the arena keeps its one-line notice.",
    "workshop": {
     "url": "https://claude.ai/artifact/TvtP1EhWq5hQXb3cYYWSuU",
     "title": "Shop Upgrade"
@@ -2714,6 +2721,46 @@
     "The reveal: a card rises over the screen - the gun, its rarity chip turns, its bonuses tick to their new numbers, the new bonus lands with a pop (about 2.5 s); a press skips to the end, the next closes it",
     "Where: every refine between arenas (shop, reward, ? stop); a chest's refine in the arena keeps its one-line notice",
     "Decided on the page too: upgrade/refine tiles show the gun picture with a star badge; tile keeps LV 2 > 3; reveal before CHOOSE AN ELEMENT; online/split plays on the buyer's screen only"
+   ],
+   "checks": [
+    {
+     "text": "Shop between arenas, cursor on an UPGRADE: its tile shows the gun's picture with a small gold star and LV 2 > 3; the description lists only what moves, NOW -> AFTER in percent from the gun's start (DAMAGE, and ROUNDS, RELOAD TIME, FIRE RATE, PIERCING as the gun's table allows; FUEL, REACH and such on special guns); a stat already at its top is left out",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Buy that upgrade: in under a second the numbers tick over to the new ones, flash green, then the tile says BOUGHT",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A REFINE in the shop: RARITY e.g. RARE -> EPIC, ITS BONUSES GROW now -> after, and NEW BONUS reads ? ? ? (Revealed when you buy it); the same in a reward pick (Revealed when you take it) and at a ? stop",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Buy or take a refine: a card rises over the screen (the gun, its rarity chip turns to the new colour, its bonuses tick, the new bonus pops in, about 2.5 s); A or B skips to its end, the next press closes it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A refine to Epic: the card first, then CHOOSE AN ELEMENT; a refine to Legendary: the element's evolution is on the card",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen: when player 2 buys a refine the card plays on player 2's half only; player 1 keeps shopping",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (PC and Deck, both on DF9CE1F8): an upgrade in the shop shows the same lines and the gun's picture with the star (a refine shows its text; no card online yet)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "a8a5960"
    ]
   },
   {
