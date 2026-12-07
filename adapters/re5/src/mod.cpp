@@ -2311,6 +2311,35 @@ std::filesystem::path ModSheetPicture(const rm::NamedWeaponDef& n, const std::fi
     return name;
 }
 
+// The mods folder watched from the start of each scan (FindFirstChangeNotificationW, its whole tree: a file or folder
+// added, removed, renamed or written): the menus look at it again only once something in it changed (the user, 2026-12-07:
+// "When I select a character the manu crashes and sends me to the main menu": the SKINS screen scanned the whole 5 GB
+// mods folder each time it opened, most of a second, and the Play menu read the wait as closed). nullptr: not watched (no
+// folder, or refused), so every look scans.
+HANDLE g_modsWatch = nullptr;
+const void* g_modsScannedFor = nullptr;  // the run (and its content) the last scan was for
+
+void WatchModsFolder(const std::filesystem::path& root) {
+    if (g_modsWatch != nullptr) FindCloseChangeNotification(g_modsWatch);
+    g_modsWatch = FindFirstChangeNotificationW(root.c_str(), TRUE,
+                                               FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE |
+                                                   FILE_NOTIFY_CHANGE_LAST_WRITE);
+    if (g_modsWatch == INVALID_HANDLE_VALUE) g_modsWatch = nullptr;
+    g_modsScannedFor = g->run.get();
+}
+
+void ScanModSkins();
+
+// A menu's look at the mods folder (the SKINS and MOD screens): a scan only when something in it changed since the last one,
+// or it is not watched. A mod unzipped while the game runs still shows at once.
+void ScanModSkinsIfChanged() {
+    if (g_modsWatch != nullptr && g_modsScannedFor == g->run.get() && WaitForSingleObject(g_modsWatch, 0) == WAIT_TIMEOUT) return;
+    const DWORD started = GetTickCount();
+    ScanModSkins();
+    RM_LOGI("mods: looked at the mods folder again (%s), %u ms", g_modsWatch != nullptr ? "something in it changed" : "not watched",
+            static_cast<unsigned>(GetTickCount() - started));
+}
+
 // Every mod skin whose files are all in the mods folder (by name, any case, and the size listed; or,
 // with none at that size, another version of it: see below).
 void ScanModSkins() {
@@ -2320,6 +2349,7 @@ void ScanModSkins() {
     std::error_code ec;
     const std::filesystem::path root = ModsFolder();
     fileredirect::SetOwnFolder(root.wstring());  // a mod's own files are never redirected (file_redirect_match.h)
+    WatchModsFolder(root);  // before the look: what changes during it is seen by the next
     if (std::filesystem::is_directory(root, ec)) StartUnpacks(root);
     modfiles::WalkReport walked;
     const modfiles::FileIndex byName = modfiles::IndexFiles(root, &walked);
@@ -6451,7 +6481,7 @@ private:
             }); break;
             case ScreenId::ModSetup: OwnFrame([&] {
                 // A mod skin or character without its mod (2026-11-23, "streamline the process as much as we can").
-                ScanModSkins();
+                ScanModSkinsIfChanged();
                 const rm::CharacterDef* owner = nullptr;
                 const rm::SkinDef* skin = FindModSkin(g_modSetupSkin, &owner);
                 if (skin == nullptr) return;
@@ -6701,7 +6731,7 @@ private:
                 }
             }); break;
             case ScreenId::Skins: OwnFrame([&] {
-                ScanModSkins();  // a mod unzipped while the game runs shows at once
+                ScanModSkinsIfChanged();  // a mod unzipped while the game runs shows at once (the folder's change)
                 const auto characters = run.Characters();
                 if (g->selectedCharacter < 0 || g->selectedCharacter >= static_cast<int>(characters.size())) return;
                 const auto& c = characters[g->selectedCharacter];

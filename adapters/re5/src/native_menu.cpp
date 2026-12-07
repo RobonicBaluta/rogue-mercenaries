@@ -93,7 +93,11 @@ DrawHelpFn g_origDrawHelp = nullptr;
 DrawLabelFn g_origDrawLabel = nullptr;
 std::atomic<bool> g_enabled{false};
 std::atomic<bool> g_chosen{false};
-std::atomic<DWORD> g_lastMenuFrame{0};
+std::atomic<DWORD> g_lastMenuFrame{0};  // when the Play menu's last move() began, and again when it ended
+// Inside the Play menu's move(): one that builds a screen can take long (the SKINS screen's look at the mods folder), and the
+// menu is not gone meanwhile (OnGameTick).
+std::atomic<bool> g_inMenuMove{false};
+std::atomic<int> g_ticksWithoutMenu{0};  // the game's ticks since the last move() ended
 std::atomic<bool> g_atInput{false};  // menu state was "input" after the last move()
 std::atomic<Model*> g_model{nullptr};
 std::atomic<bool> g_modMenu{false};      // the mod's screens are showing
@@ -908,7 +912,18 @@ void __fastcall PlayMenuMoveDetour(std::uintptr_t self, void*) {
         g_origMove(self);
         return;
     }
-    g_lastMenuFrame = GetTickCount();
+    // This frame's move() is under way, then over: a long one is not the menu gone (OnGameTick).
+    struct MoveUnderWay {
+        MoveUnderWay() {
+            g_inMenuMove = true;
+            g_lastMenuFrame = GetTickCount();
+        }
+        ~MoveUnderWay() {
+            g_lastMenuFrame = GetTickCount();
+            g_ticksWithoutMenu = 0;
+            g_inMenuMove = false;
+        }
+    } underWay;
     std::lock_guard lock(g_menuMutex);
     if (g_resetRequested.exchange(false) && g_modMenu.load()) LeaveModMenu(self, RogueItem(self));
     if (g_modMenu.load()) {
@@ -1479,8 +1494,15 @@ bool Install() {
 }
 
 void OnGameTick() {
-    // The menu object stops calling move() when it closes; restore the texts.
-    if (g_applied.load() && !g_holdTexts.load() && GetTickCount() - g_lastMenuFrame.load() > 500) {
+    // The menu object stops calling move() when it closes; restore the texts. Gone means the game went on for a while without
+    // it: half a second and some of its own ticks since the last move() ended, none under way. A slow move() or a stall of
+    // the whole game is not (the user, 2026-12-07: "When I select a character the manu crashes and sends me to the main
+    // menu": the SKINS screen's build took over half a second, read as the menu closed, and the mod menu was left).
+    constexpr int kTicksMenuGone = 10;
+    if (g_inMenuMove.load()) return;
+    int ticks = g_ticksWithoutMenu.load();
+    if (ticks < kTicksMenuGone && g_ticksWithoutMenu.compare_exchange_strong(ticks, ticks + 1)) ++ticks;  // else a move() just ended
+    if (g_applied.load() && !g_holdTexts.load() && ticks >= kTicksMenuGone && GetTickCount() - g_lastMenuFrame.load() > 500) {
         RestoreTexts();
         if (g_modMenu.load()) g_resetRequested = true;
     }
