@@ -2299,6 +2299,80 @@
     "d5016e1",
     "0702a59"
    ]
+  },
+  {
+   "id": "rogue-desk-notification-bell",
+   "title": "Rogue Desk notification bell",
+   "ask": "add to the kanban bug desk a notification bell inside the app, to see what changed, what is the latested cards that have been changed etc...",
+   "source": "You, 2026-12-07: \"add to the kanban bug desk a notification bell inside the app, to see what changed, what is the latested cards that have been changed etc...\"",
+   "area": "tools",
+   "priority": "now",
+   "rank": 9,
+   "stage": "testing",
+   "created": "2026-12-07T15:47:11+01:00",
+   "updated": "2026-12-07T15:58:23+01:00",
+   "history": [
+    {
+     "at": "2026-12-07T15:47:11+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-07T15:47:15+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Building the bell in the header: an Activity feed of every change (Claude's reports, your moves, Discord posts and replies) and a Cards list of the latest changed cards, unread marks on the board and the report list."
+    },
+    {
+     "at": "2026-12-07T15:56:22+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Bell built and tried in headless Chrome against the live desk: feed, Latest cards, read marks, live ring."
+    },
+    {
+     "at": "2026-12-07T15:58:23+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The bell is in the header, left of Refresh. Activity lists every change by day: Claude's and your steps on cards and reports, and new Discord posts and replies. Latest cards lists each card once, newest first, with where it is now. Unread changes get a count on the bell and a gold dot on the card. Restart the desk for the Discord replies.",
+     "commit": "abac48b"
+    }
+   ],
+   "progress": "The bell is in the header, left of Refresh. Activity lists every change by day: Claude's and your steps on cards and reports, and new Discord posts and replies. Latest cards lists each card once, newest first, with where it is now. Unread changes get a count on the bell and a gold dot on the card. Restart the desk for the Discord replies.",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Stop the Bug desk task and start it again (Run Task > Bug desk), then reload: the bell sits left of Refresh with no number (the first time, nothing counts as new). Open it: Activity lists today's and yesterday's changes, and Latest cards lists each card or report once, newest first.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Leave the page open while Claude reports on a card: the bell rings and shows 1, and that card (or report) gets a gold dot. Click the change in the bell: the card opens and the number and the dot go away.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In the bell, the Claude, Roadmap, Reports and Discord filters and Unread only narrow the list; Mark all read clears the number and every dot.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With a roadmap card open, the card panel starts under the header: the bell and Refresh can still be clicked. Escape closes the bell first, then the card.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Windows pop-ups at the bottom of the bell turns Windows notifications on and off, like the old bell button did.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "abac48b"
+   ],
+   "links": [
+    "repo:desk/guides/desk.md"
+   ]
   }
  ],
  "workshops": [
