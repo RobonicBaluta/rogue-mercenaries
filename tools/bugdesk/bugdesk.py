@@ -5,7 +5,9 @@ asked -> workshop (a page of questions) -> decided -> building -> to test -> don
 Claude and Claude's `work` reports moving the cards. Its other views read desk/: Status (roadmap.md), Guides
 (guides/*.md) and Walkthroughs (walkthroughs/*.md, one step at a time; ticked boxes are kept in checks.local.json here).
 The bell in the header lists what changed since the user last looked (both histories, Discord's new posts and replies);
-its read marks stay in the browser.
+its read marks stay in the browser. The board's Package view makes a version: everything since the last one (from git:
+the commit that last set kModVersion), what is built and not tested, done, fixed on #bug-reports or still building, a
+testers' list and a dev checklist (written to dist/ with the request); `packaged` marks it done on the board.
 
     python tools/bugdesk/bugdesk.py                     the page, at http://127.0.0.1:8765 (VS Code: Run Task > Bug desk)
     python tools/bugdesk/bugdesk.py list                the posts and where each one stands
@@ -13,14 +15,15 @@ its read marks stay in the browser.
     python tools/bugdesk/bugdesk.py status ID working "what you are on"
     python tools/bugdesk/bugdesk.py status ID fixed "what changed" --test "what to try" --tell "one line for the reporter"
     python tools/bugdesk/bugdesk.py status ID stuck "what you need from the user"
-    python tools/bugdesk/bugdesk.py packaged VERSION ID [ID...]   after the version's zips are in dist/
+    python tools/bugdesk/bugdesk.py packaged VERSION [ID...]   after the version's zips are in dist/ (IDs: bug reports)
+    python tools/bugdesk/bugdesk.py package [VERSION]   what the next package holds and its test lists, or one asked
     python tools/bugdesk/bugdesk.py roadmap [ID]        the board, or one item in full
     python tools/bugdesk/bugdesk.py ask "Name" "the user's words" [--area A] [--priority now|next|later|idea] [--source S]
     python tools/bugdesk/bugdesk.py work ID STAGE "text" [--workshop URL --title T] [--decision D]... [--test T]...
                                          [--commit X] [--version V] [--link L]...   (STAGE: a stage, stuck or note)
 
-A report goes: new -> sent (Send to Claude) -> working -> fixed ("may be fixed now") or stuck -> packaging (Ask Claude to
-package) -> packaged -> told (posted in its thread, Fixed tag, the build attached). Claude moves it with `status` and
+A report goes: new -> sent (Send to Claude) -> working -> fixed ("may be fixed now") or stuck -> packaging (the board's
+Package view) -> packaged -> told (posted in its thread, Fixed tag, the build attached). Claude moves it with `status` and
 `packaged` from the tab it works in; the page shows every step as it happens. The state is bugdesk-state.json here.
 
 Discord is read through its REST API with the bot's token; the only writes are the ones the user confirms on the page
@@ -146,6 +149,12 @@ def slug(title: str) -> str:
 
 def one_line(text: str, limit: int) -> str:
     return re.sub(r"\s+", " ", text or "").strip()[:limit]
+
+
+def clip(text: str, limit: int) -> str:
+    """one_line, cut at a word with an ellipsis when it is longer."""
+    s = one_line(text, 1 << 20)
+    return s if len(s) <= limit else s[:limit].rsplit(" ", 1)[0].rstrip(",;:") + "…"
 
 
 def human_size(n: float) -> str:
@@ -820,28 +829,10 @@ class Desk:
         change_state(mark)
         return {"prompt": prompt, "folder": got["folder"], "opened": opened}
 
-    def ask_package(self, version: str, ids: list[str]) -> dict:
-        if not VERSION_ARG.match(version or ""):
-            raise DeskError("the version looks like 0.3.6c")
-        if not ids:
-            raise DeskError("pick at least one fixed report")
-        state = load_state()
-        items = []
-        for pid in ids:
-            t = self.thread(pid)
-            fix = (state.get(pid) or {}).get("fix") or {}
-            items.append(f'"{one_line(t.get("name", ""), 60)}" ({pid}{", " + fix["commit"] if fix.get("commit") else ""})')
-        prompt = (f"Package version {version} (re5-release): everything since {mod_version()} goes in. "
-                  f"Fixed in it, from the bug desk: {'; '.join(items)}. When its zips are in dist/, run "
-                  f"`python tools/bugdesk/bugdesk.py packaged {version} {' '.join(ids)}`. Don't post on Discord: the user tells "
-                  "each reporter from the bug desk.")
-        opened = open_vscode_url(claude_link(prompt))
-
-        def mark(st):
-            for pid in ids:
-                step(record(st, pid), "packaging", "you", f"Asked Claude to package {version}", version=version)
-        change_state(mark)
-        return {"prompt": prompt, "opened": opened}
+    def titles(self) -> dict[str, str]:
+        """The posts' titles as last read, without asking Discord (the Package view names the fixed reports)."""
+        with self.lock:
+            return {pid: t.get("name", "") for pid, t in self.threads.items()}
 
     # -- to the reporter
     def files_for(self, version: str) -> dict:
@@ -990,6 +981,8 @@ def claude_status(pid: str, status: str, text: str, test: str, tell: str, commit
 
 
 def claude_packaged(version: str, ids: list[str]) -> str:
+    """The version's zips are in dist/: its bug reports turn "packaged", and so does its package on the board (with the
+    test lists as they are in dist/ now, Claude's edits included)."""
     if not VERSION_ARG.match(version):
         raise DeskError("the version looks like 0.3.6c")
     files = [p.name for p in package_files(version)]
@@ -1002,8 +995,11 @@ def claude_packaged(version: str, ids: list[str]) -> str:
             r = record(state, pid)
             r["package"] = {"version": version, "files": files, "at": now_iso()}
             step(r, "packaged", "claude", f"In {version}", version=version)
-    change_state(mark)
-    return f"bug desk: {len(ids)} report(s) packaged in {version}" + ("" if files else f" (no RogueMercenaries-{version}*.zip in dist/ yet)")
+    if ids:
+        change_state(mark)
+    board = rm_package_packaged(version, files)
+    return (f"bug desk: {len(ids)} report(s) packaged in {version}" + board
+            + ("" if files else f" (no RogueMercenaries-{version}*.zip in dist/ yet)"))
 
 
 # ---------------------------------------------------------------------------------------------------------------- roadmap
@@ -1023,7 +1019,7 @@ def load_roadmap() -> dict:
         doc = {}
     except ValueError as e:
         raise DeskError(f"desk/roadmap.json does not read as JSON ({e}): fix it by hand or take it from git") from None
-    for key in ("items", "workshops", "milestones"):
+    for key in ("items", "workshops", "milestones", "packages"):
         doc.setdefault(key, [])
     return doc
 
@@ -1057,7 +1053,8 @@ def roadmap_view(stamp: str = "") -> dict:
         return {"same": True, "stamp": mark}
     doc = load_roadmap()
     return {"stamp": mark, "updated": doc.get("updated"), "items": doc["items"], "workshops": doc["workshops"],
-            "milestones": doc["milestones"], "version": mod_version(), "stages": STAGES, "priorities": PRIORITIES, "areas": AREAS}
+            "milestones": doc["milestones"], "packages": doc["packages"], "version": mod_version(), "stages": STAGES,
+            "priorities": PRIORITIES, "areas": AREAS}
 
 
 def rm_find(doc: dict, item_id: str) -> dict:
@@ -1402,6 +1399,403 @@ def cli_roadmap(item_id: str = "") -> None:
         print(f"{STAGE_LABEL.get(it.get('stage'), '?'):15} {it.get('priority', ''):5} {it['id']:32} {it['title']}{flags}")
 
 
+# ---------------------------------------------------------------------------------------------------------------- packages
+# The board's Package view: everything since the last version, in groups, and two test lists made from the cards' checks
+# and the fixed reports: one for testers (player terms) and one for the user (every check, log lines, commits).
+
+VERSION_FILE = "adapters/re5/src/version.h"
+# (key, heading in the dev list): the order of the view and of both lists
+PACKAGE_GROUPS = (("untested", "Built, not tested"), ("bugs", "Bug reports: may be fixed"),
+                  ("shipped", "Shipped before, still not tested"), ("done", "Tested and done"),
+                  ("building", "Still building (their commits are in the code)"))
+PICKABLE = ("untested", "bugs", "shipped", "done")  # building is shown only: its code ships whatever is ticked
+NOTE_COMMIT = re.compile(r"^(?:TASKS\b|Rogue Desk roadmap\b)", re.I)  # bookkeeping commits: TASKS.md and the board
+# What only the developer has: logs, DLL hashes, the developer menu. The testers' list leaves those parts out.
+DEV_ONLY = re.compile(r"\blogs?\b|\bDLL\b|TESTING\.md|telemetry|first-chance|developer mode", re.I)
+HASH8 = re.compile(r"\b(?=[0-9A-F]*\d)[0-9A-F]{8}\b")
+DEV_MENU = re.compile(r"\bDeveloper\s*>")
+NOT_IN_ZIPS = ("tools",)  # areas that ship nothing to players (the desk, scripts): left out of the testers' list
+_git_cache: dict = {}
+_git_lock = threading.Lock()
+
+
+def git(*args: str) -> str:
+    try:
+        r = subprocess.run(["git", "-C", str(REPO), "-c", "core.quotepath=off", *args], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise DeskError(f"git did not run: {e}") from None
+    if r.returncode != 0:
+        raise DeskError(f"git {args[0]}: {(r.stderr or '').strip()[:300]}")
+    return r.stdout
+
+
+def iso_ts(s: str | None) -> float:
+    try:
+        return dt.datetime.fromisoformat(s).timestamp() if s else 0.0
+    except ValueError:
+        return 0.0
+
+
+def since_last_version() -> dict:
+    """The code since the last version: the commit that last set kModVersion, the commits after it and the files not
+    committed. Kept for a few seconds: the page asks again each time the board changes."""
+    head = git("rev-parse", "--short", "HEAD").strip()
+    with _git_lock:
+        if _git_cache.get("head") == head and time.time() - _git_cache.get("at", 0) < 15:
+            return _git_cache["value"]
+    line = git("log", "-1", "--format=%H%x09%h%x09%cI%x09%s", "-G", "kModVersion", "--", VERSION_FILE).strip()
+    if line.count("\t") < 3:
+        raise DeskError(f"no commit in git sets kModVersion in {VERSION_FILE}")
+    full, short, at, subject = line.split("\t", 3)
+    m = re.search(r'kModVersion\[\]\s*=\s*"([^"]+)"', git("show", f"{full}:{VERSION_FILE}"))
+    commits = []
+    for ln in git("log", "--format=%H%x09%h%x09%cI%x09%s", f"{full}..HEAD").splitlines():
+        if ln.count("\t") >= 3:
+            f, s, a, subj = ln.split("\t", 3)
+            commits.append({"full": f, "hash": s, "at": a, "subject": subj})
+    changed, new = [], []
+    for ln in git("status", "--porcelain").splitlines():
+        if len(ln) > 3:
+            (new if ln.startswith("??") else changed).append(ln[3:].strip().strip('"'))
+    value = {"base": {"version": m.group(1) if m else "?", "commit": short, "at": at, "subject": subject},
+             "head": head, "commits": commits, "changed": changed, "new": new}
+    with _git_lock:
+        _git_cache.update(head=head, at=time.time(), value=value)
+    return value
+
+
+def moved_after(it: dict, ts: float) -> bool:
+    """A card without commits is new when it reached To test or Done after the version: not the step that put it on
+    the board (the board's first cards all carry that day's date)."""
+    return any(h.get("stage") in ("testing", "done") and iso_ts(h.get("at")) > ts for h in (it.get("history") or [])[1:])
+
+
+def tester_text(text: str) -> str:
+    """A check in testers' words: its parts about logs, DLL hashes and the like are left out; a developer-menu step
+    leaves the whole check out."""
+    if DEV_MENU.search(text or ""):
+        return ""
+    keep = []
+    # a sentence ends at . ! or ? before a capital (not at the "..." inside a quoted log line)
+    for sentence in re.split(r"(?<=[^.][.!?])\s+(?=[A-Z\"'(])", (text or "").strip()):
+        parts = [p for p in re.split(r";\s+", sentence) if p.strip() and not DEV_ONLY.search(p) and not HASH8.search(p)]
+        if parts:
+            s = "; ".join(parts)
+            end = sentence.rstrip()[-1:]
+            keep.append(s + end if end in ".!?" and s[-1:] not in ".!?" else s)
+    out = " ".join(keep).strip()
+    return out if re.search(r"[A-Za-z]{3}", out) else ""
+
+
+def package_plan(skip=(), titles: dict | None = None, version: str = "") -> dict:
+    """What the next package holds: the cards and fixed reports since the last version, in PACKAGE_GROUPS, the commits
+    (each with the cards it is on), what is not committed, and both test lists for what is ticked (all but skip)."""
+    g = since_last_version()
+    base_ts = iso_ts(g["base"]["at"])
+    titles = titles or {}
+
+    def since(c: str) -> str | None:
+        c = (c or "").strip().lower()
+        return next((x["hash"] for x in g["commits"] if x["full"].startswith(c)), None) if len(c) >= 4 else None
+
+    doc = load_roadmap()
+    groups: dict[str, list] = {k: [] for k, _ in PACKAGE_GROUPS}
+    on: dict[str, list] = {}
+    for it in sorted(doc["items"], key=lambda i: i.get("updated") or "", reverse=True):
+        stage = it.get("stage")
+        if stage not in ("building", "testing", "done"):
+            continue
+        new = list(dict.fromkeys(h for h in map(since, it.get("commits") or []) if h))
+        for h in new:
+            on.setdefault(h, []).append(it["id"])
+        fresh = bool(new) or (not it.get("commits") and moved_after(it, base_ts))
+        ref = {"id": it["id"], "title": it.get("title", ""), "area": it.get("area", ""), "since": new,
+               "version": it.get("version") or ""}
+        if stage == "testing":
+            groups["untested" if fresh else "shipped"].append(ref)
+        elif stage == "done" and fresh:
+            groups["done"].append(ref)
+        elif stage == "building" and new:
+            groups["building"].append(ref)
+    state = load_state()
+    for pid, r in sorted(state.items(), key=lambda kv: kv[1].get("updated") or "", reverse=True):
+        if not SNOWFLAKE.match(pid) or r.get("status") not in ("fixed", "packaging"):
+            continue
+        fix = r.get("fix") or {}
+        h = since(fix.get("commit", ""))
+        if h:
+            on.setdefault(h, []).append(pid)
+        asked = next((x.get("version", "") for x in reversed(r.get("history") or []) if x.get("status") == "packaging"), "")
+        groups["bugs"].append({"id": pid, "title": titles.get(pid) or one_line(fix.get("summary", ""), 90) or f"report {pid}",
+                               "status": r["status"], "summary": fix.get("summary", ""), "test": fix.get("test", ""),
+                               "tell": fix.get("tell", ""), "commit": fix.get("commit", ""),
+                               "asked": asked if r["status"] == "packaging" else ""})
+    commits = [{"hash": c["hash"], "at": c["at"], "subject": c["subject"], "on": on.get(c["hash"], []),
+                "note": bool(NOTE_COMMIT.match(c["subject"]))} for c in g["commits"]]
+    ids = {r["id"] for k in PICKABLE for r in groups[k]}
+    skip = set(skip) & ids
+    version = version or next_version(g["base"]["version"])
+    plan = {"base": g["base"], "head": g["head"], "suggested": next_version(g["base"]["version"]), "version": version,
+            "commits": commits, "changed": g["changed"], "new": g["new"], "groups": groups, "skip": sorted(skip)}
+    plan["lists"] = package_lists(plan, doc)
+    return plan
+
+
+def picked(plan: dict) -> dict:
+    skip = set(plan["skip"])
+    return {k: [r for r in v if k not in PICKABLE or r["id"] not in skip] for k, v in plan["groups"].items()}
+
+
+def package_lists(plan: dict, doc: dict) -> dict:
+    """{"testers": ..., "dev": ...}: the testers' one in Discord's Markdown (it reads as plain text too), the user's one
+    with every check as it stands on its card."""
+    items = {i["id"]: i for i in doc["items"]}
+    p, v, base = picked(plan), plan["version"], plan["base"]["version"]
+
+    # -- for testers
+    t = [f"**Rogue Mercenaries {v}: what to test**",
+         f"New since {base}. Try what you can and say what you tried. Anything wrong goes in #bug-reports with your logs "
+         "(/logs in Discord says how)."]
+    also = []
+
+    def blocks(refs: list) -> list[str]:
+        out = []
+        for r in refs:
+            if r.get("area") in NOT_IN_ZIPS:
+                continue
+            lines = [x for x in (tester_text(c.get("text", "")) for c in items.get(r["id"], {}).get("checks") or []) if x]
+            if lines:
+                out += ["", f"**{r['title']}**", *[f"- {x}" for x in lines]]
+            else:
+                also.append(r["title"])
+        return out
+
+    t += blocks(p["untested"])
+    if p["bugs"]:
+        t += ["", "**Fixed from #bug-reports**",
+              *[f"- {b['title']}" + (f": {one_line(b['tell'], 500)}" if b["tell"] else "") for b in p["bugs"]]]
+    shipped = blocks(p["shipped"])
+    if shipped:
+        t += ["", f"__Still to test from {base} and before__", *shipped]
+    also += [r["title"] for r in p["done"] if r.get("area") not in NOT_IN_ZIPS]
+    if also:
+        t += ["", "**Also new**", *[f"- {x}" for x in also]]
+
+    # -- for the user
+    g = plan["base"]
+    commits = plan["commits"]
+    d = [f"# {v}: dev test list", "",
+         f"Since {base} ({g['commit']}, {g['at'][:16].replace('T', ' ')}) up to {plan['head']}: {len(commits)} commit(s)"
+         + (f", {len(plan['changed'])} changed and {len(plan['new'])} new file(s) not committed" if plan["changed"] or plan["new"] else "")
+         + f". Written {now_iso()[:16].replace('T', ' ')} by the Rogue Desk."]
+
+    def card(r: dict, with_checks: bool) -> list[str]:
+        it = items.get(r["id"], {})
+        head = f"### {r['title']} · `{r['id']}`" + (" (desk tools: not in the zips)" if r.get("area") in NOT_IN_ZIPS else "")
+        out = ["", head]
+        meta = []
+        if r["since"]:
+            meta.append(f"Commits since {base}: {', '.join(r['since'])}.")
+        elif r.get("version"):
+            meta.append(f"In {r['version']}.")
+        if it.get("progress"):
+            meta.append(f"Claude's last word: {clip(it['progress'], 400)}")
+        if meta:
+            out.append(" ".join(meta))
+        if with_checks:
+            checks = it.get("checks") or []
+            for c in checks:
+                res = c.get("result")
+                note = f" (your note: {c['note']})" if c.get("note") else ""
+                out.append(f"- [x] {c['text']}{note}" if res == "pass" else f"- [ ] ✗ {c['text']}{note}" if res == "fail"
+                           else f"- [ ] {c['text']}{note}")
+            if not checks:
+                out.append("- [ ] No checks on the card: try what Claude's last word says.")
+        return out
+
+    for key, heading in PACKAGE_GROUPS:
+        refs = p[key]
+        if not refs:
+            continue
+        d += ["", f"## {heading} ({len(refs)})"]
+        if key == "bugs":
+            for b in refs:
+                d += ["", f"### {b['title']} · report {b['id']}" + (f" (asked for {b['asked']})" if b["asked"] else "")]
+                if b["summary"]:
+                    d.append(f"Fix: {one_line(b['summary'], 400)}" + (f" ({b['commit']})" if b["commit"] else ""))
+                d.append(f"- [ ] {b['test'] or 'Claude left nothing to try: see the report.'}")
+        elif key in ("done", "building"):
+            for r in refs:
+                d += card(r, False)
+        else:
+            for r in refs:
+                d += card(r, True)
+    left = [r for k in PICKABLE for r in plan["groups"][k] if r["id"] in set(plan["skip"])]
+    if left:
+        d += ["", f"## Left out of these lists ({len(left)})", "", "Their code is in the build all the same.",
+              *[f"- {r['title']} · `{r['id']}`" for r in left]]
+    loose = [c for c in commits if not c["on"] and not c["note"]]
+    if loose:
+        d += ["", f"## Commits on no card ({len(loose)})", "", *[f"- {c['hash']} {c['subject']}" for c in loose]]
+    if plan["changed"] or plan["new"]:
+        files = plan["changed"] + plan["new"]
+        d += ["", "## Not committed", "", f"{len(plan['changed'])} changed and {len(plan['new'])} new file(s): commit them "
+              "or leave them out before packaging.", *[f"- {x}" for x in files[:40]],
+              *([f"- … and {len(files) - 40} more"] if len(files) > 40 else [])]
+    return {"testers": "\n".join(t) + "\n", "dev": "\n".join(d) + "\n"}
+
+
+def repo_rel(path: Path) -> str:
+    try:
+        return path.relative_to(REPO).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def package_test_files(version: str) -> dict[str, Path]:
+    return {"testers": DIST / f"RogueMercenaries-{version}-tests.txt", "dev": DIST / f"RogueMercenaries-{version}-tests-dev.md"}
+
+
+def package_ask(version: str, skip: list[str], testers: str, note: str, titles: dict) -> dict:
+    """Ask Claude to package: the lists go to dist/, the package onto the board (asked), its fixed reports to
+    "packaging", and a Claude tab opens with the prompt typed in."""
+    version = (version or "").strip()
+    if not VERSION_ARG.match(version):
+        raise DeskError("the version looks like 0.3.6d")
+    plan = package_plan(skip, titles, version)
+    base = plan["base"]
+    if version == base["version"]:
+        raise DeskError(f"{version} is the version already made: name the next one ({plan['suggested']})")
+    if package_files(version):
+        raise DeskError(f"dist/ already has RogueMercenaries-{version} zips: name another version")
+    p = picked(plan)
+    if not any(p[k] for k in PICKABLE) and not plan["commits"] and not plan["changed"] and not plan["new"]:
+        raise DeskError(f"nothing since {base['version']} to package")
+    lists = dict(plan["lists"])
+    testers = (testers or "").replace("\r", "").strip()
+    if testers:
+        lists["testers"] = testers[:30000] + "\n"
+    files = package_test_files(version)
+    DIST.mkdir(parents=True, exist_ok=True)
+    for key, path in files.items():
+        path.write_bytes(lists[key].encode("utf-8"))
+    rel = {k: repo_rel(path) for k, path in files.items()}
+
+    ids = lambda key: ", ".join(r["id"] for r in p[key])  # noqa: E731
+    parts = [f"Package version {version} (re5-release): everything since {base['version']} ({base['commit']}) goes in. "
+             f"What the Rogue Desk's Package view put in it (`{CLI} package {version}` prints it all):"]
+    if p["untested"]:
+        parts.append(f"Built, not tested yet (they stay To test: work ID note \"In {version}\" --version {version}): {ids('untested')}.")
+    if p["shipped"]:
+        parts.append(f"Shipped before and still not tested (the same note): {ids('shipped')}.")
+    if p["done"]:
+        parts.append(f"Tested and done (work ID done \"In {version}\" --version {version}): {ids('done')}.")
+    if p["bugs"]:
+        parts.append("Bug reports fixed: " + "; ".join(f'"{one_line(b["title"], 60)}" ({b["id"]}' + (f", {b['commit']}" if b["commit"] else "")
+                                                       + ")" for b in p["bugs"]) + ".")
+    if p["building"]:
+        parts.append(f"Still building, with commits in the code: {ids('building')}. Make sure each is safe to ship as it "
+                     "is (hidden or harmless) and ask me if one is not.")
+    left = [r["id"] for k in PICKABLE for r in plan["groups"][k] if r["id"] in set(plan["skip"])]
+    if left:
+        parts.append(f"I left these out of the lists: {', '.join(left)}. Their code ships all the same: ask me if one "
+                     "should be held back.")
+    if plan["changed"] or plan["new"]:
+        parts.append(f"git shows {len(plan['changed'])} changed and {len(plan['new'])} new file(s) not committed: ask me "
+                     "before packaging work that is not finished.")
+    parts.append(f"The test lists are {rel['testers']} (for testers) and {rel['dev']} (for me). Make the testers' one read "
+                 "right for players (no log lines, nothing that needs my two machines or the developer menu) and keep both "
+                 "true to what the build holds.")
+    bug_ids = " ".join(b["id"] for b in p["bugs"])
+    parts.append(f"When the zips are in dist/, run `{CLI} packaged {version}{' ' + bug_ids if bug_ids else ''}`: it marks "
+                 "the reports and the package on the board, with the lists as they are in dist/ then. Don't post on Discord.")
+    note = one_line(note, 800)
+    if note:
+        parts.append(f"My note: {note}")
+    prompt = " ".join(parts)
+
+    pkg = {"version": version, "since": base["version"], "base": base["commit"], "head": plan["head"], "asked": now_iso(),
+           "state": "asked", "items": {k: [r["id"] for r in p[k]] for k in ("untested", "shipped", "done", "building")},
+           "bugs": [b["id"] for b in p["bugs"]], "skipped": left, "files": [], "lists": rel,
+           "testers": lists["testers"], "dev": lists["dev"], "edited": bool(testers), "note": note}
+
+    def go(doc):
+        doc["packages"] = [x for x in doc["packages"] if x.get("version") != version]
+        doc["packages"].insert(0, pkg)
+        del doc["packages"][12:]
+    change_roadmap(go)
+    if p["bugs"]:
+        def mark(st):
+            for b in p["bugs"]:
+                if (st.get(b["id"]) or {}).get("status") in ("fixed", "packaging"):
+                    step(record(st, b["id"]), "packaging", "you", f"Asked Claude to package {version}", version=version)
+        change_state(mark)
+    return {"prompt": prompt, "opened": open_vscode_url(claude_link(prompt)), "files": list(rel.values())}
+
+
+def package_forget(version: str) -> dict:
+    """Takes an asked package off the board (Claude never made it); its reports go back to "may be fixed"."""
+    def go(doc):
+        pkg = next((x for x in doc["packages"] if x.get("version") == version), None)
+        if pkg is None:
+            raise DeskError(f"no package {version} on the board")
+        if pkg.get("state") == "packaged":
+            raise DeskError(f"{version} is packaged: it stays")
+        doc["packages"].remove(pkg)
+        return pkg
+    pkg = change_roadmap(go)
+    if pkg.get("bugs"):
+        def mark(st):
+            for pid in pkg["bugs"]:
+                r = st.get(pid)
+                if not r or r.get("status") != "packaging":
+                    continue
+                asked = next((h.get("version") for h in reversed(r.get("history") or []) if h.get("status") == "packaging"), "")
+                if asked == version:  # not one asked again for another version since
+                    step(record(st, pid), "fixed", "you", f"Package {version} dropped: back to may be fixed")
+        change_state(mark)
+    return {"forgot": version}
+
+
+def rm_package_packaged(version: str, files: list[str]) -> str:
+    if not any(x.get("version") == version for x in load_roadmap()["packages"]):
+        return ""
+
+    def go(doc):
+        pkg = next(x for x in doc["packages"] if x.get("version") == version)
+        pkg.update(state="packaged", packaged=now_iso(), files=files)
+        for key, path in package_test_files(version).items():
+            if path.exists():
+                pkg[key] = path.read_text(encoding="utf-8", errors="replace")[:60000]
+    change_roadmap(go)
+    return f"; the board's package {version} is packaged"
+
+
+def cli_package(version: str = "") -> None:
+    pkg = next((x for x in load_roadmap()["packages"] if x.get("version") == version), None) if version else None
+    if pkg:
+        print(f"Package {version}: {pkg.get('state')}, asked {pkg.get('asked', '')[:16].replace('T', ' ')}, since "
+              f"{pkg.get('since')} ({pkg.get('base')})")
+        for key, label in (("untested", "Built, not tested"), ("shipped", "Shipped before, not tested"), ("done", "Done"),
+                           ("building", "Still building")):
+            if pkg.get("items", {}).get(key):
+                print(f"  {label}: {', '.join(pkg['items'][key])}")
+        if pkg.get("bugs"):
+            print(f"  Bug reports: {', '.join(pkg['bugs'])}")
+        for path in package_test_files(version).values():
+            print(f"  {repo_rel(path)}" + ("" if path.exists() else " (not in dist/ on this PC)"))
+        print("\n" + pkg.get("testers", "") + "\n" + pkg.get("dev", ""))
+        return
+    plan = package_plan(version=version)
+    print(f"Next package {plan['version']}: since {plan['base']['version']} ({plan['base']['commit']}), "
+          f"{len(plan['commits'])} commit(s), {len(plan['changed'])} changed and {len(plan['new'])} new file(s) not committed")
+    for key, heading in PACKAGE_GROUPS:
+        for r in plan["groups"][key]:
+            print(f"  {heading[:32]:32}  {r['id']:42} {r['title']}")
+    print("\n" + plan["lists"]["testers"] + "\n" + plan["lists"]["dev"])
+
+
 # ---------------------------------------------------------------------------------------------------------------- the page
 
 def serve(desk: Desk, port: int, open_browser: bool) -> None:
@@ -1470,6 +1864,9 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 self.run(lambda: read_doc((q.get("path") or [""])[0]))
             elif url.path == "/api/roadmap":
                 self.run(lambda: roadmap_view((q.get("stamp") or [""])[0]))
+            elif url.path == "/api/package-plan":
+                skip = [x for x in (q.get("skip") or [""])[0].split(",") if x][:400]
+                self.run(lambda: package_plan(skip, desk.titles(), (q.get("version") or [""])[0].strip()))
             elif m := re.fullmatch(r"/api/post/(\d+)", url.path):
                 self.run(lambda: desk.post(m.group(1)))
             else:
@@ -1480,8 +1877,11 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             if not self.host_ok() or self.headers.get("X-Bugdesk") != "1":
                 return self.reply(403, b"forbidden", "text/plain")
             path = urllib.parse.urlparse(self.path).path
-            if path == "/api/package":
-                return self.run(lambda: (lambda b: desk.ask_package(str(b.get("version", "")), [str(i) for i in b.get("ids", [])]))(self.body()))
+            if path == "/api/roadmap/package":
+                return self.run(lambda: (lambda b: package_ask(str(b.get("version", "")), [str(i) for i in b.get("skip", [])][:400],
+                                                               str(b.get("testers") or ""), str(b.get("note") or ""), desk.titles()))(self.body()))
+            if path == "/api/roadmap/package-forget":
+                return self.run(lambda: package_forget(str(self.body().get("version", ""))))
             if path == "/api/open-dist":
                 return self.run(lambda: (os.startfile(str(DIST)), {"ok": True})[1])
             if path == "/api/open":
@@ -1605,10 +2005,16 @@ def main(argv: list[str]) -> int:
             print(claude_status(args[1], args[2], args[3], test, tell, commit))
             return 0
         if args and args[0] == "packaged":
-            if len(args) < 3:
-                print("usage: bugdesk.py packaged VERSION ID [ID...]")
+            if len(args) < 2:
+                print("usage: bugdesk.py packaged VERSION [ID...]   (IDs: the bug reports in it)")
                 return 2
             print(claude_packaged(args[1], args[2:]))
+            return 0
+        if args and args[0] == "package":
+            if len(args) > 2:
+                print("usage: bugdesk.py package [VERSION]")
+                return 2
+            cli_package(args[1] if len(args) == 2 else "")
             return 0
         if args and args[0] == "roadmap":
             if len(args) > 2:

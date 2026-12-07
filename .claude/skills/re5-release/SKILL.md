@@ -11,6 +11,16 @@ The user names versions. Closed betas for testers carry a letter (`0.3.0a`..`0.3
 If the user did not name it, ask with one question (offer the next letter as the recommendation). Fixes after a
 release go into one next version; never fold them into a release already made.
 
+## From the desk's Package view
+
+The user often asks from Rogue Desk's Package view: the prompt names the cards (built and not tested, shipped before,
+done, still building), the fixed bug reports, what they left out, and the two test lists the desk wrote to
+`dist/RogueMercenaries-<v>-tests.txt` (testers) and `-tests-dev.md` (the user). `python tools/bugdesk/bugdesk.py package
+<v>` prints it all. Make the testers' file read right for players: no log lines, nothing that needs the user's two
+machines or the developer menu; keep both lists true to the build. Still-building cards ship as they are: make sure each
+is hidden or harmless, or ask. At the end run `python tools/bugdesk/bugdesk.py packaged <v> [bug report ids]`: it marks
+the reports and the board's package, and takes the lists from `dist/` as they are then.
+
 ## Prepare
 
 1. `adapters/re5/src/version.h`: `kModVersion`.

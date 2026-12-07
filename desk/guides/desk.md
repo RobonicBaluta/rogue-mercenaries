@@ -13,6 +13,7 @@ Rogue Desk (`tools/bugdesk`) is a local web page. It shows the Discord server's 
 
 - A tester posted a bug and you want Claude to look at it with the logs.
 - You want to see what Claude is on, what may be fixed, and what waits for you.
+- You want a version: see everything built since the last one, what is not tested yet, and a test list for testers and one for you.
 - You packaged a version and want to tell each reporter, with the zip attached.
 - You want something new: ask it on the Roadmap board, answer the workshop page Claude makes, and follow it to the build.
 - You want to see where every planned thing stands, or read a tool guide or a walkthrough.
@@ -37,16 +38,17 @@ Run these from the repo root.
 | `python tools/bugdesk/bugdesk.py status ID working "what you are on"` | Claude has started, or its focus changed |
 | `python tools/bugdesk/bugdesk.py status ID fixed "what changed" --test "what to try" --tell "one line for the reporter"` | Claude thinks it is fixed. The commit comes from HEAD unless you add `--commit X` |
 | `python tools/bugdesk/bugdesk.py status ID stuck "what you need from the user"` | Claude needs you |
-| `python tools/bugdesk/bugdesk.py packaged VERSION ID [ID...]` | Run after the version's zips are in `dist/` |
+| `python tools/bugdesk/bugdesk.py packaged VERSION [ID...]` | Run after the version's zips are in `dist/`. The ids are the bug reports in it; the board's package turns "packaged" and takes the test lists as they are in `dist/` |
+| `python tools/bugdesk/bugdesk.py package [VERSION]` | What the next package holds and both test lists; with a version, the package asked from the board |
 | `python tools/bugdesk/bugdesk.py roadmap [ID]` | The board, one line an item; with an id, the item in full (ask, decisions, checks, history) |
 | `python tools/bugdesk/bugdesk.py ask "Name" "words" --area A --priority next` | Puts a new ask on the board and prints its id |
 | `python tools/bugdesk/bugdesk.py work ID STAGE "text"` | Claude moves a card. STAGE is `workshop` (with `--workshop URL --title T`), `decided` (with `--decision D`, repeated), `building`, `testing` (with `--test T`, repeated, and `--commit X`), `done` (with `--version V`), `dropped`, `stuck` (it needs you) or `note` (keeps the stage) |
 
-`status`, `packaged`, `ask` and `work` are Claude's side. They change only the local state file, never Discord. A post must be on the desk first (sent or fetched).
+`status`, `packaged`, `package`, `ask` and `work` are Claude's side. They change only the local state file, never Discord. A post must be on the desk first (sent or fetched).
 
 ### A report's steps
 
-new → sent (**Send to Claude**) → working → fixed ("may be fixed") or stuck ("needs you") → packaging (**Ask Claude to package**) → packaged → told. Any report can also be closed.
+new → sent (**Send to Claude**) → working → fixed ("may be fixed") or stuck ("needs you") → packaging (**Ask Claude to package** on the Roadmap board's Package view) → packaged → told. Any report can also be closed.
 
 The list's filters are **Inbox**, **With Claude**, **May be fixed**, **To tell**, **Done** and **All**, with a search box.
 
@@ -54,7 +56,7 @@ The list's filters are **Inbox**, **With Claude**, **May be fixed**, **To tell**
 
 1. Pick a report in **Inbox**. **Send to Claude** saves the post and its logs in `user-logs/discord/`, unpacks them, and opens a new Claude tab in VS Code with the prompt typed in. Press Enter in that tab. **Save to project** only saves the files.
 2. Claude reports with `status` and the page shows each step. When it says "needs you", answer in that Claude tab, or write your answer and press **Send back to Claude** (a new tab).
-3. When it says "may be fixed", test it. Then press **Package it…** on the report, or **Package fixes** in the header. Type the version (you name it; a letter is a closed beta), tick the reports, and press **Ask Claude to package**. A Claude tab opens with a prompt to package that version and run `packaged`.
+3. When it says "may be fixed", test it. Then press **Package it…** on the report, or **Package fixes** in the header: both open the Roadmap board's [Package view](#roadmap/package), where the fixed reports go in with the cards (see "Making a package" below).
 4. When it says "packaged", open **Tell them it's fixed…**. Pick the zips from `dist/` and write a note. Then press **Post in the thread…** and confirm with **Post it**.
 5. **Already told them** marks it told without posting, for when you used the bot's `/fixed` or wrote yourself.
 
@@ -93,15 +95,37 @@ More on the board:
 - **Now & next** shows what is planned soon; **Everything**, **Later** and **Ideas** show the rest. The area list and the search box narrow it down.
 - **Plan** lists every item by when: drag a row to change your order, or into another lane. The bar on each row shows its stage.
 - **Workshops** has every page you answered, newest first, with the items each one decided. **＋ New workshop** asks for a new one. Set a page's state there (for example "Link no longer opens").
+- **Package** makes a version (below). The number on it is what waits for a test since the last version.
 - **Milestones** shows the milestones of ROADMAP.md, done, partly or open.
 - In a card: rename it (click the title), change when and the area, edit the ask, add or take off decisions, put on a workshop page you made in a chat, **Park it for later**, **Decided against…** or **Delete…**.
+
+## Making a package
+
+The board's **Package** view (also the **Next package** strip above the board's columns, and **Package fixes** in the header) shows everything since the last version. The last version is the commit that last changed `kModVersion` in `version.h`. The view has these groups:
+
+- **Built, not tested**: cards in To test with commits since the last version.
+- **Bug reports: may be fixed**: the reports Claude fixed.
+- **Shipped before, still not tested**: cards in To test whose code is already in a version.
+- **Tested and done**: cards done since the last version.
+- **Still building**: unfinished cards whose commits are in the code. They ship as they are, so Claude checks each one is safe.
+- **Commits on no card** and **Not committed**: the rest of what goes in, and work that is not in git yet.
+
+Untick a card or report to leave it out of the test lists and name it to Claude as left out. Its code is in the build all the same.
+
+The **Test lists** panel has two tabs:
+
+- **For testers**: each card's checks without the log lines, DLL hashes and developer-menu steps, the fixed reports in their reporter's words, and the tested cards by name. Desk tools are left out. You can edit it (**Back to the cards' words** undoes that) and **Copy** it for Discord. Over 2,000 characters, attach the file instead.
+- **For you (dev)**: every check of the untested cards with its ✓ and ✗, the same as on the cards, plus **It works: done ✓** and **Not yet: send it back ▸** for each card, and the fixed reports with what to try. **Copy as text** gives the full list with commits and what is not on a card.
+
+Type the version (you name it; a letter is a closed beta), add a note if you like, and press **Ask Claude to package ▸**. The desk writes both lists to `dist/RogueMercenaries-<version>-tests.txt` (testers) and `-tests-dev.md` (you), puts the package on the board as asked, turns its reports to "packaging", and opens a Claude tab with the prompt. Claude packages it the re5-release way and makes the testers' list read right for players. Then it runs `packaged`: the strip and the history turn "packaged", with the zips and the lists as they ended up. **Forget it…** takes back a package Claude never made, and its reports go back to "may be fixed".
 
 ## What it makes and where
 
 - `user-logs/discord/<date>-<title>-<ID>/`: `REPORT.md` (the thread, which logs were saved, and the `status` lines for Claude), the logs and images, and each archive unpacked into `<name>_files/`.
 - `tools/bugdesk/bugdesk-state.json`: each report's progress, on this PC only (git-ignored).
 - `tools/bugdesk/checks.local.json`: the ticked boxes and the step each walkthrough is on.
-- `desk/roadmap.json`: the Roadmap board (items, workshops, milestones). It is in git, so it travels between PCs; commit it with the work it describes.
+- `dist/RogueMercenaries-<version>-tests.txt` and `-tests-dev.md`: a package's test lists, written when you ask Claude to package it.
+- `desk/roadmap.json`: the Roadmap board (items, workshops, milestones, the packages asked from the Package view). It is in git, so it travels between PCs; commit it with the work it describes.
 - On Discord, only after you confirm:
   - **Post it**: a `✅ Fixed in <version>` message that pings the reporter, the zips attached, and the Fixed tag. Needs logs, Confirmed and Can't reproduce are taken off. A line goes in #logs.
   - **Mark fixed…** and **Close…** with their boxes ticked: the tag alone, or the archive alone.

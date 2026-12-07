@@ -391,6 +391,59 @@ nav.sections button[aria-current="true"] .badge { background: var(--gold-ink); c
   .drawer .hist li { grid-template-columns: 1fr; gap: 0; }
 }
 
+/* packages: what the next version holds since the last one, and its test lists */
+.pkgstrip { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 12px 18px 0; padding: 7px 8px 7px 12px; border: 1px solid #2c3f55; border-left: 3px solid var(--blue); border-radius: 6px; background: #161a1d; font-size: 13px; color: var(--dim); }
+.pkgstrip[hidden] { display: none; }
+.pkgstrip .lbl { font: 600 11.5px Bahnschrift, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--blue); margin-right: 2px; }
+.pkgstrip b { color: var(--text); }
+.pkgstrip .grow { flex: 1; }
+.pkgstrip .btn { padding: 4px 11px; }
+.pkg { padding: 14px 18px 40px; }
+.pkghead { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+.pkghead h2 { margin: 0; font-size: 20px; }
+.pkgask { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; margin: 8px 0 0; }
+.pkgask .field { margin: 0; }
+.pkgask .field.note { flex: 1; min-width: 220px; max-width: 520px; }
+.pkgask .row { margin: 0; }
+.pkggrid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px; margin-top: 14px; align-items: start; }
+@media (max-width: 1100px) { .pkggrid { grid-template-columns: minmax(0, 1fr); } }
+.pgroup { background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--sc); border-radius: 6px; margin-bottom: 10px; padding-bottom: 4px; }
+.pgroup h3 { margin: 0; padding: 8px 12px 0; font: 600 13px Bahnschrift, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--sc); display: flex; gap: 8px; align-items: baseline; }
+.pgroup h3 .c { color: var(--faint); font-weight: 400; letter-spacing: .02em; }
+.pgroup h3 .linkbtn { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.pgroup > .hint { margin: 2px 12px 6px; }
+.g-untested { --sc: #b48ad8; } .g-bugs { --sc: #a4abf2; } .g-shipped { --sc: #8f7aa8; } .g-done { --sc: var(--olive); } .g-building { --sc: var(--rust); } .g-commits, .g-dirty { --sc: var(--line); }
+.pline { display: flex; gap: 9px; align-items: flex-start; padding: 6px 12px; border-top: 1px dashed var(--line); }
+.pline > input { margin: 3px 0 0; accent-color: var(--gold); width: 15px; height: 15px; flex: none; }
+.pline .pdot { width: 7px; height: 7px; border-radius: 50%; background: var(--sc); margin: 7px 4px 0; flex: none; }
+.pline .pt { min-width: 0; flex: 1; }
+.pline.off .plink { color: var(--faint); text-decoration: line-through; }
+.plink { all: unset; cursor: pointer; font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
+.plink:hover, .plink:focus-visible { color: var(--gold); }
+.plink:focus-visible { outline: 1px solid var(--gold); }
+.pm { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 3px; color: var(--faint); font-size: 12px; }
+.pgroup summary { cursor: pointer; padding: 8px 12px; font: 600 12.5px Bahnschrift, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+.pgroup details > .hint, .pgroup > details > .hint { margin: 0 12px 6px; }
+.pcommits { list-style: none; margin: 0; padding: 0 12px 8px; font-size: 12.5px; }
+.pcommits li { padding: 3px 0; border-top: 1px dashed var(--line); overflow-wrap: anywhere; }
+.pcommits .mono { color: var(--gold); margin-right: 6px; }
+.plists { position: sticky; top: 8px; max-height: calc(100vh - var(--headh, 60px) - 76px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--gold); border-radius: 6px; padding: 10px 14px 14px; }
+.plhead { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.plhead h3 { margin: 0; font: 600 13px Bahnschrift, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
+textarea.plist { min-height: 380px; margin-top: 8px; }
+.plsec { margin: 14px 0 2px; font: 600 12px Bahnschrift, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+.pkgitem { border-top: 1px solid var(--line); padding: 9px 0 4px; }
+.pkgit { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.pkgit .plink { font-size: 14.5px; }
+.pkgitem .tchecks { margin: 4px 0 0; }
+.pkgitem .row { margin: 6px 0 2px; }
+.pkgtry { margin: 6px 0 2px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pkghist { margin-top: 18px; max-width: 1100px; }
+.pkghist h3 { margin: 0 0 6px; font: 600 12px Bahnschrift, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
+.pkrow { border-top: 1px dashed var(--line); padding: 8px 0; }
+.pkrow .row { margin: 6px 0 0; }
+.pkrow .btn { padding: 3px 9px; font-size: 12.5px; }
+
 /* the bell: what changed since you last looked */
 .bellwrap { position: relative; display: inline-flex; }
 .bell { position: relative; width: 38px; height: 32px; display: inline-grid; place-items: center; border: 1px solid var(--line); background: var(--raised); color: var(--dim); border-radius: 4px; padding: 0; }
@@ -477,7 +530,7 @@ nav.sections button[aria-current="true"] .badge { background: var(--gold-ink); c
     </nav>
     <span class="grow"></span>
     <span class="updated" id="updated"></span>
-    <button class="btn" id="package" type="button" title="Ask Claude to package the fixed reports">Package fixes <span class="badge" id="pkgcount"></span></button>
+    <button class="btn" id="package" type="button" title="Make a package on the Roadmap board: the number is the reports that may be fixed">Package fixes <span class="badge" id="pkgcount"></span></button>
     <div class="bellwrap" id="bellwrap">
       <button class="bell" id="bell" type="button" aria-expanded="false" aria-controls="bellpanel" aria-label="What changed" title="What changed">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
@@ -510,6 +563,7 @@ nav.sections button[aria-current="true"] .badge { background: var(--gold-ink); c
       <div class="seg" role="group" aria-label="Roadmap view">
         <button type="button" data-view="board" aria-pressed="true">Board</button>
         <button type="button" data-view="plan" aria-pressed="false">Plan</button>
+        <button type="button" data-view="package" aria-pressed="false" title="Make a package: the number is what waits for a test since the last version">Package <span class="c" id="pkgc"></span></button>
         <button type="button" data-view="workshops" aria-pressed="false">Workshops <span class="c" id="wscount"></span></button>
         <button type="button" data-view="milestones" aria-pressed="false">Milestones</button>
         <button type="button" data-view="status" aria-pressed="false">Status</button>
@@ -749,7 +803,6 @@ async function load(refresh) {
     $('#updated').classList.remove('down');
     renderAll();
     if (refresh && S.view === 'post' && S.current) openPost(S.current, true);
-    if (S.view === 'package') renderPackage();
     if (S.sec === 'bugs' && S.view === null) route();
   } catch (e) {
     $('#list').replaceChildren(el('div', { class: 'empty', text: `Could not read the forum: ${e.message}` }));
@@ -792,7 +845,7 @@ async function poll() {
         if (p && before[id] && before[id].status !== prog[id].status) announce(p);
       }
       if (S.view === 'post' && S.post && changed.includes(S.post.id)) refreshProgress();
-      if (S.view === 'package') renderPackage(true);
+      if (S.sec === 'roadmap') ensurePlan();  // a report's step changes the next package
     } else {
       renderNow();  // the times in it
     }
@@ -945,7 +998,7 @@ function renderActs() {
       parts.push(el('div', { class: 'row' }, folder, discord));
       break;
     case 'fixed':
-      parts.push(el('div', { class: 'row' }, button('Package it…', () => openPackage([p.id]), 'primary'),
+      parts.push(el('div', { class: 'row' }, button('Package it…', openPackage, 'primary'),
         button('Tell them it\'s fixed…', () => showTell(p)), folder, discord));
       parts.push(el('div', { id: 'tell' }));
       parts.push(backToClaude(p, 'Not fixed? Back to Claude'));
@@ -1120,47 +1173,11 @@ function showTell(p) {
 }
 
 // ------------------------------------------------------------------------------------------------ packaging
-let pkgPicked = null;
-function openPackage(ids) {
-  if (S.sec !== 'bugs') showSection('bugs');
-  S.view = 'package';
-  S.current = null;
-  if (location.hash !== '#package') history.replaceState(null, '', '#package');
-  pkgPicked = Array.isArray(ids) ? new Set(ids) : null;
-  renderList();
-  renderPackage();
-}
-
-function renderPackage(live) {
-  const box = $('#detail');
-  if (live && box.contains(document.activeElement)) return;  // not while typing the version
-  const fixed = S.posts.filter((p) => desk(p).status === 'fixed');
-  const waiting = S.posts.filter((p) => desk(p).status === 'packaging');
-  const version = el('input', { type: 'text', class: 'version', value: (box.querySelector('input.version') || {}).value || S.meta.suggested || '', 'aria-label': 'Version' });
-  const list = el('div', { class: 'checks' }, fixed.length ? fixed.map((p) => {
-    const d = desk(p), c = el('input', { type: 'checkbox', value: p.id });
-    c.checked = pkgPicked ? pkgPicked.has(p.id) : true;
-    c.addEventListener('change', () => { pkgPicked ||= new Set(fixed.map((x) => x.id)); c.checked ? pkgPicked.add(p.id) : pkgPicked.delete(p.id); });
-    return el('label', {}, c, el('span', {}, el('b', { text: p.title }), el('small', { text: [(d.fix || {}).summary, (d.fix || {}).commit].filter(Boolean).join(' · ') })));
-  }) : el('div', { class: 'hint', text: 'No report is "may be fixed" right now.' }));
-  box.replaceChildren(
-    el('h2', { text: 'Package the fixes' }),
-    el('p', { class: 'hint', text: `Claude makes the version the re5-release way: the version number, the changelog, the build, the zips in dist/ and the installs. Then each report below turns to "packaged" and waits in "To tell". Current version: ${S.meta.version || '?'}.` }),
-    el('label', { class: 'field' }, el('span', { text: 'Version (you name it; a letter is a closed beta)' }), version),
-    el('div', { class: 'field' }, el('span', { text: 'Fixed in it' }), list),
-    el('div', { class: 'row' }, button('Ask Claude to package', (e) => {
-      const ids = [...list.querySelectorAll('input:checked')].map((b) => b.value);
-      return busy(e.currentTarget, 'Opening…', async () => {
-        const j = await api('/api/package', { version: version.value.trim(), ids });
-        $('#pkgout').replaceChildren(promptBox(`Packaging ${version.value.trim()}`, j));
-        toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'Copy the prompt into Claude Code.');
-        await refreshProgressFromServer();
-      });
-    }, 'primary', !fixed.length), button('Open dist folder', (e) => busy(e.currentTarget, 'Opening…', () => api('/api/open-dist', {})))),
-    el('div', { id: 'pkgout' }),
-    waiting.length ? el('h3', { text: 'Already with Claude' }) : null,
-    waiting.length ? el('div', { class: 'checks' }, waiting.map((p) => el('label', {}, pill(desk(p)),
-      el('span', {}, el('b', { text: p.title }), el('small', { text: `${(lastStep(desk(p)) || {}).version || ''} · asked ${ago(desk(p).updated)}` }))))) : null);
+// A package is made on the Roadmap board's Package view, with the cards and the fixed reports together.
+function openPackage() {
+  R.open = null;
+  R.view = 'package';
+  goHash('roadmap/package');
 }
 
 // ------------------------------------------------------------------------------------------------ the bell: what changed
@@ -1792,7 +1809,7 @@ const RSEND = {
 };
 const WSTATE_SHORT = { open: 'Open', answered: 'Answered', built: 'Built', closed: 'Closed', gone: 'Gone', reference: 'Reference' };
 const WSTATE = { open: 'Waiting on your answers', answered: 'Answered', built: 'Built', closed: 'Closed', gone: 'Link no longer opens', reference: 'Reference page' };
-const ROAD_VIEWS = ['board', 'plan', 'workshops', 'milestones', 'status'];
+const ROAD_VIEWS = ['board', 'plan', 'package', 'workshops', 'milestones', 'status'];
 const R = {
   data: null, stamp: '', loaded: false, view: 'board', when: 'soon', area: '', q: '', open: null, focus: null, showDone: false,
   planDone: false, shelfOpen: false, ws: 'all', prompts: {}, drag: null, editing: false, stale: false, status: null, askWhen: 'next',
@@ -1868,6 +1885,18 @@ function announceRoad(before, after) {
     if (S.notify && 'Notification' in window && Notification.permission === 'granted') {
       const n = new Notification(title, { body, tag: `roadmap-${it.id}` });
       n.onclick = () => { window.focus(); openItem(it.id); n.close(); };
+    }
+  }
+  // Claude's `packaged`: the version's zips are in dist/
+  const oldPkg = new Map((before.packages || []).map((k) => [k.version, k]));
+  for (const k of after.packages || []) {
+    const was = oldPkg.get(k.version);
+    if (k.state !== 'packaged' || !was || was.state === 'packaged') continue;
+    const title = `Packaged: ${k.version}`, body = `${plural((k.files || []).length, 'zip')} in dist/. Its test lists are on the Package view.`;
+    toast(`${title}: ${body}`, 'good');
+    if (S.notify && 'Notification' in window && Notification.permission === 'granted') {
+      const n = new Notification(title, { body, tag: `package-${k.version}` });
+      n.onclick = () => { window.focus(); toPackage(); n.close(); };
     }
   }
 }
@@ -1963,7 +1992,7 @@ function syncRoadBar() {
   for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === R.view));
   for (const b of document.querySelectorAll('[data-when]')) b.setAttribute('aria-pressed', String(b.dataset.when === R.when));
   $('#roadwhen').hidden = R.view !== 'board';
-  $('#roadarea').hidden = $('#roadq').hidden = R.view === 'milestones' || R.view === 'status';
+  $('#roadarea').hidden = $('#roadq').hidden = ['milestones', 'status', 'package'].includes(R.view);
 }
 
 function renderRoadCount() {
@@ -1977,7 +2006,7 @@ function renderRoad() {
   if (!R.data || S.sec !== 'roadmap') return;
   renderRoadCount();
   renderOnYou();
-  ({ board: renderBoard, plan: renderPlan, workshops: renderWorkshops, milestones: renderMilestones, status: renderStatus })[R.view]();
+  ({ board: renderBoard, plan: renderPlan, package: renderPackageView, workshops: renderWorkshops, milestones: renderMilestones, status: renderStatus })[R.view]();
 }
 
 function renderOnYou() {
@@ -2087,10 +2116,11 @@ function renderBoard() {
     el('div', { class: 'shelfgrid' }, dropped.map(rCard)));
   dropZone(shelf, 'dropped');
   const when = { soon: 'later and ideas', later: 'now, next and ideas', idea: 'now, next and later' }[R.when];
-  fill($('#roadbody'),
+  fill($('#roadbody'), pkgStrip(),
     hidden ? el('div', { class: 'roadhint' }, `${hidden} more in ${when} are not shown. `,
       el('button', { type: 'button', class: 'linkbtn', onclick: () => setWhen('all'), text: 'Show everything' })) : null,
     board, shelf);
+  ensurePlan();
 }
 
 function planRow(it, i) {
@@ -2216,6 +2246,290 @@ async function renderStatus() {
   body.replaceChildren(el('div', { class: 'statuswrap' }, ...docHeader(d), el('div', { class: 'md' }, md(dropTitle(d.body), { doc: d.path, step: '', state: { checks: {}, step: 0 } }))));
 }
 
+// ------------------------------------------------------------------------------------------------ packages
+// What the next version holds since the last one: /api/package-plan reads git (the commit that last set kModVersion)
+// and the board, groups the cards and the fixed reports, and writes both test lists for what is ticked. The page keeps
+// what you untick, the version you type and your edits to the testers' list.
+const PKG_GROUPS = [
+  ['untested', 'Built, not tested', 'New since {base}: built and installed, not played through yet.'],
+  ['bugs', 'Bug reports: may be fixed', 'Fixed by Claude, waiting for a test.'],
+  ['shipped', 'Shipped before, still not tested', 'In {base} or before, still waiting for a test.'],
+  ['done', 'Tested and done', 'Done since {base}: tested already, so the testers\' list only names them.'],
+  ['building', 'Still building', 'Not finished, but their commits since {base} are in the code: they ship as they are.'],
+];
+const PKG_PICK = ['untested', 'bugs', 'shipped', 'done'];
+const P = { plan: null, key: '', at: 0, busy: false, err: '', skip: new Set(), version: '', testers: null, note: '', tab: 'testers', timer: null, prompt: null, listsStale: false };
+const progressSig = () => Object.entries(S.progress).map(([id, d]) => `${id}:${d.status}:${d.updated || ''}`).join(',');
+const planKey = () => [R.stamp, progressSig(), [...P.skip].sort().join(','), P.version].join('|');
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
+
+async function ensurePlan(force) {
+  const key = planKey();
+  if (P.busy || (!force && P.key === key && Date.now() - P.at < 30000)) return;
+  P.busy = true;
+  try {
+    P.plan = await api('/api/package-plan?' + new URLSearchParams({ version: P.version, skip: [...P.skip].join(',') }));
+    P.err = '';
+  } catch (e) {
+    P.err = e.message;
+  } finally {
+    P.busy = false;
+    P.key = key;
+    P.at = Date.now();
+  }
+  if (planKey() !== key) return ensurePlan();  // ticked or typed while it was reading
+  paintPackage();
+}
+
+function pickedOf(pl) {
+  return Object.fromEntries(Object.entries(pl.groups).map(([k, v]) => [k, PKG_PICK.includes(k) ? v.filter((r) => !P.skip.has(r.id)) : v]));
+}
+
+function paintPackage() {
+  const pl = P.plan;
+  const toTest = pl ? pl.groups.untested.length + pl.groups.bugs.length + pl.groups.shipped.length : 0;
+  $('#pkgc').textContent = toTest ? String(toTest) : '';
+  if (S.sec !== 'roadmap') return;
+  const strip = $('#pkgstrip');
+  if (strip) strip.replaceWith(pkgStrip());
+  if (R.view === 'package' && $('#pkgview')) updatePackageView();
+}
+
+const toPackage = () => { R.open = null; R.view = 'package'; location.hash = roadHash(); };
+
+// On the board: what the next package would hold, or the one Claude is making.
+function pkgStrip() {
+  const box = el('div', { class: 'pkgstrip', id: 'pkgstrip', role: 'status' });
+  const pl = P.plan, last = R.data && (R.data.packages || [])[0];
+  if (last && last.state === 'asked') {
+    fill(box, el('span', { class: 'lbl', text: '📦 Packaging' }), el('span', {}, el('b', { text: last.version }), ` is with Claude, asked ${ago(last.asked)}`),
+      el('span', { class: 'grow' }), button('See it', toPackage, 'ghost'));
+    return box;
+  }
+  const g = pl && pl.groups;
+  const loose = pl ? pl.commits.filter((c) => !c.on.length && !c.note).length : 0;
+  const bits = g ? [[g.untested.length, 'built, not tested'], [g.bugs.length, 'may be fixed'], [g.shipped.length, `from ${pl.base.version} still not tested`],
+    [g.done.length, 'done'], [loose, loose === 1 ? 'commit on no card' : 'commits on no card']].filter(([n]) => n) : [];
+  if (!bits.length) { box.hidden = true; return box; }
+  fill(box, el('span', { class: 'lbl', text: '📦 Next package' }), el('span', { text: `since ${pl.base.version}:` }),
+    bits.map(([n, t], i) => el('span', {}, el('b', { text: n }), ` ${t}${i < bits.length - 1 ? ',' : ''}`)),
+    el('span', { class: 'grow' }), button('Make a package…', toPackage, 'primary'));
+  return box;
+}
+
+function renderPackageView() {
+  if (!$('#pkgview')) $('#roadbody').replaceChildren(buildPackageView());
+  updatePackageView();
+  ensurePlan();
+}
+
+function buildPackageView() {
+  const ver = el('input', { type: 'text', class: 'version', id: 'pkgver', 'aria-label': 'Version', value: P.version, placeholder: (P.plan && P.plan.suggested) || '' });
+  ver.addEventListener('input', () => { clearTimeout(P.timer); P.timer = setTimeout(() => { P.version = ver.value.trim(); ensurePlan(); }, 400); });
+  const note = el('input', { type: 'text', id: 'pkgnote', value: P.note, placeholder: 'Anything Claude should know (optional)', 'aria-label': 'A note for Claude', oninput: (e) => { P.note = e.target.value; } });
+  const ask = button('Ask Claude to package ▸', (e) => askPackage(e.currentTarget), 'primary');
+  ask.id = 'pkgask';
+  const lists = el('section', { class: 'plists', id: 'pkglists', 'aria-label': 'Test lists' });
+  lists.addEventListener('focusout', () => setTimeout(() => {
+    if (P.listsStale && !lists.contains(document.activeElement)) { P.listsStale = false; paintLists(); }
+  }, 0));
+  return el('div', { class: 'pkg', id: 'pkgview' },
+    el('div', { class: 'pkghead' }, el('h2', { text: 'Make a package' }), el('span', { class: 'hint', id: 'pkgsince' })),
+    el('div', { class: 'pkgask' },
+      el('label', { class: 'field' }, el('span', { text: 'Version (you name it; a letter is a closed beta)' }), ver),
+      el('label', { class: 'field note' }, el('span', { text: 'Note for Claude' }), note),
+      el('div', { class: 'row' }, ask, button('Open dist folder', (e) => busy(e.currentTarget, 'Opening…', () => api('/api/open-dist', {}))))),
+    el('p', { class: 'hint', text: 'Claude makes it the re5-release way: the version, the changelog, the build, the zips in dist/ and the installs. Both test lists go to dist/ with the request; Claude makes the testers\' one read right for players. Untick what should stay out of the lists: its code is in the build all the same.' }),
+    el('div', { id: 'pkgout' }),
+    el('div', { class: 'pkggrid' }, el('div', { id: 'pkggroups' }), lists),
+    el('section', { class: 'pkghist', id: 'pkghist' }));
+}
+
+function updatePackageView() {
+  const pl = P.plan;
+  if (pl) {
+    const dirty = pl.changed.length + pl.new.length;
+    $('#pkgsince').textContent = `Since ${pl.base.version} (${pl.base.commit}, ${clock(pl.base.at)}): ${plural(pl.commits.length, 'commit')}`
+      + (dirty ? `, ${plural(dirty, 'file')} not committed` : '') + '.';
+    $('#pkgver').placeholder = pl.suggested;
+  } else {
+    $('#pkgsince').textContent = P.err ? '' : 'Reading git and the board…';
+  }
+  $('#pkgask').disabled = !pl;
+  const last = R.data && (R.data.packages || [])[0];
+  fill($('#pkgout'), P.prompt && last && last.state === 'asked' ? promptBox(`Asked Claude to package ${last.version}`, P.prompt) : null);
+  paintGroups();
+  paintLists();
+  paintPackageHist();
+}
+
+function paintGroups() {
+  const box = $('#pkggroups'), pl = P.plan;
+  if (!box) return;
+  if (!pl) return fill(box, el('div', { class: 'empty', text: P.err ? `Could not read the package: ${P.err}` : 'Reading git and the board…' }));
+  const parts = PKG_GROUPS.filter(([key]) => pl.groups[key].length).map(([key, title, hint]) => {
+    const list = pl.groups[key], pick = PKG_PICK.includes(key);
+    const n = pick ? list.filter((r) => !P.skip.has(r.id)).length : list.length;
+    return el('section', { class: `pgroup g-${key}` },
+      el('h3', {}, title, el('span', { class: 'c', text: n === list.length ? String(n) : `${n} of ${list.length}` }),
+        pick && list.length > 1 ? el('button', { type: 'button', class: 'linkbtn', text: n ? 'untick all' : 'tick all',
+          onclick: () => { for (const r of list) { if (n) P.skip.add(r.id); else P.skip.delete(r.id); } paintGroups(); ensurePlan(); } }) : null),
+      el('p', { class: 'hint', text: hint.replace('{base}', pl.base.version) }),
+      list.map((r) => pkgLine(key, r, pick)));
+  });
+  const loose = pl.commits.filter((c) => !c.on.length && !c.note), notes = pl.commits.filter((c) => c.note).length;
+  if (loose.length || notes) {
+    parts.push(el('details', { class: 'pgroup g-commits' }, el('summary', {}, `Commits on no card · ${loose.length}`),
+      el('p', { class: 'hint', text: 'They are in the build too: Claude puts them in the changelog.' + (notes ? ` Not listed: ${plural(notes, 'TASKS or board note')}.` : '') }),
+      el('ul', { class: 'pcommits' }, loose.map((c) => el('li', {}, el('span', { class: 'mono', text: c.hash }), c.subject)))));
+  }
+  const files = [...pl.changed, ...pl.new];
+  if (files.length) {
+    parts.push(el('details', { class: 'pgroup g-dirty' }, el('summary', {}, `Not committed · ${pl.changed.length} changed, ${pl.new.length} new`),
+      el('p', { class: 'hint', text: 'Work in this checkout that is not in git yet (maybe another Claude tab\'s). Claude asks before packaging what is not finished.' }),
+      el('ul', { class: 'pcommits' }, files.slice(0, 80).map((f) => el('li', { class: 'mono', text: f })), files.length > 80 ? el('li', { text: `… and ${files.length - 80} more` }) : null)));
+  }
+  fill(box, parts.length ? parts : el('div', { class: 'empty', text: `Nothing since ${pl.base.version} yet.` }));
+}
+
+function pkgLine(key, r, pick) {
+  const it = key === 'bugs' ? null : rItem(r.id);
+  const c = it ? checkCount(it) : null;
+  const open = () => (key === 'bugs' ? goHash(r.id) : openItem(r.id, ['untested', 'shipped'].includes(key) ? 'checks' : null));
+  let line = null;
+  const cb = pick ? el('input', { type: 'checkbox', checked: !P.skip.has(r.id) || null, 'aria-label': `In the test lists: ${r.title}`,
+    onchange: (e) => { if (e.target.checked) P.skip.delete(r.id); else P.skip.add(r.id); line.classList.toggle('off', !e.target.checked); ensurePlan(); } })
+    : el('span', { class: 'pdot', 'aria-hidden': 'true' });
+  line = el('div', { class: 'pline' + (pick && P.skip.has(r.id) ? ' off' : '') }, cb,
+    el('div', { class: 'pt' }, el('button', { type: 'button', class: 'plink', onclick: open, text: r.title }),
+      el('div', { class: 'pm' },
+        it && it.waiting ? el('span', { class: 'flag wait', title: it.waiting, text: 'Needs you' }) : null,
+        c && c.n ? el('span', { class: 'flag tests' + (c.fail ? ' bad' : ''), text: `✓ ${c.pass}/${c.n}` + (c.fail ? ` · ✗ ${c.fail}` : '') }) : null,
+        key === 'bugs' ? pill({ status: r.status }) : null,
+        r.asked ? el('span', { text: `asked for ${r.asked}` }) : null,
+        r.version ? el('span', { class: 'flag ver', text: r.version }) : null,
+        r.since && r.since.length ? el('span', { class: 'mono', text: r.since.join(' ') }) : r.commit ? el('span', { class: 'mono', text: r.commit }) : null,
+        r.area === 'tools' ? el('span', { class: 'flag', title: 'The desk and the scripts: nothing in the zips, so not in the testers\' list', text: 'desk tools' }) : null)));
+  return line;
+}
+
+function paintLists() {
+  const box = $('#pkglists'), pl = P.plan;
+  if (!box) return;
+  const a = document.activeElement;
+  if (box.contains(a) && /^(TEXTAREA|INPUT)$/.test(a.tagName)) { P.listsStale = true; return; }  // not while you type in it
+  const keep = box.scrollTop;
+  const tabs = el('div', { class: 'seg', role: 'group', 'aria-label': 'Which list' }, [['testers', 'For testers'], ['dev', 'For you (dev)']].map(([k, label]) =>
+    el('button', { type: 'button', 'aria-pressed': String(P.tab === k), text: label, onclick: () => { P.tab = k; paintLists(); } })));
+  const head = el('div', { class: 'plhead' }, el('h3', { text: 'Test lists' }), tabs);
+  if (!pl) return fill(box, head, el('p', { class: 'hint', text: 'Reading…' }));
+  if (P.tab === 'testers') {
+    const count = el('span', { class: 'faint' });
+    const counted = (text) => { count.textContent = `${text.length} characters` + (text.length > 2000 ? ': more than one Discord message (2,000), so attach the file' : ''); };
+    const ta = el('textarea', { class: 'mono plist', 'aria-label': 'The testers\' list', spellcheck: 'false', value: P.testers ?? pl.lists.testers,
+      oninput: (e) => { P.testers = e.target.value; counted(e.target.value); } });
+    counted(ta.value);
+    fill(box, head,
+      el('p', { class: 'hint', text: `In player terms, for Discord or a file: each card's checks without the log lines, DLL hashes and developer-menu steps; the fixed reports in their reporter's words; desk tools left out. It goes into dist/RogueMercenaries-${pl.version}-tests.txt.` }),
+      P.testers != null ? el('p', { class: 'hint' }, 'You edited it: ticks and the version no longer change it. ',
+        el('button', { type: 'button', class: 'linkbtn', text: 'Back to the cards\' words', onclick: () => { P.testers = null; paintLists(); } })) : null,
+      ta, el('div', { class: 'row' }, button('Copy', () => copyText(ta.value), 'primary'), count));
+  } else {
+    fill(box, head,
+      el('p', { class: 'hint', text: `Every check as it stands on its card: tick them here or on the cards (✓ works, ✗ does not). With the log lines, commits and what is not on a card, it goes into dist/RogueMercenaries-${pl.version}-tests-dev.md.` }),
+      el('div', { class: 'row' }, button('Copy as text', () => copyText(pl.lists.dev))),
+      devChecklist(pl));
+  }
+  box.scrollTop = keep;
+}
+
+function devChecklist(pl) {
+  const g = pickedOf(pl);
+  const sec = (title, kids) => (kids.length ? [el('h4', { class: 'plsec', text: title }), ...kids] : []);
+  const parts = [...sec('Built, not tested', g.untested.map(pkgDevItem)), ...sec('Bug reports: may be fixed', g.bugs.map(pkgDevBug)),
+    ...sec(`Shipped before, still not tested`, g.shipped.map(pkgDevItem))].filter(Boolean);
+  return el('div', {}, parts.length ? parts : el('p', { class: 'hint', text: 'Nothing waits for a test.' }));
+}
+
+function pkgDevItem(r) {
+  const it = rItem(r.id);
+  if (!it) return null;
+  const c = checkCount(it), allOk = c.n > 0 && c.pass === c.n;
+  const fails = (it.checks || []).filter((x) => x.result === 'fail').map((x) => `Failed: ${x.text}${x.note ? ` (${x.note})` : ''}`).join(' ');
+  return el('article', { class: 'pkgitem' },
+    el('div', { class: 'pkgit' }, el('button', { type: 'button', class: 'plink', onclick: () => openItem(it.id, 'checks'), text: it.title }),
+      el('span', { class: 'faint', text: c.n ? `${c.pass} of ${c.n} work` + (c.fail ? `, ${c.fail} do not` : '') : 'no checks' }),
+      it.waiting ? el('span', { class: 'flag wait', title: it.waiting, text: 'Needs you' }) : null),
+    c.n ? checkRows(it) : el('p', { class: 'hint', text: it.progress || 'No checks on the card.' }),
+    el('div', { class: 'row' },
+      button(allOk ? 'All work: done ✓' : 'It works: done ✓', () => moveItem(it.id, 'done'), allOk ? 'primary' : 'ghost'),
+      c.fail ? button('Not yet: send it back ▸', (e) => sendItem(it, 'fix', fails, e.currentTarget), 'danger') : null));
+}
+
+function pkgDevBug(b) {
+  return el('article', { class: 'pkgitem' },
+    el('div', { class: 'pkgit' }, el('button', { type: 'button', class: 'plink', onclick: () => goHash(b.id), text: b.title }), pill({ status: b.status })),
+    el('p', { class: 'pkgtry' }, el('b', { text: 'Try: ' }), b.test || 'Claude left nothing to try: see the report.'),
+    b.summary ? el('p', { class: 'hint', text: b.summary }) : null,
+    el('div', { class: 'row' }, button('Open the report', () => goHash(b.id), 'ghost')));
+}
+
+function paintPackageHist() {
+  const box = $('#pkghist');
+  if (!box) return;
+  const list = (R.data && R.data.packages) || [];
+  fill(box, list.length ? el('h3', { text: 'Packages asked from here' }) : null, list.map((k) => {
+    const n = Object.values(k.items || {}).reduce((a, b) => a + b.length, 0) + (k.bugs || []).length;
+    const row = el('div', { class: 'row' },
+      button('Copy testers\' list', () => copyText(k.testers || '')), button('Copy dev list', () => copyText(k.dev || '')),
+      k.lists ? button('Open the files', () => { openRepo(k.lists.testers); openRepo(k.lists.dev); }, 'ghost') : null,
+      k.state !== 'packaged' ? button('Forget it…', () => row.replaceChildren(
+        el('span', { class: 'hint', text: 'Take it off the board? Its reports go back to "may be fixed"; the files in dist/ stay.' }),
+        button('Forget it', async (e) => {
+          const j = await rPost('package-forget', { version: k.version }, e.currentTarget);
+          if (!j) return;
+          P.prompt = null;
+          toast(`${k.version} is off the board.`);
+          await refreshProgressFromServer().catch(() => {});
+        }, 'danger'),
+        button('Cancel', paintPackageHist, 'ghost')), 'ghost') : null);
+    return el('article', { class: 'pkrow' },
+      el('div', { class: 'pkgit' }, el('b', { class: 'mono', text: k.version }),
+        el('span', { class: `pill ${k.state === 'packaged' ? 'st-packaged' : 'st-packaging'}` }, el('span', { class: 'dot' }), k.state === 'packaged' ? 'packaged' : 'with Claude'),
+        el('span', { class: 'faint', text: `since ${k.since} · ${plural(n, 'card or report', 'cards and reports')} · asked ${clock(k.asked)}` + (k.packaged ? ` · packaged ${clock(k.packaged)}` : '') })),
+      k.files && k.files.length ? el('div', { class: 'faint mono', text: k.files.join('  ') }) : null,
+      row);
+  }));
+}
+
+async function askPackage(btn) {
+  const pl = P.plan;
+  if (!pl) return toast('Still reading git and the board.', 'err');
+  const v = $('#pkgver').value.trim() || pl.suggested;
+  if (!/^\d+\.\d+\.\d+[a-z]?$/.test(v)) return toast('The version looks like 0.3.6d.', 'err');
+  const j = await busy(btn, 'Opening…', () => api('/api/roadmap/package', { version: v, skip: [...P.skip], testers: P.testers || '', note: P.note }));
+  if (!j) return;
+  P.prompt = j;
+  P.testers = null;
+  toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'VS Code did not open: copy the prompt below.', j.opened ? 'good' : 'err');
+  await loadRoad(true).catch(() => {});
+  await refreshProgressFromServer().catch(() => {});
+  renderRoad();
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = el('textarea', { value: text, style: 'position:fixed;opacity:0' });
+    document.body.append(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  toast('Copied.', 'good');
+}
+
 // ------------------------------------------------------------------------------------------------ one roadmap item
 function editInline(node, value, save, multi) {
   const field = multi ? el('textarea', { value, rows: 6 }) : el('input', { type: 'text', value });
@@ -2268,11 +2582,9 @@ function nextStep(it) {
   }
 }
 
-function testBox(it) {
-  const checks = it.checks || [];
-  const c = checkCount(it);
-  const n = noteBox('What you saw: goes to Claude with the checks that did not work');
-  const list = el('ul', { class: 'tchecks' }, checks.map((ch, i) => {
+// A card's checks with ✓ and ✗: in its drawer and in the Package view's dev list.
+function checkRows(it) {
+  return el('ul', { class: 'tchecks' }, (it.checks || []).map((ch, i) => {
     const showNote = ch.result === 'fail' || ch.note;
     const noteIn = showNote ? el('input', {
       type: 'text', value: ch.note || '', placeholder: 'What happened?', 'aria-label': `What happened: ${ch.text}`,
@@ -2286,6 +2598,13 @@ function testBox(it) {
         el('span', { class: 'tt', text: ch.text })),
       noteIn);
   }));
+}
+
+function testBox(it) {
+  const checks = it.checks || [];
+  const c = checkCount(it);
+  const n = noteBox('What you saw: goes to Claude with the checks that did not work');
+  const list = checkRows(it);
   const failText = () => [n.value.trim(), ...checks.filter((x) => x.result === 'fail').map((x) => `Failed: ${x.text}${x.note ? ` (${x.note})` : ''}`)].filter(Boolean).join(' ');
   return el('div', { class: 'box nextbox', 'data-focus': 'checks' }, el('div', { class: 'label', text: 'Your test' }),
     el('p', { class: 'hint', text: c.n ? `${c.pass} of ${c.n} work${c.fail ? `, ${c.fail} do not` : ''}. Tick each one as you try it: ✓ works, ✗ does not.` : 'Claude left no checks: try what it said above.' }),
@@ -2505,11 +2824,11 @@ function route() {
   const h = safeDecode(location.hash.slice(1));
   let m;
   if (h === 'ideas') { location.replace('#roadmap/plan'); return; }  // the old Ideas page is the Plan view's lanes now
+  if (h === 'package') { location.replace('#roadmap/package'); return; }  // packages are made on the board now
   if (h === 'roadmap' || h.startsWith('roadmap/')) return openRoad(h.slice(8));
   if ((m = h.match(/^(guides|walkthroughs)(?:\/([a-z0-9][a-z0-9-]*))?$/))) return openDocRoute(m[1], m[2] ? `${m[1]}/${m[2]}.md` : null);
   showSection('bugs');
   if (!S.posts.length) return;  // load() routes again once the posts are in
-  if (h === 'package') { if (S.view !== 'package') openPackage(); return; }
   if (/^\d{15,22}$/.test(h) && S.posts.some((p) => p.id === h) && !(S.view === 'post' && S.current === h)) {
     const p = S.posts.find((x) => x.id === h);
     if (S.filter !== 'all' && stage(p) !== S.filter) document.querySelector(`[data-filter="${stage(p)}"]`)?.click();
@@ -2520,7 +2839,7 @@ window.addEventListener('hashchange', route);
 for (const b of document.querySelectorAll('[data-sec]')) {
   b.addEventListener('click', () => {
     const sec = b.dataset.sec;
-    const want = sec === 'roadmap' ? roadHash() : sec !== 'bugs' ? sec : S.view === 'post' && S.current ? S.current : S.view === 'package' ? 'package' : 'bugs';
+    const want = sec === 'roadmap' ? roadHash() : sec !== 'bugs' ? sec : S.view === 'post' && S.current ? S.current : 'bugs';
     if (location.hash.slice(1) === want) route(); else location.hash = want;
   });
 }
@@ -2528,7 +2847,12 @@ S.sec = 'bugs';
 route();
 load(false);
 pollRoad();
-setInterval(() => { if (!document.hidden) { poll(); pollRoad(); } }, 4000);
+setInterval(() => {
+  if (document.hidden) return;
+  poll();
+  pollRoad();
+  if (S.sec === 'roadmap' && ['board', 'package'].includes(R.view)) ensurePlan();  // new commits: read again after 30 s
+}, 4000);
 setInterval(() => { if (!document.hidden && !S.busy) load(false); }, 120000);
 </script>
 </body>
