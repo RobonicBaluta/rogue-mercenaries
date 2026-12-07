@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-07T00:12:52+01:00",
+ "updated": "2026-12-07T12:10:02+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -361,11 +361,11 @@
    "area": "weapons",
    "priority": "next",
    "rank": 1,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-01T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
-   "progress": "The research and a developer probe are built (88457dc). Your probe run on 2026-12-02 showed that two records of one gun work.",
-   "waiting": "The probe's second half (to-do t.beside2): carry a second, different gun and run the probe.",
+   "updated": "2026-12-07T12:10:02+01:00",
+   "progress": "Built and installed (test DLL B3F07D59 on the PC; the Deck stays FC8FC63D). In a solo or split-screen run a unique now comes beside its base gun instead of replacing it: two M92F records in the grid, each its own gun with its own rounds, upgrades, traits, kill effects, weapon card and ORGANIZE name. From the next stage the unique wears its own model, built from its mod's archive; the M92F keeps the game's. Selling one keeps the other; stage changes and CONTINUE RUN keep both in their cells. Online still keeps one gun per base. Known: the game's own ring shows the M92F picture for both, and bes",
+   "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/PQzQBivG7N5ZdKhrohnMvJ",
     "title": "Next Plan"
@@ -374,7 +374,8 @@
     "repo:research/beside.md"
    ],
    "commits": [
-    "88457dc"
+    "88457dc",
+    "d691bf6"
    ],
    "history": [
     {
@@ -382,6 +383,73 @@
      "by": "claude",
      "stage": "building",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-07T10:24:04+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Answered Claude: carried shotgun and pistol, cloned pistol, shotgun model took over the other."
+    },
+    {
+     "at": "2026-12-07T10:25:15+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Probe answered (10:22:37): the copy wore the shotgun's model through switching and firing, rounds its own. Building: the core keeps a unique beside its base, the adapter ties each record to its gun and puts the unique's own model on its record"
+    },
+    {
+     "at": "2026-12-07T11:02:50+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Probe answered (each record keeps its own model, rounds, levels). Built the rules and tests; now compiling the game part: each gun record knows which of the run's guns it is, the unique's own model archive, its own levels, sell and stage change by record."
+    },
+    {
+     "at": "2026-12-07T12:10:02+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built and installed (test DLL B3F07D59 on the PC; the Deck stays FC8FC63D). In a solo or split-screen run a unique now comes beside its base gun instead of replacing it: two M92F records in the grid, each its own gun with its own rounds, upgrades, traits, kill effects, weapon card and ORGANIZE name. From the next stage the unique wears its own model, built from its mod's archive; the M92F keeps the game's. Selling one keeps the other; stage changes and CONTINUE RUN keep both in their cells. Online still keeps one gun per base. Known: the game's own ring shows the M92F picture for both, and bes",
+     "commit": "d691bf6"
+    }
+   ],
+   "checks": [
+    {
+     "text": "Solo run, M92F in your hands: F7 > Developer > 'A unique beside the gun in hand'. The M92F stays and a second M92F appears in a free cell; ORGANIZE names that cell RED9.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Switch between the two and shoot: each keeps its own rounds, and switching to the Red9 shows its own weapon card (RED9).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Shoot two Majini standing in a line with the Red9: the one behind is hit too (its pierce). With the M92F it is not.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Clear the stage: in the next stage the Red9 has its own model in your hands and on your back, and the M92F has the game's own. Both are still in their cells.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Shop: upgrade one of the two. Only that one gets bigger magazines and the other upgrades.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "ORGANIZE: sell one of them. The other stays with its own name.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Without the button: when a reward or the shop offers the Red9 while you hold the M92F, taking it keeps the M92F (before this, it replaced it).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Quit at the route choice, then CONTINUE RUN: both guns come back in their cells, and the Red9 is still RED9 with its own model.",
+     "result": "",
+     "note": ""
     }
    ]
   },
