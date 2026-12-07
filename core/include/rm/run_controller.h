@@ -606,9 +606,8 @@ public:
     [[nodiscard]] int SeatCount() const;
     [[nodiscard]] int ActiveSeat() const { return run_.active_seat; }
     /// Another player joins a run that has not begun its first arena, with this character and skin
-    /// (gated as StartRun gates them). Two different skins that need the same game costume slot
-    /// while one of them is a mod skin are refused (the slot is one file), except in an online run
-    /// (RunControllerOptions::online), where each machine wears that file for its own player.
+    /// (gated as StartRun gates them). Two skins of one game costume slot are taken: the later
+    /// player wears their own look beside the slot's (rm/costume_looks.h).
     Status AddSeat(std::string_view character_id, std::string_view skin_id);
     /// Makes `seat` the one the player-facing calls act for. Cheap (swaps); no event.
     Status ActivateSeat(int seat);

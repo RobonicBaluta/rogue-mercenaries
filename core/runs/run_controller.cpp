@@ -1530,21 +1530,9 @@ Status RunController::AddSeat(std::string_view character_id, std::string_view sk
     const CharacterDef* ch = nullptr;
     const SkinDef* skin = nullptr;
     if (Status s = CheckPlayable(op, character_id, skin_id, ch, skin, count); !s.ok()) return s;
-    // Two outfits in one game costume slot: the slot is one file, and a mod skin replaces it. Online each machine reads that
-    // file for its own player (the partner shows in its look there, online_character_pick.h PartnerSkinLoads), so an online
-    // run takes the pair (2026-12-07: Piers, a mod in S.T.A.R.S. Barry's slot 16, with Barry stopped the arena at its start).
-    for (int i = 0; i < count && !online_run_; ++i) {
-        const bool active = i == run_.active_seat;
-        const std::string& other_character = active ? run_.character_id : run_.seats[static_cast<std::size_t>(i)].character_id;
-        const std::string& other_skin = active ? run_.skin_id : run_.seats[static_cast<std::size_t>(i)].skin_id;
-        const CharacterDef* oc = content_->FindCharacter(other_character);
-        const SkinDef* os = oc != nullptr ? FindSkin(*oc, other_skin) : nullptr;
-        if (os != nullptr && os->id != skin->id && os->costume_index == skin->costume_index &&
-            (os->mod.has_value() || skin->mod.has_value())) {
-            return Fail(op, ErrorCode::NotEligible,
-                        "skins '" + os->id + "' and '" + skin->id + "' need the same game costume slot " + std::to_string(skin->costume_index));
-        }
-    }
+    // Two outfits in one game costume slot are worn together: the slot's first player wears its archive and a later one their
+    // own look beside it (rm/costume_looks.h; 2026-12-07, Piers, a mod in S.T.A.R.S. Barry's slot 16, with Barry), on one
+    // machine and online alike.
     if (run_.seats.empty()) {
         run_.seats.resize(1);  // seat 0, the active one: its state is in the run's fields
         run_.seat_status.resize(1);

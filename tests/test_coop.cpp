@@ -259,7 +259,10 @@ TEST_CASE("co-op: a finished run counts for both players' characters", "[run]") 
     CHECK(as.at("beta") == 1);
 }
 
-TEST_CASE("co-op: two outfits of one game costume slot cannot be worn together when one is a mod's", "[run]") {
+// Two outfits of one game costume slot: the later player wears their own look beside the slot's (rm/costume_looks.h;
+// 2026-12-07, the user: "the one that selected barry see 2 barry's and the one that selected Piers sees 2 Piers's"; before,
+// one machine refused the pair and online each showed both players in its own player's look).
+TEST_CASE("co-op: two outfits of one game costume slot are worn together", "[run]") {
     const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(r.ok());
     Profile open;
@@ -267,13 +270,15 @@ TEST_CASE("co-op: two outfits of one game costume slot cannot be worn together w
     test::Harness h(r.content, open);
     h.rc.SetInstalledModSkins({"ada_agent"});
     REQUIRE(h.rc.StartRun("sheva", 7, "sheva_bsaa").ok());
-    CHECK(h.rc.AddSeat("ada", "ada_agent").code == ErrorCode::NotEligible);  // Sheva BSAA's slot, Ada's mod file
-    REQUIRE(h.rc.AddSeat("chris", "chris_bsaa").ok());
+    const Status added = h.rc.AddSeat("ada", "ada_agent");  // Sheva BSAA's slot, Ada's mod file
+    INFO(added.message);
+    CHECK(added.ok());
+    CHECK(h.rc.SeatCount() == 2);
 }
 
-// Online each machine reads the slot's file for its own player (2026-12-07: Piers, a mod in S.T.A.R.S. Barry's slot 16,
-// with the other machine's Barry stopped the arena at its start): an online run takes the pair, one machine still does not.
-TEST_CASE("co-op: an online run takes two outfits of one game costume slot", "[run][online]") {
+// Piers (a mod in S.T.A.R.S. Barry's slot 16) with Barry, on one machine and online (2026-12-07: online the pair once
+// stopped the arena at its start).
+TEST_CASE("co-op: a run takes two outfits of one game costume slot, online or not", "[run][online]") {
     const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(r.ok());
     Profile open;
@@ -287,8 +292,7 @@ TEST_CASE("co-op: an online run takes two outfits of one game costume slot", "[r
         REQUIRE(rc.StartRun("piers", 7, "piers_retro").ok());
         const Status added = rc.AddSeat("barry", "barry_stars");
         INFO(added.message);
-        CHECK(added.ok() == online);
-        if (!online) CHECK(added.code == ErrorCode::NotEligible);
+        CHECK(added.ok());
     }
 }
 

@@ -5,86 +5,25 @@
 #include <cstdio>
 #include <cstring>
 
+#include "arc_entries.h"
 #include "rm/effects.h"
-#include "rm/inflate.h"
 
 namespace rm::gunmodel {
 namespace {
 
-constexpr std::size_t kArcEntry = 80;
-constexpr std::size_t kArcPath = 64;
-constexpr std::uint32_t kArcSizeMask = 0x00FFFFFF;
-// rModel: "MOD\0", version 0x9C; the texture count at +0x20, the textures' table at +0x34, 64 bytes a path.
-constexpr std::size_t kModelTextureCount = 0x20;
-constexpr std::size_t kModelTextureTable = 0x34;
-constexpr std::size_t kModelPath = 64;
-constexpr std::uint32_t kMaxTextures = 64;
+using arc::Data;
+using arc::Entry;
+using arc::Find;
+using arc::IsModel;
+using arc::Leaf;
+using arc::Lower;
+using arc::Table;
+using arc::U32;
+constexpr std::size_t kArcPath = arc::kPathSize;
+constexpr std::size_t kModelTextureCount = arc::kModelTextureCount;
+constexpr std::size_t kModelTextureTable = arc::kModelTextureTable;
+constexpr std::size_t kModelPath = arc::kPathSize;
 constexpr const char* kFolderRoot = "pawn\\wp\\rm\\";
-
-std::uint32_t U16(const std::uint8_t* p) { return static_cast<std::uint32_t>(p[0] | (p[1] << 8)); }
-std::uint32_t U32(const std::uint8_t* p) {
-    return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) | (static_cast<std::uint32_t>(p[2]) << 16) |
-           (static_cast<std::uint32_t>(p[3]) << 24);
-}
-
-std::string Lower(std::string_view text) {
-    std::string out(text);
-    for (char& ch : out) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    return out;
-}
-
-std::string_view Leaf(std::string_view path) {
-    const std::size_t at = path.find_last_of("\\/");
-    return at == std::string_view::npos ? path : path.substr(at + 1);
-}
-
-struct Entry {
-    std::string path;
-    std::uint32_t type = 0;
-    std::size_t packed = 0, size = 0, at = 0;
-};
-
-// The archive's table; empty when it is no archive (or its table runs past its end).
-std::vector<Entry> Table(const Bytes& archive) {
-    std::vector<Entry> out;
-    if (archive.size() < 8 || std::memcmp(archive.data(), "ARC\0", 4) != 0) return out;
-    const std::size_t count = U16(archive.data() + 6);
-    if (8 + count * kArcEntry > archive.size()) return out;
-    for (std::size_t i = 0; i < count; ++i) {
-        const std::uint8_t* e = archive.data() + 8 + i * kArcEntry;
-        const auto* name = reinterpret_cast<const char*>(e);
-        Entry entry;
-        entry.path.assign(name, strnlen(name, kArcPath));
-        entry.type = U32(e + kArcPath);
-        entry.packed = U32(e + kArcPath + 4);
-        entry.size = U32(e + kArcPath + 8) & kArcSizeMask;
-        entry.at = U32(e + kArcPath + 12);
-        out.push_back(std::move(entry));
-    }
-    return out;
-}
-
-std::optional<Bytes> Data(const Bytes& archive, const Entry& e) {
-    if (e.at > archive.size() || e.packed > archive.size() - e.at) return std::nullopt;
-    Bytes out;
-    if (!ZlibInflate(archive.data() + e.at, e.packed, out, e.size + 1) || out.size() != e.size) return std::nullopt;
-    return out;
-}
-
-const Entry* Find(const std::vector<Entry>& table, std::string_view path, std::uint32_t type) {
-    const std::string want = Lower(path);
-    for (const Entry& e : table) {
-        if (e.type == type && Lower(e.path) == want) return &e;
-    }
-    return nullptr;
-}
-
-bool IsModel(const Bytes& model) {
-    if (model.size() < kModelTextureTable + 4 || std::memcmp(model.data(), "MOD\0", 4) != 0) return false;
-    const std::uint32_t count = U32(model.data() + kModelTextureCount);
-    const std::uint32_t table = U32(model.data() + kModelTextureTable);
-    return count <= kMaxTextures && table >= kModelTextureTable + 4 && table <= model.size() && count * kModelPath <= model.size() - table;
-}
 
 }  // namespace
 

@@ -1,0 +1,72 @@
+#pragma once
+
+// Two players in one costume slot, each in their own look (2026-12-07, the user after an online match of Piers, a mod in
+// S.T.A.R.S. Barry's costume slot 16, with Barry: "the one that selected barry see 2 barry's and the one that selected Piers
+// sees 2 Piers's"). A costume slot is one class and one archive (uPl06BarryNormal.arc): the game loads one body model for it
+// (pawn\pl\pl1c\model\pl1c00), and a mod skin's archive stands in for the game's, so one machine shows that slot one way.
+// The first player of a slot on a machine (its own player online, player 1 on a split screen) wears the slot's archive; a
+// later player there in another skin wears its own look: a copy of that skin's body model, the textures it names and its
+// face's motion list, from that skin's archive (the mod's, or the game's own for the game's skin), each renamed under
+// "pawn\pl\rm\l<8 hex>\" (the model's 64-byte texture fields to match), loaded beside the slot's archive and put on that
+// player's body.
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace rm::looks {
+
+using Bytes = std::vector<std::uint8_t>;
+
+inline constexpr std::uint32_t kTypeModel = 0x58A15856;       // rModel (.mod)
+inline constexpr std::uint32_t kTypeTexture = 0x241F5DEB;     // rTexture (.tex)
+inline constexpr std::uint32_t kTypeMotionList = 0x76820D81;  // rMotionList (.lmt)
+/// Raised when what BuildLookArchive makes changes (a look built before is built again).
+inline constexpr int kBuilderVersion = 1;
+
+/// One player a machine shows: their skin and the game costume slot it is worn in (-1: none known).
+struct LookWearer {
+    std::string skin;
+    std::int64_t costume = -1;
+};
+
+/// For each player (in the order their looks are given: the machine's own player first), whether they wear their own look:
+/// an earlier player wears the same costume slot in another skin. The first of a slot wears the slot's archive; the same skin
+/// twice is one look.
+std::vector<bool> OwnLooks(const std::vector<LookWearer>& players);
+
+/// The class archive the game loads for costume slot `costume` ("uPl06BarryNormal" for 16; the 18 Mercenaries costumes);
+/// empty for any other.
+std::string CostumeArchive(std::int64_t costume);
+
+/// From a costume class's own archive (its head is enough: the whole table): the body model's path, its first model under
+/// "pawn\pl\" (else under "pawn\"; the archives also hold effect models under "effect\"), and its face's motion list (the
+/// first under a "\face\" folder). Empty when none.
+std::string BodyModelPath(const Bytes& archive_head);
+std::string FaceListPath(const Bytes& archive_head);
+
+/// The name a skin's own look loads by ("Image\Archive\<name>.arc"): "rmLook_<skin id>".
+std::string LookArchiveName(std::string_view skin_id);
+/// The folder of its renamed files: "pawn\pl\rm\l<8 hex>" (a hash of the skin id, so every renamed path fits its field).
+std::string LookFolder(std::string_view skin_id);
+
+struct LookArchive {
+    Bytes archive;           // the textures renamed, the face's list, then the model (rm::fx::WriteArchive's)
+    std::string model_from;  // the body model's path as the slot's class loads it
+    std::string model_to;    // its copy's (LookFolder + its last part)
+    std::string face_from;   // the face's motion list as the class loads it ("" when the skin's archive holds none)
+    std::string face_to;     // its copy's
+    int textures_renamed = 0;  // the model's textures the skin's archive holds, copied and renamed with it
+    int textures_kept = 0;     // the others, named as they were (another archive's)
+};
+
+/// The skin's own look from its archive (`source`: the mod's, or the game's own for the game's skin): the model at
+/// `body_model_path` (any case) and the textures it names that the archive holds, and the motion list at `face_list_path` when
+/// it holds one, renamed under LookFolder(skin_id). One line per step in `log`; nullopt when the archive holds no such model,
+/// it is no model this reads, or an entry is broken.
+std::optional<LookArchive> BuildLookArchive(const Bytes& source, std::string_view body_model_path, std::string_view face_list_path,
+                                            std::string_view skin_id, std::vector<std::string>* log);
+
+}  // namespace rm::looks

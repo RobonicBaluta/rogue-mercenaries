@@ -1091,6 +1091,23 @@ void ReleaseResource(std::uintptr_t resource) {
     }
 }
 
+std::string ResourcePath(std::uintptr_t resource) { return resource ? ReadCString(resource + re5::addr::kResourcePath, 64) : std::string(); }
+
+std::string MotionListPathAt(std::uintptr_t unit, int slot) {
+    if (!unit || slot < 0 || slot >= re5::off::kMotionListSlots) return {};
+    return ResourcePath(ReadOr<std::uintptr_t>(unit + re5::off::kMotionLists + static_cast<std::size_t>(slot) * 4, 0));
+}
+
+bool SetMotionListAt(std::uintptr_t unit, int slot, std::uintptr_t list) {
+    if (!g_caps.motions || !unit || !list || slot < 0 || slot >= re5::off::kMotionListSlots) return false;
+    if (!CallMotionListSet(unit, list, slot)) {
+        RM_LOGW("motions: the motion list setter faulted; borrowed motions off");
+        g_caps.motions = false;
+        return false;
+    }
+    return ReadOr<std::uintptr_t>(unit + re5::off::kMotionLists + static_cast<std::size_t>(slot) * 4, 0) == list;
+}
+
 int BindMotionList(std::uintptr_t unit, std::uintptr_t list) {
     if (!g_caps.motions || !unit || !list) return -1;
     int freeSlot = -1;

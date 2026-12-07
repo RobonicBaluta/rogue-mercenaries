@@ -271,6 +271,13 @@ bool EffectFileExists(const std::string& path);
 /// Puts `list` into one of the unit's motion list slots through the game's own (reference
 /// counted) setter: the slot holding it already, else the highest free one. The slot, or -1.
 int BindMotionList(std::uintptr_t unit, std::uintptr_t list);
+/// The path of the motion list in the unit's slot `slot` ("pawn\pl\pl1c\face\face"); "" when the slot is empty.
+std::string MotionListPathAt(std::uintptr_t unit, int slot);
+/// Puts `list` into the unit's slot `slot` through the game's own setter (the old list let go, the new one held, the layers
+/// told to refresh): true when the slot holds it after.
+bool SetMotionListAt(std::uintptr_t unit, int slot, std::uintptr_t list);
+/// A resource's path as the game names it ("pawn\pl\pl1c\model\pl1c00"); "" for none.
+std::string ResourcePath(std::uintptr_t resource);
 /// Of motion `index` in the unit's slot: its bone tracks, how many of them reach a joint of the
 /// unit's model, the same for the body's bones (ids under 64: spine, limbs, head; the rest are
 /// clothing, which a costume may not have), and its length in frames (empty: no such motion).

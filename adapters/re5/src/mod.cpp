@@ -37,6 +37,7 @@
 #include "engine.h"
 #include "effects_pack.h"
 #include "beside_pack.h"
+#include "look_pack.h"
 #include "file_redirect.h"
 #include "mod_file_scan.h"
 #include "mod_unpack.h"
@@ -128,6 +129,7 @@
 #include "rm/effects.h"
 #include "rm/screen_fx.h"
 #include "rm/gun_levels.h"
+#include "rm/costume_looks.h"
 #include "rm/gun_models.h"
 #include "rm/inventory_plan.h"
 #include "rm/profile.h"
@@ -1522,6 +1524,9 @@ std::map<std::string, std::vector<fileredirect::Redirect>> g_modWeaponFiles;
 // The uniques held beside their base guns whose own archive is built and redirected (UpdateModRedirects): named id -> the
 // path their model loads at (besidepack::ModelPath).
 std::map<std::string, std::string> g_besideModels;
+// The skins worn in their own look beside another skin of their costume slot whose look is built and redirected
+// (UpdateModRedirects; rm/costume_looks.h): skin -> its look (loaded with the stage's loads, put on its player by DriveLooks).
+std::map<std::string, lookpack::Look> g_looks;
 std::map<std::string, int> g_modPortraits;  // installed mod skin -> its picture's portrait slot
 std::string g_modRedirectSkin = "-";  // the skin whose redirects are set ("" none, "-" never set)
 bool g_devRedirects = false;          // dev redirect set them by hand: left alone
@@ -2940,9 +2945,11 @@ std::string PlayerOneSkin(const std::vector<rm::CharacterAvailability>& characte
 }
 
 // Two different outfits of one game costume slot cannot be worn together when one is a mod's (the
-// slot is one file; RunController::AddSeat refuses them too).
+// slot is one file) unless the second can wear its own look beside it (rm/costume_looks.h, DriveLooks: 2026-12-07, the
+// user's Piers with Barry): when this game's model calls are verified, nothing clashes.
 bool SkinsClash(const std::string& a, const std::string& b) {
     if (a.empty() || b.empty() || a == b) return false;
+    if (engine::Caps().models) return false;
     const rm::SkinDef* sa = nullptr;
     const rm::SkinDef* sb = nullptr;
     for (const rm::CharacterDef& c : g->content->characters()) {
@@ -3165,8 +3172,66 @@ std::vector<std::string> WornSkinsHere() {
     return out;
 }
 
+std::string OnlineLocalSkin();  // with the HUD names, below
+
+// ---- Two players in one costume slot, each in their own look (rm/costume_looks.h; 2026-12-07, the user after the PC as Piers
+// (a mod in Barry's slot 16) and the Deck as Barry: "the one that selected barry see 2 barry's and the one that selected Piers
+// sees 2 Piers's") ----
+// The menu's pick for this machine's player as the menu resolves it (SelectedSkin: the skin chosen, else the character's first
+// selectable one; g->selectedSkin alone may be empty or another character's), worked out again only when the pick changes.
+std::string MenuLocalSkin() {
+    static std::string key = "-", pick;
+    const std::string now = g->selectedSkin + "|" + std::to_string(g->selectedCharacter) + "|" + std::to_string(g_modSkinFiles.size());
+    if (now != key) {
+        key = now;
+        pick.clear();
+        const auto characters = g->run->Characters();
+        if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())) {
+            if (const rm::SkinAvailability* skin = SelectedSkin(characters[static_cast<std::size_t>(g->selectedCharacter)])) pick = skin->id;
+        }
+    }
+    return pick;
+}
+
+// The skins of the players this machine shows, in the order their looks go: online its own player, then the partner (their
+// published pick); else each seat's, player 1 first (WornSkinsHere, the menu's player 1 as the menu resolves it).
+std::vector<std::string> ShownSkins() {
+    if (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) return {OnlineLocalSkin(), OnlinePartnerPick().skin};
+    std::vector<std::string> out = WornSkinsHere();
+    if (!g->run->HasActiveRun() && !out.empty()) out[0] = MenuLocalSkin();
+    return out;
+}
+
+// For each of ShownSkins, whether that player wears their own look: an earlier player wears its costume slot in another skin.
+std::vector<bool> OwnLooksShown(const std::vector<std::string>& skins) {
+    std::vector<rm::looks::LookWearer> wearers;
+    for (const std::string& skin : skins) wearers.push_back({skin, skin.empty() || !g->content ? -1 : SkinCostume(*g->content, skin)});
+    return rm::looks::OwnLooks(wearers);
+}
+
+// The archive a skin's own look is built from: its mod's copy of its slot's class archive, or the game's own for the game's
+// skin; empty when this machine has neither.
+std::filesystem::path LookSource(const std::string& skin, const std::string& classArchive) {
+    const rm::SkinDef* def = g->content ? FindAnySkin(*g->content, skin) : nullptr;
+    if (def == nullptr) return {};
+    const std::string file = classArchive + ".arc";
+    if (!def->mod) return g->paths.gameDir / L"nativePC_MT" / L"Image" / L"Archive" / std::filesystem::path(file);
+    const auto it = g_modSkinFiles.find(skin);
+    if (it == g_modSkinFiles.end()) return {};
+    const std::wstring want = fileredirect::NormaliseTail(std::wstring(file.begin(), file.end()));
+    for (const fileredirect::Redirect& r : it->second) {
+        const std::wstring tail = fileredirect::NormaliseTail(r.tail);
+        if (tail.size() >= want.size() && tail.compare(tail.size() - want.size(), want.size(), want) == 0 &&
+            (tail.size() == want.size() || tail[tail.size() - want.size() - 1] == L'\\')) {
+            return r.target;
+        }
+    }
+    return {};
+}
+
 // The redirects of the skins chosen or played now (each tick; only a change touches them). Two
-// players wear two skins; they never share a costume slot when one is a mod's (SkinsClash).
+// players wear two skins; a later player in the costume slot of an earlier one in another skin wears its own look beside
+// it (rm/costume_looks.h): never that slot's redirect.
 void UpdateModRedirects() {
     if (g_devRedirects) return;
     const std::filesystem::path effects = effectspack::Ready();  // the mod's own effects (effects_pack.h)
@@ -3224,7 +3289,40 @@ void UpdateModRedirects() {
     for (const std::string& id : holding) key += "gun:" + id + ",";
     for (const auto& [id, model] : besideModels) key += "beside:" + id + ",";
     g_besideModels = besideModels;  // the loads' (UpdatePreloads) and the records' (DriveBesideModels)
+    // The players in a costume slot an earlier player wears in another skin: each their own look, built from their skin's
+    // archive (lookpack) and redirected under its own name; the slot's archive stays the first player's.
+    std::set<std::string> ownLooks;
+    std::map<std::string, lookpack::Look> looks;
+    {
+        const std::vector<std::string> shown = ShownSkins();
+        const std::vector<bool> own = OwnLooksShown(shown);
+        for (std::size_t i = 0; i < shown.size(); ++i) {
+            if (!own[i]) continue;
+            const std::string& skin = shown[i];
+            ownLooks.insert(skin);
+            const std::string classArchive = rm::looks::CostumeArchive(SkinCostume(*g->content, skin));
+            const std::filesystem::path source = classArchive.empty() ? std::filesystem::path() : LookSource(skin, classArchive);
+            if (source.empty()) {
+                static std::string told;
+                if (told != skin) {
+                    told = skin;
+                    RM_LOGI("looks: %s shares a costume slot with another player but has no archive here (its mod is not in this mods folder): "
+                            "they show in that slot's look", skin.c_str());
+                }
+                continue;
+            }
+            lookpack::Request(g->paths, skin, source, g->paths.gameDir / L"nativePC_MT" / L"Image" / L"Archive" / std::filesystem::path(classArchive + ".arc"));
+            const auto look = lookpack::Ready(skin);
+            if (!look) continue;  // the slot's look until it is built (from the loads after that)
+            const std::string tail = "Image\\Archive\\" + rm::looks::LookArchiveName(skin) + ".arc";
+            redirects.push_back({fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end())), look->archive.wstring()});
+            looks[skin] = *look;
+            key += "look:" + skin + ",";
+        }
+    }
+    g_looks = looks;  // the loads' (UpdatePreloads) and the players' (DriveLooks)
     for (const std::string& skin : WornSkins()) {
+        if (ownLooks.count(skin) != 0) continue;  // worn in its own look, not over the slot
         const auto it = g_modSkinFiles.find(skin);
         if (it == g_modSkinFiles.end()) {
             static std::string told;
@@ -3271,6 +3369,10 @@ void UpdateModRedirects() {
     for (const auto& [id, model] : besideModels) {
         RM_LOGI("mods: the run holds %s beside its base gun: its own archive %s.arc (model %s) for the next loads", id.c_str(),
                 rm::gunmodel::BesideArchiveName(id).c_str(), model.c_str());
+    }
+    for (const auto& [skin, look] : looks) {
+        RM_LOGI("looks: %s wears its own look beside its costume slot's: %s.arc (model %s%s) for the next loads", skin.c_str(),
+                rm::looks::LookArchiveName(skin).c_str(), look.modelTo.c_str(), look.faceTo.empty() ? ", the slot's face" : ", its own face");
     }
 }
 
@@ -13294,6 +13396,13 @@ std::string OnlineLocalCharacter() {
     return characters[static_cast<std::size_t>(g->selectedCharacter)].id;
 }
 
+// This machine's player's skin online: the arena startup's once it has it, else the menu's pick.
+std::string OnlineLocalSkin() {
+    if (g_onlineStageStartup && g_onlineStageStartup->bridge && !g_onlineStageStartup->bridge->LocalSkin().empty())
+        return g_onlineStageStartup->bridge->LocalSkin();
+    return MenuLocalSkin();
+}
+
 void UpdateHudNames(double now) {
     static double next = 0.0;
     if (now < next) return;
@@ -13334,6 +13443,140 @@ void UpdateHudNames(double now) {
         }
     }
     hudnames::SetPlayers(players, CockpitObject(0), CockpitObject(1), cockpits);
+}
+
+// ---- Two players in one costume slot: the later one's own look on their body (rm/costume_looks.h; UpdateModRedirects builds
+// and redirects it, UpdatePreloads loads it with the stage) ----
+// Four times a second in a match: each player this machine shows whose skin wears its own look, once that look is in memory
+// (the loads after it was built), gets its body model while the body wears the slot's own (engine::SetModel, as the game's
+// player copies and Uroboros Wesker's body take theirs), then its face's motion list in the slot holding the slot's face. A
+// body wearing another model (Uroboros Wesker's) is left alone until it wears the slot's again.
+struct LookDress {
+    int generation = -1;
+    std::map<std::uintptr_t, std::uintptr_t> worn;  // unit -> the model put on it
+    std::set<std::uintptr_t> faced;                 // units whose face's list is done (or has no slot of the slot's face)
+    std::map<std::uintptr_t, double> retryAt;       // unit -> when to look again
+    std::set<std::string> told;                     // the log's: each skin's first dressing and miss a match
+};
+LookDress g_lookDress;
+
+bool SamePath(std::string_view a, std::string_view b) {
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+               return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
+           });
+}
+
+// The players in the match with each one's skin, as ShownSkins orders them: online this machine's player (control 0) and the
+// partner (the network's, control 2); else each seat's player.
+std::vector<std::pair<std::uintptr_t, std::string>> ShownPlayers() {
+    std::vector<std::pair<std::uintptr_t, std::string>> out;
+    const std::vector<std::string> skins = ShownSkins();
+    if (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) {
+        const auto list = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
+        std::uintptr_t local = 0, partner = 0;
+        for (int slot = 0; list && slot < 4; ++slot) {
+            const auto unit = ReadOr<std::uintptr_t>(list + re5::off::kSPlayerList + static_cast<std::size_t>(slot) * 4, 0);
+            if (!unit || !engine::IsKindOf(unit, re5::addr::kDtiUPlayer)) continue;
+            const int control = ReadOr<int>(unit + re5::off::kPlayerControl, -1);
+            if (control == 0 && !local) local = unit;
+            else if (control == 2 && !partner) partner = unit;
+        }
+        if (local && !skins.empty()) out.emplace_back(local, skins[0]);
+        if (partner && skins.size() > 1) out.emplace_back(partner, skins[1]);
+        return out;
+    }
+    for (std::size_t seat = 0; seat < skins.size(); ++seat) {
+        if (const auto unit = engine::HumanPlayerInSlot(static_cast<int>(seat))) out.emplace_back(unit, skins[seat]);
+    }
+    return out;
+}
+
+void DriveLooks(double now) {
+    static double next = 0.0;
+    if (!g->match.inMatch || g_looks.empty() || !engine::Caps().models || now < next) return;
+    next = now + 0.25;
+    LookDress& d = g_lookDress;
+    if (d.generation != g->matchGeneration) d = LookDress{g->matchGeneration, {}, {}, {}, {}};
+    for (const auto& [unit, skin] : ShownPlayers()) {
+        const auto found = g_looks.find(skin);
+        if (found == g_looks.end()) continue;
+        const lookpack::Look& look = found->second;
+        if (const auto r = d.retryAt.find(unit); r != d.retryAt.end() && now < r->second) continue;
+        const auto wearing = ReadOr<std::uintptr_t>(unit + re5::addr::kUnitModel, 0);
+        if (!wearing) continue;
+        if (const auto w = d.worn.find(unit); w == d.worn.end() || w->second != wearing) {
+            const std::string path = engine::ResourcePath(wearing);
+            if (SamePath(path, look.modelTo)) {
+                d.worn[unit] = wearing;  // put on before (an earlier tick, a model given back)
+            } else if (!SamePath(path, look.modelFrom)) {
+                if (d.told.insert("other:" + skin + ":" + path).second) {
+                    RM_LOGI("looks: %s's body (%s) wears %s, not its costume slot's %s: left as it is", skin.c_str(), engine::ClassName(unit).c_str(),
+                            path.c_str(), look.modelFrom.c_str());
+                }
+                d.retryAt[unit] = now + 1.0;
+                continue;
+            } else {
+                const std::uintptr_t own = engine::LoadedModel(look.modelTo.c_str());
+                if (!own) {
+                    if (d.told.insert("miss:" + skin).second) {
+                        RM_LOGI("looks: %s's model %s is not in memory (it loads with the stage after it was built): they show in their costume "
+                                "slot's look this arena", skin.c_str(), look.modelTo.c_str());
+                    }
+                    d.retryAt[unit] = now + 2.0;
+                    continue;
+                }
+                const int jointsBefore = ReadOr<std::int32_t>(unit + re5::off::kModelJointCount, 0);
+                const bool on = engine::SetModel(unit, own);
+                engine::ReleaseResource(own);  // the unit holds its own reference
+                if (!on) {
+                    RM_LOGW("looks: %s's model %s could not be put on its body %08X", skin.c_str(), look.modelTo.c_str(), static_cast<unsigned>(unit));
+                    d.retryAt[unit] = now + 2.0;
+                    continue;
+                }
+                d.worn[unit] = ReadOr<std::uintptr_t>(unit + re5::addr::kUnitModel, 0);
+                d.faced.erase(unit);
+                if (d.told.insert("on:" + skin).second) {
+                    RM_LOGI("looks: %s (%s, unit %08X) wears its own look %s beside its costume slot's %s: joints %d -> %d", skin.c_str(),
+                            engine::ClassName(unit).c_str(), static_cast<unsigned>(unit), look.modelTo.c_str(), look.modelFrom.c_str(), jointsBefore,
+                            ReadOr<std::int32_t>(unit + re5::off::kModelJointCount, 0));
+                }
+            }
+        }
+        if (d.faced.count(unit) != 0) continue;
+        if (look.faceTo.empty()) {
+            d.faced.insert(unit);
+            continue;
+        }
+        int faceSlot = -1;
+        bool already = false;
+        for (int slot = 0; slot < re5::off::kMotionListSlots && faceSlot < 0; ++slot) {
+            const std::string list = engine::MotionListPathAt(unit, slot);
+            if (SamePath(list, look.faceTo)) already = true;
+            if (SamePath(list, look.faceFrom)) faceSlot = slot;
+        }
+        if (faceSlot < 0) {
+            d.faced.insert(unit);
+            if (!already && d.told.insert("noface:" + skin).second) {
+                RM_LOGI("looks: %s's body holds no %s in its motion lists: its face moves as its costume slot's", skin.c_str(), look.faceFrom.c_str());
+            }
+            continue;
+        }
+        const std::uintptr_t face = engine::LoadedMotionList(look.faceTo.c_str());
+        if (!face) {
+            d.faced.insert(unit);
+            if (d.told.insert("faceless:" + skin).second) {
+                RM_LOGI("looks: %s's face list %s is not in memory: its face moves as its costume slot's", skin.c_str(), look.faceTo.c_str());
+            }
+            continue;
+        }
+        const bool set = engine::SetMotionListAt(unit, faceSlot, face);
+        engine::ReleaseResource(face);  // the slot holds its own reference
+        d.faced.insert(unit);
+        if (d.told.insert("face:" + skin).second) {
+            RM_LOGI("looks: %s's face list %s %s in its motion slot %d (was %s)", skin.c_str(), look.faceTo.c_str(), set ? "put" : "NOT put", faceSlot,
+                    look.faceFrom.c_str());
+        }
+    }
 }
 
 // The run's element guns, each player's (gun_looks.h): their pictures and models in the element's
@@ -13498,7 +13741,18 @@ OnlinePick OnlinePartnerPick() {
     if (!g->content) return {};
     if (g_onlineStageStartup && g_onlineStageStartup->bridge && !g_onlineStageStartup->bridge->PeerSkin().empty())
         return {g_onlineStageStartup->bridge->PeerCharacter(), g_onlineStageStartup->bridge->PeerSkin()};
-    return PartnerPick(*g->content, online_sessions::PartnerWear(), autopilot::RogueLobbyPartnerCostume());
+    const std::string wear = online_sessions::PartnerWear();
+    const int costume = autopilot::RogueLobbyPartnerCostume();
+    OnlinePick pick = PartnerPick(*g->content, wear, costume);
+    // Said once a change (2026-12-07: the lobby's partner card and the partner's look go by it).
+    static std::string told = "-";
+    const std::string now = wear + "|" + std::to_string(costume) + "|" + pick.character + "/" + pick.skin;
+    if (now != told) {
+        told = now;
+        RM_LOGI("online lobby: the partner's pick reads %s/%s (published \"%s\", RE5's lobby costume slot %d)", pick.character.c_str(),
+                pick.skin.c_str(), wear.c_str(), costume);
+    }
+    return pick;
 }
 
 // Each player's pick in the Steam lobby (2026-12-06): this player's published, the partner's read and Steam's relay network
@@ -13583,13 +13837,21 @@ void UpdatePreloads() {
     if (runLoads) {
         for (const auto& [id, model] : g_besideModels) besideArchives.push_back(rm::gunmodel::BesideArchiveName(id));
     }
+    // The players' own looks beside another skin of their costume slot (UpdateModRedirects, DriveLooks).
+    std::vector<std::string> lookArchives;
+    if (runLoads) {
+        for (const auto& [skin, look] : g_looks) lookArchives.push_back(rm::looks::LookArchiveName(skin));
+    }
     static std::vector<std::string> lastBeside;
+    static std::vector<std::string> lastLooks;
     if (runLoads == lastRun && onlineLoads == lastOnline && CurrentMapKey() == lastStage && guests == lastGuests && bossArchive == lastBoss &&
         partnerClass == lastPartner && effects == lastEffects && mapeditor::Serial() == lastEdits && uroboros == lastUroboros &&
-        partnerTurns == lastPartnerTurns && bossProbe == lastProbe && onlineCampaign == lastOnlineCampaign && besideArchives == lastBeside) {
+        partnerTurns == lastPartnerTurns && bossProbe == lastProbe && onlineCampaign == lastOnlineCampaign && besideArchives == lastBeside &&
+        lookArchives == lastLooks) {
         return;
     }
     lastBeside = besideArchives;
+    lastLooks = lookArchives;
     lastOnlineCampaign = onlineCampaign;
     lastProbe = bossProbe;
     lastUroboros = uroboros;
@@ -13753,6 +14015,8 @@ void UpdatePreloads() {
     if (effects) extras.enemyArchives.push_back(rm::fx::kEffectsArchive);
     for (const std::string& archive : besideArchives) extras.enemyArchives.push_back(archive);
     if (!besideArchives.empty()) RM_LOGI("resources: %zu unique(s) beside their base guns load their own archives", besideArchives.size());
+    for (const std::string& archive : lookArchives) extras.enemyArchives.push_back(archive);
+    if (!lookArchives.empty()) RM_LOGI("resources: %zu player look(s) beside their costume slot's load with the next loads", lookArchives.size());
     // M11b B8, first step: the developer's boss probe loads with every online stage on this machine (the host's own setting or
     // panel; a guest's from its host's lobby, OnlineBossProbeStage).
     if (onlineLoads && bossProbe >= 0) {
@@ -27440,6 +27704,7 @@ private:
         }
         WatchCoopFall(now);
         UpdateHudNames(now);
+        DriveLooks(now);
         UpdateHudSides(now);
         UpdateGunLooks(now);
         UpdateCharms(now);
