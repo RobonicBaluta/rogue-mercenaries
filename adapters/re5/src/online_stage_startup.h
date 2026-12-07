@@ -452,11 +452,19 @@ private:
         if (nativeRematch_ && !session_->SetArenaPool(callbacks_.arenaPool.empty() ? online_maps::ArenaPool(*content_) : callbacks_.arenaPool).ok()) {
             Abort("The online arena map pool could not be prepared."); return false;
         }
-        if (!session_->SetSeatContext(0, profile->host).ok() || !session_->SetSeatContext(1, profile->guest).ok() ||
-            !session_->AllowOnlyClasses(callbacks_.enemyClasses).ok() || !session_->SetChampions(callbacks_.champions).ok() ||
-            !session_->SetBossChampion(callbacks_.bossChampion).ok() ||
-            !session_->SetElites(callbacks_.elites).ok()) {
-            Abort("Rogue run or advertised enemy budget is unsupported."); return false;
+        // Each refusal says which step and the run's own reason (2026-12-07: one message for all of them hid that Piers with
+        // Barry was refused as one costume slot).
+        const auto refused = [this](const char* step, const rm::Status& status) {
+            if (!status.ok()) Abort("Rogue run setup refused", step, status);
+            return !status.ok();
+        };
+        if (refused("the host's seat", session_->SetSeatContext(0, profile->host)) ||
+            refused("the guest's seat", session_->SetSeatContext(1, profile->guest)) ||
+            refused("the enemy classes", session_->AllowOnlyClasses(callbacks_.enemyClasses)) ||
+            refused("champion fights", session_->SetChampions(callbacks_.champions)) ||
+            refused("the boss champion", session_->SetBossChampion(callbacks_.bossChampion)) ||
+            refused("elites", session_->SetElites(callbacks_.elites))) {
+            return false;
         }
         if (callbacks_.continued) {
             // M11b B9: the saved run, its next arena on this map, played by its own two players.
@@ -466,11 +474,17 @@ private:
                 two->character != peer_->character || two->skin != peer_->skin) {
                 Abort("The saved run's characters are not these two players'."); return false;
             }
-        } else if (!session_->Start({local_.character, local_.skin}, {peer_->character, peer_->skin}, epoch_, loadedStage_, now,
-                                    callbacks_.runLength).ok()) {
-            Abort("Rogue run or advertised enemy budget is unsupported."); return false;
+        } else if (const auto started = session_->Start({local_.character, local_.skin}, {peer_->character, peer_->skin}, epoch_,
+                                                        loadedStage_, now, callbacks_.runLength);
+                   !started.ok()) {
+            Abort("Rogue run refused", local_.character + "/" + local_.skin + " with " + peer_->character + "/" + peer_->skin, started);
+            return false;
         }
-        if (session_->remaining() != static_cast<int>(budget_)) { Abort("Rogue run or advertised enemy budget is unsupported."); return false; }
+        if (session_->remaining() != static_cast<int>(budget_)) {
+            Abort("Advertised enemy budget differs", "the run's " + std::to_string(session_->remaining()) + ", advertised " +
+                  std::to_string(budget_));
+            return false;
+        }
         // A resumed arena hands out no starting kit: both grids are the players' own saved ones.
         if (!callbacks_.continued) {
             grants0_ = session_->PendingGrantsForSeat(0);
@@ -496,6 +510,11 @@ private:
         return result;
     }
     void Abort(const char* reason) { phase_ = Phase::Aborted; error_ = reason; }
+    // A refusal with what it was about and the run's own reason: "<reason> (<what>): <status message>."
+    void Abort(const char* reason, const std::string& what, const rm::Status& status = rm::Status::Success()) {
+        phase_ = Phase::Aborted;
+        error_ = std::string(reason) + " (" + what + ")" + (status.message.empty() ? std::string() : ": " + status.message) + ".";
+    }
     Transport& wire_;
     Callbacks callbacks_;
     Phase phase_ = Phase::Idle;

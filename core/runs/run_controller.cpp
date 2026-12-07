@@ -1530,8 +1530,10 @@ Status RunController::AddSeat(std::string_view character_id, std::string_view sk
     const CharacterDef* ch = nullptr;
     const SkinDef* skin = nullptr;
     if (Status s = CheckPlayable(op, character_id, skin_id, ch, skin, count); !s.ok()) return s;
-    // Two outfits in one game costume slot: the slot is one file, and a mod skin replaces it.
-    for (int i = 0; i < count; ++i) {
+    // Two outfits in one game costume slot: the slot is one file, and a mod skin replaces it. Online each machine reads that
+    // file for its own player (the partner shows in its look there, online_character_pick.h PartnerSkinLoads), so an online
+    // run takes the pair (2026-12-07: Piers, a mod in S.T.A.R.S. Barry's slot 16, with Barry stopped the arena at its start).
+    for (int i = 0; i < count && !online_run_; ++i) {
         const bool active = i == run_.active_seat;
         const std::string& other_character = active ? run_.character_id : run_.seats[static_cast<std::size_t>(i)].character_id;
         const std::string& other_skin = active ? run_.skin_id : run_.seats[static_cast<std::size_t>(i)].skin_id;

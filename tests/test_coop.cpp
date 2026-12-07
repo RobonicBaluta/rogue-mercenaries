@@ -271,6 +271,27 @@ TEST_CASE("co-op: two outfits of one game costume slot cannot be worn together w
     REQUIRE(h.rc.AddSeat("chris", "chris_bsaa").ok());
 }
 
+// Online each machine reads the slot's file for its own player (2026-12-07: Piers, a mod in S.T.A.R.S. Barry's slot 16,
+// with the other machine's Barry stopped the arena at its start): an online run takes the pair, one machine still does not.
+TEST_CASE("co-op: an online run takes two outfits of one game costume slot", "[run][online]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    Profile open;
+    UnlockEverything(open, *r.content);
+    for (const bool online : {false, true}) {
+        INFO("online " << online);
+        RunControllerOptions options;
+        options.online = online;
+        RunController rc(r.content, open, options);
+        rc.SetInstalledModSkins({"piers_retro"});
+        REQUIRE(rc.StartRun("piers", 7, "piers_retro").ok());
+        const Status added = rc.AddSeat("barry", "barry_stars");
+        INFO(added.message);
+        CHECK(added.ok() == online);
+        if (!online) CHECK(added.code == ErrorCode::NotEligible);
+    }
+}
+
 TEST_CASE("co-op: a suspended run goes on with both players, the fallen one back at the next arena", "[run][persistence]") {
     test::Harness h;
     REQUIRE(h.rc.StartRun("alpha", 12).ok());

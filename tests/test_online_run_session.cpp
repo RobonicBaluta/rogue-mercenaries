@@ -5,6 +5,7 @@
 #include "../adapters/re5/src/online_intermission_run.h"
 #include "../adapters/re5/src/online_shop_heals.h"
 #include "../adapters/re5/src/online_arena_codec.h"
+#include "../adapters/re5/src/online_character_pick.h"
 #include "../adapters/re5/src/online_stage_results_bridge.h"
 #include "../adapters/re5/src/online_stage_results_runtime.h"
 #include "../adapters/re5/src/online_stage_reward_inventory.h"
@@ -1342,6 +1343,33 @@ TEST_CASE("online host sandbox plays a real two-seat Rogue arena without changin
     CHECK(batches > 0); // the selected real item/weapon creates a delivery batch
     CHECK(SerializeProfile(original) == before);
     CHECK(original.active_run->run_id == "saved-run");
+}
+
+// 2026-12-07, the user's two-machine test: the PC as Piers (a mod in S.T.A.R.S. Barry's costume slot 16) and the Deck as
+// Barry read PIERS and BARRY, then the arena stopped at its start ("Rogue run or advertised enemy budget is unsupported"):
+// the host's run refused the pair as one machine's one costume file. Each machine wears that file for its own player.
+TEST_CASE("online host sandbox starts two players in one costume slot, one of them a mod's", "[online][online_run]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    for (const bool piersHosts : {true, false}) {
+        INFO("piers hosts " << piersHosts);
+        const Player piers{"piers", "piers_retro"}, barry{"barry", "barry_stars"};
+        REQUIRE(rmre5::SkinCostume(*loaded.content, piers.skin) == rmre5::SkinCostume(*loaded.content, barry.skin));
+        HostSession host(loaded.content, {}, Capabilities::All());
+        OnlineSeatContext seats[2];
+        rmre5::ClaimCharacter(*loaded.content, piersHosts ? piers.character : barry.character, piersHosts ? piers.skin : barry.skin, seats[0]);
+        rmre5::ClaimCharacter(*loaded.content, piersHosts ? barry.character : piers.character, piersHosts ? barry.skin : piers.skin, seats[1]);
+        REQUIRE(host.SetSeatContext(0, seats[0]).ok());
+        REQUIRE(host.SetSeatContext(1, seats[1]).ok());
+        REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+        const Status started = host.Start(piersHosts ? piers : barry, piersHosts ? barry : piers, 1207, 0, 1.0);
+        INFO(started.message);
+        REQUIRE(started.ok());
+        REQUIRE(host.SnapshotForSeat(0, 1.0));
+        REQUIRE(host.SnapshotForSeat(1, 1.0));
+        CHECK(host.SnapshotForSeat(piersHosts ? 0 : 1, 1.0)->character_id == "piers");
+        CHECK(host.SnapshotForSeat(piersHosts ? 1 : 0, 1.0)->character_id == "barry");
+    }
 }
 
 TEST_CASE("online host sandbox rejects invalid setup and stale spawn reports", "[online][online_run]") {
