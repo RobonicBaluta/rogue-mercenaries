@@ -24,6 +24,10 @@ Texels DecodeDxt1(const std::uint8_t* block);  // 8 bytes
 Texels DecodeDxt5(const std::uint8_t* block);  // 16 bytes
 /// 16 bytes: the alpha's own lowest and highest, the colours' ends along their main direction.
 std::array<std::uint8_t, 16> EncodeDxt5(const Texels& texels);
+/// A whole picture as DXT5 (`width` x `height` texels, straight alpha, row by row; both a multiple of 4): its blocks row
+/// by row, width / 4 a row, 16 bytes each; empty when the sizes are not. A quarter of the picture's 32-bit size: the skin
+/// portraits (512 square, MrPatriot's, 2026-12-07) take 256 KB each of the game's 2 GB in place of 1 MB.
+std::vector<std::uint8_t> CompressDxt5(const std::vector<Rgba>& pixels, int width, int height);
 
 /// A colour cast toward `r g b` (an element's): each colour moves `strength` of the way to that
 /// colour at its own brightness (times `lift`, so a dark gun still shows it), clamped to 0..255.

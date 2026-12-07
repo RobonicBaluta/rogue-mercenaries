@@ -149,13 +149,7 @@
               }
             ],
             "portrait": {
-              "file": "screenshot.jpg",
-              "crop": [
-                650,
-                88,
-                400,
-                400
-              ]
+              "file": "chris_gunslinger.png"
             },
             "download": "Chris Western Gunslinger, version 1.1.2 (1.0 works too)",
             "drop_folder": "Chris - Western Gunslinger"
@@ -381,13 +375,7 @@
               }
             ],
             "portrait": {
-              "file": "A.jpg",
-              "crop": [
-                560,
-                50,
-                540,
-                540
-              ]
+              "file": "sheva_hound_wolf.png"
             },
             "drop_folder": "Sheva - Hound Wolf Squad"
           },
@@ -524,13 +512,7 @@
               }
             ],
             "portrait": {
-              "file": "preview.jpg",
-              "crop": [
-                1250,
-                180,
-                416,
-                416
-              ]
+              "file": "jill_classic.png"
             },
             "drop_folder": "Jill - Classic"
           },
@@ -733,13 +715,7 @@
               }
             ],
             "portrait": {
-              "file": "screenshot.jpg",
-              "crop": [
-                490,
-                0,
-                940,
-                940
-              ]
+              "file": "rebecca_winter.png"
             },
             "drop_folder": "Rebecca - Winter"
           },
@@ -864,8 +840,7 @@
               }
             ],
             "portrait": {
-              "file": "Merce2Resource.arc",
-              "entry": "id\\jpn\\merce_dc\\versus_22_360_NOMIP_BM"
+              "file": "excella_experimenter.png"
             },
             "download": "Excella the Experimenter, version 1.1",
             "drop_folder": "Excella - Experimenter"
@@ -985,13 +960,7 @@
               "sound\\bgm\\oto\\emo_voice\\w4"
             ],
             "portrait": {
-              "file": "screenshot.jpg",
-              "crop": [
-                1040,
-                80,
-                1920,
-                1920
-              ]
+              "file": "wesker_re4.png"
             },
             "drop_folder": "Wesker - RE4"
           },
@@ -1050,13 +1019,7 @@
               }
             ],
             "portrait": {
-              "file": "Leon dsc\\kreedpic.jpg",
-              "crop": [
-                2020,
-                0,
-                900,
-                900
-              ]
+              "file": "leon_dsc.png"
             },
             "download": "Leon Definitive Edition by kreed, version 1.2",
             "drop_folder": "Leon - Darkside Chronicles and Jacket"
@@ -1095,13 +1058,7 @@
               }
             ],
             "portrait": {
-              "file": "Leon jacket\\kreedpic.jpg",
-              "crop": [
-                80,
-                0,
-                1200,
-                1200
-              ]
+              "file": "leon_jacket.png"
             },
             "download": "Leon Definitive Edition by kreed, version 1.2",
             "drop_folder": "Leon - Darkside Chronicles and Jacket"
@@ -1350,13 +1307,7 @@
               }
             ],
             "portrait": {
-              "file": "Screenshot.png",
-              "crop": [
-                260,
-                210,
-                330,
-                330
-              ]
+              "file": "hunk_re2r.png"
             },
             "download": "HUNK RE2 Remake - Compatible With Fluffy Manager 5000",
             "drop_folder": "HUNK - RE2 Remake"
@@ -1398,13 +1349,7 @@
               "sound\\bgm\\oto\\emo_voice"
             ],
             "portrait": {
-              "file": "screenshot2.png",
-              "crop": [
-                290,
-                140,
-                360,
-                360
-              ]
+              "file": "hunk_death.png"
             },
             "download": "Mr. Death, version 1",
             "drop_folder": "HUNK - Mr. Death"
@@ -1737,13 +1682,7 @@
               "sound\\bgm_dc=STQ MUST REPLACE"
             ],
             "portrait": {
-              "file": "Piers Asia\\20210326144459_1.jpg",
-              "crop": [
-                440,
-                60,
-                400,
-                400
-              ]
+              "file": "piers_asia.png"
             },
             "download": "Piers Nivans Pack",
             "drop_folder": "Piers - Nivans Pack"
@@ -1792,13 +1731,7 @@
               "sound\\bgm_dc=STQ MUST REPLACE"
             ],
             "portrait": {
-              "file": "Piers Driver (Blue)\\20210326144536_1.jpg",
-              "crop": [
-                440,
-                60,
-                400,
-                400
-              ]
+              "file": "piers_driver_blue.png"
             },
             "download": "Piers Nivans Pack",
             "drop_folder": "Piers - Nivans Pack"
@@ -1851,13 +1784,7 @@
               "sound\\bgm_dc=STQ MUST REPLACE"
             ],
             "portrait": {
-              "file": "Piers Driver (Yellow)\\20210326144527_1.jpg",
-              "crop": [
-                440,
-                60,
-                400,
-                400
-              ]
+              "file": "piers_driver_yellow.png"
             },
             "download": "Piers Nivans Pack",
             "drop_folder": "Piers - Nivans Pack"
@@ -1910,13 +1837,7 @@
               "sound\\bgm_dc=STQ MUST REPLACE"
             ],
             "portrait": {
-              "file": "Piers Driver (Elza Walker)\\20210326144545_1.jpg",
-              "crop": [
-                440,
-                60,
-                400,
-                400
-              ]
+              "file": "piers_driver_elza.png"
             },
             "download": "Piers Nivans Pack",
             "drop_folder": "Piers - Nivans Pack"
@@ -1969,13 +1890,7 @@
               "sound\\bgm_dc=STQ MUST REPLACE"
             ],
             "portrait": {
-              "file": "Piers Injured\\20210326144519_1.jpg",
-              "crop": [
-                440,
-                60,
-                400,
-                400
-              ]
+              "file": "piers_injured.png"
             },
             "download": "Piers Nivans Pack",
             "drop_folder": "Piers - Nivans Pack"
@@ -2028,13 +1943,7 @@
               "sound\\bgm_dc=STQ MUST REPLACE"
             ],
             "portrait": {
-              "file": "Piers Retro\\20210326144554_1.jpg",
-              "crop": [
-                440,
-                60,
-                400,
-                400
-              ]
+              "file": "piers_retro.png"
             },
             "download": "Piers Nivans Pack",
             "drop_folder": "Piers - Nivans Pack"

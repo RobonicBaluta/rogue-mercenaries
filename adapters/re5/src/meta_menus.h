@@ -291,7 +291,10 @@ inline std::vector<nativemenu::Item> CreditsItems(const rm::Content& content, co
         item.icon = icon;
         items.push_back(std::move(item));
     };
-    for (const CreditLine& l : file.madeBy) add(l.name.empty() ? l.what : l.name, "MADE BY", plain(l.what), l.url, "star");
+    // Its makers: MADE BY, or what they made for it (MrPatriot's PORTRAITS, 2026-12-07).
+    for (const CreditLine& l : file.madeBy) {
+        add(l.name.empty() ? l.what : l.name, l.kind.empty() ? "MADE BY" : Caps(l.kind), plain(l.what), l.url, "star");
+    }
     for (const CreditLine& l : file.withPermission) {
         add(l.name.empty() ? l.what : l.name, "THEIR WORK INSIDE",
             (l.what.empty() ? std::string() : plain(l.what) + "\n") + "In Rogue Mercenaries with their permission. Thank you.", l.url, "medal");

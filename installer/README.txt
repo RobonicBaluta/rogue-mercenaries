@@ -169,8 +169,9 @@ PLAY
                    ON or OFF, and NAME (your name on them, picked a letter at a time).
                    TOP RIGHT TEXT: the "Rogue Mercenaries" line ALWAYS, on the MENUS
                    ONLY (from the start: gone while you play) or HIDDEN.
-    CREDITS      - the people whose work is in the mod: the mod makers, the libraries,
-                   the fonts and the game. Press a mod to open its page.
+    CREDITS      - the people whose work is in the mod: its makers (MrPatriot made the
+                   skins' portraits), the mod makers, the libraries, the fonts and the
+                   game. Press a mod to open its page.
   Arrow keys move, Enter confirms, Esc goes back (on a controller: the game's own menu
   buttons). F7 opens the mod's overlay at any time.
 

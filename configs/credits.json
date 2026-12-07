@@ -1,8 +1,9 @@
 {
-  "_comment": "The Rogue menu's CREDITS (the user, 2026-12-02: \"credits where we will put modders who let us use their content\"). made_by: the mod's makers, shown first. with_permission: the mod makers who let Rogue Mercenaries include their work, each {name, what, url}. thanks: everyone else whose work is in it, each {name, what, kind, url}. A url opens on a press when it is a Nexus Mods page, a modding forum thread or a GitHub page. The costume and weapon mods the mod supports are listed by themselves from characters.json and weapons.json.",
+  "_comment": "The Rogue menu's CREDITS (the user, 2026-12-02: \"credits where we will put modders who let us use their content\"). made_by: the mod's makers, shown first (MADE BY, or their kind: what they made for it). with_permission: the mod makers who let Rogue Mercenaries include their work, each {name, what, url}. thanks: everyone else whose work is in it, each {name, what, kind, url}. A url opens on a press when it is a Nexus Mods page, a modding forum thread or a GitHub page. The costume and weapon mods the mod supports are listed by themselves from characters.json and weapons.json.",
   "schema_version": 1,
   "made_by": [
-    {"name": "OsoLibertoso", "what": "Rogue Mercenaries"}
+    {"name": "OsoLibertoso", "what": "Rogue Mercenaries"},
+    {"name": "MrPatriot", "what": "The portraits of the costume mods' skins", "kind": "portraits"}
   ],
   "with_permission": [
     {"name": "Cond3mned24", "what": "Cond3mned and verdugo7 Gun Pack", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/772"},

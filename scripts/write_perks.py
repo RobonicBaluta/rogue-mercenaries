@@ -1272,6 +1272,20 @@ SKIN_DROP_FOLDERS = {
     'sherry_monitor': 'Sherry - Monitor',
     'sherry_schoolgirl': 'Sherry - Schoolgirl',
 }
+# MrPatriot's portraits (2026-12-07, the user: "you have portraits made by MrPatriot (credit him for the portraits from now
+# on)"): a square bust on transparency for every mod skin but Ada's Agent and Claire's Degeneration, shipped in
+# configs/portraits as <skin id>.png (scripts/mrpatriot_portraits.py) in place of the crops of each download's preview.
+# A picture of that name in the mod's own folder is still shown first. Credited in configs/credits.json.
+MRPATRIOT_PORTRAITS = [
+    'ada_assignment', 'ada_damnation', 'ada_red_dress', 'wesker_re4', 'chris_re6', 'chris_gunslinger', 'claire_ultimate',
+    'claire_ultimate_two', 'excella_experimenter', 'hunk_death', 'hunk_re2r', 'krauser_face_paint', 'jill_classic',
+    'leon_dsc', 'leon_jacket', *[sid for sid, *_ in PIERS_LOOKS], 'rebecca_winter', 'sherry_asia', 'sherry_edonia',
+    'sherry_monitor', 'sherry_schoolgirl', 'sheva_andf', 'sheva_hound_wolf',
+]
+assert len(MRPATRIOT_PORTRAITS) == 28 and {m['id'] for m in MOD_SKINS} >= set(MRPATRIOT_PORTRAITS)
+for m in MOD_SKINS:
+    if m['id'] in MRPATRIOT_PORTRAITS:
+        m['mod'] = dict(m['mod'], portrait={'file': m['id'] + '.png'})
 MOD_BASE = {m['id']: m['base'] for m in MOD_SKINS}
 for m in MOD_SKINS:
     if m['id'] in SKIN_DOWNLOADS:

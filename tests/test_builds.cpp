@@ -1714,7 +1714,7 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
     CHECK(regen->build->regen.per_second == Catch::Approx(0.02));
     CHECK(regen->build->regen.cap == Catch::Approx(0.8));
     CHECK(regen->build->heal_mult == Catch::Approx(0.5));
-    // The four downloads' own pictures.
+    // Their pictures: MrPatriot's (2026-12-07), shipped whole, in place of the crops of their downloads' screenshots.
     for (const char* id : {"hunk_re2r", "hunk_death", "piers_asia", "chris_gunslinger"}) {
         INFO(id);
         const SkinDef* s = nullptr;
@@ -1723,8 +1723,8 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
         }
         REQUIRE(s != nullptr);
         REQUIRE(s->mod->portrait);
-        CHECK(s->mod->portrait->crop.size() == 4);
-        CHECK(s->mod->portrait->crop[2] == s->mod->portrait->crop[3]);  // square busts
+        CHECK(s->mod->portrait->file == std::string(id) + ".png");
+        CHECK(s->mod->portrait->crop.empty());
     }
 }
 
@@ -1744,27 +1744,54 @@ TEST_CASE("every mod skin has a picture", "[builds]") {
     CHECK(skins >= 20);
 }
 
-TEST_CASE("the shipped pictures are the skins' own: Ada's four, Claire's three, Krauser's, Sherry's four, Chris RE6, Sheva Defence Force",
+namespace {
+// A PNG's size from its header (the IHDR chunk, first: width and height big-endian at bytes 16 and 20); 0 x 0 if not a PNG.
+std::pair<int, int> PngSize(const std::filesystem::path& file) {
+    const std::string bytes = test::ReadText(file);
+    if (bytes.size() < 24 || bytes.compare(1, 3, "PNG") != 0 || bytes.compare(12, 4, "IHDR") != 0) return {0, 0};
+    const auto be = [&](std::size_t at) {
+        int v = 0;
+        for (std::size_t k = 0; k < 4; ++k) v = (v << 8) | static_cast<unsigned char>(bytes[at + k]);
+        return v;
+    };
+    return {be(16), be(20)};
+}
+}  // namespace
+
+// The user, 2026-12-07: "you have portraits made by MrPatriot (credit him for the portraits from now on)": a square bust
+// on transparency, 512 a side, for every mod skin but Ada's Agent and Claire's Degeneration (the user's render and a cut
+// from its mod's preview, as before), each shipped as <skin id>.png.
+TEST_CASE("every mod skin's picture ships in configs/portraits under its id: MrPatriot's 28, Ada Agent's and Claire Degeneration's",
           "[builds]") {
     const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(r.ok());
+    const std::set<std::string> notHis = {"ada_agent", "claire_degeneration"};
     std::set<std::string> named;
+    int his = 0;
     for (const CharacterDef& c : r.content->characters()) {
         for (const SkinDef& s : c.skins) {
-            if (s.mod && s.mod->portrait && s.mod->portrait->entry.empty()) named.insert(s.mod->portrait->file);
+            if (!s.mod) continue;
+            INFO(s.id);
+            REQUIRE(s.mod->portrait);
+            CHECK(s.mod->portrait->file == s.id + ".png");
+            CHECK(s.mod->portrait->entry.empty());
+            CHECK(s.mod->portrait->crop.empty());
+            named.insert(s.mod->portrait->file);
+            const auto file = test::ConfigDir() / "portraits" / s.mod->portrait->file;
+            REQUIRE(std::filesystem::is_regular_file(file));
+            const auto [w, h] = PngSize(file);
+            CHECK(w == h);  // square busts
+            if (!notHis.count(s.id)) {
+                CHECK(w == 512);
+                ++his;
+            }
         }
     }
-    // Every picture shipped is a skin's (none left over), and the ones the downloads lack are there.
+    CHECK(his == 28);
+    // Every picture shipped is a skin's (none left over).
     for (const auto& e : std::filesystem::directory_iterator(test::ConfigDir() / "portraits")) {
         INFO(e.path().filename().string());
         CHECK(named.count(e.path().filename().string()) == 1);
-    }
-    for (const char* file : {"ada_agent.png", "ada_assignment.png", "ada_red_dress.png", "ada_damnation.png", "claire_degeneration.png",
-                             "claire_ultimate.png", "claire_ultimate_two.png", "krauser_face_paint.png", "sherry_asia.png", "sherry_edonia.png",
-                             "sherry_monitor.png", "sherry_schoolgirl.png", "chris_re6.png", "sheva_andf.png"}) {
-        INFO(file);
-        CHECK(named.count(file) == 1);
-        CHECK(std::filesystem::is_regular_file(test::ConfigDir() / "portraits" / file));
     }
 }
 

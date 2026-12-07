@@ -188,7 +188,7 @@ shipped) is a test loader that does what those loaders are documented to do (`pl
    - **PERKS**: three slots for the selected character, one per kind. *Style* defines how the character plays (Chris restocks a spray per arena, Sheva heals on kills); *Supply* is what a run starts with (grenade pouch, medkit, a shotgun for Chris); *Support* helps in bad situations (Second Wind, Last Stand below 30% health). Each slot opens its list, every perk with its icon: pick one (it shows SELECTED), press it again to clear the slot, and buy locked ones with Credits. The style slot falls back to the character's own trait. The fourth row, **SKIN**, names the selected skin's build and opens SKINS.
    - **STATISTICS** (2026-12-02, the old CREDITS screen split; the user: "I need to separate statistics, credits ... and then shop"): your lifetime records (credits earned, runs completed and started, the best run, kills, S ratings, the bosses beaten by name, the character with the most completed runs), the best daily and style runs once played, and the last run (press it for its results). `adapters/re5/src/meta_menus.h` builds the three screens.
    - **LEADERBOARDS** (0.3.4b; refined in 0.3.4h to the user's Leaderboards Refined canvas https://claude.ai/artifact/CxsW5tjQMhMTo6h5wRGF8J): the online boards, one at a time: DAILY (today's, UTC), SHORT, LONG and MARATHON (solo runs by score), ENDLESS and CO-OP (by arenas cleared, then score), STYLE (by style points); LB and RB (Q and E) change the board, Y (F) the period (today, this week, all time), X (R) one character's runs. A table of everyone's best (the top ten and the places around yours: place, player with the Steam mark, score, arenas, time, kills, hits taken), the run under the cursor previewed (its bosses, hits, version, each arena's points) and your place (top percent, the points to the next place; R3 jumps to it). A opens a run: every arena beside your own best on that board, its perks and totals; LB and RB go through the board's runs, X hides your best, Y twice reports it. The run's end says where a run landed (its place, up from where you were, a new best, the players around you). Your finished runs go out from the menus (never in a match), one at a time, on a thread of their own with Windows' own HTTPS client (`adapters/re5/src/leaderboard_net.cpp`); on by default: the first time, a card above the Rogue menu offers your Steam name (read through the game's own Steam call) and says what is sent (your name, a random ID made on your PC, the mod version and the run: character, outfit, length, perks, each arena's score, time, kills and hits); runs go once you choose (keep the name, choose another, or send nothing). MOD SETTINGS has LEADERBOARDS ON/OFF and NAME (an on-screen keyboard; a real keyboard types into it). A run waits in the profile's outbox while you are offline; the unlocked package and runs with developer settings never post. The player file is `%LOCALAPPDATA%\RogueMercenaries\leaderboard.json` (its ID, the secret that proves the runs, the name). The service is `server/supabase` (its README). `core/runs/leaderboard.cpp`, `adapters/re5/src/board_menus.h` and `board_layout.h` hold the logic; `tests/test_leaderboard.cpp` and `tests/test_board_menus.cpp` check it, and `server/supabase/tests/receipt_from_core.json` is the record both the core's tests and the service's checks read.
-   - **CREDITS**: the people whose work is in the mod: its makers and the mod makers who let it include their work (`configs/credits.json`: `made_by`, `with_permission`), every costume and weapon mod it supports (from the content, a row per page: what it dresses or arms and by whom; press it to open its page), then the libraries, the fonts and the game (`thanks`). Only a Nexus Mods page, a modding forum thread or a GitHub page opens.
+   - **CREDITS**: the people whose work is in the mod: its makers (OsoLibertoso, MADE BY; MrPatriot, PORTRAITS: the skins' portraits, a `kind` in place of MADE BY) and the mod makers who let it include their work (`configs/credits.json`: `made_by`, `with_permission`), every costume and weapon mod it supports (from the content, a row per page: what it dresses or arms and by whom; press it to open its page), then the libraries, the fonts and the game (`thanks`). Only a Nexus Mods page, a modding forum thread or a GitHub page opens.
    - **SHOP**: everything Credits buy, a tab each kind (GUNS, then the perks by slot: STYLE, SUPPLY, SUPPORT; LB and RB, or Q and E, change tabs), with your balance beside the title and each price; owned ones read OWNED, and one you can't afford yet says by how much. Perks can still be bought on PERKS too. Every RE5 gun is in the pool; the M93R (150), stun rod (100), grenade launcher (350, its explosive rounds then turn up in the shop and rewards), rocket launcher (400, one rocket) and flamethrower (300) are bought here first (added 2026-11-04, not yet played), and since 2026-12-01 (your Loot Box Workshop picks) the Px4 (150), AK-74, Samurai Edge and SIG 556 (250 each), H&K PSG-1 (300), Dragunov SVD and Hydra (350 each), Jail Breaker (400), S&W M500 (450) and Gatling Gun (600) too. A locked gun never turns up in rewards, boxes or the shop; a character still starts with its own, and Heavy Metal's shops still sell his Gatling. The named and pack guns need no unlock. The flamethrower
      holds 100 fuel, which comes back by itself (2.5 a second once you stop firing for 1.5 s; there are no pumps here); held on
      an enemy it sets Majini burning (they die within seconds), keeps the Chainsaw Majini staggered, and burns the bigger
@@ -396,9 +396,11 @@ the mod itself where Windows' `tar` is missing (Proton on a Steam Deck has none:
 the archive refused whole for an entry leaving its folder; `.7z` and `.rar` still need `tar`), a same-named archive (`ARC\0`)
 at another size is taken as another version of the mod when no file has the listed size and no other skin takes it, and
 SKINS and CHARACTERS show a found mod's own picture while its skin or character is still locked. The skin can then be worn, with its
-own build, and SKINS shows the mod's own picture (its character select bust, or its preview; Ada's Damnation, Chris's
-RE6 and Sheva's Defence Force have none in their downloads, so the package brings busts cut from their Nexus previews,
-in `configs/portraits`). The mod's files are read from that folder only while you wear its skin: nothing
+own build, and SKINS shows its portrait: since 2026-12-07 the package brings one for every costume mod's skin (in
+`configs/portraits`, as `<skin id>.png`): MrPatriot's 512 square busts on transparency for 28 of them, the user's render
+for Ada's Agent and a cut from its Nexus preview for Claire's Degeneration; a picture of that name in the mod's own folder
+is shown first. The game keeps each as DXT5, as it does its own busts (256 KB of its memory each, not 1 MB). The mod's
+files are read from that folder only while you wear its skin: nothing
 in the game's own folders is changed, the original outfit keeps its look, and deleting the folder removes the mod.
 Use this folder, not a mod manager: one that installs the mod into the game replaces the original outfit everywhere.
 
@@ -422,7 +424,8 @@ She wears Sheva's Default, Clubbin and Tribal slots (those outfits stay Sheva's)
 file is the game's Px4 (the same model, sounds and effects) with new hand movements for it: while she is played her
 Px4 is held its way. The mod says its hair is off in two of the outfits. Without the mod CHARACTERS lists her
 in red, and pressing her opens the mod's page; it has no preview, so since 0.2.72 the package brings her three pictures
-(`configs/portraits`: the user's renders, cut out) and SKINS and CHARACTERS show them once the mod is found; a picture
+(`configs/portraits`: Agent the user's render, Assignment and Red Dress MrPatriot's) and SKINS and CHARACTERS show them
+once the mod is found; a picture
 put in the mod's folder as `ada_agent.png`, `ada_assignment.png` or `ada_red_dress.png` (a square bust; transparency is
 kept) is shown in its place. Her own perks: **Butterfly**
 (her trait: shots deal 30 percent more to enemies under half their health), **Grapple Gun** (a charm: while it is in her
@@ -507,11 +510,11 @@ and pressing one opens the mod's page; their SKINS pictures come once the mods h
   mixed herb makes her untouchable for 3 seconds, health x0.9) and **Schoolgirl** over Battle Suit Jill (Hall Pass: a flash
   grenade every 4 kills, her flashes stun masked Majini too and last 3 seconds longer, guns 10 percent less).
 
-HUNK's two skins, Piers and Western Gunslinger show their download's own picture in SKINS. Claire's three, Krauser's and
-Sherry's four, whose downloads have none, come with this package (`configs/portraits`): square busts cut from the previews
-on their mods' pages (by Stevebg23 and Drawnyel, Youmekko, Knabsi, and -IronSoul-'s figure viewer shots). As with every
-mod skin, a picture shows once its mod is found. The rest show the outfit they stand in for until a
-picture comes.
+Their portraits come with this package (`configs/portraits`): MrPatriot's for HUNK's two, Piers's six, Western
+Gunslinger, Claire's Ultimate and Ultimate II, Krauser and Sherry's four (2026-12-07; before, crops of each download's
+screenshot or of its mod page's preview), and a cut from its Nexus preview (by Stevebg23 and Drawnyel) for Claire's
+Degeneration. As with every mod skin, a picture shows once its mod is found; until then the skin shows the outfit it
+stands in for.
 
 **Keys.** Chests need a key (Jill's BSAA outfit excepted). A kill of a Majini drops one 8 percent of the time; you
 hold up to 9 and the HUD's right side shows how many. A chest opened without a key says *LOCKED* and stands again at

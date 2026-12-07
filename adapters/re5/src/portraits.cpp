@@ -119,8 +119,9 @@ IDirect3DTexture9* CreateTexture(IDirect3DDevice9* device, const std::vector<std
     return texture;
 }
 
-// An image's region (WIC: jpg, png, ...) as an A8R8G8B8 texture; at most 2048 a side.
-IDirect3DTexture9* ImageTexture(IDirect3DDevice9* device, const ModPortrait& src, int& width, int& height) {
+// An image's region (WIC: jpg, png, ...) as an A8R8G8B8 texture, or DXT5 with `dxt5` when its sides are multiples of 4
+// (else, or if the device refuses DXT5, A8R8G8B8); at most 2048 a side, shown at most 512.
+IDirect3DTexture9* ImageTexture(IDirect3DDevice9* device, const ModPortrait& src, int& width, int& height, bool dxt5 = false) {
     const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     IWICImagingFactory* factory = nullptr;
     IWICBitmapDecoder* decoder = nullptr;
@@ -184,6 +185,33 @@ IDirect3DTexture9* ImageTexture(IDirect3DDevice9* device, const ModPortrait& src
         rect.Height = h2;
     }
     IDirect3DTexture9* texture = nullptr;
+    // A skin's picture as DXT5, as the game keeps its own busts (MrPatriot's portraits, 2026-12-07: 28 of them, 512 square,
+    // 1 MB each at 32 bits, and every one a menu showed stays loaded): a quarter of the memory.
+    if (dxt5 && rect.Width % 4 == 0 && rect.Height % 4 == 0) {
+        std::vector<rm::dxt::Rgba> rgba(static_cast<std::size_t>(rect.Width) * static_cast<std::size_t>(rect.Height));
+        for (std::size_t i = 0; i < rgba.size(); ++i) {
+            const std::uint8_t* bgra = pixels.data() + i * 4;
+            rgba[i] = {bgra[2], bgra[1], bgra[0], bgra[3]};
+        }
+        const std::vector<std::uint8_t> blocks = rm::dxt::CompressDxt5(rgba, rect.Width, rect.Height);
+        const std::size_t rowBytes = static_cast<std::size_t>(rect.Width / 4) * 16;
+        if (!blocks.empty() &&
+            SUCCEEDED(device->CreateTexture(rect.Width, rect.Height, 1, 0, D3DFMT_DXT5, D3DPOOL_MANAGED, &texture, nullptr))) {
+            D3DLOCKED_RECT locked{};
+            if (SUCCEEDED(texture->LockRect(0, &locked, nullptr, 0))) {
+                for (std::size_t r = 0; r < static_cast<std::size_t>(rect.Height / 4); ++r) {
+                    std::memcpy(static_cast<unsigned char*>(locked.pBits) + r * static_cast<std::size_t>(locked.Pitch), blocks.data() + r * rowBytes,
+                                rowBytes);
+                }
+                texture->UnlockRect(0);
+                width = rect.Width;
+                height = rect.Height;
+                return texture;
+            }
+            texture->Release();
+            texture = nullptr;
+        }
+    }
     if (FAILED(device->CreateTexture(rect.Width, rect.Height, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &texture, nullptr))) return nullptr;
     D3DLOCKED_RECT locked{};
     if (FAILED(texture->LockRect(0, &locked, nullptr, 0))) {
@@ -214,7 +242,7 @@ Portrait LoadMod(IDirect3DDevice9* device, int slot) {
         std::vector<std::uint8_t> tex;
         if (ReadEntry(src.file, src.entry.c_str(), tex)) texture = CreateTexture(device, tex, p.width, p.height);
     } else {
-        texture = ImageTexture(device, src, p.width, p.height);
+        texture = ImageTexture(device, src, p.width, p.height, true);
     }
     if (!texture) {
         RM_LOGW("portraits: mod picture %d not read from %s%s%s", slot, rm::PathText(src.file).c_str(), src.entry.empty() ? "" : " ",
@@ -222,7 +250,10 @@ Portrait LoadMod(IDirect3DDevice9* device, int slot) {
         return {};
     }
     p.texture = reinterpret_cast<unsigned long long>(texture);
-    RM_LOGI("portraits: mod picture %d loaded (%dx%d) from %s", slot, p.width, p.height, rm::PathText(src.file).c_str());
+    D3DSURFACE_DESC desc{};
+    const bool dxt = SUCCEEDED(texture->GetLevelDesc(0, &desc)) && (desc.Format == D3DFMT_DXT5 || desc.Format == D3DFMT_DXT1);
+    RM_LOGI("portraits: mod picture %d loaded (%dx%d%s) from %s", slot, p.width, p.height, dxt ? ", DXT" : ", 32-bit",
+            rm::PathText(src.file).c_str());
     return p;
 }
 

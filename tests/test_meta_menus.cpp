@@ -246,8 +246,17 @@ TEST_CASE("CREDITS lists the makers, those who gave their permission, every supp
 
 TEST_CASE("The shipped credits.json reads: its maker, who gave permission, the libraries, the fonts and the game", "[menu]") {
     const auto file = metamenus::ParseCredits(rm::test::ReadText(rm::test::ConfigDir() / "credits.json"));
-    REQUIRE(file.madeBy.size() == 1);
+    REQUIRE(file.madeBy.size() == 2);
     CHECK(file.madeBy[0].name == "OsoLibertoso");  // the user's MADE BY name (their to-do page, 2026-12-02)
+    // The user, 2026-12-07: "you have portraits made by MrPatriot (credit him for the portraits from now on)".
+    CHECK(file.madeBy[1].name == "MrPatriot");
+    CHECK(file.madeBy[1].kind == "portraits");
+    const auto rows = metamenus::CreditsItems(*Shipped(), file);
+    REQUIRE(rows.size() >= 2);
+    CHECK(rows[0].detail == "MADE BY");
+    CHECK(rows[1].label == "MRPATRIOT");  // right after the maker
+    CHECK(rows[1].detail == "PORTRAITS");
+    CHECK(Has(rows[1].help, "portraits"));
     // The user, 2026-12-02: "we got the blessing from Cond3mned and verdugo7 Gun Pack's Cond3mned24 and Super Weapon Pack
     // And Sounds's Angeltitilxyz".
     // Then, 2026-12-04: "we got the blessing from Nutelcio and Knabsi"; "we only ship the weapon mods ... he meant only

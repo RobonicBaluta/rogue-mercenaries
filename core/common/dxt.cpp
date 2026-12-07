@@ -163,6 +163,27 @@ std::array<std::uint8_t, 16> EncodeDxt5(const Texels& texels) {
     return block;
 }
 
+std::vector<std::uint8_t> CompressDxt5(const std::vector<Rgba>& pixels, int width, int height) {
+    if (width <= 0 || height <= 0 || width % 4 != 0 || height % 4 != 0 ||
+        pixels.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) {
+        return {};
+    }
+    const int across = width / 4, down = height / 4;
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(across) * static_cast<std::size_t>(down) * 16);
+    Texels texels;
+    for (int by = 0; by < down; ++by) {
+        for (int bx = 0; bx < across; ++bx) {
+            for (int i = 0; i < 16; ++i) {
+                const std::size_t x = static_cast<std::size_t>(bx * 4 + i % 4), y = static_cast<std::size_t>(by * 4 + i / 4);
+                texels[static_cast<std::size_t>(i)] = pixels[y * static_cast<std::size_t>(width) + x];
+            }
+            const auto block = EncodeDxt5(texels);
+            std::copy(block.begin(), block.end(), out.begin() + (static_cast<std::ptrdiff_t>(by) * across + bx) * 16);
+        }
+    }
+    return out;
+}
+
 Rgba ApplyTint(const Tint& tint, Rgba c) {
     const float luma = (0.299f * c.r + 0.587f * c.g + 0.114f * c.b) / 255.0f * tint.lift;
     const float target[3] = {tint.r * luma, tint.g * luma, tint.b * luma};

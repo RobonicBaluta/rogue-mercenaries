@@ -171,3 +171,40 @@ TEST_CASE("A tint through a block's two colours recolours every texel", "[dxt]")
         }
     }
 }
+
+// MrPatriot's skin portraits (2026-12-07), 512 square: held as DXT5, a quarter of their 32-bit size in the game's 2 GB.
+TEST_CASE("A whole picture compresses to DXT5 blocks row by row, each close to its texels", "[dxt]") {
+    // 8 x 4: two blocks side by side, a red one fading in and a blue one with a clear column.
+    const int w = 8, h = 4;
+    std::vector<Rgba> pixels(static_cast<std::size_t>(w * h));
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            Rgba& p = pixels[static_cast<std::size_t>(y * w + x)];
+            p = x < 4 ? Rgba{static_cast<std::uint8_t>(200 + x * 10), 20, 20, static_cast<std::uint8_t>(60 * x + 15 * y)}
+                      : Rgba{10, 40, static_cast<std::uint8_t>(150 + y * 20), static_cast<std::uint8_t>(x == 7 ? 0 : 255)};
+        }
+    }
+    const auto blocks = rm::dxt::CompressDxt5(pixels, w, h);
+    REQUIRE(blocks.size() == 2 * 16);
+    for (int b = 0; b < 2; ++b) {
+        const Texels out = rm::dxt::DecodeDxt5(blocks.data() + b * 16);
+        int lo = 255, hi = 0;
+        for (int i = 0; i < 16; ++i) {
+            const int a = pixels[static_cast<std::size_t>((i / 4) * w + b * 4 + i % 4)].a;
+            lo = std::min(lo, a);
+            hi = std::max(hi, a);
+        }
+        for (int i = 0; i < 16; ++i) {
+            const Rgba& in = pixels[static_cast<std::size_t>((i / 4) * w + b * 4 + i % 4)];
+            const Rgba& got = out[static_cast<std::size_t>(i)];
+            INFO("block " << b << " texel " << i);
+            CHECK(std::abs(got.a - in.a) <= (hi - lo) / 14 + 1);  // within half a step of the alpha ramp's seven
+            if (in.a == 0 || in.a == 255) CHECK(got.a == in.a);  // clear stays clear, solid solid
+            if (in.a > 0) CHECK(std::abs(got.r - in.r) + std::abs(got.g - in.g) + std::abs(got.b - in.b) <= 30);
+        }
+    }
+    // Only sizes of whole blocks, and only as many pixels as they say.
+    CHECK(rm::dxt::CompressDxt5(pixels, 6, 4).empty());
+    CHECK(rm::dxt::CompressDxt5(pixels, 8, 8).empty());
+    CHECK(rm::dxt::CompressDxt5({}, 0, 0).empty());
+}
