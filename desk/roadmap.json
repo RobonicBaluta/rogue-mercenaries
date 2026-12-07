@@ -2824,9 +2824,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 17,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-07T17:14:50+01:00",
-   "updated": "2026-12-07T18:00:06+01:00",
+   "updated": "2026-12-07T19:36:10+01:00",
    "history": [
     {
      "at": "2026-12-07T17:14:50+01:00",
@@ -2851,10 +2851,47 @@
      "by": "claude",
      "stage": "building",
      "text": "Prices fixed (rotten egg and the other unsold items now sell, the spray above the mixed herb, heals by what they heal); a stored item now goes to the cell you press. Building and testing in its own worktree."
+    },
+    {
+     "at": "2026-12-07T19:36:10+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Prices fixed: the First Aid Spray costs more than the Mixed Herb now, heals are priced by how much they heal, and the rotten egg, the other eggs, the G+G herb and the launcher's other rounds sell for half their worth (they sold for 0). Names lost their stray 0. In ORGANIZE, a stored item goes to the cell you press (move, mix, load, stack or swap). In the test DLL DF9CE1F8 already on the PC and the Deck.",
+     "commit": "ad1718e"
     }
    ],
-   "progress": "Prices fixed (rotten egg and the other unsold items now sell, the spray above the mixed herb, heals by what they heal); a stored item now goes to the cell you press. Building and testing in its own worktree.",
-   "waiting": ""
+   "progress": "Prices fixed: the First Aid Spray costs more than the Mixed Herb now, heals are priced by how much they heal, and the rotten egg, the other eggs, the G+G herb and the launcher's other rounds sell for half their worth (they sold for 0). Names lost their stray 0. In ORGANIZE, a stored item goes to the cell you press (move, mix, load, stack or swap). In the test DLL DF9CE1F8 already on the PC and the Deck.",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Shop: a First Aid Spray costs 5000, a Mixed Herb 4000, a Red Herb 3000, a Green Herb 1000",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "ORGANIZE INVENTORY with a Rotten Egg: its name reads ROTTEN EGG (no 0 after it) and SELL shows +1250 instead of no sale value (a Gold Egg +2000, a Herb (G and G) +1000)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Put an item in storage, pick it in the storage list, press an empty cell: it goes into that cell",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Pick a stored item and press a cell holding something else: they swap places (that item goes to storage)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A stored Green Herb pressed on a Red Herb in the grid makes the Mixed Herb in that cell; stored handgun ammo pressed on the handgun loads it",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "ad1718e"
+   ]
   },
   {
    "id": "make-packages-from-the-board",
