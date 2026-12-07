@@ -6,12 +6,27 @@ LoopStart / LoopEnd comments in samples (as the game's files have them; the mod 
 list in memory), and evened to the game's battle themes' loudness: their median is about -19 LUFS (BS.1770, measured on
 b_bgm001-011 and s_bgm020, 2026-12-07), the masters are about -6.6 LUFS, so no track is louder than the game's.
 
-    python scripts/music_pack.py                 every album -> build/music/<album id>/
+    python scripts/music_pack.py                 core/music/ -> configs/music.json, then every album -> build/music/<album id>/
+    python scripts/music_pack.py --no-sync       convert configs/music.json as it is
     python scripts/music_pack.py --check         read the outputs back (rate, channels, length, loop points)
     python scripts/music_pack.py --public-only   only the albums cleared for public releases (album "public": true)
 
 The masters (core/music/) are the composer's and are not in the public repo; the converted files ship only in packages
 (closed betas, or public ones once the album is marked public).
+
+The album folders say what each song is for (the user, 2026-12-07: "how can I select what song is supposed to be menu or
+shop or boss we also want for the future posibility to add character songs"):
+
+    core/music/<Album title>/            a song here plays anywhere the album does; an image here is its cover
+    core/music/<Album title>/arena/      (or normal/) the arenas
+    core/music/<Album title>/boss/       the boss arenas
+    core/music/<Album title>/menu/       the menus: the title menu and the Rogue menu between arenas
+    core/music/<Album title>/shop/       the shops (not played yet: such a song stays out of the other places)
+    core/music/<Album title>/character/<Name>/   a character's songs (not played yet, the same)
+
+A song's title is its file name; a song in two folders plays in both. The sync keeps what configs/music.json says beyond
+that (composer, price, colour, public, a song's title or loop points) and adds a new album as Chelas's, 150 Credits,
+closed betas only.
 """
 import argparse
 import json
@@ -29,6 +44,12 @@ from scipy.signal import lfilter, resample_poly
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "configs" / "music.json"
 OUT = ROOT / "build" / "music"
+MASTERS = ROOT / "core" / "music"
+AUDIO = {".mp3", ".wav", ".flac", ".ogg", ".aif", ".aiff"}
+IMAGES = {".jpg", ".jpeg", ".png"}
+ROLES = {"arena": "arena", "arenas": "arena", "normal": "arena", "boss": "boss", "bosses": "boss", "menu": "menu",
+         "menus": "menu", "shop": "shop", "shops": "shop"}
+COVER_SIZE = 512
 TARGET_LUFS = -19.0   # the game's battle themes' median
 PEAK_CEILING = 0.89   # -1 dBFS: never louder than that after the gain
 RATE = 48000
@@ -196,6 +217,123 @@ def probe(path):
     return rate, channels, samples, tags
 
 
+# ---- the album folders -> configs/music.json ------------------------------------------------------------------------
+
+def slug(text):
+    """An id from a name: "Goin' Rogue" -> "goin-rogue", "Breaking in" -> "breaking-in"."""
+    out, dash = [], False
+    for ch in text.lower().replace("'", "").replace("\u2019", ""):
+        if ch.isascii() and ch.isalnum():
+            out.append(ch)
+            dash = False
+        elif not dash and out:
+            out.append("-")
+            dash = True
+    return "".join(out).strip("-")
+
+
+def song_title(stem):
+    """A file name as a title: each word's first letter up ("Breaking in" -> "Breaking In")."""
+    return " ".join(w[:1].upper() + w[1:] for w in stem.split())
+
+
+def scan_album(folder):
+    """The album folder's cover and songs: {id: (title, source, set of places)}."""
+    songs, cover = {}, None
+
+    def add(f, place):
+        sid = slug(f.stem)
+        if not sid:
+            print(f"  {f}: no usable name, skipped", file=sys.stderr)
+            return
+        title, source, places = songs.get(sid, (song_title(f.stem), f.relative_to(ROOT).as_posix(), set()))
+        if place:
+            places.add(place)
+        songs[sid] = (title, source, places)
+
+    for f in sorted(folder.iterdir(), key=lambda p: p.name.lower()):
+        if f.is_file() and f.suffix.lower() in AUDIO:
+            add(f, None)
+        elif f.is_file() and f.suffix.lower() in IMAGES and cover is None:
+            cover = f
+        elif f.is_dir() and f.name.lower() in ROLES:
+            for g in sorted(f.rglob("*"), key=lambda p: p.as_posix().lower()):
+                if g.is_file() and g.suffix.lower() in AUDIO:
+                    add(g, ROLES[f.name.lower()])
+        elif f.is_dir() and f.name.lower() in ("character", "characters"):
+            for who in sorted(f.iterdir(), key=lambda p: p.name.lower()):
+                if who.is_dir():
+                    for g in sorted(who.rglob("*"), key=lambda p: p.as_posix().lower()):
+                        if g.is_file() and g.suffix.lower() in AUDIO:
+                            add(g, "character:" + slug(who.name))
+        elif f.is_dir():
+            print(f"  {f.name}/: not a place (arena, boss, menu, shop, character/<Name>); its songs are left out", file=sys.stderr)
+    return cover, songs
+
+
+def sync(cfg):
+    """configs/music.json's albums made from core/music/'s folders, keeping what the file says beyond the folders."""
+    if not MASTERS.is_dir():
+        print(f"no {MASTERS}: configs/music.json as it is")
+        return cfg
+    old = list(cfg.get("albums", []))
+    composers = {a.get("composer") for a in old if a.get("composer")}
+    albums = []
+    for folder in sorted((d for d in MASTERS.iterdir() if d.is_dir()), key=lambda d: d.name.lower()):
+        cover, songs = scan_album(folder)
+        if not songs:
+            print(f"{folder.name}: no songs yet, left out")
+            continue
+        aid = slug(folder.name)
+        album = next((a for a in old if a.get("folder") == folder.name), None) or next((a for a in old if a.get("id") == aid), None)
+        if album is None:
+            album = {"id": aid, "composer": composers.pop() if len(composers) == 1 else "Chelas", "color": "#C9A227", "price": 150,
+                     "public": False}
+            print(f"{folder.name}: a new album, id {aid}")
+        album = dict(album)
+        album["title"] = folder.name
+        album["folder"] = folder.name
+        if cover is not None:
+            album["cover"] = "cover.png"
+            album["cover_source"] = cover.relative_to(ROOT).as_posix()
+        else:
+            album.pop("cover_source", None)
+        before = {t["id"]: t for t in album.get("tracks", [])}
+        tracks = []
+        for sid, (title, source, places) in songs.items():
+            t = dict(before.get(sid, {"id": sid, "title": title}))
+            t["source"] = source
+            t.pop("file", None)  # "<id>.sngw"
+            if places:
+                t["plays"] = sorted(places)
+            else:
+                t.pop("plays", None)
+            tracks.append(t)
+        for gone in before.keys() - songs.keys():
+            print(f"  {gone}: no longer in {folder.name}/, left out")
+        album["tracks"] = tracks
+        order = ["id", "title", "composer", "folder", "cover", "cover_source", "color", "price", "public", "tracks"]
+        albums.append({k: album[k] for k in order if k in album} | {k: v for k, v in album.items() if k not in order})
+    for a in old:
+        if not any(b["id"] == a.get("id") for b in albums):
+            print(f"{a.get('id')}: its folder is gone from core/music/; left out of configs/music.json")
+    out = dict(cfg)
+    out["albums"] = albums
+    CONFIG.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    print(f"configs/music.json: {len(albums)} album(s), {sum(len(a['tracks']) for a in albums)} song(s)")
+    return out
+
+
+def make_cover(src, dst):
+    """The album folder's picture as the menu's cover: square (the middle of it), 512 px, PNG."""
+    from PIL import Image
+    im = Image.open(src).convert("RGB")
+    side = min(im.size)
+    left, top = (im.width - side) // 2, (im.height - side) // 2
+    im.crop((left, top, left + side, top + side)).resize((COVER_SIZE, COVER_SIZE), Image.LANCZOS).save(dst)
+    print(f"  {dst.name}: {src.name} {im.width}x{im.height} -> {COVER_SIZE}x{COVER_SIZE}")
+
+
 # ---- the albums ------------------------------------------------------------------------------------------------------
 
 def convert(src, dst, track, album):
@@ -239,10 +377,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--public-only", action="store_true")
+    ap.add_argument("--no-sync", action="store_true")
     ap.add_argument("--out", default=str(OUT))
     args = ap.parse_args()
     out = Path(args.out)
     cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    if not args.check and not args.no_sync:
+        cfg = sync(cfg)
     bad = 0
     for album in cfg["albums"]:
         if args.public_only and not album.get("public"):
@@ -251,6 +392,12 @@ def main():
         folder = out / album["id"]
         folder.mkdir(parents=True, exist_ok=True)
         print(album["id"])
+        if not args.check:
+            wanted = {t.get("file", t["id"] + ".sngw") for t in album["tracks"]}
+            for stale in folder.glob("*.sngw"):
+                if stale.name not in wanted:
+                    stale.unlink()
+                    print(f"  {stale.name}: no longer in the album, removed")
         for track in album["tracks"]:
             dst = folder / track.get("file", track["id"] + ".sngw")
             if args.check:
@@ -267,11 +414,15 @@ def main():
             convert(src, dst, track, album)
         cover = album.get("cover")
         if cover and not args.check:
+            # The album folder's picture, else one kept in configs/music/<album>/.
+            made = ROOT / album["cover_source"] if album.get("cover_source") else None
             src = ROOT / "configs" / "music" / album["id"] / cover
-            if src.exists():
+            if made is not None and made.exists():
+                make_cover(made, folder / cover)
+            elif src.exists():
                 shutil.copyfile(src, folder / cover)
             else:
-                print(f"  no cover at {src}", file=sys.stderr)
+                print(f"  no cover at {made or src}", file=sys.stderr)
                 bad += 1
     return 1 if bad else 0
 

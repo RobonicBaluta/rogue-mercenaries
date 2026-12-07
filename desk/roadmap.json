@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-07T19:05:03+01:00",
+ "updated": "2026-12-07T19:16:20+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -2928,6 +2928,46 @@
    "links": [
     "repo:tools/bugdesk/index.html",
     "#guides/desk"
+   ]
+  },
+  {
+   "id": "shop-songs",
+   "title": "Shop songs",
+   "ask": "An album's songs for the shop: a song in the album folder's shop/ subfolder plays while a shop is open",
+   "source": "You, 2026-12-07: \"how can I select what song is supposed to be menu or shop or boss\"",
+   "area": "menus",
+   "priority": "next",
+   "rank": 18,
+   "stage": "asked",
+   "created": "2026-12-07T19:16:20+01:00",
+   "updated": "2026-12-07T19:16:20+01:00",
+   "history": [
+    {
+     "at": "2026-12-07T19:16:20+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    }
+   ]
+  },
+  {
+   "id": "character-songs",
+   "title": "Character songs",
+   "ask": "An album's songs for a character: a song in the album folder's character/<Name>/ subfolder plays when that character is played",
+   "source": "You, 2026-12-07: \"we also want for the future posibility to add character songs\"",
+   "area": "characters",
+   "priority": "later",
+   "rank": 32,
+   "stage": "asked",
+   "created": "2026-12-07T19:16:20+01:00",
+   "updated": "2026-12-07T19:16:20+01:00",
+   "history": [
+    {
+     "at": "2026-12-07T19:16:20+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    }
    ]
   }
  ],

@@ -106,7 +106,12 @@ Catalog ParseCatalog(const nlohmann::json& json, std::string* error) {
                 if (const auto p = tj.find("plays"); p != tj.end() && p->is_array()) {
                     for (const nlohmann::json& w : *p) {
                         Plays where{};
-                        if (w.is_string() && PlaysFrom(w.get<std::string>(), where) && !track.MarkedFor(where)) track.plays.push_back(where);
+                        if (!w.is_string() || w.get<std::string>().empty()) continue;
+                        if (PlaysFrom(w.get<std::string>(), where)) {
+                            if (!track.MarkedFor(where)) track.plays.push_back(where);
+                        } else if (std::find(track.later.begin(), track.later.end(), w.get<std::string>()) == track.later.end()) {
+                            track.later.push_back(w.get<std::string>());  // a place played in a later build (shop, a character)
+                        }
                     }
                 }
                 track.loop_start = Seconds(tj, "loop_start");
@@ -146,9 +151,10 @@ std::vector<const AlbumTrack*> TracksFor(const Album& album, Plays where, bool f
         if (t.MarkedFor(where)) out.push_back(&t);
     }
     if (out.empty() && fallback) {
-        // Unmarked songs play anywhere; a song marked only for elsewhere comes in only when nothing else would.
+        // Unmarked songs play anywhere; a song marked only for elsewhere (a shop or a character song too) comes in only
+        // when nothing else would.
         for (const AlbumTrack& t : album.tracks) {
-            if (t.plays.empty()) out.push_back(&t);
+            if (t.Unmarked()) out.push_back(&t);
         }
         if (out.empty()) {
             for (const AlbumTrack& t : album.tracks) out.push_back(&t);

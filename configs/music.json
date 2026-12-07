@@ -1,28 +1,26 @@
 {
-  "_comment": "Rogue soundtracks (desk item need-to-add-custom-soundtracks, 2026-12-07). Each album is bought in the SHOP's MUSIC tab and picked on MOD SETTINGS' MUSIC row. A track's plays: arena, boss, menu (none: wherever its album plays). loop_start/loop_end in seconds (none: the whole track loops). source: the composer's master, converted by scripts/music_pack.py into build/music/<album>/<file> (the masters are not in the public repo). public: false ships in closed betas only, until the composer says yes to public releases.",
+  "_comment": "Rogue soundtracks (desk item need-to-add-custom-soundtracks, 2026-12-07). Made by python scripts/music_pack.py from the album folders in core/music/ (the composer's masters, not in the public repo): a folder is an album (its name the title, an image in it the cover), a song in it plays wherever the album does, one in arena/, boss/, menu/, shop/ or character/<Name>/ there only (shop and character songs are not played yet). Kept from here on each sync: composer, price, color, public, a song's title and loop_start/loop_end in seconds (none: the whole song loops). Each album is bought in the SHOP's MUSIC tab and picked on MOD SETTINGS' MUSIC row. public: false ships in closed betas only, until the composer says yes to public releases.",
   "albums": [
     {
-      "id": "chelas-test",
-      "title": "Test Album",
+      "id": "goin-rogue",
+      "title": "Goin' Rogue",
       "composer": "Chelas",
+      "folder": "Goin' Rogue",
       "cover": "cover.png",
-      "color": "#C9A227",
+      "cover_source": "core/music/Goin' Rogue/portada.jpg",
+      "color": "#DE904E",
       "price": 150,
       "public": false,
       "tracks": [
         {
-          "id": "granade-burst-tech",
-          "title": "Granade Burst Tech",
-          "file": "granade-burst-tech.sngw",
-          "source": "core/music/Granade Burst Tech.mp3",
-          "plays": []
+          "id": "breaking-in",
+          "title": "Breaking In",
+          "source": "core/music/Goin' Rogue/Breaking in.mp3"
         },
         {
-          "id": "area-1",
-          "title": "Area 1",
-          "file": "area-1.sngw",
-          "source": "core/music/area 1 (Nombre provisorio) mix1.mp3",
-          "plays": []
+          "id": "granade-burst-tech",
+          "title": "Granade Burst Tech",
+          "source": "core/music/Goin' Rogue/Granade Burst Tech.mp3"
         }
       ]
     }

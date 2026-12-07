@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "rm/albums.h"
+#include "test_support.h"
 
 using namespace rm::music;
 
@@ -238,4 +239,55 @@ TEST_CASE("albums: a converted stream's numbers", "[music]") {
     CHECK_FALSE(ProbeOgg(junk, junk, info, &error));
     std::vector<std::uint8_t> cut(file.begin(), file.begin() + 40);
     CHECK_FALSE(ProbeOgg(cut, file, info, &error));
+}
+
+TEST_CASE("albums: a shop or a character song stays out of the arenas, the bosses and the menus", "[music]") {
+    // The user, 2026-12-07: "how can I select what song is supposed to be menu or shop or boss we also want for the future
+    // posibility to add character songs". Their album folder's subfolders say it (scripts/music_pack.py); this build plays
+    // no shop or character song yet, and keeps them out of the places it plays.
+    const auto json = nlohmann::json::parse(R"({"albums": [
+      {"id": "mix", "tracks": [{"id": "any"}, {"id": "shop", "plays": ["shop"]}, {"id": "wesker", "plays": ["character:wesker"]},
+                               {"id": "both", "plays": ["menu", "shop", "shop"]}]},
+      {"id": "shops", "tracks": [{"id": "only", "plays": ["shop"]}]}
+    ]})");
+    const Catalog c = ParseCatalog(json);
+    const Album* mix = c.Find("mix");
+    REQUIRE(mix != nullptr);
+    CHECK(mix->FindTrack("any")->Unmarked());
+    CHECK_FALSE(mix->FindTrack("shop")->Unmarked());
+    CHECK(mix->FindTrack("shop")->plays.empty());
+    CHECK(mix->FindTrack("shop")->later == std::vector<std::string>{"shop"});
+    CHECK(mix->FindTrack("wesker")->later == std::vector<std::string>{"character:wesker"});
+    CHECK(mix->FindTrack("both")->plays == std::vector<Plays>{Plays::Menu});
+    CHECK(mix->FindTrack("both")->later == std::vector<std::string>{"shop"});  // no repeats
+    const rm::StringSet owned = {"mix", "shops"};
+    Pools p = PoolsFor(Setting{Choice::Album, "mix"}, c, owned);
+    CHECK(p.arena == std::vector<std::string>{"album:mix/any"});
+    CHECK(p.boss == std::vector<std::string>{"album:mix/any"});
+    CHECK(p.menu == std::vector<std::string>{"album:mix/both"});
+    // An album of shop songs alone still plays them (nothing else would), as an album marked only for elsewhere does.
+    p = PoolsFor(Setting{Choice::Album, "shops"}, c, owned);
+    CHECK(p.arena == std::vector<std::string>{"album:shops/only"});
+}
+
+TEST_CASE("albums: the shipped catalogue is Chelas's Goin' Rogue", "[music]") {
+    // The user, 2026-12-07: "Call the album \"Goin' Rogue\"" (core/music/Goin' Rogue/: its songs and portada.jpg).
+    std::string error;
+    const Catalog c = ParseCatalog(nlohmann::json::parse(rm::test::ReadText(rm::test::ConfigDir() / "music.json")), &error);
+    CHECK(error.empty());
+    REQUIRE(c.albums.size() == 1);
+    const Album& a = c.albums[0];
+    CHECK(a.id == "goin-rogue");
+    CHECK(a.title == "Goin' Rogue");
+    CHECK(a.composer == "Chelas");
+    CHECK(a.cover == "cover.png");
+    CHECK(a.price == 150);
+    CHECK_FALSE(a.public_release);  // closed betas only until Chelas says yes to public releases
+    REQUIRE(a.tracks.size() == 2);
+    for (const AlbumTrack& t : a.tracks) {
+        CHECK(t.source.rfind("core/music/Goin' Rogue/", 0) == 0);
+        CHECK(t.file == t.id + ".sngw");
+    }
+    CHECK(a.FindTrack("breaking-in") != nullptr);
+    CHECK(a.FindTrack("granade-burst-tech") != nullptr);
 }

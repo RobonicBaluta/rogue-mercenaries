@@ -29,10 +29,16 @@ struct AlbumTrack {
     std::string title;
     std::string file;          // the converted stream under <data>\music\<album id>\ ("granade-burst-tech.sngw")
     std::string source;        // the composer's file the package converts (not shipped)
-    std::vector<Plays> plays;  // where it plays; empty: wherever its album does
+    std::vector<Plays> plays;  // where it plays; empty (and `later` empty): wherever its album does
+    // Places this build plays no song yet, kept so such a song stays out of the others: "shop", "character:<id>" (the
+    // user, 2026-12-07: "how can I select what song is supposed to be menu or shop or boss ... the future posibility to add
+    // character songs"). scripts/music_pack.py sets both from the album folder's subfolders.
+    std::vector<std::string> later;
     double loop_start = -1.0;  // seconds; below 0: from the file's own LoopStart comment, else the whole track loops
     double loop_end = -1.0;
     [[nodiscard]] bool MarkedFor(Plays p) const;
+    /// Marked for nothing: it plays wherever its album does.
+    [[nodiscard]] bool Unmarked() const { return plays.empty() && later.empty(); }
 };
 
 struct Album {
