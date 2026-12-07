@@ -77,7 +77,10 @@ std::map<std::string, std::vector<unsigned char>> g_tiles;                 // fi
 std::map<std::string, std::string> g_labels;                                // id -> its name as text ("Leon")
 
 std::array<std::string, kBoxes> g_wanted;  // the character whose tile goes in each box ("" the game's)
-std::uintptr_t g_roots[2] = {0, 0};
+// Where the search starts: the two cockpits, and each live cockpit's name sprites (their texture is one pointer away; the
+// cockpit's own sprite list, +0x12D0, lies past the bytes the search reads of an object, and Barry's sprites, 631.., are
+// the only way to cp26).
+std::vector<std::uintptr_t> g_roots;
 bool g_probe = false;
 DWORD g_lastSearch = 0;
 
@@ -383,8 +386,8 @@ std::vector<LabRequest> g_labRequests;
 std::vector<LabUndo> g_labUndo;
 bool g_labRestore = false;
 
-// From the HUD objects, the rTextures within kSearchDepth pointers whose path is a cp03 or the cp05.
-void Search(std::array<std::uintptr_t, 2> roots, bool log) {
+// From the HUD objects, the rTextures within kSearchDepth pointers whose path is a cp03, the cp05 or the cp26.
+void Search(const std::vector<std::uintptr_t>& roots, bool log) {
     static std::uintptr_t textureDti = 0;
     std::vector<std::pair<std::uintptr_t, int>> queue;
     std::set<std::uintptr_t> visited;
@@ -416,7 +419,13 @@ void Search(std::array<std::uintptr_t, 2> roots, bool log) {
             }
         }
     }
-    RM_LOGI("hud names: searched %zu objects in %lu ms, %zu names texture(s)", visited.size(), GetTickCount() - started, found.size());
+    std::string sheets;  // which: "cp03 cp05 cp26"
+    for (std::uintptr_t p : found) {
+        const int s = SheetOfPath(ReadCString(p + 4, 64));
+        if (s >= 0) sheets += std::string(" ") + std::string(kSheetDefs[s].tail).substr(9, 4);
+    }
+    RM_LOGI("hud names: searched %zu objects from %zu roots in %lu ms, %zu names texture(s):%s", visited.size(), roots.size(),
+            GetTickCount() - started, found.size(), sheets.empty() ? " none" : sheets.c_str());
     std::lock_guard lock(g_mutex);
     g_found = std::move(found);
     g_foundReady = true;
@@ -773,8 +782,21 @@ void SetPlayers(const std::vector<Player>& players, std::uintptr_t cockpit0, std
         RM_LOGI("hud names: the boxes:%s", described.empty() ? " the game's" : described.c_str());
         lastPlan = described;
     }
-    g_roots[0] = cockpit0;
-    g_roots[1] = cockpit1;
+    g_roots.clear();
+    for (const std::uintptr_t cockpit : {cockpit0, cockpit1}) {
+        if (cockpit) g_roots.push_back(cockpit);
+    }
+    if (engine::Caps().hudRingSprites && !players.empty()) {
+        for (const std::uintptr_t cockpit : liveCockpits) {
+            for (int ring = 0; ring < 2; ++ring) {
+                for (int b = 0; b < kBases; ++b) {
+                    const int index = NameSprite(ring, 0, kBaseCharacter[b]);
+                    const auto sprite = index < 0 ? 0 : ReadOr<std::uintptr_t>(cockpit + re5::addr::kCockpitSprites + static_cast<std::uintptr_t>(index) * 4, 0);
+                    if (sprite && std::find(g_roots.begin(), g_roots.end(), sprite) == g_roots.end()) g_roots.push_back(sprite);
+                }
+            }
+        }
+    }
     if (!g_configOk) return;
     ApplyLabels(plan.main);
     for (int k = 0; k < kTabPlayers; ++k) {
@@ -846,7 +868,7 @@ void LabRestore() {
 }
 
 void ProbeFrom(std::uintptr_t object) {
-    std::thread([object] { Search({object, 0}, true); }).detach();
+    std::thread([object] { Search({object}, true); }).detach();
 }
 
 void OnDraw(IDirect3DDevice9* device) {
@@ -881,15 +903,15 @@ void OnDraw(IDirect3DDevice9* device) {
         if (g_wanted[static_cast<std::size_t>(b)].empty()) continue;
         missing = std::none_of(g_targets.begin(), g_targets.end(), [b](const Target& t) { return t.sheet == SheetOfBox(b); });
     }
-    if ((any || g_probe) && (missing || g_probe) && !g_searching.load() && (g_roots[0] || g_roots[1])) {
+    if ((any || g_probe) && (missing || g_probe) && !g_searching.load() && !g_roots.empty()) {
         const DWORD now = GetTickCount();
         if (!g_lastSearch || now - g_lastSearch >= 10000) {
             g_lastSearch = now;
             g_searching = true;
-            const std::array<std::uintptr_t, 2> roots{g_roots[0], g_roots[1]};
+            std::vector<std::uintptr_t> roots = g_roots;
             const bool log = g_probe;
             g_probe = false;
-            std::thread([roots, log] {
+            std::thread([roots = std::move(roots), log] {
                 Search(roots, log);
                 g_searching = false;
             }).detach();

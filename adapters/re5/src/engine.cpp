@@ -658,6 +658,20 @@ void ApplyCodeFixes() {
     } else {
         RM_LOGW("code fix: the flamethrower's hand link is not as expected; Jill, Excella and Rebecca may hold it turned round");
     }
+    // Mercenaries' cockpit loads the plain life layout, which has no name sprites for Barry, Josh, Excella and Rebecca:
+    // their rings (and Piers's, on Barry's costume) named nobody (the user, 2026-12-07: "The Ring says nothing"). Mode 2
+    // takes the Gold edition's layout as Reunion (mode 5) does: the same HUD with the Reunion four's names (re5_layout.h,
+    // kCockpitLayoutModeCheck). Modes 0 and 1 (the campaign) keep the plain one.
+    if (SignatureOk("cockpit_layout_mode")) {
+        static const unsigned char kModes2To5[] = {0x83, 0xE8, 0x02, 0x83, 0xF8, 0x03, 0x76, 0x10, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
+        const bool ok = WriteCode(re5::addr::kCockpitLayoutModeCheck, "83 F8 03 74 13 83 F8 04 74 0E 83 F8 05 74 09", kModes2To5,
+                                  sizeof(kModes2To5));
+        RM_LOGI("code fix: Mercenaries' cockpit takes the Gold edition's life layout (Barry's, Josh's, Excella's and Rebecca's rings "
+                "name them): %s",
+                ok ? "applied" : "failed");
+    } else {
+        RM_LOGW("code fix: the cockpit's layout choice is not as expected; Barry's, Josh's, Excella's and Rebecca's rings stay unnamed");
+    }
 }
 
 bool TurnTo(std::uintptr_t character, float yaw, int frames) {

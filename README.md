@@ -493,7 +493,7 @@ and pressing one opens the mod's page; their SKINS pictures come once the mods h
   harder, machine guns 20 percent less), **Mutation** (every gun hit carries Shock, melee three times as hard, heals half
   as strong) and the supply **Sniper Kit** (an S75 and 10 rounds). Six skins, the pack's looks (**Asia**; **Driver Blue**,
   **Driver Yellow**, **Driver Elza Walker**, **Injured** and **Retro** after 2 to 6 runs as him), all Anti-Materiel: a rare PSG-1
-  and 20 rounds alone, a dash as his special, health x0.9. His weapon ring still says BARRY.
+  and 20 rounds alone, a dash as his special, health x0.9. His ring says PIERS.
 - **Sherry Birkin** ([Sherry (RE6)](https://residentevilmodding.boards.net/thread/11134/completed-sherry-asia-edonia-monitor) by
   -IronSoul-, on the RE5 modding forum: four downloads, Asia, Edonia, Monitor and SchoolGirl Blue, each over all four of
   Jill's outfits;

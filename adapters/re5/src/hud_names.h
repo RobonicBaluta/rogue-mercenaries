@@ -14,7 +14,8 @@ struct IDirect3DDevice9;
 // characters in game"). The health rings draw "Chris" and "Sheva" from the cockpit texture
 // id\<language>\cockpit\cp03 (its top left strip; layout cp_life_360(_dc)), "Jill" and "Wesker" from the item picture
 // sheet id\jpn\cockpit\cp05 (2026-11-30, the user: "sherry appears as Jill") and the Reunion four's from the Gold
-// edition's id\jpn\cockpit\cp26 (Barry's, which Piers wears: his ring said BARRY), whichever character wears those
+// edition's id\jpn\cockpit\cp26 (Barry's, which Piers wears; Mercenaries' cockpit has them since the code fix
+// cockpit_layout_mode, 2026-12-07: before it their rings named nobody), whichever character wears those
 // costume slots: Leon and HUNK wear Chris's, Ada, Krauser and Claire Sheva's, Sherry and Claire Jill's, Piers Barry's.
 // While a run plays as one of them their name is written over the game's in that texture, in the
 // same style (configs\hud_names, made by scripts/hud_names.py), and the game's bytes are put back

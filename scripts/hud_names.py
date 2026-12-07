@@ -45,8 +45,8 @@ ITEM_ROWS = {'jill': (2, 53), 'wesker': (0, 49)}
 ITEM_NAMES = {'sherry': ('Sherry', 'jill'), 'claire': ('Claire', 'jill')}
 # cp26, the Gold edition's Reunion names (512 x 512, one for every language): "Barry", which the life HUD's sprites
 # 1p_barry_birth and the others draw from (0, 306)-(124, 360); his glyphs stand on rows 306..356 ("y" included), left with
-# a 1 px margin. Piers wears Barry's slot (the Piers Nivans Pack, 2026-12-02): his ring said BARRY (2026-12-06, the user:
-# fix it in the same work).
+# a 1 px margin. Piers wears Barry's slot (the Piers Nivans Pack, 2026-12-02): his name goes there (2026-12-06, the user:
+# fix it in the same work; Mercenaries' cockpit shows these sprites since the adapter's cockpit_layout_mode fix).
 REUNION_SLOTS = {'barry': (0, 304, 124, 360)}
 REUNION_BASELINES = {'barry': 44}
 REUNION_ROWS = {'barry': (2, 52)}

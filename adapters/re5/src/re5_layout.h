@@ -672,6 +672,19 @@ constexpr std::uintptr_t kCockpitSprites = 0x12D0;
 constexpr int kCockpitSpriteCount = 0x291;
 constexpr std::uintptr_t kSpriteImageRect = 0x24;
 constexpr std::uintptr_t kDtiClassId = 0x20;  // a unit class's id: 1 << 24 | character << 8 | costume
+// The cockpit's layout (static 2026-12-07): its set-up 0x009F3BF0 (uIdCockpit00's slot 5 0x009F8010 calls it) loads
+// "id\cockpit\cp_life_360_dc" (0x00FA04A8, the Gold edition's) in game modes 3, 4 and 5 (game work +0x58; 5 Reunion)
+// and "id\cockpit\cp_life_360" (0x00FA04C4) in every other, Mercenaries' 2 too: `mov eax, [ecx+0x58]; cmp eax, 3; jz;
+// cmp eax, 4; jz; cmp eax, 5; jz; push 1; push plain; jmp; push 1; push dc`, then the resource get (0x00448B70) with
+// load flag 1 (a layout not resident is read from disk: the English one is the loose nativePC_MT\id\eng\cockpit\
+// cp_life_360_dc.lsp, the other languages' are in Game2Resource_<lang>.arc, which every stage loads, 0x007D67B4).
+// The cockpit binds its sprites by name (0x00CDBED0: 1p_barry_birth to +0x1CAC, sprite 631), so the plain layout
+// leaves the Reunion four's name sprites (631..646, cp26) null and their rings name nobody. The dc layout is the plain
+// one with 60 sprites more (Reunion's names, the DLC episodes' slots 5-8, key items 5-8 and items: all hidden at the
+// start but "score", which the cockpit uses only in modes 3 and 4, 0x009EC2A8) and 12 sprites moved a few pixels.
+// kCockpitLayoutModeCheck (the cmp/jz run) becomes `sub eax, 2; cmp eax, 3; jbe dc; nop x7`: modes 2..5 take dc.
+constexpr std::uintptr_t kCockpitLayoutModeRead = 0x009F3C0D;
+constexpr std::uintptr_t kCockpitLayoutModeCheck = 0x009F3C1C;
 constexpr std::uintptr_t kMenuMaskRight = 0x01121C70;
 constexpr std::uintptr_t kMenuMaskLeft = 0x01121C74;
 constexpr std::uintptr_t kMenuMaskDown = 0x01121C78;
@@ -1467,7 +1480,11 @@ inline constexpr Signature kSignatures[] = {
     // The inventory grid's tab characters (+0x35 the owner's, from +0x2C's class id) and the cockpit's name sprite pick
     // (addr::kCockpitNameSprites, +0x1AC the state, +0x12D0 the sprites).
     {"inventory_tab_owner", 0x00A74266, "8B 4E 2C 8B 11 8B 42 10 FF D0 8B 40 20 C1 E8 08 3C 08 88 46 35"},
-    {"cockpit_name_sprite", 0x009ED1F4, "8B 40 20 C1 E8 08 25 FF FF 00 00 83 F8 08 7C 02 33 C0 8B 96 AC 01 00 00 0F B6 CB 8B 0C 8D 24 29 12 01 8B 14 91 8B 04 82 3D 91 02 00 00"},
+    // `mov ecx, [kGameRoot]; mov ecx, [ecx+0x1042C]; mov eax, [ecx+0x58]; cmp eax, 3; jz +13; cmp eax, 4; jz +0E;
+    // cmp eax, 5; jz +09; push 1; push 0x00FA04C4; jmp +07; push 1; push 0x00FA04A8` (addr::kCockpitLayoutModeCheck).
+    {"cockpit_layout_mode", addr::kCockpitLayoutModeRead,
+     "8B 0D A4 40 23 01 8B 89 2C 04 01 00 8B 41 58 83 F8 03 74 13 83 F8 04 74 0E 83 F8 05 74 09 6A 01 68 C4 04 FA 00 EB 07 6A 01 68 A8 04 FA 00"},
+    {"cockpit_name_sprite", 0x009ED1F4,"8B 40 20 C1 E8 08 25 FF FF 00 00 83 F8 08 7C 02 33 C0 8B 96 AC 01 00 00 0F B6 CB 8B 0C 8D 24 29 12 01 8B 14 91 8B 04 82 3D 91 02 00 00"},
     {"cockpit_name_read", 0x009F34D6, "8B 04 85 60 34 12 01 8D 54 24 7C 83 C4 0C"},
     {"smessage_get_dti", 0x007E06E0, "B8 F4 26 1B 01 C3"},
     {"menu_row_glow", addr::kFnMenuRowGlow, "83 EC 20 56 8B F1 83 7E 78 09 57 0F 85 BC 00 00 00"},
