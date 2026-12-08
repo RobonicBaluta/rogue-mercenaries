@@ -31,22 +31,22 @@ UROBOROS_VIRUS = {
     'transform': {
         'skin': 'wesker_midnight', 'slot': 2, 'cinematic_seconds': 4.0, 'spends_stacks': True,
         'special': {'kind': 'transform', 'name': 'Uroboros', 'icon': 'syringe', 'cooldown_seconds': 0,
-                    'duration_seconds': 25, 'power': 1500, 'text': 'At 30 virus. Kills fill it, a hit clears it.'},
+                    'duration_seconds': 25, 'power': 1500, 'text': 'Needs 30 virus. Kills fill it, a hit clears it.'},
         'moves': [
             {'slot': 3, 'kind': 'lash', 'name': 'Lash', 'icon': 'fist', 'cooldown_seconds': 0, 'power': 1400,
-             'text': '7.5 m ahead, and anyone close.'},
+             'text': 'Strikes 7.5 m ahead and anyone close.'},
             {'slot': 4, 'kind': 'javelin', 'name': 'Javelin', 'icon': 'crosshair', 'cooldown_seconds': 2, 'power': 2100,
-             'text': '15 m in a line.'},
+             'text': 'Strikes 15 m in a line.'},
             {'slot': 5, 'kind': 'slam', 'name': 'Ground Slam', 'icon': 'explosion', 'cooldown_seconds': 3, 'power': 1680,
-             'text': '6.5 m all around.'},
+             'text': 'Strikes 6.5 m all around.'},
             {'slot': 6, 'kind': 'tornado', 'name': 'Tornado', 'icon': 'tornado', 'cooldown_seconds': 10, 'power': 600,
              'text': 'Five sweeps all around.'},
             {'slot': 0, 'kind': 'surge', 'name': 'Surge', 'icon': 'dash', 'cooldown_seconds': 2, 'power': 600,
-             'text': 'Dragged 6 m through them.'},
+             'text': 'Drags him 6 m through enemies.'},
             {'slot': 1, 'kind': 'eruption', 'name': 'Eruption', 'icon': 'shockwave', 'cooldown_seconds': 8, 'power': 1500,
-             'text': 'Everyone within 6 m thrown.'},
+             'text': 'Throws everyone within 6 m.'},
             {'slot': 2, 'kind': 'end', 'name': 'End It', 'icon': 'syringe', 'duration_seconds': 2.2,
-             'text': 'Himself now, seconds back as virus.'},
+             'text': 'Ends it early. The seconds left come back as virus.'},
         ],
     },
 }
@@ -108,22 +108,22 @@ perks += [
     # stays, so the profiles that equip it and Wesker's own trait keep it.
     # Epic, not common, though it is his own trait (the user, 2026-11-24: "I don't think is a common perk even if it
     # comes with the character").
-    perk('wesker_firestarter', 'Perfection', 'Wesker. Each kill makes him stronger, up to 30, a hit clears it. '
-         'At 30 Midnight becomes Uroboros.', 'style',
+    perk('wesker_firestarter', 'Perfection', 'Wesker. Kills make him stronger, up to 30. A hit clears it. '
+         'At 30, Midnight can turn into Uroboros.', 'style',
          [], ['wesker'], rarity='epic', tags=['items'], build={'charms': [UROBOROS_VIRUS]}),
     # The supply perks, 2026-11-11 (the user: a marathon should pay for 4 or 5 guns built all the way;
     # scripts/economy_math.py): Squad Tactics 2 -> 1 a kill, Executive Bonus 25 -> 8 a clear, Hostile
     # Takeover 15 -> 1 and Suplex 10 -> 1 a melee kill, Clean Sweep 40 -> 15 a clean clear.
     # Squad Tactics' cluster grenades (the Perk Workshop, 2026-11-24: "The grenade explodes in several other grenades that
     # detonate a bit after (player shouldn't take damage from all of them but enemies should)").
-    perk('josh_squad_tactics', 'Squad Tactics', 'Josh. 100 Naira a kill, a hand grenade every 8. His grenades burst into four bomblets.', 'style',
+    perk('josh_squad_tactics', 'Squad Tactics', 'Josh. 100 Naira a kill and a hand grenade every 8. His grenades burst into four bomblets.', 'style',
          [{'kind': 'supplies_on_kill', 'amount': 100, 'chance': 1.0},
           {'kind': 'item_on_kill', 'game_item': HAND, 'amount': 1, 'every_kills': 8}], ['josh'], tags=['supplies', 'items'],
          build={'cluster_bomblets': 4, 'cluster_damage_fraction': 0.5, 'cluster_radius_m': 2.5}),
-    perk('barry_demolition_man', 'Demolition Man', 'Barry. Every 5 kills hand you a grenade, and an arena clear two more.', 'style',
+    perk('barry_demolition_man', 'Demolition Man', 'Barry. A grenade every 5 kills, and two more for each arena clear.', 'style',
          [{'kind': 'item_on_kill', 'game_item': HAND, 'amount': 1, 'every_kills': 5},
           {'kind': 'item_on_arena_clear', 'game_item': HAND, 'amount': 2}], ['barry'], tags=['items']),
-    perk('rebecca_combat_medic', 'Combat Medic', 'Rebecca. Each kill heals 2 percent of max health, an arena clear restocks a spray.', 'style',
+    perk('rebecca_combat_medic', 'Combat Medic', 'Rebecca. Each kill heals 2 percent of max health, and an arena clear restocks a spray.', 'style',
          [{'kind': 'heal_on_kill', 'amount_fraction_of_max': 0.02},
           {'kind': 'item_on_arena_clear', 'game_item': SPRAY, 'amount': 1}], ['rebecca'], tags=['heal', 'items']),
     perk('excella_executive_bonus', 'Executive Bonus', 'Excella. 800 extra Naira for every arena cleared.', 'style',
@@ -151,8 +151,8 @@ perks += [
     # get ammo based on the weapon type (the bigger the class the more you have to wait and less ammo you get)").
     # Its pickups-into-ammo rule went (the user, 2026-11-24: "killing enemies refills current weapon (not completely) on
     # chance"): herbs and sprays stay herbs and sprays.
-    perk('sheva_scavenger', 'Scavenger', 'Sheva. A kill may refill a third of her gun. All guns dry, rounds come by '
-         'themselves, fewer for big guns.', 'style',
+    perk('sheva_scavenger', 'Scavenger', 'Sheva. A kill may refill a third of her magazine. With all guns dry, '
+         'rounds trickle back, fewer for big guns.', 'style',
          [], ['sheva'], cost=150, rarity='rare', tags=['items'],
          build={'kill_refill': {'chance': 0.3, 'fraction': 0.34},
                 'empty_ammo_regen': {'handgun': [6, 10], 'smg': [8, 30], 'machine_gun': [10, 20], 'shotgun': [12, 4],
@@ -172,7 +172,7 @@ perks += [
          [{'kind': 'outgoing_damage_mult', 'value': 0.0,
            'condition': {'type': 'kill_streak', 'window_seconds': 5, 'per_kill': 0.1, 'max_bonus': 0.5}}],
          ['wesker'], cost=180, rarity='rare', tags=['damage'], build={'max_health_mult': 0.85}),
-    perk('josh_field_commander', 'Field Commander', 'Josh. Every arena clear hands him a hand grenade and a flash grenade. 20 percent fewer supplies.', 'style',
+    perk('josh_field_commander', 'Field Commander', 'Josh. Every arena clear hands him a hand grenade and a flash grenade. 20 percent less Naira.', 'style',
          [{'kind': 'item_on_arena_clear', 'game_item': HAND, 'amount': 1}, {'kind': 'item_on_arena_clear', 'game_item': FLASH, 'amount': 1}],
          ['josh'], cost=150, rarity='rare', tags=['items'], build={'supplies_mult': 0.8}),
     perk('josh_point_man', 'Point Man', 'Josh. Machine guns hit 25 percent harder, their rounds stack 50 percent higher. No magnums offered.', 'style',
@@ -195,11 +195,11 @@ perks += [
     perk('leon_suplex', 'Suplex', 'Leon. Melee hits deal twice the damage, every melee kill pays 100 Naira. Rifles 25 percent less.', 'style',
          [{'kind': 'supplies_on_kill', 'amount': 100, 'melee_only': True}], ['leon'], cost=150, rarity='rare', tags=['melee'],
          build={'melee_damage': 1.0, 'category_damage': {'rifle': -0.25}}),
-    perk('leon_agent_training', 'Agent Training', 'Leon. 20 percent of his hits are critical and deal double damage. Heals 25 percent smaller.', 'style',
+    perk('leon_agent_training', 'Agent Training', 'Leon. 20 percent of his hits are critical and deal double damage. Heals 25 percent weaker.', 'style',
          [{'kind': 'crit', 'chance': 0.2, 'multiplier': 2.0}], ['leon'], cost=200, rarity='epic', tags=['crit'], build={'heal_mult': 0.75}),
     # The grapple gun as a charm, its flip, no heal penalty (the Perk Workshop, 2026-11-24: "She can also have a button combo
     # that she can use to make a flip to evade and deal damage"; "Take out Heals 20 percent smaller").
-    perk('ada_grapple', 'Grapple Gun', 'Ada. Her grapple gun, no grab holds her and the special flips her clear. 100 Naira a melee kill.',
+    perk('ada_grapple', 'Grapple Gun', 'Ada. With her grapple gun no grab holds her, and her special flips her clear. 100 Naira a melee kill.',
          'style', [{'kind': 'supplies_on_kill', 'amount': 100, 'melee_only': True}], ['ada'], cost=150, rarity='rare', tags=['melee'],
          build={'charms': [GRAPPLE_GUN]}),
     perk('ada_double_agent', 'Double Agent', 'Ada. 1000 extra Naira for every arena cleared, but she takes 15 percent more damage.',
@@ -208,7 +208,7 @@ perks += [
     perk('ada_assassin', 'Assassin', 'Ada. 15 percent of her hits are critical for two and a half times the damage. 85 percent health.',
          'style', [{'kind': 'crit', 'chance': 0.15, 'multiplier': 2.5}], ['ada'], cost=200, rarity='epic', tags=['crit'],
          build={'max_health_mult': 0.85}),
-    perk('excella_golden_parachute', 'Golden Parachute', 'Excella. Once per arena she survives a lethal hit with 25 percent health. 20 percent fewer supplies.', 'style',
+    perk('excella_golden_parachute', 'Golden Parachute', 'Excella. Once per arena she survives a lethal hit with 25 percent health. 20 percent less Naira.', 'style',
          [{'kind': 'cheat_death', 'per_arena': 1, 'leave_hp_fraction': 0.25}], ['excella'], cost=200, rarity='epic', tags=['survival'],
          build={'supplies_mult': 0.8}),
 ]
@@ -257,9 +257,9 @@ perks += [
 # made of the page's other options (the user did not pick these; they are mine, to change). ----
 GREEN_HERB_ITEM, LAUNCHER_EXPLOSIVE_ITEM, LAUNCHER_ROUNDS_ITEM, S75 = 0x0305, 0x0125, 0x0206, 0x0105
 perks += [
-    perk('hunk_neck_snap', 'Neck Snap', 'HUNK. A melee hit on an enemy under half its health kills it. Heals 25 percent smaller.',
+    perk('hunk_neck_snap', 'Neck Snap', 'HUNK. A melee hit on an enemy under half its health kills it. Heals 25 percent weaker.',
          'style', [], ['hunk'], tags=['melee'], build={'melee_execute_below': 0.5, 'heal_mult': 0.75}),
-    perk('hunk_sole_survivor', 'Sole Survivor', 'HUNK. Once per arena he survives a lethal hit with 10 percent health. 20 percent fewer Naira.',
+    perk('hunk_sole_survivor', 'Sole Survivor', 'HUNK. Once per arena he survives a lethal hit with 10 percent health. 20 percent less Naira.',
          'style', [{'kind': 'cheat_death', 'per_arena': 1, 'leave_hp_fraction': 0.1}], ['hunk'], cost=200, rarity='epic',
          tags=['survival'], build={'supplies_mult': 0.8}),
     perk('hunk_umbrella_cleaner', 'Umbrella Cleaner', 'HUNK. A hand grenade every 6 kills, bursting into four bomblets. Guns 10 percent less.',
@@ -272,10 +272,10 @@ perks += [
          [item_start(ROCKET_LAUNCHER)], ['hunk'], cost=250, rarity='epic', tags=['weapon']),
     # Her rework (the user, 2026-11-30: "We need to refine and find something more fun and imaginative than this"; their pick on
     # the Skin Workshop: the Raccoon City Biker): her trait is the ride; Redfield Grit, her first trait, joins her pool.
-    perk('claire_biker', 'Raccoon City Biker', 'Claire. Her special charges forward, knocking down all in her path, untouchable. Shotguns push enemies back.',
+    perk('claire_biker', 'Raccoon City Biker', 'Claire. Her special charges ahead, invulnerable, knocking enemies down. Shotguns push enemies back.',
          'style', [], ['claire'], tags=['melee'],
          build={'special': {'kind': 'charge', 'name': 'Biker Charge', 'icon': 'dash', 'cooldown_seconds': 10, 'power': 300,
-                            'duration_seconds': 0.6, 'text': 'Charges ahead, knocking down all in her path, untouchable.'},
+                            'duration_seconds': 0.6, 'text': 'Charges ahead, invulnerable, knocking down all in her way.'},
                 'knockback': {'shotgun': 0.5}}),
     perk('claire_redfield_grit', 'Redfield Grit', 'Claire. Under a third of her health her shots deal 40 percent more.', 'style',
          [{'kind': 'outgoing_damage_mult', 'value': 0.4, 'condition': {'type': 'player_hp_below', 'fraction': 0.34}}], ['claire'],
@@ -284,7 +284,7 @@ perks += [
          [{'kind': 'item_on_arena_clear', 'game_item': GREEN_HERB_ITEM, 'amount': 1},
           {'kind': 'item_on_arena_clear', 'game_item': HANDGUN_AMMO, 'amount': 15}], ['claire'], cost=120, rarity='uncommon',
          tags=['items']),
-    perk('claire_escape_artist', 'Escape Artist', 'Claire. No grab holds her, she opens chests without keys. 20 percent fewer Naira.',
+    perk('claire_escape_artist', 'Escape Artist', 'Claire. No grab holds her, and she opens chests without keys. 20 percent less Naira.',
          'style', [], ['claire'], cost=150, rarity='rare', tags=['survival'],
          build={'break_grabs': True, 'chest_keys_exempt': True, 'supplies_mult': 0.8}),
     perk('claire_launcher', 'Grenadier', 'Claire starts with a grenade launcher and 3 explosive rounds.', 'supply',
@@ -295,14 +295,14 @@ perks += [
     # you've gotten from the skill": the arm (Uroboros's, worn for it) comes down on everything ahead; its kills are melee kills.
     # 2026-11-30 again: "Krauser doesn't dash enough, he just dashes a bit forward": it rides him 8 m first, everyone on the
     # way struck as he reaches them; untouchable and unflinching for its 1.3 s (the core's duration_seconds).
-    perk('krauser_mutated_arm', 'Mutated Arm', 'Krauser. His mutated arm drives him 8 m, 2500 to all in its way, every 30 seconds. '
+    perk('krauser_mutated_arm', 'Mutated Arm', 'Krauser. Every 30 s his mutated arm drives him 8 m, 2500 damage to all in its way. '
          'Kills give arrows.',
          'style', [], ['krauser'], tags=['melee'],
          build={'special': {'kind': 'arm_sweep', 'name': 'Mutated Arm', 'icon': 'lunge', 'cooldown_seconds': 30, 'power': 2500,
-                            'duration_seconds': 1.3, 'text': 'Drives him 8 m, 2500 to all in its way. Kills give arrows.'}}),
+                            'duration_seconds': 1.3, 'text': 'Drives him 8 m through all in its way. Kills give arrows.'}}),
     perk('krauser_knife_master', 'Knife Master', 'Krauser. Melee hits three times as hard, a melee kill gives 2 more arrows.', 'style',
          [], ['krauser'], cost=150, rarity='rare', tags=['melee'], build={'melee_damage': 2.0, 'bow_arrows': {'per_melee_kill': 2}}),
-    perk('krauser_plaga_hunter', 'Plaga Hunter', 'Krauser. A bow headshot gives the arrow back, arrows 30 percent harder. Heals x0.8.',
+    perk('krauser_plaga_hunter', 'Plaga Hunter', 'Krauser. A bow headshot gives the arrow back. Arrows hit 30 percent harder. Heals x0.8.',
          'style', [], ['krauser'], cost=150, rarity='rare', tags=['weapon'],
          build={'headshot_refund': {'bow': 1.0}, 'category_damage': {'bow': 0.3}, 'heal_mult': 0.8}),
     # His supply (the user, 2026-11-30: "krauser supply skill is dumb, he gets grenades, without the pouch extra and it doesn't
@@ -312,7 +312,7 @@ perks += [
          build={'bow_arrows': {'start': 35, 'max': 60, 'per_clear': 4}}),
     perk('piers_overcharge', 'Overcharge', 'Piers. Every 10 kills his next shot is a bolt through everything in line.', 'style',
          [], ['piers'], tags=['damage'], build={'overcharge': {'every': 10, 'damage': 1500, 'width_m': 1.0, 'range_m': 30}}),
-    perk('piers_marksman', 'Marksman', 'Piers. A rifle headshot gives its round back, rifles 30 percent harder. Machine guns x0.8.',
+    perk('piers_marksman', 'Marksman', 'Piers. A rifle headshot gives its round back. Rifles hit 30 percent harder, machine guns 20 percent less.',
          'style', [], ['piers'], cost=150, rarity='rare', tags=['weapon'],
          build={'headshot_refund': {'rifle': 1.0}, 'category_damage': {'rifle': 0.3, 'smg': -0.2, 'machine_gun': -0.2}}),
     perk('piers_mutation', 'Mutation', 'Piers. Every gun hit carries Shock, melee hits three times as hard. Heals half as strong.',
@@ -322,7 +322,7 @@ perks += [
          ['piers'], cost=150, rarity='rare', tags=['weapon']),
     # Sherry (the user added her three downloads, 2026-11-30): Regeneration as the page says, its cap the user's ("heals cap
     # at 80%": her health comes back by itself only up to 80 percent); "Herbs heal half" as heals x0.5.
-    perk('sherry_regeneration', 'Regeneration', 'Sherry. Unhurt 5 seconds, her health comes back by itself to 80 percent, 2 percent a second. Heals half.',
+    perk('sherry_regeneration', 'Regeneration', 'Sherry. After 5 seconds unhurt, she heals 2 percent a second up to 80 percent. Heals are half as strong.',
          'style', [], ['sherry'], tags=['heal'],
          build={'regen': {'after_seconds': 5, 'per_second': 0.02, 'cap': 0.8}, 'heal_mult': 0.5}),
     perk('sherry_g_virus', 'G-Virus', 'Sherry. Once per arena she gets up from a lethal hit with half her health. 80 percent health.',
@@ -389,7 +389,7 @@ BUILDS = {
         # A bomb every 8 kills, explosions hurt him half, his guns a quarter weaker (the user, 2026-11-23: "he should
         # also get less damage from explosions and some way to generate mines, also he should deal less damage from
         # other weapon types").
-        'summary': 'Grenades are bombs, +1 per 8 kills: 10 a stack, x1.5, wider. Guns x0.75. Blasts on him x0.5. Health x1.25.',
+        'summary': 'Grenades become stronger mines, one per 8 kills, up to 10. Guns x0.75. Half damage from blasts. Health x1.25.',
         'items_as': {hex(HAND): hex(PROXIMITY), hex(INCENDIARY): hex(PROXIMITY), hex(FLASH): hex(PROXIMITY)},
         'stack_max': {'0x010A': 10}, 'mine_damage': 0.5, 'mine_blast_m': 2.5, 'mine_blast_fraction': 0.6, 'max_health_mult': 1.25,
         'kill_item': hex(PROXIMITY), 'kill_item_every': 8, 'explosion_damage_mult': 0.5,
@@ -406,7 +406,7 @@ BUILDS = {
     },
     'sheva_tribal': {
         'name': 'Hunter', 'icon': 'bow',
-        'summary': 'Her longbow alone, at level 2. Arrows hit 50 percent harder.',
+        'summary': 'Only her longbow, at level 2. Arrows hit 50 percent harder.',
         'starting_weapon': 'longbow', 'extra_weapons': ['longbow'], 'category_damage': {'bow': 0.5},
     # The better starts (the user, 2026-11-30, the Character Workshop's picks).
         'starting_weapon_level': 2, 'only_build_weapons': True,
@@ -418,24 +418,24 @@ BUILDS = {
     },
     'jill_battle_suit': {
         'name': 'Twin Fury', 'icon': 'dual_smg',
-        'summary': 'The special button unloads two submachine guns on everything in front of her. 25 seconds to recover.',
+        'summary': 'Her special unloads two submachine guns on everything in front of her. It recharges in 25 seconds.',
         'special': {'kind': 'dual_smg', 'name': 'Twin Fury', 'icon': 'dual_smg', 'cooldown_seconds': 25,
-                    'power': 90, 'duration_seconds': 1.5, 'text': 'Two submachine guns on everything in front of her.'},
+                    'power': 90, 'duration_seconds': 1.5, 'text': 'Fires two submachine guns at everything in front of her.'},
     },
     'wesker_midnight': {
         'name': 'Uroboros Speed', 'icon': 'dash',
-        'summary': 'A level 2 H&K P8, 50 rounds. Hold LB: RB dash or lunge, R3 burst, L3 Uroboros at 30 virus. Health x0.7.',
+        'summary': 'A level 2 H and K P8 and 50 rounds. Hold LB and press RB to dash, R3 to burst, L3 to transform. Health x0.7.',
         'max_health_mult': 0.7,
         'special': {'kind': 'dash', 'name': 'Dash', 'icon': 'dash', 'cooldown_seconds': 2, 'power': 5,
-                    'duration_seconds': 0.5, 'text': 'Through them, or a lunge at the one lined up.'},
+                    'duration_seconds': 0.5, 'text': 'Dashes through enemies, or lunges at the one ahead.'},
         'special_2': {'kind': 'burst', 'name': 'Burst', 'icon': 'shockwave', 'cooldown_seconds': 5, 'power': 350,
-                      'duration_seconds': 0.4, 'text': 'Knocks down everyone close.'},
+                      'duration_seconds': 0.4, 'text': 'Knocks down everyone close by.'},
     # The better starts (the user, 2026-11-30, the Character Workshop's picks).
         'starting_weapon': 'h_and_k_p8', 'starting_weapon_level': 2, 'starting_items': {'0x0201': 50},
     },
     'rebecca_stars': {
         'name': 'Field Surgeon', 'icon': 'heal',
-        'summary': 'A spray and two green herbs. Stronger heals; a spray or mixed herb: 4 s untouchable, 12 s +30 percent.',
+        'summary': 'A spray and 2 herbs. Heals x1.3. A spray or mixed herb gives 4 s of invulnerability and 12 s of x1.3 damage.',
         'heal_mult': 1.3, 'heal_buff_fraction': 0.6, 'heal_invulnerable_seconds': 4, 'heal_damage_bonus': 0.3,
         'heal_damage_seconds': 12,
     # The better starts (the user, 2026-11-30, the Character Workshop's picks).
@@ -443,7 +443,7 @@ BUILDS = {
     },
     'josh_bsaa': {
         'name': 'Call for Backup', 'icon': 'radio',
-        'summary': 'An Uncommon level 2 SIG 556, 80 rounds. His special calls in Sheva for an arena, every two arenas.',
+        'summary': 'An Uncommon level 2 SIG 556 and 80 rounds. His special calls in Sheva for one arena, every two arenas.',
         'special': {'kind': 'backup', 'name': 'Backup', 'icon': 'radio', 'every_arenas': 2,
                     'text': 'Sheva fights beside him for an arena, every two arenas.'},
     # The better starts (the user, 2026-11-30, the Character Workshop's picks).
@@ -452,7 +452,7 @@ BUILDS = {
     },
     'excella_dress': {
         'name': 'Ambition', 'icon': 'crown',
-        'summary': 'Every melee kill raises one of seven stats for the run, each to a cap. Shorter runs fill them faster.',
+        'summary': 'Every melee kill raises one of seven stats for the run, each up to a cap. Shorter runs fill them faster.',
         # The steps: x1.5 (the user, 2026-11-07: 49 melee kills gave +20 percent damage, +60 percent
         # health and felt weak), now only for a run without a length; the lengths' pace above.
         'melee_kill_stats': EXCELLA_STEPS,
@@ -461,7 +461,7 @@ BUILDS = {
     },
     'chris_warrior': {
         'name': 'Brute Force', 'icon': 'shotgun',
-        'summary': 'An Uncommon Ithaca M37 and 20 shells, no pistol. Only shotguns, handguns, magnums: 25 percent harder.',
+        'summary': 'An Uncommon Ithaca M37 and 20 shells, no pistol. Only shotguns, handguns and magnums, all 25 percent harder.',
         'offered_weapons': {'categories': ['shotgun', 'handgun', 'magnum']},
         'category_damage': {'shotgun': 0.25, 'handgun': 0.25, 'magnum': 0.25},
     # The better starts (the user, 2026-11-30, the Character Workshop's picks).
@@ -470,7 +470,7 @@ BUILDS = {
     },
     'sheva_clubbin': {
         'name': 'Night Shopper', 'icon': 'supplies',
-        'summary': '200 Naira to start, 20 percent more after, a free reroll, a Fidelity Card: every third chest a weapon.',
+        'summary': '200 Naira to start, Naira x1.2. A free shop reroll. Her Fidelity Card makes every third chest a weapon.',
         'supplies_mult': 1.2, 'free_shop_rerolls': 1,  # 1.5 until 2026-11-11 (the economy by the numbers)
         'charms': [FIDELITY_CARD],  # the Perk Workshop, 2026-11-24
     # The better starts (the user, 2026-11-30, the Character Workshop's picks).
@@ -480,7 +480,7 @@ BUILDS = {
         'name': 'Expense Account', 'icon': 'credits',
         # Her own VZ61 from the start: the build is about submachine guns (the user, 2026-11-28: "shouldn't she start with an
         # smg? seen that, that is what she can upgrade").
-        'summary': 'An Uncommon level 2 VZ61, 80 rounds, no pistol. Better loot and shop. SMGs hit 30 percent harder, uncapped.',
+        'summary': 'An Uncommon level 2 VZ61 and 80 rounds, no pistol. Better loot. SMGs hit x1.3 and upgrade without limit.',
         'starting_weapon': 'vz61',
         # The user, 2026-11-30: "sheva business starts with a horrible pistol and the worst VZ ever, get her a better kickstart
         # and more ammo for the smg, she should only start with the SMG by default, but an upgraded one for starters".
@@ -508,7 +508,7 @@ BUILDS = {
         # make her start with a pistol").
         # Incendiary only on her flamethrower and launchers (the user, 2026-11-24: "only their category"); her other guns
         # keep the element they rolled.
-        'summary': 'A pistol, a rare flamethrower, fuel 50 percent faster. Flamethrower and launchers Incendiary. Supplies x0.75.',
+        'summary': 'A pistol and a rare flamethrower that refuels faster. Flamethrower and launcher hits burn. Naira x0.75.',
         'starting_weapon': 'flamethrower', 'starting_weapon_rarity': 'rare', 'pistol_in_hand': True,
         'fuel_regen_mult': 1.5, 'gun_elements': ['incendiary'], 'gun_elements_categories': ['flamethrower', 'launcher'],
         'supplies_mult': 0.75,
@@ -519,26 +519,26 @@ BUILDS = {
     # gun; RE3's arsenal (handguns, shotguns, the grenade launcher).
     'jill_classic': {
         'name': 'Last Escape', 'icon': 'launcher',
-        'summary': 'Dodge a blow as it lands, those near freeze, 3 shots crit. Her Reloading Tool mixes launcher rounds.',
+        'summary': 'Her timed dodge freezes enemies nearby and her next 3 shots crit. Her Reloading Tool makes launcher rounds.',
         'starting_weapon': 'grenade_launcher',
         'offered_weapons': {'categories': ['handgun', 'shotgun', 'launcher']},
         'usable_weapons': {'categories': ['handgun', 'shotgun', 'launcher']},
         'max_health_mult': 0.9,
         'special': {'kind': 'perfect_dodge', 'name': 'Perfect Dodge', 'icon': 'dash', 'cooldown_seconds': 4,
-                    'duration_seconds': 0.7, 'power': 3, 'text': 'Dodge a blow as it lands: those near freeze, 3 shots crit.'},
+                    'duration_seconds': 0.7, 'power': 3, 'text': 'Dodging a blow freezes enemies nearby. Next 3 shots crit.'},
         'charms': [RELOADING_TOOL],
     },
     # Leon's two (Leon Definitive Edition): Darkside Chronicles' rookie, RE4's jacket and its merchant.
     'leon_dsc': {
         'name': 'Lucky Rookie', 'icon': 'badge',
-        'summary': 'A level 2 M92F, 50 rounds. Survives one lethal hit an arena at 30 percent. Handguns +25 percent.',
+        'summary': 'A level 2 M92F, 50 rounds. Once an arena he survives a lethal hit at 30 percent health. Handguns x1.25.',
         'category_damage': {'handgun': 0.25}, 'max_health_mult': 0.85,
     # The better starts (the user, 2026-11-30, the Character Workshop's picks).
         'starting_weapon': 'm92f', 'starting_weapon_level': 2, 'starting_items': {'0x0201': 50},
     },
     'leon_jacket': {
         'name': 'Best Customer', 'icon': 'credits',
-        'summary': '200 Naira to start. Every shop: a refine at half price, a free NEW STOCK. Better rarities. Naira x0.8.',
+        'summary': '200 Naira to start. Every shop has a half-price refine and a free NEW STOCK. Better rarities. Naira x0.8.',
         'refine_every_shop': True, 'refine_price_mult': 0.5, 'free_shop_rerolls': 1, 'rarity_shift': 0.3, 'supplies_mult': 0.8,
     # The better starts (the user, 2026-11-30, the Character Workshop's picks).
         'starting_supplies': 200,
@@ -551,20 +551,20 @@ BUILDS = {
     'ada_agent': {
         'name': 'Intel Network', 'icon': 'radio',
         # The Px4, held her way (the bundle's uWp1f: the game's Px4, with new hand movements for it).
-        'summary': 'Her own Px4. Shops give a free NEW STOCK and better rarities. Handguns 25 percent harder. Supplies x0.85.',
+        'summary': 'Her own Px4. Every shop has a free NEW STOCK and better rarities. Handgun damage x1.25. Naira x0.85.',
         'starting_weapon': 'px4', 'free_shop_rerolls': 1, 'rarity_shift': 0.2, 'category_damage': {'handgun': 0.25},
         'supplies_mult': 0.85, 'pistol_in_hand': True,
     },
     'ada_assignment': {
         'name': 'Assignment', 'icon': 'smg',
-        'summary': 'Starts with a rare MP5. Machine guns and rifles hit 25 percent harder. Health x0.9.',
+        'summary': 'Starts with a rare MP5. SMGs and rifles hit 25 percent harder. Health x0.9.',
         'starting_weapon': 'h_and_k_mp5', 'starting_weapon_rarity': 'rare', 'category_damage': {'smg': 0.25, 'rifle': 0.25},
         'max_health_mult': 0.9, 'pistol_in_hand': True,
     },
     'ada_red_dress': {
         'name': 'Separate Ways', 'icon': 'rifle',
         # Its pickups-into-ammo rule went (the user's pick, 2026-11-24: headshot refunds).
-        'summary': 'A rare PSG-1 alone, 20 rounds. Rifles 40 percent harder; a rifle headshot gives its round back.',
+        'summary': 'Only a rare PSG-1 and 20 rounds. Rifles hit 40 percent harder, and a rifle headshot gives its round back.',
         'starting_weapon': 'psg1', 'starting_weapon_rarity': 'rare', 'category_damage': {'rifle': 0.4},
         'headshot_refund': {'rifle': 1.0},
         'pistol_in_hand': True,
@@ -593,7 +593,7 @@ BUILDS = {
     'rebecca_winter': {
         'name': 'Cold Snap', 'icon': 'snowflake',
         # Cryo only on her rifles and handguns (the user, 2026-11-24: "only their category").
-        'summary': 'An Uncommon PSG-1, 20 rounds. Rifles and handguns Cryo, rifles 25 percent harder. Heals x0.8.',
+        'summary': 'An Uncommon PSG-1 and 20 rounds. Rifles and handguns are Cryo. Rifle damage x1.25. Heals x0.8.',
         'gun_elements': ['cryo'], 'gun_elements_categories': ['rifle', 'handgun'], 'category_damage': {'rifle': 0.25},
         'heal_mult': 0.8,
     # The better starts (the user, 2026-11-30, the Character Workshop's picks).
@@ -601,7 +601,7 @@ BUILDS = {
     },
     'sheva_fairy_tale': {
         'name': 'Enchanted Arms', 'icon': 'star',
-        'summary': 'A legendary M3 alone with 30 shells, upgrading without limit.',
+        'summary': 'Only a legendary M3 and 30 shells. The M3 upgrades without limit.',
         'starting_weapon': 'm3', 'starting_weapon_rarity': 'legendary', 'uncapped_upgrades': {'ids': ['m3']},
     # The better starts (the user, 2026-11-30, the Character Workshop's picks).
         'starting_items': {'0x0203': 30}, 'only_build_weapons': True,
@@ -611,7 +611,7 @@ BUILDS = {
         # Only his own three guns: the S and W M500 (Midnight Wesker's) sat sideways on his body
         # and fired from there, never in his hand (user playtest 2026-11-07); his model holds
         # what the game gives him.
-        'summary': 'His melee hits three times as hard. Only his own Samurai Edge, Lightning Hawk and Hydra are for him.',
+        'summary': 'His melee hits three times as hard. He can only use his own Samurai Edge, Lightning Hawk and Hydra.',
         'usable_weapons': {'ids': ['samurai_edge', 'l_hawk', 'hydra']}, 'melee_damage': 2.0,
     },
     # Wesker in his RE4 clothes (the Albert Wesker (RE4) mod, 2026-11-17, the user: "add it to the Wesker
@@ -620,7 +620,7 @@ BUILDS = {
     # holds only his own three guns (see wesker_stars), so his are those.
     'wesker_re4': {
         'name': 'Mastermind', 'icon': 'shades',
-        'summary': 'A rare Lightning Hawk. Magnums 30 percent harder, melee twice as hard. His own three guns only.',
+        'summary': 'A rare Lightning Hawk. Magnum damage x1.3, melee x2. Only his Samurai Edge, Lightning Hawk and Hydra.',
         'usable_weapons': {'ids': ['samurai_edge', 'l_hawk', 'hydra']},
         'starting_weapon': 'l_hawk', 'starting_weapon_rarity': 'rare',
         'category_damage': {'magnum': 0.3}, 'melee_damage': 1.0,
@@ -629,7 +629,7 @@ BUILDS = {
     # HUNK, RE2 Remake: RE2's fourth survivor, his MP5 alone ("Fourth Survivor").
     'hunk_re2r': {
         'name': 'Fourth Survivor', 'icon': 'smg',
-        'summary': 'An MP5 and 90 rounds alone. One kill in four refills a third of it. Health x0.9.',
+        'summary': 'Only an MP5 and 90 rounds. Each kill has a 1 in 4 chance to refill a third of its magazine. Health x0.9.',
         'starting_weapon': 'h_and_k_mp5', 'only_build_weapons': True, 'starting_items': {'0x0202': 90},
         'kill_refill': {'chance': 0.25, 'fraction': 0.34}, 'max_health_mult': 0.9,
     },
@@ -637,7 +637,7 @@ BUILDS = {
     # Each melee kill raises one of four stats (Excella's Ambition's rule, smaller caps: ten gains each).
     'hunk_death': {
         'name': 'Grim Reaper', 'icon': 'skull',
-        'summary': 'Melee kills add damage, defence, health or crit to a cap. Kill chains pay items. Heals x0.75.',
+        'summary': 'Melee kills raise his damage, defence, health or crit, up to a cap. Kill chains earn items. Heals x0.75.',
         'melee_kill_stats': {'damage': 0.05, 'defense': 0.035, 'max_health': 0.05, 'crit': 0.015},
         'melee_kill_caps': {'damage': 0.5, 'defense': 0.35, 'max_health': 0.5, 'crit': 0.15},
         'heal_mult': 0.75,
@@ -652,20 +652,20 @@ BUILDS = {
     # Shotgun Rush's makes the next shots critical.
     'claire_degeneration': {
         'name': 'Harvardville', 'icon': 'handgun',
-        'summary': 'A level 2 M92F, handguns +30 percent, their rounds x2. A kill, charge 1 s sooner. Shotguns x0.8.',
+        'summary': 'A level 2 M92F. Handgun damage x1.3, ammo capacity x2. Each kill brings her charge 1 s sooner. Shotguns x0.8.',
         'starting_weapon': 'm92f', 'starting_weapon_level': 2,
         'category_damage': {'handgun': 0.3, 'shotgun': -0.2}, 'stack_mult': {hex(HANDGUN_AMMO_ITEM): 2},
         'special_refund_per_kill': 1.0,
     },
     'claire_ultimate': {
         'name': 'Rockfort Island', 'icon': 'fire',
-        'summary': 'A grenade launcher, its hits burn, a flame round every 8 kills. Her charge burns too. Health x0.9.',
+        'summary': 'A grenade launcher whose hits burn, plus a flame round every 8 kills. Her charge burns too. Health x0.9.',
         'starting_weapon': 'grenade_launcher', 'gun_elements': ['incendiary'], 'gun_elements_categories': ['launcher'],
         'kill_item': '0x020E', 'kill_item_every': 8, 'max_health_mult': 0.9, 'special_burns': True,
     },
     'claire_ultimate_two': {
         'name': 'Shotgun Rush', 'icon': 'shotgun',
-        'summary': 'An Ithaca M37, 12 shells, shotguns +30 percent. After a charge, 3 shots crit. Handguns x0.8.',
+        'summary': 'An Ithaca M37 and 12 shells. Shotguns hit 30 percent harder. After her charge, 3 shots crit. Handguns x0.8.',
         'starting_weapon': 'ithaca_m37', 'starting_items': {'0x0203': 12},
         'category_damage': {'shotgun': 0.3, 'handgun': -0.2},
         'kill_refill': {'chance': 0.5, 'fraction': 0.05, 'categories': ['shotgun']}, 'special_sure_crits': 3,
@@ -675,7 +675,7 @@ BUILDS = {
     # arm)"). The game's longbow never uses a round (its weapon record's flag, research/re5-engine-map.md); his does.
     'krauser_face_paint': {
         'name': 'Soldier of Fortune', 'icon': 'credits',
-        'summary': 'A laser longbow, 20 arrows, more from melee kills and clears. 50 Naira a kill, shop x0.8. Health x0.9.',
+        'summary': 'A laser longbow and 20 arrows, more from melee kills and clears. 50 Naira a kill, prices x0.8. Health x0.9.',
         'starting_weapon': 'longbow', 'extra_weapons': ['longbow'],
         # The user, 2026-11-30: "make his bow have a laser".
         'bow_laser': True,
@@ -687,23 +687,23 @@ BUILDS = {
     # (the mod's own move) as his special. Every look of the pack has it (PIERS_LOOKS below).
     'piers_asia': {
         'name': 'Anti-Materiel', 'icon': 'rifle',
-        'summary': 'A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.',
+        'summary': 'Only a rare PSG-1 and 20 rounds. His special is a dash. Health x0.9.',
         'starting_weapon': 'psg1', 'starting_weapon_rarity': 'rare', 'only_build_weapons': True, 'starting_items': {'0x0204': 20},
         'special': {'kind': 'dash', 'name': 'Dash', 'icon': 'dash', 'cooldown_seconds': 2, 'power': 5, 'duration_seconds': 0.5,
-                    'text': 'Through them, or a lunge at the one lined up.'},
+                    'text': 'Dashes through enemies, or lunges at the one ahead.'},
         'max_health_mult': 0.9,
     },
     # Ada, Damnation (over Fairy Tale Sheva, whose costume holds the M3: a pistol in hand).
     'ada_damnation': {
         'name': 'Femme Fatale', 'icon': 'star',
-        'summary': 'Melee hits twice as hard, a melee kill heals 5 percent. Health x0.85.',
+        'summary': 'Melee hits twice as hard, and a melee kill heals 5 percent. Health x0.85.',
         'melee_damage': 1.0, 'melee_kill_heal': 0.05, 'max_health_mult': 0.85, 'pistol_in_hand': True,
     },
     # Chris, Western Gunslinger (over Safari Chris): High Noon. The user's note: "we need to find more magnum or whatever
     # revolver models to be able to add to the game".
     'chris_gunslinger': {
         'name': 'High Noon', 'icon': 'magnum',
-        'summary': 'A level 2 S and W M29, 12 rounds. Handguns and magnums only; a headshot gives its round back.',
+        'summary': 'A level 2 S and W M29 and 12 rounds. Only handguns and magnums. A headshot gives its round back.',
         'starting_weapon': 'm29', 'starting_weapon_level': 2, 'starting_items': {hex(MAGNUM_AMMO_ITEM): 12},
         'offered_weapons': {'categories': ['handgun', 'magnum']}, 'usable_weapons': {'categories': ['handgun', 'magnum']},
         'headshot_refund': {'handgun': 1.0, 'magnum': 1.0},
@@ -711,14 +711,14 @@ BUILDS = {
     # Chris, RE6 (over S.T.A.R.S. Chris): Alpha Team.
     'chris_re6': {
         'name': 'Alpha Team', 'icon': 'flag',
-        'summary': 'An Uncommon SIG 556, 60 rounds. Machine guns 25 percent harder, a grenade every clear. Handguns x0.8.',
+        'summary': 'An Uncommon SIG 556 and 60 rounds. Machine guns hit 25 percent harder. A grenade every clear. Handguns x0.8.',
         'starting_weapon': 'sig556', 'starting_weapon_rarity': 'uncommon', 'starting_items': {hex(MG_AMMO_ITEM): 60},
         'category_damage': {'smg': 0.25, 'machine_gun': 0.25, 'handgun': -0.2}, 'clear_items': {hex(HAND): 1},
     },
     # Sheva, National Defence Force (over BSAA Sheva, the no-camouflage file: the user's "Use plain"): Home Guard.
     'sheva_andf': {
         'name': 'Home Guard', 'icon': 'shield',
-        'summary': 'An Uncommon AK-74, 60 rounds. Machine gun rounds stack 50 percent higher. Handguns x0.8.',
+        'summary': 'An Uncommon AK-74 and 60 rounds. Machine gun ammo stacks 50 percent higher. Handguns x0.8.',
         'starting_weapon': 'ak74', 'starting_weapon_rarity': 'uncommon', 'starting_items': {hex(MG_AMMO_ITEM): 60},
         'stack_mult': {hex(MG_AMMO_ITEM): 1.5}, 'category_damage': {'handgun': -0.2},
     },
@@ -726,30 +726,30 @@ BUILDS = {
     # her trait and unlock.
     'sherry_asia': {
         'name': 'Field Agent', 'icon': 'handgun',
-        'summary': 'A level 2 Px4 and 50 rounds. Handguns 25 percent harder. Health x0.9.',
+        'summary': 'A level 2 Px4 and 50 rounds. Handguns hit 25 percent harder. Health x0.9.',
         'starting_weapon': 'px4', 'starting_weapon_level': 2, 'starting_items': {hex(HANDGUN_AMMO_ITEM): 50},
         'category_damage': {'handgun': 0.25}, 'max_health_mult': 0.9,
     },
     'sherry_edonia': {
         'name': 'Edonia Breakout', 'icon': 'smg',
-        'summary': 'An Uncommon MP5 and 60 rounds. Machine guns 20 percent harder. A flash grenade every clear.',
+        'summary': 'An Uncommon MP5 and 60 rounds. Machine guns hit 20 percent harder. A flash grenade every clear.',
         'starting_weapon': 'h_and_k_mp5', 'starting_weapon_rarity': 'uncommon', 'starting_items': {hex(MG_AMMO_ITEM): 60},
         'category_damage': {'smg': 0.2, 'machine_gun': 0.2}, 'clear_items': {hex(FLASH): 1},
     },
     'sherry_schoolgirl': {
         'name': 'Hall Pass', 'icon': 'flash',
-        'summary': 'A flash grenade every 4 kills; flashes stun masked Majini, 3 s longer. Guns x0.9.',
+        'summary': 'A flash grenade every 4 kills. Her flashes also stun masked Majini, and 3 s longer. Gun damage x0.9.',
         'kill_item': hex(FLASH), 'kill_item_every': 4, 'flash_masked': True, 'flash_extra_seconds': 3,
         'category_damage': {g: -0.1 for g in GUNS},
     },
     'sherry_monitor': {
         'name': 'Under Watch', 'icon': 'medkit',
-        'summary': 'Heals 30 percent stronger; a spray or mixed herb, 3 s untouchable. Health x0.9.',
+        'summary': 'Heals x1.3. A spray or mixed herb makes her invulnerable for 3 seconds. Health x0.9.',
         'heal_mult': 1.3, 'heal_buff_fraction': 0.6, 'heal_invulnerable_seconds': 3, 'max_health_mult': 0.9,
     },
     'barry_stars': {
         'name': 'Old Reliable', 'icon': 'magnum',
-        'summary': 'An S and W M29 that upgrades without limit and 12 more rounds. Half again as much health.',
+        'summary': 'An S and W M29 that upgrades without limit, and 12 more rounds. Health x1.5.',
         'starting_weapon': 'm29', 'uncapped_upgrades': {'ids': ['m29']}, 'max_health_mult': 1.5,
     # The better starts (the user, 2026-11-30, the Character Workshop's picks).
         'starting_items': {'0x0209': 12},
@@ -921,6 +921,10 @@ def help_lines(text, width=54):
 
 for key, build in BUILDS.items():
     assert len(help_lines(build['summary'])) <= 2, (key, help_lines(build['summary']))
+    # The same font, and whole sentences: the menus turned colons and semicolons into commas, and the clipped lists that
+    # made read as broken English (Discord, 2026-12-08, "Gramatical errors in some descriptions"). Multipliers are
+    # written "Health x0.9", never "+30 percent" or "half again as much".
+    assert all(ch.isalnum() or ch in ' ,.-' for ch in build['summary']), (key, build['summary'])
 # The PERKS menu shows a perk's description as its help, in the game font (letters, digits,
 # space, comma, period, hyphen: no percent sign, plus, colon or slash).
 for p in perks:

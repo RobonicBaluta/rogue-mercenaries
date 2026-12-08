@@ -118,7 +118,7 @@
     {
       "id": "wesker_firestarter",
       "name": "Perfection",
-      "description": "Wesker. Each kill makes him stronger, up to 30, a hit clears it. At 30 Midnight becomes Uroboros.",
+      "description": "Wesker. Kills make him stronger, up to 30. A hit clears it. At 30, Midnight can turn into Uroboros.",
       "category": "style",
       "rarity": "epic",
       "tags": [
@@ -157,7 +157,7 @@
                 "cooldown_seconds": 0,
                 "duration_seconds": 25,
                 "power": 1500,
-                "text": "At 30 virus. Kills fill it, a hit clears it."
+                "text": "Needs 30 virus. Kills fill it, a hit clears it."
               },
               "moves": [
                 {
@@ -167,7 +167,7 @@
                   "icon": "fist",
                   "cooldown_seconds": 0,
                   "power": 1400,
-                  "text": "7.5 m ahead, and anyone close."
+                  "text": "Strikes 7.5 m ahead and anyone close."
                 },
                 {
                   "slot": 4,
@@ -176,7 +176,7 @@
                   "icon": "crosshair",
                   "cooldown_seconds": 2,
                   "power": 2100,
-                  "text": "15 m in a line."
+                  "text": "Strikes 15 m in a line."
                 },
                 {
                   "slot": 5,
@@ -185,7 +185,7 @@
                   "icon": "explosion",
                   "cooldown_seconds": 3,
                   "power": 1680,
-                  "text": "6.5 m all around."
+                  "text": "Strikes 6.5 m all around."
                 },
                 {
                   "slot": 6,
@@ -203,7 +203,7 @@
                   "icon": "dash",
                   "cooldown_seconds": 2,
                   "power": 600,
-                  "text": "Dragged 6 m through them."
+                  "text": "Drags him 6 m through enemies."
                 },
                 {
                   "slot": 1,
@@ -212,7 +212,7 @@
                   "icon": "shockwave",
                   "cooldown_seconds": 8,
                   "power": 1500,
-                  "text": "Everyone within 6 m thrown."
+                  "text": "Throws everyone within 6 m."
                 },
                 {
                   "slot": 2,
@@ -220,7 +220,7 @@
                   "name": "End It",
                   "icon": "syringe",
                   "duration_seconds": 2.2,
-                  "text": "Himself now, seconds back as virus."
+                  "text": "Ends it early. The seconds left come back as virus."
                 }
               ]
             }
@@ -232,7 +232,7 @@
     {
       "id": "josh_squad_tactics",
       "name": "Squad Tactics",
-      "description": "Josh. 100 Naira a kill, a hand grenade every 8. His grenades burst into four bomblets.",
+      "description": "Josh. 100 Naira a kill and a hand grenade every 8. His grenades burst into four bomblets.",
       "category": "style",
       "rarity": "common",
       "tags": [
@@ -266,7 +266,7 @@
     {
       "id": "barry_demolition_man",
       "name": "Demolition Man",
-      "description": "Barry. Every 5 kills hand you a grenade, and an arena clear two more.",
+      "description": "Barry. A grenade every 5 kills, and two more for each arena clear.",
       "category": "style",
       "rarity": "common",
       "tags": [
@@ -294,7 +294,7 @@
     {
       "id": "rebecca_combat_medic",
       "name": "Combat Medic",
-      "description": "Rebecca. Each kill heals 2 percent of max health, an arena clear restocks a spray.",
+      "description": "Rebecca. Each kill heals 2 percent of max health, and an arena clear restocks a spray.",
       "category": "style",
       "rarity": "common",
       "tags": [
@@ -437,7 +437,7 @@
     {
       "id": "sheva_scavenger",
       "name": "Scavenger",
-      "description": "Sheva. A kill may refill a third of her gun. All guns dry, rounds come by themselves, fewer for big guns.",
+      "description": "Sheva. A kill may refill a third of her magazine. With all guns dry, rounds trickle back, fewer for big guns.",
       "category": "style",
       "rarity": "rare",
       "tags": [
@@ -629,7 +629,7 @@
     {
       "id": "josh_field_commander",
       "name": "Field Commander",
-      "description": "Josh. Every arena clear hands him a hand grenade and a flash grenade. 20 percent fewer Naira.",
+      "description": "Josh. Every arena clear hands him a hand grenade and a flash grenade. 20 percent less Naira.",
       "category": "style",
       "rarity": "rare",
       "tags": [
@@ -854,7 +854,7 @@
     {
       "id": "leon_agent_training",
       "name": "Agent Training",
-      "description": "Leon. 20 percent of his hits are critical and deal double damage. Heals 25 percent smaller.",
+      "description": "Leon. 20 percent of his hits are critical and deal double damage. Heals 25 percent weaker.",
       "category": "style",
       "rarity": "epic",
       "tags": [
@@ -880,7 +880,7 @@
     {
       "id": "ada_grapple",
       "name": "Grapple Gun",
-      "description": "Ada. Her grapple gun, no grab holds her and the special flips her clear. 100 Naira a melee kill.",
+      "description": "Ada. With her grapple gun no grab holds her, and her special flips her clear. 100 Naira a melee kill.",
       "category": "style",
       "rarity": "rare",
       "tags": [
@@ -976,7 +976,7 @@
     {
       "id": "excella_golden_parachute",
       "name": "Golden Parachute",
-      "description": "Excella. Once per arena she survives a lethal hit with 25 percent health. 20 percent fewer Naira.",
+      "description": "Excella. Once per arena she survives a lethal hit with 25 percent health. 20 percent less Naira.",
       "category": "style",
       "rarity": "epic",
       "tags": [
@@ -1496,7 +1496,7 @@
     {
       "id": "hunk_neck_snap",
       "name": "Neck Snap",
-      "description": "HUNK. A melee hit on an enemy under half its health kills it. Heals 25 percent smaller.",
+      "description": "HUNK. A melee hit on an enemy under half its health kills it. Heals 25 percent weaker.",
       "category": "style",
       "rarity": "common",
       "tags": [
@@ -1516,7 +1516,7 @@
     {
       "id": "hunk_sole_survivor",
       "name": "Sole Survivor",
-      "description": "HUNK. Once per arena he survives a lethal hit with 10 percent health. 20 percent fewer Naira.",
+      "description": "HUNK. Once per arena he survives a lethal hit with 10 percent health. 20 percent less Naira.",
       "category": "style",
       "rarity": "epic",
       "tags": [
@@ -1605,7 +1605,7 @@
     {
       "id": "claire_biker",
       "name": "Raccoon City Biker",
-      "description": "Claire. Her special charges forward, knocking down all in her path, untouchable. Shotguns push enemies back.",
+      "description": "Claire. Her special charges ahead, invulnerable, knocking enemies down. Shotguns push enemies back.",
       "category": "style",
       "rarity": "common",
       "tags": [
@@ -1624,7 +1624,7 @@
           "cooldown_seconds": 10,
           "power": 300,
           "duration_seconds": 0.6,
-          "text": "Charges ahead, knocking down all in her path, untouchable."
+          "text": "Charges ahead, invulnerable, knocking down all in her way."
         },
         "knockback": {
           "shotgun": 0.5
@@ -1689,7 +1689,7 @@
     {
       "id": "claire_escape_artist",
       "name": "Escape Artist",
-      "description": "Claire. No grab holds her, she opens chests without keys. 20 percent fewer Naira.",
+      "description": "Claire. No grab holds her, and she opens chests without keys. 20 percent less Naira.",
       "category": "style",
       "rarity": "rare",
       "tags": [
@@ -1739,7 +1739,7 @@
     {
       "id": "krauser_mutated_arm",
       "name": "Mutated Arm",
-      "description": "Krauser. His mutated arm drives him 8 m, 2500 to all in its way, every 30 seconds. Kills give arrows.",
+      "description": "Krauser. Every 30 s his mutated arm drives him 8 m, 2500 damage to all in its way. Kills give arrows.",
       "category": "style",
       "rarity": "common",
       "tags": [
@@ -1758,7 +1758,7 @@
           "cooldown_seconds": 30,
           "power": 2500,
           "duration_seconds": 1.3,
-          "text": "Drives him 8 m, 2500 to all in its way. Kills give arrows."
+          "text": "Drives him 8 m through all in its way. Kills give arrows."
         }
       },
       "icon": "lunge"
@@ -1789,7 +1789,7 @@
     {
       "id": "krauser_plaga_hunter",
       "name": "Plaga Hunter",
-      "description": "Krauser. A bow headshot gives the arrow back, arrows 30 percent harder. Heals x0.8.",
+      "description": "Krauser. A bow headshot gives the arrow back. Arrows hit 30 percent harder. Heals x0.8.",
       "category": "style",
       "rarity": "rare",
       "tags": [
@@ -1863,7 +1863,7 @@
     {
       "id": "piers_marksman",
       "name": "Marksman",
-      "description": "Piers. A rifle headshot gives its round back, rifles 30 percent harder. Machine guns x0.8.",
+      "description": "Piers. A rifle headshot gives its round back. Rifles hit 30 percent harder, machine guns 20 percent less.",
       "category": "style",
       "rarity": "rare",
       "tags": [
@@ -1942,7 +1942,7 @@
     {
       "id": "sherry_regeneration",
       "name": "Regeneration",
-      "description": "Sherry. Unhurt 5 seconds, her health comes back by itself to 80 percent, 2 percent a second. Heals half.",
+      "description": "Sherry. After 5 seconds unhurt, she heals 2 percent a second up to 80 percent. Heals are half as strong.",
       "category": "style",
       "rarity": "common",
       "tags": [

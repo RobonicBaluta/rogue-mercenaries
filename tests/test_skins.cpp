@@ -324,8 +324,8 @@ TEST_CASE("a special's one line is read from the content, and a long one refused
     REQUIRE(wesker != nullptr);
     const SkinDef* midnight = FindSkin(*wesker, "wesker_midnight");
     REQUIRE(midnight != nullptr);
-    CHECK(midnight->build.special.text == "Through them, or a lunge at the one lined up.");
-    CHECK(midnight->build.special_2.text == "Knocks down everyone close.");
+    CHECK(midnight->build.special.text == "Dashes through enemies, or lunges at the one ahead.");
+    CHECK(midnight->build.special_2.text == "Knocks down everyone close by.");
     const CharmTransform* form = nullptr;
     for (const PerkDef& p : shipped.content->perks()) {
         if (!p.build) continue;

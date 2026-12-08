@@ -33,7 +33,7 @@
           "build": {
             "name": "Mine Layer",
             "icon": "mine",
-            "summary": "Grenades are bombs, +1 per 8 kills: 10 a stack, x1.5, wider. Guns x0.75. Blasts on him x0.5. Health x1.25.",
+            "summary": "Grenades become stronger mines, one per 8 kills, up to 10. Guns x0.75. Half damage from blasts. Health x1.25.",
             "items_as": {
               "0x106": "0x10a",
               "0x107": "0x10a",
@@ -87,7 +87,7 @@
           "build": {
             "name": "Brute Force",
             "icon": "shotgun",
-            "summary": "An Uncommon Ithaca M37 and 20 shells, no pistol. Only shotguns, handguns, magnums: 25 percent harder.",
+            "summary": "An Uncommon Ithaca M37 and 20 shells, no pistol. Only shotguns, handguns and magnums, all 25 percent harder.",
             "offered_weapons": {
               "categories": [
                 "shotgun",
@@ -157,7 +157,7 @@
           "build": {
             "name": "High Noon",
             "icon": "magnum",
-            "summary": "A level 2 S and W M29, 12 rounds. Handguns and magnums only; a headshot gives its round back.",
+            "summary": "A level 2 S and W M29 and 12 rounds. Only handguns and magnums. A headshot gives its round back.",
             "starting_weapon": "m29",
             "starting_weapon_level": 2,
             "starting_items": {
@@ -208,7 +208,7 @@
           "build": {
             "name": "Alpha Team",
             "icon": "flag",
-            "summary": "An Uncommon SIG 556, 60 rounds. Machine guns 25 percent harder, a grenade every clear. Handguns x0.8.",
+            "summary": "An Uncommon SIG 556 and 60 rounds. Machine guns hit 25 percent harder. A grenade every clear. Handguns x0.8.",
             "starting_weapon": "sig556",
             "starting_weapon_rarity": "uncommon",
             "starting_items": {
@@ -261,7 +261,7 @@
           "build": {
             "name": "Night Shopper",
             "icon": "supplies",
-            "summary": "200 Naira to start, 20 percent more after, a free reroll, a Fidelity Card: every third chest a weapon.",
+            "summary": "200 Naira to start, Naira x1.2. A free shop reroll. Her Fidelity Card makes every third chest a weapon.",
             "supplies_mult": 1.2,
             "free_shop_rerolls": 1,
             "charms": [
@@ -290,7 +290,7 @@
           "build": {
             "name": "Hunter",
             "icon": "bow",
-            "summary": "Her longbow alone, at level 2. Arrows hit 50 percent harder.",
+            "summary": "Only her longbow, at level 2. Arrows hit 50 percent harder.",
             "starting_weapon": "longbow",
             "extra_weapons": [
               "longbow"
@@ -312,7 +312,7 @@
           "build": {
             "name": "Expense Account",
             "icon": "credits",
-            "summary": "An Uncommon level 2 VZ61, 80 rounds, no pistol. Better loot and shop. SMGs hit 30 percent harder, uncapped.",
+            "summary": "An Uncommon level 2 VZ61 and 80 rounds, no pistol. Better loot. SMGs hit x1.3 and upgrade without limit.",
             "starting_weapon": "vz61",
             "starting_weapon_rarity": "uncommon",
             "starting_weapon_level": 2,
@@ -342,7 +342,7 @@
           "build": {
             "name": "Enchanted Arms",
             "icon": "star",
-            "summary": "A legendary M3 alone with 30 shells, upgrading without limit.",
+            "summary": "Only a legendary M3 and 30 shells. The M3 upgrades without limit.",
             "starting_weapon": "m3",
             "starting_weapon_rarity": "legendary",
             "uncapped_upgrades": {
@@ -382,7 +382,7 @@
           "build": {
             "name": "Scorched Earth",
             "icon": "wolf",
-            "summary": "A pistol, a rare flamethrower, fuel 50 percent faster. Flamethrower and launchers Incendiary. Naira x0.75.",
+            "summary": "A pistol and a rare flamethrower that refuels faster. Flamethrower and launcher hits burn. Naira x0.75.",
             "starting_weapon": "flamethrower",
             "starting_weapon_rarity": "rare",
             "pistol_in_hand": true,
@@ -423,7 +423,7 @@
           "build": {
             "name": "Home Guard",
             "icon": "shield",
-            "summary": "An Uncommon AK-74, 60 rounds. Machine gun rounds stack 50 percent higher. Handguns x0.8.",
+            "summary": "An Uncommon AK-74 and 60 rounds. Machine gun ammo stacks 50 percent higher. Handguns x0.8.",
             "starting_weapon": "ak74",
             "starting_weapon_rarity": "uncommon",
             "starting_items": {
@@ -476,7 +476,7 @@
           "build": {
             "name": "Twin Fury",
             "icon": "dual_smg",
-            "summary": "The special button unloads two submachine guns on everything in front of her. 25 seconds to recover.",
+            "summary": "Her special unloads two submachine guns on everything in front of her. It recharges in 25 seconds.",
             "special": {
               "kind": "dual_smg",
               "name": "Twin Fury",
@@ -484,7 +484,7 @@
               "cooldown_seconds": 25,
               "power": 90,
               "duration_seconds": 1.5,
-              "text": "Two submachine guns on everything in front of her."
+              "text": "Fires two submachine guns at everything in front of her."
             }
           },
           "unlock_kind": "runs_completed_as",
@@ -519,7 +519,7 @@
           "build": {
             "name": "Last Escape",
             "icon": "launcher",
-            "summary": "Dodge a blow as it lands, those near freeze, 3 shots crit. Her Reloading Tool mixes launcher rounds.",
+            "summary": "Her timed dodge freezes enemies nearby and her next 3 shots crit. Her Reloading Tool makes launcher rounds.",
             "starting_weapon": "grenade_launcher",
             "offered_weapons": {
               "categories": [
@@ -543,7 +543,7 @@
               "cooldown_seconds": 4,
               "duration_seconds": 0.7,
               "power": 3,
-              "text": "Dodge a blow as it lands: those near freeze, 3 shots crit."
+              "text": "Dodging a blow freezes enemies nearby. Next 3 shots crit."
             },
             "charms": [
               {
@@ -598,7 +598,7 @@
           "build": {
             "name": "Call for Backup",
             "icon": "radio",
-            "summary": "An Uncommon level 2 SIG 556, 80 rounds. His special calls in Sheva for an arena, every two arenas.",
+            "summary": "An Uncommon level 2 SIG 556 and 80 rounds. His special calls in Sheva for one arena, every two arenas.",
             "special": {
               "kind": "backup",
               "name": "Backup",
@@ -645,7 +645,7 @@
           "build": {
             "name": "Old Reliable",
             "icon": "magnum",
-            "summary": "An S and W M29 that upgrades without limit and 12 more rounds. Half again as much health.",
+            "summary": "An S and W M29 that upgrades without limit, and 12 more rounds. Health x1.5.",
             "starting_weapon": "m29",
             "uncapped_upgrades": {
               "ids": [
@@ -688,7 +688,7 @@
           "build": {
             "name": "Field Surgeon",
             "icon": "heal",
-            "summary": "A spray and two green herbs. Stronger heals; a spray or mixed herb: 4 s untouchable, 12 s +30 percent.",
+            "summary": "A spray and 2 herbs. Heals x1.3. A spray or mixed herb gives 4 s of invulnerability and 12 s of x1.3 damage.",
             "heal_mult": 1.3,
             "heal_buff_fraction": 0.6,
             "heal_invulnerable_seconds": 4,
@@ -722,7 +722,7 @@
           "build": {
             "name": "Cold Snap",
             "icon": "snowflake",
-            "summary": "An Uncommon PSG-1, 20 rounds. Rifles and handguns Cryo, rifles 25 percent harder. Heals x0.8.",
+            "summary": "An Uncommon PSG-1 and 20 rounds. Rifles and handguns are Cryo. Rifle damage x1.25. Heals x0.8.",
             "gun_elements": [
               "cryo"
             ],
@@ -775,7 +775,7 @@
           "build": {
             "name": "Ambition",
             "icon": "crown",
-            "summary": "Every melee kill raises one of seven stats for the run, each to a cap. Shorter runs fill them faster.",
+            "summary": "Every melee kill raises one of seven stats for the run, each up to a cap. Shorter runs fill them faster.",
             "melee_kill_stats": {
               "damage": 0.06,
               "defense": 0.045,
@@ -889,7 +889,7 @@
           "build": {
             "name": "Uroboros Speed",
             "icon": "dash",
-            "summary": "A level 2 H&K P8, 50 rounds. Hold LB: RB dash or lunge, R3 burst, L3 Uroboros at 30 virus. Health x0.7.",
+            "summary": "A level 2 H and K P8 and 50 rounds. Hold LB and press RB to dash, R3 to burst, L3 to transform. Health x0.7.",
             "max_health_mult": 0.7,
             "special": {
               "kind": "dash",
@@ -898,7 +898,7 @@
               "cooldown_seconds": 2,
               "power": 5,
               "duration_seconds": 0.5,
-              "text": "Through them, or a lunge at the one lined up."
+              "text": "Dashes through enemies, or lunges at the one ahead."
             },
             "special_2": {
               "kind": "burst",
@@ -907,7 +907,7 @@
               "cooldown_seconds": 5,
               "power": 350,
               "duration_seconds": 0.4,
-              "text": "Knocks down everyone close."
+              "text": "Knocks down everyone close by."
             },
             "starting_weapon": "h_and_k_p8",
             "starting_weapon_level": 2,
@@ -927,7 +927,7 @@
           "build": {
             "name": "Iron Fist",
             "icon": "fist",
-            "summary": "His melee hits three times as hard. Only his own Samurai Edge, Lightning Hawk and Hydra are for him.",
+            "summary": "His melee hits three times as hard. He can only use his own Samurai Edge, Lightning Hawk and Hydra.",
             "usable_weapons": {
               "ids": [
                 "samurai_edge",
@@ -967,7 +967,7 @@
           "build": {
             "name": "Mastermind",
             "icon": "shades",
-            "summary": "A rare Lightning Hawk. Magnums 30 percent harder, melee twice as hard. His own three guns only.",
+            "summary": "A rare Lightning Hawk. Magnum damage x1.3, melee x2. Only his Samurai Edge, Lightning Hawk and Hydra.",
             "usable_weapons": {
               "ids": [
                 "samurai_edge",
@@ -1028,7 +1028,7 @@
           "build": {
             "name": "Lucky Rookie",
             "icon": "badge",
-            "summary": "A level 2 M92F, 50 rounds. Survives one lethal hit an arena at 30 percent. Handguns +25 percent.",
+            "summary": "A level 2 M92F, 50 rounds. Once an arena he survives a lethal hit at 30 percent health. Handguns x1.25.",
             "category_damage": {
               "handgun": 0.25
             },
@@ -1066,7 +1066,7 @@
           "build": {
             "name": "Best Customer",
             "icon": "credits",
-            "summary": "200 Naira to start. Every shop: a refine at half price, a free NEW STOCK. Better rarities. Naira x0.8.",
+            "summary": "200 Naira to start. Every shop has a half-price refine and a free NEW STOCK. Better rarities. Naira x0.8.",
             "refine_every_shop": true,
             "refine_price_mult": 0.5,
             "free_shop_rerolls": 1,
@@ -1131,7 +1131,7 @@
           "build": {
             "name": "Intel Network",
             "icon": "radio",
-            "summary": "Her own Px4. Shops give a free NEW STOCK and better rarities. Handguns 25 percent harder. Naira x0.85.",
+            "summary": "Her own Px4. Every shop has a free NEW STOCK and better rarities. Handgun damage x1.25. Naira x0.85.",
             "starting_weapon": "px4",
             "free_shop_rerolls": 1,
             "rarity_shift": 0.2,
@@ -1171,7 +1171,7 @@
           "build": {
             "name": "Assignment",
             "icon": "smg",
-            "summary": "Starts with a rare MP5. Machine guns and rifles hit 25 percent harder. Health x0.9.",
+            "summary": "Starts with a rare MP5. SMGs and rifles hit 25 percent harder. Health x0.9.",
             "starting_weapon": "h_and_k_mp5",
             "starting_weapon_rarity": "rare",
             "category_damage": {
@@ -1215,7 +1215,7 @@
           "build": {
             "name": "Separate Ways",
             "icon": "rifle",
-            "summary": "A rare PSG-1 alone, 20 rounds. Rifles 40 percent harder; a rifle headshot gives its round back.",
+            "summary": "Only a rare PSG-1 and 20 rounds. Rifles hit 40 percent harder, and a rifle headshot gives its round back.",
             "starting_weapon": "psg1",
             "starting_weapon_rarity": "rare",
             "category_damage": {
@@ -1261,7 +1261,7 @@
           "build": {
             "name": "Femme Fatale",
             "icon": "star",
-            "summary": "Melee hits twice as hard, a melee kill heals 5 percent. Health x0.85.",
+            "summary": "Melee hits twice as hard, and a melee kill heals 5 percent. Health x0.85.",
             "melee_damage": 1.0,
             "melee_kill_heal": 0.05,
             "max_health_mult": 0.85,
@@ -1315,7 +1315,7 @@
           "build": {
             "name": "Fourth Survivor",
             "icon": "smg",
-            "summary": "An MP5 and 90 rounds alone. One kill in four refills a third of it. Health x0.9.",
+            "summary": "Only an MP5 and 90 rounds. Each kill has a 1 in 4 chance to refill a third of its magazine. Health x0.9.",
             "starting_weapon": "h_and_k_mp5",
             "only_build_weapons": true,
             "starting_items": {
@@ -1357,7 +1357,7 @@
           "build": {
             "name": "Grim Reaper",
             "icon": "skull",
-            "summary": "Melee kills add damage, defence, health or crit to a cap. Kill chains pay items. Heals x0.75.",
+            "summary": "Melee kills raise his damage, defence, health or crit, up to a cap. Kill chains earn items. Heals x0.75.",
             "melee_kill_stats": {
               "damage": 0.05,
               "defense": 0.035,
@@ -1449,7 +1449,7 @@
           "build": {
             "name": "Harvardville",
             "icon": "handgun",
-            "summary": "A level 2 M92F, handguns +30 percent, their rounds x2. A kill, charge 1 s sooner. Shotguns x0.8.",
+            "summary": "A level 2 M92F. Handgun damage x1.3, ammo capacity x2. Each kill brings her charge 1 s sooner. Shotguns x0.8.",
             "starting_weapon": "m92f",
             "starting_weapon_level": 2,
             "category_damage": {
@@ -1488,7 +1488,7 @@
           "build": {
             "name": "Rockfort Island",
             "icon": "fire",
-            "summary": "A grenade launcher, its hits burn, a flame round every 8 kills. Her charge burns too. Health x0.9.",
+            "summary": "A grenade launcher whose hits burn, plus a flame round every 8 kills. Her charge burns too. Health x0.9.",
             "starting_weapon": "grenade_launcher",
             "gun_elements": [
               "incendiary"
@@ -1536,7 +1536,7 @@
           "build": {
             "name": "Shotgun Rush",
             "icon": "shotgun",
-            "summary": "An Ithaca M37, 12 shells, shotguns +30 percent. After a charge, 3 shots crit. Handguns x0.8.",
+            "summary": "An Ithaca M37 and 12 shells. Shotguns hit 30 percent harder. After her charge, 3 shots crit. Handguns x0.8.",
             "starting_weapon": "ithaca_m37",
             "starting_items": {
               "0x0203": 12
@@ -1620,7 +1620,7 @@
           "build": {
             "name": "Soldier of Fortune",
             "icon": "credits",
-            "summary": "A laser longbow, 20 arrows, more from melee kills and clears. 50 Naira a kill, shop x0.8. Health x0.9.",
+            "summary": "A laser longbow and 20 arrows, more from melee kills and clears. 50 Naira a kill, prices x0.8. Health x0.9.",
             "starting_weapon": "longbow",
             "extra_weapons": [
               "longbow"
@@ -1690,7 +1690,7 @@
           "build": {
             "name": "Anti-Materiel",
             "icon": "rifle",
-            "summary": "A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.",
+            "summary": "Only a rare PSG-1 and 20 rounds. His special is a dash. Health x0.9.",
             "starting_weapon": "psg1",
             "starting_weapon_rarity": "rare",
             "only_build_weapons": true,
@@ -1704,7 +1704,7 @@
               "cooldown_seconds": 2,
               "power": 5,
               "duration_seconds": 0.5,
-              "text": "Through them, or a lunge at the one lined up."
+              "text": "Dashes through enemies, or lunges at the one ahead."
             },
             "max_health_mult": 0.9
           }
@@ -1739,7 +1739,7 @@
           "build": {
             "name": "Anti-Materiel",
             "icon": "rifle",
-            "summary": "A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.",
+            "summary": "Only a rare PSG-1 and 20 rounds. His special is a dash. Health x0.9.",
             "starting_weapon": "psg1",
             "starting_weapon_rarity": "rare",
             "only_build_weapons": true,
@@ -1753,7 +1753,7 @@
               "cooldown_seconds": 2,
               "power": 5,
               "duration_seconds": 0.5,
-              "text": "Through them, or a lunge at the one lined up."
+              "text": "Dashes through enemies, or lunges at the one ahead."
             },
             "max_health_mult": 0.9
           },
@@ -1792,7 +1792,7 @@
           "build": {
             "name": "Anti-Materiel",
             "icon": "rifle",
-            "summary": "A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.",
+            "summary": "Only a rare PSG-1 and 20 rounds. His special is a dash. Health x0.9.",
             "starting_weapon": "psg1",
             "starting_weapon_rarity": "rare",
             "only_build_weapons": true,
@@ -1806,7 +1806,7 @@
               "cooldown_seconds": 2,
               "power": 5,
               "duration_seconds": 0.5,
-              "text": "Through them, or a lunge at the one lined up."
+              "text": "Dashes through enemies, or lunges at the one ahead."
             },
             "max_health_mult": 0.9
           },
@@ -1845,7 +1845,7 @@
           "build": {
             "name": "Anti-Materiel",
             "icon": "rifle",
-            "summary": "A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.",
+            "summary": "Only a rare PSG-1 and 20 rounds. His special is a dash. Health x0.9.",
             "starting_weapon": "psg1",
             "starting_weapon_rarity": "rare",
             "only_build_weapons": true,
@@ -1859,7 +1859,7 @@
               "cooldown_seconds": 2,
               "power": 5,
               "duration_seconds": 0.5,
-              "text": "Through them, or a lunge at the one lined up."
+              "text": "Dashes through enemies, or lunges at the one ahead."
             },
             "max_health_mult": 0.9
           },
@@ -1898,7 +1898,7 @@
           "build": {
             "name": "Anti-Materiel",
             "icon": "rifle",
-            "summary": "A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.",
+            "summary": "Only a rare PSG-1 and 20 rounds. His special is a dash. Health x0.9.",
             "starting_weapon": "psg1",
             "starting_weapon_rarity": "rare",
             "only_build_weapons": true,
@@ -1912,7 +1912,7 @@
               "cooldown_seconds": 2,
               "power": 5,
               "duration_seconds": 0.5,
-              "text": "Through them, or a lunge at the one lined up."
+              "text": "Dashes through enemies, or lunges at the one ahead."
             },
             "max_health_mult": 0.9
           },
@@ -1951,7 +1951,7 @@
           "build": {
             "name": "Anti-Materiel",
             "icon": "rifle",
-            "summary": "A rare PSG-1 and 20 rounds alone. His special, a dash. Health x0.9.",
+            "summary": "Only a rare PSG-1 and 20 rounds. His special is a dash. Health x0.9.",
             "starting_weapon": "psg1",
             "starting_weapon_rarity": "rare",
             "only_build_weapons": true,
@@ -1965,7 +1965,7 @@
               "cooldown_seconds": 2,
               "power": 5,
               "duration_seconds": 0.5,
-              "text": "Through them, or a lunge at the one lined up."
+              "text": "Dashes through enemies, or lunges at the one ahead."
             },
             "max_health_mult": 0.9
           },
@@ -2020,7 +2020,7 @@
           "build": {
             "name": "Field Agent",
             "icon": "handgun",
-            "summary": "A level 2 Px4 and 50 rounds. Handguns 25 percent harder. Health x0.9.",
+            "summary": "A level 2 Px4 and 50 rounds. Handguns hit 25 percent harder. Health x0.9.",
             "starting_weapon": "px4",
             "starting_weapon_level": 2,
             "starting_items": {
@@ -2055,7 +2055,7 @@
           "build": {
             "name": "Edonia Breakout",
             "icon": "smg",
-            "summary": "An Uncommon MP5 and 60 rounds. Machine guns 20 percent harder. A flash grenade every clear.",
+            "summary": "An Uncommon MP5 and 60 rounds. Machine guns hit 20 percent harder. A flash grenade every clear.",
             "starting_weapon": "h_and_k_mp5",
             "starting_weapon_rarity": "uncommon",
             "starting_items": {
@@ -2097,7 +2097,7 @@
           "build": {
             "name": "Under Watch",
             "icon": "medkit",
-            "summary": "Heals 30 percent stronger; a spray or mixed herb, 3 s untouchable. Health x0.9.",
+            "summary": "Heals x1.3. A spray or mixed herb makes her invulnerable for 3 seconds. Health x0.9.",
             "heal_mult": 1.3,
             "heal_buff_fraction": 0.6,
             "heal_invulnerable_seconds": 3,
@@ -2131,7 +2131,7 @@
           "build": {
             "name": "Hall Pass",
             "icon": "flash",
-            "summary": "A flash grenade every 4 kills; flashes stun masked Majini, 3 s longer. Guns x0.9.",
+            "summary": "A flash grenade every 4 kills. Her flashes also stun masked Majini, and 3 s longer. Gun damage x0.9.",
             "kill_item": "0x108",
             "kill_item_every": 4,
             "flash_masked": true,
