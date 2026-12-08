@@ -479,3 +479,39 @@ TEST_CASE("Picking an item in ORGANIZE keeps the screen still; a new screen rise
     CHECK(matchui::MotionKey(matchui::MenuView(after, 1, offset, false, 1)) !=
           matchui::MotionKey(matchui::MenuView(other, 1, offset, false, 1)));
 }
+
+// 2026-12-08, the user: "when I select an album it does the refresh animation, it shouldn't do that, it is very annoying".
+TEST_CASE("Switching a cover on the MUSIC screen keeps the screen still", "[menu]") {
+    const auto musicScreen = [](const std::string& count, bool secondOn) {
+        nativemenu::Screen screen;
+        screen.header = "MUSIC";
+        screen.motion = "music";
+        screen.owner = count;  // the tiles on, live
+        auto shelf = std::make_shared<nativemenu::MusicShelf>();
+        for (const char* id : {"@mercenaries", "@battle", "goin-rogue"}) {
+            nativemenu::MusicShelf::Tile tile;
+            tile.id = id;
+            tile.title = id;
+            tile.state = nativemenu::MusicShelf::State::On;
+            shelf->tiles.push_back(tile);
+            screen.items.push_back(nativemenu::Item{id, "", false});
+        }
+        if (!secondOn) shelf->tiles[1].state = nativemenu::MusicShelf::State::Off;
+        shelf->count = count;
+        screen.music = shelf;
+        return screen;
+    };
+    int offset = 0;
+    const auto before = musicScreen("3 OF 3 ON", true);
+    const auto after = musicScreen("2 OF 3 ON", false);  // A on BATTLE THEMES: off
+    CHECK(matchui::MotionKey(matchui::MenuView(before, 1, offset, false, 1)) ==
+          matchui::MotionKey(matchui::MenuView(after, 1, offset, false, 1)));
+    // Its songs (Y) are another screen: they rise in.
+    nativemenu::Screen songs;
+    songs.header = "GOIN' ROGUE";
+    songs.motion = "songs";
+    songs.owner = "MUSIC";
+    songs.items.push_back(nativemenu::Item{"BREAKING IN", "", false});
+    CHECK(matchui::MotionKey(matchui::MenuView(before, 1, offset, false, 1)) !=
+          matchui::MotionKey(matchui::MenuView(songs, 0, offset, false, 1)));
+}

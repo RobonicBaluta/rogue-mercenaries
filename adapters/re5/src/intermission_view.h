@@ -214,9 +214,11 @@ inline int SplitRouteHit(const View& view, const nativemenu::Screen& current, fl
 
 // The screen's name for the entrance motion: the panel and rows rise in again only when it changes. A header that
 // carries live values (credits, the item picked in ORGANIZE) names its screen in `motion`, so buying a perk or
-// picking an item keeps the screen still (the user, 2026-11-29: "when selecting an item ... like a refresh").
+// picking an item keeps the screen still (the user, 2026-11-29: "when selecting an item ... like a refresh"). The MUSIC
+// screen's owner tag is its live count ("3 OF 4 ON"), not a player: switching a cover keeps it still too (the user,
+// 2026-12-08: "when I select an album it does the refresh animation, it shouldn't do that").
 inline std::string MotionKey(const View& view) {
-    return (view.motion.empty() ? view.header : view.motion) + "|" + view.owner + "|" +
+    return (view.motion.empty() ? view.header : view.motion) + "|" + (view.music ? std::string() : view.owner) + "|" +
            std::to_string(static_cast<int>(view.panel));
 }
 
