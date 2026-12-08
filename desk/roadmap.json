@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-08T01:39:51+01:00",
+ "updated": "2026-12-08T01:58:55+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -3569,6 +3569,55 @@
    "links": [
     "repo:tools/bugdesk/index.html"
    ]
+  },
+  {
+   "id": "m4a-songs-in-albums",
+   "title": "M4A songs in albums",
+   "ask": "m4a format",
+   "source": "You, 2026-12-08 (after \"how to create an album?\"): \"m4a format\"",
+   "area": "tools",
+   "priority": "now",
+   "rank": 12,
+   "stage": "testing",
+   "created": "2026-12-08T01:58:54+01:00",
+   "updated": "2026-12-08T01:58:55+01:00",
+   "history": [
+    {
+     "at": "2026-12-08T01:58:54+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-08T01:58:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": ".m4a songs (AAC or Apple Lossless) work in album folders: Windows' own decoder reads them (scripts/mf_decode.py), nothing to install. Your Resident Evil 3 Nemesis album is converted and in configs/music.json (no author yet).",
+     "commit": "3082c45"
+    }
+   ],
+   "progress": ".m4a songs (AAC or Apple Lossless) work in album folders: Windows' own decoder reads them (scripts/mf_decode.py), nothing to install. Your Resident Evil 3 Nemesis album is converted and in configs/music.json (no author yet).",
+   "checks": [
+    {
+     "text": "Restart Rogue Desk, Albums: pick Resident Evil 3 Nemesis; its 9 songs show, ▶ plays one",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "✎ the album: set its author; ✎ songs to fix names (Missle Approaching, Nemesis Doesnt Give Up, Nemesis Theme); give each song its places (Free From Fear on SHOP)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Put it in my game (game closed), start RE5: SHOP > MUSIC sells RESIDENT EVIL 3 NEMESIS; bought and picked in MOD SETTINGS > MUSIC, its songs play in the arenas",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "3082c45"
+   ],
+   "waiting": ""
   }
  ],
  "workshops": [
