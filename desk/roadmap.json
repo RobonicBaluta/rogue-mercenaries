@@ -3436,6 +3436,73 @@
    }
   },
   {
+   "id": "caves-image",
+   "title": "Caves image",
+   "ask": "Caves has no image, from now on when we add new maps we always add image too",
+   "source": "You, 2026-12-08",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 21,
+   "stage": "testing",
+   "created": "2026-12-08T00:53:06+01:00",
+   "updated": "2026-12-08T01:55:30+01:00",
+   "history": [
+    {
+     "at": "2026-12-08T00:53:06+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-08T00:53:06+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-08T00:53:19+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Finding which map is Caves and why it has no menu picture"
+    },
+    {
+     "at": "2026-12-08T01:54:51+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and committed e061357: Caves, Savanna, Train Station and Desperate Escape have pictures; a test now fails for any map without one. RE5 is running, so map_pictures.json goes on the PC once it is closed."
+    },
+    {
+     "at": "2026-12-08T01:55:30+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The Caves shows a real picture now: the Chapter 4-1 end scene (stone stairs and a fire bowl under the cavern rock), no longer the dark frame the mod captured in the arena. Savanna, Train Station and Desperate Escape got theirs too (savanna road at sunset, the train cars, Desperate Escape's facility at night), so every map has one. From now on a test fails for any new map without a picture, and the map script names it. Only configs/map_pictures.json changed (installed on the PC); the DLL is the same. The cave-with-water tile would suit the Caves better but it is Ancient Village's picture (your ",
+     "commit": "e061357"
+    }
+   ],
+   "progress": "The Caves shows a real picture now: the Chapter 4-1 end scene (stone stairs and a fire bowl under the cavern rock), no longer the dark frame the mod captured in the arena. Savanna, Train Station and Desperate Escape got theirs too (savanna road at sunset, the train cars, Desperate Escape's facility at night), so every map has one. From now on a test fails for any new map without a picture, and the map script names it. Only configs/map_pictures.json changed (installed on the PC); the DLL is the same. The cave-with-water tile would suit the Caves better but it is Ancient Village's picture (your ",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Play a run until NEXT ROUTE offers the Caves: its row and the description box show the stone stairs under the cavern rock, not a dark wall with the HUD in it.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "When the Caves is the next arena, the loading card shows the same cavern picture.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Optional: after a run, the log has 'portraits: map pictures for 36 maps (0 left out)' and no 'not read from' line for stage 313.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e061357"
+   ]
+  },
+  {
    "id": "album-name-and-author-on-rogue-desk",
    "title": "Album name and author on Rogue Desk",
    "ask": "make that I can choose the album and the author on the app instead of changing manually",
