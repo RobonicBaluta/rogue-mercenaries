@@ -2,6 +2,7 @@
 // chose for each map on the page "Map Pictures", from configs/map_pictures.json.
 #include <catch_amalgamated.hpp>
 
+#include <algorithm>
 #include <fstream>
 #include <set>
 #include <string>
@@ -104,17 +105,46 @@ TEST_CASE("The shipped map pictures: every map runs use has one, each inside its
         const float aspect = (uv.u1 - uv.u0) * static_cast<float>(s.textureWidth) / ((uv.v1 - uv.v0) * static_cast<float>(s.textureHeight));
         CHECK(aspect == Catch::Approx(kStagePictureAspect).epsilon(kStagePictureAspectTolerance));
     }
-    // Every named map; the four areas the map editor checks before they go into the rotation take a picture from the
-    // game until then (2026-11-30, the Content Roadmap: Savanna, Train Station, Caves, Desperate Escape).
-    const std::set<int> waiting{109, 119, 313, 702};
+    // Every map of maps.json, none left out (2026-12-08, the user: "Caves has no image, from now on when we add new maps
+    // we always add image too"): a map added to maps.json fails here until map_pictures.json has its picture. Before,
+    // Savanna, Train Station, Caves and Desperate Escape were let off, and the Caves showed the frame the mod took.
     const json maps = LoadConfig("maps.json");
-    int named = 0;
+    std::set<int> stages;
     for (const auto& m : maps["maps"]) {
-        const std::string name = m["name"].get<std::string>();
-        if (name.rfind("Campaign s", 0) == 0 || waiting.count(m["stage"].get<int>()) != 0) continue;
-        ++named;
-        INFO(name);
-        CHECK(table.count(m["stage"].get<int>()) == 1);
+        const int stage = m["stage"].get<int>();
+        stages.insert(stage);
+        INFO(m["name"].get<std::string>() << " (stage " << stage << ")");
+        CHECK(table.count(stage) == 1);
     }
-    CHECK(named == 32);
+    CHECK(stages.size() >= 36);
+    // And no picture for a map that is not there (a typo in a stage number would leave the real map without one).
+    for (const auto& [stage, s] : table) {
+        INFO("picture for stage " << stage);
+        CHECK(stages.count(stage) == 1);
+    }
+}
+
+TEST_CASE("Two maps that can meet at a route fork never show the same picture", "[pictures]") {
+    std::vector<std::string> errors;
+    const StagePictureTable table = ParseStagePictures(LoadConfig("map_pictures.json"), &errors);
+    const json maps = LoadConfig("maps.json");
+    std::set<int> rotation;
+    for (const auto& m : maps["maps"]) {
+        if (m.value("rotation", true)) rotation.insert(m["stage"].get<int>());
+    }
+    CHECK(rotation.count(313) == 1);
+    CHECK(rotation.count(300) == 1);
+    // The same texture with boxes that overlap by more than half is the same picture to the eye.
+    const auto same = [](const StagePictureSource& a, const StagePictureSource& b) {
+        if (a.archive != b.archive || a.entry != b.entry) return false;
+        const int w = std::min(a.x1, b.x1) - std::max(a.x0, b.x0), h = std::min(a.y1, b.y1) - std::max(a.y0, b.y0);
+        return w > 0 && h > 0 && 2 * w * h > (a.x1 - a.x0) * (a.y1 - a.y0);
+    };
+    for (const int one : rotation) {
+        for (const int other : rotation) {
+            if (other <= one || !table.count(one) || !table.count(other)) continue;
+            INFO("stages " << one << " and " << other);
+            CHECK_FALSE(same(table.at(one), table.at(other)));
+        }
+    }
 }

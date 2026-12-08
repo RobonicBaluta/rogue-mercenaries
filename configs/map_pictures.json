@@ -1,5 +1,5 @@
 {
- "_comment": "Each map's picture in the menus (run map, NEXT ROUTE rows, loading card), as the user chose them on the page \"Map Pictures\" (2026-11-29): a texture of the player's own game archives (nativePC_MT\\Image\\Archive) and the box of it shown, in that texture's pixels (x0 y0 x1 y1, the menus' 3.2 to 1). Nothing of the game is shipped. A map not listed takes the picture the mod saves from the player's game (map_picture.h). \"picture\" is the page's name for it.",
+ "_comment": "Each map's picture in the menus (run map, NEXT ROUTE rows, loading card), as the user chose them on the page \"Map Pictures\" (2026-11-29; Savanna, Train Station, Caves and Desperate Escape added 2026-12-08, the user: \"Caves has no image, from now on when we add new maps we always add image too\"): a texture of the player's own game archives (nativePC_MT\\Image\\Archive) and the box of it shown, in that texture's pixels (x0 y0 x1 y1, the menus' 3.2 to 1). Nothing of the game is shipped. Every map in maps.json has one (tests/test_stage_pictures.cpp fails otherwise: a new map comes with its picture); a map not listed (the test areas, a map from the editor not yet in maps.json) takes the picture the mod saves from the player's game (map_picture.h). \"picture\" is the page's name for it.",
  "pictures": {
   "0": {
    "archive": "ChapterEnd11.arc",
@@ -196,6 +196,21 @@
    ],
    "picture": "end-22: Chapter 2-2 end: sunset over the mining area"
   },
+  "109": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\tm102_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    8,
+    45,
+    333,
+    147
+   ],
+   "picture": "t102-00: Savanna road at sunset"
+  },
   "113": {
    "archive": "MenuResource.arc",
    "entry": "id\\jpn\\menu\\tm101_360_NOMIP_BM",
@@ -225,6 +240,21 @@
     448
    ],
    "picture": "end-11: Chapter 1-1 end: the assembly square"
+  },
+  "119": {
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\tm101_360_NOMIP_BM",
+   "texture": [
+    1024,
+    1024
+   ],
+   "rect": [
+    8,
+    813,
+    333,
+    915
+   ],
+   "picture": "t101-12: Train cars at the station"
   },
   "202": {
    "archive": "ChapterEnd31.arc",
@@ -346,6 +376,21 @@
    ],
    "picture": "t116-07: Scaffold hall"
   },
+  "313": {
+   "archive": "ChapterEnd41.arc",
+   "entry": "id\\jpn\\chapter\\cap_end0a_360_NOMIP_BM",
+   "texture": [
+    1024,
+    576
+   ],
+   "rect": [
+    0,
+    64,
+    1024,
+    384
+   ],
+   "picture": "end-41: Chapter 4-1 end: stairs in the cavern"
+  },
   "314": {
    "archive": "MerceResult06.arc",
    "entry": "id\\jpn\\merce\\result15_360_NOMIP_BM",
@@ -465,6 +510,21 @@
     560
    ],
    "picture": "lin: Lost in Nightmares: the mansion at night"
+  },
+  "702": {
+   "archive": "Extra2Resource.arc",
+   "entry": "id\\jpn\\extra\\extra_18_NOMIP_BM",
+   "texture": [
+    512,
+    512
+   ],
+   "rect": [
+    6,
+    236,
+    336,
+    339
+   ],
+   "picture": "de-select: Desperate Escape: the facility at night"
   },
   "704": {
    "archive": "Extra2Resource.arc",

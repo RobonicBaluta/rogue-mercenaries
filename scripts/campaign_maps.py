@@ -350,6 +350,14 @@ def write_doc():
         # A boss phase's adds, one per line.
         text = re.sub(r'\{\s+"class": "(uEm\w+)",\s+"count": (\d+)\s+\}', r'{"class": "\1", "count": \2}', text)
         f.write(text + '\n')
+    # Every map comes with its menu picture (2026-12-08, the user: "from now on when we add new maps we always add image
+    # too"); tests/test_stage_pictures.cpp fails without one.
+    with open('configs/map_pictures.json', encoding='utf-8') as f:
+        pictures = json.load(f)['pictures']
+    for m in doc['maps']:
+        if str(m['stage']) not in pictures:
+            print(f'{m["name"]} (s{m["stage"]}) has no picture: add one to configs/map_pictures.json (a box of a '
+                  f'chapter select tile or chapter end scene of the game\'s Image\\Archive)')
 
 
 if args.layouts_only:
