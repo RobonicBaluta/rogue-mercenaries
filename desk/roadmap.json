@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-08T10:28:44+01:00",
+ "updated": "2026-12-08T15:38:05+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -3830,7 +3830,7 @@
    "rank": 23,
    "stage": "testing",
    "created": "2026-12-08T09:36:39+01:00",
-   "updated": "2026-12-08T10:28:44+01:00",
+   "updated": "2026-12-08T15:38:05+01:00",
    "history": [
     {
      "at": "2026-12-08T09:36:39+01:00",
@@ -3886,9 +3886,40 @@
      "stage": "testing",
      "text": "MUSIC screen built: covers of MERCENARIES THEME, BATTLE THEMES and every album; View (keyboard M) opens it from any Rogue screen, MOD SETTINGS > MUSIC too; A on/off or buy, X a 20 s taste, Y an album's songs; several tiles on take random turns. Test DLL 36FA76D4 installed on the PC.",
      "commit": "fa50d20"
+    },
+    {
+     "at": "2026-12-08T13:40:49+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Did not pass the test: sent back to Claude: yes, but when I select an album it does the refresh animation, it shouldn't do that, it is very annoying"
+    },
+    {
+     "at": "2026-12-08T13:41:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "reading the logs and the MUSIC screen's code: why A on a cover replays the screen's opening animation"
+    },
+    {
+     "at": "2026-12-08T13:42:31+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "found it: the screen's entrance motion is keyed by its header tag, and MUSIC's tag is the live count (3 OF 4 ON), so each switch looked like a new screen; fixed the key, building and testing"
+    },
+    {
+     "at": "2026-12-08T14:30:44+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "fix written (A on a cover no longer replays the entrance), test added; building a clean DLL at HEAD + the fix and the negative control (slow: 4 other sessions are building too)"
+    },
+    {
+     "at": "2026-12-08T15:38:05+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "A on a cover no longer replays the screen's entrance: the panel's motion was keyed by the header tag, which on MUSIC is the live count (3 OF 4 ON), so every switch looked like a new screen; the key now leaves that count out (other screens unchanged). Test + negative control; in the PC's test DLL D6F0E7D3 (all three copies, with the Hand Cannon and trait/pause fixes).",
+     "commit": "1bf40ec"
     }
    ],
-   "progress": "MUSIC screen built: covers of MERCENARIES THEME, BATTLE THEMES and every album; View (keyboard M) opens it from any Rogue screen, MOD SETTINGS > MUSIC too; A on/off or buy, X a 20 s taste, Y an album's songs; several tiles on take random turns. Test DLL 36FA76D4 installed on the PC.",
+   "progress": "A on a cover no longer replays the screen's entrance: the panel's motion was keyed by the header tag, which on MUSIC is the live count (3 OF 4 ON), so every switch looked like a new screen; the key now leaves that count out (other screens unchanged). Test + negative control; in the PC's test DLL D6F0E7D3 (all three copies, with the Hand Cannon and trait/pause fixes).",
    "workshop": {
     "url": "https://claude.ai/artifact/PKK5EAGo6WD3sPDjKc29Wr",
     "title": "Music Menu"
@@ -3907,53 +3938,24 @@
    ],
    "checks": [
     {
-     "text": "Rogue menu: press View (keyboard M) on any screen: MUSIC opens with the covers four across; View again closes it. The footers show 'View Music'.",
+     "text": "Rogue menu: View (M) opens MUSIC; press A on several covers, on and off: only the tile and the 'N OF M ON' count change, the panel and covers don't rise in again",
      "result": "",
      "note": ""
     },
     {
-     "text": "MOD SETTINGS > MUSIC says 'N ON' and opens the same screen.",
+     "text": "Y on an album opens its songs (that one rises in, a new screen); B back to MUSIC, then A on a cover: still no replay",
      "result": "",
      "note": ""
     },
     {
-     "text": "A on a cover switches it ON (green frame) or OFF (greyed); with only one on, A on it is refused.",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "The right panel shows the cursor's cover large, its songs and coloured chips for where each plays (MENU, SHOP, BATTLE, BOSS, a character).",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "X on a cover plays 20 s of each song in turn (TASTE tag), the menu song coming back after; X again stops it. Works on the two game tiles too.",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Y on an owned album lists its songs; A plays one start to end; B back to MUSIC. STATISTICS has no MUSIC row now.",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "A locked album shows dark with its price: A buys it with Credits and it is ON at once (buying in the SHOP's MUSIC tab turns it on too).",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Two or more tiles on: over a few arenas and menu visits the songs come from different tiles in a random order, never the same tile three times running.",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "In a run, View in the SHOP or on the map opens MUSIC over it; B returns to the shop/map with the shop song still there.",
+     "text": "In a run's SHOP: View opens MUSIC over it; A on a cover keeps the screen still there too",
      "result": "",
      "note": ""
     }
    ],
    "commits": [
-    "fa50d20"
+    "fa50d20",
+    "1bf40ec"
    ]
   }
  ],
