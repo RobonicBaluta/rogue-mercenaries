@@ -27,7 +27,15 @@ void PlanRunRosters(const Content& content, Rng& rng, RunMap& map);
 /// more (threat off: any), that is no boss arena or champion fight, has break_ins.chance (one draw each, in layer order)
 /// of RunMapNode::break_in: a class of break_ins.classes that travels (a run_rosters guest), that neither its map nor
 /// its guests hold, and at or under its level; empty otherwise. Plan the guests first. Clears every node when off.
-void PlanBreakIns(const Content& content, Rng& rng, RunMap& map);
+/// Ascension's Break-ins (rm/ascension.h) over EconomyConfig::BreakIns: from this arena, this likely, from this threat level
+/// (0 or -1: the config's), and the arenas' threat raised (Ascension's threat debuff, as BeginArena raises it).
+struct BreakInOverrides {
+    int from_arena = 0;
+    double chance = -1.0;
+    int from_level = 0;
+    int threat_add = 0;
+};
+void PlanBreakIns(const Content& content, Rng& rng, RunMap& map, const BreakInOverrides& over = {});
 
 /// The guest's roster entry: its home map's entry for the class (economy run_rosters.guests),
 /// with `home` set; empty for a class that does not travel.

@@ -16,8 +16,9 @@ using intermissionlayout::Rect;
 // ---- the board ----------------------------------------------------------------------------------------------------
 inline constexpr int kTableRows = 11;  // rows the table shows at once
 
-// The table's columns, left to right: PLACE, PLAYER, SCORE, ARENAS, TIME, KILLS, HITS (each a left and right edge).
-enum Column { kPlace, kPlayer, kScore, kArenas, kTime, kKills, kHits, kColumns };
+// The table's columns, left to right: PLACE, ASC (the run's Ascension level, the user's pick "A column after PLACE"),
+// PLAYER, SCORE, ARENAS, TIME, KILLS, HITS (each a left and right edge).
+enum Column { kPlace, kAsc, kPlayer, kScore, kArenas, kTime, kKills, kHits, kColumns };
 
 struct Board {
     Rect tabs;      // the tab strip (LB RB at its ends)
@@ -49,7 +50,7 @@ inline Board MakeBoard(const intermissionlayout::Layout& panel) {
     b.pitch = std::max(24.0f, (b.table.bottom - b.rowsTop) / static_cast<float>(kTableRows));
     b.rowHeight = b.pitch - 4.0f;
     // Column edges as shares of the table's width.
-    static constexpr float kEdges[kColumns + 1] = {0.0f, 0.085f, 0.46f, 0.61f, 0.70f, 0.82f, 0.91f, 1.0f};
+    static constexpr float kEdges[kColumns + 1] = {0.0f, 0.075f, 0.155f, 0.48f, 0.62f, 0.71f, 0.82f, 0.91f, 1.0f};
     for (int i = 0; i < kColumns; ++i) {
         const float l = left + (split - left) * kEdges[i], r = left + (split - left) * kEdges[i + 1];
         b.columns[static_cast<std::size_t>(i)] = {l + 6.0f, b.head.top, r - 6.0f, b.head.bottom};

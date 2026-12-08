@@ -319,7 +319,7 @@ std::vector<RewardChoice> GenerateRewardOffer(Rng& rng, const OfferContext& ctx,
     bool has_weapon = false;
     bool has_supplies = false;
     int pad = 1;
-    const auto wanted = static_cast<std::size_t>(std::max(1, eco.rewards.choices));
+    const auto wanted = static_cast<std::size_t>(std::max(1, ctx.choices > 0 ? ctx.choices : eco.rewards.choices));
     while (out.size() < wanted) {
         const bool perk_left = std::any_of(perks.begin(), perks.end(), [&taken](const PerkDef* p) {
             return taken.find(p->id) == taken.end();

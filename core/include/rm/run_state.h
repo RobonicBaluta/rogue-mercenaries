@@ -218,11 +218,13 @@ struct LadderUnlock {
         Length,    // a length opened
         Finale,    // the length that opened can go on to the finale (its run beating the needs_hard bosses)
         Exotic,    // guns can be refined to Exotic now (economy refine.exotic_unlocked_by beaten)
+        Ascension, // an Ascension level opened (`level`: Uroboros Wesker beaten opens 1, a climbing win the next)
     };
     Kind kind = Kind::HardBoss;
     std::string length_id;  // the length it concerns
     int arenas = 0;         // that length's arenas (without the finale)
     int boss = -1;          // the boss map it brings: the hard boss, the length's easy boss, the finale's
+    int level = 0;          // Ascension: the level that opened
 };
 
 struct RunSummary {
@@ -250,6 +252,9 @@ struct RunSummary {
     std::string final_arena;  // the map the run ended on (where the player died), empty when unknown
     bool endless = false;     // the endless length's run (no last arena: arena_count is its map's)
     std::string length_id;    // its ladder length ("" without the ladder)
+    // Ascension (rm/ascension.h): the level it played at (0: none), and the level its win opened (0: none).
+    int ascension = 0;
+    int ascension_opened = 0;
     // Every run's score (the online leaderboards, rm/receipt.h): its arenas' scores and the points of the arena it ended in,
     // as a daily's and a style run's are counted; that unfinished arena's points, kills and time.
     std::int64_t run_score = 0;
@@ -367,6 +372,9 @@ struct RunState {
     std::string length_id;   // the ladder length (EconomyConfig::Ladder; empty without one)
     std::string daily_date;  // a daily run's day ("2026-11-30", rm/daily.h); empty for any other run
     bool style = false;      // a style run (rm/style.h): timed stages, the style gauge, boxes for rewards, no Credits
+    // Ascension (rm/ascension.h): the level this run plays at (0: none), and the level its win opened (0: none).
+    int ascension = 0;
+    int ascension_opened = 0;
     // A style run's boxes the last stage gave (RewardSelection, until RunController::TakeStyleBoxes), the roulette's slots
     // they came from (tier indices; empty at S+) and the slot each spin stopped on.
     std::vector<StyleBox> style_boxes;

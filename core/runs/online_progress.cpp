@@ -36,7 +36,7 @@ bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
 }
 
 Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view character, int arena,
-                                          const OnlineArenaEarnings& award, bool replay) {
+                                          const OnlineArenaEarnings& award, bool replay, int ascension) {
     if (!epoch || arena < 1 || !content_->FindCharacter(character) || !MatchesEconomy(*content_, award))
         return Status::Error(ErrorCode::InvalidArgument, "online award does not match the run economy");
     if (profile_.IsRunBanked(OnlineBankId(epoch))) return Status::Success();
@@ -60,7 +60,10 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
         if (!dropped.empty()) cp->arenas.insert(cp->arenas.end(), dropped.begin(), dropped.end());
         return Status::Error(ErrorCode::WrongPhase, "online arena earnings are out of order");
     }
-    if (!cp) cp.emplace(OnlineRunCheckpoint{epoch, std::string(character), {}});
+    if (!cp) {
+        cp.emplace(OnlineRunCheckpoint{epoch, std::string(character), {}});
+        cp->ascension = std::clamp(ascension, 0, std::max(0, AscensionLevels()));
+    }
     cp->arenas.push_back(award);
     const Status saved = store_ ? store_->Save(profile_) : Status::Success();
     if (!saved.ok()) {
@@ -136,6 +139,12 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
     const double partial = std::floor(static_cast<double>(s.credits_pending) * eco.death_rate);
     s.credits_banked = completed ? s.credits_pending + eco.run_complete_bonus :
         eco.death_rate == 1.0 ? s.credits_pending : static_cast<std::int64_t>(partial);
+    // Ascension: the run's level pays more Credits (its arenas' awards were the plain economy's).
+    s.ascension = cp->ascension;
+    if (s.ascension > 0) {
+        const double paid = std::round(static_cast<double>(s.credits_banked) * AscensionCreditsMult(s.ascension));
+        if (paid >= 0.0 && paid < 9.0e15) s.credits_banked = static_cast<std::int64_t>(paid);
+    }
     const auto& stats = profile_.stats;
     if (!Fits(stats.credits_earned, s.credits_banked) || !Fits(stats.total_kills, s.total_kills) ||
         !Fits(stats.no_damage_arenas, clean) || !Fits(stats.s_rank_arenas, ranks) ||
@@ -156,6 +165,25 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
     profile_.stats.best_arena = std::max<std::int64_t>(profile_.stats.best_arena, s.arenas_cleared);
     profile_.stats.no_damage_arenas += clean;
     profile_.stats.s_rank_arenas += ranks;
+    // Ascension (the user's pick for co-op: "A guest's win opens their next level only if it was their top"): a completed
+    // run as long as a climbing length's, at this player's own top level, opens their next.
+    if (completed && s.ascension > 0) {
+        const EconomyConfig::Ascension& asc = economy.ascension;
+        int climb = 0;
+        for (const std::string& id : asc.climb_lengths) {
+            if (const auto* l = economy.ladder.Find(id)) climb = climb == 0 ? l->arenas : std::min(climb, l->arenas);
+        }
+        if (climb > 0 && s.arenas_cleared >= climb) {
+            int& won = profile_.ascension.won[s.character_id];
+            won = std::max(won, s.ascension);
+            const int open = AscensionOpen();
+            if (s.ascension == open && open < AscensionLevels()) {
+                profile_.ascension.open = open + 1;
+                s.ascension_opened = open + 1;
+                s.ladder_unlocks.push_back({LadderUnlock::Kind::Ascension, std::string(), 0, -1, open + 1});
+            }
+        }
+    }
     profile_.online_run.reset();
     std::vector<Event> unlocks;
     s.unlocked = ApplyCharacterUnlocks(unlocks);

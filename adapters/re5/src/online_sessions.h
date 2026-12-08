@@ -45,6 +45,10 @@ std::optional<int> HostLobbyStage();
 /// (0: endless), published with its lobby; and the lobby's as its host published it, if any.
 void SetHostRunArenas(int arenas);
 std::optional<int> HostLobbyRunArenas();
+/// Ascension (the user's pick for co-op, 2026-12-07: "The host's"): the level of the runs this player hosts, published with
+/// its lobby; and the joined lobby's as its host published it (0: none, or a host before 0.3.7).
+void SetHostRunAscension(int level);
+int HostLobbyAscension();
 // M11b B9: the saved run a host's lobby goes on with (its first epoch; 0 for a new run) and the arena it goes on at, published
 // with the lobby, and the ones the joined lobby's host goes on with (empty when it starts a new run or cannot be read). An
 // invite's guest reads them as captured from the invited lobby when the joined one answers nothing.

@@ -268,6 +268,9 @@ std::optional<Page> ParsePage(std::string_view body) {
             row.seconds = r.value("seconds", 0.0);
             row.kills = r.value("kills", std::int64_t{0});
             row.completed = r.value("completed", false);
+            row.ranked = row.total;
+            if (const auto a = r.find("ascension"); a != r.end() && a->is_number_integer()) row.ascension = std::max(0, a->get<int>());
+            if (const auto k = r.find("ranked"); k != r.end() && k->is_number_integer()) row.ranked = k->get<std::int64_t>();
             // board_view's: the run, its hits, perks, version, when it was posted and its arenas.
             if (const auto run = r.find("run"); run != r.end() && run->is_number_integer()) row.run = run->get<std::int64_t>();
             if (const auto id = r.find("run_id"); id != r.end() && id->is_string()) row.run_id = id->get<std::string>();
@@ -406,7 +409,7 @@ std::optional<Chase> NextUp(const Page& page, const Row& mine, bool by_arenas) {
     if (above->place + tied < mine.place) return std::nullopt;
     Chase c;
     c.place = above->place;
-    c.points = std::max<std::int64_t>(0, above->total - mine.total);
+    c.points = std::max<std::int64_t>(0, above->ranked - mine.ranked);
     c.arenas = by_arenas ? std::max(0, above->arenas_cleared - mine.arenas_cleared) : 0;
     return c;
 }

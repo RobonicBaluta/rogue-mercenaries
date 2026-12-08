@@ -1614,6 +1614,15 @@ void DrawPortraitTile(const Canvas& c, const intermissionlayout::PortraitGrid& g
         c.Centred(row.badge, chip, size, kInk);
     }
     if (row.locked) Padlock(c, t.right - inset - 22.0f, t.top + inset + 4.0f, 18.0f);
+    if (!row.ascension.empty()) {
+        // Ascension: the highest level the character won, top left past the cut corner, in the rust of the skull.
+        const float size = std::max(10.0f, g.nameSize * 0.72f);
+        const float w = c.Width(row.ascension, size) + 12.0f;
+        const float left = t.left + cut + 2.0f, top = t.top + inset + 3.0f;
+        const Rect chip{left, top, left + w, top + size + 6.0f};
+        c.Fill(chip, IM_COL32(176, 64, 40, 235));
+        c.Centred(row.ascension, chip, size, kPaper);
+    }
     const Rect name = g.Name(t);
     c.Centred(FitWords(c, row.label, name.Width(), g.nameSize), name, g.nameSize, on ? kGold : row.locked ? kMuted : kPaper);
 }
@@ -2361,8 +2370,8 @@ void DrawBoard(const Canvas& c, const Layout& layout, const View& v, const Motio
     Rise(c, bodyStart, motion, now, 1, 18.0f);
 
     // The table.
-    static constexpr const char* kHeads[boardlayout::kColumns] = {"PLACE", "PLAYER", "SCORE", "ARENAS", "TIME", "KILLS", "HITS"};
-    static constexpr int kAlign[boardlayout::kColumns] = {-1, -1, 1, 0, 1, 1, 1};  // -1 left, 0 centre, 1 right
+    static constexpr const char* kHeads[boardlayout::kColumns] = {"PLACE", "ASC", "PLAYER", "SCORE", "ARENAS", "TIME", "KILLS", "HITS"};
+    static constexpr int kAlign[boardlayout::kColumns] = {-1, 0, -1, 1, 0, 1, 1, 1};  // -1 left, 0 centre, 1 right
     const auto cell = [&](int column, const std::string& text, Rect row, float size, ImU32 colour) {
         const Rect& col = b.columns[static_cast<std::size_t>(column)];
         const Rect r{col.left, row.top, col.right, row.bottom};
@@ -2392,8 +2401,16 @@ void DrawBoard(const Canvas& c, const Layout& layout, const View& v, const Motio
         const ImU32 text = row.selected ? kInk : kPaper;
         const float size = 15.0f;
         cell(boardlayout::kPlace, r.place, box, 16.0f, row.selected ? kInk : r.rank >= 1 && r.rank <= 3 ? kDust : kMuted);
+        cell(boardlayout::kAsc, r.asc, box, size, row.selected ? kInk : r.asc == "-" ? kMuted : IM_COL32(222, 92, 62, 255));
         {
-            const Rect& col = b.columns[boardlayout::kPlayer];
+            Rect col = b.columns[boardlayout::kPlayer];
+            // The player's face (the Ascension Workshop's board mockup): their character's bust before the name.
+            const float face = box.Height() - 4.0f;
+            if (row.portrait >= 0 && face > 8.0f) {
+                const Rect f{col.left, box.top + 2.0f, col.left + face, box.top + 2.0f + face};
+                c.Fill(f, kCell);
+                if (Bust(c, row.portrait, f)) col.left += face + 8.0f;
+            }
             float tags = 0.0f;
             const float h = 15.0f, top = (box.top + box.bottom - h) * 0.5f;
             if (r.mine) tags += c.Width("YOU", h * 0.62f) + h * 0.9f + 6.0f;

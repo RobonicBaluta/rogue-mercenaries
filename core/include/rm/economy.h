@@ -546,6 +546,34 @@ struct EconomyConfig {
         /// Steps of growth at `arena` (1-based): 0 before growth_from_arena.
         [[nodiscard]] int Steps(int arena) const { return enabled && arena >= growth_from_arena ? arena - growth_from_arena + 1 : 0; }
     } ladder;
+
+    /// Ascension (rm/ascension.h; the user's Ascension Workshop, 2026-12-08). Level 1 opens once the profile holds `unlock`
+    /// (a stats.bosses_beaten key: Uroboros Wesker) from a run that is no daily. One ladder for the profile: a win of a
+    /// `climb_lengths` length (its last arena cleared; an endless run once past `endless_climb_arenas`) at the profile's
+    /// top level opens the next, up to `levels` (the user's pick: "Only a Marathon win"). A run at level n plays with the
+    /// first n `debuffs`, pays `credits_per_level` more Credits a level, and the boards rank its score `score_per_level`
+    /// higher a level (the service's own copy of the number). Never in a daily or style run.
+    struct Ascension {
+        bool enabled = false;
+        std::string unlock = "boss:uEm82";
+        int levels = 15;
+        std::vector<std::string> climb_lengths;
+        int endless_climb_arenas = 12;
+        double credits_per_level = 0.10;
+        double score_per_level = 0.10;
+        struct Debuff {
+            std::string id;    // one of rm::AscensionDebuffIds()
+            std::string name;  // "Thin wallet"
+            std::string text;  // "Kills and clears pay 25% less Naira."
+            StringMap<double> numbers;
+            std::vector<double> add_at;  // bosses: the shares of health that call in adds
+        };
+        std::vector<Debuff> debuffs;  // level n plays with the first n
+        /// The levels there are: `levels`, at most one a debuff.
+        [[nodiscard]] int Levels() const {
+            return enabled ? std::min(levels, static_cast<int>(debuffs.size())) : 0;
+        }
+    } ascension;
 };
 
 /// Grades an arena: time points (2/1/0 vs par) + damage points (2 no damage, 1 low, 0).

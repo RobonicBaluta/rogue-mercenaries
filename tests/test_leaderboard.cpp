@@ -233,6 +233,27 @@ TEST_CASE("A board's page reads as the service sends it", "[leaderboard]") {
     CHECK(page->rows[0].hits == -1);
     CHECK(page->rows[0].arenas.empty());
     CHECK(page->rows[0].posted == "2 Dec, 09.45 UTC");
+    // No level in the answer (board_page, board_view): level 0, ranked by the score itself.
+    CHECK(page->rows[0].ascension == 0);
+    CHECK(page->rows[0].ranked == 9000);
+}
+
+TEST_CASE("board_view2's rows carry their Ascension level and the raised score the board ranks", "[leaderboard]") {
+    // The user's example on the Ascension Workshop: "a level 7 run's 544,870 counts as 926,279".
+    const char* body = R"([{"place":1,"entries":2,"player":"p1","name":"Climber","total":544870,"arenas_cleared":12,"arena_count":12,
+      "ascension":7,"ranked":926279},
+      {"place":2,"entries":2,"player":"p2","name":"Plain","total":900000,"arenas_cleared":12,"arena_count":12,"ascension":0,"ranked":900000}])";
+    const auto page = ParsePage(body);
+    REQUIRE(page.has_value());
+    REQUIRE(page->rows.size() == 2);
+    CHECK(page->rows[0].ascension == 7);
+    CHECK(page->rows[0].ranked == 926279);
+    CHECK(page->rows[1].ascension == 0);
+    // The chase is on the raised scores: 26,279 behind, not 355,130 ahead.
+    const auto up = NextUp(*page, page->rows[1], false);
+    REQUIRE(up.has_value());
+    CHECK(up->points == 26279);
+    CHECK(std::string(kViewPath) == "/rest/v1/rpc/board_view2");
 }
 
 TEST_CASE("board_view's rows carry their run: its arenas, hits, perks, version and when it was posted", "[leaderboard]") {
@@ -322,6 +343,7 @@ TEST_CASE("The player's place: top percent, ordinals, the next place up and the 
         r.place = place;
         r.player = std::move(player);
         r.total = total;
+        r.ranked = total;
         r.arenas_cleared = arenas;
         return r;
     };

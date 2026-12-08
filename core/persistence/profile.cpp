@@ -190,6 +190,7 @@ json Body(const Profile& p) {
                             {"rating", arena.rating ? std::string(RatingName(*arena.rating)) : ""},
                             {"no_damage", arena.no_damage}});
         j["online_run"] = {{"first_epoch", cp.first_epoch}, {"character", cp.character_id}, {"arenas", std::move(rows)}};
+        if (cp.ascension > 0) j["online_run"]["ascension"] = cp.ascension;
         if (!cp.own.empty()) {
             j["online_run"]["continue"] = {{"host", cp.host}, {"partner", cp.partner}, {"resume", cp.resume}, {"own", cp.own}};
             if (!cp.previous_own.empty()) j["online_run"]["continue"]["previous_own"] = cp.previous_own;
@@ -209,6 +210,12 @@ json Body(const Profile& p) {
     }
     // The online leaderboards' outbox (rm/receipt.h), written while it holds a record.
     if (!p.leaderboard_outbox.empty()) j["leaderboard"] = {{"outbox", p.leaderboard_outbox}};
+    // Ascension (rm/ascension.h), written once a level is open or picked.
+    if (p.ascension.open > 0 || p.ascension.pick >= 0 || !p.ascension.won.empty()) {
+        json won = json::object();
+        for (const auto& [id, level] : p.ascension.won) won[id] = level;
+        j["ascension"] = {{"open", p.ascension.open}, {"pick", p.ascension.pick}, {"won", std::move(won)}};
+    }
     return j;
 }
 
@@ -413,6 +420,13 @@ Result<ParsedProfile> ParseV1(const json& doc) {
             }
             cp.arenas.push_back(a);
         }
+        if (const auto asc = online->find("ascension"); asc != online->end()) {
+            if (!asc->is_number_integer() || asc->get<std::int64_t>() < 0 || asc->get<std::int64_t>() > 1000) {
+                err = "invalid online run ascension";
+                return fail();
+            }
+            cp.ascension = static_cast<int>(asc->get<std::int64_t>());
+        }
         if (const auto go = online->find("continue"); go != online->end()) {
             const auto host = go->find("host"), partner = go->find("partner"), resume = go->find("resume"), own = go->find("own");
             if (!go->is_object() || host == go->end() || !host->is_boolean() || partner == go->end() || !partner->is_string() ||
@@ -476,6 +490,31 @@ Result<ParsedProfile> ParseV1(const json& doc) {
                 return fail();
             }
             p.leaderboard_outbox.push_back(entry.get<std::string>());
+        }
+    }
+    if (const auto asc = doc.find("ascension"); asc != doc.end()) {
+        const auto open = asc->is_object() ? asc->find("open") : asc->end();
+        const auto pick = asc->is_object() ? asc->find("pick") : asc->end();
+        if (!asc->is_object() || open == asc->end() || !open->is_number_integer() || open->get<std::int64_t>() < 0 ||
+            open->get<std::int64_t>() > 1000 || pick == asc->end() || !pick->is_number_integer() || pick->get<std::int64_t>() < -1 ||
+            pick->get<std::int64_t>() > 1000) {
+            err = "field 'ascension' must be an object with its open level and pick";
+            return fail();
+        }
+        p.ascension.open = static_cast<int>(open->get<std::int64_t>());
+        p.ascension.pick = static_cast<int>(pick->get<std::int64_t>());
+        if (const auto won = asc->find("won"); won != asc->end()) {
+            if (!won->is_object()) {
+                err = "field 'ascension.won' must be an object of character id: level";
+                return fail();
+            }
+            for (const auto& [id, level] : won->items()) {
+                if (!level.is_number_integer() || level.get<std::int64_t>() < 0 || level.get<std::int64_t>() > 1000) {
+                    err = "field 'ascension.won' holds a level that is not a whole number from 0";
+                    return fail();
+                }
+                p.ascension.won[id] = static_cast<int>(level.get<std::int64_t>());
+            }
         }
     }
     return out;

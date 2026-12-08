@@ -67,6 +67,8 @@ struct OnlineRunCheckpoint {
     /// hosted it; `partner`: the other player's name; `resume`: the host's session save (HostSession::SaveResume; the
     /// host's only); `own`: this player's own part (JSON the adapter writes and reads back: its grid, its skin, the next
     /// arena). Empty `own`: the run cannot go on, only be banked.
+    /// Ascension: the run's level (the host's; 0 none): its Credits more when banked, a climbing win's next level.
+    int ascension = 0;
     bool host = false;
     std::string partner;
     std::string resume;
@@ -105,6 +107,16 @@ struct StyleRecord {
     bool operator==(const StyleRecord&) const = default;
 };
 
+/// Ascension (rm/ascension.h), as the profile keeps it: the highest level open (0 until Uroboros Wesker is beaten), the
+/// level START RUN plays at (-1: the highest open; it moves up as a new level opens), and each character's highest level
+/// won in a climbing run (the select tiles' badge; characters without one are absent).
+struct AscensionRecord {
+    int open = 0;
+    int pick = -1;
+    StringMap<int> won;
+    bool operator==(const AscensionRecord&) const = default;
+};
+
 /// Persistent meta-progression; the only state that survives a run. Mod-owned file, never
 /// the game's save.
 struct Profile {
@@ -136,6 +148,8 @@ struct Profile {
     /// The online leaderboards (rm/receipt.h): the ended runs' records that may post and have not been sent yet, oldest
     /// first, at most kOutboxMax (as JSON, SerializeReceipt's).
     std::vector<std::string> leaderboard_outbox;
+    /// Ascension (rm/ascension.h).
+    AscensionRecord ascension;
 
     [[nodiscard]] bool IsRunBanked(std::string_view run_id) const;
     /// That day's daily record; nullptr when it was not played.

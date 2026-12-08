@@ -87,6 +87,7 @@ struct OnlineProfileWrite {
     };
     std::optional<Continuation> resume;
     bool replay = false;  // M11b B9: the arena a saved run went on at, played again (RecordOnlineEarnings' replay)
+    int ascension = 0;    // the run's Ascension level (the host's), kept with the checkpoint (RecordOnlineEarnings)
 };
 std::deque<OnlineProfileWrite> g_onlineProfileWrites;
 double g_onlineProfileRetryAt = 0;
@@ -101,7 +102,8 @@ void ServiceOnlineProfileWrites(double now) {
                                                 write.resume->own);
             if (status.ok()) RM_LOGI("online resume: the run's continuation is saved (arena %d next)", write.arena);
         } else if (write.award) {
-            status = g->run->RecordOnlineEarnings(write.firstEpoch, write.character, write.arena, *write.award, write.replay);
+            status = g->run->RecordOnlineEarnings(write.firstEpoch, write.character, write.arena, *write.award, write.replay,
+                                                  write.ascension);
         } else {
             const auto receipt = g->run->BankOnlineEarnings(write.firstEpoch, write.complete);
             status = receipt.status();
@@ -142,6 +144,14 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
     if (!award) return;
     OnlineProfileWrite write{startup.firstEpoch, startup.bridge->LocalCharacter(), arena, award, false};
     write.replay = arena == startup.continuedArena;
+    // Ascension: the run's level, the host's (its session's run; the guest reads it from the host's lobby).
+    if (startup.host) {
+        const auto* session = startup.bridge->Session();
+        const auto* run = session ? session->controller() : nullptr;
+        write.ascension = run ? run->RunAscension() : 0;
+    } else {
+        write.ascension = online_sessions::HostLobbyAscension();
+    }
     g_onlineProfileWrites.push_back(std::move(write));
     startup.checkpointArena = arena;
     ServiceOnlineProfileWrites(Now());

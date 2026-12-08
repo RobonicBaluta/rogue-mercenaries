@@ -54,7 +54,9 @@ enum class ScreenId {
     // The refined LEADERBOARDS (board_menus.h, 2026-12-03): a run opened from the board; the first time's card.
     LeaderboardRun,
     LeaderboardWelcome,
-    Jukebox  // STATISTICS' MUSIC: the albums owned, any song (the Rogue soundtracks, 2026-12-07)
+    Jukebox,  // STATISTICS' MUSIC: the albums owned, any song (the Rogue soundtracks, 2026-12-07)
+    // LEADERBOARDS' X (the user's pick on the Ascension Workshop, 2026-12-07: "a grid of faces"): ALL and each character.
+    LeaderboardCharacter
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -260,6 +262,11 @@ struct Item {
     std::string badge;  // a portrait tile's tag ("MOD"; Screen::portraits)
     std::vector<MoveLine> moves;  // a portrait tile's moves, listed under the tiles while the cursor is on it
     std::vector<StatSection> sections;  // an upgrade's or a refine's lines, drawn in place of `help` (StatSection)
+    // Left and right change this row's value (Model::Press "LEFT" / "RIGHT"; RUN LENGTH's ASCENSION, the user's pick "left
+    // and right change it"); A still decides it.
+    bool stepper = false;
+    // A portrait tile's Ascension badge ("A3": the highest level the character won; empty none), top left on the tile.
+    std::string ascension;
 };
 
 // NEXT ROUTE's run map (Route C): every arena of the run by layer, the road taken, the choices now.
@@ -352,6 +359,7 @@ struct BoardTable {
         int tab = 0;
         bool entry = true;  // false: the tab's one placeholder row (loading, no runs, no answer)
         std::string place, name, score, arenas, time, kills, hits;
+        std::string asc;  // its Ascension level ("7"; "-" none)
         bool verified = false, mine = false, gapBefore = false;  // gapBefore: places skipped above it
         int rank = 0;  // its place (1..3 drawn gold)
         // The run under the cursor, previewed: its player, a line, a few numbers and every arena's points.

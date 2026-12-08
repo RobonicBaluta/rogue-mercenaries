@@ -25,6 +25,7 @@ export interface Receipt {
   players: number;
   online: boolean;
   endless: boolean;
+  ascension?: number;  // its Ascension level (0.3.7 on; a record without one is level 0)
   perks: string[];
   arenas: ReceiptArena[];
   total: number;
@@ -46,7 +47,13 @@ export const LIMITS = {
   killsPerSecond: 6,      // no arena is cleared faster
   arenas: 60,             // an Endless run's arenas
   graceSeconds: 3600,     // a daily that ends this long after its day (UTC) still counts for it
+  ascension: 30,          // the highest Ascension level a record may carry
 };
+
+/** A record's Ascension level: 0 for one from before 0.3.7. */
+export function ascensionOf(r: Record<string, unknown>): number {
+  return isInt(r.ascension) ? r.ascension : 0;
+}
 
 const ID = /^[a-z0-9_]{1,64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -87,6 +94,8 @@ export function refusal(r: unknown, now: number, versions: ReadonlySet<string>):
   if (!Array.isArray(x.perks) || x.perks.length > 12 || !x.perks.every((p) => typeof p === "string" && ID.test(p))) return "bad perks";
   if (x.players !== 1 && x.players !== 2) return "bad players";
   if (typeof x.online !== "boolean" || typeof x.endless !== "boolean" || typeof x.completed !== "boolean") return "bad flags";
+  if (x.ascension !== undefined && (!isInt(x.ascension) || x.ascension < 0 || x.ascension > LIMITS.ascension)) return "bad ascension";
+  if (x.board !== "runs" && ascensionOf(x) !== 0) return "an ascension on a board without levels";
   if (!isInt(x.total) || x.total < 0) return "bad total";
   if (!isInt(x.arenas_cleared) || !isInt(x.arena_count) || x.arenas_cleared < 0 || x.arena_count < 0) return "bad arena counts";
   if (!isInt(x.kills) || x.kills < 0 || typeof x.seconds !== "number" || !(x.seconds >= 0)) return "bad kills or time";

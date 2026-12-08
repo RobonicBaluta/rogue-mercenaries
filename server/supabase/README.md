@@ -65,6 +65,21 @@ boards know, never their own run; 201, 409 when reported already, 404 to join fi
 Applied and deployed 2026-12-03 and checked with the publishable key (the periods, the character filter, the rows
 around a player; the report function's 400 and 404).
 
+## Ascension (2026-12-08)
+
+A run's record carries its Ascension level (`ascension`, 0 to 30; a record without one is level 0), on the `runs` board
+only: `functions/_shared/receipt.ts` refuses another value, or a level on the daily or style board.
+`migrations/20261208100000_ascension.sql` adds two generated columns to `runs`, both read from the stored record:
+`ascension` and `ranked`, the score raised 10% a level (`round(total * (1 + 0.1 * ascension))`, the user's pick "Score,
+raised by the level"). It also adds them to the end of `board_entries`, and adds
+`board_view2(...)`: board_view's parameters and rows, ranked by `ranked`, each row with its `ascension` and `ranked`.
+board_view stays as it was for the versions before; the mod calls board_view2 from the Ascension build on. The
+submit function inserts as before.
+
+Tried inside a rolled-back transaction first: board_view2 has the same top 10 as board_view while every run is level 0,
+and a record changed to level 7 ranked 51,614 as 87,744. Then applied and submit redeployed (version 3) on 2026-12-08.
+Checked with the publishable key: board_view2 answers, and submit answers `{}` with 400.
+
 ## Not built yet
 
 - The Steam sign-in that links a player (Steam's OpenID: no key needed; a one-time code in `link_codes`).

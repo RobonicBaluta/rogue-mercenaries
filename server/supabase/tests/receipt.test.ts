@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cleanName, LIMITS, refusal, utcDay, weekOf } from "../functions/_shared/receipt.ts";
+import { ascensionOf, cleanName, LIMITS, refusal, utcDay, weekOf } from "../functions/_shared/receipt.ts";
 
 const NOW = Date.parse("2026-12-02T10:00:00Z");
 const VERSIONS = new Set(["0.3.5"]);
@@ -23,6 +23,17 @@ function record(over: Record<string, unknown> = {}) {
 
 test("a plausible record passes", () => {
   assert.equal(refusal(record(), NOW, VERSIONS), null);
+});
+
+test("a run's Ascension level: 0 to 30 on the run boards, none on the daily or style boards", () => {
+  assert.equal(refusal(record({ ascension: 7 }), NOW, VERSIONS), null);
+  assert.equal(refusal(record({ ascension: 0 }), NOW, VERSIONS), null);
+  assert.equal(ascensionOf(record()), 0);  // a record before 0.3.7: level 0
+  assert.equal(ascensionOf(record({ ascension: 15 })), 15);
+  assert.match(refusal(record({ ascension: -1 }), NOW, VERSIONS)!, /bad ascension/);
+  assert.match(refusal(record({ ascension: 31 }), NOW, VERSIONS)!, /bad ascension/);
+  assert.match(refusal(record({ ascension: 2.5 }), NOW, VERSIONS)!, /bad ascension/);
+  assert.match(refusal(record({ board: "style", ascension: 3 }), NOW, VERSIONS)!, /without levels/);
 });
 
 test("an unknown version, the unlocked package and developer settings never post", () => {

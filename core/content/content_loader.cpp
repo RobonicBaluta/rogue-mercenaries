@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "rm/ascension.h"
 #include "rm/content.h"
 #include "rm/version.h"
 #include "rm/common.h"
@@ -2739,7 +2740,73 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     CheckKeys(d, doc, {"schema_version", "run", "rewards", "weapon_rarity", "upgrades", "supplies",
                        "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "enemy_threat",
                        "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins",
-                       "daily", "style", "_comment"});
+                       "daily", "style", "ascension", "_comment"});
+    if (Get(doc, "ascension") != nullptr) {
+        // Ascension (EconomyConfig::Ascension, rm/ascension.h); its lengths are checked against the ladder later.
+        if (const json* s = Section(d, doc, "ascension")) {
+            const Diag ad = d.Sub(": ascension");
+            auto& asc = eco.ascension;
+            CheckKeys(ad, *s, {"_comment", "enabled", "unlock", "levels", "climb_lengths", "endless_climb_arenas", "credits_per_level",
+                               "score_per_level", "debuffs"});
+            GetBool(ad, *s, "enabled", asc.enabled, false);
+            GetString(ad, *s, "unlock", asc.unlock, false);
+            GetIntRange(ad, *s, "levels", asc.levels, false, 0, 30);
+            GetStringList(ad, *s, "climb_lengths", asc.climb_lengths, false);
+            GetIntRange(ad, *s, "endless_climb_arenas", asc.endless_climb_arenas, false, 0, 1000);
+            if (GetNumber(ad, *s, "credits_per_level", asc.credits_per_level, false)) CheckRange(ad, "credits_per_level", asc.credits_per_level, 0.0, 5.0);
+            if (GetNumber(ad, *s, "score_per_level", asc.score_per_level, false)) CheckRange(ad, "score_per_level", asc.score_per_level, 0.0, 5.0);
+            if (const json* list = Get(*s, "debuffs")) {
+                if (!list->is_array()) {
+                    ad.Error("field \"debuffs\" must be an array of debuffs, level 1 first");
+                } else {
+                    for (const json& item : *list) {
+                        const Diag dd = ad.Sub(" debuff");
+                        if (!item.is_object()) {
+                            dd.Error("each debuff must be an object");
+                            continue;
+                        }
+                        EconomyConfig::Ascension::Debuff deb;
+                        GetString(dd, item, "id", deb.id, true);
+                        const auto& ids = AscensionDebuffIds();
+                        if (std::find(ids.begin(), ids.end(), deb.id) == ids.end()) {
+                            dd.Error("unknown debuff id " + Q(deb.id));
+                            continue;
+                        }
+                        if (std::any_of(asc.debuffs.begin(), asc.debuffs.end(), [&](const auto& o) { return o.id == deb.id; })) {
+                            dd.Error("duplicate debuff " + Q(deb.id));
+                            continue;
+                        }
+                        std::vector<std::string_view> allowed{"_comment", "id", "name", "text"};
+                        const std::vector<std::string_view> keys = AscensionDebuffKeys(deb.id);
+                        allowed.insert(allowed.end(), keys.begin(), keys.end());
+                        if (deb.id == "bosses") allowed.push_back("add_at");
+                        CheckKeys(dd, item, allowed);
+                        GetString(dd, item, "name", deb.name, true);
+                        GetString(dd, item, "text", deb.text, true);
+                        for (const std::string_view key : keys) {
+                            double v = 0.0;
+                            if (GetNumber(dd, item, key, v, false)) {
+                                CheckRange(dd, key, v, 0.0, 100.0);
+                                deb.numbers[std::string(key)] = v;
+                            }
+                        }
+                        if (const json* at = Get(item, "add_at")) {
+                            if (!at->is_array()) {
+                                dd.Error("field \"add_at\" must be an array of health shares");
+                            } else {
+                                for (const json& v : *at) {
+                                    if (!v.is_number() || v.get<double>() <= 0.0 || v.get<double>() >= 1.0) dd.Error("each add_at must be a share in (0, 1)");
+                                    else deb.add_at.push_back(v.get<double>());
+                                }
+                            }
+                        }
+                        asc.debuffs.push_back(std::move(deb));
+                    }
+                }
+            }
+            if (asc.enabled && asc.debuffs.empty()) ad.Error("ascension needs its debuffs");
+        }
+    }
     if (Get(doc, "style") != nullptr) {
         // The style mode (EconomyConfig::Style, rm/style.h).
         if (const json* s = Section(d, doc, "style")) {
@@ -4032,6 +4099,18 @@ private:
                 for (const int hard : len.hard_bosses) bossMap(hard, len.id + ".hard_boss");
             }
             bossMap(c.economy_.ladder.finale.boss, "finale.boss");
+        }
+        // Ascension's climbing lengths are ladder lengths (or the endless one).
+        if (const auto& asc = c.economy_.ascension; asc.enabled) {
+            for (const std::string& id : asc.climb_lengths) {
+                if (c.economy_.ladder.Find(id) == nullptr && !c.economy_.ladder.endless.Is(id)) {
+                    eco_d.Error("ascension.climb_lengths " + Q(id) + " is no ladder length");
+                }
+            }
+            if (asc.levels > static_cast<int>(asc.debuffs.size())) {
+                eco_d.Warn("ascension.levels " + std::to_string(asc.levels) + " is more than its " + std::to_string(asc.debuffs.size()) +
+                           " debuffs: the levels stop at the last one");
+            }
         }
         // The daily run draws ladder lengths and the game's own outfits (rm::PlanDaily).
         if (const auto& daily = c.economy_.daily; daily.enabled) {

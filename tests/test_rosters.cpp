@@ -763,6 +763,40 @@ TEST_CASE("the shipped big ones break into some later arenas: a class the arena 
     CHECK(seen.size() >= 3);
 }
 
+TEST_CASE("Ascension's Marked arenas: big ones break in from arena 2, at any threat level, more often", "[rosters][ascension]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const Content& c = *r.content;
+    const std::vector<int> pool = Rotation(c);
+    BreakInOverrides marked;
+    marked.from_arena = 2;
+    marked.chance = 1.0;
+    marked.from_level = 1;
+    marked.threat_add = 1;  // level 12 has Higher threat too
+    int plain = 0, more = 0;
+    for (std::uint64_t seed = 0; seed < 100; ++seed) {
+        Rng route = Rng::Derive(seed, streams::kRoute);
+        RunMap map = GenerateRunMap(c, route, pool, -1);
+        Rng roster = Rng::Derive(seed, streams::kRoster);
+        PlanRunRosters(c, roster, map);
+        RunMap overridden = map;
+        Rng a = Rng::Derive(seed, streams::kBreakIn), b = Rng::Derive(seed, streams::kBreakIn);
+        PlanBreakIns(c, a, map);
+        PlanBreakIns(c, b, overridden, marked);
+        for (std::size_t l = 0; l < map.layers.size(); ++l) {
+            for (std::size_t i = 0; i < map.layers[l].size(); ++i) {
+                plain += map.layers[l][i].break_in.empty() ? 0 : 1;
+                const RunMapNode& n = overridden.layers[l][i];
+                if (n.break_in.empty()) continue;
+                ++more;
+                CHECK(l + 1 >= 2);  // never the first arena
+                CHECK_FALSE(c.FindMapByStage(n.map_key)->boss);
+            }
+        }
+    }
+    CHECK(more > plain * 2);  // every arena that has a class to send, not about a third
+}
+
 TEST_CASE("economy break_ins, max_per_arena and the by-level counts are validated", "[rosters]") {
     auto errors = [](const std::function<void(json&)>& change) {
         ContentSources src = test::EditFixture([&](auto&, auto&, auto&, auto&, json& economy) {

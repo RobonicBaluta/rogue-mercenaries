@@ -876,6 +876,21 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             } else {
                 return LeaveByPress(self);
             }
+        } else if (const int step = n > 0 && showPanel && !g_screen.portraits && level->cursor >= 0 && level->cursor < n &&
+                                            g_screen.items[static_cast<std::size_t>(level->cursor)].stepper
+                                        ? matchui::MenuLeftRight(matchui::PrimaryMenuButtons())
+                                        : 0;
+                   step != 0) {
+            // A row with left and right of its own (RUN LENGTH's ASCENSION): the model changes its value.
+            Model* model = g_model.load();
+            const Decision d = model ? model->Press(level->id, step < 0 ? "LEFT" : "RIGHT", level->cursor) : Decision{};
+            if (d.outcome == Outcome::Refresh) {
+                PlaySound(re5::addr::kFnMenuSoundMove, self);
+                Rebuild();
+                level = &g_stack.back();
+            } else if (d.outcome == Outcome::Denied) {
+                PlaySound(re5::addr::kFnMenuSoundDeny, self);
+            }
         } else if (n > 0 && !(showPanel && g_screen.runEnd.id != 0)) {  // the run's end: no cursor to move (A, Y, X)
             const int before = level->cursor;
             // The portrait tiles go four ways (the user's design, 2026-11-30); the lists the game's way.

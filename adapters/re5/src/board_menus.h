@@ -75,6 +75,11 @@ inline std::string BossesLine(const std::vector<rm::leaderboard::RowArena>& aren
     return std::to_string(beaten) + " of " + std::to_string(bosses) + " beaten";
 }
 
+/// A run's Ascension, as the board counts it: "544,870 raised to 926,279" (the boards rank the raised score).
+inline std::string AscensionLine(const rm::leaderboard::Row& r) {
+    return rm::score::FormatPoints(r.total) + " raised to " + rm::score::FormatPoints(r.ranked);
+}
+
 /// A board's places shown together: whether places are skipped above the row at `i` (the top ten, then the player's own
 /// far below).
 inline bool GapBefore(const std::vector<rm::leaderboard::Row>& rows, std::size_t i) {
@@ -163,8 +168,8 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             const int top = TopPercent(mine->place, b.page->entries);
             t.youSub = top > 0 ? "top " + std::to_string(top) + " percent" : std::string();
             const std::string figure = tab.by_arenas ? metamenus::Count(mine->arenas_cleared, "arena", "arenas") + ", " +
-                                                           rm::score::FormatPoints(mine->total) + " points"
-                                                     : rm::score::FormatPoints(mine->total) + " points";
+                                                           rm::score::FormatPoints(mine->ranked) + " points"
+                                                     : rm::score::FormatPoints(mine->ranked) + " points";
             if (mine->place == 1) {
                 t.youLine = figure + ". First place.";
             } else if (const auto up = NextUp(*b.page, *mine, tab.by_arenas)) {
@@ -221,7 +226,8 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             row.rank = static_cast<int>(std::min<std::int64_t>(r.place, 1000000));
             row.place = std::to_string(r.place);
             row.name = plain(r.name);
-            row.score = rm::score::FormatPoints(r.total);
+            row.score = rm::score::FormatPoints(r.ranked);
+            row.asc = r.ascension > 0 ? std::to_string(r.ascension) : std::string("-");
             row.arenas = r.endless ? std::to_string(r.arenas_cleared) : std::to_string(r.arenas_cleared) + "/" + std::to_string(r.arena_count);
             row.time = Clock(r.seconds);
             row.kills = rm::score::FormatPoints(r.kills);
@@ -231,8 +237,9 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             row.gapBefore = GapBefore(b.page->rows, k);
             row.title = plain(r.name);
             row.sub = PlaceLine(r.place, in.period, r.verified);
-            row.stats.push_back({"SCORE", rm::score::FormatPoints(r.total)});
+            row.stats.push_back({"SCORE", rm::score::FormatPoints(r.ranked)});
             row.stats.push_back({"WHO", metamenus::Who(content, r.character_id, r.skin_id)});
+            if (r.ascension > 0) row.stats.push_back({"ASCENSION " + std::to_string(r.ascension), AscensionLine(r)});
             if (!r.arenas.empty()) row.stats.push_back({"BOSS", BossesLine(r.arenas)});
             if (r.hits >= 0) row.stats.push_back({"HITS TAKEN", rm::score::FormatPoints(r.hits) + " in " + metamenus::Count(static_cast<std::int64_t>(r.arenas.empty() ? r.arenas_cleared : static_cast<int>(r.arenas.size())), "arena", "arenas")});
             if (!r.version.empty()) row.stats.push_back({"VERSION", r.version});
@@ -322,7 +329,8 @@ inline RunCardParts RunCards(const rm::Content& content, const RunCardInputs& in
             }
             card.perks.push_back(std::move(perk));
         }
-        card.totals.push_back({"SCORE", rm::score::FormatPoints(r.total)});
+        card.totals.push_back({"SCORE", rm::score::FormatPoints(r.ranked)});
+        if (r.ascension > 0) card.totals.push_back({"ASCENSION " + std::to_string(r.ascension), AscensionLine(r)});
         card.totals.push_back({"TIME", Clock(r.seconds)});
         card.totals.push_back({"KILLS", rm::score::FormatPoints(r.kills)});
         if (r.hits >= 0) card.totals.push_back({"HITS TAKEN", rm::score::FormatPoints(r.hits)});
@@ -378,7 +386,7 @@ inline RunCardParts RunCards(const rm::Content& content, const RunCardInputs& in
         } else if (mine == nullptr) {
             card.summary = "You have no run on this board " + PeriodWords(in.period) + ".";
         } else {
-            const std::int64_t gap = r.total - mine->total;
+            const std::int64_t gap = r.ranked - mine->ranked;
             if (gap > 0) {
                 card.summary = rm::score::FormatPoints(gap) + " points behind" +
                                (worstGap > 0 && !worstMap.empty() ? ", most of it in " + worstMap + " (" + rm::score::FormatPoints(worstGap) + ")." : std::string("."));
@@ -387,7 +395,7 @@ inline RunCardParts RunCards(const rm::Content& content, const RunCardInputs& in
             } else {
                 card.summary = "Level with your best.";
             }
-            card.best = "Your best: " + rm::score::FormatPoints(mine->total) + ", " + Ordinal(mine->place);
+            card.best = "Your best: " + rm::score::FormatPoints(mine->ranked) + ", " + Ordinal(mine->place);
         }
         if (in.report && r.run > 0 && !card.mine) card.report = in.report(r.run);
         card.counter = std::to_string(k + 1) + " OF " + std::to_string(page.rows.size());
@@ -524,7 +532,7 @@ inline std::optional<nativemenu::BoardLanding> LandingOf(const rm::leaderboard::
     if (!best) l.chips.push_back("YOUR BEST STANDS");
     if (const int top = TopPercent(mine->place, page.entries); top > 0 && page.entries >= 10) l.chips.push_back("TOP " + std::to_string(top) + " PERCENT");
     for (const Row* r : Around(page, mine->place, 2)) {
-        l.nearby.push_back({std::to_string(r->place), plain(r->name), rm::score::FormatPoints(r->total), r->player == me});
+        l.nearby.push_back({std::to_string(r->place), plain(r->name), rm::score::FormatPoints(r->ranked), r->player == me});
     }
     if (mine->place == 1) {
         l.line = "First place.";

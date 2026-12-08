@@ -326,6 +326,20 @@ void DrawHudModules(const PanelReading& s, double now) {
         arena = std::to_string(g->run->state().arena_index);
         if (!g->run->EndlessRun()) arena += " / " + std::to_string(g->run->state().arena_count);
     }
+    // Ascension (rm/ascension.h): the run's level after the arena; online the host's, from its lobby (read once a second).
+    int ascension = 0;
+    if (s.online) {
+        static double ascensionReadAt = -10.0;
+        static int hostAscension = 0;
+        if (now - ascensionReadAt > 1.0) {
+            ascensionReadAt = now;
+            hostAscension = online_sessions::HostLobbyAscension();
+        }
+        ascension = hostAscension;
+    } else if (g->run->HasActiveRun()) {
+        ascension = g->run->RunAscension();
+    }
+    const std::string ascensionText = ascension > 0 ? std::to_string(ascension) : std::string();
     // A style stage (rm/style.h): the clock counts its time down, red in its last ten seconds; the bar is the time left.
     const bool overPar = s.styleOn ? s.styleLeft <= 10.0 : s.par > 0 && s.elapsed > s.par;
     const float parShare = s.styleOn ? (s.styleSeconds > 0 ? static_cast<float>(std::clamp(s.styleLeft / s.styleSeconds, 0.0, 1.0)) : -1.0f)
@@ -353,6 +367,11 @@ void DrawHudModules(const PanelReading& s, double now) {
             next();
             x += p.Text(p.value, fs, x, padY, kHudDim, s.styleOn ? "STAGE" : "ARENA") + 6.0f;
             x += p.Text(p.value, fs, x, padY, kHudWhite, arena.c_str());
+        }
+        if (m.ascension && !ascensionText.empty()) {
+            next();
+            x += p.Text(p.value, fs, x, padY, kHudDim, "ASC") + 6.0f;
+            x += p.Text(p.value, fs, x, padY, IM_COL32(222, 92, 62, 255), ascensionText.c_str());
         }
         if (m.time) {
             next();

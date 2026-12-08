@@ -45,6 +45,7 @@ struct RunReceipt {
     int players = 1;     // 2: split screen or online (the user's pick: their own boards)
     bool online = false;
     bool endless = false;
+    int ascension = 0;  // its Ascension level (rm/ascension.h; a record without one, from before 0.3.7, is level 0)
     std::vector<std::string> perks;  // the perks it ended with, sorted
     std::vector<ReceiptArena> arenas;
     std::int64_t total = 0;  // what it ranks by: its arenas' scores and the points of the arena it ended in

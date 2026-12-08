@@ -26,7 +26,8 @@ struct Module {
     float x = 0.0f, y = 0.0f;
     float scale = 1.0f, opacity = 1.0f;
 };
-struct Strip : Module { bool box = true, arena = true, time = true, par = true, naira = true, keys = true; };
+// `ascension`: the run's Ascension level after the arena ("ASC 3"), only in a run with one (rm/ascension.h, 2026-12-08).
+struct Strip : Module { bool box = true, arena = true, ascension = true, time = true, par = true, naira = true, keys = true; };
 struct Score : Module { bool gain = true, chain = true, clean = true; };
 struct Next : Module { float width = 240.0f; bool text = true; };
 struct Details : Module { bool kills = true, damage = true, dps = true, taken = true; };
@@ -153,8 +154,9 @@ inline Layout Parse(const nlohmann::json& doc, std::vector<std::string>* errors 
         return &m;
     };
     if (const auto* m = common("strip", l.strip, true)) {
-        const std::pair<const char*, bool*> parts[] = {{"box", &l.strip.box},   {"arena", &l.strip.arena}, {"time", &l.strip.time},
-                                                       {"par", &l.strip.par},   {"naira", &l.strip.naira}, {"keys", &l.strip.keys}};
+        const std::pair<const char*, bool*> parts[] = {{"box", &l.strip.box},   {"arena", &l.strip.arena}, {"ascension", &l.strip.ascension},
+                                                       {"time", &l.strip.time}, {"par", &l.strip.par},     {"naira", &l.strip.naira},
+                                                       {"keys", &l.strip.keys}};
         for (const auto& [key, field] : parts) flag(*m, "strip", key, *field);
     }
     if (const auto* m = common("score", l.score, true)) {

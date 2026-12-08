@@ -3723,16 +3723,37 @@ void ResetBoards() {
     }
 }
 
-// The character filter's next one (X): all, then each playable character in turn.
-std::string NextBoardCharacter() {
+// The character filter's choices (X opens them as a grid of faces): every playable character, after ALL.
+std::vector<std::string> BoardCharacterIds() {
     std::vector<std::string> ids;
     for (const rm::CharacterDef& c : g->content->characters()) {
         if (c.enabled && !c.tester_only) ids.push_back(c.id);
     }
-    if (ids.empty()) return {};
-    if (g_boards.character.empty()) return ids.front();
-    const auto at = std::find(ids.begin(), ids.end(), g_boards.character);
-    return at == ids.end() || at + 1 == ids.end() ? std::string() : *(at + 1);
+    return ids;
+}
+
+int BoardPortrait(const std::string& characterId, const std::string& skinId);
+
+// The filter's grid: ALL, then each character's face (its first outfit's picture), the one shown now marked.
+std::vector<nativemenu::Item> BoardCharacterItems() {
+    std::vector<nativemenu::Item> items;
+    nativemenu::Item all;
+    all.label = "ALL";
+    all.key = "lbchar/";
+    all.help = "Every character's runs.";
+    if (g_boards.character.empty()) all.detail = "SELECTED";
+    items.push_back(std::move(all));
+    for (const std::string& id : BoardCharacterIds()) {
+        const rm::CharacterDef* c = g->content->FindCharacter(id);
+        nativemenu::Item item;
+        item.label = Upper(Plain(id));
+        item.key = "lbchar/" + id;
+        item.help = "Only " + (c != nullptr ? Plain(c->name) : id) + "'s runs.";
+        item.portrait = BoardPortrait(id, c != nullptr && !c->skins.empty() ? c->skins.front().id : std::string());
+        if (id == g_boards.character) item.detail = "SELECTED";
+        items.push_back(std::move(item));
+    }
+    return items;
 }
 
 // The player's Steam name, read once through the game's own call (engine::SteamPersonaName).
@@ -5082,12 +5103,75 @@ LobbyContinue OnlineLobbyContinue(const rm::RunController& run, bool host) {
     return LobbyContinue::Continuing;
 }
 
+// RUN LENGTH's ASCENSION row (the user's Ascension Workshop, answered 2026-12-07: "A row on RUN LENGTH": left and right change
+// it, the box lists what's on, it starts at your highest): on top once a level is open (Uroboros Wesker beaten). Its box: the
+// level and its Credits, every debuff on, the newest one's text.
+bool AscensionRowShown(const rm::RunController& run) { return run.AscensionOpen() > 0; }
+
+std::string AscensionPercent(double mult) { return std::to_string(static_cast<int>(std::lround((mult - 1.0) * 100.0))) + "%"; }
+
+nativemenu::Item AscensionRow(const rm::RunController& run) {
+    const int level = run.AscensionPick(), open = run.AscensionOpen(), top = run.AscensionLevels();
+    nativemenu::Item item;
+    item.label = "ASCENSION   " + (level == 0 ? std::string("OFF") : std::to_string(level) + " OF " + std::to_string(top));
+    item.icon = "skull";
+    item.key = "ascension";
+    item.stepper = true;
+    item.detail = level > 0 ? "+" + AscensionPercent(run.AscensionCreditsMult(level)) + " CREDITS" : std::string();
+    const std::string highest = "Your highest: " + std::to_string(open) + ".";
+    if (level == 0) {
+        item.help = "The run as before.\nLeft and right change it. " + highest;
+        item.sections.push_back({"ASCENSION OFF", {}, "The run as before, no debuffs."});
+    } else {
+        const auto* newest = run.AscensionDebuff(level);
+        item.help = "Ascension " + std::to_string(level) + ": " + std::to_string(level) + (level == 1 ? " debuff" : " debuffs") +
+                    ", +" + AscensionPercent(run.AscensionCreditsMult(level)) + " Credits.\nLeft and right change it. " + highest;
+        std::string list;
+        for (int i = 1; i <= level; ++i) {
+            const auto* d = run.AscensionDebuff(i);
+            if (d == nullptr) continue;
+            list += (list.empty() ? "" : "   ") + std::to_string(i) + " " + Plain(d->name);
+        }
+        item.sections.push_back({"ASCENSION " + std::to_string(level) + "   +" + AscensionPercent(run.AscensionCreditsMult(level)) +
+                                     " CREDITS",
+                                 {},
+                                 list});
+        if (newest != nullptr) item.sections.push_back({"NEW AT " + std::to_string(level) + ": " + Upper(Plain(newest->name)), {}, Plain(newest->text)});
+    }
+    item.sections.push_back({std::string(), {}, "Left and right change it. " + highest + " A Marathon win at your highest opens the next."});
+    return item;
+}
+
+// Left or right on the ASCENSION row (Model::Press "LEFT"/"RIGHT"), or A on it (one up, round to OFF): the next run's level.
+nativemenu::Decision StepAscension(rm::RunController& run, int step, bool wrap) {
+    nativemenu::Decision d;
+    const int open = run.AscensionOpen(), now = run.AscensionPick();
+    int next = now + step;
+    if (wrap && next > open) next = 0;  // A goes round; RIGHT stops at the highest
+    if (next < 0 || next > open || next == now) {
+        d.outcome = nativemenu::Outcome::Denied;
+        return d;
+    }
+    if (const rm::Status s = run.SetAscensionPick(next); !s.ok()) {
+        RM_LOGW("ascension: level %d refused: %s", next, s.message.c_str());
+        d.outcome = nativemenu::Outcome::Denied;
+        return d;
+    }
+    RM_LOGI("ascension: the next run plays at level %d (highest %d)", next, open);
+    online_sessions::SetHostRunAscension(next);  // the runs this player hosts online too
+    d.outcome = nativemenu::Outcome::Refresh;
+    d.focus = "ascension";
+    return d;
+}
+
 // The online RUN LENGTH: the ladder's lengths as START RUN lists them (a locked one says what opens it); online arenas have
 // no boss yet (M11b B8), so a length is that many regular arenas, and endless goes on until both players fall.
 nativemenu::Screen OnlineRunLengthScreen(const rm::RunController& run) {
     nativemenu::Screen screen;
     screen.header = "ONLINE RUN LENGTH";
     screen.owner = "ONLINE CO-OP";
+    // Ascension: the runs this player hosts play at their level (the user's pick for co-op: "The host's").
+    if (AscensionRowShown(run)) screen.items.push_back(AscensionRow(run));
     const std::string chosen = OnlineRunLengthId(run);
     const auto lengths = run.LadderLengths();
     for (std::size_t i = 0; i < lengths.size(); ++i) {
@@ -5115,11 +5199,18 @@ nativemenu::Screen RunLengthScreen(rm::RunController& run) {
     nativemenu::Screen screen;
     screen.header = "RUN LENGTH";
     const rm::EconomyConfig::Ladder& ladder = g->content->economy().ladder;
+    // Ascension's row on top; the cursor starts on the length last played (A on the first row still starts a run).
+    if (AscensionRowShown(run)) {
+        screen.items.push_back(AscensionRow(run));
+        if (run.AscensionPick() > 0) screen.owner = "ASCENSION " + std::to_string(run.AscensionPick());
+    }
     for (const auto& v : run.LadderLengths()) {
         const auto* def = ladder.Find(v.id);
         nativemenu::Item item;
         item.label = v.endless ? Upper(Plain(v.name)) : std::to_string(v.arenas) + " ARENAS   " + Upper(Plain(v.name));
         item.icon = "flag";
+        item.key = "length/" + v.id;
+        if (screen.focus.empty() && v.open && (g->selectedLength.empty() || g->selectedLength == v.id)) screen.focus = item.key;
         if (v.endless) {
             // Endless (the user, 2026-11-19): no last arena; the bosses of the lengths open, in turn.
             item.locked = !v.open;
@@ -5571,7 +5662,25 @@ nativemenu::Screen RunDetailsScreen(rm::RunController& run) {
                 add("EXOTIC GUNS", "A legendary gun can now be refined once more, to exotic:\ntwo elements and two legendary effects.",
                     "trophy");
                 break;
+            case rm::LadderUnlock::Kind::Ascension: {
+                // Ascension (2026-12-07): level 1 with Uroboros Wesker, the next with a Marathon win at the highest.
+                const auto* debuff = run.AscensionDebuff(u.level);
+                add("ASCENSION " + std::to_string(u.level) + " OPEN",
+                    (u.level == 1 ? std::string("Harder runs for more Credits, a debuff a level.\n")
+                                  : std::string("One more debuff, more Credits.\n")) +
+                        (debuff ? "New: " + Plain(debuff->name) + ". " : std::string()) + "Pick it on RUN LENGTH.",
+                    "skull");
+                break;
+            }
         }
+    }
+    // The run's Ascension level: its Credits more, the board's score more.
+    if (s.ascension > 0) {
+        add("ASCENSION " + std::to_string(s.ascension) + "   +" + AscensionPercent(run.AscensionCreditsMult(s.ascension)) +
+                " CREDITS",
+            "Played at Ascension " + std::to_string(s.ascension) + ": " + Plural(s.ascension, "debuff") +
+                " on, its Credits and leaderboard score more.",
+            "skull");
     }
     add(Upper(Plural(s.total_kills, "kill")), "Enemies killed in this run.", "crosshair");
     add("TIME " + Upper(DurationText(s.time_seconds)), "Time spent fighting in the run's arenas.", "clock");
@@ -5717,6 +5826,11 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     else screen.runEnd.badges.push_back(BoardsChip(s));
     // What the run opened: the ladder's unlocks and the characters and outfits whose challenge it met.
     constexpr std::uint32_t kGold = 0xFFF08A24u;
+    if (s.ascension > 0) {
+        screen.runEnd.badges.push_back({"ASCENSION " + std::to_string(s.ascension),
+                                        "+" + AscensionPercent(run.AscensionCreditsMult(s.ascension)) + " Credits, its score more.",
+                                        "skull", 0xFFD0553Au});
+    }
     for (const rm::LadderUnlock& u : s.ladder_unlocks) {
         const rm::MapDef* map = g->content->FindMapByStage(u.boss);
         const std::string boss = map && map->boss ? Upper(Plain(map->boss->name)) : std::string("A BOSS");
@@ -5740,6 +5854,14 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
             case rm::LadderUnlock::Kind::Exotic:
                 screen.runEnd.unlocks.push_back({"EXOTIC GUNS", "Legendary guns refine once more.", "trophy", kGold});
                 break;
+            case rm::LadderUnlock::Kind::Ascension: {
+                const auto* debuff = run.AscensionDebuff(u.level);
+                screen.runEnd.unlocks.push_back({"ASCENSION " + std::to_string(u.level) + " OPEN",
+                                                 debuff ? "New: " + Plain(debuff->name) + ". Pick it on RUN LENGTH."
+                                                        : std::string("Pick it on RUN LENGTH."),
+                                                 "skull", kGold});
+                break;
+            }
         }
     }
     for (const std::string& id : s.unlocked) {
@@ -6005,6 +6127,14 @@ private:
         rm::RunController& run = *g->run;
         nativemenu::Decision d;
         switch (id) {
+            case ScreenId::RunLength:
+            case ScreenId::OnlineRunLength: {
+                // Left and right on the ASCENSION row (its first).
+                if ((button == "LEFT" || button == "RIGHT") && index == 0 && AscensionRowShown(run)) {
+                    d = StepAscension(run, button == "LEFT" ? -1 : 1, false);
+                }
+                break;
+            }
             case ScreenId::CreditShop: {
                 if (button != "Y") break;
                 const auto items = ShopRows(run);
@@ -6022,9 +6152,12 @@ private:
                 const int tab = index >= 0 && index < static_cast<int>(parts.items.size())
                                     ? std::max(0, boardmenus::TabOfKey(parts.items[static_cast<std::size_t>(index)].key))
                                     : 0;
-                if (button == "Y" || button == "X") {
-                    if (button == "Y") g_boards.period = rm::leaderboard::NextPeriod(g_boards.period);
-                    else g_boards.character = NextBoardCharacter();
+                if (button == "X") {
+                    // A grid of faces (the Ascension Workshop's pick), in place of stepping through the characters.
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::LeaderboardCharacter;
+                } else if (button == "Y") {
+                    g_boards.period = rm::leaderboard::NextPeriod(g_boards.period);
                     RM_LOGI("leaderboards: the boards %s, %s", rm::leaderboard::PeriodWords(g_boards.period).c_str(),
                             g_boards.character.empty() ? "every character" : g_boards.character.c_str());
                     ResetBoards();
@@ -6423,7 +6556,7 @@ private:
                     const rm::leaderboard::Row* mine = b.page ? rm::leaderboard::Mine(*b.page, g_boards.who.id) : nullptr;
                     if (mine == nullptr) continue;
                     place = std::to_string(mine->place);
-                    score = rm::score::FormatPoints(mine->total);
+                    score = rm::score::FormatPoints(mine->ranked);
                     break;
                 }
                 auto parts = boardmenus::NameScreen(g_boards.draft, g_boards.lower, SteamName(), place, score);
@@ -6475,6 +6608,7 @@ private:
                 screen.items.back().stage = autopilot::OnlineHostStage();
                 // M11b B1 (2026-11-29): the length of the runs this player hosts, as START RUN's RUN LENGTH; its lobby publishes it.
                 online_sessions::SetHostRunArenas(OnlineRunArenas(run));
+                online_sessions::SetHostRunAscension(run.AscensionPick());  // Ascension: the host's level, for the guest
                 online_sessions::SetHostBossProbe(g->settings.onlineBossProbe);  // M11b B8's probe, for the guest's loads
                 screen.items.push_back(Item{"RUN LENGTH   " + OnlineRunLengthLabel(run),
                                             "Choose how many arenas your hosted runs have.\nOnline arenas have no boss yet.", !available, 0,
@@ -6545,6 +6679,9 @@ private:
                 if (host) lobby.chips.push_back("RUN   " + OnlineRunLengthLabel(run));  // M11b B1
                 else if (const auto arenas = online_sessions::HostLobbyRunArenas())  // the host's, as its lobby says
                     lobby.chips.push_back("RUN   " + (*arenas ? std::to_string(*arenas) + " ARENAS" : std::string("ENDLESS")));
+                // Ascension: the host's level (the user's pick for co-op: "The host's").
+                if (const int level = host ? run.AscensionPick() : online_sessions::HostLobbyAscension(); level > 0)
+                    lobby.chips.push_back("ASCENSION   " + std::to_string(level));
                 {
                     nativemenu::LobbyCard you;
                     you.who = host ? "YOU   HOST" : "YOU";
@@ -6781,6 +6918,8 @@ private:
                         std::all_of(def->skins.begin(), def->skins.end(), [](const rm::SkinDef& sk) { return sk.mod.has_value(); })) {
                         item.badge = "MOD";
                     }
+                    // Ascension: the highest level this character won (the user's pick, "Each character's best, on its tile").
+                    if (const int won = run.AscensionWon(c.id); won > 0) item.ascension = "A" + std::to_string(won);
                     if (c.gate == rm::CharacterGate::NotInstalled && firstMod != nullptr) {
                         item.locked = true;
                         item.badge = "MOD";
@@ -7486,6 +7625,10 @@ private:
                 // Route C (2026-11-29): the whole run's map over these choices (the overlay draws it; the rows stay the choices).
                 if (!s.route_offers.empty()) {
                     screen.map = runmapview::Make(s.run_map, run.state().results, run.RouteChoices());
+                    // Ascension: the run's level under the map, beside the bosses' arenas.
+                    if (const int level = run.RunAscension(); level > 0) {
+                        screen.map.note = "Ascension " + std::to_string(level) + (screen.map.note.empty() ? "" : "   " + screen.map.note);
+                    }
                     // Split screen: both players' votes on the one map.
                     const auto& votes = RouteVotes(run).picks;
                     for (int seat = 0; seat < 2; ++seat) screen.map.votes[seat] = votes[static_cast<std::size_t>(seat)];
@@ -7632,6 +7775,13 @@ private:
                 screen.items = metamenus::JukeboxItems(g->albums, OwnedAlbums(), PlayingJukeboxTrack(), Plain);
                 screen.empty_help = "Albums from the SHOP's MUSIC tab play here.";
             }); break;
+            case ScreenId::LeaderboardCharacter: OwnFrame([&] {
+                screen.header = "WHOSE RUNS";
+                screen.owner = "LEADERBOARDS";
+                screen.portraits = true;
+                screen.items = BoardCharacterItems();
+                screen.focus = "lbchar/" + g_boards.character;
+            }); break;
             case ScreenId::Credits: OwnFrame([&] {
                 // The people whose work is in the mod (the user, 2026-12-02: "credits where we will put modders who let us
                 // use their content"): configs/credits.json, then the supported mods, then the thanks.
@@ -7757,6 +7907,14 @@ private:
                 break;
             }
             case ScreenId::OnlineRunLength: {
+                // Ascension's row on top (the level of the runs this player hosts).
+                if (AscensionRowShown(run)) {
+                    if (index == 0) {
+                        d = StepAscension(run, 1, true);
+                        break;
+                    }
+                    --index;
+                }
                 const auto lengths = run.LadderLengths();
                 if (index >= 0 && index < static_cast<int>(lengths.size())) {
                     if (!lengths[static_cast<std::size_t>(index)].open) {
@@ -8090,6 +8248,14 @@ private:
                 break;
             }
             case ScreenId::RunLength: {
+                // Ascension's row on top: A takes it one level up (round to OFF); the lengths follow it.
+                if (AscensionRowShown(run)) {
+                    if (index == 0) {
+                        d = StepAscension(run, 1, true);
+                        break;
+                    }
+                    --index;
+                }
                 const auto lengths = run.LadderLengths();
                 if (index < 0 || index >= static_cast<int>(lengths.size())) break;
                 if (!lengths[static_cast<std::size_t>(index)].open) {
@@ -8831,6 +8997,17 @@ private:
                 else JukeboxPlay(*album, *track);
                 d.outcome = Outcome::Refresh;
                 d.focus = row.key;
+                break;
+            }
+            case ScreenId::LeaderboardCharacter: {
+                const auto items = BoardCharacterItems();
+                if (index < 0 || index >= static_cast<int>(items.size())) break;
+                g_boards.character = items[static_cast<std::size_t>(index)].key.substr(7);
+                RM_LOGI("leaderboards: the boards %s, %s", rm::leaderboard::PeriodWords(g_boards.period).c_str(),
+                        g_boards.character.empty() ? "every character" : g_boards.character.c_str());
+                ResetBoards();
+                AskBoards(Now());
+                d.outcome = Outcome::Back;
                 break;
             }
             case ScreenId::Credits: {
@@ -14057,6 +14234,15 @@ void DriveDirector(double now) {
             }
         }
     }
+    // Ascension's Enraged bosses: a boss calls in enemies as its health falls (RunController::EnragedBossHealth).
+    if (g->boss.unit && run.Champion() == nullptr && run.Ascension().boss_adds > 0 && now - g->boss.spawnedAt >= 3.0) {
+        if (const auto hp = engine::ReadHp(g->boss.unit); hp && hp->max > 0 && hp->hp > 0) {
+            if (const int called = run.EnragedBossHealth(static_cast<double>(hp->hp) / hp->max, now); called > 0) {
+                RM_LOGI("ascension: the enraged boss at %d of %d health calls in %d", hp->hp, hp->max, called);
+                g->toasts.Push("The boss calls for help");
+            }
+        }
+    }
     // A moment before the first enemies: the arena's inventory, chests and carried state are
     // set up first, and the player gets their bearings.
     // A boss waits longer, counted down on screen (it came too soon, user playtest 2026-11-03).
@@ -14915,6 +15101,13 @@ void UpdatePreloads() {
                 }
             }
             if (breakIn) enemies.push_back(*breakIn);
+            // Ascension's Enraged bosses: the enemy the boss calls in (the run's last regular arena's) loads with its stage.
+            if (map->boss && planned && !onlineLoads) {
+                if (const std::optional<rm::MapEnemy> enraged = g->run->EnragedBossAdd()) {
+                    RM_LOGI("resources: the enraged boss's adds (%s) go with stage %d", enraged->unit_class.c_str(), map->stage);
+                    enemies.push_back(*enraged);
+                }
+            }
             for (const rm::MapEnemy& e : enemies) {
                 addClass(e.unit_class);
                 for (const std::int64_t arm : e.arms) addArm(arm);
@@ -20023,16 +20216,17 @@ void VampiricHit(std::uintptr_t attacker, double taken) {
     if (logged++ < 8) RM_LOGI("elites: the vampiric mini-boss %08X healed %d -> %d/%d", static_cast<unsigned>(attacker), hp->hp, to, hp->max);
 }
 
-// A swift mini-boss's motions, swift_speed times the game's (layers 0..2): the game's own speed is kept to write it from,
-// never compounding; not while the mod holds it still (DriveHeld) or the game's speed is not one (0: held, frozen).
-void SpeedUpElite(std::uintptr_t unit, EliteState& e, double mult) {
-    if (g_held.count(unit)) return;
+// A unit's motions at `mult` times the game's (layers 0..2): the game's own speed is kept (`base`) to write it from, never
+// compounding (`wrote`: ours last time); not while the mod holds it still (DriveHeld) or the game's speed is not one (0:
+// held, frozen). The layers it has (0: none).
+int ScaleMotions(std::uintptr_t unit, std::array<float, 3>& bases, std::array<float, 3>& wrotes, double mult) {
+    if (g_held.count(unit)) return 0;
     const int layers = std::min<int>(3, static_cast<int>(ReadOr<std::uint32_t>(unit + re5::off::kMotionLayerCount, 0)));
     for (int n = 0; n < layers; ++n) {
         const std::uintptr_t at = unit + re5::off::kMotionLayer0Speed + static_cast<std::size_t>(n) * re5::off::kMotionLayerStride;
         const float s = ReadOr<float>(at, -1.0f);
-        auto& wrote = e.swiftWrote[static_cast<std::size_t>(n)];
-        auto& base = e.swiftBase[static_cast<std::size_t>(n)];
+        auto& wrote = wrotes[static_cast<std::size_t>(n)];
+        auto& base = bases[static_cast<std::size_t>(n)];
         if (!(s > 0.05f && s < 5.0f)) {
             wrote = -1.0f;
             continue;
@@ -20041,6 +20235,12 @@ void SpeedUpElite(std::uintptr_t unit, EliteState& e, double mult) {
         const float want = static_cast<float>(base * mult);
         wrote = SafeStore(at, want) ? want : -1.0f;
     }
+    return layers;
+}
+
+// A swift mini-boss's motions, swift_speed times the game's (ScaleMotions).
+void SpeedUpElite(std::uintptr_t unit, EliteState& e, double mult) {
+    const int layers = ScaleMotions(unit, e.swiftBase, e.swiftWrote, mult);
     if (!e.swiftLogged && layers > 0) {
         e.swiftLogged = true;
         RM_LOGI("elites: the swift mini-boss %08X at x%.2f on %d layers (layer 0 the game's %.2f)", static_cast<unsigned>(unit), mult, layers,
@@ -20144,6 +20344,38 @@ double EliteChill(int seat, double now) {
 
 void DriveGuestElites(double now);  // below
 
+// Ascension's Swift (rm/ascension.h, AscensionMods::enemy_speed): the director's regular enemies move that much faster, an
+// offline run's (the boss, and a swift mini-boss whose speed DriveElites sets, apart).
+struct SwiftMotion {
+    std::array<float, 3> base{}, wrote{-1.0f, -1.0f, -1.0f};
+};
+std::unordered_map<std::uintptr_t, SwiftMotion> g_swiftUnits;
+int g_swiftGeneration = -1;
+bool g_swiftLogged = false;
+
+void DriveSwift(double now) {
+    if (g_swiftGeneration != g->matchGeneration) {
+        g_swiftUnits.clear();
+        g_swiftGeneration = g->matchGeneration;
+    }
+    const bool offline = g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && !GamePaused() && !ItemScreenOpen();
+    const double mult = offline ? g->run->Ascension().enemy_speed : 1.0;
+    if (!g->match.inMatch || !offline || !(mult > 1.0001)) return;
+    for (const auto& [unit, cls] : g->directorUnits) {
+        if (unit == 0 || unit == g->boss.unit) continue;
+        if (const auto e = g_elites.find(unit); e != g_elites.end() && e->second.affix == "swift") continue;
+        const auto hp = engine::ReadHp(unit);
+        if (!hp || hp->hp <= 0 || FrozenNow(unit, now)) continue;
+        SwiftMotion& s = g_swiftUnits[unit];
+        if (ScaleMotions(unit, s.base, s.wrote, mult) > 0 && !g_swiftLogged) {
+            g_swiftLogged = true;
+            RM_LOGI("ascension: swift enemies at x%.2f (first %s %08X, layer 0 the game's %.2f)", mult, cls.c_str(),
+                    static_cast<unsigned>(unit), s.base[0]);
+        }
+    }
+    for (auto it = g_swiftUnits.begin(); it != g_swiftUnits.end();) it = g->directorUnits.count(it->first) ? std::next(it) : g_swiftUnits.erase(it);
+}
+
 void DriveElites(double now) {
     if (g_eliteGeneration != g->matchGeneration) {
         ResetElitesFor(g->matchGeneration);
@@ -20194,7 +20426,9 @@ void DriveElites(double now) {
             }
             const double dt = e.lastTick < 0.0 ? 0.0 : std::clamp(now - e.lastTick, 0.0, 0.25);
             e.lastTick = now;
-            if (e.affix == "swift" && !FrozenNow(unit, now)) SpeedUpElite(unit, e, el.swift_speed);
+            // Ascension's Swift on top (DriveSwift leaves a swift mini-boss to this, so one writer sets its speed).
+            if (e.affix == "swift" && !FrozenNow(unit, now))
+                SpeedUpElite(unit, e, el.swift_speed * (offline ? std::max(1.0, g->run->Ascension().enemy_speed) : 1.0));
             if (e.affix == "regenerating" && !e.remote) {  // its health is the host's (M11b B6)
                 if (e.lastHp >= 0 && hp->hp < e.lastHp) e.lastHurt = now;
                 if (now - e.lastHurt >= el.regen_after && hp->hp < hp->max && dt > 0.0) {
@@ -28655,6 +28889,7 @@ private:
         { ProfileScope p("tick:DriveMapPictures"); DriveMapPictures(now); }
         { ProfileScope p("tick:DriveLevelHits"); DriveLevelHits(now); }
         { ProfileScope p("tick:DriveElites"); DriveElites(now); }
+        { ProfileScope p("tick:DriveSwift"); DriveSwift(now); }
         {
             // The mod's real explosions (real_blasts.h): set off as soon as made once the arena is over (no waiting for a
             // sound into the screens after it); forgotten when the match is (the stage takes its units away).
@@ -29135,6 +29370,10 @@ void DrawRunPanel(const rm::RunSnapshot& s) {
     ImGui::Text("Arena %d/%d  phase %s  route %s", s.arena, s.arena_count, s.phase_name.c_str(), s.route_name.c_str());
     ImGui::Text("Naira %lld  pending credits %lld  rerolls %d", static_cast<long long>(s.supplies),
                 static_cast<long long>(s.credits_pending), s.reroll_tokens);
+    if (const int level = run.RunAscension(); level > 0) {
+        ImGui::TextColored(ImVec4(0.82f, 0.33f, 0.23f, 1.0f), "Ascension %d  (+%s Credits)", level,
+                           AscensionPercent(run.AscensionCreditsMult(level)).c_str());
+    }
 
     switch (s.phase) {
         case rm::Phase::Idle:

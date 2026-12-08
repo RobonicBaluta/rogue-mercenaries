@@ -28,8 +28,9 @@ inline constexpr const char* kRegisterPath = "/functions/v1/register";
 inline constexpr const char* kSubmitPath = "/functions/v1/submit";
 inline constexpr const char* kBoardPath = "/rest/v1/rpc/board_page";
 // The refined LEADERBOARDS (the user's Leaderboards Refined canvas, 2026-12-02, https://claude.ai/artifact/CxsW5tjQMhMTo6h5wRGF8J):
-// board_view (server/supabase/migrations/20261203090000_board_view.sql) and the function report.
-inline constexpr const char* kViewPath = "/rest/v1/rpc/board_view";
+// board_view (server/supabase/migrations/20261203090000_board_view.sql) and the function report. Ascension (2026-12-08):
+// board_view2 (20261208100000_ascension.sql) ranks by the score raised 10% a level, each row with its level.
+inline constexpr const char* kViewPath = "/rest/v1/rpc/board_view2";
 inline constexpr const char* kReportPath = "/functions/v1/report";
 
 /// Who the player is on the boards, and their choices.
@@ -139,6 +140,10 @@ struct Row {
     std::string version;
     std::string posted;          // when it was posted, "2 Dec, 10.41 UTC" ("" unknown)
     std::vector<RowArena> arenas;
+    // board_view2's: the run's Ascension level (0 none) and the score the board ranks it by (its total raised 10% a
+    // level; the total when the answer has none).
+    int ascension = 0;
+    std::int64_t ranked = 0;
 };
 struct Page {
     std::vector<Row> rows;      // by place
@@ -173,7 +178,7 @@ std::string Ordinal(std::int64_t n);
 /// arenas). nullopt: first, or the row above is not on the page.
 struct Chase {
     std::int64_t place = 0;
-    std::int64_t points = 0;  // its total minus the player's (0: a tie on points)
+    std::int64_t points = 0;  // its ranked score minus the player's (0: a tie on points)
     int arenas = 0;           // its arenas cleared minus the player's (by_arenas boards)
 };
 std::optional<Chase> NextUp(const Page& page, const Row& mine, bool by_arenas);

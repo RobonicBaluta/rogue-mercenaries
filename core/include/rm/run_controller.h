@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "rm/ascension.h"
 #include "rm/capabilities.h"
 #include "rm/content.h"
 #include "rm/daily.h"
@@ -16,6 +17,7 @@
 #include "rm/map_edits.h"
 #include "rm/profile.h"
 #include "rm/rng.h"
+#include "rm/rosters.h"
 #include "rm/run_state.h"
 #include "rm/status.h"
 
@@ -456,6 +458,13 @@ public:
     /// once), it calls in Champions::adds of the map's regular enemies (Director::AddWave, at `now`). The adds called
     /// now; 0 when none (or no champion fight runs).
     int ChampionHealth(double share, double now);
+    /// Ascension's Enraged bosses (AscensionMods::boss_adds): the enemy a boss arena's boss calls in, the run's last regular
+    /// arena's most common enemy that travels (a run_rosters guest); nullopt without the debuff, or with no such enemy. The
+    /// adapter loads it with a boss stage; BeginArena keeps it for EnragedBossHealth.
+    [[nodiscard]] std::optional<MapEnemy> EnragedBossAdd() const;
+    /// The boss's health share now (a boss arena with Enraged bosses, no champion fight): at each share of boss_add_at it
+    /// falls past (each once), boss_adds of EnragedBossAdd come (Director::AddWave, at `now`). The adds called now; 0 none.
+    int EnragedBossHealth(double share, double now);
     /// This arena's champion is the run's boss champion (RunControllerOptions::boss_champion), not a map's heavyweight.
     [[nodiscard]] bool BossChampionNow() const { return boss_champion_ && Champion() == boss_champion_.get(); }
     /// The champion's phase (1 + the add_at shares it fell past) and its phases in all (add_at's count + 1); 0 when no
@@ -517,8 +526,9 @@ public:
         return cp && !cp->own.empty() && !cp->arenas.empty() && (!cp->host || !cp->resume.empty()) ? &*cp : nullptr;
     }
     /// `replay`: a saved run that went on plays `arena` again; its earnings replace those recorded for it and after it.
+    /// `ascension`: the run's level (the host's), kept with the checkpoint as it is made (BankOnlineEarnings pays it).
     Status RecordOnlineEarnings(std::uint64_t first_epoch, std::string_view character, int arena,
-                                const OnlineArenaEarnings& earnings, bool replay = false);
+                                const OnlineArenaEarnings& earnings, bool replay = false, int ascension = 0);
     /// Bank this owner's durable online checkpoint once. Only a verified final uses the completion rate.
     Result<RunSummary> BankOnlineEarnings(std::uint64_t first_epoch, bool completed);
 
@@ -634,6 +644,28 @@ public:
         std::string unlocked_by;  // what opens it (a beaten key; empty: open)
     };
     [[nodiscard]] std::vector<LadderLengthView> LadderLengths() const;
+
+    // --- Ascension (rm/ascension.h; the user's Ascension Workshop, answered 2026-12-07) ---------------------------------
+    /// The levels there are (EconomyConfig::Ascension::Levels; 0 without the section).
+    [[nodiscard]] int AscensionLevels() const;
+    /// The highest level this profile has open: 0 until the Ascension's unlock key is beaten, then at least 1.
+    [[nodiscard]] int AscensionOpen() const;
+    /// The level the next run plays at: the profile's pick (the highest open when none), at most the highest open.
+    [[nodiscard]] int AscensionPick() const;
+    /// Picks the level the next runs play at (0 .. AscensionOpen); saved to the profile.
+    Status SetAscensionPick(int level);
+    /// A level's debuff (1-based; nullptr outside the ladder's levels).
+    [[nodiscard]] const EconomyConfig::Ascension::Debuff* AscensionDebuff(int level) const;
+    /// The highest level a character has won a climbing run at (0: none).
+    [[nodiscard]] int AscensionWon(std::string_view character_id) const;
+    /// The active run's level (0: none, and outside a run) and what its debuffs come to.
+    [[nodiscard]] int RunAscension() const { return run_.active ? run_.ascension : 0; }
+    [[nodiscard]] const AscensionMods& Ascension() const;
+    /// The Credits a run at `level` pays, times this (1 + credits_per_level a level).
+    [[nodiscard]] double AscensionCreditsMult(int level) const;
+    /// The active run is one a win of which climbs (a climb length, or endless; never a daily or style run).
+    [[nodiscard]] bool AscensionClimbRun() const;
+
     /// The active run is the endless length's.
     [[nodiscard]] bool EndlessRun() const;
     /// Endless: the boss arena choices at `arena` (a multiple of boss_every; 1-based), in the order
@@ -955,6 +987,14 @@ private:
     void SettleStartingGuns();
     // The ladder (EconomyConfig::Ladder): what the profile has beaten and opened.
     [[nodiscard]] bool Beaten(std::string_view key) const;
+    /// Ascension: a climbing run's win as its winning arena is cleared (RecordAscensionWin's comment in the .cpp).
+    void RecordAscensionWin();
+    /// Ascension's Cursed start: one of the stops' curses for the active seat.
+    void GrantAscensionCurse();
+    /// Ascension's Break-ins and threat for PlanBreakIns (none at level 0).
+    [[nodiscard]] BreakInOverrides AscensionBreakIns() const;
+    /// The active run's Credits, times this for its level (1 for an online run: BankOnlineEarnings pays it).
+    [[nodiscard]] double RunCreditsMult() const;
     // The rarity remake's refines: a refine reward added to the offer; one for the shop.
     void AddRefineReward(bool sure);
     void AddRefineOffer();
@@ -1129,6 +1169,9 @@ private:
     bool tester_characters_ = false;
     std::vector<std::pair<std::string, std::string>> environment_;
     int boss_phases_used_ = 0;  // this arena's (BossWouldDie)
+    // Ascension (Ascension()): the mods of the level they were worked out for (-1: none yet).
+    mutable AscensionMods asc_mods_;
+    mutable int asc_mods_level_ = -1;
     int boss_add_kills_ = 0;    // this arena's adds killed (their supplies' transaction ids)
     int dev_supply_grants_ = 0;
     int external_supply_changes_ = 0;
@@ -1148,6 +1191,9 @@ private:
     // Its adds: the map's regular enemies, most common first (the boss's director has none); each wave the first the
     // director can make (online: a class the adapter has not verified is unavailable).
     std::vector<MapEnemy> champion_adds_;
+    // Ascension's Enraged bosses this arena (EnragedBossHealth): its add and the boss_add_at shares it fell past.
+    std::optional<MapEnemy> enraged_add_;
+    std::size_t enraged_adds_used_ = 0;
     /// The arena pool the run map draws from: without bosses, its boss maps left out.
     [[nodiscard]] std::vector<int> MapPool() const;
     /// Without bosses and with champions: the nodes of the layers from `from_layer` on that stand where a boss arena

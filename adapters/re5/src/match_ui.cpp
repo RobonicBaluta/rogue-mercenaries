@@ -827,6 +827,14 @@ int StepPortraits(const MenuButtons& buttons, int cursor, int count, int textSiz
                                          left ? Direction::Left : right ? Direction::Right : up ? Direction::Up : Direction::Down);
 }
 
+int MenuLeftRight(const MenuButtons& buttons) {
+    const auto mask = [](std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0); };
+    const std::uint32_t bits = buttons.trigger | buttons.repeat;
+    if ((bits & mask(re5::addr::kMenuMaskLeft)) != 0) return -1;
+    if ((bits & mask(re5::addr::kMenuMaskRight)) != 0) return 1;
+    return 0;
+}
+
 int StepNameKeys(const MenuButtons& buttons, int cursor, int keys, int count, int columns) {
     const auto mask = [](std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0); };
     const std::uint32_t bits = buttons.trigger | buttons.repeat;

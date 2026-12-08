@@ -79,6 +79,8 @@ struct OfferContext {
     /// The run keeps a unique beside its base gun (RunController::GunsBesideBase): a gun's base counts as held only by a
     /// plain gun of it, and a unique is offered while the run holds its base, not while it holds that unique.
     bool beside = false;
+    /// A reward offer's choices in place of EconomyConfig::Rewards::choices (Ascension's Slim pickings; 0: the config's).
+    int choices = 0;
 };
 
 /// The run holds a gun of `base_id` that counts against offering another of it: any of that base, or with ctx.beside only a

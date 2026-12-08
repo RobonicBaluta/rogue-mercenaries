@@ -182,7 +182,11 @@ private:
             RM_LOGI("online box: request %u taken out of the team box and delivered", pending->request);
             g->toasts.Push("Taken from the team box");
         }
-        return heals_.Observe(view, pending, g->content->economy().shop.heal_fraction);
+        // Ascension's Short on herbs: the host's level heals less, so the guest's check uses that level's share.
+        const rm::AscensionMods asc =
+            rm::ResolveAscension(g->content->economy().ascension, online_sessions::HostLobbyAscension());
+        return heals_.Observe(view, pending,
+                              asc.heal_fraction >= 0.0 ? asc.heal_fraction : g->content->economy().shop.heal_fraction);
     }
 
     // The actions that take an item out of one of the player's cells once accepted: a sale, the team box's Store.

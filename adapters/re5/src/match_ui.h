@@ -76,6 +76,8 @@ int StepPortraits(const MenuButtons& buttons, int cursor, int count, int textSiz
 /// The leaderboards' name keyboard (boardlayout::StepKeys): the first `keys` items its keys, `columns` to a row, the rest
 /// its actions under them; the cursor moved four ways by the game's menu directions.
 int StepNameKeys(const MenuButtons& buttons, int cursor, int keys, int count, int columns);
+/// Left (-1) or right (+1) by the game's menu directions this frame (pressed or repeating); 0 neither.
+int MenuLeftRight(const MenuButtons& buttons);
 std::string MenuControlHint(int pad, bool select, const std::string& backAction);
 
 /// Logical coordinates use the game's centred 1280x720 canvas. Split halves have 360 units of
@@ -99,6 +101,7 @@ struct ViewRow {
     std::string namedGun;        // nativemenu::Item's: a named gun's own picture before gameItem's
     int portrait = -1;           // nativemenu::Item's portrait and badge (a portrait screen's tile)
     std::string badge;
+    std::string ascension;       // nativemenu::Item's: a portrait tile's Ascension badge ("A3")
 };
 struct View {
     std::string header;

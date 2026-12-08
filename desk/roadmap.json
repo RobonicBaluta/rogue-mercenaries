@@ -3413,9 +3413,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 20,
-   "stage": "asked",
+   "stage": "building",
    "created": "2026-12-07T22:16:09+01:00",
-   "updated": "2026-12-07T22:16:09+01:00",
+   "updated": "2026-12-08T01:14:05+01:00",
    "history": [
     {
      "at": "2026-12-07T22:16:09+01:00",
@@ -3428,12 +3428,89 @@
      "by": "you",
      "stage": "asked",
      "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-07T22:28:00+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "11 questions (name, one ladder or per character, which wins climb, 10/15/20 levels, where you pick it, reward, co-op, how the board ranks a level, how a row shows it, what replaces the X character filter) + 16 debuff cards to put in/bench/cut and order into the ladder"
+    },
+    {
+     "at": "2026-12-08T00:22:03+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-08T00:23:53+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Ascension: 10 levels, one ladder, Marathon wins climb, a row on RUN LENGTH, +10% Credits a level, board ranks score +10% a level, level column, face-grid filter; 15 debuffs IN"
+    },
+    {
+     "at": "2026-12-08T00:25:26+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Mapping the code: profile ladder, run start, the 15 debuffs, the board's receipt and ranking"
+    },
+    {
+     "at": "2026-12-08T00:25:27+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Needs you: You picked 10 levels but marked 15 debuffs IN (the page listed 11-15 as past your level count). 10 levels using the first ten (Cursed start, Marked arenas, Swift, Rusty locks, Empty start left out), or 15 levels with all of them? I'm building all 15 debuffs with the level count as one config number, so either answer is a one-line change."
+    },
+    {
+     "at": "2026-12-08T00:52:27+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Answered Claude: yeah make it 15"
+    },
+    {
+     "at": "2026-12-08T00:52:46+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "15 levels it is: setting the level count to 15 and carrying on with the build"
+    },
+    {
+     "at": "2026-12-08T00:54:03+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Levels set to 15 (economy.json). Next: the select tiles' badge, the level on run map/pause/run end, the HUD module, the board's column and face filter, Swift, boss adds and Marked arenas in the game"
+    },
+    {
+     "at": "2026-12-08T00:55:31+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core done (levels, debuffs, Credits, climb, profile, receipts, server ranking); now the game's screens: RUN LENGTH row, run end cards, HUD strip, tile badges, then the leaderboards' ASC column"
+    },
+    {
+     "at": "2026-12-08T01:14:05+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "15 levels in. Built: RUN LENGTH row, run end cards, HUD strip ASC, tile badges, ASC column + raised score + face filter on LEADERBOARDS, Enraged bosses' adds, Swift, Marked arenas. Server live (board_view2, submit v3). Now: the full build and tests, then the install"
     }
    ],
-   "sent": {
-    "what": "workshop",
-    "at": "2026-12-07T22:16:09+01:00"
-   }
+   "progress": "15 levels in. Built: RUN LENGTH row, run end cards, HUD strip ASC, tile badges, ASC column + raised score + face filter on LEADERBOARDS, Enraged bosses' adds, Swift, Marked arenas. Server live (board_view2, submit v3). Now: the full build and tests, then the install",
+   "workshop": {
+    "url": "https://claude.ai/artifact/1ekgJvztxGBpNhNhN2qHPm",
+    "title": "Ascension Workshop"
+   },
+   "waiting": "",
+   "decisions": [
+    "Name: Ascension (ASCENSION 7; A7 on the board)",
+    "One ladder for the profile; each character's select tile shows the highest level it has won",
+    "Only a Marathon win (Uroboros Wesker, 12 arenas) at your top level opens the next; shorter runs play at any open level but don't climb",
+    "10 levels",
+    "The level is picked on a row at the top of RUN LENGTH: left/right change it, the box lists what's on, it starts at your highest",
+    "Reward: +10% Credits a level (level 10 pays double), plus the badge on the board",
+    "Co-op: the host's level; a guest's win opens their next level only if it was their top",
+    "Board ranking: one ranking by score, each level adding 10%",
+    "A row shows the level in its own column after PLACE",
+    "X on LEADERBOARDS opens a face grid (the fifteen faces and ALL), A picks one",
+    "Debuffs IN, in this order: Thin wallet, Short on herbs, Elites from the start, Dear shop, Hard hitters, Crowded, Slim pickings, Higher threat, Thick hides, Enraged bosses, Cursed start, Marked arenas, Swift, Rusty locks, Empty start",
+    "One perk short: on the bench, changed to \"only one reroll per shop\"",
+    "Kept from the page's 'decided without asking': opens on beating Uroboros Wesker outside a daily, level 0 = today, cumulative, no levels lost, none in daily/style, unlocked package opens all, level on run map/pause/run end + an off-by-default HUD module, the receipt carries the level"
+   ]
   },
   {
    "id": "caves-image",
@@ -3621,6 +3698,13 @@
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/1ekgJvztxGBpNhNhN2qHPm",
+   "title": "Ascension Workshop",
+   "date": "2026-12-07",
+   "state": "answered",
+   "about": "11 questions (name, one ladder or per character, which wins climb, 10/15/20 levels, where you pick it, reward, co-op, how the board ranks a level, how a row shows it, what replaces the X character filter) + 16 debuff cards to put in/bench/cut and order into the ladder"
+  },
   {
    "url": "https://claude.ai/artifact/JpQSSE7rbAFEuKMWHkM73L",
    "title": "Music Overlaps",

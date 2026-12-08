@@ -10,6 +10,7 @@
   "players": 1,
   "online": false,
   "endless": false,
+  "ascension": 0,
   "perks": [
     "sheva_quick_reload",
     "supply_ammo_pouch"

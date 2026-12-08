@@ -552,5 +552,32 @@
     "splus_max": 3,
     "loot": 3,
     "named_chance": 0.35
+    },
+  "ascension": {
+    "_comment": "Ascension (rm/ascension.h; the user's Ascension Workshop, answered 2026-12-07: \"basically each ascension you get a debuff that makes the run harder\"). Level 1 opens once the profile holds `unlock` (Uroboros Wesker beaten) from a run that is no daily; level 0 is the game as before. One ladder for the profile (each character's select tile shows the highest level it won): a win of a climb_lengths length (its last arena cleared) or an endless run past endless_climb_arenas, at the profile's top level, opens the next (the user's pick: \"Only a Marathon win\"), up to `levels`. A run at level n plays with the first n debuffs (in the user's order), pays credits_per_level more Credits a level, and the boards rank its score score_per_level higher a level. Never in a daily or style run; co-op plays at the host's level. 15 levels, one a debuff (the user on the desk, 2026-12-08: \"yeah make it 15\"). Each debuff's numbers: wallet supplies_mult; heal heal_fraction (the shop's heal); elites from_arena, chance_mult, max_alive; prices price_mult; hits incoming_mult; crowd budget_mult, alive_add; choices choices; threat threat_add; hides hp_mult (regular enemies); bosses hp_mult, add_at, adds; cursed (one of the stops' curses, a kind drawn first); breakins from_arena, chance, from_level; swift speed; keys drop_mult; broke (no starting Naira); rerolls max (the bench's, not in the ladder).",
+    "enabled": true,
+    "unlock": "boss:uEm82",
+    "levels": 15,
+    "climb_lengths": ["marathon"],
+    "endless_climb_arenas": 12,
+    "credits_per_level": 0.10,
+    "score_per_level": 0.10,
+    "debuffs": [
+      {"id": "wallet", "name": "Thin wallet", "text": "Kills and clears pay 25% less Naira.", "supplies_mult": 0.75},
+      {"id": "heal", "name": "Short on herbs", "text": "The shop's heal gives back 30% of your health, not 50%.", "heal_fraction": 0.30},
+      {"id": "elites", "name": "Elites from the start", "text": "Elites can come from the first arena, twice as often, two alive at once.", "from_arena": 1, "chance_mult": 2.0, "max_alive": 2},
+      {"id": "prices", "name": "Dear shop", "text": "Everything in the shop costs 25% more, NEW STOCK included.", "price_mult": 1.25},
+      {"id": "hits", "name": "Hard hitters", "text": "Enemies deal 20% more damage.", "incoming_mult": 1.20},
+      {"id": "crowd", "name": "Crowded", "text": "25% more enemies an arena, and two more alive at once.", "budget_mult": 1.25, "alive_add": 2},
+      {"id": "choices", "name": "Slim pickings", "text": "Rewards after an arena offer two choices, not three.", "choices": 2},
+      {"id": "threat", "name": "Higher threat", "text": "Every arena is one threat level up: Big Men, chainsaws and Gatlings come sooner.", "threat_add": 1},
+      {"id": "hides", "name": "Thick hides", "text": "Enemies have 25% more health.", "hp_mult": 1.25},
+      {"id": "bosses", "name": "Enraged bosses", "text": "Bosses have 30% more health and call in enemies as their health falls.", "hp_mult": 1.30, "add_at": [0.66, 0.33], "adds": 4},
+      {"id": "cursed", "name": "Cursed start", "text": "The run starts with one of the \"?\" stops' curses, drawn at random."},
+      {"id": "breakins", "name": "Marked arenas", "text": "A big one can break in from the second arena, and more often (60%).", "from_arena": 2, "chance": 0.60, "from_level": 1},
+      {"id": "swift", "name": "Swift", "text": "Regular enemies move 15% faster.", "speed": 1.15},
+      {"id": "keys", "name": "Rusty locks", "text": "Keys drop half as often.", "drop_mult": 0.5},
+      {"id": "broke", "name": "Empty start", "text": "The run starts with no Naira."}
+    ]
   }
 }

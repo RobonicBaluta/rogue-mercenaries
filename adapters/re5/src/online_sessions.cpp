@@ -129,6 +129,10 @@ constexpr char kLobbyMapKey[] = "RogueMercenariesMap";
 // The host's run length in arenas (0: endless; M11b B1): the guest's lobby and HUD show it.
 constexpr char kLobbyArenasKey[] = "RogueMercenariesArenas";
 std::atomic<int> g_hostRunArenas{4};
+// The host's Ascension level (the user's Ascension Workshop, 2026-12-07, co-op: "The host's"; 0 none): the guest shows it, checks
+// the shop's heal by it and banks the run at it.
+constexpr char kLobbyAscensionKey[] = "RogueMercenariesAscension";
+std::atomic<int> g_hostAscension{0};
 // The saved run this host goes on with (M11b B9, CONTINUE ONLINE RUN; 0: a new run): its partner's lobby checks it.
 constexpr char kLobbyContinueKey[] = "RogueMercenariesContinue";
 std::atomic<std::uint64_t> g_hostContinue{0};
@@ -403,6 +407,8 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
     if (!set(matchmaking, lobby, kLobbyMapKey, map.c_str())) RM_LOGW("online lobby: the arena could not be published (%s)", map.c_str());
     const std::string arenas = std::to_string(g_hostRunArenas.load());
     if (!set(matchmaking, lobby, kLobbyArenasKey, arenas.c_str())) RM_LOGW("online lobby: the run length could not be published (%s)", arenas.c_str());
+    const std::string ascension = std::to_string(g_hostAscension.load());
+    if (!set(matchmaking, lobby, kLobbyAscensionKey, ascension.c_str())) RM_LOGW("online lobby: the Ascension level could not be published (%s)", ascension.c_str());
     if (const int probe = g_hostBossProbe.load(); probe >= 0) {
         const std::string stage = std::to_string(probe);
         if (set(matchmaking, lobby, kLobbyBossProbeKey, stage.c_str())) RM_LOGI("online lobby: the boss probe %s published for the guest", stage.c_str());
@@ -436,7 +442,8 @@ std::string ReadLobbyDigits(std::uint64_t lobby, const char* key) {
     return {};
 }
 
-constexpr const char* kInviteValueKeys[] = {kLobbyMapKey, kLobbyArenasKey, kLobbyContinueKey, kLobbyContinueArenaKey, kLobbyBossProbeKey};
+constexpr const char* kInviteValueKeys[] = {kLobbyMapKey, kLobbyArenasKey, kLobbyContinueKey, kLobbyContinueArenaKey, kLobbyBossProbeKey,
+                                            kLobbyAscensionKey};
 
 std::string ReadLobbyTag(std::uint64_t lobby) {
     const auto matchmaking = Matchmaking();
@@ -976,6 +983,13 @@ void SetHostRunArenas(int arenas) { g_hostRunArenas = std::clamp(arenas, 0, 99);
 std::optional<int> HostLobbyRunArenas() {
     const auto arenas = Digits(HostLobbyValue(kLobbyArenasKey), 2);  // one or two digits
     return arenas ? std::optional<int>(static_cast<int>(*arenas)) : std::nullopt;
+}
+
+void SetHostRunAscension(int level) { g_hostAscension = std::clamp(level, 0, 99); }
+
+int HostLobbyAscension() {
+    const auto level = Digits(HostLobbyValue(kLobbyAscensionKey), 2);  // a host before 0.3.7 publishes none: level 0
+    return level ? static_cast<int>(*level) : 0;
 }
 
 void SetHostContinue(std::uint64_t run, int arena) {

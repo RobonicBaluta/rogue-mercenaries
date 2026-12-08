@@ -131,9 +131,12 @@ void PlanRunRosters(const Content& content, Rng& rng, RunMap& map) {
     }
 }
 
-void PlanBreakIns(const Content& content, Rng& rng, RunMap& map) {
+void PlanBreakIns(const Content& content, Rng& rng, RunMap& map, const BreakInOverrides& over) {
     const EconomyConfig& eco = content.economy();
-    const EconomyConfig::BreakIns& cfg = eco.break_ins;
+    EconomyConfig::BreakIns cfg = eco.break_ins;
+    if (over.from_arena > 0) cfg.from_arena = over.from_arena;
+    if (over.chance >= 0.0) cfg.chance = over.chance;
+    if (over.from_level > 0) cfg.from_level = over.from_level;
     for (std::size_t d = 0; d < map.layers.size(); ++d) {
         for (RunMapNode& node : map.layers[d]) {
             node.break_in.clear();
@@ -142,7 +145,7 @@ void PlanBreakIns(const Content& content, Rng& rng, RunMap& map) {
             const MapDef* m = content.FindMapByStage(node.map_key);
             if (arena < cfg.from_arena || m == nullptr || m->boss || node.champion) continue;
             const RouteDef* route = content.FindRoute(node.route_id);
-            const int level = eco.enemy_threat.Level(arena, route != nullptr ? route->difficulty_tier : 1);  // 0: threat off
+            const int level = eco.enemy_threat.Level(arena, std::max(1, (route != nullptr ? route->difficulty_tier : 1) + over.threat_add));  // 0: threat off
             if (level > 0 && level < cfg.from_level) continue;
             if (!rng.Chance(cfg.chance)) continue;
             std::vector<std::string> picks;

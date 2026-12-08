@@ -64,6 +64,7 @@ struct GrantBatch {
 inline rm::Profile OnlineRunProfile(const rm::Profile& host) {
     rm::Profile run;
     run.stats.bosses_beaten = host.stats.bosses_beaten;
+    run.ascension = host.ascension;  // the host's Ascension level and pick (the user's pick for co-op: "The host's")
     return run;
 }
 

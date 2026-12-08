@@ -86,6 +86,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         row.cell = index < view.grid;
         row.portrait = item.portrait;
         row.badge = item.badge;
+        row.ascension = item.ascension;
         view.rows.push_back(std::move(row));
     };
     if (view.portraits) {

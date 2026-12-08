@@ -102,6 +102,9 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
     b.route_mult = route != nullptr ? route->modifiers.outgoing_damage_mult : 1.0;
     // A long run's later arenas: tougher enemies (EconomyConfig::Ladder).
     b.route_mult /= 1.0 + eco.ladder.toughness_per_arena * eco.ladder.Steps(run_.arena_index);
+    // Ascension's Thick hides: regular enemies take more to bring down. Their health stays the game's, so a kill's points
+    // still come from it (the user's page: "tougher enemies don't make bigger scores on their own").
+    if (!hit.target_is_boss) b.route_mult /= std::max(0.1, Ascension().enemy_hp_mult);
     // A boss scaled past the game's health limit (EconomyConfig::Ladder::boss_hp_cap): it has the limit, and the player's damage
     // to it is divided by how far past it was, so the whole of its health counts.
     if (hit.target_is_boss && eco.ladder.boss_hp_cap > 0 && director_) {
@@ -499,7 +502,8 @@ IncomingProfile RunController::MakeIncomingProfile() const {
     const RouteDef* route = Route();
     profile.active = true;
     profile.base = (route != nullptr ? route->modifiers.incoming_damage_mult : 1.0) *
-                   (1.0 + eco.ladder.incoming_per_arena * eco.ladder.Steps(run_.arena_index));  // a long run's later arenas
+                   (1.0 + eco.ladder.incoming_per_arena * eco.ladder.Steps(run_.arena_index)) *  // a long run's later arenas
+                   Ascension().incoming_mult;  // Ascension's Hard hitters (online: the guest gets it in the profile's base)
     profile.bonus = -(run_.stats.defense + CharmStats().defense);  // a build's gained defense, a charm's stacks
     for (const auto& [id, stacks] : run_.perks) {
         const PerkDef* def = content_->FindPerk(id);

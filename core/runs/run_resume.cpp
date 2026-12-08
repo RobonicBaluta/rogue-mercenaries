@@ -342,6 +342,8 @@ std::string SerializeRunResume(const RunState& run) {
     j["length_id"] = run.length_id;
     if (!run.daily_date.empty()) j["daily_date"] = run.daily_date;
     if (run.style) j["style"] = true;
+    if (run.ascension > 0) j["ascension"] = run.ascension;
+    if (run.ascension_opened > 0) j["ascension_opened"] = run.ascension_opened;
     j["bosses_beaten_new"] = run.bosses_beaten_new;
     j["ladder_beaten"] = run.ladder_beaten;
     // The top level is player 1's (seat 0); a co-op run's other players are in "seats".
@@ -420,6 +422,8 @@ Status ParseRunResume(std::string_view text, RunState& out) {
         r.length_id = Get(j, "length_id", std::string());
         r.daily_date = Get(j, "daily_date", std::string());
         r.style = Get(j, "style", false);
+        r.ascension = std::max(0, Get(j, "ascension", 0));
+        r.ascension_opened = std::max(0, Get(j, "ascension_opened", 0));
         r.bosses_beaten_new = Get(j, "bosses_beaten_new", std::vector<std::string>{});
         r.ladder_beaten = Get(j, "ladder_beaten", std::vector<std::string>{});
         PlayerFromJson(j, r);

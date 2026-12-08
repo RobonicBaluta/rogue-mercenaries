@@ -30,6 +30,7 @@ RunReceipt MakeReceipt(const RunSummary& s, const ReceiptContext& context, int p
     r.players = std::clamp(players, 1, 2);
     r.online = online;
     r.endless = s.endless;
+    r.ascension = std::max(0, s.ascension);
     for (const auto& [id, stacks] : s.perks) {
         if (stacks > 0) r.perks.push_back(id);
     }
@@ -101,6 +102,7 @@ std::string SerializeReceipt(const RunReceipt& r) {
                     {"players", r.players},
                     {"online", r.online},
                     {"endless", r.endless},
+                    {"ascension", r.ascension},
                     {"perks", r.perks},
                     {"arenas", std::move(arenas)},
                     {"total", r.total},
@@ -148,6 +150,11 @@ std::optional<RunReceipt> ParseReceipt(std::string_view text) {
         !str(j, "end_reason", r.end_reason) || !str(j, "version", r.mod_version) || !flag(j, "unlocked", r.unlocked) ||
         !flag(j, "developer", r.developer)) {
         return std::nullopt;
+    }
+    // Its Ascension level: a record from before 0.3.7 has none (level 0).
+    if (const auto asc = j.find("ascension"); asc != j.end()) {
+        if (!asc->is_number_integer() || asc->get<std::int64_t>() < 0 || asc->get<std::int64_t>() > 1000) return std::nullopt;
+        r.ascension = static_cast<int>(asc->get<std::int64_t>());
     }
     try {
         std::size_t used = 0;

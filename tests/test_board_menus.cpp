@@ -32,6 +32,7 @@ rm::leaderboard::Row RowOf(std::int64_t place, std::string player, std::string n
     r.skin_id = "sheva_bsaa";
     r.length_id = "short";
     r.total = total;
+    r.ranked = total;
     r.arenas_cleared = cleared;
     r.arena_count = 4;
     r.seconds = 2763.0;
@@ -109,6 +110,7 @@ TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its 
     CHECK(first.place == "1");
     CHECK(first.name == "BSAA_Ghost");
     CHECK(first.score == "82,410");
+    CHECK(first.asc == "-");  // no Ascension level
     CHECK(first.arenas == "9/4");
     CHECK(first.time == "46m 03s");
     CHECK(first.kills == "230");
@@ -158,6 +160,56 @@ TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its 
     CHECK(intermissionnav::RestoreCursor(screen, 0, "lb/4") == static_cast<int>(find("lb/4/p1")));
     CHECK(intermissionnav::RestoreCursor(screen, 0, "lb/4/gone") == static_cast<int>(find("lb/4/p1")));
     CHECK(intermissionnav::RestoreCursor(screen, 3, "lb/2/gone") == static_cast<int>(find("lb/2")));
+}
+
+TEST_CASE("Ascension on the boards: the ASC column, the raised score, the level in the preview and the run card", "[menu]") {
+    const auto content = Shipped();
+    const auto tabs = rm::leaderboard::Tabs(content->economy());
+    std::vector<boardmenus::Board> boards(tabs.size());
+    rm::leaderboard::Page page;
+    page.entries = 2;
+    auto climber = RowOf(1, "p1", "Climber", 544870, 4);
+    climber.ascension = 7;
+    climber.ranked = 926279;
+    page.rows = {climber, RowOf(2, "me", "Plain", 900000, 4)};
+    boards[1].page = page;
+    boardmenus::BoardInputs in;
+    in.tabs = &tabs;
+    in.boards = &boards;
+    in.me = "me";
+    in.today = "2026-12-08";
+    in.period = rm::leaderboard::Period::All;
+    const auto parts = boardmenus::BoardScreen(*content, in);
+    REQUIRE(parts.table);
+    const nativemenu::BoardTable::Row* top = nullptr;
+    for (std::size_t i = 0; i < parts.items.size(); ++i) {
+        if (parts.items[i].key == "lb/1/p1") top = &parts.table->rows[i];
+    }
+    REQUIRE(top != nullptr);
+    CHECK(top->asc == "7");
+    CHECK(top->score == "926,279");
+    bool shown = false;
+    for (const auto& stat : top->stats) shown = shown || (stat.label == "ASCENSION 7" && stat.value == "544,870 raised to 926,279");
+    CHECK(shown);
+    // The player's own line chases the raised score.
+    CHECK(parts.table->tabs[1].youLine == "900,000 points, 26,279 points behind 1st.");
+    // The run card: its raised score and its level.
+    boardmenus::RunCardInputs card;
+    card.tab = &tabs[1];
+    card.page = &page;
+    card.me = "me";
+    card.period = rm::leaderboard::Period::All;
+    const auto runs = boardmenus::RunCards(*content, card);
+    REQUIRE(runs.runs->size() == 2);
+    const auto& totals = runs.runs->front().totals;
+    REQUIRE(totals.size() >= 2);
+    CHECK(totals[0].value == "926,279");
+    CHECK(totals[1].label == "ASCENSION 7");
+    CHECK(runs.runs->front().summary.find("26,279 points behind") == 0);
+    // The table's columns: PLACE, then ASC, then PLAYER.
+    const auto b = boardlayout::MakeBoard(intermissionlayout::Make(false, 0, false, 3, true));
+    CHECK(b.columns[boardlayout::kAsc].left > b.columns[boardlayout::kPlace].right);
+    CHECK(b.columns[boardlayout::kPlayer].left > b.columns[boardlayout::kAsc].right);
 }
 
 TEST_CASE("A run opened: every arena beside the player's best, perks, totals and the line against it", "[menu]") {

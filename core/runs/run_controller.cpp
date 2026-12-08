@@ -211,6 +211,7 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
         ctx.named_chance = boss ? named.boss : RouteChampionNow() ? named.champion : named.other;
     }
     ctx.installed_named = &installed_mod_weapons_;  // a pack unique only with its mod
+    ctx.choices = Ascension().reward_choices;  // Ascension's Slim pickings (the shop ignores it)
     const RouteDef* route = Route();
     ctx.reward_mult = RewardMult(route) * run_.character.build.supplies_mult;
     // M10: what the other players were offered, their shop and their rewards (the user, 2026-11-22: "stores
@@ -622,7 +623,7 @@ void RunController::ExtendEndless() {
     Rng rosters = Rng::Derive(run_.seed, streams::kRoster);
     PlanRunRosters(*content_, rosters, run_.run_map);
     Rng breakIns = Rng::Derive(run_.seed, streams::kBreakIn);
-    if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map);
+    if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map, AscensionBreakIns());
     if (!online_run_ && !run_.style) MarkStops(*content_, content_->stops(), run_.seed, run_.run_map, static_cast<std::size_t>(from));
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "ladder").Add("trigger", "endless_grown").Add("arenas", to);
@@ -668,6 +669,9 @@ std::vector<LadderUnlock> RunController::LadderUnlocksFor(const std::vector<std:
     if (!exotic.empty() && fresh(exotic) && MaxRefineRarity() == Rarity::Exotic) {
         out.push_back({LadderUnlock::Kind::Exotic, std::string(), 0, -1});
     }
+    // Ascension's first level, opened by its unlock key (Uroboros Wesker) beaten for the first time.
+    const std::string& asc = content_->economy().ascension.unlock;
+    if (AscensionLevels() > 0 && !asc.empty() && fresh(asc)) out.push_back({LadderUnlock::Kind::Ascension, std::string(), 0, -1, 1});
     return out;
 }
 
@@ -810,6 +814,110 @@ std::vector<RunController::LadderLengthView> RunController::LadderLengths() cons
         out.push_back(std::move(v));
     }
     return out;
+}
+
+// ---- Ascension (rm/ascension.h; the user's Ascension Workshop, answered 2026-12-07) --------------------------------------
+
+int RunController::AscensionLevels() const { return content_->economy().ascension.Levels(); }
+
+int RunController::AscensionOpen() const {
+    const EconomyConfig::Ascension& asc = content_->economy().ascension;
+    const int levels = AscensionLevels();
+    if (levels <= 0) return 0;
+    // Level 1 opens with the unlock key (Uroboros Wesker beaten: a profile that beat him before 0.3.7 has it at once).
+    const int floor = asc.unlock.empty() || Beaten(asc.unlock) ? 1 : 0;
+    return std::clamp(std::max(profile_.ascension.open, floor), 0, levels);
+}
+
+int RunController::AscensionPick() const {
+    const int open = AscensionOpen();
+    return profile_.ascension.pick < 0 ? open : std::min(profile_.ascension.pick, open);
+}
+
+Status RunController::SetAscensionPick(int level) {
+    constexpr std::string_view op = "set_ascension";
+    if (level < 0 || level > AscensionOpen()) {
+        return Fail(op, ErrorCode::Locked, "ascension level " + std::to_string(level) + " is not open (open: " +
+                                               std::to_string(AscensionOpen()) + ")");
+    }
+    // The highest open is kept as "the highest" (-1): the pick follows the climb as a new level opens.
+    const int pick = level == AscensionOpen() ? -1 : level;
+    if (profile_.ascension.pick == pick) return Status::Success();
+    profile_.ascension.pick = pick;
+    return SaveProfile(op);
+}
+
+const EconomyConfig::Ascension::Debuff* RunController::AscensionDebuff(int level) const {
+    const EconomyConfig::Ascension& asc = content_->economy().ascension;
+    if (level < 1 || level > AscensionLevels()) return nullptr;
+    return &asc.debuffs[static_cast<std::size_t>(level - 1)];
+}
+
+int RunController::AscensionWon(std::string_view character_id) const {
+    const auto it = profile_.ascension.won.find(std::string(character_id));
+    return it != profile_.ascension.won.end() ? it->second : 0;
+}
+
+const AscensionMods& RunController::Ascension() const {
+    const int level = RunAscension();
+    if (asc_mods_level_ != level) {
+        asc_mods_ = ResolveAscension(content_->economy().ascension, level);
+        asc_mods_level_ = level;
+    }
+    return asc_mods_;
+}
+
+BreakInOverrides RunController::AscensionBreakIns() const {
+    const AscensionMods& asc = Ascension();
+    BreakInOverrides over;
+    over.from_arena = asc.break_in_from_arena;
+    over.chance = asc.break_in_chance;
+    over.from_level = asc.break_in_from_level;
+    over.threat_add = asc.threat_add;
+    return over;
+}
+
+double RunController::AscensionCreditsMult(int level) const {
+    return 1.0 + content_->economy().ascension.credits_per_level * static_cast<double>(std::max(0, level));
+}
+
+double RunController::RunCreditsMult() const {
+    // An online run's arena awards are checked against the plain economy (MatchesEconomy): its level's Credits come when it
+    // is banked (BankOnlineEarnings, the checkpoint's level).
+    return online_run_ ? 1.0 : AscensionCreditsMult(run_.ascension);
+}
+
+bool RunController::AscensionClimbRun() const {
+    const EconomyConfig::Ascension& asc = content_->economy().ascension;
+    if (!run_.active || AscensionLevels() <= 0 || !run_.daily_date.empty() || run_.style) return false;
+    if (EndlessRun()) return asc.endless_climb_arenas > 0;
+    return std::find(asc.climb_lengths.begin(), asc.climb_lengths.end(), run_.length_id) != asc.climb_lengths.end();
+}
+
+// A climbing run's win (its length's last arena cleared, or an endless run past endless_climb_arenas) at the profile's top
+// level opens the next (the user's pick, "Only a Marathon win"); each character in it keeps the highest level it won.
+void RunController::RecordAscensionWin() {
+    if (!AscensionClimbRun() || run_.ascension <= 0) return;
+    const EconomyConfig::Ascension& asc = content_->economy().ascension;
+    const int cleared = static_cast<int>(run_.results.size());
+    const EconomyConfig::Ladder::Length* length = content_->economy().ladder.Find(run_.length_id);
+    const int needed = EndlessRun() ? asc.endless_climb_arenas : length != nullptr ? length->arenas : run_.arena_count;
+    if (cleared != needed) return;  // once, as the arena that wins it is cleared
+    const auto keepWon = [&](const std::string& id) {
+        int& won = profile_.ascension.won[id];
+        won = std::max(won, run_.ascension);
+    };
+    keepWon(run_.character_id);
+    for (std::size_t i = 1; i < run_.seats.size(); ++i) keepWon(run_.seats[i].character_id);
+    const int open = AscensionOpen();
+    if (run_.ascension == open && open < AscensionLevels()) {
+        profile_.ascension.open = open + 1;
+        run_.ascension_opened = open + 1;
+    }
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "ascension").Add("trigger", "won").Add("level", run_.ascension).Add("opened", run_.ascension_opened)
+        .Add("character", run_.character_id).Add("arenas", cleared);
+    Emit(std::move(e));
 }
 
 bool RunController::CanResumeRun() const {
@@ -1252,6 +1360,9 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     fresh.length_id = endless ? eco.ladder.endless.id : length != nullptr ? length->id : std::string();
     if (daily != nullptr) fresh.daily_date = daily->date;
     fresh.style = style;
+    // Ascension: the profile's pick (an online run: the host's, its throwaway profile a copy of theirs); never in a daily or
+    // style run (the user's page: "The daily and style runs have no levels").
+    fresh.ascension = daily == nullptr && !style ? AscensionPick() : 0;
     fresh.route_id = start->id;
     fresh.route_chosen = true;  // the first arena uses the starting route
     run_ = std::move(fresh);
@@ -1303,7 +1414,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     Rng rosters = Rng::Derive(seed, streams::kRoster);
     PlanRunRosters(*content_, rosters, run_.run_map);
     Rng breakIns = Rng::Derive(seed, streams::kBreakIn);
-    if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map);
+    if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map, AscensionBreakIns());
     // "?" stops (rm/stops.h): offline, never in a style run (the user's answers: online later, style "no").
     if (!online_run_ && !style) MarkStops(*content_, content_->stops(), seed, run_.run_map);
     last_summary_.reset();
@@ -1319,6 +1430,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
         .Add("loadout", FormatLoadout(run_.loadout, *content_)).Add("loadout_spent", run_.loadout.spent);
     if (daily != nullptr) e.Add("daily", daily->date);
     if (style) e.Add("style", true);
+    if (run_.ascension > 0) e.Add("ascension", run_.ascension);
     for (const auto& [key, value] : environment_) e.Add(key, value);
     Emit(std::move(e));
     EquipSeat(*ch);
@@ -1403,10 +1515,13 @@ void RunController::SetUpSeat(const CharacterDef& ch, const SkinDef& skin) {
 void RunController::EquipSeat(const CharacterDef& character) {
     const CharacterDef* ch = &character;
     const EconomyConfig& eco = content_->economy();
-    // Unspent loadout points become supplies (the run's starting supplies once, with the first seat).
-    const std::int64_t starting_supplies = (run_.active_seat == 0 ? eco.run.starting_supplies : 0) +
-                                           std::max<std::int64_t>(run_.loadout.budget - run_.loadout.spent, 0) +
-                                           std::max<std::int64_t>(run_.character.build.starting_supplies, 0);
+    // Unspent loadout points become supplies (the run's starting supplies once, with the first seat). Ascension's Empty
+    // start: none at all.
+    const std::int64_t starting_supplies = Ascension().empty_start
+                                               ? 0
+                                               : (run_.active_seat == 0 ? eco.run.starting_supplies : 0) +
+                                                     std::max<std::int64_t>(run_.loadout.budget - run_.loadout.spent, 0) +
+                                                     std::max<std::int64_t>(run_.character.build.starting_supplies, 0);
     const std::string start_tx = SeatTx(run_, "start");
     if (run_.supplies.Credit(start_tx, starting_supplies) == TxResult::Applied && starting_supplies > 0) {
         Event c = MakeEvent(EventType::CurrencyChanged);
@@ -1501,6 +1616,9 @@ void RunController::EquipSeat(const CharacterDef& character) {
         const PerkDef* def = content_->FindPerk(id);
         if (def != nullptr && def->build) ApplyPerkBuild(run_.character.build, *def->build);
     }
+    // Ascension's Cursed start: one of the "?" stops' curses, each player its own; a kind first (Frailty, Dull Blades, Empty
+    // Pockets, Marked, Shaky Hands: a curse's name before its ':'), then one of that kind.
+    if (Ascension().cursed_start) GrantAscensionCurse();
     // Charms (CharmDef): one's special fills an empty special slot, and each is handed over (the adapter
     // puts it in a cell of the grid, with its picture and name).
     ApplyCharmSpecial(run_.character.build);
@@ -1509,6 +1627,28 @@ void RunController::EquipSeat(const CharacterDef& character) {
             run_.item_grants.push_back(ItemGrant{charm.game_item, 1, "charm:" + charm.id});
         }
     }
+}
+
+void RunController::GrantAscensionCurse() {
+    std::vector<std::vector<std::string>> kinds;
+    std::vector<std::string> names;
+    for (const std::string& id : content_->stops().curses) {
+        const PerkDef* def = content_->FindPerk(id);
+        if (def == nullptr || CheckPerk(*def, MakeGateInput(CursePolicy::Only)) != PerkGate::Eligible) continue;
+        const std::string kind = def->name.substr(0, def->name.find(':'));
+        const auto at = std::find(names.begin(), names.end(), kind);
+        if (at == names.end()) {
+            names.push_back(kind);
+            kinds.push_back({id});
+        } else {
+            kinds[static_cast<std::size_t>(at - names.begin())].push_back(id);
+        }
+    }
+    if (kinds.empty()) return;
+    Rng rng = Rng::Derive(run_.seed, "ascension_curse:" + std::to_string(run_.active_seat));
+    const auto& kind = kinds[rng.Index(kinds.size())];
+    const std::string& curse = kind[rng.Index(kind.size())];
+    if (const Status st = GrantPerk(curse, "ascension", CursePolicy::Only, true); !st.ok()) EmitError("ascension_curse", st);
 }
 
 // ---- local co-op (ROADMAP M10) -------------------------------------------------------------
@@ -1619,7 +1759,7 @@ void RunController::FailRun(double now, std::string_view reason) {
             const RouteDef* route = Route();
             const double mult = route != nullptr ? route->credit_mult : 1.0;
             const std::int64_t partial = RoundAmount(
-                static_cast<double>(content_->economy().credits.per_kill * a->player_kills) * mult);
+                static_cast<double>(content_->economy().credits.per_kill * a->player_kills) * mult * RunCreditsMult());
             a->credits_accrued += partial;
             run_.credits_pending += partial;
         }
@@ -1689,6 +1829,9 @@ Status RunController::BeginArena(double now) {
     int budget = route->enemy_budget + ladder.budget_per_arena * ladder.Steps(run_.arena_index);
     if (together) budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * coop.enemy_mult)));
     budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * stopMods.enemy_mult * (stopMods.easier ? 0.75 : 1.0))));
+    // Ascension's Crowded: more enemies an arena.
+    const AscensionMods& asc = Ascension();
+    budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * asc.budget_mult)));
     if (ambush) budget = 100000;  // the ambush ends on its time, whatever is left (as a style stage)
     // A style stage (EconomyConfig::Style) ends on its time: its budget only has to outlast it (the director's spawns go on
     // until then), its par by its length and its threat level.
@@ -1766,6 +1909,8 @@ Status RunController::BeginArena(double now) {
     champion_ = nullptr;
     champion_adds_used_ = 0;
     champion_adds_.clear();
+    enraged_add_.reset();
+    enraged_adds_used_ = 0;
     std::string guests;
     std::string breakIn;
     if (caps_.Has(cap::kDirector)) {
@@ -1773,18 +1918,22 @@ Status RunController::BeginArena(double now) {
             for (const MapEnemy& e : map->roster) {
                 if (e.home >= 0) guests += (guests.empty() ? "" : ",") + e.unit_class;
             }
-            ArenaThreat threat = content_->economy().enemy_threat.ForArena(run_.arena_index,
-                                                                           std::max(1, route->difficulty_tier - (stopMods.easier ? 1 : 0)));
-            threat.boss_hp_mult = BossHpMult(map_stage_) * (together ? coop.boss_hp_mult : 1.0);
+            // Ascension's Higher threat: every arena a threat level up.
+            ArenaThreat threat = content_->economy().enemy_threat.ForArena(
+                run_.arena_index, std::max(1, route->difficulty_tier - (stopMods.easier ? 1 : 0) + asc.threat_add));
+            threat.boss_hp_mult = BossHpMult(map_stage_) * (together ? coop.boss_hp_mult : 1.0) * asc.boss_hp_mult;
             // Elites, once the profile holds their unlock (the 12th arena's boss beaten).
             const EconomyConfig::Elites& el = content_->economy().elites;
             const int arenaNumber = run_.arena_index;  // already the current arena's number (begun just above)
+            // Ascension's Elites from the start: from the first arena, chance_mult times as often, more alive at once.
+            const int eliteFrom = asc.elites_from_start ? 1 : el.from_arena;
             if (elites_ && el.chance > 0.0 && (!el.elements.empty() || !el.affixes.empty()) &&
-                profile_.stats.bosses_beaten.count(el.unlock) != 0 && arenaNumber >= el.from_arena) {
-                threat.elite_chance = std::min(el.max_chance, el.chance + el.chance_per_arena * (arenaNumber - el.from_arena));
+                profile_.stats.bosses_beaten.count(el.unlock) != 0 && arenaNumber >= eliteFrom) {
+                threat.elite_chance = std::min(1.0, std::min(el.max_chance, el.chance + el.chance_per_arena * std::max(0, arenaNumber - el.from_arena)) *
+                                                        asc.elite_chance_mult);
                 threat.elite_elements = el.elements;
                 threat.elite_affixes = el.affixes;
-                threat.elite_max_alive = el.max_alive;
+                threat.elite_max_alive = asc.elite_max_alive > 0 ? std::max(el.max_alive, asc.elite_max_alive) : el.max_alive;
             }
             // A stop's ambush: elites only, whatever the unlock (their elements and affixes).
             if (ambush && (!el.elements.empty() || !el.affixes.empty())) {
@@ -1801,6 +1950,11 @@ Status RunController::BeginArena(double now) {
                 auto scaled = [&](int n) { return std::clamp(static_cast<int>(std::lround(n * coop.alive_mult)), 1, 40); };
                 arena.max_alive = scaled(arena.max_alive);
                 if (threat.max_alive > 0) threat.max_alive = scaled(threat.max_alive);
+            }
+            // Ascension's Crowded: more alive at once (the map's cap and the arena's threat cap).
+            if (asc.alive_add > 0) {
+                arena.max_alive = std::clamp(arena.max_alive + asc.alive_add, 1, 40);
+                if (threat.max_alive > 0) threat.max_alive = std::clamp(threat.max_alive + asc.alive_add, 1, 40);
             }
             // A champion fight (online, where a boss would be): the map's own heavyweight alone, as the arena's boss.
             const auto& layers = run_.run_map.layers;
@@ -1830,6 +1984,8 @@ Status RunController::BeginArena(double now) {
                     champion_ = champion;
                 }
             }
+            // Ascension's Enraged bosses: a boss arena's boss calls in the run's last regular arena's enemy as it falls.
+            if (arena.boss && champion_ == nullptr) enraged_add_ = EnragedBossAdd();
             // A big one breaking in midway (EconomyConfig::BreakIns, planned with the run): never in a boss or champion arena.
             // A stop's hunter (Hunted) into a boss arena: it comes with the boss, an elite, as one of his adds (the arena still
             // clears on the boss; the user, 2026-12-04: "the threat should also spawn with the boss and I'd say, make him an elite").
@@ -2500,7 +2656,9 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             // A stop's: the run-only perks' (Blood Money) and the arena's (The Nest's hatch).
             const double stop_mult = a.stop.kill_naira_mult *
                                      (kill.grant_seat_effects ? std::max(0.0, 1.0 + PerkEffectSum(EffectKind::SuppliesKillMult, &EffectParams::value)) : 1.0);
-            const std::int64_t base = KillShare(eco.supplies.per_kill * reward_mult * build_mult * elite_mult * stop_mult, kill_index);
+            // Ascension's Thin wallet: kills pay less.
+            const std::int64_t base = KillShare(eco.supplies.per_kill * reward_mult * build_mult * elite_mult * stop_mult *
+                                                    Ascension().supplies_mult, kill_index);
             if (CreditSupplies(ArenaTx(a.arena, kill_tx + ":base"), base, "kill", false)) out.supplies_awarded += base;
 
             if (kill.grant_seat_effects) {
@@ -2900,6 +3058,57 @@ int RunController::ChampionHealth(double share, double now) {
     return called;
 }
 
+std::optional<MapEnemy> RunController::EnragedBossAdd() const {
+    if (!run_.active || Ascension().boss_adds <= 0) return std::nullopt;
+    for (auto it = run_.results.rbegin(); it != run_.results.rend(); ++it) {
+        if (it->boss || it->arena_name.empty() || !it->stop_id.empty()) continue;
+        for (const MapDef& m : content_->maps()) {
+            if (m.boss || m.name != it->arena_name) continue;
+            // Most common first; the first that travels (a guest's entry: its home map's, so it loads anywhere).
+            std::vector<const MapEnemy*> regular;
+            for (const MapEnemy& e : m.roster) {
+                if (!e.special && e.weight > 0.0) regular.push_back(&e);
+            }
+            std::stable_sort(regular.begin(), regular.end(), [](const MapEnemy* a, const MapEnemy* b) { return a->weight > b->weight; });
+            for (const MapEnemy* e : regular) {
+                if (std::optional<MapEnemy> guest = GuestEntry(*content_, e->unit_class)) {
+                    guest->special = false;
+                    guest->max_alive = 0;
+                    return guest;
+                }
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+int RunController::EnragedBossHealth(double share, double now) {
+    if (!enraged_add_ || !std::isfinite(share) || Champion() != nullptr || !run_.active || run_.phase != Phase::ArenaActive || !director_ ||
+        !director_->map().boss) {
+        return 0;
+    }
+    const AscensionMods& asc = Ascension();
+    int called = 0;
+    while (enraged_adds_used_ < asc.boss_add_at.size() && share <= asc.boss_add_at[enraged_adds_used_]) {
+        ++enraged_adds_used_;
+        if (asc.boss_adds <= 0 || director_->IsUnavailable(enraged_add_->unit_class)) continue;
+        std::vector<Director::AddSpec> adds;
+        for (int i = 0; i < asc.boss_adds; ++i) {
+            Director::AddSpec spec;
+            spec.enemy = *enraged_add_;
+            adds.push_back(std::move(spec));
+        }
+        director_->AddWave(std::move(adds), now);
+        called += asc.boss_adds;
+        Event e = MakeEvent(EventType::BossPhase);
+        e.Add("boss", director_->map().boss->unit_class).Add("enraged", true).Add("call", static_cast<int>(enraged_adds_used_))
+            .Add("of", static_cast<int>(asc.boss_add_at.size())).Add("share", share)
+            .Add("adds", enraged_add_->unit_class + "x" + std::to_string(asc.boss_adds)).Add("now", now);
+        Emit(std::move(e));
+    }
+    return called;
+}
+
 int RunController::ChampionPhase() const {
     return Champion() != nullptr ? static_cast<int>(champion_adds_used_) + 1 : 0;
 }
@@ -3044,7 +3253,8 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     }
 
     CreditSupplies(ArenaTx(a.arena, "clear"),
-                   RoundAmount(static_cast<double>(eco.supplies.per_arena_clear) * RewardMult(&route)), "arena_clear");
+                   RoundAmount(static_cast<double>(eco.supplies.per_arena_clear) * RewardMult(&route) * Ascension().supplies_mult),
+                   "arena_clear");
     // Bonus Time cards done: their Naira, each picker's.
     ForEachSeat([&](int seat) {
         const std::int64_t naira = a.bonus_naira[static_cast<std::size_t>(std::clamp(seat, 0, 3))];
@@ -3087,7 +3297,9 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
                            route.credit_mult;
     // A style run banks no Credits (the user's pick: "Only a style rank").
     const std::int64_t accrued =
-        run_.style ? 0 : RoundAmount(credits * (grade.plus ? eco.rating.score.plus_credits_mult : 1.0) * std::max(0.0, a.stop.reward_mult));
+        run_.style ? 0
+                   : RoundAmount(credits * (grade.plus ? eco.rating.score.plus_credits_mult : 1.0) * std::max(0.0, a.stop.reward_mult) *
+                                 RunCreditsMult());  // Ascension: more Credits a level
     a.credits_accrued += accrued;
     run_.credits_pending += accrued;
 
@@ -3148,6 +3360,7 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     const StopDef* fightStop = a.stop.fight_stop.empty() ? nullptr : content_->stops().Find(a.stop.fight_stop);
     if (fightStop != nullptr) result.stop_title = fightStop->title;
     run_.results.push_back(result);
+    RecordAscensionWin();  // Ascension: a climbing run's winning arena opens the next level
 
     // A stop's contract (The Bounty Board) and a stop's fight: what they pay now, and the pick in place of the usual one.
     const StopOutcome* arenaPick = nullptr;
@@ -3506,7 +3719,8 @@ void RunController::ApplyBuildKill(const KillEvent& kill, KillOutcome& out) {
         const bool listed = std::any_of(keys.classes.begin(), keys.classes.end(), [&kill](const std::string& prefix) {
             return kill.enemy_class->rfind(prefix, 0) == 0;
         });
-        if (listed && streams_->loot.NextDouble() < keys.drop_chance) {
+        // Ascension's Rusty locks: keys drop less often.
+        if (listed && streams_->loot.NextDouble() < keys.drop_chance * Ascension().key_drop_mult) {
             ++run_.keys;
             out.key_dropped = true;
             Event e = MakeEvent(EventType::PerkTriggered);
@@ -3692,7 +3906,11 @@ std::int64_t RunController::ShopRestockPrice() const {
     if (run_.free_shop_rerolls > 0) return 0;
     const auto& shop = content_->economy().shop;
     if (shop.restock_price <= 0) return -1;
-    return shop.restock_price + shop.restock_price_step * run_.shop_restocks;
+    // Ascension: the bench's rerolls (at most so many NEW STOCK a shop), and Dear shop's prices.
+    const AscensionMods& asc = Ascension();
+    if (asc.shop_rerolls >= 0 && run_.shop_restocks >= asc.shop_rerolls) return -1;
+    const std::int64_t price = shop.restock_price + shop.restock_price_step * run_.shop_restocks;
+    return asc.price_mult != 1.0 ? RoundAmount(static_cast<double>(price) * asc.price_mult) : price;
 }
 
 Status RunController::RerollShop() {
@@ -4054,6 +4272,7 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
     r.no_damage = true;
     if (const MapDef* map = content_->FindMapByStage(PlannedMapKey())) r.arena_name = map->name;
     run_.results.push_back(std::move(r));
+    RecordAscensionWin();
     if (EndlessRun() && run_.arena_index >= run_.arena_count) ExtendEndless();
     run_.stop_id.clear();
     run_.route_chosen = false;
@@ -4351,6 +4570,12 @@ void RunController::ForceBreakIn(RunMapNode& node, int arena) {
 }
 
 void RunController::DiscountShop() {
+    // Ascension (before a perk's discount): Dear shop's prices and Short on herbs' heal.
+    const AscensionMods& asc = Ascension();
+    for (ShopOffer& o : run_.shop_offers) {
+        if (asc.price_mult != 1.0 && o.price > 0) o.price = std::max<std::int64_t>(1, RoundAmount(static_cast<double>(o.price) * asc.price_mult));
+        if (asc.heal_fraction >= 0.0 && o.kind == ShopOfferKind::Heal) o.heal_fraction = asc.heal_fraction;
+    }
     const double off = std::clamp(PerkEffectSum(EffectKind::ShopDiscount, &EffectParams::value), 0.0, 0.9);
     if (off <= 0.0) return;
     for (ShopOffer& o : run_.shop_offers) o.price = std::max<std::int64_t>(1, RoundAmount(static_cast<double>(o.price) * (1.0 - off)));
@@ -5071,7 +5296,7 @@ Result<RunSummary> RunController::EndRun() {
     // A style run banks no Credits, nor the completion bonus (the user's pick: "Only a style rank").
     const std::int64_t amount =
         run_.style  ? 0
-        : completed ? run_.credits_pending + eco.credits.run_complete_bonus
+        : completed ? run_.credits_pending + RoundAmount(static_cast<double>(eco.credits.run_complete_bonus) * RunCreditsMult())
                     : static_cast<std::int64_t>(std::floor(static_cast<double>(run_.credits_pending) * eco.credits.death_rate));
 
     RunSummary s;
@@ -5094,6 +5319,8 @@ Result<RunSummary> RunController::EndRun() {
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) s.final_arena = map->name;
     s.endless = EndlessRun();
     s.length_id = run_.length_id;
+    s.ascension = run_.ascension;
+    s.ascension_opened = run_.ascension_opened;
     // Every run's score, counted as a daily's and a style run's are (the online leaderboards, rm/receipt.h).
     for (const ArenaResult& a : run_.results) s.run_score += a.score;
     for (const ArenaMetrics& a : run_.arenas) {
@@ -5152,6 +5379,7 @@ Result<RunSummary> RunController::EndRun() {
     profile_.active_run.reset();
     s.unlocked = EvaluateCharacterUnlocks();
     s.ladder_unlocks = LadderUnlocksFor(run_.bosses_beaten_new);
+    if (run_.ascension_opened > 0) s.ladder_unlocks.push_back({LadderUnlock::Kind::Ascension, std::string(), 0, -1, run_.ascension_opened});
     (void)SaveProfile("end_run");
 
     Event e = MakeEvent(EventType::RunEnded);
