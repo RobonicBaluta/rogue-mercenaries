@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T00:45:17+01:00",
+ "updated": "2026-12-09T00:45:51+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -4209,9 +4209,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 24,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-08T23:55:38+01:00",
-   "updated": "2026-12-09T00:32:24+01:00",
+   "updated": "2026-12-09T00:45:51+01:00",
    "history": [
     {
      "at": "2026-12-08T23:55:38+01:00",
@@ -4260,9 +4260,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Menus, start line and tests written; building and running the tests"
+    },
+    {
+     "at": "2026-12-09T00:45:51+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Every skin's supply gun is now one it can hold, and the PERKS and SHOP rows name it per skin. Hand Cannon: Midnight gets the S and W M500, STARS a Lightning Hawk, RE4 his own Lightning Hawk made Epic, 6 magnum rounds each. Gunslinger Chris's Shotgun Licence gives an M93R and 30 handgun rounds, Classic Jill's Rapid Response an Ithaca M37 and 12 shells. A run's first arena shows what came for 4 s. Installed on the PC (test DLL 57ABD855; 0.3.6f unlocked backed up in build/backups/pc-test-FD2F4F39-20261209-004415).",
+     "commit": "eea79b3"
     }
    ],
-   "progress": "Menus, start line and tests written; building and running the tests",
+   "progress": "Every skin's supply gun is now one it can hold, and the PERKS and SHOP rows name it per skin. Hand Cannon: Midnight gets the S and W M500, STARS a Lightning Hawk, RE4 his own Lightning Hawk made Epic, 6 magnum rounds each. Gunslinger Chris's Shotgun Licence gives an M93R and 30 handgun rounds, Classic Jill's Rapid Response an Ithaca M37 and 12 shells. A run's first arena shows what came for 4 s. Installed on the PC (test DLL 57ABD855; 0.3.6f unlocked backed up in build/backups/pc-test-FD2F4F39-20261209-004415).",
    "workshop": {
     "url": "https://claude.ai/artifact/96DKtmtaSPKCmrVoN5XQHL",
     "title": "Wesker's Supply Perk: Workshop"
@@ -4273,6 +4280,41 @@
     "Q2 A: the PERKS and SHOP rows follow the skin worn, and the first arena shows a start line (HAND CANNON: LIGHTNING HAWK + 6 ROUNDS) for 4 seconds",
     "Q3 A: a skin that already starts with the perk's gun gets that gun better (Rare, Epic for its favoured kind), and the row says so (RE4 Wesker, Warrior Chris, Business Sheva, Winter Rebecca, Ultimate Claire)",
     "Q4 A: Gunslinger Chris's Shotgun Licence gives an M93R and 30 handgun rounds, Classic Jill's Rapid Response an Ithaca M37 and 12 shells, each named on the row (no reply on the M93R comment: M93R stays)"
+   ],
+   "checks": [
+    {
+     "text": "PERKS > SUPPLY with Wesker: switch his skin in SKINS and Hand Cannon's text follows it. Midnight: an S and W M500 and 6 magnum rounds. STARS: a Lightning Hawk and 6 magnum rounds. RE4: his Lightning Hawk made Epic, and 6 magnum rounds.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A run as STARS Wesker with Hand Cannon: at the first arena a message about 4 s reads HAND CANNON: LIGHTNING HAWK + 6 MAGNUM ROUNDS, and the grid has the Lightning Hawk and 6 magnum rounds, no M500.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A run as RE4 Wesker with Hand Cannon: the message reads HAND CANNON: LIGHTNING HAWK MADE EPIC + 6 MAGNUM ROUNDS, and his Lightning Hawk shows Epic in the shop's gun tiles and ORGANIZE.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Chris in Western Gunslinger with Shotgun Licence: the row reads Western Gunslinger Chris starts with an M93R and 30 handgun rounds, and the run starts with an M93R and 30 handgun rounds (no Ithaca, no shells).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Jill in Classic with Rapid Response: the row reads Classic Jill starts with an Ithaca M37 and 12 shotgun shells, and the run starts with the Ithaca M37 and 12 shells.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SHOP > SUPPLY: Hand Cannon lists each Wesker (an S and W M500; As STARS, a Lightning Hawk; As RE4, his Lightning Hawk made Epic), and Shotgun Licence and Rapid Response name Warrior, Western Gunslinger and Classic the same way.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "eea79b3"
    ]
   },
   {
