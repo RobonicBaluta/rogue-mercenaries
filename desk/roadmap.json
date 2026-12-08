@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-08T10:16:50+01:00",
+ "updated": "2026-12-08T10:28:44+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -3828,9 +3828,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 23,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-08T09:36:39+01:00",
-   "updated": "2026-12-08T10:16:50+01:00",
+   "updated": "2026-12-08T10:28:44+01:00",
    "history": [
     {
      "at": "2026-12-08T09:36:39+01:00",
@@ -3879,9 +3879,16 @@
      "by": "claude",
      "stage": "building",
      "text": "MUSIC screen written (covers, A on/off or buy, X taste, Y songs, View/M anywhere); compiling and fixing"
+    },
+    {
+     "at": "2026-12-08T10:28:44+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "MUSIC screen built: covers of MERCENARIES THEME, BATTLE THEMES and every album; View (keyboard M) opens it from any Rogue screen, MOD SETTINGS > MUSIC too; A on/off or buy, X a 20 s taste, Y an album's songs; several tiles on take random turns. Test DLL 36FA76D4 installed on the PC.",
+     "commit": "fa50d20"
     }
    ],
-   "progress": "MUSIC screen written (covers, A on/off or buy, X taste, Y songs, View/M anywhere); compiling and fixing",
+   "progress": "MUSIC screen built: covers of MERCENARIES THEME, BATTLE THEMES and every album; View (keyboard M) opens it from any Rogue screen, MOD SETTINGS > MUSIC too; A on/off or buy, X a 20 s taste, Y an album's songs; several tiles on take random turns. Test DLL 36FA76D4 installed on the PC.",
    "workshop": {
     "url": "https://claude.ai/artifact/PKK5EAGo6WD3sPDjKc29Wr",
     "title": "Music Menu"
@@ -3897,6 +3904,56 @@
     "X plays a 20 s taste of each of the cursor's album's songs in turn; the menu song fades under it and comes back",
     "Albums not owned are shown dark with LOCKED and the price; A buys it here with Credits and it comes on at once; the SHOP keeps its MUSIC tab",
     "Decided without asking, no note: old MUSIC value carries over, the last one on can't be switched off, a bought album comes on, fallbacks as today, change heard at the next song, character songs still join, online each PC its own, split one selection, saved in menu settings, mouse clicks toggle"
+   ],
+   "checks": [
+    {
+     "text": "Rogue menu: press View (keyboard M) on any screen: MUSIC opens with the covers four across; View again closes it. The footers show 'View Music'.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS > MUSIC says 'N ON' and opens the same screen.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A on a cover switches it ON (green frame) or OFF (greyed); with only one on, A on it is refused.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The right panel shows the cursor's cover large, its songs and coloured chips for where each plays (MENU, SHOP, BATTLE, BOSS, a character).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "X on a cover plays 20 s of each song in turn (TASTE tag), the menu song coming back after; X again stops it. Works on the two game tiles too.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Y on an owned album lists its songs; A plays one start to end; B back to MUSIC. STATISTICS has no MUSIC row now.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A locked album shows dark with its price: A buys it with Credits and it is ON at once (buying in the SHOP's MUSIC tab turns it on too).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Two or more tiles on: over a few arenas and menu visits the songs come from different tiles in a random order, never the same tile three times running.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In a run, View in the SHOP or on the map opens MUSIC over it; B returns to the shop/map with the shop song still there.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "fa50d20"
    ]
   }
  ],
