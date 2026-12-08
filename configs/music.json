@@ -24,6 +24,15 @@
           "plays_from": "desk"
         },
         {
+          "id": "comercial-break",
+          "title": "Comercial Break",
+          "source": "core/music/Goin' Rogue/Comercial Break.mp3",
+          "plays": [
+            "shop"
+          ],
+          "plays_from": "desk"
+        },
+        {
           "id": "granade-burst-tech",
           "title": "Granade Burst Tech",
           "source": "core/music/Goin' Rogue/Granade Burst Tech.mp3",
@@ -33,13 +42,115 @@
           "plays_from": "desk"
         },
         {
+          "id": "morpholical-ascense",
+          "title": "Morpholical Ascense",
+          "source": "core/music/Goin' Rogue/Morpholical Ascense.mp3",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
           "id": "patrols-reaper",
           "title": "Patrols Reaper",
           "source": "core/music/Goin' Rogue/Patrols Reaper.mp3",
           "plays": [
             "menu",
-            "shop",
             "arena"
+          ],
+          "plays_from": "desk"
+        }
+      ]
+    },
+    {
+      "id": "resident-evil-3-nemesis",
+      "title": "Resident Evil 3 Nemesis",
+      "composer": "Saori Maeda, Masami Ueda",
+      "folder": "Resident Evil 3 Nemesis",
+      "cover": "cover.png",
+      "cover_source": "core/music/Resident Evil 3 Nemesis/portada.jpg",
+      "color": "#C9A227",
+      "price": 150,
+      "public": false,
+      "tracks": [
+        {
+          "id": "emergency-level-d",
+          "title": "Emergency Level D",
+          "source": "core/music/Resident Evil 3 Nemesis/Emergency Level D.m4a",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "free-from-fear",
+          "title": "Free From Fear",
+          "source": "core/music/Resident Evil 3 Nemesis/Free From Fear.m4a",
+          "plays": [
+            "shop"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "hellish-agony",
+          "title": "Hellish Agony",
+          "source": "core/music/Resident Evil 3 Nemesis/Hellish Agony.m4a",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "missle-approaching",
+          "title": "Missle Approaching",
+          "source": "core/music/Resident Evil 3 Nemesis/Missle Approaching.m4a",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "nemesis-doesnt-give-up",
+          "title": "Nemesis Doesnt Give Up",
+          "source": "core/music/Resident Evil 3 Nemesis/Nemesis Doesnt Give Up.m4a",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "nemesis-theme",
+          "title": "Nemesis Theme",
+          "source": "core/music/Resident Evil 3 Nemesis/Nemesis Theme.m4a",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "the-doomed-city",
+          "title": "The Doomed City",
+          "source": "core/music/Resident Evil 3 Nemesis/The Doomed City.m4a",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "the-grave-digger",
+          "title": "The Grave Digger",
+          "source": "core/music/Resident Evil 3 Nemesis/The Grave Digger.m4a",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "valediction",
+          "title": "Valediction",
+          "source": "core/music/Resident Evil 3 Nemesis/Valediction.m4a",
+          "plays": [
+            "menu"
           ],
           "plays_from": "desk"
         }
