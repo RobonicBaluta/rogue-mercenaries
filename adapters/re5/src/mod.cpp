@@ -2892,6 +2892,21 @@ float g_drawShiftY = 0.0f;
 nativemenu::StopReveal g_stopReveal;
 double g_stopRevealAt = -100.0;
 
+// A stop's fight (the Elite Ambush, the Champion; MrPatriot's report "Elite Ambush Event", 2026-12-07: "It doesn't tell you
+// the result when you choose to hide ... no luck bar is shown"): its choice closes the menu and the stage changes at once,
+// so no screen followed it for the reveal. It plays on the fight's loading card instead (DrawStopFightCard), as split
+// screen's vote draw does, held there until the fight's match is in.
+struct StopFightCard {
+    nativemenu::StopReveal reveal;
+    std::string owner, header;  // the player ("P1  SHEVA" in split screen), the stop's title
+    int stage = -1;             // the fight's map
+    std::string mapName;
+    int generation = -1;  // the match the choice was made in: the card goes once a newer one is in
+    double at = 0.0;
+};
+std::mutex g_stopFightCardMutex;
+std::optional<StopFightCard> g_stopFightCard;
+
 // One player's turn: the run's seat (the core's player-facing calls act for it), the adapter's
 // per-player state, and LocalPlayer() answering that player's unit (its sPlayer slot is its seat:
 // a split-screen match's player 2 is slot 1). Seat 0 changes nothing. Hold g->mutex.
@@ -8439,6 +8454,13 @@ private:
                                 run.PlannedMapKey());
                     }
                     g->routeVote.stop_picks.fill(-1);
+                    // No stage change follows a stop: the vote's loading card (SetCouchVoteDraw) would hide its screen
+                    // until it timed out (30 s). The toast named the vote.
+                    {
+                        std::lock_guard cardLock(g_couchVoteDrawMutex);
+                        if (g_couchVoteDraw) RM_LOGI("split screen: the vote led to a stop; no loading card for it");
+                        g_couchVoteDraw.reset();
+                    }
                     d.outcome = splitDecide_ ? Outcome::Refresh : Outcome::Push;
                     d.next = ScreenId::MatchStop;
                     break;
@@ -8484,7 +8506,7 @@ private:
                     d.outcome = Outcome::Denied;
                     break;
                 }
-                const std::string stopId = stop->id, label = choice.label;
+                const std::string stopId = stop->id, stopTitle = stop->title, label = choice.label;
                 const rm::Status st = run.ChooseStop(static_cast<std::size_t>(pick), has, Now());
                 Report(st, "choose stop");
                 if (!st.ok()) {
@@ -8502,8 +8524,27 @@ private:
                 g_stopReveal.won = run.state().stop_won;
                 g_stopRevealAt = Now();
                 if (run.phase() == rm::Phase::RouteSelection && run.state().route_chosen) {
-                    // A fight: the stop's own map is its arena (TryBeginArena changes the stage).
-                    RM_LOGI("stop: a fight (%s) on stage %d", run.state().stop_next.fight.c_str(), run.PlannedMapKey());
+                    // A fight: the stop's own map is its arena (TryBeginArena changes the stage). Its reveal plays on the
+                    // fight's loading card (StopFightCard); with no stage change (TryBeginArena's own test) it would cover
+                    // the arena, so the toast alone says it then.
+                    const int stage = run.PlannedMapKey();
+                    const bool changes = g->settings.stagePerArena && autopilot::CanChangeStage() && engine::Caps().inventory;
+                    RM_LOGI("stop: a fight (%s) on stage %d; its reveal (%s) %s", run.state().stop_next.fight.c_str(), stage,
+                            g_stopReveal.chance < 0.999f ? (g_stopReveal.won ? "lucky" : "no luck") : "sure",
+                            changes ? "on its loading card" : "as a toast, no stage change");
+                    std::lock_guard cardLock(g_stopFightCardMutex);
+                    g_stopFightCard.reset();
+                    if (changes) {
+                        StopFightCard card;
+                        card.reveal = g_stopReveal;
+                        card.owner = InventoryOwner(run);
+                        card.header = Upper(Plain(stopTitle));
+                        card.stage = stage;
+                        if (const rm::MapDef* m = stage >= 0 ? g->content->FindMapByStage(stage) : nullptr) card.mapName = Plain(m->name);
+                        card.generation = g->matchGeneration;
+                        card.at = Now();
+                        g_stopFightCard = std::move(card);
+                    }
                     d.outcome = Outcome::Close;
                     break;
                 }
@@ -30591,6 +30632,51 @@ bool DrawCouchVoteDraw() {
     return true;
 }
 
+// A stop's fight (StopFightCard): the fight's loading card with the choice's reveal over it, from the choice until the
+// fight's match is in (and its reveal has had its time), 30 s at most; gone at once if the stage change gave up.
+bool DrawStopFightCard() {
+    std::optional<StopFightCard> d;
+    {
+        std::lock_guard lock(g_stopFightCardMutex);
+        d = g_stopFightCard;
+    }
+    if (!d) return false;
+    int generation = 0;
+    bool inMatch = false, changing = false;
+    {
+        std::lock_guard lock(g->mutex);
+        generation = g->matchGeneration;
+        inMatch = g->match.inMatch;
+        changing = g->transition.pending;
+    }
+    const double since = Now() - d->at;
+    const double hold = d->reveal.chance < 0.999f ? 4.5 : 3.0;  // the reveal's needle, stamp and line have landed
+    const bool fightIn = inMatch && generation != d->generation;
+    // TryBeginArena starts the stage change on the next tick; a card with none after 2 s (it gave up) would cover the arena.
+    if ((fightIn && since >= hold) || since > 30.0 || (!changing && !fightIn && since > 2.0)) {
+        std::lock_guard lock(g_stopFightCardMutex);
+        if (g_stopFightCard && g_stopFightCard->reveal.id == d->reveal.id) g_stopFightCard.reset();
+        return false;
+    }
+    if (!overlay::MenuSurfaceReady()) return false;
+    nativemenu::Screen screen;
+    screen.panel = nativemenu::Panel::Waiting;
+    screen.owner = d->owner;
+    screen.header = d->header;
+    screen.empty_help = d->mapName.empty() ? std::string("Loading the fight.") : "Loading " + d->mapName + ".";
+    screen.stage = d->stage;
+    screen.loading = true;
+    screen.stopReveal = d->reveal;
+    const auto* viewport = ImGui::GetMainViewport();
+    ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->Pos, ImVec2(viewport->Pos.x + viewport->Size.x,
+                                                 viewport->Pos.y + viewport->Size.y), IM_COL32(8, 10, 9, 255));
+    int offset = 0;
+    matchui::View view = matchui::MenuView(screen, 0, offset, false, matchui::MenuTextSize());
+    matchui::ApplyControlHints(view);
+    matchui::DrawIntermissionPanel(view, 0);
+    return true;
+}
+
 void DrawUnguarded() {
     if (!g->run) {
         ImGui::Begin("Rogue Mercenaries - disabled");
@@ -30601,6 +30687,7 @@ void DrawUnguarded() {
     }
     if (DrawOnlineLobby()) return;
     if (DrawCouchVoteDraw()) return;
+    if (DrawStopFightCard()) return;
     menumouse::OnDraw();  // the mouse on the mod's screens: this frame's pointer
     DrawMenuPortrait();
     DrawMenuStage();

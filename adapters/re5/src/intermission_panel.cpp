@@ -3269,6 +3269,23 @@ void DrawStopReveal(const Canvas& c, const Layout& layout, const nativemenu::Sto
     MoveVertices(c, start, 0.0f, 0.0f, a);
 }
 
+// A stop choice's reveal over `v` when it has one; a press ends it. `hold`: it stays once played (the fight's loading card,
+// where no press reaches it and nothing follows it on the card; the card itself goes once the fight's match is in).
+void DrawStopRevealOver(const Canvas& c, const Layout& layout, const View& v, int seat, double now, bool hold) {
+    if (v.stopReveal.id == 0 || v.compact) return;
+    ClearClock& clock = g_revealClock[seat == 1 ? 1 : 0];
+    if (clock.id != v.stopReveal.id) clock = {v.stopReveal.id, now};
+    const float total = RevealSeconds(v.stopReveal);
+    if (!hold && EndRequested(seat, v.stopReveal.id)) clock.at = std::min(clock.at, now - static_cast<double>(total) - 1.0);
+    const float t = static_cast<float>(now - clock.at);
+    if (hold) {
+        DrawStopReveal(c, layout, v.stopReveal, t, std::max(total, t + 1.0f));  // played, it rests at its end
+    } else if (t < total) {
+        MarkPlaying(seat, v.stopReveal.id);
+        DrawStopReveal(c, layout, v.stopReveal, t, total);
+    }
+}
+
 // ---- a refine's reveal (nativemenu::RefineReveal; the user's Shop Upgrade workshop, 2026-12-07: "refinement, when open should
 // have a small animation revealing the affix", their pick "Card") ----
 // Over the screen after a refine is bought or picked: the card rises with the gun, REFINED and its name; its rarity chip turns
@@ -3512,6 +3529,7 @@ void DrawIntermissionPanel(const View& v, int seat) {
     }
     if (v.loading && v.totalItems == 0) {
         DrawLoading(c, layout, v);
+        DrawStopRevealOver(c, layout, v, seat, now, true);  // a stop's fight: its reveal on the fight's loading card
         c.draw->PopClipRect();
         return;
     }
@@ -3642,17 +3660,7 @@ void DrawIntermissionPanel(const View& v, int seat) {
         Rise(c, restStart, motion, now, 2, 18.0f);
     }
     // A stop choice's reveal over the screen after it; a press ends it.
-    if (v.stopReveal.id != 0 && !v.compact) {
-        ClearClock& clock = g_revealClock[seat == 1 ? 1 : 0];
-        if (clock.id != v.stopReveal.id) clock = {v.stopReveal.id, now};
-        const float total = RevealSeconds(v.stopReveal);
-        if (EndRequested(seat, v.stopReveal.id)) clock.at = std::min(clock.at, now - static_cast<double>(total) - 1.0);
-        const float t = static_cast<float>(now - clock.at);
-        if (t < total) {
-            MarkPlaying(seat, v.stopReveal.id);
-            DrawStopReveal(c, layout, v.stopReveal, t, total);
-        }
-    }
+    DrawStopRevealOver(c, layout, v, seat, now, false);
     // A refine's reveal over the screen after it; a press skips, the next closes it.
     DrawRefineReveal(c, layout, v, seat, now);
     // The footer's buttons keep clear of the panel's slanted bottom right corner.
