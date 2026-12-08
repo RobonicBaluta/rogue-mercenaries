@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-08T02:46:07+01:00",
+ "updated": "2026-12-08T03:13:57+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -3697,6 +3697,78 @@
    ],
    "links": [
     "repo:tools/bugdesk/index.html"
+   ]
+  },
+  {
+   "id": "map-music",
+   "title": "Map music",
+   "ask": "The shop music should be there while we are on the map too, since it's still technically the safe zone. It feels kinda weird to hear the battle music come back while calmly thinking on my next move",
+   "source": "You, 2026-12-08",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 22,
+   "stage": "testing",
+   "created": "2026-12-08T01:49:48+01:00",
+   "updated": "2026-12-08T03:13:57+01:00",
+   "history": [
+    {
+     "at": "2026-12-08T01:49:48+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-08T01:49:48+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-08T01:50:18+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the shop songs' code: where the route map sits after the SHOP and why the arena's music comes back there"
+    },
+    {
+     "at": "2026-12-08T01:56:28+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built the safe zone: the shop song now carries from the SHOP onto the map, the \"?\" stops and online's vote; compiling and testing it in a clean copy"
+    },
+    {
+     "at": "2026-12-08T03:13:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The shop song now carries on from the SHOP onto the map, the \"?\" stops and their picks, and plays until the next arena loads; online it carries on through the vote and the wait for your partner. Test DLL E645000C on the PC (it keeps the Ascension build).",
+     "commit": "3448d4e"
+    }
+   ],
+   "progress": "The shop song now carries on from the SHOP onto the map, the \"?\" stops and their picks, and plays until the next arena loads; online it carries on through the vote and the wait for your partner. Test DLL E645000C on the PC (it keeps the Ascension build).",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "MUSIC on Goin' Rogue (or RE3 Nemesis). Finish an arena and open the SHOP: its shop song plays. Leave the SHOP: the same song keeps playing on the map without restarting, and the battle music stays out.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On the map, vote onto a \"?\" stop: the shop song keeps playing on the stop's screen, on any pick it gives, and back on the map.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Pick an arena on the map: the shop song plays until the screen goes to loading, then fades; the next arena's own music starts as usual.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, if you can: after the online SHOP the song keeps playing while you vote and while you wait for your partner, then fades as the next arena loads.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "3448d4e"
    ]
   },
   {
