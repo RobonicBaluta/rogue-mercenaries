@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T00:50:36+01:00",
+ "updated": "2026-12-09T00:50:49+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -4363,9 +4363,9 @@
    "area": "tools",
    "priority": "now",
    "rank": 15,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-09T00:50:26+01:00",
-   "updated": "2026-12-09T00:50:36+01:00",
+   "updated": "2026-12-09T00:50:49+01:00",
    "history": [
     {
      "at": "2026-12-09T00:50:26+01:00",
@@ -4378,10 +4378,67 @@
      "by": "claude",
      "stage": "building",
      "text": "Phone layout built and checked at 390, 360 and sideways in headless Edge (a read-only copy against the live desk); now live on the desk"
+    },
+    {
+     "at": "2026-12-09T00:50:49+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Live on the desk: reload it on the phone. Tabs at the bottom, one pane at a time with Back, the board's stages as tabs, a full-screen card and chat; the PC view is as before",
+     "commit": "8c4475b"
     }
    ],
-   "progress": "Phone layout built and checked at 390, 360 and sideways in headless Edge (a read-only copy against the live desk); now live on the desk",
-   "waiting": ""
+   "progress": "Live on the desk: reload it on the phone. Tabs at the bottom, one pane at a time with Back, the board's stages as tabs, a full-screen card and chat; the PC view is as before",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "On the phone (Tailscale on) open http://desktop-ejb6m8p:8765 and reload: it fits the screen with no sideways scrolling, and the sections are tabs at the bottom",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Bugs: tap a report, it opens full screen; ‹ Bugs (or the phone's Back) returns to the list where you were",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Roadmap: tap a stage tab (Asked ... Done) to see its cards; open a card, tick its checks with ✓ / ✗, Back closes it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Roadmap > Plan: ▲ / ▼ move a row up or down its lane",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "＋ Ask (bottom right) opens the form at the top; Cancel closes it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Chats: open a chat, it takes the whole screen with the message box at the bottom; write and Send; Back returns to the list",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Typing in any box: the tab bar steps aside for the keyboard and the page does not zoom in",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Guides and Walks: the list first, then a page full screen; a walkthrough's steps are one line you swipe",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On the PC the desk looks and works as before",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "8c4475b"
+   ]
   }
  ],
  "workshops": [
