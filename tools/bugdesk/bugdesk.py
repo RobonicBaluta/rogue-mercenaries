@@ -1956,7 +1956,7 @@ def set_places(b: dict) -> dict:
 NAME_MAX, AUTHOR_MAX = 80, 120
 
 
-def one_line(value, what: str, most: int) -> str:
+def name_text(value, what: str, most: int) -> str:
     text = "".join(ch for ch in " ".join(str(value or "").split()) if ch.isprintable())
     if len(text) > most:
         raise DeskError(f"{what} is too long: {most} characters at most")
@@ -1982,9 +1982,9 @@ def set_album(b: dict) -> dict:
         cfg = read_music()
         i, album = find_album(cfg, str(b.get("album", "")))
         if "title" in b:
-            album["title"] = one_line(b["title"], "The album's name", NAME_MAX) or album.get("folder") or album["id"]
+            album["title"] = name_text(b["title"], "The album's name", NAME_MAX) or album.get("folder") or album["id"]
         if "composer" in b:
-            album["composer"] = one_line(b["composer"], "The author", AUTHOR_MAX)
+            album["composer"] = name_text(b["composer"], "The author", AUTHOR_MAX)
         cfg["albums"][i] = mp.album_in_order(album)
         write_music(cfg)
     return albums_view()
@@ -1999,7 +1999,7 @@ def set_song_title(b: dict) -> dict:
         track = next((t for t in album.get("tracks", []) if t.get("id") == track_id), None)
         if track is None:
             raise DeskError(f"no song {album.get('id')}/{track_id} in configs/music.json")
-        track["title"] = one_line(b.get("title"), "The song's name", NAME_MAX) or file_title(track)
+        track["title"] = name_text(b.get("title"), "The song's name", NAME_MAX) or file_title(track)
         write_music(cfg)
     return albums_view()
 

@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-07T22:19:28+01:00",
+ "updated": "2026-12-08T01:39:51+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -3434,6 +3434,74 @@
     "what": "workshop",
     "at": "2026-12-07T22:16:09+01:00"
    }
+  },
+  {
+   "id": "album-name-and-author-on-rogue-desk",
+   "title": "Album name and author on Rogue Desk",
+   "ask": "make that I can choose the album and the author on the app instead of changing manually",
+   "source": "You, 2026-12-08: \"make that I can choose the album and the author on the app instead of changing manually\"",
+   "area": "tools",
+   "priority": "now",
+   "rank": 11,
+   "stage": "testing",
+   "created": "2026-12-08T01:32:58+01:00",
+   "updated": "2026-12-08T01:39:51+01:00",
+   "history": [
+    {
+     "at": "2026-12-08T01:32:58+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-08T01:33:01+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Albums page: album name, author and song names editable; new albums start with no author; the folder sync keeps a name set on the desk"
+    },
+    {
+     "at": "2026-12-08T01:39:51+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Albums page: ✎ names the album and its author, ✎ on a song renames it; music_pack.py keeps those names; a new album folder comes in with no author (not Chelas's). Restart Rogue Desk to get it.",
+     "commit": "88b2ae1"
+    }
+   ],
+   "progress": "Albums page: ✎ names the album and its author, ✎ on a song renames it; music_pack.py keeps those names; a new album folder comes in with no author (not Chelas's). Restart Rogue Desk to get it.",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Restart Rogue Desk, open Albums, press ✎ beside the album's name: ALBUM and AUTHOR boxes open, the line under them shows how the game will word it; Save changes the header and the album picker",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Empty the AUTHOR box and save: the header says No author yet with a Set the author link",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Press ✎ on a song, type a name with quotes or a slash (e.g. \"T\"-A), Enter: the song and its pills on the places show it; its places stay",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Run python scripts/music_pack.py: the names you gave stay; a new album folder in core/music shows up with no author",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Put it in my game (game closed), start RE5: SHOP > MUSIC and the song card show the new album name, author and song names",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "88b2ae1"
+   ],
+   "links": [
+    "repo:tools/bugdesk/index.html"
+   ]
   }
  ],
  "workshops": [
