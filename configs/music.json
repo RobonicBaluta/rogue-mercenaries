@@ -7,19 +7,18 @@
       "composer": "Chelas",
       "folder": "Goin' Rogue",
       "cover": "cover.png",
-      "cover_source": "core/music/Goin' Rogue/portada.jpg",
-      "color": "#DE904E",
+      "cover_source": "core/music/Goin' Rogue/cover.jpg",
+      "color": "#B14D25",
       "price": 150,
-      "public": false,
+      "public": true,
       "tracks": [
         {
-          "id": "breaking-in",
-          "title": "Breaking In",
-          "source": "core/music/Goin' Rogue/Breaking in.mp3",
+          "id": "patrols-reaper",
+          "title": "Patrols Reaper",
+          "source": "core/music/Goin' Rogue/Patrols Reaper.mp3",
           "plays": [
             "menu",
-            "arena",
-            "boss"
+            "arena"
           ],
           "plays_from": "desk"
         },
@@ -33,11 +32,20 @@
           "plays_from": "desk"
         },
         {
+          "id": "breaking-in",
+          "title": "Breaking In",
+          "source": "core/music/Goin' Rogue/Breaking in.mp3",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
           "id": "granade-burst-tech",
           "title": "Granade Burst Tech",
           "source": "core/music/Goin' Rogue/Granade Burst Tech.mp3",
           "plays": [
-            "boss"
+            "arena"
           ],
           "plays_from": "desk"
         },
@@ -46,39 +54,39 @@
           "title": "Morpholical Ascense",
           "source": "core/music/Goin' Rogue/Morpholical Ascense.mp3",
           "plays": [
-            "arena"
+            "boss"
           ],
           "plays_from": "desk"
         },
         {
-          "id": "patrols-reaper",
-          "title": "Patrols Reaper",
-          "source": "core/music/Goin' Rogue/Patrols Reaper.mp3",
+          "id": "self-devouring-bio-weapon",
+          "title": "Self-devouring Bio-Weapon",
+          "source": "core/music/Goin' Rogue/Self-devouring Bio-Weapon.mp3",
           "plays": [
-            "menu",
-            "arena"
+            "boss"
           ],
           "plays_from": "desk"
         }
-      ]
+      ],
+      "cover_from": "drop"
     },
     {
       "id": "resident-evil-3-nemesis",
-      "title": "Resident Evil 3 Nemesis",
+      "title": "Resident Evil 3: Nemesis",
       "composer": "Saori Maeda, Masami Ueda",
       "folder": "Resident Evil 3 Nemesis",
       "cover": "cover.png",
-      "cover_source": "core/music/Resident Evil 3 Nemesis/portada.jpg",
-      "color": "#C9A227",
-      "price": 150,
-      "public": false,
+      "cover_source": "core/music/Resident Evil 3 Nemesis/cover.jpg",
+      "color": "#9E5782",
+      "price": 250,
+      "public": true,
       "tracks": [
         {
-          "id": "emergency-level-d",
-          "title": "Emergency Level D",
-          "source": "core/music/Resident Evil 3 Nemesis/Emergency Level D.m4a",
+          "id": "valediction",
+          "title": "Valediction",
+          "source": "core/music/Resident Evil 3 Nemesis/Valediction.m4a",
           "plays": [
-            "arena"
+            "menu"
           ],
           "plays_from": "desk"
         },
@@ -101,9 +109,27 @@
           "plays_from": "desk"
         },
         {
+          "id": "emergency-level-d",
+          "title": "Emergency Level D",
+          "source": "core/music/Resident Evil 3 Nemesis/Emergency Level D.m4a",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
           "id": "missle-approaching",
           "title": "Missle Approaching",
           "source": "core/music/Resident Evil 3 Nemesis/Missle Approaching.m4a",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "the-doomed-city",
+          "title": "The Doomed City",
+          "source": "core/music/Resident Evil 3 Nemesis/The Doomed City.m4a",
           "plays": [
             "arena"
           ],
@@ -128,15 +154,6 @@
           "plays_from": "desk"
         },
         {
-          "id": "the-doomed-city",
-          "title": "The Doomed City",
-          "source": "core/music/Resident Evil 3 Nemesis/The Doomed City.m4a",
-          "plays": [
-            "arena"
-          ],
-          "plays_from": "desk"
-        },
-        {
           "id": "the-grave-digger",
           "title": "The Grave Digger",
           "source": "core/music/Resident Evil 3 Nemesis/The Grave Digger.m4a",
@@ -144,17 +161,181 @@
             "boss"
           ],
           "plays_from": "desk"
-        },
+        }
+      ],
+      "cover_from": "drop"
+    },
+    {
+      "id": "resident-evil",
+      "title": "Resident Evil",
+      "composer": "Masami Ueda",
+      "folder": "Resident Evil",
+      "cover": "cover.png",
+      "cover_source": "core/music/Resident Evil/cover.png",
+      "color": "#EB2723",
+      "price": 150,
+      "public": true,
+      "tracks": [
         {
-          "id": "valediction",
-          "title": "Valediction",
-          "source": "core/music/Resident Evil 3 Nemesis/Valediction.m4a",
+          "id": "still-dawn",
+          "title": "Still Dawn",
+          "source": "core/music/Resident Evil/Still Dawn.m4a",
           "plays": [
             "menu"
           ],
           "plays_from": "desk"
+        },
+        {
+          "id": "peace-of-mind",
+          "title": "Peace Of Mind",
+          "source": "core/music/Resident Evil/Peace of Mind.m4a",
+          "plays": [
+            "shop"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "second-floor-mansion",
+          "title": "Second Floor Mansion",
+          "source": "core/music/Resident Evil/Second Floor Mansion.m4a",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "first-floor-mansion",
+          "title": "First Floor Mansion",
+          "source": "core/music/Resident Evil/First Floor Mansion.m4a",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "plant-42",
+          "title": "Plant 42",
+          "source": "core/music/Resident Evil/Plant 42.m4a",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "tyrant-breaking-loose",
+          "title": "Tyrant Breaking Loose",
+          "source": "core/music/Resident Evil/Tyrant Breaking Loose.m4a",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "big-big-spider",
+          "title": "Big Big Spider",
+          "source": "core/music/Resident Evil/Big Big Spider.m4a",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "weskers-theme",
+          "title": "Wesker's Theme",
+          "source": "core/music/Resident Evil/Weskers Theme.m4a",
+          "plays": [
+            "character:wesker"
+          ],
+          "plays_from": "desk"
         }
-      ]
+      ],
+      "cover_from": "drop"
+    },
+    {
+      "id": "resident-evil-2",
+      "title": "Resident Evil 2",
+      "composer": "Shusaku Uchiyama, Masami Ueda, Shun Nishigaki",
+      "folder": "Resident Evil 2",
+      "cover": "cover.png",
+      "cover_source": "core/music/Resident Evil 2/cover.jpg",
+      "color": "#9E5763",
+      "price": 250,
+      "public": true,
+      "tracks": [
+        {
+          "id": "ytsave-to-youtube-media-nk-ifx2us-u-escape-from-laboratory-005-128k",
+          "title": "Escape From Laboratory",
+          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_NK-iFx2Us-U_Escape-From-Laboratory_005_128k.m4a",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "ytsave-to-youtube-media-rnqrn-as1bw-raccoon-city-007-128k",
+          "title": "Raccoon City",
+          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_rNQrN_aS1bw_Raccoon-City_007_128k.m4a",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "ytsave-to-youtube-media-uxfldn2bkqy-the-front-hall-007-128k",
+          "title": "The Front Hall",
+          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_uxfLDN2bKQY_The-Front-Hall_007_128k.m4a",
+          "plays": [
+            "menu"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "ytsave-to-youtube-media-vddo-rnpo9s-the-second-malformation-of-g-007-128k",
+          "title": "The Second Malformation Of G",
+          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_VDdo_rnPo9s_The-Second-Malformation-Of-G_007_128k.m4a",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "ytsave-to-youtube-media-zsya9phjkju-t-b-007-128k-1",
+          "title": "T-B",
+          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_zSya9pHjKJU_T-B_007_128k (1).m4a",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "ytsave-to-youtube-media-7j8lvmd5f34-t-a-007-128k",
+          "title": "T-A",
+          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_7J8lVmd5F34_T-A_007_128k.m4a",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "ytsave-to-youtube-media-fgnb5xjumlg-secure-place-007-128k",
+          "title": "Secure Place",
+          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_fGnB5xjumLg_Secure-Place_007_128k.m4a",
+          "plays": [
+            "shop"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "ytsave-to-youtube-media-yeo-p1tgyfc-ada-s-theme-007-128k",
+          "title": "Ada's Theme",
+          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_YEo-p1tGyfc_Ada-s-Theme_007_128k.m4a",
+          "plays": [
+            "character:ada"
+          ],
+          "plays_from": "desk"
+        }
+      ],
+      "cover_from": "drop"
     }
   ]
 }

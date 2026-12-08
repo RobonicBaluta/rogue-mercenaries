@@ -495,64 +495,104 @@ TEST_CASE("albums: the shops' song plays from the SHOP to the next fight", "[mus
     CHECK(SafeZoneOf(s) == SafeZone::None);
 }
 
-TEST_CASE("albums: the shipped catalogue is Chelas's Goin' Rogue and Resident Evil 3 Nemesis, closed betas only", "[music]") {
-    // The user, 2026-12-07: "Call the album \"Goin' Rogue\"" (core/music/Goin' Rogue/: its songs and portada.jpg); 2026-12-08 on
-    // Rogue Desk > Albums: Comercial Break and Morpholical Ascense added to it, and an album of Resident Evil 3 Nemesis.
+TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]") {
+    // The user on Rogue Desk > Albums, 2026-12-08: Goin' Rogue ("Call the album \"Goin' Rogue\"", 2026-12-07) with
+    // Comercial Break, Morpholical Ascense and Self-devouring Bio-Weapon added, and albums of Resident Evil 3: Nemesis,
+    // Resident Evil and Resident Evil 2, their places, prices and covers set there; shipped in 0.3.6f ("sure"). Each is
+    // marked Public on its form: a closed beta has every album either way, a public release those marked (package_release.ps1).
     std::string error;
     const Catalog c = ParseCatalog(nlohmann::json::parse(rm::test::ReadText(rm::test::ConfigDir() / "music.json")), &error);
     CHECK(error.empty());
-    REQUIRE(c.albums.size() == 2);
-    for (const Album& a : c.albums) {
-        INFO(a.id);
+    REQUIRE(c.albums.size() == 4);
+    struct Want {
+        const char* id;
+        const char* title;
+        const char* composer;
+        std::int64_t price;
+        std::size_t songs;
+    };
+    const Want want[] = {{"goin-rogue", "Goin' Rogue", "Chelas", 150, 6},
+                         {"resident-evil-3-nemesis", "Resident Evil 3: Nemesis", "Saori Maeda, Masami Ueda", 250, 9},
+                         {"resident-evil", "Resident Evil", "Masami Ueda", 150, 8},
+                         {"resident-evil-2", "Resident Evil 2", "Shusaku Uchiyama, Masami Ueda, Shun Nishigaki", 250, 8}};
+    for (std::size_t i = 0; i < 4; ++i) {
+        const Album& a = c.albums[i];
+        INFO(want[i].id);
+        CHECK(a.id == want[i].id);
+        CHECK(a.title == want[i].title);
+        CHECK(a.composer == want[i].composer);
+        CHECK(a.price == want[i].price);
+        CHECK(a.tracks.size() == want[i].songs);
         CHECK(a.cover == "cover.png");
-        CHECK(a.price == 150);
-        CHECK_FALSE(a.public_release);  // closed betas only (Chelas's until he says yes to public releases; Capcom's music always)
+        CHECK(a.public_release);  // as set on the album's form
         for (const AlbumTrack& t : a.tracks) {
-            CHECK(t.source.rfind("core/music/" + a.title + "/", 0) == 0);
+            INFO(t.id);
+            CHECK(t.source.rfind("core/music/", 0) == 0);
             CHECK(t.file == t.id + ".sngw");
             CHECK(t.later.empty());  // every place is one this build plays
         }
     }
-    const Album& a = c.albums[0];
-    CHECK(a.id == "goin-rogue");
-    CHECK(a.title == "Goin' Rogue");
-    CHECK(a.composer == "Chelas");
-    REQUIRE(a.tracks.size() == 5);
-    for (const char* id : {"breaking-in", "comercial-break", "granade-burst-tech", "morpholical-ascense", "patrols-reaper"}) {
-        INFO(id);
-        CHECK(a.FindTrack(id) != nullptr);
-    }
-    // The places the user set on Rogue Desk > Albums (2026-12-08): Breaking In the menus', the battles' and the bosses',
-    // Comercial Break the shops', Granade Burst Tech the bosses', Morpholical Ascense the battles', Patrols Reaper the menus'
-    // and the battles' (no longer the shops'). A song left with no place stays out of every place another song is set for
-    // (TracksFor), so every shipped song has one and plays somewhere in a run.
-    const Pools p = PoolsFor(Setting{Choice::Album, "goin-rogue"}, c, rm::StringSet{"goin-rogue"});
-    CHECK(p.arena == std::vector<std::string>{"album:goin-rogue/breaking-in", "album:goin-rogue/morpholical-ascense", "album:goin-rogue/patrols-reaper"});
-    CHECK(p.boss == std::vector<std::string>{"album:goin-rogue/breaking-in", "album:goin-rogue/granade-burst-tech"});
-    CHECK(p.menu == std::vector<std::string>{"album:goin-rogue/breaking-in", "album:goin-rogue/patrols-reaper"});
-    CHECK(p.shop == std::vector<std::string>{"album:goin-rogue/comercial-break"});
-    const Album& n = c.albums[1];
-    CHECK(n.id == "resident-evil-3-nemesis");
-    CHECK(n.title == "Resident Evil 3 Nemesis");
-    CHECK(n.composer == "Saori Maeda, Masami Ueda");
-    REQUIRE(n.tracks.size() == 9);
-    const Pools q = PoolsFor(Setting{Choice::Album, "resident-evil-3-nemesis"}, c, rm::StringSet{"resident-evil-3-nemesis"});
-    CHECK(q.arena == std::vector<std::string>{"album:resident-evil-3-nemesis/emergency-level-d", "album:resident-evil-3-nemesis/hellish-agony",
-                                              "album:resident-evil-3-nemesis/missle-approaching", "album:resident-evil-3-nemesis/the-doomed-city"});
-    CHECK(q.boss == std::vector<std::string>{"album:resident-evil-3-nemesis/nemesis-doesnt-give-up", "album:resident-evil-3-nemesis/nemesis-theme",
-                                             "album:resident-evil-3-nemesis/the-grave-digger"});
-    CHECK(q.menu == std::vector<std::string>{"album:resident-evil-3-nemesis/valediction"});
-    CHECK(q.shop == std::vector<std::string>{"album:resident-evil-3-nemesis/free-from-fear"});
-    const auto placed = [](const Album& album, const Pools& pools) {
-        for (const AlbumTrack& t : album.tracks) {
-            const std::string key = TrackKey(album.id, t.id);
-            const auto in = [&key](const std::vector<std::string>& pool) { return std::find(pool.begin(), pool.end(), key) != pool.end(); };
-            INFO(key);
-            CHECK((in(pools.arena) || in(pools.boss) || in(pools.menu) || in(pools.shop)));
-        }
+    const auto key = [](const char* album, const char* track) { return TrackKey(album, track); };
+    const auto pools = [&c](const char* album, const std::vector<std::string>& characters = {}) {
+        return PoolsFor(Setting{Choice::Album, album}, c, rm::StringSet{album}, characters);
     };
-    placed(a, p);
-    placed(n, q);
+    using Keys = std::vector<std::string>;
+
+    const Pools g = pools("goin-rogue");
+    CHECK(g.arena == Keys{key("goin-rogue", "patrols-reaper"), key("goin-rogue", "breaking-in"), key("goin-rogue", "granade-burst-tech")});
+    CHECK(g.boss == Keys{key("goin-rogue", "morpholical-ascense"), key("goin-rogue", "self-devouring-bio-weapon")});
+    CHECK(g.menu == Keys{key("goin-rogue", "patrols-reaper")});
+    CHECK(g.shop == Keys{key("goin-rogue", "comercial-break")});
+
+    const char* re3 = "resident-evil-3-nemesis";
+    const Pools n = pools(re3);
+    CHECK(n.arena == Keys{key(re3, "hellish-agony"), key(re3, "emergency-level-d"), key(re3, "missle-approaching"), key(re3, "the-doomed-city")});
+    CHECK(n.boss == Keys{key(re3, "nemesis-doesnt-give-up"), key(re3, "nemesis-theme"), key(re3, "the-grave-digger")});
+    CHECK(n.menu == Keys{key(re3, "valediction")});
+    CHECK(n.shop == Keys{key(re3, "free-from-fear")});
+
+    const Pools r = pools("resident-evil");
+    CHECK(r.arena == Keys{key("resident-evil", "second-floor-mansion"), key("resident-evil", "first-floor-mansion")});
+    CHECK(r.boss == Keys{key("resident-evil", "plant-42"), key("resident-evil", "tyrant-breaking-loose"), key("resident-evil", "big-big-spider")});
+    CHECK(r.menu == Keys{key("resident-evil", "still-dawn")});
+    CHECK(r.shop == Keys{key("resident-evil", "peace-of-mind")});
+    // Wesker's Theme is Wesker's: it joins the arenas' turns in his runs only.
+    const std::string wesker = key("resident-evil", "weskers-theme");
+    CHECK(std::find(r.arena.begin(), r.arena.end(), wesker) == r.arena.end());
+    const Pools rw = pools("resident-evil", {"wesker"});
+    CHECK(std::find(rw.arena.begin(), rw.arena.end(), wesker) != rw.arena.end());
+
+    // Resident Evil 2: its songs' ids come from the files' names as dropped on the page.
+    const Album& two = c.albums[3];
+    const auto id2 = [&two](const char* title) {
+        for (const AlbumTrack& t : two.tracks) {
+            if (t.title == title) return TrackKey(two.id, t.id);
+        }
+        FAIL("no song " << title << " in Resident Evil 2");
+        return std::string();
+    };
+    const Pools t = pools("resident-evil-2");
+    CHECK(t.arena == Keys{id2("Escape From Laboratory"), id2("Raccoon City")});
+    CHECK(t.boss == Keys{id2("The Second Malformation Of G"), id2("T-B"), id2("T-A")});
+    CHECK(t.menu == Keys{id2("The Front Hall")});
+    CHECK(t.shop == Keys{id2("Secure Place")});
+    const std::string ada = id2("Ada's Theme");
+    CHECK(std::find(t.arena.begin(), t.arena.end(), ada) == t.arena.end());
+    const Pools ta = pools("resident-evil-2", {"ada"});
+    CHECK(std::find(ta.arena.begin(), ta.arena.end(), ada) != ta.arena.end());
+
+    // Every shipped song plays somewhere: in a place, or in its character's runs.
+    for (const Album& a : c.albums) {
+        std::vector<std::string> characters;
+        for (const AlbumTrack& s : a.tracks) characters.insert(characters.end(), s.characters.begin(), s.characters.end());
+        const Pools p = PoolsFor(Setting{Choice::Album, a.id}, c, rm::StringSet{a.id}, characters);
+        for (const AlbumTrack& s : a.tracks) {
+            const std::string k = TrackKey(a.id, s.id);
+            const auto in = [&k](const std::vector<std::string>& pool) { return std::find(pool.begin(), pool.end(), k) != pool.end(); };
+            INFO(k);
+            CHECK((in(p.arena) || in(p.boss) || in(p.menu) || in(p.shop)));
+        }
+    }
 }
 
 // ---- the MUSIC screen (the user's Music Menu answers, 2026-12-08) --------------------------------------------------------

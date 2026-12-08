@@ -738,9 +738,11 @@ ONLINE LEADERBOARDS
       the "?" stops and their picks, until the next arena loads (the battle music came
       back on the map). Online it plays on through the vote and the wait for your
       partner.
-    - New in 0.3.6f: Goin' Rogue has five songs: Comercial Break, now its shop song, and
-      Morpholical Ascense join it. A second album for the closed betas: Resident Evil 3
-      Nemesis (Saori Maeda and Masami Ueda), nine songs.
+    - New in 0.3.6f: Goin' Rogue has six songs: Comercial Break (its shop song),
+      Morpholical Ascense and Self-devouring Bio-Weapon join it. Three more albums in
+      the closed betas: Resident Evil (8 songs, Wesker's Theme in Wesker's runs),
+      Resident Evil 2 (8 songs, Ada's Theme in Ada's runs) and Resident Evil 3: Nemesis
+      (9 songs).
     - New in 0.3.6f: every map has its picture on NEXT ROUTE and the loading card: the
       Caves (it showed a dark wall with the HUD in it), Savanna, Train Station and
       Desperate Escape.
