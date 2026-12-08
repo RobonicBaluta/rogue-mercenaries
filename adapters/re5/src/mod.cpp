@@ -5321,8 +5321,11 @@ const std::vector<std::string>& SpecialPad(int slot);
 
 // A skin's moves for the SKINS screen (the Wesker rework canvas, 2026-11-30: "his moves under the build"): its build's
 // specials, then a charm's transformation of its own on this skin and its form's attacks in one line, each with its
-// buttons and its content's text. Specials without a text are left out (the tester's).
-std::vector<nativemenu::MoveLine> SkinMoves(const rm::Content& content, const rm::CharacterDef& character, const rm::SkinDef& skin) {
+// buttons and its content's text. Specials without a text are left out (the tester's). `equipped`: the character's perks
+// on PERKS (RunController::EquippedPerks), whose moves a run brings beside the skin's own trait's (2026-12-08, MrPatriot's
+// report "Claire Biker Charge Problem": the character's trait comes with the style slot alone, another style perk takes its
+// place, so its move is listed only while it is there).
+std::vector<nativemenu::MoveLine> SkinMoves(const rm::Content& content, const rm::SkinDef& skin, const std::vector<std::string>& equipped) {
     std::vector<nativemenu::MoveLine> out;
     const auto keyName = [](int slot) {
         char key[32] = {};
@@ -5334,18 +5337,25 @@ std::vector<nativemenu::MoveLine> SkinMoves(const rm::Content& content, const rm
     };
     add(skin.build.special, 0);
     add(skin.build.special_2, 1);
-    // A trait's special when the build has none (Krauser's arm, Claire's ride): the skin's own trait, else the character's.
+    std::vector<const rm::PerkDef*> perks;
+    if (const rm::PerkDef* own = skin.starting_passive.empty() ? nullptr : content.FindPerk(skin.starting_passive)) perks.push_back(own);
+    for (const std::string& id : equipped) {
+        const rm::PerkDef* p = content.FindPerk(id);
+        if (p != nullptr && std::find(perks.begin(), perks.end(), p) == perks.end()) perks.push_back(p);
+    }
+    // A perk's special when the build has none (Krauser's arm, Claire's ride).
     if (!skin.build.special.Any()) {
-        const std::string& traitId = !skin.starting_passive.empty() ? skin.starting_passive : character.starting_passive;
-        if (const rm::PerkDef* trait = content.FindPerk(traitId); trait != nullptr && trait->build) {
-            add(trait->build->special, 0);
-            add(trait->build->special_2, 1);
+        for (const rm::PerkDef* p : perks) {
+            if (!p->build || !p->build->special.Any()) continue;
+            add(p->build->special, 0);
+            add(p->build->special_2, 1);
+            break;
         }
     }
     const rm::CharmTransform* transform = nullptr;
-    for (const rm::PerkDef& p : content.perks()) {
-        if (!p.build) continue;
-        for (const rm::CharmDef& charm : p.build->charms) {
+    for (const rm::PerkDef* p : perks) {
+        if (!p->build) continue;
+        for (const rm::CharmDef& charm : p->build->charms) {
             if (transform == nullptr && charm.transform.Any() && charm.transform.skin == skin.id) transform = &charm.transform;
         }
     }
@@ -7869,7 +7879,7 @@ private:
                         if (!progress.empty() || !mod.empty()) item.help += "\n" + progress + (progress.empty() || mod.empty() ? "" : " ") + mod;
                     }
                     item.help = title + "\n" + item.help;  // the strip's title: the skin and its build
-                    if (skinDef != nullptr && def != nullptr) item.moves = SkinMoves(run.content(), *def, *skinDef);  // under the tiles
+                    if (skinDef != nullptr && def != nullptr) item.moves = SkinMoves(run.content(), *skinDef, run.EquippedPerks(def->id));  // under the tiles
                     screen.items.push_back(std::move(item));
                 }
             }); break;
@@ -10434,6 +10444,8 @@ void SyncBuildStackSlots() {
     }
 }
 
+bool GamePaused();  // the game's pause: its menu, a paused world (below)
+
 void RefuelFlamethrower(double now) {
     int& lastCount = g_refuel.lastCount;
     double& lastFiredAt = g_refuel.lastFiredAt;
@@ -10442,6 +10454,13 @@ void RefuelFlamethrower(double now) {
     const auto player = engine::LocalPlayer();
     if (!player || !g->match.inMatch || !g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive) {
         lastCount = -1;
+        return;
+    }
+    // The game's pause (2026-12-08, the user: "check all other abilities, they all run while the game is stopped"): no fuel
+    // back while it lasts, and the wait after firing waits with it.
+    if (GamePaused()) {
+        lastFiredAt += std::clamp(now - lastTickAt, 0.0, 1.0);
+        lastTickAt = now;
         return;
     }
     if (now - lastTickAt < 0.5) return;
@@ -10814,6 +10833,13 @@ void DriveRegen(double now) {
         st.player = player;
         st.lastHp = hp->hp;
         st.hurtAt = now;
+        st.lastAt = now;
+        return;
+    }
+    // The game's pause (2026-12-08, the user: "check all other abilities, they all run while the game is stopped"): no health
+    // back while it lasts, and the wait after a hit waits with it.
+    if (GamePaused()) {
+        st.hurtAt += std::clamp(now - st.lastAt, 0.0, 1.0);
         st.lastAt = now;
         return;
     }
@@ -25089,6 +25115,83 @@ void SwapLateSeat(int index) {
     swap(g_flameStreamState, s.flameStream);
 }
 
+// The game's pause (2026-12-08, MrPatriot's report "Claire Biker Charge Problem": "The cooldown keeps ticking even when the
+// game is paused"; the user: "check all other abilities, they all run while the game is stopped"). Each paused tick moves the
+// adapter's own times on by it, as the core's (rm::RunController::PauseClocks): a move under way (a dash's or a charge's
+// ride, Twin Fury's shots, Josh's covering fire, Krauser's arm) with its busy window, a kept press and the form's chain, a
+// borrowed boss move, the dodge's watch, the Uroboros form's scene, strikes and end, units held still, the element statuses
+// on enemies (no burn or poison damage while paused) and the specials' kill credit. A time already past when the pause
+// began stays past; a record in use is held whole.
+struct PauseHold {
+    double from = 0.0;
+    double seconds = 0.0;
+    void Ahead(double& t) const {
+        if (t > from) t += seconds;
+    }
+    void Since(double& t) const { t += seconds; }
+};
+
+void HoldSeatSpecials(const PauseHold& p, SpecialMove& move, SpecialBusy& busy, wesker::Kept& kept, wesker::Chain& chain,
+                      double& deniedUntil, double& burstUntil, double& dodgeAt, BossMove& boss) {
+    if (!move.kind.empty()) {
+        p.Since(move.start);
+        p.Since(move.until);
+        p.Since(move.nextPulse);
+        p.Since(move.nextTwinShot);
+    }
+    if (busy.slot >= 0) {
+        p.Since(busy.since);
+        p.Since(busy.until);
+    }
+    if (kept.button >= 0) p.Since(kept.at);
+    if (chain.count > 0 && !chain.playing) p.Since(chain.endedAt);
+    p.Ahead(deniedUntil);
+    p.Ahead(burstUntil);
+    if (dodgeAt >= 0.0) p.Since(dodgeAt);
+    if (!boss.move.empty()) {
+        p.Since(boss.start);
+        p.Since(boss.stepAt);
+        if (boss.requestedAt > 0.0) p.Since(boss.requestedAt);
+        if (boss.blipAt > 0.0) p.Since(boss.blipAt);
+    }
+}
+
+void HoldSpecialsThroughPause(double now, double seconds) {
+    const PauseHold p{now - seconds, seconds};
+    // Each player's: the live state is the adapter's seat's (outside a SeatTurn, player 1's), the other waits in g_lateSeats.
+    HoldSeatSpecials(p, g_move, g_busy, g_kept, g_chain, g_specialDeniedUntil, g_burstUntil, g_dodgeAt, g_boss);
+    for (std::size_t i = 0; i < g_lateSeats.size(); ++i) {
+        if (static_cast<int>(i) == g_adapterSeat) continue;
+        LateSeat& s = g_lateSeats[i];
+        HoldSeatSpecials(p, s.move, s.busy, s.kept, s.chain, s.specialDeniedUntil, s.burstUntil, s.dodgeAt, s.boss);
+    }
+    if (g_uro.player != 0) {
+        p.Since(g_uro.start);
+        p.Since(g_uro.sceneUntil);
+        p.Since(g_uro.wornAt);
+        p.Since(g_uro.stanceSince);
+        p.Since(g_uro.lastGunScan);
+        if (g_uro.revertAt > 0.0) p.Since(g_uro.revertAt);
+        p.Since(g_uro.strikeUntil);
+        p.Since(g_uro.strikeStart);
+    }
+    if (g_uroStop.on) p.Since(g_uroStop.until);
+    for (UroDelayedHit& d : g_uroDelayed) p.Since(d.at);
+    for (auto& [unit, held] : g_held) p.Ahead(held.until);
+    for (auto& [enemy, st] : g_elementStatus) {
+        p.Ahead(st.burnUntil);
+        p.Ahead(st.poisonUntil);
+        p.Ahead(st.frozenUntil);
+        p.Ahead(st.shockStunUntil);
+        p.Ahead(st.nextTick);
+        p.Ahead(st.nextFlameTick);
+        p.Ahead(st.nextStackTick);
+        p.Since(st.reactedAt);
+        p.Since(st.lastStackAt);
+    }
+    for (auto& [enemy, at] : g_specialVictims) p.Since(at);
+}
+
 // M10: whose pad is whose, read in the split-screen lobby: player 2 joins with START on their pad,
 // player 1 readies with A (or Enter on the keyboard). A run's pads are those of its first match.
 std::array<unsigned short, 4> g_lastPadButtons{};
@@ -29094,14 +29197,43 @@ private:
         { ProfileScope p("tick:DriveEnemyTints"); DriveEnemyTints(now); }
         {
             // The game's pause (its menu, a paused world) stops the arena's clock (the user, 2026-11-22:
-            // "timer continues in pause menu").
+            // "timer continues in pause menu") and everything else on the game's time (2026-12-08, MrPatriot's report
+            // "Claire Biker Charge Problem": "The cooldown keeps ticking even when the game is paused"; the user: every
+            // ability): the core's (every player's specials, moves and windows, the chain, the missions) and the adapter's.
             static double lastAt = 0.0;
             const double dt = now - lastAt;
             lastAt = now;
             static bool wasPaused = false;
             const bool paused = g->match.inMatch && g->run->phase() == rm::Phase::ArenaActive && GamePaused();
-            if (paused && wasPaused && dt > 0.0 && dt < 1.0) g->run->PauseArenaClock(dt);
+            if (paused && wasPaused && dt > 0.0 && dt < 1.0) {
+                g->run->PauseClocks(now, dt);
+                HoldSpecialsThroughPause(now, dt);
+            }
             wasPaused = paused;
+            static int pausesLogged = 0;
+            static double pausedSince = -1.0;
+            if (paused && pausedSince < 0.0) {
+                pausedSince = now;
+                const rm::SpecialState sp = g->run->Special(now, 0);
+                if (pausesLogged < 20 && !sp.kind.empty()) {
+                    RM_LOGI("pause: began; %s %s, %.1f s to go", sp.kind.c_str(), sp.ready ? "ready" : sp.active ? "playing" : "cooling down",
+                            sp.cooldown_left);
+                }
+            }
+            if (!paused && pausedSince >= 0.0) {
+                if (pausesLogged < 20) {
+                    ++pausesLogged;
+                    // The special's recharge as the pause ends: the same as when it began (the report's proof).
+                    const rm::SpecialState sp = g->run->Special(now, 0);
+                    if (sp.kind.empty()) {
+                        RM_LOGI("pause: %.1f s left out of the arena's clock and the abilities' timers", now - pausedSince);
+                    } else {
+                        RM_LOGI("pause: %.1f s left out of the arena's clock and the abilities' timers; %s %s, %.1f s to go", now - pausedSince,
+                                sp.kind.c_str(), sp.ready ? "ready" : sp.active ? "playing" : "cooling down", sp.cooldown_left);
+                    }
+                }
+                pausedSince = -1.0;
+            }
         }
         { ProfileScope p("tick:DriveEffectGallery"); DriveEffectGallery(now); }
         {

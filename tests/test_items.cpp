@@ -301,6 +301,60 @@ TEST_CASE("one equipped perk per category drives the start of a run", "[items]")
     }
 }
 
+// MrPatriot's report "Claire Biker Charge Problem" (2026-12-08): "Claire has her Biker Charge even when you don't choose that
+// perk". A character's trait is its style slot's default: another style perk there takes its place. A skin's own trait comes
+// whatever the slot holds, and a daily run's drawn perks keep the trait (the day never draws it).
+TEST_CASE("the character's trait comes with the style slot alone, a skin's own trait always", "[items]") {
+    const auto content = test::Load(test::EditFixture([](json& perks, json&, json& characters, json&, json&) {
+        perks["perks"].push_back(json{{"id", "beta_skin_trait"}, {"name", "Beta Skin"}, {"category", "skin"}, {"rarity", "common"},
+                                      {"characters", json::array({"beta"})},
+                                      {"effects", json::array({json{{"kind", "outgoing_damage_mult"}, {"value", 0.05}}})}});
+        json& beta = characters["characters"][1];
+        REQUIRE(beta["id"] == "beta");
+        beta["skins"] = json::array({json{{"id", "beta_base"}, {"name", "Base"}, {"costume_index", 0}},
+                                     json{{"id", "beta_alt"}, {"name", "Alt"}, {"costume_index", 1},
+                                          {"starting_passive", "beta_skin_trait"}}});
+    }));
+    // The slot left alone: the trait.
+    {
+        test::Harness h(content);
+        REQUIRE(h.rc.StartRun("beta", 7).ok());
+        CHECK(h.rc.state().perks.count("beta_passive") == 1);
+    }
+    // Another style perk in the slot: that perk, the trait not.
+    {
+        test::Harness h(content);
+        REQUIRE(h.rc.EquipPerk("beta", "dmg_up").ok());
+        REQUIRE(h.rc.StartRun("beta", 7).ok());
+        CHECK(h.rc.state().perks.count("dmg_up") == 1);
+        CHECK(h.rc.state().perks.count("beta_passive") == 0);
+    }
+    // The trait chosen again (equipped by name): it.
+    {
+        test::Harness h(content);
+        REQUIRE(h.rc.EquipPerk("beta", "dmg_up").ok());
+        REQUIRE(h.rc.EquipPerk("beta", "beta_passive").ok());
+        REQUIRE(h.rc.StartRun("beta", 7).ok());
+        CHECK(h.rc.state().perks.count("beta_passive") == 1);
+        CHECK(h.rc.state().perks.count("dmg_up") == 0);
+    }
+    // A skin with a trait of its own: that trait whatever the slot holds, beside the slot's perk.
+    {
+        test::Harness h(content);
+        REQUIRE(h.rc.EquipPerk("beta", "dmg_up").ok());
+        REQUIRE(h.rc.StartRun("beta", 7, "beta_alt").ok());
+        CHECK(h.rc.state().perks.count("beta_skin_trait") == 1);
+        CHECK(h.rc.state().perks.count("dmg_up") == 1);
+        CHECK(h.rc.state().perks.count("beta_passive") == 0);
+    }
+    {
+        test::Harness h(content);
+        REQUIRE(h.rc.StartRun("beta", 7, "beta_alt").ok());
+        CHECK(h.rc.state().perks.count("beta_skin_trait") == 1);
+        CHECK(h.rc.state().perks.count("beta_passive") == 1);  // the slot's default
+    }
+}
+
 TEST_CASE("a bought weapon is placed in the inventory or the purchase is refunded", "[items]") {
     const auto content = test::Load(test::EditFixture([](json&, json& weapons, json&, json&, json& eco) {
         for (auto& w : weapons["weapons"]) w["game_item"] = 258 + static_cast<int>(w["name"].get<std::string>().size());

@@ -399,6 +399,21 @@ TEST_CASE("the game's pause leaves the arena's clock, its rating too", "[run]") 
     CHECK(s.score_clean_seconds == Catch::Approx(45.0));
 }
 
+// 2026-12-08 (MrPatriot's report "Claire Biker Charge Problem": timers ran on in the pause menu; the user: every one): the
+// adapter's pause (PauseClocks) stops the chain's window and the clean streak with the arena's clock.
+TEST_CASE("the game's pause stops the chain and the clean streak with the arena's clock", "[run]") {
+    test::Harness h;
+    REQUIRE(h.rc.StartRun("alpha", 42).ok());
+    REQUIRE(h.rc.BeginArena(10.0).ok());
+    test::KillN(h.rc, 1, 12.0);
+    h.rc.PauseClocks(42.5, 30.0);  // paused 12.5 to 42.5
+    const RunSnapshot s = h.rc.Snapshot(43.0);
+    CHECK(s.arena_seconds == Catch::Approx(3.0));
+    CHECK(s.score_clean_seconds == Catch::Approx(3.0));
+    CHECK(s.score_chain == 1);  // 1 s of play after the kill: still within its window
+    CHECK(h.rc.Snapshot(50.0).score_chain == 0);
+}
+
 // The M9 test matrix (the user's item 9, 2026-11-24): every run's start says where it ran (the
 // adapter's host, loader, plugins, ...), so the logs fill the matrix.
 TEST_CASE("run_started carries the adapter's environment", "[run]") {

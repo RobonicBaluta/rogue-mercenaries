@@ -460,4 +460,14 @@ TEST_CASE("a daily run with the day's perks starts with them, whatever the menu'
     REQUIRE(h.rc.EndRun().ok());
     REQUIRE(h.rc.StartRun("alpha", 7).ok());
     CHECK(h.rc.state().perks.count(mine) == 1);
+    // A day of a character with a trait: the trait beside the day's perks (the day never draws it, the run has it), whatever
+    // style perk the menu holds (2026-12-08: elsewhere another style perk takes the trait's place).
+    test::Harness b(test::Load(DailySources(on)));
+    const std::string betaDay = DayWhere(b.rc, [](const DailyPlan& p) { return p.character_id == "beta"; });
+    const DailyPlan betaPlan = b.rc.Daily(betaDay);
+    REQUIRE(betaPlan.perks.size() == 3);
+    REQUIRE(b.rc.EquipPerk("beta", "dmg_up").ok());
+    REQUIRE(b.rc.StartDailyRun(betaDay).ok());
+    CHECK(b.rc.state().perks.count("beta_passive") == 1);
+    for (const std::string& id : betaPlan.perks) CHECK(b.rc.state().perks.count(id) == 1);
 }

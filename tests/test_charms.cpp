@@ -716,6 +716,32 @@ TEST_CASE("at its stacks the burst button transforms: untouchable, no reaction, 
     CHECK(h.rc.Special(72.5, 1).kind == "transform");
 }
 
+// The game's pause (2026-12-08, MrPatriot's report "Claire Biker Charge Problem": the cooldowns ran on in the pause menu; the
+// user: every ability): the form lasts its 10 s of play, its scene, its strike's and its own recharge wait with it.
+TEST_CASE("a pause stops a transformation's length, its scene and its recharges", "[charms]") {
+    test::Harness h(test::Load(Sources(TransformBuild(VirusWithTransform()))));
+    REQUIRE(h.rc.StartRun("alpha", 3, "alpha_build").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    h.rc.SetCarriedCharms({"uroboros_virus"});
+    for (int i = 0; i < 3; ++i) h.rc.OnEnemyKilled(Kill(("k" + std::to_string(i)).c_str(), 1.0 + i * 0.1));
+    REQUIRE(h.rc.TransformReady(2.0));
+    REQUIRE(h.rc.UseSpecial(2.0, 1.0, 1).ok());  // until 12, its scene until 3, again 60 s after its end
+    h.rc.PauseClocks(32.5, 30.0);                 // paused from 2.5, in its scene, to 32.5
+    CHECK(h.rc.TransformedLeft(32.5) == Catch::Approx(9.5));
+    CHECK(h.rc.Transformed(41.9));
+    CHECK_FALSE(h.rc.Transformed(42.1));
+    CHECK_FALSE(h.rc.Special(32.9, 0).ready);  // the strike once the scene is over: 33
+    CHECK(h.rc.Special(33.1, 0).ready);
+    IncomingContext hit;
+    hit.now = 41.5;
+    hit.amount = 200.0;
+    hit.hp = 1000.0;
+    hit.hp_max = 1000.0;
+    CHECK(h.rc.ComputeIncoming(hit).multiplier == 0.0);  // still untouchable
+    CHECK_FALSE(h.rc.TransformReady(101.9));
+    CHECK(h.rc.TransformReady(102.1));
+}
+
 TEST_CASE("a transformation is the skin's own and ends with the arena", "[charms]") {
     json other = VirusWithTransform();
     other["transform"]["skin"] = "alpha_base";  // another skin's

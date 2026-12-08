@@ -540,6 +540,75 @@ TEST_CASE("a special keeps its cooldown, its arena limit and a dash's invulnerab
     CHECK(josh.rc.UseSpecial(t + 1.0).ok());
 }
 
+// MrPatriot's report "Claire Biker Charge Problem" (2026-12-08): "The cooldown keeps ticking even when the game is paused"; the
+// user: every ability. The game's pause (RunController::PauseClocks, the adapter's every paused tick) stops each player's
+// timers: a recharge, a move still playing, an untouchable window, a heal's damage buff, the kill-streak and after-melee
+// windows. One already over stays over (a ready special stays ready). Outside an arena it does nothing.
+TEST_CASE("the game's pause stops every player's specials, moves and windows", "[builds]") {
+    const json charge = {{"kind", "charge"}, {"name", "Biker Charge"}, {"cooldown_seconds", 10}, {"power", 300}, {"duration_seconds", 0.6}};
+    const json build = {{"special", charge},
+                        {"special_2", {{"kind", "burst"}, {"name", "Burst"}, {"cooldown_seconds", 6.0}}},
+                        {"heal_buff_fraction", 0.3}, {"heal_damage_bonus", 0.5}, {"heal_damage_seconds", 8.0}};
+    test::Harness h(test::Load(BuildSources(build)));
+    REQUIRE(h.rc.StartRun("alpha", 9, "alpha_build").ok());
+    REQUIRE(h.rc.AddSeat("alpha", "alpha_build").ok());  // split screen: player 2's stop too
+    h.rc.PauseClocks(0.5, 0.5);                           // no arena yet: nothing
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    // Its move plays 0.4 s (until 1.4), its 10 s after that (ready at 11.4); untouchable until 1.6.
+    REQUIRE(h.rc.UseSpecial(1.0, 1.0, 0, 0.4).ok());
+    HealContext heal;
+    heal.now = 1.0;
+    heal.amount = 500.0;
+    heal.hp_max = 1000.0;
+    REQUIRE(h.rc.OnPlayerHealed(heal).high_tier);  // the damage buff until 9.0
+    KillEvent kill;
+    kill.by_player = true;
+    kill.was_melee = true;
+    kill.now = 1.1;
+    h.rc.OnEnemyKilled(kill);
+    REQUIRE_FALSE(h.rc.state().kill_records.empty());
+    REQUIRE(h.rc.state().last_melee_time.has_value());
+    {
+        SeatScope two(h.rc, 1);
+        REQUIRE(two.ok());
+        REQUIRE(h.rc.UseSpecial(1.0, 1.0, 0, 0.4).ok());
+    }
+    // Paused from 1.2 to 31.2, tick by tick as the adapter tells it (a 60th of a second each).
+    double t = 1.2;
+    for (int i = 0; i < 1800; ++i) {
+        t += 1.0 / 60.0;
+        h.rc.PauseClocks(t, 1.0 / 60.0);
+    }
+    REQUIRE(t == Catch::Approx(31.2));
+    const SpecialState playing = h.rc.Special(31.3, 0);
+    CHECK(playing.active);  // the move still plays: 0.2 s of it were left
+    CHECK(playing.cooldown_left == Catch::Approx(10.0));
+    CHECK(h.rc.Special(31.5, 0).cooldown_left == Catch::Approx(9.9).margin(0.01));
+    CHECK(h.rc.Invulnerable(31.5));
+    CHECK_FALSE(h.rc.Invulnerable(31.7));
+    CHECK_FALSE(h.rc.Special(41.3, 0).ready);
+    CHECK(h.rc.Special(41.5, 0).ready);
+    CHECK(h.rc.Special(31.3, 1).ready);  // never used: ready all along
+    CHECK(h.rc.state().damage_buff_until == Catch::Approx(39.0).margin(0.01));
+    CHECK(h.rc.state().kill_records.back().time == Catch::Approx(31.1).margin(0.01));
+    CHECK(*h.rc.state().last_melee_time == Catch::Approx(31.1).margin(0.01));
+    {
+        SeatScope two(h.rc, 1);
+        REQUIRE(two.ok());
+        CHECK_FALSE(h.rc.Special(41.3, 0).ready);
+        CHECK(h.rc.Special(41.5, 0).ready);
+        CHECK(h.rc.Invulnerable(31.5));
+    }
+    // Paused once it is ready: still ready, its next use on its own 10 s from then.
+    h.rc.PauseClocks(60.0, 5.0);
+    CHECK(h.rc.Special(60.0, 0).ready);
+    CHECK_FALSE(h.rc.Invulnerable(60.0));  // over before that pause: stays over
+    // Out of range: nothing.
+    h.rc.PauseClocks(70.0, -1.0);
+    h.rc.PauseClocks(7270.0, 7200.0);
+    CHECK(h.rc.Special(60.0, 0).ready);
+}
+
 TEST_CASE("melee kills raise run stats up to their caps, and the new stats work", "[builds]") {
     // Five melee kills (the fixture arena's budget) for each build.
     auto meleeKills = [](test::Harness& h) {

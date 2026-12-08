@@ -202,6 +202,32 @@ TEST_CASE("a normal arena: a missed card makes the next arena a little harder, o
     CHECK_FALSE(none.rc.BonusMission(1.0));
 }
 
+// The game's pause (2026-12-08, MrPatriot's report: timers ran on in the pause menu; the user: everything stops): a card's
+// 40 s are 40 s of play, its length (the bar) its own; a card over before the pause stays over.
+TEST_CASE("a pause stops a Bonus Time card's clock", "[missions]") {
+    test::Harness h(test::Load(Sources(MeleeList())));
+    REQUIRE(h.rc.StartRun("alpha", 7).ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    REQUIRE(h.rc.OnBonusTime(1.0, {}) == 1.0);  // until 41
+    h.rc.PauseClocks(130.0, 100.0);               // paused 30 to 130
+    auto card = h.rc.BonusMission(130.0);
+    REQUIRE(card);
+    CHECK(card->state.ends == Catch::Approx(141.0));
+    CHECK(card->state.ends - card->state.started == Catch::Approx(40.0));
+    h.rc.BonusTick(140.0);
+    CHECK_FALSE(h.rc.BonusMission(140.0)->state.failed);
+    h.rc.OnEnemyKilled(Melee(140.5));
+    h.rc.OnEnemyKilled(Melee(140.8));
+    CHECK(h.rc.BonusMission(140.8)->state.done);
+    // Over before a pause: stays over.
+    REQUIRE(h.rc.OnBonusTime(150.0, {}) == 1.0);  // until 190
+    h.rc.BonusTick(190.0);
+    REQUIRE(h.rc.BonusMission(190.0)->state.failed);
+    h.rc.PauseClocks(260.0, 60.0);
+    CHECK(h.rc.BonusMission(260.0)->state.failed);
+    CHECK(h.rc.BonusMission(260.0)->state.ends == Catch::Approx(190.0));
+}
+
 TEST_CASE("an Untouchable card fails on a hit in a normal arena", "[missions]") {
     const json list = json::array({{{"id", "m_untouched"}, {"name", "Untouchable"}, {"kind", "untouched"}, {"ask", "{n} kills without a hit"},
                                     {"count", 2}, {"seconds", 40}, {"bonus", 10}}});

@@ -971,6 +971,13 @@ public:
     /// The game was paused `seconds` in the arena (its pause menu; 2026-11-22, the user: "timer
     /// continues in pause menu"): the arena's clock (its time, the par, the rating) leaves them out.
     void PauseArenaClock(double seconds);
+    /// The game was paused in the arena from `now - seconds` to `now` (its pause menu, a world the mod's screens pause):
+    /// what runs on the game's time stops with it (MrPatriot's report "Claire Biker Charge Problem", 2026-12-08: "The
+    /// cooldown keeps ticking even when the game is paused"; the user: every ability's). The arena's clock
+    /// (PauseArenaClock), the chain, the clean streak, the missions and the Bonus Time card, and every player's timers: the
+    /// specials' recharges and moves, a transformation and its moves, untouchable, damage-buff and no-reaction windows,
+    /// kill-streak and after-melee windows. A time already past when the pause began stays past.
+    void PauseClocks(double now, double seconds);
     [[nodiscard]] bool HasActiveRun() const { return run_.active; }
     [[nodiscard]] const RunState& state() const { return run_; }
     [[nodiscard]] const std::optional<RunSummary>& last_summary() const { return last_summary_; }

@@ -166,6 +166,58 @@ void RunController::PauseArenaClock(double seconds) {
     }
 }
 
+namespace {
+// A pause from `from`, `seconds` long (RunController::PauseClocks): a time still ahead when it began moves on by it (one
+// already past stays past: a ready special stays ready); a moment a window looks back to moves on by it too, so the window
+// does not run out over it.
+struct PauseShift {
+    double from = 0.0;
+    double seconds = 0.0;
+    void Ahead(double& t) const {
+        if (t > from) t += seconds;
+    }
+    void Since(double& t) const { t += seconds; }
+    void Use(SpecialUse& u) const {
+        Ahead(u.ready_at);
+        Ahead(u.active_until);
+    }
+    void Mission(MissionState& m) const {
+        if (m.ends > from) {
+            m.ends += seconds;
+            m.started += seconds;  // its length (the card's bar) stays its own
+        }
+        Since(m.last_kill);
+        Since(m.done_at);
+        Since(m.failed_at);
+    }
+};
+}  // namespace
+
+void RunController::PauseClocks(double now, double seconds) {
+    if (!run_.active || run_.phase != Phase::ArenaActive || !(seconds > 0.0) || seconds > 3600.0 || !std::isfinite(now)) return;
+    PauseArenaClock(seconds);
+    const PauseShift p{now - seconds, seconds};
+    if (ArenaMetrics* a = CurrentArena()) {
+        p.Since(a->last_kill_time);  // the chain's window
+        for (double& t : a->seat_last_hit) p.Since(t);  // the clean streaks
+        for (MissionState& m : a->missions) p.Mission(m);
+        p.Mission(a->bonus);
+    }
+    ForEachSeat([&](int) {
+        p.Ahead(run_.invulnerable_until);
+        p.Ahead(run_.damage_buff_until);
+        p.Ahead(run_.transformed_until);
+        p.Ahead(run_.stacks_held_until);
+        p.Ahead(run_.no_reaction_until);
+        for (SpecialUse& u : run_.specials) p.Use(u);
+        p.Use(run_.transform_use);
+        p.Use(run_.transform_attack_use);
+        for (SpecialUse& u : run_.form_uses) p.Use(u);
+        for (KillRecord& r : run_.kill_records) p.Since(r.time);
+        if (run_.last_melee_time) p.Since(*run_.last_melee_time);
+    });
+}
+
 const ArenaMetrics* RunController::CurrentArena() const {
     return run_.arenas.empty() ? nullptr : &run_.arenas.back();
 }
@@ -1614,6 +1666,7 @@ void RunController::EquipSeat(const CharacterDef& character) {
     // The menu's choice, one perk per category (the style slot falls back to the character's
     // own trait); the skin's trait is granted separately below.
     std::vector<std::string> equipped;
+    bool dayPerks = false;
     if (const OnlineSeatContext* online = OnlineContext(run_.active_seat)) {
         for (std::size_t i = 0; i < online->equipped.size(); ++i) {
             const std::string& id = i == 0 && online->equipped[i].empty() ? ch->starting_passive : online->equipped[i];
@@ -1624,14 +1677,24 @@ void RunController::EquipSeat(const CharacterDef& character) {
         // A daily run with the day's perks (EconomyConfig::Daily::fixed_perks): those, whatever the menu's.
         if (!run_.daily_date.empty() && content_->economy().daily.fixed_perks) {
             const DailyPlan day = PlanDaily(*content_, run_.daily_date);
-            if (!day.perks.empty()) equipped = day.perks;
+            if (!day.perks.empty()) {
+                equipped = day.perks;
+                dayPerks = true;
+            }
         }
     }
+    // The trait granted below: a skin's own trait (a 'skin' perk, in no menu) always; the character's own only while the
+    // style slot holds it, as PERKS shows it (MrPatriot's report "Claire Biker Charge Problem", 2026-12-08: "Claire has her
+    // Biker Charge even when you don't choose that perk": a skin without a trait of its own handed over the character's
+    // whatever the slot held, since 2026-10-28). A daily run's drawn perks keep it: the day never draws it, the run has it.
+    const std::string& trait = run_.character.starting_passive;  // ApplySkin: the skin's trait, else the character's
+    const bool traitGranted = !trait.empty() && (trait != ch->starting_passive || dayPerks ||
+                                                 std::find(equipped.begin(), equipped.end(), trait) != equipped.end());
     for (const std::string& id : equipped) {
-        if (id == run_.character.starting_passive) continue;  // granted as the starting passive below
+        if (id == trait) continue;  // granted as the starting passive below
         (void)GrantPerk(id, "equipped", CursePolicy::Exclude, true);
     }
-    if (!run_.character.starting_passive.empty()) {
+    if (traitGranted) {
         const Status s = GrantPerk(run_.character.starting_passive, "starting_passive", CursePolicy::Exclude, true);
         if (!s.ok()) {
             Event w = MakeEvent(EventType::Error, EventLevel::Info);
