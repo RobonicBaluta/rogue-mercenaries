@@ -283,6 +283,41 @@ TEST_CASE("a supply perk's gun takes the place of the starting gun of its kind, 
         REQUIRE(o.rc.StartRun("alpha", 3, "alpha_build").ok());
         CHECK_FALSE(Granted(o.rc, 0x0104, "other_gun"));  // no usable shotgun: nothing of that perk
         CHECK(Held(o.rc, "shotgun") == nullptr);
+        // At the first arena the starting gun stays: the perk's gun is the build's usable one (the pistol itself, which only
+        // becomes the better one), never the machine pistol the build cannot hold in its place.
+        REQUIRE(h.rc.SwapStartingWeapon("pistol").ok());
+        CHECK(h.rc.StartingGunReplacedBy().empty());
+        CHECK(h.rc.state().loadout.weapon_id == "pistol");
+        CHECK(Held(h.rc, "machine_pistol") == nullptr);
+        REQUIRE(Held(h.rc, "pistol") != nullptr);
+        CHECK(Held(h.rc, "pistol")->rarity == Rarity::Rare);
+    }
+    // RE4 Wesker's rare Lightning Hawk was Hand Cannon's gun too (MrPatriot, 2026-12-08: "Both S.T.A.R.S. and RE4 Weskers are
+    // given no magnum"): the build's own gun of another kind than the starting gun only becomes the better one, the starting
+    // gun staying.
+    SECTION("the build's own gun of another kind: it only becomes the better one") {
+        const json ownShotgun = {{"starting_weapon", "shotgun"}, {"starting_weapon_rarity", "uncommon"}};
+        test::Harness h(test::Load(Sources(ownShotgun, json::array({other}))));
+        REQUIRE(h.rc.EquipPerk("alpha", "other_gun").ok());
+        REQUIRE(h.rc.StartRun("alpha", 3, "alpha_build").ok());
+        REQUIRE(Held(h.rc, "shotgun") != nullptr);
+        CHECK(Held(h.rc, "shotgun")->rarity == Rarity::Uncommon);
+        const std::string own = Held(h.rc, "shotgun")->instance_id;
+        REQUIRE(h.rc.SwapStartingWeapon("pistol").ok());
+        CHECK(h.rc.StartingGunReplacedBy().empty());
+        CHECK(h.rc.state().loadout.weapon_id == "pistol");
+        REQUIRE(Held(h.rc, "pistol") != nullptr);
+        REQUIRE(Held(h.rc, "shotgun") != nullptr);
+        CHECK(Held(h.rc, "shotgun")->rarity == Rarity::Rare);
+        CHECK(Held(h.rc, "shotgun")->instance_id == own);
+        const json expert = {{"starting_weapon", "shotgun"}, {"starting_weapon_rarity", "uncommon"}, {"category_damage", {{"shotgun", 0.3}}}};
+        test::Harness e(test::Load(Sources(expert, json::array({other}))));
+        REQUIRE(e.rc.EquipPerk("alpha", "other_gun").ok());
+        REQUIRE(e.rc.StartRun("alpha", 3, "alpha_build").ok());
+        REQUIRE(e.rc.SwapStartingWeapon("pistol").ok());
+        REQUIRE(Held(e.rc, "shotgun") != nullptr);
+        CHECK(Held(e.rc, "shotgun")->rarity == Rarity::Epic);
+        CHECK(Held(e.rc, "pistol") != nullptr);
     }
 }
 

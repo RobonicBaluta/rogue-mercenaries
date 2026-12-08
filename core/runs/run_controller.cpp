@@ -183,6 +183,44 @@ std::int64_t ItemAsGameItem(const SkinBuild& build, std::int64_t item) {
     }
     return item;
 }
+
+// A supply perk's gun for a build: `listed` the gun of the perk's item (already through ItemAsGameItem), `given` the one the
+// build really gets. A gun the build cannot use (Classic Jill's handguns and launchers, S.T.A.R.S. and RE4 Wesker's own three;
+// the Perk Workshop, 2026-11-24) comes as a usable gun of its kind, the build's own list first; none such: `given` is null.
+// Both null: the item is no gun.
+struct PerkGun {
+    const WeaponBaseDef* listed = nullptr;
+    const WeaponBaseDef* given = nullptr;
+};
+PerkGun PerkGunFor(const Content& content, const SkinBuild& build, std::int64_t item) {
+    PerkGun out;
+    const auto& all = content.weapons();
+    const auto gun = std::find_if(all.begin(), all.end(), [item](const WeaponBaseDef& w) { return w.game_item >= 0 && w.game_item == item; });
+    if (gun == all.end()) return out;
+    out.listed = &*gun;
+    const auto usable = [&build](const WeaponBaseDef& w) {
+        return build.usable_weapons.Empty() || build.usable_weapons.Allows(w.id, WeaponCategoryName(w.category));
+    };
+    if (usable(*gun)) {
+        out.given = out.listed;
+        return out;
+    }
+    for (const std::string& id : build.usable_weapons.ids) {
+        const WeaponBaseDef* w = content.FindWeapon(id);
+        if (out.given == nullptr && w != nullptr && w->category == gun->category && w->game_item >= 0) out.given = w;
+    }
+    for (const WeaponBaseDef& w : all) {
+        if (out.given == nullptr && w.category == gun->category && w.game_item >= 0 && !w.build_only && usable(w)) out.given = &w;
+    }
+    return out;
+}
+
+// Whether the build's damage favours the gun's kind (category_damage above 0): a supply perk's gun then comes epic, not rare
+// (SettleStartingGuns).
+bool FavouredKind(const SkinBuild& build, const WeaponBaseDef& gun) {
+    const auto favoured = build.category_damage.find(std::string(WeaponCategoryName(gun.category)));
+    return favoured != build.category_damage.end() && favoured->second > 0.0;
+}
 }  // namespace
 
 OfferContext RunController::MakeOfferContext(double rarity_shift) const {
@@ -312,25 +350,15 @@ Status RunController::GrantPerk(std::string_view perk_id, std::string_view sourc
         // Perk Workshop, 2026-11-24) comes as a usable gun of its kind, the build's own list first; without one the
         // perk's items do not come at all (rounds for a gun the player never holds).
         const SkinBuild& build = run_.character.build;
-        const auto usable = [&build](const WeaponBaseDef& w) {
-            return build.usable_weapons.Empty() || build.usable_weapons.Allows(w.id, WeaponCategoryName(w.category));
-        };
         std::int64_t swap_from = -1, swap_to = -1;
         bool unusable = false;
         for (const EffectDef& ef : def->effects) {
             if (ef.kind != EffectKind::ItemOnRunStart) continue;
             const auto item = ItemAsGameItem(build, static_cast<std::int64_t>(std::lround(ef.AtStacks(stacks).game_item)));
-            const auto& all = content_->weapons();
-            const auto gun = std::find_if(all.begin(), all.end(), [item](const WeaponBaseDef& w) { return w.game_item >= 0 && w.game_item == item; });
-            if (gun == all.end() || usable(*gun)) continue;
-            const WeaponBaseDef* alt = nullptr;
-            for (const std::string& id : build.usable_weapons.ids) {
-                const WeaponBaseDef* w = content_->FindWeapon(id);
-                if (alt == nullptr && w != nullptr && w->category == gun->category && w->game_item >= 0) alt = w;
-            }
-            for (const WeaponBaseDef& w : all) {
-                if (alt == nullptr && w.category == gun->category && w.game_item >= 0 && !w.build_only && usable(w)) alt = &w;
-            }
+            const PerkGun perkGun = PerkGunFor(*content_, build, item);
+            if (perkGun.listed == nullptr || perkGun.given == perkGun.listed) continue;
+            const WeaponBaseDef* gun = perkGun.listed;
+            const WeaponBaseDef* alt = perkGun.given;
             Event u = MakeEvent(EventType::PerkTriggered);
             u.Add("source", def->id).Add("trigger", "unusable_gun").Add("weapon", gun->id).Add("given", alt != nullptr ? alt->id : std::string());
             Emit(std::move(u));
@@ -4821,26 +4849,35 @@ void RunController::SettleStartingGuns() {
         for (const EffectDef& ef : def->effects) {
             if (ef.kind != EffectKind::ItemOnRunStart) continue;
             const auto game_item = ItemAsGameItem(build, static_cast<std::int64_t>(std::lround(ef.AtStacks(stacks).game_item)));
-            const WeaponBaseDef* gun = nullptr;
-            for (const WeaponBaseDef& w : content_->weapons()) {
-                if (w.game_item >= 0 && w.game_item == game_item) gun = &w;
-            }
-            if (gun == nullptr || gun->category != start->category) continue;
-            const auto favoured = build.category_damage.find(std::string(WeaponCategoryName(gun->category)));
-            const bool expert = favoured != build.category_damage.end() && favoured->second > 0.0;
-            const Rarity rarity = expert ? Rarity::Epic : Rarity::Rare;
+            // The gun the perk really gives (GrantPerk): S.T.A.R.S. Wesker's Lightning Hawk for Hand Cannon's M500, never a
+            // gun the build cannot hold in the starting gun's place.
+            const WeaponBaseDef* gun = PerkGunFor(*content_, build, game_item).given;
+            if (gun == nullptr) continue;
             const auto held = std::find_if(run_.weapons.begin(), run_.weapons.end(), [gun](const WeaponInstance& w) { return w.base_id == gun->id; });
+            // Of another kind than the starting gun, the build's own gun that is the perk's too only becomes the better one, the
+            // starting gun staying (MrPatriot, 2026-12-08: "Both S.T.A.R.S. and RE4 Weskers are given no magnum": RE4 Wesker's
+            // rare Lightning Hawk was Hand Cannon's gun as well, so the perk gave him 6 rounds alone).
+            const bool sameKind = gun->category == start->category;
+            const bool ownGun = held != run_.weapons.end() && held->named_id.empty() &&
+                                (build.starting_weapon == gun->id ||
+                                 std::find(build.more_starting_weapons.begin(), build.more_starting_weapons.end(), gun->id) !=
+                                     build.more_starting_weapons.end());
+            if (!sameKind && !ownGun) continue;
+            const bool expert = FavouredKind(build, *gun);
+            const Rarity rarity = expert ? Rarity::Epic : Rarity::Rare;
             if (held != run_.weapons.end() && static_cast<int>(held->rarity) >= static_cast<int>(rarity)) return;
             WeaponInstance better = GenerateWeapon(streams_->loot, *content_, caps_, gun->id, rarity,
                                                    held != run_.weapons.end() ? held->instance_id : NextInstanceId(), BuildElements(gun->id));
-            if (gun->id != start->id) {
+            if (held != run_.weapons.end()) better.level = std::max(better.level, held->level);  // never worse
+            const bool replaces = sameKind && gun->id != start->id;
+            if (replaces) {
                 std::erase_if(run_.weapons, [start](const WeaponInstance& w) { return w.base_id == start->id; });
                 run_.loadout.weapon_id = gun->id;
                 run_.starting_gun_replaced_by = gun->id;
             }
             Event e = MakeEvent(EventType::PerkTriggered);
-            e.Add("source", def->id).Add("trigger", "starting_gun").Add("weapon", gun->id).Add("rarity", RarityName(rarity))
-                .Add("expert", expert).Add("replaced", gun->id != start->id ? start->id : std::string());
+            e.Add("source", def->id).Add("trigger", sameKind ? "starting_gun" : "own_gun").Add("weapon", gun->id).Add("rarity", RarityName(rarity))
+                .Add("expert", expert).Add("replaced", replaces ? start->id : std::string());
             Emit(std::move(e));
             GrantWeapon(std::move(better), def->id);
             return;  // one gun of each kind

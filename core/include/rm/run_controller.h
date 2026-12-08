@@ -983,7 +983,8 @@ private:
     [[nodiscard]] std::vector<const CharmDef*> CarriedCharmDefs() const;
     /// The cooldown record the special button `slot` uses now (ActiveSpecial's).
     [[nodiscard]] const RunState::SpecialUse& UseOf(double now, int slot) const;
-    /// A supply perk's gun of the starting gun's kind takes its place, better (StartingGunReplacedBy).
+    /// A supply perk's gun of the starting gun's kind takes its place, better (StartingGunReplacedBy); the build's own gun of
+    /// another kind that is the perk's too (RE4 Wesker's Lightning Hawk) only becomes the better one.
     void SettleStartingGuns();
     // The ladder (EconomyConfig::Ladder): what the profile has beaten and opened.
     [[nodiscard]] bool Beaten(std::string_view key) const;

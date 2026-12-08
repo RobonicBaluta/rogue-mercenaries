@@ -1195,7 +1195,7 @@
     {
       "id": "wesker_magnum",
       "name": "Hand Cannon",
-      "description": "Wesker starts with an M500 and 6 rounds.",
+      "description": "Wesker starts with an M500 and 6 rounds. S.T.A.R.S. and RE4 get a Lightning Hawk, epic for RE4.",
       "category": "supply",
       "rarity": "epic",
       "tags": [

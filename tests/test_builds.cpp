@@ -1969,3 +1969,74 @@ TEST_CASE("Krauser's arm keeps him untouchable and unflinching through its ride,
         }
     }
 }
+
+// MrPatriot's report "Wesker's Hand Cannon Doesn't Work Properly" (2026-12-08): "The only Albert Wesker for which the perk
+// "Hand Cannon" works, is Midnight. Both S.T.A.R.S. and RE4 Weskers are given no magnum." Their model holds only their own
+// three guns, so the perk's M500 comes as a Lightning Hawk; RE4 Wesker's build starts with a rare one already, which was the
+// perk's too (6 rounds alone): it becomes the better one, epic (magnums are his kind). The hands' Samurai Edge stays theirs.
+TEST_CASE("Hand Cannon gives every Wesker a magnum he can hold", "[builds]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    Profile open;
+    UnlockEverything(open, *r.content);
+    const auto gun = [](const RunState& s, std::string_view id) -> const WeaponInstance* {
+        const auto it = std::find_if(s.weapons.begin(), s.weapons.end(), [&](const WeaponInstance& w) { return w.base_id == id; });
+        return it == s.weapons.end() ? nullptr : &*it;
+    };
+    const auto perkGrant = [](const RunState& s, std::int64_t item, int count) {
+        return std::any_of(s.item_grants.begin(), s.item_grants.end(),
+                           [&](const ItemGrant& g) { return g.source == "wesker_magnum" && g.game_item == item && g.count == count; });
+    };
+    for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+        INFO("seed " << seed);
+        {
+            // Midnight: the M500 itself, beside his P8 in the hands.
+            test::Harness h(r.content, open);
+            REQUIRE(h.rc.EquipPerk("wesker", "wesker_magnum").ok());
+            REQUIRE(h.rc.StartRun("wesker", seed, "wesker_midnight").ok());
+            CHECK(perkGrant(h.rc.state(), 0x011B, 1));
+            REQUIRE(h.rc.SwapStartingWeapon("h_and_k_p8").ok());
+            CHECK(gun(h.rc.state(), "m500") != nullptr);
+            CHECK(gun(h.rc.state(), "h_and_k_p8") != nullptr);
+        }
+        for (const char* skin : {"wesker_stars", "wesker_re4"}) {
+            INFO(skin);
+            const bool re4 = std::string_view(skin) == "wesker_re4";
+            test::Harness plain(r.content, open);
+            plain.rc.SetInstalledModSkins({"wesker_re4"});  // his mod in the mods folder
+            const Status started = plain.rc.StartRun("wesker", seed, skin);
+            INFO(started.message);
+            REQUIRE(started.ok());
+            test::Harness h(r.content, open);
+            h.rc.SetInstalledModSkins({"wesker_re4"});
+            REQUIRE(h.rc.EquipPerk("wesker", "wesker_magnum").ok());
+            REQUIRE(h.rc.StartRun("wesker", seed, skin).ok());
+            // A Lightning Hawk and the rounds, never the M500 his model cannot hold.
+            CHECK(perkGrant(h.rc.state(), 0x011A, 1));
+            CHECK(perkGrant(h.rc.state(), 0x0209, 6));
+            CHECK_FALSE(std::any_of(h.rc.state().item_grants.begin(), h.rc.state().item_grants.end(),
+                                    [](const ItemGrant& g) { return g.game_item == 0x011B; }));
+            // The first arena: the hands hold slot 9's Samurai Edge (adapter.log 2026-11-22 16:44:14, "stripped to the pistol
+            // 0129 (in hand 0129 ...)"); it stays the starting gun, the Lightning Hawk beside it.
+            REQUIRE(h.rc.SwapStartingWeapon("samurai_edge").ok());
+            CHECK(h.rc.state().loadout.weapon_id == "samurai_edge");
+            CHECK(h.rc.StartingGunReplacedBy().empty());
+            CHECK(gun(h.rc.state(), "samurai_edge") != nullptr);
+            CHECK(gun(h.rc.state(), "m500") == nullptr);
+            const WeaponInstance* hawk = gun(h.rc.state(), "l_hawk");
+            REQUIRE(hawk != nullptr);
+            CHECK(std::count_if(h.rc.state().weapons.begin(), h.rc.state().weapons.end(),
+                                [](const WeaponInstance& w) { return w.base_id == "l_hawk"; }) == 1);
+            if (re4) {
+                // His own rare one without the perk; with it, the same gun made epic.
+                const WeaponInstance* own = gun(plain.rc.state(), "l_hawk");
+                REQUIRE(own != nullptr);
+                CHECK(own->rarity == Rarity::Rare);
+                CHECK(hawk->rarity == Rarity::Epic);
+                CHECK(hawk->instance_id == own->instance_id);
+            } else {
+                CHECK(gun(plain.rc.state(), "l_hawk") == nullptr);
+            }
+        }
+    }
+}
