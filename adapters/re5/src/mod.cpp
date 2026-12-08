@@ -4202,33 +4202,50 @@ void TasteNext(const rm::music::Album& a) {
 // voices stay (without that capability the whole game goes down, as under the jukebox). The song carries on where the last
 // visit left it, the next one at its end, a new run from the top (rm::music::ShopVisit); a line in the SHOP's header names
 // it. Split screen: one run's phase, so it plays while either player shops. Online: each player's own MUSIC, on their PC.
+// The run's safe zone (the user's Map Music ask, 2026-12-08: "The shop music should be there while we are on the map too,
+// since it's still technically the safe zone"): the song carries on from the SHOP onto the map and the "?" stops met on it
+// (rm::music::SafeZoneOf), online's vote and its wait too; once the next arena is chosen it plays on until the match is
+// left (or, with no stage change, the fight begins), and none starts there.
 
-enum class ShopPlace { None, RunShop, Merchant, OnlineShop, MenuShop };
+enum class ShopPlace { None, RunShop, Merchant, RunMap, Stop, Leaving, OnlineShop, OnlineMap, OnlineLeaving, MenuShop };
 
 const char* ShopPlaceName(ShopPlace p) {
     switch (p) {
         case ShopPlace::RunShop: return "the run's SHOP";
         case ShopPlace::Merchant: return "the Back-Room Merchant";
+        case ShopPlace::RunMap: return "the run's map";
+        case ShopPlace::Stop: return "a \"?\" stop";
+        case ShopPlace::Leaving: return "the way to the next arena";
         case ShopPlace::OnlineShop: return "the online SHOP";
+        case ShopPlace::OnlineMap: return "the online map";
+        case ShopPlace::OnlineLeaving: return "the online map's chosen arena";
         case ShopPlace::MenuShop: return "the Rogue menu's SHOP";
         default: return "no shop";
     }
 }
 
-bool OnlineShopShowing();  // below, with the online screens' host
+// A shop song starts there when none plays; the leaving places only keep one playing.
+bool ShopSongStarts(ShopPlace p) { return p != ShopPlace::None && p != ShopPlace::Leaving && p != ShopPlace::OnlineLeaving; }
+
+bool OnlineShopShowing();             // below, with the online screens' host
+bool OnlineMapShowing(bool chosen);
 
 ShopPlace CurrentShopPlace() {
     if (nativemenu::IsShowing(nativemenu::ScreenId::CreditShop)) return ShopPlace::MenuShop;
     if (OnlineShopShowing()) return ShopPlace::OnlineShop;
+    if (OnlineMapShowing(false)) return ShopPlace::OnlineMap;
+    if (OnlineMapShowing(true)) return ShopPlace::OnlineLeaving;
     if (!g->run || !g->match.inMatch || !g->run->HasActiveRun()) return ShopPlace::None;
-    const rm::RunController& run = *g->run;
-    const rm::RunState& s = run.state();
-    // The SHOP's phase holds while its ORGANIZE (the mod's or the game's) is up, and while one player waits for the other.
-    if (run.phase() == rm::Phase::Shop) return ShopPlace::RunShop;
-    if (run.phase() == rm::Phase::Stop && s.stop_id == "merchant") return ShopPlace::Merchant;
-    if (run.phase() == rm::Phase::RewardSelection && s.stop_pick && !s.results.empty() && s.results.back().stop_id == "merchant")
-        return ShopPlace::Merchant;  // his long case or his vials: the pick he hands over
-    return ShopPlace::None;
+    // The SHOP's phase holds while its ORGANIZE (the mod's or the game's) is up, and while one player waits for the other;
+    // the Merchant's pick (his long case or his vials) is his.
+    switch (rm::music::SafeZoneOf(g->run->state())) {
+        case rm::music::SafeZone::Shop: return ShopPlace::RunShop;
+        case rm::music::SafeZone::Merchant: return ShopPlace::Merchant;
+        case rm::music::SafeZone::Map: return ShopPlace::RunMap;
+        case rm::music::SafeZone::Stop: return ShopPlace::Stop;
+        case rm::music::SafeZone::Leaving: return ShopPlace::Leaving;
+        default: return ShopPlace::None;
+    }
 }
 
 struct ShopSongs {
@@ -4291,16 +4308,18 @@ bool DriveShopSongs(double now, const std::string& finished) {
         pool = rm::music::PoolsFor(rm::music::Effective(MusicSetting(), g->albums, owned), g->albums, owned).shop;
         if (engine::OptionsMusicVolume() == 0) pool.clear();  // the game's music is off in Options: no shop song either
     }
-    const std::string run = place == ShopPlace::OnlineShop ? std::string("online")
+    const bool online = place == ShopPlace::OnlineShop || place == ShopPlace::OnlineMap || place == ShopPlace::OnlineLeaving;
+    const std::string run = online ? std::string("online")
                             : g->run && g->run->HasActiveRun() ? g->run->state().run_id
                                                                : std::string();
     if (inShop) s.awayFrom = -1.0;
     if (inShop && !pool.empty()) {
-        if (finished.rfind("shop:", 0) == 0) {
+        // On the way to the next arena the song playing carries on; none starts there (the next match opens on it too).
+        if (finished.rfind("shop:", 0) == 0 && ShopSongStarts(place)) {
             const std::string key = finished.substr(5);
             const auto [a, t] = AlbumTrackOf(key);
             PlayShopSong(rm::music::ShopSongEnded(key, pool, t != nullptr ? t->loop_start : -1.0, s.random()), run, "its turn");
-        } else if (!ours && !tasting) {
+        } else if (!ours && !tasting && ShopSongStarts(place)) {
             PlayShopSong(rm::music::ShopVisit(s.memory, pool, run, s.random()), run, ShopPlaceName(place));
         }
     } else if (ours && !s.stopping) {
@@ -9028,6 +9047,7 @@ MenuModel g_menuModel;
 
 // The online SHOP is this player's screen (the shop songs, DriveShopSongs).
 bool OnlineShopShowing() { return g_onlineStageUiHost.ViewModel().ShowingShop(); }
+bool OnlineMapShowing(bool chosen) { return g_onlineStageUiHost.ViewModel().ShowingMap(chosen); }
 
 // Native menu flow: the run starts with the match, using the character the
 // player picked in the game's own character select.

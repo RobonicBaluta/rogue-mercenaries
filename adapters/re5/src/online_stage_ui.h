@@ -187,6 +187,15 @@ public:
         std::lock_guard lock(mutex_);
         return phase_ != Phase::Hidden && phase_ != Phase::Failed && intermissionView_.has_value() && intermissionView_->phase == online_intermission::Phase::Shop;
     }
+    /// The online map after the SHOP is this player's screen: the vote, the wait for the partner, the route chosen (the
+    /// user's Map Music ask, 2026-12-08: the shop song plays on the map too). True for Chosen only with `chosen`.
+    bool ShowingMap(bool chosen) const {
+        std::lock_guard lock(mutex_);
+        if (phase_ == Phase::Hidden || phase_ == Phase::Failed || !intermissionView_.has_value()) return false;
+        const auto p = intermissionView_->phase;
+        return p == online_intermission::Phase::Route || p == online_intermission::Phase::Waiting ||
+               (chosen && p == online_intermission::Phase::Chosen);
+    }
     bool AtSessionEnd() const {
         std::lock_guard lock(mutex_);
         return phase_ == Phase::Failed || (phase_ == Phase::Done &&

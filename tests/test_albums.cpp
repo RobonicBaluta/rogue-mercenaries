@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include "rm/albums.h"
+#include "rm/run_state.h"
 #include "test_support.h"
 
 using namespace rm::music;
@@ -435,6 +436,61 @@ TEST_CASE("albums: a shop song carries on where the last visit left it", "[music
     CHECK(p.key == "album:a/one");
     CHECK(p.from == 18.0);
     CHECK(ShopSongEnded("album:a/one", {"album:a/one"}, -1.0, 0).from == 0.0);
+}
+
+TEST_CASE("albums: the shops' song plays from the SHOP to the next fight", "[music]") {
+    // The user's Map Music ask (2026-12-08): "The shop music should be there while we are on the map too, since it's still
+    // technically the safe zone. It feels kinda weird to hear the battle music come back while calmly thinking on my next
+    // move". The 00:29 log of that night: SHOP -> map, the shop song stopped and the arena's music came back.
+    rm::RunState s;
+    CHECK(SafeZoneOf(s) == SafeZone::None);  // no run
+    s.active = true;
+    s.phase = rm::Phase::ArenaActive;
+    CHECK(SafeZoneOf(s) == SafeZone::None);  // the fight
+    s.phase = rm::Phase::ArenaResults;
+    CHECK(SafeZoneOf(s) == SafeZone::None);
+    s.phase = rm::Phase::RewardSelection;
+    CHECK(SafeZoneOf(s) == SafeZone::None);  // the arena's own rewards
+    s.phase = rm::Phase::Shop;
+    CHECK(SafeZoneOf(s) == SafeZone::Shop);
+
+    // The map, after the SHOP: still the safe zone, a song starts there if none plays.
+    s.phase = rm::Phase::RouteSelection;
+    CHECK(SafeZoneOf(s) == SafeZone::Map);
+    CHECK(StartsShopSong(SafeZone::Map));
+
+    // A "?" stop met on the map, and the pick it gives: the safe zone too (the Merchant as before).
+    s.phase = rm::Phase::Stop;
+    s.stop_id = "shrine";
+    CHECK(SafeZoneOf(s) == SafeZone::Stop);
+    s.stop_id = "merchant";
+    CHECK(SafeZoneOf(s) == SafeZone::Merchant);
+    s.stop_id.clear();
+    rm::ArenaResult stop;
+    stop.stop_id = "shrine";
+    s.results.push_back(stop);
+    s.phase = rm::Phase::RewardSelection;
+    s.stop_pick = true;
+    CHECK(SafeZoneOf(s) == SafeZone::Stop);
+    s.results.back().stop_id = "merchant";
+    CHECK(SafeZoneOf(s) == SafeZone::Merchant);
+    s.stop_pick = false;
+
+    // The next arena chosen: the song playing carries on until the match is left or the fight begins, none starts (the
+    // next match opens on that same moment).
+    s.phase = rm::Phase::RouteSelection;
+    s.route_chosen = true;
+    CHECK(SafeZoneOf(s) == SafeZone::Leaving);
+    CHECK_FALSE(StartsShopSong(SafeZone::Leaving));
+    CHECK(StartsShopSong(SafeZone::Shop));
+    CHECK(StartsShopSong(SafeZone::Stop));
+    CHECK_FALSE(StartsShopSong(SafeZone::None));
+
+    s.phase = rm::Phase::RunComplete;
+    CHECK(SafeZoneOf(s) == SafeZone::None);
+    s.phase = rm::Phase::RouteSelection;
+    s.active = false;
+    CHECK(SafeZoneOf(s) == SafeZone::None);
 }
 
 TEST_CASE("albums: the shipped catalogue is Chelas's Goin' Rogue", "[music]") {

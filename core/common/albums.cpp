@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "rm/run_state.h"
+
 namespace rm::music {
 namespace {
 
@@ -303,6 +305,20 @@ ShopSongPick ShopSongEnded(std::string_view ended, const std::vector<std::string
     ShopSongPick next{NextShopSong(pool, ended, random), 0.0};
     if (!next.key.empty() && next.key == ended && loop_start > 0.0) next.from = loop_start;
     return next;
+}
+
+SafeZone SafeZoneOf(const RunState& s) {
+    if (!s.active) return SafeZone::None;
+    const bool merchantPick = !s.results.empty() && s.results.back().stop_id == "merchant";
+    switch (s.phase) {
+        case Phase::Shop: return SafeZone::Shop;
+        case Phase::RouteSelection: return s.route_chosen ? SafeZone::Leaving : SafeZone::Map;
+        case Phase::Stop: return s.stop_id == "merchant" ? SafeZone::Merchant : SafeZone::Stop;
+        case Phase::RewardSelection:  // a stop's pick (no shop after it); an arena's rewards are the fight's own
+            if (!s.stop_pick) return SafeZone::None;
+            return merchantPick ? SafeZone::Merchant : SafeZone::Stop;
+        default: return SafeZone::None;
+    }
 }
 
 std::vector<std::string> MenuPool(const Pools& pools) {

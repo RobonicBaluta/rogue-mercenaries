@@ -21,6 +21,10 @@
 #include "rm/common.h"
 #include "rm/music.h"
 
+namespace rm {
+struct RunState;
+}
+
 namespace rm::music {
 
 // Shop: the shops (the user's Shop Songs answers, 2026-12-07): the run's SHOP and its ORGANIZE, the Back-Room Merchant and
@@ -172,6 +176,26 @@ ShopSongPick ShopVisit(const ShopSongMemory& memory, const std::vector<std::stri
 /// The song `ended` played to its end (or its loop's end): the next one from the top, or, alone in `pool`, it again from
 /// `loop_start` (below 0: the top).
 ShopSongPick ShopSongEnded(std::string_view ended, const std::vector<std::string>& pool, double loop_start, std::uint64_t random);
+
+// ---- a run's safe zone (the user's Map Music ask, 2026-12-08: "The shop music should be there while we are on the map too,
+// since it's still technically the safe zone. It feels kinda weird to hear the battle music come back while calmly thinking
+// on my next move") ----
+// From its SHOP to its next fight a run plays the shops' song, never the arena's: the SHOP (and its ORGANIZE), the map, the
+// "?" stops met on it (the Back-Room Merchant among them) and their picks. Once the next arena is chosen the song carries on
+// until the match is left or the fight begins, but none starts there (the next match opens on that same moment).
+
+enum class SafeZone {
+    None,      // a fight, its results and its rewards; no run
+    Shop,      // the run's SHOP
+    Merchant,  // the Back-Room Merchant ("?" stop) and the pick he hands over
+    Map,       // the run's map: the next arena to choose
+    Stop,      // another "?" stop met on the map, and the pick it gives
+    Leaving,   // the next arena chosen, on its way: a song playing carries on, none starts
+};
+/// Where a run stands between two fights.
+SafeZone SafeZoneOf(const RunState& s);
+/// A shop song starts there when none plays (Leaving only keeps one playing).
+inline bool StartsShopSong(SafeZone z) { return z != SafeZone::None && z != SafeZone::Leaving; }
 
 // ---- the streams --------------------------------------------------------------------------------------------------
 
