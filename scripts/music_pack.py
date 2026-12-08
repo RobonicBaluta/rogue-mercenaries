@@ -12,7 +12,8 @@ b_bgm001-011 and s_bgm020, 2026-12-07), the masters are about -6.6 LUFS, so no t
     python scripts/music_pack.py --public-only   only the albums cleared for public releases (album "public": true)
 
 The masters (core/music/) are the composer's and are not in the public repo; the converted files ship only in packages
-(closed betas, or public ones once the album is marked public).
+(closed betas, or public ones once the album is marked public). They can be .mp3, .wav, .flac, .ogg, .aif(f) (libsndfile)
+or .m4a, AAC or Apple Lossless (2026-12-08, the user's Resident Evil albums: Windows' own decoder, scripts/mf_decode.py).
 
 The album folders say what each song is for (the user, 2026-12-07: "how can I select what song is supposed to be menu or
 shop or boss we also want for the future posibility to add character songs"); scripts/music_places.py lists the folders
@@ -38,6 +39,7 @@ from scipy.signal import lfilter, resample_poly
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from music_places import MASTERS, ROOT, album_in_order, scan_album, slug  # noqa: E402  (the folders' places, shared with Rogue Desk)
+import mf_decode  # noqa: E402  (.m4a masters, through Windows' own decoder)
 
 CONFIG = ROOT / "configs" / "music.json"
 OUT = ROOT / "build" / "music"
@@ -277,8 +279,15 @@ def make_cover(src, dst):
 
 # ---- the albums ------------------------------------------------------------------------------------------------------
 
+def read_master(src):
+    """The master's samples (samples x channels) and rate: .m4a through Windows' decoder (mf_decode.py), the rest libsndfile."""
+    if src.suffix.lower() in mf_decode.SUFFIXES:
+        return mf_decode.read(src)
+    return sf.read(str(src), dtype="float64", always_2d=True)
+
+
 def convert(src, dst, track, album):
-    x, fs = sf.read(str(src), dtype="float64", always_2d=True)
+    x, fs = read_master(src)
     if x.shape[1] == 1:
         x = np.repeat(x, 2, axis=1)
     elif x.shape[1] > 2:
@@ -352,7 +361,11 @@ def main():
                 print(f"  {track['id']}: no master at {src}", file=sys.stderr)
                 bad += 1
                 continue
-            convert(src, dst, track, album)
+            try:
+                convert(src, dst, track, album)
+            except (OSError, RuntimeError, sf.LibsndfileError) as e:  # one unreadable master: the others still convert
+                print(f"  {track['id']}: could not convert {src.name}: {e}", file=sys.stderr)
+                bad += 1
         cover = album.get("cover")
         if cover and not args.check:
             # The album folder's picture, else one kept in configs/music/<album>/.

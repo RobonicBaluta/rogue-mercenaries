@@ -2021,7 +2021,7 @@ def music_file(q: dict, kind: str) -> tuple[Path, str]:
     if not any(r in real.parents for r in roots):
         raise DeskError("not an album file")
     types = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".mp3": "audio/mpeg", ".ogg": "audio/ogg",
-             ".wav": "audio/wav", ".flac": "audio/flac"}
+             ".wav": "audio/wav", ".flac": "audio/flac", ".m4a": "audio/mp4"}
     return path, types.get(path.suffix.lower(), "application/octet-stream")
 
 

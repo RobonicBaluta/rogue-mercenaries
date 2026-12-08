@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MASTERS = ROOT / "core" / "music"
 CHARACTERS = ROOT / "configs" / "characters.json"
-AUDIO = {".mp3", ".wav", ".flac", ".ogg", ".aif", ".aiff"}
+AUDIO = {".mp3", ".wav", ".flac", ".ogg", ".aif", ".aiff", ".m4a"}  # .m4a: Windows decodes it (scripts/mf_decode.py)
 IMAGES = {".jpg", ".jpeg", ".png"}
 ROLES = {"arena": "arena", "arenas": "arena", "battle": "arena", "battles": "arena", "normal": "arena", "boss": "boss",
          "bosses": "boss", "menu": "menu", "menus": "menu", "shop": "shop", "shops": "shop"}
