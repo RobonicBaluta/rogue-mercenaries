@@ -73,9 +73,13 @@ LONGBOW = 0x010F
 ROCKET_LAUNCHER = 0x010D
 
 
-def perk(pid, name, desc, category, effects, characters=None, cost=0, rarity='common', tags=None, enabled=True, build=None):
+def perk(pid, name, desc, category, effects, characters=None, cost=0, rarity='common', tags=None, enabled=True, build=None,
+         skin_effects=None):
     p = {'id': pid, 'name': name, 'description': desc, 'category': category, 'rarity': rarity,
          'tags': tags or [], 'max_stacks': 1, 'effects': effects}
+    if skin_effects:
+        # A supply perk's start items for a skin in place of its own (core/include/rm/supply_gifts.h): a gun the skin can hold.
+        p['skin_effects'] = skin_effects
     if characters:
         p['characters'] = characters
     if cost:
@@ -223,12 +227,19 @@ perks += [
     perk('supply_spray', 'Medkit', 'Start every run with a first aid spray.', 'supply', [item_start(SPRAY, 1)], cost=80, tags=['items']),
     # 20 -> 50 percent (the Perk Workshop, 2026-11-24: "lets make it a bit bigger and check that it actually does it").
     perk('supply_ammo', 'Ammo Belt', 'Every kind of ammo stacks 50 percent higher.', 'supply', [], cost=40, tags=['items'], build={'ammo_stack_mult': 1.5}),
-    perk('chris_shotgun', 'Shotgun Licence', 'Chris starts with an Ithaca M37 and 12 shells.', 'supply', [item_start(ITHACA), item_start(SHELLS, 12)], ['chris'], cost=150, rarity='rare', tags=['weapon']),
+    # Each skin's gun is one it can hold, and the PERKS and SHOP rows name it (the Wesker Supply Perk workshop, 2026-12-09,
+    # the user's pick A on each: "Gunslinger Chris's Shotgun Licence gives an M93R and 30 handgun rounds, Classic Jill's
+    # Rapid Response an Ithaca M37 and 12 shells"; the game's rows come from core/perks/supply_gifts.cpp).
+    perk('chris_shotgun', 'Shotgun Licence', 'Chris starts with an Ithaca M37 and 12 shells.', 'supply', [item_start(ITHACA), item_start(SHELLS, 12)], ['chris'], cost=150, rarity='rare', tags=['weapon'],
+         skin_effects={'chris_gunslinger': [item_start(M93R), item_start(HANDGUN_AMMO, 30)]}),
     perk('sheva_smg', 'Close Support', 'Sheva starts with a VZ61 and 60 rounds.', 'supply', [item_start(VZ61), item_start(MG_AMMO, 60)], ['sheva'], cost=150, rarity='rare', tags=['weapon']),
-    perk('jill_smg', 'Rapid Response', 'Jill starts with an MP5 and 60 rounds.', 'supply', [item_start(MP5), item_start(MG_AMMO, 60)], ['jill'], cost=150, rarity='rare', tags=['weapon']),
+    perk('jill_smg', 'Rapid Response', 'Jill starts with an MP5 and 60 rounds.', 'supply', [item_start(MP5), item_start(MG_AMMO, 60)], ['jill'], cost=150, rarity='rare', tags=['weapon'],
+         skin_effects={'jill_classic': [item_start(ITHACA), item_start(SHELLS, 12)]}),
     # S.T.A.R.S. and RE4 Wesker hold only their own three guns: the M500 comes as a Lightning Hawk, and RE4's own (his
-    # build's) becomes the better one (MrPatriot, 2026-12-08: "Both S.T.A.R.S. and RE4 Weskers are given no magnum").
-    perk('wesker_magnum', 'Hand Cannon', 'Wesker starts with an M500 and 6 rounds. S.T.A.R.S. and RE4 get a Lightning Hawk, epic for RE4.', 'supply', [item_start(M500), item_start(MAGNUM_AMMO, 6)], ['wesker'], cost=200, rarity='epic', tags=['weapon']),
+    # build's) becomes the better one (MrPatriot, 2026-12-08: "Both S.T.A.R.S. and RE4 Weskers are given no magnum"; the
+    # Wesker Supply Perk workshop, 2026-12-09, pick A: each Wesker keeps a magnum he can hold, the rows name it per skin).
+    perk('wesker_magnum', 'Hand Cannon', 'Wesker starts with an M500 and 6 rounds. S.T.A.R.S. and RE4 get a Lightning Hawk, made Epic for RE4.', 'supply', [item_start(M500), item_start(MAGNUM_AMMO, 6)], ['wesker'], cost=200, rarity='epic', tags=['weapon'],
+         skin_effects={s: [item_start(LHAWK), item_start(MAGNUM_AMMO, 6)] for s in ('wesker_stars', 'wesker_re4')}),
     perk('josh_magnum', 'Big Iron', 'Josh starts with an M29 and 6 rounds.', 'supply', [item_start(M29), item_start(MAGNUM_AMMO, 6)], ['josh'], cost=150, rarity='rare', tags=['weapon']),
     perk('barry_smg', 'Old Reliable', 'Barry starts with an MP5 and 60 rounds.', 'supply', [item_start(MP5), item_start(MG_AMMO, 60)], ['barry'], cost=150, rarity='rare', tags=['weapon']),
     perk('rebecca_rifle', 'Rookie Marksman', 'Rebecca starts with a PSG-1 and 10 rounds.', 'supply', [item_start(PSG1), item_start(RIFLE_AMMO, 10)], ['rebecca'], cost=150, rarity='rare', tags=['weapon']),
@@ -1310,7 +1321,17 @@ for m in MOD_SKINS:
 _listed = {m['id'] for m in MOD_SKINS}
 for ch in c['characters']:
     ch['skins'] = [x for x in ch['skins'] if 'mod' not in x or x['id'] in _listed]
+# The rows' short names and pronouns (core/perks/supply_gifts.cpp: "STARS Wesker starts with a Lightning Hawk ...", "RE4
+# Wesker starts with his Lightning Hawk made Epic ..."; the Wesker Supply Perk workshop, 2026-12-09).
+SHORT_NAMES = {'chris': 'Chris', 'sheva': 'Sheva', 'jill': 'Jill', 'josh': 'Josh', 'barry': 'Barry', 'rebecca': 'Rebecca',
+               'excella': 'Excella', 'wesker': 'Wesker', 'leon': 'Leon', 'ada': 'Ada', 'hunk': 'HUNK', 'claire': 'Claire',
+               'krauser': 'Krauser', 'piers': 'Piers', 'sherry': 'Sherry', 'tester': 'Tester'}
+POSSESSIVES = {'chris': 'his', 'sheva': 'her', 'jill': 'her', 'josh': 'his', 'barry': 'his', 'rebecca': 'her', 'excella': 'her',
+               'wesker': 'his', 'leon': 'his', 'ada': 'her', 'hunk': 'his', 'claire': 'her', 'krauser': 'his', 'piers': 'his',
+               'sherry': 'her', 'tester': 'their'}
 for ch in c['characters']:
+    ch['short_name'] = SHORT_NAMES[ch['id']]
+    ch['possessive'] = POSSESSIVES[ch['id']]
     if ch['id'] in passives:
         ch['starting_passive'] = passives[ch['id']]
     else:

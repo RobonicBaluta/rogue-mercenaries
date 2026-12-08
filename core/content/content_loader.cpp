@@ -575,7 +575,7 @@ void ParsePerks(const Diag& file, const json& doc, std::vector<PerkDef>& out) {
         d = file.Sub(": perk " + Q(p.id));
         CheckKeys(d, e, {"id", "name", "description", "category", "rarity", "tags", "max_stacks",
                          "exclusive_with", "characters", "unlock_cost_credits",
-                         "requires_capabilities", "enabled", "effects", "icon", "build", "run_only"});
+                         "requires_capabilities", "enabled", "effects", "icon", "build", "run_only", "skin_effects"});
         GetBool(d, e, "run_only", p.run_only, false);
         GetString(d, e, "name", p.name, true);
         if (GetString(d, e, "icon", p.icon, false) && !IsValidId(p.icon)) {
@@ -631,6 +631,34 @@ void ParsePerks(const Diag& file, const json& doc, std::vector<PerkDef>& out) {
                 }
                 MergeCapabilities(p.requires_capabilities, ImpliedCapabilities(effect));
                 p.effects.push_back(std::move(effect));
+            }
+        }
+        // A skin's own start items (a gun it can hold in place of the perk's): item_on_start effects only.
+        if (const json* skins = Get(e, "skin_effects")) {
+            const Diag sd = d.Sub(": skin_effects");
+            if (!skins->is_object()) {
+                sd.Error("must be an object (skin id -> effects)");
+            } else {
+                for (const auto& [skin, given] : skins->items()) {
+                    const Diag ld = sd.Sub(" " + Q(skin));
+                    if (!given.is_array() || given.empty()) {
+                        ld.Error("must be a non-empty array of effects");
+                        continue;
+                    }
+                    std::vector<EffectDef> skinEffects;
+                    for (std::size_t j = 0; j < given.size(); ++j) {
+                        const Diag ed = ld.Sub(": effect[" + std::to_string(j) + "]");
+                        EffectDef effect;
+                        if (!ParseEffect(ed, given[j], effect)) continue;
+                        if (effect.kind != EffectKind::ItemOnRunStart) {
+                            ed.Error("a skin's effects are item_on_start only");
+                            continue;
+                        }
+                        MergeCapabilities(p.requires_capabilities, ImpliedCapabilities(effect));
+                        skinEffects.push_back(std::move(effect));
+                    }
+                    p.skin_effects[skin] = std::move(skinEffects);
+                }
             }
         }
         std::sort(p.requires_capabilities.begin(), p.requires_capabilities.end());
@@ -1949,8 +1977,14 @@ void ParseCharacters(const Diag& file, const json& doc, std::vector<CharacterDef
         d = file.Sub(": character " + Q(c.id));
         CheckKeys(d, e, {"id", "name", "enabled", "starting_weapons", "starting_passive", "skill_pool",
                          "exclusive_mechanic", "unlock_cost_credits", "unlock_kind", "unlock_count",
-                         "unlock_character", "unlock_boss", "unlock_text", "costume_index", "skins", "tester_only"});
+                         "unlock_character", "unlock_boss", "unlock_text", "costume_index", "skins", "tester_only",
+                         "short_name", "possessive"});
         GetString(d, e, "name", c.name, true);
+        GetString(d, e, "short_name", c.short_name, false);
+        if (GetString(d, e, "possessive", c.possessive, false) && c.possessive != "his" && c.possessive != "her" &&
+            c.possessive != "their") {
+            d.Error("field 'possessive' must be his, her or their");
+        }
         GetBool(d, e, "enabled", c.enabled, false);
         GetBool(d, e, "tester_only", c.tester_only, false);
         GetStringList(d, e, "starting_weapons", c.starting_weapons, true);
@@ -3829,6 +3863,16 @@ private:
             }
             for (const std::string& ch : p.characters) {
                 if (c.FindCharacter(ch) == nullptr) d.Error("characters references unknown character " + Q(ch));
+            }
+            // skin_effects: a supply perk's, for skins of its own characters.
+            if (!p.skin_effects.empty() && p.category != PerkCategory::Supply) d.Error("skin_effects are for supply perks");
+            for (const auto& [skin, effects] : p.skin_effects) {
+                (void)effects;
+                const bool known = std::any_of(p.characters.begin(), p.characters.end(), [&](const std::string& ch) {
+                    const CharacterDef* def = c.FindCharacter(ch);
+                    return def != nullptr && FindSkin(*def, skin) != nullptr;
+                });
+                if (!known) d.Error("skin_effects names " + Q(skin) + ", not a skin of the perk's characters");
             }
             if (p.build) {
                 for (const std::string& id : p.build->never_offered.ids) {

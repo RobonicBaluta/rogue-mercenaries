@@ -56,6 +56,7 @@ add_library(rm_core STATIC
     core/content/content_loader.cpp
     core/characters/characters.cpp
     core/perks/perks.cpp
+    core/perks/supply_gifts.cpp
     core/weapons/weapons.cpp
     core/weapons/upgrade_stats.cpp
     core/economy/ledger.cpp
@@ -163,6 +164,7 @@ if(RM_BUILD_TESTS)
         tests/test_music.cpp
         tests/test_albums.cpp
         tests/test_builds.cpp
+        tests/test_supply_gifts.cpp
         tests/test_threat.cpp
         tests/test_rosters.cpp
         tests/test_ladder.cpp

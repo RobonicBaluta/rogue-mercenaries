@@ -228,7 +228,9 @@
           "unlock_count": 5,
           "unlock_text": "Complete 5 runs as Chris"
         }
-      ]
+      ],
+      "short_name": "Chris",
+      "possessive": "his"
     },
     {
       "id": "sheva",
@@ -437,7 +439,9 @@
             }
           }
         }
-      ]
+      ],
+      "short_name": "Sheva",
+      "possessive": "her"
     },
     {
       "id": "jill",
@@ -568,6 +572,8 @@
           "unlock_text": "Beat U-8"
         }
       ],
+      "short_name": "Jill",
+      "possessive": "her",
       "unlock_kind": "runs_completed_as",
       "unlock_character": "chris",
       "unlock_count": 1,
@@ -615,6 +621,8 @@
           }
         }
       ],
+      "short_name": "Josh",
+      "possessive": "his",
       "unlock_kind": "runs_completed_as",
       "unlock_character": "sheva",
       "unlock_count": 1,
@@ -659,6 +667,8 @@
           }
         }
       ],
+      "short_name": "Barry",
+      "possessive": "his",
       "unlock_kind": "total_kills",
       "unlock_count": 500,
       "unlock_text": "Kill 500 enemies in total"
@@ -746,6 +756,8 @@
           "unlock_text": "Complete 3 runs as Rebecca"
         }
       ],
+      "short_name": "Rebecca",
+      "possessive": "her",
       "unlock_kind": "no_damage_arenas",
       "unlock_count": 5,
       "unlock_text": "Clear 5 arenas without taking damage"
@@ -860,6 +872,8 @@
           "unlock_text": "Complete 3 runs as Excella"
         }
       ],
+      "short_name": "Excella",
+      "possessive": "her",
       "unlock_kind": "credits_earned",
       "unlock_count": 1500,
       "unlock_text": "Earn 1500 credits in total"
@@ -987,7 +1001,9 @@
           "unlock_count": 3,
           "unlock_text": "Complete 3 runs as Wesker"
         }
-      ]
+      ],
+      "short_name": "Wesker",
+      "possessive": "his"
     },
     {
       "id": "leon",
@@ -1086,6 +1102,8 @@
         "leon_agent_training",
         "leon_matilda"
       ],
+      "short_name": "Leon",
+      "possessive": "his",
       "unlock_kind": "boss_beaten",
       "unlock_boss": "boss:uEm41",
       "unlock_count": 1,
@@ -1276,6 +1294,8 @@
         "ada_assassin",
         "ada_bowgun"
       ],
+      "short_name": "Ada",
+      "possessive": "her",
       "unlock_kind": "boss_beaten",
       "unlock_boss": "boss:uEm84",
       "unlock_count": 1,
@@ -1411,6 +1431,8 @@
         "hunk_umbrella_cleaner",
         "hunk_rocket"
       ],
+      "short_name": "HUNK",
+      "possessive": "his",
       "unlock_kind": "total_kills",
       "unlock_count": 1000,
       "unlock_text": "Kill 1000 enemies in total"
@@ -1567,6 +1589,8 @@
         "claire_escape_artist",
         "claire_launcher"
       ],
+      "short_name": "Claire",
+      "possessive": "her",
       "unlock_kind": "runs_completed_as",
       "unlock_character": "chris",
       "unlock_count": 3,
@@ -1644,6 +1668,8 @@
         "krauser_plaga_hunter",
         "krauser_quiver"
       ],
+      "short_name": "Krauser",
+      "possessive": "his",
       "unlock_kind": "boss_beaten",
       "unlock_boss": "boss:uEm42",
       "unlock_count": 1,
@@ -1981,6 +2007,8 @@
         "piers_mutation",
         "piers_rifle"
       ],
+      "short_name": "Piers",
+      "possessive": "his",
       "unlock_kind": "runs_completed_as",
       "unlock_character": "chris",
       "unlock_count": 5,
@@ -2160,6 +2188,8 @@
         "sherry_dso_agent",
         "sherry_stun_rod"
       ],
+      "short_name": "Sherry",
+      "possessive": "her",
       "unlock_kind": "total_kills",
       "unlock_count": 1000,
       "unlock_text": "Kill 1000 enemies in total"
@@ -2196,6 +2226,8 @@
           }
         }
       ],
+      "short_name": "Tester",
+      "possessive": "their",
       "skill_pool": []
     }
   ]

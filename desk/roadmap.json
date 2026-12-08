@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-08T18:08:32+01:00",
+ "updated": "2026-12-09T00:45:17+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -4200,9 +4200,135 @@
     "eb4921c"
    ],
    "version": "0.3.6f"
+  },
+  {
+   "id": "wesker-supply-perk",
+   "title": "Wesker supply perk",
+   "ask": "We have some complicated supply perk issue with wesker, he can't get the S&W so he gets something else, but it confuses people, make a way to solve all our issues with this while still having a supply perk",
+   "source": "You, 2026-12-08",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 24,
+   "stage": "building",
+   "created": "2026-12-08T23:55:38+01:00",
+   "updated": "2026-12-09T00:32:24+01:00",
+   "history": [
+    {
+     "at": "2026-12-08T23:55:38+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-08T23:55:38+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-09T00:14:03+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Four questions: what each Wesker gets from Hand Cannon (my pick: his own magnum, the row names it for the skin worn); how the player is told (the row follows the skin + a start line); a skin already holding the perk's gun (his own gets better, said on the row); Gunslinger Chris and Classic Jill, whose supply perk gives nothing today (a gun they can hold). Made as a Claude Doc from the desk: picks are dropdowns, notes in the cell beside them, readable later from a desk chat."
+    },
+    {
+     "at": "2026-12-09T00:18:01+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-09T00:18:26+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All four picks A, no notes: every skin's supply gun is one it can hold, and the menu says exactly what it gets"
+    },
+    {
+     "at": "2026-12-09T00:18:56+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the supply-gun code paths (GrantPerk, SettleStartingGuns, PerkGunFor) to build one lookup that gives the gun and writes the row"
+    },
+    {
+     "at": "2026-12-09T00:26:56+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Shared supply-gift lookup (core/perks/supply_gifts.cpp) wired into GrantPerk and SettleStartingGuns; now the perks.json skin_effects and the character short names"
+    },
+    {
+     "at": "2026-12-09T00:32:24+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Menus, start line and tests written; building and running the tests"
+    }
+   ],
+   "progress": "Menus, start line and tests written; building and running the tests",
+   "workshop": {
+    "url": "https://claude.ai/artifact/96DKtmtaSPKCmrVoN5XQHL",
+    "title": "Wesker's Supply Perk: Workshop"
+   },
+   "waiting": "",
+   "decisions": [
+    "Q1 A: each Wesker keeps a magnum he can hold and the row names it for the skin worn: Midnight the S&W M500, S.T.A.R.S. a Lightning Hawk, RE4 his own Lightning Hawk made Epic; 6 magnum rounds each",
+    "Q2 A: the PERKS and SHOP rows follow the skin worn, and the first arena shows a start line (HAND CANNON: LIGHTNING HAWK + 6 ROUNDS) for 4 seconds",
+    "Q3 A: a skin that already starts with the perk's gun gets that gun better (Rare, Epic for its favoured kind), and the row says so (RE4 Wesker, Warrior Chris, Business Sheva, Winter Rebecca, Ultimate Claire)",
+    "Q4 A: Gunslinger Chris's Shotgun Licence gives an M93R and 30 handgun rounds, Classic Jill's Rapid Response an Ithaca M37 and 12 shells, each named on the row (no reply on the M93R comment: M93R stays)"
+   ]
+  },
+  {
+   "id": "smaller-improvements",
+   "title": "Smaller improvements",
+   "ask": "Make options for refining UI and avoiding issues that we already solved, softlocks and such, give me UI options for unchanged UI parts that we can improve.",
+   "source": "You, 2026-12-09",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 25,
+   "stage": "workshop",
+   "created": "2026-12-09T00:13:43+01:00",
+   "updated": "2026-12-09T00:45:17+01:00",
+   "history": [
+    {
+     "at": "2026-12-09T00:13:43+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-09T00:13:43+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-09T00:45:17+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Part 1, softlocks: what catches a stuck run today and what nothing catches yet; S1 a way out you choose (my pick: a ROGUE: RUN row on the game's pause screen opening a RUN card: move me, end this arena, save and leave, abandon), S2 what happens when the mod spots a stuck run (offer the way out), S3 what a quit or crash costs (every one keeps the run), S4 a bug report button (MOD SETTINGS). Part 2, screens with their first look: U1 where menu messages show (they never do today: a strip above the buttons), U2 the top-right box (a tag), U3 the F7 window (opens the Rogue menu), U4 value rows (arro"
+    }
+   ],
+   "progress": "Part 1, softlocks: what catches a stuck run today and what nothing catches yet; S1 a way out you choose (my pick: a ROGUE: RUN row on the game's pause screen opening a RUN card: move me, end this arena, save and leave, abandon), S2 what happens when the mod spots a stuck run (offer the way out), S3 what a quit or crash costs (every one keeps the run), S4 a bug report button (MOD SETTINGS). Part 2, screens with their first look: U1 where menu messages show (they never do today: a strip above the buttons), U2 the top-right box (a tag), U3 the F7 window (opens the Rogue menu), U4 value rows (arro",
+   "workshop": {
+    "url": "https://claude.ai/artifact/Un2cDRyXf7CSkhNPD4F3K5",
+    "title": "Smaller Improvements"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/Un2cDRyXf7CSkhNPD4F3K5",
+   "title": "Smaller Improvements",
+   "date": "2026-12-09",
+   "state": "open",
+   "about": "Part 1, softlocks: what catches a stuck run today and what nothing catches yet; S1 a way out you choose (my pick: a ROGUE: RUN row on the game's pause screen opening a RUN card: move me, end this arena, save and leave, abandon), S2 what happens when the mod spots a stuck run (offer the way out), S3 what a quit or crash costs (every one keeps the run), S4 a bug report button (MOD SETTINGS). Part 2, screens with their first look: U1 where menu messages show (they never do today: a strip above the buttons), U2 the top-right box (a tag), U3 the F7 window (opens the Rogue menu), U4 value rows (arrows), U5 confirmations (a card for big ones, hold for SELL), U6 arena tags in the menus' look, U7 split-screen character pick (both on one screen); quick picks: WAITING ring, STATISTICS sections, split route vote, BACK rows. The page's answer store still needs your approval: until then answers stay in the browser with a copy box."
+  },
+  {
+   "url": "https://claude.ai/artifact/96DKtmtaSPKCmrVoN5XQHL",
+   "title": "Wesker's Supply Perk: Workshop",
+   "date": "2026-12-09",
+   "state": "answered",
+   "about": "Four questions: what each Wesker gets from Hand Cannon (my pick: his own magnum, the row names it for the skin worn); how the player is told (the row follows the skin + a start line); a skin already holding the perk's gun (his own gets better, said on the row); Gunslinger Chris and Classic Jill, whose supply perk gives nothing today (a gun they can hold). Made as a Claude Doc from the desk: picks are dropdowns, notes in the cell beside them, readable later from a desk chat."
+  },
   {
    "url": "https://claude.ai/artifact/DRWyXQcTjCvVurRf5p3etJ",
    "title": "Albums on the Desk",

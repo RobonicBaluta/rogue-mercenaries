@@ -117,6 +117,10 @@ struct PerkDef {
     /// Declared plus implied capabilities (sorted union).
     std::vector<std::string> requires_capabilities;
     std::vector<EffectDef> effects;
+    /// A supply perk's start items for one skin in place of its own (perks.json "skin_effects": skin id -> item_on_start
+    /// effects): a skin that cannot hold the perk's gun gets one it can (the Wesker Supply Perk workshop, 2026-12-09:
+    /// S.T.A.R.S. and RE4 Wesker's Lightning Hawk for Hand Cannon's M500). rm/supply_gifts.h reads them.
+    StringMap<std::vector<EffectDef>> skin_effects;
     /// The perk's changes to the run's build (perks.json "build", ApplyPerkBuild): category
     /// damage, melee damage, rarity shift add; health, heals, supplies, stacks multiply; the
     /// filters, conversions and flags join the skin's.

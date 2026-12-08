@@ -137,6 +137,7 @@
 #include "rm/rosters.h"
 #include "rm/run_controller.h"
 #include "rm/style.h"
+#include "rm/supply_gifts.h"
 #include "rm/unlock_all.h"
 #include "rm/telemetry.h"
 #include "rm/common.h"
@@ -196,6 +197,8 @@ public:
             case rm::EventType::PerkTriggered:
                 // Per-kill triggers would flood the screen; show the notable ones.
                 if (field("trigger") == "kill") return;
+                // A supply perk's gun: the first arena's start line says what came (ApplyItemGrants, SupplyStartToast).
+                if (field("trigger") == "unusable_gun" || field("trigger") == "starting_gun" || field("trigger") == "own_gun") return;
                 text = field("source") + " (" + field("trigger") + ")";
                 break;
             case rm::EventType::ArenaStarted: text = "Arena " + std::to_string(event.arena) + " started"; break;
@@ -234,9 +237,9 @@ public:
         return toasts_;
     }
 
-    void Push(std::string text) {
+    void Push(std::string text, double seconds = 5.0) {
         std::lock_guard lock(mutex_);
-        toasts_.push_back({std::move(text), Now() + 5.0});
+        toasts_.push_back({std::move(text), Now() + seconds});
         while (toasts_.size() > 5) toasts_.pop_front();
     }
 
@@ -4933,6 +4936,19 @@ const rm::SkinDef* StartingSkinDef(rm::RunController& run) {
     return SelectedSkinDef(run);
 }
 
+// A perk's words on the PERKS rows: a gun supply perk says what the selected skin really gets, from the lookup that hands it
+// over (rm/supply_gifts.h; the Wesker Supply Perk workshop, 2026-12-09: "STARS Wesker starts with a Lightning Hawk and 6
+// magnum rounds."); any other perk its description.
+std::string PerkRowText(rm::RunController& run, const rm::PerkDef& perk) {
+    const rm::CharacterDef* character = run.content().FindCharacter(SelectedCharacterId(run));
+    const rm::SkinDef* skin = SelectedSkinDef(run);
+    if (character != nullptr && skin != nullptr) {
+        const std::string gifts = rm::SupplyGunText(run.content(), perk, *character, *skin);
+        if (!gifts.empty()) return Plain(gifts);
+    }
+    return Plain(perk.description);
+}
+
 // A character or skin by id: the character's name (with the skin's for a skin) and its costume
 // slot. False when the id is unknown.
 bool FindLook(const std::vector<rm::CharacterAvailability>& characters, const std::string& id, std::string& name,
@@ -7107,7 +7123,7 @@ private:
                     const rm::PerkDef* equipped = character.empty() ? nullptr : run.EquippedPerk(character, c);
                     item.label = CategoryTag(c) + (equipped ? Upper(Plain(equipped->name)) : std::string("NONE"));
                     if (equipped) item.icon = equipped->icon;
-                    item.help = equipped ? Plain(equipped->description) + "\nPress to change it."
+                    item.help = equipped ? PerkRowText(run, *equipped) + "\nPress to change it."
                                          : "Nothing chosen for this slot.\nPress to choose.";
                     screen.items.push_back(std::move(item));
                 }
@@ -7142,7 +7158,7 @@ private:
                     item.locked = locked;
                     item.color = RarityColour(rm::RarityName(perk->rarity));
                     item.icon = perk->icon;
-                    item.help = Plain(perk->description);
+                    item.help = PerkRowText(run, *perk);
                     if (locked) item.help += "\nUnlock for " + Plural(perk->unlock_cost_credits, "credit") + ".";
                     else if (selected) item.help += "\nYour pick for this slot. Press to remove it.";
                     else item.help += "\nPress to pick it for this slot.";
@@ -11606,9 +11622,28 @@ void DriveOnlyBuildWeapons(double now) {
             keep.front(), ammo, costumeRounds);
 }
 
+// A gun supply perk's start line, about 4 s in the HUD's messages (the Wesker Supply Perk workshop, 2026-12-09, pick A:
+// "HAND CANNON: LIGHTNING HAWK + 6 ROUNDS"), from the lookup that handed the items over (rm/supply_gifts.h).
+void SupplyStartToast(const std::string& perkId) {
+    const rm::Content& content = g->run->content();
+    const rm::PerkDef* perk = content.FindPerk(perkId);
+    if (perk == nullptr || !rm::GivesGun(content, *perk)) return;
+    const rm::RunState& s = g->run->state();
+    const auto held = s.perks.find(perkId);
+    const std::string line = rm::SupplyStartLine(content, *perk, s.character.build, s.skin_id, held != s.perks.end() ? held->second : 1);
+    if (line.empty()) return;
+    RM_LOGI("supply: %s for %s: %s", perkId.c_str(), s.skin_id.c_str(), line.c_str());
+    g->toasts.Push(Upper(perk->name) + ": " + Upper(line), 4.0);
+}
+
 void ApplyItemGrants() {
+    std::vector<std::string> told;  // one start line a perk
     for (const rm::ItemGrant& grant : g->run->ConsumeItemGrants()) {
         const bool fromPerk = grant.source != "reward" && grant.source != "shop";
+        if (fromPerk && std::find(told.begin(), told.end(), grant.source) == told.end()) {
+            told.push_back(grant.source);
+            SupplyStartToast(grant.source);
+        }
         const std::string label = (fromPerk ? "perk " : "") + grant.source;
         // One of the run's guns: its own record (a unique beside its base gun).
         const rm::WeaponInstance* gun = grant.weapon_instance.empty() ? nullptr : RunGunById(g->run->state(), grant.weapon_instance);

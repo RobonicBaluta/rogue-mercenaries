@@ -367,6 +367,10 @@ struct SkinDef {
 struct CharacterDef {
     std::string id;
     std::string name;
+    /// The name in a sentence ("Wesker", "Chris"; empty: `name`) and its "his" or "her" (the supply perks' rows,
+    /// rm/supply_gifts.h: "RE4 Wesker starts with his Lightning Hawk made Epic").
+    std::string short_name;
+    std::string possessive;
     /// false = reserved/future entry; never selectable or purchasable until the adapter supports it.
     bool enabled = true;
     /// Listed and playable only on an install that asks for it (the adapter's "test_character",

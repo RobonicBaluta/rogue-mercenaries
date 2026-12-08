@@ -32,6 +32,7 @@
 #include "rm/profile.h"
 #include "rm/rarity.h"
 #include "rm/score.h"
+#include "rm/supply_gifts.h"
 #include "rm/weapons.h"
 
 namespace rmre5::metamenus {
@@ -127,7 +128,11 @@ inline std::vector<nativemenu::Item> ShopItems(const rm::Content& content, const
             item.category = PerkTab(slot);
             item.icon = perk.icon;
             item.color = intermission::RarityColour(rm::RarityName(perk.rarity));
-            const std::string what = std::string(PerkSlotWord(slot)) + " for " + PerkFor(content, perk) + ".\n" + plain(perk.description);
+            // A gun supply perk lists each skin's gun (the Wesker Supply Perk workshop, 2026-12-09): "Wesker starts with an
+            // S and W M500 and 6 magnum rounds. As STARS, a Lightning Hawk. As RE4, his Lightning Hawk made Epic."
+            const std::string gifts = rm::SupplyGunShopText(content, perk);
+            const std::string what = std::string(PerkSlotWord(slot)) + " for " + PerkFor(content, perk) + ".\n" +
+                                     plain(gifts.empty() ? perk.description : gifts);
             price(item, perk.unlock_cost_credits, profile.unlocked_perks.count(perk.id) > 0, what + "\nYours: pick it on PERKS.", what);
             items.push_back(std::move(item));
         }

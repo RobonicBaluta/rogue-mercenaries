@@ -12,6 +12,7 @@
 #include "rm/score.h"
 #include "rm/style.h"
 #include "rm/stops.h"
+#include "rm/supply_gifts.h"
 
 namespace rm {
 namespace {
@@ -227,54 +228,6 @@ bool RunController::GunsBesideBase() const { return WeaponIdMode() && !online_ru
 
 std::string RunController::NextInstanceId() { return "w" + std::to_string(run_.next_weapon_serial++); }
 
-namespace {
-// The game item the build hands out for `item` (its items_as: Safari Chris's bombs for grenades), else `item`.
-std::int64_t ItemAsGameItem(const SkinBuild& build, std::int64_t item) {
-    for (const auto& [from, to] : build.items_as) {
-        if (from == item) return to;
-    }
-    return item;
-}
-
-// A supply perk's gun for a build: `listed` the gun of the perk's item (already through ItemAsGameItem), `given` the one the
-// build really gets. A gun the build cannot use (Classic Jill's handguns and launchers, S.T.A.R.S. and RE4 Wesker's own three;
-// the Perk Workshop, 2026-11-24) comes as a usable gun of its kind, the build's own list first; none such: `given` is null.
-// Both null: the item is no gun.
-struct PerkGun {
-    const WeaponBaseDef* listed = nullptr;
-    const WeaponBaseDef* given = nullptr;
-};
-PerkGun PerkGunFor(const Content& content, const SkinBuild& build, std::int64_t item) {
-    PerkGun out;
-    const auto& all = content.weapons();
-    const auto gun = std::find_if(all.begin(), all.end(), [item](const WeaponBaseDef& w) { return w.game_item >= 0 && w.game_item == item; });
-    if (gun == all.end()) return out;
-    out.listed = &*gun;
-    const auto usable = [&build](const WeaponBaseDef& w) {
-        return build.usable_weapons.Empty() || build.usable_weapons.Allows(w.id, WeaponCategoryName(w.category));
-    };
-    if (usable(*gun)) {
-        out.given = out.listed;
-        return out;
-    }
-    for (const std::string& id : build.usable_weapons.ids) {
-        const WeaponBaseDef* w = content.FindWeapon(id);
-        if (out.given == nullptr && w != nullptr && w->category == gun->category && w->game_item >= 0) out.given = w;
-    }
-    for (const WeaponBaseDef& w : all) {
-        if (out.given == nullptr && w.category == gun->category && w.game_item >= 0 && !w.build_only && usable(w)) out.given = &w;
-    }
-    return out;
-}
-
-// Whether the build's damage favours the gun's kind (category_damage above 0): a supply perk's gun then comes epic, not rare
-// (SettleStartingGuns).
-bool FavouredKind(const SkinBuild& build, const WeaponBaseDef& gun) {
-    const auto favoured = build.category_damage.find(std::string(WeaponCategoryName(gun.category)));
-    return favoured != build.category_damage.end() && favoured->second > 0.0;
-}
-}  // namespace
-
 OfferContext RunController::MakeOfferContext(double rarity_shift) const {
     OfferContext ctx;
     const OnlineSeatContext* online = OnlineContext(run_.active_seat);
@@ -398,42 +351,26 @@ Status RunController::GrantPerk(std::string_view perk_id, std::string_view sourc
     // Supply perks: their items go to the adapter's queue (applied at the first arena, or at
     // once when granted mid-run).
     if (caps_.Has(cap::kInventory)) {
-        // A gun the build cannot use (Classic Jill's handguns and launchers, S.T.A.R.S. Wesker's own three; the
-        // Perk Workshop, 2026-11-24) comes as a usable gun of its kind, the build's own list first; without one the
-        // perk's items do not come at all (rounds for a gun the player never holds).
-        const SkinBuild& build = run_.character.build;
-        std::int64_t swap_from = -1, swap_to = -1;
-        bool unusable = false;
-        for (const EffectDef& ef : def->effects) {
-            if (ef.kind != EffectKind::ItemOnRunStart) continue;
-            const auto item = ItemAsGameItem(build, static_cast<std::int64_t>(std::lround(ef.AtStacks(stacks).game_item)));
-            const PerkGun perkGun = PerkGunFor(*content_, build, item);
-            if (perkGun.listed == nullptr || perkGun.given == perkGun.listed) continue;
-            const WeaponBaseDef* gun = perkGun.listed;
-            const WeaponBaseDef* alt = perkGun.given;
+        // The perk's items for this skin (rm/supply_gifts.h): its skin_effects' for a skin that cannot hold its gun
+        // (S.T.A.R.S. and RE4 Wesker's Lightning Hawk; the Wesker Supply Perk workshop, 2026-12-09), else its own, a gun the
+        // build cannot use still coming as a usable one of its kind (the Perk Workshop, 2026-11-24). With no such gun none
+        // of the perk's items come (rounds for a gun the player never holds).
+        const SupplyGifts gifts = SupplyGiftsFor(*content_, *def, run_.character.build, run_.skin_id, stacks);
+        for (const SupplyGift& g : gifts.items) {
+            if (g.listed == nullptr) continue;
             Event u = MakeEvent(EventType::PerkTriggered);
-            u.Add("source", def->id).Add("trigger", "unusable_gun").Add("weapon", gun->id).Add("given", alt != nullptr ? alt->id : std::string());
+            u.Add("source", def->id).Add("trigger", "unusable_gun").Add("weapon", g.listed->id).Add("given", g.gun != nullptr ? g.gun->id : std::string());
             Emit(std::move(u));
-            if (alt == nullptr) {
-                unusable = true;
-            } else {
-                swap_from = item;
-                swap_to = alt->game_item;
-            }
         }
-        for (const EffectDef& ef : def->effects) {
-            if (unusable || ef.kind != EffectKind::ItemOnRunStart) continue;
-            const EffectParams p = ef.AtStacks(stacks);
-            auto game_item = ItemAsGameItem(run_.character.build, static_cast<std::int64_t>(std::lround(p.game_item)));
-            if (game_item == swap_from) game_item = swap_to;
-            run_.item_grants.push_back(ItemGrant{game_item, std::max(1, static_cast<int>(std::lround(p.amount))), def->id});
+        for (const SupplyGift& g : gifts.nothing ? std::vector<SupplyGift>{} : gifts.items) {
+            run_.item_grants.push_back(ItemGrant{g.game_item, g.count, def->id});
             // A gun is one of the run's guns too, as the build's starting gun is: its level, the
             // upgrades and refines, the build's elements and its stats (2026-11-19, the user: "the
             // extra weapons that come from perks are not upgradeable", Excella's Dragunov without
             // Field Trials' element). One the run holds already (the build's) keeps its instance.
             const auto& weapons = content_->weapons();
             const auto base = std::find_if(weapons.begin(), weapons.end(),
-                                           [game_item](const WeaponBaseDef& w) { return w.game_item >= 0 && w.game_item == game_item; });
+                                           [&g](const WeaponBaseDef& w) { return w.game_item >= 0 && w.game_item == g.game_item; });
             if (base != weapons.end() &&
                 std::none_of(run_.weapons.begin(), run_.weapons.end(), [&base](const WeaponInstance& w) { return w.base_id == base->id; })) {
                 GrantWeapon(MakeStartingWeapon(base->id, NextInstanceId()), def->id);
@@ -4909,12 +4846,11 @@ void RunController::SettleStartingGuns() {
     for (const auto& [perk_id, stacks] : run_.perks) {
         const PerkDef* def = content_->FindPerk(perk_id);
         if (def == nullptr || def->category != PerkCategory::Supply) continue;
-        for (const EffectDef& ef : def->effects) {
-            if (ef.kind != EffectKind::ItemOnRunStart) continue;
-            const auto game_item = ItemAsGameItem(build, static_cast<std::int64_t>(std::lround(ef.AtStacks(stacks).game_item)));
-            // The gun the perk really gives (GrantPerk): S.T.A.R.S. Wesker's Lightning Hawk for Hand Cannon's M500, never a
-            // gun the build cannot hold in the starting gun's place.
-            const WeaponBaseDef* gun = PerkGunFor(*content_, build, game_item).given;
+        // The gun the perk really gives (GrantPerk, rm/supply_gifts.h): S.T.A.R.S. Wesker's Lightning Hawk for Hand Cannon,
+        // never a gun the build cannot hold in the starting gun's place.
+        const SupplyGifts gifts = SupplyGiftsFor(*content_, *def, build, run_.skin_id, stacks);
+        for (const SupplyGift& gift : gifts.nothing ? std::vector<SupplyGift>{} : gifts.items) {
+            const WeaponBaseDef* gun = gift.gun;
             if (gun == nullptr) continue;
             const auto held = std::find_if(run_.weapons.begin(), run_.weapons.end(), [gun](const WeaponInstance& w) { return w.base_id == gun->id; });
             // Of another kind than the starting gun, the build's own gun that is the perk's too only becomes the better one, the

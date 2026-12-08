@@ -1130,6 +1130,20 @@
           "amount": 12
         }
       ],
+      "skin_effects": {
+        "chris_gunslinger": [
+          {
+            "kind": "item_on_start",
+            "game_item": 286,
+            "amount": 1
+          },
+          {
+            "kind": "item_on_start",
+            "game_item": 513,
+            "amount": 30
+          }
+        ]
+      },
       "characters": [
         "chris"
       ],
@@ -1186,6 +1200,20 @@
           "amount": 60
         }
       ],
+      "skin_effects": {
+        "jill_classic": [
+          {
+            "kind": "item_on_start",
+            "game_item": 260,
+            "amount": 1
+          },
+          {
+            "kind": "item_on_start",
+            "game_item": 515,
+            "amount": 12
+          }
+        ]
+      },
       "characters": [
         "jill"
       ],
@@ -1195,7 +1223,7 @@
     {
       "id": "wesker_magnum",
       "name": "Hand Cannon",
-      "description": "Wesker starts with an M500 and 6 rounds. S.T.A.R.S. and RE4 get a Lightning Hawk, epic for RE4.",
+      "description": "Wesker starts with an M500 and 6 rounds. S.T.A.R.S. and RE4 get a Lightning Hawk, made Epic for RE4.",
       "category": "supply",
       "rarity": "epic",
       "tags": [
@@ -1214,6 +1242,32 @@
           "amount": 6
         }
       ],
+      "skin_effects": {
+        "wesker_stars": [
+          {
+            "kind": "item_on_start",
+            "game_item": 282,
+            "amount": 1
+          },
+          {
+            "kind": "item_on_start",
+            "game_item": 521,
+            "amount": 6
+          }
+        ],
+        "wesker_re4": [
+          {
+            "kind": "item_on_start",
+            "game_item": 282,
+            "amount": 1
+          },
+          {
+            "kind": "item_on_start",
+            "game_item": 521,
+            "amount": 6
+          }
+        ]
+      },
       "characters": [
         "wesker"
       ],
