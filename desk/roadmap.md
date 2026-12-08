@@ -1,21 +1,21 @@
 ---
 title: Status
-summary: Where Rogue Mercenaries stands at 0.3.6e: the version, what is installed where, the bug desk. The lists are on the Roadmap board.
+summary: Where Rogue Mercenaries stands at 0.3.6f: the version, what is installed where, the bug desk. The lists are on the Roadmap board.
 order: 1
 group: Roadmap
 ---
 
 # Status
 
-Written on 2026-12-07. The plan's items (asked, workshops, decided, building, to test, done and decided against) are on the [Roadmap board](#roadmap), kept in [desk/roadmap.json](repo:desk/roadmap.json). Its [Plan](#roadmap/plan) view has them in your order, [Workshops](#roadmap/workshops) every page you answered, and [Milestones](#roadmap/milestones) the milestones of [ROADMAP.md](repo:ROADMAP.md) section 5.
+Written on 2026-12-08. The plan's items (asked, workshops, decided, building, to test, done and decided against) are on the [Roadmap board](#roadmap), kept in [desk/roadmap.json](repo:desk/roadmap.json). Its [Plan](#roadmap/plan) view has them in your order, [Workshops](#roadmap/workshops) every page you answered, and [Milestones](#roadmap/milestones) the milestones of [ROADMAP.md](repo:ROADMAP.md) section 5.
 
 ## Where it stands
 
-- **Version:** 0.3.6e, a closed beta packaged on 2026-12-07 at 22:17 (commit 46d1756, DLL 69601FC9). It holds everything since 0.3.6d: music overlaps (one menu song at a time, the jukebox and the taste make sound, character songs, the song card with the cover) and Goin' Rogue with your song places from Rogue Desk > Albums (Breaking In set on MENU, BATTLE and BOSS at packaging: unplaced, it played in no run). Its test lists: dist/RogueMercenaries-0.3.6e-tests.txt (testers) and -tests-dev.md (you).
-- **Installed:** 0.3.6e unlocked on this PC (desktop-rjc1qut), with the package's music.json (a shop song in it, so the shop-songs test runs on it). The Steam Deck was offline at packaging: it still has the normal 0.3.6d with the shop-songs test music.json until 0.3.6e goes on.
+- **Version:** 0.3.6f, a closed beta packaged on 2026-12-08 at 18:06 on desktop-ejb6m8p (DLL FD2F4F39). It holds everything since 0.3.6e: the MUSIC screen (View or M), Ascension (15 levels after Uroboros Wesker), map music, every map's picture, Elite Ambush's result, Hand Cannon on every Wesker, a trait only with the style slot and the pause stopping every ability, the run's-end music crash and Bonus Time's Naira. The albums are yours from Rogue Desk > Albums as of 17:41: Goin' Rogue (six songs), Resident Evil, Resident Evil 2 and Resident Evil 3: Nemesis, all four marked Public (a public release would carry them: untick Public on an album the composer has not said yes to). Its test lists: dist/RogueMercenaries-0.3.6f-tests.txt (testers) and -tests-dev.md (you).
+- **Downloads:** the Package view's Packages asked from here has Download buttons for each package's zips and test lists, from either PC.
+- **Installed:** 0.3.6f unlocked on desktop-ejb6m8p (its music.json and four albums the package's; before it test DLL D398785E over 0.3.6b, kept in build/backups/pc-before-0.3.6f-unlocked-20261208-180839). The Steam Deck was offline at packaging: it still has 0.3.6b normal. desktop-rjc1qut has 0.3.6e unlocked.
 - **Last public release:** 0.3.6 (2026-12-04).
-- **Bug desk:** no reports in 0.3.6d or 0.3.6e. The two Discord reports of 0.3.6c (Poison Element Bug, game crash on ancient ruins) were told on 2026-12-06.
-- **The main PC (desktop-ejb6m8p)** still runs test DLL D398785E over 0.3.6b. Put 0.3.6e unlocked there when you are back on it.
+- **Bug desk:** no reports packaged in 0.3.6f. The Discord reports fixed since 0.3.6e (Elite Ambush, Hand Cannon, Claire's Biker Charge and the pause, the style-mode crash, Bonus Time's Naira) are in it; they were never on the bug desk, so nothing there was marked, and nothing was posted.
 
 ## How the board works
 

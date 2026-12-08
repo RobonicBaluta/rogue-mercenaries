@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-08T16:22:16+01:00",
+ "updated": "2026-12-08T18:08:32+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -3415,7 +3415,7 @@
    "rank": 20,
    "stage": "testing",
    "created": "2026-12-07T22:16:09+01:00",
-   "updated": "2026-12-08T02:46:07+01:00",
+   "updated": "2026-12-08T18:08:32+01:00",
    "history": [
     {
      "at": "2026-12-07T22:16:09+01:00",
@@ -3495,9 +3495,16 @@
      "stage": "testing",
      "text": "Built and installed on the PC (test DLL A2908AB8 over 0.3.6e unlocked; it keeps 8eee56f's stop reveal): 15 Ascension levels with a debuff each, picked on RUN LENGTH, +10% Credits a level, a Marathon win at the top opens the next, the boards rank score x (1 + 0.1 level) with an ASC column and a face filter, co-op plays at the host's level. Server live: board_view2 and submit v3.",
      "commit": "ef3234d"
+    },
+    {
+     "at": "2026-12-08T18:08:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6f",
+     "version": "0.3.6f"
     }
    ],
-   "progress": "Built and installed on the PC (test DLL A2908AB8 over 0.3.6e unlocked; it keeps 8eee56f's stop reveal): 15 Ascension levels with a debuff each, picked on RUN LENGTH, +10% Credits a level, a Marathon win at the top opens the next, the boards rank score x (1 + 0.1 level) with an ASC column and a face filter, co-op plays at the host's level. Server live: board_view2 and submit v3.",
+   "progress": "In 0.3.6f",
    "workshop": {
     "url": "https://claude.ai/artifact/1ekgJvztxGBpNhNhN2qHPm",
     "title": "Ascension Workshop"
@@ -3562,7 +3569,8 @@
    ],
    "commits": [
     "ef3234d"
-   ]
+   ],
+   "version": "0.3.6f"
   },
   {
    "id": "caves-image",
@@ -3574,7 +3582,7 @@
    "rank": 21,
    "stage": "testing",
    "created": "2026-12-08T00:53:06+01:00",
-   "updated": "2026-12-08T01:55:30+01:00",
+   "updated": "2026-12-08T18:08:32+01:00",
    "history": [
     {
      "at": "2026-12-08T00:53:06+01:00",
@@ -3606,9 +3614,16 @@
      "stage": "testing",
      "text": "The Caves shows a real picture now: the Chapter 4-1 end scene (stone stairs and a fire bowl under the cavern rock), no longer the dark frame the mod captured in the arena. Savanna, Train Station and Desperate Escape got theirs too (savanna road at sunset, the train cars, Desperate Escape's facility at night), so every map has one. From now on a test fails for any new map without a picture, and the map script names it. Only configs/map_pictures.json changed (installed on the PC); the DLL is the same. The cave-with-water tile would suit the Caves better but it is Ancient Village's picture (your ",
      "commit": "e061357"
+    },
+    {
+     "at": "2026-12-08T18:08:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6f",
+     "version": "0.3.6f"
     }
    ],
-   "progress": "The Caves shows a real picture now: the Chapter 4-1 end scene (stone stairs and a fire bowl under the cavern rock), no longer the dark frame the mod captured in the arena. Savanna, Train Station and Desperate Escape got theirs too (savanna road at sunset, the train cars, Desperate Escape's facility at night), so every map has one. From now on a test fails for any new map without a picture, and the map script names it. Only configs/map_pictures.json changed (installed on the PC); the DLL is the same. The cave-with-water tile would suit the Caves better but it is Ancient Village's picture (your ",
+   "progress": "In 0.3.6f",
    "waiting": "",
    "checks": [
     {
@@ -3629,7 +3644,8 @@
    ],
    "commits": [
     "e061357"
-   ]
+   ],
+   "version": "0.3.6f"
   },
   {
    "id": "album-name-and-author-on-rogue-desk",
@@ -3641,7 +3657,7 @@
    "rank": 11,
    "stage": "testing",
    "created": "2026-12-08T01:32:58+01:00",
-   "updated": "2026-12-08T01:39:51+01:00",
+   "updated": "2026-12-08T18:08:32+01:00",
    "history": [
     {
      "at": "2026-12-08T01:32:58+01:00",
@@ -3661,9 +3677,16 @@
      "stage": "testing",
      "text": "Albums page: ✎ names the album and its author, ✎ on a song renames it; music_pack.py keeps those names; a new album folder comes in with no author (not Chelas's). Restart Rogue Desk to get it.",
      "commit": "88b2ae1"
+    },
+    {
+     "at": "2026-12-08T18:08:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6f",
+     "version": "0.3.6f"
     }
    ],
-   "progress": "Albums page: ✎ names the album and its author, ✎ on a song renames it; music_pack.py keeps those names; a new album folder comes in with no author (not Chelas's). Restart Rogue Desk to get it.",
+   "progress": "In 0.3.6f",
    "waiting": "",
    "checks": [
     {
@@ -3697,7 +3720,8 @@
    ],
    "links": [
     "repo:tools/bugdesk/index.html"
-   ]
+   ],
+   "version": "0.3.6f"
   },
   {
    "id": "map-music",
@@ -3709,7 +3733,7 @@
    "rank": 22,
    "stage": "testing",
    "created": "2026-12-08T01:49:48+01:00",
-   "updated": "2026-12-08T03:13:57+01:00",
+   "updated": "2026-12-08T18:08:31+01:00",
    "history": [
     {
      "at": "2026-12-08T01:49:48+01:00",
@@ -3741,9 +3765,16 @@
      "stage": "testing",
      "text": "The shop song now carries on from the SHOP onto the map, the \"?\" stops and their picks, and plays until the next arena loads; online it carries on through the vote and the wait for your partner. Test DLL E645000C on the PC (it keeps the Ascension build).",
      "commit": "3448d4e"
+    },
+    {
+     "at": "2026-12-08T18:08:31+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6f",
+     "version": "0.3.6f"
     }
    ],
-   "progress": "The shop song now carries on from the SHOP onto the map, the \"?\" stops and their picks, and plays until the next arena loads; online it carries on through the vote and the wait for your partner. Test DLL E645000C on the PC (it keeps the Ascension build).",
+   "progress": "In 0.3.6f",
    "waiting": "",
    "checks": [
     {
@@ -3769,7 +3800,8 @@
    ],
    "commits": [
     "3448d4e"
-   ]
+   ],
+   "version": "0.3.6f"
   },
   {
    "id": "m4a-songs-in-albums",
@@ -3781,7 +3813,7 @@
    "rank": 12,
    "stage": "testing",
    "created": "2026-12-08T01:58:54+01:00",
-   "updated": "2026-12-08T01:58:55+01:00",
+   "updated": "2026-12-08T18:08:32+01:00",
    "history": [
     {
      "at": "2026-12-08T01:58:54+01:00",
@@ -3795,9 +3827,16 @@
      "stage": "testing",
      "text": ".m4a songs (AAC or Apple Lossless) work in album folders: Windows' own decoder reads them (scripts/mf_decode.py), nothing to install. Your Resident Evil 3 Nemesis album is converted and in configs/music.json (no author yet).",
      "commit": "3082c45"
+    },
+    {
+     "at": "2026-12-08T18:08:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6f",
+     "version": "0.3.6f"
     }
    ],
-   "progress": ".m4a songs (AAC or Apple Lossless) work in album folders: Windows' own decoder reads them (scripts/mf_decode.py), nothing to install. Your Resident Evil 3 Nemesis album is converted and in configs/music.json (no author yet).",
+   "progress": "In 0.3.6f",
    "checks": [
     {
      "text": "Restart Rogue Desk, Albums: pick Resident Evil 3 Nemesis; its 9 songs show, ▶ plays one",
@@ -3818,7 +3857,8 @@
    "commits": [
     "3082c45"
    ],
-   "waiting": ""
+   "waiting": "",
+   "version": "0.3.6f"
   },
   {
    "id": "dedicated-button-in-menu-to-open-the-mus",
@@ -3830,7 +3870,7 @@
    "rank": 23,
    "stage": "testing",
    "created": "2026-12-08T09:36:39+01:00",
-   "updated": "2026-12-08T15:38:05+01:00",
+   "updated": "2026-12-08T18:08:31+01:00",
    "history": [
     {
      "at": "2026-12-08T09:36:39+01:00",
@@ -3917,9 +3957,16 @@
      "stage": "testing",
      "text": "A on a cover no longer replays the screen's entrance: the panel's motion was keyed by the header tag, which on MUSIC is the live count (3 OF 4 ON), so every switch looked like a new screen; the key now leaves that count out (other screens unchanged). Test + negative control; in the PC's test DLL D6F0E7D3 (all three copies, with the Hand Cannon and trait/pause fixes).",
      "commit": "1bf40ec"
+    },
+    {
+     "at": "2026-12-08T18:08:31+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6f",
+     "version": "0.3.6f"
     }
    ],
-   "progress": "A on a cover no longer replays the screen's entrance: the panel's motion was keyed by the header tag, which on MUSIC is the live count (3 OF 4 ON), so every switch looked like a new screen; the key now leaves that count out (other screens unchanged). Test + negative control; in the PC's test DLL D6F0E7D3 (all three copies, with the Hand Cannon and trait/pause fixes).",
+   "progress": "In 0.3.6f",
    "workshop": {
     "url": "https://claude.ai/artifact/PKK5EAGo6WD3sPDjKc29Wr",
     "title": "Music Menu"
@@ -3956,7 +4003,8 @@
    "commits": [
     "fa50d20",
     "1bf40ec"
-   ]
+   ],
+   "version": "0.3.6f"
   },
   {
    "id": "desk-chats-on-the-web",
@@ -3968,7 +4016,7 @@
    "rank": 13,
    "stage": "testing",
    "created": "2026-12-08T15:29:45+01:00",
-   "updated": "2026-12-08T15:29:50+01:00",
+   "updated": "2026-12-08T18:08:31+01:00",
    "history": [
     {
      "at": "2026-12-08T15:29:45+01:00",
@@ -3982,9 +4030,16 @@
      "stage": "testing",
      "text": "The desk runs on desktop-ejb6m8p at logon (Task Scheduler: Rogue Desk) and is on the tailnet at http://desktop-ejb6m8p:8765. Every Send starts Claude there and opens its chat on the new Chats tab: permission boxes, Claude's questions, replies, Stop/End, the permission mode.",
      "commit": "e182e65"
+    },
+    {
+     "at": "2026-12-08T18:08:31+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6f",
+     "version": "0.3.6f"
     }
    ],
-   "progress": "The desk runs on desktop-ejb6m8p at logon (Task Scheduler: Rogue Desk) and is on the tailnet at http://desktop-ejb6m8p:8765. Every Send starts Claude there and opens its chat on the new Chats tab: permission boxes, Claude's questions, replies, Stop/End, the permission mode.",
+   "progress": "In 0.3.6f",
    "checks": [
     {
      "text": "From the other PC open http://desktop-ejb6m8p:8765 : the Roadmap and the Chats tab load",
@@ -4010,7 +4065,8 @@
    "commits": [
     "e182e65"
    ],
-   "waiting": ""
+   "waiting": "",
+   "version": "0.3.6f"
   },
   {
    "id": "albums-made-on-the-desk",
@@ -4022,7 +4078,7 @@
    "rank": 14,
    "stage": "testing",
    "created": "2026-12-08T15:38:30+01:00",
-   "updated": "2026-12-08T16:22:16+01:00",
+   "updated": "2026-12-08T18:08:31+01:00",
    "history": [
     {
      "at": "2026-12-08T15:38:30+01:00",
@@ -4084,9 +4140,16 @@
      "stage": "testing",
      "text": "Albums tab: + New album (no name = named from the songs' tags or the folder), drop songs, a folder or a .zip from either PC (upload bar per song), each converts for the game as it arrives (% on the song, then play plays the game's version), dropped on a place it plays there, cover from the songs' art or a dropped picture (sets the colour), drag to reorder, price/colour/public on the album's form, x and Remove album with Put back (Removed view, Empty Removed). Checked on a copy of the desk: 54 checks plus the page in headless Edge. The desk restarts itself about 2 minutes after this. This PC's ",
      "commit": "eb4921c"
+    },
+    {
+     "at": "2026-12-08T18:08:31+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6f",
+     "version": "0.3.6f"
     }
    ],
-   "progress": "Albums tab: + New album (no name = named from the songs' tags or the folder), drop songs, a folder or a .zip from either PC (upload bar per song), each converts for the game as it arrives (% on the song, then play plays the game's version), dropped on a place it plays there, cover from the songs' art or a dropped picture (sets the colour), drag to reorder, price/colour/public on the album's form, x and Remove album with Put back (Removed view, Empty Removed). Checked on a copy of the desk: 54 checks plus the page in headless Edge. The desk restarts itself about 2 minutes after this. This PC's ",
+   "progress": "In 0.3.6f",
    "workshop": {
     "url": "https://claude.ai/artifact/DRWyXQcTjCvVurRf5p3etJ",
     "title": "Albums on the Desk"
@@ -4135,7 +4198,8 @@
    ],
    "commits": [
     "eb4921c"
-   ]
+   ],
+   "version": "0.3.6f"
   }
  ],
  "workshops": [
@@ -4486,6 +4550,63 @@
   }
  ],
  "packages": [
+  {
+   "version": "0.3.6f",
+   "since": "0.3.6e",
+   "base": "46d1756",
+   "head": "6572a6a",
+   "asked": "2026-12-08T17:20:45+01:00",
+   "state": "packaged",
+   "items": {
+    "untested": [
+     "albums-made-on-the-desk",
+     "dedicated-button-in-menu-to-open-the-mus",
+     "desk-chats-on-the-web",
+     "map-music",
+     "ascension-levels-once-you-finish-uroboro",
+     "m4a-songs-in-albums",
+     "caves-image",
+     "album-name-and-author-on-rogue-desk"
+    ],
+    "shipped": [],
+    "done": [],
+    "building": []
+   },
+   "bugs": [],
+   "skipped": [
+    "music-overlaps",
+    "fixes-036c-split",
+    "fixes-036c-crashes",
+    "fixes-036c-online",
+    "map-editor-f8",
+    "online-bosses",
+    "online-browse-hosts",
+    "hud-names-for-two-players-on-one-charact",
+    "when-i-select-a-character-the-manu-crash",
+    "shop-upgrade",
+    "check-some-item-prices",
+    "make-packages-from-the-board",
+    "need-to-add-custom-soundtracks",
+    "shop-songs"
+   ],
+   "files": [
+    "RogueMercenaries-0.3.6f-installer.zip",
+    "RogueMercenaries-0.3.6f-plugin.zip",
+    "RogueMercenaries-0.3.6f-unlocked-installer.zip",
+    "RogueMercenaries-0.3.6f-unlocked-plugin.zip",
+    "RogueMercenaries-0.3.6f-unlocked.zip",
+    "RogueMercenaries-0.3.6f.zip"
+   ],
+   "lists": {
+    "testers": "dist/RogueMercenaries-0.3.6f-tests.txt",
+    "dev": "dist/RogueMercenaries-0.3.6f-tests-dev.md"
+   },
+   "testers": "**Rogue Mercenaries 0.3.6f: what to test**\nNew since 0.3.6e. Try what you can and say what you tried. Anything wrong goes in #bug-reports with your logs (/logs in Discord says how).\n\n**The MUSIC screen**\n- In the Rogue menu press View (M on the keyboard): MUSIC opens, a cover for MERCENARIES THEME, BATTLE THEMES and each album. Press A on several covers to switch them on and off: only that cover and the 'N OF M ON' count change; the panel and the covers don't slide in again.\n- Y on an album you own opens its songs (that screen slides in: it is a new one). B back to MUSIC, then A on a cover: still no slide-in.\n- In a run's SHOP, View opens MUSIC over it; A on a cover keeps the screen still there too.\n- MOD SETTINGS > MUSIC opens the same screen. X on a cover plays a taste of each song.\n\n**Albums**\n- Goin' Rogue has six songs now: Comercial Break (its shop song), Morpholical Ascense and Self-devouring Bio-Weapon are new.\n- Three new albums to buy in SHOP > MUSIC or on the MUSIC screen: Resident Evil, Resident Evil 2 and Resident Evil 3: Nemesis. Switched on, their songs play in the arenas, the boss arenas and the menus, and their shop song in the SHOP.\n- Resident Evil on, play Wesker: Wesker's Theme joins the arena songs. Resident Evil 2 on, play Ada: Ada's Theme does.\n- MUSIC with several albums on: arenas and menus take songs from each in random turns.\n\n**Map music**\n- On the MUSIC screen switch on an album (Goin' Rogue or any Resident Evil one). Finish an arena and open the SHOP: the album's shop song plays. Leave the SHOP: the same song keeps playing on the map without restarting, and the battle music stays out.\n- On the map, vote onto a \"?\" stop: the shop song keeps playing on the stop's screen, on any choice it gives, and back on the map.\n- Pick an arena on the map: the shop song plays until the screen goes to loading, then fades; the next arena's own music starts as usual.\n- Online, if you can: after the online SHOP the song keeps playing while you vote and while you wait for your partner, then fades as the next arena loads.\n\n**Ascension**\n- Ascension opens once you beat Uroboros Wesker (the unlocked package has all 15 levels open). START RUN > RUN LENGTH: ASCENSION is the top row, at OFF. Left and right step from OFF to the highest level open, A steps up and goes round to OFF; the box lists every debuff on, the newest one's text and its +Credits.\n- A run at Ascension 3: kills pay less Naira, the shop's heal heals 30%, elites can come from arena 1; the run map's note and the F7 panel say Ascension 3, the HUD strip ASC 3.\n- The run's end at a level: an ASCENSION chip with its +Credits, and more Credits banked than the same run would give at OFF.\n- A 12-arena run won at a level: that character's tile in CHARACTERS shows A and the level top left.\n- Ascension 10 or more, a boss arena: at 66% and 33% of its health the boss calls in 4 of the last arena's enemies, with a \"The boss calls for help\" notice.\n- Ascension 13 or more: regular enemies move 15% faster (solo and split-screen runs).\n- LEADERBOARDS: an ASC column after PLACE (- for none) and a face before each name. X opens WHOSE RUNS (ALL and a face each); A on a face shows only that character's runs and goes back to the board.\n- Online co-op hosted at a level: the lobby and both players' HUDs show ASC and the level. A daily or style run has no level.\n\n**Map pictures**\n- Play a run until NEXT ROUTE offers the Caves: its row and the description box show stone stairs under the cavern rock, not a dark wall with the HUD in it.\n- When the Caves is the next arena, the loading card shows the same picture.\n- Savanna, Train Station and Desperate Escape have their own pictures too, if a route offers them.\n\n**Fixes from your reports**\n- Elite Ambush (a \"?\" stop): choose Hide and wait. If it turns into a fight, the result and the luck bar show on the fight's loading card.\n- Hand Cannon with S.T.A.R.S. Wesker or RE4 Wesker: the run gives him a Lightning Hawk he can use (RE4 Wesker's own turns epic).\n- Claire with another Style perk than Biker Charge: no Biker Charge. The same for any character whose trait you swap out.\n- Pause in a run with a special recharging: its cooldown doesn't move while the game is paused.\n- A style run played to its last stage with an album on: no crash after the score.\n- BONUS TIME: when a card is done, its Naira is added to yours at once, not at the arena's end.\n",
+   "dev": "# 0.3.6f: dev test list\n\nSince 0.3.6e (46d1756, 2026-12-07 22:16): the Rogue Desk wrote this at 17:20 up to 6572a6a (35 commits); Claude added the version, the albums and the desk's downloads on top and the checks below for the commits on no card.\n\n## Built, not tested (8)\n\n### Albums made on the desk · `albums-made-on-the-desk` (desk tools: not in the zips)\nCommits since 0.3.6e: eb4921c. Claude's last word: Albums tab: + New album (no name = named from the songs' tags or the folder), drop songs, a folder or a .zip from either PC (upload bar per song), each converts for the game as it arrives (% on the song, then play plays the game's version), dropped on a place it plays there, cover from the songs' art or a dropped picture (sets the colour), drag to reorder, price/colour/public on the album's form…\n- [ ] From the other PC (desktop-ejb6m8p:8765, Albums): + New album, leave the name empty, drop a ripped album's folder on 'Or drop its songs here'. The album appears named and authored from the tags, cover 'from the songs', colour from the cover; each song shows uploading with a bar, then converting %, then 'ready - m:ss', and play works\n- [ ] Drop a song file straight onto BOSS (or a character): it uploads and shows only in that box, its card with BOSS lit and 'Set here'\n- [ ] Drag a song onto another: it moves before or after it, and stays so after reloading the page\n- [ ] Drop a .jpg on the cover (or click the cover): it becomes the cover ('dropped') and the colour changes; the pencil on the album sets price, colour and Public, shown under the name\n- [ ] x on a song: it goes and the toast's Put back returns it where it was; Remove album, then Removed (1) > Put back restores it with its songs\n- [ ] Drop Goin' Rogue's three mp3s (core/music/Goin' Rogue on the other PC) on Goin' Rogue: they join its three songs (names and places kept, no new songs) and convert; Put it in my game (game closed) then copies, and the bar says 'Your game has these albums as they are'\n\n### dedicated button in menu to open the music selection · `dedicated-button-in-menu-to-open-the-mus`\nCommits since 0.3.6e: fa50d20, 1bf40ec. Claude's last word: A on a cover no longer replays the screen's entrance: the panel's motion was keyed by the header tag, which on MUSIC is the live count (3 OF 4 ON), so every switch looked like a new screen; the key now leaves that count out (other screens unchanged). Test + negative control; in the PC's test DLL D6F0E7D3 (all three copies, with the Hand Cannon and trait/pause fixes).\n- [ ] Rogue menu: View (M) opens MUSIC; press A on several covers, on and off: only the tile and the 'N OF M ON' count change, the panel and covers don't rise in again\n- [ ] Y on an album opens its songs (that one rises in, a new screen); B back to MUSIC, then A on a cover: still no replay\n- [ ] In a run's SHOP: View opens MUSIC over it; A on a cover keeps the screen still there too\n\n### Desk chats on the web · `desk-chats-on-the-web` (desk tools: not in the zips)\nCommits since 0.3.6e: e182e65. Claude's last word: The desk runs on desktop-ejb6m8p at logon (Task Scheduler: Rogue Desk) and is on the tailnet at http://desktop-ejb6m8p:8765. Every Send starts Claude there and opens its chat on the new Chats tab: permission boxes, Claude's questions, replies, Stop/End, the permission mode.\n- [ ] From the other PC open http://desktop-ejb6m8p:8765 : the Roadmap and the Chats tab load\n- [ ] Chats > New chat: ask something small; Allow its tool box from the page and read the answer\n- [ ] Send a card (Make a workshop or Build it now): the chat opens by itself and Claude moves the card\n- [ ] End a chat, write again: Claude picks the same conversation up\n\n### Map music · `map-music`\nCommits since 0.3.6e: 3448d4e. Claude's last word: The shop song now carries on from the SHOP onto the map, the \"?\" stops and their picks, and plays until the next arena loads; online it carries on through the vote and the wait for your partner. Test DLL E645000C on the PC (it keeps the Ascension build).\n- [ ] MUSIC on Goin' Rogue (or RE3 Nemesis). Finish an arena and open the SHOP: its shop song plays. Leave the SHOP: the same song keeps playing on the map without restarting, and the battle music stays out.\n- [ ] On the map, vote onto a \"?\" stop: the shop song keeps playing on the stop's screen, on any pick it gives, and back on the map.\n- [ ] Pick an arena on the map: the shop song plays until the screen goes to loading, then fades; the next arena's own music starts as usual.\n- [ ] Online, if you can: after the online SHOP the song keeps playing while you vote and while you wait for your partner, then fades as the next arena loads.\n\n### ascension levels once you finish uroboros wesker · `ascension-levels-once-you-finish-uroboro`\nCommits since 0.3.6e: ef3234d. Claude's last word: Built and installed on the PC (test DLL A2908AB8 over 0.3.6e unlocked; it keeps 8eee56f's stop reveal): 15 Ascension levels with a debuff each, picked on RUN LENGTH, +10% Credits a level, a Marathon win at the top opens the next, the boards rank score x (1 + 0.1 level) with an ASC column and a face filter, co-op plays at the host's level. Server live: board_view2 and submit v3.\n- [ ] START RUN > RUN LENGTH: ASCENSION is on top at OFF (the unlocked profile has all 15 open). Left and right step OFF to 15, A steps up and goes round to OFF; the box lists every debuff on, the newest one's text and its +Credits.\n- [ ] A run at Ascension 3: a kill pays less Naira, the shop's heal heals 30%, elites from arena 1; the run map's note and the F7 panel say Ascension 3, the HUD strip ASC 3.\n- [ ] The run's end at a level: an ASCENSION n chip with its +Credits, and the Credits banked that much more than at OFF.\n- [ ] A Marathon (12 arenas) won at a level: that character's tile in CHARACTERS shows A<n> top left.\n- [ ] Ascension 10 or more, a boss arena: at 66% and 33% of its health the boss calls in 4 of the last arena's enemies, with a The boss calls for help notice.\n- [ ] Ascension 13 or more: regular enemies move 15% faster (offline runs).\n- [ ] LEADERBOARDS: an ASC column after PLACE (- for none), a face before each name, a level's score raised 10% a level; X opens WHOSE RUNS (ALL and a face each), A filters the board and goes back.\n- [ ] Online co-op hosted at a level: the lobby chip and both players' HUDs show ASC n; a daily or style run has no level.\n\n### M4A songs in albums · `m4a-songs-in-albums` (desk tools: not in the zips)\nCommits since 0.3.6e: 3082c45. Claude's last word: .m4a songs (AAC or Apple Lossless) work in album folders: Windows' own decoder reads them (scripts/mf_decode.py), nothing to install. Your Resident Evil 3 Nemesis album is converted and in configs/music.json (no author yet).\n- [ ] Restart Rogue Desk, Albums: pick Resident Evil 3 Nemesis; its 9 songs show, ▶ plays one\n- [ ] ✎ the album: set its author; ✎ songs to fix names (Missle Approaching, Nemesis Doesnt Give Up, Nemesis Theme); give each song its places (Free From Fear on SHOP)\n- [ ] Put it in my game (game closed), start RE5: SHOP > MUSIC sells RESIDENT EVIL 3 NEMESIS; bought and picked in MOD SETTINGS > MUSIC, its songs play in the arenas\n\n### Caves image · `caves-image`\nCommits since 0.3.6e: e061357. Claude's last word: The Caves shows a real picture now: the Chapter 4-1 end scene (stone stairs and a fire bowl under the cavern rock), no longer the dark frame the mod captured in the arena. Savanna, Train Station and Desperate Escape got theirs too (savanna road at sunset, the train cars, Desperate Escape's facility at night), so every map has one. From now on a test fails for any new map without a picture, and…\n- [ ] Play a run until NEXT ROUTE offers the Caves: its row and the description box show the stone stairs under the cavern rock, not a dark wall with the HUD in it.\n- [ ] When the Caves is the next arena, the loading card shows the same cavern picture.\n- [ ] Optional: after a run, the log has 'portraits: map pictures for 36 maps (0 left out)' and no 'not read from' line for stage 313.\n\n### Album name and author on Rogue Desk · `album-name-and-author-on-rogue-desk` (desk tools: not in the zips)\nCommits since 0.3.6e: 88b2ae1. Claude's last word: Albums page: ✎ names the album and its author, ✎ on a song renames it; music_pack.py keeps those names; a new album folder comes in with no author (not Chelas's). Restart Rogue Desk to get it.\n- [ ] Restart Rogue Desk, open Albums, press ✎ beside the album's name: ALBUM and AUTHOR boxes open, the line under them shows how the game will word it; Save changes the header and the album picker\n- [ ] Empty the AUTHOR box and save: the header says No author yet with a Set the author link\n- [ ] Press ✎ on a song, type a name with quotes or a slash (e.g. \"T\"-A), Enter: the song and its pills on the places show it; its places stay\n- [ ] Run python scripts/music_pack.py: the names you gave stay; a new album folder in core/music shows up with no author\n- [ ] Put it in my game (game closed), start RE5: SHOP > MUSIC and the song card show the new album name, author and song names\n\n## Left out of these lists (14)\n\nTheir code is in the build all the same.\n- Music overlaps · `music-overlaps`\n- Split-screen fixes in 0.3.6c · `fixes-036c-split`\n- Crash fixes in 0.3.6c · `fixes-036c-crashes`\n- Online fixes in 0.3.6c · `fixes-036c-online`\n- The F8 map editor, reworked · `map-editor-f8`\n- Bosses online (M11b B8) · `online-bosses`\n- Browse Hosts with map, character and ping (M11b C3) · `online-browse-hosts`\n- HUD names for two players on one character · `hud-names-for-two-players-on-one-charact`\n- When I select a character the manu crashes and sends me to the main menu · `when-i-select-a-character-the-manu-crash`\n- shop upgrade · `shop-upgrade`\n- check some item prices · `check-some-item-prices`\n- Make packages from the board · `make-packages-from-the-board`\n- need to add custom soundtracks · `need-to-add-custom-soundtracks`\n- Shop songs · `shop-songs`\n\n## Commits on no card (12)\n\n- 6572a6a Albums test: the shipped catalogue as set on Rogue Desk (Goin' Rogue's five songs, Resident Evil 3 Nemesis, closed betas only)\n- 571030c Merge remote-tracking branch 'origin/main'\n- ee7dcf6 The files left out at packaging: MrPatriot's portrait originals, the banners, the Nexus mod links, buddy.py, the Supabase MCP server\n- 34b3e47 Albums: Comercial Break and Morpholical Ascense in Goin' Rogue, Patrols Reaper off the shops, Resident Evil 3 Nemesis (not public)\n- b22a17f Rogue Desk: Put it in my game failed on a Spanish Windows ('NoneType' object has no attribute 'lower')\n- ae66892 Bonus Time: a done card's Naira is paid at once (Discord \"No Real (money) Rewards for Clock Challenges\")\n- 0b6f38b A trait comes only with the style slot; the pause stops every ability\n- c25b514 A run's end no longer crashes the music (Discord \"Game Crashes at arena 6 in Style Mode\")\n- 0cfc743 Hand Cannon gives every Wesker a magnum he can hold\n- 617c4b7 Rogue Desk: the names' helper no longer hides one_line; the card to test\n- 8eee56f Elite Ambush: a stop fight's result plays on the fight's loading card\n- a328b4e 0.3.6e packaged: on the PC, the Rogue Desk's package marked; the Deck was offline\n\n### What to check of them (in the testers' list as \"Fixes from your reports\" and \"Albums\")\n- [ ] Elite Ambush (8eee56f, MrPatriot's report): Hide and wait that turns into a fight shows the luck bar, LUCKY / NO LUCK and its line on the fight's loading card (the map's picture, the stop's title, \"Loading <map>.\"); split screen's vote onto a \"?\" stop leaves no loading card over the stop's screen\n- [ ] Hand Cannon (0cfc743): S.T.A.R.S. Wesker starts with a Lightning Hawk; RE4 Wesker's own Lightning Hawk is epic (rm_events `own_gun`)\n- [ ] Trait and pause (0b6f38b): Claire with another Style perk has no Biker Charge; a paused run holds every special's recharge (log `pause: began; ...` and `pause: N s left out of the arena's clock and the abilities' timers`)\n- [ ] A run's end with an album on (c25b514, Chelas's style-run crash): a style run's stage 6 timing out after 2 minutes, then the score: no crash; the log says the theme's numbers come back only after the song gave way\n- [ ] Bonus Time (ae66892): a done card's Naira lands at once (rm_events `\"trigger\":\"done\"` and a `bonus_time` tx at the same moment, none at the clear)\n- [ ] Albums (34b3e47 and the catalogue committed for 0.3.6f): Goin' Rogue's six songs, Resident Evil, Resident Evil 2 and Resident Evil 3: Nemesis in the zips (`music: album ..., N songs` in the packaging output); Wesker's Theme only in Wesker's runs, Ada's Theme only in Ada's\n- [ ] Rogue Desk > Package view, Packages asked from here: 0.3.6f's Download buttons (release, plugin, unlocked, unlocked plugin, installers, both lists) save the files from the other PC (desktop-ejb6m8p:8765), after the desk is restarted\n\n## Not committed\n\nNothing at packaging: configs/music.json (your Rogue Desk albums as of 17:41: Goin' Rogue's six songs, Resident Evil, Resident Evil 2, Resident Evil 3: Nemesis, all marked Public) was committed for 0.3.6f with the album test pinning it, on your \"sure\".\n",
+   "edited": false,
+   "note": "",
+   "packaged": "2026-12-08T18:08:32+01:00"
+  },
   {
    "version": "0.3.6e",
    "since": "0.3.6d",
