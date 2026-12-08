@@ -495,43 +495,64 @@ TEST_CASE("albums: the shops' song plays from the SHOP to the next fight", "[mus
     CHECK(SafeZoneOf(s) == SafeZone::None);
 }
 
-TEST_CASE("albums: the shipped catalogue is Chelas's Goin' Rogue", "[music]") {
-    // The user, 2026-12-07: "Call the album \"Goin' Rogue\"" (core/music/Goin' Rogue/: its songs and portada.jpg).
+TEST_CASE("albums: the shipped catalogue is Chelas's Goin' Rogue and Resident Evil 3 Nemesis, closed betas only", "[music]") {
+    // The user, 2026-12-07: "Call the album \"Goin' Rogue\"" (core/music/Goin' Rogue/: its songs and portada.jpg); 2026-12-08 on
+    // Rogue Desk > Albums: Comercial Break and Morpholical Ascense added to it, and an album of Resident Evil 3 Nemesis.
     std::string error;
     const Catalog c = ParseCatalog(nlohmann::json::parse(rm::test::ReadText(rm::test::ConfigDir() / "music.json")), &error);
     CHECK(error.empty());
-    REQUIRE(c.albums.size() == 1);
+    REQUIRE(c.albums.size() == 2);
+    for (const Album& a : c.albums) {
+        INFO(a.id);
+        CHECK(a.cover == "cover.png");
+        CHECK(a.price == 150);
+        CHECK_FALSE(a.public_release);  // closed betas only (Chelas's until he says yes to public releases; Capcom's music always)
+        for (const AlbumTrack& t : a.tracks) {
+            CHECK(t.source.rfind("core/music/" + a.title + "/", 0) == 0);
+            CHECK(t.file == t.id + ".sngw");
+            CHECK(t.later.empty());  // every place is one this build plays
+        }
+    }
     const Album& a = c.albums[0];
     CHECK(a.id == "goin-rogue");
     CHECK(a.title == "Goin' Rogue");
     CHECK(a.composer == "Chelas");
-    CHECK(a.cover == "cover.png");
-    CHECK(a.price == 150);
-    CHECK_FALSE(a.public_release);  // closed betas only until Chelas says yes to public releases
-    REQUIRE(a.tracks.size() == 3);
-    for (const AlbumTrack& t : a.tracks) {
-        CHECK(t.source.rfind("core/music/Goin' Rogue/", 0) == 0);
-        CHECK(t.file == t.id + ".sngw");
-        CHECK(t.later.empty());  // every place is one this build plays
+    REQUIRE(a.tracks.size() == 5);
+    for (const char* id : {"breaking-in", "comercial-break", "granade-burst-tech", "morpholical-ascense", "patrols-reaper"}) {
+        INFO(id);
+        CHECK(a.FindTrack(id) != nullptr);
     }
-    CHECK(a.FindTrack("breaking-in") != nullptr);
-    CHECK(a.FindTrack("granade-burst-tech") != nullptr);
-    CHECK(a.FindTrack("patrols-reaper") != nullptr);  // in the album folder since 2026-12-07 20:52
-    // The places the user set on Rogue Desk > Albums for 0.3.6e (2026-12-07): Patrols Reaper the menus', the shops' and the
-    // battles', Granade Burst Tech the bosses', Breaking In the menus', the battles' and the bosses'. A song left with no
-    // place stays out of every place another song is set for (TracksFor): Breaking In, unplaced beside the other two, was
-    // heard in no run, only in the jukebox. Every shipped song plays somewhere in a run.
+    // The places the user set on Rogue Desk > Albums (2026-12-08): Breaking In the menus', the battles' and the bosses',
+    // Comercial Break the shops', Granade Burst Tech the bosses', Morpholical Ascense the battles', Patrols Reaper the menus'
+    // and the battles' (no longer the shops'). A song left with no place stays out of every place another song is set for
+    // (TracksFor), so every shipped song has one and plays somewhere in a run.
     const Pools p = PoolsFor(Setting{Choice::Album, "goin-rogue"}, c, rm::StringSet{"goin-rogue"});
-    CHECK(p.arena == std::vector<std::string>{"album:goin-rogue/breaking-in", "album:goin-rogue/patrols-reaper"});
+    CHECK(p.arena == std::vector<std::string>{"album:goin-rogue/breaking-in", "album:goin-rogue/morpholical-ascense", "album:goin-rogue/patrols-reaper"});
     CHECK(p.boss == std::vector<std::string>{"album:goin-rogue/breaking-in", "album:goin-rogue/granade-burst-tech"});
     CHECK(p.menu == std::vector<std::string>{"album:goin-rogue/breaking-in", "album:goin-rogue/patrols-reaper"});
-    CHECK(p.shop == std::vector<std::string>{"album:goin-rogue/patrols-reaper"});
-    for (const AlbumTrack& t : a.tracks) {
-        const std::string key = TrackKey(a.id, t.id);
-        const auto in = [&key](const std::vector<std::string>& pool) { return std::find(pool.begin(), pool.end(), key) != pool.end(); };
-        INFO(key);
-        CHECK((in(p.arena) || in(p.boss) || in(p.menu) || in(p.shop)));
-    }
+    CHECK(p.shop == std::vector<std::string>{"album:goin-rogue/comercial-break"});
+    const Album& n = c.albums[1];
+    CHECK(n.id == "resident-evil-3-nemesis");
+    CHECK(n.title == "Resident Evil 3 Nemesis");
+    CHECK(n.composer == "Saori Maeda, Masami Ueda");
+    REQUIRE(n.tracks.size() == 9);
+    const Pools q = PoolsFor(Setting{Choice::Album, "resident-evil-3-nemesis"}, c, rm::StringSet{"resident-evil-3-nemesis"});
+    CHECK(q.arena == std::vector<std::string>{"album:resident-evil-3-nemesis/emergency-level-d", "album:resident-evil-3-nemesis/hellish-agony",
+                                              "album:resident-evil-3-nemesis/missle-approaching", "album:resident-evil-3-nemesis/the-doomed-city"});
+    CHECK(q.boss == std::vector<std::string>{"album:resident-evil-3-nemesis/nemesis-doesnt-give-up", "album:resident-evil-3-nemesis/nemesis-theme",
+                                             "album:resident-evil-3-nemesis/the-grave-digger"});
+    CHECK(q.menu == std::vector<std::string>{"album:resident-evil-3-nemesis/valediction"});
+    CHECK(q.shop == std::vector<std::string>{"album:resident-evil-3-nemesis/free-from-fear"});
+    const auto placed = [](const Album& album, const Pools& pools) {
+        for (const AlbumTrack& t : album.tracks) {
+            const std::string key = TrackKey(album.id, t.id);
+            const auto in = [&key](const std::vector<std::string>& pool) { return std::find(pool.begin(), pool.end(), key) != pool.end(); };
+            INFO(key);
+            CHECK((in(pools.arena) || in(pools.boss) || in(pools.menu) || in(pools.shop)));
+        }
+    };
+    placed(a, p);
+    placed(n, q);
 }
 
 // ---- the MUSIC screen (the user's Music Menu answers, 2026-12-08) --------------------------------------------------------
