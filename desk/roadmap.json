@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T00:45:51+01:00",
+ "updated": "2026-12-09T00:50:36+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -4353,6 +4353,34 @@
     "url": "https://claude.ai/artifact/Un2cDRyXf7CSkhNPD4F3K5",
     "title": "Smaller Improvements"
    },
+   "waiting": ""
+  },
+  {
+   "id": "rogue-desk-on-a-phone",
+   "title": "Rogue Desk on a phone",
+   "ask": "Make the mobile of the Rogue desk app funcional and easy to use",
+   "source": "You, 2026-12-09, a desk chat: \"Make the mobile of the Rogue desk app funcional and easy to use\"",
+   "area": "tools",
+   "priority": "now",
+   "rank": 15,
+   "stage": "building",
+   "created": "2026-12-09T00:50:26+01:00",
+   "updated": "2026-12-09T00:50:36+01:00",
+   "history": [
+    {
+     "at": "2026-12-09T00:50:26+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-09T00:50:36+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Phone layout built and checked at 390, 360 and sideways in headless Edge (a read-only copy against the live desk); now live on the desk"
+    }
+   ],
+   "progress": "Phone layout built and checked at 390, 360 and sideways in headless Edge (a read-only copy against the live desk); now live on the desk",
    "waiting": ""
   }
  ],
