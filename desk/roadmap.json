@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-08T15:29:50+01:00",
+ "updated": "2026-12-08T15:40:40+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -4009,9 +4009,48 @@
     "e182e65"
    ],
    "waiting": ""
+  },
+  {
+   "id": "albums-made-on-the-desk",
+   "title": "Albums made on the desk",
+   "ask": "what about the music, I will want to streamline it, so be able to create albums from the desk and add songs from there too",
+   "source": "You, 2026-12-08: \"what about the music, I will want to streamline it, so be able to create albums from the desk and add songs from there too\"",
+   "area": "tools",
+   "priority": "now",
+   "rank": 14,
+   "stage": "workshop",
+   "created": "2026-12-08T15:38:30+01:00",
+   "updated": "2026-12-08T15:40:40+01:00",
+   "history": [
+    {
+     "at": "2026-12-08T15:38:30+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-08T15:40:40+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Six questions: how songs reach the desk (drop from either PC or the desk PC's folders), when they convert, where a new song plays first, the cover, removing, loop points now or later"
+    }
+   ],
+   "progress": "Six questions: how songs reach the desk (drop from either PC or the desk PC's folders), when they convert, where a new song plays first, the cover, removing, loop points now or later",
+   "workshop": {
+    "url": "https://claude.ai/artifact/DRWyXQcTjCvVurRf5p3etJ",
+    "title": "Albums on the Desk"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/DRWyXQcTjCvVurRf5p3etJ",
+   "title": "Albums on the Desk",
+   "date": "2026-12-08",
+   "state": "open",
+   "about": "Six questions: how songs reach the desk (drop from either PC or the desk PC's folders), when they convert, where a new song plays first, the cover, removing, loop points now or later"
+  },
   {
    "url": "https://claude.ai/artifact/PKK5EAGo6WD3sPDjKc29Wr",
    "title": "Music Menu",
