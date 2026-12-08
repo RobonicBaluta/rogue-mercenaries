@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-08T01:58:55+01:00",
+ "updated": "2026-12-08T02:46:07+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -3413,9 +3413,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 20,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-07T22:16:09+01:00",
-   "updated": "2026-12-08T01:14:05+01:00",
+   "updated": "2026-12-08T02:46:07+01:00",
    "history": [
     {
      "at": "2026-12-07T22:16:09+01:00",
@@ -3488,9 +3488,16 @@
      "by": "claude",
      "stage": "building",
      "text": "15 levels in. Built: RUN LENGTH row, run end cards, HUD strip ASC, tile badges, ASC column + raised score + face filter on LEADERBOARDS, Enraged bosses' adds, Swift, Marked arenas. Server live (board_view2, submit v3). Now: the full build and tests, then the install"
+    },
+    {
+     "at": "2026-12-08T02:46:07+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built and installed on the PC (test DLL A2908AB8 over 0.3.6e unlocked; it keeps 8eee56f's stop reveal): 15 Ascension levels with a debuff each, picked on RUN LENGTH, +10% Credits a level, a Marathon win at the top opens the next, the boards rank score x (1 + 0.1 level) with an ASC column and a face filter, co-op plays at the host's level. Server live: board_view2 and submit v3.",
+     "commit": "ef3234d"
     }
    ],
-   "progress": "15 levels in. Built: RUN LENGTH row, run end cards, HUD strip ASC, tile badges, ASC column + raised score + face filter on LEADERBOARDS, Enraged bosses' adds, Swift, Marked arenas. Server live (board_view2, submit v3). Now: the full build and tests, then the install",
+   "progress": "Built and installed on the PC (test DLL A2908AB8 over 0.3.6e unlocked; it keeps 8eee56f's stop reveal): 15 Ascension levels with a debuff each, picked on RUN LENGTH, +10% Credits a level, a Marathon win at the top opens the next, the boards rank score x (1 + 0.1 level) with an ASC column and a face filter, co-op plays at the host's level. Server live: board_view2 and submit v3.",
    "workshop": {
     "url": "https://claude.ai/artifact/1ekgJvztxGBpNhNhN2qHPm",
     "title": "Ascension Workshop"
@@ -3510,6 +3517,51 @@
     "Debuffs IN, in this order: Thin wallet, Short on herbs, Elites from the start, Dear shop, Hard hitters, Crowded, Slim pickings, Higher threat, Thick hides, Enraged bosses, Cursed start, Marked arenas, Swift, Rusty locks, Empty start",
     "One perk short: on the bench, changed to \"only one reroll per shop\"",
     "Kept from the page's 'decided without asking': opens on beating Uroboros Wesker outside a daily, level 0 = today, cumulative, no levels lost, none in daily/style, unlocked package opens all, level on run map/pause/run end + an off-by-default HUD module, the receipt carries the level"
+   ],
+   "checks": [
+    {
+     "text": "START RUN > RUN LENGTH: ASCENSION is on top at OFF (the unlocked profile has all 15 open). Left and right step OFF to 15, A steps up and goes round to OFF; the box lists every debuff on, the newest one's text and its +Credits.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A run at Ascension 3: a kill pays less Naira, the shop's heal heals 30%, elites from arena 1; the run map's note and the F7 panel say Ascension 3, the HUD strip ASC 3.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The run's end at a level: an ASCENSION n chip with its +Credits, and the Credits banked that much more than at OFF.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A Marathon (12 arenas) won at a level: that character's tile in CHARACTERS shows A<n> top left.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Ascension 10 or more, a boss arena: at 66% and 33% of its health the boss calls in 4 of the last arena's enemies, with a The boss calls for help notice.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Ascension 13 or more: regular enemies move 15% faster (offline runs).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "LEADERBOARDS: an ASC column after PLACE (- for none), a face before each name, a level's score raised 10% a level; X opens WHOSE RUNS (ALL and a face each), A filters the board and goes back.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online co-op hosted at a level: the lobby chip and both players' HUDs show ASC n; a daily or style run has no level.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "ef3234d"
    ]
   },
   {
