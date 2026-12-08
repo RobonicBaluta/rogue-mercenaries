@@ -32,7 +32,10 @@ REPO = HERE.parents[1]
 TMP = Path(tempfile.mkdtemp(prefix="rm-albums-test-"))
 os.environ["RM_MUSIC_ROOT"] = str(TMP)  # before bugdesk and music_places are imported
 (TMP / "configs").mkdir()
-shutil.copyfile(REPO / "configs" / "music.json", TMP / "configs" / "music.json")
+# The committed music.json, not the live one: albums made on the real desk change the live file (2026-12-08: two new
+# Goin' Rogue songs and a Resident Evil 3 album made two checks fail)
+COMMITTED_MUSIC = subprocess.run(["git", "-C", str(REPO), "show", "HEAD:configs/music.json"], capture_output=True, check=True).stdout
+(TMP / "configs" / "music.json").write_bytes(COMMITTED_MUSIC)
 shutil.copyfile(REPO / "configs" / "characters.json", TMP / "configs" / "characters.json")
 
 sys.path.insert(0, str(HERE))
@@ -102,6 +105,13 @@ pack.write_bytes(zbytes.getvalue())
 GAME = TMP / "game"
 (GAME / "RogueMercenaries" / "configs").mkdir(parents=True)
 bugdesk.find_game = lambda: GAME
+# The real check first: on a Spanish Windows tasklist says "INFORMACIÓN..." in code page 850, and reading it as text
+# left None, so Put it in my game failed with "'NoneType' object has no attribute 'lower'" (2026-12-08)
+try:
+    real = bugdesk.game_running()
+    check(isinstance(real, bool), f"the real is-the-game-open check answers ({real})")
+except Exception as e:  # noqa: BLE001
+    check(False, f"the real is-the-game-open check answers ({type(e).__name__}: {e})")
 bugdesk.game_running = lambda: False
 bugdesk.CHATS_DIR = TMP / "chats"
 
@@ -248,7 +258,7 @@ try:
     synced = cfg["albums"][0]
     check([t["id"] for t in synced["tracks"]] == [i for i in reversed(ids) if i != "mercenaries"], f"sync keeps the desk's order ({[t['id'] for t in synced['tracks']]})")
     check(synced.get("cover_source", "").endswith("cover.jpg") and synced["tracks"][-1]["title"] == "Serenity", "sync keeps the desk's cover and names")
-    shutil.copyfile(REPO / "configs" / "music.json", TMP / "configs" / "music.tmp")  # Goin' Rogue back, as the desk had it
+    (TMP / "configs" / "music.tmp").write_bytes(COMMITTED_MUSIC)  # Goin' Rogue back, as the desk had it
     goin = next(x for x in json.loads((TMP / "configs" / "music.tmp").read_text(encoding="utf-8"))["albums"] if x["id"] == "goin-rogue")
     cfg["albums"].insert(0, goin)
     (TMP / "configs" / "music.json").write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")

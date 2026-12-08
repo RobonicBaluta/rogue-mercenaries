@@ -456,7 +456,7 @@ def unpack(path: Path, dest: Path) -> tuple[int, str | None]:
     tool = next((p for p in UNPACKERS if p.exists()), None)
     if tool is None:
         return 0, "not unpacked: build the unpacker first (cmake --build build/x64 --target rm_unpack --config Release)"
-    r = subprocess.run([str(tool), str(path), str(dest)], capture_output=True, text=True, timeout=300)
+    r = subprocess.run([str(tool), str(path), str(dest)], capture_output=True, text=True, errors="replace", timeout=300)
     if r.returncode != 0:
         return 0, "not unpacked: " + (r.stderr.strip() or f"rm_unpack exit {r.returncode}")
     return sum(1 for p in dest.rglob("*") if p.is_file()), None
@@ -2081,11 +2081,13 @@ def find_game() -> Path | None:
 
 def game_running() -> bool:
     try:
-        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq re5dx9.exe", "/NH"], capture_output=True, text=True, timeout=10,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        # Read as bytes: tasklist writes in the console's code page (850 on a Spanish Windows: "INFORMACIÓN: no hay
+        # tareas..."), which is not UTF-8, so text=True lost the whole output and left None
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq re5dx9.exe", "/NH"], capture_output=True, timeout=10,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout or b""
     except (OSError, subprocess.SubprocessError):
         return False
-    return "re5dx9.exe" in out.lower()
+    return b"re5dx9.exe" in out.lower()
 
 
 def game_differs(cfg: dict, game: Path) -> bool:
