@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-08T10:28:44+01:00",
+ "updated": "2026-12-08T15:29:50+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -3955,6 +3955,60 @@
    "commits": [
     "fa50d20"
    ]
+  },
+  {
+   "id": "desk-chats-on-the-web",
+   "title": "Desk chats on the web",
+   "ask": "after I want that this pc has the web open and I can open it with tailscale from the other pc, and when sending stuff to claude it has to show a chat there, on the web, so I don't need to connect to this pc to press enter on VS Code basically",
+   "source": "chat 2026-12-08",
+   "area": "tools",
+   "priority": "now",
+   "rank": 13,
+   "stage": "testing",
+   "created": "2026-12-08T15:29:45+01:00",
+   "updated": "2026-12-08T15:29:50+01:00",
+   "history": [
+    {
+     "at": "2026-12-08T15:29:45+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-08T15:29:50+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The desk runs on desktop-ejb6m8p at logon (Task Scheduler: Rogue Desk) and is on the tailnet at http://desktop-ejb6m8p:8765. Every Send starts Claude there and opens its chat on the new Chats tab: permission boxes, Claude's questions, replies, Stop/End, the permission mode.",
+     "commit": "e182e65"
+    }
+   ],
+   "progress": "The desk runs on desktop-ejb6m8p at logon (Task Scheduler: Rogue Desk) and is on the tailnet at http://desktop-ejb6m8p:8765. Every Send starts Claude there and opens its chat on the new Chats tab: permission boxes, Claude's questions, replies, Stop/End, the permission mode.",
+   "checks": [
+    {
+     "text": "From the other PC open http://desktop-ejb6m8p:8765 : the Roadmap and the Chats tab load",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Chats > New chat: ask something small; Allow its tool box from the page and read the answer",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Send a card (Make a workshop or Build it now): the chat opens by itself and Claude moves the card",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "End a chat, write again: Claude picks the same conversation up",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e182e65"
+   ],
+   "waiting": ""
   }
  ],
  "workshops": [
