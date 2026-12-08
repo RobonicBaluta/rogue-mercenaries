@@ -247,7 +247,8 @@ void DrawMissionCard(const HudCanvas& c, const hudlayout::Mission& m, const Pane
         p.Text(p.display, 20.0f, 10.0f, slide + 18.0f, kHudWhite, ms.name.c_str());
         if (showDone || showMissed) {
             char result[40];
-            if (showDone && s.bonusCard) std::snprintf(result, sizeof(result), "DONE  +%s  BETTER REWARD", rm::NairaText(s.bonusNaira).c_str());
+            if (showDone && s.bonusCard && s.bonusNaira > 0) std::snprintf(result, sizeof(result), "DONE  +%s  BETTER REWARD", rm::NairaText(s.bonusNaira).c_str());
+            else if (showDone && s.bonusCard) std::snprintf(result, sizeof(result), "DONE  BETTER REWARD");
             else if (showDone) std::snprintf(result, sizeof(result), "DONE  +%lld", static_cast<long long>(ms.last_points));
             else std::snprintf(result, sizeof(result), "MISSED  %d OF %d", ms.progress, ms.target);
             p.Text(p.value, 15.0f, 10.0f, slide + 43.0f, showDone ? kHudGood : kHudWarn, result);

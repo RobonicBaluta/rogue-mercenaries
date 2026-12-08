@@ -2392,15 +2392,19 @@ void RunController::BonusDone(ArenaMetrics& a, double now) {
     const auto owner = static_cast<std::size_t>(std::clamp(a.bonus_owner, 0, 3));
     ++a.bonus_done;
     ++a.bonus.finished;
-    // Twice a chest's Naira (a chest pays supplies_base, and supplies_per_arena more each arena after the first), and the
-    // next reward a rarity better: the picker's, at the clear.
+    // Twice a chest's Naira (a chest pays supplies_base, and supplies_per_arena more each arena after the first), paid at
+    // once as a chest pays it: the card says "DONE +N" the moment it is done, and the Naira on the HUD has to move with it
+    // (MrPatriot's report, 2026-12-08: "clock challenges don't give out the money they say, just the points"; it came at
+    // the clear, lost in the stage's own Naira). The next reward a rarity better: the picker's, at the clear.
     const std::int64_t chest = eco.chests.supplies_base + eco.chests.supplies_per_arena * (std::max(1, run_.arena_index) - 1);
     const auto naira = static_cast<std::int64_t>(std::llround(static_cast<double>(chest) * bt.naira_chest_mult));
-    a.bonus_naira[owner] += naira;
+    const bool paid = naira > 0 && CreditSupplies(ArenaTx(a.arena, "bonus_time" + std::to_string(a.bonus_done)), naira, "bonus_time", false);
+    if (paid) a.bonus_naira[owner] += naira;
+    a.bonus_last_naira = paid ? naira : 0;
     if (bt.reward_tier_up > 0.0) a.bonus_tier[owner] = true;
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "bonus_time").Add("trigger", "done").Add("mission", a.bonus.id).Add("seat", static_cast<int>(owner))
-        .Add("naira", naira).Add("now", now);
+        .Add("naira", naira).Add("paid", paid).Add("balance", run_.supplies.balance()).Add("now", now);
     Emit(std::move(e));
 }
 
@@ -3346,11 +3350,7 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     CreditSupplies(ArenaTx(a.arena, "clear"),
                    RoundAmount(static_cast<double>(eco.supplies.per_arena_clear) * RewardMult(&route) * Ascension().supplies_mult),
                    "arena_clear");
-    // Bonus Time cards done: their Naira, each picker's.
-    ForEachSeat([&](int seat) {
-        const std::int64_t naira = a.bonus_naira[static_cast<std::size_t>(std::clamp(seat, 0, 3))];
-        if (naira > 0) CreditSupplies(ArenaTx(a.arena, "bonus_time"), naira, "bonus_time", false);
-    });
+    // (Bonus Time cards done paid their Naira when they were done: BonusDone.)
     ForEachSeat([&](int) {
         // The build's own items on every clear (RE6 Chris's hand grenade).
         if (caps_.Has(cap::kInventory)) {

@@ -16563,12 +16563,9 @@ std::optional<PanelReading> ReadPanel(double now) {
         data.clockSerial = s.clock_serial;
         if (!s.style) {
             if (auto card = run.BonusMission(now)) {
-                const rm::BonusTimeConfig& bt = g->content->missions().bonus_time;
-                const auto& chests = g->content->economy().chests;
                 data.bonusCard = true;
-                data.bonusNaira = static_cast<std::int64_t>(std::llround(
-                    static_cast<double>(chests.supplies_base + chests.supplies_per_arena * (std::max(1, run.state().arena_index) - 1)) *
-                    bt.naira_chest_mult));
+                // What the done card paid (RunController::BonusDone pays it at once, onto the Naira beside it).
+                data.bonusNaira = run.state().arenas.empty() ? 0 : run.state().arenas.back().bonus_last_naira;
                 data.missions[0] = std::move(card);
                 data.missions[1].reset();
                 data.bonusOwner = run.state().arenas.empty() ? 0 : run.state().arenas.back().bonus_owner;
@@ -21803,7 +21800,9 @@ void DriveBonusTime(double now) {
         }
         if (c.done && loggedEnd != 1) {
             loggedEnd = 1;
-            RM_LOGI("bonus time: %s done (a tenth of the par at the clear, twice a chest's Naira, the next reward a rarity better)", c.name.c_str());
+            const std::int64_t paid = run.state().arenas.empty() ? 0 : run.state().arenas.back().bonus_last_naira;
+            RM_LOGI("bonus time: %s done: +%lld Naira now (balance %lld); a tenth of the par at the clear, the next reward a rarity better",
+                    c.name.c_str(), static_cast<long long>(paid), static_cast<long long>(run.state().supplies.balance()));
         }
         if (c.failed && loggedEnd != 2) {
             loggedEnd = 2;

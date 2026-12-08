@@ -137,14 +137,15 @@ struct ArenaMetrics {
     // A style stage's 20-second missions (rm/missions.h), each seat's own.
     std::array<MissionState, 4> missions{};
     // Bonus Time (rm/missions.h BonusTimeConfig). A normal arena's card (one at a time, both players' kills count) and the
-    // seat that picked it up; the cards given, done and missed; what the done ones owe each seat at the clear (Naira, a
-    // rarity on the next reward).
+    // seat that picked it up; the cards given, done and missed; the Naira the done ones paid each seat (at once, as the
+    // card says it) and the last one's; what they owe each seat at the clear (a rarity on the next reward).
     MissionState bonus;
     int bonus_owner = 0;
     int bonus_given = 0;
     int bonus_done = 0;
     int bonus_missed = 0;
     std::array<std::int64_t, 4> bonus_naira{};
+    std::int64_t bonus_last_naira = 0;
     std::array<bool, 4> bonus_tier{};
     bool bonus_cursed = false;  // a missed card already made the next arena harder (once an arena)
     // A style stage's clock: the seconds it gained (the cap's), the last change (+30, +15, -5) and a count of them (the

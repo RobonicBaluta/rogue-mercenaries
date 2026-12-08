@@ -55,8 +55,8 @@ struct MissionDef {
 /// FOR A TIME ... THOSE are the ones I want to add missions to! and those should give more time on STYLE mode").
 /// A normal run: picked up, it starts a card from the style list (Climb aside) lasting its mission's `seconds`; both
 /// players' kills count, the one who picked it up is paid; a new one replaces a card under way (nothing paid). Done: a
-/// share of the arena's par on its score (at its clear), the Naira of `naira_chest_mult` chests and the next reward a
-/// rarity better, the picker's. Missed: the next arena's enemies a little more (a small curse). The maps that have none
+/// share of the arena's par on its score (at its clear), the Naira of `naira_chest_mult` chests (paid at once, as a chest
+/// pays) and the next reward a rarity better, the picker's. Missed: the next arena's enemies a little more (a small curse). The maps that have none
 /// (campaign maps) get `campaign_per_arena` from the mod.
 /// A style stage: picked up, `pickup_seconds` on its clock; a style mission done adds its `bonus_seconds`, one missed
 /// takes `miss_seconds`; the stage gains at most `stage_cap` in all, the seconds over it are worth `spare_second_points`

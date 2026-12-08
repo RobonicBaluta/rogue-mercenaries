@@ -124,7 +124,9 @@ TEST_CASE("a stage's slots: three in two minutes, a fourth once it lasts 2:25", 
 }
 
 TEST_CASE("a normal arena: Bonus Time starts a card; done, a share of the par, twice a chest's Naira and a better reward", "[missions]") {
-    const auto play = [](bool finish, ArenaResult& result, std::int64_t& naira, double& shift) {
+    // `atDone`: the Naira the card's last kill brought (the card pays when it is done, as it says: MrPatriot's report,
+    // 2026-12-08, the money came only at the clear); `naira`: what the clear brought.
+    const auto play = [](bool finish, ArenaResult& result, std::int64_t& atDone, std::int64_t& naira, double& shift) {
         test::Harness h(test::Load(Sources(MeleeList())));
         REQUIRE(h.rc.StartRun("alpha", 7).ok());
         REQUIRE(h.rc.BeginArena(0.0).ok());
@@ -140,8 +142,11 @@ TEST_CASE("a normal arena: Bonus Time starts a card; done, a share of the par, t
         }
         // The same kills either way: the card is the only difference.
         h.rc.OnEnemyKilled(Melee(3.0));
+        const std::int64_t beforeDone = h.rc.Snapshot(3.5).supplies;
         h.rc.OnEnemyKilled(Melee(4.0));
+        atDone = h.rc.Snapshot(4.5).supplies - beforeDone;
         if (finish) CHECK(h.rc.BonusMission(4.0)->state.done);
+        if (finish) CHECK(h.rc.state().arenas.back().bonus_last_naira > 0);  // what the HUD's card shows (DONE +N)
         const std::int64_t before = h.rc.Snapshot(5.0).supplies;
         test::KillN(h.rc, h.rc.RemainingEnemies(), 6.0);
         REQUIRE(h.rc.IsArenaComplete());
@@ -152,10 +157,10 @@ TEST_CASE("a normal arena: Bonus Time starts a card; done, a share of the par, t
         shift = h.rc.state().reward_rarity_shift;
     };
     ArenaResult done, plain;
-    std::int64_t doneNaira = 0, plainNaira = 0;
+    std::int64_t doneAtDone = 0, plainAtDone = 0, doneNaira = 0, plainNaira = 0;
     double doneShift = 0.0, plainShift = 0.0;
-    play(true, done, doneNaira, doneShift);
-    play(false, plain, plainNaira, plainShift);
+    play(true, done, doneAtDone, doneNaira, doneShift);
+    play(false, plain, plainAtDone, plainNaira, plainShift);
     CHECK(done.bonus_given == 1);
     CHECK(done.bonus_done == 1);
     CHECK(plain.bonus_done == 0);
@@ -163,7 +168,9 @@ TEST_CASE("a normal arena: Bonus Time starts a card; done, a share of the par, t
     CHECK(std::llabs(done.bonus_points - std::llround(static_cast<double>(done.score_par) * 0.1)) <= 1);  // a tenth of the par
     CHECK(done.score > plain.score);
     const EconomyConfig& eco = test::Load(Sources(MeleeList()))->economy();
-    CHECK(doneNaira - plainNaira == 2 * eco.chests.supplies_base);  // arena 1: twice a chest's
+    CHECK(doneAtDone - plainAtDone == 2 * eco.chests.supplies_base);  // arena 1: twice a chest's, the moment it is done
+    CHECK(doneNaira == plainNaira);                                    // and not again at the clear
+    CHECK(done.supplies_awarded - plain.supplies_awarded == 2 * eco.chests.supplies_base);  // the stage's Naira counts it
     CHECK(doneShift >= plainShift + 1.0 - 1e-9);  // the next reward a rarity better (and the rank its points lifted, its own)
 }
 
