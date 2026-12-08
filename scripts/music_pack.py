@@ -19,9 +19,9 @@ shop or boss we also want for the future posibility to add character songs"); sc
 (arena/ or battle/, boss/, menu/, shop/, character/<Name>/). Rogue Desk's Albums page sets a song's places by hand (the
 user's Music Overlaps answer, 2026-12-07: "A page on Rogue Desk"): such a song ("plays_from": "desk") keeps them here.
 
-A song's title is its file name; a song in two folders plays in both. The sync keeps what configs/music.json says beyond
-that (composer, price, colour, public, a song's title, loop points, the desk's places) and adds a new album as Chelas's,
-150 Credits, closed betas only.
+A song's first title is its file name and an album's its folder's; a song in two folders plays in both. The sync keeps what
+configs/music.json says beyond that (composer, price, colour, public, the names given on Rogue Desk's Albums page, loop
+points, the desk's places) and adds a new album with no author yet (the desk sets it), 150 Credits, closed betas only.
 """
 import argparse
 import json
@@ -37,7 +37,7 @@ import soundfile as sf
 from scipy.signal import lfilter, resample_poly
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from music_places import MASTERS, ROOT, scan_album, slug  # noqa: E402  (the folders' places, shared with Rogue Desk)
+from music_places import MASTERS, ROOT, album_in_order, scan_album, slug  # noqa: E402  (the folders' places, shared with Rogue Desk)
 
 CONFIG = ROOT / "configs" / "music.json"
 OUT = ROOT / "build" / "music"
@@ -217,7 +217,6 @@ def sync(cfg):
         print(f"no {MASTERS}: configs/music.json as it is")
         return cfg
     old = list(cfg.get("albums", []))
-    composers = {a.get("composer") for a in old if a.get("composer")}
     albums = []
     for folder in sorted((d for d in MASTERS.iterdir() if d.is_dir()), key=lambda d: d.name.lower()):
         cover, songs = scan_album(folder, warn=lambda text: print(text, file=sys.stderr))
@@ -227,11 +226,12 @@ def sync(cfg):
         aid = slug(folder.name)
         album = next((a for a in old if a.get("folder") == folder.name), None) or next((a for a in old if a.get("id") == aid), None)
         if album is None:
-            album = {"id": aid, "composer": composers.pop() if len(composers) == 1 else "Chelas", "color": "#C9A227", "price": 150,
-                     "public": False}
-            print(f"{folder.name}: a new album, id {aid}")
+            # No author yet: Rogue Desk's Albums page sets it (2026-12-08: the albums are not all Chelas's now).
+            album = {"id": aid, "composer": "", "color": "#C9A227", "price": 150, "public": False}
+            print(f"{folder.name}: a new album, id {aid} (set its author on Rogue Desk's Albums page)")
         album = dict(album)
-        album["title"] = folder.name
+        if album.get("title") in (None, "", album.get("folder")):
+            album["title"] = folder.name  # the folder's name, until the desk names it otherwise
         album["folder"] = folder.name
         if cover is not None:
             album["cover"] = "cover.png"
@@ -254,8 +254,7 @@ def sync(cfg):
         for gone in before.keys() - songs.keys():
             print(f"  {gone}: no longer in {folder.name}/, left out")
         album["tracks"] = tracks
-        order = ["id", "title", "composer", "folder", "cover", "cover_source", "color", "price", "public", "tracks"]
-        albums.append({k: album[k] for k in order if k in album} | {k: v for k, v in album.items() if k not in order})
+        albums.append(album_in_order(album))
     for a in old:
         if not any(b["id"] == a.get("id") for b in albums):
             print(f"{a.get('id')}: its folder is gone from core/music/; left out of configs/music.json")

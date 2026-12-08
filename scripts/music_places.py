@@ -12,6 +12,8 @@ character (and for which)"):
 
 The folders give a song its first places; Rogue Desk's Albums page sets them song by song (the user's answer: "A page on
 Rogue Desk"), and a song set there keeps the desk's places ("plays_from": "desk") until "Back to its folder's places".
+The folder's name is the album's first name and a file's name the song's; the page renames both, and sets the album's
+author (the user, 2026-12-08: "make that I can choose the album and the author on the app instead of changing manually").
 In configs/music.json a song's "plays" lists "arena", "boss", "menu", "shop" and "character:<id>" (configs/characters.json
 ids); none: it fills the menus, the battles and the bosses where no song of its album is set for them (rm::music::TracksFor);
 ["nowhere"]: in no place of a run (the jukebox still lists it).
@@ -30,6 +32,13 @@ ROLES = {"arena": "arena", "arenas": "arena", "battle": "arena", "battles": "are
          "bosses": "boss", "menu": "menu", "menus": "menu", "shop": "shop", "shops": "shop"}
 PLACES = ("menu", "shop", "arena", "boss")  # the desk's order: MENU, SHOP, BATTLE, BOSS
 NOWHERE = "nowhere"
+# An album's keys in configs/music.json's order (scripts/music_pack.py's sync and Rogue Desk's Albums page both write it).
+ALBUM_KEYS = ("id", "title", "composer", "folder", "cover", "cover_source", "color", "price", "public", "tracks")
+
+
+def album_in_order(album):
+    """The album with its keys in the file's order, any others after them."""
+    return {k: album[k] for k in ALBUM_KEYS if k in album} | {k: v for k, v in album.items() if k not in ALBUM_KEYS}
 
 
 def slug(text):

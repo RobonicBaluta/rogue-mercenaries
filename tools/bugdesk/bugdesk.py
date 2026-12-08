@@ -1881,10 +1881,12 @@ def albums_view() -> dict:
             tracks.append({
                 "id": t["id"], "title": t.get("title", t["id"]), "places": plays,  # []: where no song is set (TracksFor)
                 "desk": t.get("plays_from") == "desk", "folder": folder.get(t["id"]),  # None: not in the album folder
+                "file_title": file_title(t),  # what an emptied name goes back to
                 "audio": bool(t.get("source")) and (REPO / t["source"]).is_file(),
                 "built": (MUSIC_BUILT / a["id"] / t.get("file", t["id"] + ".sngw")).is_file(),
             })
         albums.append({"id": a["id"], "title": a.get("title", a["id"]), "composer": a.get("composer", ""),
+                       "folder_title": a.get("folder") or a["id"],
                        "color": a.get("color", "#C9A227"), "public": bool(a.get("public")), "cover": album_cover(a) is not None,
                        "tracks": tracks, "unlisted": sorted(set(folder) - listed)})
     game = find_game()
@@ -1943,6 +1945,61 @@ def set_places(b: dict) -> dict:
             rebuilt.setdefault("plays_from", "desk")
             track.clear()
             track.update(rebuilt)
+        write_music(cfg)
+    return albums_view()
+
+
+# The names (the user, 2026-12-08: "make that I can choose the album and the author on the app instead of changing
+# manually"): an album's name and author, a song's name. The folders give the first names (scripts/music_pack.py's sync
+# keeps the ones given here); a name emptied here goes back to its folder's or file's. The game leaves "by ..." out of an
+# album with no author.
+NAME_MAX, AUTHOR_MAX = 80, 120
+
+
+def one_line(value, what: str, most: int) -> str:
+    text = "".join(ch for ch in " ".join(str(value or "").split()) if ch.isprintable())
+    if len(text) > most:
+        raise DeskError(f"{what} is too long: {most} characters at most")
+    return text
+
+
+def file_title(track: dict) -> str:
+    source = track.get("source")
+    return music_places().song_title(Path(source).stem) if source else track.get("id", "")
+
+
+def find_album(cfg: dict, album_id: str) -> tuple[int, dict]:
+    for i, a in enumerate(cfg.get("albums", [])):
+        if a.get("id") == album_id:
+            return i, a
+    raise DeskError(f"no album {album_id} in configs/music.json")
+
+
+def set_album(b: dict) -> dict:
+    """An album's name ("title") and author ("composer"); either may be left out. An empty name: its folder's."""
+    mp = music_places()
+    with _music_lock:
+        cfg = read_music()
+        i, album = find_album(cfg, str(b.get("album", "")))
+        if "title" in b:
+            album["title"] = one_line(b["title"], "The album's name", NAME_MAX) or album.get("folder") or album["id"]
+        if "composer" in b:
+            album["composer"] = one_line(b["composer"], "The author", AUTHOR_MAX)
+        cfg["albums"][i] = mp.album_in_order(album)
+        write_music(cfg)
+    return albums_view()
+
+
+def set_song_title(b: dict) -> dict:
+    """A song's name. An empty name: its file's."""
+    with _music_lock:
+        cfg = read_music()
+        _, album = find_album(cfg, str(b.get("album", "")))
+        track_id = str(b.get("track", ""))
+        track = next((t for t in album.get("tracks", []) if t.get("id") == track_id), None)
+        if track is None:
+            raise DeskError(f"no song {album.get('id')}/{track_id} in configs/music.json")
+        track["title"] = one_line(b.get("title"), "The song's name", NAME_MAX) or file_title(track)
         write_music(cfg)
     return albums_view()
 
@@ -2118,6 +2175,10 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(lambda: set_check(self.body()))
             if path == "/api/albums/places":
                 return self.run(lambda: set_places(self.body()))
+            if path == "/api/albums/album":
+                return self.run(lambda: set_album(self.body()))
+            if path == "/api/albums/song-title":
+                return self.run(lambda: set_song_title(self.body()))
             if path == "/api/albums/to-game":
                 return self.run(albums_to_game)
             if path.startswith("/api/roadmap/"):
