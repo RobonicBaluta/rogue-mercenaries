@@ -55,6 +55,12 @@ THE LADDER
   length once a longer run is open, and the results screen after a run says what a boss
   win opened. The bosses and campaign areas carry the game's own names (until this
   version two Uroboros had each other's names, and U-8 was called a giant Uroboros).
+  Beating Uroboros Wesker opens ASCENSION, at the top of RUN LENGTH: 15 levels, each
+  adding a debuff to the ones before it (the box lists them) and paying 10% more
+  Credits. A 12-arena run won at the highest level open opens the next, and a
+  character's tile in CHARACTERS shows the highest level it won. On the leaderboards a
+  level's score counts 10% more a level. Online co-op plays at the host's level; daily
+  and style runs have none.
 
 REQUIREMENTS
   - Resident Evil 5 on Steam, the current build (Steam build 11465250, re5dx9.exe 1.0.0.129).
@@ -163,7 +169,6 @@ PLAY
                    (LB and RB, or Q and E, change tabs). MUSIC, when the package has
                    albums: the Rogue soundtracks; Y plays a taste of each song.
     STATISTICS   - your records, the best daily and style runs, and your last run.
-                   MUSIC plays any song of the albums you own, start to end.
     LEADERBOARDS - the online leaderboards: today's daily, solo runs by length, endless,
                    co-op and style runs, everyone's best and your own place, a tab each
                    (LB and RB, or Q and E). Press a board's first row to load it again.
@@ -171,15 +176,18 @@ PLAY
                    ON or OFF, and NAME (your name on them, picked a letter at a time).
                    TOP RIGHT TEXT: the "Rogue Mercenaries" line ALWAYS, on the MENUS
                    ONLY (from the start: gone while you play) or HIDDEN.
-                   MUSIC: MERCENARIES (the theme), BATTLE THEMES (the game's in turn),
-                   an album you own (its songs in the arenas, the boss fights and the
-                   menus) or EVERYTHING (your albums among the battle themes). An
-                   album's shop songs play in every shop, the game's music faded out.
+                   MUSIC opens the MUSIC screen (below).
     CREDITS      - the people whose work is in the mod: its makers (MrPatriot made the
                    skins' portraits), the mod makers, the libraries, the fonts and the
                    game. Press a mod to open its page.
   Arrow keys move, Enter confirms, Esc goes back (on a controller: the game's own menu
   buttons). F7 opens the mod's overlay at any time.
+  The MUSIC screen: the View button (M on the keyboard) opens it from any Rogue screen,
+  the run's SHOP and map too. A cover for MERCENARIES THEME, BATTLE THEMES and each
+  album: A switches a cover on or off (several on take turns at random) or buys a locked
+  album with Credits; X plays a taste of each song; Y lists an album's songs to play,
+  start to end. An album plays in the arenas, the boss fights and the menus, its shop
+  songs in every shop and on the run's map, with the game's music faded out.
 
 ONLINE LEADERBOARDS
   Your finished runs go to the online leaderboards, from the menus, never in a fight.
@@ -713,6 +721,44 @@ ONLINE LEADERBOARDS
       places: Breaking In and Patrols Reaper take turns in the arenas and the menus,
       Breaking In and Granade Burst Tech in the boss arenas, and Patrols Reaper is its
       shop song.
+    - New in 0.3.6f: the MUSIC screen: the View button (M on the keyboard) opens it from
+      any Rogue screen, the run's SHOP and map too, and MOD SETTINGS' MUSIC opens it as
+      well. A cover for MERCENARIES THEME, BATTLE THEMES and each album: A switches one
+      on or off (several on take turns at random, never one three times running) or buys
+      a locked album and puts it on; X plays a taste of each song; Y lists an album's
+      songs to play (the jukebox, moved from STATISTICS).
+    - New in 0.3.6f: Ascension: beating Uroboros Wesker opens 15 levels at the top of
+      RUN LENGTH. Each adds a debuff to the ones before it (less Naira, a weaker heal,
+      elites from the first arena, a dearer shop... up to a start with no Naira) and
+      pays 10% more Credits; a 12-arena run won at the highest level open opens the
+      next. CHARACTERS shows the highest level each character won, and the leaderboards
+      count a level's score 10% more a level, with an ASC column and X to show one
+      character's runs. Online co-op plays at the host's level.
+    - New in 0.3.6f: the album's shop song carries on from the SHOP onto the run's map,
+      the "?" stops and their picks, until the next arena loads (the battle music came
+      back on the map). Online it plays on through the vote and the wait for your
+      partner.
+    - New in 0.3.6f: Goin' Rogue has five songs: Comercial Break, now its shop song, and
+      Morpholical Ascense join it. A second album for the closed betas: Resident Evil 3
+      Nemesis (Saori Maeda and Masami Ueda), nine songs.
+    - New in 0.3.6f: every map has its picture on NEXT ROUTE and the loading card: the
+      Caves (it showed a dark wall with the HUD in it), Savanna, Train Station and
+      Desperate Escape.
+    - New in 0.3.6f: a "?" stop's choice that turns into a fight (Elite Ambush's Hide
+      and wait) shows its result and the luck bar on the fight's loading card; it went
+      straight into the fight. In split screen a vote onto a "?" stop no longer leaves
+      the loading card over the stop's screen.
+    - New in 0.3.6f: Hand Cannon gives S.T.A.R.S. and RE4 Wesker a magnum they can hold,
+      the Lightning Hawk (they got none), and RE4 Wesker's own Lightning Hawk turns
+      epic.
+    - New in 0.3.6f: a character's trait (Claire's Biker Charge, Krauser's arm, Wesker's
+      Perfection...) comes only when the Style slot holds it; it came on top of any
+      other Style perk. The pause stops every ability: recharges, forms, streaks,
+      missions and the BONUS TIME card wait while the game is paused.
+    - New in 0.3.6f: no more crash as a run ends (a style run's last stage timing out,
+      the final boss) while an album or a battle theme plays.
+    - New in 0.3.6f: a BONUS TIME card pays its Naira the moment it is done (it paid
+      only at the arena's clear).
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
