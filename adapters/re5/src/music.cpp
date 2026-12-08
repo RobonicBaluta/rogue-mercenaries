@@ -31,15 +31,16 @@ std::filesystem::path g_dataDir;
 std::string g_theme;  // its path, lower case
 bool g_themeRead = false;
 std::uint64_t Seed() { return (static_cast<std::uint64_t>(std::random_device{}()) << 32) | std::random_device{}(); }
-rm::music::Rotation g_rotation{Seed()};      // the arenas
-rm::music::Rotation g_bossRotation{Seed()};  // the boss arenas, when they have more than one
+// The arenas' and the boss arenas' turns: the MUSIC screen's tiles on, a random one each time (rm::music::GroupTurns).
+rm::music::GroupTurns g_turns{Seed()};
+rm::music::GroupTurns g_bossTurns{Seed()};
 int g_opensLogged = 0;
 double g_armedAt = -1.0e9;  // when the last arena's track was chosen
 
 // What MOD SETTINGS and the profile say (the last Tick's).
 rm::music::Catalog g_catalog;
 rm::StringSet g_owned;
-rm::music::Setting g_setting;
+rm::music::Selection g_selection;
 std::filesystem::path g_musicDir;
 std::string g_configKey;  // changes with the three
 std::vector<std::string> g_characters;  // the run's players on this PC: their character songs join the arenas' turns
@@ -502,8 +503,26 @@ void PlayIn(Slot& s, const std::string& pick) {
             g_copies[static_cast<std::size_t>(s.list)].size(), s.infos.size());
 }
 
-rm::music::Pools CurrentPools() {
-    return rm::music::PoolsFor(rm::music::Effective(g_setting, g_catalog, g_owned), g_catalog, g_owned, g_characters);
+rm::music::PlacePools CurrentPools() {
+    return rm::music::PoolsForSelection(rm::music::EffectiveSelection(g_selection, g_catalog, g_owned), g_catalog, g_owned, g_characters);
+}
+
+std::string Joined(const rm::music::Selection& on) {
+    std::string out;
+    for (const std::string& id : on) out += (out.empty() ? "" : ", ") + id;
+    return out;
+}
+
+// The game's battle themes that fit the theme's place and are on disk.
+std::vector<std::string> BattleTracks(const rm::music::StreamEntry& themeEntry) {
+    std::vector<std::string> out;
+    for (const List& l : g_lists) {
+        for (const rm::music::StreamEntry& e : l.entries) {
+            if (rm::music::IsBattleTrack(e) && rm::music::FitsThemeSlot(themeEntry, e) && FileExists(g_game / (e.path + ".sngw")))
+                out.push_back(Lower(e.path));
+        }
+    }
+    return out;
 }
 
 void ApplyPick(const std::string& pick) {
@@ -535,18 +554,17 @@ std::filesystem::path TrackFile(const std::filesystem::path& musicDir, const rm:
 void Tick(const Context& c) {
     if (!c.dataDir.empty()) g_dataDir = c.dataDir;
     if (c.catalog != nullptr && c.owned != nullptr) {
-        std::string key = rm::music::SettingText(c.setting) + "|" + std::to_string(c.catalog->albums.size()) + "|" + rm::PathText(c.musicDir);
+        std::string key = Joined(c.selection) + "|" + std::to_string(c.catalog->albums.size()) + "|" + rm::PathText(c.musicDir);
         for (const std::string& id : *c.owned) key += "," + id;
         if (key != g_configKey) {
             g_configKey = key;
             g_catalog = *c.catalog;
             g_owned = *c.owned;
-            g_setting = c.setting;
+            g_selection = c.selection;
             g_musicDir = c.musicDir;
             g_albumSources.clear();
-            const auto eff = rm::music::Effective(g_setting, g_catalog, g_owned);
-            RM_LOGI("music: MUSIC is %s (plays as %s), %zu of %zu albums owned", rm::music::SettingText(g_setting).c_str(),
-                    rm::music::SettingText(eff).c_str(), g_owned.size(), g_catalog.albums.size());
+            RM_LOGI("music: MUSIC has %s on, %zu of %zu albums owned", Joined(rm::music::EffectiveSelection(g_selection, g_catalog, g_owned)).c_str(),
+                    g_owned.size(), g_catalog.albums.size());
         }
     }
     SetCharacters(c.characters);
@@ -626,51 +644,67 @@ void NextArena(double now, const std::string& bossTrack) {
         return;
     }
     const rm::music::StreamEntry& themeEntry = Own(themeSlot);
-    const rm::music::Pools pools = CurrentPools();
-    std::vector<std::string> pool;
-    if (pools.theme) pool.push_back(g_theme);
-    std::vector<std::string> known;  // every track of the lists, for a boss's
-    for (const List& l : g_lists) {
-        for (const rm::music::StreamEntry& e : l.entries) {
-            known.push_back(Lower(e.path));
-            if (pools.battle && rm::music::IsBattleTrack(e) && rm::music::FitsThemeSlot(themeEntry, e) && FileExists(g_game / (e.path + ".sngw")))
-                pool.push_back(Lower(e.path));
-        }
-    }
-    for (const std::string& key : pools.arena) {
-        if (SourceOf(key)) pool.push_back(key);
-    }
-    if (pool.empty()) pool.push_back(g_theme);  // an album whose files are missing: the theme
-    g_rotation.SetPool(pool);
-    // A boss's arena: the campaign's track for it (Content Roadmap round 3, 2026-12-01) and/or an album's boss songs.
-    std::vector<std::string> bossPool;
-    if (!bossTrack.empty()) {
-        if (pools.boss_campaign) {
-            std::string boss = rm::music::FindTrack(known, bossTrack);
-            const auto entry = boss.empty() ? std::nullopt : FindEntry(boss);
-            if (!entry || !FileExists(g_game / (entry->entry().path + ".sngw"))) {
-                RM_LOGW("music: the boss's track %s is in no list or has no file", bossTrack.c_str());
-            } else if (!rm::music::FitsThemeSlot(themeEntry, entry->entry())) {
-                RM_LOGI("music: the boss's track %s has %u channels, the theme %u: it cannot play in the theme's place", bossTrack.c_str(),
-                        static_cast<unsigned>(entry->entry().channels), static_cast<unsigned>(themeEntry.channels));
+    const rm::music::PlacePools pools = CurrentPools();
+    // Each tile on is a group of tracks that can play in the theme's place: the theme, the battle themes, an album's songs
+    // whose files are there (the user's Music Menu answers, 2026-12-08: "Albums take turns", "a bit more random").
+    std::vector<std::string> battle;
+    bool battleRead = false;
+    const auto groupsOf = [&](const std::vector<rm::music::SongGroup>& from, bool boss) {
+        std::vector<rm::music::SongGroup> out;
+        for (const rm::music::SongGroup& g : from) {
+            rm::music::SongGroup group{g.id, {}};
+            if (g.id == rm::music::kThemeTile) {
+                group.keys.push_back(g_theme);
+            } else if (g.id == rm::music::kBattleTile && boss) {
+                // A boss's arena: the campaign's track for it (Content Roadmap round 3, 2026-12-01).
+                std::vector<std::string> known;
+                for (const List& l : g_lists) {
+                    for (const rm::music::StreamEntry& e : l.entries) known.push_back(Lower(e.path));
+                }
+                const std::string track = rm::music::FindTrack(known, bossTrack);
+                const auto entry = track.empty() ? std::nullopt : FindEntry(track);
+                if (!entry || !FileExists(g_game / (entry->entry().path + ".sngw"))) {
+                    RM_LOGW("music: the boss's track %s is in no list or has no file", bossTrack.c_str());
+                } else if (!rm::music::FitsThemeSlot(themeEntry, entry->entry())) {
+                    RM_LOGI("music: the boss's track %s has %u channels, the theme %u: it cannot play in the theme's place", bossTrack.c_str(),
+                            static_cast<unsigned>(entry->entry().channels), static_cast<unsigned>(themeEntry.channels));
+                } else {
+                    group.keys.push_back(track);
+                }
+            } else if (g.id == rm::music::kBattleTile) {
+                if (!battleRead) battle = BattleTracks(themeEntry);
+                battleRead = true;
+                group.keys = battle;
             } else {
-                bossPool.push_back(boss);
+                for (const std::string& key : g.keys) {
+                    if (SourceOf(key)) group.keys.push_back(key);
+                }
             }
+            if (!group.keys.empty()) out.push_back(std::move(group));
         }
-        for (const std::string& key : pools.boss) {
-            if (SourceOf(key)) bossPool.push_back(key);
-        }
-    }
+        return out;
+    };
+    std::vector<rm::music::SongGroup> arena = groupsOf(pools.arena, false);
+    if (arena.empty()) arena.push_back({rm::music::kThemeTile, {g_theme}});  // an album whose files are missing: the theme
     std::string pick;
-    if (!bossPool.empty()) {
-        g_bossRotation.SetPool(bossPool);
-        pick = g_bossRotation.Next();
-        RM_LOGI("music: the next arena is a boss's (%s): it plays %s (%zu tracks for bosses; swapped once no track plays)", bossTrack.c_str(),
-                pick.c_str(), bossPool.size());
+    std::vector<rm::music::SongGroup> boss;
+    if (!bossTrack.empty()) {
+        boss = groupsOf(pools.boss, true);
+        if (boss.empty()) boss = groupsOf(pools.boss_fallback, true);
+    }
+    const auto count = [](const std::vector<rm::music::SongGroup>& groups) {
+        std::size_t n = 0;
+        for (const auto& g : groups) n += g.keys.size();
+        return n;
+    };
+    if (!boss.empty()) {
+        pick = g_bossTurns.Next(boss);
+        RM_LOGI("music: the next arena is a boss's (%s): it plays %s, %s's turn (%zu tiles, %zu tracks for bosses; swapped once no track plays)",
+                bossTrack.c_str(), pick.c_str(), g_bossTurns.LastGroup().c_str(), boss.size(), count(boss));
     } else {
-        pick = g_rotation.Next();
-        RM_LOGI("music: the next arena plays %s (%zu tracks take turns; swapped once no track plays)",
-                pick == g_theme ? "the Mercenaries theme" : pick.c_str(), pool.size());
+        pick = g_turns.Next(arena);
+        RM_LOGI("music: the next arena plays %s, %s's turn (%zu tiles, %zu tracks; swapped once no track plays)",
+                pick == g_theme ? "the Mercenaries theme" : pick.c_str(), g_turns.LastGroup().c_str(), arena.size(), count(arena));
     }
     g_pending = {true, pick, false};
     if (!g_inMatch) {
@@ -705,6 +739,28 @@ std::optional<AlbumPlaying> ArenaAlbumTrack() {
 }
 
 GameMusic LastGameTrack() { return g_last; }
+
+std::vector<GameTrackFile> GameTileTracks(const std::string& tile) {
+    LoadLists();
+    ReadTheme();
+    ResolveSlots();
+    std::vector<GameTrackFile> out;
+    const auto add = [&out](const rm::music::StreamEntry& e) {
+        const std::filesystem::path file = g_game / (e.path + ".sngw");
+        if (!FileExists(file)) return;
+        out.push_back({file, e.loop_start != rm::music::kNoLoop && e.loop_start > 0 ? e.loop_start / 48000.0 : 0.0});
+    };
+    if (tile == rm::music::kThemeTile) {
+        if (const auto f = FindEntry(g_theme)) add(f->entry());
+    } else if (tile == rm::music::kBattleTile) {
+        const Slot& theme = g_slots[kTheme];
+        if (theme.list < 0) return out;
+        for (const std::string& path : BattleTracks(Own(theme))) {
+            if (const auto f = FindEntry(path)) add(f->entry());
+        }
+    }
+    return out;
+}
 
 bool ArenaOnItsWay(double now) { return g_armedAt > g_matchStartedAt && now - g_armedAt < 90.0; }
 

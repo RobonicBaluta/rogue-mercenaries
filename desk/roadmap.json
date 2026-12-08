@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-08T03:13:57+01:00",
+ "updated": "2026-12-08T10:16:50+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -3819,9 +3819,95 @@
     "3082c45"
    ],
    "waiting": ""
+  },
+  {
+   "id": "dedicated-button-in-menu-to-open-the-mus",
+   "title": "dedicated button in menu to open the music selection",
+   "ask": "it has to be the album covers and a selector of what albums are gonna be playing.",
+   "source": "You, 2026-12-08",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 23,
+   "stage": "building",
+   "created": "2026-12-08T09:36:39+01:00",
+   "updated": "2026-12-08T10:16:50+01:00",
+   "history": [
+    {
+     "at": "2026-12-08T09:36:39+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-08T09:36:39+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-08T09:45:51+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "8 questions: the MUSIC screen's look (grid of covers, record shelf, list), the button that opens it (a MUSIC row under SHOP, View anywhere), the game's own music as tiles, a switch per album or per place, how several albums on take turns, the jukebox's place, hearing an album (X taste), albums not owned yet; plus decided-without-asking with a note box"
+    },
+    {
+     "at": "2026-12-08T09:50:42+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-08T09:51:25+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "MUSIC screen: a grid of album covers, opened by the View button anywhere and from MOD SETTINGS' MUSIC row"
+    },
+    {
+     "at": "2026-12-08T09:51:28+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "reading the music code: albums.h's MUSIC cycle, the song mixer, the jukebox and the album shop"
+    },
+    {
+     "at": "2026-12-08T10:08:45+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "core: albums take turns (random, never one 3 in a row), tested; View button + screen plumbing done; now the MUSIC screen itself in mod.cpp (switches, buy, songs, 20 s taste) and its drawing"
+    },
+    {
+     "at": "2026-12-08T10:16:50+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "MUSIC screen written (covers, A on/off or buy, X taste, Y songs, View/M anywhere); compiling and fixing"
+    }
+   ],
+   "progress": "MUSIC screen written (covers, A on/off or buy, X taste, Y songs, View/M anywhere); compiling and fixing",
+   "workshop": {
+    "url": "https://claude.ai/artifact/PKK5EAGo6WD3sPDjKc29Wr",
+    "title": "Music Menu"
+   },
+   "waiting": "",
+   "decisions": [
+    "Look: a grid of covers, four across like the SHOP's tiles; on = full colour, green frame, ON; off = grey; the right panel shows the cursor's album with its songs and where each plays",
+    "Opens with the pad's View button from any Rogue menu (footer shows it), and 'also where it is at right now': MOD SETTINGS' MUSIC row stays and opens the screen instead of cycling",
+    "The game's music: two tiles first, MERCENARIES THEME and BATTLE THEMES, switched like albums; every MUSIC value of today is one set of switches",
+    "One switch per album: an album that's on plays everywhere its songs are set to play (places stay on Rogue Desk > Albums)",
+    "Several on: albums share the arenas equally, but 'a bit more random, not sequencial': a random album each time, not a fixed rotation",
+    "Y on a cover lists its songs with their places, A plays one from start to end; STATISTICS' MUSIC jukebox moves here",
+    "X plays a 20 s taste of each of the cursor's album's songs in turn; the menu song fades under it and comes back",
+    "Albums not owned are shown dark with LOCKED and the price; A buys it here with Credits and it comes on at once; the SHOP keeps its MUSIC tab",
+    "Decided without asking, no note: old MUSIC value carries over, the last one on can't be switched off, a bought album comes on, fallbacks as today, change heard at the next song, character songs still join, online each PC its own, split one selection, saved in menu settings, mouse clicks toggle"
+   ]
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/PKK5EAGo6WD3sPDjKc29Wr",
+   "title": "Music Menu",
+   "date": "2026-12-08",
+   "state": "answered",
+   "about": "8 questions: the MUSIC screen's look (grid of covers, record shelf, list), the button that opens it (a MUSIC row under SHOP, View anywhere), the game's own music as tiles, a switch per album or per place, how several albums on take turns, the jukebox's place, hearing an album (X taste), albums not owned yet; plus decided-without-asking with a note box"
+  },
   {
    "url": "https://claude.ai/artifact/1ekgJvztxGBpNhNhN2qHPm",
    "title": "Ascension Workshop",

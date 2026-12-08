@@ -3,7 +3,7 @@
 // Rogue soundtracks (the user, 2026-12-07: "Custom sountracks instead of the mercenaries or the battle theme in the menu,
 // I'd say to unlock them via store with credits"; their idea on the workshop: "We will make albums ... I will come with
 // song for menu, songs for bosses, songs for normal play. once you buy the album you can select it"). Albums are listed in
-// configs\music.json: each is bought in the SHOP's MUSIC tab and picked on MOD SETTINGS' MUSIC row. Its songs play
+// configs\music.json: each is bought in the SHOP's MUSIC tab (or on the MUSIC screen) and switched on there. Its songs play
 // through the game's own music player in the arenas (the Mercenaries theme's place, a boss arena's too) and through the
 // mod's own player in the menus and the shops. A song marked for no place fills those no song is marked for. The places
 // are set on Rogue Desk's Albums page (the user's Music Overlaps answer, 2026-12-07), else by the album's folders.
@@ -14,6 +14,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -141,6 +142,87 @@ inline constexpr const char* kGameMenuMusic = "@game";
 /// it alone).
 std::vector<std::string> MenuPool(const Pools& pools);
 
+// ---- the MUSIC screen (the user, 2026-12-08: "it has to be the album covers and a selector of what albums are gonna be
+// playing"; their Music Menu workshop answers, https://claude.ai/artifact/PKK5EAGo6WD3sPDjKc29Wr) ---------------------------
+// Every album is a cover switched on or off, the game's own music two tiles beside them (MERCENARIES THEME, BATTLE THEMES:
+// "Two tiles of the game's"); every tile that's on plays, each in the places its songs are set for ("One switch per album").
+// Several on take turns ("Albums take turns", their note: "a bit more random, not sequencial"): each time a random tile
+// that's on, every one as likely, then the next of its songs. The selection replaces MOD SETTINGS' MUSIC cycle; today's
+// value carries over (SelectionFromSetting).
+
+inline constexpr const char* kThemeTile = "@mercenaries";  // the Mercenaries theme
+inline constexpr const char* kBattleTile = "@battle";      // the game's battle themes (a boss arena: its campaign track)
+/// The game's own menu music in the menus' turns while a game tile is on (its group's id; kGameMenuMusic its one key).
+inline constexpr const char* kGameMenuGroup = "@game";
+
+/// The tiles switched on: kThemeTile, kBattleTile and album ids.
+using Selection = std::vector<std::string>;
+
+bool IsGameTile(std::string_view id);
+bool IsOn(const Selection& on, std::string_view id);
+/// Today's MUSIC value as tiles (the workshop's "decided without asking"): MERCENARIES the theme alone, BATTLE THEMES the
+/// theme and the battle themes, an album that album alone, EVERYTHING every tile and every album owned.
+Selection SelectionFromSetting(const Setting& s, const Catalog& catalog, const StringSet& owned);
+/// What plays: the tiles on that still exist (the game's two, albums listed and owned), in the screen's order (the game's
+/// tiles, then the catalogue's); none left (an album no longer owned was the only one): the theme and the battle themes.
+Selection EffectiveSelection(const Selection& on, const Catalog& catalog, const StringSet& owned);
+/// Tile `id` switched (on what plays now, EffectiveSelection's). False, `on` as it was, when it is the last one on ("At least
+/// one stays on") or no tile that plays (an album not owned).
+bool Toggle(Selection& on, std::string_view id, const Catalog& catalog, const StringSet& owned);
+/// An album just bought comes on, beside the ones on ("An album you buy comes on straight away").
+Selection WithAlbum(const Selection& on, std::string_view album_id, const Catalog& catalog, const StringSet& owned);
+/// The value MOD SETTINGS' MUSIC of an older build reads for a selection (saved beside it): the theme alone MERCENARIES, the
+/// game's tiles BATTLE THEMES, one album alone that album, anything else EVERYTHING.
+Setting SettingForOlderBuilds(const Selection& effective);
+
+/// A tile's songs for a place: its id (kThemeTile, kBattleTile, kGameMenuGroup or an album's) and its tracks (TrackKey; a
+/// game tile's are the adapter's own, so empty here, kGameMenuGroup's kGameMenuMusic).
+struct SongGroup {
+    std::string id;
+    std::vector<std::string> keys;
+    friend bool operator==(const SongGroup& a, const SongGroup& b) { return a.id == b.id && a.keys == b.keys; }
+};
+
+/// Where each tile on plays (EffectiveSelection's), a group per tile and place ("Each place plays the songs set for it from
+/// the albums that are on. If none of them has a song for a place, it falls back as it does today"; with one album on,
+/// everything sounds as picking that album did):
+/// - arena: the theme's tile, the battle themes' tile, each album's battle songs (else its unmarked songs, else all), with
+///   the players' character songs (`characters`) in their album's group;
+/// - boss: the theme's tile, the battle themes' (the boss's campaign track), each album's boss songs; none: `boss_fallback`,
+///   `arena`'s groups without the character songs ("with no boss songs, the battle songs play"), which a boss arena also
+///   plays when the adapter finds none of `boss` (a battle themes' tile alone and no campaign track for the boss);
+/// - menu: the game's menu music (kGameMenuGroup) while a game tile is on, each album's menu songs; none: each album's
+///   unmarked songs, else all of them;
+/// - shop: each album's shop songs; none: the shops keep the game's music.
+struct PlacePools {
+    std::vector<SongGroup> arena, boss, boss_fallback, menu, shop;
+};
+PlacePools PoolsForSelection(const Selection& effective, const Catalog& catalog, const StringSet& owned,
+                             const std::vector<std::string>& characters = {});
+/// Every key of `groups`, each once, in order.
+std::vector<std::string> GroupKeys(const std::vector<SongGroup>& groups);
+
+/// The arenas' turns over groups: each arena a random group (every one as likely), never the same one three arenas in a
+/// row while there is another; within it the next of its own shuffled round (rm::music::Rotation).
+class GroupTurns {
+public:
+    explicit GroupTurns(std::uint64_t seed = 0x5DEECE66Dull);
+    /// The next track; empty with no group that has a track. `groups`' order does not matter.
+    std::string Next(const std::vector<SongGroup>& groups);
+    [[nodiscard]] const std::string& LastGroup() const { return last_; }
+
+private:
+    std::uint64_t NextRandom();
+    std::uint64_t state_;
+    std::string last_;
+    int run_ = 0;  // arenas in a row the last group had
+    std::vector<std::pair<std::string, Rotation>> rounds_;
+};
+
+/// The menus' and the shops' next song over groups: a random group (every one as likely; one whose only song is `last` is
+/// passed over while another has one), then a random song of it, not `last` while it has another.
+std::string NextGroupedSong(const std::vector<SongGroup>& groups, std::string_view last, std::uint64_t random);
+
 // ---- the mod's player ---------------------------------------------------------------------------------------------------
 
 struct Envelope {
@@ -176,6 +258,9 @@ ShopSongPick ShopVisit(const ShopSongMemory& memory, const std::vector<std::stri
 /// The song `ended` played to its end (or its loop's end): the next one from the top, or, alone in `pool`, it again from
 /// `loop_start` (below 0: the top).
 ShopSongPick ShopSongEnded(std::string_view ended, const std::vector<std::string>& pool, double loop_start, std::uint64_t random);
+/// ShopVisit and ShopSongEnded over the MUSIC screen's groups (their pool: GroupKeys; the next song NextGroupedSong's).
+ShopSongPick GroupedVisit(const ShopSongMemory& memory, const std::vector<SongGroup>& groups, std::string_view run, std::uint64_t random);
+ShopSongPick GroupedSongEnded(std::string_view ended, const std::vector<SongGroup>& groups, double loop_start, std::uint64_t random);
 
 // ---- a run's safe zone (the user's Map Music ask, 2026-12-08: "The shop music should be there while we are on the map too,
 // since it's still technically the safe zone. It feels kinda weird to hear the battle music come back while calmly thinking

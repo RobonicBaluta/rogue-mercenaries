@@ -703,9 +703,9 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         const bool typing = showPanel && g_screen.nameKeys != nullptr;
         {
             const int padUser = PrimaryPadUser();
-            unsigned raw = padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0xC390u) : 0u;
+            unsigned raw = padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0xC3B0u) : 0u;
             if (padUser >= 0 && padUser <= 3 && RawXInputLeftTriggerOf(padUser) > 128) raw |= 0x10000u;
-            if (!typing) raw |= matchui::KeyboardShortcutBits() & 0xC300u;
+            if (!typing) raw |= matchui::KeyboardShortcutBits() & 0xC320u;
             const unsigned pressed = raw & ~g_lastTabButtons;
             g_lastTabButtons = raw;
             if ((pressed & 0x0300u) && n > 0) {
@@ -722,6 +722,8 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                 }
                 if (!shortcut) press = want;
             }
+            // The View button (the keyboard's M): MUSIC, from any Rogue screen (the user's Music Menu answers, 2026-12-08).
+            if ((pressed & 0x0020u) && !g_buttonLatch && !shortcut) press = "VIEW";
             if (press.empty() && !g_buttonLatch) {
                 if (pressed & 0x0080u) press = "R3";
                 else if (pressed & 0x0010u) press = "START";
@@ -743,7 +745,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                     else if (d.outcome != Outcome::Stay) pressedDecision = d;
                 }
             }
-            if (!press.empty() && n > 0 && !g_buttonLatch) {
+            if (!press.empty() && (n > 0 || press == "VIEW") && !g_buttonLatch) {
                 // A screen that uses the button takes the press (START may also be the game's decide); others keep it.
                 const Decision d = model->Press(level->id, press, level->cursor);
                 if (d.outcome != Outcome::Stay) {
@@ -894,7 +896,8 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         } else if (n > 0 && !(showPanel && g_screen.runEnd.id != 0)) {  // the run's end: no cursor to move (A, Y, X)
             const int before = level->cursor;
             // The portrait tiles go four ways (the user's design, 2026-11-30); the lists the game's way.
-            const int after = showPanel && g_screen.portraits
+            const int after = showPanel && g_screen.music ? matchui::StepMusic(matchui::PrimaryMenuButtons(), before, n)
+                              : showPanel && g_screen.portraits
                                   ? matchui::StepPortraits(matchui::PrimaryMenuButtons(), before, n, matchui::MenuTextSize())
                               : showPanel && g_screen.nameKeys ? (typedNow ? before
                                                    : matchui::StepNameKeys(matchui::PrimaryMenuButtons(), before, g_screen.nameKeys->keys, n,
@@ -909,6 +912,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
     if (showPanel) {
         auto view = matchui::MenuView(g_screen, level->cursor, level->offset, false, matchui::MenuTextSize());
         view.backAction = "Back";
+        view.musicButton = level->id != ScreenId::Music && level->id != ScreenId::Jukebox && level->id != ScreenId::LeaderboardName;
         matchui::ObserveDevice(-2, true);
         matchui::ApplyControlHints(view);  // the prompts as the device in use shows them (2026-11-29)
         std::lock_guard lock(g_titleViewMutex);

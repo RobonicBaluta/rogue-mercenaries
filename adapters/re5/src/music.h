@@ -24,7 +24,7 @@ namespace rmre5::music {
 struct Context {
     const rm::music::Catalog* catalog = nullptr;  // configs\music.json
     const rm::StringSet* owned = nullptr;          // the albums owned (all of them on the unlocked package)
-    rm::music::Setting setting;                    // MOD SETTINGS' MUSIC, as chosen
+    rm::music::Selection selection;                // the MUSIC screen's tiles that play (rm::music::EffectiveSelection)
     bool inRun = false;                            // a run is active
     bool inMatch = false;                          // a match is on (its track may be playing: no swap of the theme's then)
     std::filesystem::path dataDir;
@@ -68,6 +68,14 @@ GameMusic LastGameTrack();
 /// An arena was armed (NextArena) and its match has not begun yet (a run between two arenas, or loading its first): the
 /// menus the game passes through on the way are no stretch of menus.
 bool ArenaOnItsWay(double now);
+
+/// A game tile's tracks (rm::music::kThemeTile: the theme; kBattleTile: the battle themes), for the MUSIC screen's taste:
+/// each one's file and where its loop starts (seconds; 0 none). Empty when the game's lists are not read yet or have none.
+struct GameTrackFile {
+    std::filesystem::path file;
+    double loopStart = 0.0;
+};
+std::vector<GameTrackFile> GameTileTracks(const std::string& tile);
 
 /// An album track's converted file.
 std::filesystem::path TrackFile(const std::filesystem::path& musicDir, const rm::music::Album& album, const rm::music::AlbumTrack& track);

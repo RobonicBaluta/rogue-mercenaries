@@ -118,6 +118,20 @@ void Draw(ImDrawList* list, ImVec2 at, float size, Glyph glyph) {
         Centred(list, LetterFont(size * 0.44f), size * 0.44f, centre, IM_COL32(244, 238, 219, 255), glyph == Glyph::LB ? "LB" : "RB");
         return;
     }
+    if (glyph == Glyph::View) {
+        // The View button: a small dark round button with its two overlapping windows.
+        const float r = size * 0.5f;
+        list->AddCircleFilled(centre, r, IM_COL32(0, 0, 0, 140), 28);
+        list->AddCircleFilled(centre, r - size * 0.06f, IM_COL32(52, 55, 47, 255), 28);
+        const ImU32 ink = IM_COL32(244, 238, 219, 255);
+        const float w = size * 0.3f, h = size * 0.22f, off = size * 0.09f, line = std::max(1.0f, size * 0.06f);
+        const ImVec2 back(centre.x - w * 0.5f + off, centre.y - h * 0.5f - off);
+        list->AddRect(back, ImVec2(back.x + w, back.y + h), ink, size * 0.03f, 0, line);
+        const ImVec2 front(centre.x - w * 0.5f - off * 0.5f, centre.y - h * 0.5f + off * 0.6f);
+        list->AddRectFilled(front, ImVec2(front.x + w, front.y + h), IM_COL32(52, 55, 47, 255), size * 0.03f);
+        list->AddRect(front, ImVec2(front.x + w, front.y + h), ink, size * 0.03f, 0, line);
+        return;
+    }
     if (glyph == Glyph::DPad || glyph == Glyph::DPadUpDown || glyph == Glyph::DPadLeftRight) {
         // The cross, its arms dark, the ones that move here lit gold.
         const float arm = size * 0.3f, half = size * 0.5f;

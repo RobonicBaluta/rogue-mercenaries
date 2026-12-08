@@ -12,7 +12,7 @@
 
 namespace rmre5::prompts {
 
-enum class Glyph : unsigned char { None, A, B, X, Y, LB, RB, DPad, DPadUpDown, DPadLeftRight, Key, Arrows, ArrowsUpDown };
+enum class Glyph : unsigned char { None, A, B, X, Y, LB, RB, DPad, DPadUpDown, DPadLeftRight, Key, Arrows, ArrowsUpDown, View };
 
 // What the player is using now.
 enum class Input : unsigned char { Pad, Keyboard, Mouse };
@@ -22,6 +22,7 @@ inline constexpr const char* kKeyForX = "R";
 inline constexpr const char* kKeyForY = "F";
 inline constexpr const char* kKeyForLB = "Q";
 inline constexpr const char* kKeyForRB = "E";
+inline constexpr const char* kKeyForView = "M";  // the View button: MUSIC (2026-12-08)
 
 struct Prompt {
     Glyph glyph = Glyph::None;
@@ -36,6 +37,7 @@ struct Footer {
     std::string choose;      // A's word ("Select", "Buy", "Take", "Go"); empty: nothing to choose on this row
     std::string back;        // B's word; empty: B does nothing here
     std::string x, y;        // the screen's shortcuts (items with a button); empty: none
+    std::string view;        // the View button's word ("Music"); empty: none
     bool tabs = false;       // LB/RB jump between the shop's categories
     Glyph move = Glyph::None;  // a D-pad prompt for moving (tiles, the run map)
     std::string moveLabel = "Move";
@@ -56,6 +58,7 @@ inline std::vector<Prompt> Build(const Footer& f) {
         if (!f.choose.empty()) out.push_back(key(f.choose, mouse ? "Click" : f.confirmKey));
         if (!f.x.empty()) out.push_back(key(f.x, kKeyForX));
         if (!f.y.empty()) out.push_back(key(f.y, kKeyForY));
+        if (!f.view.empty()) out.push_back(key(f.view, kKeyForView));
         if (!f.back.empty()) out.push_back(key(f.back, mouse ? "Right click" : f.backKey));
         return out;
     }
@@ -66,6 +69,7 @@ inline std::vector<Prompt> Build(const Footer& f) {
     if (!f.choose.empty()) out.push_back({confirm, Glyph::None, f.choose});
     if (!f.x.empty()) out.push_back({Glyph::X, Glyph::None, f.x});
     if (!f.y.empty()) out.push_back({Glyph::Y, Glyph::None, f.y});
+    if (!f.view.empty()) out.push_back({Glyph::View, Glyph::None, f.view});
     if (!f.back.empty()) out.push_back({cancel, Glyph::None, f.back});
     return out;
 }
@@ -79,6 +83,7 @@ inline Glyph ButtonGlyph(const std::string& name, bool confirmIsB = false) {
     if (name == "Y") return Glyph::Y;
     if (name == "LB") return Glyph::LB;
     if (name == "RB") return Glyph::RB;
+    if (name == "VIEW") return Glyph::View;
     return Glyph::None;
 }
 
@@ -91,6 +96,7 @@ inline std::string KeyCap(const std::string& name, Input input, const std::strin
     if (name == "Y") return kKeyForY;
     if (name == "LB") return kKeyForLB;
     if (name == "RB") return kKeyForRB;
+    if (name == "VIEW") return kKeyForView;
     return "";
 }
 

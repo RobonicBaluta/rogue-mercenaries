@@ -73,6 +73,13 @@ int StepList(const MenuButtons& buttons, int cursor, int count);
 /// The portrait tiles' cursor (CHARACTERS, SKINS): left, right, up and down by the game's menu directions, the columns those
 /// of MENU TEXT `textSize`.
 int StepPortraits(const MenuButtons& buttons, int cursor, int count, int textSize);
+/// The MUSIC screen's covers: the D-pad four ways (music_layout.h).
+int StepMusic(const MenuButtons& buttons, int cursor, int count);
+/// The model the MUSIC screen and an album's songs are built and decided by, whichever model owns the other screens (the
+/// online screens' own included), and that the View button asks to open MUSIC (mod.cpp's).
+void SetMusicModel(nativemenu::Model* model);
+/// A player's screen here shows `id` now.
+bool Showing(nativemenu::ScreenId id);
 /// The leaderboards' name keyboard (boardlayout::StepKeys): the first `keys` items its keys, `columns` to a row, the rest
 /// its actions under them; the cursor moved four ways by the game's menu directions.
 int StepNameKeys(const MenuButtons& buttons, int cursor, int keys, int count, int columns);
@@ -144,6 +151,10 @@ struct View {
     std::shared_ptr<const std::vector<nativemenu::BoardRun>> boardRuns;
     std::shared_ptr<const nativemenu::NameKeys> nameKeys;
     std::shared_ptr<const nativemenu::BoardsWelcome> welcome;
+    std::shared_ptr<const nativemenu::MusicShelf> music;  // the MUSIC screen's covers (none: not it)
+    // The pad's View button (the keyboard's M) opens MUSIC from this screen: its prompt in the footer (the user's Music Menu
+    // answer, 2026-12-08: "the View button ... in every Rogue menu's footer").
+    bool musicButton = false;
     int cursor = 0;
     bool confirmIsB = false;               // the game's confirm is the B button (its own setting): the glyphs swap
     prompts::Input input = prompts::Input::Pad;  // what the player uses now: the prompts are its buttons or keys

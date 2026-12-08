@@ -8,6 +8,7 @@
 #include "intermission_view.h"
 #include "lobby_layout.h"
 #include "match_ui.h"
+#include "music_layout.h"
 #include "music_player.h"
 #include "overlay.h"
 #include "portraits.h"
@@ -1389,6 +1390,8 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected, bool s
         if (row.button == "X" && f.x.empty()) f.x = word(row.label);
         if (row.button == "Y" && f.y.empty()) f.y = word(row.label);
     }
+    // The View button's MUSIC (the user's Music Menu answers, 2026-12-08: "the dedicated button").
+    if (v.musicButton && !skipping) f.view = "Music";
     if (skipping) {
         f.choose = "Skip";
         f.x.clear();
@@ -2508,8 +2511,176 @@ std::vector<Prompt> BoardPrompts(const View& v) {
         v.board && v.cursor >= 0 && v.cursor < static_cast<int>(v.board->rows.size()) ? &v.board->rows[static_cast<std::size_t>(v.cursor)] : nullptr;
     AddPrompt(out, v, "A", here != nullptr && here->entry ? "Open run" : "Ask again");
     if (v.board && v.board->canJump) AddPrompt(out, v, "R3", "Jump to you");
+    if (v.musicButton) AddPrompt(out, v, "VIEW", "Music");
     AddPrompt(out, v, "B", "Back");
     return out;
+}
+
+// ---- the MUSIC screen (nativemenu::MusicShelf; the user's Music Menu answers, 2026-12-08: "A grid of covers ... The right
+// panel shows the cursor's album larger, with its songs and where each one plays") ----------------------------------------
+// The covers four across (musiclayout): a cover each, framed green while it is on, greyed while off, dark with its price
+// while locked; the cursor's in gold. The right: its cover larger, its name and maker, ON / OFF / LOCKED, its songs, each
+// with where it plays (MENU, SHOP, BATTLE, BOSS, a character's runs), and what A does.
+
+using MusicState = nativemenu::MusicShelf::State;
+
+ImU32 PlaceColour(const std::string& place) {
+    if (place == "MENU") return kDust;
+    if (place == "SHOP") return kGreen;
+    if (place == "BATTLE") return IM_COL32(226, 65, 44, 255);
+    if (place == "BOSS") return kGold;
+    return IM_COL32(110, 186, 255, 255);  // a character's runs
+}
+
+// A tile's cover in `r`: the album's picture, else its colour with its name; the game's two tiles rust with RE5 over theirs.
+// Off: greyed; locked: dark.
+void DrawMusicCover(const Canvas& c, const nativemenu::MusicShelf::Tile& t, Rect r, float nameSize) {
+    c.Fill(r, kCell);
+    // (an album without a cover has the star for its rows' icon: its colour and name here)
+    const bool pictured = !t.game && t.cover.rfind("music/", 0) == 0 && c.Icon(t.cover, r.left, r.top, r.Width(), IM_COL32(255, 255, 255, 255));
+    if (!pictured) {
+        c.Fill(r, FromArgb(t.argb, kRule));
+        c.Stripes({r.left, r.top, r.right, r.top + std::max(4.0f, r.Height() * 0.07f)}, Fade(kInk, 0.45f));
+        const float h = r.Height();
+        if (t.game) c.Centred("RE5", {r.left, r.top + h * 0.14f, r.right, r.top + h * 0.48f}, h * 0.24f, Fade(kPaper, 0.9f));
+        c.CentredLines(t.title, {r.left + 6.0f, r.top + h * (t.game ? 0.5f : 0.3f), r.right - 6.0f, r.bottom - 6.0f}, nameSize, kPaper, 3);
+    }
+    if (t.state == MusicState::Off) c.Fill(r, IM_COL32(20, 13, 8, 120));
+    if (t.state == MusicState::Locked) c.Fill(r, IM_COL32(10, 6, 4, 175));
+}
+
+void DrawMusicTile(const Canvas& c, const musiclayout::Shelf& s, const nativemenu::MusicShelf::Tile& t, const ViewRow& row, Rect tile) {
+    const bool cursor = row.selected;
+    Rect cover = s.Cover(tile);
+    if (cursor) {
+        cover.top -= 4.0f;
+        cover.bottom -= 4.0f;
+    }
+    DrawMusicCover(c, t, cover, std::max(10.0f, s.cover * 0.1f));
+    c.Frame(cover, t.state == MusicState::On ? kGreen : kRowLine, t.state == MusicState::On ? 2.0f : 1.0f);
+    if (cursor) c.Frame({cover.left - 4.0f, cover.top - 4.0f, cover.right + 4.0f, cover.bottom + 4.0f}, kGold, 2.0f);
+    // Its state, top right; a note while its taste plays, top left.
+    const float h = std::max(12.0f, s.nameSize * 0.95f);
+    const std::string word = t.state == MusicState::On ? "ON" : t.state == MusicState::Off ? "OFF" : "LOCKED";
+    const float w = c.Width(word, h * 0.62f) + h * 0.9f;
+    Tag(c, word, cover.right - w - 4.0f, cover.top + 4.0f, h,
+        t.state == MusicState::On ? kGreen : t.state == MusicState::Off ? kMuted : kRule, t.state == MusicState::Locked ? kPaper : kInk);
+    if (t.tasting) Tag(c, "TASTE", cover.left + 4.0f, cover.top + 4.0f, h, kDust, kInk);
+    // Its name under it; a locked one's price under that, else its maker.
+    const Rect name = s.Name(tile);
+    const float line = s.nameSize + 2.0f;
+    c.Centred(t.title, {name.left, name.top, name.right, name.top + line}, s.nameSize, cursor ? kGold : kPaper);
+    const std::string under = t.state == MusicState::Locked ? t.price : t.by;
+    const ImU32 underColour = t.state == MusicState::Locked ? (t.afford ? kDust : kShort) : kMuted;
+    c.Centred(under, {name.left, name.top + line, name.right, name.top + line * 2.0f}, s.nameSize * 0.82f, underColour);
+}
+
+// The cursor's tile, large, with its songs.
+void DrawMusicSide(const Canvas& c, const musiclayout::Shelf& s, const View& v, const nativemenu::MusicShelf::Tile& t) {
+    Plate(c, s.side);
+    const float pad = v.compact ? 10.0f : 18.0f;
+    const Rect in{s.side.left + pad + kTileSlant * 0.5f, s.side.top + pad, s.side.right - pad, s.side.bottom - pad * 0.7f};
+    const float big = std::min(in.Width() * 0.4f, v.compact ? 92.0f : 150.0f);
+    const Rect cover{in.left, in.top, in.left + big, in.top + big};
+    DrawMusicCover(c, t, cover, v.compact ? 11.0f : 15.0f);
+    c.Frame(cover, t.state == MusicState::On ? kGreen : kRowLine, t.state == MusicState::On ? 2.0f : 1.0f);
+    const float size = v.compact ? 13.0f : 17.0f + static_cast<float>(std::clamp(v.textSize, 0, 2)) * 1.5f;
+    const float x = cover.right + pad * 0.8f;
+    float y = in.top;
+    c.Title(t.title, {x, y, in.right, y + size * 1.7f}, size * 1.35f, kGold);
+    y += size * 1.75f;
+    c.Line(t.by, {x, y, in.right, y + size * 1.2f}, size * 0.8f, kMuted);
+    y += size * 1.5f;
+    const float tagH = size * 1.2f;
+    if (t.state == MusicState::On) {
+        Tag(c, t.last ? "ON: THE ONLY ONE" : "ON: IT PLAYS", x, y, tagH, kGreen, kInk);
+    } else if (t.state == MusicState::Off) {
+        Tag(c, "OFF", x, y, tagH, kMuted, kInk);
+    } else {
+        const float w = Tag(c, "LOCKED", x, y, tagH, kRule, kPaper);
+        c.Line(t.price, {x + w + 8.0f, y, in.right, y + tagH}, size * 0.9f, t.afford ? kDust : kShort);
+    }
+    if (t.tasting) Tag(c, "TASTE PLAYING", x, y + tagH + 6.0f, tagH * 0.85f, kDust, kInk);
+
+    // The songs and where each plays.
+    float top = std::max(cover.bottom, y + tagH * 2.0f + 6.0f) + pad * 0.8f;
+    const float lineSize = size * 0.85f, rowH = lineSize * 1.75f;
+    const float bottom = in.bottom - (t.line.empty() ? 0.0f : lineSize * 1.8f);
+    c.Line(t.game ? "WHAT PLAYS" : "SONGS AND WHERE THEY PLAY", {in.left, top, in.right, top + lineSize * 1.3f}, lineSize * 0.85f, kDust);
+    top += lineSize * 1.5f;
+    c.Fill({in.left, top - 3.0f, in.right, top - 2.0f}, kRule);
+    const int fits = std::max(1, static_cast<int>((bottom - top) / rowH));
+    const int songs = static_cast<int>(t.songs.size());
+    for (int i = 0; i < songs && i < fits; ++i) {
+        const nativemenu::MusicShelf::Song& song = t.songs[static_cast<std::size_t>(i)];
+        const float ry = top + static_cast<float>(i) * rowH;
+        if (i == fits - 1 && songs > fits) {
+            c.Line("+" + std::to_string(songs - fits + 1) + " MORE", {in.left, ry, in.right, ry + rowH}, lineSize * 0.85f, kMuted);
+            break;
+        }
+        // The places from the right; the title takes what is left.
+        float right = in.right;
+        const float chipH = lineSize * 1.15f;
+        for (auto p = song.places.rbegin(); p != song.places.rend(); ++p) {
+            const float w = c.Width(*p, chipH * 0.62f) + chipH * 0.9f;
+            if (right - w < in.left + in.Width() * 0.35f) break;
+            Tag(c, *p, right - w, ry + (rowH - chipH) * 0.5f, chipH, PlaceColour(*p), kInk);
+            right -= w + 4.0f;
+        }
+        if (song.places.empty()) {
+            const float w = c.Width("NOT PLAYED", lineSize * 0.8f) + 2.0f;
+            c.Line("NOT PLAYED", {in.right - w, ry, in.right, ry + rowH}, lineSize * 0.8f, kMuted, true);
+            right -= w + 6.0f;
+        }
+        c.Line((song.playing ? "> " : "") + song.title, {in.left, ry + (rowH - lineSize * 1.2f) * 0.5f, right - 8.0f, ry + rowH},
+               lineSize, song.playing ? kGold : kPaper);
+    }
+    if (!t.line.empty()) c.Line(t.line, {in.left, in.bottom - lineSize * 1.4f, in.right, in.bottom}, lineSize * 0.9f, kDust);
+}
+
+std::vector<Prompt> MusicPrompts(const View& v, const nativemenu::MusicShelf::Tile* t) {
+    std::vector<Prompt> out;
+    AddPrompt(out, v, "DPAD", "Move");
+    if (t != nullptr) {
+        if (t->state == MusicState::Locked) {
+            if (t->afford) AddPrompt(out, v, "A", "Buy");
+        } else if (!t->last) {
+            AddPrompt(out, v, "A", t->state == MusicState::On ? "Switch off" : "Switch on");
+        }
+        AddPrompt(out, v, "X", t->tasting ? "Stop" : "Taste");
+        if (!t->game && t->state != MusicState::Locked) AddPrompt(out, v, "Y", "Songs");
+    }
+    AddPrompt(out, v, "B", "Back");
+    return out;
+}
+
+void DrawMusic(const Canvas& c, const Layout& layout, const View& v, const Motion& motion, double now) {
+    const nativemenu::MusicShelf& shelf = *v.music;
+    const auto s = musiclayout::Make(layout, v.textSize, v.totalItems, v.compact);
+    const nativemenu::MusicShelf::Tile* cursor = nullptr;
+    int order = 1;
+    for (const ViewRow& row : v.rows) {
+        if (row.index < 0 || row.index >= static_cast<int>(shelf.tiles.size())) continue;
+        const nativemenu::MusicShelf::Tile& t = shelf.tiles[static_cast<std::size_t>(row.index)];
+        if (row.selected) cursor = &t;
+        const Rect tile = s.Tile(row.index, v.firstListed);
+        if (tile.Width() <= 0.0f) continue;
+        const int start = c.draw->VtxBuffer.Size;
+        DrawMusicTile(c, s, t, row, tile);
+        Rise(c, start, motion, now, std::min(order++, 10), 18.0f);
+    }
+    // More rows than shown: a bar at the right with the rows shown in the accent.
+    if (const int total = s.TotalRows(); total > s.rows) {
+        const float x = s.grid.right + 4.0f, unit = s.grid.Height() / static_cast<float>(total);
+        c.Fill({x, s.grid.top, x + 3.0f, s.grid.bottom}, kRule);
+        c.Fill({x, s.grid.top + static_cast<float>(v.firstListed) * unit, x + 3.0f, s.grid.top + static_cast<float>(v.firstListed + s.rows) * unit}, kGold);
+    }
+    const int start = c.draw->VtxBuffer.Size;
+    if (cursor != nullptr) DrawMusicSide(c, s, v, *cursor);
+    Rise(c, start, motion, now, 2, 18.0f);
+    Rect footer = layout.footer;
+    footer.right -= kPanelSlant * 1.25f;
+    c.Prompts(MusicPrompts(v, cursor), footer, layout.detailSize * 0.85f, kMuted);
 }
 
 // A run, opened: its player and place, the character and outfit, the perks and totals, every arena beside the player's best.
@@ -3576,6 +3747,11 @@ void DrawIntermissionPanel(const View& v, int seat) {
         Rect footer = layout.footer;
         footer.right -= kPanelSlant * 1.25f;
         c.Prompts(row, footer, layout.detailSize * 0.85f, kMuted);
+        c.draw->PopClipRect();
+        return;
+    }
+    if (v.music) {
+        DrawMusic(c, layout, v, motion, now);  // its own footer
         c.draw->PopClipRect();
         return;
     }

@@ -2,7 +2,9 @@
 // arenas and the menus): the catalogue, MUSIC's values, what plays where, and the converted streams' numbers.
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -530,4 +532,182 @@ TEST_CASE("albums: the shipped catalogue is Chelas's Goin' Rogue", "[music]") {
         INFO(key);
         CHECK((in(p.arena) || in(p.boss) || in(p.menu) || in(p.shop)));
     }
+}
+
+// ---- the MUSIC screen (the user's Music Menu answers, 2026-12-08) --------------------------------------------------------
+
+TEST_CASE("albums: MUSIC's value of before carries over as tiles", "[music]") {
+    // The workshop's "decided without asking": MERCENARIES the theme alone, BATTLE THEMES the theme with the game's battle
+    // themes, an album that album alone, EVERYTHING every album on.
+    const Catalog c = TwoAlbums();
+    const rm::StringSet owned = {"full"};
+    CHECK(SelectionFromSetting(Setting{Choice::Mercenaries, {}}, c, owned) == Selection{kThemeTile});
+    CHECK(SelectionFromSetting(Setting{Choice::BattleThemes, {}}, c, owned) == Selection{kThemeTile, kBattleTile});
+    CHECK(SelectionFromSetting(Setting{Choice::Album, "full"}, c, owned) == Selection{"full"});
+    CHECK(SelectionFromSetting(Setting{Choice::Everything, {}}, c, owned) == Selection{kThemeTile, kBattleTile, "full"});
+    CHECK(SelectionFromSetting(Setting{Choice::Everything, {}}, c, {"full", "test"}) == Selection{kThemeTile, kBattleTile, "test", "full"});
+    // And back, for an older build reading the same file.
+    CHECK(SettingForOlderBuilds({kThemeTile}) == Setting{Choice::Mercenaries, {}});
+    CHECK(SettingForOlderBuilds({kThemeTile, kBattleTile}) == Setting{Choice::BattleThemes, {}});
+    CHECK(SettingForOlderBuilds({kBattleTile}) == Setting{Choice::BattleThemes, {}});
+    CHECK(SettingForOlderBuilds({"full"}) == Setting{Choice::Album, "full"});
+    CHECK(SettingForOlderBuilds({kThemeTile, "full"}) == Setting{Choice::Everything, {}});
+    CHECK(SettingForOlderBuilds({"test", "full"}) == Setting{Choice::Everything, {}});
+}
+
+TEST_CASE("albums: the tiles that play, and the last one stays on", "[music]") {
+    const Catalog c = TwoAlbums();
+    const rm::StringSet owned = {"test", "full"};
+    // The screen's order, whatever the saved order; an album no longer owned or listed drops out; nothing left: the battle
+    // themes, as an album no longer owned played before.
+    CHECK(EffectiveSelection({"full", kBattleTile, "test"}, c, owned) == Selection{kBattleTile, "test", "full"});
+    CHECK(EffectiveSelection({"full", "gone"}, c, {"test"}) == Selection{kThemeTile, kBattleTile});
+    CHECK(EffectiveSelection({}, c, owned) == Selection{kThemeTile, kBattleTile});
+
+    Selection on = {"full"};
+    CHECK_FALSE(Toggle(on, "full", c, owned));  // "The last album that's on can't be switched off"
+    CHECK(on == Selection{"full"});
+    CHECK(Toggle(on, kThemeTile, c, owned));
+    CHECK(on == Selection{kThemeTile, "full"});
+    CHECK(Toggle(on, "full", c, owned));
+    CHECK(on == Selection{kThemeTile});
+    CHECK_FALSE(Toggle(on, kThemeTile, c, owned));
+    CHECK_FALSE(Toggle(on, "test", c, {"full"}));  // not owned: bought first
+    CHECK_FALSE(Toggle(on, "nowhere", c, owned));
+    CHECK(Toggle(on, "test", c, owned));
+    CHECK(on == Selection{kThemeTile, "test"});
+    // Switching from the default (nothing saved): the theme and the battle themes were on.
+    Selection fresh;
+    CHECK(Toggle(fresh, kThemeTile, c, owned));
+    CHECK(fresh == Selection{kBattleTile});
+    // "An album you buy comes on straight away, beside the ones already on."
+    CHECK(WithAlbum({kThemeTile}, "full", c, owned) == Selection{kThemeTile, "full"});
+    CHECK(WithAlbum({}, "test", c, owned) == Selection{kThemeTile, kBattleTile, "test"});
+    CHECK(WithAlbum({"test"}, "test", c, owned) == Selection{"test"});
+}
+
+TEST_CASE("albums: one album on sounds as picking it did", "[music]") {
+    // "With one album on, everything sounds exactly as picking that album does today."
+    const auto json = nlohmann::json::parse(R"({"albums": [
+      {"id": "a", "tracks": [{"id": "fight", "plays": ["battle"]}, {"id": "boss", "plays": ["boss"]}, {"id": "menu", "plays": ["menu"]},
+                             {"id": "wesker", "plays": ["character:wesker"]}, {"id": "sheva", "plays": ["character:sheva", "menu"]},
+                             {"id": "shop", "plays": ["shop"]}]},
+      {"id": "b", "tracks": [{"id": "any"}, {"id": "jill", "plays": ["character:jill"]}]},
+      {"id": "c", "tracks": [{"id": "fight", "plays": ["arena"]}, {"id": "loose"}]}
+    ]})");
+    const Catalog c = ParseCatalog(json);
+    const rm::StringSet owned = {"a", "b", "c"};
+    for (const char* album : {"a", "b", "c"}) {
+        for (const std::vector<std::string>& who : {std::vector<std::string>{}, {"wesker"}, {"jill", "sheva"}}) {
+            INFO(album << " with " << who.size() << " characters");
+            const Pools before = PoolsFor(Setting{Choice::Album, album}, c, owned, who);
+            const PlacePools now = PoolsForSelection({album}, c, owned, who);
+            REQUIRE(now.arena.size() == 1);
+            CHECK(now.arena.front().id == album);
+            CHECK(GroupKeys(now.arena) == before.arena);
+            CHECK(GroupKeys(now.boss) == before.boss);
+            CHECK(GroupKeys(now.menu) == MenuPool(before));
+            CHECK(GroupKeys(now.shop) == before.shop);
+        }
+    }
+}
+
+TEST_CASE("albums: each place plays the songs set for it from the tiles on", "[music]") {
+    const Catalog c = TwoAlbums();
+    const rm::StringSet owned = {"test", "full"};
+    // The theme alone: the theme in the arenas and at the bosses, the game's menu music, no shop song (as MERCENARIES).
+    PlacePools p = PoolsForSelection({kThemeTile}, c, owned);
+    CHECK(p.arena == std::vector<SongGroup>{{kThemeTile, {}}});
+    CHECK(p.boss == std::vector<SongGroup>{{kThemeTile, {}}});
+    CHECK(p.menu == std::vector<SongGroup>{{kGameMenuGroup, {kGameMenuMusic}}});
+    CHECK(p.shop.empty());
+    // Every tile: each its own group; at the bosses the game's tiles and the album with boss songs; "test" has none, so it
+    // sits the bosses out (its songs are its battle songs) and the menus take the songs marked for them only.
+    p = PoolsForSelection({kThemeTile, kBattleTile, "test", "full"}, c, owned);
+    REQUIRE(p.arena.size() == 4);
+    CHECK(p.arena[0] == SongGroup{kThemeTile, {}});
+    CHECK(p.arena[1] == SongGroup{kBattleTile, {}});
+    CHECK(p.arena[2] == SongGroup{"test", {"album:test/burst", "album:test/area-1"}});
+    CHECK(p.arena[3] == SongGroup{"full", {"album:full/fight", "album:full/fight2"}});
+    CHECK(p.boss == std::vector<SongGroup>{{kThemeTile, {}}, {kBattleTile, {}}, {"full", {"album:full/boss"}}});
+    CHECK(p.menu == std::vector<SongGroup>{{kGameMenuGroup, {kGameMenuMusic}}, {"full", {"album:full/menu"}}});
+    // The boss arena's fallback: the battle songs without the character songs.
+    CHECK(p.boss_fallback.size() == 4);
+    // Two albums, neither with boss songs nor menu songs: each one's battle songs at the bosses, each one's songs in the menus.
+    const auto json = nlohmann::json::parse(R"({"albums": [
+      {"id": "x", "tracks": [{"id": "one"}]}, {"id": "y", "tracks": [{"id": "two", "plays": ["battle"]}, {"id": "three"}]}]})");
+    const Catalog xy = ParseCatalog(json);
+    p = PoolsForSelection({"x", "y"}, xy, {"x", "y"});
+    CHECK(p.boss == std::vector<SongGroup>{{"x", {"album:x/one"}}, {"y", {"album:y/two"}}});
+    CHECK(p.menu == std::vector<SongGroup>{{"x", {"album:x/one"}}, {"y", {"album:y/three"}}});
+    CHECK(p.shop.empty());
+    CHECK(GroupKeys(p.boss) == std::vector<std::string>{"album:x/one", "album:y/two"});
+}
+
+TEST_CASE("albums: several albums on take turns, at random", "[music]") {
+    // The user's pick "Albums take turns" and their note "a bit more random, not sequencial": every tile on as likely, in no
+    // fixed order, never one three arenas in a row; an album's songs go round before one comes again.
+    const std::vector<SongGroup> groups = {{kThemeTile, {"theme"}}, {"gr", {"g1", "g2", "g3"}}, {"re3", {"r1", "r2", "r3", "r4"}}};
+    GroupTurns turns(12345);
+    std::map<std::string, int> share;
+    std::map<std::string, int> songs;
+    std::string last;
+    int run = 0, repeats = 0, longest = 0;
+    std::vector<std::string> sequence;
+    for (int i = 0; i < 3000; ++i) {
+        const std::string key = turns.Next(groups);
+        const std::string group = turns.LastGroup();
+        ++share[group];
+        ++songs[key];
+        sequence.push_back(group);
+        run = group == last ? run + 1 : 1;
+        if (group == last) ++repeats;
+        longest = std::max(longest, run);
+        last = group;
+    }
+    for (const auto& g : groups) {
+        INFO(g.id << " " << share[g.id]);
+        CHECK(share[g.id] > 850);  // a third each, give or take
+        CHECK(share[g.id] < 1150);
+    }
+    CHECK(longest <= 2);    // never three in a row
+    CHECK(repeats > 100);   // but not a fixed rotation either: twice in a row happens
+    // RE3's four songs share its turns evenly (its own round).
+    for (const char* k : {"r1", "r2", "r3", "r4"}) CHECK(std::abs(songs[k] - share["re3"] / 4) <= 1);
+    // Not the same order each time round.
+    bool differs = false;
+    for (std::size_t i = 3; i + 3 <= sequence.size() && !differs; i += 3) {
+        differs = !std::equal(sequence.begin(), sequence.begin() + 3, sequence.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    CHECK(differs);
+    // One group: always it; none with a song: nothing.
+    GroupTurns lone(7);
+    for (int i = 0; i < 5; ++i) CHECK(lone.Next({{"a", {"s"}}}) == "s");
+    CHECK(lone.Next({{"a", {}}}).empty());
+    CHECK(lone.Next({}).empty());
+}
+
+TEST_CASE("albums: the menus' and shops' next song takes albums in turn too", "[music]") {
+    const std::vector<SongGroup> groups = {{kGameMenuGroup, {kGameMenuMusic}}, {"gr", {"g1", "g2", "g3", "g4"}}};
+    std::map<std::string, int> share;
+    for (std::uint64_t r = 0; r < 4000; ++r) {
+        const std::string k = NextGroupedSong(groups, "", r * 2654435761ull);
+        ++share[k == kGameMenuMusic ? std::string(kGameMenuGroup) : std::string("gr")];
+    }
+    CHECK(share[kGameMenuGroup] > 1800);  // half, though the album has four songs
+    CHECK(share["gr"] > 1800);
+    // Never the song that just ended while another is there; a lone song again.
+    for (std::uint64_t r = 0; r < 50; ++r) CHECK(NextGroupedSong(groups, kGameMenuMusic, r) != kGameMenuMusic);
+    for (std::uint64_t r = 0; r < 50; ++r) CHECK(NextGroupedSong({{"gr", {"g1", "g2"}}}, "g1", r) == "g2");
+    CHECK(NextGroupedSong({{"gr", {"g1"}}}, "g1", 3) == "g1");
+    CHECK(NextGroupedSong({}, "g1", 3).empty());
+    // A visit: where it was left while it is still on; else the next.
+    const ShopSongMemory memory{"run-1", "g2", 41.0};
+    CHECK(GroupedVisit(memory, groups, "run-1", 9).key == "g2");
+    CHECK(GroupedVisit(memory, groups, "run-1", 9).from == 41.0);
+    CHECK(GroupedVisit(memory, groups, "run-2", 9).from == 0.0);
+    CHECK(GroupedVisit(memory, {{"x", {"x1"}}}, "run-1", 9).key == "x1");
+    const ShopSongPick again = GroupedSongEnded("x1", {{"x", {"x1"}}}, 12.5, 4);
+    CHECK(again.key == "x1");
+    CHECK(again.from == 12.5);
 }

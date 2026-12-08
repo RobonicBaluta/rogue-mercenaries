@@ -4,6 +4,7 @@
 #include "intermission_navigation.h"
 #include "lobby_layout.h"
 #include "match_ui.h"
+#include "music_layout.h"
 #include "run_map_layout.h"
 #include <utility>
 
@@ -43,6 +44,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.boardRuns = screen.boardRuns;
     view.nameKeys = screen.nameKeys;
     view.welcome = screen.welcome;
+    view.music = screen.music;
     for (const auto& item : screen.items) {
         if (!item.category.empty() && std::find(view.categories.begin(), view.categories.end(), item.category) == view.categories.end())
             view.categories.push_back(item.category);
@@ -57,7 +59,10 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     auto layout = intermissionlayout::Make(compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
     // A style stage's roulette takes the top of the list's room.
     if (view.roulette.id != 0) layout = intermissionlayout::BelowRoulette(layout, intermissionlayout::RouletteBand(compact));
-    if (view.portraits) {
+    if (view.music) {
+        // The MUSIC screen's covers: `offset` is the first row shown.
+        offset = musiclayout::FirstRow(offset, cursor, musiclayout::Make(layout, view.textSize, view.totalItems, compact));
+    } else if (view.portraits) {
         // The portrait tiles: `offset` is the first row shown.
         offset = intermissionlayout::PortraitFirstRow(
             offset, cursor, intermissionlayout::MakePortraitGrid(layout, view.textSize, view.totalItems, compact));
@@ -89,7 +94,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         row.ascension = item.ascension;
         view.rows.push_back(std::move(row));
     };
-    if (view.portraits) {
+    if (view.portraits || view.music) {
         for (int i = 0; i < view.totalItems; ++i) add(i);  // every tile; the drawer shows the rows from firstListed
         return view;
     }
@@ -172,6 +177,13 @@ inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
         const auto card = boardlayout::MakeWelcome(layout);
         for (const ViewRow& row : view.rows) {
             if (card.Choice(row.index).Contains(x, y)) return &row;
+        }
+        return nullptr;
+    }
+    if (view.music) {
+        const auto shelf = musiclayout::Make(layout, view.textSize, view.totalItems, view.compact);
+        for (const ViewRow& row : view.rows) {
+            if (shelf.Hit(row.index, view.firstListed).Contains(x, y)) return &row;
         }
         return nullptr;
     }

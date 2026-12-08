@@ -308,9 +308,9 @@ TEST_CASE("The menu's SHOP shows Credits where the shops between arenas show Nai
     CHECK(view.money == 1080);
 }
 
-// The Rogue soundtracks (the user, 2026-12-07: albums bought in the SHOP with Credits, a taste with Y, a jukebox under
-// STATISTICS): the album rows and the jukebox's.
-TEST_CASE("The SHOP's MUSIC tab sells albums; STATISTICS' MUSIC plays the owned ones", "[menu]") {
+// The Rogue soundtracks (the user, 2026-12-07: albums bought in the SHOP with Credits, a taste with Y; their songs on the
+// MUSIC screen's Y since 2026-12-08): the album rows and an album's songs.
+TEST_CASE("The SHOP's MUSIC tab sells albums; an owned album's songs play", "[menu]") {
     const auto catalog = rm::music::ParseCatalog(nlohmann::json::parse(R"({"albums": [
       {"id": "test", "title": "Test Album", "composer": "Chelas", "cover": "cover.png", "color": "#C9A227", "price": 150,
        "tracks": [{"id": "burst", "title": "Granade Burst Tech"}, {"id": "area-1", "title": "Area 1"}]}]})"));
@@ -331,20 +331,71 @@ TEST_CASE("The SHOP's MUSIC tab sells albums; STATISTICS' MUSIC plays the owned 
     CHECK_FALSE(rows[0].locked);
     CHECK(rows[0].help.find("Now playing: Area 1") != std::string::npos);
     CHECK(metamenus::JukeboxItems(catalog, owned, "").empty());
-    CHECK(metamenus::JukeboxRow(catalog, owned).locked);
 
     owned.insert("test");
     rows = metamenus::AlbumShopItems(catalog, owned, 500);
     CHECK(rows[0].detail == "OWNED");
     CHECK(rows[0].price == -1);
     CHECK(rows[0].locked);
-    const auto row = metamenus::JukeboxRow(catalog, owned);
-    CHECK_FALSE(row.locked);
-    CHECK(row.detail == "2 SONGS");
+    CHECK(rows[0].help.find("MUSIC screen") != std::string::npos);
     const auto songs = metamenus::JukeboxItems(catalog, owned, "album:test/burst");
     REQUIRE(songs.size() == 2);
     CHECK(songs[0].key == "track/test/burst");
     CHECK(songs[0].detail == "PLAYING");
     CHECK(songs[1].label == "AREA 1");
     CHECK(songs[1].detail == "TEST ALBUM");
+    CHECK(metamenus::JukeboxItems(catalog, owned, "", metamenus::Same, "test").size() == 2);
+    CHECK(metamenus::JukeboxItems(catalog, owned, "", metamenus::Same, "other").empty());  // one album's songs
+}
+
+// The MUSIC screen (the user's Music Menu answers, 2026-12-08): the game's two tiles, then every album; on, off or locked
+// with its price; the last one on says so; each song with where it plays.
+TEST_CASE("The MUSIC screen: covers switched on and off, locked ones with their price", "[menu]") {
+    const auto catalog = rm::music::ParseCatalog(nlohmann::json::parse(R"({"albums": [
+      {"id": "a", "title": "Album A", "composer": "Chelas", "cover": "a.png", "color": "#C9A227", "price": 150,
+       "tracks": [{"id": "fight", "title": "Fight", "plays": ["battle"]}, {"id": "lobby", "title": "Lobby", "plays": ["menu", "shop"]},
+                  {"id": "chris", "title": "Chris", "plays": ["character:chris"]}]},
+      {"id": "b", "title": "Album B", "composer": "Other", "price": 300, "tracks": [{"id": "one", "title": "One"}]}]})"));
+    rm::StringSet owned{"a"};
+    const rm::music::Selection on{rm::music::kBattleTile, "a"};
+    const auto names = [](const std::string& id) { return id == "chris" ? std::string("Chris Redfield") : id; };
+    const auto parts = metamenus::MusicScreen(catalog, owned, on, 200, "album:a/lobby", metamenus::Same, names);
+    REQUIRE(parts.items.size() == 4);
+    REQUIRE(parts.shelf.tiles.size() == 4);
+    CHECK(parts.items[0].key == "music/@mercenaries");
+    CHECK(parts.items[1].key == "music/@battle");
+    CHECK(parts.items[2].key == "music/a");
+    CHECK(parts.items[3].key == "music/b");
+    using State = nativemenu::MusicShelf::State;
+    CHECK(parts.shelf.tiles[0].state == State::Off);
+    CHECK(parts.shelf.tiles[0].game);
+    CHECK(parts.shelf.tiles[1].state == State::On);
+    CHECK(parts.shelf.tiles[2].state == State::On);
+    CHECK_FALSE(parts.shelf.tiles[2].last);
+    CHECK(parts.shelf.tiles[2].tasting);
+    CHECK(parts.shelf.tiles[2].cover == "music/a/a");
+    CHECK(parts.shelf.tiles[3].state == State::Locked);
+    CHECK(parts.items[3].locked);
+    CHECK(parts.shelf.tiles[3].price == "300 CREDITS");
+    CHECK_FALSE(parts.shelf.tiles[3].afford);  // 200 Credits
+    CHECK(parts.shelf.tiles[3].line.find("Short by") != std::string::npos);
+    CHECK(parts.shelf.count == "2 OF 3 ON");  // the game's two and the album owned
+
+    // Where each song plays: its places, and a character's runs by name; the taste's song marked.
+    const auto& songs = parts.shelf.tiles[2].songs;
+    REQUIRE(songs.size() == 3);
+    CHECK(songs[0].places == std::vector<std::string>{"BATTLE"});
+    CHECK(songs[1].places == std::vector<std::string>{"MENU", "SHOP"});
+    CHECK(songs[1].playing);
+    CHECK(songs[2].places == std::vector<std::string>{"CHRIS REDFIELD"});
+    // A locked album's songs say where they would play once bought: a song marked for nothing fills its album's places.
+    const auto& locked = parts.shelf.tiles[3].songs;
+    REQUIRE(locked.size() == 1);
+    CHECK(std::find(locked[0].places.begin(), locked[0].places.end(), "BATTLE") != locked[0].places.end());
+
+    // One on: it says it is the last.
+    const auto alone = metamenus::MusicScreen(catalog, owned, rm::music::Selection{"a"}, 500);
+    CHECK(alone.shelf.tiles[2].last);
+    CHECK(alone.shelf.tiles[3].afford);
+    CHECK(alone.shelf.count == "1 OF 3 ON");
 }

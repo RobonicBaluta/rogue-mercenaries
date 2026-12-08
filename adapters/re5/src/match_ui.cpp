@@ -98,6 +98,10 @@ bool g_actionPromptHooksReady = false;  // set at installation, before queued ho
 std::atomic<bool> g_enabled{false};
 std::atomic<Model*> g_model{nullptr};
 std::atomic<Model*> g_ownedModel{nullptr};
+// MUSIC and an album's songs, whoever owns the other screens (the online screens' model too), and the View button's opener.
+std::atomic<Model*> g_musicModel{nullptr};
+// The screen on top of each player's stack (-1 none), for Showing without the lock.
+std::atomic<int> g_showing[2] = {-1, -1};
 Model* g_modelBeforeOwned = nullptr; // under g_mutex
 std::atomic<bool> g_open{false};
 std::atomic<bool> g_refreshRequested{false};
@@ -175,11 +179,20 @@ void HideView(int h) {
 // player's own (also on one screen in turns), else -1 (the model's turn, UiSeat).
 int HostSeat(int h) { return g_soloSeat >= 0 ? g_soloSeat : g_dual ? h : -1; }
 
+// The model that builds and decides screen `id`: MUSIC's own for it and an album's songs, else the screens' own.
+Model* ModelFor(ScreenId id) {
+    if (id == ScreenId::Music || id == ScreenId::Jukebox) {
+        if (Model* music = g_musicModel.load()) return music;
+    }
+    return g_model.load();
+}
+
 void Rebuild(int h) {
     Host& host = g_hosts[h];
     if (host.stack.empty()) return;
-    Model* model = g_model.load();
     const ScreenId id = host.stack.back().id;
+    Model* model = ModelFor(id);
+    g_showing[h] = static_cast<int>(id);
     const int seat = HostSeat(h);
     host.screen = !model ? Screen{} : seat >= 0 ? model->BuildFor(id, seat) : model->Build(id);
     Focus& level = host.CurrentFocus();
@@ -192,6 +205,7 @@ void Rebuild(int h) {
 
 void CloseLocked() {
     for (Host& host : g_hosts) host = Host{};
+    g_showing[0] = g_showing[1] = -1;
     g_dual = false;
     g_soloSeat = -1;
     HideView(0);
@@ -386,6 +400,8 @@ void PublishView(int h, Host& host, int keyboardSeat) {
     }
     if (view.panel == Panel::Inventory) view.backAction = "Back";
     else if (view.panel == Panel::Shop && !g_ownedModel.load()) view.backAction = "Leave shop";
+    view.musicButton = g_musicModel.load() != nullptr && !host.stack.empty() && host.stack.back().id != ScreenId::Music &&
+                       host.stack.back().id != ScreenId::Jukebox;
     ApplyControlHints(view);
     host.dirty = false;
     std::lock_guard lock(g_viewMutex);
@@ -414,10 +430,12 @@ void UpdateDual(bool overlayReady) {
     g_dual = dual;
     if (dual) {
         g_hosts[1] = Host{};
+        g_showing[1] = -1;
         if (g_soloSeat == 1) {
             // Player 2's own screen: theirs alone, player 1's half shows none.
             g_hosts[1].stack = std::move(g_hosts[0].stack);
             g_hosts[0] = Host{};
+            g_showing[0] = -1;
             HideView(0);
         } else if (g_soloSeat < 0 && !g_hosts[0].stack.empty()) {
             g_hosts[1].stack.assign(1, Level{g_hosts[0].stack.front().id});
@@ -435,6 +453,7 @@ void UpdateDual(bool overlayReady) {
             g_hosts[0].latch = true;
         }
         g_hosts[1] = Host{};
+        g_showing[1] = -1;
         HideView(1);
         RM_LOGI("match ui: one screen for both players");
     }
@@ -442,6 +461,55 @@ void UpdateDual(bool overlayReady) {
     for (int h = 0; h < 2; ++h) {
         if (!g_hosts[h].stack.empty()) Rebuild(h);
     }
+}
+
+// A decision on host `h`'s screen `id` (A's, B's or a screen's own button's). False when the screens closed.
+bool ApplyDecision(std::uintptr_t self, int h, const Decision& d, ScreenId id) {
+    Host& host = g_hosts[h];
+    switch (d.outcome) {
+        case Outcome::Stay: break;
+        case Outcome::Denied: nativemenu::Sound(nativemenu::SoundKind::Deny, self); break;
+        case Outcome::Refresh:
+            nativemenu::Sound(nativemenu::SoundKind::Decide, self);
+            Rebuild(h);
+            break;
+        case Outcome::Push:
+            nativemenu::Sound(nativemenu::SoundKind::Decide, self);
+            host.stack.push_back(Level{d.next});
+            Rebuild(h);
+            break;
+        case Outcome::Back:
+            nativemenu::Sound(nativemenu::SoundKind::Cancel, self);
+            if (host.stack.size() > 1) {
+                host.stack.pop_back();
+                Rebuild(h);
+            } else if (g_dual && g_soloSeat < 0) {
+                // M10: a player's first screen is where the run has them; it stays.
+                Model* model = g_model.load();
+                host.stack.assign(1, Level{model ? model->SeatScreen(h, id) : id});
+                Rebuild(h);
+            } else {
+                CloseLocked();
+                return false;
+            }
+            break;
+        case Outcome::BackPast:
+            nativemenu::Sound(nativemenu::SoundKind::Decide, self);
+            if (host.stack.size() > 1) {
+                host.stack.resize(std::max<std::size_t>(1, intermissionnav::KeepAfterBackPast(host.stack, d.next)));
+                Rebuild(h);
+            }
+            break;
+        case Outcome::Close:
+        case Outcome::StartRun:
+        case Outcome::StartNativeMercenaries:
+            nativemenu::Sound(nativemenu::SoundKind::Decide, self);
+            CloseLocked();
+            return false;
+    }
+    // The other player's screen shows what this one changed (a vote, the storage).
+    if (g_dual && d.outcome != Outcome::Stay && d.outcome != Outcome::Denied) Rebuild(1 - h);
+    return true;
 }
 
 // One frame of host `h`: where it belongs, input, then its texts. False when the screens closed.
@@ -500,24 +568,32 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
     const bool keyCancel = (buttons.trigger & nativemenu::PadBits(re5::off::kPadCancelMask)) != 0;
     // The screen's shortcuts (the UI rework, 2026-11-29): X and Y choose the item that carries that button from anywhere
     // on the screen; LB and RB jump to the first item of the previous or next shop category. This host's pad, pressed now.
+    // The View button (the keyboard's M) opens MUSIC from any screen (the user's Music Menu answers, 2026-12-08); on MUSIC
+    // and an album's songs X and Y are the screen's own (a taste, the songs).
+    std::string press;
     {
         const int padUser = g_dual ? g_pads[h] : PrimaryPadUser();
-        const unsigned raw = padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0xC300u) : 0u;
+        const unsigned raw = padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0xC320u) : 0u;
         unsigned pressed = raw & ~host.lastPad;
         host.lastPad = raw;
-        // The keyboard's R, F, Q and E for the player at the keyboard (the mouse's seat).
+        // The keyboard's R, F, Q, E and M for the player at the keyboard (the mouse's seat).
         const unsigned keys = h == mouseSeat ? KeyboardShortcutBits() : 0u;
         pressed |= keys & ~host.lastKeys;
         host.lastKeys = keys;
-        if (pressed && !host.latch && n > 0) {
-            if (pressed & 0xC000u) {
+        if (pressed && !host.latch && (n > 0 || (pressed & 0x0020u))) {
+            if (pressed & 0x0020u) {
+                if (g_musicModel.load()) press = "VIEW";
+            } else if (pressed & 0xC000u) {
                 const std::string want = (pressed & 0x4000u) ? "X" : "Y";
+                bool carried = false;
                 for (int i = 0; i < n; ++i) {
                     if (host.screen.items[static_cast<std::size_t>(i)].button != want) continue;
                     MoveCursorTo(self, host, *level, i);
                     keyDecide = true;  // chosen as with A (a locked one is denied as with A)
+                    carried = true;
                     break;
                 }
+                if (!carried && (host.screen.music || id == ScreenId::Jukebox)) press = want;
             } else if (pressed & 0x0300u) {
                 const int to = intermissionnav::CategoryJump(host.screen, level->cursor, (pressed & 0x0200u) != 0);
                 if (to >= 0 && to != level->cursor) {
@@ -525,6 +601,18 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
                     nativemenu::Sound(nativemenu::SoundKind::Move, self);
                 }
             }
+        }
+    }
+    if (!press.empty()) {
+        Model* by = press == "VIEW" ? g_musicModel.load() : ModelFor(id);
+        const Decision d = by ? by->Press(id, press, level->cursor) : Decision{};
+        if (d.outcome == Outcome::Stay) {
+            press.clear();
+        } else {
+            host.latch = true;
+            if (!ApplyDecision(self, h, d, id)) return false;
+            level = &host.CurrentFocus();
+            n = static_cast<int>(host.screen.items.size());
         }
     }
     ObserveMenuInput(g_dual ? g_pads[h] : -2, h == mouseSeat, click || mouse.rightPresses || (mouse.moved && over >= 0),
@@ -543,61 +631,26 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
                                   : host.screen.refineReveal.id != 0 ? host.screen.refineReveal.id  // a refine's card: A or B
                                                                      : host.screen.stopReveal.id;  // a stop's reveal
     const bool cardBack = cancel && playing != 0 && playing == host.screen.refineReveal.id;
-    if ((decide || cardBack) && !host.latch && overlayReady && AnimationPlaying(h, playing)) {
+    if (!press.empty()) {
+        // This frame's press went to the screen's own button (above).
+    } else if ((decide || cardBack) && !host.latch && overlayReady && AnimationPlaying(h, playing)) {
         host.latch = true;
         EndAnimation(h, playing);
         nativemenu::Sound(nativemenu::SoundKind::Move, self);
-    } else if ((decide || cancel) && !host.latch && model) {
+    } else if ((decide || cancel) && !host.latch && ModelFor(id)) {
         host.latch = true;
         const int index = decide ? level->cursor : -1;
         const int seat = HostSeat(h);
-        const Decision d = seat >= 0 ? model->DecideFor(id, index, seat) : model->Decide(id, index);
-        switch (d.outcome) {
-            case Outcome::Stay: break;
-            case Outcome::Denied: nativemenu::Sound(nativemenu::SoundKind::Deny, self); break;
-            case Outcome::Refresh:
-                nativemenu::Sound(nativemenu::SoundKind::Decide, self);
-                Rebuild(h);
-                break;
-            case Outcome::Push:
-                nativemenu::Sound(nativemenu::SoundKind::Decide, self);
-                host.stack.push_back(Level{d.next});
-                Rebuild(h);
-                break;
-            case Outcome::Back:
-                nativemenu::Sound(nativemenu::SoundKind::Cancel, self);
-                if (host.stack.size() > 1) {
-                    host.stack.pop_back();
-                    Rebuild(h);
-                } else if (g_dual && g_soloSeat < 0) {
-                    // M10: a player's first screen is where the run has them; it stays.
-                    host.stack.assign(1, Level{model->SeatScreen(h, id)});
-                    Rebuild(h);
-                } else {
-                    CloseLocked();
-                    return false;
-                }
-                break;
-            case Outcome::BackPast:
-                nativemenu::Sound(nativemenu::SoundKind::Decide, self);
-                if (host.stack.size() > 1) {
-                    host.stack.resize(std::max<std::size_t>(1, intermissionnav::KeepAfterBackPast(host.stack, d.next)));
-                    Rebuild(h);
-                }
-                break;
-            case Outcome::Close:
-            case Outcome::StartRun:
-            case Outcome::StartNativeMercenaries:
-                nativemenu::Sound(nativemenu::SoundKind::Decide, self);
-                CloseLocked();
-                return false;
-        }
-        // The other player's screen shows what this one changed (a vote, the storage).
-        if (g_dual && d.outcome != Outcome::Stay && d.outcome != Outcome::Denied) Rebuild(1 - h);
+        Model* by = ModelFor(id);
+        const Decision d = seat >= 0 ? by->DecideFor(id, index, seat) : by->Decide(id, index);
+        if (!ApplyDecision(self, h, d, id)) return false;
     } else if (n > 1) {
         const int before = level->cursor;
         int after = before;
-        if (grid && engine::Caps().seatMenuInput) {
+        if (overlayReady && host.screen.music) {
+            // The MUSIC screen's covers: four ways.
+            after = StepMusic(g_dual ? MenuButtons{buttons.trigger, buttons.repeat} : PrimaryMenuButtons(), before, n);
+        } else if (grid && engine::Caps().seatMenuInput) {
             const int cells = std::min(n, host.screen.grid);
             const bool tabs = std::any_of(host.screen.items.begin(), host.screen.items.end(), [](const auto& item) { return !item.category.empty(); });
             const auto geometry = intermissionlayout::Make(g_hud.split, g_splitTextSize.load(), true, host.screen.gridColumns, tabs);
@@ -827,6 +880,25 @@ int StepPortraits(const MenuButtons& buttons, int cursor, int count, int textSiz
                                          left ? Direction::Left : right ? Direction::Right : up ? Direction::Up : Direction::Down);
 }
 
+int StepMusic(const MenuButtons& buttons, int cursor, int count) {
+    const auto mask = [](std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0); };
+    const std::uint32_t bits = buttons.trigger | buttons.repeat;
+    const bool up = (bits & mask(re5::addr::kMenuMaskUp)) != 0;
+    const bool down = (bits & mask(re5::addr::kMenuMaskDown)) != 0;
+    const bool left = (bits & mask(re5::addr::kMenuMaskLeft)) != 0;
+    const bool right = (bits & mask(re5::addr::kMenuMaskRight)) != 0;
+    if (!up && !down && !left && !right) return cursor;
+    using intermissionnav::Direction;
+    return musiclayout::Step(cursor, count, left ? Direction::Left : right ? Direction::Right : up ? Direction::Up : Direction::Down);
+}
+
+void SetMusicModel(Model* model) { g_musicModel = model; }
+
+bool Showing(ScreenId id) {
+    const int want = static_cast<int>(id);
+    return g_open.load() && (g_showing[0].load() == want || g_showing[1].load() == want);
+}
+
 int MenuLeftRight(const MenuButtons& buttons) {
     const auto mask = [](std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0); };
     const std::uint32_t bits = buttons.trigger | buttons.repeat;
@@ -977,6 +1049,7 @@ unsigned KeyboardShortcutBits() {
     if (GetAsyncKeyState('F') & 0x8000) bits |= 0x8000u;
     if (GetAsyncKeyState('Q') & 0x8000) bits |= 0x0100u;
     if (GetAsyncKeyState('E') & 0x8000) bits |= 0x0200u;
+    if (GetAsyncKeyState('M') & 0x8000) bits |= 0x0020u;  // the View button's key: MUSIC (2026-12-08)
     return bits;
 }
 

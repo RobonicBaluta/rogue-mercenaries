@@ -54,9 +54,12 @@ enum class ScreenId {
     // The refined LEADERBOARDS (board_menus.h, 2026-12-03): a run opened from the board; the first time's card.
     LeaderboardRun,
     LeaderboardWelcome,
-    Jukebox,  // STATISTICS' MUSIC: the albums owned, any song (the Rogue soundtracks, 2026-12-07)
+    Jukebox,  // an album's songs (the MUSIC screen's Y), any one start to end (the Rogue soundtracks, 2026-12-07)
     // LEADERBOARDS' X (the user's pick on the Ascension Workshop, 2026-12-07: "a grid of faces"): ALL and each character.
-    LeaderboardCharacter
+    LeaderboardCharacter,
+    // MUSIC (the user's Music Menu answers, 2026-12-08): the album covers, each on or off; opened by the pad's View button
+    // (the keyboard's M) from any Rogue screen and by MOD SETTINGS' MUSIC row.
+    Music
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -304,6 +307,35 @@ struct RunMap {
     std::string note;  // a line under the map ("Bosses at arenas 4 and 8")
 };
 
+// The MUSIC screen (the user, 2026-12-08: "it has to be the album covers and a selector of what albums are gonna be playing";
+// their Music Menu workshop, https://claude.ai/artifact/PKK5EAGo6WD3sPDjKc29Wr: "A grid of covers"): the covers four across,
+// one that's on in full colour framed green with ON, one that's off grey, one not owned dark with LOCKED and its price; at the
+// right the cursor's album large with its songs and where each plays. A switches, X tastes, Y lists its songs. By item.
+struct MusicShelf {
+    enum class State : std::uint8_t { On, Off, Locked };
+    struct Song {
+        std::string title;
+        std::vector<std::string> places;  // "MENU", "SHOP", "BATTLE", "BOSS", a character's name; none: where none is set
+        bool playing = false;             // its taste plays now
+    };
+    struct Tile {
+        std::string id;          // rm::music::kThemeTile, kBattleTile or an album's id
+        std::string title, by;   // "GOIN' ROGUE", "Chelas"
+        std::string cover;       // icons' name of its cover (empty: none, drawn)
+        std::uint32_t argb = 0;  // its colour when it has no cover
+        bool game = false;       // the game's own music: drawn, no cover
+        State state = State::Off;
+        std::string price;       // not owned: "150 CREDITS"
+        bool afford = true;
+        bool last = false;       // the only one on: it can't go off
+        bool tasting = false;    // its taste plays now
+        std::vector<Song> songs;
+        std::string line;        // under its songs: what A does here
+    };
+    std::vector<Tile> tiles;
+    std::string count;  // "3 OF 4 ON"
+};
+
 // The Rogue lobby (Lobby B, the canvas "Your picks, refined", 2026-11-29): the arena over the two players' cards; the
 // screen's items that carry a button are its action bar (A CHARACTER, X PERKS, Y READY, B LEAVE).
 struct LobbyPerk {
@@ -460,6 +492,7 @@ struct Screen {
     std::shared_ptr<const std::vector<BoardRun>> boardRuns;  // by item
     std::shared_ptr<const NameKeys> nameKeys;
     std::shared_ptr<const BoardsWelcome> welcome;
+    std::shared_ptr<const MusicShelf> music;  // the MUSIC screen's covers (none: not it)
     // The menu opens with this screen above this one (the leaderboards' first time, 2026-12-03); -1 none. Main's only.
     int openAbove = -1;
 };

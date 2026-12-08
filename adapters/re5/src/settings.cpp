@@ -41,6 +41,13 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                 settings.sniperNormalAim = json.value("sniper_normal_aim", settings.sniperNormalAim);
                 settings.musicRotation = json.value("music_rotation", settings.musicRotation);
                 settings.music = json.value("music", settings.music);
+                if (const auto on = json.find("music_on"); on != json.end() && on->is_array()) {
+                    settings.musicOn.clear();
+                    for (const auto& id : *on) {
+                        if (id.is_string() && !id.get<std::string>().empty()) settings.musicOn.push_back(id.get<std::string>());
+                    }
+                    settings.musicOnSaved = true;
+                }
                 settings.splitMenuTextSize = std::clamp(json.value("split_menu_text_size", settings.splitMenuTextSize), 0, 2);
                 // Not there (a file from 0.3.6c or before): MENUS ONLY, the default (the workshop "Top Right Text").
                 settings.topRightText = toprighttext::FromKey(json.value("top_right_text", std::string()), settings.topRightText);
@@ -93,13 +100,14 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
     if (ec) return false;
     std::ofstream out(paths.dataDir / L"menu_settings.json", std::ios::trunc);
     if (!out) return false;
-    const nlohmann::json json = {
+    nlohmann::json json = {
         {"sniper_normal_aim", settings.sniperNormalAim},
         {"split_menu_text_size", std::clamp(settings.splitMenuTextSize, 0, 2)},
         {"music_rotation", settings.musicRotation},  // older builds read this one
         {"music", settings.music},
         {"top_right_text", toprighttext::Key(settings.topRightText)},
     };
+    if (settings.musicOnSaved) json["music_on"] = settings.musicOn;  // the MUSIC screen's tiles on
     out << json.dump(2) << "\n";
     return static_cast<bool>(out);
 }

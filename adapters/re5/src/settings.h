@@ -168,6 +168,11 @@ struct Settings {
     // MOD SETTINGS > MUSIC (rm/albums.h, the Rogue soundtracks, 2026-12-07): "mercenaries", "battle", "album:<id>" or
     // "everything"; empty (settings from before): musicRotation says (true the battle themes, false the theme).
     std::string music;
+    // The MUSIC screen (rm/albums.h; the user's Music Menu answers, 2026-12-08): the tiles switched on (rm::music::kThemeTile,
+    // kBattleTile, album ids). Until it is first changed there (musicOnSaved false) `music` above says, as tiles
+    // (rm::music::SelectionFromSetting); `music` is still saved beside it for older builds.
+    std::vector<std::string> musicOn;
+    bool musicOnSaved = false;
     // MOD SETTINGS > TOP RIGHT TEXT (top_right_text.h): toprighttext::kAlways, kMenusOnly (the default) or kHidden.
     int topRightText = toprighttext::kDefault;
     // The mod's own effects (rm/effects.h, effects_pack.h): <data>\\generated\\rmEffects.arc built from

@@ -327,6 +327,190 @@ std::vector<std::string> MenuPool(const Pools& pools) {
     return out;
 }
 
+// ---- the MUSIC screen ------------------------------------------------------------------------------------------------
+
+bool IsGameTile(std::string_view id) { return id == kThemeTile || id == kBattleTile; }
+
+bool IsOn(const Selection& on, std::string_view id) { return std::find(on.begin(), on.end(), id) != on.end(); }
+
+Selection SelectionFromSetting(const Setting& s, const Catalog& catalog, const StringSet& owned) {
+    switch (s.choice) {
+        case Choice::Mercenaries: return {kThemeTile};
+        case Choice::Album: return {s.album};
+        case Choice::Everything: {
+            Selection out = {kThemeTile, kBattleTile};
+            for (const Album& a : catalog.albums) {
+                if (owned.count(a.id) > 0) out.push_back(a.id);
+            }
+            return out;
+        }
+        default: return {kThemeTile, kBattleTile};
+    }
+}
+
+Selection EffectiveSelection(const Selection& on, const Catalog& catalog, const StringSet& owned) {
+    Selection out;
+    for (const char* tile : {kThemeTile, kBattleTile}) {
+        if (IsOn(on, tile)) out.emplace_back(tile);
+    }
+    for (const Album& a : catalog.albums) {
+        if (owned.count(a.id) > 0 && IsOn(on, a.id)) out.push_back(a.id);
+    }
+    if (out.empty()) out = {kThemeTile, kBattleTile};
+    return out;
+}
+
+bool Toggle(Selection& on, std::string_view id, const Catalog& catalog, const StringSet& owned) {
+    if (!IsGameTile(id) && (catalog.Find(id) == nullptr || owned.count(id) == 0)) return false;
+    Selection now = EffectiveSelection(on, catalog, owned);
+    if (IsOn(now, id)) {
+        if (now.size() <= 1) return false;
+        now.erase(std::remove(now.begin(), now.end(), id), now.end());
+    } else {
+        now.emplace_back(id);
+        now = EffectiveSelection(now, catalog, owned);  // in the screen's order
+    }
+    on = std::move(now);
+    return true;
+}
+
+Selection WithAlbum(const Selection& on, std::string_view album_id, const Catalog& catalog, const StringSet& owned) {
+    Selection now = EffectiveSelection(on, catalog, owned);
+    if (!IsOn(now, album_id)) now.emplace_back(album_id);
+    return EffectiveSelection(now, catalog, owned);
+}
+
+Setting SettingForOlderBuilds(const Selection& effective) {
+    const bool theme = IsOn(effective, kThemeTile), battle = IsOn(effective, kBattleTile);
+    std::vector<std::string> albums;
+    for (const std::string& id : effective) {
+        if (!IsGameTile(id)) albums.push_back(id);
+    }
+    if (albums.empty()) return Setting{battle ? Choice::BattleThemes : Choice::Mercenaries, {}};
+    if (albums.size() == 1 && !theme && !battle) return Setting{Choice::Album, albums.front()};
+    return Setting{Choice::Everything, {}};
+}
+
+PlacePools PoolsForSelection(const Selection& effective, const Catalog& catalog, const StringSet& owned,
+                             const std::vector<std::string>& characters) {
+    PlacePools p;
+    const auto keysOf = [](const Album& a, const std::vector<const AlbumTrack*>& tracks, std::vector<std::string> into = {}) {
+        for (const AlbumTrack* t : tracks) {
+            std::string key = TrackKey(a.id, t->id);
+            if (std::find(into.begin(), into.end(), key) == into.end()) into.push_back(std::move(key));
+        }
+        return into;
+    };
+    // The players' character songs, in the album's order.
+    const auto characterSongs = [&characters](const Album& a) {
+        std::vector<const AlbumTrack*> out;
+        for (const AlbumTrack& t : a.tracks) {
+            if (std::any_of(characters.begin(), characters.end(), [&t](const std::string& c) { return t.ForCharacter(c); })) out.push_back(&t);
+        }
+        return out;
+    };
+    for (const char* tile : {kThemeTile, kBattleTile}) {
+        if (!IsOn(effective, tile)) continue;
+        p.arena.push_back({tile, {}});
+        p.boss.push_back({tile, {}});
+        p.boss_fallback.push_back({tile, {}});
+    }
+    if (IsOn(effective, kThemeTile) || IsOn(effective, kBattleTile)) p.menu.push_back({kGameMenuGroup, {kGameMenuMusic}});
+    std::vector<SongGroup> menuFallback;
+    for (const std::string& id : effective) {
+        if (IsGameTile(id)) continue;
+        const Album* a = catalog.Find(id);
+        if (a == nullptr || owned.count(a->id) == 0) continue;
+        const std::vector<std::string> battle = keysOf(*a, TracksFor(*a, Plays::Arena, true));
+        p.boss_fallback.push_back({a->id, battle});
+        p.arena.push_back({a->id, keysOf(*a, characterSongs(*a), battle)});
+        if (const auto boss = TracksFor(*a, Plays::Boss, false); !boss.empty()) p.boss.push_back({a->id, keysOf(*a, boss)});
+        if (const auto menu = TracksFor(*a, Plays::Menu, false); !menu.empty()) p.menu.push_back({a->id, keysOf(*a, menu)});
+        menuFallback.push_back({a->id, keysOf(*a, TracksFor(*a, Plays::Menu, true))});
+        if (const auto shop = TracksFor(*a, Plays::Shop, false); !shop.empty()) p.shop.push_back({a->id, keysOf(*a, shop)});
+    }
+    if (p.boss.empty()) p.boss = p.boss_fallback;
+    if (p.menu.empty()) p.menu = std::move(menuFallback);
+    return p;
+}
+
+std::vector<std::string> GroupKeys(const std::vector<SongGroup>& groups) {
+    std::vector<std::string> out;
+    for (const SongGroup& g : groups) {
+        for (const std::string& k : g.keys) {
+            if (std::find(out.begin(), out.end(), k) == out.end()) out.push_back(k);
+        }
+    }
+    return out;
+}
+
+GroupTurns::GroupTurns(std::uint64_t seed) : state_(seed != 0 ? seed : 0x5DEECE66Dull) {}
+
+std::uint64_t GroupTurns::NextRandom() {
+    // xorshift64*, as Rotation's
+    state_ ^= state_ >> 12;
+    state_ ^= state_ << 25;
+    state_ ^= state_ >> 27;
+    return state_ * 0x2545F4914F6CDD1Dull;
+}
+
+std::string GroupTurns::Next(const std::vector<SongGroup>& groups) {
+    std::vector<const SongGroup*> live;
+    for (const SongGroup& g : groups) {
+        if (!g.keys.empty() && std::none_of(live.begin(), live.end(), [&g](const SongGroup* l) { return l->id == g.id; })) live.push_back(&g);
+    }
+    if (live.empty()) return {};
+    std::sort(live.begin(), live.end(), [](const SongGroup* a, const SongGroup* b) { return a->id < b->id; });
+    std::vector<const SongGroup*> choices = live;
+    if (choices.size() > 1 && run_ >= 2) {
+        choices.erase(std::remove_if(choices.begin(), choices.end(), [this](const SongGroup* g) { return g->id == last_; }), choices.end());
+    }
+    const SongGroup* g = choices[static_cast<std::size_t>(NextRandom() % choices.size())];
+    if (g->id == last_) {
+        ++run_;
+    } else {
+        last_ = g->id;
+        run_ = 1;
+    }
+    auto it = std::find_if(rounds_.begin(), rounds_.end(), [g](const auto& r) { return r.first == g->id; });
+    if (it == rounds_.end()) {
+        rounds_.emplace_back(g->id, Rotation(NextRandom()));
+        it = rounds_.end() - 1;
+    }
+    it->second.SetPool(g->keys);
+    return it->second.Next();
+}
+
+std::string NextGroupedSong(const std::vector<SongGroup>& groups, std::string_view last, std::uint64_t random) {
+    std::vector<const SongGroup*> live, fresh;
+    for (const SongGroup& g : groups) {
+        if (g.keys.empty()) continue;
+        live.push_back(&g);
+        if (std::any_of(g.keys.begin(), g.keys.end(), [last](const std::string& k) { return k != last; })) fresh.push_back(&g);
+    }
+    if (live.empty()) return {};
+    if (fresh.empty()) return live.front()->keys.front();  // the lone song, again
+    const SongGroup* g = fresh[static_cast<std::size_t>(random % fresh.size())];
+    std::vector<const std::string*> songs;
+    for (const std::string& k : g->keys) {
+        if (k != last) songs.push_back(&k);
+    }
+    return *songs[static_cast<std::size_t>((random / fresh.size()) % songs.size())];
+}
+
+ShopSongPick GroupedVisit(const ShopSongMemory& memory, const std::vector<SongGroup>& groups, std::string_view run, std::uint64_t random) {
+    const std::vector<std::string> pool = GroupKeys(groups);
+    const bool listed = std::find(pool.begin(), pool.end(), memory.key) != pool.end();
+    if (!memory.key.empty() && listed && memory.run == run) return ShopSongPick{memory.key, std::max(0.0, memory.position)};
+    return ShopSongPick{NextGroupedSong(groups, memory.key, random), 0.0};
+}
+
+ShopSongPick GroupedSongEnded(std::string_view ended, const std::vector<SongGroup>& groups, double loop_start, std::uint64_t random) {
+    ShopSongPick next{NextGroupedSong(groups, ended, random), 0.0};
+    if (!next.key.empty() && next.key == ended && loop_start > 0.0) next.from = loop_start;
+    return next;
+}
+
 Envelope PlayEnvelope(double played, double fade_in, double limit, double fade_out, double stop_at, double stop_fade) {
     Envelope e;
     double level = 1.0, ending = 1.0;
