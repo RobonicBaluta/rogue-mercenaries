@@ -606,6 +606,29 @@ def package_files(version: str) -> list[Path]:
                   if re.fullmatch(rf"RogueMercenaries-{re.escape(version)}(-[a-z]+)*\.zip", p.name, re.I))
 
 
+# A package's files the page downloads from whichever PC it is open on (the user, 2026-12-08: "I need from here a way to
+# get the made packages"): its zips and its two test lists, only those, only from dist/.
+DIST_TYPES = {".zip": "application/zip", ".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8"}
+
+
+def package_downloads(version: str) -> list[dict]:
+    """The version's files in dist/ on this PC: the zips, then the testers' and the dev test list."""
+    if not VERSION_ARG.match(version or ""):
+        return []
+    files = package_files(version) + [p for p in (DIST / f"RogueMercenaries-{version}-tests.txt",
+                                                  DIST / f"RogueMercenaries-{version}-tests-dev.md") if p.is_file()]
+    return [{"name": p.name, "size": p.stat().st_size} for p in files]
+
+
+def dist_download(name: str) -> tuple[Path, str]:
+    """A file of package_downloads by its name; anything else (another folder, another kind of file) is refused."""
+    m = re.fullmatch(r"RogueMercenaries-(\d+\.\d+\.\d+[a-z]?)(?:-[a-z]+)*\.(?:zip|txt|md)", name or "")
+    if not m or name not in {d["name"] for d in package_downloads(m.group(1))}:
+        raise DeskError(f"{name!r} is not a package file in dist/")
+    path = DIST / name
+    return path, DIST_TYPES[path.suffix.lower()]
+
+
 class Desk:
     def __init__(self) -> None:
         self._dc: Discord | None = None
@@ -1080,8 +1103,9 @@ def roadmap_view(stamp: str = "") -> dict:
     if stamp and stamp == mark:
         return {"same": True, "stamp": mark}
     doc = load_roadmap()
+    packages = [{**k, "downloads": package_downloads(str(k.get("version", "")))} for k in doc["packages"]]
     return {"stamp": mark, "updated": doc.get("updated"), "items": doc["items"], "workshops": doc["workshops"],
-            "milestones": doc["milestones"], "packages": doc["packages"], "version": mod_version(), "stages": STAGES,
+            "milestones": doc["milestones"], "packages": packages, "version": mod_version(), "stages": STAGES,
             "priorities": PRIORITIES, "areas": AREAS}
 
 
@@ -2911,18 +2935,18 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             self.end_headers()
             self.wfile.write(body)
 
-        def send_file(self, path: Path, ctype: str) -> None:
+        def send_file(self, path: Path, ctype: str, headers: dict | None = None) -> None:
             """A file, whole or the byte range asked (a song's player seeks with ranges), read from disk as it goes: a
             song's own file may be 200 MB."""
             size = path.stat().st_size
-            start, end, code, extra = 0, size - 1, 200, {"Accept-Ranges": "bytes"}
+            start, end, code, extra = 0, size - 1, 200, {"Accept-Ranges": "bytes", **(headers or {})}
             m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", "").strip())
             if m and (m.group(1) or m.group(2)):
                 start = int(m.group(1)) if m.group(1) else max(0, size - int(m.group(2)))
                 end = min(size - 1, int(m.group(2))) if m.group(1) and m.group(2) else size - 1
                 if start >= size or start > end:
                     return self.reply(416, b"", ctype, {"Content-Range": f"bytes */{size}"})
-                code, extra = 206, {"Content-Range": f"bytes {start}-{end}/{size}", "Accept-Ranges": "bytes"}
+                code, extra = 206, {**extra, "Content-Range": f"bytes {start}-{end}/{size}"}
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(end - start + 1))
@@ -2995,6 +3019,12 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 except DeskError as e:
                     return self.reply(404, str(e).encode("utf-8"), "text/plain; charset=utf-8")
                 self.send_file(path, ctype)
+            elif m := re.fullmatch(r"/api/dist/([A-Za-z0-9.\-]{1,120})", url.path):  # a package's zip or test list
+                try:
+                    path, ctype = dist_download(m.group(1))
+                except DeskError as e:
+                    return self.reply(404, str(e).encode("utf-8"), "text/plain; charset=utf-8")
+                self.send_file(path, ctype, {"Content-Disposition": f'attachment; filename="{path.name}"'})
             elif url.path == "/api/chats":
                 self.run(lambda: {"chats": CHATS.list(), "available": CHATS.available(), "modes": CHAT_MODES})
             elif m := re.fullmatch(r"/api/chat/([0-9a-z\-]{6,90})", url.path):

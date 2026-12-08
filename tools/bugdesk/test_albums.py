@@ -32,9 +32,9 @@ REPO = HERE.parents[1]
 TMP = Path(tempfile.mkdtemp(prefix="rm-albums-test-"))
 os.environ["RM_MUSIC_ROOT"] = str(TMP)  # before bugdesk and music_places are imported
 (TMP / "configs").mkdir()
-# The committed music.json, not the live one: albums made on the real desk change the live file (2026-12-08: two new
-# Goin' Rogue songs and a Resident Evil 3 album made two checks fail)
-COMMITTED_MUSIC = subprocess.run(["git", "-C", str(REPO), "show", "HEAD:configs/music.json"], capture_output=True, check=True).stdout
+# 0.3.6e's music.json (Goin' Rogue's three songs), not the live one nor HEAD's: albums made on the real desk change both
+# (2026-12-08: Goin' Rogue's new songs and three Resident Evil albums, committed for 0.3.6f, made two checks fail)
+COMMITTED_MUSIC = subprocess.run(["git", "-C", str(REPO), "show", "46d1756:configs/music.json"], capture_output=True, check=True).stdout
 (TMP / "configs" / "music.json").write_bytes(COMMITTED_MUSIC)
 shutil.copyfile(REPO / "configs" / "characters.json", TMP / "configs" / "characters.json")
 

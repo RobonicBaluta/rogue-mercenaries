@@ -2676,9 +2676,31 @@ function paintPackageHist() {
       el('div', { class: 'pkgit' }, el('b', { class: 'mono', text: k.version }),
         el('span', { class: `pill ${k.state === 'packaged' ? 'st-packaged' : 'st-packaging'}` }, el('span', { class: 'dot' }), k.state === 'packaged' ? 'packaged' : 'with Claude'),
         el('span', { class: 'faint', text: `since ${k.since} · ${plural(n, 'card or report', 'cards and reports')} · asked ${clock(k.asked)}` + (k.packaged ? ` · packaged ${clock(k.packaged)}` : '') })),
-      k.files && k.files.length ? el('div', { class: 'faint mono', text: k.files.join('  ') }) : null,
+      downloadRow(k),
       row);
   }));
+}
+
+// A package's zips and test lists, downloaded from whichever PC the page is open on (the user, 2026-12-08: "I need from
+// here a way to get the made packages"): the server's /api/dist/<name> sends only the files of dist/ it lists.
+const DL_ORDER = ['release', 'plugin', 'unlocked', 'unlocked plugin', 'installer', 'unlocked installer', 'testers\' list', 'dev list'];
+function dlLabel(version, name) {
+  const rest = name.slice(`RogueMercenaries-${version}`.length);
+  if (rest === '-tests.txt') return 'testers\' list';
+  if (rest === '-tests-dev.md') return 'dev list';
+  const parts = rest.replace(/\.zip$/i, '').split('-').filter(Boolean);
+  return parts.length ? parts.join(' ') : 'release';
+}
+function downloadRow(k) {
+  const files = (k.downloads || []).map((f) => ({ ...f, label: dlLabel(k.version, f.name) }));
+  if (!files.length) {
+    return k.files && k.files.length ? el('div', { class: 'faint mono', text: `${k.files.join('  ')} (not in dist/ on the desk's PC)` }) : null;
+  }
+  const rank = (f) => { const i = DL_ORDER.indexOf(f.label); return i < 0 ? DL_ORDER.length : i; };
+  files.sort((a, b) => rank(a) - rank(b));
+  return el('div', { class: 'row pkdl' }, el('span', { class: 'faint', text: 'Download:' }),
+    files.map((f) => el('a', { class: 'btn ' + (f.label === 'release' || f.label === 'unlocked' ? 'primary' : 'ghost'),
+      href: '/api/dist/' + encodeURIComponent(f.name), download: f.name, title: f.name, text: `${f.label} · ${size(f.size)}` })));
 }
 
 async function askPackage(btn) {
