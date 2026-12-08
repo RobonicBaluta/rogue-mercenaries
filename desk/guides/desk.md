@@ -7,7 +7,7 @@ group: Desk & release
 
 # Rogue Desk
 
-Rogue Desk (`tools/bugdesk`) is a local web page. It shows the Discord server's #bug-reports forum, hands a report to Claude in VS Code with its logs, follows Claude's progress, and tells the reporter when you confirm. Its Roadmap board takes everything you ask from the first words to a build you tested. Its other views show `desk/`: Guides (this page) and Walkthroughs.
+Rogue Desk (`tools/bugdesk`) is a local web page. It shows the Discord server's #bug-reports forum, hands a report to Claude with its logs (Claude runs on the desk's PC and talks on the page's Chats tab), follows Claude's progress, and tells the reporter when you confirm. Its Roadmap board takes everything you ask from the first words to a build you tested. Its other views show `desk/`: Guides (this page) and Walkthroughs.
 
 ## When to use it
 
@@ -20,7 +20,14 @@ Rogue Desk (`tools/bugdesk`) is a local web page. It shows the Discord server's 
 
 ## How to run it
 
-Start the page in one of two ways:
+On desktop-ejb6m8p the desk is always on: the **Rogue Desk** task in Task Scheduler starts it at logon (`pythonw tools/bugdesk/bugdesk.py --no-browser`, its output in `tools/bugdesk/bugdesk.log`). Open it:
+
+- on that PC: `http://127.0.0.1:8765`
+- from any of your PCs on the tailnet: **`http://desktop-ejb6m8p:8765`** (Tailscale's `serve` brings it there: `tailscale serve --bg --http 8765 http://127.0.0.1:8765`; `tailscale serve --http=8765 off` takes it away). Only the tailnet's devices reach it.
+
+After a change to `bugdesk.py` or `chats.py`, restart it: end the `pythonw` process and run the task again (`Start-ScheduledTask 'Rogue Desk'`). A change to `index.html` shows on reload.
+
+To run it by hand instead:
 
 - VS Code: **Run Task > Bug desk**.
 - From the repo root: `python tools/bugdesk/bugdesk.py`
@@ -63,6 +70,18 @@ The list's filters are **Inbox**, **With Claude**, **May be fixed**, **To tell**
 By hand: **Mark fixed…** moves a report to "May be fixed". Its tick box also sets the Fixed tag on Discord, without a message. **Close…** moves it to Done. Its tick box also archives the Discord post, which reopens by itself if anyone writes in it. **Reopen** and **Back to inbox** set it back to new.
 
 Other buttons: **Open folder**, **Open in Discord**, **Open dist folder**, **Look again** (lists the zips again) and **Refresh**.
+
+## Chats: Claude on the page
+
+Every **Send** (a report, a card, a package, "Add and build it now") starts Claude Code on the desk's PC, in the repo, and opens its chat on the **Chats** tab. You press nothing in VS Code and need no remote screen: follow it, answer it and write back from the page.
+
+- A report or a card has one chat. Sending it again goes on in that chat, so Claude keeps what it learned. **Open its chat ▸** on the report or the card's drawer goes there.
+- **Claude wants to use…** boxes ask before a tool runs: **Allow**, **Always allow <tool> in this chat**, **Allow, and accept edits for this chat** (for file edits), or **Deny** with a reason. Claude's own questions (AskUserQuestion) come with their options as buttons and a box for your own answer.
+- The select in the chat's header is the permission mode: **Ask me** (new chats start here), **Accept edits**, **Plan only** or **Bypass (no questions)**.
+- **Stop** interrupts what Claude is doing. **End** closes its process. A chat that ended (or a desk that restarted) picks the same conversation up again with your next message.
+- **＋ New chat** starts one about anything, not tied to a card.
+- The **Chats** tab's number is the questions waiting for you. A toast tells you when a chat asks something or finishes its turn.
+- Chats are kept in `tools/bugdesk/chats/` (git-ignored). Claude runs with your usual settings, memory and skills. If the `claude` command is missing on the desk's PC, Send opens a VS Code tab there as before.
 
 ## The bell: what changed
 
@@ -124,6 +143,7 @@ Type the version (you name it; a letter is a closed beta), add a note if you lik
 - `user-logs/discord/<date>-<title>-<ID>/`: `REPORT.md` (the thread, which logs were saved, and the `status` lines for Claude), the logs and images, and each archive unpacked into `<name>_files/`.
 - `tools/bugdesk/bugdesk-state.json`: each report's progress, on this PC only (git-ignored).
 - `tools/bugdesk/checks.local.json`: the ticked boxes and the step each walkthrough is on.
+- `tools/bugdesk/chats/`: the Chats tab (`<id>.json` each chat, `<id>.jsonl` its messages), on this PC only.
 - `dist/RogueMercenaries-<version>-tests.txt` and `-tests-dev.md`: a package's test lists, written when you ask Claude to package it.
 - `desk/roadmap.json`: the Roadmap board (items, workshops, milestones, the packages asked from the Package view). It is in git, so it travels between PCs; commit it with the work it describes.
 - On Discord, only after you confirm:
@@ -132,7 +152,7 @@ Type the version (you name it; a letter is a closed beta), add a note if you lik
 
 ## Gotchas
 
-- The desk needs the bot's folder beside the repo: `../re5modbot`, or the folder in `RM_BOT_DIR`. It reads `re5_bot_token.txt` and `re5-mod-server/state.json` from there. The token stays in the desk's process; the page gets no secrets and answers only on 127.0.0.1.
+- The desk needs the bot's folder beside the repo: `../re5modbot`, or the folder in `RM_BOT_DIR`. It reads `re5_bot_token.txt` and `re5-mod-server/state.json` from there. The token stays in the desk's process; the page gets no secrets. The server listens on 127.0.0.1 only and answers to its own names (and the tailnet's names for this PC, through `tailscale serve`). Without the bot's folder, the Bugs view shows why and the other views still work.
 - RAR and 7z logs need `build/x64/Release/rm_unpack.exe` (or the win32 one). Build first; see the rm_unpack guide.
 - The bot can attach only what the server's boost tier allows: 20 MB a file without a boost or at tier 1, 50 MB at tier 2, 100 MB at tier 3. A zip that is too big cannot be ticked.
 - The version must look like `0.3.6c`.
@@ -142,12 +162,14 @@ Type the version (you name it; a letter is a closed beta), add a note if you lik
 - The doc views read `desk/roadmap.md` (Status), `desk/guides/*.md` and `desk/walkthroughs/*.md`. A guide's file name must be lowercase letters, digits and dashes.
 - If `desk/roadmap.json` is broken by a hand edit, the board says so; take it back from git.
 - A workshop page made on another claude.ai account may not open from this PC's tools. Claude says so on the card and asks where to read the answers.
-- If VS Code does not open a tab, the page says so. Copy the prompt into Claude Code yourself.
+- If VS Code does not open a tab (no `claude` command on the desk's PC), the page says so. Copy the prompt into Claude Code yourself.
+- The tailnet address works by name (`desktop-ejb6m8p:8765`), not by the 100.x address: `tailscale serve` answers per name.
 
 ## Source
 
 - [bugdesk.py](repo:tools/bugdesk/bugdesk.py)
 - [index.html](repo:tools/bugdesk/index.html)
+- [chats.py](repo:tools/bugdesk/chats.py): the Chats tab (Claude Code over `--input-format stream-json`, permission asks over `--permission-prompt-tool stdio`)
 - [VS Code task](repo:.vscode/tasks.json)
 - [re5-playtest-logs skill](repo:.claude/skills/re5-playtest-logs/SKILL.md)
 - [re5-workshop skill](repo:.claude/skills/re5-workshop/SKILL.md): how Claude makes a workshop and reports on the board

@@ -576,6 +576,88 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
 .namefield input:focus { outline: none; border-color: var(--gold); }
 .namehint { font-size: 12px; color: var(--faint); }
 .namebtns { display: flex; gap: 7px; }
+/* albums made on the desk: new albums, dropped songs, converting, Removed (the Albums on the Desk answers, 2026-12-08) */
+.sec.albums .bar [hidden] { display: none !important; }
+.albleft { min-width: 0; }
+.dropbox { border: 1px dashed #5b4a35; border-radius: 7px; padding: 12px 14px; background: #19150f; margin: 0 0 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.dropbox .dz { flex: 1; min-width: 200px; }
+.dropbox b { display: block; font: 600 13px Bahnschrift, sans-serif; letter-spacing: .14em; color: var(--gold); text-transform: uppercase; }
+.dropbox .types { font-size: 11.5px; color: var(--faint); }
+.albleft.over .dropbox, .dropbox.over { border-color: var(--gold); border-style: solid; background: #2a2114; }
+.song.drop-before { box-shadow: 0 -3px 0 var(--gold); }
+.song.drop-after { box-shadow: 0 3px 0 var(--gold); }
+.song .rm { border: 0; background: none; color: var(--faint); font-size: 17px; line-height: 1; padding: 2px 4px; flex: 0 0 auto; }
+.song .rm:hover, .song .rm:focus-visible { color: var(--red); }
+.conv { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--faint); margin-top: 3px; flex-wrap: wrap; }
+.conv.ready { color: var(--olive); }
+.conv.busy { color: var(--gold); }
+.conv.failed { color: #f0a58a; }
+.meter { flex: 0 0 110px; height: 5px; background: var(--bg); border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--gold); transition: width .3s; }
+.song.upl { cursor: default; border-style: dashed; opacity: .92; }
+.albhead .cover { position: relative; flex: 0 0 auto; display: grid; gap: 3px; justify-items: center; }
+.albhead .cover button { border: 0; padding: 0; background: none; border-radius: 6px; }
+.albhead .cover.over img, .albhead .cover.over .nocover { outline: 2px solid var(--gold); outline-offset: 2px; }
+.albhead .coverfrom { font-size: 10.5px; color: var(--faint); letter-spacing: .04em; }
+.swatch { display: inline-block; width: 11px; height: 11px; border-radius: 2px; border: 1px solid #0008; vertical-align: -1px; margin-right: 4px; }
+.namefield input[type=number] { width: 110px; }
+.namefield input[type=color] { width: 54px; height: 28px; padding: 2px; }
+.namefield.check { grid-template-columns: 60px auto 1fr; }
+.namefield.check input { width: 16px; height: 16px; }
+.namefield .after { font: 12px "Segoe UI", sans-serif; letter-spacing: 0; text-transform: none; color: var(--faint); }
+.newalb { max-width: 680px; display: grid; gap: 14px; }
+.newalb h2 { margin: 0; font-size: 20px; letter-spacing: .06em; color: var(--gold); }
+.newalb .dropbox { min-height: 90px; }
+.removedlist { max-width: 820px; display: grid; gap: 8px; }
+.removedlist .rmrow { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 9px 12px; display: flex; gap: 12px; align-items: center; }
+.removedlist .rmrow .what { flex: 1; min-width: 0; }
+.removedlist .rmrow .what b { font: 600 15px Bahnschrift, sans-serif; letter-spacing: .04em; }
+.removedlist .rmrow .what span { display: block; font-size: 12px; color: var(--faint); }
+.toast .act { margin-left: 12px; }
+
+/* the Chats view: Claude running on the desk's PC (chats.py) */
+.sec.chats { grid-template-rows: 1fr; }
+.chatdetail { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.chathead { padding: 12px 20px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.chathead h2 { margin: 0; font-size: 18px; flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.chathead select, .chatform select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; }
+.chatlog { flex: 1; overflow-y: auto; padding: 8px 22px 24px; min-height: 0; }
+.chatcompose { border-top: 1px solid var(--line); padding: 10px 20px 12px; background: var(--panel); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.chatcompose textarea { min-height: 56px; max-height: 40vh; }
+.chatform { max-width: 820px; }
+.chatnew { padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.chatwarn { padding: 0 16px 8px; }
+.who { font: 600 11px Bahnschrift, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--gold); margin: 16px 0 4px; }
+.who.you { text-align: right; color: var(--dim); }
+.msg { margin: 6px 0; max-width: 900px; overflow-wrap: anywhere; }
+.msg.user { margin-left: auto; max-width: 760px; width: fit-content; background: var(--raised); border: 1px solid var(--line); border-radius: 8px 8px 2px 8px; padding: 8px 12px; white-space: pre-wrap; }
+.msg.user summary { cursor: pointer; color: var(--dim); white-space: pre-wrap; }
+.msg.claude > :first-child { margin-top: 0; }
+.msg.claude > :last-child { margin-bottom: 0; }
+.msg.sub, details.tool.sub { margin-left: 24px; opacity: .75; }
+details.tool { margin: 2px 0; border-left: 2px solid var(--line); padding: 1px 0 1px 10px; max-width: 900px; }
+details.tool > summary { cursor: pointer; color: var(--dim); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+details.tool > summary b { color: var(--text); font-weight: 600; }
+details.tool.err { border-left-color: var(--red); }
+details.tool.err .toolstate { color: var(--red); }
+details.tool pre, .askbox pre { background: #0f0d0a; border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; font: 12px Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; margin: 6px 0; }
+details.tool pre.toolout { color: var(--dim); }
+.chatnote { text-align: center; color: var(--faint); font-size: 12px; margin: 12px 0; white-space: pre-wrap; }
+.chatnote.err { color: var(--red); }
+.askbox { border-color: var(--gold); max-width: 900px; }
+.askbox.done { border-color: var(--line); }
+.askbox .asksum { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.askbox .askact input { margin-top: 8px; }
+.askq { margin: 10px 0 14px; }
+.askq .opts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.askq .opts .btn[aria-pressed="true"] { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); }
+.asked { margin-top: 8px; color: var(--olive); font-weight: 600; }
+.asked.no { color: var(--red); }
+.ch-running { color: var(--gold); }
+.ch-running .dot { animation: pulse 1.3s ease-in-out infinite; }
+.ch-asking { color: var(--red); }
+.ch-idle { color: var(--olive); }
+.ch-stopped { color: var(--faint); }
 </style>
 </head>
 <body>
@@ -588,6 +670,7 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
       <button type="button" data-sec="guides" aria-current="false">Guides</button>
       <button type="button" data-sec="walkthroughs" aria-current="false">Walkthroughs</button>
       <button type="button" data-sec="albums" aria-current="false" title="Where each album song plays: menus, shops, battles, bosses, characters">Albums</button>
+      <button type="button" data-sec="chats" aria-current="false" title="Claude's chats on the desk's PC: the number is the questions waiting for you">Chats<span class="badge" id="chatcount"></span></button>
     </nav>
     <span class="grow"></span>
     <span class="updated" id="updated"></span>
@@ -660,7 +743,7 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
         <button type="button" class="btn" data-send="build">Add and build it now ▸</button>
         <button type="submit" class="btn primary" data-send="workshop">Add and make a workshop ▸</button>
       </div>
-      <p class="hint">▸ opens a new Claude tab in VS Code with the prompt typed in: press Enter there. Claude moves the card as it works, and the page shows it.</p>
+      <p class="hint">▸ starts Claude on the desk's PC and opens its chat here: follow it, answer its questions and write back on this page. Claude moves the card as it works.</p>
     </form>
     <section class="now onyou" id="onyou" aria-label="Waiting on you" hidden></section>
     <div class="roadbody" id="roadbody"><div class="empty spin">Reading the roadmap…</div></div>
@@ -679,12 +762,23 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
     <div class="bar">
       <span class="label">Albums</span>
       <select id="albpick" aria-label="Album" hidden></select>
+      <button class="btn" id="albnew" type="button" title="Make an album: a name, an author, a cover, a price; then drop its songs">＋ New album</button>
+      <button class="btn ghost" id="albremoved" type="button" aria-pressed="false" title="Songs and albums taken out, to put back">Removed</button>
       <span class="albgame" id="albgame"></span>
       <span class="grow" style="flex:1"></span>
+      <button class="btn ghost" id="albremove" type="button" title="Takes the album out (Removed puts it back)">Remove album</button>
       <button class="btn primary" id="albtogame" type="button" title="Copies configs/music.json and the converted songs to this PC's game (close the game first)">Put it in my game</button>
     </div>
     <div class="albwrap" id="albbody"><div class="empty spin">Reading configs/music.json…</div></div>
     <audio id="albaudio" preload="none" hidden></audio>
+    <input type="file" id="albfiles" multiple hidden accept=".mp3,.m4a,.flac,.wav,.ogg,.aif,.aiff,.zip,.jpg,.jpeg,.png,audio/*">
+    <input type="file" id="albcoverfile" hidden accept=".jpg,.jpeg,.png,image/jpeg,image/png">
+  </section>
+  <section class="sec chats" id="sec-chats" hidden>
+    <main>
+      <nav class="list" id="chatlist" aria-label="Chats"></nav>
+      <section class="detail chatdetail" id="chatdetail" aria-label="Chat"></section>
+    </main>
   </section>
   <aside class="drawer" id="drawer" aria-label="Roadmap item" hidden></aside>
 </div>
@@ -793,7 +887,7 @@ function renderNow() {
   }
   const cards = active.map((p) => {
     const d = desk(p), last = lastStep(d);
-    const note = d.status === 'sent' ? 'Waiting for Enter in its Claude tab, then for Claude\'s first update.' : (last && last.text) || '';
+    const note = d.status === 'sent' ? 'Claude is reading it in its chat; its first update comes next.' : (last && last.text) || '';
     return el('button', { type: 'button', class: 'card' + (d.status === 'stuck' ? ' stuck' : ''), onclick: () => openPost(p.id) },
       el('div', { class: 's' }, pill(d), el('span', { text: ago(d.updated || d.sent) })),
       el('div', { class: 't', text: p.title }),
@@ -956,17 +1050,22 @@ function button(label, onclick, cls, disabled) {
 }
 
 function promptBox(label, j) {
+  const ta = el('textarea', { class: 'mono', readonly: true, value: j.prompt, onfocus: (e) => e.target.select() });
+  if (j.chat) {
+    return el('div', { class: 'box' }, el('div', { class: 'label', text: label }),
+      el('div', { class: 'row' }, el('span', { text: 'Claude is on it in its chat on the desk\'s PC.' }), button('Open the chat ▸', () => goChat(j.chat), 'primary')),
+      el('details', {}, el('summary', { class: 'hint', text: 'The prompt it got' }), ta));
+  }
   return el('div', { class: 'box' }, el('div', { class: 'label', text: label }),
-    el('div', { text: j.opened ? 'VS Code has a new Claude tab with this prompt typed in. Press Enter there to start.' : 'VS Code did not open: copy the prompt into Claude Code.' }),
-    el('textarea', { class: 'mono', readonly: true, value: j.prompt, onfocus: (e) => e.target.select() }));
+    el('div', { text: j.opened ? 'VS Code has a new Claude tab with this prompt typed in. Press Enter there to start.' : 'VS Code did not open: copy the prompt into Claude Code.' }), ta);
 }
 
 function sendToClaude(p, note, btn) {
   return busy(btn, 'Saving logs…', async () => {
     const j = await api(`/api/post/${p.id}/send`, { note: note || '' });
     $('#out').replaceChildren(promptBox(note ? 'Sent back to Claude' : 'Sent to Claude', j));
-    toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'Copy the prompt into Claude Code.');
     await refreshProgressFromServer();
+    if (!afterSend(j, note ? 'Sent back' : 'Sent')) toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'Copy the prompt into Claude Code.');
   });
 }
 
@@ -997,10 +1096,12 @@ function renderProg() {
     parts.push(el('div', { class: 'nowline' }, pill(d), el('span', { text: `${byName(last.by)} · ${ago(last.at)}` }),
       last.text && d.status !== 'stuck' ? el('div', { class: 'body', text: last.text }) : null));
   }
+  if (d.status !== 'stuck' && chatOf('post', p.id)) parts.push(el('div', { class: 'row' }, chatButton('post', p.id)));
   if (d.status === 'stuck' && last) {
     parts.push(el('div', { class: 'box stuckbox' }, el('div', { class: 'label', text: 'Claude needs you' }),
       el('div', { text: last.text || 'Claude stopped and is waiting for you.' }),
-      el('p', { class: 'hint', text: 'Answer it in the Claude tab it is in. If that tab is closed, send it back below with your answer.' })));
+      el('div', { class: 'row' }, chatButton('post', p.id, 'Answer in its chat')),
+      el('p', { class: 'hint', text: 'Answer it in its chat, or send it back below with your answer.' })));
   }
   if (d.fix) {
     parts.push(el('div', { class: 'box fixbox' }, el('div', { class: 'label', text: d.status === 'fixed' ? 'May be fixed now' : 'The fix' }),
@@ -1031,7 +1132,7 @@ function backToClaude(p, label) {
   const ta = noteField('What you saw (it goes into the prompt)');
   return el('div', { class: 'box' }, el('div', { class: 'label', text: label }), ta,
     el('div', { class: 'row' }, button('Send back to Claude', (e) => sendToClaude(p, ta.value.trim() || 'It is still happening.', e.currentTarget), 'primary')),
-    el('p', { class: 'hint', text: 'Opens a new Claude tab with the report and your note. If its first tab is still open, you can answer there instead.' }));
+    el('p', { class: 'hint', text: 'Goes on in the report\'s chat with your note (a new chat if it has none). You can also write in the chat itself.' }));
 }
 
 function renderActs() {
@@ -1053,20 +1154,21 @@ function renderActs() {
           await refreshProgressFromServer();
         })), folder, discord));
       parts.push(el('p', { class: 'hint', text: p.logs.length
-        ? `Send saves the post and its ${p.logs.length} log file(s) in user-logs/discord/, unpacks them, and opens a Claude tab in VS Code with a prompt pointing at them. Claude reports its progress here.`
+        ? `Send saves the post and its ${p.logs.length} log file(s) in user-logs/discord/, unpacks them, and starts Claude on the desk's PC with a prompt pointing at them: its chat opens here. Claude reports its progress on the report too.`
         : 'No logs in this post: Claude gets the text and pictures only. Asking the reporter for logs (/logs in Discord) usually helps more.' }));
       break;
     case 'sent':
     case 'working':
       parts.push(el('div', { class: 'row' }, folder, discord,
-        button('Send again (new tab)', (e) => sendToClaude(p, '', e.currentTarget), 'ghost'),
+        chatButton('post', p.id),
+        button('Send again', (e) => sendToClaude(p, '', e.currentTarget), 'ghost'),
         button('Back to inbox', (e) => setStatus(p, 'new', '', e.currentTarget), 'ghost')));
       parts.push(el('p', { class: 'hint', text: d.status === 'sent'
-        ? 'The Claude tab opened with the prompt typed in. Press Enter there; this turns to "Claude working" with its first update.'
+        ? 'Claude is reading it in its chat. This turns to "Claude working" with its first update.'
         : 'Claude updates this as it goes. It marks the report "may be fixed" when it is done, with what to test.' }));
       break;
     case 'stuck':
-      parts.push(backToClaude(p, 'Answer in a new tab'));
+      parts.push(backToClaude(p, 'Or send it back with your answer'));
       parts.push(el('div', { class: 'row' }, folder, discord));
       break;
     case 'fixed':
@@ -1699,7 +1801,9 @@ function showSection(sec) {
   $('#sec-bugs').hidden = sec !== 'bugs';
   $('#sec-road').hidden = sec !== 'roadmap';
   $('#sec-albums').hidden = sec !== 'albums';
-  $('#sec-docs').hidden = sec === 'bugs' || sec === 'roadmap' || sec === 'albums';
+  $('#sec-chats').hidden = sec !== 'chats';
+  if (sec !== 'chats') { clearTimeout(C.timer); C.gen++; $('#chatdetail').dataset.chat = ''; }
+  $('#sec-docs').hidden = sec === 'bugs' || sec === 'roadmap' || sec === 'albums' || sec === 'chats';
   if (sec !== 'albums') { const a = $('#albaudio'); if (a && !a.paused) { a.pause(); A.playing = null; } }
   $('#package').hidden = sec !== 'bugs';
   if (sec !== 'roadmap') $('#drawer').hidden = true;
@@ -2017,6 +2121,7 @@ async function sendItem(it, what, note, btn) {
   const j = await rPost(`item/${it.id}/send`, { what, note: note || '' }, btn, 'Opening…');
   if (!j) return;
   R.prompts[it.id] = j;
+  if (afterSend(j, it.title)) return;
   if (j.opened) toast('Opened in VS Code: press Enter in the new Claude tab.', 'good');
   else { toast('VS Code did not open: copy the prompt from the item.', 'err'); openItem(it.id); }
   if (R.open === it.id) renderDrawer();
@@ -2585,10 +2690,10 @@ async function askPackage(btn) {
   if (!j) return;
   P.prompt = j;
   P.testers = null;
-  toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'VS Code did not open: copy the prompt below.', j.opened ? 'good' : 'err');
   await loadRoad(true).catch(() => {});
   await refreshProgressFromServer().catch(() => {});
   renderRoad();
+  if (!afterSend(j, `Package ${v}`)) toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'VS Code did not open: copy the prompt below.', j.opened ? 'good' : 'err');
 }
 
 async function copyText(text) {
@@ -2694,7 +2799,8 @@ function claudeBoxes(it) {
   if (it.sent) {
     out.push(el('div', { class: 'box sentbox' }, el('div', { class: 'label', text: 'Sent to Claude' }),
       el('div', { class: 'nowline' }, el('span', { class: 'pill st-sent' }, el('span', { class: 'dot' }), RSEND[it.sent.what] || 'Sent'), el('span', { text: ago(it.sent.at) })),
-      el('p', { class: 'hint', text: 'A Claude tab in VS Code has the prompt typed in: press Enter there. The card moves when Claude reports.' }),
+      chatOf('item', it.id) ? el('div', { class: 'row' }, chatButton('item', it.id), el('span', { class: 'hint', text: 'Claude works on it there; the card moves when it reports.' }))
+        : el('p', { class: 'hint', text: 'A Claude tab in VS Code has the prompt typed in: press Enter there. The card moves when Claude reports.' }),
       p ? el('details', { open: p.opened ? null : true }, el('summary', {}, p.opened ? 'The prompt' : 'VS Code did not open: copy this into Claude Code'),
         el('textarea', { class: 'mono', readonly: true, value: p.prompt, onfocus: (e) => e.target.select() })) : null));
   }
@@ -2848,6 +2954,7 @@ async function submitAsk(send, btn) {
   $('#askbtn').setAttribute('aria-expanded', 'false');
   if (j.prompt) R.prompts[j.item.id] = j;
   await loadRoad(true).catch(() => {});
+  if (send && afterSend(j, `Added ${j.item.title}`)) return;
   toast(!send ? `Added to Asked: ${j.item.title}` : j.opened ? 'Added, and opened in VS Code: press Enter in the new Claude tab.' : 'Added. VS Code did not open: copy the prompt from the item.', j.opened === false ? 'err' : 'good');
   openItem(j.item.id);
 }
@@ -2898,7 +3005,11 @@ document.addEventListener('keydown', (e) => {
 // MENU, SHOP, BATTLE, BOSS or a character. It writes music.json for the next package"). A song with no place set fills
 // the places no song of its album is set for (shown dashed); one set here keeps these places until "Back to its
 // folder's places".
-const A = { data: null, album: '', playing: null, busy: false, drag: null, edit: null };
+// Albums made here (the user, 2026-12-08: "be able to create albums from the desk and add songs from there too"; the
+// Albums on the Desk answers): ＋ New album; songs, a folder or a .zip dropped from whichever PC the page is open on upload
+// to the desk's PC (U below), each converting for the game as soon as it arrives; dropped on a place, a song plays there;
+// the cover is the songs' art or a picture dropped on it; songs are dragged into order; Remove, with Put back in Removed.
+const A = { data: null, album: '', playing: null, busy: false, drag: null, edit: null, view: 'album', dragAt: 0, poll: null };
 // The names (the user, 2026-12-08: "make that I can choose the album and the author on the app instead of changing
 // manually"): A.edit = { kind: 'album' | 'song', id, title, composer, focus } while a name is being edited, the typed
 // text kept there so a redraw (a song ending) does not lose it.
@@ -2920,6 +3031,8 @@ const impliedFor = () => IMPLIED.filter((p) => !setFor(p) && (p !== 'boss' || !s
 const albCur = () => (A.data ? A.data.albums.find((a) => a.id === A.album) || A.data.albums[0] : null);
 const shown = (t) => (t.places.length ? t.places.filter((p) => p !== 'nowhere') : impliedFor());
 const charName = (id) => (A.data.characters.find((c) => c.id === id) || { name: id }).name;
+const placeName = (p) => (p.startsWith('character:') ? charName(p.slice(10)).toUpperCase() : PLACE_NAME[p] || p);
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
 async function openAlbums() {
   showSection('albums');
@@ -2935,17 +3048,46 @@ async function loadAlbums() {
   }
   renderAlbums();
 }
-async function setPlaces(t, places) {
-  if (A.busy) return;
+// While songs convert or upload, the page reads the albums again every 1.5 s. Its redraws wait while something is being
+// dragged (a redraw drops the drag) or typed or picked on the page (it would lose the box).
+function albumsPoll() {
+  clearTimeout(A.poll);
+  const busy = A.data && (A.data.converting || U.items.some((u) => u.state !== 'failed'));
+  if (!busy || S.sec !== 'albums') return;
+  A.poll = setTimeout(async () => {
+    if (!A.busy) {
+      try { A.data = await api('/api/albums'); } catch { /* the next one */ }
+    }
+    if (!quietRender()) albumsPoll();
+  }, 1500);
+}
+function quietRender() {
+  const f = document.activeElement;
+  const typing = f && $('#albbody').contains(f) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(f.tagName);
+  if (A.edit || typing || Date.now() - A.dragAt < 600) return false;
+  renderAlbums();
+  return true;
+}
+document.addEventListener('dragover', () => { A.dragAt = Date.now(); });
+
+async function albumCall(path, body, done) {
+  if (A.busy) return null;
   A.busy = true;
   try {
-    A.data = await api('/api/albums/places', { album: albCur().id, track: t.id, places });
+    const r = await api(path, body);
+    A.data = r;
+    if (done) done(r);
     renderAlbums();
+    return r;
   } catch (e) {
     toast(`Not saved: ${e.message}`, 'err');
+    return null;
   } finally {
     A.busy = false;
   }
+}
+async function setPlaces(t, places) {
+  await albumCall('/api/albums/places', { album: albCur().id, track: t.id, places });
 }
 function togglePlace(t, place, on) {
   const now = shown(t);
@@ -2961,6 +3103,13 @@ function playSong(t) {
 }
 $('#albaudio').addEventListener('ended', () => { A.playing = null; renderAlbums(); });
 
+// A toast with a button (Remove's Put back).
+function toastAct(text, label, fn) {
+  toast(text, 'good');
+  const t = document.querySelector('.toast');
+  if (t) t.append(el('button', { type: 'button', class: 'btn act', onclick: () => { t.remove(); fn(); }, text: label }));
+}
+
 function startEdit(kind, id, fields) {
   A.edit = { kind, id, focus: true, ...fields };
   renderAlbums();
@@ -2970,68 +3119,127 @@ function stopEdit() {
   renderAlbums();
 }
 async function saveNames(path, body) {
-  if (A.busy) return;
-  A.busy = true;
-  try {
-    A.data = await api(path, { album: albCur().id, ...body });
-    A.edit = null;
-    renderAlbums();
-    toast('Saved to configs/music.json.');
-  } catch (e) {
-    toast(`Not saved: ${e.message}`, 'err');
-  } finally {
-    A.busy = false;
-  }
+  const r = await albumCall(path, { album: albCur().id, ...body }, () => { A.edit = null; });
+  if (r) toast('Saved to configs/music.json.');
 }
-// A one-line name box: Enter saves, Esc cancels; key is the A.edit field it types into.
-function nameInput(key, label, placeholder, maxlength) {
+// A one-line box: Enter saves, Esc cancels; key is the A.edit field it types into.
+function nameInput(key, label, placeholder, maxlength, type) {
   return el('label', { class: 'namefield' }, el('span', { text: label }),
-    el('input', { type: 'text', value: A.edit[key] ?? '', placeholder, maxlength: String(maxlength), spellcheck: 'false', 'data-key': key,
+    el('input', { type: type || 'text', value: A.edit[key] ?? '', placeholder, maxlength: maxlength ? String(maxlength) : null, spellcheck: 'false', 'data-key': key,
+      min: type === 'number' ? '0' : null, max: type === 'number' ? '999999' : null, step: type === 'number' ? '10' : null,
       oninput: (e) => { A.edit[key] = e.target.value; const h = $('#albbody .namehint'); if (h) h.textContent = albumHint(); },
       onkeydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); stopEdit(); } } }));
 }
-function editButtons() {
+function editButtons(onCancel) {
   return el('div', { class: 'namebtns' },
     el('button', { type: 'submit', class: 'btn primary', disabled: A.busy || null, text: 'Save' }),
-    el('button', { type: 'button', class: 'btn', onclick: stopEdit, text: 'Cancel' }));
+    el('button', { type: 'button', class: 'btn', onclick: onCancel || stopEdit, text: 'Cancel' }));
 }
 // How the game words it (meta_menus.h: "<album> by <author>", no "by" with no author).
 function albumHint() {
-  const title = (A.edit.title || '').trim() || A.edit.folder;
+  const title = (A.edit.title || '').trim() || A.edit.folder || 'New album';
   const by = (A.edit.composer || '').trim();
   return `In the game: ${title}${by ? ' by ' + by : ''}.${by ? '' : ' With no author the game shows no "by".'}`;
 }
+// The album's form: its name and author (as before), its price, colour and whether it ships in public releases.
+function albumFields(a) {
+  return [
+    nameInput('title', 'Album', a ? `Empty: its folder's name, ${a.folder_title}` : 'Empty: from the songs\' tags or the dropped folder', 80),
+    nameInput('composer', 'Author', 'Who made it, e.g. Capcom Sound Team', 120),
+    el('div', { class: 'namehint', text: albumHint() }),
+    el('label', { class: 'namefield' }, el('span', { text: 'Price' }),
+      el('span', {}, el('input', { type: 'number', min: '0', max: '999999', step: '10', value: String(A.edit.price ?? 150), 'aria-label': 'Price in Credits',
+        oninput: (e) => { A.edit.price = e.target.value; } }), el('span', { class: 'after', text: ' Credits in the SHOP\'s MUSIC tab' }))),
+    el('label', { class: 'namefield' }, el('span', { text: 'Colour' }),
+      el('span', {}, el('input', { type: 'color', value: A.edit.color || '#C9A227', 'aria-label': 'The album\'s colour',
+        oninput: (e) => { A.edit.color = e.target.value; } }), el('span', { class: 'after', text: a && a.cover ? ' From the cover; change it here.' : ' A new cover sets it again.' }))),
+    el('label', { class: 'namefield check' }, el('span', { text: 'Public' }),
+      el('input', { type: 'checkbox', checked: A.edit.public ? true : null, onchange: (e) => { A.edit.public = e.target.checked; } }),
+      el('span', { class: 'after', text: 'Off: closed betas only, until its maker says yes to public releases.' })),
+  ];
+}
+function albumBody() {
+  return { title: A.edit.title, composer: A.edit.composer, price: Number(A.edit.price), color: A.edit.color, public: !!A.edit.public };
+}
+function coverBox(a) {
+  const pic = a.cover ? el('img', { src: `/api/albums/cover?album=${encodeURIComponent(a.id)}&v=${a.cover_v}`, alt: `${a.title} cover` }) : el('div', { class: 'nocover', text: '♪' });
+  const box = el('div', { class: 'cover' },
+    el('button', { type: 'button', title: 'Drop a picture here, or click to choose one: it becomes the cover', 'aria-label': `Choose a cover for ${a.title}`,
+      onclick: () => { const f = $('#albcoverfile'); f.value = ''; f.click(); } }, pic),
+    el('span', { class: 'coverfrom', text: a.cover ? (a.cover_from === 'song' ? 'from the songs' : a.cover_from === 'drop' ? 'dropped' : 'from its folder') : 'no cover yet' }));
+  box.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); box.classList.add('over'); } });
+  box.addEventListener('dragleave', () => box.classList.remove('over'));
+  box.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    box.classList.remove('over');
+    const pic = [...e.dataTransfer.files].find((f) => /\.(jpe?g|png)$/i.test(f.name));
+    if (!pic) return toast('A cover is a .jpg or .png picture.', 'err');
+    queueUploads([{ file: pic, path: pic.name }], { album: a.id, as: 'cover' });
+  });
+  return box;
+}
 function albumHead(a) {
-  const cover = a.cover ? el('img', { src: `/api/albums/cover?album=${encodeURIComponent(a.id)}`, alt: `${a.title} cover` }) : el('div', { class: 'nocover', text: '♪' });
-  const extra = `${a.tracks.length} songs${a.public ? '' : ' · closed betas only'}`;
   if (A.edit && A.edit.kind === 'album' && A.edit.id === a.id) {
-    return el('div', { class: 'albhead' }, cover,
-      el('form', { class: 'nameform', onsubmit: (e) => { e.preventDefault(); saveNames('/api/albums/album', { title: A.edit.title, composer: A.edit.composer }); } },
-        nameInput('title', 'Album', `Empty: its folder's name, ${a.folder_title}`, 80),
-        nameInput('composer', 'Author', 'Who made it, e.g. Capcom Sound Team', 120),
-        el('div', { class: 'namehint', text: albumHint() }),
-        editButtons()));
+    return el('div', { class: 'albhead' }, coverBox(a),
+      el('form', { class: 'nameform', onsubmit: (e) => { e.preventDefault(); saveNames('/api/albums/album', albumBody()); } },
+        albumFields(a), editButtons()));
   }
+  const edit = () => startEdit('album', a.id, { title: a.unnamed ? '' : a.title, composer: a.composer, folder: a.folder_title, price: a.price, color: a.color, public: a.public });
   const by = a.composer ? el('span', { text: `by ${a.composer} · ` }) : el('span', { class: 'noauthor', text: 'No author yet · ' });
-  return el('div', { class: 'albhead' }, cover,
+  return el('div', { class: 'albhead' }, coverBox(a),
     el('div', {},
       el('div', { class: 'nameline' }, el('h2', { text: a.title }),
-        el('button', { type: 'button', class: 'editbtn', title: 'Name the album and its author', 'aria-label': `Rename ${a.title} or set its author`,
-          onclick: () => startEdit('album', a.id, { title: a.title, composer: a.composer, folder: a.folder_title }), text: '✎' })),
-      el('div', { class: 'by' }, by, extra),
-      a.composer ? null : el('button', { type: 'button', class: 'linkbtn', onclick: () => startEdit('album', a.id, { title: a.title, composer: '', folder: a.folder_title }), text: 'Set the author' })));
+        el('button', { type: 'button', class: 'editbtn', title: 'The album\'s name, author, price, colour and public', 'aria-label': `Edit ${a.title}`, onclick: edit, text: '✎' })),
+      el('div', { class: 'by' }, by, `${a.tracks.length} song${a.tracks.length === 1 ? '' : 's'} · ${Number(a.price).toLocaleString()} Credits · `,
+        el('span', { class: 'swatch', style: `background:${a.color}` }), a.public ? 'public' : 'closed betas only'),
+      a.composer && !a.unnamed ? null : el('button', { type: 'button', class: 'linkbtn', onclick: edit, text: a.unnamed ? 'Name the album' : 'Set the author' })));
 }
 function songTitle(t) {
   if (A.edit && A.edit.kind === 'song' && A.edit.id === t.id) {
     return el('form', { class: 'nameform songname', onsubmit: (e) => { e.preventDefault(); saveNames('/api/albums/song-title', { track: t.id, title: A.edit.title }); } },
-      nameInput('title', 'Song', `Empty: its file's name, ${t.file_title}`, 80), editButtons());
+      nameInput('title', 'Song', `Empty: its own name, ${t.file_title}`, 80), editButtons());
   }
   return el('div', { class: 'nameline' }, el('div', { class: 't', text: t.title }),
-    el('button', { type: 'button', class: 'editbtn', title: t.title === t.file_title ? 'Rename the song' : `Rename the song (its file: ${t.file_title})`,
+    el('button', { type: 'button', class: 'editbtn', title: t.title === t.file_title ? 'Rename the song' : `Rename the song (its own name: ${t.file_title})`,
       'aria-label': `Rename ${t.title}`, onclick: () => startEdit('song', t.id, { title: t.title }), text: '✎' }));
 }
 
-function songCard(t) {
+// Where the song stands for the game: converting as soon as it arrived, ready, or not on this PC.
+function convLine(a, t) {
+  const c = t.convert;
+  const len = t.seconds ? ` · ${mmss(t.seconds)}` : '';
+  if (c && c.state === 'converting') {
+    return el('div', { class: 'conv busy' }, `converting for the game · ${Math.round(c.pct * 100)}%`, el('span', { class: 'meter' }, el('i', { style: `width:${Math.round(c.pct * 100)}%` })));
+  }
+  if (c && c.state === 'queued') return el('div', { class: 'conv busy', text: `uploaded · waiting to convert${len}` });
+  if (c && c.state === 'failed') {
+    return el('div', { class: 'conv failed' }, `could not convert: ${c.error}`,
+      el('button', { type: 'button', class: 'linkbtn', onclick: () => albumCall('/api/albums/retry', { album: a.id, track: t.id }), text: 'Try again' }));
+  }
+  if (t.built) return el('div', { class: 'conv ready', text: `ready${len} · ▶ plays the game's version` });
+  if (!t.audio) return el('div', { class: 'conv', text: 'Its file is not on this PC: drop it on the album and it joins this song.' });
+  return el('div', { class: 'conv busy', text: `waiting to convert${len}` });
+}
+
+function removeSong(a, t) {
+  albumCall('/api/albums/remove', { album: a.id, track: t.id }, (r) => {
+    const entry = r.removed[0];
+    if (entry) toastAct(`${t.title} removed from ${a.title}.`, 'Put back', () => albumCall('/api/albums/put-back', { id: entry.id }));
+  });
+}
+function removeAlbum() {
+  const a = albCur();
+  if (!a) return;
+  albumCall('/api/albums/remove', { album: a.id }, (r) => {
+    const entry = r.removed[0];
+    A.album = '';
+    if (entry) toastAct(`${a.title} removed, with its ${a.tracks.length} song${a.tracks.length === 1 ? '' : 's'}.`, 'Put back', () => albumCall('/api/albums/put-back', { id: entry.id }, () => { A.album = a.id; A.view = 'album'; }));
+  });
+}
+
+function songCard(a, t) {
   const now = shown(t);
   const implied = !t.places.length;
   const nowhere = t.places.length === 1 && t.places[0] === 'nowhere';
@@ -3045,13 +3253,14 @@ function songCard(t) {
   else if (implied) state = 'No place set, and every place has a song set: it plays in no run, only the jukebox has it. Give it its places.';
   else state = t.desk ? 'Set here.' : 'From its folder.';
   const editing = A.edit && A.edit.kind === 'song' && A.edit.id === t.id;
+  const playable = t.audio || t.built;
   const card = el('div', { class: 'song', draggable: editing ? 'false' : 'true', 'data-id': t.id },
     el('div', { class: 'top' },
-      el('button', { type: 'button', class: 'playbtn', 'aria-pressed': String(A.playing === t.id), disabled: !t.audio || null,
-        'aria-label': (A.playing === t.id ? 'Stop ' : 'Play ') + t.title, title: t.audio ? 'Listen' : 'Its file is not on this PC', onclick: () => playSong(t) },
+      el('button', { type: 'button', class: 'playbtn', 'aria-pressed': String(A.playing === t.id), disabled: !playable || null,
+        'aria-label': (A.playing === t.id ? 'Stop ' : 'Play ') + t.title, title: !playable ? 'Its file is not on this PC' : t.built ? 'Listen to the game\'s version' : 'Listen', onclick: () => playSong(t) },
       A.playing === t.id ? '■' : '▶'),
-      el('div', { style: 'flex:1;min-width:0' }, songTitle(t),
-        el('div', { class: 'src', text: t.built ? '' : 'Not converted yet: python scripts/music_pack.py' }))),
+      el('div', { style: 'flex:1;min-width:0' }, songTitle(t), convLine(a, t)),
+      el('button', { type: 'button', class: 'rm', title: 'Remove the song (Removed puts it back)', 'aria-label': `Remove ${t.title}`, onclick: () => removeSong(a, t), text: '×' })),
     el('div', { class: 'places', role: 'group', 'aria-label': `Where ${t.title} plays` },
       PLACES.map(([id, name]) => el('button', { type: 'button', class: 'place' + (implied && now.includes(id) ? ' implied' : ''), 'aria-pressed': String(now.includes(id)),
         onclick: () => togglePlace(t, id), text: name.toUpperCase() })),
@@ -3059,9 +3268,43 @@ function songCard(t) {
       pick),
     el('div', { class: 'state' + (t.desk ? ' desk' : '') }, state,
       t.desk && t.folder ? el('button', { type: 'button', class: 'linkbtn', onclick: () => setPlaces(t, 'folders'), text: 'Back to its folder\'s places' }) : null));
-  card.addEventListener('dragstart', (e) => { A.drag = t.id; card.classList.add('dragging'); e.dataTransfer.setData('text/plain', t.id); e.dataTransfer.effectAllowed = 'copy'; });
-  card.addEventListener('dragend', () => { A.drag = null; card.classList.remove('dragging'); });
+  card.addEventListener('dragstart', (e) => { A.drag = t.id; card.classList.add('dragging'); e.dataTransfer.setData('text/plain', t.id); e.dataTransfer.effectAllowed = 'copyMove'; });
+  card.addEventListener('dragend', () => { A.drag = null; card.classList.remove('dragging'); clearDropMarks(); });
+  // Dragged onto another song: the order changes (the workshop: "Drag songs to change their order in the album").
+  card.addEventListener('dragover', (e) => {
+    if (!A.drag || A.drag === t.id) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const after = e.clientY > card.getBoundingClientRect().top + card.offsetHeight / 2;
+    clearDropMarks();
+    card.classList.add(after ? 'drop-after' : 'drop-before');
+  });
+  card.addEventListener('drop', (e) => {
+    if (!A.drag || A.drag === t.id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const after = card.classList.contains('drop-after');
+    clearDropMarks();
+    const ids = a.tracks.map((x) => x.id).filter((x) => x !== A.drag);
+    ids.splice(ids.indexOf(t.id) + (after ? 1 : 0), 0, A.drag);
+    A.drag = null;
+    albumCall('/api/albums/order', { album: a.id, order: ids });
+  });
   return card;
+}
+function clearDropMarks() { for (const n of document.querySelectorAll('.drop-before, .drop-after')) n.classList.remove('drop-before', 'drop-after'); }
+function uploadCard(u) {
+  const pct = u.total ? Math.round((u.sent / u.total) * 100) : 0;
+  const text = u.state === 'waiting' ? 'waiting to upload'
+    : u.state === 'uploading' ? `uploading · ${size(u.sent)} of ${size(u.total)}`
+      : u.state === 'unpacking' ? (u.kind === 'zip' ? 'unpacking on the desk\'s PC' : 'adding it to the album')
+        : `not added: ${u.error}`;
+  return el('div', { class: 'song upl' },
+    el('div', { class: 'top' }, el('div', { style: 'flex:1;min-width:0' },
+      el('div', { class: 't', text: u.file.name }),
+      el('div', { class: 'conv' + (u.state === 'failed' ? ' failed' : ' busy') }, text,
+        u.state === 'uploading' ? el('span', { class: 'meter' }, el('i', { style: `width:${pct}%` })) : null,
+        u.state === 'failed' ? el('button', { type: 'button', class: 'linkbtn', onclick: () => { U.items = U.items.filter((x) => x !== u); renderAlbums(); }, text: 'Dismiss' }) : null))));
 }
 
 function zone(place, title, what, tracks, tag) {
@@ -3070,42 +3313,260 @@ function zone(place, title, what, tracks, tag) {
   const inside = tracks.filter((t) => shown(t).includes(place));
   z.append(el('div', { class: 'in' }, inside.length ? inside.map((t) => el('span', { class: 'zpill' + (t.places.length ? '' : ' implied'), title: t.places.length ? '' : 'No place set: it fills this place while no song is set for it' },
     t.title, el('button', { type: 'button', 'aria-label': `Take ${t.title} off ${title}`, onclick: () => togglePlace(t, place, false), text: '×' }))) : el('span', { class: 'none', text: place === 'shop' ? 'None: the shops keep the game\'s music' : place === 'boss' ? 'None: the battle songs play' : 'Drop a song here' })));
-  z.addEventListener('dragover', (e) => { if (A.drag) { e.preventDefault(); z.classList.add('over'); } });
+  z.addEventListener('dragover', (e) => { if (A.drag || hasFiles(e)) { e.preventDefault(); e.stopPropagation(); z.classList.add('over'); } });
   z.addEventListener('dragleave', () => z.classList.remove('over'));
   z.addEventListener('drop', (e) => {
     e.preventDefault();
+    e.stopPropagation();
     z.classList.remove('over');
+    // A song file dropped from the PC: it uploads and plays here from the start (the workshop: "wherever you drop it").
+    if (hasFiles(e)) return dropFiles(e, { album: albCur().id, place });
     const t = albCur().tracks.find((x) => x.id === (e.dataTransfer.getData('text/plain') || A.drag));
     if (t) togglePlace(t, place, true);
   });
   return z;
 }
 
+// ---- uploads (U): one at a time, each with its progress; the desk answers with the albums as they are now.
+const U = { items: [], running: false };
+const AUDIO_RE = /\.(mp3|m4a|flac|wav|ogg|aiff?)$/i;
+const PIC_RE = /\.(jpe?g|png)$/i;
+const MB = 1048576;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+
+// The dropped files, a dropped folder's files with their paths (its boss/, menu/ ... say where they play), a .zip as is.
+function dropFiles(e, opts) {
+  const entries = [...(e.dataTransfer.items || [])].filter((i) => i.kind === 'file').map((i) => (i.webkitGetAsEntry ? i.webkitGetAsEntry() : null));
+  const plain = [...e.dataTransfer.files];
+  (async () => {
+    let files = [];
+    let hint = '';
+    if (entries.length && entries.every(Boolean)) {
+      const dirs = entries.filter((x) => x.isDirectory);
+      if (dirs.length === 1 && entries.length === 1) hint = dirs[0].name;
+      for (const entry of entries) files.push(...await walkEntry(entry));
+    } else {
+      files = plain.map((f) => ({ file: f, path: f.name }));
+    }
+    queueUploads(files, { ...opts, hint: opts.hint || hint });
+  })().catch((err) => toast(`Could not read what was dropped: ${err.message}`, 'err'));
+}
+async function walkEntry(entry) {
+  if (entry.isFile) return [{ file: await new Promise((ok, no) => entry.file(ok, no)), path: entry.fullPath.replace(/^\//, '') }];
+  const reader = entry.createReader();
+  const out = [];
+  for (;;) {
+    const batch = await new Promise((ok, no) => reader.readEntries(ok, no));
+    if (!batch.length) break;
+    for (const e of batch) out.push(...await walkEntry(e));
+  }
+  return out;
+}
+// What goes up: songs, .zip files, and pictures (one dropped alone: the cover; from a folder: its best one, the cover
+// when the album has none). Anything else is turned away with its reason, as are songs over 200 MB.
+function queueUploads(files, opts) {
+  const away = [];
+  const songs = [];
+  const pics = [];
+  for (const f of files) {
+    const n = f.file.name;
+    if (n.startsWith('.')) continue;
+    if (AUDIO_RE.test(n)) {
+      if (f.file.size > 200 * MB) away.push(`${n}: ${Math.round(f.file.size / MB)} MB, over 200 MB`);
+      else songs.push({ ...f, kind: 'song' });
+    } else if (/\.zip$/i.test(n)) {
+      if (f.file.size > 2048 * MB) away.push(`${n}: over 2 GB`);
+      else songs.push({ ...f, kind: 'zip' });
+    } else if (PIC_RE.test(n)) {
+      if (f.file.size <= 30 * MB) pics.push({ ...f, kind: 'image' });
+    } else away.push(`${n}: not a song`);
+  }
+  if (pics.length) {
+    const fromFolder = pics.some((p) => p.path.includes('/'));
+    pics.sort((x, y) => (/cover|folder|front/i.test(y.file.name) - /cover|folder|front/i.test(x.file.name)) || (x.path.split('/').length - y.path.split('/').length));
+    songs.unshift({ ...pics[0], as: opts.as || (fromFolder || songs.length ? '' : 'cover') });  // first: a folder's picture beats the songs' own art
+  }
+  if (away.length) toast(`Turned away: ${away.slice(0, 4).join('; ')}${away.length > 4 ? ` and ${away.length - 4} more` : ''}. Songs are .mp3 .m4a .flac .wav .ogg .aif, up to 200 MB.`, 'err');
+  for (const f of songs) U.items.push({ file: f.file, path: f.path, kind: f.kind, album: opts.album, place: opts.place || '', hint: opts.hint || '', as: f.as ?? opts.as ?? '', state: 'waiting', sent: 0, total: f.file.size });
+  renderAlbums();
+  pumpUploads();
+}
+async function pumpUploads() {
+  if (U.running) return;
+  U.running = true;
+  const notes = [];
+  try {
+    for (let u = U.items.find((x) => x.state === 'waiting'); u; u = U.items.find((x) => x.state === 'waiting')) {
+      u.state = 'uploading';
+      quietRender();
+      try {
+        const r = await sendUpload(u);
+        const { album, skipped } = r;
+        // An album made with no name took the first song's (or the folder's): its id changed, and so do the uploads after.
+        if (album && album !== u.album) {
+          for (const x of U.items) if (x.album === u.album) x.album = album;
+          if (A.album === u.album) A.album = album;
+        }
+        notes.push(...(skipped || []));
+        A.data = r;
+        U.items = U.items.filter((x) => x !== u);
+      } catch (e) {
+        u.state = 'failed';
+        u.error = e.message;
+      }
+      if (!quietRender()) albumsPoll();
+    }
+  } finally {
+    U.running = false;
+  }
+  if (notes.length) toast(`Not added: ${notes.slice(0, 4).join('; ')}${notes.length > 4 ? ` and ${notes.length - 4} more` : ''}.`, 'err');
+}
+// XMLHttpRequest, not fetch: it tells how much of the file has gone up.
+function sendUpload(u) {
+  return new Promise((ok, no) => {
+    const q = new URLSearchParams({ album: u.album, name: u.file.name, place: u.place, path: u.path, hint: u.hint, as: u.as });
+    const x = new XMLHttpRequest();
+    x.open('POST', `/api/albums/upload?${q}`);
+    x.setRequestHeader('X-Bugdesk', '1');
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    let last = 0;
+    x.upload.onprogress = (e) => {
+      u.sent = e.loaded;
+      if (Date.now() - last > 250) { last = Date.now(); quietRender(); }
+    };
+    x.upload.onload = () => { u.state = 'unpacking'; u.sent = u.total; quietRender(); };
+    x.onload = () => {
+      let j = null;
+      try { j = JSON.parse(x.responseText); } catch { /* below */ }
+      if (x.status === 200 && j) ok(j);
+      else no(new Error((j && j.error) || x.statusText || `HTTP ${x.status}`));
+    };
+    x.onerror = () => no(new Error('the connection to the desk dropped'));
+    x.send(u.file);
+  });
+}
+$('#albfiles').addEventListener('change', (e) => {
+  const a = albCur();
+  if (a && e.target.files.length) queueUploads([...e.target.files].map((f) => ({ file: f, path: f.name })), { album: a.id });
+});
+$('#albcoverfile').addEventListener('change', (e) => {
+  const a = albCur();
+  const f = e.target.files[0];
+  if (a && f) queueUploads([{ file: f, path: f.name }], { album: a.id, as: 'cover' });
+});
+
+// The album list's drop box: songs dropped here play everywhere, as the folder's own songs do.
+function dropBox(a) {
+  return el('div', { class: 'dropbox' },
+    el('div', { class: 'dz' }, el('b', { text: 'Drop songs here' }),
+      el('div', { class: 'types', text: '.mp3 .m4a .flac .wav .ogg .aif, a folder or a .zip, from the PC you\'re on. Here they play everywhere; dropped on a place, they play there.' })),
+    el('button', { type: 'button', class: 'btn', onclick: () => { const f = $('#albfiles'); f.value = ''; f.click(); }, text: 'Choose files' }));
+}
+
+// ＋ New album: the form, and a drop box that makes the album and names it from the songs.
+function newAlbumView() {
+  if (!A.edit || A.edit.kind !== 'new') A.edit = { kind: 'new', title: '', composer: '', price: 150, color: '#C9A227', public: false, focus: true };
+  const create = async (files, hint) => {
+    const r = await albumCall('/api/albums/new', albumBody(), (res) => { A.album = res.album; A.view = 'album'; A.edit = null; });
+    if (r && files) queueUploads(files, { album: r.album, hint });
+  };
+  const box = el('div', { class: 'dropbox' },
+    el('div', { class: 'dz' }, el('b', { text: 'Or drop its songs here' }),
+      el('div', { class: 'types', text: 'Files, a folder or a .zip. The album is made with what is typed above; left empty, the name and author come from the songs\' tags (or the folder\'s name).' })));
+  box.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); box.classList.add('over'); } });
+  box.addEventListener('dragleave', () => box.classList.remove('over'));
+  box.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    box.classList.remove('over');
+    const entries = [...(e.dataTransfer.items || [])].filter((i) => i.kind === 'file').map((i) => (i.webkitGetAsEntry ? i.webkitGetAsEntry() : null));
+    const plain = [...e.dataTransfer.files];
+    (async () => {
+      let files = [];
+      let hint = '';
+      if (entries.length && entries.every(Boolean)) {
+        if (entries.length === 1 && entries[0].isDirectory) hint = entries[0].name;
+        for (const entry of entries) files.push(...await walkEntry(entry));
+      } else files = plain.map((f) => ({ file: f, path: f.name }));
+      if (!files.some((f) => AUDIO_RE.test(f.file.name) || /\.zip$/i.test(f.file.name))) return toast('No songs in that: .mp3 .m4a .flac .wav .ogg .aif or a .zip.', 'err');
+      await create(files, hint);
+    })().catch((err) => toast(`Could not read what was dropped: ${err.message}`, 'err'));
+  });
+  return el('div', { class: 'newalb' },
+    el('h2', { text: 'New album' }),
+    el('form', { class: 'nameform', onsubmit: (e) => { e.preventDefault(); create(null, ''); } },
+      albumFields(null),
+      el('div', { class: 'namebtns' },
+        el('button', { type: 'submit', class: 'btn primary', disabled: A.busy || null, text: 'Make the album' }),
+        el('button', { type: 'button', class: 'btn', onclick: () => { A.edit = null; A.view = 'album'; renderAlbums(); }, text: 'Cancel' }))),
+    box);
+}
+
+// Removed: what Remove took out, newest first, each with Put back; Empty for good.
+function removedView() {
+  const list = A.data.removed;
+  return el('div', { class: 'removedlist' },
+    el('p', { class: 'albnote', text: list.length ? `Removed songs and albums wait here in core/music/.removed/ on the desk's PC (${A.data.removed_mb} MB). Put back returns one where it was.` : 'Nothing removed.' }),
+    list.map((e) => el('div', { class: 'rmrow' },
+      el('div', { class: 'what' }, el('b', { text: e.title }),
+        el('span', { text: `${e.kind === 'album' ? `album, ${e.songs} song${e.songs === 1 ? '' : 's'}` : `song of ${e.album_title}`} · removed ${ago(e.at)}` })),
+      el('button', { type: 'button', class: 'btn', onclick: () => albumCall('/api/albums/put-back', { id: e.id }, () => { if (e.kind === 'album') A.album = ''; }), text: 'Put back' }))),
+    list.length ? el('div', {}, el('button', { type: 'button', class: 'btn danger', onclick: () => {
+      if (confirm(`Delete the ${list.length} removed item${list.length === 1 ? '' : 's'} for good? Their files leave the desk's PC.`)) albumCall('/api/albums/empty-removed', {});
+    }, text: 'Empty Removed' })) : null);
+}
+
 function renderAlbums() {
   if (!A.data || S.sec !== 'albums') return;
+  albumsPoll();
   const pickSel = $('#albpick');
-  pickSel.hidden = A.data.albums.length < 2;
+  pickSel.hidden = A.data.albums.length < 2 || A.view !== 'album';
   pickSel.replaceChildren(...A.data.albums.map((a) => el('option', { value: a.id, text: a.title })));
   const a = albCur();
   if (a) { A.album = a.id; pickSel.value = a.id; }
   const g = A.data.game;
   const gl = $('#albgame');
   gl.className = 'albgame' + (g.same ? ' same' : '');
-  gl.textContent = !g.found ? 'Your game was not found in Steam\'s libraries.' : g.same ? 'Your game has these places and names.' : 'Your game has other places or names: Put it in my game (the game closed), then they are in it from its next start.';
-  $('#albtogame').disabled = !g.found || null;
-  if (!a) { $('#albbody').replaceChildren(el('div', { class: 'empty', text: 'No album in configs/music.json yet.' })); return; }
-  const warns = [];
-  if (a.unlisted.length) warns.push(el('div', { class: 'albwarn', text: `In the album folder but not in configs/music.json yet: ${a.unlisted.join(', ')}. Run python scripts/music_pack.py.` }));
-  const left = el('div', {},
-    albumHead(a),
-    el('p', { class: 'albnote', text: 'Drag a song onto a place, or press its buttons. A character\'s songs join the battle songs in that character\'s runs (every costume of theirs). ✎ names the album, its author or a song. Each change is saved to configs/music.json for the next package.' }),
-    warns, a.tracks.map(songCard));
-  const right = el('div', {},
-    el('div', { class: 'zones' }, PLACES.map(([id, name, what]) => zone(id, name, what, a.tracks))),
-    el('div', { class: 'charzones' }, el('h3', { text: 'Characters' }),
-      el('div', { class: 'grid' }, A.data.characters.map((c) => zone('character:' + c.id, c.name, '', a.tracks, 'div')))));
-  // Character zones: their own title line (h4), set in zone() by the tag argument.
-  $('#albbody').replaceChildren(el('div', { class: 'albgrid' }, left, right));
+  gl.textContent = !g.found ? 'Your game was not found in Steam\'s libraries.' : g.same ? 'Your game has these albums as they are.' : 'Your game has an older copy: Put it in my game (the game closed), and it plays them from its next start.';
+  const tg = $('#albtogame');
+  tg.disabled = !g.found || null;
+  tg.className = 'btn' + (g.found && !g.same ? ' primary' : '');
+  const rb = $('#albremoved');
+  rb.textContent = A.data.removed.length ? `Removed (${A.data.removed.length})` : 'Removed';
+  rb.setAttribute('aria-pressed', String(A.view === 'removed'));
+  $('#albnew').setAttribute('aria-pressed', String(A.view === 'new'));
+  $('#albremove').hidden = A.view !== 'album' || !a;
+  if (A.view === 'new') {
+    $('#albbody').replaceChildren(newAlbumView());
+  } else if (A.view === 'removed') {
+    $('#albbody').replaceChildren(removedView());
+  } else if (!a) {
+    $('#albbody').replaceChildren(el('div', { class: 'empty' }, 'No album yet. ', el('button', { type: 'button', class: 'linkbtn', onclick: () => { A.view = 'new'; renderAlbums(); }, text: 'Make one' })));
+  } else {
+    const warns = [];
+    if (!A.data.mutagen) warns.push(el('div', { class: 'albwarn', text: 'This PC\'s Python has no mutagen (python -m pip install mutagen): songs are named by their files and bring no cover.' }));
+    if (a.unlisted.length) warns.push(el('div', { class: 'albwarn' }, `In the album's folder but not in the album: ${a.unlisted.join(', ')}. `,
+      el('button', { type: 'button', class: 'linkbtn', onclick: () => albumCall('/api/albums/add-unlisted', { album: a.id }), text: 'Add them' })));
+    const uploads = U.items.filter((u) => u.album === a.id);
+    const left = el('div', { class: 'albleft' },
+      albumHead(a),
+      el('p', { class: 'albnote', text: 'Drag a song onto a place, or press its buttons; drag it onto another song to change the order (the game lists them so). A character\'s songs join the battle songs in that character\'s runs (every costume of theirs). ✎ edits a name. Each change is saved to configs/music.json for the next package.' }),
+      warns, dropBox(a), a.tracks.map((t) => songCard(a, t)), uploads.map(uploadCard));
+    // Files dropped anywhere on the album's side: into the album, playing everywhere.
+    left.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); left.classList.add('over'); } });
+    left.addEventListener('dragleave', (e) => { if (!left.contains(e.relatedTarget)) left.classList.remove('over'); });
+    left.addEventListener('drop', (e) => {
+      left.classList.remove('over');
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dropFiles(e, { album: a.id });
+    });
+    const right = el('div', {},
+      el('div', { class: 'zones' }, PLACES.map(([id, name, what]) => zone(id, name, what, a.tracks))),
+      el('div', { class: 'charzones' }, el('h3', { text: 'Characters' }),
+        el('div', { class: 'grid' }, A.data.characters.map((c) => zone('character:' + c.id, c.name, '', a.tracks, 'div')))));
+    $('#albbody').replaceChildren(el('div', { class: 'albgrid' }, left, right));
+  }
   if (A.edit && A.edit.focus) {
     A.edit.focus = false;
     const box = $('#albbody .nameform input');
@@ -3113,6 +3574,9 @@ function renderAlbums() {
   }
 }
 $('#albpick').addEventListener('change', (e) => { A.album = e.target.value; A.edit = null; renderAlbums(); });
+$('#albnew').addEventListener('click', () => { A.view = A.view === 'new' ? 'album' : 'new'; A.edit = null; renderAlbums(); });
+$('#albremoved').addEventListener('click', () => { A.view = A.view === 'removed' ? 'album' : 'removed'; A.edit = null; renderAlbums(); });
+$('#albremove').addEventListener('click', removeAlbum);
 $('#albtogame').addEventListener('click', async () => {
   const b = $('#albtogame');
   b.disabled = true;
@@ -3126,12 +3590,332 @@ $('#albtogame').addEventListener('click', async () => {
     b.disabled = false;
   }
 });
+// A file dropped on the page but outside a drop box must not open in the tab (and leave the desk).
+window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener('drop', (e) => { if (hasFiles(e)) e.preventDefault(); });
+
+// ------------------------------------------------------------------------------------------------ chats
+// Claude runs on the desk's PC (tools/bugdesk/chats.py) and talks here: a Send button starts or continues the card's or
+// report's chat, its questions come as Allow / Deny boxes, and the user writes back from any PC on the tailnet.
+const C = { list: [], available: true, modes: {}, open: null, after: 0, chat: null, pending: [], asks: {}, tools: {}, timer: null, gen: 0 };
+const CHAT_LABEL = { running: 'Claude working', asking: 'asks you', idle: 'your turn', stopped: 'ended' };
+const chatOf = (kind, id) => C.list.find((c) => c.ref && c.ref.kind === kind && c.ref.id === id) || null;  // newest first
+const goChat = (id) => { const want = 'chats/' + id; if (location.hash.slice(1) === want) route(); else location.hash = want; };
+const chatHash = () => (C.open ? `chats/${C.open}` : 'chats');
+function chatButton(kind, id, label) {
+  const c = chatOf(kind, id);
+  return c ? button(`${label || 'Open its chat'} ▸`, () => goChat(c.id), c.status === 'asking' ? 'primary' : 'ghost') : null;
+}
+function chatPill(c) {
+  return el('span', { class: `pill ch-${c.status}` }, el('span', { class: 'dot' }), CHAT_LABEL[c.status] || c.status);
+}
+function chatRef(ref) {
+  if (!ref) return null;
+  if (ref.kind === 'post') return el('a', { href: '#' + ref.id }, 'its report');
+  if (ref.kind === 'item') return el('a', { href: `#roadmap/item/${ref.id}` }, 'its card');
+  if (ref.kind === 'package') return el('a', { href: '#roadmap/package' }, `package ${ref.id}`);
+  return null;
+}
+// After a Send: the chat opens, or (no claude command on the desk's PC) the old VS Code tab is reported.
+function afterSend(j, what) {
+  if (j && j.chat) {
+    toast(`${what}: Claude is on it, in the chat that just opened.`, 'good');
+    loadChats().then(() => goChat(j.chat));
+    return true;
+  }
+  return false;
+}
+
+async function loadChats() {
+  let j;
+  try { j = await api('/api/chats'); } catch { return; }
+  const before = C.list;
+  C.list = j.chats || [];
+  C.available = j.available;
+  C.modes = j.modes || {};
+  for (const c of C.list) {
+    const b = before.find((x) => x.id === c.id);
+    if (b && b.status !== c.status && (c.status === 'asking' || (b.status === 'running' && c.status === 'idle'))) chatNews(c);
+  }
+  const asking = C.list.filter((c) => c.status === 'asking').length;
+  $('#chatcount').textContent = asking ? String(asking) : '';
+  if (S.sec === 'chats') renderChatList();
+}
+function chatNews(c) {
+  if (S.sec === 'chats' && C.open === c.id && !document.hidden) return;
+  const title = c.status === 'asking' ? `Claude asks you something: ${c.title}` : `Claude's turn is over: ${c.title}`;
+  toast(title, c.status === 'asking' ? 'err' : 'good');
+  if (S.notify && 'Notification' in window && Notification.permission === 'granted') {
+    const n = new Notification(title, { body: c.last || '', tag: `chat-${c.id}` });
+    n.onclick = () => { window.focus(); goChat(c.id); n.close(); };
+  }
+}
+
+function renderChatList() {
+  const rows = C.list.map((c) => el('button', { type: 'button', class: 'post', 'aria-current': String(c.id === C.open), onclick: () => goChat(c.id) },
+    el('div', { class: 't', text: c.title }),
+    el('div', { class: 'meta' }, chatPill(c), el('span', { text: ago(c.updated) })),
+    c.last ? el('div', { class: 'last', text: c.last }) : null));
+  fill($('#chatlist'), el('div', { class: 'chatnew' }, button('＋ New chat', () => goChat('new'), 'primary')),
+    C.available ? null : el('p', { class: 'hint chatwarn', text: 'No claude command on the desk\'s PC: Send opens VS Code tabs there instead.' }),
+    rows.length ? rows : el('div', { class: 'empty', text: 'No chats yet. Send a report or a roadmap card to Claude, or start one here.' }));
+}
+
+function openChats(rest) {
+  showSection('chats');
+  const id = rest || null;
+  if (id !== C.open || !$('#chatdetail').dataset.chat) {
+    C.open = id;
+    C.gen++;
+    clearTimeout(C.timer);
+    Object.assign(C, { after: 0, chat: null, pending: [], asks: {}, tools: {}, headSig: '' });
+    renderChatDetail();
+  }
+  renderChatList();
+  if (id && id !== 'new') pollChat(C.gen);
+}
+
+function renderChatDetail() {
+  const box = $('#chatdetail');
+  box.dataset.chat = C.open || '';
+  if (!C.open) return fill(box, el('div', { class: 'empty', text: 'Pick a chat on the left, or start one.' }));
+  if (C.open === 'new') return fill(box, newChatForm());
+  const log = el('div', { class: 'chatlog', id: 'chatlog' }, el('div', { class: 'empty spin', text: 'Reading the chat…' }));
+  const input = el('textarea', { id: 'chatinput', rows: 3, placeholder: 'Write to Claude. Ctrl+Enter sends.', 'aria-label': 'Your message' });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); chatSend(); } });
+  fill(box, el('div', { class: 'chathead', id: 'chathead' }), log,
+    el('div', { class: 'chatcompose' }, input, button('Send', () => chatSend(), 'primary')));
+}
+
+function newChatForm() {
+  const title = el('input', { type: 'text', id: 'nctitle', maxlength: 120, placeholder: 'A short name (optional)', 'aria-label': 'Chat name' });
+  const text = el('textarea', { id: 'nctext', rows: 6, placeholder: 'What Claude should do. It works in the re5mod repo on the desk\'s PC. Ctrl+Enter starts.', 'aria-label': 'What Claude should do' });
+  const mode = modeSelect('default');
+  const start = async (btn) => {
+    if (!text.value.trim()) { toast('Write what Claude should do first.', 'err'); text.focus(); return; }
+    const j = await busy(btn, 'Starting…', () => api('/api/chat/new', { title: title.value.trim(), text: text.value.trim(), mode: mode.value }));
+    if (j) { await loadChats(); goChat(j.chat); }
+  };
+  text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); start(null); } });
+  setTimeout(() => text.focus(), 0);
+  return el('div', { class: 'detail chatform' }, el('h2', { text: 'New chat' }), title, el('div', { style: 'height:8px' }), text,
+    el('div', { class: 'row' }, el('label', { class: 'hint' }, 'Permissions ', mode), el('span', { style: 'flex:1' }),
+      button('Start ▸', (e) => start(e.currentTarget), 'primary')),
+    el('p', { class: 'hint', text: 'Claude Code runs on the desk\'s PC, in the repo, with your usual settings, memory and skills. "Ask me" brings each tool it wants to use here for an Allow or Deny.' }));
+}
+
+function modeSelect(value, onchange) {
+  const modes = Object.keys(C.modes).length ? C.modes : { default: 'Ask me' };
+  const s = el('select', { 'aria-label': 'Permission mode', title: 'Which tools Claude may use without asking you' },
+    Object.entries(modes).map(([k, v]) => el('option', { value: k, selected: k === value ? true : null, text: v })));
+  if (onchange) s.addEventListener('change', () => onchange(s.value));
+  return s;
+}
+
+async function pollChat(gen) {
+  if (gen !== C.gen || !C.open || C.open === 'new') return;
+  let j = null;
+  try {
+    j = await api(`/api/chat/${encodeURIComponent(C.open)}?after=${C.after}`);
+  } catch (e) {
+    if (gen === C.gen) fill($('#chatlog'), el('div', { class: 'empty', text: e.message }));
+    return;
+  }
+  if (gen !== C.gen) return;
+  const first = C.after === 0;
+  C.chat = j.chat;
+  C.pending = j.pending || [];
+  renderChatHead();
+  appendChat(j.events || [], first);
+  for (const [rid, node] of Object.entries(C.asks)) if (!C.pending.includes(rid) && !node.classList.contains('done')) settleAsk(node, null);
+  const fast = ['running', 'asking'].includes(j.chat.status);
+  C.timer = setTimeout(() => pollChat(gen), document.hidden ? 5000 : fast ? 1000 : 3000);
+}
+
+function renderChatHead() {
+  const c = C.chat;
+  if (!c) return;
+  const sig = [c.status, c.mode, c.title, c.model, (c.ref || {}).id].join('|');
+  if (sig === C.headSig && $('#chathead').childElementCount) return;  // a select left open must stay open
+  C.headSig = sig;
+  const alive = c.status !== 'stopped';
+  fill($('#chathead'), el('h2', { text: c.title }), chatPill(c),
+    el('span', { class: 'meta' }, chatRef(c.ref), c.model ? el('span', { text: c.model }) : null),
+    el('span', { class: 'grow', style: 'flex:1' }),
+    modeSelect(c.mode, async (m) => { try { await api(`/api/chat/${c.id}/mode`, { mode: m }); pollNow(); } catch (e) { toast(e.message, 'err'); } }),
+    ['running', 'asking'].includes(c.status) ? button('Stop', (e) => chatAct('stop', e.currentTarget), 'ghost') : null,
+    alive ? button('End', (e) => chatAct('end', e.currentTarget), 'ghost') : null);
+  $('#chathead').title = alive ? '' : 'Claude is not running: your next message picks the conversation up again.';
+}
+const pollNow = () => { clearTimeout(C.timer); pollChat(C.gen); };
+
+async function chatAct(what, btn) {
+  const j = await busy(btn, what === 'stop' ? 'Stopping…' : 'Ending…', () => api(`/api/chat/${C.open}/${what}`, {}));
+  if (j) { toast(what === 'stop' ? 'Claude stopped what it was doing.' : 'Claude ended: a new message picks it up again.'); pollNow(); loadChats(); }
+}
+
+async function chatSend() {
+  const input = $('#chatinput');
+  const text = input.value.trim();
+  if (!text) return;
+  input.disabled = true;
+  try {
+    await api(`/api/chat/${C.open}/send`, { text });
+    input.value = '';
+    pollNow();
+    loadChats();
+  } catch (e) {
+    toast(e.message, 'err');
+  } finally {
+    input.disabled = false;
+    input.focus();
+  }
+}
+
+function chatMd(text) {
+  // Claude's text in the page's own Markdown subset; its task boxes are shown, not ticked.
+  const src = String(text || '').replace(/^(\s*[-*]\s+)\[ \]\s/gm, '$1☐ ').replace(/^(\s*[-*]\s+)\[[xX]\]\s/gm, '$1☑ ');
+  try { return md(src, {}); } catch { return [el('p', { text: src })]; }
+}
+
+function appendChat(events, first) {
+  const log = $('#chatlog');
+  if (!log) return;
+  if (first) log.replaceChildren();
+  const near = log.scrollHeight - log.scrollTop - log.clientHeight < 160;
+  let lastWho = log.dataset.who || '';
+  for (const ev of events) {
+    C.after = Math.max(C.after, ev.seq);
+    const who = ev.k === 'user' ? 'you' : ['text', 'tool', 'out'].includes(ev.k) ? 'claude' : '';
+    if (who && who !== lastWho && !ev.sub) log.append(el('div', { class: 'who' + (who === 'you' ? ' you' : ''), text: who === 'you' ? `You · ${clock(ev.at)}` : `Claude · ${clock(ev.at)}` }));
+    if (who) lastWho = who;
+    const node = chatEvent(ev);
+    if (node) log.append(node);
+  }
+  log.dataset.who = lastWho;
+  if (first && !events.length) log.append(el('div', { class: 'empty', text: 'Nothing in this chat yet.' }));
+  if (first || near) log.scrollTop = log.scrollHeight;
+}
+
+function chatEvent(ev) {
+  switch (ev.k) {
+    case 'user': {
+      const long = ev.text.length > 700;
+      return el('div', { class: 'msg user' }, long ? el('details', {}, el('summary', { text: ev.text.slice(0, 260) + '…' }), ev.text.slice(260)) : ev.text);
+    }
+    case 'text':
+      return el('div', { class: 'msg claude md' + (ev.sub ? ' sub' : '') }, ev.sub ? el('div', { class: 'hint', text: 'an agent of Claude\'s:' }) : null, chatMd(ev.text));
+    case 'tool': {
+      const d = el('details', { class: 'tool' + (ev.sub ? ' sub' : '') },
+        el('summary', {}, el('b', { text: ev.name }), ev.summary ? ` · ${ev.summary}` : '', el('span', { class: 'toolstate', text: ' …' })),
+        el('pre', { text: ev.detail || '' }));
+      if (ev.tid) C.tools[ev.tid] = d;
+      return d;
+    }
+    case 'out': {
+      const d = C.tools[ev.tid];
+      const pre = el('pre', { class: 'toolout', text: ev.text || '(no output)' });
+      if (!d) return el('details', { class: 'tool' + (ev.error ? ' err' : '') + (ev.sub ? ' sub' : '') }, el('summary', { text: ev.error ? 'a tool failed' : 'a tool\'s output' }), pre);
+      d.append(pre);
+      d.classList.toggle('err', !!ev.error);
+      const st = d.querySelector('.toolstate');
+      if (st) st.textContent = ev.error ? ' ✗' : ' ✓';
+      return null;
+    }
+    case 'ask':
+      return askBox(ev);
+    case 'answer': {
+      const node = C.asks[ev.rid];
+      if (node) settleAsk(node, ev);
+      return null;
+    }
+    case 'done':
+      return el('div', { class: 'chatnote' + (ev.ok ? '' : ' err') },
+        ev.ok ? `— Claude's turn is over${ev.ms ? ` (${Math.round(ev.ms / 1000)} s` : ''}${ev.turns ? `, ${ev.turns} step${ev.turns > 1 ? 's' : ''})` : ev.ms ? ')' : ''}: your turn —`
+          : `— the turn ended with an error (${ev.how}) — ${ev.text || ''}`);
+    case 'note':
+      return el('div', { class: 'chatnote' + (ev.error ? ' err' : ''), text: ev.text });
+    default:
+      return null;
+  }
+}
+
+function askBox(ev) {
+  const open = C.pending.includes(ev.rid);
+  const box = el('div', { class: 'box askbox' + (open ? '' : ' done') });
+  C.asks[ev.rid] = box;
+  const picks = {};
+  const other = {};
+  const parts = [el('div', { class: 'label', text: ev.name === 'AskUserQuestion' ? 'Claude asks you' : `Claude wants to use ${ev.name}` })];
+  if (ev.questions) {
+    for (const q of ev.questions) {
+      const opts = el('div', { class: 'opts' });
+      for (const o of q.options || []) {
+        const b = button(o.label, () => {
+          const cur = new Set(picks[q.question] || []);
+          if (q.multiSelect) { if (cur.has(o.label)) cur.delete(o.label); else cur.add(o.label); } else { cur.clear(); cur.add(o.label); }
+          picks[q.question] = [...cur];
+          for (const x of opts.querySelectorAll('.btn')) x.setAttribute('aria-pressed', String(cur.has(x.textContent)));
+        }, '');
+        b.setAttribute('aria-pressed', 'false');
+        if (o.description) b.title = o.description;
+        opts.append(b);
+      }
+      other[q.question] = el('input', { type: 'text', placeholder: 'Or your own answer', 'aria-label': 'Your own answer' });
+      parts.push(el('div', { class: 'askq' }, q.header ? el('span', { class: 'chip', text: q.header }) : null,
+        el('div', { class: 'md' }, chatMd(q.question)), opts,
+        (q.options || []).some((o) => o.description) ? el('ul', { class: 'hint' }, (q.options || []).filter((o) => o.description).map((o) => el('li', {}, el('b', { text: o.label }), ': ' + o.description))) : null,
+        other[q.question]));
+    }
+  } else {
+    if (ev.summary) parts.push(el('div', { class: 'mono asksum', text: ev.summary }));
+    if (ev.plan) parts.push(el('div', { class: 'md' }, chatMd(ev.plan)));
+    parts.push(el('details', {}, el('summary', { class: 'hint', text: 'Everything it would send' }), el('pre', { text: ev.detail || '' })));
+  }
+  const why = el('input', { type: 'text', placeholder: 'Why not, or what to do instead (optional)', 'aria-label': 'Why not' });
+  const send = async (btn, body) => {
+    const j = await busy(btn, 'Sending…', () => api(`/api/chat/${C.open}/answer`, { rid: ev.rid, ...body }));
+    if (j) pollNow();
+  };
+  const answers = () => {
+    const out = {};
+    for (const q of ev.questions || []) {
+      const own = other[q.question].value.trim();
+      const p = picks[q.question] || [];
+      if (own || p.length) out[q.question] = [...p, own].filter(Boolean).join(', ');
+    }
+    return out;
+  };
+  const buttons = ev.questions
+    ? [button('Answer', (e) => {
+        const a = answers();
+        if (!Object.keys(a).length) { toast('Pick an answer first.', 'err'); return; }
+        send(e.currentTarget, { allow: true, answers: a });
+      }, 'primary'), button('Skip it', (e) => send(e.currentTarget, { allow: false, text: why.value }), 'ghost')]
+    : [button('Allow', (e) => send(e.currentTarget, { allow: true }), 'primary'),
+      ev.edits ? button('Allow, and accept edits for this chat', (e) => send(e.currentTarget, { allow: true, edits: true })) : null,
+      button(`Always allow ${ev.name} in this chat`, (e) => send(e.currentTarget, { allow: true, always: true })),
+      button('Deny', (e) => send(e.currentTarget, { allow: false, text: why.value }), 'danger')];
+  parts.push(el('div', { class: 'askact' }, el('div', { class: 'row' }, buttons), ev.questions ? null : why));
+  box.append(...parts.filter(Boolean));
+  if (!open) settleAsk(box, null);
+  return box;
+}
+
+function settleAsk(box, ev) {
+  box.classList.add('done');
+  for (const x of box.querySelectorAll('.opts .btn, .askq input')) x.disabled = true;
+  const act = box.querySelector('.askact');
+  if (act) act.replaceWith(el('div', { class: 'asked' + (ev && !ev.allow ? ' no' : ''), text: ev ? (ev.allow ? '✓ ' : '✗ ') + ev.text : 'Answered, or Claude stopped first.' }));
+  else if (ev) { const a = box.querySelector('.asked'); if (a) a.textContent = (ev.allow ? '✓ ' : '✗ ') + ev.text; }
+}
 
 // ------------------------------------------------------------------------------------------------ routes
 function route() {
   const h = safeDecode(location.hash.slice(1));
   let m;
   if (h === 'albums') return openAlbums();
+  if (h === 'chats' || h.startsWith('chats/')) return openChats(h.slice(6));
   if (h === 'ideas') { location.replace('#roadmap/plan'); return; }  // the old Ideas page is the Plan view's lanes now
   if (h === 'package') { location.replace('#roadmap/package'); return; }  // packages are made on the board now
   if (h === 'roadmap' || h.startsWith('roadmap/')) return openRoad(h.slice(8));
@@ -3148,7 +3932,7 @@ window.addEventListener('hashchange', route);
 for (const b of document.querySelectorAll('[data-sec]')) {
   b.addEventListener('click', () => {
     const sec = b.dataset.sec;
-    const want = sec === 'roadmap' ? roadHash() : sec !== 'bugs' ? sec : S.view === 'post' && S.current ? S.current : 'bugs';
+    const want = sec === 'roadmap' ? roadHash() : sec === 'chats' ? chatHash() : sec !== 'bugs' ? sec : S.view === 'post' && S.current ? S.current : 'bugs';
     if (location.hash.slice(1) === want) route(); else location.hash = want;
   });
 }
@@ -3156,10 +3940,12 @@ S.sec = 'bugs';
 route();
 load(false);
 pollRoad();
+loadChats();
 setInterval(() => {
   if (document.hidden) return;
   poll();
   pollRoad();
+  loadChats();
   if (S.sec === 'roadmap' && ['board', 'package'].includes(R.view)) ensurePlan();  // new commits: read again after 30 s
 }, 4000);
 setInterval(() => { if (!document.hidden && !S.busy) load(false); }, 120000);

@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-08T15:38:05+01:00",
+ "updated": "2026-12-08T16:22:16+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -3957,9 +3957,195 @@
     "fa50d20",
     "1bf40ec"
    ]
+  },
+  {
+   "id": "desk-chats-on-the-web",
+   "title": "Desk chats on the web",
+   "ask": "after I want that this pc has the web open and I can open it with tailscale from the other pc, and when sending stuff to claude it has to show a chat there, on the web, so I don't need to connect to this pc to press enter on VS Code basically",
+   "source": "chat 2026-12-08",
+   "area": "tools",
+   "priority": "now",
+   "rank": 13,
+   "stage": "testing",
+   "created": "2026-12-08T15:29:45+01:00",
+   "updated": "2026-12-08T15:29:50+01:00",
+   "history": [
+    {
+     "at": "2026-12-08T15:29:45+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-08T15:29:50+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The desk runs on desktop-ejb6m8p at logon (Task Scheduler: Rogue Desk) and is on the tailnet at http://desktop-ejb6m8p:8765. Every Send starts Claude there and opens its chat on the new Chats tab: permission boxes, Claude's questions, replies, Stop/End, the permission mode.",
+     "commit": "e182e65"
+    }
+   ],
+   "progress": "The desk runs on desktop-ejb6m8p at logon (Task Scheduler: Rogue Desk) and is on the tailnet at http://desktop-ejb6m8p:8765. Every Send starts Claude there and opens its chat on the new Chats tab: permission boxes, Claude's questions, replies, Stop/End, the permission mode.",
+   "checks": [
+    {
+     "text": "From the other PC open http://desktop-ejb6m8p:8765 : the Roadmap and the Chats tab load",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Chats > New chat: ask something small; Allow its tool box from the page and read the answer",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Send a card (Make a workshop or Build it now): the chat opens by itself and Claude moves the card",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "End a chat, write again: Claude picks the same conversation up",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e182e65"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "albums-made-on-the-desk",
+   "title": "Albums made on the desk",
+   "ask": "what about the music, I will want to streamline it, so be able to create albums from the desk and add songs from there too",
+   "source": "You, 2026-12-08: \"what about the music, I will want to streamline it, so be able to create albums from the desk and add songs from there too\"",
+   "area": "tools",
+   "priority": "now",
+   "rank": 14,
+   "stage": "testing",
+   "created": "2026-12-08T15:38:30+01:00",
+   "updated": "2026-12-08T16:22:16+01:00",
+   "history": [
+    {
+     "at": "2026-12-08T15:38:30+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-08T15:40:40+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Six questions: how songs reach the desk (drop from either PC or the desk PC's folders), when they convert, where a new song plays first, the cover, removing, loop points now or later"
+    },
+    {
+     "at": "2026-12-08T15:45:06+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-08T15:53:56+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Needs you: I can't read your answers on the Albums on the Desk page from here. Chats started from the desk run as claude -p, which has no artifact tools, so the page's store and comments are out of reach (the Docs reader refuses the link too). Please paste your six picks and notes into this chat (add, convert, places, cover, remove, loop, plus any ideas), or send the card from a VS Code tab, which can read the page."
+    },
+    {
+     "at": "2026-12-08T15:58:34+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered Claude: How songs reach the desk: dropped on the page from whichever PC you're on (my pick). When they convert to the game's format: as soon as they arrive (my pick). Where a new song plays first: wherever you drop it. The cover: taken from the songs' embedded art, or one you drop (my pick); Removing songs and albums: removed with undo (my pick) Loop points: later as their own card (my pick)"
+    },
+    {
+     "at": "2026-12-08T15:59:27+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All six picks as marked: drop songs on the page, convert on arrival, drop on a place, cover from the songs, remove with undo, loop points later"
+    },
+    {
+     "at": "2026-12-08T15:59:29+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the desk's Albums page and music_pack.py to plan the new album form, the drop zone and the converting queue"
+    },
+    {
+     "at": "2026-12-08T16:04:36+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Python side: song tags and covers (mutagen, installed on this PC), the converter queue, uploads, new albums, removing with Put back"
+    },
+    {
+     "at": "2026-12-08T16:16:07+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built the desk side and the page; testing on a second desk with a test music folder (uploads, converting, covers, order, Remove and Put back, Put it in my game)"
+    },
+    {
+     "at": "2026-12-08T16:22:16+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Albums tab: + New album (no name = named from the songs' tags or the folder), drop songs, a folder or a .zip from either PC (upload bar per song), each converts for the game as it arrives (% on the song, then play plays the game's version), dropped on a place it plays there, cover from the songs' art or a dropped picture (sets the colour), drag to reorder, price/colour/public on the album's form, x and Remove album with Put back (Removed view, Empty Removed). Checked on a copy of the desk: 54 checks plus the page in headless Edge. The desk restarts itself about 2 minutes after this. This PC's ",
+     "commit": "eb4921c"
+    }
+   ],
+   "progress": "Albums tab: + New album (no name = named from the songs' tags or the folder), drop songs, a folder or a .zip from either PC (upload bar per song), each converts for the game as it arrives (% on the song, then play plays the game's version), dropped on a place it plays there, cover from the songs' art or a dropped picture (sets the colour), drag to reorder, price/colour/public on the album's form, x and Remove album with Put back (Removed view, Empty Removed). Checked on a copy of the desk: 54 checks plus the page in headless Edge. The desk restarts itself about 2 minutes after this. This PC's ",
+   "workshop": {
+    "url": "https://claude.ai/artifact/DRWyXQcTjCvVurRf5p3etJ",
+    "title": "Albums on the Desk"
+   },
+   "waiting": "",
+   "decisions": [
+    "How songs reach the desk: dropped on the page from whichever PC you're on (files, a folder or a .zip, or Choose files), uploaded to the desk's PC with progress per song",
+    "When they convert: as soon as they arrive, one at a time in the background; then play plays the game's version and Put it in my game lights up",
+    "Where a new song plays first: wherever you drop it (MENU, SHOP, BATTLE, BOSS or a character); dropped on the album's list it plays everywhere, as today",
+    "The cover: taken from the songs' embedded art, or one you drop; the album's colour comes from the cover and can be changed",
+    "Removing songs and albums: removed with undo (files go to core/music/.removed/, Removed shows them, Put back restores them)",
+    "Loop points: later, as their own card",
+    "Decided without asking: songs stay in core/music/<album>/ on the desk's PC (never git); mp3, wav, flac, ogg, aif, m4a up to 200 MB; title from tags else file name; new album 150 Credits, public off, set on its form; drag to reorder; the game gets it through Put it in my game"
+   ],
+   "checks": [
+    {
+     "text": "From the other PC (desktop-ejb6m8p:8765, Albums): + New album, leave the name empty, drop a ripped album's folder on 'Or drop its songs here'. The album appears named and authored from the tags, cover 'from the songs', colour from the cover; each song shows uploading with a bar, then converting %, then 'ready - m:ss', and play works",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Drop a song file straight onto BOSS (or a character): it uploads and shows only in that box, its card with BOSS lit and 'Set here'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Drag a song onto another: it moves before or after it, and stays so after reloading the page",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Drop a .jpg on the cover (or click the cover): it becomes the cover ('dropped') and the colour changes; the pencil on the album sets price, colour and Public, shown under the name",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "x on a song: it goes and the toast's Put back returns it where it was; Remove album, then Removed (1) > Put back restores it with its songs",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Drop Goin' Rogue's three mp3s (core/music/Goin' Rogue on the other PC) on Goin' Rogue: they join its three songs (names and places kept, no new songs) and convert; Put it in my game (game closed) then copies, and the bar says 'Your game has these albums as they are'",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "eb4921c"
+   ]
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/DRWyXQcTjCvVurRf5p3etJ",
+   "title": "Albums on the Desk",
+   "date": "2026-12-08",
+   "state": "answered",
+   "about": "Six questions: how songs reach the desk (drop from either PC or the desk PC's folders), when they convert, where a new song plays first, the cover, removing, loop points now or later"
+  },
   {
    "url": "https://claude.ai/artifact/PKK5EAGo6WD3sPDjKc29Wr",
    "title": "Music Menu",

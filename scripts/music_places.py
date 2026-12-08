@@ -19,12 +19,19 @@ ids); none: it fills the menus, the battles and the bosses where no song of its 
 ["nowhere"]: in no place of a run (the jukebox still lists it).
 
 Light on purpose (no audio libraries): scripts/music_pack.py and tools/bugdesk/bugdesk.py both import it.
+
+Rogue Desk makes albums and adds songs itself (the user, 2026-12-08: "be able to create albums from the desk and add songs
+from there too"): it writes core/music/<Album>/ and configs/music.json as the folders would, and keeps what it took out in
+core/music/.removed/ (a folder starting with a dot is never an album). RM_MUSIC_ROOT puts all of it under another folder
+(the desk's albums test).
 """
 import json
+import os
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(os.environ.get("RM_MUSIC_ROOT") or Path(__file__).resolve().parent.parent)
 MASTERS = ROOT / "core" / "music"
+REMOVED = MASTERS / ".removed"
 CHARACTERS = ROOT / "configs" / "characters.json"
 AUDIO = {".mp3", ".wav", ".flac", ".ogg", ".aif", ".aiff", ".m4a"}  # .m4a: Windows decodes it (scripts/mf_decode.py)
 IMAGES = {".jpg", ".jpeg", ".png"}
@@ -59,6 +66,25 @@ def song_title(stem):
     return " ".join(w[:1].upper() + w[1:] for w in stem.split())
 
 
+def album_folders():
+    """core/music/'s album folders, by name (core/music/.removed/ and other dot folders are not albums)."""
+    if not MASTERS.is_dir():
+        return []
+    return sorted((d for d in MASTERS.iterdir() if d.is_dir() and not d.name.startswith(".")), key=lambda d: d.name.lower())
+
+
+_WINDOWS_BAD = set('<>:"/\\|?*')
+_WINDOWS_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+
+
+def safe_name(text, most=80):
+    """A name Windows takes for a file or a folder: no path characters, no control characters, no dot or space at its
+    ends, no device name ("CON"); empty when nothing usable is left."""
+    out = "".join(" " if (ch in _WINDOWS_BAD or not ch.isprintable()) else ch for ch in str(text or ""))
+    out = " ".join(out.split())[:most].strip(" .")
+    return "" if out.lower().split(".")[0] in _WINDOWS_NAMES else out
+
+
 def characters():
     """The characters a song can be for: [(id, name)] from configs/characters.json (the developer's Tester left out)."""
     try:
@@ -84,6 +110,18 @@ def character_id(folder_name, known=None):
         if want in slug(name).split("-"):
             return cid
     return want
+
+
+def place_of(parts, known=None):
+    """The place a song's folders give it ("boss", "character:wesker"), from the parts of its path inside the album
+    folder (["boss", "x.mp3"]) or inside a folder or a .zip dropped on Rogue Desk; None: no place."""
+    dirs = [p for p in parts[:-1] if p]
+    for i, d in enumerate(dirs):
+        if d.lower() in ROLES:
+            return ROLES[d.lower()]
+        if d.lower() in ("character", "characters") and i + 1 < len(dirs):
+            return "character:" + character_id(dirs[i + 1], known)
+    return None
 
 
 def scan_album(folder, warn=None):
@@ -123,7 +161,7 @@ def scan_album(folder, warn=None):
                     for g in sorted(who.rglob("*"), key=lambda p: p.as_posix().lower()):
                         if g.is_file() and g.suffix.lower() in AUDIO:
                             add(g, "character:" + cid)
-        elif f.is_dir():
+        elif f.is_dir() and not f.name.startswith("."):
             note(f"  {f.name}/: not a place (arena or battle, boss, menu, shop, character/<Name>); its songs are left out")
     return cover, songs
 

@@ -5,7 +5,8 @@ asked -> workshop (a page of questions) -> decided -> building -> to test -> don
 Claude and Claude's `work` reports moving the cards. Its other views read desk/: Status (roadmap.md), Guides
 (guides/*.md) and Walkthroughs (walkthroughs/*.md, one step at a time; ticked boxes are kept in checks.local.json here).
 The bell in the header lists what changed since the user last looked (both histories, Discord's new posts and replies);
-its read marks stay in the browser. The board's Package view makes a version: everything since the last one (from git:
+its read marks stay in the browser. The Albums view makes albums and adds songs (dropped on the page from either PC, each
+converted for the game as it arrives), sets where each song plays and puts them in this PC's game. The board's Package view makes a version: everything since the last one (from git:
 the commit that last set kModVersion), what is built and not tested, done, fixed on #bug-reports or still building, a
 testers' list and a dev checklist (written to dist/ with the request); `packaged` marks it done on the board.
 
@@ -29,7 +30,9 @@ Package view) -> packaged -> told (posted in its thread, Fixed tag, the build at
 Discord is read through its REST API with the bot's token; the only writes are the ones the user confirms on the page
 (Tell them it's fixed: a message in the thread, the Fixed tag, a line in #logs). The token and the server's ids come
 from the bot's folder beside this repo (../re5modbot, or RM_BOT_DIR): re5_bot_token.txt and re5-mod-server/state.json.
-The token stays in this process: the page gets no secrets, and it answers only on 127.0.0.1.
+The token stays in this process: the page gets no secrets. It listens on 127.0.0.1 only and answers to its own names;
+`tailscale serve --bg --http 8765 http://127.0.0.1:8765` brings it to the user's other PCs on the tailnet. Every Send
+starts Claude Code here and shows it on the Chats tab (chats.py): no VS Code tab to press Enter in.
 
 RAR and 7z logs are unpacked by build/x64/Release/rm_unpack.exe, the mod's own readers (tools/rm_unpack.cpp).
 """
@@ -41,6 +44,7 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -55,6 +59,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(os.path.abspath(__file__)).parent  # not resolve(): it turns G: (a subst drive) into D:\Proyectos
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+from chats import MODES as CHAT_MODES, ChatError, Chats  # noqa: E402  (the page's Claude chats, beside this file)
 
 
 def main_checkout(repo: Path) -> Path:
@@ -79,6 +86,7 @@ DIST = REPO / "dist"
 VERSION_H = REPO / "adapters" / "re5" / "src" / "version.h"
 LOCAL_STATE = REPO / "tools" / "bugdesk" / "bugdesk-state.json"  # each report's progress, on this PC (git-ignored)
 LOCK_FILE = REPO / "tools" / "bugdesk" / "bugdesk-state.lock"
+CHATS_DIR = REPO / "tools" / "bugdesk" / "chats"  # the page's Claude chats (git-ignored): chats.py
 UNPACKERS = [REPO / "build" / "x64" / "Release" / "rm_unpack.exe", REPO / "build" / "win32" / "Release" / "rm_unpack.exe"]
 
 API = "https://discord.com/api/v10"
@@ -210,6 +218,18 @@ def open_vscode_url(url: str) -> bool:
         return True
     except OSError:
         return False
+
+
+CHATS = None  # the page's Claude chats (chats.Chats), made by serve(); the terminal commands never start one
+
+
+def hand_to_claude(prompt: str, title: str, ref: dict | None) -> dict:
+    """A Send button: Claude runs here and the page shows the chat (no VS Code tab to press Enter in). Without the
+    claude command on this PC it falls back to the VS Code tab with the prompt typed in."""
+    if CHATS is not None and CHATS.available():
+        chat = CHATS.hand_over(prompt, title, ref)
+        return {"prompt": prompt, "opened": True, "chat": chat.id}
+    return {"prompt": prompt, "opened": open_vscode_url(claude_link(prompt)), "chat": None}
 
 
 def open_in_repo(rel: str) -> dict:
@@ -436,7 +456,7 @@ def unpack(path: Path, dest: Path) -> tuple[int, str | None]:
     tool = next((p for p in UNPACKERS if p.exists()), None)
     if tool is None:
         return 0, "not unpacked: build the unpacker first (cmake --build build/x64 --target rm_unpack --config Release)"
-    r = subprocess.run([str(tool), str(path), str(dest)], capture_output=True, text=True, timeout=300)
+    r = subprocess.run([str(tool), str(path), str(dest)], capture_output=True, text=True, errors="replace", timeout=300)
     if r.returncode != 0:
         return 0, "not unpacked: " + (r.stderr.strip() or f"rm_unpack exit {r.returncode}")
     return sum(1 for p in dest.rglob("*") if p.is_file()), None
@@ -588,13 +608,21 @@ def package_files(version: str) -> list[Path]:
 
 class Desk:
     def __init__(self) -> None:
-        self.dc = Discord()
+        self._dc: Discord | None = None
         self.lock = threading.RLock()
         self.threads: dict[str, dict] = {}
         self.msgs: dict[str, tuple[str | None, list[dict]]] = {}
         self.tags: dict[str, str] = {}
         self.updated = 0.0
         self.upload_limit: int | None = None
+
+    @property
+    def dc(self) -> Discord:
+        """The bot's token and ids, read when Discord is first needed: without the bot's folder the Bugs view shows why,
+        and the Roadmap, Guides, Albums and Chats still work (the folder is picked up once it is there)."""
+        if self._dc is None:
+            self._dc = Discord()
+        return self._dc
 
     # -- reading
     def refresh(self) -> None:
@@ -820,14 +848,14 @@ class Desk:
             prompt = (f'Bug report from the Discord #bug-reports forum: "{title}", posted by {post["author"]}. '
                       f"Its messages and logs are in {got['folder']}/: read REPORT.md first (its top says how to keep "
                       "the bug desk up to date). Find the cause in the logs, fix it, and tell me what to test.")
-        opened = open_vscode_url(claude_link(prompt))
+        out = hand_to_claude(prompt, f"Report: {one_line(post['title'], 90)}", {"kind": "post", "id": post_id})
 
         def mark(state):
             r = record(state, post_id)
             r["sent"] = now_iso()
             step(r, "sent", "you", "Back to Claude: " + note if note else "Sent to Claude")
         change_state(mark)
-        return {"prompt": prompt, "folder": got["folder"], "opened": opened}
+        return {**out, "folder": got["folder"]}
 
     def titles(self) -> dict[str, str]:
         """The posts' titles as last read, without asking Discord (the Package view names the fixed reports)."""
@@ -1180,9 +1208,9 @@ def rm_send(item_id: str, what: str, note: str) -> dict:
             it["waiting"] = ""
         stage = "building" if what in ("build", "fix") else None
         rm_step(it, "you", SEND_LABEL[what] + (f": {one_line(note, 400)}" if note else ""), stage)
-        return prompt
-    prompt = change_roadmap(go)
-    return {"prompt": prompt, "opened": open_vscode_url(claude_link(prompt))}
+        return prompt, it.get("title", item_id)
+    prompt, title = change_roadmap(go)
+    return hand_to_claude(prompt, f"Card: {one_line(title, 90)}", {"kind": "item", "id": item_id})
 
 
 def rm_edit(item_id: str, body: dict) -> dict:
@@ -1731,7 +1759,7 @@ def package_ask(version: str, skip: list[str], testers: str, note: str, titles: 
                 if (st.get(b["id"]) or {}).get("status") in ("fixed", "packaging"):
                     step(record(st, b["id"]), "packaging", "you", f"Asked Claude to package {version}", version=version)
         change_state(mark)
-    return {"prompt": prompt, "opened": open_vscode_url(claude_link(prompt)), "files": list(rel.values())}
+    return {**hand_to_claude(prompt, f"Package {version}", {"kind": "package", "id": version}), "files": list(rel.values())}
 
 
 def package_forget(version: str) -> dict:
@@ -1802,11 +1830,27 @@ def cli_package(version: str = "") -> None:
 # configs/music.json holds each song's places; scripts/music_places.py reads the album folders' (a song's first places, and
 # what "Back to its folder's places" puts back). "Put it in my game" copies music.json and the converted songs to this PC's
 # Resident Evil 5 (the game closed), so the places can be heard before a package.
+#
+# Albums made on the desk (the user, 2026-12-08: "be able to create albums from the desk and add songs from there too"; the
+# Albums on the Desk workshop's answers): songs are dropped on the page from whichever PC (files, a folder or a .zip) and
+# upload to core/music/<Album>/ on this PC; each converts for the game as soon as it arrives (MusicConverter: the game's
+# version is then what ▶ plays); a song dropped on a place plays there, one dropped on the album's list everywhere; the
+# cover is the songs' own art or an image dropped on it, and gives the album its colour; Remove moves songs and albums to
+# core/music/.removed/, where Put back finds them. A song's name comes from its tags, else its file. Loop points: later.
 
-MUSIC_JSON = REPO / "configs" / "music.json"
-MUSIC_BUILT = REPO / "build" / "music"
-_music_lock = threading.Lock()
+MUSIC_ROOT = Path(os.environ.get("RM_MUSIC_ROOT") or REPO)  # the albums test puts all of it in a folder of its own
+MUSIC_JSON = MUSIC_ROOT / "configs" / "music.json"
+MUSIC_BUILT = MUSIC_ROOT / "build" / "music"
+MASTERS = MUSIC_ROOT / "core" / "music"
+REMOVED = MASTERS / ".removed"
+INCOMING = MASTERS / ".incoming"  # uploads as they arrive (the same drive as the albums: they move in, not copy)
+_music_lock = threading.RLock()
 PLACE_WORDS = {"menu", "shop", "arena", "boss"}
+AUDIO_TYPES = {".mp3", ".wav", ".flac", ".ogg", ".aif", ".aiff", ".m4a"}
+IMAGE_TYPES = {".jpg", ".jpeg", ".png"}
+SONG_MOST, IMAGE_MOST, ZIP_MOST = 200 << 20, 30 << 20, 2 << 30
+NEW_ALBUM, DEFAULT_COLOUR, DEFAULT_PRICE = "New album", "#C9A227", 150
+NAME_MAX, AUTHOR_MAX = 80, 120
 
 
 def music_places():
@@ -1815,6 +1859,12 @@ def music_places():
         sys.path.insert(0, scripts)
     import music_places as mp  # noqa: PLC0415 - the repo's scripts/, found once the desk runs
     return mp
+
+
+def music_tags():
+    music_places()
+    import music_tags as mt  # noqa: PLC0415 - mutagen and Pillow, only once the Albums page is used
+    return mt
 
 
 def read_music() -> dict:
@@ -1830,12 +1880,182 @@ def write_music(cfg: dict) -> None:
     os.replace(tmp, MUSIC_JSON)
 
 
+def rel(path: Path) -> str:
+    return path.relative_to(MUSIC_ROOT).as_posix()
+
+
 def album_cover(a: dict) -> Path | None:
-    for p in ([REPO / a["cover_source"]] if a.get("cover_source") else []) + [MUSIC_BUILT / a.get("id", "") / (a.get("cover") or "cover.png"),
-                                                                             REPO / "configs" / "music" / a.get("id", "") / (a.get("cover") or "cover.png")]:
+    for p in ([MUSIC_ROOT / a["cover_source"]] if a.get("cover_source") else []) + [
+            MUSIC_BUILT / a.get("id", "") / (a.get("cover") or "cover.png"), MUSIC_ROOT / "configs" / "music" / a.get("id", "") / (a.get("cover") or "cover.png")]:
         if p.is_file():
             return p
     return None
+
+
+def cover_version(a: dict) -> int:
+    """The cover's time: a new cover is a new picture address, so the page shows it at once."""
+    p = album_cover(a)
+    try:
+        return p.stat().st_mtime_ns // 1000000 if p else 0
+    except OSError:
+        return 0
+
+
+def track_file(t: dict) -> str:
+    return t.get("file", t["id"] + ".sngw")
+
+
+def album_files(a: dict) -> list[str]:
+    """What the game gets of an album: its songs' streams and its cover."""
+    return [track_file(t) for t in a.get("tracks", [])] + (["cover.png"] if a.get("cover") else [])
+
+
+_tag_cache: dict[tuple, dict] = {}
+
+
+def song_tags(path: Path) -> dict:
+    """read_tags, kept while the file is the same (the page reads them on every redraw)."""
+    try:
+        st = path.stat()
+    except OSError:
+        return {"title": "", "album": "", "artist": "", "seconds": 0.0}
+    key = (str(path), st.st_size, st.st_mtime_ns)
+    if key not in _tag_cache:
+        if len(_tag_cache) > 4000:
+            _tag_cache.clear()
+        _tag_cache[key] = music_tags().read_tags(path)
+    return _tag_cache[key]
+
+
+def needs_converting(a: dict, t: dict) -> bool:
+    """Its file is here and the game's version is missing or older than it."""
+    src = MUSIC_ROOT / t["source"] if t.get("source") else None
+    if src is None or not src.is_file():
+        return False
+    built = MUSIC_BUILT / a["id"] / track_file(t)
+    try:
+        # A file dated ahead of this PC's clock (from the other PC) counts as now: no converting it over and over.
+        return not built.is_file() or built.stat().st_mtime + 2 < min(src.stat().st_mtime, time.time())
+    except OSError:
+        return True
+
+
+class MusicConverter:
+    """Each song converts for the game as soon as it arrives (the workshop's answer: "as soon as they arrive"), one at a
+    time in the background: scripts/music_pack.py --one in a process of its own (numpy and the encoder stay out of the
+    desk), its progress lines shown on the song."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.wake = threading.Event()
+        self.queue: list[tuple[str, str]] = []
+        self.state: dict[tuple[str, str], dict] = {}  # queued, converting (pct) or failed (error) songs
+        self.thread: threading.Thread | None = None
+
+    @staticmethod
+    def python() -> str:
+        exe = Path(sys.executable)
+        console = exe.with_name("python.exe")
+        return str(console) if exe.name.lower() == "pythonw.exe" and console.is_file() else str(exe)
+
+    def add(self, album_id: str, track_id: str) -> None:
+        key = (album_id, track_id)
+        with self.lock:
+            if key in self.state:
+                return  # queued, converting, or failed until Try again
+            self.queue.append(key)
+            self.state[key] = {"state": "queued", "pct": 0.0}
+            if self.thread is None or not self.thread.is_alive():
+                self.thread = threading.Thread(target=self.run, daemon=True, name="music-convert")
+                self.thread.start()
+        self.wake.set()
+
+    def retry(self, album_id: str, track_id: str) -> None:
+        with self.lock:
+            if self.state.get((album_id, track_id), {}).get("state") == "failed":
+                del self.state[(album_id, track_id)]
+        self.add(album_id, track_id)
+
+    def forget(self, album_id: str, track_id: str | None = None) -> None:
+        """A song or album taken out: no conversion for it (one under way finishes and is dropped)."""
+        hit = lambda k: k[0] == album_id and (track_id is None or k[1] == track_id)  # noqa: E731
+        with self.lock:
+            self.queue = [k for k in self.queue if not hit(k)]
+            for k in [k for k in self.state if hit(k) and self.state[k]["state"] != "converting"]:
+                del self.state[k]
+
+    def of(self, album_id: str, track_id: str) -> dict | None:
+        with self.lock:
+            s = self.state.get((album_id, track_id))
+            return dict(s) if s else None
+
+    def busy(self) -> bool:
+        with self.lock:
+            return any(s["state"] in ("queued", "converting") for s in self.state.values())
+
+    def run(self) -> None:
+        while True:
+            self.wake.clear()
+            with self.lock:
+                key = self.queue.pop(0) if self.queue else None
+                if key is not None:
+                    self.state[key] = {"state": "converting", "pct": 0.0}
+            if key is None:
+                self.wake.wait(60)
+                continue
+            ok, why = self.convert(*key)
+            with self.lock:
+                if ok or why is None:
+                    self.state.pop(key, None)
+                else:
+                    self.state[key] = {"state": "failed", "pct": 0.0, "error": why}
+            if not ok and why:
+                print(f"{now_iso()} albums: {key[0]}/{key[1]} not converted: {why}", flush=True)
+
+    def convert(self, album_id: str, track_id: str) -> tuple[bool, str | None]:
+        cmd = [self.python(), str(REPO / "scripts" / "music_pack.py"), "--one", album_id, track_id, "--out", str(MUSIC_BUILT)]
+        try:
+            proc = subprocess.Popen(cmd, cwd=str(REPO), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError as e:
+            return False, f"Python could not start: {e}"
+        errors: list[str] = []
+        reader = threading.Thread(target=lambda: errors.extend(proc.stderr.read().decode("utf-8", "replace").splitlines()), daemon=True)
+        reader.start()
+        watchdog = threading.Timer(1800, proc.kill)  # half an hour: stuck, not slow
+        watchdog.start()
+        try:
+            for raw in proc.stdout:
+                line = raw.decode("utf-8", "replace").strip()
+                if line.startswith("progress "):
+                    with contextlib.suppress(ValueError, IndexError), self.lock:
+                        if (album_id, track_id) in self.state:
+                            self.state[(album_id, track_id)]["pct"] = max(0.0, min(1.0, float(line.split()[1])))
+            code = proc.wait()
+        finally:
+            watchdog.cancel()
+        reader.join(5)
+        if code == 0:
+            return True, None
+        if code == 3:
+            return False, None  # no such song any more: taken out meanwhile
+        why = next((e.strip() for e in reversed(errors) if e.strip()), f"the converter stopped (exit {code})")
+        return False, why[:300]
+
+
+CONVERTER = MusicConverter()
+
+
+def queue_unconverted(cfg: dict | None = None) -> None:
+    """Every song whose file is here and whose game version is missing or older: to the converter."""
+    try:
+        cfg = cfg or read_music()
+    except DeskError:
+        return
+    for a in cfg.get("albums", []):
+        for t in a.get("tracks", []):
+            if needs_converting(a, t) and CONVERTER.of(a["id"], t["id"]) is None:
+                CONVERTER.add(a["id"], t["id"])
 
 
 def find_game() -> Path | None:
@@ -1861,16 +2081,65 @@ def find_game() -> Path | None:
 
 def game_running() -> bool:
     try:
-        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq re5dx9.exe", "/NH"], capture_output=True, text=True, timeout=10,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        # Read as bytes: tasklist writes in the console's code page (850 on a Spanish Windows: "INFORMACIÓN: no hay
+        # tareas..."), which is not UTF-8, so text=True lost the whole output and left None
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq re5dx9.exe", "/NH"], capture_output=True, timeout=10,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout or b""
     except (OSError, subprocess.SubprocessError):
         return False
-    return "re5dx9.exe" in out.lower()
+    return b"re5dx9.exe" in out.lower()
+
+
+def game_differs(cfg: dict, game: Path) -> bool:
+    """The game has another music.json, or an older copy of a song or cover this PC has (Put it in my game copies them
+    with their times, so a newer one here is a change)."""
+    mod = game / "RogueMercenaries"
+    installed = mod / "configs" / "music.json"
+    try:
+        if not installed.is_file() or installed.read_bytes() != MUSIC_JSON.read_bytes():
+            return True
+        for a in cfg.get("albums", []):
+            for name in album_files(a):
+                src, dst = MUSIC_BUILT / a["id"] / name, mod / "music" / a["id"] / name
+                if not src.is_file():
+                    continue  # nothing here to give it
+                s, d = src.stat(), dst.stat() if dst.is_file() else None
+                if d is None or d.st_size != s.st_size or int(d.st_mtime) < int(s.st_mtime):
+                    return True
+    except OSError:
+        return True
+    return False
+
+
+def removed_list() -> list[dict]:
+    try:
+        data = json.loads((REMOVED / "index.json").read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def write_removed(entries: list[dict]) -> None:
+    REMOVED.mkdir(parents=True, exist_ok=True)
+    tmp = REMOVED / "index.json.tmp"
+    tmp.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    os.replace(tmp, REMOVED / "index.json")
+
+
+def removed_bytes() -> int:
+    total = 0
+    if REMOVED.is_dir():
+        for p in REMOVED.rglob("*"):
+            with contextlib.suppress(OSError):
+                if p.is_file():
+                    total += p.stat().st_size
+    return total
 
 
 def albums_view() -> dict:
     mp = music_places()
     cfg = read_music()
+    queue_unconverted(cfg)
     albums = []
     for a in cfg.get("albums", []):
         folder = mp.folder_places(a)
@@ -1878,24 +2147,36 @@ def albums_view() -> dict:
         tracks = []
         for t in a.get("tracks", []):
             plays = t.get("plays") or []
+            src = MUSIC_ROOT / t["source"] if t.get("source") else None
+            audio = src is not None and src.is_file()
+            built = (MUSIC_BUILT / a["id"] / track_file(t)).is_file()
             tracks.append({
                 "id": t["id"], "title": t.get("title", t["id"]), "places": plays,  # []: where no song is set (TracksFor)
                 "desk": t.get("plays_from") == "desk", "folder": folder.get(t["id"]),  # None: not in the album folder
                 "file_title": file_title(t),  # what an emptied name goes back to
-                "audio": bool(t.get("source")) and (REPO / t["source"]).is_file(),
-                "built": (MUSIC_BUILT / a["id"] / t.get("file", t["id"] + ".sngw")).is_file(),
+                "audio": audio, "built": built and not needs_converting(a, t),
+                "seconds": round(song_tags(src)["seconds"], 1) if audio else 0,
+                "convert": CONVERTER.of(a["id"], t["id"]),  # None, or queued / converting (pct) / failed (error)
             })
         albums.append({"id": a["id"], "title": a.get("title", a["id"]), "composer": a.get("composer", ""),
-                       "folder_title": a.get("folder") or a["id"],
-                       "color": a.get("color", "#C9A227"), "public": bool(a.get("public")), "cover": album_cover(a) is not None,
+                       "folder_title": a.get("folder") or a["id"], "unnamed": bool(a.get("unnamed")),
+                       "color": a.get("color", DEFAULT_COLOUR), "price": a.get("price", DEFAULT_PRICE), "public": bool(a.get("public")),
+                       "cover": album_cover(a) is not None, "cover_from": a.get("cover_from", ""), "cover_v": cover_version(a),
+                       "here": bool(a.get("folder")) and (MASTERS / a["folder"]).is_dir(),
                        "tracks": tracks, "unlisted": sorted(set(folder) - listed)})
     game = find_game()
-    same = False
-    if game:
-        installed = game / "RogueMercenaries" / "configs" / "music.json"
-        same = installed.is_file() and installed.read_bytes() == MUSIC_JSON.read_bytes()
+    removed = [{"id": e.get("id"), "kind": e.get("kind"), "title": e.get("title", ""), "album_title": e.get("album_title", ""),
+                "at": e.get("at", ""), "songs": e.get("songs", 1)} for e in reversed(removed_list())]
     return {"albums": albums, "characters": [{"id": c, "name": n} for c, n in mp.characters()],
-            "game": {"found": bool(game), "path": str(game or ""), "same": same}}
+            "game": {"found": bool(game), "path": str(game or ""), "same": bool(game) and not game_differs(cfg, game)},
+            "removed": removed, "removed_mb": round(removed_bytes() / 1048576, 1) if removed else 0,
+            "converting": CONVERTER.busy(), "mutagen": tags_available()}
+
+
+def tags_available() -> bool:
+    """mutagen is there: songs bring their names and covers (without it, their file names and no cover)."""
+    import importlib.util  # noqa: PLC0415
+    return importlib.util.find_spec("mutagen") is not None
 
 
 def set_places(b: dict) -> dict:
@@ -1903,7 +2184,6 @@ def set_places(b: dict) -> dict:
     or "folders": back to its album folder's."""
     mp = music_places()
     album_id, track_id, places = str(b.get("album", "")), str(b.get("track", "")), b.get("places")
-    characters = {c for c, _ in mp.characters()}
     with _music_lock:
         cfg = read_music()
         album = next((a for a in cfg.get("albums", []) if a.get("id") == album_id), None)
@@ -1920,41 +2200,50 @@ def set_places(b: dict) -> dict:
             else:
                 track.pop("plays", None)
         else:
-            if not isinstance(places, list) or len(places) > 64:
-                raise DeskError("bad places")
-            clean = []
-            for p in places:
-                p = str(p)
-                ok = p in PLACE_WORDS or (p.startswith("character:") and p[10:] in characters)
-                if not ok:
-                    raise DeskError(f"no such place: {p}")
-                if p not in clean:
-                    clean.append(p)
-            order = {"menu": 0, "shop": 1, "arena": 2, "boss": 3}
-            clean.sort(key=lambda p: (order.get(p, 9), p))
-            # In the file's own order: plays, then plays_from, the rest as it was.
-            rebuilt = {}
-            for k, v in track.items():
-                if k in ("plays", "plays_from"):
-                    continue
-                rebuilt[k] = v
-                if k == "source":
-                    rebuilt["plays"] = clean or [mp.NOWHERE]
-                    rebuilt["plays_from"] = "desk"
-            rebuilt.setdefault("plays", clean or [mp.NOWHERE])
-            rebuilt.setdefault("plays_from", "desk")
-            track.clear()
-            track.update(rebuilt)
+            set_track_places(track, clean_places(places))
         write_music(cfg)
     return albums_view()
+
+
+def clean_places(places) -> list[str]:
+    mp = music_places()
+    characters = {c for c, _ in mp.characters()}
+    if not isinstance(places, list) or len(places) > 64:
+        raise DeskError("bad places")
+    clean = []
+    for p in places:
+        p = str(p)
+        if not (p in PLACE_WORDS or (p.startswith("character:") and p[10:] in characters)):
+            raise DeskError(f"no such place: {p}")
+        if p not in clean:
+            clean.append(p)
+    order = {"menu": 0, "shop": 1, "arena": 2, "boss": 3}
+    clean.sort(key=lambda p: (order.get(p, 9), p))
+    return clean
+
+
+def set_track_places(track: dict, clean: list[str]) -> None:
+    """The desk's places on a song (empty: nowhere), in the file's own order: plays, then plays_from after its source."""
+    mp = music_places()
+    rebuilt = {}
+    for k, v in track.items():
+        if k in ("plays", "plays_from"):
+            continue
+        rebuilt[k] = v
+        if k == "source":
+            rebuilt["plays"] = clean or [mp.NOWHERE]
+            rebuilt["plays_from"] = "desk"
+    rebuilt.setdefault("plays", clean or [mp.NOWHERE])
+    rebuilt.setdefault("plays_from", "desk")
+    track.clear()
+    track.update(rebuilt)
 
 
 # The names (the user, 2026-12-08: "make that I can choose the album and the author on the app instead of changing
 # manually"): an album's name and author, a song's name. The folders give the first names (scripts/music_pack.py's sync
 # keeps the ones given here); a name emptied here goes back to its folder's or file's. The game leaves "by ..." out of an
-# album with no author.
-NAME_MAX, AUTHOR_MAX = 80, 120
-
+# album with no author. The album's form also sets its price, colour and whether it is public (the workshop: "A new album
+# costs 150 Credits and ships in closed betas only until you mark it public ... set on the album's form").
 
 def name_text(value, what: str, most: int) -> str:
     text = "".join(ch for ch in " ".join(str(value or "").split()) if ch.isprintable())
@@ -1964,8 +2253,12 @@ def name_text(value, what: str, most: int) -> str:
 
 
 def file_title(track: dict) -> str:
+    """A song's own name: its tags' title, else its file's."""
     source = track.get("source")
-    return music_places().song_title(Path(source).stem) if source else track.get("id", "")
+    if not source:
+        return track.get("id", "")
+    path = MUSIC_ROOT / source
+    return (song_tags(path)["title"] if path.is_file() else "") or music_places().song_title(Path(source).stem)
 
 
 def find_album(cfg: dict, album_id: str) -> tuple[int, dict]:
@@ -1975,16 +2268,43 @@ def find_album(cfg: dict, album_id: str) -> tuple[int, dict]:
     raise DeskError(f"no album {album_id} in configs/music.json")
 
 
+def album_price(value) -> int:
+    try:
+        price = int(value)
+    except (TypeError, ValueError):
+        raise DeskError("The price is a number of Credits") from None
+    if not 0 <= price <= 999999:
+        raise DeskError("The price is 0 to 999,999 Credits")
+    return price
+
+
+def album_colour(value) -> str:
+    text = str(value or "").strip()
+    if not re.fullmatch(r"#[0-9A-Fa-f]{6}", text):
+        raise DeskError("The colour is #RRGGBB")
+    return text.upper()
+
+
 def set_album(b: dict) -> dict:
-    """An album's name ("title") and author ("composer"); either may be left out. An empty name: its folder's."""
+    """An album's name ("title"), author ("composer"), price, colour and public; any may be left out. An empty name: its
+    folder's."""
     mp = music_places()
     with _music_lock:
         cfg = read_music()
         i, album = find_album(cfg, str(b.get("album", "")))
         if "title" in b:
-            album["title"] = name_text(b["title"], "The album's name", NAME_MAX) or album.get("folder") or album["id"]
+            title = name_text(b["title"], "The album's name", NAME_MAX)
+            album["title"] = title or album.get("folder") or album["id"]
+            if title:
+                album.pop("unnamed", None)
         if "composer" in b:
             album["composer"] = name_text(b["composer"], "The author", AUTHOR_MAX)
+        if "price" in b:
+            album["price"] = album_price(b["price"])
+        if "color" in b:
+            album["color"] = album_colour(b["color"])
+        if "public" in b:
+            album["public"] = bool(b["public"])
         cfg["albums"][i] = mp.album_in_order(album)
         write_music(cfg)
     return albums_view()
@@ -2004,8 +2324,454 @@ def set_song_title(b: dict) -> dict:
     return albums_view()
 
 
+def set_order(b: dict) -> dict:
+    """The album's songs in the order given (the workshop: "Drag songs to change their order in the album. The game lists
+    them in that order")."""
+    with _music_lock:
+        cfg = read_music()
+        i, album = find_album(cfg, str(b.get("album", "")))
+        order = [str(x) for x in b.get("order", [])] if isinstance(b.get("order"), list) else []
+        by_id = {t["id"]: t for t in album.get("tracks", [])}
+        if sorted(order) != sorted(by_id):
+            raise DeskError("The album changed meanwhile: its songs are shown again as they are")
+        album["tracks"] = [by_id[x] for x in order]
+        write_music(cfg)
+    return albums_view()
+
+
+# ---- new albums, songs and covers
+
+def taken_album_ids(cfg: dict, but: str = "") -> set[str]:
+    ids = {a.get("id") for a in cfg.get("albums", [])}
+    ids |= {(e.get("album") or {}).get("id") for e in removed_list() if e.get("kind") == "album"}
+    ids.discard(but)
+    return {i for i in ids if i}
+
+
+def unique_id(base: str, taken: set[str]) -> str:
+    out, n = base, 2
+    while out in taken:
+        out, n = f"{base}-{n}", n + 1
+    return out
+
+
+def unique_folder(title: str, current: str = "") -> str:
+    """A folder name in core/music/ no album has, here or in Removed (so Put back finds its place free)."""
+    base = music_places().safe_name(title) or "Album"
+    taken = {d.name.lower() for d in MASTERS.iterdir()} if MASTERS.is_dir() else set()
+    taken |= {str((e.get("album") or {}).get("folder", "")).lower() for e in removed_list() if e.get("kind") == "album"}
+    taken.discard(current.lower())
+    out, n = base, 2
+    while out.lower() in taken:
+        out, n = f"{base} ({n})", n + 1
+    return out
+
+
+def album_folder(album: dict) -> Path:
+    """The album's folder in core/music/, made when it is not there (an album from the other PC gets one here)."""
+    if not album.get("folder"):
+        album["folder"] = unique_folder(album.get("title") or album["id"])
+    folder = MASTERS / album["folder"]
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def new_album(b: dict) -> dict:
+    """+ New album: its folder in core/music/ and its entry in configs/music.json. With no name it is "New album" until
+    the first song's tags (or the dropped folder's name) name it."""
+    mp = music_places()
+    title = name_text(b.get("title"), "The album's name", NAME_MAX)
+    composer = name_text(b.get("composer"), "The author", AUTHOR_MAX)
+    price = album_price(b.get("price", DEFAULT_PRICE))
+    colour = album_colour(b.get("color") or DEFAULT_COLOUR)
+    with _music_lock:
+        cfg = read_music()
+        album = {"id": unique_id(mp.slug(title or NEW_ALBUM) or "album", taken_album_ids(cfg)), "title": title or NEW_ALBUM,
+                 "composer": composer, "folder": unique_folder(title or NEW_ALBUM), "color": colour, "price": price,
+                 "public": bool(b.get("public")), "tracks": []}
+        if not title:
+            album["unnamed"] = True
+        album_folder(album)
+        cfg.setdefault("albums", []).append(mp.album_in_order(album))
+        write_music(cfg)
+    return {**albums_view(), "album": album["id"]}
+
+
+def name_fresh_album(cfg: dict, album: dict, title: str) -> None:
+    """An album made with no name and no song yet takes `title`: its id and folder follow (nothing has them yet)."""
+    mp = music_places()
+    new_id = unique_id(mp.slug(title) or "album", taken_album_ids(cfg, but=album["id"]))
+    new_folder = unique_folder(title, current=album.get("folder", ""))
+    old = MASTERS / album["folder"] if album.get("folder") else None
+    if old is not None and old.is_dir() and new_folder != album["folder"]:
+        os.replace(old, MASTERS / new_folder)
+        if album.get("cover_source", "").startswith(rel(old) + "/"):
+            album["cover_source"] = rel(MASTERS / new_folder) + album["cover_source"][len(rel(old)):]
+    if new_id != album["id"] and (MUSIC_BUILT / album["id"]).is_dir():
+        if (MUSIC_BUILT / new_id).exists():
+            shutil.rmtree(MUSIC_BUILT / new_id)  # left from an album of that id no longer anywhere
+        os.replace(MUSIC_BUILT / album["id"], MUSIC_BUILT / new_id)
+    album.update(id=new_id, title=title, folder=new_folder)
+    album.pop("unnamed", None)
+
+
+def apply_cover(album: dict, folder: Path, src: Path | bytes, kind: str, origin: str) -> None:
+    """The album's cover (its folder's cover.jpg/.png), the game's cover.png made from it, and its colour."""
+    mt = music_tags()
+    for old in [p for p in folder.glob("cover.*") if p.suffix.lower() in IMAGE_TYPES]:
+        keep = REMOVED / "covers"
+        keep.mkdir(parents=True, exist_ok=True)  # the cover it had: kept until Removed is emptied
+        os.replace(old, keep / f"{album['id']}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}{old.suffix.lower()}")
+    dst = folder / ("cover" + kind)
+    if isinstance(src, bytes):
+        dst.write_bytes(src)
+    else:
+        os.replace(src, dst)
+    album["cover"] = "cover.png"
+    album["cover_source"] = rel(dst)
+    album["cover_from"] = origin
+    album["color"] = mt.cover_colour(dst)
+    mt.make_cover(dst, MUSIC_BUILT / album["id"] / "cover.png")
+
+
+def same_file(a: Path, b: Path) -> bool:
+    try:
+        if a.stat().st_size != b.stat().st_size:
+            return False
+        with open(a, "rb") as fa, open(b, "rb") as fb:
+            while True:
+                x, y = fa.read(1 << 20), fb.read(1 << 20)
+                if x != y:
+                    return False
+                if not x:
+                    return True
+    except OSError:
+        return False
+
+
+def add_song(album_id: str, tmp: Path, name: str, place: str, path: str, hint: str) -> dict:
+    """One uploaded song into the album: its file into the album's folder, its name from its tags, its places (the zone it
+    was dropped on, else its dropped folder's arena/ boss/ ... names, else everywhere), the album's cover from its art when
+    the album has none, then it converts. The same file again: nothing. A song of the album whose file was not on this PC
+    (made on the other PC): the file joins it."""
+    mp, mt = music_places(), music_tags()
+    tags = mt.read_tags(tmp)
+    places = clean_places([place]) if place else []
+    if not places and path:
+        p = mp.place_of(path.replace("\\", "/").split("/"))
+        if p and (p in PLACE_WORDS or p[10:] in {c for c, _ in mp.characters()}):
+            places = [p]
+    ext = Path(name).suffix.lower()
+    stem = mp.safe_name(Path(name).stem, 100) or "Song"
+    if not mp.slug(stem):
+        stem = f"Song {stem}"  # a name with no a-z or 0-9 (戦闘.mp3): the id comes from the file's name, so it needs one
+    with _music_lock:
+        cfg = read_music()
+        i, album = find_album(cfg, album_id)
+        first = not album.get("tracks")
+        if album.get("unnamed") and first:
+            title = name_text(tags["album"] or mp.safe_name(hint), "The album's name", 400)[:NAME_MAX].strip()
+            if title:
+                name_fresh_album(cfg, album, title)
+        if first and not album.get("composer") and tags["artist"]:
+            album["composer"] = tags["artist"][:AUTHOR_MAX]
+        folder = album_folder(album)
+        sid = mp.slug(stem)
+        existing = next((t for t in album["tracks"] if t["id"] == sid), None)
+        if existing is not None and existing.get("source") and (MUSIC_ROOT / existing["source"]).is_file():
+            if same_file(MUSIC_ROOT / existing["source"], tmp):
+                return {"album": album["id"], "track": sid, "skipped": [f"{name}: already in the album"]}
+            existing = None  # another song with that name: it gets a name of its own
+        if existing is None:
+            taken = {t["id"] for t in album["tracks"]} | {mp.slug(p.stem) for p in folder.iterdir() if p.is_file()}
+            base, n = stem, 2
+            while mp.slug(stem) in taken or (folder / (stem + ext)).exists():
+                stem, n = f"{base} ({n})", n + 1
+            sid = mp.slug(stem)
+            dst = folder / (stem + ext)
+        else:
+            old = MUSIC_ROOT / existing["source"] if existing.get("source") else None
+            inside = old is not None and old.suffix.lower() == ext and folder.resolve() in old.resolve().parents
+            dst = old if inside else folder / (stem + ext)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(tmp, dst)
+        if existing is None:
+            track = {"id": sid, "title": tags["title"][:NAME_MAX] or mp.song_title(stem), "source": rel(dst)}
+            if places:
+                set_track_places(track, places)
+            album["tracks"].append(track)
+        else:
+            track = existing
+            track["source"] = rel(dst)
+            if places:
+                now = [p for p in track.get("plays") or [] if p != mp.NOWHERE]
+                set_track_places(track, clean_places(now + places) if now else places)
+        cover = None
+        if album_cover(album) is None:
+            art = mt.embedded_art(dst)
+            if art:
+                apply_cover(album, folder, art[0], art[1], "song")
+                cover = "song"
+        cfg["albums"][i] = mp.album_in_order(album)
+        write_music(cfg)
+    CONVERTER.add(album["id"], track["id"])
+    return {"album": album["id"], "track": track["id"], "added": [track["title"]], "cover": cover}
+
+
+def add_cover(album_id: str, tmp: Path, only_if_none: bool, hint: str = "") -> dict:
+    """An image dropped on the cover (replaces it), or one in a dropped folder or .zip (the cover when there is none)."""
+    mp, mt = music_places(), music_tags()
+    kind = mt.image_kind(tmp)
+    if kind is None:
+        raise DeskError("not a .jpg or .png picture")
+    with _music_lock:
+        cfg = read_music()
+        i, album = find_album(cfg, album_id)
+        if only_if_none and album_cover(album) is not None:
+            return {"album": album["id"]}
+        if album.get("unnamed") and not album.get("tracks") and mp.safe_name(hint):
+            name_fresh_album(cfg, album, mp.safe_name(hint)[:NAME_MAX])
+        apply_cover(album, album_folder(album), tmp, kind, "drop")
+        cfg["albums"][i] = mp.album_in_order(album)
+        write_music(cfg)
+    return {"album": album["id"], "cover": "drop"}
+
+
+def incoming(ext: str) -> Path:
+    INCOMING.mkdir(parents=True, exist_ok=True)
+    return INCOMING / f"{uuid.uuid4().hex}{ext}"
+
+
+def add_zip(album_id: str, tmp: Path, name: str, place: str, hint: str) -> dict:
+    """A .zip of songs: its pictures first (one is the cover when the album has none), then each song as if dropped, with
+    the zip's own folders for places (boss/, menu/ ...). Anything else in it is listed as turned away."""
+    out = {"album": album_id, "added": [], "skipped": []}
+    try:
+        z = zipfile.ZipFile(tmp)
+    except zipfile.BadZipFile:
+        raise DeskError(f"{name}: not a .zip that opens") from None
+    with z:
+        files = [i for i in z.infolist() if not i.is_dir()]
+        if len(files) > 1000 or sum(i.file_size for i in files) > 4 * ZIP_MOST:
+            raise DeskError(f"{name}: too much in one .zip (1,000 files, 8 GB at most)")
+        names = [i.filename.replace("\\", "/").strip("/") for i in files]
+        tops = {n.split("/")[0] for n in names if "/" in n}
+        hint = (tops.pop() if len(tops) == 1 and all("/" in n for n in names) else "") or hint or Path(name).stem
+        songs, pictures = [], []
+        for info, n in zip(files, names):
+            parts = n.split("/")
+            base = parts[-1]
+            if base.startswith(".") or "__MACOSX" in parts:
+                continue
+            ext = Path(base).suffix.lower()
+            if ext in AUDIO_TYPES:
+                songs.append((info, n, base))
+            elif ext in IMAGE_TYPES:
+                pictures.append((info, n, base))
+            else:
+                out["skipped"].append(f"{base}: not a song")
+        pictures.sort(key=lambda p: (0 if re.search(r"cover|folder|front", p[2], re.I) else 1, p[1].count("/"), p[1].lower()))
+        for info, n, base in pictures[:1]:
+            if info.file_size <= IMAGE_MOST:
+                pic = incoming(Path(base).suffix.lower())
+                try:
+                    with z.open(info) as src, open(pic, "wb") as dst:
+                        shutil.copyfileobj(src, dst, 1 << 20)
+                    r = add_cover(out["album"], pic, only_if_none=True, hint=hint)
+                    out["album"] = r["album"]
+                    out["cover"] = r.get("cover")
+                except (DeskError, OSError, zipfile.BadZipFile) as e:
+                    out["skipped"].append(f"{base}: {e}")
+                finally:
+                    pic.unlink(missing_ok=True)
+        for info, n, base in songs:
+            if info.file_size > SONG_MOST:
+                out["skipped"].append(f"{base}: over 200 MB")
+                continue
+            song = incoming(Path(base).suffix.lower())
+            try:
+                with z.open(info) as src, open(song, "wb") as dst:
+                    shutil.copyfileobj(src, dst, 1 << 20)
+                r = add_song(out["album"], song, base, place, n, hint)
+                out["album"] = r["album"]
+                out["added"] += r.get("added", [])
+                out["skipped"] += r.get("skipped", [])
+                out["cover"] = out.get("cover") or r.get("cover")
+            except (DeskError, OSError, zipfile.BadZipFile) as e:
+                out["skipped"].append(f"{base}: {e}")
+            finally:
+                song.unlink(missing_ok=True)
+    return out
+
+
+def album_upload(stream, headers, q: dict) -> dict:
+    """POST /api/albums/upload?album=ID&name=FILE[&place=P][&path=REL][&hint=NAME][&as=cover], the file as the body: a
+    song, a picture or a .zip, from whichever PC the page is open on (the workshop: "dropped on the page from whichever PC
+    you're on"). It lands in core/music/.incoming/ first, then joins the album."""
+    arg = lambda k: (q.get(k) or [""])[0]  # noqa: E731
+    album_id, name = arg("album"), Path(arg("name").replace("\\", "/")).name
+    ext = Path(name).suffix.lower()
+    kind = "song" if ext in AUDIO_TYPES else "image" if ext in IMAGE_TYPES else "zip" if ext == ".zip" else ""
+    if not kind:
+        raise DeskError(f"{name or 'That file'}: not a song (.mp3 .m4a .flac .wav .ogg .aif), a picture (.jpg .png) or a .zip")
+    try:
+        n = int(headers.get("Content-Length") or -1)
+    except ValueError:
+        n = -1
+    most = {"song": SONG_MOST, "image": IMAGE_MOST, "zip": ZIP_MOST}[kind]
+    if n < 0:
+        raise DeskError("the upload has no length")
+    if n > most:
+        raise DeskError(f"{name}: {n / 1048576:.0f} MB, over the {most >> 20} MB a {'song' if kind == 'song' else kind} may be")
+    find_album(read_music(), album_id)  # the album is there before a byte is kept
+    INCOMING.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(INCOMING).free < n + (512 << 20):
+        raise DeskError(f"{name}: the desk's PC is short of disk space")
+    tmp = incoming(ext)
+    try:
+        left = n
+        with open(tmp, "wb") as fh:
+            while left > 0:
+                chunk = stream.read(min(1 << 20, left))
+                if not chunk:
+                    raise DeskError(f"{name}: the upload stopped before its end")
+                fh.write(chunk)
+                left -= len(chunk)
+        if kind == "song":
+            result = add_song(album_id, tmp, name, arg("place"), arg("path"), arg("hint"))
+        elif kind == "image":
+            result = add_cover(album_id, tmp, only_if_none=arg("as") != "cover", hint=arg("hint"))
+        else:
+            result = add_zip(album_id, tmp, name, arg("place"), arg("hint"))
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {**albums_view(), **result}
+
+
+def add_unlisted(b: dict) -> dict:
+    """Songs put in the album's folder by hand: into the album (their folders' places, their tags' names), then they
+    convert."""
+    mp = music_places()
+    with _music_lock:
+        cfg = read_music()
+        i, album = find_album(cfg, str(b.get("album", "")))
+        folder = MASTERS / album.get("folder", "")
+        if not album.get("folder") or not folder.is_dir():
+            raise DeskError("The album has no folder on this PC")
+        _, songs = mp.scan_album(folder)
+        have = {t["id"] for t in album.get("tracks", [])}
+        for sid, (title, source, places) in songs.items():
+            if sid in have:
+                continue
+            track = {"id": sid, "title": song_tags(MUSIC_ROOT / source)["title"][:NAME_MAX] or title, "source": source}
+            if places:
+                track["plays"] = sorted(places)
+            album.setdefault("tracks", []).append(track)
+        cfg["albums"][i] = mp.album_in_order(album)
+        write_music(cfg)
+    return albums_view()
+
+
+def retry_song(b: dict) -> dict:
+    CONVERTER.retry(str(b.get("album", "")), str(b.get("track", "")))
+    return albums_view()
+
+
+# ---- Remove, Put back (the workshop: "removed with undo": "Remove song and Remove album move the files to
+# core/music/.removed/ and take them out of the album. Removed shows them again, and Put back restores them.")
+
+def move_out(src: Path, entry: Path, part: str) -> dict:
+    dst = entry / part / src.name
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dst))
+    return {"from": rel(src), "to": rel(dst)}
+
+
+def remove_music(b: dict) -> dict:
+    album_id, track_id = str(b.get("album", "")), str(b.get("track") or "")
+    with _music_lock:
+        cfg = read_music()
+        i, album = find_album(cfg, album_id)
+        entries = removed_list()
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        if track_id:
+            index, track = next(((k, t) for k, t in enumerate(album.get("tracks", [])) if t.get("id") == track_id), (-1, None))
+            if track is None:
+                raise DeskError(f"no song {album_id}/{track_id} in configs/music.json")
+            eid = f"{stamp}-{track_id}"[:80] + "-" + uuid.uuid4().hex[:4]
+            files = []
+            src = MUSIC_ROOT / track["source"] if track.get("source") else None
+            if src is not None and src.is_file():
+                files.append(move_out(src, REMOVED / eid, "master"))
+            built = MUSIC_BUILT / album_id / track_file(track)
+            if built.is_file():
+                files.append(move_out(built, REMOVED / eid, "built"))
+            album["tracks"].pop(index)
+            entries.append({"id": eid, "kind": "song", "at": now_iso(), "title": track.get("title", track_id), "album": album_id,
+                            "album_title": album.get("title", album_id), "index": index, "track": track, "files": files})
+        else:
+            eid = f"{stamp}-{album_id}"[:80] + "-" + uuid.uuid4().hex[:4]
+            files = []
+            folder = MASTERS / album["folder"] if album.get("folder") else None
+            if folder is not None and folder.is_dir():
+                files.append(move_out(folder, REMOVED / eid, "master"))
+            built = MUSIC_BUILT / album_id
+            if built.is_dir():
+                files.append(move_out(built, REMOVED / eid, "built"))
+            cfg["albums"].pop(i)
+            entries.append({"id": eid, "kind": "album", "at": now_iso(), "title": album.get("title", album_id),
+                            "album_title": album.get("title", album_id), "songs": len(album.get("tracks", [])), "index": i,
+                            "album": album, "files": files})
+        write_removed(entries)
+        write_music(cfg)
+    CONVERTER.forget(album_id, track_id or None)
+    return albums_view()
+
+
+def put_back(b: dict) -> dict:
+    eid = str(b.get("id", ""))
+    with _music_lock:
+        entries = removed_list()
+        entry = next((e for e in entries if e.get("id") == eid), None)
+        if entry is None:
+            raise DeskError("That is no longer in Removed")
+        cfg = read_music()
+        if entry["kind"] == "song":
+            album = next((a for a in cfg.get("albums", []) if a.get("id") == entry["album"]), None)
+            if album is None:
+                raise DeskError(f"Its album, {entry.get('album_title')}, is not here: put the album back first")
+            if any(t.get("id") == entry["track"]["id"] for t in album.get("tracks", [])):
+                raise DeskError(f"{album.get('title')} has a song called {entry['title']} again: remove that one first")
+        elif any(a.get("id") == entry["album"]["id"] for a in cfg.get("albums", [])):
+            raise DeskError(f"An album with its id ({entry['album']['id']}) is here again")
+        for f in entry.get("files", []):
+            if (MUSIC_ROOT / f["from"]).exists():
+                raise DeskError(f"Something is at {f['from']} now: move it away first")
+        for f in entry.get("files", []):
+            if (MUSIC_ROOT / f["to"]).exists():
+                (MUSIC_ROOT / f["from"]).parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(MUSIC_ROOT / f["to"]), str(MUSIC_ROOT / f["from"]))
+        if entry["kind"] == "song":
+            album["tracks"].insert(min(int(entry.get("index", len(album["tracks"]))), len(album["tracks"])), entry["track"])
+        else:
+            cfg.setdefault("albums", []).insert(min(int(entry.get("index", len(cfg["albums"]))), len(cfg["albums"])), entry["album"])
+        write_music(cfg)
+        write_removed([e for e in entries if e.get("id") != eid])
+        shutil.rmtree(REMOVED / eid, ignore_errors=True)
+    return albums_view()
+
+
+def empty_removed(_b: dict) -> dict:
+    """Removed emptied for good (the page asks first)."""
+    with _music_lock:
+        if REMOVED.is_dir():
+            shutil.rmtree(REMOVED)
+    return albums_view()
+
+
 def music_file(q: dict, kind: str) -> tuple[Path, str]:
-    """An album's cover, or a song's master, for the page (files of the repo's album folders and build only)."""
+    """An album's cover, or a song for the page's ▶: the game's version once it is converted, else its own file (files of
+    the album folders and build only)."""
     cfg = read_music()
     album = next((a for a in cfg.get("albums", []) if a.get("id") == (q.get("album") or [""])[0]), None)
     if album is None:
@@ -2014,44 +2780,71 @@ def music_file(q: dict, kind: str) -> tuple[Path, str]:
         path = album_cover(album)
     else:
         track = next((t for t in album.get("tracks", []) if t.get("id") == (q.get("track") or [""])[0]), None)
-        path = REPO / track["source"] if track and track.get("source") else None
+        path = None
+        if track is not None:
+            built = MUSIC_BUILT / album["id"] / track_file(track)
+            if built.is_file() and not needs_converting(album, track) and (q.get("as") or [""])[0] != "file":
+                path = built
+            elif track.get("source"):
+                path = MUSIC_ROOT / track["source"]
     if path is None or not path.is_file():
         raise DeskError("no such file")
-    real, roots = path.resolve(), [(REPO / "core" / "music").resolve(), MUSIC_BUILT.resolve(), (REPO / "configs" / "music").resolve()]
+    real, roots = path.resolve(), [MASTERS.resolve(), MUSIC_BUILT.resolve(), (MUSIC_ROOT / "configs" / "music").resolve()]
     if not any(r in real.parents for r in roots):
         raise DeskError("not an album file")
     types = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".mp3": "audio/mpeg", ".ogg": "audio/ogg",
-             ".wav": "audio/wav", ".flac": "audio/flac", ".m4a": "audio/mp4"}
+             ".sngw": "audio/ogg", ".wav": "audio/wav", ".flac": "audio/flac", ".m4a": "audio/mp4", ".aif": "audio/aiff",
+             ".aiff": "audio/aiff"}
     return path, types.get(path.suffix.lower(), "application/octet-stream")
 
 
 def albums_to_game() -> dict:
     """configs/music.json and each album's converted songs and cover into this PC's game (closed), the old music.json kept
-    beside it once (music.json.before-desk)."""
+    beside it once (music.json.before-desk). Copied with their times, so the page sees when the game has an older copy."""
     game = find_game()
     if game is None:
         raise DeskError("Resident Evil 5 with Rogue Mercenaries was not found in Steam's library folders")
     if game_running():
         raise DeskError("Close Resident Evil 5 first: the game reads the albums as it starts")
+    mt = music_tags()
     cfg = read_music()
-    missing = []
+    mod = game / "RogueMercenaries"
+    converting, missing, failed = [], [], []
     for a in cfg.get("albums", []):
         for t in a.get("tracks", []):
-            if not (MUSIC_BUILT / a["id"] / t.get("file", t["id"] + ".sngw")).is_file():
+            state = CONVERTER.of(a["id"], t["id"])
+            if state and state["state"] == "failed":
+                failed.append(t.get("title", t["id"]))
+            elif state or needs_converting(a, t):
+                converting.append(t.get("title", t["id"]))
+            elif not (MUSIC_BUILT / a["id"] / track_file(t)).is_file() and not (mod / "music" / a["id"] / track_file(t)).is_file():
                 missing.append(t.get("title", t["id"]))
+    if converting:
+        raise DeskError(f"Still converting: {', '.join(converting)}. Put it in your game once they are ready.")
+    if failed:
+        raise DeskError(f"Not converted: {', '.join(failed)} (Try again on the song, or remove it).")
     if missing:
-        raise DeskError(f"Not converted yet: {', '.join(missing)}. Run python scripts/music_pack.py first.")
-    mod = game / "RogueMercenaries"
+        raise DeskError(f"Not on this PC: {', '.join(missing)}. Drop their files on the album, and they convert.")
     copied = 0
     for a in cfg.get("albums", []):
+        made = MUSIC_BUILT / a["id"]
+        source = MUSIC_ROOT / a["cover_source"] if a.get("cover_source") else None
+        if a.get("cover") and source is not None and source.is_file():
+            cover = made / "cover.png"
+            if not cover.is_file() or cover.stat().st_mtime < source.stat().st_mtime:
+                mt.make_cover(source, cover)
         dst = mod / "music" / a["id"]
         dst.mkdir(parents=True, exist_ok=True)
-        for f in (MUSIC_BUILT / a["id"]).iterdir():
-            if f.is_file() and f.suffix.lower() in (".sngw", ".png"):
-                target = dst / f.name
-                if not target.is_file() or target.read_bytes() != f.read_bytes():
-                    target.write_bytes(f.read_bytes())
-                    copied += 1
+        wanted = set(album_files(a))
+        for name in wanted:
+            f, target = made / name, dst / name
+            if not f.is_file():
+                continue
+            s = f.stat()
+            if not target.is_file() or target.stat().st_size != s.st_size or int(target.stat().st_mtime) != int(s.st_mtime):
+                shutil.copy2(f, target)
+                copied += 1
+        # A song taken out stays in the game's folder: music.json no longer lists it, so the game never plays it.
     installed = mod / "configs" / "music.json"
     keep = installed.with_name("music.json.before-desk")
     if installed.is_file() and not keep.exists():
@@ -2060,10 +2853,43 @@ def albums_to_game() -> dict:
     return {"ok": True, "game": str(game), "copied": copied, "kept": keep.name if keep.exists() else ""}
 
 
+def albums_start() -> None:
+    """At the desk's start: uploads cut off last time go, and songs not converted yet are queued."""
+    if INCOMING.is_dir():
+        for p in INCOMING.iterdir():
+            with contextlib.suppress(OSError):
+                if p.is_file() and time.time() - p.stat().st_mtime > 3600:
+                    p.unlink()
+    queue_unconverted()
+
+
 # ---------------------------------------------------------------------------------------------------------------- the page
 
+def tailnet_names() -> list[str]:
+    """This PC's names on the tailnet (its MagicDNS name, short and long, and its addresses): the page answers to them
+    when `tailscale serve --bg --http 8765 http://127.0.0.1:8765` brings it to the user's other PC. The server itself
+    still listens on 127.0.0.1 only: Tailscale's own proxy is the way in, for the tailnet's devices only."""
+    exe = r"C:\Program Files\Tailscale\tailscale.exe"
+    exe = exe if os.path.exists(exe) else "tailscale"
+    try:
+        r = subprocess.run([exe, "status", "--json", "--self", "--peers=false"], capture_output=True, timeout=10,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        me = json.loads(r.stdout.decode("utf-8", "replace")).get("Self") or {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    names = {str(me.get("HostName") or "").lower(), str(me.get("DNSName") or "").rstrip(".").lower()}
+    names |= {ip.lower() for ip in me.get("TailscaleIPs") or [] if "." in ip}
+    names |= {f"[{ip.lower()}]" for ip in me.get("TailscaleIPs") or [] if ":" in ip}
+    long = str(me.get("DNSName") or "").rstrip(".").lower()
+    if "." in long:
+        names.add(long.split(".")[0])
+    return sorted(n for n in names if n)
+
+
 def serve(desk: Desk, port: int, open_browser: bool) -> None:
+    global CHATS
     allowed_hosts: set[str] = set()
+    CHATS = Chats(CHATS_DIR, REPO)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "bugdesk"
@@ -2072,7 +2898,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             pass
 
         def host_ok(self) -> bool:
-            return self.headers.get("Host", "") in allowed_hosts  # a page elsewhere cannot rebind its name to here
+            return self.headers.get("Host", "").lower() in allowed_hosts  # a page elsewhere cannot rebind its name to here
 
         def reply(self, code: int, body: bytes, ctype: str, extra: dict | None = None) -> None:
             self.send_response(code)
@@ -2086,22 +2912,39 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             self.wfile.write(body)
 
         def send_file(self, path: Path, ctype: str) -> None:
-            """A file, whole or the byte range asked (a song's player seeks with ranges)."""
-            data = path.read_bytes()
+            """A file, whole or the byte range asked (a song's player seeks with ranges), read from disk as it goes: a
+            song's own file may be 200 MB."""
+            size = path.stat().st_size
+            start, end, code, extra = 0, size - 1, 200, {"Accept-Ranges": "bytes"}
             m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", "").strip())
             if m and (m.group(1) or m.group(2)):
-                size = len(data)
                 start = int(m.group(1)) if m.group(1) else max(0, size - int(m.group(2)))
                 end = min(size - 1, int(m.group(2))) if m.group(1) and m.group(2) else size - 1
                 if start >= size or start > end:
                     return self.reply(416, b"", ctype, {"Content-Range": f"bytes */{size}"})
-                return self.reply(206, data[start:end + 1], ctype, {"Content-Range": f"bytes {start}-{end}/{size}", "Accept-Ranges": "bytes"})
-            self.reply(200, data, ctype, {"Accept-Ranges": "bytes"})
+                code, extra = 206, {"Content-Range": f"bytes {start}-{end}/{size}", "Accept-Ranges": "bytes"}
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in extra.items():
+                self.send_header(k, v)
+            self.end_headers()
+            with open(path, "rb") as fh, contextlib.suppress(ConnectionError):  # the player stops reading when it seeks
+                fh.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    chunk = fh.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
 
         def run(self, fn) -> None:
             try:
                 data, code = fn(), 200
-            except DeskError as e:
+            except (DeskError, ChatError) as e:
                 data, code = {"error": str(e)}, 400
             except Exception as e:  # noqa: BLE001 - the page shows it instead of a dead request
                 data, code = {"error": f"{type(e).__name__}: {e}"}, 500
@@ -2152,6 +2995,11 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 except DeskError as e:
                     return self.reply(404, str(e).encode("utf-8"), "text/plain; charset=utf-8")
                 self.send_file(path, ctype)
+            elif url.path == "/api/chats":
+                self.run(lambda: {"chats": CHATS.list(), "available": CHATS.available(), "modes": CHAT_MODES})
+            elif m := re.fullmatch(r"/api/chat/([0-9a-z\-]{6,90})", url.path):
+                after = (q.get("after") or ["0"])[0]
+                self.run(lambda: CHATS.get(m.group(1)).since(int(after) if after.isdigit() else 0))
             elif m := re.fullmatch(r"/api/post/(\d+)", url.path):
                 self.run(lambda: desk.post(m.group(1)))
             else:
@@ -2161,7 +3009,15 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             # A custom header: another site's page cannot send it without a CORS answer this server never gives.
             if not self.host_ok() or self.headers.get("X-Bugdesk") != "1":
                 return self.reply(403, b"forbidden", "text/plain")
-            path = urllib.parse.urlparse(self.path).path
+            url = urllib.parse.urlparse(self.path)
+            path = url.path
+            if path == "/api/albums/upload":  # the file itself is the body (not JSON): a song, a picture or a .zip
+                return self.run(lambda: album_upload(self.rfile, self.headers, urllib.parse.parse_qs(url.query)))
+            album_actions = {"/api/albums/new": new_album, "/api/albums/order": set_order, "/api/albums/remove": remove_music,
+                             "/api/albums/put-back": put_back, "/api/albums/empty-removed": empty_removed,
+                             "/api/albums/add-unlisted": add_unlisted, "/api/albums/retry": retry_song}
+            if path in album_actions:
+                return self.run(lambda: album_actions[path](self.body()))
             if path == "/api/roadmap/package":
                 return self.run(lambda: (lambda b: package_ask(str(b.get("version", "")), [str(i) for i in b.get("skip", [])][:400],
                                                                str(b.get("testers") or ""), str(b.get("note") or ""), desk.titles()))(self.body()))
@@ -2183,6 +3039,10 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(albums_to_game)
             if path.startswith("/api/roadmap/"):
                 return self.run(lambda: self.roadmap(path[len("/api/roadmap/"):], self.body()))
+            if path == "/api/chat/new":
+                return self.run(lambda: self.chat_new(self.body()))
+            if m := re.fullmatch(r"/api/chat/([0-9a-z\-]{6,90})/(send|answer|mode|stop|end)", path):
+                return self.run(lambda: self.chat(m.group(1), m.group(2), self.body()))
             m = re.fullmatch(r"/api/post/(\d+)/(fetch|send|tell|status|fixed|close|open-folder)", path)
             if not m:
                 return self.reply(404, b"not found", "text/plain")
@@ -2201,6 +3061,32 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(lambda: (lambda b: desk.close(pid, str(b.get("text", "")), bool(b.get("discord"))))(self.body()))
             return self.run(lambda: (lambda b: desk.tell(pid, str(b.get("version", "")), str(b.get("note", "")),
                                                          [str(n) for n in b.get("files", [])]))(self.body()))
+
+        @staticmethod
+        def chat_new(b: dict):
+            text = str(b.get("text") or "").strip()
+            if not text:
+                raise ChatError("write what Claude should do first")
+            chat = CHATS.new(str(b.get("title") or "").strip() or one_line(text, 60), None, str(b.get("mode") or "default"))
+            chat.send(text)
+            return {"chat": chat.id}
+
+        @staticmethod
+        def chat(chat_id: str, action: str, b: dict):
+            chat = CHATS.get(chat_id)
+            if action == "send":
+                chat.send(str(b.get("text") or ""))
+            elif action == "answer":
+                answers = b.get("answers") if isinstance(b.get("answers"), dict) else {}
+                chat.answer(str(b.get("rid") or ""), bool(b.get("allow")), bool(b.get("always")), bool(b.get("edits")),
+                            {str(k)[:400]: str(v)[:2000] for k, v in list(answers.items())[:8]}, str(b.get("text") or "")[:2000])
+            elif action == "mode":
+                chat.set_mode(str(b.get("mode") or ""))
+            elif action == "stop":
+                chat.interrupt()
+            else:
+                chat.end()
+            return {"chat": chat.public()}
 
         @staticmethod
         def roadmap(action: str, b: dict):
@@ -2238,9 +3124,16 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
     if server is None:
         raise DeskError(f"ports {port}-{port + 9} are all taken")
     real = server.server_address[1]
+    threading.Thread(target=albums_start, daemon=True, name="albums-start").start()  # songs not converted yet: queued
     allowed_hosts.update({f"127.0.0.1:{real}", f"localhost:{real}"})
+    tailnet = tailnet_names()
+    allowed_hosts.update(f"{n}:{real}" for n in tailnet)
     address = f"http://127.0.0.1:{real}/"
     print(f"Bug desk on {address}  (Ctrl+C stops it)", flush=True)
+    if tailnet:
+        print(f"  from the tailnet (with tailscale serve --bg --http {real} http://127.0.0.1:{real}): "
+              f"http://{next((n for n in tailnet if '.' not in n and not n.startswith('[')), tailnet[0])}:{real}/", flush=True)
+    print(f"  chats: {'claude found' if CHATS.available() else 'no claude command: Send opens VS Code tabs'}", flush=True)
     if open_browser:
         webbrowser.open(address)
     try:
@@ -2283,6 +3176,11 @@ def cli_list(desk: Desk) -> None:
 
 
 def main(argv: list[str]) -> int:
+    if sys.stdout is None or sys.stderr is None:  # pythonw (the logon task): no console, so a log beside the desk
+        log = open(HERE / "bugdesk.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115 - open as long as the desk runs
+        sys.stdout = sys.stdout or log
+        sys.stderr = sys.stderr or log
+        print(f"--- {now_iso()} desk starting (pid {os.getpid()})", flush=True)
     for stream in (sys.stdout, sys.stderr):  # post titles carry emoji; a cp1252 console must not stop the desk
         with contextlib.suppress(AttributeError, ValueError):
             stream.reconfigure(errors="replace")

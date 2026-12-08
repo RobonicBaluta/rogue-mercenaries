@@ -29,6 +29,9 @@ re5_nexus_api_key.txt
 /tools/bugdesk/__pycache__/
 /tools/bugdesk/checks.local.*
 /tools/bugdesk/roadmap.lock
+# The page's Claude chats (tools/bugdesk/chats.py) and the desk's log when the logon task runs it without a console
+/tools/bugdesk/chats/
+/tools/bugdesk/bugdesk.log
 /desk/roadmap.tmp
 
 # The composers' masters for the Rogue soundtracks (not public: scripts/music_pack.py converts them for packages)
