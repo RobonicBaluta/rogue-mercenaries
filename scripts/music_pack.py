@@ -10,6 +10,8 @@ b_bgm001-011 and s_bgm020, 2026-12-07), the masters are about -6.6 LUFS, so no t
     python scripts/music_pack.py --no-sync       convert configs/music.json as it is
     python scripts/music_pack.py --check         read the outputs back (rate, channels, length, loop points)
     python scripts/music_pack.py --public-only   only the albums cleared for public releases (album "public": true)
+    python scripts/music_pack.py --one ALBUM SONG   one song of configs/music.json, as it is, printing "progress 0.42"
+                                                 lines (Rogue Desk converts each song this way as it arrives)
 
 The masters (core/music/) are the composer's and are not in the public repo; the converted files ship only in packages
 (closed betas, or public ones once the album is marked public). They can be .mp3, .wav, .flac, .ogg, .aif(f) (libsndfile)
@@ -20,9 +22,10 @@ shop or boss we also want for the future posibility to add character songs"); sc
 (arena/ or battle/, boss/, menu/, shop/, character/<Name>/). Rogue Desk's Albums page sets a song's places by hand (the
 user's Music Overlaps answer, 2026-12-07: "A page on Rogue Desk"): such a song ("plays_from": "desk") keeps them here.
 
-A song's first title is its file name and an album's its folder's; a song in two folders plays in both. The sync keeps what
-configs/music.json says beyond that (composer, price, colour, public, the names given on Rogue Desk's Albums page, loop
-points, the desk's places) and adds a new album with no author yet (the desk sets it), 150 Credits, closed betas only.
+A song's first title is its tags' title, else its file name, and an album's its folder's; a song in two folders plays in
+both. The sync keeps what configs/music.json says beyond that (composer, price, colour, public, the names given on Rogue
+Desk's Albums page, loop points, the desk's places, the songs' order and the cover the desk set) and adds a new album with
+no author yet (the desk sets it), 150 Credits, closed betas only. core/music/.removed/ (what the desk took out) is no album.
 """
 import argparse
 import json
@@ -38,12 +41,12 @@ import soundfile as sf
 from scipy.signal import lfilter, resample_poly
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from music_places import MASTERS, ROOT, album_in_order, scan_album, slug  # noqa: E402  (the folders' places, shared with Rogue Desk)
+from music_places import MASTERS, ROOT, album_folders, album_in_order, scan_album, slug  # noqa: E402  (the folders' places, shared with Rogue Desk)
 import mf_decode  # noqa: E402  (.m4a masters, through Windows' own decoder)
+import music_tags  # noqa: E402  (songs' titles, covers)
 
 CONFIG = ROOT / "configs" / "music.json"
 OUT = ROOT / "build" / "music"
-COVER_SIZE = 512
 TARGET_LUFS = -19.0   # the game's battle themes' median
 PEAK_CEILING = 0.89   # -1 dBFS: never louder than that after the gain
 RATE = 48000
@@ -220,7 +223,7 @@ def sync(cfg):
         return cfg
     old = list(cfg.get("albums", []))
     albums = []
-    for folder in sorted((d for d in MASTERS.iterdir() if d.is_dir()), key=lambda d: d.name.lower()):
+    for folder in album_folders():
         cover, songs = scan_album(folder, warn=lambda text: print(text, file=sys.stderr))
         if not songs:
             print(f"{folder.name}: no songs yet, left out")
@@ -235,14 +238,23 @@ def sync(cfg):
         if album.get("title") in (None, "", album.get("folder")):
             album["title"] = folder.name  # the folder's name, until the desk names it otherwise
         album["folder"] = folder.name
-        if cover is not None:
+        kept = album.get("cover_source")
+        if kept and (ROOT / kept).is_file():
+            album["cover"] = "cover.png"  # the cover Rogue Desk set (from a song, or dropped on it)
+        elif cover is not None:
             album["cover"] = "cover.png"
             album["cover_source"] = cover.relative_to(ROOT).as_posix()
         else:
             album.pop("cover_source", None)
+            album.pop("cover", None)
         before = {t["id"]: t for t in album.get("tracks", [])}
+        # The songs in configs/music.json's order (Rogue Desk's, the game lists them so), new ones after them.
+        order = {sid: i for i, sid in enumerate(before)}
+        songs = dict(sorted(songs.items(), key=lambda kv: order.get(kv[0], len(order))))
         tracks = []
         for sid, (title, source, places) in songs.items():
+            if sid not in before:
+                title = music_tags.read_tags(ROOT / source)["title"] or title
             t = dict(before.get(sid, {"id": sid, "title": title}))
             t["source"] = source
             t.pop("file", None)  # "<id>.sngw"
@@ -269,12 +281,8 @@ def sync(cfg):
 
 def make_cover(src, dst):
     """The album folder's picture as the menu's cover: square (the middle of it), 512 px, PNG."""
-    from PIL import Image
-    im = Image.open(src).convert("RGB")
-    side = min(im.size)
-    left, top = (im.width - side) // 2, (im.height - side) // 2
-    im.crop((left, top, left + side, top + side)).resize((COVER_SIZE, COVER_SIZE), Image.LANCZOS).save(dst)
-    print(f"  {dst.name}: {src.name} {im.width}x{im.height} -> {COVER_SIZE}x{COVER_SIZE}")
+    w, h = music_tags.make_cover(src, dst)
+    print(f"  {dst.name}: {src.name} {w}x{h} -> {music_tags.COVER_SIZE}x{music_tags.COVER_SIZE}")
 
 
 # ---- the albums ------------------------------------------------------------------------------------------------------
@@ -286,8 +294,12 @@ def read_master(src):
     return sf.read(str(src), dtype="float64", always_2d=True)
 
 
-def convert(src, dst, track, album):
+def convert(src, dst, track, album, progress=None):
+    """One master -> the game's stream. progress(fraction) is called as it goes (Rogue Desk shows it on the song)."""
+    tell = progress or (lambda _f: None)
+    tell(0.0)
     x, fs = read_master(src)
+    tell(0.15)
     if x.shape[1] == 1:
         x = np.repeat(x, 2, axis=1)
     elif x.shape[1] > 2:
@@ -295,13 +307,16 @@ def convert(src, dst, track, album):
     if fs != RATE:
         g = math.gcd(RATE, fs)
         x = resample_poly(x, RATE // g, fs // g, axis=0)
+    tell(0.3)
     before = loudness(x, RATE)
+    tell(0.4)
     gain = 10 ** ((TARGET_LUFS - before) / 20)
     peak = float(np.abs(x).max()) * gain
     if peak > PEAK_CEILING:
         gain *= PEAK_CEILING / peak
     x = np.clip(x * gain, -1.0, 1.0).astype(np.float32)
     after = loudness(x.astype(np.float64), RATE)
+    tell(0.5)
     samples = len(x)
     ls, le = track.get("loop_start"), track.get("loop_end")
     if isinstance(ls, (int, float)) and isinstance(le, (int, float)) and 0 <= ls < le:
@@ -313,14 +328,50 @@ def convert(src, dst, track, album):
     with sf.SoundFile(str(tmp), "w", RATE, 2, format="OGG", subtype="VORBIS", compression_level=QUALITY) as f:
         for at in range(0, len(x), 1 << 15):
             f.write(x[at:at + (1 << 15)])
+            if (at >> 15) % 16 == 0:
+                tell(0.5 + 0.48 * at / max(1, len(x)))
     data = set_comments(tmp.read_bytes(), [
         ("TITLE", track.get("title", track["id"])), ("ARTIST", album.get("composer", "")), ("ALBUM", album.get("title", album["id"])),
         ("LoopStart", loop[0]), ("LoopEnd", loop[1]),
     ])
-    dst.write_bytes(data)
+    part = dst.with_suffix(".part")
+    part.write_bytes(data)
+    os.replace(part, dst)  # whole or not at all: the desk and Put it in my game read it as it lands
     tmp.unlink()
+    tell(1.0)
     print(f"  {dst.name}: {before:.1f} -> {after:.1f} LUFS ({20 * math.log10(gain):+.1f} dB), {samples / RATE:.1f} s, loop {loop[0] / RATE:.2f}-{loop[1] / RATE:.2f} s, "
           f"{len(data) / 1e6:.2f} MB")
+
+
+def convert_one(album_id, track_id, out):
+    """One song, as Rogue Desk asks for it when the song arrives: configs/music.json as it is (no sync), progress lines on
+    stdout ("progress 0.42"), the reason on stderr when it cannot."""
+    cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    album = next((a for a in cfg.get("albums", []) if a.get("id") == album_id), None)
+    track = next((t for t in (album or {}).get("tracks", []) if t.get("id") == track_id), None)
+    if track is None:
+        print(f"no song {album_id}/{track_id} in configs/music.json", file=sys.stderr)
+        return 3
+    src = ROOT / track.get("source", "")
+    if not track.get("source") or not src.is_file():
+        print(f"its file is not on this PC ({track.get('source') or 'no source'})", file=sys.stderr)
+        return 4
+    folder = out / album_id
+    folder.mkdir(parents=True, exist_ok=True)
+    last = [-1]
+
+    def progress(f):
+        step = int(f * 100)
+        if step != last[0]:
+            last[0] = step
+            print(f"progress {f:.2f}", flush=True)
+
+    try:
+        convert(src, folder / track.get("file", track_id + ".sngw"), track, album, progress)
+    except (OSError, RuntimeError, ValueError, MemoryError, sf.LibsndfileError) as e:
+        print(f"could not convert {src.name}: {e}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def main():
@@ -328,9 +379,12 @@ def main():
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--public-only", action="store_true")
     ap.add_argument("--no-sync", action="store_true")
+    ap.add_argument("--one", nargs=2, metavar=("ALBUM", "SONG"))
     ap.add_argument("--out", default=str(OUT))
     args = ap.parse_args()
     out = Path(args.out)
+    if args.one:
+        return convert_one(args.one[0], args.one[1], out)
     cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
     if not args.check and not args.no_sync:
         cfg = sync(cfg)
