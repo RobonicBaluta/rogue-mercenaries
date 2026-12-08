@@ -29,7 +29,9 @@ Package view) -> packaged -> told (posted in its thread, Fixed tag, the build at
 Discord is read through its REST API with the bot's token; the only writes are the ones the user confirms on the page
 (Tell them it's fixed: a message in the thread, the Fixed tag, a line in #logs). The token and the server's ids come
 from the bot's folder beside this repo (../re5modbot, or RM_BOT_DIR): re5_bot_token.txt and re5-mod-server/state.json.
-The token stays in this process: the page gets no secrets, and it answers only on 127.0.0.1.
+The token stays in this process: the page gets no secrets. It listens on 127.0.0.1 only and answers to its own names;
+`tailscale serve --bg --http 8765 http://127.0.0.1:8765` brings it to the user's other PCs on the tailnet. Every Send
+starts Claude Code here and shows it on the Chats tab (chats.py): no VS Code tab to press Enter in.
 
 RAR and 7z logs are unpacked by build/x64/Release/rm_unpack.exe, the mod's own readers (tools/rm_unpack.cpp).
 """
@@ -55,6 +57,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(os.path.abspath(__file__)).parent  # not resolve(): it turns G: (a subst drive) into D:\Proyectos
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+from chats import MODES as CHAT_MODES, ChatError, Chats  # noqa: E402  (the page's Claude chats, beside this file)
 
 
 def main_checkout(repo: Path) -> Path:
@@ -79,6 +84,7 @@ DIST = REPO / "dist"
 VERSION_H = REPO / "adapters" / "re5" / "src" / "version.h"
 LOCAL_STATE = REPO / "tools" / "bugdesk" / "bugdesk-state.json"  # each report's progress, on this PC (git-ignored)
 LOCK_FILE = REPO / "tools" / "bugdesk" / "bugdesk-state.lock"
+CHATS_DIR = REPO / "tools" / "bugdesk" / "chats"  # the page's Claude chats (git-ignored): chats.py
 UNPACKERS = [REPO / "build" / "x64" / "Release" / "rm_unpack.exe", REPO / "build" / "win32" / "Release" / "rm_unpack.exe"]
 
 API = "https://discord.com/api/v10"
@@ -210,6 +216,18 @@ def open_vscode_url(url: str) -> bool:
         return True
     except OSError:
         return False
+
+
+CHATS = None  # the page's Claude chats (chats.Chats), made by serve(); the terminal commands never start one
+
+
+def hand_to_claude(prompt: str, title: str, ref: dict | None) -> dict:
+    """A Send button: Claude runs here and the page shows the chat (no VS Code tab to press Enter in). Without the
+    claude command on this PC it falls back to the VS Code tab with the prompt typed in."""
+    if CHATS is not None and CHATS.available():
+        chat = CHATS.hand_over(prompt, title, ref)
+        return {"prompt": prompt, "opened": True, "chat": chat.id}
+    return {"prompt": prompt, "opened": open_vscode_url(claude_link(prompt)), "chat": None}
 
 
 def open_in_repo(rel: str) -> dict:
@@ -588,13 +606,21 @@ def package_files(version: str) -> list[Path]:
 
 class Desk:
     def __init__(self) -> None:
-        self.dc = Discord()
+        self._dc: Discord | None = None
         self.lock = threading.RLock()
         self.threads: dict[str, dict] = {}
         self.msgs: dict[str, tuple[str | None, list[dict]]] = {}
         self.tags: dict[str, str] = {}
         self.updated = 0.0
         self.upload_limit: int | None = None
+
+    @property
+    def dc(self) -> Discord:
+        """The bot's token and ids, read when Discord is first needed: without the bot's folder the Bugs view shows why,
+        and the Roadmap, Guides, Albums and Chats still work (the folder is picked up once it is there)."""
+        if self._dc is None:
+            self._dc = Discord()
+        return self._dc
 
     # -- reading
     def refresh(self) -> None:
@@ -820,14 +846,14 @@ class Desk:
             prompt = (f'Bug report from the Discord #bug-reports forum: "{title}", posted by {post["author"]}. '
                       f"Its messages and logs are in {got['folder']}/: read REPORT.md first (its top says how to keep "
                       "the bug desk up to date). Find the cause in the logs, fix it, and tell me what to test.")
-        opened = open_vscode_url(claude_link(prompt))
+        out = hand_to_claude(prompt, f"Report: {one_line(post['title'], 90)}", {"kind": "post", "id": post_id})
 
         def mark(state):
             r = record(state, post_id)
             r["sent"] = now_iso()
             step(r, "sent", "you", "Back to Claude: " + note if note else "Sent to Claude")
         change_state(mark)
-        return {"prompt": prompt, "folder": got["folder"], "opened": opened}
+        return {**out, "folder": got["folder"]}
 
     def titles(self) -> dict[str, str]:
         """The posts' titles as last read, without asking Discord (the Package view names the fixed reports)."""
@@ -1180,9 +1206,9 @@ def rm_send(item_id: str, what: str, note: str) -> dict:
             it["waiting"] = ""
         stage = "building" if what in ("build", "fix") else None
         rm_step(it, "you", SEND_LABEL[what] + (f": {one_line(note, 400)}" if note else ""), stage)
-        return prompt
-    prompt = change_roadmap(go)
-    return {"prompt": prompt, "opened": open_vscode_url(claude_link(prompt))}
+        return prompt, it.get("title", item_id)
+    prompt, title = change_roadmap(go)
+    return hand_to_claude(prompt, f"Card: {one_line(title, 90)}", {"kind": "item", "id": item_id})
 
 
 def rm_edit(item_id: str, body: dict) -> dict:
@@ -1731,7 +1757,7 @@ def package_ask(version: str, skip: list[str], testers: str, note: str, titles: 
                 if (st.get(b["id"]) or {}).get("status") in ("fixed", "packaging"):
                     step(record(st, b["id"]), "packaging", "you", f"Asked Claude to package {version}", version=version)
         change_state(mark)
-    return {"prompt": prompt, "opened": open_vscode_url(claude_link(prompt)), "files": list(rel.values())}
+    return {**hand_to_claude(prompt, f"Package {version}", {"kind": "package", "id": version}), "files": list(rel.values())}
 
 
 def package_forget(version: str) -> dict:
@@ -2062,8 +2088,31 @@ def albums_to_game() -> dict:
 
 # ---------------------------------------------------------------------------------------------------------------- the page
 
+def tailnet_names() -> list[str]:
+    """This PC's names on the tailnet (its MagicDNS name, short and long, and its addresses): the page answers to them
+    when `tailscale serve --bg --http 8765 http://127.0.0.1:8765` brings it to the user's other PC. The server itself
+    still listens on 127.0.0.1 only: Tailscale's own proxy is the way in, for the tailnet's devices only."""
+    exe = r"C:\Program Files\Tailscale\tailscale.exe"
+    exe = exe if os.path.exists(exe) else "tailscale"
+    try:
+        r = subprocess.run([exe, "status", "--json", "--self", "--peers=false"], capture_output=True, timeout=10,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        me = json.loads(r.stdout.decode("utf-8", "replace")).get("Self") or {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    names = {str(me.get("HostName") or "").lower(), str(me.get("DNSName") or "").rstrip(".").lower()}
+    names |= {ip.lower() for ip in me.get("TailscaleIPs") or [] if "." in ip}
+    names |= {f"[{ip.lower()}]" for ip in me.get("TailscaleIPs") or [] if ":" in ip}
+    long = str(me.get("DNSName") or "").rstrip(".").lower()
+    if "." in long:
+        names.add(long.split(".")[0])
+    return sorted(n for n in names if n)
+
+
 def serve(desk: Desk, port: int, open_browser: bool) -> None:
+    global CHATS
     allowed_hosts: set[str] = set()
+    CHATS = Chats(CHATS_DIR, REPO)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "bugdesk"
@@ -2072,7 +2121,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             pass
 
         def host_ok(self) -> bool:
-            return self.headers.get("Host", "") in allowed_hosts  # a page elsewhere cannot rebind its name to here
+            return self.headers.get("Host", "").lower() in allowed_hosts  # a page elsewhere cannot rebind its name to here
 
         def reply(self, code: int, body: bytes, ctype: str, extra: dict | None = None) -> None:
             self.send_response(code)
@@ -2101,7 +2150,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
         def run(self, fn) -> None:
             try:
                 data, code = fn(), 200
-            except DeskError as e:
+            except (DeskError, ChatError) as e:
                 data, code = {"error": str(e)}, 400
             except Exception as e:  # noqa: BLE001 - the page shows it instead of a dead request
                 data, code = {"error": f"{type(e).__name__}: {e}"}, 500
@@ -2152,6 +2201,11 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 except DeskError as e:
                     return self.reply(404, str(e).encode("utf-8"), "text/plain; charset=utf-8")
                 self.send_file(path, ctype)
+            elif url.path == "/api/chats":
+                self.run(lambda: {"chats": CHATS.list(), "available": CHATS.available(), "modes": CHAT_MODES})
+            elif m := re.fullmatch(r"/api/chat/([0-9a-z\-]{6,90})", url.path):
+                after = (q.get("after") or ["0"])[0]
+                self.run(lambda: CHATS.get(m.group(1)).since(int(after) if after.isdigit() else 0))
             elif m := re.fullmatch(r"/api/post/(\d+)", url.path):
                 self.run(lambda: desk.post(m.group(1)))
             else:
@@ -2183,6 +2237,10 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(albums_to_game)
             if path.startswith("/api/roadmap/"):
                 return self.run(lambda: self.roadmap(path[len("/api/roadmap/"):], self.body()))
+            if path == "/api/chat/new":
+                return self.run(lambda: self.chat_new(self.body()))
+            if m := re.fullmatch(r"/api/chat/([0-9a-z\-]{6,90})/(send|answer|mode|stop|end)", path):
+                return self.run(lambda: self.chat(m.group(1), m.group(2), self.body()))
             m = re.fullmatch(r"/api/post/(\d+)/(fetch|send|tell|status|fixed|close|open-folder)", path)
             if not m:
                 return self.reply(404, b"not found", "text/plain")
@@ -2201,6 +2259,32 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(lambda: (lambda b: desk.close(pid, str(b.get("text", "")), bool(b.get("discord"))))(self.body()))
             return self.run(lambda: (lambda b: desk.tell(pid, str(b.get("version", "")), str(b.get("note", "")),
                                                          [str(n) for n in b.get("files", [])]))(self.body()))
+
+        @staticmethod
+        def chat_new(b: dict):
+            text = str(b.get("text") or "").strip()
+            if not text:
+                raise ChatError("write what Claude should do first")
+            chat = CHATS.new(str(b.get("title") or "").strip() or one_line(text, 60), None, str(b.get("mode") or "default"))
+            chat.send(text)
+            return {"chat": chat.id}
+
+        @staticmethod
+        def chat(chat_id: str, action: str, b: dict):
+            chat = CHATS.get(chat_id)
+            if action == "send":
+                chat.send(str(b.get("text") or ""))
+            elif action == "answer":
+                answers = b.get("answers") if isinstance(b.get("answers"), dict) else {}
+                chat.answer(str(b.get("rid") or ""), bool(b.get("allow")), bool(b.get("always")), bool(b.get("edits")),
+                            {str(k)[:400]: str(v)[:2000] for k, v in list(answers.items())[:8]}, str(b.get("text") or "")[:2000])
+            elif action == "mode":
+                chat.set_mode(str(b.get("mode") or ""))
+            elif action == "stop":
+                chat.interrupt()
+            else:
+                chat.end()
+            return {"chat": chat.public()}
 
         @staticmethod
         def roadmap(action: str, b: dict):
@@ -2239,8 +2323,14 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
         raise DeskError(f"ports {port}-{port + 9} are all taken")
     real = server.server_address[1]
     allowed_hosts.update({f"127.0.0.1:{real}", f"localhost:{real}"})
+    tailnet = tailnet_names()
+    allowed_hosts.update(f"{n}:{real}" for n in tailnet)
     address = f"http://127.0.0.1:{real}/"
     print(f"Bug desk on {address}  (Ctrl+C stops it)", flush=True)
+    if tailnet:
+        print(f"  from the tailnet (with tailscale serve --bg --http {real} http://127.0.0.1:{real}): "
+              f"http://{next((n for n in tailnet if '.' not in n and not n.startswith('[')), tailnet[0])}:{real}/", flush=True)
+    print(f"  chats: {'claude found' if CHATS.available() else 'no claude command: Send opens VS Code tabs'}", flush=True)
     if open_browser:
         webbrowser.open(address)
     try:
@@ -2283,6 +2373,11 @@ def cli_list(desk: Desk) -> None:
 
 
 def main(argv: list[str]) -> int:
+    if sys.stdout is None or sys.stderr is None:  # pythonw (the logon task): no console, so a log beside the desk
+        log = open(HERE / "bugdesk.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115 - open as long as the desk runs
+        sys.stdout = sys.stdout or log
+        sys.stderr = sys.stderr or log
+        print(f"--- {now_iso()} desk starting (pid {os.getpid()})", flush=True)
     for stream in (sys.stdout, sys.stderr):  # post titles carry emoji; a cp1252 console must not stop the desk
         with contextlib.suppress(AttributeError, ValueError):
             stream.reconfigure(errors="replace")

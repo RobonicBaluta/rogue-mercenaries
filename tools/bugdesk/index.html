@@ -576,6 +576,50 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
 .namefield input:focus { outline: none; border-color: var(--gold); }
 .namehint { font-size: 12px; color: var(--faint); }
 .namebtns { display: flex; gap: 7px; }
+
+/* the Chats view: Claude running on the desk's PC (chats.py) */
+.sec.chats { grid-template-rows: 1fr; }
+.chatdetail { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.chathead { padding: 12px 20px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.chathead h2 { margin: 0; font-size: 18px; flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.chathead select, .chatform select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; }
+.chatlog { flex: 1; overflow-y: auto; padding: 8px 22px 24px; min-height: 0; }
+.chatcompose { border-top: 1px solid var(--line); padding: 10px 20px 12px; background: var(--panel); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.chatcompose textarea { min-height: 56px; max-height: 40vh; }
+.chatform { max-width: 820px; }
+.chatnew { padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.chatwarn { padding: 0 16px 8px; }
+.who { font: 600 11px Bahnschrift, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--gold); margin: 16px 0 4px; }
+.who.you { text-align: right; color: var(--dim); }
+.msg { margin: 6px 0; max-width: 900px; overflow-wrap: anywhere; }
+.msg.user { margin-left: auto; max-width: 760px; width: fit-content; background: var(--raised); border: 1px solid var(--line); border-radius: 8px 8px 2px 8px; padding: 8px 12px; white-space: pre-wrap; }
+.msg.user summary { cursor: pointer; color: var(--dim); white-space: pre-wrap; }
+.msg.claude > :first-child { margin-top: 0; }
+.msg.claude > :last-child { margin-bottom: 0; }
+.msg.sub, details.tool.sub { margin-left: 24px; opacity: .75; }
+details.tool { margin: 2px 0; border-left: 2px solid var(--line); padding: 1px 0 1px 10px; max-width: 900px; }
+details.tool > summary { cursor: pointer; color: var(--dim); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+details.tool > summary b { color: var(--text); font-weight: 600; }
+details.tool.err { border-left-color: var(--red); }
+details.tool.err .toolstate { color: var(--red); }
+details.tool pre, .askbox pre { background: #0f0d0a; border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; font: 12px Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; margin: 6px 0; }
+details.tool pre.toolout { color: var(--dim); }
+.chatnote { text-align: center; color: var(--faint); font-size: 12px; margin: 12px 0; white-space: pre-wrap; }
+.chatnote.err { color: var(--red); }
+.askbox { border-color: var(--gold); max-width: 900px; }
+.askbox.done { border-color: var(--line); }
+.askbox .asksum { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.askbox .askact input { margin-top: 8px; }
+.askq { margin: 10px 0 14px; }
+.askq .opts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.askq .opts .btn[aria-pressed="true"] { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); }
+.asked { margin-top: 8px; color: var(--olive); font-weight: 600; }
+.asked.no { color: var(--red); }
+.ch-running { color: var(--gold); }
+.ch-running .dot { animation: pulse 1.3s ease-in-out infinite; }
+.ch-asking { color: var(--red); }
+.ch-idle { color: var(--olive); }
+.ch-stopped { color: var(--faint); }
 </style>
 </head>
 <body>
@@ -588,6 +632,7 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
       <button type="button" data-sec="guides" aria-current="false">Guides</button>
       <button type="button" data-sec="walkthroughs" aria-current="false">Walkthroughs</button>
       <button type="button" data-sec="albums" aria-current="false" title="Where each album song plays: menus, shops, battles, bosses, characters">Albums</button>
+      <button type="button" data-sec="chats" aria-current="false" title="Claude's chats on the desk's PC: the number is the questions waiting for you">Chats<span class="badge" id="chatcount"></span></button>
     </nav>
     <span class="grow"></span>
     <span class="updated" id="updated"></span>
@@ -660,7 +705,7 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
         <button type="button" class="btn" data-send="build">Add and build it now ▸</button>
         <button type="submit" class="btn primary" data-send="workshop">Add and make a workshop ▸</button>
       </div>
-      <p class="hint">▸ opens a new Claude tab in VS Code with the prompt typed in: press Enter there. Claude moves the card as it works, and the page shows it.</p>
+      <p class="hint">▸ starts Claude on the desk's PC and opens its chat here: follow it, answer its questions and write back on this page. Claude moves the card as it works.</p>
     </form>
     <section class="now onyou" id="onyou" aria-label="Waiting on you" hidden></section>
     <div class="roadbody" id="roadbody"><div class="empty spin">Reading the roadmap…</div></div>
@@ -685,6 +730,12 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
     </div>
     <div class="albwrap" id="albbody"><div class="empty spin">Reading configs/music.json…</div></div>
     <audio id="albaudio" preload="none" hidden></audio>
+  </section>
+  <section class="sec chats" id="sec-chats" hidden>
+    <main>
+      <nav class="list" id="chatlist" aria-label="Chats"></nav>
+      <section class="detail chatdetail" id="chatdetail" aria-label="Chat"></section>
+    </main>
   </section>
   <aside class="drawer" id="drawer" aria-label="Roadmap item" hidden></aside>
 </div>
@@ -793,7 +844,7 @@ function renderNow() {
   }
   const cards = active.map((p) => {
     const d = desk(p), last = lastStep(d);
-    const note = d.status === 'sent' ? 'Waiting for Enter in its Claude tab, then for Claude\'s first update.' : (last && last.text) || '';
+    const note = d.status === 'sent' ? 'Claude is reading it in its chat; its first update comes next.' : (last && last.text) || '';
     return el('button', { type: 'button', class: 'card' + (d.status === 'stuck' ? ' stuck' : ''), onclick: () => openPost(p.id) },
       el('div', { class: 's' }, pill(d), el('span', { text: ago(d.updated || d.sent) })),
       el('div', { class: 't', text: p.title }),
@@ -956,17 +1007,22 @@ function button(label, onclick, cls, disabled) {
 }
 
 function promptBox(label, j) {
+  const ta = el('textarea', { class: 'mono', readonly: true, value: j.prompt, onfocus: (e) => e.target.select() });
+  if (j.chat) {
+    return el('div', { class: 'box' }, el('div', { class: 'label', text: label }),
+      el('div', { class: 'row' }, el('span', { text: 'Claude is on it in its chat on the desk\'s PC.' }), button('Open the chat ▸', () => goChat(j.chat), 'primary')),
+      el('details', {}, el('summary', { class: 'hint', text: 'The prompt it got' }), ta));
+  }
   return el('div', { class: 'box' }, el('div', { class: 'label', text: label }),
-    el('div', { text: j.opened ? 'VS Code has a new Claude tab with this prompt typed in. Press Enter there to start.' : 'VS Code did not open: copy the prompt into Claude Code.' }),
-    el('textarea', { class: 'mono', readonly: true, value: j.prompt, onfocus: (e) => e.target.select() }));
+    el('div', { text: j.opened ? 'VS Code has a new Claude tab with this prompt typed in. Press Enter there to start.' : 'VS Code did not open: copy the prompt into Claude Code.' }), ta);
 }
 
 function sendToClaude(p, note, btn) {
   return busy(btn, 'Saving logs…', async () => {
     const j = await api(`/api/post/${p.id}/send`, { note: note || '' });
     $('#out').replaceChildren(promptBox(note ? 'Sent back to Claude' : 'Sent to Claude', j));
-    toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'Copy the prompt into Claude Code.');
     await refreshProgressFromServer();
+    if (!afterSend(j, note ? 'Sent back' : 'Sent')) toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'Copy the prompt into Claude Code.');
   });
 }
 
@@ -997,10 +1053,12 @@ function renderProg() {
     parts.push(el('div', { class: 'nowline' }, pill(d), el('span', { text: `${byName(last.by)} · ${ago(last.at)}` }),
       last.text && d.status !== 'stuck' ? el('div', { class: 'body', text: last.text }) : null));
   }
+  if (d.status !== 'stuck' && chatOf('post', p.id)) parts.push(el('div', { class: 'row' }, chatButton('post', p.id)));
   if (d.status === 'stuck' && last) {
     parts.push(el('div', { class: 'box stuckbox' }, el('div', { class: 'label', text: 'Claude needs you' }),
       el('div', { text: last.text || 'Claude stopped and is waiting for you.' }),
-      el('p', { class: 'hint', text: 'Answer it in the Claude tab it is in. If that tab is closed, send it back below with your answer.' })));
+      el('div', { class: 'row' }, chatButton('post', p.id, 'Answer in its chat')),
+      el('p', { class: 'hint', text: 'Answer it in its chat, or send it back below with your answer.' })));
   }
   if (d.fix) {
     parts.push(el('div', { class: 'box fixbox' }, el('div', { class: 'label', text: d.status === 'fixed' ? 'May be fixed now' : 'The fix' }),
@@ -1031,7 +1089,7 @@ function backToClaude(p, label) {
   const ta = noteField('What you saw (it goes into the prompt)');
   return el('div', { class: 'box' }, el('div', { class: 'label', text: label }), ta,
     el('div', { class: 'row' }, button('Send back to Claude', (e) => sendToClaude(p, ta.value.trim() || 'It is still happening.', e.currentTarget), 'primary')),
-    el('p', { class: 'hint', text: 'Opens a new Claude tab with the report and your note. If its first tab is still open, you can answer there instead.' }));
+    el('p', { class: 'hint', text: 'Goes on in the report\'s chat with your note (a new chat if it has none). You can also write in the chat itself.' }));
 }
 
 function renderActs() {
@@ -1053,20 +1111,21 @@ function renderActs() {
           await refreshProgressFromServer();
         })), folder, discord));
       parts.push(el('p', { class: 'hint', text: p.logs.length
-        ? `Send saves the post and its ${p.logs.length} log file(s) in user-logs/discord/, unpacks them, and opens a Claude tab in VS Code with a prompt pointing at them. Claude reports its progress here.`
+        ? `Send saves the post and its ${p.logs.length} log file(s) in user-logs/discord/, unpacks them, and starts Claude on the desk's PC with a prompt pointing at them: its chat opens here. Claude reports its progress on the report too.`
         : 'No logs in this post: Claude gets the text and pictures only. Asking the reporter for logs (/logs in Discord) usually helps more.' }));
       break;
     case 'sent':
     case 'working':
       parts.push(el('div', { class: 'row' }, folder, discord,
-        button('Send again (new tab)', (e) => sendToClaude(p, '', e.currentTarget), 'ghost'),
+        chatButton('post', p.id),
+        button('Send again', (e) => sendToClaude(p, '', e.currentTarget), 'ghost'),
         button('Back to inbox', (e) => setStatus(p, 'new', '', e.currentTarget), 'ghost')));
       parts.push(el('p', { class: 'hint', text: d.status === 'sent'
-        ? 'The Claude tab opened with the prompt typed in. Press Enter there; this turns to "Claude working" with its first update.'
+        ? 'Claude is reading it in its chat. This turns to "Claude working" with its first update.'
         : 'Claude updates this as it goes. It marks the report "may be fixed" when it is done, with what to test.' }));
       break;
     case 'stuck':
-      parts.push(backToClaude(p, 'Answer in a new tab'));
+      parts.push(backToClaude(p, 'Or send it back with your answer'));
       parts.push(el('div', { class: 'row' }, folder, discord));
       break;
     case 'fixed':
@@ -1699,7 +1758,9 @@ function showSection(sec) {
   $('#sec-bugs').hidden = sec !== 'bugs';
   $('#sec-road').hidden = sec !== 'roadmap';
   $('#sec-albums').hidden = sec !== 'albums';
-  $('#sec-docs').hidden = sec === 'bugs' || sec === 'roadmap' || sec === 'albums';
+  $('#sec-chats').hidden = sec !== 'chats';
+  if (sec !== 'chats') { clearTimeout(C.timer); C.gen++; $('#chatdetail').dataset.chat = ''; }
+  $('#sec-docs').hidden = sec === 'bugs' || sec === 'roadmap' || sec === 'albums' || sec === 'chats';
   if (sec !== 'albums') { const a = $('#albaudio'); if (a && !a.paused) { a.pause(); A.playing = null; } }
   $('#package').hidden = sec !== 'bugs';
   if (sec !== 'roadmap') $('#drawer').hidden = true;
@@ -2017,6 +2078,7 @@ async function sendItem(it, what, note, btn) {
   const j = await rPost(`item/${it.id}/send`, { what, note: note || '' }, btn, 'Opening…');
   if (!j) return;
   R.prompts[it.id] = j;
+  if (afterSend(j, it.title)) return;
   if (j.opened) toast('Opened in VS Code: press Enter in the new Claude tab.', 'good');
   else { toast('VS Code did not open: copy the prompt from the item.', 'err'); openItem(it.id); }
   if (R.open === it.id) renderDrawer();
@@ -2585,10 +2647,10 @@ async function askPackage(btn) {
   if (!j) return;
   P.prompt = j;
   P.testers = null;
-  toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'VS Code did not open: copy the prompt below.', j.opened ? 'good' : 'err');
   await loadRoad(true).catch(() => {});
   await refreshProgressFromServer().catch(() => {});
   renderRoad();
+  if (!afterSend(j, `Package ${v}`)) toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'VS Code did not open: copy the prompt below.', j.opened ? 'good' : 'err');
 }
 
 async function copyText(text) {
@@ -2694,7 +2756,8 @@ function claudeBoxes(it) {
   if (it.sent) {
     out.push(el('div', { class: 'box sentbox' }, el('div', { class: 'label', text: 'Sent to Claude' }),
       el('div', { class: 'nowline' }, el('span', { class: 'pill st-sent' }, el('span', { class: 'dot' }), RSEND[it.sent.what] || 'Sent'), el('span', { text: ago(it.sent.at) })),
-      el('p', { class: 'hint', text: 'A Claude tab in VS Code has the prompt typed in: press Enter there. The card moves when Claude reports.' }),
+      chatOf('item', it.id) ? el('div', { class: 'row' }, chatButton('item', it.id), el('span', { class: 'hint', text: 'Claude works on it there; the card moves when it reports.' }))
+        : el('p', { class: 'hint', text: 'A Claude tab in VS Code has the prompt typed in: press Enter there. The card moves when Claude reports.' }),
       p ? el('details', { open: p.opened ? null : true }, el('summary', {}, p.opened ? 'The prompt' : 'VS Code did not open: copy this into Claude Code'),
         el('textarea', { class: 'mono', readonly: true, value: p.prompt, onfocus: (e) => e.target.select() })) : null));
   }
@@ -2848,6 +2911,7 @@ async function submitAsk(send, btn) {
   $('#askbtn').setAttribute('aria-expanded', 'false');
   if (j.prompt) R.prompts[j.item.id] = j;
   await loadRoad(true).catch(() => {});
+  if (send && afterSend(j, `Added ${j.item.title}`)) return;
   toast(!send ? `Added to Asked: ${j.item.title}` : j.opened ? 'Added, and opened in VS Code: press Enter in the new Claude tab.' : 'Added. VS Code did not open: copy the prompt from the item.', j.opened === false ? 'err' : 'good');
   openItem(j.item.id);
 }
@@ -3127,11 +3191,328 @@ $('#albtogame').addEventListener('click', async () => {
   }
 });
 
+// ------------------------------------------------------------------------------------------------ chats
+// Claude runs on the desk's PC (tools/bugdesk/chats.py) and talks here: a Send button starts or continues the card's or
+// report's chat, its questions come as Allow / Deny boxes, and the user writes back from any PC on the tailnet.
+const C = { list: [], available: true, modes: {}, open: null, after: 0, chat: null, pending: [], asks: {}, tools: {}, timer: null, gen: 0 };
+const CHAT_LABEL = { running: 'Claude working', asking: 'asks you', idle: 'your turn', stopped: 'ended' };
+const chatOf = (kind, id) => C.list.find((c) => c.ref && c.ref.kind === kind && c.ref.id === id) || null;  // newest first
+const goChat = (id) => { const want = 'chats/' + id; if (location.hash.slice(1) === want) route(); else location.hash = want; };
+const chatHash = () => (C.open ? `chats/${C.open}` : 'chats');
+function chatButton(kind, id, label) {
+  const c = chatOf(kind, id);
+  return c ? button(`${label || 'Open its chat'} ▸`, () => goChat(c.id), c.status === 'asking' ? 'primary' : 'ghost') : null;
+}
+function chatPill(c) {
+  return el('span', { class: `pill ch-${c.status}` }, el('span', { class: 'dot' }), CHAT_LABEL[c.status] || c.status);
+}
+function chatRef(ref) {
+  if (!ref) return null;
+  if (ref.kind === 'post') return el('a', { href: '#' + ref.id }, 'its report');
+  if (ref.kind === 'item') return el('a', { href: `#roadmap/item/${ref.id}` }, 'its card');
+  if (ref.kind === 'package') return el('a', { href: '#roadmap/package' }, `package ${ref.id}`);
+  return null;
+}
+// After a Send: the chat opens, or (no claude command on the desk's PC) the old VS Code tab is reported.
+function afterSend(j, what) {
+  if (j && j.chat) {
+    toast(`${what}: Claude is on it, in the chat that just opened.`, 'good');
+    loadChats().then(() => goChat(j.chat));
+    return true;
+  }
+  return false;
+}
+
+async function loadChats() {
+  let j;
+  try { j = await api('/api/chats'); } catch { return; }
+  const before = C.list;
+  C.list = j.chats || [];
+  C.available = j.available;
+  C.modes = j.modes || {};
+  for (const c of C.list) {
+    const b = before.find((x) => x.id === c.id);
+    if (b && b.status !== c.status && (c.status === 'asking' || (b.status === 'running' && c.status === 'idle'))) chatNews(c);
+  }
+  const asking = C.list.filter((c) => c.status === 'asking').length;
+  $('#chatcount').textContent = asking ? String(asking) : '';
+  if (S.sec === 'chats') renderChatList();
+}
+function chatNews(c) {
+  if (S.sec === 'chats' && C.open === c.id && !document.hidden) return;
+  const title = c.status === 'asking' ? `Claude asks you something: ${c.title}` : `Claude's turn is over: ${c.title}`;
+  toast(title, c.status === 'asking' ? 'err' : 'good');
+  if (S.notify && 'Notification' in window && Notification.permission === 'granted') {
+    const n = new Notification(title, { body: c.last || '', tag: `chat-${c.id}` });
+    n.onclick = () => { window.focus(); goChat(c.id); n.close(); };
+  }
+}
+
+function renderChatList() {
+  const rows = C.list.map((c) => el('button', { type: 'button', class: 'post', 'aria-current': String(c.id === C.open), onclick: () => goChat(c.id) },
+    el('div', { class: 't', text: c.title }),
+    el('div', { class: 'meta' }, chatPill(c), el('span', { text: ago(c.updated) })),
+    c.last ? el('div', { class: 'last', text: c.last }) : null));
+  fill($('#chatlist'), el('div', { class: 'chatnew' }, button('＋ New chat', () => goChat('new'), 'primary')),
+    C.available ? null : el('p', { class: 'hint chatwarn', text: 'No claude command on the desk\'s PC: Send opens VS Code tabs there instead.' }),
+    rows.length ? rows : el('div', { class: 'empty', text: 'No chats yet. Send a report or a roadmap card to Claude, or start one here.' }));
+}
+
+function openChats(rest) {
+  showSection('chats');
+  const id = rest || null;
+  if (id !== C.open || !$('#chatdetail').dataset.chat) {
+    C.open = id;
+    C.gen++;
+    clearTimeout(C.timer);
+    Object.assign(C, { after: 0, chat: null, pending: [], asks: {}, tools: {}, headSig: '' });
+    renderChatDetail();
+  }
+  renderChatList();
+  if (id && id !== 'new') pollChat(C.gen);
+}
+
+function renderChatDetail() {
+  const box = $('#chatdetail');
+  box.dataset.chat = C.open || '';
+  if (!C.open) return fill(box, el('div', { class: 'empty', text: 'Pick a chat on the left, or start one.' }));
+  if (C.open === 'new') return fill(box, newChatForm());
+  const log = el('div', { class: 'chatlog', id: 'chatlog' }, el('div', { class: 'empty spin', text: 'Reading the chat…' }));
+  const input = el('textarea', { id: 'chatinput', rows: 3, placeholder: 'Write to Claude. Ctrl+Enter sends.', 'aria-label': 'Your message' });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); chatSend(); } });
+  fill(box, el('div', { class: 'chathead', id: 'chathead' }), log,
+    el('div', { class: 'chatcompose' }, input, button('Send', () => chatSend(), 'primary')));
+}
+
+function newChatForm() {
+  const title = el('input', { type: 'text', id: 'nctitle', maxlength: 120, placeholder: 'A short name (optional)', 'aria-label': 'Chat name' });
+  const text = el('textarea', { id: 'nctext', rows: 6, placeholder: 'What Claude should do. It works in the re5mod repo on the desk\'s PC. Ctrl+Enter starts.', 'aria-label': 'What Claude should do' });
+  const mode = modeSelect('default');
+  const start = async (btn) => {
+    if (!text.value.trim()) { toast('Write what Claude should do first.', 'err'); text.focus(); return; }
+    const j = await busy(btn, 'Starting…', () => api('/api/chat/new', { title: title.value.trim(), text: text.value.trim(), mode: mode.value }));
+    if (j) { await loadChats(); goChat(j.chat); }
+  };
+  text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); start(null); } });
+  setTimeout(() => text.focus(), 0);
+  return el('div', { class: 'detail chatform' }, el('h2', { text: 'New chat' }), title, el('div', { style: 'height:8px' }), text,
+    el('div', { class: 'row' }, el('label', { class: 'hint' }, 'Permissions ', mode), el('span', { style: 'flex:1' }),
+      button('Start ▸', (e) => start(e.currentTarget), 'primary')),
+    el('p', { class: 'hint', text: 'Claude Code runs on the desk\'s PC, in the repo, with your usual settings, memory and skills. "Ask me" brings each tool it wants to use here for an Allow or Deny.' }));
+}
+
+function modeSelect(value, onchange) {
+  const modes = Object.keys(C.modes).length ? C.modes : { default: 'Ask me' };
+  const s = el('select', { 'aria-label': 'Permission mode', title: 'Which tools Claude may use without asking you' },
+    Object.entries(modes).map(([k, v]) => el('option', { value: k, selected: k === value ? true : null, text: v })));
+  if (onchange) s.addEventListener('change', () => onchange(s.value));
+  return s;
+}
+
+async function pollChat(gen) {
+  if (gen !== C.gen || !C.open || C.open === 'new') return;
+  let j = null;
+  try {
+    j = await api(`/api/chat/${encodeURIComponent(C.open)}?after=${C.after}`);
+  } catch (e) {
+    if (gen === C.gen) fill($('#chatlog'), el('div', { class: 'empty', text: e.message }));
+    return;
+  }
+  if (gen !== C.gen) return;
+  const first = C.after === 0;
+  C.chat = j.chat;
+  C.pending = j.pending || [];
+  renderChatHead();
+  appendChat(j.events || [], first);
+  for (const [rid, node] of Object.entries(C.asks)) if (!C.pending.includes(rid) && !node.classList.contains('done')) settleAsk(node, null);
+  const fast = ['running', 'asking'].includes(j.chat.status);
+  C.timer = setTimeout(() => pollChat(gen), document.hidden ? 5000 : fast ? 1000 : 3000);
+}
+
+function renderChatHead() {
+  const c = C.chat;
+  if (!c) return;
+  const sig = [c.status, c.mode, c.title, c.model, (c.ref || {}).id].join('|');
+  if (sig === C.headSig && $('#chathead').childElementCount) return;  // a select left open must stay open
+  C.headSig = sig;
+  const alive = c.status !== 'stopped';
+  fill($('#chathead'), el('h2', { text: c.title }), chatPill(c),
+    el('span', { class: 'meta' }, chatRef(c.ref), c.model ? el('span', { text: c.model }) : null),
+    el('span', { class: 'grow', style: 'flex:1' }),
+    modeSelect(c.mode, async (m) => { try { await api(`/api/chat/${c.id}/mode`, { mode: m }); pollNow(); } catch (e) { toast(e.message, 'err'); } }),
+    ['running', 'asking'].includes(c.status) ? button('Stop', (e) => chatAct('stop', e.currentTarget), 'ghost') : null,
+    alive ? button('End', (e) => chatAct('end', e.currentTarget), 'ghost') : null);
+  $('#chathead').title = alive ? '' : 'Claude is not running: your next message picks the conversation up again.';
+}
+const pollNow = () => { clearTimeout(C.timer); pollChat(C.gen); };
+
+async function chatAct(what, btn) {
+  const j = await busy(btn, what === 'stop' ? 'Stopping…' : 'Ending…', () => api(`/api/chat/${C.open}/${what}`, {}));
+  if (j) { toast(what === 'stop' ? 'Claude stopped what it was doing.' : 'Claude ended: a new message picks it up again.'); pollNow(); loadChats(); }
+}
+
+async function chatSend() {
+  const input = $('#chatinput');
+  const text = input.value.trim();
+  if (!text) return;
+  input.disabled = true;
+  try {
+    await api(`/api/chat/${C.open}/send`, { text });
+    input.value = '';
+    pollNow();
+    loadChats();
+  } catch (e) {
+    toast(e.message, 'err');
+  } finally {
+    input.disabled = false;
+    input.focus();
+  }
+}
+
+function chatMd(text) {
+  // Claude's text in the page's own Markdown subset; its task boxes are shown, not ticked.
+  const src = String(text || '').replace(/^(\s*[-*]\s+)\[ \]\s/gm, '$1☐ ').replace(/^(\s*[-*]\s+)\[[xX]\]\s/gm, '$1☑ ');
+  try { return md(src, {}); } catch { return [el('p', { text: src })]; }
+}
+
+function appendChat(events, first) {
+  const log = $('#chatlog');
+  if (!log) return;
+  if (first) log.replaceChildren();
+  const near = log.scrollHeight - log.scrollTop - log.clientHeight < 160;
+  let lastWho = log.dataset.who || '';
+  for (const ev of events) {
+    C.after = Math.max(C.after, ev.seq);
+    const who = ev.k === 'user' ? 'you' : ['text', 'tool', 'out'].includes(ev.k) ? 'claude' : '';
+    if (who && who !== lastWho && !ev.sub) log.append(el('div', { class: 'who' + (who === 'you' ? ' you' : ''), text: who === 'you' ? `You · ${clock(ev.at)}` : `Claude · ${clock(ev.at)}` }));
+    if (who) lastWho = who;
+    const node = chatEvent(ev);
+    if (node) log.append(node);
+  }
+  log.dataset.who = lastWho;
+  if (first && !events.length) log.append(el('div', { class: 'empty', text: 'Nothing in this chat yet.' }));
+  if (first || near) log.scrollTop = log.scrollHeight;
+}
+
+function chatEvent(ev) {
+  switch (ev.k) {
+    case 'user': {
+      const long = ev.text.length > 700;
+      return el('div', { class: 'msg user' }, long ? el('details', {}, el('summary', { text: ev.text.slice(0, 260) + '…' }), ev.text.slice(260)) : ev.text);
+    }
+    case 'text':
+      return el('div', { class: 'msg claude md' + (ev.sub ? ' sub' : '') }, ev.sub ? el('div', { class: 'hint', text: 'an agent of Claude\'s:' }) : null, chatMd(ev.text));
+    case 'tool': {
+      const d = el('details', { class: 'tool' + (ev.sub ? ' sub' : '') },
+        el('summary', {}, el('b', { text: ev.name }), ev.summary ? ` · ${ev.summary}` : '', el('span', { class: 'toolstate', text: ' …' })),
+        el('pre', { text: ev.detail || '' }));
+      if (ev.tid) C.tools[ev.tid] = d;
+      return d;
+    }
+    case 'out': {
+      const d = C.tools[ev.tid];
+      const pre = el('pre', { class: 'toolout', text: ev.text || '(no output)' });
+      if (!d) return el('details', { class: 'tool' + (ev.error ? ' err' : '') + (ev.sub ? ' sub' : '') }, el('summary', { text: ev.error ? 'a tool failed' : 'a tool\'s output' }), pre);
+      d.append(pre);
+      d.classList.toggle('err', !!ev.error);
+      const st = d.querySelector('.toolstate');
+      if (st) st.textContent = ev.error ? ' ✗' : ' ✓';
+      return null;
+    }
+    case 'ask':
+      return askBox(ev);
+    case 'answer': {
+      const node = C.asks[ev.rid];
+      if (node) settleAsk(node, ev);
+      return null;
+    }
+    case 'done':
+      return el('div', { class: 'chatnote' + (ev.ok ? '' : ' err') },
+        ev.ok ? `— Claude's turn is over${ev.ms ? ` (${Math.round(ev.ms / 1000)} s` : ''}${ev.turns ? `, ${ev.turns} step${ev.turns > 1 ? 's' : ''})` : ev.ms ? ')' : ''}: your turn —`
+          : `— the turn ended with an error (${ev.how}) — ${ev.text || ''}`);
+    case 'note':
+      return el('div', { class: 'chatnote' + (ev.error ? ' err' : ''), text: ev.text });
+    default:
+      return null;
+  }
+}
+
+function askBox(ev) {
+  const open = C.pending.includes(ev.rid);
+  const box = el('div', { class: 'box askbox' + (open ? '' : ' done') });
+  C.asks[ev.rid] = box;
+  const picks = {};
+  const other = {};
+  const parts = [el('div', { class: 'label', text: ev.name === 'AskUserQuestion' ? 'Claude asks you' : `Claude wants to use ${ev.name}` })];
+  if (ev.questions) {
+    for (const q of ev.questions) {
+      const opts = el('div', { class: 'opts' });
+      for (const o of q.options || []) {
+        const b = button(o.label, () => {
+          const cur = new Set(picks[q.question] || []);
+          if (q.multiSelect) { if (cur.has(o.label)) cur.delete(o.label); else cur.add(o.label); } else { cur.clear(); cur.add(o.label); }
+          picks[q.question] = [...cur];
+          for (const x of opts.querySelectorAll('.btn')) x.setAttribute('aria-pressed', String(cur.has(x.textContent)));
+        }, '');
+        b.setAttribute('aria-pressed', 'false');
+        if (o.description) b.title = o.description;
+        opts.append(b);
+      }
+      other[q.question] = el('input', { type: 'text', placeholder: 'Or your own answer', 'aria-label': 'Your own answer' });
+      parts.push(el('div', { class: 'askq' }, q.header ? el('span', { class: 'chip', text: q.header }) : null,
+        el('div', { class: 'md' }, chatMd(q.question)), opts,
+        (q.options || []).some((o) => o.description) ? el('ul', { class: 'hint' }, (q.options || []).filter((o) => o.description).map((o) => el('li', {}, el('b', { text: o.label }), ': ' + o.description))) : null,
+        other[q.question]));
+    }
+  } else {
+    if (ev.summary) parts.push(el('div', { class: 'mono asksum', text: ev.summary }));
+    if (ev.plan) parts.push(el('div', { class: 'md' }, chatMd(ev.plan)));
+    parts.push(el('details', {}, el('summary', { class: 'hint', text: 'Everything it would send' }), el('pre', { text: ev.detail || '' })));
+  }
+  const why = el('input', { type: 'text', placeholder: 'Why not, or what to do instead (optional)', 'aria-label': 'Why not' });
+  const send = async (btn, body) => {
+    const j = await busy(btn, 'Sending…', () => api(`/api/chat/${C.open}/answer`, { rid: ev.rid, ...body }));
+    if (j) pollNow();
+  };
+  const answers = () => {
+    const out = {};
+    for (const q of ev.questions || []) {
+      const own = other[q.question].value.trim();
+      const p = picks[q.question] || [];
+      if (own || p.length) out[q.question] = [...p, own].filter(Boolean).join(', ');
+    }
+    return out;
+  };
+  const buttons = ev.questions
+    ? [button('Answer', (e) => {
+        const a = answers();
+        if (!Object.keys(a).length) { toast('Pick an answer first.', 'err'); return; }
+        send(e.currentTarget, { allow: true, answers: a });
+      }, 'primary'), button('Skip it', (e) => send(e.currentTarget, { allow: false, text: why.value }), 'ghost')]
+    : [button('Allow', (e) => send(e.currentTarget, { allow: true }), 'primary'),
+      ev.edits ? button('Allow, and accept edits for this chat', (e) => send(e.currentTarget, { allow: true, edits: true })) : null,
+      button(`Always allow ${ev.name} in this chat`, (e) => send(e.currentTarget, { allow: true, always: true })),
+      button('Deny', (e) => send(e.currentTarget, { allow: false, text: why.value }), 'danger')];
+  parts.push(el('div', { class: 'askact' }, el('div', { class: 'row' }, buttons), ev.questions ? null : why));
+  box.append(...parts.filter(Boolean));
+  if (!open) settleAsk(box, null);
+  return box;
+}
+
+function settleAsk(box, ev) {
+  box.classList.add('done');
+  for (const x of box.querySelectorAll('.opts .btn, .askq input')) x.disabled = true;
+  const act = box.querySelector('.askact');
+  if (act) act.replaceWith(el('div', { class: 'asked' + (ev && !ev.allow ? ' no' : ''), text: ev ? (ev.allow ? '✓ ' : '✗ ') + ev.text : 'Answered, or Claude stopped first.' }));
+  else if (ev) { const a = box.querySelector('.asked'); if (a) a.textContent = (ev.allow ? '✓ ' : '✗ ') + ev.text; }
+}
+
 // ------------------------------------------------------------------------------------------------ routes
 function route() {
   const h = safeDecode(location.hash.slice(1));
   let m;
   if (h === 'albums') return openAlbums();
+  if (h === 'chats' || h.startsWith('chats/')) return openChats(h.slice(6));
   if (h === 'ideas') { location.replace('#roadmap/plan'); return; }  // the old Ideas page is the Plan view's lanes now
   if (h === 'package') { location.replace('#roadmap/package'); return; }  // packages are made on the board now
   if (h === 'roadmap' || h.startsWith('roadmap/')) return openRoad(h.slice(8));
@@ -3148,7 +3529,7 @@ window.addEventListener('hashchange', route);
 for (const b of document.querySelectorAll('[data-sec]')) {
   b.addEventListener('click', () => {
     const sec = b.dataset.sec;
-    const want = sec === 'roadmap' ? roadHash() : sec !== 'bugs' ? sec : S.view === 'post' && S.current ? S.current : 'bugs';
+    const want = sec === 'roadmap' ? roadHash() : sec === 'chats' ? chatHash() : sec !== 'bugs' ? sec : S.view === 'post' && S.current ? S.current : 'bugs';
     if (location.hash.slice(1) === want) route(); else location.hash = want;
   });
 }
@@ -3156,10 +3537,12 @@ S.sec = 'bugs';
 route();
 load(false);
 pollRoad();
+loadChats();
 setInterval(() => {
   if (document.hidden) return;
   poll();
   pollRoad();
+  loadChats();
   if (S.sec === 'roadmap' && ['board', 'package'].includes(R.view)) ensurePlan();  // new commits: read again after 30 s
 }, 4000);
 setInterval(() => { if (!document.hidden && !S.busy) load(false); }, 120000);
