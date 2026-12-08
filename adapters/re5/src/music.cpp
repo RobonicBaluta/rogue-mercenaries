@@ -14,6 +14,7 @@
 
 #include "log.h"
 #include "memory.h"
+#include "music_handover.h"
 #include "rm/music.h"
 
 namespace rmre5::music {
@@ -62,17 +63,17 @@ constexpr const char* kResultsTrack = "sound\\bgm\\oto\\bgm\\bgm\\bgm008";
 // screen's music (bgm008, about 5 s on), then the stage screen's (bgm007), then the next match's theme
 // (about 1.7 s after that): the swap is made 1 s after the first other track the game opens once the
 // match is over, or at the second; given up (the last track then plays again, its file and numbers
-// together) if the next match is on first; made anyway 30 s after the match with none opened.
+// together) if the next match is on first; made anyway 30 s after the match with none opened (music_handover.h). The
+// theme's own numbers go back at a run's end by the same rule: the run's last stage plays on after the match is over.
 struct Pending {
     bool on = false;
     std::string pick;    // the theme's own path: the theme
     bool sawEnd = false; // the match it was armed in is over
-    int others = 0;      // other tracks opened since
-    double otherAt = -1.0;
 };
 Pending g_pending;
 bool g_inMatch = false;
-double g_matchOverAt = -1.0e9;
+Handover g_handover;
+bool g_restoreWaitLogged = false;
 
 // A track that can play in a slot: one of the game's (by its path, lower case) or an album's (rm::music::TrackKey).
 struct Source {
@@ -602,34 +603,43 @@ void Tick(const Context& c) {
         g_last.at = c.now;
         ++g_last.opens;
         // Another track of the lists after the match: the one in the theme's place is giving way.
-        if (f && !theTheme && g_pending.on && g_pending.sawEnd && !c.inMatch) {
-            if (g_pending.others++ == 0) g_pending.otherAt = c.now;
-        }
+        if (f && !theTheme && !c.inMatch) g_handover.OtherTrackOpened(c.now);
     }
-    // Between matches only: the armed track once the one in the theme's place has given way, the theme's
-    // own numbers back once no run is on (two minutes after the last arena was armed).
+    // Between matches only, once the track in the theme's place has given way (music_handover.h): the armed
+    // track, and the theme's own numbers back once no run is on (two minutes after the last arena was armed).
     if (c.inMatch && !g_inMatch) {
         g_matchStartedAt = c.now;
+        g_handover.MatchBegan();
+        g_restoreWaitLogged = false;
         if (g_pending.on && g_pending.sawEnd) {
             RM_LOGW("music: the match began before %s could be swapped in; the theme as it is", g_pending.pick.c_str());
             g_pending = {};
         }
     }
     if (!c.inMatch && g_inMatch) {
-        g_matchOverAt = c.now;
+        g_handover.MatchEnded(c.now);
         if (g_pending.on) g_pending.sawEnd = true;
     }
     g_inMatch = c.inMatch;
     if (c.inMatch) return;
-    const bool givenWay = g_pending.others >= 2 || (g_pending.otherAt >= 0.0 && c.now - g_pending.otherAt >= 1.0);
-    if (g_pending.on && g_pending.sawEnd && (givenWay || c.now - g_matchOverAt >= 30.0)) {
+    const bool givenWay = g_handover.GivenWay(c.now);
+    if (g_pending.on && g_pending.sawEnd && givenWay) {
         const std::string pick = g_pending.pick;
-        const int others = g_pending.others;
         g_pending = {};
-        RM_LOGI("music: %.1f s after the match, %d other tracks opened: the swap", c.now - g_matchOverAt, others);
+        RM_LOGI("music: %.1f s after the match, %d other tracks opened: the swap", g_handover.SinceEnd(c.now), g_handover.Others());
         ApplyPick(pick);
     }
-    if (g_slots[kTheme].on && !c.inRun && c.now - g_armedAt > 120.0) Restore(g_slots[kTheme]);
+    Slot& theme = g_slots[kTheme];
+    if (theme.on && !c.inRun && c.now - g_armedAt > 120.0) {
+        if (givenWay) {
+            Restore(theme);
+        } else if (!g_restoreWaitLogged) {
+            // A run's end: its last stage, its end screens and its track still on (the countdown set to 0 ends the match).
+            g_restoreWaitLogged = true;
+            RM_LOGI("music: no run on, but %s may still play in the theme's place (%.1f s after the match): its own track back once it gives way",
+                    theme.label.c_str(), g_handover.SinceEnd(c.now));
+        }
+    }
 }
 
 void NextArena(double now, const std::string& bossTrack) {
@@ -708,9 +718,14 @@ void NextArena(double now, const std::string& bossTrack) {
     }
     g_pending = {true, pick, false};
     if (!g_inMatch) {
-        // From the menus: nothing of the theme plays.
-        g_pending = {};
-        ApplyPick(pick);
+        if (g_handover.GivenWay(now)) {
+            // From the menus: nothing of the theme plays.
+            g_pending = {};
+            ApplyPick(pick);
+        } else {
+            // A match just over, its track maybe still on: the swap once it gives way (Tick).
+            g_pending.sawEnd = true;
+        }
     }
 }
 
