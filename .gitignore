@@ -33,3 +33,6 @@ re5_nexus_api_key.txt
 
 # The composers' masters for the Rogue soundtracks (not public: scripts/music_pack.py converts them for packages)
 /core/music/
+
+# Python bytecode caches (any folder)
+__pycache__/

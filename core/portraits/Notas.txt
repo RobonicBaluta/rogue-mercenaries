@@ -1,0 +1,42 @@
+RETRATOS PARA SKINS/PERSONAJES - ROGUE MERCENARIES:
+
+·Chris (Western Slinger): Reparada punta del sombrero que se cortaba con el límite de la imagen original a través de clonar la otra punta y alisarla.
+·Chris (Resident Evil 6): Usado su retrato de selección de personaje para Resident Evil 6.
+·Sheva (Defence Force): Símplemente usé la misma imágen desde Nexus Mods y le quité el fondo.
+·Sheva (Hound Wolf Squad): Usada otra imagen en las ofrecidas en su página de Nexus Mods.
+·Jill (Classic): Usado su retrato de selección de personaje para The Mercenaries 3D.
+·Rebecca (Winter): Símplemente usé la misma imágen desde Nexus Mods y le quité el fondo.
+·Excella (Experimenter): No sé de dónde sacaste la que tienes. Ya me parece bien, pero de todos modos hice otra con una de las imágenes de su Nexus Mods,
+ya que era muy fácil porque venía sin fondo.
+·Wesker (Resident Evil 4): Bajado el brillo de la imagen original porque era excesivo. Perfilado a mano porque la herramienta de selección mágica no hacía
+su magia. Reparada mira láser a mano a base de clonar una sección de la imágen original, porque quedó con un hueco. Imagen sacada de su retrato en el
+modo Mercenarios de Resident Evil 4.
+·Leon (Darkside Chronicles): Sacada la imagen de un artículo de GameSpot de 2009.
+·Leon (Jacket): Usado su retrato en el modo mercenarios de Resident Evil 4. Perfilado a mano tanto el pelo como el brazo izquierdo porque la herramienta de
+selección mágica tiene algún tipo de autismo (no juzgo, pero lo tiene). También debo tenerlo yo porque puse un icono en el que no tenía chaqueta y al final
+usé un render promocional sin fondo. Me quiero cortar los cojones.
+·Ada (Assignment): Sacada imágen de un mod en ModDB, ya que era la única sin el aura brillante alrededor (así le da más consistencia junto al resto de
+personajes también). Usada específicamente la imagen de RE4 clásico ya que vi que su modelo ingame era el de RE4 clásico.
+·Ada (Red Dress): Imagen sacada de una promoción de Resident Evil 4 en diversas revistas.
+·Ada (Damnation): Usado un frame de su batalla contra la presidenta. Perfilado lado izquierdo entero a mano. No estoy muy contento con el resultado, pero
+siendo en imagen pequeña, puede quedar bien. Sino, tienes mi bendición para usar IA para mejorarla o buscar otra imagen.
+·HUNK (Normal): Pillado de un render de RE: Operation Raccoon City. Perfilada toda la parte izquierda porque quedaba un borde blanco.
+·HUNK (MrDeath): Pillado de su retrato en RE: The Mercenaries 3D.
+·Claire (Ultimate I): Pillada de su retrato en RE: The Mercenaries 3D.
+·Claire (Ultimate II): Imagen de una web de fans. Si tuviera que apostar, diría que render de Darkside Chronicles.
+·Krauser: Elegido su retrato en RE: The Mercenaries 3D.
+·Piers: Encontré un render ya hecho de su retrato del modo Mercenarios de RE6. GG EZ.
+·Piers (Driver Blue): Casi no lo encuentro pero una página de fans con todos los desbloqueables tenía un render decente.
+·Piers (Driver Yellow): Casi no lo encuentro pero una página de fans con todos los desbloqueables tenía un render decente.
+·Piers (Driver Elza Walker): Tuve que ver demasiadas pollas en la comunidad de mods para esto... dios. Y al final lo único que encontré fue una imagen un
+poco meh. Puedes cambiarla si quieres, hice lo que pude. Tuve que perfilar un poco también porque el fondo de la imagen no era claro para hacer buen render.
+·Piers (Injured): Imagen creada por un tal "Loveshow 112566", así que entenderé si quieres cambiarla. Puedo buscar otra o dejarlo en tus manos, eso ya tú.
+·Piers (Retro): Retrato sacado de la misma web de fans que me ayudó antes.
+·Sherry (Asia): Sacada de renders promocionales de RE6.
+·Sherry (Edonia): Sacada de el retrato suyo del modo Mercenarios en RE6.
+·Sherry (Monitor): Sacada de los pensamientos sucios de un japonés. Pero a parte de eso la pillé de literalmente uno de los frames de su primera cinemática
+porque no había ninguna imagen ni render decentes en mi opinión. Tuve que perfilar todo el lado izquierdo de la imagen porque quedaba un borde del fondo.
+·Sherry (Schoolgirl): Sacada de los pensamientos AÚN MÁS SUCIOS de un japonés (y de su retrato en el modo Mercenarios de RE6).
+
+Los retratos para las 28 skins todos hechos en un formato 512×512. Espero que gusten y sirvan (aunque algunos son de baja calidad y no me acaban de gustar,
+espero que la mayoría merezca la pena preservarlos para la versión final del mod.
