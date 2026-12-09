@@ -145,3 +145,125 @@ TEST_CASE("Online inventory preflight refuses ambiguous stack creation", "[onlin
     changed[4].count = 2;
     CHECK(PlanInventory(duplicated, changed, true, true, Rule).ok());
 }
+
+namespace {
+std::optional<ItemRule> StartRule(void*, std::uint16_t id) {
+    ItemRule r;
+    r.id = id;
+    r.allowed = r.modelAvailable = true;
+    r.maxCount = id == 0x0202 ? 150 : id == 0x0201 ? 50 : (id >> 8) == 1 ? 300 : 10;
+    r.allowEmptyCount = (id >> 8) == 1;
+    r.maxLevels.fill(5);
+    return r;
+}
+std::array<int, kCells> Sizes(const Inventory& grid) {
+    std::array<int, kCells> sizes{};
+    for (std::size_t i = 0; i < kCells; ++i) {
+        const auto rule = StartRule(nullptr, grid[i].item);
+        sizes[i] = grid[i].item ? rule->maxCount : 0;
+    }
+    return sizes;
+}
+}  // namespace
+
+// 2026-12-09, FDBW: three online starts stopped on `A hidden or retained item would merge with the new item.`, each a
+// stack topped to its size with the rest in a cell of its own, as PlanInventory plans it. The grids are the host's
+// `online startup: the starts:` lines.
+TEST_CASE("A new stack beside a full one is no merge; one with room or a hidden record is", "[online][online_inventory_plan]") {
+    const std::vector<std::uint16_t> none;
+    SECTION("Sheva BSAA with Close Support: her 150 VZ61 rounds kept, its 60 their own cell") {
+        Inventory current{};
+        current[0] = {0x0102, 10, 0, 0, false};
+        current[1] = {0x0201, 30, 0, 0, false};
+        current[2] = {0x0202, 150, 0, 0, false};
+        current[5] = {0x0103, 260, 0, 0, true};
+        Inventory target{};
+        target[0] = {0x0202, 60, 0, 0, false};
+        target[2] = current[2];
+        target[5] = current[5];
+        const auto plan = PlanInventory(current, target, true, true, StartRule);
+        REQUIRE(plan.ok());
+        CHECK_FALSE(FindCreateMergeRisk(plan, current, Sizes(current), none));
+        // The same with her stack's size unknown: refused.
+        auto unknown = Sizes(current);
+        unknown[2] = -1;
+        const auto risk = FindCreateMergeRisk(plan, current, unknown, none);
+        REQUIRE(risk);
+        CHECK(risk->otherCell == 2);
+    }
+    SECTION("HUNK on Chris S.T.A.R.S.: the SIG 556's full 150 kept, his build's 90 their own cell") {
+        Inventory current{};
+        current[0] = {0x0202, 150, 0, 0, false};
+        current[1] = {0x010B, 12, 0, 0, false};
+        current[2] = {0x0209, 6, 0, 0, false};
+        current[3] = {0x0109, 65, 0, 0, true};
+        current[4] = {0x010C, 12, 0, 0, false};
+        Inventory target{};
+        target[0] = current[0];
+        target[1] = {0x0113, 45, 0, 0, false};
+        target[2] = {0x0202, 90, 0, 0, false};
+        target[3] = current[3];
+        target[4] = {0x010D, 1, 0, 0, false};
+        const auto plan = PlanInventory(current, target, true, true, StartRule);
+        REQUIRE(plan.ok());
+        CHECK_FALSE(FindCreateMergeRisk(plan, current, Sizes(current), none));
+    }
+    SECTION("Wesker Midnight: his 50 handgun rounds kept, his build's 50 their own cell, Hand Cannon's gun and rounds fresh") {
+        Inventory current{};
+        current[0] = {0x0201, 50, 0, 0, false};
+        current[1] = {0x0106, 5, 0, 0, false};
+        current[2] = {0x0209, 6, 0, 0, false};
+        current[3] = {0x0110, 21, 0, 0, true};
+        current[4] = {0x011B, 6, 0, 0, false};
+        current[5] = {0x010A, 5, 0, 0, false};
+        Inventory target{};
+        target[0] = current[0];
+        target[1] = {0x0201, 50, 0, 0, false};
+        target[2] = {0x011B, 5, 0, 0, false};
+        target[3] = current[3];
+        target[4] = {0x0209, 6, 0, 0, false};
+        target[5] = {0x0422, 1, 0, 0, false};
+        const auto plan = PlanInventory(current, target, true, true, StartRule);
+        REQUIRE(plan.ok());
+        CHECK_FALSE(FindCreateMergeRisk(plan, current, Sizes(current), none));  // the native M500 and rounds are cleared first
+    }
+    Inventory current{};
+    current[0] = {0x0102, 10, 0, 0, true};
+    current[1] = {0x0201, 30, 0, 0, false};
+    SECTION("a kept stack the plan tops to its size first") {
+        auto target = current;
+        target[1].count = 50;
+        target[2] = {0x0201, 10, 0, 0, false};
+        const auto plan = PlanInventory(current, target, true, true, StartRule);
+        REQUIRE(plan.ok());
+        CHECK_FALSE(FindCreateMergeRisk(plan, current, Sizes(current), none));
+        // The record takes 60 though the rule said 50: room left, so the game would add to it.
+        auto sizes = Sizes(current);
+        sizes[1] = 60;
+        const auto risk = FindCreateMergeRisk(plan, current, sizes, none);
+        REQUIRE(risk);
+        CHECK(risk->item == 0x0201);
+        CHECK(risk->createCell == 2);
+        CHECK(risk->otherCell == 1);
+        CHECK(risk->count == 50);
+        CHECK(risk->size == 60);
+    }
+    SECTION("a record of the item outside the nine cells") {
+        auto target = current;
+        target[1].count = 50;
+        target[2] = {0x0201, 10, 0, 0, false};
+        const auto plan = PlanInventory(current, target, true, true, StartRule);
+        REQUIRE(plan.ok());
+        const auto risk = FindCreateMergeRisk(plan, current, Sizes(current), {0x0201});
+        REQUIRE(risk);
+        CHECK(risk->otherCell == -1);
+    }
+    SECTION("a stack the plan clears takes nothing") {
+        auto target = current;
+        target[1] = {0x0305, 1, 0, 0, false};
+        target[2] = {0x0201, 30, 0, 0, false};
+        const auto plan = PlanInventory(current, target, true, true, StartRule);
+        REQUIRE(plan.ok());
+        CHECK_FALSE(FindCreateMergeRisk(plan, current, Sizes(current), none));
+    }
+}

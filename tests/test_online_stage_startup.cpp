@@ -288,6 +288,79 @@ TEST_CASE("startup bridge refuses unsupported peers and partial guest inventory 
     }
 }
 
+// 2026-12-09, FDBW: both sides' stops read "Online startup timed out or the session changed." though the host had logged
+// `guest rejected command revision 1` and the guest had received the host's Aborted; often only one side's logs come.
+TEST_CASE("a stopped start says which side stopped it", "[online][online_startup]") {
+    const auto content = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(content.ok());
+    int applies = 0;
+    bool grantSeen = false;
+    const auto hostAtCommand = [&](FakeWire& wire, Bridge<FakeWire>& bridge) {
+        wire.peer = Peer(Sel("sheva", "sheva_bsaa"));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, kCoopBudget, 0.0));
+        bridge.Tick(0.0);
+        wire.selection.ownAccepted = true;
+        wire.selection.ownPending = false;
+        online_inventory::Message snapshot;
+        snapshot.revision = 1;
+        wire.snapshot = snapshot;
+        bridge.Tick(1.0);
+        REQUIRE(wire.inventory.commandPending);
+    };
+    const auto guestAtInventory = [&](FakeWire& wire, Bridge<FakeWire>& bridge) {
+        wire.peer = Peer(Sel("chris", "chris_bsaa"));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, kCoopBudget, 0.0));
+        bridge.Tick(0.0);
+        wire.selection.ownAccepted = true;
+        bridge.Tick(1.0);
+        REQUIRE(bridge.phase() == Phase::Inventory);
+    };
+    SECTION("the host, the guest's readiness gone with its stop") {
+        FakeWire wire(true);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        hostAtCommand(wire, bridge);
+        wire.inventory.rejected = true;
+        wire.arena.peerReady = false;
+        bridge.Tick(2.0);
+        CHECK(bridge.phase() == Phase::Aborted);
+        CHECK(bridge.error() == "The guest refused its starting inventory (the guest's log says why).");
+    }
+    SECTION("the host, the refusal alone") {
+        FakeWire wire(true);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        hostAtCommand(wire, bridge);
+        wire.inventory.rejected = true;
+        bridge.Tick(2.0);
+        CHECK(bridge.error() == "The guest refused its starting inventory (the guest's log says why).");
+    }
+    SECTION("the guest, the host's Aborted") {
+        FakeWire wire(false);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        guestAtInventory(wire, bridge);
+        wire.arena.snapshot.phase = netprobe::ArenaPhase::Aborted;
+        bridge.Tick(2.0);
+        CHECK(bridge.phase() == Phase::Aborted);
+        CHECK(bridge.error() == "The host stopped the arena (the host's log says why).");
+    }
+    SECTION("the guest, its grid refused by the host") {
+        FakeWire wire(false);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        guestAtInventory(wire, bridge);
+        wire.inventory.snapshotRejected = true;
+        wire.arena.snapshot.phase = netprobe::ArenaPhase::Aborted;
+        bridge.Tick(2.0);
+        CHECK(bridge.error() == "The host refused this machine's inventory (the host's log says why).");
+    }
+    SECTION("a silent partner still times out") {
+        FakeWire wire(true);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, kCoopBudget, 0.0));
+        bridge.Tick(0.0);
+        bridge.Tick(91.0);
+        CHECK(bridge.error() == "Online startup timed out or the session changed.");
+    }
+}
+
 TEST_CASE("startup waits for owner weapon preparation before reading or applying either grid", "[online][online_startup]") {
     const auto content = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
     REQUIRE(content.ok());

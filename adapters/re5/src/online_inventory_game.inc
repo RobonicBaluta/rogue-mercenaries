@@ -166,6 +166,39 @@ std::optional<online_inventory::ItemRule> OnlineInventoryLocalRule(void* opaque,
     return rule;
 }
 
+// The items of this player's records outside the nine cells (the knife's and the hands' cells, the game's own).
+std::vector<std::uint16_t> OnlineHiddenItems(const OnlineInventoryLocalView& view) {
+    std::vector<std::uint16_t> items;
+    for (std::size_t i = 0; i < view.allRecords.size(); ++i) {
+        const auto record = view.allRecords[i];
+        if (!record || std::find(view.records.begin(), view.records.end(), record) != view.records.end()) continue;
+        items.push_back(static_cast<std::uint16_t>(view.allIds[i]));
+    }
+    return items;
+}
+
+// A plan in a log line: C clear, U update, N new, each cell:from>to x count (cells counted from 1).
+std::string OnlinePlanText(const online_inventory::InventoryPlan& plan) {
+    std::string steps;
+    for (std::size_t n = 0; n < plan.count; ++n) {
+        const auto& s = plan.operations[n];
+        char text[48];
+        std::snprintf(text, sizeof(text), " %c%d:%04X>%04Xx%d", "CUN"[static_cast<int>(s.kind)], s.cell + 1,
+                      static_cast<unsigned>(s.expected.item), static_cast<unsigned>(s.desired.item), static_cast<int>(s.desired.count));
+        steps += text;
+    }
+    return steps;
+}
+
+// Which record would take a create (2026-12-09: the refusal said only "would merge", and only one side's logs came).
+std::string OnlineMergeRiskText(const online_inventory::CreateMergeRisk& risk) {
+    char text[112];
+    if (risk.otherCell < 0) std::snprintf(text, sizeof(text), "a record of it sits outside the nine cells");
+    else std::snprintf(text, sizeof(text), "cell %d holds %u of it and its slot takes %d, so the game would add to it",
+                       risk.otherCell + 1, static_cast<unsigned>(risk.count), risk.size);
+    return text;
+}
+
 // The caller must first validate the host command against its live handshake,
 // epoch, local owner slot, expected stage and revision. `guard` rechecks those
 // conditions and the same match/player before every engine mutation.
@@ -224,19 +257,14 @@ OnlineInventoryApplyResult ApplyOnlineInventoryCommand(const online_inventory::I
             (before.maxima[op.cell] < 0 || op.desired.count > before.maxima[op.cell]))
             return {OnlineInventoryApplyStatus::Rejected, "A requested count exceeds its current slot capacity."};
     }
-    // GiveItem merges existing records, including hidden records outside the
-    // nine-cell grid. Refuse any creation that could collide with one.
-    for (std::size_t i = 0; i < plan.count; ++i) {
-        const auto& op = plan.operations[i];
-        if (op.kind != online_inventory::OperationKind::Create) continue;
-        for (std::size_t recordIndex = 0; recordIndex < before.allRecords.size(); ++recordIndex) {
-            if (!before.allRecords[recordIndex] || before.allIds[recordIndex] != op.desired.item) continue;
-            bool willClear = false;
-            for (std::size_t n = 0; n < plan.count; ++n)
-                if (plan.operations[n].kind == online_inventory::OperationKind::Clear &&
-                    before.records[plan.operations[n].cell] == before.allRecords[recordIndex]) willClear = true;
-            if (!willClear) return {OnlineInventoryApplyStatus::Rejected, "A hidden or retained item would merge with the new item."};
-        }
+    // The game's create adds to a record of its item with room, hidden ones outside the grid included: refuse a create one
+    // the plan keeps could take, never one beside a stack the plan fills to its slot's size first (FindCreateMergeRisk).
+    if (const auto risk = online_inventory::FindCreateMergeRisk(plan, before.cells, before.maxima, OnlineHiddenItems(before))) {
+        static int told = 0;
+        if (told++ < 6)
+            RM_LOGW("online inventory: %04X would not get cell %d of its own: %s; plan:%s", static_cast<unsigned>(risk->item),
+                    risk->createCell + 1, OnlineMergeRiskText(*risk).c_str(), OnlinePlanText(plan).c_str());
+        return {OnlineInventoryApplyStatus::Rejected, "A hidden or retained item would merge with the new item."};
     }
     if (!valid() || !journal.Begin(epoch, revision, target)) return {OnlineInventoryApplyStatus::Rejected, "Inventory journal or session is unavailable."};
     auto fail = [&](const char* reason) {
@@ -261,25 +289,23 @@ OnlineInventoryApplyResult ApplyOnlineInventoryCommand(const online_inventory::I
         } else {
             std::uintptr_t record = view.records[op.cell];
             if (op.kind == online_inventory::OperationKind::Create) {
-                const std::uintptr_t same = FindRecord(player, op.desired.item);
-                if (record || same || !valid()) {
+                // Its other records as they are now (the updates ran): each a grid cell at its slot's size, none outside.
+                online_inventory::InventoryPlan step;
+                step.operations[0] = op;
+                step.count = 1;
+                const auto risk = online_inventory::FindCreateMergeRisk(step, view.cells, view.maxima, OnlineHiddenItems(view));
+                if (record || risk || !valid()) {
                     // Which one (the Rebecca STARS host, 2026-12-01 14:51, refused with nothing more said): the step, the cell's
                     // record, the item's own record and its cell, the plan (C clear, U update, N new: cell:from>to x count).
                     static int told = 0;
                     if (told++ < 6) {
-                        std::string steps;
-                        for (std::size_t n = 0; n < plan.count; ++n) {
-                            const auto& s = plan.operations[n];
-                            char text[48];
-                            std::snprintf(text, sizeof(text), " %c%d:%04X>%04Xx%d", "CUN"[static_cast<int>(s.kind)], s.cell + 1,
-                                          static_cast<unsigned>(s.expected.item), static_cast<unsigned>(s.desired.item), static_cast<int>(s.desired.count));
-                            steps += text;
-                        }
+                        const std::uintptr_t same = FindRecord(player, op.desired.item);
                         RM_LOGW("online inventory: %04X could not be made in cell %d (step %zu): the cell's record %08X holds %04X; the item's own "
-                                "record %08X sits in cell %d; plan:%s",
+                                "record %08X sits in cell %d; %s; plan:%s",
                                 static_cast<unsigned>(op.desired.item), op.cell + 1, i + 1, static_cast<unsigned>(record),
                                 record ? static_cast<unsigned>(SlotItemId(record)) : 0u, static_cast<unsigned>(same),
-                                same ? ReadOr<std::int32_t>(same + kSlotCell, -2) + 1 : 0, steps.c_str());
+                                same ? ReadOr<std::int32_t>(same + kSlotCell, -2) + 1 : 0,
+                                risk ? OnlineMergeRiskText(*risk).c_str() : "no record of it would take it", OnlinePlanText(plan).c_str());
                     }
                     return fail("The destination item or cell is no longer free.");
                 }
@@ -291,6 +317,13 @@ OnlineInventoryApplyResult ApplyOnlineInventoryCommand(const online_inventory::I
                     return fail("Weapon model or magazine is unavailable.");
                 if (!valid()) return fail("Session changed before creating an item.");
                 record = OnlineCreateLocalRecord(player, make, createCount);
+                // A record held before this step: the game added to it instead of making one (its count is not this cell's).
+                if (record && std::find(view.allRecords.begin(), view.allRecords.end(), record) != view.allRecords.end()) {
+                    RM_LOGW("online inventory: %04X for cell %d went onto record %08X (cell %d) the player held already",
+                            static_cast<unsigned>(op.desired.item), op.cell + 1, static_cast<unsigned>(record),
+                            ReadOr<std::int32_t>(record + kSlotCell, -2) + 1);
+                    return fail("The game added the new item to a record held already.");
+                }
                 if (!record || !valid() || !OnlineOwnsRecord(player, record) || !OnlineRemoteCachesDisjoint(player) ||
                     !OnlineForgetLocalBackGun(player, record) || SlotItemId(record) != op.desired.item ||
                     ReadOr<std::int32_t>(record + re5::off::kSlotEquipped, 0) != 0)

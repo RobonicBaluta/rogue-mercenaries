@@ -519,8 +519,9 @@ struct SessionTick {
     bool inMatch = false;   // in a Rogue online match (a session starts with its first)
     bool online = false;    // the online flow still on: its lobby, a map travel, a match
     bool atMenus = false;   // the Play menu at input, no match
-    bool host = false;
+    bool host = false;      // this machine hosts (known only once the arena's exchange is armed, a few s in)
     std::uint64_t lobby = 0;  // the Steam lobby (both machines of a session see the same)
+    std::uint64_t epoch = 0;  // the arena epoch this machine is bound to (the same on both; 0 none yet)
     std::string partner;
     int arena = 0;          // the run's arena number
     bool fighting = false;  // that arena under way (both machines: its fight began)
@@ -532,6 +533,7 @@ struct SessionTick {
 struct Session {
     bool host = false;
     std::uint64_t lobby = 0;
+    std::uint64_t epoch = 0;  // its first arena's epoch
     std::string partner;
     std::vector<int> arenas;  // the arenas fought, by number
     std::string ended;        // how it ended, in words ("" not yet)
@@ -540,7 +542,13 @@ struct Session {
 
 inline nlohmann::json SessionJson(const Session& s) {
     return {{"host", s.host}, {"lobby", s.lobby ? std::to_string(s.lobby) : std::string()}, {"partner", s.partner},
-            {"arenas", s.arenas}, {"ended", s.ended}, {"rank", s.rank}};
+            {"arenas", s.arenas}, {"ended", s.ended}, {"rank", s.rank},
+            {"epoch", s.epoch ? std::to_string(s.epoch) : std::string()}};
+}
+/// The upload's `lobby`, what the desk pairs a session's two sides by: the Steam lobby, else (it could not be read: every
+/// session of 2026-12-09 evening) the first arena's epoch, which both machines hold.
+inline std::string PairKey(const Session& s) {
+    return s.lobby ? std::to_string(s.lobby) : s.epoch ? std::to_string(s.epoch) : std::string();
 }
 inline Session SessionFromJson(const nlohmann::json& json) {
     Session s;
@@ -555,6 +563,13 @@ inline Session SessionFromJson(const nlohmann::json& json) {
         s.lobby = s.lobby * 10 + static_cast<std::uint64_t>(c - '0');
     }
     s.partner = json.value("partner", std::string());
+    for (const char c : json.value("epoch", std::string())) {
+        if (c < '0' || c > '9' || s.epoch > (UINT64_MAX - 9) / 10) {
+            s.epoch = 0;
+            break;
+        }
+        s.epoch = s.epoch * 10 + static_cast<std::uint64_t>(c - '0');
+    }
     if (const auto a = json.find("arenas"); a != json.end() && a->is_array()) {
         for (const auto& n : *a) {
             if (n.is_number_integer()) s.arenas.push_back(n.get<int>());
@@ -582,6 +597,7 @@ public:
             s_ = Session{};
             s_.host = t.host;
             s_.lobby = t.lobby;
+            s_.epoch = t.epoch;
             s_.partner = t.partner;
             Note(t);
             return Step::Started;
@@ -613,6 +629,16 @@ private:
     }
     bool Note(const SessionTick& t) {
         bool changed = false;
+        // The host learns it hosts a few seconds after its first match tick (2026-12-09: both hosts' uploads said
+        // "guest", so the desk showed "? hosts" and "host: not sent").
+        if (t.host && !s_.host) {
+            s_.host = true;
+            changed = true;
+        }
+        if (t.epoch && !s_.epoch) {
+            s_.epoch = t.epoch;
+            changed = true;
+        }
         if (t.lobby != 0 && s_.lobby == 0) {
             s_.lobby = t.lobby;
             changed = true;

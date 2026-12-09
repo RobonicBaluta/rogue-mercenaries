@@ -143,7 +143,7 @@ sendlogs::PackRequest PackRequestFor(const char* kind) {
 void FillSessionMeta(sendlogs::Meta& meta, const sendlogs::Session& s) {
     meta.role = s.host ? "host" : "guest";
     meta.partner = s.partner;
-    meta.lobby = s.lobby ? std::to_string(s.lobby) : std::string();
+    meta.lobby = sendlogs::PairKey(s);  // the Steam lobby, else the first arena's epoch (both sides hold it)
     meta.arenas = static_cast<int>(s.arenas.size());
     meta.ended = s.ended;
 }
@@ -281,6 +281,9 @@ void DriveSendLogs(double now) {
     if (const std::uint64_t lobby = online_sessions::CurrentLobbyId(); lobby != 0) s.lastLobby = lobby;
     else if (!t.online) s.lastLobby = 0;
     t.lobby = s.lastLobby;
+    // This match's own (a startup left from the session before keeps its old epoch until the new one binds).
+    t.epoch = t.inMatch && g_onlineStageStartup && g_onlineStageStartup->generation == g->matchGeneration
+                  ? g_onlineStageStartup->epoch : 0;
     t.partner = sendlogs::DecodeName(online_sessions::PartnerName());
     t.arena = g->onlineWave.arenaNumber;
     t.fighting = t.inMatch && g->onlineWave.displayPhase == 1;

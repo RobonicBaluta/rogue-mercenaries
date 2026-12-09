@@ -264,7 +264,7 @@ public:
             (phase_ == Phase::HostReady && !wireActive) ||
             ((phase_ == Phase::HostPrepared || phase_ == Phase::GuestWaiting) && !wirePreparing && !wireActive) ||
             arena.snapshot.stage != loadedStage_ || arena.snapshot.target != budget_ || (waiting && arena.snapshot.remaining != budget_)) {
-            Abort("Online startup timed out or the session changed.");
+            Abort(StopReason(arena));
             return;
         }
         // Host applies its grid before the guest acknowledges. Guard it during
@@ -367,7 +367,8 @@ public:
         if (phase_ != Phase::Inventory) return;
         auto inventory = wire_.Inventory();
         if (!inventory.armed || inventory.epoch != epoch_ || inventory.rejected || inventory.snapshotRejected) {
-            Abort("Inventory was rejected or the session changed."); return;
+            const char* refused = RefusalReason();
+            Abort(refused ? refused : "Inventory was rejected or the session changed."); return;
         }
         if (host_) {
             if (const auto snapshot = wire_.PendingSnapshot()) {
@@ -495,6 +496,23 @@ private:
             grants1_ = session_->PendingGrantsForSeat(1);
         }
         return true;
+    }
+    // Why the start stopped, as far as this side knows: the other side's refusal or stop where the wire says so (2026-12-09,
+    // FDBW: both sides read "timed out or the session changed" though the host had logged `guest rejected command revision 1`
+    // and the guest had received the host's Aborted). Its log says the reason.
+    const char* RefusalReason() {
+        const auto inventory = wire_.Inventory();
+        const bool ours = inventory.armed && inventory.epoch == epoch_;
+        if (host_ && ours && inventory.rejected) return "The guest refused its starting inventory (the guest's log says why).";
+        if (!host_ && ours && inventory.snapshotRejected) return "The host refused this machine's inventory (the host's log says why).";
+        return nullptr;
+    }
+    const char* StopReason(const netprobe::ArenaExchangeStatus& arena) {
+        if (const char* refused = RefusalReason()) return refused;
+        if (!host_ && arena.armed && arena.hasSnapshot && arena.snapshot.epoch == epoch_ &&
+            arena.snapshot.phase == netprobe::ArenaPhase::Aborted)
+            return "The host stopped the arena (the host's log says why).";
+        return "Online startup timed out or the session changed.";
     }
     Apply ApplyOrVerify(const online_inventory::Inventory& target, std::uint32_t revision) {
         if (!carrying_ && !callbacks_.continued) return callbacks_.applyOwn(target, epoch_, revision);

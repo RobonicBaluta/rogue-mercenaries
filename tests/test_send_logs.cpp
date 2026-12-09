@@ -403,3 +403,36 @@ TEST_CASE("Another lobby ends the session; the game closing on one is said at th
     CHECK(SessionFromJson(SessionJson(big)).lobby == 109775241234567890ull);
     CHECK(SessionFromJson(nlohmann::json::parse(R"({"lobby":"12x"})")).lobby == 0);
 }
+
+// 2026-12-09 evening: both hosts' uploads said "guest" (the host knows it hosts a few seconds into its first match) and no
+// lobby was read on either PC, so the desk showed "? hosts" and "host: not sent" for every session. The arena's epoch,
+// the same on both PCs, pairs the two sides when the lobby is unknown.
+TEST_CASE("A host known late is a host; the first arena's epoch pairs the sides when no lobby was read", "[send-logs]") {
+    SessionWatch w;
+    SessionTick first;
+    first.inMatch = first.online = true;  // the first match tick: neither the role nor the epoch known yet
+    CHECK(w.Observe(first) == SessionWatch::Step::Started);
+    CHECK_FALSE(w.session().host);
+    CHECK(PairKey(w.session()).empty());
+    SessionTick armed = first;
+    armed.host = true;
+    armed.epoch = 139095929226866ull;
+    CHECK(w.Observe(armed) == SessionWatch::Step::Changed);
+    CHECK(w.session().host);
+    CHECK(w.session().epoch == 139095929226866ull);
+    CHECK(PairKey(w.session()) == "139095929226866");
+    SessionTick next = armed;
+    next.host = false;               // a read that misses it later does not make it a guest again
+    next.epoch = 139095929226867ull;  // the next arena's epoch: the session keeps its first
+    CHECK(w.Observe(next) == SessionWatch::Step::None);
+    CHECK(w.session().host);
+    CHECK(w.session().epoch == 139095929226866ull);
+    // Kept across a closed game (the session file) and a lobby, when read, still the key.
+    const Session back = SessionFromJson(SessionJson(w.session()));
+    CHECK(back.host);
+    CHECK(back.epoch == 139095929226866ull);
+    Session withLobby = back;
+    withLobby.lobby = 109775241234567890ull;
+    CHECK(PairKey(withLobby) == "109775241234567890");
+    CHECK(SessionFromJson(nlohmann::json::parse(R"({"epoch":"12x"})")).epoch == 0);
+}

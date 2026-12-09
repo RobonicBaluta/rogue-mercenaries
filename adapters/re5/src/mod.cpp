@@ -13055,8 +13055,10 @@ void WatchOnlinePlayers(double now) {
     if (wave.isHost) {
         std::snprintf(link, sizeof(link), "the guest's readiness %s", arena.peerReady ? "heard" : "NOT HEARD");
     } else {
-        std::snprintf(link, sizeof(link), "the host's heartbeat %.1f s old%s", std::max(0.0, now - wave.hudReceivedAt),
-                      arena.snapshotStale ? " (stale)" : "");
+        // None comes before the arena is under way (2026-12-09: "1847.0 s old" was the time since the clock's zero).
+        if (wave.hudReceivedAt <= 0.0) std::snprintf(link, sizeof(link), "no host heartbeat yet%s", arena.snapshotStale ? " (stale)" : "");
+        else std::snprintf(link, sizeof(link), "the host's heartbeat %.1f s old%s", std::max(0.0, now - wave.hudReceivedAt),
+                           arena.snapshotStale ? " (stale)" : "");
     }
     const std::uintptr_t local = engine::LocalPlayer();
     const engine::PlayersSnapshot players = engine::ReadPlayers();
