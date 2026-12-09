@@ -827,6 +827,9 @@ struct OnlineStageCombat {
         if (!result.counted || !tracker->Complete(observation)) {
             Stop(startup, "The director could not confirm a kill."); return;
         }
+        // The arena's own boss counted (2026-12-10, the order's NEXT): its arena ends here, and the host keeps it in its fall
+        // and clears its death's story flags while the match lasts (OnlineBossFight::Beaten, DriveOnlineBossFall).
+        if (boss.unit && enemy.ticket == boss.ticket) boss.Beaten(event.now);
         // M11b B6: the kill's procs (a Cryo kill's chill around, a shatter, a blast) from where it fell, its killer's.
         if (decision.seat >= 0 && !result.procs.empty()) QueueProcs(enemy.object, result.procs, decision.seat);
         if (decision.seat >= 0) personal[decision.seat].Kill(event.now);

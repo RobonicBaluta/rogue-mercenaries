@@ -12,6 +12,8 @@
 #include <string_view>
 #include <vector>
 
+#include "boss_holds.h"
+
 namespace rmre5::online_bosses {
 
 // Each boss arena of maps.json, in the ladder's order (arena 4's, 8's, 12's, the finale), and whether an online run fights
@@ -24,15 +26,28 @@ struct Boss {
     bool online = false;
     const char* why = "";  // online: what the host does for it as solo does; else why not yet
 };
+// The rest of the bosses (2026-12-10, the order's NEXT): Jill joins the four, her tuning run by the host as solo's. Aheri and
+// the two Weskers stay champion fights: each needs the guest's PC to do something of solo's that nothing here can check
+// without two PCs playing it (the reasons below), so a Long run fights Mkono or Jill at 8 and a Marathon a champion at 12.
 inline constexpr std::array<Boss, 8> kBosses{{
     {103, "uEm40", "Uroboros", true, "its brain released on the host as solo's (WakeUroboros), its grabs let go as solo's"},
     {304, "uEm43", "U-8", true, "its catch-kill turned into a plain attack on the host as solo's (TameBossKills)"},
     {108, "uEm44", "Popokarimu", true, "the game's own fight; no script of the mod's"},
     {308, "uEm41", "Uroboros Mkono", true, "the game's own fight from its trigger, its grabs let go as solo's"},
-    {511, "uEm42", "Uroboros Aheri", false, "solo's fight is the mod's core and slime script (DriveAheri), which no online host runs yet"},
-    {309, "uEm84", "Jill", false, "solo's fight is the mod's tuning (dodges, armour, fire: DriveBossTuning), which no online host runs yet"},
-    {508, "uEm82", "Uroboros Wesker", false, "solo's fight is the mod's tuning (rage, specials) and drill holds, which no online host runs yet"},
-    {506, "uEm81", "Wesker", false, "the finale: his phases call six classes and his Shrink falls, not online yet"},
+    {511, "uEm42", "Uroboros Aheri", false,
+     "her fight is over parts each PC makes for itself (her four cores, slimes and tentacles: no network path checked), her "
+     "ammo drops would fill the guest's grid from the host, and a one-shot death (hers begun with health left) crashed solo "
+     "until it was counted and its story flags cleared, which the guest's PC does not do"},
+    {309, "uEm84", "Jill", true,
+     "her tuning on the host as solo's (DriveBossTuning: her tables, armour, kicks, sweeps, dodges and jumps down; her hit "
+     "rules), her rescue refused on both PCs"},
+    {508, "uEm82", "Uroboros Wesker", false,
+     "his transformation and last fall are the story's (application flags that held solo's next stage until cleared), he "
+     "fights on at zero health with his drill's kill, and his own hit check turns body shots away on the PC that fires them: "
+     "none of it checked on the guest's PC"},
+    {506, "uEm81", "Wesker", false,
+     "the finale follows a beaten Uroboros Wesker at arena 12, who is not online; his phases call six classes (Uroboros Mkono "
+     "a boss among his adds) and he fights on at zero health (his Shrink falls)"},
 }};
 
 inline const Boss* Find(int stage) {
@@ -133,6 +148,83 @@ private:
     std::uint16_t id_ = 0;
     Verdict verdict_ = Verdict::Off;
     Seen last_ = Seen::None;
+};
+
+// --- the boss after its death (2026-12-10, the order's NEXT) -------------------------------------------------------------
+// Online the arena ends when the host counts the boss's death, and the match goes on under the results and the shop. A boss
+// that fights on at zero health would fight on there: Jill and Popokarimu after damage that was no hit, Uroboros Mkono with
+// the story's 32767 (boss_holds.h kScriptedFalls). A death that starts the story's scene (the Uroboros' cEm40ActDead) sets
+// the application's event flags, which held solo's next stage until they were cleared (2026-11-23). So the host does for its
+// own unit what solo does (mod.cpp DriveBossFall, ClearDeadBossFlags): its fall if it has begun none, the fall again when it
+// attacks, and the flags cleared while the match lasts; the guest's PC clears its own flags once its copy is dead. Only while
+// the game lists the unit: one the game has let go is never acted on again.
+enum class AfterDeath { Nothing, FellByItself, Fall, Refall };
+class DeadBoss {
+public:
+    void Died(std::uintptr_t unit, int generation, double now) {
+        *this = {};
+        unit_ = unit;
+        generation_ = generation;
+        diedAt_ = now;
+    }
+    void Clear() { *this = {}; }
+    std::uintptr_t unit() const { return unit_; }
+    int generation() const { return generation_; }
+    double diedAt() const { return diedAt_; }
+    bool fell() const { return fell_; }
+    int refalls() const { return refalls_; }
+    // Whether its fall still wants a look at the unit (whether it is listed, its action).
+    bool Watching() const { return unit_ != 0 && !over_; }
+    // One look: `listed` whether the game still lists the unit, `fall` its class's scripted fall (nullptr: none, it dies by
+    // itself), `current` its action now.
+    AfterDeath Step(double now, const ScriptedFall* fall, std::string_view current, bool listed) {
+        if (!Watching()) return AfterDeath::Nothing;
+        if (!listed) {
+            over_ = true;
+            return AfterDeath::Nothing;
+        }
+        if (fell_) {
+            // Fallen, it attacks no more: an attack gives way to its fall again (solo's RefallDue, an action named Atk, at most
+            // kMaxRefalls times).
+            if (fall == nullptr || refalls_ >= kMaxRefalls) {
+                over_ = true;
+                return AfterDeath::Nothing;
+            }
+            return RefallDue(current, refalls_) ? AfterDeath::Refall : AfterDeath::Nothing;
+        }
+        switch (BossFallStep(fall, now - diedAt_, current)) {
+            case FallStep::Late:
+                over_ = true;  // kBossFallSeconds without a fall that could be started: left as solo leaves it
+                return AfterDeath::Nothing;
+            case FallStep::Wait:
+                return AfterDeath::Nothing;
+            case FallStep::ItsOwn:
+                fell_ = over_ = true;  // the Uroboros' death sequence, the U-8's own
+                return AfterDeath::Nothing;
+            case FallStep::Fell:
+                fell_ = true;
+                return AfterDeath::FellByItself;
+            case FallStep::Start:
+                return AfterDeath::Fall;
+        }
+        return AfterDeath::Nothing;
+    }
+    // The caller started what Step asked for (a refused start is asked for again at the next look).
+    void Started(AfterDeath what) {
+        if (what == AfterDeath::Fall) fell_ = true;
+        else if (what == AfterDeath::Refall) ++refalls_;
+    }
+    // Its death's story flags are cleared now: from kDeadBossFlagsAfter after its death, while the match lasts.
+    bool FlagsDue(double now, bool inMatch) const {
+        return unit_ != 0 && ClearDeadBossFlagsDue(true, true, true, now - diedAt_, inMatch, false);
+    }
+
+private:
+    std::uintptr_t unit_ = 0;
+    int generation_ = -1;
+    double diedAt_ = 0.0;
+    bool fell_ = false, over_ = false;
+    int refalls_ = 0;
 };
 
 }  // namespace rmre5::online_bosses

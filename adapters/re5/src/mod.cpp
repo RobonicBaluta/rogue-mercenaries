@@ -16811,12 +16811,21 @@ void PatchJillTables(const rm::MapBoss* boss) {
     }
 }
 
+// The player a boss fights in `seat`: solo's (HumanPlayerInSlot), or for the host's online boss (the rest of the bosses
+// online, 2026-12-10) the online arena's own binding of both players, since the other PC's character is no local player and
+// HumanPlayerInSlot need not list it.
+std::uintptr_t BossFightPlayer(std::uintptr_t unit, int seat) {
+    if (unit && unit == OnlineBossUnit() && g_onlineStageCombat.started && seat >= 0 && seat < 2)
+        return g_onlineStageCombat.context.actors[static_cast<std::size_t>(seat)].object;
+    return engine::HumanPlayerInSlot(seat);
+}
+
 // The nearest standing human player to `unit` and the distance (engine units).
 std::uintptr_t NearestStanding(std::uintptr_t unit, float& distance) {
     std::uintptr_t nearest = 0;
     float best = 1.0e30f;
     for (int seat = 0; seat < 2; ++seat) {
-        const auto p = engine::HumanPlayerInSlot(seat);
+        const auto p = BossFightPlayer(unit, seat);
         const auto hp = p ? engine::ReadHp(p) : std::nullopt;
         if (!hp || hp->hp <= 0) continue;
         float d = 0.0f;
@@ -17008,7 +17017,7 @@ void DriveJill(const rm::MapBoss& boss, std::uintptr_t unit, const std::string& 
     if (dodge > 0.0) {
         bool aimed = false;
         for (int seat = 0; seat < 2 && !aimed; ++seat) {
-            const auto p = engine::HumanPlayerInSlot(seat);
+            const auto p = BossFightPlayer(unit, seat);
             if (!p || engine::CurrentActionName(p).find("weapon_ready") == std::string::npos) continue;
             float fx = 0.0f, fz = 0.0f;
             if (!PlayerFacing(p, fx, fz)) continue;
@@ -17038,8 +17047,10 @@ void DriveJill(const rm::MapBoss& boss, std::uintptr_t unit, const std::string& 
 
 void DriveBossFlinch(double now) {
     BossFlinch& f = g_bossFlinch;
-    const std::uintptr_t unit = g->boss.unit;
-    if (!unit || g->boss.dead || !g->match.inMatch || BossIsDown(unit)) {
+    // The host's online boss flinches as solo's (2026-12-10: Jill; OnlineBossUnit is none once it is dead).
+    const std::uintptr_t online = g->boss.unit ? 0 : OnlineBossUnit();
+    const std::uintptr_t unit = online ? online : g->boss.unit;
+    if (!unit || (!online && g->boss.dead) || !g->match.inMatch || BossIsDown(unit)) {
         if (!unit) f = {};
         return;
     }
@@ -17085,9 +17096,12 @@ void DriveBossTuning(double now) {
     const bool arena = g->match.inMatch && g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && map != nullptr &&
                        map->boss.has_value();
     const rm::MapBoss* boss = arena ? &*map->boss : nullptr;
+    std::uintptr_t unit = g->boss.unit;
+    // The host's online boss is tuned as solo's (the rest of the bosses online, 2026-12-10: Jill), until its death or its
+    // arena's fallback to a champion fight lets it go (OnlineTunedBoss).
+    if (boss == nullptr) boss = OnlineTunedBoss(unit);
     PatchJillTables(boss != nullptr && boss->unit_class == "uEm84" && !boss->tuning.empty() ? boss : nullptr);
     SetBossBodyShare(boss != nullptr && boss->unit_class == "uEm82" ? static_cast<float>(boss->Tuning("body_damage", 1.0)) : 1.0f);
-    const std::uintptr_t unit = g->boss.unit;
     BossTuning& t = g_bossTuning;
     if (!boss || !unit || boss->tuning.empty()) {
         if (t.armoured) SetActionArmor(0);
@@ -29708,17 +29722,27 @@ private:
             // are off: this should never come) is none.
             if (IsRealBlastGrenade(hit.attacker)) return 0.0f;
             if (BossIsDown(hit.enemy)) return 0.0f;  // down for its next phase (MapBoss phases)
-            if (hit.enemy == g->boss.unit) {
+            // The host's online boss takes solo's hit rules too (the rest of the bosses online, 2026-12-10: Jill's). There the
+            // hook takes both players' hits, the other PC's with local 0 (OnlineHostOutgoing), so a player's hit is either
+            // player's and its gun the attacker's own.
+            const bool onlineBoss = hit.enemy == OnlineBossUnit();
+            if (hit.enemy == g->boss.unit || onlineBoss) {
+                const bool byPlayer = onlineBoss ? hit.attackerIsPlayer : hit.attackerIsLocal;
                 bool launcher = false;
-                if (hit.attackerIsLocal && !engine::InMeleeAction(hit.attacker)) {
-                    SeatTurn turn(SeatTurn::OfUnit(hit.attacker));
-                    const auto base = EquippedWeaponBaseId();
+                if (byPlayer && !engine::InMeleeAction(hit.attacker)) {
+                    std::optional<std::string> base;
+                    if (onlineBoss) {
+                        base = EquippedWeaponBaseIdOf(hit.attacker);
+                    } else {
+                        SeatTurn turn(SeatTurn::OfUnit(hit.attacker));
+                        base = EquippedWeaponBaseId();
+                    }
                     const rm::WeaponBaseDef* w = base ? g->content->FindWeapon(*base) : nullptr;
                     launcher = w != nullptr && w->category == rm::WeaponCategory::Launcher;
                 }
-                const bool explosive = !hit.attackerIsLocal || launcher;
+                const bool explosive = !byPlayer || launcher;
                 g_bossLastHit = {Now(), explosive};
-                const rm::MapDef* map = CurrentMap();
+                const rm::MapDef* map = onlineBoss ? OnlineBossMap() : CurrentMap();
                 if (explosive && map && map->boss) explosiveShare = map->boss->Tuning("explosive_damage", 1.0);
                 // The boss Jill: an explosion breaks even an armoured attack; a gun's hits after the first in one animation
                 // take less and less, her aimed fire's in full (DriveJill).
@@ -29739,10 +29763,11 @@ private:
                 }
             }
         }
-        // Online (M11b B3): the host takes each player hit's attacker's run multiplier.
+        // Online (M11b B3): the host takes each player hit's attacker's run multiplier, and its online boss's share (Jill's
+        // explosions and repeat hits, above; 1 for any other enemy).
         if (OnlineArenaOwnsMatch()) {
             std::lock_guard lock(g->mutex);
-            if (const auto online = OnlineHostOutgoing(hit)) return static_cast<float>(*online);
+            if (const auto online = OnlineHostOutgoing(hit)) return static_cast<float>(*online * explosiveShare);
         }
         if (!hit.attackerIsLocal) {  // grenades, bombs and barrels: a Mine Layer's bombs hit harder (MineHit), a pouch's grenades (GrenadeHit)
             std::lock_guard lock(g->mutex);

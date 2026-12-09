@@ -66,8 +66,9 @@ void KillAll(HostSession& host, double& now) {
     REQUIRE(host.remaining() == 0);
 }
 
-// The arena played out, both players through results, rewards, shop and the vote (the first route), the next arena begun.
-void PlayArena(HostSession& host, double& now) {
+// The arena played out, both players through results, rewards, shop and the vote (the route to stage `want` if given, which
+// must be offered; else the first), the next arena begun.
+void PlayArena(HostSession& host, double& now, int want = -1) {
     KillAll(host, now);
     REQUIRE(host.FinishArena(now).ok());
     for (int seat = 0; seat < 2; ++seat) SeatCommand(host, seat, CommandKind::ResultsReady);
@@ -76,10 +77,27 @@ void PlayArena(HostSession& host, double& now) {
         if (const auto grants = host.PendingGrantsForSeat(seat)) REQUIRE(host.AcknowledgeGrants(seat, grants->revision));
     }
     for (int seat = 0; seat < 2; ++seat) SeatCommand(host, seat, CommandKind::LeaveShop);
-    for (int seat = 0; seat < 2; ++seat) SeatCommand(host, seat, CommandKind::VoteRoute, 0);
+    std::size_t choice = 0;
+    if (want >= 0) {
+        const auto& choices = host.controller()->RouteChoices();
+        const auto it = std::find_if(choices.begin(), choices.end(), [&](const auto& c) { return c.map_key == want; });
+        REQUIRE(it != choices.end());
+        choice = static_cast<std::size_t>(it - choices.begin());
+    }
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(host, seat, CommandKind::VoteRoute, choice);
     REQUIRE(host.ResolvedRouteVote());
     now += 10.0;
     REQUIRE(host.BeginNextArena(host.controller()->PlannedMapKey(), now).ok());
+}
+
+// The stages a run map offers at arena `arena` (1-based).
+std::set<int> StagesAt(const HostSession& host, std::size_t arena) {
+    std::set<int> keys;
+    const auto& layers = host.controller()->state().run_map.layers;
+    REQUIRE(arena >= 1);
+    REQUIRE(layers.size() >= arena);
+    for (const auto& node : layers[arena - 1]) keys.insert(node.map_key);
+    return keys;
 }
 
 // The boss's spawn request (a trigger's wait may hold it up to two minutes).
@@ -97,7 +115,8 @@ TEST_CASE("Online bosses: the bosses made to work online, in the ladder's order,
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
     const auto& content = *loaded.content;
-    CHECK(ob::SupportedStages() == std::vector<int>{103, 304, 108, 308});
+    // Jill joined the first four (2026-12-10, the order's NEXT); Aheri and the Weskers stay champion fights.
+    CHECK(ob::SupportedStages() == std::vector<int>{103, 304, 108, 308, 309});
     // Every boss arena of maps.json is listed, with its own class; each that stays off says why.
     std::set<int> listed;
     for (const auto& b : ob::kBosses) {
@@ -114,7 +133,10 @@ TEST_CASE("Online bosses: the bosses made to work online, in the ladder's order,
         if (map.boss) CHECK(listed.count(map.stage) == 1);
     }
     CHECK(ob::SupportedOnline(103));
+    CHECK(ob::SupportedOnline(309));
     CHECK_FALSE(ob::SupportedOnline(511));
+    CHECK_FALSE(ob::SupportedOnline(508));
+    CHECK_FALSE(ob::SupportedOnline(506));
     CHECK_FALSE(ob::SupportedOnline(0));
     // A boss stage only.
     HostSession session(loaded.content, Profile{}, Capabilities::All());
@@ -136,7 +158,7 @@ TEST_CASE("An online marathon plans the online bosses at 4 and 8, a champion fig
     for (const auto& node : layers[3]) four.insert(node.map_key);
     for (const auto& node : layers[7]) eight.insert(node.map_key);
     CHECK(four == std::set<int>{103, 304, 108});  // Short's easy and hard bosses, all online
-    CHECK(eight == std::set<int>{308});           // Long's Mkono; Aheri and Jill stay off
+    CHECK(eight == std::set<int>{308, 309});      // Long's Mkono and Jill (2026-12-10); Aheri stays off
     for (const auto& node : layers[11]) {
         INFO(node.map_key);
         const MapDef* map = loaded.content->FindMapByStage(node.map_key);
@@ -395,4 +417,183 @@ TEST_CASE("An online run banks the bosses its players beat as solo's wins keep t
     CHECK(beaten.count("short:easy") == 1);
     CHECK(beaten.count("short:hard") == 0);
     CHECK(store.Load().profile.stats.bosses_beaten.count("short:easy") == 1);
+}
+
+// ---- The rest of the bosses (2026-12-10, the order's NEXT: "Uroboros Aheri and Jill at arena 8 (beside Mkono), Uroboros
+// Wesker at arena 12, then Wesker himself") -------------------------------------------------------------------------------
+// Jill came online; Aheri and both Weskers stay champion fights (online_bosses.h kBosses says why). The ladder online is
+// solo's but for them.
+
+TEST_CASE("An online long run fights Mkono at 8 until it is beaten, then Mkono or Jill, never Aheri", "[online][online_bosses]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    Profile open;  // the Long opened by a Short's hard boss
+    for (const char* key : {"short:easy", "short:hard"}) open.stats.bosses_beaten.insert(key);
+    auto first = OnlineRun(loaded.content, "long", open);
+    REQUIRE(first->controller()->state().run_map.layers.size() == 8);  // no finale after a Long
+    CHECK(StagesAt(*first, 4) == std::set<int>{103, 304, 108});
+    CHECK(StagesAt(*first, 8) == std::set<int>{308});  // its easy boss first, as solo's ladder
+    Profile mkono = open;
+    mkono.stats.bosses_beaten.insert("long:easy");
+    auto second = OnlineRun(loaded.content, "long", mkono);
+    CHECK(StagesAt(*second, 8) == std::set<int>{308, 309});
+    for (const std::size_t arena : {std::size_t{4}, std::size_t{8}}) {
+        for (const auto& node : second->controller()->state().run_map.layers[arena - 1]) CHECK_FALSE(node.champion);
+    }
+    // Solo's ladder (every boss stage) offers Aheri there too: the online ladder is solo's without her.
+    std::vector<int> every;
+    for (const auto& b : ob::kBosses) every.push_back(b.stage);
+    auto solo = OnlineRun(loaded.content, "long", mkono, every);
+    CHECK(StagesAt(*solo, 8) == std::set<int>{308, 511, 309});
+}
+
+TEST_CASE("An online long run fights the real Jill at arena 8, her bar on both machines, and her win opens the Marathon",
+          "[online][online_bosses]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    Profile profile;
+    for (const char* key : {"short:easy", "short:hard", "long:easy"}) profile.stats.bosses_beaten.insert(key);
+    auto host = OnlineRun(loaded.content, "long", profile);
+    double now = 2.0;
+    for (int arena = 1; arena < 7; ++arena) PlayArena(*host, now);
+    PlayArena(*host, now, 309);  // arena 7's vote: Jill's route
+    REQUIRE(host->controller()->state().arena_index == 8);
+    REQUIRE(host->Boss() != nullptr);
+    CHECK(host->Boss()->unit_class == "uEm84");
+    // The tuning the host runs on her as solo's (DriveBossTuning) and the rescue both PCs refuse (no_rescue).
+    CHECK_FALSE(host->Boss()->tuning.empty());
+    CHECK(host->Boss()->Tuning("no_rescue", 0.0) > 0.0);
+    CHECK(host->Champion() == nullptr);
+    CHECK(host->remaining() == 1);
+    const SpawnRequest jill = BossRequest(*host, now);
+    CHECK(jill.boss);
+    CHECK(jill.unit_class == "uEm84");
+    CHECK(jill.hp >= 19500);  // her own 15000 times the Long's 1.3 (and co-op's)
+    CHECK(jill.hp <= 32767);  // the game's 16-bit health
+    REQUIRE(host->Spawned(jill.ticket));
+    host->ObserveBoss(jill.hp, jill.hp);
+    const auto hud = host->CombatHud(now);
+    REQUIRE(hud->champion);
+    CHECK(hud->champion->kind == np::kRealBossKind);
+    CHECK(hud->champion->phase == 1);
+    CHECK(hud->champion->phases == 1);  // no phases: her death ends the arena
+    KillEvent kill;
+    kill.now = now + 1.0;
+    kill.by_player = true;
+    kill.enemy_class = "uEm84";
+    REQUIRE(host->Killed(jill.ticket, 1, kill).counted);
+    CHECK(host->remaining() == 0);
+    REQUIRE(host->FinishArena(now + 2.0).ok());
+    CHECK_FALSE(host->BossFellBack());
+    const auto& beaten = host->controller()->profile().stats.bosses_beaten;
+    CHECK(beaten.count("boss:uEm84") == 1);
+    CHECK(beaten.count("long:hard") == 1);  // the Long's hard boss: the Marathon opens (unlocked_by long:hard)
+    // That Marathon online: Mkono or Jill at 8, and a champion fight at 12 (Uroboros Wesker stays off) with no finale.
+    auto marathon = OnlineRun(loaded.content, "marathon", host->controller()->profile());
+    REQUIRE(marathon->controller()->state().run_map.layers.size() == 12);
+    CHECK(StagesAt(*marathon, 8) == std::set<int>{308, 309});
+    for (const auto& node : marathon->controller()->state().run_map.layers[11]) {
+        CHECK_FALSE(loaded.content->FindMapByStage(node.map_key)->boss);
+        CHECK(node.champion);
+    }
+}
+
+TEST_CASE("Jill's arena falls back to its champion fight as any boss's", "[online][online_bosses]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    Profile profile;
+    for (const char* key : {"short:easy", "short:hard", "long:easy"}) profile.stats.bosses_beaten.insert(key);
+    auto host = OnlineRun(loaded.content, "long", profile);
+    double now = 2.0;
+    for (int arena = 1; arena < 7; ++arena) PlayArena(*host, now);
+    PlayArena(*host, now, 309);
+    const SpawnRequest jill = BossRequest(*host, now);
+    REQUIRE(host->Spawned(jill.ticket));
+    std::string why;
+    const auto tickets = host->FallBackToChampion(ob::kFallbackChampion, ob::kFallbackAdd, now, &why);
+    REQUIRE(tickets);
+    CHECK(*tickets == std::vector<std::uint64_t>{jill.ticket});
+    CHECK(host->Boss() == nullptr);
+    REQUIRE(host->Champion() != nullptr);
+    CHECK(host->Champion()->unit_class == "uEm13");
+    const SpawnRequest big = BossRequest(*host, now);
+    CHECK(big.unit_class == "uEm13");
+    REQUIRE(host->Spawned(big.ticket));
+    KillEvent kill;
+    kill.now = now + 1.0;
+    kill.by_player = true;
+    kill.enemy_class = "uEm13";
+    REQUIRE(host->Killed(big.ticket, 0, kill).counted);
+    REQUIRE(host->FinishArena(now + 2.0).ok());
+    CHECK(host->controller()->profile().stats.bosses_beaten.count("long:hard") == 0);  // no boss beaten
+}
+
+TEST_CASE("An online endless run turns through the online bosses: Short's at 4, then Mkono or Jill at 8", "[online][online_bosses]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    Profile profile;  // Endless opened by Mkono (unlocked_by long:easy); the Marathon not yet
+    for (const char* key : {"short:easy", "short:hard", "long:easy"}) profile.stats.bosses_beaten.insert(key);
+    auto host = OnlineRun(loaded.content, "endless", profile);
+    CHECK(StagesAt(*host, 4) == std::set<int>{103, 304, 108});
+    double now = 2.0;
+    for (int arena = 1; arena <= 4; ++arena) PlayArena(*host, now);
+    REQUIRE(host->controller()->state().run_map.layers.size() >= 8);  // grown past its first boss
+    CHECK(StagesAt(*host, 8) == std::set<int>{308, 309});  // the Long's turn without Aheri
+}
+
+TEST_CASE("The dead boss: its fall if it fights on at zero, again when it attacks, its story flags while the match lasts",
+          "[online][online_bosses]") {
+    const rmre5::ScriptedFall* popo = rmre5::FindScriptedFall("uEm44");
+    const rmre5::ScriptedFall* jill = rmre5::FindScriptedFall("uEm84");
+    REQUIRE(popo != nullptr);
+    REQUIRE(jill != nullptr);
+    CHECK(std::string(jill->action) == "cEm84ActDieNormal");
+    ob::DeadBoss d;
+    CHECK_FALSE(d.Watching());
+    CHECK_FALSE(d.FlagsDue(5.0, true));
+    CHECK(d.Step(5.0, jill, "cEm84ActWalk", true) == ob::AfterDeath::Nothing);  // nothing died
+    // Jill walking on at zero after a burn: her fall waits for one of her own (0.3 s), then is started, again if refused.
+    d.Died(0x1000, 3, 10.0);
+    CHECK(d.Watching());
+    CHECK(d.unit() == 0x1000);
+    CHECK(d.generation() == 3);
+    CHECK(d.Step(10.1, jill, "cEm84ActWalk", true) == ob::AfterDeath::Nothing);
+    CHECK(d.Step(10.4, jill, "cEm84ActWalk", true) == ob::AfterDeath::Fall);
+    CHECK(d.Step(10.5, jill, "cEm84ActWalk", true) == ob::AfterDeath::Fall);
+    d.Started(ob::AfterDeath::Fall);
+    CHECK(d.fell());
+    CHECK(d.Step(10.6, jill, "cEm84ActDieNormal", true) == ob::AfterDeath::Nothing);
+    // Its story flags: from 0.3 s after its death, while the match lasts, whatever its fall does.
+    CHECK_FALSE(d.FlagsDue(10.2, true));
+    CHECK(d.FlagsDue(10.3, true));
+    CHECK_FALSE(d.FlagsDue(30.0, false));
+    // Gone from the game's list: never acted on again, its flags still seen to.
+    CHECK(d.Step(12.0, jill, "cEm84ActDieNormal", false) == ob::AfterDeath::Nothing);
+    CHECK_FALSE(d.Watching());
+    CHECK(d.Step(12.1, jill, "cEm84ActWalk", true) == ob::AfterDeath::Nothing);
+    CHECK(d.FlagsDue(12.1, true));
+
+    // Popokarimu falling by itself from the killing hit: left; then an attack (solo's refall, an action named Atk) puts it
+    // back in its fall, at most kMaxRefalls times.
+    d.Died(0x2000, 4, 20.0);
+    CHECK_FALSE(d.fell());
+    CHECK(d.Step(20.1, popo, "cEm44ActDie", true) == ob::AfterDeath::FellByItself);
+    CHECK(d.Step(20.2, popo, "cEm44ActDie", true) == ob::AfterDeath::Nothing);
+    for (int i = 0; i < rmre5::kMaxRefalls; ++i) {
+        REQUIRE(d.Step(21.0 + i, popo, "cEm44ActAtkDie", true) == ob::AfterDeath::Refall);
+        d.Started(ob::AfterDeath::Refall);
+    }
+    CHECK(d.refalls() == rmre5::kMaxRefalls);
+    CHECK(d.Step(50.0, popo, "cEm44ActAtkDie", true) == ob::AfterDeath::Nothing);
+    CHECK_FALSE(d.Watching());
+
+    // The Uroboros dies by itself (no scripted fall): one look, then only its flags (its cEm40ActDead sets them).
+    d.Died(0x3000, 5, 30.0);
+    CHECK(d.Step(30.0, nullptr, "", true) == ob::AfterDeath::Nothing);
+    CHECK_FALSE(d.Watching());
+    CHECK(d.FlagsDue(30.3, true));
+    // A fall never begun within its 3 s is left as solo leaves it.
+    d.Died(0x4000, 6, 40.0);
+    CHECK(d.Step(43.5, jill, "cEm84ActWalk", true) == ob::AfterDeath::Nothing);
+    CHECK_FALSE(d.Watching());
 }
