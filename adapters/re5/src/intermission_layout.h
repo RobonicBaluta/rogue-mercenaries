@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <vector>
 
 namespace rmre5::intermissionlayout {
 
@@ -97,6 +98,81 @@ inline Layout Make(bool split, int textSize, bool grid, int columns = 3, bool ta
     }
     layout.listRows = static_cast<int>((layout.list.Height() + layout.gap) / layout.pitch);
     return layout;
+}
+
+// A value row's "◀ VALUE ▶" (value_rows.h): a fixed share of the row's right end, so a click finds an arrow without the
+// font. `row` is the row's box (Layout::Row); the drawer keeps 20 (13 + half the row's slant of 14) inside each end.
+struct ValueArrows {
+    Rect left, value, right;  // the left arrow's room (and click), the value's, the right arrow's
+};
+inline ValueArrows MakeValueArrows(Rect row, float detailSize) {
+    constexpr float kInset = 20.0f;
+    const float end = row.right - kInset;
+    const float width = std::min((row.Width() - kInset * 2.0f) * 0.44f, detailSize * 12.0f);
+    const float arrow = detailSize * 1.3f;
+    const float start = end - width;
+    return {{start, row.top, start + arrow, row.bottom},
+            {start + arrow, row.top, end - arrow, row.bottom},
+            {end - arrow, row.top, row.right, row.bottom}};
+}
+
+// A confirm card (nativemenu::Screen::confirm, U5 of the Smaller Improvements workshop): centred on the panel under its
+// header, the question's text, then its two buttons side by side, going on at the left and keeping at the right.
+struct ConfirmCard {
+    Rect card, text, go, keep;
+};
+inline ConfirmCard MakeConfirmCard(const Layout& l) {
+    const float top = l.list.top, bottom = l.footer.top - l.gap * 2.0f;
+    const float w = std::min((l.panel.right - l.panel.left) * 0.62f, 780.0f), h = std::min(bottom - top, 330.0f);
+    const float cx = (l.panel.left + l.panel.right) * 0.5f, cy = (top + bottom) * 0.5f;
+    ConfirmCard c{};
+    c.card = {cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f};
+    const float pad = h < 220.0f ? 14.0f : 26.0f, button = std::min(l.pitch, h * 0.3f);
+    c.go = {c.card.left + pad, c.card.bottom - pad - button, cx - pad * 0.5f, c.card.bottom - pad};
+    c.keep = {cx + pad * 0.5f, c.go.top, c.card.right - pad, c.go.bottom};
+    c.text = {c.card.left + pad, c.card.top + pad + 9.0f, c.card.right - pad, c.go.top - pad * 0.6f};
+    return c;
+}
+
+// STATISTICS' tiles (nativemenu::Screen::stats; the user's quick pick in the Smaller Improvements workshop, 2026-12-09: "Runs,
+// kills, bosses and characters, each in a section with big numbers"): the sections two to a row (a lone last one across), each
+// a box with its name on top and its tiles side by side; the cursor's help under them all. `counts`: each section's tiles.
+struct StatTiles {
+    struct Section {
+        Rect box, title;
+        std::vector<Rect> tiles;
+    };
+    std::vector<Section> sections;
+    Rect help;
+};
+inline StatTiles MakeStatTiles(const Layout& l, const std::vector<int>& counts) {
+    StatTiles out;
+    const float left = l.list.left, right = l.help.right, top = l.list.top;
+    const float helpH = l.rowSize * 2.4f;
+    const float bottom = l.footer.top - l.gap - helpH;
+    out.help = {left, bottom + l.gap, right, l.footer.top - l.gap};
+    const int n = static_cast<int>(counts.size());
+    const int rows = (n + 1) / 2;
+    const float gap = l.gap * 1.5f;
+    const float boxW = (right - left - gap) * 0.5f;
+    const float boxH = rows > 0 ? (bottom - top - gap * static_cast<float>(rows - 1)) / static_cast<float>(rows) : 0.0f;
+    const float titleH = l.detailSize + 8.0f, pad = 14.0f, tileGap = 10.0f;
+    for (int i = 0; i < n; ++i) {
+        const int row = i / 2, col = i % 2;
+        const bool lone = col == 0 && i == n - 1;
+        const float x = left + static_cast<float>(col) * (boxW + gap), y = top + static_cast<float>(row) * (boxH + gap);
+        StatTiles::Section s;
+        s.box = {x, y, lone ? right : x + boxW, y + boxH};
+        s.title = {s.box.left + pad, s.box.top + 6.0f, s.box.right - pad, s.box.top + 6.0f + titleH};
+        const int k = std::max(1, counts[static_cast<std::size_t>(i)]);
+        const float tileW = (s.box.Width() - pad * 2.0f - tileGap * static_cast<float>(k - 1)) / static_cast<float>(k);
+        for (int t = 0; t < counts[static_cast<std::size_t>(i)]; ++t) {
+            const float tx = s.box.left + pad + static_cast<float>(t) * (tileW + tileGap);
+            s.tiles.push_back({tx, s.title.bottom + 4.0f, tx + tileW, s.box.bottom - 10.0f});
+        }
+        out.sections.push_back(std::move(s));
+    }
+    return out;
 }
 
 // A style stage's roulette (nativemenu::Roulette, 2026-12-01): a band across the panel under its header, the list and the

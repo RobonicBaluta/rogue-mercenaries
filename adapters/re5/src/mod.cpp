@@ -136,6 +136,7 @@
 #include "rm/profile.h"
 #include "rm/rosters.h"
 #include "rm/run_controller.h"
+#include "rm/run_resume.h"
 #include "rm/style.h"
 #include "rm/supply_gifts.h"
 #include "rm/unlock_all.h"
@@ -143,12 +144,16 @@
 #include "rm/common.h"
 #include "rm/zip.h"
 #include "wesker_moves.h"
+#include "arena_look.h"
 #include "bomblets.h"
 #include "real_blasts.h"
 #include "shock_stuns.h"
 #include "element_looks.h"
 #include "ui_glyphs.h"
 #include "ui_prompts.h"
+#include "value_rows.h"
+#include "hold_press.h"
+#include "run_card.h"
 
 namespace rmre5 {
 void DriveRogueLobby(std::uintptr_t menu);  // the Rogue lobby's screens, near DrawOnlineLobby
@@ -172,6 +177,7 @@ public:
     struct Toast {
         std::string text;
         double until = 0.0;
+        double at = 0.0;  // when it came (the menus' strip shows it for its first 4 s, matchui::CurrentMenuMessage)
     };
 
     void OnEvent(const rm::Event& event) override {
@@ -226,7 +232,8 @@ public:
         }
         if (text.size() < 4) return;
         std::lock_guard lock(mutex_);
-        toasts_.push_back({text, Now() + 4.0});
+        const double now = Now();
+        toasts_.push_back({text, now + 4.0, now});
         while (toasts_.size() > 5) toasts_.pop_front();
     }
 
@@ -239,7 +246,8 @@ public:
 
     void Push(std::string text, double seconds = 5.0) {
         std::lock_guard lock(mutex_);
-        toasts_.push_back({std::move(text), Now() + seconds});
+        const double now = Now();
+        toasts_.push_back({std::move(text), now + seconds, now});
         while (toasts_.size() > 5) toasts_.pop_front();
     }
 
@@ -292,6 +300,12 @@ struct ModState {
     bool elementPickRequested = false;  // the tester's special: its element screen (opened after the tick)
     bool elementPickOpen = false;       // that screen is the one open (it may stay open in the fight)
     int elementPickSeat = 0;            // the player whose special asked for it (a split screen shows it on their half alone)
+    // The RUN card (ScreenId::RunCard; Smaller Improvements, S1): asked (F7, the pause screen's row), open in the fight, whose.
+    bool runCardRequested = false;
+    bool runCardOpen = false;
+    int runCardSeat = -1;
+    bool arenaCutRequested = false;     // END THIS ARENA: DriveArena ends it as cut (rm::ArenaEnd::Cut)
+    const char* leaveMatchWhy = nullptr;  // SAVE AND LEAVE / ABANDON RUN: the match left as the pause menu's quit leaves it
     std::string notice;       // short line shown instead of the status (chest contents)
     int organizePick = -1;    // ORGANIZE: grid cell picked up (-1 = none)
     double noticeUntil = 0.0;
@@ -434,6 +448,10 @@ bool OnlineTestProtectsPlayer(std::uintptr_t player) {
 }
 
 std::string ExportDiagnosticBundle();
+std::string ExportDiagnosticBundle(const std::filesystem::path& zip, const std::vector<std::filesystem::path>& extra);
+std::string ExportBugReport(bool openFolder);  // MAKE A BUG REPORT (S4), below
+void UnitPosition(std::uintptr_t unit, float out[3]);  // below
+bool MoveMe(int seat, const char* from);  // MOVE ME (the RUN card, the STUCK? card), below
 
 void DisableMod(const char* where, const char* what) {
     if (!g->disabled.exchange(true)) {
@@ -561,8 +579,12 @@ void ObserveMatch(double now) {
 std::string Plain(const std::string& s);
 // CONTINUE RUN (defined with the resume point's adapter state).
 bool ContinueRun();
+// S3: the resume points of a run's start and of its screens between arenas (defined with CONTINUE RUN).
+void SaveRunStartResume(rm::RunController& run);
+void SaveBetweenArenas(double now);
 bool NativeItemBoxReady();
 bool RunInItemBox();
+bool ItemBoxOpen();  // the game's Organize/Buy screen is up (g_itemBox)
 // ---- ORGANIZE: the inventory grid ------------------------------------------------------
 // The game's item grid has nine cells (record +0x18 = 0..8); the in-match inventory and the
 // d-pad shortcuts read the cell, so swapping the cells of two records rearranges the grid.
@@ -1622,6 +1644,19 @@ bool SwapGridCells(int from, int to, std::uintptr_t expectedSource = 0, std::uin
 // The element choice (MatchElement): where it goes once every waiting gun has its element (the
 // screen it was opened over: nullopt goes back to it).
 std::optional<nativemenu::ScreenId> g_elementNext;
+
+// S3 (the user's "keep", 2026-12-09: "Every quit and crash keeps the run. From arena 1, and from every screen between arenas.
+// The shop, rewards and map come back with the same offers. Only ABANDON RUN ends a run."): CONTINUE RUN of a run saved
+// between arenas starts a match on the cleared arena's map, and its screens come back at the saved one, the world paused
+// under them (OpenResumedScreens, from TryBeginArena), instead of a fight.
+struct ResumeScreens {
+    bool pending = false;  // the screens wait for the resumed run's match
+    int generation = -1;   // the match generation when CONTINUE RUN was chosen: they open in a newer one
+    double since = 0.0;
+};
+ResumeScreens g_resumeScreens;
+std::optional<nativemenu::ScreenId> g_resumeScreenRequested;  // opened after the tick releases the mutex
+bool g_matchUiCloseRequested = false;                          // a run left its match between arenas: its screens closed after the tick
 
 std::string Capitalised(std::string s) {
     if (!s.empty() && s[0] >= 'a' && s[0] <= 'z') s[0] = static_cast<char>(s[0] - 'a' + 'A');
@@ -3239,6 +3274,13 @@ private:
     }
     bool swapped_ = false;
 };
+
+// U7 (the user's Smaller Improvements pick, 2026-12-09): split screen's CHARACTERS is one screen for both players at once
+// (MenuModel::SplitPickScreen) in the Play menu before a run; online, and a run's own screens, keep one player's.
+bool SplitPickOn() {
+    return g->coopPlayers == 2 && engine::Caps().splitScreen && !g->run->HasActiveRun() &&
+           (g->onlineMenuMode < 1 || g->onlineMenuMode > 6);
+}
 
 struct PlayerRow {
     std::string label;  // "PLAYER 2   LEON"
@@ -5199,10 +5241,14 @@ std::string AscensionPercent(double mult) { return std::to_string(static_cast<in
 nativemenu::Item AscensionRow(const rm::RunController& run) {
     const int level = run.AscensionPick(), open = run.AscensionOpen(), top = run.AscensionLevels();
     nativemenu::Item item;
-    item.label = "ASCENSION   " + (level == 0 ? std::string("OFF") : std::to_string(level) + " OF " + std::to_string(top));
+    item.label = "ASCENSION";
     item.icon = "skull";
     item.key = "ascension";
     item.stepper = true;
+    // "◀ 3 OF 15 ▶" (value_rows.h): left stops at OFF, right at the highest open.
+    item.value = level == 0 ? std::string("OFF") : std::to_string(level) + " OF " + std::to_string(top);
+    item.valueAtStart = level == 0;
+    item.valueAtEnd = level >= open;
     item.detail = level > 0 ? "+" + AscensionPercent(run.AscensionCreditsMult(level)) + " CREDITS" : std::string();
     const std::string highest = "Your highest: " + std::to_string(open) + ".";
     if (level == 0) {
@@ -6173,6 +6219,290 @@ private:
         return boardmenus::BoardScreen(run.content(), in, Plain, BoardPortrait);
     }
 
+    // MOD SETTINGS' value rows (value_rows.h): `step` -1 (left) or +1 (right, A), each going round. SNIPER AIM 0, MENU TEXT
+    // 1, LEADERBOARDS 2 (the unlocked package never sends: it stays), TOP RIGHT TEXT 5; any other row: Stay.
+    nativemenu::Decision StepModSetting(int index, int step) {
+        nativemenu::Decision d;
+        if (index == 2) {
+            if (!g_boards.loaded || g_boards.unlocked) {
+                d.outcome = Outcome::Denied;
+                return d;
+            }
+            g_boards.who.enabled = !g_boards.who.enabled;
+            g_boards.who.notice_seen = true;  // the switch says what is sent
+            SaveBoardsIdentity();
+            RM_LOGI("leaderboards: sending turned %s in MOD SETTINGS", g_boards.who.enabled ? "on" : "off");
+            d.outcome = Outcome::Refresh;
+            return d;
+        }
+        if (index == 0) {
+            g->settings.sniperNormalAim = !g->settings.sniperNormalAim;
+            RM_LOGI("sniper aim: %s (MOD SETTINGS)", g->settings.sniperNormalAim ? "shoulder" : "vanilla scope");
+        } else if (index == 1) {
+            g->settings.splitMenuTextSize = valuerows::Step(std::clamp(g->settings.splitMenuTextSize, 0, 2), step, 3);
+            matchui::SetSplitTextSize(g->settings.splitMenuTextSize);
+            RM_LOGI("menu text: size %d (MOD SETTINGS)", g->settings.splitMenuTextSize);
+        } else if (index == 5) {
+            g->settings.topRightText = valuerows::Step(toprighttext::Clamp(g->settings.topRightText), step, 3);
+            RM_LOGI("top right text: %s (MOD SETTINGS)", toprighttext::Key(g->settings.topRightText));
+        } else {
+            return d;
+        }
+        if (!SaveMenuSettings(g->paths, g->settings)) {
+            RM_LOGW("menu settings: could not save %s", rm::PathText(g->paths.dataDir / L"menu_settings.json").c_str());
+        }
+        d.outcome = Outcome::Refresh;
+        return d;
+    }
+
+    // The confirm card (ScreenId::Confirm; the user's pick in the Smaller Improvements workshop, 2026-12-09, U5: "a card
+    // for the big ones", A to go on, B to keep): a new run over the saved one, today's DAILY, abandoning the saved online
+    // run. What it goes on to, set as it opens.
+    enum class ConfirmKind { None, NewRun, NewRunLength, Daily, Style, AbandonOnline };
+    ConfirmKind confirmKind_ = ConfirmKind::None;
+    std::string confirmLength_;
+
+    nativemenu::Decision AskFirst(ConfirmKind kind, std::string length = {}) {
+        confirmKind_ = kind;
+        confirmLength_ = std::move(length);
+        RM_LOGI("menu: the confirm card asks first (kind %d)", static_cast<int>(kind));
+        nativemenu::Decision d;
+        d.outcome = Outcome::Push;
+        d.next = ScreenId::Confirm;
+        return d;
+    }
+
+    // The saved run a new one would end: "Chris, 3 arenas cleared".
+    std::string SavedRunLine(rm::RunController& run) {
+        if (!run.CanResumeRun() || !run.interrupted_run().has_value()) return {};
+        const rm::ActiveRunCheckpoint& cp = *run.interrupted_run();
+        const rm::CharacterDef* who = g->content->FindCharacter(cp.character_id);
+        return (who ? Plain(who->name) : std::string("your run")) + ", " + Plural(cp.arenas_cleared, "arena") + " cleared";
+    }
+
+    nativemenu::Screen ConfirmScreen(rm::RunController& run) {
+        nativemenu::Screen screen;
+        screen.confirm = true;
+        screen.motion = "confirm";
+        const std::string saved = run.CanResumeRun() ? "Your saved run ends: " + SavedRunLine(run) +
+                                                           ".\nIt is banked as interrupted and can't be continued."
+                                                     : std::string();
+        std::string text, go = "START NEW RUN", keep = "KEEP IT";
+        switch (confirmKind_) {
+            case ConfirmKind::NewRun:
+            case ConfirmKind::NewRunLength:
+                screen.header = "START A NEW RUN?";
+                text = saved;
+                break;
+            case ConfirmKind::Style:
+                screen.header = "START A STYLE RUN?";
+                text = saved;
+                go = "PLAY";
+                break;
+            case ConfirmKind::Daily:
+                screen.header = "PLAY TODAY'S DAILY?";
+                text = "One try a day: once it starts, today's score is the one that counts." + (saved.empty() ? "" : "\n" + saved);
+                go = "PLAY";
+                keep = "NOT NOW";
+                break;
+            case ConfirmKind::AbandonOnline: {
+                const auto* online = run.OnlineContinue();
+                screen.header = "ABANDON THE SAVED RUN?";
+                text = "Your online run with " +
+                       (online == nullptr || online->partner.empty() ? std::string("your partner") : online->partner) +
+                       " ends for good.\nWhat it earned is banked as Credits.";
+                go = "ABANDON";
+                break;
+            }
+            case ConfirmKind::None:
+                screen.header = "NOTHING TO CONFIRM";
+                text = "Press B to go back.";
+                break;
+        }
+        screen.items.push_back(Item{go, text, false, 0, ""});
+        screen.items.push_back(Item{keep, text, false, 0, ""});
+        return screen;
+    }
+
+    // A new run on the first length open (START RUN with one length).
+    nativemenu::Decision StartFirstOpenLength(rm::RunController& run) {
+        nativemenu::Decision d;
+        const auto lengths = run.LadderLengths();
+        const auto first = std::find_if(lengths.begin(), lengths.end(), [](const auto& l) { return l.open; });
+        g->selectedLength = first == lengths.end() ? std::string() : first->id;
+        ArmFirstArena(run);
+        d.outcome = Outcome::StartRun;
+        return d;
+    }
+    // A new run on RUN LENGTH's pick.
+    nativemenu::Decision StartLength(rm::RunController& run, const std::string& length) {
+        nativemenu::Decision d;
+        g->selectedLength = length;
+        CaptureStartRunInput();
+        ArmFirstArena(run);
+        d.outcome = Outcome::StartRun;
+        return d;
+    }
+    nativemenu::Decision StartDailyNow(rm::RunController& run) {
+        nativemenu::Decision d;
+        const std::string today = DailyToday();
+        CaptureStartRunInput();
+        d.outcome = run.DailyOpen(today) && ArmDaily(run, today) ? Outcome::StartRun : Outcome::Denied;
+        return d;
+    }
+    nativemenu::Decision StartStyleNow(rm::RunController& run) {
+        nativemenu::Decision d;
+        CaptureStartRunInput();
+        d.outcome = ArmStyle(run) ? Outcome::StartRun : Outcome::Denied;
+        return d;
+    }
+    // ONLINE CO-OP's ABANDON SAVED RUN: the saved online run banked and gone.
+    void AbandonOnlineSaved(rm::RunController& run) {
+        const auto* saved = run.OnlineContinue();
+        if (saved == nullptr) return;
+        const auto receipt = run.BankOnlineEarnings(saved->first_epoch, false);
+        if (receipt.ok()) {
+            RM_LOGI("online resume: the saved run was abandoned and banked (%lld credits)", static_cast<long long>(receipt->credits_banked));
+            g->toasts.Push("Banked " + std::to_string(receipt->credits_banked) + " Rogue credits.");
+        } else {
+            RM_LOGW("online resume: the saved run could not be banked: %s", receipt.status().message.c_str());
+        }
+    }
+
+    nativemenu::Decision ConfirmDecide(rm::RunController& run, int index) {
+        nativemenu::Decision d;
+        const ConfirmKind kind = confirmKind_;
+        if (index != 0 || kind == ConfirmKind::None) {
+            RM_LOGI("menu: the confirm card kept things as they are (kind %d)", static_cast<int>(kind));
+            confirmKind_ = ConfirmKind::None;
+            d.outcome = Outcome::Back;
+            return d;
+        }
+        confirmKind_ = ConfirmKind::None;
+        RM_LOGI("menu: the confirm card went on (kind %d)", static_cast<int>(kind));
+        switch (kind) {
+            case ConfirmKind::NewRun: CaptureStartRunInput(); return StartFirstOpenLength(run);
+            case ConfirmKind::NewRunLength: return StartLength(run, confirmLength_);
+            case ConfirmKind::Daily: return StartDailyNow(run);
+            case ConfirmKind::Style: return StartStyleNow(run);
+            case ConfirmKind::AbandonOnline:
+                AbandonOnlineSaved(run);
+                d.outcome = Outcome::Back;
+                return d;
+            case ConfirmKind::None: break;
+        }
+        d.outcome = Outcome::Back;
+        return d;
+    }
+
+    // The RUN card (ScreenId::RunCard; the user's pick in the Smaller Improvements workshop, 2026-12-09, S1 "On the game's
+    // pause screen"): in an arena, the ways out of a stuck one and the run's own. Offline runs (an online run's arena is the
+    // host's: F7 there says so).
+    enum RunCardRow { kMoveMe, kEndArena, kSaveLeave, kAbandon, kBugReport, kBuild, kRunCardBack };
+    static constexpr float kAbandonHold = 1.0f;
+
+    // Seconds until END THIS ARENA opens (0 open): a minute with no kill (from the arena's start before the first).
+    int EndArenaWait(rm::RunController& run, double now) {
+        const auto& arenas = run.state().arenas;
+        if (arenas.empty()) return runcard::EndArenaWait(now, now);
+        return runcard::EndArenaWait(now, std::max(arenas.back().start_time, arenas.back().last_kill_time));
+    }
+
+    nativemenu::Screen RunCardScreen(rm::RunController& run) {
+        nativemenu::Screen screen;
+        const auto& s = run.state();
+        screen.header = "RUN   ARENA " + std::to_string(s.arena_index) + (run.EndlessRun() ? std::string() : " OF " + std::to_string(s.arena_count));
+        const bool active = run.phase() == rm::Phase::ArenaActive && !IsOnlineMercenaries();
+        Item move{"MOVE ME", "Takes you to a clear spot nearby, away from the enemies:\nfor when you are stuck, or they can't reach you.", !active, 0,
+                  "boot"};
+        screen.items.push_back(std::move(move));
+        const int wait = active ? EndArenaWait(run, Now()) : 0;
+        Item end{"END THIS ARENA", "", !active || wait > 0, 0, "flag"};
+        end.help = wait > 0 ? "Opens after a minute with no kill (in " + std::to_string(wait) + " s): for an\narena that can't be finished."
+                            : "Ends the arena now: your kills pay as they did, with no clear\nbonus, no clear supplies and a C.";
+        if (wait > 0) end.detail = "IN " + std::to_string(wait) + " S";
+        screen.items.push_back(std::move(end));
+        screen.items.push_back(Item{"SAVE AND LEAVE", "Leaves for the Play menu with your run saved:\nCONTINUE RUN plays this arena again.", !active, 0,
+                                    "badge"});
+        Item abandon{"ABANDON RUN", "Hold to end the run here. What it earned is banked\nas Credits.", !active, 0, "skull"};
+        abandon.hold = kAbandonHold;
+        screen.items.push_back(std::move(abandon));
+        screen.items.push_back(Item{"MAKE A BUG REPORT", "Puts the logs and your settings in one ZIP: the toast says\nwhere. Send it with what happened.",
+                                    false, 0, "flag"});
+        // The run's guns and bonuses, in the description.
+        Item build{"YOUR GUNS AND BONUSES", "", false, 0, "star"};
+        const rm::RunSnapshot snap = run.Snapshot(Now());
+        nativemenu::StatSection guns{"GUNS", {}, {}};
+        for (const auto& w : snap.weapons) {
+            nativemenu::StatRow row{Upper(Plain(w.name)), "LV " + std::to_string(w.level), {}};
+            row.nowArgb = RarityColour(w.rarity);
+            guns.rows.push_back(std::move(row));
+        }
+        if (guns.rows.empty()) guns.text = "None.";
+        nativemenu::StatSection perks{"BONUSES", {}, {}};
+        for (const auto& p : snap.perks) {
+            nativemenu::StatRow row{Upper(Plain(p.name)), p.stacks > 1 ? "x" + std::to_string(p.stacks) : std::string(), {}};
+            row.nowArgb = RarityColour(p.rarity);
+            perks.rows.push_back(std::move(row));
+        }
+        if (perks.rows.empty()) perks.text = "None yet.";
+        build.sections = {std::move(guns), std::move(perks)};
+        build.help = std::to_string(snap.weapons.size()) + " guns, " + std::to_string(snap.perks.size()) + " bonuses.";
+        screen.items.push_back(std::move(build));
+        screen.items.push_back(Item{"BACK", "Back to the fight.", false, 0, ""});
+        return screen;
+    }
+
+    nativemenu::Decision RunCardDecide(rm::RunController& run, int index) {
+        nativemenu::Decision d;
+        const bool active = run.phase() == rm::Phase::ArenaActive && !IsOnlineMercenaries();
+        if (index < 0 || index == kRunCardBack) {
+            d.outcome = Outcome::Back;
+            return d;
+        }
+        if (index == kBuild) return d;  // it only shows
+        if (index == kBugReport) {
+            g->toasts.Push(ExportBugReport(false));
+            return d;
+        }
+        if (!active) {
+            d.outcome = Outcome::Denied;
+            return d;
+        }
+        const double now = Now();
+        switch (index) {
+            case kMoveMe:
+                if (!MoveMe(g->runCardSeat, "the RUN card")) {
+                    d.outcome = Outcome::Denied;
+                    return d;
+                }
+                g->toasts.Push("Moved to a clear spot");
+                d.outcome = Outcome::Close;
+                return d;
+            case kEndArena:
+                if (EndArenaWait(run, now) > 0) {
+                    d.outcome = Outcome::Denied;
+                    return d;
+                }
+                g->arenaCutRequested = true;  // DriveArena ends it (its after-clear goes as a clear's does)
+                RM_LOGI("run card: END THIS ARENA (arena %d, %d enemies left)", run.state().arena_index, run.RemainingEnemies());
+                d.outcome = Outcome::Close;
+                return d;
+            case kSaveLeave:
+                g->leaveMatchWhy = "the RUN card's SAVE AND LEAVE";  // WatchArenaMatch saves it as the pause menu's quit
+                RM_LOGI("run card: SAVE AND LEAVE (arena %d)", run.state().arena_index);
+                d.outcome = Outcome::Close;
+                return d;
+            case kAbandon:
+                Report(run.AbandonRun(now), "abandon run (the RUN card)");
+                g->leaveMatchWhy = "the RUN card's ABANDON RUN";  // SettleFinishedRun banks it and shows its end
+                d.outcome = Outcome::Close;
+                return d;
+            default: break;
+        }
+        return d;
+    }
+
     // NAME's keys and actions: "char:<c>", "case", "delete", "steam", "done".
     nativemenu::Decision NameAction(const std::string& what) {
         nativemenu::Decision d;
@@ -6222,6 +6552,7 @@ private:
     nativemenu::Decision PressLocked(ScreenId id, const std::string& button, int index) {
         rm::RunController& run = *g->run;
         nativemenu::Decision d;
+        if (id == ScreenId::Characters && SplitPickPress(button, index, d)) return d;  // both players' CHARACTERS
         if (button == "VIEW") {
             // The View button (the keyboard's M): the MUSIC screen from any Rogue screen, and away again (the user's Music
             // Menu answer, 2026-12-08: "the dedicated button").
@@ -6279,6 +6610,10 @@ private:
                 }
                 break;
             }
+            case ScreenId::ModSettings:
+                // Left and right on a value row (value_rows.h, the user's pick of 2026-12-09).
+                if (button == "LEFT" || button == "RIGHT") d = StepModSetting(index, button == "LEFT" ? -1 : 1);
+                break;
             case ScreenId::CreditShop: {
                 if (button != "Y") break;
                 const auto items = ShopRows(run);
@@ -6403,6 +6738,7 @@ private:
     nativemenu::Screen BuildTurn(ScreenId id, int seatOfScreen = -1) {
         const int seat = seatOfScreen >= 0 ? seatOfScreen : UiSeat(*g->run);
         SeatTurn turn(seat);
+        if (id == ScreenId::Characters && seatOfScreen < 0 && SplitPickOn()) return SplitPickScreen(*g->run);
         MenuPlayerScope menuPlayer(id);
         nativemenu::Screen screen = BuildLocked(id);
         AttachRefineReveal(id, screen);
@@ -6440,6 +6776,74 @@ private:
             RM_LOGI("menu: player 2 wears %s", g->selectedSkin.c_str());  // still swapped: player 2's
         }
         return d;
+    }
+
+    // U7, the user's pick in the Smaller Improvements workshop (2026-12-09): split screen's CHARACTERS for both players at
+    // once (split_pick.h; native_menu.cpp moves the cursors). The tiles are one player's CHARACTERS; each player's card
+    // has their pick, their name and their character's skins (SKINS as that player sees it: a clash with the other's is
+    // TAKEN).
+    nativemenu::Screen SplitPickScreen(rm::RunController& run) {
+        const int first = g->menuPlayer;
+        nativemenu::Screen screen;
+        auto pick = std::make_shared<nativemenu::SplitPick>();
+        pick->firstPlayer = std::clamp(first, 0, 1);
+        for (int p = 0; p < 2; ++p) {
+            g->menuPlayer = p;
+            MenuPlayerScope scope(ScreenId::Skins);  // player 2's picks in player 1's place for the call
+            if (p == 0) screen = BuildLocked(ScreenId::Characters);
+            nativemenu::SplitPick::Player& player = pick->players[static_cast<std::size_t>(p)];
+            player.character = g->selectedCharacter;
+            player.skins = BuildLocked(ScreenId::Skins).items;
+            for (std::size_t i = 0; i < player.skins.size(); ++i) {
+                if (player.skins[i].detail == "WEARING") player.wearing = static_cast<int>(i);
+            }
+        }
+        g->menuPlayer = first;
+        for (int p = 0; p < 2; ++p) {
+            const PlayerRow row = PlayerRowOf(run, p);
+            nativemenu::SplitPick::Player& player = pick->players[static_cast<std::size_t>(p)];
+            player.name = row.none ? std::string("No character yet.") : row.who;
+            player.portrait = row.portrait;
+        }
+        for (const Item& item : screen.items) pick->help.push_back(item.help);
+        screen.header = "CHARACTERS";
+        screen.owner = "2 PLAYERS";
+        screen.portraits = false;  // the split screen's own tiles (native_menu.cpp, intermission_panel.cpp)
+        screen.splitPick = std::move(pick);
+        return screen;
+    }
+
+    // A player's A on both players' CHARACTERS ("P1:PICK", "P2:WEAR"; native_menu.cpp SplitPickFrame): their CHARACTERS or
+    // SKINS decide, as on their own screens. A character picked opens its skins on their card (Refresh, focus
+    // "split:skins"); a skin worn closes them (focus "split:worn"). False: not one of these.
+    bool SplitPickPress(const std::string& button, int index, nativemenu::Decision& d) {
+        const int player = button.rfind("P1:", 0) == 0 ? 0 : button.rfind("P2:", 0) == 0 ? 1 : -1;
+        const std::string what = player >= 0 ? button.substr(3) : std::string();
+        if (player < 0 || (what != "PICK" && what != "WEAR") || !SplitPickOn()) return false;
+        const ScreenId screen = what == "PICK" ? ScreenId::Characters : ScreenId::Skins;
+        const int before = g->menuPlayer;
+        g->menuPlayer = player;
+        {
+            MenuPlayerScope scope(screen);
+            d = DecideLocked(screen, index);
+            const auto characters = g->run->Characters();
+            const std::string who = g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())
+                                        ? characters[static_cast<std::size_t>(g->selectedCharacter)].id
+                                        : std::string("none");
+            if (d.outcome == Outcome::BackPast) RM_LOGI("menu: player %d wears %s", player + 1, g->selectedSkin.c_str());
+            if (d.outcome == Outcome::Push && d.next == ScreenId::Skins) RM_LOGI("menu: player %d picks %s", player + 1, who.c_str());
+        }
+        g->menuPlayer = before;
+        if (d.outcome == Outcome::Push && d.next == ScreenId::Skins) {
+            d = {};
+            d.outcome = Outcome::Refresh;
+            d.focus = "split:skins";
+        } else if (d.outcome == Outcome::BackPast) {
+            d = {};
+            d.outcome = Outcome::Refresh;
+            d.focus = "split:worn";
+        }
+        return true;
     }
 
     nativemenu::Screen BuildLocked(ScreenId id) {
@@ -6613,21 +7017,32 @@ private:
                     }
                 }
             }); break;
+            case ScreenId::Confirm: screen = ConfirmScreen(run); break;
+            case ScreenId::RunCard: screen = RunCardScreen(run); break;
             case ScreenId::ModSettings: OwnFrame([&] {
                 screen.header = "MOD SETTINGS";
-                screen.items.push_back(Item{
-                    std::string("SNIPER AIM   ") + (g->settings.sniperNormalAim ? "SHOULDER" : "VANILLA SCOPE"),
+                // The rows with a value: "◀ LARGE ▶", left and right change it, A steps on, the help lists every value
+                // (value_rows.h, the user's pick in the Smaller Improvements workshop, 2026-12-09). Each goes round.
+                const auto valueRow = [](std::string name, std::string help, const std::vector<std::string>& values, int now,
+                                         std::string icon, bool locked) {
+                    Item item{std::move(name), std::move(help), locked, 0, std::move(icon)};
+                    item.value = values[static_cast<std::size_t>(std::clamp(now, 0, static_cast<int>(values.size()) - 1))];
+                    item.stepper = !locked;
+                    item.valueAtStart = item.valueAtEnd = locked;  // a locked row's arrows dimmed
+                    if (!locked) item.help += "\n" + valuerows::Choices(values);
+                    return item;
+                };
+                screen.items.push_back(valueRow(
+                    "SNIPER AIM",
                     g->settings.sniperNormalAim ? "Snipers aim over the shoulder. Press Z (P1) or\nclick RS while aiming to scope."
-                                                : "Use the game's normal sniper scope behavior.\nPress to switch to shoulder aim.",
-                    false, 0, "crosshair"});
-                static constexpr const char* kTextSizes[] = {"STANDARD", "LARGE", "EXTRA LARGE"};
-                const int textSize = std::clamp(g->settings.splitMenuTextSize, 0, 2);
-                screen.items.push_back(Item{"MENU TEXT   " + std::string(kTextSizes[textSize]),
-                                            "Choose the text size for all Rogue menus on this device.", false, 0, "badge"});
+                                                : "The game's own sniper scope.",
+                    {"SHOULDER", "VANILLA SCOPE"}, g->settings.sniperNormalAim ? 0 : 1, "crosshair", false));
+                screen.items.push_back(valueRow("MENU TEXT", "The text size for all Rogue menus on this device.",
+                                                {"STANDARD", "LARGE", "EXTRA LARGE"}, g->settings.splitMenuTextSize, "badge", false));
                 // The online leaderboards (board_menus.h): the switch, on by default, and the name on the boards.
                 const bool sending = g_boards.loaded && !g_boards.unlocked && g_boards.who.enabled;
-                screen.items.push_back(Item{std::string("LEADERBOARDS   ") + (sending ? "ON" : "OFF"), BoardsSettingsHelp(),
-                                            !g_boards.loaded || g_boards.unlocked, 0, "medal"});
+                screen.items.push_back(valueRow("LEADERBOARDS", BoardsSettingsHelp(), {"ON", "OFF"}, sending ? 0 : 1, "medal",
+                                                !g_boards.loaded || g_boards.unlocked));
                 screen.items.push_back(Item{"NAME   " + (g_boards.loaded ? Plain(g_boards.who.name) : std::string("-")),
                                             "Your name on the online leaderboards.\nPress to change it.", !g_boards.loaded, 0, "person"});
                 // The arenas' music (a tester, 2026-12-02: "Can it just be the Mercenaries music instead?"; the user: "I will
@@ -6635,15 +7050,21 @@ private:
                 screen.items.push_back(MusicSettingsRow());  // the battle themes, the theme, the albums (MusicSettingsRow)
                 // The "Rogue Mercenaries - Play menu or F7" line (top_right_text.h; the user, 2026-12-06: "I'd say we should
                 // have a toggle in mod settings"): ALWAYS, MENUS ONLY or HIDDEN.
-                screen.items.push_back(Item{std::string("TOP RIGHT TEXT   ") + toprighttext::Value(g->settings.topRightText),
-                                            toprighttext::Help(g->settings.topRightText, g->settings.everythingUnlocked), false, 0,
-                                            "badge"});
+                screen.items.push_back(valueRow("TOP RIGHT TEXT",
+                                                toprighttext::Help(g->settings.topRightText, g->settings.everythingUnlocked),
+                                                {toprighttext::Value(toprighttext::kAlways), toprighttext::Value(toprighttext::kMenusOnly),
+                                                 toprighttext::Value(toprighttext::kHidden)},
+                                                toprighttext::Clamp(g->settings.topRightText), "badge", false));
                 // Enhanced Movement, when something of it is there (plugin_mods.h): whether it runs, or the one thing to do.
                 if (const pluginmods::Status em = EmStatus(); em.show) {
                     Item item{"ENHANCED MOVEMENT   " + em.value, em.help, false, 0, "boot"};
                     if (em.problem) item.detail = "!";
                     screen.items.push_back(std::move(item));
                 }
+                // S4 (Smaller Improvements, 2026-12-09): the logs and settings in one ZIP, its folder opened.
+                screen.items.push_back(Item{"MAKE A BUG REPORT",
+                                            "Puts the logs and your settings in one ZIP and opens\nits folder: send it with what happened.",
+                                            false, 0, "flag"});
                 screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
             }); break;
             case ScreenId::Leaderboards: OwnFrame([&] {
@@ -7554,9 +7975,12 @@ private:
                         item.icon = "supplies";
                         item.detail = "+" + rm::NairaText(value);
                         item.locked = value <= 0;
+                        // Held, not tapped (hold_press.h; the user, 2026-12-09: "make the hold button very fast ... but
+                        // fastpress doesn't sell in case they wanted something else").
+                        item.hold = holdpress::kSellSeconds;
                         item.help = value <= 0     ? "This item has no sale value."
-                                  : equippedPick ? "Your hands take another weapon, then it sells. A sold weapon leaves the run."
-                                                 : "Sell the picked item for Naira. A sold weapon leaves the run.";
+                                  : equippedPick ? "Hold to sell: your hands take another weapon, then it sells.\nA sold weapon leaves the run."
+                                                 : "Hold to sell the picked item for Naira.\nA sold weapon leaves the run.";
                     } else if (row.kind == OrganizeRow::ItemBox) {
                         item.key = "item-box";
                         item.label = "ITEM BOX";
@@ -7903,6 +8327,7 @@ private:
                 // The records and the last run (the old CREDITS screen's; the user, 2026-12-02: "separate statistics").
                 screen.header = "STATISTICS";
                 screen.items = StatisticsRows(run);
+                screen.stats = true;  // in sections of big numbers (the Smaller Improvements quick pick, 2026-12-09)
             }); break;
             case ScreenId::CreditShop: OwnFrame([&] {
                 // Everything Credits buy, a tab each kind (the user, 2026-12-02: "shop where you can spend your credits").
@@ -8070,10 +8495,8 @@ private:
                         d.next = ScreenId::RunLength;
                         break;
                     }
-                    const auto first = std::find_if(lengths.begin(), lengths.end(), [](const auto& l) { return l.open; });
-                    g->selectedLength = first == lengths.end() ? std::string() : first->id;
-                    ArmFirstArena(run);
-                    d.outcome = Outcome::StartRun;
+                    // Over a saved run: the confirm card asks first (U5).
+                    d = run.CanResumeRun() ? AskFirst(ConfirmKind::NewRun) : StartFirstOpenLength(run);
                 } else {
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::Credits;
@@ -8173,14 +8596,7 @@ private:
                 }
                 // M11b B9: ABANDON SAVED RUN (when one is kept) sits before BACK.
                 if (saved != nullptr && row == 6) {
-                    const auto receipt = run.BankOnlineEarnings(saved->first_epoch, false);
-                    if (receipt.ok()) {
-                        RM_LOGI("online resume: the saved run was abandoned and banked (%lld credits)", static_cast<long long>(receipt->credits_banked));
-                        g->toasts.Push("Banked " + std::to_string(receipt->credits_banked) + " Rogue credits.");
-                    } else {
-                        RM_LOGW("online resume: the saved run could not be banked: %s", receipt.status().message.c_str());
-                    }
-                    d.outcome = Outcome::Refresh;
+                    d = AskFirst(ConfirmKind::AbandonOnline);  // the confirm card asks first (U5)
                     break;
                 }
                 if (row == (saved != nullptr ? 7 : 6)) {
@@ -8336,9 +8752,11 @@ private:
                 break;
             }
             case ScreenId::ModSettings: {
-                // After MUSIC and TOP RIGHT TEXT: ENHANCED MOVEMENT's line when it shows (it only tells), then BACK.
+                // After MUSIC and TOP RIGHT TEXT: ENHANCED MOVEMENT's line when it shows (it only tells), MAKE A BUG
+                // REPORT, then BACK.
                 const int emRow = EmStatus().show ? 6 : -1;
-                if (index < 0 || index == (emRow >= 0 ? 7 : 6)) {
+                const int reportRow = emRow >= 0 ? 7 : 6;
+                if (index < 0 || index == reportRow + 1) {
                     d.outcome = Outcome::Back;
                     break;
                 }
@@ -8346,45 +8764,29 @@ private:
                     d.outcome = Outcome::Denied;
                     break;
                 }
-                if (index == 2 || index == 3) {
-                    // The leaderboards' switch and name (the unlocked package never sends: both stay as they are).
-                    if (!g_boards.loaded || (index == 2 && g_boards.unlocked)) {
+                if (index == reportRow) {
+                    g->toasts.Push(ExportBugReport(true));
+                    d.outcome = Outcome::Stay;
+                    break;
+                }
+                if (index == 3) {
+                    // The name on the leaderboards.
+                    if (!g_boards.loaded) {
                         d.outcome = Outcome::Denied;
                         break;
                     }
-                    if (index == 2) {
-                        g_boards.who.enabled = !g_boards.who.enabled;
-                        g_boards.who.notice_seen = true;  // the switch says what is sent
-                        SaveBoardsIdentity();
-                        RM_LOGI("leaderboards: sending turned %s in MOD SETTINGS", g_boards.who.enabled ? "on" : "off");
-                        d.outcome = Outcome::Refresh;
-                    } else {
-                        g_boards.draft = g_boards.who.name;
-                        g_boards.lower = false;
-                        d.outcome = Outcome::Push;
-                        d.next = ScreenId::LeaderboardName;
-                    }
+                    g_boards.draft = g_boards.who.name;
+                    g_boards.lower = false;
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::LeaderboardName;
                     break;
                 }
-                if (index == 0) {
-                    g->settings.sniperNormalAim = !g->settings.sniperNormalAim;
-                } else if (index == 1) {
-                    g->settings.splitMenuTextSize = (g->settings.splitMenuTextSize + 1) % 3;
-                    matchui::SetSplitTextSize(g->settings.splitMenuTextSize);
-                } else if (index == 4) {
+                if (index == 4) {
                     d.outcome = Outcome::Push;  // the MUSIC screen
                     d.next = ScreenId::Music;
                     break;
-                } else if (index == 5) {
-                    g->settings.topRightText = toprighttext::Next(g->settings.topRightText);
-                    RM_LOGI("top right text: %s (MOD SETTINGS)", toprighttext::Key(g->settings.topRightText));
-                } else {
-                    break;
                 }
-                if (!SaveMenuSettings(g->paths, g->settings)) {
-                    RM_LOGW("menu settings: could not save %s", rm::PathText(g->paths.dataDir / L"menu_settings.json").c_str());
-                }
-                d.outcome = Outcome::Refresh;
+                d = StepModSetting(index, 1);  // a value row: A steps on (value_rows.h)
                 break;
             }
             case ScreenId::WhichPlayer: {
@@ -8398,12 +8800,8 @@ private:
                 // PLAY first, BACK last; the rows between tell how it plays and the best run.
                 const int count = static_cast<int>(StyleScreen(run).items.size());
                 if (index == 0) {
-                    CaptureStartRunInput();
-                    if (!ArmStyle(run)) {
-                        d.outcome = Outcome::Denied;
-                        break;
-                    }
-                    d.outcome = Outcome::StartRun;
+                    // Over a saved run: the confirm card asks first (U5).
+                    d = run.CanResumeRun() ? AskFirst(ConfirmKind::Style) : StartStyleNow(run);
                 } else if (index == count - 1) {
                     d.outcome = Outcome::Back;
                 }
@@ -8413,13 +8811,12 @@ private:
                 // PLAY first, BACK last; the rows between are the day's and the best scores.
                 const int count = static_cast<int>(DailyScreen(run).items.size());
                 if (index == 0) {
-                    const std::string today = DailyToday();
-                    CaptureStartRunInput();
-                    if (!run.DailyOpen(today) || !ArmDaily(run, today)) {
+                    // One try a day: the confirm card asks first (U5).
+                    if (!run.DailyOpen(DailyToday())) {
                         d.outcome = Outcome::Denied;
                         break;
                     }
-                    d.outcome = Outcome::StartRun;
+                    d = AskFirst(ConfirmKind::Daily);
                 } else if (index == count - 1) {
                     d.outcome = Outcome::Back;
                 }
@@ -8440,12 +8837,17 @@ private:
                     d.outcome = Outcome::Denied;
                     break;
                 }
-                g->selectedLength = lengths[static_cast<std::size_t>(index)].id;
-                CaptureStartRunInput();
-                ArmFirstArena(run);
-                d.outcome = Outcome::StartRun;
+                // Over a saved run: the confirm card asks first (U5).
+                d = run.CanResumeRun() ? AskFirst(ConfirmKind::NewRunLength, lengths[static_cast<std::size_t>(index)].id)
+                                       : StartLength(run, lengths[static_cast<std::size_t>(index)].id);
                 break;
             }
+            case ScreenId::Confirm:
+                d = ConfirmDecide(run, index);
+                break;
+            case ScreenId::RunCard:
+                d = RunCardDecide(run, index);
+                break;
             case ScreenId::Characters: {
                 const auto characters = run.Characters();
                 if (index < 0 || index >= static_cast<int>(characters.size())) break;
@@ -9381,6 +9783,14 @@ void HandleNativeMenu(double now) {
     rm::RunController& run = *g->run;
     if (nativemenu::MenuAtInput() && run.phase() == rm::Phase::Idle && run.state().arena_index == 0) {
         g->rogueModePending = false;  // backed out to the Play menu
+        // A run resumed before its first arena (S3: saved at its start) waits on CONTINUE RUN again, as one left in its lobby.
+        if (run.HasActiveRun()) {
+            g->coopLobbyNeeded = false;
+            g->transition = {};
+            const rm::Status suspended = run.SuspendRun(now, "menu_left");
+            Report(suspended, "suspend run (backed out before its first arena)");
+            RM_LOGI("resume: the run resumed before arena 1 was left at the menus; it %s", suspended.ok() ? "waits on CONTINUE RUN" : "stays as it is");
+        }
         if (!g->dailyPending.empty()) RM_LOGI("daily: %s left before its match", g->dailyPending.c_str());
         g->dailyPending.clear();
         g->dailyCharacterId.clear();
@@ -9396,7 +9806,8 @@ void HandleNativeMenu(double now) {
         g->transition = {};
         autopilot::Disarm("back at the Play menu");
         host::SetStageOverride(-1);
-        Report(run.SuspendRun(now), "suspend run (its lobby was left)");
+        g_resumeScreens = {};
+        Report(run.SuspendRun(now, "coop_lobby_left"), "suspend run (its lobby was left)");
         RM_LOGI("co-op: the resumed run's lobby was left; the run waits on CONTINUE RUN");
         return;
     }
@@ -9445,6 +9856,7 @@ void HandleNativeMenu(double now) {
         return;
     }
     if (g->coopPlayers == 2 && engine::Caps().splitScreen) JoinPlayerTwo(run);
+    SaveRunStartResume(run);  // S3: a quit or a crash in arena 1 goes on from arena 1 (player 2's seat in it)
     if (g->content->economy().ladder.enabled) {
         std::string beaten;
         for (const std::string& key : run.profile().stats.bosses_beaten) beaten += (beaten.empty() ? "" : ", ") + key;
@@ -10895,8 +11307,9 @@ void SetWeaponRounds(std::uint32_t id, int rounds) {
     }
 }
 
-// Before the match ends for the next stage: remember every item and count.
-void SnapshotInventory() {
+// Before the match ends for the next stage: remember every item and count. Between arenas too, for the run's resume
+// point there (S3: BetweenArenasResumeState).
+void SnapshotInventory(const char* why = "stage change") {
     g->transition.carry = ReadInventory();
     const auto grid = ReadGrid();
     for (std::size_t c = 0; c < grid.size(); ++c) {
@@ -10912,7 +11325,7 @@ void SnapshotInventory() {
         std::snprintf(buf, sizeof(buf), "%s%04X x%d", text.empty() ? "" : ", ", id, count);
         text += buf;
     }
-    RM_LOGI("stage change: inventory snapshot (%zu records): %s", g->transition.carry.size(), text.c_str());
+    RM_LOGI("%s: inventory snapshot (%zu records): %s", why, g->transition.carry.size(), text.c_str());
 }
 
 int KeepInRunStash(std::uint32_t id, int count, const char* why);
@@ -12032,11 +12445,31 @@ void ArenaBegan(double now) {
 // as Jill, whose death then ended Chris's run). A death, a cleared arena or a finished run leave
 // the arena phase before their match ends, and stage changes happen between arenas.
 constexpr double kArenaMatchGoneSeconds = 1.0;
+// Between arenas and before the first one (S3) the match is gone a little longer before the run is suspended: only a quit
+// ends it there, never the mod (a stage change is watched by WatchStageChange).
+constexpr double kBetweenMatchGoneSeconds = 3.0;
 constexpr double kSaveGuardAfterMatch = 30.0;  // seconds the save stays held after a run's match
+
+// The phases whose match WatchArenaMatch watches: an arena, and (S3) before the first arena and the screens between arenas
+// (rm::ResumesBetweenArenas: the results, the reward, the shop, a "?" stop, the route before it is chosen). Not after the route
+// is chosen: the stage change ends that match itself.
+bool WatchedPhase(const rm::RunController& run) {
+    if (!run.HasActiveRun()) return false;
+    const rm::Phase phase = run.phase();
+    return phase == rm::Phase::ArenaActive || (phase == rm::Phase::Idle && run.state().arena_index == 0) || rm::ResumesBetweenArenas(run.state());
+}
 
 void WatchArenaMatch(double now) {
     rm::RunController& run = *g->run;
-    if (run.phase() != rm::Phase::ArenaActive) g_arenaGeneration = -1;  // set again by ArenaBegan
+    const bool fighting = run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive;
+    // The mod's own end of the match after a clear (the developer's end_match_on_clear) is no quit.
+    const bool modEnded = !fighting && g->arenaEndRequested;
+    if (!WatchedPhase(run) || modEnded) g_arenaGeneration = -1;  // set again by ArenaBegan, or below
+    // Before the first arena and between arenas: watched from the match the run is in (a resumed run's once it is in).
+    if (g_arenaGeneration < 0 && !fighting && !modEnded && WatchedPhase(run) && g->match.inMatch && !g->transition.pending) {
+        g_arenaGeneration = g->matchGeneration;
+        g_arenaMatchGoneSince = -1.0;
+    }
     if (g_arenaGeneration < 0) {
         g_arenaMatchGoneSince = -1.0;
         return;
@@ -12047,18 +12480,33 @@ void WatchArenaMatch(double now) {
         g_arenaMatchGoneSince = -1.0;
     }
     const bool restarted = g->match.inMatch && g->matchGeneration != g_arenaGeneration;
-    const bool left = g_arenaMatchGoneSince >= 0.0 && now - g_arenaMatchGoneSince > kArenaMatchGoneSeconds;
+    const bool left = g_arenaMatchGoneSince >= 0.0 && now - g_arenaMatchGoneSince > (fighting ? kArenaMatchGoneSeconds : kBetweenMatchGoneSeconds);
     if (!restarted && !left) return;
+    // The game's Organize/Buy screen holds the run in the campaign's save data: put back first (PollItemBoxNow, this tick).
+    if (left && ItemBoxOpen()) return;
     g_arenaGeneration = -1;
-    // Suspended when it has a point to go on from (CONTINUE RUN plays this arena again), else
-    // abandoned (its first arena: nothing to go back to).
+    // Suspended at its resume point: CONTINUE RUN plays this arena again (an arena's, written by the stage change before it;
+    // the first arena's, by the run's start), or (S3) brings back the screen between arenas it was left on, with the same
+    // offers (SaveBetweenArenas). Never abandoned outside a fight.
     const int arena = run.state().arena_index;
-    const rm::Status suspended = run.SuspendRun(now);
+    const std::string phase(rm::PhaseName(run.phase()));
+    const bool before = run.phase() == rm::Phase::Idle;
+    const char* reason = restarted ? "match_restarted" : "match_left";
+    const rm::Status suspended = run.SuspendRun(now, reason);
     if (suspended.ok()) {
-        RM_LOGI("run: arena %d's match %s without the mod (the pause menu's %s?); the run is suspended (CONTINUE RUN)", arena,
-                restarted ? "started over" : "was left", restarted ? "retry" : "quit");
+        if (fighting) {
+            RM_LOGI("run: arena %d's match %s without the mod (the pause menu's %s?); the run is suspended (CONTINUE RUN; %s)", arena,
+                    restarted ? "started over" : "was left", restarted ? "retry" : "quit", reason);
+        } else {
+            RM_LOGI("run: its match %s at %s (%s); the run is suspended there (CONTINUE RUN; %s)", restarted ? "started over" : "was left",
+                    phase.c_str(), before ? "before arena 1" : ("arena " + std::to_string(arena) + " cleared").c_str(), reason);
+        }
         g->transition = {};
         g->matchUiOpenRequested = false;
+        g_resumeScreens = {};
+        g_resumeScreenRequested.reset();
+        g_elementNext.reset();
+        g_matchUiCloseRequested = true;  // its screens, if still up (Tick)
         g_enemyTracks.clear();
         g_directorMissingSince.clear();
         autopilot::Disarm("run suspended");
@@ -12069,11 +12517,19 @@ void WatchArenaMatch(double now) {
         autopilot::ReturnToTitle(true);
         nativemenu::OpenOnPlayMenu(nativemenu::ScreenId::Main);  // CONTINUE RUN at its top
         host::SetStageOverride(-1);
-        g->toasts.Push("Run suspended: CONTINUE RUN goes on from arena " + std::to_string(arena));
+        g->toasts.Push(fighting ? "Run suspended: CONTINUE RUN goes on from arena " + std::to_string(arena)
+                       : before ? std::string("Run suspended: CONTINUE RUN goes on from arena 1")
+                                : "Run suspended: CONTINUE RUN goes on after arena " + std::to_string(arena));
         return;
     }
-    RM_LOGI("run: arena %d's match %s without the mod (the pause menu's %s?); the run is abandoned (%s)", arena,
-            restarted ? "started over" : "was left", restarted ? "retry" : "quit", suspended.message.c_str());
+    if (!fighting) {
+        // Never abandoned between arenas (only ABANDON RUN ends a run): it stays as it was, as before S3.
+        RM_LOGW("run: its match %s at %s (arena %d) and the run could not be suspended (%s); it is kept as it is, not abandoned (%s)",
+                restarted ? "started over" : "was left", phase.c_str(), arena, suspended.message.c_str(), reason);
+        return;
+    }
+    RM_LOGI("run: arena %d's match %s without the mod (the pause menu's %s?); the run is abandoned (%s; %s)", arena,
+            restarted ? "started over" : "was left", restarted ? "retry" : "quit", suspended.message.c_str(), reason);
     Report(run.AbandonRun(now), "abandon run (its match was left)");
     g->toasts.Push("Run abandoned: its match was quit or restarted");
 }
@@ -12154,7 +12610,7 @@ void WatchStageChange(double now) {
         // RUN, at the top of the menu, goes on from the next arena.
         rm::RunController& run = *g->run;
         const int next = run.state().arena_index + 1;
-        const rm::Status suspended = run.SuspendRun(now);
+        const rm::Status suspended = run.SuspendRun(now, "stage_change_stuck");
         RM_LOGW("stage change: run %s at arena %d (%s)", suspended.ok() ? "suspended" : "not suspended", next,
                 suspended.ok() ? "CONTINUE RUN goes on from it" : suspended.message.c_str());
         g->transition = {};
@@ -12180,6 +12636,65 @@ void WatchStageChange(double now) {
         g->notice = suspended.ok() ? "RUN SAVED   CONTINUE RUN GOES ON FROM ARENA " + std::to_string(next) : std::string("PAUSE AND QUIT");
         g->noticeUntil = now + 8.0;
     }
+}
+
+// The application's request to leave the match as the pause menu's QUIT does (0x10000). False without it, or on a fault.
+bool RequestLeaveMatch() {
+    const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+    if (!app || !engine::Caps().appRequest) return false;
+    using RequestFn = void(__thiscall*)(std::uintptr_t app, unsigned flags);
+    __try {
+        reinterpret_cast<RequestFn>(re5::addr::kFnAppRequest)(app, 0x10000);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// F7 (the user's pick in the Smaller Improvements workshop, 2026-12-09, U3: "F7 opens the Rogue menu"): noted on the window's
+// thread (overlay::SetToggleHandler), handled in the tick. Developer mode, or no native screens: the old window, as before.
+std::atomic<bool> g_toggleAsked{false};
+bool OnToggleKey() {
+    if (!g || g->settings.developerMode || !matchui::Available()) return false;
+    g_toggleAsked = true;
+    return true;
+}
+
+// The press, in the tick: in a local run's arena the RUN card (F7 again closes it), at the menus the Rogue menu (on the Play
+// menu, now or when it is reached). True: close the open match screen (outside the lock: matchui's comes first).
+bool HandleToggleKey() {
+    std::lock_guard lock(g->mutex);
+    rm::RunController& run = *g->run;
+    if (matchui::IsOpen()) return g->runCardOpen;
+    if (g->match.inMatch) {
+        if (IsOnlineMercenaries()) {
+            g->toasts.Push("Online, pause for the game's menu: the RUN card is for runs on this PC");
+        } else if (run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive) {
+            g->runCardRequested = true;
+            g->runCardSeat = run.SeatCount() > 1 ? KeyboardSeat() : -1;
+            RM_LOGI("F7: the RUN card%s", g->runCardSeat == 1 ? " (player 2's)" : "");
+        } else if (!run.HasActiveRun()) {
+            g->toasts.Push("The Rogue menu is on the Play menu: quit this match first");
+        }
+        return false;
+    }
+    if (nativemenu::MenuAtInput()) return false;  // the Rogue menu is up
+    nativemenu::OpenOnPlayMenu(nativemenu::ScreenId::Main);
+    g->toasts.Push("F7: the Rogue menu opens on the Play menu");
+    RM_LOGI("F7: the Rogue menu on the Play menu");
+    return false;
+}
+
+// The RUN card's SAVE AND LEAVE and ABANDON RUN (S1): the match left as the pause menu's QUIT leaves it. WatchArenaMatch then
+// saves the run (CONTINUE RUN plays the arena again), or SettleFinishedRun banks the abandoned one and shows its end.
+void LeaveMatch(const char* why) {
+    if (!g->match.inMatch) return;
+    if (RequestLeaveMatch()) {
+        RM_LOGI("leave: the match left for the menus (%s)", why);
+        return;
+    }
+    RM_LOGW("leave: no application request to leave the match (%s): the pause menu's QUIT is needed", why);
+    g->toasts.Push("Pause and choose QUIT to leave");
 }
 
 // The run's end asked the match to end (SettleFinishedRun) and the game did not take it (the user, 2026-12-02, 0.3.4g on the
@@ -12237,13 +12752,90 @@ void WatchRunOverMatch(double now) {
     }
 }
 
+// A resumed co-op run's first match: player 2 joined again in its lobby (CONTINUE RUN of a two-player run).
+void JoinResumedCoop(rm::RunController& run) {
+    if (!g->coopLobbyNeeded) return;
+    g->coopLobbyNeeded = false;
+    const engine::PlayerInfo* two = nullptr;
+    const auto players = engine::ReadPlayers();
+    for (const auto& p : players.players) {
+        if (p.object && p.slot == 1 && p.control == 0) two = &p;
+    }
+    if (two != nullptr) {
+        RecordCoopLobby();
+        rm::SeatScope seat(run, 1);
+        const std::string classCharacter = engine::CharacterIdForClass(two->className);
+        if (!PlaysAs(classCharacter, run.state().character_id, run.state().skin_id)) {
+            RM_LOGW("co-op: player 2 plays %s but their seat is %s", classCharacter.c_str(), run.state().character_id.c_str());
+        }
+    } else {
+        RM_LOGW("co-op: the resumed run's match has no second player (players %d)", players.count);
+        g->toasts.Push("Rogue Mercenaries: player 2 is not in this match");
+    }
+}
+
+// S3: the screen between arenas a resumed run comes back to (its saved phase's), and its element first when a gun waits for
+// one (MatchElement then goes on to it, as after the results).
+nativemenu::ScreenId ResumeScreen(rm::RunController& run) {
+    using nativemenu::ScreenId;
+    ScreenId screen = ScreenId::MatchResults;
+    switch (run.phase()) {
+        case rm::Phase::RewardSelection: screen = ScreenId::MatchRewards; break;
+        case rm::Phase::Shop: screen = ScreenId::MatchShop; break;
+        case rm::Phase::RouteSelection: screen = ScreenId::MatchRoute; break;
+        case rm::Phase::Stop: screen = ScreenId::MatchStop; break;
+        default: break;
+    }
+    bool element = false;
+    for (int seat = 0; seat < std::max(1, run.SeatCount()) && !element; ++seat) {
+        rm::SeatScope scope(run, seat);
+        element = !run.PendingElementChoices().empty();
+    }
+    g_elementNext.reset();
+    if (!element || screen == ScreenId::MatchResults) return screen;  // the results lead to it themselves
+    g_elementNext = screen;
+    return ScreenId::MatchElement;
+}
+
+// S3: the resumed run's match is in: its inventory, health and guns as saved, then the screen it was left on, the world paused
+// under it (Tick opens it). The route chosen there leads to the stage change as ever.
+void OpenResumedScreens(double now) {
+    rm::RunController& run = *g->run;
+    const double waited = now - g_resumeScreens.since;
+    g_resumeScreens = {};
+    JoinResumedCoop(run);
+    g_arenaGeneration = g->matchGeneration;  // WatchArenaMatch: a quit from these screens suspends the run again
+    g_arenaMatchGoneSince = -1.0;
+    g->arenaEndRequested = false;
+    ApplyBuildStacks();
+    ApplyFireCurves();
+    ApplyUncappedLevels();
+    ForEachSeatTurn([] {
+        ApplyBuildHealth();
+        ApplyCarriedInventory();
+        RestoreCarriedHp();
+    });
+    const nativemenu::ScreenId screen = ResumeScreen(run);
+    if (matchui::Available()) {
+        g_resumeScreenRequested = screen;
+    } else {
+        overlay::SetFocused(true);  // the overlay's screens
+    }
+    RM_LOGI("resume: run %s's screens back at %s after arena %d on stage %d (screen %d%s), the world paused under them; %.0f s after "
+            "CONTINUE RUN",
+            run.state().run_id.c_str(), std::string(rm::PhaseName(run.phase())).c_str(), run.state().arena_index, g->currentStage,
+            static_cast<int>(screen), g_elementNext ? ", its element first" : "", waited);
+}
+
 void TryBeginArena(double now) {
     rm::RunController& run = *g->run;
     if (!run.HasActiveRun() || !g->match.inMatch) return;
     const rm::Phase phase = run.phase();
     const bool waitingFirst = phase == rm::Phase::Idle && run.state().arena_index == 0;
     const bool waitingNext = phase == rm::Phase::RouteSelection && run.state().route_chosen;
-    if (!waitingFirst && !waitingNext) return;
+    // S3: CONTINUE RUN of a run saved between arenas: its screens, not a fight, once its match runs.
+    const bool waitingScreens = g_resumeScreens.pending && rm::ResumesBetweenArenas(run.state());
+    if (!waitingFirst && !waitingNext && !waitingScreens) return;
     if (!PlaysAs(g->match.localCharacter, run.state().character_id, run.state().skin_id)) {
         static double lastWarn = -100.0;
         if (now - lastWarn > 10.0) {
@@ -12265,6 +12857,12 @@ void TryBeginArena(double now) {
         runningSince = now;
     }
     const bool matchRunning = countdownSeen && now - runningSince >= kInventorySettleSeconds;
+    if (waitingScreens) {
+        // Its match (newer than the menus' CONTINUE RUN) running, its inventory settled: the screens.
+        if (g->matchGeneration == g_resumeScreens.generation || !matchRunning) return;
+        OpenResumedScreens(now);
+        return;
+    }
     if (waitingNext && g->transition.pending) {
         if (now - g->transition.startedAt > kStageChangeTimeoutSeconds && g->matchGeneration == g->transition.generation) {
             RM_LOGW("stage change: no new match after %.0f s; continuing in the current match",
@@ -12275,26 +12873,7 @@ void TryBeginArena(double now) {
         } else {
             // Waiting for the match on the next stage.
             if (g->matchGeneration == g->transition.generation || !matchRunning) return;
-            if (g->coopLobbyNeeded) {
-                // A resumed co-op run's first match: player 2 joined again in its lobby.
-                g->coopLobbyNeeded = false;
-                const engine::PlayerInfo* two = nullptr;
-                const auto players = engine::ReadPlayers();
-                for (const auto& p : players.players) {
-                    if (p.object && p.slot == 1 && p.control == 0) two = &p;
-                }
-                if (two != nullptr) {
-                    RecordCoopLobby();
-                    rm::SeatScope seat(run, 1);
-                    const std::string classCharacter = engine::CharacterIdForClass(two->className);
-                    if (!PlaysAs(classCharacter, run.state().character_id, run.state().skin_id)) {
-                        RM_LOGW("co-op: player 2 plays %s but their seat is %s", classCharacter.c_str(), run.state().character_id.c_str());
-                    }
-                } else {
-                    RM_LOGW("co-op: the resumed run's match has no second player (players %d)", players.count);
-                    g->toasts.Push("Rogue Mercenaries: player 2 is not in this match");
-                }
-            }
+            JoinResumedCoop(run);
             const rm::Status status = run.BeginArena(now);
             Report(status, "begin arena");
             g->arenaEndRequested = false;
@@ -12319,6 +12898,7 @@ void TryBeginArena(double now) {
         return;
     }
     if (waitingFirst && !matchRunning) return;
+    if (waitingFirst) JoinResumedCoop(run);  // S3: a co-op run resumed before arena 1 (saved at its start)
     const rm::Status status = run.BeginArena(now);
     Report(status, "begin arena");
     g->arenaEndRequested = false;
@@ -12429,6 +13009,8 @@ bool InventoryPending() {
     if (!run.HasActiveRun() || !g->match.inMatch) return false;
     const rm::Phase phase = run.phase();
     if (phase == rm::Phase::Idle && run.state().arena_index == 0) return true;
+    // S3: a run resumed between arenas, its screens not up yet (OpenResumedScreens lays its inventory out first).
+    if (g_resumeScreens.pending && rm::ResumesBetweenArenas(run.state()) && g->matchGeneration != g_resumeScreens.generation) return true;
     return phase == rm::Phase::RouteSelection && run.state().route_chosen && g->transition.pending &&
            g->matchGeneration != g->transition.generation;
 }
@@ -15013,9 +15595,21 @@ void DriveArena(double now) {
     }
     // A style stage (rm/style.h) ends on its time, whatever is left standing.
     const bool timeUp = run.ArenaTimeUp(now);
-    if (run.IsArenaComplete() || timeUp) {
+    // The RUN card's END THIS ARENA (S1): ended as cut, paying for the kills alone, whatever is left standing.
+    const bool cut = g->arenaCutRequested && !run.IsArenaComplete() && !timeUp;
+    g->arenaCutRequested = false;
+    if (run.IsArenaComplete() || timeUp || cut) {
         const int reach = run.state().arena_count;
-        const auto result = run.CompleteArena(bossDown ? g->boss.diedAt : now);
+        const int cutArena = run.state().arena_index, standing = run.RemainingEnemies();
+        const auto result = run.CompleteArena(bossDown ? g->boss.diedAt : now, cut ? rm::ArenaEnd::Cut : rm::ArenaEnd::Cleared);
+        if (cut) {
+            RM_LOGI("arena %d: ended from the RUN card (END THIS ARENA), %d enemies left standing%s", cutArena, standing,
+                    result.ok() ? "" : ": it could not end");
+            if (result.ok()) {
+                g->notice = "ARENA ENDED   NO CLEAR BONUS";
+                g->noticeUntil = now + 4.0;
+            }
+        }
         if (result.ok() && result->style) {
             SetStatus("stage over: rank " + StyleRankName(result->style_marks));
             g->notice = "TIME UP   RANK " + StyleRankName(result->style_marks) + "   " + rm::score::FormatPoints(result->score);
@@ -15045,6 +15639,168 @@ void DriveArena(double now) {
         }
         return;
     }
+}
+
+// MOVE ME (the RUN card and the STUCK? card; Smaller Improvements S1/S2): the player to the map's nearest spawn point with no
+// enemy within 6 m (runcard::SafePoint; none clear: the one farthest from them). `seat` -1: the local player. Whether they moved.
+bool MoveMe(int seat, const char* from) {
+    const std::uintptr_t unit = seat > 0 ? engine::HumanPlayerInSlot(seat) : engine::LocalPlayer();
+    const rm::MapDef* map = CurrentMap();
+    if (!unit || map == nullptr || map->points.empty()) {
+        RM_LOGW("move me (%s): %s", from, !unit ? "no player" : "no spawn points on this map");
+        return false;
+    }
+    float at[3];
+    UnitPosition(unit, at);
+    std::vector<runcard::Point> enemies;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (e.hp <= 0) continue;
+        float p[3];
+        UnitPosition(e.object, p);
+        enemies.push_back({p[0], p[1], p[2]});
+    }
+    const int pick = runcard::SafePoint({at[0], at[1], at[2]}, map->points, enemies);
+    if (pick < 0) {
+        RM_LOGW("move me (%s): no spot away from %.0f %.0f %.0f on %s", from, at[0], at[1], at[2], map->id.c_str());
+        return false;
+    }
+    const auto& to = map->points[static_cast<std::size_t>(pick)];
+    const float dest[3] = {static_cast<float>(to[0]), static_cast<float>(to[1]), static_cast<float>(to[2])};
+    const int copies = engine::WarpUnit(unit, dest);
+    RM_LOGI("move me (%s): player %d from %.0f %.0f %.0f to point %d at %.0f %.0f %.0f on %s (%zu enemies, %d copies)", from,
+            std::max(seat, 0) + 1, at[0], at[1], at[2], pick, dest[0], dest[1], dest[2], map->id.c_str(), enemies.size(), copies);
+    return copies > 0;
+}
+
+// S2, the stuck watch (the user's pick in the Smaller Improvements workshop, 2026-12-09, "It offers the way out"): 90 s with
+// enemies left and no kill, no enemy come or gone and no damage either way, or a boss untouched for 2 minutes, and a STUCK?
+// card offers MOVE ME (hold Y / F) and END THIS ARENA (hold X / R) for 10 s; anything moving again takes it away. It never
+// acts by itself. Off in a style stage (it ends on its time), online, while a screen or the pause is up, and in a stage change.
+struct StuckOffer {
+    runcard::StuckWatch watch;
+    int arenaKey = -1;   // match generation and arena: a new arena starts it over
+    double nextRead = 0.0;
+    bool showing = false;
+    double shownAt = 0.0;
+    std::array<double, 2> heldSince{-1.0, -1.0};  // MOVE ME (Y), END THIS ARENA (X)
+    std::array<bool, 2> latched{};                // held as the card came: a press only after it is let go
+    std::array<float, 2> held{};
+    bool pad = true;
+};
+StuckOffer g_stuck;
+constexpr double kStuckHoldSeconds = 1.0;
+constexpr unsigned kPadY = 0x8000u, kPadX = 0x4000u;
+
+void WatchStuck(double now) {
+    rm::RunController& run = *g->run;
+    const bool on = run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive && g->match.inMatch && !IsOnlineMercenaries() &&
+                    !run.ArenaTimeLeft(now).has_value() && !g->transition.pending;
+    const int key = g->matchGeneration * 1000 + run.state().arena_index;
+    if (!on || key != g_stuck.arenaKey || matchui::IsOpen() || matchui::PauseMenuOpen()) {
+        // Off, a new arena, or the world paused (a pause is the player there): from now on again.
+        if (g_stuck.showing) RM_LOGI("stuck watch: the STUCK? card went (%s)", !on ? "the arena is over" : "a screen or the pause");
+        g_stuck.watch.Reset(now);
+        g_stuck.arenaKey = key;
+        g_stuck.showing = false;
+        g_stuck.nextRead = now + 0.5;
+        return;
+    }
+    if (now >= g_stuck.nextRead) {
+        g_stuck.nextRead = now + 0.5;
+        runcard::Progress p;
+        if (const auto& arenas = run.state().arenas; !arenas.empty()) {
+            p.kills = arenas.back().player_kills + arenas.back().non_player_kills;
+            p.damageTaken = arenas.back().damage_taken;
+        }
+        // The enemies standing and their health: one come or gone, or any damage to them, moves it.
+        for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+            if (e.hp <= 0) continue;
+            ++p.spawned;
+            p.damageDealt += e.hp;
+        }
+        p.remaining = run.RemainingEnemies();
+        const rm::MapDef* map = CurrentMap();
+        if (map != nullptr && map->boss && g->boss.unit && !g->boss.dead) {
+            if (const auto hp = engine::ReadHp(g->boss.unit)) {
+                p.boss = true;
+                p.bossDamage = hp->hp;
+            }
+        }
+        const bool show = g_stuck.watch.Update(p, now);
+        if (show && !g_stuck.showing) {
+            const bool boss = g_stuck.watch.why() == runcard::StuckWatch::Why::BossUntouched;
+            RM_LOGI("stuck watch: the STUCK? card (%s; %d enemies left, %d standing, %d kills, damage taken %.0f)",
+                    boss ? "the boss untouched 2 minutes" : "90 s with nothing happening", p.remaining, p.spawned, p.kills, p.damageTaken);
+            g_stuck.showing = true;
+            g_stuck.shownAt = now;
+            g_stuck.heldSince = {-1.0, -1.0};
+            g_stuck.latched = {true, true};  // a button already down counts once it is let go
+        } else if (!show && g_stuck.showing) {
+            RM_LOGI("stuck watch: the STUCK? card went (its 10 s, or the arena moved again)");
+            g_stuck.showing = false;
+        }
+    }
+    if (!g_stuck.showing) return;
+    // The holds: any pad in a solo run, each player's own on a split screen; the keyboard's F and R with the game in front.
+    const bool keyboard = GetForegroundWindow() == overlay::WindowHandle();
+    g_stuck.pad = false;
+    for (int u = 0; u < 4; ++u) g_stuck.pad = g_stuck.pad || XInputConnected(u);
+    const auto buttonsOf = [&](int seat) {
+        unsigned b = 0;
+        if (run.SeatCount() > 1) {
+            if (const int u = PadUserOfSeat(seat); u >= 0) b = RawXInputButtonsOf(u);
+        } else {
+            for (int u = 0; u < 4; ++u) b |= RawXInputButtonsOf(u);
+        }
+        if (keyboard && seat == KeyboardSeat()) {
+            if (GetAsyncKeyState('F') & 0x8000) b |= kPadY;
+            if (GetAsyncKeyState('R') & 0x8000) b |= kPadX;
+        }
+        return b;
+    };
+    const int seats = std::clamp(run.SeatCount(), 1, 2);
+    for (int i = 0; i < 2; ++i) {
+        const unsigned mask = i == 0 ? kPadY : kPadX;
+        int by = -1;
+        for (int s = 0; s < seats && by < 0; ++s) {
+            if (buttonsOf(s) & mask) by = s;
+        }
+        if (by < 0) {
+            g_stuck.latched[static_cast<std::size_t>(i)] = false;
+            g_stuck.heldSince[static_cast<std::size_t>(i)] = -1.0;
+            g_stuck.held[static_cast<std::size_t>(i)] = 0.0f;
+            continue;
+        }
+        if (g_stuck.latched[static_cast<std::size_t>(i)]) continue;
+        double& since = g_stuck.heldSince[static_cast<std::size_t>(i)];
+        if (since < 0.0) since = now;
+        g_stuck.held[static_cast<std::size_t>(i)] = static_cast<float>(std::clamp((now - since) / kStuckHoldSeconds, 0.0, 1.0));
+        if (now - since < kStuckHoldSeconds) continue;
+        const int seat = run.SeatCount() > 1 ? by : -1;
+        if (i == 0) {
+            if (!MoveMe(seat, "the STUCK? card")) g->toasts.Push("No clear spot found: try END THIS ARENA");
+        } else {
+            g->arenaCutRequested = true;  // DriveArena ends it
+            RM_LOGI("stuck watch: END THIS ARENA held (arena %d, %d enemies left)", run.state().arena_index, run.RemainingEnemies());
+        }
+        g_stuck.watch.Reset(now);
+        g_stuck.showing = false;
+        return;
+    }
+}
+
+// The STUCK? card (the draw's lock).
+void DrawStuckOffer(double now) {
+    if (!g_stuck.showing) return;
+    matchui::StuckCard card;
+    card.title = "STUCK?";
+    card.line = g_stuck.watch.why() == runcard::StuckWatch::Why::BossUntouched ? "The boss has taken no damage for two minutes."
+                                                                                : "Nothing has happened for a minute and a half.";
+    card.choices = {{'Y', prompts::kKeyForY, "MOVE ME", g_stuck.held[0]}, {'X', prompts::kKeyForX, "END THIS ARENA", g_stuck.held[1]}};
+    card.pad = g_stuck.pad;
+    card.left = static_cast<float>(1.0 - g_stuck.watch.shownFor(now) / runcard::kOfferSeconds);
+    card.age = static_cast<float>(now - g_stuck.shownAt);
+    matchui::DrawStuckCard(card);
 }
 
 const char* BossArchiveForRun();   // the specials' borrowed boss moves, below
@@ -24787,9 +25543,11 @@ void DrawSpecialWidget(int slot, int count) {
     // Split screen's halves are half as tall: the rings at 65 percent there (2026-11-30, the user: "Split screen skill icons are
     // maybe too big, make them smaller"), in the same corner of each half.
     constexpr float kSplitRingScale = 0.65f;
-    const float sc = laidOut ? lay.scale : kSplitRingScale, op = laidOut ? lay.opacity : 1.0f;
+    // Sized by MENU TEXT as the HUD's modules are (U6, the Smaller Improvements workshop, 2026-12-09).
+    const float ts = arenatags::TextScale(matchui::MenuTextSize());
+    const float sc = (laidOut ? lay.scale : kSplitRingScale) * ts, op = laidOut ? lay.opacity : 1.0f;
     const bool labels = !laidOut || lay.labels;
-    ImVec2 c(ox + (62.0f + 70.0f * static_cast<float>(slot)) * base, oy + (622.0f + g_drawShiftY) * base);
+    ImVec2 c(ox + (62.0f + 70.0f * static_cast<float>(slot)) * ts * base, oy + (622.0f - 22.0f * (ts - 1.0f) + g_drawShiftY) * base);
     if (laidOut) {
         const float rowWidth = 100.0f * static_cast<float>(count) + 4.0f * static_cast<float>(count - 1);
         const hudlayout::Point at = hudlayout::Place(lay, rowWidth * sc, (lay.labels ? 114.0f : 76.0f) * sc);
@@ -24808,7 +25566,7 @@ void DrawSpecialWidget(int slot, int count) {
         icon = g_armedMove == "lunge" ? "lunge" : "dash";
         name = Upper(g_armedMove);
     }
-    list->AddCircleFilled(c, r, HudFade(IM_COL32(0, 0, 0, 150), op), 48);
+    list->AddCircleFilled(c, r, HudFade(IM_COL32(28, 18, 11, 200), op), 48);  // the menus' panel
     if (device) {
         if (const auto texture = icons::Texture(device, icon)) {
             const float half = 26.0f * k;
@@ -24827,34 +25585,47 @@ void DrawSpecialWidget(int slot, int count) {
         list->PathArcTo(c, r - 2.0f * k, a0, a0 + fraction * 2.0f * IM_PI, 48);
         list->PathFillConvex(HudFade(IM_COL32(0, 0, 0, 170), op));
     }
+    // The menus' look (U6, the Smaller Improvements workshop, 2026-12-09): the ring in the menus' colours (the accent when
+    // ready, the danger red for a full virus, their green while it acts, dust at rest), its number in Anton, its name on a
+    // slanted chip (lit in the accent when ready, as the menus' cursor), its binding in Barlow.
     const float pulse = 0.6f + 0.4f * static_cast<float>(std::sin(now * 4.0));
-    const ImU32 ring = acting  ? IM_COL32(120, 230, 120, 255)
-                       : ready ? (virus ? IM_COL32(224, 65, 44, static_cast<int>(255 * pulse)) : IM_COL32(240, 138, 36, static_cast<int>(255 * pulse)))
-                               : IM_COL32(150, 150, 150, 200);
+    const ImU32 ring = acting  ? arenalook::kGreen
+                       : ready ? arenalook::Fade(virus ? arenalook::kRed : arenalook::kGold, pulse)
+                               : arenalook::Fade(arenalook::kMuted, 0.8f);
     list->AddCircle(c, r, HudFade(ring, op), 48, (ready || acting ? 3.0f : 2.0f) * k);
-    ImFont* font = ImGui::GetFont();
-    auto centred = [&](const std::string& text, float size, float y, ImU32 color) {
+    auto centred = [&](ImFont* font, const std::string& text, float size, float y, ImU32 color) {
         const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str());
-        const ImVec2 at(c.x - sz.x * 0.5f, y);
-        list->AddText(font, size, ImVec2(at.x + 1.0f, at.y + 1.0f), HudFade(IM_COL32(0, 0, 0, 200), op), text.c_str());
-        list->AddText(font, size, at, HudFade(color, op), text.c_str());
+        arenalook::Text(list, font, size, ImVec2(c.x - sz.x * 0.5f, y), color, text.c_str(), op);
     };
     std::string middle;
     if (acting) middle = "ACTIVE";
     else if (st.arenas_left > 0) middle = st.arenas_left == 1 ? "NEXT ARENA" : std::to_string(st.arenas_left) + " ARENAS";
     else if (virus && !ready) middle = std::to_string(st.stacks);
     else if (st.cooldown_left > 0.0) middle = std::to_string(static_cast<int>(std::ceil(st.cooldown_left)));
-    if (!middle.empty()) centred(middle, (middle.size() > 3 ? 13.0f : 26.0f) * k, c.y - (middle.size() > 3 ? 7.0f : 14.0f) * k, IM_COL32(255, 255, 255, 255));
+    if (!middle.empty()) {
+        const bool word = middle.size() > 3;
+        const float size = (word ? 13.0f : 28.0f) * k;
+        centred(word ? arenalook::Body(size) : arenalook::Display(size), middle, size, c.y - size * 0.55f, arenalook::kPaper);
+    }
     // Krauser's arrows, above his first ring (skins round 1): red when none are left.
     if (slot == 0) {
         if (const auto arrows = ArrowsForHud()) {
             const std::string text = "ARROWS " + std::to_string(arrows->first) + " OF " + std::to_string(arrows->second);
-            centred(text, 13.0f * k, c.y - r - 18.0f * k, arrows->first > 0 ? IM_COL32(251, 238, 221, 235) : IM_COL32(224, 65, 44, 255));
+            const float size = 13.0f * k;
+            centred(arenalook::Body(size), text, size, c.y - r - 18.0f * k, arrows->first > 0 ? arenalook::kPaper : arenalook::kRed);
         }
     }
     if (!labels) return;
-    centred(name, 15.0f * k, c.y + r + 4.0f * k, ready ? IM_COL32(240, 138, 36, 255) : IM_COL32(251, 238, 221, 230));
-    centred(SpecialBindingText(slot), 12.0f * k, c.y + r + 20.0f * k, IM_COL32(201, 167, 138, 210));
+    const float nameSize = 14.0f * k, pad = 6.0f * k, slant = 6.0f * k;
+    ImFont* body = arenalook::Body(nameSize);
+    const float nameWidth = arenalook::Width(body, nameSize, name.c_str());
+    const arenatags::Box chip{c.x - nameWidth * 0.5f - pad - slant * 0.5f, c.y + r + 4.0f * k, c.x + nameWidth * 0.5f + pad + slant * 0.5f,
+                              c.y + r + 4.0f * k + nameSize + 4.0f * k};
+    arenalook::Slab(list, chip, HudFade(ready ? arenalook::kGold : arenalook::kPanel, op), slant);
+    if (!ready) arenalook::SlabFrame(list, chip, HudFade(arenalook::kRowLine, op), slant, std::max(1.0f, k));
+    arenalook::CentredIn(list, body, nameSize, chip, ready ? arenalook::kInk : arenalook::kPaper, name.c_str(), op);
+    const float bindSize = 12.0f * k;
+    centred(arenalook::Body(bindSize), SpecialBindingText(slot), bindSize, chip.bottom + 2.0f * k, arenalook::kMuted);
 }
 
 // The equipped gun's card (M8, user playtest 2026-11-03: no way to tell a weapon's stats): its
@@ -25527,7 +26298,9 @@ void DrawFormHud(double now) {
     const hudlayout::Specials& lay = g_hudLayout.specials;
     if (laidOut && !lay.on) return;
     constexpr float kW = 480.0f, kH = 190.0f;
-    const float sc = laidOut ? lay.scale : 0.65f, op = laidOut ? lay.opacity : 1.0f;
+    // The menus' look, sized by MENU TEXT (U6, the Smaller Improvements workshop, 2026-12-09): Anton for its numbers and
+    // names, Barlow for its words, the menus' colours with the form's danger red as its accent.
+    const float sc = (laidOut ? lay.scale : 0.65f) * arenatags::TextScale(matchui::MenuTextSize()), op = laidOut ? lay.opacity : 1.0f;
     float bx = 20.0f, by = 720.0f - 20.0f - kH * sc + g_drawShiftY;
     if (laidOut) {
         const hudlayout::Point at = hudlayout::Place(lay, kW * sc, kH * sc);
@@ -25537,19 +26310,20 @@ void DrawFormHud(double now) {
     const float k = base * sc;
     const auto P = [&](float x, float y) { return ImVec2(ox + (bx + x * sc) * base, oy + (by + y * sc) * base); };
     ImDrawList* list = ImGui::GetBackgroundDrawList();
-    ImFont* font = ImGui::GetFont();
+    ImFont* font = arenalook::Body(14.0f * k);  // the pad glyphs' letters (L3, R3)
     const int seat = run.ActiveSeat();
     const unsigned short pad = seat == 0 ? RawXInputButtons() : RawXInputButtonsOf(PadUserOfSeat(seat));
     const bool lb = (pad & XInputBit("LB")) != 0;
     const float rise = lb ? 1.08f : 1.0f;
     const float pulse = 0.6f + 0.4f * static_cast<float>(std::sin(now * 4.0));
-    const ImU32 red = IM_COL32(239, 106, 82, 255), grey = IM_COL32(150, 150, 150, 200), green = IM_COL32(120, 230, 120, 255);
-    const ImU32 cream = IM_COL32(251, 238, 221, 230);
-    const auto text = [&](const std::string& t, float size, ImVec2 centre, ImU32 colour) {
-        const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.0f, t.c_str());
-        const ImVec2 at(centre.x - sz.x * 0.5f, centre.y - sz.y * 0.5f);
-        list->AddText(font, size, ImVec2(at.x + 1.0f, at.y + 1.0f), HudFade(IM_COL32(0, 0, 0, 200), op), t.c_str());
-        list->AddText(font, size, at, HudFade(colour, op), t.c_str());
+    const ImU32 red = arenalook::kRed, grey = arenalook::Fade(arenalook::kMuted, 0.8f), green = arenalook::kGreen;
+    const ImU32 cream = arenalook::kPaper;
+    const ImU32 panel = IM_COL32(28, 18, 11, 200);  // the menus' panel
+    // Words centred on `centre`: Barlow, or Anton (`display`) for its numbers and names.
+    const auto text = [&](const std::string& t, float size, ImVec2 centre, ImU32 colour, bool display = false) {
+        ImFont* f = display ? arenalook::Display(size) : arenalook::Body(size);
+        const ImVec2 sz = f->CalcTextSizeA(size, FLT_MAX, 0.0f, t.c_str());
+        arenalook::Text(list, f, size, ImVec2(centre.x - sz.x * 0.5f, centre.y - sz.y * 0.5f), colour, t.c_str(), op);
     };
     // Each move's keyboard key beside its pad button (2026-11-30, the user: "are wekser, uroboros skills usable on keyboard
     // and mouse?": they are, 1 to 4 and Q, X, C, but these rings named only the pad's buttons). Player 1's only, as the
@@ -25559,12 +26333,12 @@ void DrawFormHud(double now) {
         char name[32] = {};
         if (GetKeyNameTextA(SpecialKey(slot) << 16, name, sizeof(name)) <= 0) return;
         const std::string key = Upper(name);
-        const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.0f, key.c_str());
+        const ImVec2 sz = arenalook::Body(size)->CalcTextSizeA(size, FLT_MAX, 0.0f, key.c_str());
         const float w = std::max(sz.x + 8.0f * k, sz.y + 4.0f * k), h = sz.y + 4.0f * k;
         const ImVec2 a(centre.x - w * 0.5f, centre.y - h * 0.5f), b(centre.x + w * 0.5f, centre.y + h * 0.5f);
-        list->AddRectFilled(a, b, HudFade(IM_COL32(28, 20, 14, 230), op), 3.0f * k);
-        list->AddRect(a, b, HudFade(IM_COL32(201, 167, 138, 220), op), 3.0f * k, 0, 1.2f * k);
-        text(key, size, centre, IM_COL32(251, 238, 221, 255));
+        list->AddRectFilled(a, b, HudFade(arenalook::kCell, op));
+        list->AddRect(a, b, HudFade(arenalook::kRowLine, op), 0.0f, 0, std::max(1.0f, 1.2f * k));
+        text(key, size, centre, arenalook::kMuted);
     };
     // The time it has left.
     {
@@ -25572,16 +26346,17 @@ void DrawFormHud(double now) {
         const double left = run.TransformedLeft(now);
         const ImVec2 c = P(56.0f, 92.0f);
         const float r = 46.0f * k;
-        list->AddCircleFilled(c, r, HudFade(IM_COL32(0, 0, 0, 160), op), 48);
+        list->AddCircleFilled(c, r, HudFade(panel, op), 48);
+        list->AddCircle(c, r, HudFade(arenalook::kRule, op), 48, std::max(1.0f, 1.5f * k));
         const float a0 = -IM_PI * 0.5f;
         const float share = static_cast<float>(std::clamp(left / total, 0.0, 1.0));
         if (share > 0.0f) {
             list->PathArcTo(c, r - 4.0f * k, a0, a0 + share * 2.0f * IM_PI, 64);
             list->PathStroke(HudFade(red, op), 0, 6.0f * k);
         }
-        text(std::to_string(static_cast<int>(std::ceil(left))), 30.0f * k, ImVec2(c.x, c.y - 4.0f * k), IM_COL32(255, 255, 255, 255));
+        text(std::to_string(static_cast<int>(std::ceil(left))), 32.0f * k, ImVec2(c.x, c.y - 5.0f * k), cream, true);
         text("SECONDS", 10.0f * k, ImVec2(c.x, c.y + 18.0f * k), red);
-        text("UROBOROS", 14.0f * k, ImVec2(c.x, c.y + r + 10.0f * k), cream);
+        text("UROBOROS", 16.0f * k, ImVec2(c.x, c.y + r + 11.0f * k), cream, true);
     }
     // A move's ring: its icon, its recharge, its state's colour, its button (a face glyph on its rim, or its combo under it).
     const auto ringOf = [&](int slot, ImVec2 c, float r, float iconHalf, const std::string& button, int labelSide) {
@@ -25590,7 +26365,7 @@ void DrawFormHud(double now) {
         const bool acting = st.active;
         const bool ready = st.ready && g_busy.slot < 0;
         r *= rise;
-        list->AddCircleFilled(c, r, HudFade(IM_COL32(0, 0, 0, 160), op), 40);
+        list->AddCircleFilled(c, r, HudFade(panel, op), 40);
         if (device) {
             if (const auto texture = icons::Texture(device, st.icon)) {
                 const float half = iconHalf * k * rise;
@@ -25605,7 +26380,7 @@ void DrawFormHud(double now) {
             list->PathLineTo(c);
             list->PathArcTo(c, r - 2.0f * k, a0, a0 + fraction * 2.0f * IM_PI, 40);
             list->PathFillConvex(HudFade(IM_COL32(0, 0, 0, 170), op));
-            text(std::to_string(static_cast<int>(std::ceil(st.cooldown_left))), 20.0f * k, c, IM_COL32(255, 255, 255, 255));
+            text(std::to_string(static_cast<int>(std::ceil(st.cooldown_left))), 22.0f * k, c, cream, true);
         }
         const ImU32 edge = acting ? green : ready ? ((red & 0x00FFFFFFu) | (static_cast<ImU32>(255.0f * pulse) << 24)) : grey;
         list->AddCircle(c, r, HudFade(edge, op), 40, (ready || acting ? 3.0f : 2.0f) * k);
@@ -25614,11 +26389,11 @@ void DrawFormHud(double now) {
             const float glyph = (lb ? 20.0f : 16.0f) * k;
             DrawPadButton(list, font, ImVec2(c.x + r * 0.45f, c.y + r * 0.45f), glyph, button);
             keyCap(slot, ImVec2(c.x - r * 0.45f - glyph * 0.5f, c.y + r * 0.45f + glyph * 0.5f), 12.0f * k);  // its key on the other side
-            const float ts = 13.0f * k;
+            const float ts = 14.0f * k;
             const float ly = labelSide == 0 ? c.y - r - 10.0f * k : c.y + r + 9.0f * k;
-            text(name, ts, ImVec2(c.x, ly), ready ? red : cream);
+            text(name, ts, ImVec2(c.x, ly), ready ? red : cream, true);
         } else {
-            text(name, 11.5f * k, ImVec2(c.x, c.y + r + 9.0f * k), ready ? red : cream);
+            text(name, 12.0f * k, ImVec2(c.x, c.y + r + 9.0f * k), ready ? red : cream, true);
             const std::vector<std::string>& pads = SpecialPad(slot);
             const float glyph = 13.0f * k;
             const float w = DrawPadCombo(list, font, ImVec2(0.0f, 0.0f), glyph, pads, false);
@@ -25635,7 +26410,7 @@ void DrawFormHud(double now) {
     ringOf(2, P(458.0f, 80.0f), 18.0f * k, 12.0f, "L3", -1);
     if (const int chain = g_chain.Shown(now); chain >= 2) {
         const int extra = static_cast<int>(std::lround((wesker::Chain::Multiplier(chain) - 1.0) * 100.0));
-        text("CHAIN x" + std::to_string(chain) + "   +" + std::to_string(extra) + "%", 20.0f * k, P(238.0f, -16.0f), red);
+        text("CHAIN x" + std::to_string(chain) + "   +" + std::to_string(extra) + "%", 22.0f * k, P(238.0f, -16.0f), red, true);
     }
 }
 
@@ -25663,31 +26438,67 @@ void DrawMovesCard() {
                                 {2, "END IT", "Himself now, seconds back as virus."}};
     const Row* rows = g_movesCard.form ? kForm : kHuman;
     const std::size_t count = g_movesCard.form ? std::size(kForm) : std::size(kHuman);
-    const float w = 420.0f, rowH = 30.0f, head = 46.0f;
-    const float h = head + rowH * static_cast<float>(count) + 14.0f;
-    const float x0 = 1280.0f - 24.0f - w, y0 = 140.0f;
-    const auto P = [&](float x, float y) { return ImVec2(ox + x * base, oy + y * base); };
-    const auto A = [&](int a) { return static_cast<int>(static_cast<float>(a) * fade); };
+    // The menus' look (U6, the Smaller Improvements workshop, 2026-12-09): a slanted panel with the accent's stripes, the
+    // title in Anton, each move a row slab (its button, its key on a chip, its name in Anton, what it does in Barlow); the
+    // form's in the danger red; all sized by MENU TEXT.
+    const arenatags::MovesCard card = arenatags::MakeMovesCard(static_cast<int>(count), arenatags::TextScale(matchui::MenuTextSize()));
+    const float s = card.scale * base;  // pixels a unit
+    const auto B = [&](const arenatags::Box& b) {
+        return arenatags::Box{ox + b.left * base, oy + b.top * base, ox + b.right * base, oy + b.bottom * base};
+    };
     ImDrawList* list = ImGui::GetForegroundDrawList();
-    ImFont* font = ImGui::GetFont();
-    const ImU32 accent = g_movesCard.form ? IM_COL32(224, 65, 44, A(255)) : IM_COL32(240, 138, 36, A(255));
-    list->AddRectFilled(P(x0, y0), P(x0 + w, y0 + h), IM_COL32(20, 12, 7, A(232)));
-    list->AddRectFilled(P(x0, y0), P(x0 + w, y0 + 3.0f), accent);
-    list->AddText(font, 24.0f * base, P(x0 + 16.0f, y0 + 12.0f), IM_COL32(251, 238, 221, A(255)), g_movesCard.form ? "UROBOROS" : "YOUR MOVES");
-    list->AddText(font, 13.0f * base, P(x0 + w - 116.0f, y0 + 18.0f), IM_COL32(233, 193, 112, A(255)), "HOLD");
-    DrawPadButton(list, font, P(x0 + w - 78.0f, y0 + 14.0f), 20.0f * base, "LB");
+    const ImU32 accent = g_movesCard.form ? arenalook::kRed : arenalook::kGold;
+    const arenatags::Box panel = B(card.card);
+    const float slant = 18.0f * s;
+    arenalook::Slab(list, panel, arenalook::Fade(arenalook::kPanel, fade), slant);
+    arenalook::SlabFrame(list, panel, arenalook::Fade(arenalook::kRule, fade), slant, std::max(1.0f, s));
+    // The accent's hazard stripes along its top.
+    {
+        const float top = panel.top, bottom = panel.top + 6.0f * s, step = 18.0f * s, h = bottom - top;
+        list->PushClipRect({panel.left + slant, top}, {panel.right, bottom}, true);
+        for (float sx = panel.left + slant - h; sx < panel.right + h; sx += step) {
+            list->AddQuadFilled({sx, bottom}, {sx + h, top}, {sx + h + step * 0.5f, top}, {sx + step * 0.5f, bottom}, arenalook::Fade(accent, fade * 0.9f));
+        }
+        list->PopClipRect();
+    }
+    const float titlePx = 26.0f * s, smallPx = 12.0f * s, namePx = 16.0f * s, textPx = 13.0f * s;
+    ImFont* titleFont = arenalook::Display(titlePx);
+    ImFont* body = arenalook::Body(textPx);
+    const float titleTop = panel.top + (card.head * base - titlePx) * 0.5f + 2.0f * s;
+    arenalook::Text(list, titleFont, titlePx, {panel.left + slant + 6.0f * s, titleTop}, arenalook::kPaper, g_movesCard.form ? "UROBOROS" : "YOUR MOVES", fade);
+    // HOLD LB, at the title's right.
+    const float lbSize = 20.0f * s;
+    const float lbLeft = panel.right - 20.0f * s - DrawPadButton(list, body, {0.0f, 0.0f}, lbSize, "LB", false);
+    const float holdWidth = arenalook::Width(body, smallPx, "HOLD");
+    arenalook::Text(list, body, smallPx, {lbLeft - holdWidth - 7.0f * s, panel.top + (card.head * base - smallPx) * 0.5f}, arenalook::kDust, "HOLD", fade);
+    DrawPadButton(list, body, {lbLeft, panel.top + (card.head * base - lbSize) * 0.5f}, lbSize, "LB");
+    ImFont* name = arenalook::Display(namePx);
     for (std::size_t i = 0; i < count; ++i) {
         const Row& r = rows[i];
-        const float y = y0 + head + rowH * static_cast<float>(i);
+        const arenatags::Box row = B(card.Row(static_cast<int>(i)));
+        arenalook::Slab(list, row, arenalook::Fade(arenalook::kRow, fade), 10.0f * s);
+        arenalook::SlabFrame(list, row, arenalook::Fade(arenalook::kRowLine, fade), 10.0f * s, std::max(1.0f, s));
+        const float mid = row.MidY();
+        float x = row.left + 12.0f * s;
         const std::vector<std::string>& pads = SpecialPad(r.slot);
         const std::string button = pads.empty() ? std::string() : pads.back();
-        if (!button.empty()) DrawPadButton(list, font, P(x0 + 16.0f, y + 2.0f), 22.0f * base, button);
+        const float glyph = 21.0f * s;
+        if (!button.empty()) DrawPadButton(list, body, {x, mid - glyph * 0.5f}, glyph, button);
+        x += glyph + 6.0f * s;
         char key[32] = {};
         if (GetKeyNameTextA(SpecialKey(r.slot) << 16, key, sizeof(key)) > 0) {
-            list->AddText(font, 11.0f * base, P(x0 + 44.0f, y + 7.0f), IM_COL32(201, 167, 138, A(230)), Upper(key).c_str());
+            const std::string cap = Upper(key);
+            const float kw = std::max(arenalook::Width(body, smallPx, cap.c_str()) + 8.0f * s, smallPx + 6.0f * s);
+            const arenatags::Box chip{x, mid - smallPx * 0.5f - 3.0f * s, x + kw, mid + smallPx * 0.5f + 3.0f * s};
+            list->AddRectFilled({chip.left, chip.top}, {chip.right, chip.bottom}, arenalook::Fade(arenalook::kCell, fade));
+            list->AddRect({chip.left, chip.top}, {chip.right, chip.bottom}, arenalook::Fade(arenalook::kRowLine, fade));
+            arenalook::CentredIn(list, body, smallPx, chip, arenalook::kMuted, cap.c_str(), fade);
         }
-        list->AddText(font, 15.0f * base, P(x0 + 74.0f, y + 4.0f), IM_COL32(251, 238, 221, A(255)), r.name);
-        list->AddText(font, 13.5f * base, P(x0 + 196.0f, y + 6.0f), IM_COL32(230, 211, 191, A(240)), r.text);
+        x = row.left + 74.0f * s;
+        arenalook::Text(list, name, namePx, {x, mid - namePx * 0.55f}, g_movesCard.form ? arenalook::kPaper : arenalook::kDust, r.name, fade);
+        list->PushClipRect({row.left, row.top}, {row.right - 4.0f * s, row.bottom}, true);
+        arenalook::Text(list, body, textPx, {row.left + 196.0f * s, mid - textPx * 0.55f}, arenalook::kPaper, r.text, fade);
+        list->PopClipRect();
     }
 }
 
@@ -25745,8 +26556,11 @@ void UpdateMatchStatus() {
     const bool between = intermission::BetweenArenas(phase);
     // The tester's element screen is opened in the fight (the user, 2026-11-22: "special menu instantly
     // closes itself": this rule closed it the next frame).
-    if (!matchui::IsOpen()) g->elementPickOpen = false;
-    const bool elementPick = g->elementPickOpen && phase == rm::Phase::ArenaActive;
+    if (!matchui::IsOpen()) g->elementPickOpen = g->runCardOpen = false;
+    // The pause screen's ROGUE: RUN row: a local run's arena (an online run's arena is the host's).
+    matchui::SetPauseRunRow(run.HasActiveRun() && phase == rm::Phase::ArenaActive && g->match.inMatch && !IsOnlineMercenaries());
+    // The RUN card (S1) is opened in the fight too.
+    const bool elementPick = (g->elementPickOpen || g->runCardOpen) && phase == rm::Phase::ArenaActive;
     if (!g_onlineStageUiHost.SuppressNormalUi() && matchui::IsOpen() &&
         (!run.HasActiveRun() || (!between && !elementPick) || !g->match.inMatch)) matchui::Close();
     matchui::Hud hud;
@@ -26447,7 +27261,10 @@ std::string AdapterResumeState() {
     j["guns"] = g->transition.guns;
     j["hp"] = g->transition.hp;
     nlohmann::json stash = nlohmann::json::array();
+    // This run's storage only (S3: the run's start is saved too, while another run's may still be held here).
+    const bool ownStash = g_runInBox.runId == g->run->state().run_id;
     for (const auto& record : g_runInBox.stash) {
+        if (!ownStash) break;
         std::string hex;
         for (const std::uint8_t b : record) {
             char buf[3];
@@ -26457,7 +27274,7 @@ std::string AdapterResumeState() {
         stash.push_back(hex);
     }
     j["stash"] = std::move(stash);
-    j["remainder"] = g_runInBox.runId == g->run->state().run_id ? g_runInBox.remainder : 0;
+    j["remainder"] = ownStash ? g_runInBox.remainder : 0;
     nlohmann::json levels = nlohmann::json::object();
     for (const auto& [id, l] : RunLevels()) levels[std::to_string(id)] = {l[0], l[1]};
     j["levels"] = std::move(levels);
@@ -26541,7 +27358,9 @@ void LogRunMap();
 
 // CONTINUE RUN: the profile's run again, before the arena it was saved before. The game's flow
 // then starts that arena's match on the run map's next map, and TryBeginArena begins it with the
-// carried inventory as after any stage change.
+// carried inventory as after any stage change. S3: a run saved before its first arena begins it with its loadout; one saved
+// between arenas starts a match on the cleared arena's map (a "?" stop's own) and its screens come back there, at the saved one
+// with the same offers (OpenResumedScreens), instead of a fight.
 bool ContinueRun() {
     rm::RunController& run = *g->run;
     const auto resumed = run.ResumeRun();
@@ -26557,17 +27376,177 @@ bool ContinueRun() {
         g->p2Pad = -1;
         g->keyboardSeat = -1;
     }
+    const bool between = rm::ResumesBetweenArenas(run.state());
+    const bool first = run.phase() == rm::Phase::Idle && run.state().arena_index == 0;
     const int costume = static_cast<int>(std::max<std::int64_t>(0, run.state().character.costume_index));
     const int planned = run.PlannedMapKey();
     const int stage = planned >= 0 ? planned : PickMap(-1);
     if (g->settings.directStart && autopilot::Available() && !autopilot::Armed()) ArmMap(stage, costume);
-    g->transition.pending = true;
-    g->transition.generation = g->matchGeneration;
-    g->transition.startedAt = Now();
+    g_resumeScreens = {};
+    g_resumeScreenRequested.reset();
+    g_elementNext.reset();
+    g->routeVote = {};  // this arena's votes are cast again
+    if (between) {
+        g_resumeScreens.pending = true;
+        g_resumeScreens.generation = g->matchGeneration;
+        g_resumeScreens.since = Now();
+    } else if (!first) {
+        // Before the first arena TryBeginArena begins it as any run's first (no stage change is waited for: its pending
+        // state would keep the countdown from being held).
+        g->transition.pending = true;
+        g->transition.generation = g->matchGeneration;
+        g->transition.startedAt = Now();
+    }
     LogRunMap();
-    RM_LOGI("resume: run %s goes on at arena %d on stage %d (costume slot %d)", run.state().run_id.c_str(),
-            run.state().arena_index + 1, stage, costume);
+    if (between) {
+        RM_LOGI("resume: run %s goes on at its %s screen after arena %d, on stage %d (costume slot %d; resumed %d times)",
+                run.state().run_id.c_str(), std::string(rm::PhaseName(run.phase())).c_str(), run.state().arena_index, stage, costume,
+                run.state().resumes);
+    } else {
+        RM_LOGI("resume: run %s goes on at arena %d on stage %d (costume slot %d)", run.state().run_id.c_str(),
+                run.state().arena_index + 1, stage, costume);
+    }
     return true;
+}
+
+// ---- S3: the resume points of a run's start and of its screens between arenas -----------------
+
+bool ItemBoxOpen() { return g_itemBox != 0; }
+
+// What the run holds outside the core, for SaveBetweenArenas to see a change: each player's grid (items and counts) and the
+// run's storage.
+std::uint64_t InventoryFingerprint() {
+    std::uint64_t h = 14695981039346656037ull;
+    const auto mix = [&h](std::uint64_t v) {
+        h ^= v;
+        h *= 1099511628211ull;
+    };
+    ForEachSeatTurn([&] {
+        for (const GridCell& c : ReadGrid()) {
+            mix(c.record ? c.id : 0u);
+            mix(static_cast<std::uint32_t>(c.record ? c.count : 0));
+        }
+        mix(0xFFFFFFFFull);
+    });
+    if (g_runInBox.runId == g->run->state().run_id) {
+        for (const auto& record : g_runInBox.stash) {
+            for (const std::uint8_t b : record) mix(b);
+        }
+        mix(static_cast<std::uint64_t>(g_runInBox.remainder));
+    }
+    return h;
+}
+
+// The adapter's part of a resume point between arenas: each player's grid and health as they are now (in the carried
+// inventory's fields, as a stage change takes them), the rest as AdapterResumeState writes it. The live carried fields are
+// put back after (empty between arenas: the last stage change laid them out).
+std::string BetweenArenasResumeState() {
+    struct Kept {
+        std::vector<std::pair<std::uint32_t, int>> carry;
+        std::array<std::uint32_t, 9> cells{};
+        std::array<int, 9> counts{};
+        std::array<std::string, 9> guns{};
+        int hp = -1;
+    };
+    std::array<Kept, 2> kept;
+    ForEachSeatTurn([&] {
+        Kept& k = kept[static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 1))];
+        k = {g->transition.carry, g->transition.cells, g->transition.counts, g->transition.guns, g->transition.hp};
+        SnapshotInventory("between arenas");
+        g->transition.hp = -1;
+        if (const auto local = engine::LocalPlayer()) {
+            if (const auto hp = engine::ReadHp(local)) g->transition.hp = hp->hp;
+        }
+    });
+    std::string state = AdapterResumeState();
+    ForEachSeatTurn([&] {
+        Kept& k = kept[static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 1))];
+        g->transition.carry = std::move(k.carry);
+        g->transition.cells = k.cells;
+        g->transition.counts = k.counts;
+        g->transition.guns = std::move(k.guns);
+        g->transition.hp = k.hp;
+    });
+    return state;
+}
+
+// The run's start (before arena 1, player 2's seat joined): a quit or a crash in arena 1 goes on from arena 1 with the loadout.
+void SaveRunStartResume(rm::RunController& run) {
+    if (!run.HasActiveRun() || run.phase() != rm::Phase::Idle || run.state().arena_index != 0) return;
+    const rm::Status saved = run.SaveResumePoint(AdapterResumeState());
+    if (saved.ok()) {
+        RM_LOGI("resume: run %s saved at its start (a quit or a crash in arena 1 goes on from arena 1)", run.state().run_id.c_str());
+    } else {
+        RM_LOGW("resume: run %s not saved at its start (%s); a quit in arena 1 ends it as before", run.state().run_id.c_str(),
+                saved.message.c_str());
+    }
+}
+
+// Between arenas the run is saved where it stands (the results, the reward, the shop, a "?" stop, the route before it is
+// chosen): at once on reaching each screen, and again whenever its offers, purchases, supplies or inventory change (looked at
+// every kBetweenSaveCheckSeconds), so a quit or a crash brings it back as it was left. Not while the game's Organize/Buy
+// screen holds the run in the campaign's save data, nor online (its runs are the online session's).
+// Every core event but the profile's own (a purchase, a reroll, a reward, a stop's choice...): SaveBetweenArenas looks at once.
+// Events of the profile store's thread too, hence atomic.
+class RunChangeCounter final : public rm::IEventSink {
+public:
+    void OnEvent(const rm::Event& event) override {
+        if (event.type == rm::EventType::ProfileSaved || event.type == rm::EventType::ProfileLoaded) return;
+        serial_.fetch_add(1, std::memory_order_relaxed);
+    }
+    [[nodiscard]] std::uint32_t Serial() const { return serial_.load(std::memory_order_relaxed); }
+
+private:
+    std::atomic<std::uint32_t> serial_{0};
+};
+RunChangeCounter g_runChanges;
+
+struct BetweenSave {
+    std::string runId;
+    rm::Phase phase = rm::Phase::Idle;
+    int arena = -1;
+    std::uint32_t events = 0;
+    std::size_t core = 0;
+    std::uint64_t inventory = 0;
+    double checkedAt = -100.0;
+    int saves = 0;
+};
+BetweenSave g_betweenSave;
+constexpr double kBetweenSaveCheckSeconds = 1.0;
+
+void SaveBetweenArenas(double now) {
+    rm::RunController& run = *g->run;
+    if (g->settings.uiDemo || !run.HasActiveRun() || !g->match.inMatch || g->transition.pending || g_resumeScreens.pending || IsOnlineMercenaries()) {
+        return;
+    }
+    const rm::RunState& state = run.state();
+    if (!rm::ResumesBetweenArenas(state) || g->arenaEndRequested || ItemBoxOpen() || RunInItemBox() || !engine::LocalPlayer()) return;
+    BetweenSave& s = g_betweenSave;
+    const bool reached = s.runId != state.run_id || s.phase != state.phase || s.arena != state.arena_index;
+    const std::uint32_t events = g_runChanges.Serial();
+    if (!reached && events == s.events && now - s.checkedAt < kBetweenSaveCheckSeconds) return;
+    s.checkedAt = now;
+    s.events = events;
+    const std::size_t core = std::hash<std::string>{}(rm::SerializeRunResume(state));
+    const std::uint64_t inventory = InventoryFingerprint();
+    if (!reached && core == s.core && inventory == s.inventory) return;
+    const char* why = reached ? "its screen reached" : core != s.core ? "the run changed" : "the inventory changed";
+    if (reached && s.runId != state.run_id) s.saves = 0;
+    s.runId = state.run_id;
+    s.phase = state.phase;
+    s.arena = state.arena_index;
+    s.core = core;
+    s.inventory = inventory;
+    const rm::Status saved = run.SaveResumePoint(BetweenArenasResumeState());
+    if (saved.ok()) {
+        ++s.saves;
+        RM_LOGI("resume: run %s saved at %s after arena %d (%s; the run's save %d between arenas)", state.run_id.c_str(),
+                std::string(rm::PhaseName(state.phase)).c_str(), state.arena_index, why, s.saves);
+    } else {
+        // Waits for the next change; a quit meanwhile goes on from the last point saved.
+        RM_LOGW("resume: run %s NOT saved at %s after arena %d (%s): %s", state.run_id.c_str(), std::string(rm::PhaseName(state.phase)).c_str(),
+                state.arena_index, why, saved.message.c_str());
+    }
 }
 
 
@@ -29016,6 +29995,20 @@ private:
                 g->toasts.Push("Online test finished, but log export failed. Press F7 to retry.");
             }
         }
+        if (g_matchUiCloseRequested) {
+            // S3: the run left its match between arenas (suspended): its screens go with it.
+            g_matchUiCloseRequested = false;
+            if (matchui::IsOpen()) {
+                matchui::Close();
+                RM_LOGI("resume: the screens between arenas closed with the match");
+            }
+        }
+        if (g_resumeScreenRequested && !matchui::IsOpen()) {
+            // S3: a resumed run's screen between arenas, the world paused under it (built under its lock).
+            const nativemenu::ScreenId screen = *g_resumeScreenRequested;
+            g_resumeScreenRequested.reset();
+            matchui::Open(screen, MatchScreenPresentation());
+        }
         if (g->matchUiOpenRequested) {
             g->matchUiOpenRequested = false;
             matchui::Open(nativemenu::ScreenId::MatchResults, MatchScreenPresentation());  // built under its lock
@@ -29035,6 +30028,27 @@ private:
                 matchui::Open(nativemenu::ScreenId::MatchTester, MatchScreenPresentation(), g->elementPickSeat);
             }
         }
+        if (const int seat = matchui::TakePauseRunRow(); seat >= 0) {
+            // The pause screen's ROGUE: RUN row (S1): its card once the pause has closed.
+            std::lock_guard lock(g->mutex);
+            if (g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && !IsOnlineMercenaries()) {
+                g->runCardRequested = true;
+                g->runCardSeat = g->run->SeatCount() > 1 ? seat : -1;
+            }
+        }
+        if (g_toggleAsked.exchange(false) && HandleToggleKey()) {
+            RM_LOGI("F7: the RUN card closed");
+            matchui::Close();
+        }
+        if (g->runCardRequested) {
+            // The RUN card (S1): over a paused world, the player who asked for it alone on a split screen.
+            g->runCardRequested = false;
+            if (!matchui::IsOpen()) {
+                g->runCardOpen = true;
+                matchui::Open(nativemenu::ScreenId::RunCard, matchui::Presentation::PauseWorld, g->runCardSeat);
+            }
+        }
+        if (const char* why = std::exchange(g->leaveMatchWhy, nullptr)) LeaveMatch(why);
     }
 
     void TickLocked() {
@@ -29177,6 +30191,7 @@ private:
         { ProfileScope p("tick:ReleaseBossHolds"); ReleaseBossHolds(now); }
         { ProfileScope p("tick:WatchEventCamera"); WatchEventCamera(now); }
         { ProfileScope p("tick:DriveArena"); DriveArena(now); }
+        { ProfileScope p("tick:WatchStuck"); WatchStuck(now); }  // S2: the STUCK? card
         { ProfileScope p("tick:DetectEnemyDeaths"); DetectEnemyDeaths(now); }
         { ProfileScope p("tick:DriveZeroHealth"); DriveZeroHealth(now); }
         { ProfileScope p("tick:DriveHeadBursts"); DriveHeadBursts(now); }
@@ -29398,8 +30413,9 @@ private:
         g_besidePictureSeats.clear();  // this tick's (DriveBesideModels), to the HUD after the turns
         ForEachSeatTurn([&] {
             if (g->run->phase() == rm::Phase::ArenaActive && g->match.inMatch) ApplyBuildHealth();  // gains mid-arena
-            // Items earned by perks, rewards and the shop wait until the player is in a match.
-            if (g->match.inMatch && engine::LocalPlayer() && g->run->phase() != rm::Phase::Idle && ReadMercTimer().recent) {
+            // Items earned by perks, rewards and the shop wait until the player is in a match (S3: a resumed run's, until its
+            // saved inventory is laid out: OpenResumedScreens).
+            if (g->match.inMatch && engine::LocalPlayer() && g->run->phase() != rm::Phase::Idle && ReadMercTimer().recent && !g_resumeScreens.pending) {
                 ApplyItemGrants();
                 DriveTesterPick(now);
                 DriveBesideModels(now);
@@ -29450,6 +30466,8 @@ private:
             if (phase == rm::Phase::ArenaActive) overlay::SetFocused(false);
             g->lastPhase = phase;
         }
+        // S3: between arenas the run's resume point follows it (its screen, offers and inventory), after this tick's changes.
+        { ProfileScope p("tick:SaveBetweenArenas"); SaveBetweenArenas(now); }
     }
 };
 
@@ -29527,13 +30545,12 @@ void DrawHud(const rm::RunSnapshot& s) {
         g->toasts.Active().empty()) {
         return;
     }
-    if (intel) ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f), ImGuiCond_Always);
-    else ImGui::SetNextWindowPos(ImVec2(vp->Size.x - 12.0f, 12.0f), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
-    ImGui::SetNextWindowBgAlpha(0.55f);
-    ImGui::Begin("##rm_hud", nullptr,
-                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
-                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
     if (intel) {
+        ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowBgAlpha(0.55f);
+        ImGui::Begin("##rm_hud", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
         if (s.seat_count == 1) {
             ImGui::Text("Arena %d   %d enemies left", online ? g->onlineWave.arenaNumber : s.arena,
                         online ? g->onlineWave.displayRemaining : s.remaining);
@@ -29542,65 +30559,45 @@ void DrawHud(const rm::RunSnapshot& s) {
         ImGui::End();
         return;
     }
-    if (s.run_active) {
-        ImGui::Text("ROGUE MERCENARIES  %s", s.character_id.c_str());
-        ImGui::Text("Arena %d/%d  %s", s.arena, s.arena_count, s.phase_name.c_str());
-        if (s.phase == rm::Phase::ArenaActive) {
-            ImGui::Text("Enemies left: %d  (%d/%d)", s.remaining, s.kills, s.budget);
-        }
-        ImGui::Text("%s   Credits: +%lld", rm::NairaText(s.supplies).c_str(),
-                    static_cast<long long>(s.credits_pending));
-        if (TeamNeedsKeys(*g->run)) ImGui::Text("Keys: %d", s.keys);
-        if (s.kill_streak_bonus > 0.0) {
-            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "Streak +%.0f%% (%d)", s.kill_streak_bonus * 100.0,
-                               s.kill_streak_kills);
-        }
-        if (!s.loadout.empty()) ImGui::TextWrapped("Loadout: %s", s.loadout.c_str());
-        if (s.cheat_death_remaining > 0) ImGui::Text("Second wind: %d", s.cheat_death_remaining);
-        if (!s.perks.empty()) {
-            std::string line = "Perks:";
-            for (const auto& p : s.perks) {
-                line += " " + p.name + (p.stacks > 1 ? " x" + std::to_string(p.stacks) : "");
-            }
-            ImGui::TextWrapped("%s", line.c_str());
-        }
-        if (s.phase != rm::Phase::ArenaActive) {
-            ImGui::TextDisabled("F7: open run menu");
-        }
-    } else if (g->rogueModePending) {
-        ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.4f, 1.0f), "ROGUE MERCENARIES");
-        ImGui::TextDisabled(autopilot::Armed() ? "Starting: Solo, random stage, your character"
-                                               : "Solo, any stage, your character - the run starts with the match");
+    (void)vp;
+    // The corner in the menus' look (the user's pick in the Smaller Improvements workshop, 2026-12-09, U2 "A tag in the
+    // menus' look"): the mod's tag and how to open it; no run list (the HUD and the map show the run); the messages under
+    // it; the online states as a card at the top.
+    matchui::CornerTag tag;
+    if (g->rogueModePending) {
+        tag.title = "ROGUE MERCENARIES";
+        tag.line = autopilot::Armed() ? "STARTING: SOLO, RANDOM STAGE, YOUR CHARACTER" : "SOLO, ANY STAGE: THE RUN STARTS WITH THE MATCH";
     } else if (line) {
-        ImGui::TextDisabled(g->settings.everythingUnlocked ? "Rogue Mercenaries (everything unlocked) - Play menu or F7" : "Rogue Mercenaries - Play menu or F7");
+        tag.title = "ROGUE MERCENARIES";
+        tag.line = g->settings.everythingUnlocked ? "EVERYTHING UNLOCKED   PLAY MENU OR F7" : "PLAY MENU OR F7";
     }
+    for (const auto& toast : g->toasts.Active()) tag.messages.push_back(toast.text);
     if (g->onlineWave.displayPhase == 1) {
-        ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.30f, 1.0f), "ROGUE ARENA %d   /   %d ENEMIES LEFT",
-                           g->onlineWave.arenaNumber, g->onlineWave.displayRemaining);
+        tag.cardTitle = "ROGUE ARENA " + std::to_string(g->onlineWave.arenaNumber) + "   " +
+                        std::to_string(g->onlineWave.displayRemaining) + " ENEMIES LEFT";
         if (const auto resources = OnlineCombatHud()) {
-            ImGui::Text("%s   Credits: +%lld", rm::NairaText(resources->supplies).c_str(),
-                        static_cast<long long>(resources->creditsPending));
-            if (resources->seats[g->onlineWave.isHost ? 0 : 1].keysNeeded) ImGui::Text("Keys: %d", resources->keys);
+            std::string l = rm::NairaText(resources->supplies) + "   CREDITS +" + std::to_string(resources->creditsPending);
+            if (resources->seats[g->onlineWave.isHost ? 0 : 1].keysNeeded) l += "   KEYS " + std::to_string(resources->keys);
+            tag.cardLines.push_back(l);
         }
     } else if (g->onlineWave.displayPhase == 2) {
-        ImGui::TextColored(ImVec4(0.45f, 0.95f, 0.55f, 1.0f), "ROGUE ARENA %d CLEARED", g->onlineWave.arenaNumber);
+        tag.cardTitle = "ROGUE ARENA " + std::to_string(g->onlineWave.arenaNumber) + " CLEARED";
+        tag.cardArgb = 0xFFA6D46Fu;
     } else if (g->onlineWave.displayPhase == 3) {
-        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.35f, 1.0f), "ONLINE ARENA STOPPED");
-        ImGui::TextWrapped("%s", g->onlineWave.message.c_str());
+        tag.cardTitle = "ONLINE ARENA STOPPED";
+        tag.cardArgb = 0xFFF28C6Eu;
+        if (!g->onlineWave.message.empty()) tag.cardLines.push_back(g->onlineWave.message);
         if (g_onlineStopReturn && !g_onlineStopReturn->ending) {  // M11b A6
             const bool kept = g_onlineStageStartup && g_onlineStageStartup->continuationQueued && !g_onlineStageStartup->confirmedWipe;
-            ImGui::Text(kept ? "The run is saved: CONTINUE ONLINE RUN picks it up. Back to the online menu in %d s."
-                             : "The run is banked. Back to the online menu in %d s.",
-                        std::max(1, static_cast<int>(std::ceil(g_onlineStopReturn->at - Now()))));
+            const int left = std::max(1, static_cast<int>(std::ceil(g_onlineStopReturn->at - Now())));
+            tag.cardLines.push_back((kept ? std::string("The run is saved: CONTINUE ONLINE RUN picks it up. ") : std::string("The run is banked. ")) +
+                                    "Back to the online menu in " + std::to_string(left) + " s.");
         }
     } else if (OnlineArenaOwnsMatch()) {
-        ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.30f, 1.0f), "PREPARING ONLINE ARENA");
-        if (!g->onlineWave.message.empty()) ImGui::TextWrapped("%s", g->onlineWave.message.c_str());
+        tag.cardTitle = "PREPARING ONLINE ARENA";
+        if (!g->onlineWave.message.empty()) tag.cardLines.push_back(g->onlineWave.message);
     }
-    for (const auto& toast : g->toasts.Active()) {
-        ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.4f, 1.0f), "%s", toast.text.c_str());
-    }
-    ImGui::End();
+    matchui::DrawCornerTag(tag);
 }
 
 // Permanent progression: perks and weapons that need Credits before they can
@@ -29828,8 +30825,34 @@ void DrawRunPanel(const rm::RunSnapshot& s) {
     }
 }
 
-std::string ExportDiagnosticBundle() {
-    const auto zip = g->paths.dataDir / L"rogue-mercenaries-diagnostics.zip";
+// MAKE A BUG REPORT (MOD SETTINGS and the RUN card; the user's pick in the Smaller Improvements workshop, 2026-12-09, S4: "a
+// button"): the logs, the configs, the profile and the menu settings in one ZIP beside them; in the menus its folder opens
+// with the ZIP picked (on a thread of its own: Explorer is never started from the game's), in a match the toast says where it is
+// (a window opening over the fight would take the game's focus). The toast's text, or why it failed.
+std::string ExportBugReport(bool openFolder) {
+    const auto zip = g->paths.dataDir / L"rogue-mercenaries-bug-report.zip";
+    std::vector<std::filesystem::path> extra{g->paths.dataDir / std::string(rm::ProfileFileName(g->settings.everythingUnlocked)),
+                                             g->paths.dataDir / L"menu_settings.json"};
+    std::error_code ec;
+    std::erase_if(extra, [&](const std::filesystem::path& p) { return !std::filesystem::is_regular_file(p, ec); });
+    const std::string done = ExportDiagnosticBundle(zip, extra);
+    if (done.rfind("Report ready:", 0) != 0) return "The bug report failed: " + done;
+    RM_LOGI("bug report: %s (%s)", rm::PathText(zip).c_str(), openFolder ? "its folder opens" : "in a match: the toast says where");
+    if (openFolder) {
+        std::thread([path = zip.wstring()] {
+            const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            const std::wstring args = L"/select,\"" + path + L"\"";
+            ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+            if (SUCCEEDED(com)) CoUninitialize();
+        }).detach();
+        return "Bug report made: its folder opens. Send rogue-mercenaries-bug-report.zip with what happened.";
+    }
+    return "Bug report made: " + rm::PathText(zip) + ". Send it with what happened.";
+}
+
+std::string ExportDiagnosticBundle() { return ExportDiagnosticBundle(g->paths.dataDir / L"rogue-mercenaries-diagnostics.zip", {}); }
+
+std::string ExportDiagnosticBundle(const std::filesystem::path& zip, const std::vector<std::filesystem::path>& extra) {
     const std::string zipText = rm::PathText(zip);
     RM_LOGI("diagnostics: export starting (%s)", zipText.c_str());
     std::string summary = std::string("mod ") + kModVersion + " adapter " + kAdapterVersion +
@@ -29845,7 +30868,7 @@ std::string ExportDiagnosticBundle() {
                " sent=" + (probe.sent ? std::to_string(probe.sentNonce) : "none") +
                " received=" + (probe.received ? std::to_string(probe.receivedNonce) : "none") + "\n";
     try {
-        const auto report = rm::ExportDiagnostics(zip, g->paths.logDir, g->paths.configDir, {}, summary);
+        const auto report = rm::ExportDiagnostics(zip, g->paths.logDir, g->paths.configDir, extra, summary);
         if (report.status.ok()) {
             RM_LOGI("diagnostics: export finished (%zu files)", report.included.size());
             return "Report ready: " + zipText;
@@ -30274,6 +31297,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     auto loaded = LoadContent(paths);  // the configs, and the player's own guns (mods\Custom) among the named guns
     icons::SetDirectory(paths.configDir / L"icons");
     overlay::SetFontDirectory(paths.configDir / L"fonts");
+    overlay::SetToggleHandler(&OnToggleKey);  // F7: the Rogue menu or the RUN card (U3)
     hudnames::SetDirectory(paths.configDir / L"hud_names");
     gunlooks::SetDirectory(paths.configDir);
     SetFlameStreamSound(settings.flameStreamSound);
@@ -30302,6 +31326,14 @@ void ModInit(const Paths& paths, const Settings& settings) {
     g->fanout = std::make_unique<rm::FanoutSink>();
     g->fanout->AddSink(g->jsonl.get());
     g->fanout->AddSink(&g->toasts);
+    g->fanout->AddSink(&g_runChanges);  // S3: the run between arenas saved as it changes (SaveBetweenArenas)
+    // The menus' message strip (U1, the Smaller Improvements workshop): the newest toast while a Rogue screen is up.
+    matchui::SetMenuMessageSource([]() -> matchui::MenuMessage {
+        if (g == nullptr) return {};
+        const auto toasts = g->toasts.Active();
+        if (toasts.empty()) return {};
+        return {toasts.back().text, static_cast<float>(Now() - toasts.back().at)};
+    });
 
     if (!loaded.ok()) {
         RM_LOGE("content invalid; roguelite disabled (diagnostics only)");
@@ -30558,32 +31590,50 @@ void DrawLastEnemyMarkersIn(const engine::CameraView& cam, float x0, float y0, f
     const auto player = engine::LocalPlayer();
     float at[3] = {cam.eye[0], cam.eye[1], cam.eye[2]};
     if (player) UnitPosition(player, at);
-    const ImU32 red = IM_COL32(230, 40, 40, 235), dark = IM_COL32(0, 0, 0, 200);
+    // The menus' look (U6, the Smaller Improvements workshop, 2026-12-09): the danger red's pointer framed in ink, the
+    // distance in Barlow on a dark slanted chip framed in red, sized by MENU TEXT.
+    const float px = arenalook::DisplayScale() * arenatags::TextScale(matchui::MenuTextSize());
+    const float smallPx = arenatags::kTagSmall * px, slant = arenatags::kTagSlant * px;  // (`small` is a Windows macro)
+    ImFont* body = arenalook::Body(smallPx);
+    const auto chip = [&](arenatags::Box b, const char* text) {
+        b = arenatags::KeepInside(b, x0 + 2.0f, y0 + 2.0f, x0 + width - 2.0f, y0 + height - 2.0f);
+        arenalook::Slab(list, b, arenalook::kPanel, slant);
+        arenalook::SlabFrame(list, b, arenalook::kRed, slant, std::max(1.0f, 1.2f * px));
+        arenalook::CentredIn(list, body, smallPx, b, arenalook::kPaper, text);
+    };
     for (const std::uintptr_t unit : units) {
         float e[3];
         UnitPosition(unit, e);
         const float meters = std::sqrt((e[0] - at[0]) * (e[0] - at[0]) + (e[2] - at[2]) * (e[2] - at[2])) / 100.0f;
         char label[16];
-        std::snprintf(label, sizeof(label), "%.0f m", meters);
+        std::snprintf(label, sizeof(label), "%.0f M", meters);
+        const float textWidth = arenalook::Width(body, smallPx, label);
         float head[3] = {e[0], e[1] + 200.0f, e[2]};
         const auto p = rm::screenfx::Project(viewProj, head, width, height);
         if (p && p->x >= 20.0f && p->x <= width - 20.0f && p->y >= 20.0f && p->y <= height - 20.0f) {
-            const ImVec2 c(x0 + p->x, y0 + p->y);
-            list->AddTriangleFilled(ImVec2(c.x - 11.0f, c.y - 18.0f), ImVec2(c.x + 11.0f, c.y - 18.0f), ImVec2(c.x, c.y), dark);
-            list->AddTriangleFilled(ImVec2(c.x - 8.0f, c.y - 16.0f), ImVec2(c.x + 8.0f, c.y - 16.0f), ImVec2(c.x, c.y - 3.0f), red);
-            list->AddText(ImVec2(c.x - 14.0f, c.y - 36.0f), red, label);
+            const arenatags::Marker m = arenatags::MakeMarker(x0 + p->x, y0 + p->y, textWidth, px);
+            const float edge = 2.0f * px;
+            list->AddTriangleFilled({m.tipX - m.half - edge, m.tipY - m.tall - edge}, {m.tipX + m.half + edge, m.tipY - m.tall - edge},
+                                    {m.tipX, m.tipY + edge}, arenalook::kInk);
+            list->AddTriangleFilled({m.tipX - m.half, m.tipY - m.tall}, {m.tipX + m.half, m.tipY - m.tall}, {m.tipX, m.tipY}, arenalook::kRed);
+            chip(m.chip, label);
             continue;
         }
         // Off screen: an arrow on a ring round the middle, pointing its way (the angle from the camera's facing).
         const float angle = std::atan2(e[0] - cam.eye[0], e[2] - cam.eye[2]) - facing;
         const float sx = -std::sin(angle), sy = -std::cos(angle);  // screen right / up for "to the right" / "ahead"
-        const ImVec2 mid(x0 + width * 0.5f, y0 + height * 0.5f);
-        const float rx = width * 0.42f, ry = height * 0.40f;
-        const ImVec2 c(mid.x + sx * rx, mid.y + sy * ry);
-        const ImVec2 tip(c.x + sx * 16.0f, c.y + sy * 16.0f);
-        const ImVec2 side(-sy * 10.0f, sx * 10.0f);
-        list->AddTriangleFilled(tip, ImVec2(c.x + side.x, c.y + side.y), ImVec2(c.x - side.x, c.y - side.y), red);
-        list->AddText(ImVec2(c.x - sx * 30.0f - 14.0f, c.y - sy * 22.0f - 7.0f), red, label);
+        const arenatags::EdgeArrow a = arenatags::MakeEdgeArrow(sx, sy, x0, y0, width, height, 30.0f * px);
+        const ImVec2 c(a.x, a.y);
+        const float point = 17.0f * px, wide = 11.0f * px, edge = 2.0f * px;
+        const ImVec2 tip(c.x + sx * point, c.y + sy * point);
+        const ImVec2 side(-sy * wide, sx * wide), sideOut(-sy * (wide + edge), sx * (wide + edge));
+        list->AddTriangleFilled({tip.x + sx * edge, tip.y + sy * edge}, {c.x + sideOut.x - sx * edge, c.y + sideOut.y - sy * edge},
+                                {c.x - sideOut.x - sx * edge, c.y - sideOut.y - sy * edge}, arenalook::kInk);
+        list->AddTriangleFilled(tip, {c.x + side.x, c.y + side.y}, {c.x - side.x, c.y - side.y}, arenalook::kRed);
+        // Its distance behind the arrow, toward the middle.
+        const float w = textWidth + 2.0f * arenatags::kTagPadX * px + slant, h = smallPx + 2.0f * arenatags::kTagPadY * px;
+        const float cx = c.x - sx * (wide + w * 0.5f + 4.0f * px), cy = c.y - sy * (wide + h * 0.5f + 4.0f * px);
+        chip({cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f}, label);
     }
 }
 
@@ -30606,26 +31656,28 @@ void DrawMiniBossTagsIn(const engine::CameraView& cam, float x0, float y0, float
         const float head[3] = {at[0], at[1] + 240.0f, at[2]};
         const auto p = rm::screenfx::Project(viewProj, head, width, height);
         if (!p || p->x < 40.0f || p->x > width - 40.0f || p->y < 30.0f || p->y > height - 10.0f) continue;
+        // The menus' look (U6, the Smaller Improvements workshop, 2026-12-09): the affix's name in Anton on a dark slanted slab
+        // whose frame and bar are its colour, the bars under it on the menus' track; all sized by MENU TEXT.
         const auto rgb = TintRgb("elite_" + e.affix);
         const auto c8 = [](float v) { return static_cast<int>(std::clamp(v / 1.4f, 0.0f, 1.0f) * 255.0f); };
-        const ImU32 colour = IM_COL32(c8(rgb[0]), c8(rgb[1]), c8(rgb[2]), 245), dark = IM_COL32(0, 0, 0, 190);
-        const ImVec2 c(x0 + p->x, y0 + p->y);
+        const ImU32 colour = IM_COL32(c8(rgb[0]), c8(rgb[1]), c8(rgb[2]), 255);
+        const float px = arenalook::DisplayScale() * arenatags::TextScale(matchui::MenuTextSize());
         const char* title = AffixTitle(e.affix);
-        const ImVec2 size = ImGui::CalcTextSize(title);
-        list->AddText(ImVec2(c.x - size.x * 0.5f + 1.0f, c.y - 25.0f + 1.0f), dark, title);
-        list->AddText(ImVec2(c.x - size.x * 0.5f, c.y - 25.0f), colour, title);
-        const float w = 96.0f, h = 6.0f;
+        ImFont* nameFont = arenalook::Display(arenatags::kTagTitle * px);
         // A copy's health and armor are the host's, as its heartbeat last said (M11b B6).
         const float health = e.remote ? e.health255 / 255.0f : std::clamp(static_cast<float>(hp->hp) / static_cast<float>(hp->max), 0.0f, 1.0f);
-        list->AddRectFilled(ImVec2(c.x - w * 0.5f - 1.0f, c.y - 6.0f), ImVec2(c.x + w * 0.5f + 1.0f, c.y + 1.0f), dark);
-        list->AddRectFilled(ImVec2(c.x - w * 0.5f, c.y - 5.0f), ImVec2(c.x - w * 0.5f + w * health, c.y), IM_COL32(220, 40, 40, 240));
         const float armorShare = e.remote ? e.armor255 / 255.0f : e.armorMax > 0.0 ? static_cast<float>(e.armorLeft / e.armorMax) : 0.0f;
-        if (e.affix == "armored" && armorShare > 0.0f) {
-            const float armor = std::clamp(armorShare, 0.0f, 1.0f);
-            list->AddRectFilled(ImVec2(c.x - w * 0.5f - 1.0f, c.y - 12.0f), ImVec2(c.x + w * 0.5f + 1.0f, c.y - 6.0f), dark);
-            list->AddRectFilled(ImVec2(c.x - w * 0.5f, c.y - 11.0f), ImVec2(c.x - w * 0.5f + w * armor, c.y - 7.0f), IM_COL32(170, 190, 230, 240));
-        }
-        (void)h;
+        const bool armored = e.affix == "armored" && armorShare > 0.0f;
+        // Kept inside the view (a tag near its edge slides in whole).
+        const arenatags::EliteTag tag = arenatags::KeepTagInside(
+            arenatags::MakeEliteTag(x0 + p->x, y0 + p->y, arenalook::Width(nameFont, arenatags::kTagTitle * px, title), px, armored),
+            x0 + 2.0f, y0 + 2.0f, x0 + width - 2.0f, y0 + height - 2.0f);
+        const float slant = arenatags::kTagSlant * px;
+        arenalook::Slab(list, tag.slab, arenalook::kPanel, slant);
+        arenalook::SlabFrame(list, tag.slab, colour, slant, std::max(1.0f, 1.5f * px));
+        arenalook::CentredIn(list, nameFont, tag.title, tag.slab, colour, title);
+        if (armored) arenalook::Bar(list, tag.armor, armorShare, arenalook::kSteel);
+        arenalook::Bar(list, tag.health, health, arenalook::kRed);
     }
 }
 
@@ -31301,6 +32353,7 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawSpecialWidgets"); WithSpecialsRun([] { DrawSpecialWidgets(); }); }
     { ProfileScope p("draw:DrawMovesCard"); WithSpecialsRun([] { DrawMovesCard(); }); }
     { ProfileScope p("draw:DrawInfoPanel"); DrawInfoPanel(Now()); }
+    DrawStuckOffer(Now());  // S2
     if (g->run->SeatCount() > 1) {
         ForEachSeatTurn([] {  // M10: each player's card on their half
             g_drawShiftY = g->run->ActiveSeat() == 0 ? -kSplitHalfLines : 0.0f;

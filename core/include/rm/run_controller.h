@@ -678,21 +678,25 @@ public:
     Status AbandonRun(double now);
 
     // --- going on with a run (2026-11-07: long runs must survive a crash or a quit) ----------
-    /// Between arenas (route chosen, before the next arena begins): the run is written into the
-    /// profile's active run as the point it goes on from, with `adapter_state` (JSON the adapter
-    /// reads back: what it carries into the next arena). Saves the profile.
+    /// Before the run's first arena (Idle), between two arenas (an arena's results, its reward, the shop, the next route,
+    /// a "?" stop: rm::ResumesBetweenArenas) or before the next arena (its route chosen): the run is written into the
+    /// profile's active run as the point it goes on from, with `adapter_state` (JSON the adapter reads back: what the
+    /// player carries). Saves the profile. Refused during an arena and once the run is over.
     Status SaveResumePoint(std::string adapter_state);
     /// No run active and the profile holds one with a resume point.
     [[nodiscard]] bool CanResumeRun() const;
-    /// The profile's run again, before the arena it was saved before (route selection with its
-    /// route chosen; the first arena from Idle): the character rebuilt from content (skin and
-    /// perk builds), the random streams drawn anew for that arena, cooldowns ready. Returns the
-    /// adapter's state saved with it. Fails when the content no longer has its character or skin.
+    /// The profile's run again where it was saved: before an arena (route selection with its route chosen; the first arena
+    /// from Idle), the random streams drawn anew for that arena; or between two arenas, at the phase it was left in with
+    /// the same offers (its reward, its shop, its route choices, its stop), the streams drawn anew by the run's resume
+    /// count so later draws never repeat what was shown. The character rebuilt from content (skin and perk builds),
+    /// cooldowns ready. Returns the adapter's state saved with it. Fails when the content no longer has its character or
+    /// skin.
     Result<std::string> ResumeRun();
     /// The active run's match was left (a quit, a crash's aftermath): the run stops without being
-    /// settled and goes on later from its resume point (the arena it was in is played again).
+    /// settled and goes on later from its resume point (the arena it was in is played again; a
+    /// screen between arenas comes back as saved). `reason` goes in the RunSuspended event.
     /// Fails without a resume point (the caller abandons it instead).
-    Status SuspendRun(double now);
+    Status SuspendRun(double now, std::string_view reason = "unknown");
     /// Valid from Idle with a fresh run (first arena) or RouteSelection after ChooseRoute.
     Status BeginArena(double now);
     KillOutcome OnEnemyKilled(const KillEvent& kill, std::vector<HealRequest>* owner_heals = nullptr);
@@ -783,7 +787,10 @@ public:
     [[nodiscard]] int RemainingEnemies() const;
     /// Requires ArenaActive and IsArenaComplete(). Grades the arena, awards clear supplies,
     /// accrues credits, generates the reward offer (none after the final arena) and moves to ArenaResults.
-    Result<ArenaResult> CompleteArena(double now);
+    /// ArenaEnd::Cut (END THIS ARENA on the RUN card, the user's pick in the Smaller Improvements workshop, 2026-12-09:
+    /// "pays for what you killed, without the clear bonus, so it can't be used to skip arenas"): whatever is left standing,
+    /// the kills' Credits only: no clear Naira, no clear Credits, no clear bonuses or perks' clear payouts, rating C.
+    Result<ArenaResult> CompleteArena(double now, ArenaEnd end = ArenaEnd::Cleared);
     /// ArenaResults -> RewardSelection, or RunComplete after the final arena.
     Status ContinueToRewards();
 

@@ -172,7 +172,83 @@ json ResultToJson(const ArenaResult& r) {
             // A "?" stop's (rm/stops.h).
             {"stop_id", r.stop_id},
             {"stop_title", r.stop_title},
-            {"stop_choice", r.stop_choice}};
+            {"stop_choice", r.stop_choice},
+            // Its missions and Bonus Time cards (the results screen's, a resume at it included).
+            {"missions_given", r.missions_given},
+            {"missions_done", r.missions_done},
+            {"mission_points", r.mission_points},
+            {"bonus_given", r.bonus_given},
+            {"bonus_done", r.bonus_done},
+            {"bonus_points", r.bonus_points},
+            {"style_added", Fin(r.style_added)}};
+}
+
+// ---- between arenas (version 2): the offers the screens show, as they were drawn ------------------------------------
+
+// A kind by its name (RewardKindName, ShopOfferKindName, PhaseName): `fallback` for an unknown one.
+template <class E, class NameFn>
+E KindByName(const std::string& name, E first, E last, E fallback, NameFn nameOf) {
+    for (int k = static_cast<int>(first); k <= static_cast<int>(last); ++k) {
+        if (nameOf(static_cast<E>(k)) == name) return static_cast<E>(k);
+    }
+    return fallback;
+}
+
+// A weapon an offer carries, when it carries one (a gun, a refine, an upgrade's target).
+bool HasWeapon(const WeaponInstance& w) { return !w.instance_id.empty() || !w.base_id.empty(); }
+
+json RewardChoiceToJson(const RewardChoice& c) {
+    json j = {{"kind", std::string(RewardKindName(c.kind))}, {"rarity", std::string(RarityName(c.rarity))}};
+    if (!c.perk_id.empty()) j["perk_id"] = c.perk_id;
+    if (HasWeapon(c.weapon)) j["weapon"] = WeaponToJson(c.weapon);
+    if (c.supplies != 0) j["supplies"] = c.supplies;
+    if (!c.item_id.empty()) j["item_id"] = c.item_id;
+    if (c.item_count != 0) j["item_count"] = c.item_count;
+    if (!c.target_instance_id.empty()) j["target_instance_id"] = c.target_instance_id;
+    return j;
+}
+
+RewardChoice RewardChoiceFromJson(const json& j) {
+    RewardChoice c;
+    c.kind = KindByName(Get(j, "kind", std::string()), RewardKind::Perk, RewardKind::Refine, RewardKind::Supplies, RewardKindName);
+    c.rarity = ParseRarity(Get(j, "rarity", std::string("common"))).value_or(Rarity::Common);
+    c.perk_id = Get(j, "perk_id", std::string());
+    if (const json& w = Get(j, "weapon", json()); w.is_object()) c.weapon = WeaponFromJson(w);
+    c.supplies = Get(j, "supplies", std::int64_t{0});
+    c.item_id = Get(j, "item_id", std::string());
+    c.item_count = Get(j, "item_count", 0);
+    c.target_instance_id = Get(j, "target_instance_id", std::string());
+    return c;
+}
+
+json ShopOfferToJson(const ShopOffer& o) {
+    json j = {{"kind", std::string(ShopOfferKindName(o.kind))}, {"price", o.price}, {"purchased", o.purchased},
+              {"rarity", std::string(RarityName(o.rarity))}, {"purchases", o.purchases}};
+    if (o.heal_fraction != 0.0) j["heal_fraction"] = Fin(o.heal_fraction);
+    if (!o.perk_id.empty()) j["perk_id"] = o.perk_id;
+    if (!o.item_id.empty()) j["item_id"] = o.item_id;
+    if (!o.target_instance_id.empty()) j["target_instance_id"] = o.target_instance_id;
+    if (o.target_level != 0) j["target_level"] = o.target_level;
+    if (HasWeapon(o.weapon)) j["weapon"] = WeaponToJson(o.weapon);
+    if (o.restricted) j["restricted"] = true;
+    return j;
+}
+
+ShopOffer ShopOfferFromJson(const json& j) {
+    ShopOffer o;
+    o.kind = KindByName(Get(j, "kind", std::string()), ShopOfferKind::Heal, ShopOfferKind::Refine, ShopOfferKind::Heal, ShopOfferKindName);
+    o.price = Get(j, "price", std::int64_t{0});
+    o.purchased = Get(j, "purchased", false);
+    o.rarity = ParseRarity(Get(j, "rarity", std::string("common"))).value_or(Rarity::Common);
+    o.purchases = Get(j, "purchases", std::uint64_t{0});
+    o.heal_fraction = Get(j, "heal_fraction", 0.0);
+    o.perk_id = Get(j, "perk_id", std::string());
+    o.item_id = Get(j, "item_id", std::string());
+    o.target_instance_id = Get(j, "target_instance_id", std::string());
+    o.target_level = Get(j, "target_level", 0);
+    if (const json& w = Get(j, "weapon", json()); w.is_object()) o.weapon = WeaponFromJson(w);
+    o.restricted = Get(j, "restricted", false);
+    return o;
 }
 
 // A stop's changes waiting for the next arena (rm/stops.h StopArenaMods).
@@ -244,12 +320,20 @@ ArenaResult ResultFromJson(const json& j) {
     r.big_kills = Get(j, "big_kills", 0);
     r.letter_kills = Get(j, "letter_kills", std::array<int, 5>{});
     r.letter_points = Get(j, "letter_points", std::array<std::int64_t, 5>{});
+    r.missions_given = Get(j, "missions_given", 0);
+    r.missions_done = Get(j, "missions_done", 0);
+    r.mission_points = Get(j, "mission_points", std::int64_t{0});
+    r.bonus_given = Get(j, "bonus_given", 0);
+    r.bonus_done = Get(j, "bonus_done", 0);
+    r.bonus_points = Get(j, "bonus_points", std::int64_t{0});
+    r.style_added = Get(j, "style_added", 0.0);
     return r;
 }
 
 // One player's own fields (PlayerSeat's that a resume point keeps): the run's own, and in local
-// co-op each other seat's in "seats".
-void PlayerToJson(const RunState& run, json& j) {
+// co-op each other seat's in "seats". `offers`: a point between arenas also keeps the player's reward offer and shop, as
+// they were drawn (the same offers after the resume).
+void PlayerToJson(const RunState& run, json& j, bool offers) {
     j["character_id"] = run.character_id;
     j["skin_id"] = run.skin_id;
     json items = json::array();
@@ -283,6 +367,20 @@ void PlayerToJson(const RunState& run, json& j) {
     j["charm_stacks"] = run.charm_stacks;
     if (run.player_hp) j["player_hp"] = Fin(*run.player_hp);
     if (run.player_hp_max) j["player_hp_max"] = Fin(*run.player_hp_max);
+    if (!offers) return;
+    json reward = json::array();
+    for (const RewardChoice& c : run.reward_offer) reward.push_back(RewardChoiceToJson(c));
+    json shop = json::array();
+    for (const ShopOffer& o : run.shop_offers) shop.push_back(ShopOfferToJson(o));
+    j["offers"] = {{"reward_offer", std::move(reward)},
+                   {"reward_rarity_shift", Fin(run.reward_rarity_shift)},
+                   {"reward_rank_marks", run.reward_rank_marks},
+                   {"reward_refine_sure", run.reward_refine_sure},
+                   {"reward_chosen", run.reward_chosen},
+                   {"shop_offers", std::move(shop)},
+                   {"free_shop_rerolls", run.free_shop_rerolls},
+                   {"shop_restocks", run.shop_restocks},
+                   {"shop_generation", run.shop_generation}};
 }
 
 void PlayerFromJson(const json& j, RunState& r) {
@@ -322,6 +420,17 @@ void PlayerFromJson(const json& j, RunState& r) {
     r.charm_stacks = std::clamp(Get(j, "charm_stacks", 0), 0, 1000);
     if (j.contains("player_hp") && j.at("player_hp").is_number()) r.player_hp = j.at("player_hp").get<double>();
     if (j.contains("player_hp_max") && j.at("player_hp_max").is_number()) r.player_hp_max = j.at("player_hp_max").get<double>();
+    const json& offers = Get(j, "offers", json::object());
+    if (!offers.is_object() || offers.empty()) return;
+    for (const json& c : Get(offers, "reward_offer", json::array())) r.reward_offer.push_back(RewardChoiceFromJson(c));
+    r.reward_rarity_shift = Get(offers, "reward_rarity_shift", 0.0);
+    r.reward_rank_marks = Get(offers, "reward_rank_marks", -1);
+    r.reward_refine_sure = Get(offers, "reward_refine_sure", false);
+    r.reward_chosen = Get(offers, "reward_chosen", false);
+    for (const json& o : Get(offers, "shop_offers", json::array())) r.shop_offers.push_back(ShopOfferFromJson(o));
+    r.free_shop_rerolls = Get(offers, "free_shop_rerolls", 0);
+    r.shop_restocks = Get(offers, "shop_restocks", 0);
+    r.shop_generation = Get(offers, "shop_generation", 0);
 }
 
 // Seat `i`'s player on a RunState of their own (for a seat that is not the active one).
@@ -332,11 +441,56 @@ RunState SeatView(const RunState& run, std::size_t i) {
     return view;
 }
 
+Phase PhaseByName(const std::string& name) { return KindByName(name, Phase::Idle, Phase::Stop, Phase::Idle, PhaseName); }
+
 }  // namespace
+
+bool ResumesBetweenArenas(const RunState& run) {
+    switch (run.phase) {
+        case Phase::ArenaResults:
+        case Phase::RewardSelection:
+        case Phase::Shop:
+        case Phase::Stop:
+            return true;
+        case Phase::RouteSelection:
+            return !run.route_chosen;  // chosen: the point before the next arena (version 1)
+        case Phase::Idle:
+        case Phase::ArenaActive:
+        case Phase::RunComplete:
+        case Phase::RunFailed:
+            break;
+    }
+    return false;
+}
 
 std::string SerializeRunResume(const RunState& run) {
     json j;
-    j["version"] = kRunResumeVersion;
+    const bool between = ResumesBetweenArenas(run);
+    j["version"] = between ? kRunResumeVersion : 1;
+    j["resumes"] = run.resumes;
+    if (between) {
+        // The screen it was left on (S3, 2026-12-09) and what those screens show, as drawn.
+        j["phase"] = std::string(PhaseName(run.phase));
+        j["route_chosen"] = run.route_chosen;
+        json routes = json::array();
+        for (const RouteChoice& c : run.route_choices) {
+            routes.push_back({{"route_id", c.route_id}, {"curse_perk_id", c.curse_perk_id}, {"map_key", c.map_key}, {"node", c.node}});
+        }
+        j["route_choices"] = std::move(routes);
+        if (!run.stop_id.empty()) j["stop_id"] = run.stop_id;
+        if (run.stop_pick) j["stop_pick"] = true;
+        if (run.style) {
+            json boxes = json::array();
+            for (const StyleBox& b : run.style_boxes) {
+                json loot = json::array();
+                for (const RewardChoice& c : b.loot) loot.push_back(RewardChoiceToJson(c));
+                boxes.push_back({{"tier", b.tier}, {"rarity", std::string(RarityName(b.rarity))}, {"loot", std::move(loot)}});
+            }
+            j["style_boxes"] = std::move(boxes);
+            j["style_wheel"] = run.style_wheel;
+            j["style_spins"] = run.style_spins;
+        }
+    }
     j["run_id"] = run.run_id;
     j["seed"] = run.seed;
     j["length_id"] = run.length_id;
@@ -349,26 +503,29 @@ std::string SerializeRunResume(const RunState& run) {
     // The top level is player 1's (seat 0); a co-op run's other players are in "seats".
     const bool coop = run.seats.size() > 1;
     if (coop && run.active_seat != 0) {
-        PlayerToJson(SeatView(run, 0), j);
+        PlayerToJson(SeatView(run, 0), j, between);
     } else {
-        PlayerToJson(run, j);
+        PlayerToJson(run, j, between);
     }
     if (coop) {
         json seats = json::array();
         json down = json::array();
+        json shopDone = json::array();
         for (std::size_t i = 0; i < run.seats.size(); ++i) {
             down.push_back(i < run.seat_status.size() && run.seat_status[i].down);
+            shopDone.push_back(i < run.seat_status.size() && run.seat_status[i].shop_done);
             if (i == 0) continue;
             json s = json::object();
             if (static_cast<int>(i) == run.active_seat) {
-                PlayerToJson(run, s);
+                PlayerToJson(run, s, between);
             } else {
-                PlayerToJson(SeatView(run, i), s);
+                PlayerToJson(SeatView(run, i), s, between);
             }
             seats.push_back(std::move(s));
         }
         j["seats"] = std::move(seats);
         j["seats_down"] = std::move(down);
+        if (between) j["seats_shop_done"] = std::move(shopDone);  // who has left this shop visit
     }
     j["chests_opened"] = run.chests_opened;
     j["keys"] = run.keys;
@@ -411,12 +568,38 @@ std::string SerializeRunResume(const RunState& run) {
 Status ParseRunResume(std::string_view text, RunState& out) {
     const json j = json::parse(text, nullptr, false);
     if (!j.is_object()) return Status::Error(ErrorCode::ParseError, "resume point is not a JSON object");
-    if (Get(j, "version", 0) != kRunResumeVersion) {
-        return Status::Error(ErrorCode::ParseError, "resume point version " + std::to_string(Get(j, "version", 0)) + " is not " +
-                                                        std::to_string(kRunResumeVersion));
+    const int version = Get(j, "version", 0);
+    if (version < kRunResumeOldestVersion || version > kRunResumeVersion) {
+        return Status::Error(ErrorCode::ParseError, "resume point version " + std::to_string(version) + " is not " +
+                                                        std::to_string(kRunResumeOldestVersion) + " to " + std::to_string(kRunResumeVersion));
     }
     try {
         RunState r;
+        r.resumes = std::max(0, Get(j, "resumes", 0));
+        if (version >= 2 && j.contains("phase")) {
+            // Between arenas: the screen it was left on and what its screens show (a version 1 point leaves the phase Idle).
+            r.phase = PhaseByName(Get(j, "phase", std::string()));
+            r.route_chosen = Get(j, "route_chosen", false);
+            for (const json& c : Get(j, "route_choices", json::array())) {
+                RouteChoice choice;
+                choice.route_id = Get(c, "route_id", std::string());
+                choice.curse_perk_id = Get(c, "curse_perk_id", std::string());
+                choice.map_key = Get(c, "map_key", -1);
+                choice.node = Get(c, "node", -1);
+                r.route_choices.push_back(std::move(choice));
+            }
+            r.stop_id = Get(j, "stop_id", std::string());
+            r.stop_pick = Get(j, "stop_pick", false);
+            for (const json& b : Get(j, "style_boxes", json::array())) {
+                StyleBox box;
+                box.tier = Get(b, "tier", 0);
+                box.rarity = ParseRarity(Get(b, "rarity", std::string("common"))).value_or(Rarity::Common);
+                for (const json& c : Get(b, "loot", json::array())) box.loot.push_back(RewardChoiceFromJson(c));
+                r.style_boxes.push_back(std::move(box));
+            }
+            r.style_wheel = Get(j, "style_wheel", std::vector<int>{});
+            r.style_spins = Get(j, "style_spins", std::vector<int>{});
+        }
         r.run_id = j.at("run_id").get<std::string>();
         r.seed = j.at("seed").get<std::uint64_t>();
         r.length_id = Get(j, "length_id", std::string());
@@ -439,9 +622,13 @@ Status ParseRunResume(std::string_view text, RunState& out) {
                 r.seats.push_back(std::move(seat));
             }
             const json& down = Get(j, "seats_down", json::array());
+            const json& shopDone = Get(j, "seats_shop_done", json::array());
             r.seat_status.resize(r.seats.size());
             for (std::size_t i = 0; i < r.seat_status.size() && i < down.size(); ++i) {
                 r.seat_status[i].down = down[i].is_boolean() && down[i].get<bool>();
+            }
+            for (std::size_t i = 0; i < r.seat_status.size() && i < shopDone.size(); ++i) {
+                r.seat_status[i].shop_done = shopDone[i].is_boolean() && shopDone[i].get<bool>();
             }
             r.active_seat = 0;
         }

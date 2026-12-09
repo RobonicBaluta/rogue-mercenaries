@@ -178,6 +178,29 @@ TEST_CASE("STATISTICS lists the records, the bests once played, and the last run
     CHECK(Has(ByKey(rows, "style")->help, "3 style runs played."));
     CHECK(ByKey(rows, "last_run")->label == "LAST RUN   COMPLETE");
     CHECK(metamenus::StatisticsItems(*content, p, false).back().label == "LAST RUN   OVER");
+
+    // Each row is a tile: its section, its big number and the caption under it (the Smaller Improvements quick pick,
+    // 2026-12-09: "Runs, kills, bosses and characters, each in a section with big numbers").
+    std::vector<std::string> sections;
+    for (const auto& r : rows) sections.push_back(r.tileSection);
+    CHECK(sections == std::vector<std::string>{"RUNS", "RUNS", "RUNS", "KILLS", "KILLS", "BOSSES", "CHARACTERS", "RECORDS", "RECORDS", "LAST RUN"});
+    CHECK(ByKey(rows, "earned")->tileNumber == "4,321");
+    CHECK(ByKey(rows, "earned")->tileCaption == "CREDITS EARNED");
+    CHECK(ByKey(rows, "runs")->tileNumber == "3");
+    CHECK(ByKey(rows, "best")->tileCaption == "ARENAS IN THE BEST RUN");
+    CHECK(ByKey(rows, "kills")->tileNumber == "1,234");
+    CHECK(ByKey(rows, "ratings")->tileCaption == "S RATINGS");
+    CHECK(ByKey(rows, "bosses")->tileNumber == "1");
+    CHECK(ByKey(rows, "bosses")->tileCaption == "BOSS BEATEN");
+    CHECK(ByKey(rows, "favourite")->tileNumber == "2");
+    CHECK(ByKey(rows, "favourite")->tileCaption == "RUNS AS " + metamenus::Caps(chris->name));
+    CHECK(ByKey(rows, "daily")->tileNumber == "58,630");
+    CHECK(ByKey(rows, "style")->tileNumber == "12,000");
+    CHECK(ByKey(rows, "last_run")->tileNumber == "COMPLETE");
+    for (const auto& r : metamenus::StatisticsItems(*content, fresh, std::nullopt)) {
+        CHECK_FALSE(r.tileSection.empty());
+        CHECK(r.tileNumber == "0");
+    }
 }
 
 TEST_CASE("CREDITS lists the makers, those who gave their permission, every supported mod once, then the thanks", "[menu]") {

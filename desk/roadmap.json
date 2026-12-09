@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T00:50:49+01:00",
+ "updated": "2026-12-09T09:36:45+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -4325,9 +4325,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 25,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-09T00:13:43+01:00",
-   "updated": "2026-12-09T00:45:17+01:00",
+   "updated": "2026-12-09T09:36:45+01:00",
    "history": [
     {
      "at": "2026-12-09T00:13:43+01:00",
@@ -4346,14 +4346,77 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Part 1, softlocks: what catches a stuck run today and what nothing catches yet; S1 a way out you choose (my pick: a ROGUE: RUN row on the game's pause screen opening a RUN card: move me, end this arena, save and leave, abandon), S2 what happens when the mod spots a stuck run (offer the way out), S3 what a quit or crash costs (every one keeps the run), S4 a bug report button (MOD SETTINGS). Part 2, screens with their first look: U1 where menu messages show (they never do today: a strip above the buttons), U2 the top-right box (a tag), U3 the F7 window (opens the Rogue menu), U4 value rows (arro"
+    },
+    {
+     "at": "2026-12-09T08:28:06+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-09T08:28:56+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Needs you: Your answers never reached the page's store: its storage was never turned on (that needs your approval), so they stayed in the browser you answered in. The store is empty and there are no comments. Please paste the box at the bottom of the page ('Your answers, to paste into the chat', Copy button) into this card's chat on the Chats tab. Not the card's reply box: that cuts text at 800 characters."
+    },
+    {
+     "at": "2026-12-09T08:31:36+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All my picks; SELL's hold very quick, a tap never sells"
+    },
+    {
+     "at": "2026-12-09T08:32:01+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Menu screens first: arrows on the value rows (MOD SETTINGS, ASCENSION), the message strip above the buttons, the confirm card and SELL's quick hold"
+    },
+    {
+     "at": "2026-12-09T08:47:07+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Menus done and building (arrows on value rows, message strip, confirm card, SELL hold). Now the RUN card (S1), stuck watch (S2), bug report (S4), top-right tag (U2), F7 (U3); quits keep the run (S3), arena tags (U6) and split-screen pick (U7) in parallel"
+    },
+    {
+     "at": "2026-12-09T08:53:26+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "S1 RUN card (move me, end arena, save and leave, abandon, bug report) and F7 opening it"
+    },
+    {
+     "at": "2026-12-09T09:17:58+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "RUN card, pause row, F7, STUCK? card, bug report and arena tags built (tests pass); now the waiting screens, STATISTICS and the split vote; S3 (quits keep the run) and U7 finishing"
+    },
+    {
+     "at": "2026-12-09T09:36:45+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Not finished yet: STATISTICS sections done; S3 (quits keep the run) and U7 (split-screen pick together) merged, 29/29 tests pass. Left: the split vote restyle, the without-asking items (safety-net tests, rescue reasons, hang watchdog, offline spawn give-up, glyphs, help wrap, README), then install and the test list"
     }
    ],
-   "progress": "Part 1, softlocks: what catches a stuck run today and what nothing catches yet; S1 a way out you choose (my pick: a ROGUE: RUN row on the game's pause screen opening a RUN card: move me, end this arena, save and leave, abandon), S2 what happens when the mod spots a stuck run (offer the way out), S3 what a quit or crash costs (every one keeps the run), S4 a bug report button (MOD SETTINGS). Part 2, screens with their first look: U1 where menu messages show (they never do today: a strip above the buttons), U2 the top-right box (a tag), U3 the F7 window (opens the Rogue menu), U4 value rows (arro",
+   "progress": "Not finished yet: STATISTICS sections done; S3 (quits keep the run) and U7 (split-screen pick together) merged, 29/29 tests pass. Left: the split vote restyle, the without-asking items (safety-net tests, rescue reasons, hang watchdog, offline spawn give-up, glyphs, help wrap, README), then install and the test list",
    "workshop": {
     "url": "https://claude.ai/artifact/Un2cDRyXf7CSkhNPD4F3K5",
     "title": "Smaller Improvements"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "S1: a ROGUE: RUN row on the game's pause screen (START) opens a RUN card: MOVE ME, END THIS ARENA (after 60 s with no kill, pays the kills without the clear bonus), SAVE AND LEAVE, ABANDON RUN (hold A); F7 opens the same card",
+    "S2: the mod watches for a stuck run (90 s with enemies left and no kill, spawn or damage; a boss with no damage for 2 min) and offers the way out: a STUCK? card, hold Y move me, hold X end this arena, gone after 10 s or when anything moves",
+    "S3: every quit and crash keeps the run, from arena 1 and from the screens between arenas (same offers); only ABANDON RUN ends a run",
+    "S4: MAKE A BUG REPORT in MOD SETTINGS and on the RUN card: one zip of the logs, settings and the run's save, its folder opened, where it is said",
+    "U1: menu messages (ORGANIZE's sales and refusals, element picks, stop results) in a strip above the footer's buttons for 4 s",
+    "U2: the top-right box becomes a tag in the menus' look (the name and how to open it); the run's list goes; online states become a card at the top",
+    "U3: F7 opens the Rogue menu (in an arena, the RUN card); the old window stays for testers in developer mode",
+    "U4: value rows get arrows (< LARGE >): left/right change, A steps on, the help lists every value; ASCENSION too",
+    "U5: a card for abandoning or starting over a saved run and for today's DAILY; SELL is a hold. You: 'sell make the hold button very fast so it doesn't annoy anyone but fastpress doesn't sell in case they wanted something else'",
+    "U6: boss tags, last-enemy markers, YOUR MOVES, Uroboros' form and the special rings in the menus' look, sized by MENU TEXT",
+    "U7: split screen: both players pick on one character select at once, player 1's cursor orange, player 2's blue, each pad its own; skins on each player's half",
+    "Quick picks: WAITING and connecting get a turning ring, the seconds waited and B CANCEL; STATISTICS in sections with big numbers; the split route vote restyled with the map as big as each half allows; the BACK rows stay",
+    "Without asking: tests for the fixes that have none and the four safety nets; every rescue logs why; the hang watchdog for everyone (log only); offline spawns give up like online; real LT/RT/L3/R3/START glyphs; help text wraps itself; README's last-enemy text"
+   ]
   },
   {
    "id": "rogue-desk-on-a-phone",
@@ -4446,7 +4509,7 @@
    "url": "https://claude.ai/artifact/Un2cDRyXf7CSkhNPD4F3K5",
    "title": "Smaller Improvements",
    "date": "2026-12-09",
-   "state": "open",
+   "state": "answered",
    "about": "Part 1, softlocks: what catches a stuck run today and what nothing catches yet; S1 a way out you choose (my pick: a ROGUE: RUN row on the game's pause screen opening a RUN card: move me, end this arena, save and leave, abandon), S2 what happens when the mod spots a stuck run (offer the way out), S3 what a quit or crash costs (every one keeps the run), S4 a bug report button (MOD SETTINGS). Part 2, screens with their first look: U1 where menu messages show (they never do today: a strip above the buttons), U2 the top-right box (a tag), U3 the F7 window (opens the Rogue menu), U4 value rows (arrows), U5 confirmations (a card for big ones, hold for SELL), U6 arena tags in the menus' look, U7 split-screen character pick (both on one screen); quick picks: WAITING ring, STATISTICS sections, split route vote, BACK rows. The page's answer store still needs your approval: until then answers stay in the browser with a copy box."
   },
   {

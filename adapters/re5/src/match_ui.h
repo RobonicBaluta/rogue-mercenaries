@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "native_menu.h"
+#include "split_pick.h"
 #include "ui_prompts.h"
 
 // In-match host for the Rogue menus. Each couch seat has an independent stack, cursor and
@@ -16,6 +17,12 @@ bool Available();
 void SetModel(nativemenu::Model* model);
 /// The game's own pause menu is showing (uIdPause00 out of its closed state).
 bool PauseMenuOpen();
+/// The RUN card's ROGUE: RUN row on the game's pause screen (the user's pick in the Smaller Improvements workshop,
+/// 2026-12-09, S1 "On the game's pause screen"; research/pause-menu-row.md): on while a local run's arena is on (the mod
+/// sets it each tick). Chosen, the pause closes as RESUME closes it and TakePauseRunRow answers the player's seat once
+/// (-1: not chosen).
+void SetPauseRunRow(bool on);
+int TakePauseRunRow();
 
 enum class Presentation {
     PauseWorld,  // local and single-player runs: freeze the arena under the screen
@@ -87,6 +94,19 @@ int StepNameKeys(const MenuButtons& buttons, int cursor, int keys, int count, in
 int MenuLeftRight(const MenuButtons& buttons);
 std::string MenuControlHint(int pad, bool select, const std::string& backAction);
 
+/// The newest of the mod's messages (its toasts: "Sold for ₦1,200", "Banked 30 Rogue credits."), for the strip above a
+/// Rogue screen's buttons (the user's pick in the Smaller Improvements workshop, 2026-12-09, U1: "a strip above the
+/// buttons", 4 s). `age` seconds since it came; empty text: none now.
+struct MenuMessage {
+    std::string text;
+    float age = 0.0f;
+};
+using MenuMessageSource = MenuMessage (*)();
+void SetMenuMessageSource(MenuMessageSource source);
+MenuMessage CurrentMenuMessage();
+/// How long the strip shows a message.
+inline constexpr float kMenuMessageSeconds = 4.0f;
+
 /// Logical coordinates use the game's centred 1280x720 canvas. Split halves have 360 units of
 /// height, with y measured from each half's top.
 struct ViewRow {
@@ -109,6 +129,13 @@ struct ViewRow {
     int portrait = -1;           // nativemenu::Item's portrait and badge (a portrait screen's tile)
     std::string badge;
     std::string ascension;       // nativemenu::Item's: a portrait tile's Ascension badge ("A3")
+    bool stepper = false;        // nativemenu::Item's: left and right change the row's value
+    std::string value;           // nativemenu::Item's: the value between the arrows ("◀ LARGE ▶")
+    bool valueAtStart = false;
+    bool valueAtEnd = false;
+    float hold = 0.0f;           // nativemenu::Item's: seconds A is held to choose it (hold_press.h)
+    float held = 0.0f;           // how full its bar is now (0..1)
+    std::string tileNumber, tileCaption, tileSection;  // nativemenu::Item's: a STATISTICS tile
 };
 struct View {
     std::string header;
@@ -138,6 +165,8 @@ struct View {
     std::vector<std::string> categories;  // the shop's tabs in order (from its items); empty: no tabs
     bool portraits = false;  // nativemenu::Screen's portrait tiles: every item a row, firstListed the first row shown
     std::vector<nativemenu::MoveLine> moves;  // the cursor tile's moves (a SKINS tile's), under the tiles
+    std::shared_ptr<const nativemenu::SplitPick> splitPick;  // nativemenu::Screen's: both players' CHARACTERS (none: not it)
+    splitpick::State splitState;                             // its two cursors (native_menu.cpp)
     nativemenu::Roulette roulette;  // a style stage's boxes (nativemenu::Screen::roulette): its band over the list
     nativemenu::StageClear stageClear;  // the stage's end (nativemenu::Screen::stageClear), played over the panel
     nativemenu::RunEnd runEnd;          // the run's end (nativemenu::Screen::runEnd), played over the panel
@@ -155,6 +184,8 @@ struct View {
     // The pad's View button (the keyboard's M) opens MUSIC from this screen: its prompt in the footer (the user's Music Menu
     // answer, 2026-12-08: "the View button ... in every Rogue menu's footer").
     bool musicButton = false;
+    bool confirm = false;  // nativemenu::Screen::confirm: a confirm card, rows 0 (go on) and 1 (keep)
+    bool stats = false;    // nativemenu::Screen::stats: STATISTICS' sections of tiles (every row)
     int cursor = 0;
     bool confirmIsB = false;               // the game's confirm is the B button (its own setting): the glyphs swap
     prompts::Input input = prompts::Input::Pad;  // what the player uses now: the prompts are its buttons or keys

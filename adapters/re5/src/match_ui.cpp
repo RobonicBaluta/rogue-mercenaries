@@ -12,11 +12,13 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "engine.h"
+#include "hold_press.h"
 #include "hooks.h"
 #include "intermission_panel.h"
 #include "intermission_view.h"
@@ -46,6 +48,22 @@ std::array<menucontrols::Hints, 5> g_controlHints;
 int PadIndex(int pad) {
     const int user = pad == -2 ? PrimaryPadUser() : pad;
     return user < 0 || user > 3 ? 4 : user;
+}
+
+// The confirm button still down (a row chosen by holding it, hold_press.h): the pad's A (B where the game swaps them) or
+// the keyboard's Enter or Space, with the game's window in front.
+bool ConfirmHeld(int pad, bool keyboard) {
+    const int user = PadIndex(pad);
+    if (user < 4) {
+        bool swapped = false;
+        {
+            std::lock_guard lock(g_hintsMutex);
+            swapped = g_controlHints[static_cast<std::size_t>(user)].padConfirm == "B";
+        }
+        if (RawXInputButtonsOf(user) & (swapped ? 0x2000u : 0x1000u)) return true;
+    }
+    return keyboard && GetForegroundWindow() == overlay::WindowHandle() &&
+           ((GetAsyncKeyState(VK_RETURN) & 0x8000) != 0 || (GetAsyncKeyState(VK_SPACE) & 0x8000) != 0);
 }
 
 constexpr int kMaxRows = 8;
@@ -129,9 +147,15 @@ struct Host {
     bool focusReplaced = false;
     unsigned lastPad = 0;  // the pad's X, Y and bumpers last frame (the screen's shortcuts, 2026-11-29)
     unsigned lastKeys = 0; // the keyboard's R, F, Q and E last frame (the same shortcuts)
+    holdpress::State hold; // a row chosen by holding A (SELL), while it is held
 
     Focus& CurrentFocus() { return stack.back().panels[static_cast<std::size_t>(screen.panel)]; }
 };
+
+double HoldClock() {
+    using namespace std::chrono;
+    return duration<double>(steady_clock::now().time_since_epoch()).count();
+}
 
 std::mutex g_mutex;  // the game thread (move) and the mod tick
 Host g_hosts[2];      // solo or player 1, then the second couch player's stack
@@ -398,6 +422,11 @@ void PublishView(int h, Host& host, int keyboardSeat) {
         view.pad = g_pads[h];
         view.keyboard = h == keyboardSeat;
     }
+    // A row held for (SELL): its bar.
+    if (host.hold.index >= 0) {
+        const double now = HoldClock();
+        for (ViewRow& row : view.rows) row.held = holdpress::Progress(host.hold, row.index, row.hold, now);
+    }
     if (view.panel == Panel::Inventory) view.backAction = "Back";
     else if (view.panel == Panel::Shop && !g_ownedModel.load()) view.backAction = "Leave shop";
     view.musicButton = g_musicModel.load() != nullptr && !host.stack.empty() && host.stack.back().id != ScreenId::Music &&
@@ -631,12 +660,42 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
                                   : host.screen.refineReveal.id != 0 ? host.screen.refineReveal.id  // a refine's card: A or B
                                                                      : host.screen.stopReveal.id;  // a stop's reveal
     const bool cardBack = cancel && playing != 0 && playing == host.screen.refineReveal.id;
-    if (!press.empty()) {
-        // This frame's press went to the screen's own button (above).
+    // A row chosen by holding A (SELL, hold_press.h): while A stays down its bar fills; full, the row is chosen; let go
+    // early (a tap) or moved off, nothing happens.
+    bool holding = false;
+    if (host.hold.index >= 0) {
+        const Item* item = level->cursor >= 0 && level->cursor < n ? &host.screen.items[static_cast<std::size_t>(level->cursor)] : nullptr;
+        const bool held = ConfirmHeld(g_dual ? g_pads[h] : -2, h == mouseSeat) || (h == mouseSeat && mouse.leftHeld);
+        const holdpress::Step step = holdpress::Update(host.hold, level->cursor, item ? item->key : std::string(),
+                                                       item ? item->hold : 0.0f, false, held, HoldClock());
+        if (step == holdpress::Step::Done && item && ModelFor(id)) {
+            RM_LOGI("match ui: A held on %s: chosen", item->key.c_str());
+            host.latch = true;
+            const int seat = HostSeat(h);
+            Model* by = ModelFor(id);
+            const Decision d = seat >= 0 ? by->DecideFor(id, level->cursor, seat) : by->Decide(id, level->cursor);
+            if (!ApplyDecision(self, h, d, id)) return false;
+            level = &host.CurrentFocus();
+            n = static_cast<int>(host.screen.items.size());
+            holding = true;  // this frame's input is spent
+        } else if (step == holdpress::Step::Dropped) {
+            RM_LOGI("match ui: A let go before the hold filled: nothing chosen");
+        } else if (step == holdpress::Step::Holding) {
+            holding = true;
+        }
+    }
+    if (!press.empty() || holding) {
+        // This frame's press went to the screen's own button, or A is held on a hold row (above).
     } else if ((decide || cardBack) && !host.latch && overlayReady && AnimationPlaying(h, playing)) {
         host.latch = true;
         EndAnimation(h, playing);
         nativemenu::Sound(nativemenu::SoundKind::Move, self);
+    } else if (decide && !host.latch && level->cursor >= 0 && level->cursor < n &&
+               host.screen.items[static_cast<std::size_t>(level->cursor)].hold > 0.0f) {
+        // A hold row: the press starts its bar; it is chosen once full.
+        host.latch = true;
+        const Item& item = host.screen.items[static_cast<std::size_t>(level->cursor)];
+        holdpress::Update(host.hold, level->cursor, item.key, item.hold, true, true, HoldClock());
     } else if ((decide || cancel) && !host.latch && ModelFor(id)) {
         host.latch = true;
         const int index = decide ? level->cursor : -1;
@@ -722,12 +781,87 @@ bool __fastcall ActionPromptCheckDetour(std::uintptr_t self, void*, std::uintptr
     return g_origActionPromptCheck(self, controls, seat);
 }
 
+// The RUN card's ROGUE: RUN row (research/pause-menu-row.md): page 4 appended to each list (END CO-OP PLAY's, in no
+// Mercenaries list), its label and help lent while the pause is open; page 4 chosen, the move after the game's turns it into
+// RESUME (page 4's own code would only run on the next move) and the card opens once the pause has closed.
+using MouseMapFn = std::uintptr_t(__stdcall*)(int map, int pad);
+MouseMapFn g_origMouseMap = nullptr;
+std::atomic<bool> g_runRowWanted{false};
+std::atomic<bool> g_runRowAdded{false};  // a list has the row now (the mouse map has five rows)
+std::atomic<int> g_runRowChosen{-1};
+int g_runRowPending = -1;  // chosen, the pause still closing (the pause's thread alone)
+bool g_runRowLabels = false;
+unsigned g_runRowPanels = 0;  // the panels the mod gave the row (an online campaign host's own END CO-OP PLAY stays the game's)
+constexpr int kRunRowPage = 4;
+constexpr std::uintptr_t kPausePanels = 0x48, kPausePanelStride = 0x68;
+
+std::uintptr_t __stdcall PauseMouseMapDetour(int map, int pad) {
+    // Five rows: the campaign host's map (rows 0..4, then Back); the guest's four: the offline map.
+    if (g_runRowAdded.load()) map = map == 0x5A ? 0xE1 : map == 0xE6 ? 0x5A : map;
+    return g_origMouseMap(map, pad);
+}
+
+void PauseRunRow(std::uintptr_t pause) {
+    if (ReadOr<std::uint8_t>(pause + re5::off::kMenuState, 0) == 0) {
+        // Closed: a chosen row's card opens now; the lent texts go back.
+        if (g_runRowPending >= 0) {
+            g_runRowChosen = g_runRowPending;
+            g_runRowPending = -1;
+        }
+        if (g_runRowLabels) {
+            nativemenu::RestorePauseRunLabels();
+            g_runRowLabels = false;
+        }
+        g_runRowAdded = false;
+        g_runRowPanels = 0;
+        return;
+    }
+    bool added = false;
+    for (int panel = 0; panel < 4; ++panel) {
+        const std::uintptr_t p = pause + kPausePanels + static_cast<std::uintptr_t>(panel) * kPausePanelStride;
+        const unsigned bit = 1u << panel;
+        if (ReadOr<std::uint8_t>(p, 0) == 0) continue;
+        const int page = ReadOr<std::int32_t>(p + 0x34, -1);
+        const int count = ReadOr<std::int32_t>(p + 0x40, 0);
+        bool has = false;
+        for (int r = 0; r < count && r < 5; ++r) has |= ReadOr<std::int32_t>(p + 0x44 + static_cast<std::uintptr_t>(r) * 4, 0) == kRunRowPage;
+        if (!has) g_runRowPanels &= ~bit;  // its list built again (a pause opened anew)
+        if (page == kRunRowPage && has && (g_runRowPanels & bit) != 0) {
+            // ROGUE: RUN chosen: RESUME instead (the game closes the screen on its next move).
+            SafeStore<std::int32_t>(p + 0x34, 1);
+            g_runRowPending = std::clamp(ReadOr<std::int32_t>(p + 0x08, panel), 0, 1);
+            RM_LOGI("match ui: ROGUE: RUN chosen on the pause screen (player %d)", g_runRowPending + 1);
+            continue;
+        }
+        if (!g_runRowWanted.load() || page != 0 || count < 1) continue;
+        if (has) {
+            added = added || (g_runRowPanels & bit) != 0;
+            continue;
+        }
+        if (count > 4) continue;
+        if (!g_runRowLabels) {
+            g_runRowLabels = nativemenu::SetPauseRunLabels("ROGUE: RUN", "Move, end this arena, save and leave, or abandon the run.");
+            if (!g_runRowLabels) {
+                static bool told = false;
+                if (!std::exchange(told, true)) RM_LOGW("match ui: the pause's ROGUE: RUN row has no text (messages not lent); no row");
+                return;
+            }
+        }
+        SafeStore<std::int32_t>(p + 0x44 + static_cast<std::uintptr_t>(count) * 4, kRunRowPage);
+        SafeStore<std::int32_t>(p + 0x40, count + 1);
+        g_runRowPanels |= bit;
+        added = true;
+    }
+    g_runRowAdded = added;
+}
+
 void __fastcall PauseMoveDetour(std::uintptr_t self, void*) {
     g_pauseMenuOpen = ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0) != 0;
     // While a mod screen is open the game's own pause menu stays shut (its closed state only
     // watches for the pause button); otherwise the screen runs as usual.
     const bool blockPause = g_open.load() && ReadOr<std::uint8_t>(self + re5::off::kMenuState, 1) == 0;
     if (!blockPause) g_origMove(self, nullptr);
+    if (!blockPause && engine::Caps().pauseRunRow && g_origMouseMap != nullptr) PauseRunRow(self);
     if (!g_enabled.load()) return;
     std::lock_guard lock(g_mutex);
     const bool hud = !g_hud.notice.empty() || !g_hud.left.empty() || !g_hud.center.empty() || !g_hud.right.empty();
@@ -783,6 +917,8 @@ MH_STATUS QueueHook(std::uintptr_t address, void* detour, void** original) {
 }  // namespace
 
 bool PauseMenuOpen() { return g_pauseMenuOpen.load(); }
+void SetPauseRunRow(bool on) { g_runRowWanted = on; }
+int TakePauseRunRow() { return g_runRowChosen.exchange(-1); }
 bool Available() { return g_enabled.load(); }
 
 bool Install() {
@@ -799,6 +935,19 @@ bool Install() {
     }
     g_enabled = true;
     RM_LOGI("match ui: hook on uIdPause00::move queued");
+    if (engine::Caps().pauseRunRow) {
+        // The ROGUE: RUN row's mouse map (five rows); not one of RE5 Photo Mode's checked functions.
+        status = QueueHook(re5::addr::kFnPauseMouseMap, reinterpret_cast<void*>(&PauseMouseMapDetour),
+                           reinterpret_cast<void**>(&g_origMouseMap));
+        if (status != MH_OK) {
+            g_origMouseMap = nullptr;
+            RM_LOGW("match ui: the pause's mouse map hook failed (%s): no ROGUE: RUN row", MH_StatusToString(status));
+        } else {
+            RM_LOGI("match ui: the pause's ROGUE: RUN row ready (mouse map hook queued)");
+        }
+    } else {
+        RM_LOGW("match ui: the pause screen's rows do not match: no ROGUE: RUN row (F7 opens the RUN card)");
+    }
     if (engine::Caps().actionPrompts) {
         status = QueueHook(re5::addr::kFnActionPromptCheck, reinterpret_cast<void*>(&ActionPromptCheckDetour),
                            reinterpret_cast<void**>(&g_origActionPromptCheck));
@@ -897,6 +1046,17 @@ void SetMusicModel(Model* model) { g_musicModel = model; }
 bool Showing(ScreenId id) {
     const int want = static_cast<int>(id);
     return g_open.load() && (g_showing[0].load() == want || g_showing[1].load() == want);
+}
+
+namespace {
+std::atomic<MenuMessageSource> g_messageSource{nullptr};
+}
+
+void SetMenuMessageSource(MenuMessageSource source) { g_messageSource = source; }
+
+MenuMessage CurrentMenuMessage() {
+    const MenuMessageSource source = g_messageSource.load();
+    return source ? source() : MenuMessage{};
 }
 
 int MenuLeftRight(const MenuButtons& buttons) {

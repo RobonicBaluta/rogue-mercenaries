@@ -252,8 +252,12 @@ if(RM_BUILD_TESTS)
         tests/test_device_lost.cpp
         tests/test_element_looks.cpp
         tests/test_top_right_text.cpp
+        tests/test_arena_tags.cpp
+        tests/test_smaller_improvements.cpp
         tests/test_ascension.cpp
         tests/test_music_handover.cpp
+        tests/test_resume_between_arenas.cpp
+        tests/test_split_pick.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

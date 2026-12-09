@@ -426,8 +426,9 @@ Status RunController::SaveResumePoint(std::string adapter_state) {
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
     const bool beforeFirst = run_.phase == Phase::Idle && run_.arena_index == 0;
     const bool beforeNext = run_.phase == Phase::RouteSelection && run_.route_chosen;
-    if (!beforeFirst && !beforeNext) {
-        return Fail(op, ErrorCode::WrongPhase, std::string("a resume point is saved between arenas, not in ") + std::string(PhaseName(run_.phase)));
+    // S3 (the user's "keep", 2026-12-09): every screen between arenas too, the same offers coming back.
+    if (!beforeFirst && !beforeNext && !ResumesBetweenArenas(run_)) {
+        return Fail(op, ErrorCode::WrongPhase, std::string("a resume point is saved before or between arenas, not in ") + std::string(PhaseName(run_.phase)));
     }
     UpdateCheckpoint();
     profile_.active_run->resume = SerializeRunResume(run_);
@@ -971,31 +972,41 @@ Result<std::string> RunController::ResumeRun() {
         if (!ok) return Fail(op, ErrorCode::UnknownId, who);
     }
     r.active = true;
-    r.phase = r.arena_index == 0 ? Phase::Idle : Phase::RouteSelection;
-    r.route_chosen = true;
+    // Between arenas (a version 2 point): the screen it was left on, with its offers as they were drawn. Else before the
+    // arena it was saved before.
+    const bool between = ResumesBetweenArenas(r);
+    if (!between) {
+        r.phase = r.arena_index == 0 ? Phase::Idle : Phase::RouteSelection;
+        r.route_chosen = true;
+    }
+    ++r.resumes;
     run_ = std::move(r);
-    // Streams for the arena it goes on at: drawn anew (an arena played again rolls anew).
-    const std::string at = "@" + std::to_string(run_.arena_index);
+    // Streams for the arena it goes on at: drawn anew (an arena played again rolls anew). Between arenas, by the resume's
+    // count too: a reroll, a new stock or the next shop after it never draws what an earlier resume of this arena drew,
+    // and no stream of an arena's start ("@N") is drawn twice.
+    std::string at = "@" + std::to_string(run_.arena_index);
+    if (between) at += "~between" + std::to_string(run_.resumes);
     auto derive = [&](std::string_view stream) { return Rng::Derive(run_.seed, std::string(stream) + at); };
     streams_.emplace(Streams{derive(streams::kReward), derive(streams::kRoute), derive(streams::kLoot), derive(streams::kShop),
                              derive(streams::kCombat), derive(streams::kLoadout), derive(streams::kDirector)});
     last_summary_.reset();
     Event e = MakeEvent(EventType::RunResumed);
-    e.Add("character", run_.character_id).Add("arena_index", run_.arena_index).Add("arenas_cleared", static_cast<std::int64_t>(run_.results.size()));
+    e.Add("character", run_.character_id).Add("arena_index", run_.arena_index).Add("arenas_cleared", static_cast<std::int64_t>(run_.results.size()))
+        .Add("phase", PhaseName(run_.phase)).Add("resumes", run_.resumes);
     Emit(std::move(e));
     return profile_.active_run->resume_adapter;
 }
 
-Status RunController::SuspendRun(double now) {
+Status RunController::SuspendRun(double now, std::string_view reason) {
     constexpr std::string_view op = "suspend_run";
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
     if (!profile_.active_run || profile_.active_run->run_id != run_.run_id || profile_.active_run->resume.empty()) {
         return Fail(op, ErrorCode::NotEligible, "run " + run_.run_id + " has no resume point");
     }
     Event e = MakeEvent(EventType::RunSuspended);
-    e.Add("phase", PhaseName(run_.phase)).Add("arena_index", run_.arena_index).Add("time", now);
+    e.Add("phase", PhaseName(run_.phase)).Add("arena_index", run_.arena_index).Add("time", now).Add("reason", reason);
     Emit(std::move(e));
-    // The run as it was at its resume point; this arena is played again.
+    // The run as it was at its resume point; this arena is played again (a screen between arenas comes back as saved).
     run_ = RunState{};
     streams_.reset();
     director_.reset();
@@ -3230,13 +3241,19 @@ int RunController::RemainingEnemies() const {
     return a == nullptr ? 0 : std::max(0, a->budget - a->budget_kills);
 }
 
-Result<ArenaResult> RunController::CompleteArena(double now) {
+Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     constexpr std::string_view op = "complete_arena";
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
     if (run_.phase != Phase::ArenaActive) {
         return Fail(op, ErrorCode::WrongPhase, "phase is " + std::string(PhaseName(run_.phase)));
     }
-    if (run_.style ? !ArenaTimeUp(now) : !(IsArenaComplete() || ArenaTimeUp(now))) {
+    const bool cut = end == ArenaEnd::Cut;
+    if (cut) {
+        Event e = MakeEvent(EventType::PerkTriggered);
+        e.Add("source", "run_card").Add("trigger", "arena_cut").Add("arena", run_.arena_index).Add("remaining", RemainingEnemies());
+        Emit(std::move(e));
+    }
+    if (!cut && (run_.style ? !ArenaTimeUp(now) : !(IsArenaComplete() || ArenaTimeUp(now)))) {
         if (run_.style) {
             const std::optional<double> left = ArenaTimeLeft(now);
             return Fail(op, ErrorCode::ArenaNotComplete, std::to_string(static_cast<int>(std::ceil(left.value_or(0.0)))) + " s of the stage remain");
@@ -3265,8 +3282,10 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
         grade.passed = styleGrade.passed;
         grade.par = styleGrade.par;
     } else if (eco.rating.score.enabled) {
-        bonus = score::ClearBonuses(eco.rating.score, a.score, a.damage_taken <= 0.0, elapsed, route.modifiers.par_time_seconds,
-                                    a.last_kill_melee);
+        if (!cut) {
+            bonus = score::ClearBonuses(eco.rating.score, a.score, a.damage_taken <= 0.0, elapsed, route.modifiers.par_time_seconds,
+                                        a.last_kill_melee);
+        }
         a.score += bonus.Total();
         // Bonus Time cards done (rm/missions.h): each a share of the arena's par on its score.
         if (a.bonus_done > 0) {
@@ -3278,17 +3297,24 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
         rating = a.deaths > 0 ? Rating::C : grade.letter.value_or(Rating::C);
         if (a.deaths > 0) grade.plus = false;
     }
+    if (cut) {
+        // Cut short: graded C, no S+.
+        rating = Rating::C;
+        grade.plus = false;
+    }
     // A style stage's seconds over the cap (rm/missions.h BonusTimeConfig): points once it is over, after its rank.
     if (run_.style && a.spare_seconds > 0.0 && bonusTime.enabled) {
         bonusTimePoints = static_cast<std::int64_t>(std::llround(a.spare_seconds * static_cast<double>(bonusTime.spare_second_points)));
         a.score += bonusTimePoints;
     }
 
-    CreditSupplies(ArenaTx(a.arena, "clear"),
-                   RoundAmount(static_cast<double>(eco.supplies.per_arena_clear) * RewardMult(&route) * Ascension().supplies_mult),
-                   "arena_clear");
+    if (!cut) {
+        CreditSupplies(ArenaTx(a.arena, "clear"),
+                       RoundAmount(static_cast<double>(eco.supplies.per_arena_clear) * RewardMult(&route) * Ascension().supplies_mult),
+                       "arena_clear");
+    }
     // (Bonus Time cards done paid their Naira when they were done: BonusDone.)
-    ForEachSeat([&](int) {
+    if (!cut) ForEachSeat([&](int) {
         // The build's own items on every clear (RE6 Chris's hand grenade).
         if (caps_.Has(cap::kInventory)) {
             for (const auto& [item, amount] : run_.character.build.clear_items)
@@ -3321,7 +3347,7 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     });
 
     const double credits = (static_cast<double>(eco.credits.per_kill * a.player_kills) +
-                            static_cast<double>(eco.credits.per_arena_clear) * eco.credits.rating_mult[RatingIndex(rating)]) *
+                            (cut ? 0.0 : static_cast<double>(eco.credits.per_arena_clear) * eco.credits.rating_mult[RatingIndex(rating)])) *
                            route.credit_mult;
     // A style run banks no Credits (the user's pick: "Only a style rank").
     const std::int64_t accrued =
@@ -3334,6 +3360,7 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     ArenaResult result;
     result.arena = a.arena;
     result.route_id = a.route_id;
+    result.cut = cut;
     result.time_seconds = elapsed;
     result.kills = a.player_kills;
     result.damage_taken = a.damage_taken;
@@ -3370,7 +3397,7 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) {
         result.arena_name = map->name;
         result.boss = map->boss.has_value();
-        if (result.boss) RecordBossBeaten(map_stage_);
+        if (result.boss && !cut) RecordBossBeaten(map_stage_);  // a boss left standing is not beaten
     }
     // The run's last boss beaten after the needs_hard bosses: the finale's arena follows.
     const EconomyConfig::Ladder& ladder = eco.ladder;
@@ -3388,7 +3415,7 @@ Result<ArenaResult> RunController::CompleteArena(double now) {
     const StopDef* fightStop = a.stop.fight_stop.empty() ? nullptr : content_->stops().Find(a.stop.fight_stop);
     if (fightStop != nullptr) result.stop_title = fightStop->title;
     run_.results.push_back(result);
-    RecordAscensionWin();  // Ascension: a climbing run's winning arena opens the next level
+    if (!cut) RecordAscensionWin();  // Ascension: a climbing run's winning arena opens the next level (not one cut short)
 
     // A stop's contract (The Bounty Board) and a stop's fight: what they pay now, and the pick in place of the usual one.
     const StopOutcome* arenaPick = nullptr;

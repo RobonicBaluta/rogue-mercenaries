@@ -85,6 +85,7 @@ struct Verified {
     bool gameoverScreen = false; // game-over screen move and decide (a run's death answers "no")
     bool gameoverDraw = false;   // game-over overlay draw (a queued co-op stage hides it)
     bool pauseScreen = false;   // pause screen move (host of the in-match screens)
+    bool pauseRunRow = false;   // its main page's rows, labels and mouse map (the RUN card's ROGUE: RUN row)
     bool actionPrompts = false;
     bool timeBonus = false;     // time-bonus pickups and the countdown add (chests)
     bool fatalHandler = false;  // the engine's fatal error handler (its message is logged)

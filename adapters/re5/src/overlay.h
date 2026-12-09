@@ -14,6 +14,11 @@ using DrawCallback = void (*)();
 
 void SetDrawCallback(DrawCallback callback);
 void SetToggleKey(int virtualKey);
+/// The toggle key's press goes here first (the user's pick in the Smaller Improvements workshop, 2026-12-09, U3: "F7 opens
+/// the Rogue menu"); true takes it (no focus change), false lets it toggle the old window (developer mode). Called on the
+/// window and input threads: it must only note the press.
+using ToggleHandler = bool (*)();
+void SetToggleHandler(ToggleHandler handler);
 // A second key (the map editor's F8; 0: none): its presses are counted for the draw callback,
 // which decides the focus itself. The game does not see the key.
 void SetEditorKey(int virtualKey);

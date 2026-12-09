@@ -156,9 +156,14 @@ struct ArenaMetrics {
     double spare_seconds = 0.0;
 };
 
+/// How an arena ended (RunController::CompleteArena): cleared (or a style stage's time up), or cut short by the player's
+/// END THIS ARENA (the kills paid, nothing for the clear).
+enum class ArenaEnd { Cleared, Cut };
+
 struct ArenaResult {
     int arena = 0;
     std::string route_id;
+    bool cut = false;  // ended by END THIS ARENA (ArenaEnd::Cut)
     // A "?" stop taken in place of this arena (rm/stops.h): its id, its title and the choice made; no fight, no score.
     std::string stop_id;
     std::string stop_title;
@@ -487,6 +492,9 @@ struct RunState {
     // (RunController::ConsumeArrows).
     int arrows_owed = 0;
     std::string end_reason;
+    // How many times the run went on from a resume point (RunController::ResumeRun). A resume between arenas draws its
+    // streams anew by it: what a reroll or the next shop draws after it is never what an earlier one drew.
+    int resumes = 0;
 
     // M10 local co-op. One player: `seats` is empty. Two or more: seats[i] holds seat i's own
     // state (PlayerSeat) while another seat is active; the active seat's entry is empty, its state

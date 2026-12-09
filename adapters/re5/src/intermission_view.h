@@ -33,6 +33,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.loading = screen.loading;
     view.draw = screen.draw;
     view.portraits = screen.portraits;
+    view.splitPick = screen.splitPick;
     view.roulette = screen.roulette;
     view.stageClear = screen.stageClear;
     view.runEnd = screen.runEnd;
@@ -45,6 +46,8 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.nameKeys = screen.nameKeys;
     view.welcome = screen.welcome;
     view.music = screen.music;
+    view.confirm = screen.confirm;
+    view.stats = screen.stats;
     for (const auto& item : screen.items) {
         if (!item.category.empty() && std::find(view.categories.begin(), view.categories.end(), item.category) == view.categories.end())
             view.categories.push_back(item.category);
@@ -62,6 +65,9 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     if (view.music) {
         // The MUSIC screen's covers: `offset` is the first row shown.
         offset = musiclayout::FirstRow(offset, cursor, musiclayout::Make(layout, view.textSize, view.totalItems, compact));
+    } else if (view.splitPick) {
+        // Both players' CHARACTERS: `offset` is the first row of tiles shown, `cursor` the lead player's tile.
+        offset = intermissionlayout::PortraitFirstRow(offset, cursor, splitpick::Make(layout, view.textSize, view.totalItems).grid);
     } else if (view.portraits) {
         // The portrait tiles: `offset` is the first row shown.
         offset = intermissionlayout::PortraitFirstRow(
@@ -92,9 +98,17 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         row.portrait = item.portrait;
         row.badge = item.badge;
         row.ascension = item.ascension;
+        row.stepper = item.stepper;
+        row.value = item.value;
+        row.valueAtStart = item.valueAtStart;
+        row.valueAtEnd = item.valueAtEnd;
+        row.hold = item.hold;
+        row.tileNumber = item.tileNumber;
+        row.tileCaption = item.tileCaption;
+        row.tileSection = item.tileSection;
         view.rows.push_back(std::move(row));
     };
-    if (view.portraits || view.music) {
+    if (view.portraits || view.music || view.splitPick) {
         for (int i = 0; i < view.totalItems; ++i) add(i);  // every tile; the drawer shows the rows from firstListed
         return view;
     }
@@ -117,7 +131,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         if (view.totalItems > 0) add(cursor);
         return view;
     }
-    if (view.nameKeys || view.welcome) {
+    if (view.nameKeys || view.welcome || view.confirm || view.stats) {
         offset = 0;
         view.firstListed = 0;
         for (int i = 0; i < view.totalItems; ++i) add(i);
@@ -135,6 +149,25 @@ inline std::vector<const ViewRow*> LobbyActions(const View& view) {
         if (!row.button.empty()) out.push_back(&row);
     }
     return out;
+}
+
+// STATISTICS' sections: its rows grouped by their tile section, in order (a row without one is a section of its own).
+struct StatGroup {
+    std::string name;
+    std::vector<const ViewRow*> rows;
+};
+inline std::vector<StatGroup> StatGroups(const View& view) {
+    std::vector<StatGroup> out;
+    for (const ViewRow& row : view.rows) {
+        if (out.empty() || row.tileSection.empty() || out.back().name != row.tileSection) out.push_back({row.tileSection, {}});
+        out.back().rows.push_back(&row);
+    }
+    return out;
+}
+inline std::vector<int> StatCounts(const std::vector<StatGroup>& groups) {
+    std::vector<int> counts;
+    for (const StatGroup& g : groups) counts.push_back(static_cast<int>(g.rows.size()));
+    return counts;
 }
 
 inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
@@ -180,10 +213,37 @@ inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
         }
         return nullptr;
     }
+    if (view.confirm) {
+        // A confirm card: its two buttons.
+        const auto card = intermissionlayout::MakeConfirmCard(layout);
+        for (const ViewRow& row : view.rows) {
+            if ((row.index == 0 ? card.go : row.index == 1 ? card.keep : intermissionlayout::Rect{}).Contains(x, y)) return &row;
+        }
+        return nullptr;
+    }
+    if (view.stats) {
+        // STATISTICS: its tiles.
+        const auto groups = StatGroups(view);
+        const auto tiles = intermissionlayout::MakeStatTiles(layout, StatCounts(groups));
+        for (std::size_t s = 0; s < groups.size() && s < tiles.sections.size(); ++s) {
+            for (std::size_t t = 0; t < groups[s].rows.size() && t < tiles.sections[s].tiles.size(); ++t) {
+                if (tiles.sections[s].tiles[t].Contains(x, y)) return groups[s].rows[t];
+            }
+        }
+        return nullptr;
+    }
     if (view.music) {
         const auto shelf = musiclayout::Make(layout, view.textSize, view.totalItems, view.compact);
         for (const ViewRow& row : view.rows) {
             if (shelf.Hit(row.index, view.firstListed).Contains(x, y)) return &row;
+        }
+        return nullptr;
+    }
+    if (view.splitPick) {
+        // Both players' CHARACTERS: the tiles (the cards' skins are the title host's, native_menu.cpp SplitPickFrame).
+        const int at = splitpick::TileAt(splitpick::Make(layout, view.textSize, view.totalItems), view.firstListed, x, y);
+        for (const ViewRow& row : view.rows) {
+            if (row.index == at) return &row;
         }
         return nullptr;
     }
@@ -220,6 +280,20 @@ inline int SplitRouteHit(const View& view, const nativemenu::Screen& current, fl
 inline std::string MotionKey(const View& view) {
     return (view.motion.empty() ? view.header : view.motion) + "|" + (view.music ? std::string() : view.owner) + "|" +
            std::to_string(static_cast<int>(view.panel));
+}
+
+// A click on a value row's arrows (value_rows.h): -1 the left one, +1 the right one, 0 elsewhere (the row's A).
+inline int ValueStepAt(const View& view, float x, float y) {
+    const auto* row = MenuRowAt(view, x, y);
+    if (!row || !row->stepper || row->value.empty() || row->cell || view.portraits || view.music || view.board ||
+        view.nameKeys || view.welcome || !view.lobby.cards.empty() || !view.map.layers.empty())
+        return 0;
+    auto layout = intermissionlayout::Make(view.compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
+    if (view.roulette.id != 0) layout = intermissionlayout::BelowRoulette(layout, intermissionlayout::RouletteBand(view.compact));
+    const auto arrows = intermissionlayout::MakeValueArrows(layout.Row(row->index - view.firstListed, false), layout.detailSize);
+    if (arrows.left.Contains(x, y)) return -1;
+    if (arrows.right.Contains(x, y)) return 1;
+    return 0;
 }
 
 inline int MenuHit(const View& view, float x, float y) {

@@ -398,7 +398,9 @@ inline std::vector<std::string> BossesBeaten(const rm::Content& content, const r
 }
 
 /// STATISTICS' rows: the lifetime records, the best daily and style runs once played, and the last run (`last`: whether
-/// it was completed; none: no last run) whose row (key "last_run") opens its results.
+/// it was completed; none: no last run) whose row (key "last_run") opens its results. Each row is also a tile: its big
+/// number, the caption under it and its section (the user's quick pick, 2026-12-09: "Runs, kills, bosses and characters,
+/// each in a section with big numbers").
 inline std::vector<nativemenu::Item> StatisticsItems(const rm::Content& content, const rm::Profile& profile, std::optional<bool> last) {
     const rm::ProfileStats& s = profile.stats;
     std::vector<nativemenu::Item> items;
@@ -410,17 +412,30 @@ inline std::vector<nativemenu::Item> StatisticsItems(const rm::Content& content,
         item.icon = icon;
         items.push_back(std::move(item));
     };
+    const auto tile = [&](const char* section, std::string number, std::string caption) {
+        nativemenu::Item& item = items.back();
+        item.tileSection = section;
+        item.tileNumber = std::move(number);
+        item.tileCaption = std::move(caption);
+    };
+    const auto word = [](std::int64_t n, const char* one, const char* many) { return std::string(n == 1 ? one : many); };
     add("earned", Caps(Count(s.credits_earned, "credit", "credits")) + " EARNED",
         "Every credit your runs have banked.\nYou have " + rm::CreditsText(profile.credits.balance()) + " to spend in the SHOP.", "credits");
+    tile("RUNS", rm::score::FormatPoints(s.credits_earned), word(s.credits_earned, "CREDIT EARNED", "CREDITS EARNED"));
     add("runs", Caps(Count(s.runs_completed, "run", "runs")) + " COMPLETED",
         Count(s.runs_started, "run", "runs") + " started, " + Count(s.runs_failed, "run", "runs") + " ended early.", "trophy");
+    tile("RUNS", rm::score::FormatPoints(s.runs_completed), word(s.runs_completed, "RUN COMPLETED", "RUNS COMPLETED"));
     add("best", "BEST RUN   " + Caps(Count(s.best_arena, "arena", "arenas")), "The most arenas cleared in one run.", "flag");
+    tile("RUNS", rm::score::FormatPoints(s.best_arena), word(s.best_arena, "ARENA IN THE BEST RUN", "ARENAS IN THE BEST RUN"));
     add("kills", Caps(Count(s.total_kills, "kill", "kills")), "Enemies killed in all your runs.", "crosshair");
+    tile("KILLS", rm::score::FormatPoints(s.total_kills), word(s.total_kills, "KILL", "KILLS"));
     add("ratings", Caps(Count(s.s_rank_arenas, "S rating", "S ratings")),
         Count(s.no_damage_arenas, "arena", "arenas") + " cleared without taking damage.", "medal");
+    tile("KILLS", rm::score::FormatPoints(s.s_rank_arenas), word(s.s_rank_arenas, "S RATING", "S RATINGS"));
     const std::vector<std::string> bosses = BossesBeaten(content, profile);
     add("bosses", Caps(Count(static_cast<std::int64_t>(bosses.size()), "boss", "bosses")) + " BEATEN",
         bosses.empty() ? std::string("No boss beaten yet.") : Join(bosses) + ".", "skull");
+    tile("BOSSES", std::to_string(bosses.size()), word(static_cast<std::int64_t>(bosses.size()), "BOSS BEATEN", "BOSSES BEATEN"));
     // The character with the most completed runs (the first in the content's order on a tie).
     const rm::CharacterDef* most = nullptr;
     std::int64_t mostRuns = 0;
@@ -433,6 +448,7 @@ inline std::vector<nativemenu::Item> StatisticsItems(const rm::Content& content,
     }
     if (most != nullptr) {
         add("favourite", "MOST RUNS   " + Caps(most->name), Count(mostRuns, "run", "runs") + " completed as " + most->name + ".", "person");
+        tile("CHARACTERS", rm::score::FormatPoints(mostRuns), word(mostRuns, "RUN", "RUNS") + " AS " + Caps(most->name));
     }
     if (profile.daily_best) {
         const rm::DailyRecord& d = *profile.daily_best;
@@ -442,6 +458,7 @@ inline std::vector<nativemenu::Item> StatisticsItems(const rm::Content& content,
                 Count(static_cast<std::int64_t>(profile.daily.size()), "daily run", "daily runs") + " in your last " +
                 std::to_string(content.economy().daily.keep_days) + " days.",
             "clock");
+        tile("RECORDS", rm::score::FormatPoints(d.score), "BEST DAILY POINTS");
     }
     if (profile.style_best) {
         const rm::StyleRecord& r = *profile.style_best;
@@ -451,9 +468,11 @@ inline std::vector<nativemenu::Item> StatisticsItems(const rm::Content& content,
                 std::to_string(r.stages_cleared) + " of " + Count(r.stage_count, "stage", "stages") + ".\n" +
                 Count(profile.style_runs, "style run", "style runs") + " played.",
             "star");
+        tile("RECORDS", rm::score::FormatPoints(r.points), "BEST STYLE POINTS");
     }
     if (last) {
         add("last_run", std::string("LAST RUN   ") + (*last ? "COMPLETE" : "OVER"), "The results of your last run. Press to see them.", "clock");
+        tile("LAST RUN", *last ? "COMPLETE" : "OVER", "PRESS TO SEE ITS RESULTS");
     }
     return items;
 }

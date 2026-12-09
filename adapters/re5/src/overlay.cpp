@@ -34,6 +34,7 @@ namespace {
 std::mutex g_mutex;  // ImGui state is shared by the render, input and window threads
 std::atomic<DrawCallback> g_draw{nullptr};
 std::atomic<int> g_toggleKey{VK_F7};
+std::atomic<ToggleHandler> g_toggleHandler{nullptr};
 std::atomic<int> g_editorKey{0};
 std::atomic<unsigned> g_editorPresses{0};
 std::atomic<DWORD> g_lastEditorPress{0};
@@ -92,6 +93,10 @@ void Toggle() {
         return;
     }
     g_lastToggle = now;
+    // The mod takes F7 first (the Rogue menu or the RUN card); the old window only when it lets it through or is open.
+    if (!g_focused.load()) {
+        if (const ToggleHandler handler = g_toggleHandler.load(); handler && handler()) return;
+    }
     SetFocused(!g_focused.load());
 }
 
@@ -335,6 +340,7 @@ bool Initialize(IDirect3DDevice9* device) {
 void SetDrawCallback(DrawCallback callback) { g_draw = callback; }
 unsigned TakeHotkeys() { return g_hotkeys.exchange(0); }
 void SetToggleKey(int virtualKey) { g_toggleKey = virtualKey; }
+void SetToggleHandler(ToggleHandler handler) { g_toggleHandler = handler; }
 void SetEditorKey(int virtualKey) { g_editorKey = virtualKey; }
 unsigned TakeEditorPresses() { return g_editorPresses.exchange(0); }
 void PressEditorKey() { EditorPress(); }

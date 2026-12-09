@@ -1,8 +1,42 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace rmre5::matchui {
+
+/// The top right corner outside the menus (the user's pick in the Smaller Improvements workshop, 2026-12-09, U2 "A tag in
+/// the menus' look"): the mod's tag (empty title: none), the messages under it, and the online state as a card at the top
+/// of the screen (empty title: none). Drawn on the background with the menus' palette and fonts, sized by MENU TEXT.
+struct CornerTag {
+    std::string title;  // "ROGUE MERCENARIES"
+    std::string line;   // "PLAY MENU OR F7"
+    std::vector<std::string> messages;
+    std::string cardTitle;              // "ONLINE ARENA STOPPED"
+    std::vector<std::string> cardLines; // its words, then a countdown
+    std::uint32_t cardArgb = 0;         // its accent (0: the menus')
+};
+void DrawCornerTag(const CornerTag& tag);
+
+/// S2's STUCK? card (the user's pick in the Smaller Improvements workshop, 2026-12-09, "It offers the way out"): at the
+/// bottom centre, its title and line, two held choices (the pad's button or the keyboard's key, how full the hold is) and its
+/// time left as a bar along its foot. It never acts by itself.
+struct StuckCard {
+    std::string title;  // "STUCK?"
+    std::string line;   // "Nothing has happened for 90 s."
+    struct Choice {
+        char button = 'Y';  // the pad's: 'X' or 'Y'
+        std::string key;    // the keyboard's ("F")
+        std::string label;  // "MOVE ME"
+        float held = 0.0f;  // 0..1
+    };
+    std::vector<Choice> choices;
+    bool pad = true;     // glyphs (else keycaps)
+    float left = 1.0f;   // 1..0
+    float age = 1.0f;    // seconds shown (its rise)
+};
+void DrawStuckCard(const StuckCard& card);
 
 struct View;
 /// Split screen's vote on one map: the map across the screen, each player's half under it (either view may be null: that

@@ -187,6 +187,7 @@ bool GlyphFor(char c, std::uint16_t& code) {
     else if (c == '(') code = 0x18;
     else if (c == ')') code = 0x1A;
     else if (c == '?') code = 0x16;
+    else if (c == ':') code = 0x20;  // research/pause-menu-row.md: "BSAA Coins:", width 35
     else return false;
     return code < g_width.size() && g_width[code] != 0;
 }
@@ -466,8 +467,11 @@ void EnterModMenu(std::uintptr_t self, bool sound = true) {
     RM_LOGI("native menu: mod menu opened");
 }
 
+void EndSplitPick(bool menuClosed);
+
 void LeaveModMenu(std::uintptr_t self, int cursor) {
     overlay::SetTextCapture(false);
+    EndSplitPick(true);
     g_stack.clear();
     g_titleViewReady = false;
     g_modMenu = false;
@@ -652,6 +656,226 @@ bool ApplyPress(std::uintptr_t self, const Decision& d) {
     }
 }
 
+// ---- both players' CHARACTERS (split_pick.h) ---------------------------------------------------
+// U7, the user's pick in the Smaller Improvements workshop (2026-12-09): "Both players pick at once on the character
+// select. Player 1's cursor is orange and player 2's is blue, and each pad moves its own. Skins open on each player's
+// half." Player 1 has the menu's own input (their pad, the keyboard and the mouse); player 2 their own XInput pad, which the
+// game's menu then reads as idle (SetMenuMutedPad) so it moves only their cursor. Without a second pad the menu's input
+// moves one player at a time: X (R) switches, and a skin worn passes it to the other player.
+splitpick::State g_split;
+bool g_splitOn = false;                 // the screen is up: its cursors set, player 2's pad kept from the game's menu
+int g_splitPadTwo = -2;                 // player 2's XInput user while the mod menu is open (-1 none, -2 not looked for)
+splitpick::PadRepeat g_splitPadRepeat;  // player 2's pad, read as a menu reads it
+unsigned g_splitButtons = 0;            // the menu input's X and View held last frame (one act a press)
+splitpick::State g_splitShown;          // the cursors as drawn (TitleView); under g_titleViewMutex
+
+void EndSplitPick(bool menuClosed) {
+    if (menuClosed) g_splitPadTwo = -2;
+    if (!g_splitOn) return;
+    g_splitOn = false;
+    SetMenuMutedPad(-1);
+}
+
+// Player 2's pad: its D-pad, A and B, and its left stick as the D-pad.
+unsigned SplitPadBits(int user) {
+    short x = 0, y = 0;
+    const unsigned stick = RawXInputLeftStickOf(user, &x, &y) ? splitpick::StickBits(x, y) : 0u;
+    constexpr unsigned kRead = splitpick::kUp | splitpick::kDown | splitpick::kLeft | splitpick::kRight | splitpick::kA | splitpick::kB;
+    return (RawXInputButtonsOf(user) & kRead) | stick;
+}
+
+// The menu's own directions this frame (pressed or repeating), as the portrait tiles read them (matchui::StepPortraits).
+splitpick::Input MenuDirection() {
+    const matchui::MenuButtons b = matchui::PrimaryMenuButtons();
+    const std::uint32_t bits = b.trigger | b.repeat;
+    const auto has = [&](std::uintptr_t mask) { return (bits & ReadOr<std::uint32_t>(mask, 0)) != 0; };
+    if (has(re5::addr::kMenuMaskLeft)) return splitpick::Input::Left;
+    if (has(re5::addr::kMenuMaskRight)) return splitpick::Input::Right;
+    if (has(re5::addr::kMenuMaskUp)) return splitpick::Input::Up;
+    if (has(re5::addr::kMenuMaskDown)) return splitpick::Input::Down;
+    return splitpick::Input::None;
+}
+
+// A player's PICK or WEAR as the model decided it: their skins open on their card, or close with the skin worn; anything
+// else as A's own would go (a character bought, a mod's set-up screen). True when the menu closed.
+bool SettleSplit(std::uintptr_t self, int player, const Decision& d) {
+    if (d.outcome == Outcome::Refresh && (d.focus == "split:skins" || d.focus == "split:worn")) {
+        PlaySound(re5::addr::kFnMenuSoundDecide, self);
+        Rebuild();
+        if (!g_screen.splitPick) return false;
+        const SplitPick::Player& me = g_screen.splitPick->players[static_cast<std::size_t>(player)];
+        if (d.focus == "split:skins") {
+            splitpick::OpenSkins(g_split, player, me.wearing, static_cast<int>(me.skins.size()));
+        } else {
+            splitpick::CloseSkins(g_split, player);
+            if (!g_split.padTwo) g_split.main = 1 - player;  // one controller: the other player's turn
+        }
+        return false;
+    }
+    // Another screen (a mod's set-up): the press that opened it acts there only once released, player 2's too.
+    if (d.outcome != Outcome::Stay && d.outcome != Outcome::Refresh && d.outcome != Outcome::Denied) g_buttonLatch = true;
+    return ApplyPress(self, d);
+}
+
+// The frame's input on both players' CHARACTERS. True when the menu closed (the frame is drawn).
+bool SplitPickFrame(std::uintptr_t self) {
+    Model* model = g_model.load();
+    if (!model || !g_screen.splitPick) return false;
+    const auto items = [] { return static_cast<int>(g_screen.items.size()); };
+    const int textSize = matchui::MenuTextSize();
+    bool connected[4];
+    for (int u = 0; u < 4; ++u) connected[u] = XInputConnected(u);
+    // X (R) and View (M) from the menu's own input: every pad but player 2's, and the keyboard.
+    unsigned raw = matchui::KeyboardShortcutBits() & 0x4020u;
+    for (int u = 0; u < 4; ++u) {
+        if (!g_splitOn || !g_split.padTwo || u != g_splitPadTwo) raw |= RawXInputButtonsOf(u) & 0x4020u;
+    }
+    if (!g_splitOn) {
+        const SplitPick& pick = *g_screen.splitPick;
+        g_split = splitpick::Start(pick.players[0].character, pick.players[1].character, items());
+        // Whose pad is whose: the one whose A (B, START) opened the screen, as its PLAYER row says (splitpick::PadTwo).
+        int opener = -1;
+        for (int u = 0; u < 4 && opener < 0; ++u) {
+            if (connected[u] && (RawXInputButtonsOf(u) & 0x3010u) != 0) opener = u;
+        }
+        if (g_splitPadTwo < 0 || g_splitPadTwo > 3 || !connected[g_splitPadTwo])
+            g_splitPadTwo = splitpick::PadTwo(opener, pick.firstPlayer, PrimaryPadUser(), connected);
+        g_split.padTwo = g_splitPadTwo >= 0;
+        g_split.main = g_split.padTwo ? 0 : std::clamp(pick.firstPlayer, 0, 1);
+        g_split.lead = g_split.main;
+        g_splitPadRepeat = {};
+        if (g_split.padTwo) g_splitPadRepeat.held = SplitPadBits(g_splitPadTwo);  // a press from the screen before acts not here
+        g_splitButtons = raw;
+        SetMenuMutedPad(g_split.padTwo ? g_splitPadTwo : -1);
+        g_splitOn = true;
+        RM_LOGI("native menu: both players' CHARACTERS: %s", g_split.padTwo ? ("player 2 on XInput user " + std::to_string(g_splitPadTwo)).c_str()
+                                                                           : "one controller, X (R) switches player");
+    } else if (g_split.padTwo && !connected[g_splitPadTwo]) {
+        g_split.padTwo = false;  // player 2's pad gone: the menu's input moves one player at a time
+        g_split.main = 0;
+        SetMenuMutedPad(-1);
+        RM_LOGI("native menu: both players' CHARACTERS: player 2's pad is gone; X (R) switches player");
+    }
+    if (g_split.padTwo) SetMenuMutedPad(g_splitPadTwo);  // kept from the game's menu while the screen is up (every frame)
+    const unsigned pressed = raw & ~g_splitButtons;
+    g_splitButtons = raw;
+    if ((pressed & 0x0020u) && !g_buttonLatch) {
+        // The View button (M): MUSIC, as from every Rogue screen.
+        const Decision d = model->Press(g_stack.back().id, "VIEW", g_stack.back().cursor);
+        if (d.outcome != Outcome::Stay) {
+            g_buttonLatch = true;
+            if (ApplyPress(self, d)) return true;
+            if (!g_screen.splitPick) {
+                EndSplitPick(false);
+                return false;
+            }
+        }
+    }
+    if ((pressed & 0x4000u) && !g_split.padTwo) {
+        g_split.main = 1 - g_split.main;
+        g_split.lead = g_split.main;
+        PlayMoveSound(self);
+    }
+    // The menu's own input moves player 1 (with one controller, the player it is on): the mouse, then A, B and the D-pad.
+    const int me = g_split.padTwo ? 0 : std::clamp(g_split.main, 0, 1);
+    const auto mi = static_cast<std::size_t>(me);
+    const auto layout = splitpick::Make(intermissionlayout::Make(false, textSize, false), textSize, items());
+    const menumouse::Input mouse = menumouse::Take(menumouse::Host::PlayMenu, true);
+    const int mySkins = static_cast<int>(g_screen.splitPick->players[mi].skins.size());
+    int overTile = -1, overSkin = -1;
+    if (mouse.valid) {
+        if (g_split.stage[mi] == splitpick::Stage::Skins) overSkin = splitpick::SkinAt(layout, me, mySkins, mouse.x, mouse.y);
+        else overTile = splitpick::TileAt(layout, g_stack.back().offset, mouse.x, mouse.y);
+    }
+    if (mouse.moved && overTile >= 0 && overTile != g_split.tile[mi]) {
+        g_split.tile[mi] = overTile;
+        g_split.lead = me;
+        PlayMoveSound(self);
+    }
+    if (mouse.moved && overSkin >= 0 && overSkin != g_split.skin[mi]) {
+        g_split.skin[mi] = overSkin;
+        PlayMoveSound(self);
+    }
+    const bool click = mouse.leftPresses > 0 && (overTile >= 0 || overSkin >= 0);
+    if (click && overTile >= 0) {
+        g_split.tile[mi] = overTile;
+        g_split.lead = me;
+    } else if (click) {
+        g_split.skin[mi] = overSkin;
+    }
+    const std::uint32_t input = MenuInputBits();
+    const bool keyDecide = (input & PadMask(re5::off::kPadDecideMask)) != 0;
+    const bool keyCancel = (input & PadMask(re5::off::kPadCancelMask)) != 0;
+    matchui::ObserveMenuInput(-2, true, click || mouse.rightPresses > 0 || (mouse.moved && (overTile >= 0 || overSkin >= 0)), keyDecide, keyCancel);
+    const bool decide = keyDecide || click;
+    const bool cancel = keyCancel || mouse.rightPresses > 0;
+    if (!decide && !cancel && !mouse.leftHeld && !mouse.rightHeld) g_buttonLatch = false;
+    std::array<splitpick::Input, 2> in{};
+    if (decide && !g_buttonLatch) {
+        g_buttonLatch = true;
+        in[mi] = splitpick::Input::Confirm;
+    } else if (cancel && !g_buttonLatch) {
+        g_buttonLatch = true;
+        in[mi] = splitpick::Input::Back;
+    } else if ((in[mi] = MenuDirection()) != splitpick::Input::None) {
+        menumouse::KeyNavigated();
+    }
+    // Player 2's own pad (the game's confirm on B swaps A and B for them too).
+    if (g_split.padTwo) {
+        bool swapped = false;
+        {
+            std::lock_guard lock(g_titleViewMutex);
+            swapped = g_titleView.confirmIsB;
+        }
+        const double now = static_cast<double>(GetTickCount64()) / 1000.0;
+        in[1] = splitpick::FromPad(splitpick::Fire(g_splitPadRepeat, SplitPadBits(g_splitPadTwo), now), swapped);
+    }
+    for (int p = 0; p < 2; ++p) {
+        if (in[static_cast<std::size_t>(p)] == splitpick::Input::None || !g_screen.splitPick) continue;
+        const int skins = static_cast<int>(g_screen.splitPick->players[static_cast<std::size_t>(p)].skins.size());
+        const splitpick::Step step = splitpick::Apply(g_split, p, in[static_cast<std::size_t>(p)], items(), layout.grid.columns, skins);
+        bool closed = false;
+        switch (step.act) {
+            case splitpick::Act::None: break;
+            case splitpick::Act::Moved: PlayMoveSound(self); break;
+            case splitpick::Act::CloseSkins: PlaySound(re5::addr::kFnMenuSoundCancel, self); break;
+            case splitpick::Act::Leave: {
+                Decision back;
+                back.outcome = Outcome::Back;
+                closed = ApplyPress(self, back);
+                break;
+            }
+            case splitpick::Act::Pick:
+                closed = SettleSplit(self, p, model->Press(ScreenId::Characters, p == 0 ? "P1:PICK" : "P2:PICK", step.index));
+                break;
+            case splitpick::Act::Wear:
+                closed = SettleSplit(self, p, model->Press(ScreenId::Characters, p == 0 ? "P1:WEAR" : "P2:WEAR", step.index));
+                break;
+        }
+        if (closed) return true;
+    }
+    if (!g_screen.splitPick) {
+        EndSplitPick(false);  // another screen now (back to the menu, a mod's set-up, MUSIC)
+        return false;
+    }
+    // The rows of tiles shown follow the player who moved last (MenuView's offset from the level's cursor).
+    const int n = items();
+    for (std::size_t p = 0; p < 2; ++p) {
+        g_split.tile[p] = std::clamp(g_split.tile[p], 0, std::max(0, n - 1));
+        const int skins = static_cast<int>(g_screen.splitPick->players[p].skins.size());
+        g_split.skin[p] = std::clamp(g_split.skin[p], 0, std::max(0, skins - 1));
+    }
+    Level& level = g_stack.back();
+    const int lead = g_split.tile[static_cast<std::size_t>(std::clamp(g_split.lead, 0, 1))];
+    if (n > 0 && lead != level.cursor) {
+        level.cursor = lead;
+        level.selectedKey = g_screen.items[static_cast<std::size_t>(lead)].key;
+    }
+    std::lock_guard lock(g_titleViewMutex);
+    g_splitShown = g_split;
+    return false;
+}
+
 // Returns true when the frame was fully handled (including the draw).
 bool ModMenuFrame(std::uintptr_t self, bool readInput) {
     if (ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0) != kStateInput) {
@@ -674,6 +898,14 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         readInput = false;
         g_buttonLatch = true;
     }
+    // Both players' CHARACTERS (split_pick.h): its own input, both cursors at once.
+    if (readInput && showPanel && g_screen.splitPick) {
+        if (SplitPickFrame(self)) return true;  // the menu closed
+        level = &g_stack.back();
+        readInput = false;
+    } else if (!g_screen.splitPick) {
+        EndSplitPick(false);
+    }
     if (readInput) {
         // The mouse: the row under a moving pointer takes the cursor, the wheel steps through the
         // list, a click on a row chooses it and the right button goes back.
@@ -689,9 +921,15 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         if (mouse.moved && over >= 0) MoveCursor(self, *level, over);
         if (mouse.wheelSteps != 0 && n > 0) MoveCursor(self, *level, std::clamp(level->cursor - mouse.wheelSteps, 0, n - 1));
         const bool click = mouse.leftPresses > 0 && over >= 0;
+        // A click on a value row's arrow steps its value (value_rows.h); anywhere else on the row is its A.
+        int clickStep = 0;
+        if (click && showPanel) {
+            std::lock_guard lock(g_titleViewMutex);
+            if (g_titleViewReady) clickStep = matchui::ValueStepAt(g_titleView, mouse.x, mouse.y);
+        }
         if (click) {
             MoveCursor(self, *level, over);
-            LogClick("click", level->cursor);
+            LogClick(clickStep < 0 ? "click left arrow" : clickStep > 0 ? "click right arrow" : "click", level->cursor);
         }
         // LB and RB (Q and E on the keyboard) jump between a screen's tabs (the SHOP's kinds, LEADERBOARDS' boards), as in
         // the screens between arenas (match_ui); nothing on a screen without tabs. X and Y (R and F) choose the item that
@@ -770,7 +1008,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         const bool keyDecide = !typedNow && (input & PadMask(re5::off::kPadDecideMask)) != 0;
         const bool keyCancel = !typedNow && (input & PadMask(re5::off::kPadCancelMask)) != 0;
         matchui::ObserveMenuInput(-2, true, click || mouse.rightPresses || (mouse.moved && over >= 0), keyDecide, keyCancel);
-        const bool decide = keyDecide || click || shortcut;
+        const bool decide = keyDecide || (click && clickStep == 0) || shortcut;
         const bool cancel = keyCancel || mouse.rightPresses > 0;
         // One action per press, whichever device: the latch opens once nothing is held.
         if (!decide && !cancel && !mouse.leftHeld && !mouse.rightHeld) g_buttonLatch = false;
@@ -878,9 +1116,13 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             } else {
                 return LeaveByPress(self);
             }
+        } else if (const int side = n == 2 && showPanel && g_screen.confirm ? matchui::MenuLeftRight(matchui::PrimaryMenuButtons()) : 0;
+                   side != 0) {
+            // A confirm card's buttons sit side by side: left and right move between them too.
+            if ((side < 0 ? 0 : 1) != level->cursor) MoveCursor(self, *level, side < 0 ? 0 : 1);
         } else if (const int step = n > 0 && showPanel && !g_screen.portraits && level->cursor >= 0 && level->cursor < n &&
                                             g_screen.items[static_cast<std::size_t>(level->cursor)].stepper
-                                        ? matchui::MenuLeftRight(matchui::PrimaryMenuButtons())
+                                        ? (clickStep != 0 ? clickStep : matchui::MenuLeftRight(matchui::PrimaryMenuButtons()))
                                         : 0;
                    step != 0) {
             // A row with left and right of its own (RUN LENGTH's ASCENSION): the model changes its value.
@@ -1283,6 +1525,7 @@ bool TitleView(matchui::View& view) {
     if (!g_titleViewReady.load() || !g_modMenu.load() || !MenuAtInput()) return false;
     std::lock_guard lock(g_titleViewMutex);
     view = g_titleView;
+    if (view.splitPick) view.splitState = g_splitShown;  // both players' CHARACTERS: their cursors
     return true;
 }
 
@@ -1495,6 +1738,43 @@ void RestoreItemBoxLabels() {
             SafeStore(g_labelAddress[i], g_labelOriginal[i]);
         }
         g_labelAddress[i] = 0;
+    }
+}
+
+// The pause's page-4 label and help (SetPauseRunLabels).
+constexpr int kPauseRunMessages[] = {1842, 1843};
+std::array<std::array<std::uint16_t, 96>, 2> g_pauseRunBuffers{};
+std::array<std::uintptr_t, 2> g_pauseRunAddress{};
+std::array<std::uintptr_t, 2> g_pauseRunOriginal{};
+
+bool SetPauseRunLabels(const std::string& label, const std::string& help) {
+    std::lock_guard lock(g_textMutex);
+    const Messages m = FindMessages();
+    if (!g_widthsReady || !m.table || m.count <= kPauseRunMessages[1]) return false;
+    // The pause draws page 4's label from its table's fifth u16 (the help is the next message).
+    if (ReadOr<std::uint16_t>(re5::addr::kPauseLabelTable + 4 * 2, 0) != kPauseRunMessages[0]) return false;
+    for (std::size_t i = 0; i < 2; ++i) {
+        const auto cell = m.table + static_cast<std::uintptr_t>(kPauseRunMessages[i]) * 4;
+        const auto text = ReadOr<std::uintptr_t>(cell, 0);
+        if (!text) return false;
+        if (text == reinterpret_cast<std::uintptr_t>(g_pauseRunBuffers[i].data())) continue;  // already ours
+        g_pauseRunAddress[i] = cell;
+        g_pauseRunOriginal[i] = text;
+    }
+    EncodeInto(g_pauseRunBuffers[0], label);
+    EncodeInto(g_pauseRunBuffers[1], help);
+    for (std::size_t i = 0; i < 2; ++i) SafeStore(g_pauseRunAddress[i], reinterpret_cast<std::uintptr_t>(g_pauseRunBuffers[i].data()));
+    return true;
+}
+
+void RestorePauseRunLabels() {
+    std::lock_guard lock(g_textMutex);
+    for (std::size_t i = 0; i < 2; ++i) {
+        if (g_pauseRunAddress[i] &&
+            ReadOr<std::uintptr_t>(g_pauseRunAddress[i], 0) == reinterpret_cast<std::uintptr_t>(g_pauseRunBuffers[i].data())) {
+            SafeStore(g_pauseRunAddress[i], g_pauseRunOriginal[i]);
+        }
+        g_pauseRunAddress[i] = 0;
     }
 }
 

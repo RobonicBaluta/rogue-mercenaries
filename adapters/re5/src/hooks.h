@@ -118,6 +118,12 @@ unsigned short RawXInputButtonsOf(int user);
 unsigned char RawXInputLeftTriggerOf(int user);
 bool XInputConnected(int user);
 void SetOwnedPadInputs(int user, const std::vector<unsigned short>& combos);
+/// Split screen's CHARACTERS with both players at once (split_pick.h): player 2's pad (an XInput user; -1 none) reads as
+/// idle to the game, so the menu's own input is player 1's; the mod still reads it (RawXInputButtonsOf and the stick).
+/// Set again every menu frame: 0.3 s without it frees the pad.
+void SetMenuMutedPad(int user);
+/// That user's left stick at its last poll; false when it is not connected.
+bool RawXInputLeftStickOf(int user, short* x, short* y);
 
 /// Developer mode (M10 F0, local co-op research): a virtual XInput gamepad on `user` (0..3). While
 /// `on`, XInputGetState and XInputGetCapabilities answer for that user with this state, connected

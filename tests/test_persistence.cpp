@@ -338,9 +338,11 @@ TEST_CASE("a run saved between arenas goes on there after a restart", "[persiste
         ProfileStore store(main);
         test::Harness h(test::LoadFixture(), store.Load().profile, Capabilities::All(), &store);
         REQUIRE(h.rc.StartRun("alpha", 42).ok());
-        // Not in the middle of an arena.
-        test::ClearArena(h.rc, 0.0);
+        // Not in the middle of an arena (its results on are a point too since S3: test_resume_between_arenas.cpp).
+        REQUIRE(h.rc.BeginArena(0.0).ok());
         CHECK(h.rc.SaveResumePoint("{}").code == ErrorCode::WrongPhase);
+        test::KillN(h.rc, h.rc.RemainingEnemies(), 1.0);
+        REQUIRE(h.rc.CompleteArena(30.0).ok());
         REQUIRE(h.rc.ContinueToRewards().ok());
         REQUIRE(h.rc.ChooseReward(0).ok());
         REQUIRE(h.rc.LeaveShop().ok());

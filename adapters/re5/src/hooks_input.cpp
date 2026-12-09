@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -54,6 +55,9 @@ std::atomic<unsigned short> g_rawXButtonsUser[4];
 std::atomic<unsigned char> g_rawXLeftTriggerUser[4];  // each user's left trigger (0..255) as its pad reports it
 std::atomic<bool> g_xConnected[4];
 std::atomic<int> g_primaryPadUser{0};
+std::atomic<std::uint32_t> g_rawXLeftStickUser[4];  // each user's left stick: x in the low half, y in the high
+std::atomic<int> g_mutedPad{-1};                    // SetMenuMutedPad: the user whose pad the game reads as idle ...
+std::atomic<ULONGLONG> g_mutedPadAt{0};             // ... while it was set again in the last moments (every menu frame)
 std::vector<unsigned short> g_ownedPads[4];
 std::vector<std::pair<ULONGLONG, int>> g_padHolds[4];  // per combo: pressedAt, state (0 free, 1 owned, 2 passed)
 XInputGetStateFn g_origXInputGetState = nullptr;
@@ -414,11 +418,22 @@ DWORD WINAPI XInputGetStateDetour(DWORD user, void* state) {
         std::memcpy(&raw, static_cast<const char*>(state) + sizeof(DWORD), sizeof(raw));
         g_rawXButtonsUser[user].store(raw);
         g_rawXLeftTriggerUser[user].store(static_cast<const unsigned char*>(state)[sizeof(DWORD) + 2]);
+        std::uint16_t stick[2] = {};  // the gamepad block's LX and LY, after its buttons and triggers
+        std::memcpy(stick, static_cast<const char*>(state) + sizeof(DWORD) + 4, sizeof(stick));
+        g_rawXLeftStickUser[user].store(static_cast<std::uint32_t>(stick[0]) | (static_cast<std::uint32_t>(stick[1]) << 16));
         if (static_cast<int>(user) == primary) g_rawXButtons = raw;
     } else if (user < 4) {
         g_rawXButtonsUser[user].store(0);
         g_rawXLeftTriggerUser[user].store(0);
+        g_rawXLeftStickUser[user].store(0);
         if (static_cast<int>(user) == primary) g_rawXButtons = 0;
+    }
+    if (result == ERROR_SUCCESS && state && user < 4 && static_cast<int>(user) == g_mutedPad.load() &&
+        GetTickCount64() - g_mutedPadAt.load() < 300) {
+        // Both players' CHARACTERS (SetMenuMutedPad): player 2's pad moves their own cursor, read above; the game's menu
+        // sees it idle so it does not move player 1's too. Only while the screen keeps asking: a menu gone without its
+        // goodbye frees the pad by itself.
+        std::memset(static_cast<char*>(state) + sizeof(DWORD), 0, 12);
     }
     if (Blocking() && result == ERROR_SUCCESS && state) {
         // XINPUT_STATE: DWORD packet number followed by the gamepad block.
@@ -520,6 +535,22 @@ unsigned short RawXInputButtonsOf(int user) { return user >= 0 && user < 4 ? g_r
 unsigned char RawXInputLeftTriggerOf(int user) { return user >= 0 && user < 4 ? g_rawXLeftTriggerUser[user].load() : 0; }
 
 bool XInputConnected(int user) { return user >= 0 && user < 4 && g_xConnected[user].load(); }
+
+void SetMenuMutedPad(int user) {
+    const int clamped = user < 0 || user > 3 ? -1 : user;
+    g_mutedPadAt.store(GetTickCount64());
+    if (g_mutedPad.exchange(clamped) != clamped) {
+        RM_LOGI("input: %s", clamped < 0 ? "no pad kept from the game's menu" : ("XInput user " + std::to_string(clamped) + "'s pad kept from the game's menu (player 2's own cursor)").c_str());
+    }
+}
+
+bool RawXInputLeftStickOf(int user, short* x, short* y) {
+    if (user < 0 || user > 3 || !g_xConnected[user].load()) return false;
+    const std::uint32_t packed = g_rawXLeftStickUser[user].load();
+    if (x) *x = static_cast<short>(static_cast<std::uint16_t>(packed & 0xFFFFu));
+    if (y) *y = static_cast<short>(static_cast<std::uint16_t>(packed >> 16));
+    return true;
+}
 
 void SetOwnedPadInputs(int user, const std::vector<unsigned short>& combos) {
     if (user < 0 || user > 3) return;

@@ -59,7 +59,13 @@ enum class ScreenId {
     LeaderboardCharacter,
     // MUSIC (the user's Music Menu answers, 2026-12-08): the album covers, each on or off; opened by the pad's View button
     // (the keyboard's M) from any Rogue screen and by MOD SETTINGS' MUSIC row.
-    Music
+    Music,
+    // A card that asks before what can't be undone (the user's pick in the Smaller Improvements workshop, 2026-12-09, U5):
+    // a new run over the saved one, today's DAILY, abandoning the saved online run. Screen::confirm.
+    Confirm,
+    // The RUN card (the user's pick in the Smaller Improvements workshop, 2026-12-09, S1): in an arena, from the pause
+    // screen or F7: MOVE ME, END THIS ARENA, SAVE AND LEAVE, ABANDON RUN (held), MAKE A BUG REPORT, the run's guns.
+    RunCard
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -268,6 +274,17 @@ struct Item {
     // Left and right change this row's value (Model::Press "LEFT" / "RIGHT"; RUN LENGTH's ASCENSION, the user's pick "left
     // and right change it"); A still decides it.
     bool stepper = false;
+    // A stepper's value, drawn between two arrows at the row's right end ("◀ LARGE ▶"; the user's pick in the Smaller
+    // Improvements workshop, 2026-12-09, value_rows.h); `valueAtStart` / `valueAtEnd` dim the arrow that goes nowhere.
+    std::string value;
+    bool valueAtStart = false;
+    bool valueAtEnd = false;
+    // Seconds A is held to choose this row, its bar filling meanwhile; a tap does nothing (hold_press.h: SELL). 0: A
+    // chooses it as it is pressed.
+    float hold = 0.0f;
+    // A STATISTICS tile (Screen::stats; the user's quick pick in the Smaller Improvements workshop, 2026-12-09: "each in a
+    // section with big numbers"): its number large, its words under it, the section it sits in.
+    std::string tileNumber, tileCaption, tileSection;
     // A portrait tile's Ascension badge ("A3": the highest level the character won; empty none), top left on the tile.
     std::string ascension;
 };
@@ -453,6 +470,21 @@ struct BoardsWelcome {
     std::vector<std::string> lines;
 };
 
+// Split screen's CHARACTERS with both players picking at once (the user's U7 pick, 2026-12-09, split_pick.h): the screen's
+// items are the character tiles; each player's pick and their skins (as SKINS' items, each its portrait and title line).
+struct SplitPick {
+    struct Player {
+        int character = -1;          // the tile of the character picked (-1 none)
+        std::string name;            // "Leon S. Kennedy, Jacket."
+        int portrait = -1;
+        std::vector<Item> skins;     // the picked character's skins (SKINS' tiles)
+        int wearing = -1;            // the skin worn (-1 none)
+    };
+    std::array<Player, 2> players;
+    std::vector<std::string> help;  // each tile's help (its full name, then its line), for the card of a cursor on it
+    int firstPlayer = 0;  // whose PLAYER row opened it (the cursor the menu's input drives without a second pad)
+};
+
 enum class Panel { Menu, Results, Reward, Shop, Inventory, Route, Waiting, Count };
 
 struct Screen {
@@ -492,9 +524,15 @@ struct Screen {
     std::shared_ptr<const std::vector<BoardRun>> boardRuns;  // by item
     std::shared_ptr<const NameKeys> nameKeys;
     std::shared_ptr<const BoardsWelcome> welcome;
+    std::shared_ptr<const SplitPick> splitPick;  // split screen's CHARACTERS, both players at once (none: not it)
     std::shared_ptr<const MusicShelf> music;  // the MUSIC screen's covers (none: not it)
     // The menu opens with this screen above this one (the leaderboards' first time, 2026-12-03); -1 none. Main's only.
     int openAbove = -1;
+    // A confirm card (ScreenId::Confirm): `header` the question, items[0] going on (its label A's word, its help what is
+    // lost), items[1] keeping things as they are (B's word); drawn as a card with the two side by side.
+    bool confirm = false;
+    // STATISTICS: its items drawn as tiles (Item::tileNumber...), grouped in their sections, the cursor's help under them.
+    bool stats = false;
 };
 
 enum class Outcome {
@@ -598,6 +636,11 @@ int CursorStage();
 /// the messages are not loaded or are not those names.
 bool SetItemBoxLabels(const std::string& first, const std::string& second);
 void RestoreItemBoxLabels();
+/// The pause screen's page-4 row (END CO-OP PLAY, mes_system 1842 and its help 1843: research/pause-menu-row.md) reads
+/// `label` and `help` until RestorePauseRunLabels: the RUN card's ROGUE: RUN row. False (nothing lent) when the messages are
+/// not loaded, the font is not Latin, or the pause's label table does not name 1842 for page 4.
+bool SetPauseRunLabels(const std::string& label, const std::string& help);
+void RestorePauseRunLabels();
 /// Developer: the layout element `name` of the uId screen `screen` (its layer: screen +0x18), 0 when
 /// none; for the UI lab's layout tests.
 std::uintptr_t LayoutElementOf(std::uintptr_t screen, const char* name);

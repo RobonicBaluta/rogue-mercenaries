@@ -352,12 +352,19 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
         return;
     }
     const float slant = row.cell ? kTileSlant : kRowSlant;
+    const Rect whole = box;
     // Every row the player's (View::takeAll): each framed in the accent, none filled as the one chosen; the cursor's frame
     // only thicker, for its details.
     const bool owned = v.takeAll && !row.cell;
     const bool lit = row.selected && !owned;
     c.Slab(box, lit ? kGold : row.cell ? kCell : kRow, slant);
     c.SlabFrame(box, lit || owned ? kGold : kRowLine, slant, owned && row.selected ? 3.0f : 1.0f);
+    if (row.held > 0.0f) {
+        // A row chosen by holding A (hold_press.h): its bar fills along the row's foot.
+        const float from = box.left + slant * 0.5f + 6.0f, to = box.right - slant * 0.5f - 6.0f;
+        c.Fill({from, box.bottom - 7.0f, to, box.bottom - 3.0f}, lit ? IM_COL32(29, 15, 2, 70) : kRule);
+        c.Fill({from, box.bottom - 7.0f, from + (to - from) * std::clamp(row.held, 0.0f, 1.0f), box.bottom - 3.0f}, lit ? kInk : kGold);
+    }
     // The cursor's row is the accent's slab, its words dark on it.
     const ImU32 color = lit ? kInk : LabelColor(row);
     const float inset = (row.cell ? 10.0f : 13.0f) + slant * 0.5f;
@@ -410,6 +417,24 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
         const float size = std::min(26.0f, box.Height() * 0.55f);
         const float w = c.Button(v, row.button, box.right, (box.top + box.bottom - size) * 0.5f, size, true);
         if (w > 0.0f) box.right -= w + 10.0f;
+    }
+    if (!row.value.empty()) {
+        // A value row (value_rows.h, the user's pick of 2026-12-09): "◀ LARGE ▶" at the row's end, the arrow that goes
+        // nowhere dimmed; where a click finds the arrows (intermissionlayout::MakeValueArrows).
+        const auto arrows = intermissionlayout::MakeValueArrows(whole, layout.detailSize);
+        const ImU32 on = lit ? kInk : kGold, off = lit ? IM_COL32(29, 15, 2, 80) : kRule;
+        const float half = layout.detailSize * 0.36f, deep = layout.detailSize * 0.42f;
+        const float mid = (whole.top + whole.bottom) * 0.5f;
+        const float lx = (arrows.left.left + arrows.left.right) * 0.5f;
+        c.draw->AddTriangleFilled(c.At(lx - deep * 0.5f, mid), c.At(lx + deep * 0.5f, mid - half), c.At(lx + deep * 0.5f, mid + half),
+                                  row.valueAtStart ? off : on);
+        const float rx = (arrows.right.left + (whole.right - 20.0f)) * 0.5f;
+        c.draw->AddTriangleFilled(c.At(rx + deep * 0.5f, mid), c.At(rx - deep * 0.5f, mid - half), c.At(rx - deep * 0.5f, mid + half),
+                                  row.valueAtEnd ? off : on);
+        const float room = arrows.value.Width() - 4.0f, wide = c.Width(row.value, layout.detailSize);
+        const float size = wide > room && wide > 0.0f ? layout.detailSize * room / wide : layout.detailSize;
+        c.Centred(row.value, arrows.value, size, lit ? kInk : kPaper);
+        box.right = std::min(box.right, arrows.left.left - 10.0f);
     }
     if (!row.detail.empty()) {
         if (reward) {
@@ -1348,6 +1373,40 @@ void DrawLoading(const Canvas& c, const Layout& panel, const View& v) {
 
 // The footer's prompts for this screen (ui_prompts.h).
 // `skipping`: an animation plays (the box reel): A ends it.
+// A waiting screen's card: a large turning ring in the middle of the panel, what it waits for under it, then the seconds
+// waited ("WAITING 0:12").
+struct WaitClock {
+    std::string key;  // the screen (its header, owner and panel): a new one starts the count again
+    double at = 0.0;
+};
+WaitClock g_wait[2];
+
+void DrawWaiting(const Canvas& c, const Layout& layout, const View& v, float waited) {
+    const float left = layout.list.left, right = layout.help.right;
+    const float top = layout.list.top, bottom = layout.footer.top - layout.gap;
+    const float cx = (left + right) * 0.5f;
+    const float radius = std::clamp((bottom - top) * 0.16f, 18.0f, 46.0f);
+    const float cy = top + (bottom - top) * 0.34f;
+    const float turn = static_cast<float>(ImGui::GetTime() * 3.2);
+    const ImVec2 centre = c.At(cx, cy);
+    // The track, then the turning arc and a second, shorter one going the other way.
+    c.draw->AddCircle(centre, radius * c.scale, kRowLine, 48, 4.0f * c.scale);
+    c.draw->PathArcTo(centre, radius * c.scale, turn, turn + 2.2f, 32);
+    c.draw->PathStroke(kGold, 0, 5.0f * c.scale);
+    c.draw->PathArcTo(centre, (radius - 10.0f) * c.scale, -turn * 1.4f, -turn * 1.4f + 1.2f, 20);
+    c.draw->PathStroke(Fade(kDust, 0.8f), 0, 3.0f * c.scale);
+    float y = cy + radius + 22.0f;
+    if (!v.help.empty()) {
+        const float size = layout.rowSize;
+        c.Centred(v.help, {left + 30.0f, y, right - 30.0f, y + size + 6.0f}, size, kPaper);
+        y += size + 14.0f;
+    }
+    const int seconds = std::max(0, static_cast<int>(waited));
+    char clockText[32];
+    std::snprintf(clockText, sizeof(clockText), "WAITING   %d:%02d", seconds / 60, seconds % 60);
+    c.Centred(clockText, {left + 30.0f, y, right - 30.0f, y + layout.detailSize + 6.0f}, layout.detailSize, kMuted);
+}
+
 std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected, bool skipping = false) {
     prompts::Footer f;
     f.confirmIsB = v.confirmIsB;
@@ -1378,6 +1437,18 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected, bool s
         default: f.choose = open ? "Select" : ""; break;
     }
     if (v.portraits) f.move = Glyph::DPad;  // the tiles go four ways
+    // A row chosen by holding A (hold_press.h): "Hold to sell".
+    if (open && selected->hold > 0.0f) {
+        std::string what = selected->label.substr(0, selected->label.find("   "));
+        for (char& ch : what) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        f.choose = "Hold to " + what;
+    }
+    // A value row (value_rows.h): left and right change it, A steps on.
+    if (open && selected->stepper && !selected->value.empty() && f.move == Glyph::None) {
+        f.move = Glyph::DPadLeftRight;
+        f.moveLabel = "Change";
+        f.choose = "Next";
+    }
     // A shortcut's own row chooses with its button, not with A.
     if (selected && !selected->button.empty()) f.choose.clear();
     const auto word = [](std::string s) {
@@ -1400,6 +1471,85 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected, bool s
         f.move = Glyph::None;
     }
     return prompts::Build(f);
+}
+
+// The mod's newest message in a strip above the footer's buttons for 4 s (the user's pick in the Smaller Improvements
+// workshop, 2026-12-09, U1; before it, ORGANIZE's "Sold for ..." and the like went to the HUD, which a menu hides): a dark
+// slab with the accent's bar at its left, the words in capitals; it slides up as it comes and fades as it goes.
+void DrawMessageStrip(const Canvas& c, const Layout& layout) {
+    const MenuMessage m = CurrentMenuMessage();
+    if (m.text.empty() || m.age < 0.0f || m.age >= kMenuMessageSeconds) return;
+    const float in = std::clamp(m.age / 0.18f, 0.0f, 1.0f), out = std::clamp((kMenuMessageSeconds - m.age) / 0.35f, 0.0f, 1.0f);
+    const float alpha = std::min(in, out);
+    std::string text = m.text;
+    for (char& ch : text) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    const float size = layout.detailSize * 0.9f, h = size + 12.0f;
+    const float bottom = layout.footer.top - 3.0f + (1.0f - in) * 8.0f;
+    const float left = layout.header.left + kPanelSlant * 0.6f;
+    const float right = std::min(layout.header.right - kPanelSlant * 1.25f, left + c.Width(text, size) + 34.0f);
+    const Rect strip{left, bottom - h, std::max(right, left + 120.0f), bottom};
+    c.Fill(strip, Fade(kCell, alpha));
+    c.Frame(strip, Fade(kRowLine, alpha));
+    c.Fill({strip.left, strip.top, strip.left + 4.0f, strip.bottom}, Fade(kGold, alpha));
+    c.Line(text, {strip.left + 14.0f, strip.top, strip.right - 10.0f, strip.bottom}, size, Fade(kDust, alpha));
+}
+
+// A confirm card (View::confirm, U5): a slab framed in the accent with its stripes, what is lost in words, then the two
+// buttons, the cursor's lit; each button carries its glyph (A goes on, B keeps).
+void DrawConfirmCard(const Canvas& c, const Layout& layout, const View& v) {
+    const auto card = intermissionlayout::MakeConfirmCard(layout);
+    c.Slab(card.card, kBox, kRowSlant);
+    c.SlabFrame(card.card, kGold, kRowSlant, 2.0f);
+    c.Stripes({card.card.left + kRowSlant, card.card.top, card.card.right, card.card.top + 7.0f}, Fade(kGold, 0.85f));
+    c.Block(v.help, card.text, layout.helpSize, kPaper);
+    for (const ViewRow& row : v.rows) {
+        if (row.index > 1) break;
+        const Rect box = row.index == 0 ? card.go : card.keep;
+        const bool lit = row.selected;
+        c.Slab(box, lit ? kGold : kRow, kRowSlant);
+        c.SlabFrame(box, lit ? kGold : kRowLine, kRowSlant);
+        const float glyph = std::min(26.0f, box.Height() * 0.55f);
+        const float w = c.Button(v, row.index == 0 ? "A" : "B", box.left + kRowSlant + 8.0f, (box.top + box.bottom - glyph) * 0.5f, glyph);
+        c.Centred(row.label, {box.left + kRowSlant + w + 14.0f, box.top, box.right - kRowSlant, box.bottom}, layout.rowSize,
+                  lit ? kInk : kPaper);
+    }
+}
+
+// STATISTICS in sections (the user's quick pick in the Smaller Improvements workshop, 2026-12-09: "Runs, kills, bosses and
+// characters, each in a section with big numbers"): a box per section with its name, its tiles side by side, each a big
+// number in the display face over its caption; the cursor's tile lit gold and its help under them all.
+void DrawStats(const Canvas& c, const Layout& layout, const View& v) {
+    const auto groups = matchui::StatGroups(v);
+    const auto tiles = intermissionlayout::MakeStatTiles(layout, matchui::StatCounts(groups));
+    const float caption = std::max(11.0f, layout.detailSize * 0.8f);
+    for (std::size_t s = 0; s < groups.size() && s < tiles.sections.size(); ++s) {
+        const auto& box = tiles.sections[s];
+        c.Slab(box.box, kBox, kRowSlant * 0.6f);
+        c.SlabFrame(box.box, kRowLine, kRowSlant * 0.6f);
+        c.Line(groups[s].name.empty() ? groups[s].rows.front()->label : groups[s].name, box.title, layout.detailSize, kGold);
+        for (std::size_t t = 0; t < groups[s].rows.size() && t < box.tiles.size(); ++t) {
+            const ViewRow& row = *groups[s].rows[t];
+            const Rect r = box.tiles[t];
+            const bool lit = row.selected;
+            c.Fill(r, lit ? Fade(kGold, 0.18f) : kRow);
+            c.Frame(r, lit ? kGold : kRowLine, lit ? 2.0f : 1.0f);
+            const float icon = std::min(22.0f, r.Height() * 0.3f);
+            c.Icon(row.icon, r.left + 6.0f, r.top + 6.0f, icon, lit ? kGold : kDust);
+            // The number as big as the tile allows (the caption keeps its line under it).
+            const std::string number = row.tileNumber.empty() ? row.label : row.tileNumber;
+            const Rect numberBox{r.left + 8.0f, r.top + 4.0f, r.right - 8.0f, r.bottom - caption - 10.0f};
+            float size = std::min(56.0f, numberBox.Height());
+            ImFont* font = c.Display(size);
+            while (size > 14.0f && font->CalcTextSizeA(size, FLT_MAX, 0, number.c_str()).x > numberBox.Width()) size -= 2.0f;
+            const float w = font->CalcTextSizeA(size, FLT_MAX, 0, number.c_str()).x;
+            const float left = (numberBox.left + numberBox.right - w) * 0.5f;
+            c.Title(number, {left, numberBox.top, left + w + 1.0f, numberBox.bottom}, size, lit ? kGold : kPaper);
+            c.Centred(row.tileCaption, {r.left + 6.0f, r.bottom - caption - 8.0f, r.right - 6.0f, r.bottom - 4.0f}, caption,
+                      lit ? kPaper : kMuted);
+        }
+    }
+    c.Fill({tiles.help.left, tiles.help.top - layout.gap * 0.5f, tiles.help.right, tiles.help.top - layout.gap * 0.5f + 1.0f}, kRule);
+    c.Block(v.help, {tiles.help.left + 4.0f, tiles.help.top, tiles.help.right - 4.0f, tiles.help.bottom}, layout.helpSize, kPaper);
 }
 
 }  // namespace
@@ -1747,6 +1897,187 @@ void DrawPortraits(const Canvas& c, const Layout& layout, const View& v, const M
     DrawPortraitMoves(c, layout, g, v);
     DrawPortraitStrip(c, layout, g, v, selected);
     Rise(c, start, motion, now, 2, 18.0f);
+}
+
+// ---- split screen's CHARACTERS with both players at once (split_pick.h; the user's U7 pick, 2026-12-09: "Both players
+// pick at once on the character select. Player 1's cursor is orange and player 2's is blue, and each pad moves its own.
+// Skins open on each player's half.") ---------------------------------------------------------------------------------
+
+// A portrait tile's outline (its two cut corners) `grow` units outside `t`, in a player's colour.
+void SplitCursor(const Canvas& c, Rect t, float cut, float grow, ImU32 colour) {
+    t = {t.left - grow, t.top - grow, t.right + grow, t.bottom + grow};
+    cut += grow * 0.4f;
+    const ImVec2 p[6] = {c.At(t.left + cut, t.top), c.At(t.right, t.top), c.At(t.right, t.bottom - cut),
+                         c.At(t.right - cut, t.bottom), c.At(t.left, t.bottom), c.At(t.left, t.top + cut)};
+    c.draw->AddPolyline(p, 6, colour, ImDrawFlags_Closed, 3.0f * c.scale);
+}
+
+// A player's tag ("P1", "P2") in their colour, its middle at (x, y).
+void SplitTag(const Canvas& c, int player, float x, float y, float size) {
+    const std::string text = "P" + std::to_string(player + 1);
+    const float w = c.Width(text, size) + 12.0f;
+    const Rect tag{x - w * 0.5f, y - size * 0.5f - 3.0f, x + w * 0.5f, y + size * 0.5f + 3.0f};
+    c.Slab(tag, kSeatColour[player], 4.0f);
+    c.Centred(text, tag, size, kInk);
+}
+
+// Each player's card under the tiles: their pick (picture and name) and the tile their cursor is on; their skins while
+// they choose one; their buttons. With one controller the card the menu's input is on is lit, the other one's X switches.
+void DrawSplitCard(const Canvas& c, const Layout& layout, const splitpick::Layout& l, const View& v, int p) {
+    const nativemenu::SplitPick& pick = *v.splitPick;
+    const splitpick::State& s = v.splitState;
+    const auto pi = static_cast<std::size_t>(p);
+    const nativemenu::SplitPick::Player& me = pick.players[pi];
+    const Rect card = l.card[pi];
+    const ImU32 colour = kSeatColour[p];
+    const bool active = s.padTwo || s.main == p;
+    const bool skins = s.stage[pi] == splitpick::Stage::Skins;
+    c.Slab(card, kBox, kRowSlant);
+    c.SlabFrame(card, Fade(colour, active ? 0.95f : 0.35f), kRowSlant, active ? 2.0f : 1.0f);
+    const float small = std::max(11.0f, layout.detailSize * 0.8f);
+    const Rect band{card.left + kRowSlant + 6.0f, card.top + 4.0f, card.right - 14.0f, card.top + l.head};
+    c.Title("PLAYER " + std::to_string(p + 1), band, l.head * 0.82f, colour);
+    c.Line(skins ? "SKINS" : me.wearing >= 0 ? "READY" : "CHOOSING", band, small, skins ? colour : me.wearing >= 0 ? kGreen : kMuted, true);
+    // Its buttons along the bottom: the menu's own device for the menu's player, a pad for player 2's own.
+    prompts::Footer f;
+    f.confirmIsB = v.confirmIsB;
+    f.input = p == 1 && s.padTwo ? prompts::Input::Pad : v.input;
+    f.confirmKey = v.confirmKey;
+    f.backKey = v.backKey;
+    if (!active) {
+        f.x = "Switch here";
+    } else if (skins) {
+        f.move = Glyph::DPadLeftRight;
+        f.moveLabel = "Skin";
+        f.choose = "Wear";
+        f.back = "Back";
+    } else {
+        f.move = Glyph::DPad;
+        f.choose = "Pick";
+        f.back = p == 0 || !s.padTwo ? "Back" : "";
+    }
+    const float promptH = small + 8.0f;
+    const Rect foot{card.left + 16.0f, card.bottom - promptH - 4.0f, card.right - 16.0f - kRowSlant * 0.5f, card.bottom - 4.0f};
+    c.Prompts(prompts::Build(f), foot, small, kMuted);
+    const float top = card.top + l.head + 10.0f;
+    if (skins) {
+        // Their character's skins in a row: the cursor's outline in their colour, a bar under the one worn.
+        const int count = static_cast<int>(me.skins.size());
+        intermissionlayout::PortraitGrid tiles;
+        tiles.gap = l.skinGap;
+        tiles.nameSize = l.skinName;
+        tiles.nameGap = 4.0f;
+        float lineTop = top;
+        for (int i = 0; i < count; ++i) {
+            const Rect t = splitpick::SkinTile(l, p, i, count);
+            tiles.tile = t.Width();
+            const nativemenu::Item& item = me.skins[static_cast<std::size_t>(i)];
+            ViewRow row;
+            row.label = item.label;
+            row.portrait = item.portrait;
+            row.locked = item.locked;
+            row.badge = item.badge;
+            DrawPortraitTile(c, tiles, row, t);
+            const float cut = std::round(t.Width() * 0.14f);
+            if (i == me.wearing) c.Fill({t.left, t.bottom + 1.0f, t.right, t.bottom + 3.0f}, colour);
+            if (i == s.skin[pi]) SplitCursor(c, t, cut, 3.0f, colour);
+            lineTop = std::max(lineTop, tiles.Name(t).bottom + 4.0f);
+        }
+        if (count > 0) {
+            const nativemenu::Item& on = me.skins[static_cast<std::size_t>(std::clamp(s.skin[pi], 0, count - 1))];
+            const std::string title = on.help.substr(0, on.help.find('\n'));
+            const std::string line = on.detail.empty() ? title : title + "   " + on.detail;
+            c.Line(line, {card.left + 18.0f, lineTop, card.right - 18.0f - kRowSlant, std::min(lineTop + small + 4.0f, foot.top)}, small, kPaper);
+        } else {
+            c.Line("No skins.", {card.left + 18.0f, top, card.right - 18.0f, top + small + 4.0f}, small, kMuted);
+        }
+        return;
+    }
+    // Their pick's picture, then its name and the tile their cursor is on.
+    const float size = std::max(24.0f, foot.top - 6.0f - top);
+    float left = card.left + 18.0f;
+    if (me.portrait >= 0) {
+        if (const auto pic = portraits::Get(overlay::FrameDevice(), me.portrait); pic.texture) {
+            const Rect box{left, top, left + size, top + size};
+            const Rect uv = intermissionlayout::SquarePortraitUV(static_cast<float>(pic.width), static_cast<float>(pic.height));
+            c.Fill(box, kCell);
+            c.draw->AddImage(static_cast<ImTextureID>(pic.texture), c.At(box.left, box.top), c.At(box.right, box.bottom), {uv.left, uv.top},
+                             {uv.right, uv.bottom});
+            c.Frame(box, colour, 2.0f);
+            left = box.right + 14.0f;
+        }
+    }
+    const float right = card.right - 18.0f - kRowSlant;
+    float y = top;
+    c.Line(me.name, {left, y, right, y + layout.rowSize + 2.0f}, layout.rowSize, me.character >= 0 ? colour : kMuted);
+    y += layout.rowSize + 6.0f;
+    const int at = s.tile[pi];
+    if (at >= 0 && at < static_cast<int>(pick.help.size())) {
+        const std::string& help = pick.help[static_cast<std::size_t>(at)];
+        const auto nl = help.find('\n');
+        std::string rest = nl == std::string::npos ? std::string() : help.substr(nl + 1);
+        std::replace(rest.begin(), rest.end(), '\n', ' ');
+        c.Line(help.substr(0, nl), {left, y, right, y + small + 4.0f}, small, kPaper);
+        y += small + 5.0f;
+        c.Line(rest, {left, y, right, std::min(y + small + 2.0f, foot.top)}, small * 0.92f, kMuted);
+    }
+}
+
+void DrawSplitPick(const Canvas& c, const Layout& layout, const View& v, const Motion& motion, double now) {
+    const splitpick::State& s = v.splitState;
+    const nativemenu::SplitPick& pick = *v.splitPick;
+    const auto l = splitpick::Make(layout, v.textSize, v.totalItems);
+    const auto& g = l.grid;
+    const float tagSize = std::max(10.0f, g.nameSize * 0.72f);
+    int order = 1;
+    for (const ViewRow& row : v.rows) {
+        const Rect t = g.Tile(row.index, v.firstListed);
+        if (t.Width() <= 0.0f) continue;
+        const int start = c.draw->VtxBuffer.Size;
+        ViewRow plain = row;
+        plain.selected = false;  // the players' own cursors below
+        DrawPortraitTile(c, g, plain, t);
+        // The tile each player picked: a bar in their colour under it (halves when both picked it).
+        const bool one = pick.players[0].character == row.index, two = pick.players[1].character == row.index;
+        const float mid = (t.left + t.right) * 0.5f;
+        if (one) c.Fill({t.left, t.bottom + 1.0f, two ? mid : t.right, t.bottom + 4.0f}, kSeatColour[0]);
+        if (two) c.Fill({one ? mid : t.left, t.bottom + 1.0f, t.right, t.bottom + 4.0f}, kSeatColour[1]);
+        Rise(c, start, motion, now, std::min(order++, 10), 18.0f);
+    }
+    // The cursors over the tiles: player 1's around the tile, player 2's around that when both are on it; a tag on top.
+    const float cut = std::round(g.tile * 0.14f);
+    const bool shared = s.tile[0] == s.tile[1];
+    for (int p = 0; p < 2; ++p) {
+        if (s.stage[static_cast<std::size_t>(p)] == splitpick::Stage::Skins) continue;  // choosing a skin on their card
+        const Rect t = g.Tile(s.tile[static_cast<std::size_t>(p)], v.firstListed);
+        if (t.Width() <= 0.0f) continue;
+        const bool both = shared && s.stage[0] == s.stage[1];
+        SplitCursor(c, t, cut, p == 1 && both ? 7.0f : 3.0f, kSeatColour[p]);
+        const float x = both ? (p == 0 ? t.left + t.Width() * 0.3f : t.right - t.Width() * 0.3f) : (t.left + t.right) * 0.5f;
+        SplitTag(c, p, x, t.top - (p == 1 && both ? 7.0f : 3.0f), tagSize);
+    }
+    // More rows than shown: a bar at the right with the rows shown in the accent.
+    if (const int total = g.TotalRows(); total > g.rows) {
+        const float x = g.area.right + 6.0f, unit = g.area.Height() / static_cast<float>(total);
+        c.Fill({x, g.area.top, x + 3.0f, g.area.bottom}, kRule);
+        c.Fill({x, g.area.top + static_cast<float>(v.firstListed) * unit, x + 3.0f,
+                g.area.top + static_cast<float>(v.firstListed + g.rows) * unit}, kGold);
+    }
+    const int start = c.draw->VtxBuffer.Size;
+    for (int p = 0; p < 2; ++p) DrawSplitCard(c, layout, l, v, p);
+    Rise(c, start, motion, now, 2, 18.0f);
+    // The footer: how the two choose, and MUSIC.
+    Rect footer = layout.footer;
+    footer.right -= kPanelSlant * 1.25f;
+    const float size = layout.detailSize * 0.85f;
+    const bool keys = v.input != prompts::Input::Pad;
+    const std::string how = s.padTwo ? "Each controller moves its own cursor."
+                                     : std::string("One controller: ") + (keys ? "R" : "X") + " switches player. A second one chooses at once.";
+    c.Line(how, {footer.left + kPanelSlant * 0.6f, footer.top, footer.right - 160.0f, footer.bottom}, size, kMuted);
+    prompts::Footer f;
+    f.input = v.input;
+    if (v.musicButton) f.view = "Music";
+    c.Prompts(prompts::Build(f), footer, size, kMuted);
 }
 
 // ---- A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette
@@ -3635,6 +3966,114 @@ void DrawRefineReveal(const Canvas& c, const Layout& layout, const View& v, int 
     DrawRefineCard(c, layout, v, r.cards[clock.card], static_cast<float>(now - clock.at), total, clock.card, r.cards.size());
 }
 
+void DrawCornerTag(const CornerTag& tag) {
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
+    if (k <= 0.0f) return;
+    // The whole screen's width in canvas units (wider than 1280 on a wide screen): the tag hugs the real corner.
+    const float ox = (display.x - 1280.0f * k) * 0.5f, oy = (display.y - 720.0f * k) * 0.5f;
+    const Canvas c{ImGui::GetBackgroundDrawList(), k, ox, oy};
+    const float right = 1280.0f + ox / k - 14.0f, top = -oy / k + 12.0f;
+    const int step = std::clamp(MenuTextSize(), 0, 2);
+    const float titleSize = 20.0f + step * 3.0f, lineSize = 14.0f + step * 2.0f;
+    float y = top;
+    if (!tag.title.empty()) {
+        const float w = std::max(c.Width(tag.title, titleSize) * 1.05f, tag.line.empty() ? 0.0f : c.Width(tag.line, lineSize)) + 40.0f;
+        const float h = titleSize + 14.0f + (tag.line.empty() ? 0.0f : lineSize + 2.0f);
+        const Rect box{right - w, y, right, y + h};
+        c.Slab(box, kPanel, kChipSlant);
+        c.SlabFrame(box, kRule, kChipSlant);
+        c.Fill({box.left + kChipSlant, box.top, box.right, box.top + 3.0f}, kGold);
+        c.Title(tag.title, {box.left + kChipSlant + 10.0f, box.top + 6.0f, box.right - 10.0f, box.top + 6.0f + titleSize}, titleSize, kGold);
+        if (!tag.line.empty()) {
+            c.Line(tag.line, {box.left + kChipSlant + 10.0f, box.top + 8.0f + titleSize, box.right - 10.0f, box.bottom - 4.0f}, lineSize, kMuted);
+        }
+        y = box.bottom + 6.0f;
+    }
+    // The messages under it, the newest last, each a dark strip with the accent's bar (the menus' message strip).
+    for (const std::string& message : tag.messages) {
+        std::string text = message;
+        for (char& ch : text) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        const float size = lineSize + 1.0f, w = std::min(c.Width(text, size) + 30.0f, 620.0f), h = size + 10.0f;
+        const Rect strip{right - w, y, right, y + h};
+        c.Fill(strip, Fade(kCell, 0.92f));
+        c.Frame(strip, kRowLine);
+        c.Fill({strip.left, strip.top, strip.left + 4.0f, strip.bottom}, kGold);
+        c.Line(text, {strip.left + 12.0f, strip.top, strip.right - 8.0f, strip.bottom}, size, kDust);
+        y = strip.bottom + 4.0f;
+    }
+    if (tag.cardTitle.empty()) return;
+    // The online state: a card at the top centre.
+    const ImU32 accent = tag.cardArgb ? IM_COL32((tag.cardArgb >> 16) & 0xFF, (tag.cardArgb >> 8) & 0xFF, tag.cardArgb & 0xFF, 255) : kGold;
+    const float cardTitle = 24.0f + step * 3.0f, cardLine = 16.0f + step * 2.0f;
+    float w = c.Width(tag.cardTitle, cardTitle) * 1.05f;
+    for (const std::string& l : tag.cardLines) w = std::max(w, std::min(c.Width(l, cardLine), 700.0f));
+    w += 60.0f;
+    const float h = cardTitle + 18.0f + static_cast<float>(tag.cardLines.size()) * (cardLine + 4.0f) + 6.0f;
+    const Rect card{640.0f - w * 0.5f, -oy / k + 14.0f, 640.0f + w * 0.5f, -oy / k + 14.0f + h};
+    c.Slab(card, kPanel, kRowSlant);
+    c.SlabFrame(card, accent, kRowSlant, 2.0f);
+    c.Stripes({card.left + kRowSlant, card.top, card.right, card.top + 6.0f}, Fade(accent, 0.85f));
+    c.Title(tag.cardTitle, {card.left + kRowSlant + 10.0f, card.top + 10.0f, card.right - kRowSlant - 10.0f, card.top + 10.0f + cardTitle},
+            cardTitle, accent);
+    float ly = card.top + 14.0f + cardTitle;
+    for (const std::string& l : tag.cardLines) {
+        c.Line(l, {card.left + kRowSlant + 10.0f, ly, card.right - kRowSlant - 10.0f, ly + cardLine + 2.0f}, cardLine, kPaper);
+        ly += cardLine + 4.0f;
+    }
+}
+
+void DrawStuckCard(const StuckCard& card) {
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
+    if (k <= 0.0f || card.title.empty()) return;
+    const float oy = (display.y - 720.0f * k) * 0.5f;
+    const Canvas c{ImGui::GetBackgroundDrawList(), k, (display.x - 1280.0f * k) * 0.5f, oy};
+    const int step = std::clamp(MenuTextSize(), 0, 2);
+    const float titleSize = 26.0f + step * 3.0f, lineSize = 15.0f + step * 2.0f, choiceSize = 18.0f + step * 2.0f;
+    const float rise = std::clamp(card.age / 0.25f, 0.0f, 1.0f);
+    // Its choices side by side: the button, the label, the hold's bar under them.
+    float choicesWidth = 0.0f;
+    for (const StuckCard::Choice& ch : card.choices) choicesWidth += choiceSize * 1.4f + c.Width(ch.label, choiceSize) + 40.0f;
+    const float w = std::max({c.Width(card.title, titleSize) * 1.1f, c.Width(card.line, lineSize), choicesWidth}) + 70.0f;
+    const float h = titleSize + lineSize + choiceSize + 52.0f;
+    const float bottom = 720.0f + oy / k - 70.0f + (1.0f - rise) * 40.0f;
+    const Rect box{640.0f - w * 0.5f, bottom - h, 640.0f + w * 0.5f, bottom};
+    const auto a = [&](ImU32 col) { return Fade(col, rise); };
+    c.Slab(box, a(kPanel), kRowSlant);
+    c.SlabFrame(box, a(kShort), kRowSlant, 2.0f);
+    c.Stripes({box.left + kRowSlant, box.top, box.right, box.top + 6.0f}, Fade(kShort, 0.85f * rise));
+    const float inner = box.left + kRowSlant + 14.0f;
+    c.Title(card.title, {inner, box.top + 10.0f, box.right - kRowSlant - 10.0f, box.top + 10.0f + titleSize}, titleSize, a(kGold));
+    c.Line(card.line, {inner, box.top + 14.0f + titleSize, box.right - kRowSlant - 10.0f, box.top + 16.0f + titleSize + lineSize}, lineSize,
+           a(kPaper));
+    float x = inner;
+    const float top = box.top + 26.0f + titleSize + lineSize;
+    for (const StuckCard::Choice& ch : card.choices) {
+        float bw = 0.0f;
+        if (card.pad) {
+            const prompts::Glyph g = ch.button == 'X' ? prompts::Glyph::X : prompts::Glyph::Y;
+            bw = glyphs::Width(g, choiceSize);
+            c.Glyph(g, x, top, choiceSize);
+        } else {
+            const prompts::Prompt p{prompts::Glyph::Key, prompts::Glyph::None, "", ch.key, ""};
+            bw = choiceSize * 1.4f;
+            c.Prompts({p}, {x, top, x + bw, top + choiceSize}, choiceSize, a(kPaper), true);
+        }
+        const std::string label = "HOLD   " + ch.label;
+        const float lw = c.Width(label, choiceSize);
+        c.Line(label, {x + bw + 8.0f, top, x + bw + 8.0f + lw + 4.0f, top + choiceSize}, choiceSize, a(kDust));
+        // The hold's bar under the button and its label.
+        const Rect bar{x, top + choiceSize + 4.0f, x + bw + 8.0f + lw, top + choiceSize + 8.0f};
+        c.Fill(bar, a(kRowLine));
+        if (ch.held > 0.0f) c.Fill({bar.left, bar.top, bar.left + (bar.right - bar.left) * std::clamp(ch.held, 0.0f, 1.0f), bar.bottom}, a(kGold));
+        x += bw + lw + 48.0f;
+    }
+    // Its time left, along its foot.
+    const Rect foot{box.left + kRowSlant, box.bottom - 4.0f, box.right - kRowSlant, box.bottom - 1.0f};
+    c.Fill({foot.left, foot.top, foot.left + (foot.right - foot.left) * std::clamp(card.left, 0.0f, 1.0f), foot.bottom}, Fade(kShort, 0.9f * rise));
+}
+
 void DrawIntermissionPanel(const View& v, int seat) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
@@ -3721,6 +4160,19 @@ void DrawIntermissionPanel(const View& v, int seat) {
         c.draw->PopClipRect();
         return;
     }
+    if (v.panel == nativemenu::Panel::Waiting && v.totalItems == 0) {
+        // A waiting screen (the user's quick pick in the Smaller Improvements workshop, 2026-12-09: "do"): a turning ring, what
+        // it waits for and the seconds waited; B cancels where it can (the footer).
+        WaitClock& clock = g_wait[seat == 1 ? 1 : 0];
+        if (const std::string key = matchui::MotionKey(v); clock.key != key) clock = {key, now};
+        DrawWaiting(c, layout, v, static_cast<float>(now - clock.at));
+        Rect footer = layout.footer;
+        footer.right -= kPanelSlant * 1.25f;
+        DrawMessageStrip(c, layout);
+        c.Prompts(FooterPrompts(v, nullptr), footer, layout.detailSize * 0.85f, kMuted);
+        c.draw->PopClipRect();
+        return;
+    }
     if (!v.lobby.cards.empty()) {
         DrawLobby(c, layout, v);  // its action bar stands for the footer's prompts
         c.draw->PopClipRect();
@@ -3746,12 +4198,52 @@ void DrawIntermissionPanel(const View& v, int seat) {
         }
         Rect footer = layout.footer;
         footer.right -= kPanelSlant * 1.25f;
+        DrawMessageStrip(c, layout);
         c.Prompts(row, footer, layout.detailSize * 0.85f, kMuted);
+        c.draw->PopClipRect();
+        return;
+    }
+    if (v.confirm) {
+        const int start = c.draw->VtxBuffer.Size;
+        DrawConfirmCard(c, layout, v);
+        Rise(c, start, motion, now, 1, 18.0f);
+        const auto word = [](std::string s) {
+            for (std::size_t i = 1; i < s.size(); ++i) s[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(s[i])));
+            return s;
+        };
+        prompts::Footer f;
+        f.confirmIsB = v.confirmIsB;
+        f.input = v.input;
+        f.confirmKey = v.confirmKey;
+        f.backKey = v.backKey;
+        if (selected) f.choose = word(selected->label);
+        if (v.rows.size() > 1) f.back = word(v.rows[1].label);
+        Rect footer = layout.footer;
+        footer.right -= kPanelSlant * 1.25f;
+        DrawMessageStrip(c, layout);
+        c.Prompts(prompts::Build(f), footer, layout.detailSize * 0.85f, kMuted);
+        c.draw->PopClipRect();
+        return;
+    }
+    if (v.stats && v.totalItems > 0) {
+        const int start = c.draw->VtxBuffer.Size;
+        DrawStats(c, layout, v);
+        Rise(c, start, motion, now, 1, 18.0f);
+        Rect footer = layout.footer;
+        footer.right -= kPanelSlant * 1.25f;
+        DrawMessageStrip(c, layout);
+        c.Prompts(FooterPrompts(v, selected), footer, layout.detailSize * 0.85f, kMuted);
+        c.draw->PopClipRect();
+        return;
+    }
+    if (v.splitPick) {
+        DrawSplitPick(c, layout, v, motion, now);  // both players' CHARACTERS: its own footer
         c.draw->PopClipRect();
         return;
     }
     if (v.music) {
         DrawMusic(c, layout, v, motion, now);  // its own footer
+        DrawMessageStrip(c, layout);
         c.draw->PopClipRect();
         return;
     }
@@ -3859,6 +4351,7 @@ void DrawIntermissionPanel(const View& v, int seat) {
     // The footer's buttons keep clear of the panel's slanted bottom right corner.
     Rect footer = layout.footer;
     footer.right -= kPanelSlant * 1.25f;
+    DrawMessageStrip(c, layout);
     c.Prompts(FooterPrompts(v, selected, rouletteBusy), footer, layout.detailSize * 0.85f, kMuted);
     c.draw->PopClipRect();
 }

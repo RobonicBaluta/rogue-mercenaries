@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hold_press.h"
 #include "native_menu.h"
 #include "online_intermission_messages.h"
 #include "online_inventory_codec.h"
@@ -202,11 +203,12 @@ struct ShopOrganizer {
             if (const int sell = SellIndex(); sell >= 0) {
                 const auto i = static_cast<std::size_t>(pick);
                 const std::string price = rm::NairaText(info.prices[i]) + (info.atLeast[i] ? "+" : "");
-                Item row{"SELL   " + names[i], "Sell it for " + price + " to the shared Naira." +
+                Item row{"SELL   " + names[i], "Hold to sell it for " + price + " to the shared Naira." +
                                                   (info.atLeast[i] ? "\nA rarer gun sells for more." : ""), false};
                 row.icon = "supplies";
                 row.key = "inventory:sell";
                 row.detail = price;
+                row.hold = holdpress::kSellSeconds;  // held, not tapped (hold_press.h)
                 screen.items.push_back(std::move(row));
             }
             if (StoreIndex() >= 0) {

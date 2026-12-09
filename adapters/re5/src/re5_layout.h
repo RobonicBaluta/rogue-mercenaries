@@ -760,6 +760,16 @@ constexpr std::uintptr_t kFnFlowStep20 = 0x00BF2BD0;
 constexpr std::uintptr_t kFnMerceResultsMove = 0x00A20890;
 // Pause screen uIdPause00 (vtable 0x00FA821C): move() = slot 6, runs every frame of a match.
 constexpr std::uintptr_t kFnPauseMove = 0x00A308C0;
+// Its main page (research/pause-menu-row.md, 2026-12-09; the RUN card's ROGUE: RUN row): a player panel is
+// pause + kPausePanels + seat * kPausePanelStride (active u8 +0, seat +8, page +0x34 (0 the list), row count +0x40, rows
+// +0x44: room for 5 page ids). Page 4 (END CO-OP PLAY) is in no Mercenaries row list: the mod's row opens it, and the move
+// after the game's turns it into RESUME. The mouse map setter (map, pad; stdcall, ret 8): 0x5A four rows + Back, 0xE1
+// five, 0xE6 the guest's three. The row decide and switch read the rows; the label lookup reads u16 message ids by page.
+constexpr std::uintptr_t kFnPauseMouseMap = 0x00A2D7F0;
+constexpr std::uintptr_t kPauseRowDecide = 0x00A2E29F;
+constexpr std::uintptr_t kPauseRowSwitch = 0x00A2E369;
+constexpr std::uintptr_t kPauseRowLabel = 0x00A2F0E1;
+constexpr std::uintptr_t kPauseLabelTable = 0x0112C2A4;
 // sActionButton updates and clears each player's contextual prompt layouts, then draws them.
 constexpr std::uintptr_t kFnActionPromptDraw = 0x00766A60;
 constexpr std::uintptr_t kActionPromptUpdateDrawCalls = 0x007677E0;
@@ -1596,6 +1606,11 @@ inline constexpr Signature kSignatures[] = {
     {"save_file_write", addr::kFnSaveFileWrite, "81 EC 04 02 00 00 53 55 56 8B F1 0F B6 46 21 32 DB BD 08 00 00 00 3B C5"},
     {"app_request", addr::kFnAppRequest, "56 8B F1 80 7E 1C 00 75 09 80 3D 2E 9C 24 01 00 74 0A 8D 46 04 50 FF 15 F8 A0 F4 00"},
     {"pause_move", addr::kFnPauseMove, "A1 A4 40 23 01 F7 80 34 04 01 00 00 05 00 00 56 8B F1 75 67", 8},
+    {"pause_mouse_map", addr::kFnPauseMouseMap, "8B 44 24 04 8B 0D C4 20 1B 01 56 8B 74 24 0C 56 50 E8"},
+    {"pause_row_decide", addr::kPauseRowDecide, "8B 46 3C 8B 44 86 44 85 C0 7E 13 83 F8 04 7E 05 83 F8 07 75 09 80 BF F6 01 00 00 00"},
+    {"pause_row_switch", addr::kPauseRowSwitch, "80 7E 02 00 74 7F 8B 56 3C 8D 44 96 44 C6 46 02 00 83 38 0D 74 15 8B 4E 34 89 4E 38 8B 10"},
+    {"pause_row_label", addr::kPauseRowLabel, "83 F8 0D 74 36 0F B7 2C 45 A4 C2 12 01"},
+    {"pause_label_table", addr::kPauseLabelTable, "46 07 29 07 2B 07 37 07 32 07 30 07 3C 07 3E 07 A4 08 3E 07"},
     {"action_prompt_draw", addr::kFnActionPromptDraw, "A1 A4 40 23 01 83 EC 18 F7 80 3C 04 01 00 00 00 00 02 56 8B F1"},
     {"action_prompt_draw_calls", addr::kActionPromptUpdateDrawCalls, "8B CE E8 A9 FB FF FF 8B CE E8 72 F2 FF FF"},
     {"action_prompt_check", addr::kFnActionPromptCheck, "53 56 8B F1 8B 46 0C 32 DB 33 C9 3B C1 88 5E 05 74 52"},

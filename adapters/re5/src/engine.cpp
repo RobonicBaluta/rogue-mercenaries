@@ -190,6 +190,8 @@ bool VerifySignatures(unsigned timeoutMs) {
                             SignatureOk("gameover_decide") && SignatureOk("gameover_decide_block");
     g_caps.gameoverDraw = g_caps.gameoverScreen && SignatureOk("gameover_draw") && SignatureOk("gameover_draw_slot");
     g_caps.pauseScreen = g_caps.playMenu && SignatureOk("pause_move");
+    g_caps.pauseRunRow = g_caps.pauseScreen && SignatureOk("pause_mouse_map") && SignatureOk("pause_row_decide") &&
+                         SignatureOk("pause_row_switch") && SignatureOk("pause_row_label") && SignatureOk("pause_label_table");
     g_caps.actionPrompts = SignatureOk("action_prompt_draw") && SignatureOk("action_prompt_draw_calls") &&
                            SignatureOk("action_prompt_check") && SignatureOk("action_prompt_check_call");
     g_caps.slotClear = g_caps.inventory && SignatureOk("inventory_slot_clear");
