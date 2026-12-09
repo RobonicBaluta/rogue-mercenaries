@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T00:09:03+01:00",
+ "updated": "2026-12-10T00:09:58+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -660,8 +660,8 @@
    "rank": 4,
    "stage": "testing",
    "created": "2026-11-29T12:00:00+01:00",
-   "updated": "2026-12-09T22:47:21+01:00",
-   "progress": "In 0.3.7d (tester build)",
+   "updated": "2026-12-10T00:09:58+01:00",
+   "progress": "Since 06ab648 the bosses and champion fights have their own switch: TEST BUILD < ON > (as before) or adapter.json online_bosses; more enemy types no longer bring them (they are on for every host now)",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
@@ -746,6 +746,12 @@
      "stage": "testing",
      "text": "In 0.3.7d (tester build)",
      "version": "0.3.7d"
+    },
+    {
+     "at": "2026-12-10T00:09:58+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Since 06ab648 the bosses and champion fights have their own switch: TEST BUILD < ON > (as before) or adapter.json online_bosses; more enemy types no longer bring them (they are on for every host now)"
     }
    ],
    "checks": [
