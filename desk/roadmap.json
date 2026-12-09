@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T22:47:23+01:00",
+ "updated": "2026-12-10T00:09:03+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -1090,11 +1090,11 @@
    "area": "online",
    "priority": "next",
    "rank": 9,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-11-29T12:00:00+01:00",
-   "updated": "2026-12-09T20:10:34+01:00",
-   "progress": "In test builds since 4f89bba: the TEST BUILD row turns more enemy types on for the host's online runs (checks on Online work). Default for everyone once the testers' marks pass (the Online: What's Next workshop, q-enemies \"next\").",
-   "waiting": "A two-machine session with more enemy types on.",
+   "updated": "2026-12-10T00:09:03+01:00",
+   "progress": "More enemy types are now on for every host's online runs, not only test builds: the stages' other enemies (Executioners, Chainsaw Majini, the big ones, elites) and the four campaign areas without Majini (Village, Ancient Village, Worship Area, Power Station). Real bosses and champion fights stay test-build only (TEST BUILD row) until Bosses online passes; adapter.json online_more_enemies false turns the enemies off. Installed on the PC and the Deck (DLL 4D07E04A, with the execution-camera fix 18bf7f8 in it); not played.",
+   "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
     "title": "Online Co-op Decisions"
@@ -1111,7 +1111,51 @@
      "by": "claude",
      "stage": "building",
      "text": "In test builds since 4f89bba: the TEST BUILD row turns more enemy types on for the host's online runs (checks on Online work). Default for everyone once the testers' marks pass (the Online: What's Next workshop, q-enemies \"next\")."
+    },
+    {
+     "at": "2026-12-09T23:45:09+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Answered Claude: I've seen the executioner, the hooded executioner, chainsaw guy, even elite enemies during online gameplay"
+    },
+    {
+     "at": "2026-12-09T23:46:08+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Your check passed (executioners, chainsaw, elites seen online). Making more enemy types on for every host's online runs, not only test builds: splitting the switch so the real bosses and champion fights stay in test builds until the Bosses online card passes"
+    },
+    {
+     "at": "2026-12-10T00:09:03+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "More enemy types are now on for every host's online runs, not only test builds: the stages' other enemies (Executioners, Chainsaw Majini, the big ones, elites) and the four campaign areas without Majini (Village, Ancient Village, Worship Area, Power Station). Real bosses and champion fights stay test-build only (TEST BUILD row) until Bosses online passes; adapter.json online_more_enemies false turns the enemies off. Installed on the PC and the Deck (DLL 4D07E04A, with the execution-camera fix 18bf7f8 in it); not played.",
+     "commit": "06ab648"
     }
+   ],
+   "checks": [
+    {
+     "text": "Host online with ONLINE CO-OP's TEST BUILD < OFF > (a partner joins): the arenas still bring other enemies besides the town Majini (Executioners, Chainsaw Majini, elites), on both screens",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Same run, TEST BUILD OFF: arena 4 is a regular arena (no Uroboros, no champion fight with a boss bar)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A route can lead to the Village, Ancient Village, Worship Area or Power Station with TEST BUILD OFF, and both PCs load it with its own enemies",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "TEST BUILD < ON >: arena 4 is the Uroboros again, as in 0.3.7d",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "06ab648"
    ]
   },
   {
@@ -5182,7 +5226,7 @@
    "rank": 27,
    "stage": "testing",
    "created": "2026-12-09T18:29:48+01:00",
-   "updated": "2026-12-09T22:47:23+01:00",
+   "updated": "2026-12-09T23:22:22+01:00",
    "history": [
     {
      "at": "2026-12-09T18:29:48+01:00",
@@ -5303,9 +5347,16 @@
      "stage": "testing",
      "text": "In 0.3.7d (tester build): online starts with a split ammo stack apply (7564a0d); two checks added for it",
      "version": "0.3.7d"
+    },
+    {
+     "at": "2026-12-09T23:22:22+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Tester logs lobby 243748783644814 (0.3.7d, SUPER HOT + Grindin): the guest's Krauser bow took its 35 arrows while the start still checked his grid, so the start stopped 2 s into arena 1; the host's message said 'timed out' (online-work#11 failed). Fixed: the guest's bow waits until its arena runs; the host now says 'The guest stopped the start'. Unit-tested, not seen in game; goes with the next tester build.",
+     "commit": "61aeacd"
     }
    ],
-   "progress": "In 0.3.7d (tester build): online starts with a split ammo stack apply (7564a0d); two checks added for it",
+   "progress": "Tester logs lobby 243748783644814 (0.3.7d, SUPER HOT + Grindin): the guest's Krauser bow took its 35 arrows while the start still checked his grid, so the start stopped 2 s into arena 1; the host's message said 'timed out' (online-work#11 failed). Fixed: the guest's bow waits until its arena runs; the host now says 'The guest stopped the start'. Unit-tested, not seen in game; goes with the next tester build.",
    "workshop": {
     "url": "https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW",
     "title": "Online: What's Next"
@@ -5381,12 +5432,133 @@
    ],
    "commits": [
     "e5f745e",
-    "7564a0d"
+    "7564a0d",
+    "61aeacd"
    ],
    "version": "0.3.7d"
+  },
+  {
+   "id": "online",
+   "title": "online",
+   "ask": "with this update testers logs, probes, tests, and knowledge, I need you to make a nice workshop of what is next to bring the online experience to the next level and what to test step by step, with images all that good stuff",
+   "source": "You, 2026-12-09",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 28,
+   "stage": "building",
+   "created": "2026-12-09T23:46:10+01:00",
+   "updated": "2026-12-10T00:06:33+01:00",
+   "history": [
+    {
+     "at": "2026-12-09T23:46:10+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-09T23:46:10+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-09T23:59:19+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Last night's 8 tester runs on one page (5 stopped 2 s into arena 1, none past arena 3, 0 TESTS marks); the two-PC test as 13 steps with the game's stage pictures; T5 how testers follow the steps, T6 checks the logs prove; the next online work's order (starts that never stop, back together after a stop, the rest of the bosses, all 15 events, Discord lobbies, daily for two, team perks, quick messages, the label); N4 a failed start check, N5 a stopped run or a drop"
+    },
+    {
+     "at": "2026-12-10T00:03:57+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-10T00:04:49+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All my picks: starts that never stop first (repair and go), then back together after a stop (one-press rejoin) and the rest of the bosses; an in-game test guide and checks ticked from the logs"
+    },
+    {
+     "at": "2026-12-10T00:06:33+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Building in parallel worktrees: starts that never stop (repair and go + every character's start tested), the in-game test guide + checks proved by logs on the desk, one-press rejoin, the rest of the bosses online, the page's decided fixes (non-mod joiner refused, developer probe out, elites at 0 on the guest, box no room, arena 3's end); HUNK shown as Chris S.T.A.R.S. on its own card"
+    }
+   ],
+   "progress": "Building in parallel worktrees: starts that never stop (repair and go + every character's start tested), the in-game test guide + checks proved by logs on the desk, one-press rejoin, the rest of the bosses online, the page's decided fixes (non-mod joiner refused, developer probe out, elites at 0 on the guest, box no room, arena 3's end); HUNK shown as Chris S.T.A.R.S. on its own card",
+   "workshop": {
+    "url": "https://claude.ai/artifact/EWSknhyfJGPr7racsFwfMZ",
+    "title": "Online: The Next Level"
+   },
+   "waiting": "",
+   "decisions": [
+    "T5 ingame: tester builds get a test guide: a strip names the step for this moment of the run (LB+A worked, LB+X didn't), the shop between arenas shows the steps just played to mark; TESTS keeps the whole list; MOD SETTINGS can hide it",
+    "T6 desk: the desk reads each upload for the checks its logs prove (PROVED BY LOGS / FAILED IN LOGS with the line); testers mark only what needs eyes, and their DIDN'T wins",
+    "N4 repair: a start whose bags don't match goes on with the host's copy of each bag; a line says what changed; both logs keep the difference",
+    "N5 press: after a stop or a drop both games go back to ONLINE CO-OP on their own; the host's game hosts the same run again privately and invites the partner (REJOIN, A); the partner waits up to 5 min if the host's game closed; the stopped arena starts again",
+    "Order: FIRST starts that never stop (with a test that starts every character and skin through the check); NEXT back together after a stop or a drop, and the rest of the bosses (Aheri, Jill, Uroboros Wesker, Wesker); LATER all 15 ? events, lobbies on Discord, DAILY RUN for two, team perks, quick messages, the early-test label",
+    "Decided on the page: fixes go in the next tester build; the open bugs are mine (the chainsaw grab, fixed in 18bf7f8; elites at health 0 on the guest; the box's no room; arena 3 ended by the host); a joiner without the mod is refused; the developer Wesker probe leaves online runs; bosses stay tester-only until steps 10-12 pass for two pairs; the label stays until step 12 passes",
+    "Your idea: 'that game browser you showed me is not in the game, please add it too in another card' -> its own card; 'Hunk was Chris STARS the first stage and the drops continued to be for him the whole game' -> its own bug card"
+   ]
+  },
+  {
+   "id": "browse-hosts-as-the-workshop-drew-it",
+   "title": "Browse Hosts as the workshop drew it",
+   "ask": "that game browser you showed me is not in the game, please add it too in another card",
+   "source": "You, 2026-12-10, on the Online: The Next Level workshop (idea): \"that game browser you showed me is not in the game, please add it too in another card\"",
+   "area": "online",
+   "priority": "next",
+   "rank": 29,
+   "stage": "asked",
+   "created": "2026-12-10T00:04:58+01:00",
+   "updated": "2026-12-10T00:04:58+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T00:04:58+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    }
+   ]
+  },
+  {
+   "id": "online-hunk-shown-as-chris-s-t-a-r-s-dro",
+   "title": "Online HUNK shown as Chris S.T.A.R.S., drops for Chris",
+   "ask": "Hunk was Chris STARS the first stage and the drops continued to be for him the whole game.",
+   "source": "You, 2026-12-10, on the Online: The Next Level workshop (idea): \"Hunk was Chris STARS the first stage and the drops continued to be for him the whole game.\"",
+   "area": "fixes",
+   "priority": "now",
+   "rank": 16,
+   "stage": "building",
+   "created": "2026-12-10T00:04:58+01:00",
+   "updated": "2026-12-10T00:09:02+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T00:04:58+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T00:09:02+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the 23:20 and 23:39 sessions (Grindin's HUNK RE2R, both PCs' logs) for why arena 1 showed Chris S.T.A.R.S. and the drops followed his guns; built with the online card's work"
+    }
+   ],
+   "progress": "Reading the 23:20 and 23:39 sessions (Grindin's HUNK RE2R, both PCs' logs) for why arena 1 showed Chris S.T.A.R.S. and the drops followed his guns; built with the online card's work",
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/EWSknhyfJGPr7racsFwfMZ",
+   "title": "Online: The Next Level",
+   "date": "2026-12-09",
+   "state": "answered",
+   "about": "Last night's 8 tester runs on one page (5 stopped 2 s into arena 1, none past arena 3, 0 TESTS marks); the two-PC test as 13 steps with the game's stage pictures; T5 how testers follow the steps, T6 checks the logs prove; the next online work's order (starts that never stop, back together after a stop, the rest of the bosses, all 15 events, Discord lobbies, daily for two, team perks, quick messages, the label); N4 a failed start check, N5 a stopped run or a drop"
+  },
   {
    "url": "https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW",
    "title": "Online: What's Next",
