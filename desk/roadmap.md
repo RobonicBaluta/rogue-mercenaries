@@ -1,6 +1,6 @@
 ---
 title: Status
-summary: Where Rogue Mercenaries stands at 0.3.7: the version, what is installed where, the bug desk. The lists are on the Roadmap board.
+summary: Where Rogue Mercenaries stands at 0.3.7a: the version, what is installed where, the bug desk. The lists are on the Roadmap board.
 order: 1
 group: Roadmap
 ---
@@ -11,12 +11,12 @@ Written on 2026-12-09. The plan's items (asked, workshops, decided, building, to
 
 ## Where it stands
 
-- **Version:** 0.3.7, a public release packaged on 2026-12-09 at 16:24 on desktop-ejb6m8p (DLL 96F6488F): the closed betas 0.3.6a to 0.3.6h made public, with no other change since 0.3.6h. All four albums are in it. Its Nexus kit, with the changelog, the description and credits, the files and the ten images: https://claude.ai/artifact/EkU1dStffV15dKbWP6VeiA.
-- **Downloads:** dist/RogueMercenaries-0.3.7.zip (main) and -plugin.zip, their -unlocked twins; the -installer zips are only for your own installs.
-- **Installed:** 0.3.7 unlocked on desktop-ejb6m8p (2026-12-09 16:25; adapter.json kept; 0.3.6h unlocked before it, in build/backups/pc-before-0.3.7-unlocked-20261209-162520). The Steam Deck has 0.3.7 normal (16:32; adapter.json kept; 0.3.6d before it, in ~/rm-backups/before-0.3.7-51d3bc06-20261209-163216). desktop-rjc1qut has 0.3.6e unlocked.
-- **Leaderboards:** 0.3.7 posts, and so do 0.3.5b, 0.3.6 and 0.3.6a to 0.3.6h, which were never listed (their runs waited).
-- **Last public release:** 0.3.7 (2026-12-09); before it 0.3.6 (2026-12-04).
-- **Bug desk:** "Character Loadout Problems Found" (1580171768063201310) packaged in 0.3.6h. Nothing was posted on Discord.
+- **Version:** 0.3.7a, a public release with a letter, packaged on 2026-12-09 at 17:17 on desktop-ejb6m8p (DLL 950A94A1): 0.3.7 with B going back from MUSIC and an album's songs over the shop between arenas (Discord 1580249279333802044) and MrPatriot's cleaner Claire Ultimate I/II portraits. Its Nexus kit, with the 0.3.7a changelog and files (0.3.7's lines under it), the description and the ten images (unchanged: no number changed): https://claude.ai/artifact/EkU1dStffV15dKbWP6VeiA.
+- **Downloads:** dist/RogueMercenaries-0.3.7a.zip (main) and -plugin.zip, their -unlocked twins; the -installer zips are only for your own installs.
+- **Installed:** 0.3.7a unlocked on desktop-ejb6m8p (2026-12-09 17:18; adapter.json kept; the test DLL 07FBA8AC over 0.3.7 before it, in build/backups/pc-before-0.3.7a-unlocked-20261209-171809). The Steam Deck has 0.3.7a normal (17:18; adapter.json kept; 0.3.7 before it, in ~/rm-backups/before-0.3.7a-96f6488f-20261209-171846). desktop-rjc1qut has 0.3.6e unlocked.
+- **Leaderboards:** 0.3.7a posts, as do 0.3.7, 0.3.5b, 0.3.6 and 0.3.6a to 0.3.6h.
+- **Last public release:** 0.3.7a (2026-12-09); before it 0.3.7 (2026-12-09) and 0.3.6 (2026-12-04).
+- **Bug desk:** the report Stuck at the "Music" section in the shop (1580249279333802044) packaged in 0.3.7a. Nothing was posted on Discord.
 
 ## How the board works
 
