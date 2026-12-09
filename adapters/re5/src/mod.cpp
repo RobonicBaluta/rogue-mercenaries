@@ -20988,6 +20988,7 @@ struct EliteState {
     std::uint16_t netId = 0;     // its network id (read when registered; a copy's is the heartbeat's)
     std::uint8_t health255 = 0;  // a copy: its health as the host last read it (255ths) ...
     std::uint8_t armor255 = 0;   // ... and an armored one's armor left
+    double markedAt = 0.0;       // when it was marked (its death's line says how long it lived: the 9 Dec tester logs)
 };
 std::map<std::uintptr_t, EliteState> g_elites;
 
@@ -21171,9 +21172,13 @@ void RegisterElite(std::uintptr_t unit, const std::string& element, double now, 
     st.nextShock = now + el.shock_every * 0.5;
     st.lastHurt = now;
     st.remote = remote;
+    st.markedAt = now;
     st.netId = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(unit + 0xD80, 0) & 0xFFFFu);
+    // A copy's `health` is the host's share from the heartbeat (255ths), as its tag shows it (online_elites::ShownHealth).
+    if (remote) st.health255 = static_cast<std::uint8_t>(std::clamp(health, 0, 255));
     UnitPosition(unit, st.at);
     const char* side = remote ? ", the host's (its copy here)" : "";
+    const std::string healthText = remote ? std::to_string(health) + "/255 of the host's" : std::to_string(health);
     if (IsEliteAffix(element)) {
         // A mini-boss: its affix, its size (uCoord's scale; a copy's too, so both machines show it alike), its armor from the
         // health it will have (a copy's armor is the host's, from the heartbeat).
@@ -21195,9 +21200,9 @@ void RegisterElite(std::uintptr_t unit, const std::string& element, double now, 
         }
         g_elites[unit] = st;
         g->toasts.Push(std::string("MINI-BOSS: ") + AffixTitle(element) + ", " + AffixHint(element) + (el.key ? ". A key on its kill." : "."));
-        RM_LOGI("elites: %s %08X is a mini-boss (%s)%s, health %d, scale %.2f (its own %.2f), armor %.0f, enemy %u", engine::ClassName(unit).c_str(),
-                static_cast<unsigned>(unit), element.c_str(), side, health, sane ? own[0] * el.scale : -1.0, sane ? own[0] : -1.0, st.armorMax,
-                static_cast<unsigned>(st.netId));
+        RM_LOGI("elites: %s %08X is a mini-boss (%s)%s, health %s, scale %.2f (its own %.2f), armor %.0f, enemy %u", engine::ClassName(unit).c_str(),
+                static_cast<unsigned>(unit), element.c_str(), side, healthText.c_str(), sane ? own[0] * el.scale : -1.0, sane ? own[0] : -1.0,
+                st.armorMax, static_cast<unsigned>(st.netId));
         return;
     }
     st.element = element;
@@ -21509,7 +21514,17 @@ void DriveElites(double now) {
                 e.nextCloudTick = now + 0.5;
             }
             if (hp && (e.element == "toxic" || e.element == "explosive")) PlayEliteLook(e.element, unit);  // its warning
-            RM_LOGI("elites: the %s elite %08X is dead", e.affix.empty() ? e.element.c_str() : e.affix.c_str(), static_cast<unsigned>(unit));
+            // How long it lived, where it last stood and its last action (the 9 Dec tester logs: a regenerating mini-boss died
+            // 2.3 s after it was made with no hit logged on either PC, so its death's cause could not be read).
+            float atNow[3] = {e.at[0], e.at[1], e.at[2]};
+            if (hp) UnitPosition(unit, atNow);
+            const std::string whose = e.remote ? "its copy here; the host's health last heard " + std::to_string(e.health255) + "/255"
+                                               : std::string("this machine's own");
+            const std::string action = hp ? engine::CurrentActionName(unit) : std::string("(no unit)");
+            RM_LOGI("elites: the %s elite %08X is dead (%s), %.1f s after it was marked, at %.0f %.0f %.0f (last standing %.0f %.0f %.0f), "
+                    "health %d/%d, action %s",
+                    e.affix.empty() ? e.element.c_str() : e.affix.c_str(), static_cast<unsigned>(unit), whose.c_str(), now - e.markedAt,
+                    atNow[0], atNow[1], atNow[2], e.at[0], e.at[1], e.at[2], hp ? hp->hp : -1, hp ? hp->max : -1, action.c_str());
         }
         if (e.element == "explosive" && !e.blasted && now - e.diedAt >= el.blast_delay) {
             e.blasted = true;
@@ -21590,7 +21605,8 @@ void DriveGuestElites(double now) {
         if (unit == here.end()) continue;  // not here yet
         auto it = g_elites.find(unit->second);
         if (it == g_elites.end()) {
-            RegisterElite(unit->second, std::string(online_elites::NameOf(h.kind)), now, 0, true);
+            // The host's share as its health (the 9 Dec tester logs had a literal 0 here: "health 0" for every copy).
+            RegisterElite(unit->second, std::string(online_elites::NameOf(h.kind)), now, h.health, true);
             it = g_elites.find(unit->second);
             if (it == g_elites.end()) continue;
         }
@@ -31732,7 +31748,7 @@ void DrawMiniBossTagsIn(const engine::CameraView& cam, float x0, float y0, float
         const char* title = AffixTitle(e.affix);
         ImFont* nameFont = arenalook::Display(arenatags::kTagTitle * px);
         // A copy's health and armor are the host's, as its heartbeat last said (M11b B6).
-        const float health = e.remote ? e.health255 / 255.0f : std::clamp(static_cast<float>(hp->hp) / static_cast<float>(hp->max), 0.0f, 1.0f);
+        const float health = online_elites::ShownHealth(e.remote, hp->hp, hp->max, e.health255);
         const float armorShare = e.remote ? e.armor255 / 255.0f : e.armorMax > 0.0 ? static_cast<float>(e.armorLeft / e.armorMax) : 0.0f;
         const bool armored = e.affix == "armored" && armorShare > 0.0f;
         // Kept inside the view (a tag near its edge slides in whole).
