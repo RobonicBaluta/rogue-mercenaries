@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T20:10:34+01:00",
+ "updated": "2026-12-09T20:12:15+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -4864,9 +4864,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 27,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-09T18:29:48+01:00",
-   "updated": "2026-12-09T20:05:59+01:00",
+   "updated": "2026-12-09T20:12:15+01:00",
    "history": [
     {
      "at": "2026-12-09T18:29:48+01:00",
@@ -4933,9 +4933,22 @@
      "by": "claude",
      "stage": "building",
      "text": "RUN card + STUCK? and \"?\" stops online merged (37fae70, 36/36 test groups); writing the testers' checks and the docs, then installing"
+    },
+    {
+     "at": "2026-12-09T20:11:19+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built and installed on the PC (DLL 13A7488C, game closed, your adapter.json kept; 0.3.7a in build/backups/pc-test-950A94A1-20261209-201106). Test builds: TEST BUILD and TESTS on ONLINE CO-OP, logs sent on their own to the desk's TESTER LOGS (your PC too: developer_mode counts as a test build; MOD SETTINGS > SEND LOGS turns it off). Bosses online at arenas 4 and 8 and \"?\" stops with votes have their own cards (Bosses online, \"?\" stops online). The RUN card and STUCK? online need your partner's agreement. Closed betas get all this with -TestBuild; the TESTS list comes from the online cards (bugd",
+     "commit": "e5f745e"
+    },
+    {
+     "at": "2026-12-09T20:12:15+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The Deck has the same DLL (13A7488C) over its normal 0.3.7a, so the PC can host and the Deck join; the Deck is not a test build (no TESTS, no uploads) but gets the bosses from the PC's lobby. Your PC's TESTS row lists the 21 online checks."
     }
    ],
-   "progress": "RUN card + STUCK? and \"?\" stops online merged (37fae70, 36/36 test groups); writing the testers' checks and the docs, then installing",
+   "progress": "The Deck has the same DLL (13A7488C) over its normal 0.3.7a, so the PC can host and the Deck join; the Deck is not a test build (no TESTS, no uploads) but gets the bosses from the PC's lobby. Your PC's TESTS row lists the 21 online checks.",
    "workshop": {
     "url": "https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW",
     "title": "Online: What's Next"
@@ -4951,6 +4964,56 @@
     "N2 agree: online MOVE ME works alone; END THIS ARENA and SAVE AND LEAVE need the partner to hold A to agree; STUCK? shows on both screens",
     "N3 vote (not my pick): every choice at a \"?\" stop online is one vote for both, a split vote drawn",
     "Decided on the page without asking: Part 1 first; uploads leave out the leaderboard secret and the Windows user name; a session's two PCs paired by the Steam lobby; 10 MB, 20 a day, kept 30 days; a desk key reads them; a boss the guest doesn't see moving in 15 s becomes a champion fight; bosses in the ladder's order; the early-test label stays until a testers' Long run"
+   ],
+   "checks": [
+    {
+     "text": "Host's ONLINE CO-OP shows TEST BUILD < ON > and TESTS; the guest's lobby card reads TEST BUILD · BOSSES · MORE ENEMIES",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With TEST BUILD ON, online arenas bring other enemies besides the town Majini, on both screens (none frozen or invisible on the guest's)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After an online session, back in the menus: LOGS SENT and a 4-letter code (MOD SETTINGS > SEND LOGS NOW does the same by hand)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "TESTS: mark a check WORKED, DIDN'T or NOT TRIED; it keeps its mark when you leave and come back",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In an online arena, START > ROGUE: RUN (or F7): MOVE ME moves only you; your partner stays where they are",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After a minute without a kill, END THIS ARENA on the RUN card: your partner gets an agree card; when they hold A, both see ARENA ENDED NO CLEAR BONUS, then results with a C",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Ask END THIS ARENA again and the partner presses B (or waits 20 s): the arena goes on and you are told",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "From arena 2 on, SAVE AND LEAVE agreed by the partner: both leave, and CONTINUE ONLINE RUN in ONLINE CO-OP starts that arena again",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Stand still for 90 s with enemies left: the STUCK? card shows on both screens; holding Y moves only you",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e5f745e"
    ]
   }
  ],
