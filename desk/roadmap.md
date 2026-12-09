@@ -13,7 +13,7 @@ Written on 2026-12-09. The plan's items (asked, workshops, decided, building, to
 
 - **Version:** 0.3.7, a public release packaged on 2026-12-09 at 16:24 on desktop-ejb6m8p (DLL 96F6488F): the closed betas 0.3.6a to 0.3.6h made public, with no other change since 0.3.6h. All four albums are in it. Its Nexus kit, with the changelog, the description and credits, the files and the ten images: https://claude.ai/artifact/EkU1dStffV15dKbWP6VeiA.
 - **Downloads:** dist/RogueMercenaries-0.3.7.zip (main) and -plugin.zip, their -unlocked twins; the -installer zips are only for your own installs.
-- **Installed:** 0.3.7 unlocked on desktop-ejb6m8p (2026-12-09 16:25; adapter.json kept; 0.3.6h unlocked before it, in build/backups/pc-before-0.3.7-unlocked-20261209-162520). The Steam Deck was offline (last seen a day before): it still has 0.3.6b normal. desktop-rjc1qut has 0.3.6e unlocked.
+- **Installed:** 0.3.7 unlocked on desktop-ejb6m8p (2026-12-09 16:25; adapter.json kept; 0.3.6h unlocked before it, in build/backups/pc-before-0.3.7-unlocked-20261209-162520). The Steam Deck has 0.3.7 normal (16:32; adapter.json kept; 0.3.6d before it, in ~/rm-backups/before-0.3.7-51d3bc06-20261209-163216). desktop-rjc1qut has 0.3.6e unlocked.
 - **Leaderboards:** 0.3.7 posts, and so do 0.3.5b, 0.3.6 and 0.3.6a to 0.3.6h, which were never listed (their runs waited).
 - **Last public release:** 0.3.7 (2026-12-09); before it 0.3.6 (2026-12-04).
 - **Bug desk:** "Character Loadout Problems Found" (1580171768063201310) packaged in 0.3.6h. Nothing was posted on Discord.
