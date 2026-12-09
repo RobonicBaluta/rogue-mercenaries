@@ -136,6 +136,10 @@ struct Settings {
     // 2026-12-06: with a probe the host's online run fights its boss where the bosses would be (arenas 4, 8, 12).
     // 2026-12-10: developer_mode no longer turns it on by itself (the 9 Dec tester logs): only the key or the F7 panel does.
     int onlineBossProbe = -1;
+    // The host's check of its lobby partner (online_lobby_gate.h, 2026-12-10, the 9 Dec tester logs): its start waits for the
+    // partner's Rogue hello and a partner without one is refused. adapter.json "online_lobby_check": false turns it off, the
+    // way out if the hello is not heard between two PCs that both have the mod.
+    bool onlineLobbyCheck = true;
     // The tester (characters.json tester_only: a Gatling and a rocket launcher that never run out, for
     // trying bosses and maps): listed only with adapter.json "test_character": true.
     bool testCharacter = false;

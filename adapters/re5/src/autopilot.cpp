@@ -98,6 +98,7 @@ thread_local const entry::ScreenState* t_entryScreen = nullptr;
 std::atomic<LobbyDriver> g_lobbyDriver{nullptr};
 thread_local std::uintptr_t t_lobbyMenu = 0;  // the ready lobby's menu object while its driver runs
 std::atomic<bool> g_rogueReady{false};
+std::atomic<bool> g_hostStartHeld{false};  // the host's partner has not said its Rogue hello (online_lobby_gate.h)
 std::atomic<int> g_lobbyPartner{-1};
 std::atomic<int> g_lobbyPartnerCostume{-1};  // the partner seat's costume slot in RE5's ready lobby (Lobby B)
 std::atomic<int> g_wornCostume{-1};           // the costume slot this machine's READY wore (sent again when a partner comes)
@@ -376,8 +377,10 @@ std::uint32_t __stdcall MenuInputDetour(int pad, int mode) {
                 OpenSteamPartyOverlay(0);
             return 0;
         }
-        const bool ready = !(t_entryScreen->screen == entry::Screen::Lobby && RogueLobbyActive()) || g_rogueReady.load();
-        const auto press = entry::Input(*t_entryScreen, phase, ready);
+        const bool rogueLobbyUp = t_entryScreen->screen == entry::Screen::Lobby && RogueLobbyActive();
+        const bool ready = !rogueLobbyUp || g_rogueReady.load();
+        const bool partnerChecked = !rogueLobbyUp || !g_hostStartHeld.load();
+        const auto press = entry::Input(*t_entryScreen, phase, ready, partnerChecked);
         return press == entry::Button::Confirm ? confirm : press == entry::Button::Back ? back : 0;
     }
     return (bits & ~t_blockBrowserButtons) | t_injectBits;
@@ -1264,6 +1267,10 @@ bool TakeBackRogueLobbyReady() {
     return true;
 }
 int RogueLobbyPartnerState() { return g_lobbyPartner.load(); }
+void HoldHostStart(bool hold) {
+    if (g_hostStartHeld.exchange(hold) != hold)
+        RM_LOGI("online lobby: the host's start %s", hold ? "held until the partner's Rogue hello is heard" : "no longer held");
+}
 int RogueLobbyPartnerCostume() { return g_lobbyPartnerCostume.load(); }
 int WornLobbyCostume() { return g_wornCostume.load(); }
 

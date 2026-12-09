@@ -108,6 +108,7 @@
 #include "online_survivors.h"
 #include "online_map_rematch.h"
 #include "online_lobby_screen.h"
+#include "online_lobby_gate.h"
 #include "online_stage_ui_host.h"
 #include "autopilot.h"
 #include "native_menu.h"
@@ -3377,6 +3378,7 @@ PlayerRow PlayerRowOf(rm::RunController& run, int player) {
 }
 
 OnlinePick OnlinePartnerPick();  // below, with the online startup
+online_lobby_gate::Verdict OnlineLobbyGateVerdict();  // the host's check of its lobby partner (online_lobby_gate.inc)
 std::vector<std::string> WornSkinsHere();
 std::string g_partnerSkinWorn;  // the online partner's skin among WornSkins' (its files read here too), "" none
 
@@ -7348,10 +7350,17 @@ private:
                             if (card.portrait < 0) card.portrait = costume;
                         }
                     };
+                    // The partner check (online_lobby_gate.h, 2026-12-10, the 9 Dec tester logs: a player without the mod was
+                    // started with): a partner who said no Rogue hello is refused, and the card says so.
+                    const auto gate = host ? OnlineLobbyGateVerdict() : online_lobby_gate::Verdict::NoPartner;
                     if (!host) {
                         other.state = "HOSTING";
                         showPick(other);
                         other.footnote = "The host starts the arena once you are both ready.";
+                    } else if (partner >= 0 && gate == online_lobby_gate::Verdict::Refused) {
+                        other.state = "NO ROGUE MOD";
+                        other.footnote = "This player has no Rogue Mercenaries (or an older one): the arena will not start with "
+                                         "them. LEAVE and host again to free the seat.";
                     } else if (partner == 2) {
                         other.state = "READY";
                         other.ready = true;
@@ -7368,6 +7377,10 @@ private:
                     lobby.cards.push_back(std::move(other));
                 }
                 lobby.note = !ready ? "The arena starts when both are ready" : host && partner == 2 ? "Starting the arena" : "Waiting for your partner";
+                if (host && partner >= 0 && OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Refused)
+                    lobby.note = "Refused: your partner has no Rogue Mercenaries";
+                else if (host && ready && partner == 2 && OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Checking)
+                    lobby.note = "Checking your partner's Rogue Mercenaries";
                 if (going == LobbyContinue::Mismatch)
                     lobby.note = g_lobbyContinueWhy.rfind("the host goes on at arena", 0) == 0
                                      ? "Your saved run and your host's are at different arenas: LEAVE"
@@ -15925,6 +15938,8 @@ void DriveOnlineWear(double now) {
     }
     online_sessions::DriveWear(wear, g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6);
 }
+
+#include "online_lobby_gate.inc"
 
 // Campaign areas online (2026-12-06): the campaign area this machine's online session loads next or plays now (-1: none):
 // the route's destination once its replay is armed, the loaded online stage in a match, else the first match's (a saved run
@@ -30387,6 +30402,7 @@ private:
             launching = firstLaunch;
         }
         { ProfileScope p("tick:DriveOnlineWear"); DriveOnlineWear(now); }
+        { ProfileScope p("tick:DriveOnlineLobbyGate"); DriveOnlineLobbyGate(now); }  // a joiner without the mod (2026-12-10)
         { ProfileScope p("tick:UpdateModRedirects"); UpdateModRedirects(); }
         { ProfileScope p("tick:TraceTwinShots"); TraceTwinShots(now); }
         { ProfileScope p("tick:DrivePartner"); DrivePartner(now); }

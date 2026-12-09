@@ -17,6 +17,7 @@
 #include "memory.h"
 #include "online_handshake_codec.h"
 #include "online_intermission_codec.h"
+#include "online_lobby_gate.h"
 #include "re5_layout.h"
 
 extern "C" void* g_RmNetProbeOriginal = nullptr;
@@ -43,6 +44,8 @@ constexpr std::uint16_t kIntermissionProtocol = 8;
 constexpr std::uint16_t kChestProtocol = 9;
 constexpr std::uint16_t kSpecialsProtocol = 10;  // M11b B6: the guest's special uses (online_specials_codec.h)
 constexpr std::uint16_t kRunCardProtocol = online_runcard::kProtocol;  // the RUN card online (online_run_card.h, 2026-12-09)
+constexpr std::uint16_t kLobbyHelloProtocol = online_lobby_gate::kProtocol;  // the Rogue lobby's hello (2026-12-10)
+static_assert(online_lobby_gate::kProtocol == 21 && online_lobby_gate::kPacketSize == 40, "Update the native lobby hello check as well");
 static_assert(online_runcard::kProtocol == 20 && online_runcard::kPacketSize == 80, "Update the native run card packet check as well");
 static_assert(online_chest::Packet{}.size() == 88, "Update the native chest packet check as well");
 static_assert(online_specials::kPacketSize == 384, "Update the native specials packet check as well");
@@ -148,6 +151,9 @@ IntermissionExchange g_intermission;
 online_chest::Exchange g_chests;
 online_specials::Inbox g_specialsIn;  // the host's: the guest's special uses
 online_runcard::Inbox g_runCardIn;    // each machine's: the partner's RUN card side (2026-12-09)
+// The partner's last hello in the Rogue lobby (online_lobby_gate.h, 2026-12-10, the 9 Dec tester logs): when it came
+// (GetTickCount, 0 none) and what it said. g_statusMutex.
+LobbyHelloHeard g_lobbyHello;
 
 void ResetArenaStreamsLocked() {
     g_inventory = {}; g_reward = {}; g_selection = {}; g_intermission = {}; g_chests = {}; g_specialsIn = {}; g_runCardIn = {};
@@ -502,6 +508,27 @@ void ReceiveArena(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32
     }
 }
 
+// A partner's hello in the Rogue lobby (online_lobby_gate.h): kept with the time it came, for the host's check of its
+// partner. One line in the log for each partner's first and for a version that changes.
+void ReceiveLobbyHello(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    online_lobby_gate::Packet packet{};
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), packet.size())) return;
+    online_lobby_gate::Hello hello;
+    if (!online_lobby_gate::Decode(packet.data(), packet.size(), hello)) {
+        RM_LOGW("online lobby: a malformed Rogue hello discarded");
+        return;
+    }
+    LiveSession live;
+    if (!ReadLiveSession(live) || live.manager != manager || hello.slot == live.localMember) return;
+    std::lock_guard lock(g_statusMutex);
+    const bool fresh = !g_lobbyHello.at || g_lobbyHello.slot != hello.slot || g_lobbyHello.modVersion != hello.modVersion;
+    g_lobbyHello.at = GetTickCount();
+    if (!g_lobbyHello.at) g_lobbyHello.at = 1;
+    g_lobbyHello.slot = hello.slot;
+    g_lobbyHello.modVersion = hello.modVersion;
+    if (fresh) RM_LOGI("online lobby: Rogue hello from member slot %u (Rogue Mercenaries %s)", hello.slot, hello.modVersion.c_str());
+}
+
 void ReceiveHandshake(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
     wire::Packet packet{};
     if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), packet.size())) return;
@@ -610,6 +637,10 @@ void ReceivePing(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_
         ReceiveRunCard(manager, bytes, size);
         return;
     }
+    if (protocol == kLobbyHelloProtocol) {
+        ReceiveLobbyHello(manager, bytes, size);
+        return;
+    }
     if (size != kPingSize) {
         RM_LOGW("online probe: malformed ping discarded (size=%u)", size);
         return;
@@ -692,6 +723,8 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         je check_specials_size
         cmp word ptr [edi + 2], 20
         je check_run_card_size
+        cmp word ptr [edi + 2], 21
+        je check_lobby_hello_size
         cmp word ptr [edi + 2], 3
         jne forward_to_game
         cmp dword ptr [esp + 4], 152
@@ -739,6 +772,12 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         cmp dword ptr [esp + 4], 80
         jne forward_to_game
         cmp dword ptr [edi + 4], 314B4D52h  // "RMK1": the RUN card online (2026-12-09)
+        jne forward_to_game
+        jmp consume_probe
+    check_lobby_hello_size:
+        cmp dword ptr [esp + 4], 40
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 314C4D52h  // "RML1": the Rogue lobby's hello (2026-12-10)
         jne forward_to_game
         jmp consume_probe
     check_intermission_size:
@@ -1172,6 +1211,27 @@ std::optional<online_runcard::Message> LatestRunCard(std::uint64_t epoch) {
     std::lock_guard lock(g_statusMutex);
     if (g_runCardIn.epoch != epoch || !g_runCardIn.sequence || g_runCardIn.latest.fromHost == host) return std::nullopt;
     return g_runCardIn.latest;
+}
+
+bool SendLobbyHello(const std::string& modVersion) {
+    if (!g_RmNetProbeOriginal) return false;  // no receiver: the partner's would never be heard either
+    LiveSession live;
+    if (!ReadLiveSession(live)) return false;
+    online_lobby_gate::Packet packet{};
+    if (!online_lobby_gate::Encode({live.localMember, modVersion}, packet)) return false;
+    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+LobbyHelloHeard LatestLobbyHello() {
+    std::lock_guard lock(g_statusMutex);
+    return g_lobbyHello;
+}
+
+void ForgetLobbyHello() {
+    std::lock_guard lock(g_statusMutex);
+    g_lobbyHello = {};
 }
 
 bool GuestSpecialApplied(std::uint64_t epoch, std::uint32_t use) {

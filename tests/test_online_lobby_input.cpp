@@ -1,5 +1,6 @@
 #include <catch_amalgamated.hpp>
 
+#include "../adapters/re5/src/online_lobby_gate.h"
 #include "../adapters/re5/src/online_lobby_input.h"
 #include "../adapters/re5/src/online_maps.h"
 
@@ -123,4 +124,78 @@ TEST_CASE("After a match the guest leaves RE5's lobby only after the host", "[on
     ScreenState error{Screen::Lobby, 0x46, 0, 1, 1, 1};
     error.afterMatch = true;
     CHECK(Input(error, phase) == Button::Confirm);        // the host's leaving shows the guest an error: answered
+}
+
+// A joiner without the mod (the 9 Dec tester logs: a player with no Rogue handshake took SUPER HOT's public seat, was ready,
+// and the host's READY started the match with them; it ended ten seconds later on "diagnostic status 6").
+TEST_CASE("The host's start waits for the partner's Rogue hello; the guest's ready does not", "[online][online_lobby]") {
+    const auto phase = OnlineEntryPhase::WaitingForPartner;
+    // The 9 Dec stranger: ready (2) and the host READY, but no hello heard: RE5's start is not pressed, its prompt goes back.
+    CHECK(Input({Screen::Lobby, 3, 0, 0, 0, 2}, phase, true, false) == Button::None);
+    CHECK(Input({Screen::Lobby, 10, 0, 0, 0, 2}, phase, true, false) == Button::Back);
+    // Heard: the same presses as before.
+    CHECK(Input({Screen::Lobby, 3, 0, 0, 0, 2}, phase, true, true) == Button::Confirm);
+    CHECK(Input({Screen::Lobby, 10, 0, 0, 0, 2}, phase, true, true) == Button::Confirm);
+    // The guest's own ready never waits on it (the host it joined by Rogue's search has the mod).
+    CHECK(Input({Screen::Lobby, 3, 0, 1, 1, 1}, phase, true, false) == Button::Confirm);
+}
+
+TEST_CASE("The Rogue lobby's hello crosses whole; anything else is not it", "[online][online_lobby]") {
+    namespace gate = rmre5::online_lobby_gate;
+    gate::Packet packet{};
+    REQUIRE(gate::Encode({1, "0.3.7e"}, packet));
+    CHECK(packet[0] == 15);
+    CHECK(packet[2] == 21);
+    CHECK(packet[3] == 0);
+    // The native detour consumes it by its size and its tag at +4, "RML1" read as one little-endian word.
+    const std::uint32_t tag = static_cast<std::uint32_t>(packet[4]) | static_cast<std::uint32_t>(packet[5]) << 8 |
+                              static_cast<std::uint32_t>(packet[6]) << 16 | static_cast<std::uint32_t>(packet[7]) << 24;
+    CHECK(tag == 0x314C4D52u);
+    CHECK(gate::kPacketSize == 40);
+    gate::Hello heard;
+    REQUIRE(gate::Decode(packet.data(), packet.size(), heard));
+    CHECK(heard.slot == 1);
+    CHECK(heard.modVersion == "0.3.7e");
+    CHECK_FALSE(gate::Encode({16, "0.3.7e"}, packet));  // no such member slot
+    CHECK_FALSE(gate::Encode({0, ""}, packet));
+    REQUIRE(gate::Encode({0, "0.3.7e"}, packet));
+    auto bad = packet;
+    bad[2] = 3;  // the handshake's protocol
+    CHECK_FALSE(gate::Decode(bad.data(), bad.size(), heard));
+    bad = packet;
+    bad[7] = '2';
+    CHECK_FALSE(gate::Decode(bad.data(), bad.size(), heard));
+    bad = packet;
+    bad[39] = 'x';  // a version with no end inside its 32 bytes
+    CHECK_FALSE(gate::Decode(bad.data(), bad.size(), heard));
+    CHECK_FALSE(gate::Decode(packet.data(), packet.size() - 1, heard));
+}
+
+TEST_CASE("A partner without a Rogue hello is refused after the grace; one with it is Rogue; a late hello lifts it",
+          "[online][online_lobby]") {
+    namespace gate = rmre5::online_lobby_gate;
+    using V = gate::Verdict;
+    // The 9 Dec stranger: in the lobby at 10.0, never a hello.
+    gate::Gate stranger;
+    CHECK(stranger.Step(false, -1.0, 9.0) == V::NoPartner);
+    CHECK(stranger.Step(true, -1.0, 10.0) == V::Checking);
+    CHECK(gate::HoldsStart(V::Checking));
+    CHECK(stranger.Step(true, -1.0, 15.9) == V::Checking);
+    CHECK(stranger.Step(true, -1.0, 16.0) == V::Refused);
+    CHECK(gate::HoldsStart(V::Refused));
+    CHECK(stranger.Step(true, -1.0, 40.0) == V::Refused);  // stays refused while they stay
+    // A Rogue guest: its hello a frame before RE5's lobby shows it, then every second.
+    gate::Gate rogue;
+    CHECK(rogue.Step(true, 19.8, 20.0) == V::Rogue);
+    CHECK_FALSE(gate::HoldsStart(V::Rogue));
+    CHECK(rogue.Step(true, 21.0, 21.0) == V::Rogue);
+    // A slow link: the hello comes after the grace; the refusal lifts.
+    gate::Gate slow;
+    CHECK(slow.Step(true, -1.0, 30.0) == V::Checking);
+    CHECK(slow.Step(true, -1.0, 37.0) == V::Refused);
+    CHECK(slow.Step(true, 37.5, 37.5) == V::Rogue);
+    // The Rogue partner leaves and a stranger takes the seat: the old partner's hellos do not count for them.
+    CHECK(rogue.Step(false, 25.0, 26.0) == V::NoPartner);
+    CHECK(rogue.Step(true, 25.0, 30.0) == V::Checking);
+    CHECK(rogue.Step(true, 25.0, 36.0) == V::Refused);
 }

@@ -112,6 +112,18 @@ bool GuestSpecialApplied(std::uint64_t epoch, std::uint32_t use);
 bool SendRunCard(const online_runcard::Message& message);
 std::optional<online_runcard::Message> LatestRunCard(std::uint64_t epoch);
 
+// The Rogue lobby's hello (online_lobby_gate.h, 2026-12-10, the 9 Dec tester logs: a player without the mod took a
+// host's seat and was started with): each machine sends its own about once a second while its Rogue lobby is up (false:
+// no live session or no receiver to send with); the partner's last one, `at` its GetTickCount (0: none since forgotten).
+bool SendLobbyHello(const std::string& modVersion);
+struct LobbyHelloHeard {
+    std::uint32_t at = 0;
+    std::uint8_t slot = 0xFF;
+    std::string modVersion;
+};
+LobbyHelloHeard LatestLobbyHello();
+void ForgetLobbyHello();
+
 bool SendChestState(const online_chest::State& state);
 bool SendChestRequest(const online_chest::Request& request);
 std::optional<online_chest::State> LatestChestState(std::uint64_t epoch);

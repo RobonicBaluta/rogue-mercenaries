@@ -198,6 +198,7 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
         // publishing probe 506 and its run planning Wesker where the bosses go, so a developer's online run did not play
         // the real online bosses a tester build plays. The Online: The Next Level workshop decided it leaves online runs.
         settings.onlineBossProbe = json.value("online_boss_probe", settings.onlineBossProbe);
+        settings.onlineLobbyCheck = json.value("online_lobby_check", settings.onlineLobbyCheck);
         settings.testCharacter = json.value("test_character", settings.testCharacter);
         settings.infoPanel = json.value("info_panel", settings.infoPanel);
         settings.scopeKey = json.value("scope_key_scancode", settings.scopeKey);

@@ -34,7 +34,10 @@ inline bool ErrorPrompt(const ScreenState& s) {
 // +0x670 == 2 enables Start. RE5 sends and acknowledges each ready message.
 // `localReady` (the Rogue lobby, 2026-11-29): the guest's ready and the host's start wait until this player has chosen
 // their character and perks and pressed READY; the guest's native ready is what the host sees as the partner's.
-inline Button Input(const ScreenState& s, OnlineEntryPhase phase, bool localReady = true) {
+// `partnerChecked` (2026-12-10, the 9 Dec tester logs: the host's READY started a match with a player who had no Rogue
+// Mercenaries): the host's start also waits until its partner's Rogue hello is heard (online_lobby_gate.h); a start prompt
+// already up (10) goes back to choosing, as an unready's does.
+inline Button Input(const ScreenState& s, OnlineEntryPhase phase, bool localReady = true, bool partnerChecked = true) {
     if (phase == OnlineEntryPhase::Idle || phase == OnlineEntryPhase::Failed) return Button::None;
     if (phase == OnlineEntryPhase::Returning) {
         if (ErrorPrompt(s)) return Button::Confirm;
@@ -50,6 +53,7 @@ inline Button Input(const ScreenState& s, OnlineEntryPhase phase, bool localRead
     // status 1 and goes back to choosing, 3, once the host has it) and the host's start prompt (10, back to 3). Only this
     // mod's Confirm reaches either state, so nothing else is undone; choosing (3) gets nothing (B there is RE5's leave).
     if (!localReady) return (s.role == 1 && s.state == 30) || (s.role == 0 && s.state == 10) ? Button::Back : Button::None;
+    if (s.role == 0 && !partnerChecked) return s.state == 10 ? Button::Back : Button::None;
     if (s.role == 0 && s.partnerState == 2 && (s.state == 3 || s.state == 10)) return Button::Confirm;
     if (s.role == 1 && s.state == 3) return Button::Confirm;
     return Button::None;
