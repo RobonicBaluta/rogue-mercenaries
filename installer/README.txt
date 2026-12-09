@@ -863,6 +863,13 @@ ONLINE LEADERBOARDS
       itself and shows LOGS SENT with a short code to give with your report; MOD
       SETTINGS > SEND LOGS turns it off. ONLINE CO-OP > TESTS lists what to try: mark
       each WORKED, DIDN'T or NOT TRIED.
+    - New in 0.3.7c: after beating Uroboros Wesker, FINISH takes you to the run's end
+      again. It stood on the Volcano's boulder until you closed the game, and the dead
+      Wesker could still grab or kill you after FINISH (thanks for the report).
+    - New in 0.3.7c: the public release of 0.3.7b's online "?" stops and the online RUN
+      card (MOVE ME, END THIS ARENA and SAVE AND LEAVE with your partner's agreement,
+      STUCK? on both screens). Online bosses, the TEST BUILD row, TESTS and the logs
+      sent by themselves stay in tester builds.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
