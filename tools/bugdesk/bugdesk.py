@@ -637,7 +637,8 @@ def package_downloads(version: str) -> list[dict]:
 
 def dist_download(name: str) -> tuple[Path, str]:
     """A file of package_downloads by its name; anything else (another folder, another kind of file) is refused."""
-    m = re.fullmatch(r"RogueMercenaries-(\d+\.\d+\.\d+[a-z]?)(?:-[a-z]+)*\.(?:zip|txt|md)", name or "")
+    # The parts after the version as package_files finds them, capitals too (0.3.7b's -TesterBuild zips were refused).
+    m = re.fullmatch(r"RogueMercenaries-(\d+\.\d+\.\d+[a-z]?)(?:-[A-Za-z]+)*\.(?:zip|txt|md)", name or "")
     if not m or name not in {d["name"] for d in package_downloads(m.group(1))}:
         raise DeskError(f"{name!r} is not a package file in dist/")
     path = DIST / name
