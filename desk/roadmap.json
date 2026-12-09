@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T13:05:15+01:00",
+ "updated": "2026-12-09T17:14:37+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -5141,6 +5141,51 @@
   }
  ],
  "packages": [
+  {
+   "version": "0.3.7a",
+   "since": "0.3.7",
+   "base": "57129c8",
+   "head": "21a07d4",
+   "asked": "2026-12-09T17:14:37+01:00",
+   "state": "asked",
+   "items": {
+    "untested": [],
+    "shipped": [],
+    "done": [],
+    "building": []
+   },
+   "bugs": [
+    "1580249279333802044"
+   ],
+   "skipped": [
+    "media-for-patch",
+    "wesker-supply-perk",
+    "smaller-improvements",
+    "rogue-desk-on-a-phone",
+    "ascension-levels-once-you-finish-uroboro",
+    "map-music",
+    "dedicated-button-in-menu-to-open-the-mus",
+    "fixes-036c-split",
+    "fixes-036c-crashes",
+    "fixes-036c-online",
+    "online-bosses",
+    "online-browse-hosts",
+    "hud-names-for-two-players-on-one-charact",
+    "when-i-select-a-character-the-manu-crash",
+    "shop-upgrade",
+    "check-some-item-prices",
+    "need-to-add-custom-soundtracks"
+   ],
+   "files": [],
+   "lists": {
+    "testers": "dist/RogueMercenaries-0.3.7a-tests.txt",
+    "dev": "dist/RogueMercenaries-0.3.7a-tests-dev.md"
+   },
+   "testers": "**Rogue Mercenaries 0.3.7a: what to test**\nNew since 0.3.7. Try what you can and say what you tried. Anything wrong goes in #bug-reports with your logs (/logs in Discord says how).\n\n**Fixed from #bug-reports**\n- Stuck at the \"Music\" section in the shop [after an arena]: Thanks! B (Esc on the keyboard, or right click) now takes you back from the Music screen to the shop. Until you update, pressing M (View on a pad) again closes it.\n",
+   "dev": "# 0.3.7a: dev test list\n\nSince 0.3.7 (57129c8, 2026-12-09 16:26) up to 21a07d4: 5 commit(s), 0 changed and 1 new file(s) not committed. Written 2026-12-09 17:14 by the Rogue Desk.\n\n## Bug reports: may be fixed (1)\n\n### Stuck at the \"Music\" section in the shop [after an arena] · report 1580249279333802044\nFix: B (Esc, right mouse button) did nothing on MUSIC and an album's songs over the shop between arenas: those screens ask the model what B does and it had no answer (only View/M left). Now B goes back (metamenus::MusicBack), with a test and a negative control. (7f4458f)\n- [ ] In a run's SHOP after arena 1 press View (keyboard M) for MUSIC, then B/Esc/right click: back to the SHOP. Also Y on an owned album, then B twice (songs -> MUSIC -> SHOP), and from the run's map. adapter.log: 'music: B on screen 43: back' (41 for the songs). Test DLL 07FBA8AC installed on the PC.\n\n## Left out of these lists (17)\n\nTheir code is in the build all the same.\n- Media for patch · `media-for-patch`\n- Wesker supply perk · `wesker-supply-perk`\n- Smaller improvements · `smaller-improvements`\n- Rogue Desk on a phone · `rogue-desk-on-a-phone`\n- ascension levels once you finish uroboros wesker · `ascension-levels-once-you-finish-uroboro`\n- Map music · `map-music`\n- dedicated button in menu to open the music selection · `dedicated-button-in-menu-to-open-the-mus`\n- Split-screen fixes in 0.3.6c · `fixes-036c-split`\n- Crash fixes in 0.3.6c · `fixes-036c-crashes`\n- Online fixes in 0.3.6c · `fixes-036c-online`\n- Bosses online (M11b B8) · `online-bosses`\n- Browse Hosts with map, character and ping (M11b C3) · `online-browse-hosts`\n- HUD names for two players on one character · `hud-names-for-two-players-on-one-charact`\n- When I select a character the manu crashes and sends me to the main menu · `when-i-select-a-character-the-manu-crash`\n- shop upgrade · `shop-upgrade`\n- check some item prices · `check-some-item-prices`\n- need to add custom soundtracks · `need-to-add-custom-soundtracks`\n\n## Commits on no card (2)\n\n- 21a07d4 Claire's Ultimate portraits: MrPatriot's new cut, installed on the PC\n- aa4b032 0.3.7 on the Steam Deck (normal package, was 0.3.6d)\n\n## Not committed\n\n0 changed and 1 new file(s): commit them or leave them out before packaging.\n- .claude/worktrees/\n",
+   "edited": false,
+   "note": "make it as public even with a letter, this will go public, so remember to make the stuff for nexus mods too"
+  },
   {
    "version": "0.3.6h",
    "since": "0.3.6g",

@@ -826,6 +826,10 @@ ONLINE LEADERBOARDS
       gives, not 100.
     - New in 0.3.7: the public release of the closed betas 0.3.6a to 0.3.6h (their notes
       here); nothing else changed since 0.3.6h.
+    - New in 0.3.7a: B (Esc on the keyboard, or the right mouse button) goes back from
+      MUSIC and an album's songs over the shop between arenas: before, only M (View on a
+      pad) left them (thanks for the report).
+    - New in 0.3.7a: MrPatriot's cleaner cut of Claire's Ultimate I and II portraits.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
