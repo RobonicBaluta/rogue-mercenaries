@@ -11811,7 +11811,7 @@ void LiftFromLastPoint(const char* why) {
         const auto player = engine::LocalPlayer();
         const auto hp = player ? engine::ReadHp(player) : std::nullopt;
         if (hp && LiftFromLastPointDue(hp->hp) && engine::WriteHp(player, kLiftedHealth)) {
-            RM_LOGI("stage change: player %d at their last point of health, lifted to %d so the game takes its time-up (%s)",
+            RM_LOGI("time-up: player %d at their last point of health, lifted to %d so the game takes its time-up (%s)",
                     g_adapterSeat + 1, kLiftedHealth, why);
         }
         if (!player || !hp) return;
@@ -11822,7 +11822,7 @@ void LiftFromLastPoint(const char* why) {
             SafeStore<std::uint32_t>(player + re5::off::kPlayerActionFlags, WithoutDeathMark(action, re5::off::kPlayerDeathMark));
         if ((more & re5::off::kPlayerDeathMark) != 0)
             SafeStore<std::uint32_t>(player + re5::off::kPlayerDeathFlags2, WithoutDeathMark(more, re5::off::kPlayerDeathMark));
-        RM_LOGI("stage change: player %d alive (health %d) but still marked as dying (flags %08X %08X): the marks cleared so the "
+        RM_LOGI("time-up: player %d alive (health %d) but still marked as dying (flags %08X %08X): the marks cleared so the "
                 "game takes its time-up (%s); its in-death test now says %d",
                 g_adapterSeat + 1, hp->hp, action, more, why, engine::PlayerInDeath(player));
     });
@@ -12796,16 +12796,27 @@ void LeaveMatch(const char* why, const char* reason) {
 // is banked already: its end screen comes on the menu). The times are safety_nets.h's (StepRunOver); each is a rescue.
 safetynets::RunOverWatch g_runOverWatch;
 
+// The run is over and its last match still runs (the game has not ended it yet): its dead boss stays in its fall
+// (DriveBossFall) and the area's camera zones stay off.
+bool RunEndWaits() { return g_runOverWatch.active; }
+
 void WatchRunOverMatch(double now) {
-    const safetynets::RunOverStep step = safetynets::StepRunOver(g_runOverWatch, g->match.inMatch, g->matchGeneration, now);
+    // The mod's own match flag is false from the countdown's 0 on: the game's match object says whether the match still runs.
+    const MercTimerView timer = ReadMercTimer();
+    const auto gw = GameWorkPtr();
+    const int phase = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkMercPhase, -1) : -1;
+    safetynets::RunOverSeen seen;
+    seen.inMatch = g->match.inMatch;
+    seen.generation = g->matchGeneration;
+    seen.timerRecent = timer.recent;
+    seen.timerState = timer.state;
+    seen.mercPhase = phase;
+    const safetynets::RunOverStep step = safetynets::StepRunOver(g_runOverWatch, seen, now);
     if (step.ended) {
         if (step.lateEnd) RM_LOGI("run over: the match ended %.0f s after its end was asked", step.waited);
         return;
     }
     if (step.askAgain) {
-        const MercTimerView timer = ReadMercTimer();
-        const auto gw = GameWorkPtr();
-        const int phase = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkMercPhase, -1) : -1;
         const bool resend = safetynets::ResendTimeUp(timer.recent, timer.state, phase);
         Rescue(safetynets::Net::RunOver, now,
                Fmt("the match still runs %.0f s after its end was asked (countdown %.1f, state %d, phase %d; %s); %s (%d of %d)",
@@ -13723,7 +13734,22 @@ void WatchEventCamera(double now) {
 
 void DriveBossFall(double now) {
     const std::uintptr_t unit = g->boss.fallen;
-    if (!g->boss.dead || !unit || !g->match.inMatch) return;
+    if (!g->boss.dead || !unit) return;
+    if (!g->match.inMatch) {
+        // The run's end waits for its match (the countdown at 0 counts it ended for the mod): the boss stays in its fall
+        // while the game still lists it.
+        const bool waits = RunEndWaits();
+        bool listed = false;
+        if (waits) {
+            for (const auto& e : engine::ReadEnemyStates()) listed = listed || e.object == unit;
+        }
+        if (!BossFallKept(false, waits, listed)) return;
+        static std::uintptr_t loggedUnit = 0;
+        if (loggedUnit != unit) {
+            loggedUnit = unit;
+            RM_LOGI("boss fall: %s kept in its fall while the run's end waits for its match", engine::ClassName(unit).c_str());
+        }
+    }
     const std::string cls = engine::ClassName(unit);
     const ScriptedFall* fall = FindScriptedFall(cls);
     if (unit == g_fallDone) {
@@ -15029,7 +15055,7 @@ void DriveDirector(double now) {
     if (!g->match.inMatch) {
         g->directorUnits.clear();
         g_directorMissingSince.clear();
-        g->boss = {};
+        if (!RunEndWaits()) g->boss = {};  // the run's last match still ending: its dead boss stays in its fall (DriveBossFall)
         g_bossAddUnits.clear();
         g_addFalls.clear();
         g_deadBossAdds.clear();
@@ -26669,10 +26695,15 @@ void SettleFinishedRun() {
         // A completed run lets the match end (the game's own time-up path, once); a death is
         // ended by the game itself.
         if (phase == rm::Phase::RunComplete && g->match.inMatch && !g->arenaEndRequested) {
+            // As a stage change does (StartStageTransition): a player still marked dying (Uroboros Wesker's drill grab, cut
+            // short by his fall) is "in death" to the game's end handler, which drops the time-up for good (a tester,
+            // 2026-12-09: after FINISH "it just shows the rock" until Alt+F4).
+            LiftFromLastPoint("the run's end");
             RequestMercMatchEnd();
             g->arenaEndRequested = true;
             g_runOverWatch = safetynets::WatchRunOver(g->matchGeneration, Now());  // WatchRunOverMatch: if the game does not take it
-            RM_LOGI("run over (%s): requested mercenaries time-up to end the match", std::string(rm::PhaseName(phase)).c_str());
+            RM_LOGI("run over (%s): requested mercenaries time-up to end the match (%s)", std::string(rm::PhaseName(phase)).c_str(),
+                    EndHandlerView().c_str());
         }
         const auto summary = run.EndRun();
         if (summary.ok()) {
@@ -30334,7 +30365,8 @@ private:
         // cameras are off (user playtest 2026-11-08, the Volcano).
         // Online too, on a campaign area (2026-12-06).
         const bool onlineCampaign = OnlineCampaignMap() != nullptr;
-        areacams::SetRunWantsOff((g->run->HasActiveRun() && CurrentMapKey() >= kFirstCampaignStage) || onlineCampaign);
+        // Also while the run's end waits for its match: the Volcano's boulder camera took the screen there (a tester, 2026-12-09).
+        areacams::SetRunWantsOff(((g->run->HasActiveRun() || RunEndWaits()) && CurrentMapKey() >= kFirstCampaignStage) || onlineCampaign);
         {
             // From the moment a run's start is armed until that run is over (a start the autopilot
             // gave up on lets go after 90 s): stage 100's story checks are off (stage_fixes.h). Online, while the online

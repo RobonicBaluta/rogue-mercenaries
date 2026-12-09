@@ -171,6 +171,12 @@ inline bool RefallDue(std::string_view current, int refalls) {
     return current.find("Atk") != std::string_view::npos && refalls < kMaxRefalls;
 }
 
+// ... and that while its match lasts, and after the run's end asked that match to end while the game still runs it (the mod
+// counts the match ended once its countdown is 0; a tester, 2026-12-09: after FINISH the dead Uroboros Wesker was free again,
+// his drill grab, cEm82AtkDrillDie, killed the player or left them marked "in death", and the game dropped its time-up).
+// Only while the boss is still in the game's enemy list (the match's units go when the game ends it).
+inline bool BossFallKept(bool inMatch, bool runEndWaits, bool bossListed) { return inMatch || (runEndWaits && bossListed); }
+
 // ---- A dead boss's event flags (the user, 2026-11-23: after Uroboros Wesker "the next stage never comes") ----------------
 // Cleared each tick from kDeadBossFlagsAfter after its death, while its match lasts and while the stage change waits.
 inline constexpr double kDeadBossFlagsAfter = 0.3;

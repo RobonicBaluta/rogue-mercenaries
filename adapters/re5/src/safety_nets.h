@@ -151,17 +151,34 @@ struct RunOverStep {
     double waited = 0.0;
 };
 
-inline RunOverStep StepRunOver(RunOverWatch& w, bool inMatch, int matchGeneration, double now) {
+/// What the run's end sees of its match each tick. The mod's own "in a match" goes false the moment the countdown is 0 (the
+/// run's end forces it there), so the match counts as running while the game's Mercenaries match object still updates (a
+/// tester, 2026-12-09: Uroboros Wesker beaten, FINISH, then "it just shows the rock" until Alt+F4; the game had dropped the
+/// time-up for a player its end handler counted "in death", and the watch had ended at once on the countdown's 0).
+struct RunOverSeen {
+    bool inMatch = false;     // the mod's own (a running countdown with a local player)
+    int generation = 0;       // the match generation now
+    bool timerRecent = false; // the game's Mercenaries match object updated within the last 500 ms
+    int timerState = -1;      // its countdown's state: 0 running, 1 time-up sent
+    int mercPhase = -1;       // game work's Mercenaries phase: 2 and 3 once the game took the time-up
+};
+
+/// The game took the time-up (its own end is on its way): nothing to ask.
+constexpr bool TimeUpTaken(bool timerRecent, int timerState, int mercPhase) {
+    return timerRecent && timerState == 1 && (mercPhase == 2 || mercPhase == 3);
+}
+
+inline RunOverStep StepRunOver(RunOverWatch& w, const RunOverSeen& s, double now) {
     RunOverStep out;
     if (!w.active) return out;
     out.waited = now - w.at;
-    if (!inMatch || matchGeneration != w.generation) {
+    if (s.generation != w.generation || (!s.inMatch && !s.timerRecent)) {
         out.ended = true;
         out.lateEnd = w.asked > 0 || w.left;
         w = {};
         return out;
     }
-    if (AskDue(w.asked, out.waited)) {
+    if (!TimeUpTaken(s.timerRecent, s.timerState, s.mercPhase) && AskDue(w.asked, out.waited)) {
         ++w.asked;
         out.askAgain = true;
     }
