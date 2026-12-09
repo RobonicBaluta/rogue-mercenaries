@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T12:26:45+01:00",
+ "updated": "2026-12-09T12:58:00+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -4704,6 +4704,52 @@
     "8c4475b"
    ],
    "version": "0.3.6g"
+  },
+  {
+   "id": "media-for-patch",
+   "title": "Media for patch",
+   "ask": "This last patch will be an official one, so we need to update the media we have for nexus page",
+   "source": "You, 2026-12-09",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 26,
+   "stage": "building",
+   "created": "2026-12-09T12:52:05+01:00",
+   "updated": "2026-12-09T12:58:00+01:00",
+   "history": [
+    {
+     "at": "2026-12-09T12:52:05+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-09T12:52:05+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-09T12:52:30+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the Nexus page's seven images and what changed in the game since they were made (Nov 29)"
+    },
+    {
+     "at": "2026-12-09T12:53:50+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Gathering today's facts for the Nexus images: counts from the configs, modes, leaderboards, the ? stops, online"
+    },
+    {
+     "at": "2026-12-09T12:58:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Remaking the Nexus images in Kijuju Heat with today's numbers (30 arenas, 15 characters, 48 skins, 34 guns, 83 perks) and three new cards: ways to play, the ? stops, mods"
+    }
+   ],
+   "progress": "Remaking the Nexus images in Kijuju Heat with today's numbers (30 arenas, 15 characters, 48 skins, 34 guns, 83 perks) and three new cards: ways to play, the ? stops, mods",
+   "waiting": ""
   }
  ],
  "workshops": [

@@ -64,3 +64,8 @@ The closed betas' changelogs live on the Nexus kit artifact (its URL is in memor
 (`Artifact` action `read`), add the new version's textarea above the previous one (newest first, one change per line,
 player terms), update the hint's version range, republish to the same URL. Description rules: the Discord button block
 stays, no version number in the description.
+
+A public release also checks the page's images (`dist/nexus-images`, ten PNGs and captions.txt): run
+`python scripts/nexus_counts.py` and compare its numbers with the images and the description. A number or feature that
+changed: edit `build/nexus-art/parts/body.html` (or scenes.js), `python build/nexus-art/parts/assemble.py`,
+`bash build/nexus-art/parts/render.sh c <scenes>`, look at each image, copy them into `dist/nexus-images`.
