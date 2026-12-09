@@ -818,6 +818,12 @@ ONLINE LEADERBOARDS
     - New in 0.3.6g: an arena no longer waits for enemies the game keeps refusing to
       place: after six refusals in 30 seconds they count as killed and a message says
       so.
+    - New in 0.3.6h: skins start with their own guns, never the gun of the outfit they
+      are built on (thanks for the report): Asia Sherry starts with her Px4,
+      Degeneration Claire with her M92F, Agent Ada with her Px4 alone, Western
+      Gunslinger Chris with his M92F and M29 (no M3), Defence Force Sheva with her M92F
+      and AK-74 (no VZ61), and Darkside Chronicles Leon with the 50 rounds his text
+      gives, not 100.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

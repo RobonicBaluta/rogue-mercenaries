@@ -1,6 +1,6 @@
 ---
 title: Status
-summary: Where Rogue Mercenaries stands at 0.3.6g: the version, what is installed where, the bug desk. The lists are on the Roadmap board.
+summary: Where Rogue Mercenaries stands at 0.3.6h: the version, what is installed where, the bug desk. The lists are on the Roadmap board.
 order: 1
 group: Roadmap
 ---
@@ -11,11 +11,11 @@ Written on 2026-12-09. The plan's items (asked, workshops, decided, building, to
 
 ## Where it stands
 
-- **Version:** 0.3.6g, a closed beta packaged on 2026-12-09 on desktop-ejb6m8p (DLL 83338179). It holds everything since 0.3.6f: Smaller Improvements (the RUN card from the pause screen and F7, STUCK?, quits keep the run on every screen, MAKE A BUG REPORT, the menus' leftovers restyled, STATISTICS in sections, split screen's one CHARACTERS screen and bigger vote, real pad glyphs), the supply perks naming each skin's gun, and the skin texts in plain sentences (the Discord report). Found at packaging and fixed: with the game in Japanese, Chinese or Russian, F7 keeps the old window (those games have no Rogue row on the Play menu). Its test lists: dist/RogueMercenaries-0.3.6g-tests.txt (testers) and -tests-dev.md (you).
+- **Version:** 0.3.6h, a closed beta packaged on 2026-12-09 at 12:22 on desktop-ejb6m8p (DLL C18CEADD). Since 0.3.6g it adds one fix: skins start with their own guns, never the borrowed costume's (MrPatriot's "Character Loadout Problems Found"). Everything 0.3.6g held is in it unchanged. Its test lists: dist/RogueMercenaries-0.3.6h-tests.txt (testers) and -tests-dev.md (you).
 - **Downloads:** the Package view's Packages asked from here has Download buttons for each package's zips and test lists, from either PC.
-- **Installed:** 0.3.6g unlocked on desktop-ejb6m8p (2026-12-09 11:06; adapter.json kept; before it test DLL 97110EA8 over 0.3.6f, kept in build/backups/pc-before-0.3.6g-unlocked-20261209-110621). The Steam Deck was offline at packaging (last seen a day before): it still has 0.3.6b normal. desktop-rjc1qut has 0.3.6e unlocked.
+- **Installed:** 0.3.6h unlocked on desktop-ejb6m8p (2026-12-09 12:25; adapter.json kept; before it the loadout-fix test DLL 9785BD3C over 0.3.6g, kept in build/backups/pc-before-0.3.6h-unlocked-20261209-122540). The Steam Deck was offline at packaging (last seen a day before): it still has 0.3.6b normal. desktop-rjc1qut has 0.3.6e unlocked.
 - **Last public release:** 0.3.6 (2026-12-04).
-- **Bug desk:** "Gramatical errors in some descriptions" (1579987231035363549) packaged in 0.3.6g. Nothing was posted on Discord.
+- **Bug desk:** "Character Loadout Problems Found" (1580171768063201310) packaged in 0.3.6h. Nothing was posted on Discord.
 
 ## How the board works
 

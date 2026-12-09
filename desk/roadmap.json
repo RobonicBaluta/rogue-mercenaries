@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T11:07:04+01:00",
+ "updated": "2026-12-09T12:26:45+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -5068,6 +5068,58 @@
   }
  ],
  "packages": [
+  {
+   "version": "0.3.6h",
+   "since": "0.3.6g",
+   "base": "99798e8",
+   "head": "cbbe528",
+   "asked": "2026-12-09T12:18:53+01:00",
+   "state": "packaged",
+   "items": {
+    "untested": [],
+    "shipped": [],
+    "done": [],
+    "building": []
+   },
+   "bugs": [
+    "1580171768063201310"
+   ],
+   "skipped": [
+    "wesker-supply-perk",
+    "smaller-improvements",
+    "rogue-desk-on-a-phone",
+    "ascension-levels-once-you-finish-uroboro",
+    "map-music",
+    "dedicated-button-in-menu-to-open-the-mus",
+    "fixes-036c-split",
+    "fixes-036c-crashes",
+    "fixes-036c-online",
+    "online-bosses",
+    "online-browse-hosts",
+    "hud-names-for-two-players-on-one-charact",
+    "when-i-select-a-character-the-manu-crash",
+    "shop-upgrade",
+    "check-some-item-prices",
+    "need-to-add-custom-soundtracks"
+   ],
+   "files": [
+    "RogueMercenaries-0.3.6h-installer.zip",
+    "RogueMercenaries-0.3.6h-plugin.zip",
+    "RogueMercenaries-0.3.6h-unlocked-installer.zip",
+    "RogueMercenaries-0.3.6h-unlocked-plugin.zip",
+    "RogueMercenaries-0.3.6h-unlocked.zip",
+    "RogueMercenaries-0.3.6h.zip"
+   ],
+   "lists": {
+    "testers": "dist/RogueMercenaries-0.3.6h-tests.txt",
+    "dev": "dist/RogueMercenaries-0.3.6h-tests-dev.md"
+   },
+   "testers": "**Rogue Mercenaries 0.3.6h: what to test**\nNew since 0.3.6g. Try what you can and say what you tried. Anything wrong goes in #bug-reports with the zip from MOD SETTINGS > MAKE A BUG REPORT (or your logs: /logs in Discord says how).\n\n**Skins start with their own guns**\nStart a run with each skin and open the inventory in the first arena:\n- Sherry, Asia: a level 2 Px4 and 50 rounds, no MP5\n- Sherry, Edonia: a Px4 and the MP5 with 60 rounds, no VZ61\n- Claire, Degeneration: the level 2 M92F, no VZ61\n- Claire, Ultimate: an M92F and the grenade launcher, no MP5\n- Claire, Ultimate II: an M92F and the Ithaca M37 with 12 shells, no VZ61\n- Ada, Agent: her Px4 alone, no M92F\n- Chris, Western Gunslinger: an M92F and the S and W M29 with 12 rounds, no M3\n- Sheva, Defence Force: an M92F and the AK-74 with 60 rounds, no VZ61\n- Barry, STARS: a Px4 and the S and W M29, no MP5\n- Leon, Darkside Chronicles: 50 handgun rounds, not 100\n- These stay as they were: Sheva in her BSAA outfit starts with her VZ61, Winter Rebecca with her VZ61 and the PSG-1, RE4 Wesker with his Samurai Edge beside the Lightning Hawk, RE6 Chris with the SIG 556\n\n**Fixed from #bug-reports**\n- Character Loadout Problems Found: thanks for the full list! Skins now start with their own gun and their character's pistol, never the gun of the outfit they're built on: Asia Sherry has her Px4, Degeneration Claire her M92F, Agent Ada only her Px4, and Leon gets the 50 rounds it says. Winter Rebecca's VZ61 is Rebecca's own starting gun, and S.T.A.R.S. Wesker's text limits which guns he can use; it doesn't give him the Hydra.\n",
+   "dev": "# 0.3.6h: dev test list\n\nSince 0.3.6g (99798e8, 2026-12-09 11:05) up to cbbe528: 2 commit(s), 0 changed and 1 new file(s) not committed. Written 2026-12-09 12:18 by the Rogue Desk; the header, the rest of the skins and the last section added at packaging. The zips' DLL is C18CEADDAF78F7AD in every copy (the version commit's; the PC's 12:17 test DLL 9785BD3C held the same fix).\n\n## Bug reports: may be fixed (1)\n\n### Character Loadout Problems Found: · report 1580171768063201310\nFix: Skins with a gun of their own no longer keep the borrowed costume's gun: the run's pistol takes the hands and the costume's gun goes; a skin's own handgun is its pistol (Agent Ada: Px4 alone); a skin's own rounds replace the costume's (Leon DSC 50, not 100). Cause in the 2026-12-01 Gunslinger log: 'stripped to the pistol 0116 (in hand 0116)'. Test DLL 9785BD3C installed on the PC. (cbbe528)\n- [ ] Offline, arena 1 of a run as each: Sherry Asia (level 2 Px4 + 50, no MP5), Claire Degeneration (M92F, no VZ61), Ada Agent (Px4 alone), Western Gunslinger Chris (M92F + M29, no M3), Defence Force Sheva (M92F + AK-74, no VZ61), Leon DSC (50 rounds).\n- [ ] The rest of the report's skins: Sherry Edonia (Px4 + MP5 with 60, no VZ61), Claire Ultimate (M92F + grenade launcher, no MP5), Claire Ultimate II (M92F + M37 with 12, no VZ61), Barry STARS (Px4 + M29, no MP5).\n- [ ] Unchanged: BSAA Sheva's VZ61, Winter Rebecca's VZ61 + PSG-1 (RunGunTakesTheHands: the hands already hold the run's gun), RE4 Wesker's Samurai Edge in hand, RE6 Chris's SIG 556. adapter.log: 'inventory: the hands took the run's gun ... not the costume's ...: the skin has a gun of its own' and 'stripped to the pistol ... the costume's rounds 0201 gone' for Asia/Leon.\n\n## Left out of these lists (16)\n\nTheir code is in the build all the same.\n- Wesker supply perk · `wesker-supply-perk`\n- Smaller improvements · `smaller-improvements`\n- Rogue Desk on a phone · `rogue-desk-on-a-phone`\n- ascension levels once you finish uroboros wesker · `ascension-levels-once-you-finish-uroboro`\n- Map music · `map-music`\n- dedicated button in menu to open the music selection · `dedicated-button-in-menu-to-open-the-mus`\n- Split-screen fixes in 0.3.6c · `fixes-036c-split`\n- Crash fixes in 0.3.6c · `fixes-036c-crashes`\n- Online fixes in 0.3.6c · `fixes-036c-online`\n- Bosses online (M11b B8) · `online-bosses`\n- Browse Hosts with map, character and ping (M11b C3) · `online-browse-hosts`\n- HUD names for two players on one character · `hud-names-for-two-players-on-one-charact`\n- When I select a character the manu crashes and sends me to the main menu · `when-i-select-a-character-the-manu-crash`\n- shop upgrade · `shop-upgrade`\n- check some item prices · `check-some-item-prices`\n- need to add custom soundtracks · `need-to-add-custom-soundtracks`\n\n## Commits on no card (1)\n\n- ba91eee 0.3.6g packaged: on desktop-ejb6m8p, the Rogue Desk's package and report marked; the Deck was offline\n\n## Not committed\n\n0 changed and 1 new file(s): commit them or leave them out before packaging.\n- .claude/worktrees/\n\nAt packaging: these are the four Smaller Improvements agents' git worktrees (their bases ed177f8, d78cf73 and 5cff47d all in main), left with uncommitted copies of that work; nothing in them is in the zips. desk/roadmap.json (the desk's own state) is committed with the version.\n",
+   "edited": false,
+   "note": "",
+   "packaged": "2026-12-09T12:26:45+01:00"
+  },
   {
    "version": "0.3.6g",
    "since": "0.3.6f",
