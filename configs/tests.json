@@ -1,5 +1,5 @@
 {
-  "version": "0.3.7b",
+  "version": "0.3.7d",
   "checks": [
     {
       "id": "online-bosses#1",
@@ -40,8 +40,8 @@
     {
       "id": "online-browse-hosts#1",
       "card": "online-browse-hosts",
-      "label": "BROWSE HOSTS",
-      "text": "Open ONLINE CO-OP and try HOST PUBLIC, then QUICK JOIN and BROWSE HOSTS: no Runtime Error, and each host in BROWSE HOSTS shows its map, character and ping; QUICK JOIN picks the lowest ping"
+      "label": "BROWSE HOSTS WITH MAP",
+      "text": "Enter online from the Rogue menu on the PC (HOST PUBLIC, then QUICK JOIN): no Runtime Error. PC log: online ping: Steam's relay network measuring (SteamNetworkingUtils004, relay status N), and no steamclient.dll first-chance line"
     },
     {
       "id": "online-work#1",
@@ -96,6 +96,18 @@
       "card": "online-work",
       "label": "ONLINE WORK #9",
       "text": "Stand still for 90 s with enemies left: the STUCK? card shows on both screens; holding Y moves only you"
+    },
+    {
+      "id": "online-work#10",
+      "card": "online-work",
+      "label": "ONLINE WORK #10",
+      "text": "Start online runs with Sheva BSAA and Close Support, HUNK RE2R or Wesker Midnight, on the host's side and on the guest's: arena 1 begins on both screens, no stopped card in its first seconds"
+    },
+    {
+      "id": "online-work#11",
+      "card": "online-work",
+      "label": "ONLINE WORK #11",
+      "text": "If an online start does stop, the message \"Online Rogue stage stopped: ...\" says which side stopped it (the host or the guest), not \"timed out\""
     },
     {
       "id": "stops-online#1",

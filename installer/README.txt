@@ -870,6 +870,13 @@ ONLINE LEADERBOARDS
       card (MOVE ME, END THIS ARENA and SAVE AND LEAVE with your partner's agreement,
       STUCK? on both screens). Online bosses, the TEST BUILD row, TESTS and the logs
       sent by themselves stay in tester builds.
+    - New in 0.3.7d (a tester build): an online start that splits an ammo stack in two
+      (Sheva BSAA with Close Support, HUNK RE2R, Wesker Midnight) stopped about 2 s
+      into arena 1 with "Host inventory could not be applied" or "Guest inventory
+      refused". It now begins on both screens.
+    - New in 0.3.7d: when an online start does stop, the message says which side
+      stopped it (the host or the guest) instead of "timed out", and the logs a
+      session sends say who hosted, so both sides' logs are read together.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
