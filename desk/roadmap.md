@@ -1,21 +1,21 @@
 ---
 title: Status
-summary: Where Rogue Mercenaries stands at 0.3.6f: the version, what is installed where, the bug desk. The lists are on the Roadmap board.
+summary: Where Rogue Mercenaries stands at 0.3.6g: the version, what is installed where, the bug desk. The lists are on the Roadmap board.
 order: 1
 group: Roadmap
 ---
 
 # Status
 
-Written on 2026-12-08. The plan's items (asked, workshops, decided, building, to test, done and decided against) are on the [Roadmap board](#roadmap), kept in [desk/roadmap.json](repo:desk/roadmap.json). Its [Plan](#roadmap/plan) view has them in your order, [Workshops](#roadmap/workshops) every page you answered, and [Milestones](#roadmap/milestones) the milestones of [ROADMAP.md](repo:ROADMAP.md) section 5.
+Written on 2026-12-09. The plan's items (asked, workshops, decided, building, to test, done and decided against) are on the [Roadmap board](#roadmap), kept in [desk/roadmap.json](repo:desk/roadmap.json). Its [Plan](#roadmap/plan) view has them in your order, [Workshops](#roadmap/workshops) every page you answered, and [Milestones](#roadmap/milestones) the milestones of [ROADMAP.md](repo:ROADMAP.md) section 5.
 
 ## Where it stands
 
-- **Version:** 0.3.6f, a closed beta packaged on 2026-12-08 at 18:06 on desktop-ejb6m8p (DLL FD2F4F39). It holds everything since 0.3.6e: the MUSIC screen (View or M), Ascension (15 levels after Uroboros Wesker), map music, every map's picture, Elite Ambush's result, Hand Cannon on every Wesker, a trait only with the style slot and the pause stopping every ability, the run's-end music crash and Bonus Time's Naira. The albums are yours from Rogue Desk > Albums as of 17:41: Goin' Rogue (six songs), Resident Evil, Resident Evil 2 and Resident Evil 3: Nemesis, all four marked Public (a public release would carry them: untick Public on an album the composer has not said yes to). Its test lists: dist/RogueMercenaries-0.3.6f-tests.txt (testers) and -tests-dev.md (you).
+- **Version:** 0.3.6g, a closed beta packaged on 2026-12-09 on desktop-ejb6m8p (DLL 83338179). It holds everything since 0.3.6f: Smaller Improvements (the RUN card from the pause screen and F7, STUCK?, quits keep the run on every screen, MAKE A BUG REPORT, the menus' leftovers restyled, STATISTICS in sections, split screen's one CHARACTERS screen and bigger vote, real pad glyphs), the supply perks naming each skin's gun, and the skin texts in plain sentences (the Discord report). Found at packaging and fixed: with the game in Japanese, Chinese or Russian, F7 keeps the old window (those games have no Rogue row on the Play menu). Its test lists: dist/RogueMercenaries-0.3.6g-tests.txt (testers) and -tests-dev.md (you).
 - **Downloads:** the Package view's Packages asked from here has Download buttons for each package's zips and test lists, from either PC.
-- **Installed:** 0.3.6f unlocked on desktop-ejb6m8p (its music.json and four albums the package's; before it test DLL D398785E over 0.3.6b, kept in build/backups/pc-before-0.3.6f-unlocked-20261208-180839). The Steam Deck was offline at packaging: it still has 0.3.6b normal. desktop-rjc1qut has 0.3.6e unlocked.
+- **Installed:** 0.3.6g unlocked on desktop-ejb6m8p (2026-12-09 11:06; adapter.json kept; before it test DLL 97110EA8 over 0.3.6f, kept in build/backups/pc-before-0.3.6g-unlocked-20261209-110621). The Steam Deck was offline at packaging (last seen a day before): it still has 0.3.6b normal. desktop-rjc1qut has 0.3.6e unlocked.
 - **Last public release:** 0.3.6 (2026-12-04).
-- **Bug desk:** no reports packaged in 0.3.6f. The Discord reports fixed since 0.3.6e (Elite Ambush, Hand Cannon, Claire's Biker Charge and the pause, the style-mode crash, Bonus Time's Naira) are in it; they were never on the bug desk, so nothing there was marked, and nothing was posted.
+- **Bug desk:** "Gramatical errors in some descriptions" (1579987231035363549) packaged in 0.3.6g. Nothing was posted on Discord.
 
 ## How the board works
 

@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T10:42:33+01:00",
+ "updated": "2026-12-09T11:07:04+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -4266,7 +4266,7 @@
    "rank": 24,
    "stage": "testing",
    "created": "2026-12-08T23:55:38+01:00",
-   "updated": "2026-12-09T00:45:51+01:00",
+   "updated": "2026-12-09T11:04:20+01:00",
    "history": [
     {
      "at": "2026-12-08T23:55:38+01:00",
@@ -4322,9 +4322,16 @@
      "stage": "testing",
      "text": "Every skin's supply gun is now one it can hold, and the PERKS and SHOP rows name it per skin. Hand Cannon: Midnight gets the S and W M500, STARS a Lightning Hawk, RE4 his own Lightning Hawk made Epic, 6 magnum rounds each. Gunslinger Chris's Shotgun Licence gives an M93R and 30 handgun rounds, Classic Jill's Rapid Response an Ithaca M37 and 12 shells. A run's first arena shows what came for 4 s. Installed on the PC (test DLL 57ABD855; 0.3.6f unlocked backed up in build/backups/pc-test-FD2F4F39-20261209-004415).",
      "commit": "eea79b3"
+    },
+    {
+     "at": "2026-12-09T11:04:20+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6g",
+     "version": "0.3.6g"
     }
    ],
-   "progress": "Every skin's supply gun is now one it can hold, and the PERKS and SHOP rows name it per skin. Hand Cannon: Midnight gets the S and W M500, STARS a Lightning Hawk, RE4 his own Lightning Hawk made Epic, 6 magnum rounds each. Gunslinger Chris's Shotgun Licence gives an M93R and 30 handgun rounds, Classic Jill's Rapid Response an Ithaca M37 and 12 shells. A run's first arena shows what came for 4 s. Installed on the PC (test DLL 57ABD855; 0.3.6f unlocked backed up in build/backups/pc-test-FD2F4F39-20261209-004415).",
+   "progress": "In 0.3.6g",
    "workshop": {
     "url": "https://claude.ai/artifact/96DKtmtaSPKCmrVoN5XQHL",
     "title": "Wesker's Supply Perk: Workshop"
@@ -4370,7 +4377,8 @@
    ],
    "commits": [
     "eea79b3"
-   ]
+   ],
+   "version": "0.3.6g"
   },
   {
    "id": "smaller-improvements",
@@ -4382,7 +4390,7 @@
    "rank": 25,
    "stage": "testing",
    "created": "2026-12-09T00:13:43+01:00",
-   "updated": "2026-12-09T10:42:33+01:00",
+   "updated": "2026-12-09T11:04:20+01:00",
    "history": [
     {
      "at": "2026-12-09T00:13:43+01:00",
@@ -4462,9 +4470,16 @@
      "stage": "testing",
      "text": "All of it is built and installed on the PC (DLL 97110EA8): the RUN card from the pause screen and F7 (move me, end this arena, save and leave, held abandon, bug report), the STUCK? card, quits keep the run everywhere, the bug report, value arrows, confirm cards and a quick held SELL, the message strip, the corner tag, arena tags, waiting screens, STATISTICS in sections, split-screen select together and a bigger vote map, real LT/RT/L3/R3/START glyphs, help that wraps, and the safety nets tested with every rescue logged. 31/31 test groups; not played yet.",
      "commit": "3e16ea8"
+    },
+    {
+     "at": "2026-12-09T11:04:20+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6g",
+     "version": "0.3.6g"
     }
    ],
-   "progress": "All of it is built and installed on the PC (DLL 97110EA8): the RUN card from the pause screen and F7 (move me, end this arena, save and leave, held abandon, bug report), the STUCK? card, quits keep the run everywhere, the bug report, value arrows, confirm cards and a quick held SELL, the message strip, the corner tag, arena tags, waiting screens, STATISTICS in sections, split-screen select together and a bigger vote map, real LT/RT/L3/R3/START glyphs, help that wraps, and the safety nets tested with every rescue logged. 31/31 test groups; not played yet.",
+   "progress": "In 0.3.6g",
    "workshop": {
     "url": "https://claude.ai/artifact/Un2cDRyXf7CSkhNPD4F3K5",
     "title": "Smaller Improvements"
@@ -4594,7 +4609,8 @@
    ],
    "commits": [
     "3e16ea8"
-   ]
+   ],
+   "version": "0.3.6g"
   },
   {
    "id": "rogue-desk-on-a-phone",
@@ -4606,7 +4622,7 @@
    "rank": 15,
    "stage": "testing",
    "created": "2026-12-09T00:50:26+01:00",
-   "updated": "2026-12-09T10:04:09+01:00",
+   "updated": "2026-12-09T11:04:20+01:00",
    "history": [
     {
      "at": "2026-12-09T00:50:26+01:00",
@@ -4626,9 +4642,16 @@
      "stage": "testing",
      "text": "Live on the desk: reload it on the phone. Tabs at the bottom, one pane at a time with Back, the board's stages as tabs, a full-screen card and chat; the PC view is as before",
      "commit": "8c4475b"
+    },
+    {
+     "at": "2026-12-09T11:04:20+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.6g",
+     "version": "0.3.6g"
     }
    ],
-   "progress": "Live on the desk: reload it on the phone. Tabs at the bottom, one pane at a time with Back, the board's stages as tabs, a full-screen card and chat; the PC view is as before",
+   "progress": "In 0.3.6g",
    "waiting": "",
    "checks": [
     {
@@ -4679,7 +4702,8 @@
    ],
    "commits": [
     "8c4475b"
-   ]
+   ],
+   "version": "0.3.6g"
   }
  ],
  "workshops": [
@@ -5044,6 +5068,59 @@
   }
  ],
  "packages": [
+  {
+   "version": "0.3.6g",
+   "since": "0.3.6f",
+   "base": "bf16e21",
+   "head": "f070fa5",
+   "asked": "2026-12-09T10:59:35+01:00",
+   "state": "packaged",
+   "items": {
+    "untested": [
+     "smaller-improvements",
+     "rogue-desk-on-a-phone",
+     "wesker-supply-perk"
+    ],
+    "shipped": [],
+    "done": [],
+    "building": []
+   },
+   "bugs": [
+    "1579987231035363549"
+   ],
+   "skipped": [
+    "ascension-levels-once-you-finish-uroboro",
+    "map-music",
+    "dedicated-button-in-menu-to-open-the-mus",
+    "fixes-036c-split",
+    "fixes-036c-crashes",
+    "fixes-036c-online",
+    "online-bosses",
+    "online-browse-hosts",
+    "hud-names-for-two-players-on-one-charact",
+    "when-i-select-a-character-the-manu-crash",
+    "shop-upgrade",
+    "check-some-item-prices",
+    "need-to-add-custom-soundtracks"
+   ],
+   "files": [
+    "RogueMercenaries-0.3.6g-installer.zip",
+    "RogueMercenaries-0.3.6g-plugin.zip",
+    "RogueMercenaries-0.3.6g-unlocked-installer.zip",
+    "RogueMercenaries-0.3.6g-unlocked-plugin.zip",
+    "RogueMercenaries-0.3.6g-unlocked.zip",
+    "RogueMercenaries-0.3.6g.zip"
+   ],
+   "lists": {
+    "testers": "dist/RogueMercenaries-0.3.6g-tests.txt",
+    "dev": "dist/RogueMercenaries-0.3.6g-tests-dev.md"
+   },
+   "testers": "**Rogue Mercenaries 0.3.6g: what to test**\nNew since 0.3.6f. Try what you can and say what you tried. Anything wrong goes in #bug-reports with the zip from MOD SETTINGS > MAKE A BUG REPORT (or your logs: /logs in Discord says how).\n\n**Ways out of a stuck arena**\n- Pause in an arena (START or Esc): a ROGUE: RUN row sits under the game's own rows (the mouse works on it too) and opens the RUN card. F7 in an arena opens and closes the same card\n- RUN card, MOVE ME: you land on a spawn point with no enemy on it\n- RUN card, END THIS ARENA: locked and counting down until a minute passes with no kill, then it ends the arena: ARENA ENDED NO CLEAR BONUS, a C rating, the Naira from your kills kept\n- RUN card, SAVE AND LEAVE: back to the Play menu, and CONTINUE RUN starts that arena again (try it in arena 1 too)\n- RUN card, ABANDON RUN: a tap does nothing; holding A about a second fills the bar and ends the run with RUN OVER\n- STUCK?: stand still with enemies left and no kill for 90 seconds: a card comes up at the bottom. Hold Y (F) to be moved, hold X (R) to end the arena. It goes away after 10 seconds or on a kill\n- If you meet it: when the game keeps refusing to bring an arena's last enemies, a message reads The enemies stopped coming, they count as killed, and the arena ends once the ones standing are down\n\n**Your run is kept**\n- Quit (pause > QUIT) on the results, the reward, the SHOP, the map or a ? stop: CONTINUE RUN brings you back to that same screen with the same offers, and its help text says so\n- MOD SETTINGS > MAKE A BUG REPORT: a folder opens with rogue-mercenaries-bug-report.zip picked. From the RUN card a message says where the file is\n\n**Menus**\n- F7 at the game's menus opens the Rogue menu on the Play menu (the old F7 window is gone). If your game is in Japanese, Chinese or Russian, F7 still opens the old window\n- MOD SETTINGS and RUN LENGTH's ASCENSION: values read < LARGE >; left/right or clicking an arrow changes them, A moves on\n- Cards that ask first: ABANDON on CONTINUE RUN, START RUN when a run is saved, and today's DAILY (A goes on, B keeps what you have)\n- ORGANIZE: SELL needs a short hold (a tap doesn't sell). 'Sold for' and refusals show in a strip above the buttons\n- Top right of the game's menus: a small Rogue Mercenaries tag in the menus' look. Between arenas the old list of your run is gone from the corner\n- In an arena: boss tags, last-enemy markers, YOUR MOVES, Uroboros' form and the special rings in the menus' style, bigger with a bigger MENU TEXT\n- STATISTICS: sections RUNS, KILLS, BOSSES, CHARACTERS, RECORDS and LAST RUN with big numbers; LAST RUN opens that run's results\n- Waiting screens (online, or split screen's WAITING FOR PLAYER 2): a turning ring and WAITING m:ss\n- Controller buttons: on the leaderboards (R3, START, LT) and the moves cards (stick clicks) you see a stick, the Menu button and a trigger, not text in a box\n- MENU TEXT on EXTRA LARGE: help text wraps evenly, no lines with a single word\n\n**Split screen**\n- With two controllers: PLAYER 1 or PLAYER 2 opens one CHARACTERS screen with an orange and a blue cursor, each controller moving its own, and each player's skins and READY on their own card\n- The route vote between arenas: a much bigger map, and under it each player's choice with the arena in big letters and VOTED or CHOOSING\n\n**Supply perks name the gun you get**\n- PERKS > SUPPLY with Wesker: switch his skin in SKINS and Hand Cannon's text follows it. Midnight: an S and W M500 and 6 magnum rounds. STARS: a Lightning Hawk and 6 magnum rounds. RE4: his Lightning Hawk made Epic, and 6 magnum rounds\n- A run as STARS Wesker with Hand Cannon: at the first arena a message for about 4 seconds reads HAND CANNON: LIGHTNING HAWK + 6 MAGNUM ROUNDS, and your inventory has the Lightning Hawk and 6 magnum rounds, no M500\n- A run as RE4 Wesker with Hand Cannon: the message reads HAND CANNON: LIGHTNING HAWK MADE EPIC + 6 MAGNUM ROUNDS, and his Lightning Hawk shows Epic in the shop's gun tiles and in ORGANIZE\n- Chris in Western Gunslinger with Shotgun Licence: the perk reads Western Gunslinger Chris starts with an M93R and 30 handgun rounds, and the run starts with them (no Ithaca, no shells)\n- Jill in Classic with Rapid Response: the perk reads Classic Jill starts with an Ithaca M37 and 12 shotgun shells, and the run starts with them\n- SHOP > SUPPLY: Hand Cannon lists each Wesker (an S and W M500; As STARS, a Lightning Hawk; As RE4, his Lightning Hawk made Epic), and Shotgun Licence and Rapid Response name Warrior, Western Gunslinger and Classic the same way\n\n**Fixed from #bug-reports**\n- Gramatical errors in some descriptions: thanks for the list! Every skin description is rewritten in plain sentences, including the ones you flagged. Check CHARACTERS > a character > SKINS: each skin's two lines read as sentences and fit. Barry's skin gives 50 percent MORE health (now 'Health x1.5'), and HUNK's refill is a 1 in 4 chance on each kill\n",
+   "dev": "# 0.3.6g: dev test list\n\nSince 0.3.6f (bf16e21, 2026-12-08 17:52) up to 99798e8 (the version commit): 16 commits. Written 2026-12-09 10:59 by the Rogue Desk; the F7 check, the header and the last section added at packaging. The zips' DLL is 83338179C26AE3D5 in every copy.\n\n## Built, not tested (3)\n\n### Smaller improvements · `smaller-improvements`\nCommits since 0.3.6f: 3e16ea8. Claude's last word: All of it is built and installed on the PC (DLL 97110EA8): the RUN card from the pause screen and F7 (move me, end this arena, save and leave, held abandon, bug report), the STUCK? card, quits keep the run everywhere, the bug report, value arrows, confirm cards and a quick held SELL, the message strip, the corner tag, arena tags, waiting screens, STATISTICS in sections, split-screen select…\n- [ ] Pause in an arena (START/Esc): ROGUE: RUN is under the game's rows (mouse too) and opens the RUN card; F7 in an arena opens and closes it too\n- [ ] RUN card, MOVE ME: you land on a spawn point with no enemy on it\n- [ ] RUN card, END THIS ARENA: locked with IN N S until a minute passes with no kill, then it ends the arena: ARENA ENDED NO CLEAR BONUS, a C, the kills' Naira kept\n- [ ] RUN card, SAVE AND LEAVE: back to the Play menu; CONTINUE RUN starts that arena again (try it in arena 1 too)\n- [ ] RUN card, ABANDON RUN: a tap does nothing; holding A about a second fills the bar and ends the run with RUN OVER\n- [ ] STUCK?: stand still with enemies left and no kill for 90 s: a card at the bottom; hold Y (F) moves you, hold X (R) ends the arena; it goes after 10 s or on a kill\n- [ ] Quit (pause > QUIT) at the results, reward, SHOP, map or a ? stop: CONTINUE RUN comes back on that same screen with the same offers, and its help says so\n- [ ] MAKE A BUG REPORT in MOD SETTINGS: Explorer opens on rogue-mercenaries-bug-report.zip; on the RUN card a message says where it is\n- [ ] F7 at the game's menus: the Rogue menu opens on the Play menu (no old F7 window)\n- [ ] MOD SETTINGS and RUN LENGTH's ASCENSION: values read < LARGE >; left/right and clicking an arrow change them, A steps on\n- [ ] Confirm cards: ABANDON on CONTINUE RUN, START RUN over a saved run, and today's DAILY ask first (A goes on, B keeps)\n- [ ] ORGANIZE: SELL needs a short hold (a tap doesn't sell); 'Sold for' and refusals show in a strip above the buttons\n- [ ] Top right: a small tag in the menus' look; between arenas no debug list\n- [ ] In an arena: boss tags, last-enemy markers, YOUR MOVES, Uroboros' form and the special rings in the menus' slabs, bigger with MENU TEXT\n- [ ] Waiting screens (online, or split screen's WAITING FOR PLAYER 2): a turning ring and WAITING m:ss\n- [ ] STATISTICS: sections RUNS, KILLS, BOSSES, CHARACTERS, RECORDS, LAST RUN with big numbers; LAST RUN opens its results\n- [ ] Split screen with two pads: PLAYER 1 or 2 opens one CHARACTERS screen, an orange and a blue cursor, each pad its own, skins and READY on each player's card\n- [ ] Split screen's route vote: the map much bigger, each player's slab under it with the arena in big letters and VOTED/CHOOSING\n- [ ] Pad glyphs: leaderboards' R3 / START / LT and the moves cards' stick clicks show a stick, the Menu button and a trigger, not text keycaps\n- [ ] MENU TEXT on EXTRA LARGE: help text wraps evenly, no one-word lines\n- [ ] After any rescue (a stuck enemy moved, a boss hold let go): adapter.log has a line starting 'rescue:' that says why\n\n### Rogue Desk on a phone · `rogue-desk-on-a-phone` (desk tools: not in the zips)\nCommits since 0.3.6f: 8c4475b. Claude's last word: Live on the desk: reload it on the phone. Tabs at the bottom, one pane at a time with Back, the board's stages as tabs, a full-screen card and chat; the PC view is as before\n- [x] On the phone (Tailscale on) open http://desktop-ejb6m8p:8765 and reload: it fits the screen with no sideways scrolling, and the sections are tabs at the bottom\n- [x] Bugs: tap a report, it opens full screen; ‹ Bugs (or the phone's Back) returns to the list where you were\n- [x] Roadmap: tap a stage tab (Asked ... Done) to see its cards; open a card, tick its checks with ✓ / ✗, Back closes it\n- [ ] Roadmap > Plan: ▲ / ▼ move a row up or down its lane\n- [ ] ＋ Ask (bottom right) opens the form at the top; Cancel closes it\n- [ ] Chats: open a chat, it takes the whole screen with the message box at the bottom; write and Send; Back returns to the list\n- [ ] Typing in any box: the tab bar steps aside for the keyboard and the page does not zoom in\n- [ ] Guides and Walks: the list first, then a page full screen; a walkthrough's steps are one line you swipe\n- [ ] On the PC the desk looks and works as before\n\n### Wesker supply perk · `wesker-supply-perk`\nCommits since 0.3.6f: eea79b3. Claude's last word: Every skin's supply gun is now one it can hold, and the PERKS and SHOP rows name it per skin. Hand Cannon: Midnight gets the S and W M500, STARS a Lightning Hawk, RE4 his own Lightning Hawk made Epic, 6 magnum rounds each. Gunslinger Chris's Shotgun Licence gives an M93R and 30 handgun rounds, Classic Jill's Rapid Response an Ithaca M37 and 12 shells. A run's first arena shows what came for 4 s.…\n- [ ] PERKS > SUPPLY with Wesker: switch his skin in SKINS and Hand Cannon's text follows it. Midnight: an S and W M500 and 6 magnum rounds. STARS: a Lightning Hawk and 6 magnum rounds. RE4: his Lightning Hawk made Epic, and 6 magnum rounds.\n- [ ] A run as STARS Wesker with Hand Cannon: at the first arena a message about 4 s reads HAND CANNON: LIGHTNING HAWK + 6 MAGNUM ROUNDS, and the grid has the Lightning Hawk and 6 magnum rounds, no M500.\n- [ ] A run as RE4 Wesker with Hand Cannon: the message reads HAND CANNON: LIGHTNING HAWK MADE EPIC + 6 MAGNUM ROUNDS, and his Lightning Hawk shows Epic in the shop's gun tiles and ORGANIZE.\n- [ ] Chris in Western Gunslinger with Shotgun Licence: the row reads Western Gunslinger Chris starts with an M93R and 30 handgun rounds, and the run starts with an M93R and 30 handgun rounds (no Ithaca, no shells).\n- [ ] Jill in Classic with Rapid Response: the row reads Classic Jill starts with an Ithaca M37 and 12 shotgun shells, and the run starts with the Ithaca M37 and 12 shells.\n- [ ] SHOP > SUPPLY: Hand Cannon lists each Wesker (an S and W M500; As STARS, a Lightning Hawk; As RE4, his Lightning Hawk made Epic), and Shotgun Licence and Rapid Response name Warrior, Western Gunslinger and Classic the same way.\n\n## Bug reports: may be fixed (1)\n\n### Gramatical errors in some descriptions · report 1579987231035363549\nFix: Every skin build summary (all 42 skins), the MOVES lines' special texts and a few perk descriptions rewritten as whole sentences in scripts/write_perks.py (commit 10fdd2d). The menu font has no colon or semicolon, so the clipped lists became comma soup; Barry's 'Half again as much health' read as halved, HUNK's 'One kill in four' as every 4 kills. The script now refuses a summary with a character  (67682db)\n- [ ] CHARACTERS > a character > SKINS: each skin's two lines read as sentences and fit, e.g. Safari Chris 'Grenades become stronger mines, one per 8 kills, up to 10. Guns x0.75. Half damage from blasts. Health x1.25.', Barry '... Health x1.5.', HUNK RE2 'Each kill has a 1 in 4 chance to refill a third of its magazine.', Piers 'Only a rare PSG-1 and 20 rounds. His special is a dash. Health x0.9.'; the MOVES lines (Classic Jill's PERFECT DODGE, Midnight Wesker's DASH). No log line: the text on screen is the check.\n\n## Found at packaging (1)\n\n### F7 in a game in Japanese, Chinese or Russian · 99798e8\nSince ed177f8 F7 opens the Rogue menu through the Play menu's Rogue row, which a non-Latin game font never gets (`native menu: message font is not Latin` in adapter.log), so F7 led nowhere and KNOWN ISSUES' way to start a run (Mercenaries > Solo, F7) was gone. F7 now keeps the old window when the font check failed. No unit test (adapter input code).\n- [ ] Game language Japanese (or Chinese, Russian): at the title menu F7 opens the old Rogue Mercenaries window, as in 0.3.6f; Mercenaries > Solo, F7, a run starts from it\n- [ ] Back in English: F7 at the menus opens the Rogue menu on the Play menu, and in an arena the RUN card\n\n## Left out of these lists (13)\n\nTheir code is in the build all the same.\n- ascension levels once you finish uroboros wesker · `ascension-levels-once-you-finish-uroboro`\n- Map music · `map-music`\n- dedicated button in menu to open the music selection · `dedicated-button-in-menu-to-open-the-mus`\n- Split-screen fixes in 0.3.6c · `fixes-036c-split`\n- Crash fixes in 0.3.6c · `fixes-036c-crashes`\n- Online fixes in 0.3.6c · `fixes-036c-online`\n- Bosses online (M11b B8) · `online-bosses`\n- Browse Hosts with map, character and ping (M11b C3) · `online-browse-hosts`\n- HUD names for two players on one character · `hud-names-for-two-players-on-one-charact`\n- When I select a character the manu crashes and sends me to the main menu · `when-i-select-a-character-the-manu-crash`\n- shop upgrade · `shop-upgrade`\n- check some item prices · `check-some-item-prices`\n- need to add custom soundtracks · `need-to-add-custom-soundtracks`\n\n## Commits on no card (11)\n\n- f070fa5 Rogue Desk: smaller-improvements to test (3e16ea8)\n- dd480f3 Smaller improvements, part 2: the split vote restyled, real trigger/stick/START glyphs, help that wraps, the hang watchdog for all\n- ed177f8 Smaller improvements, part 1: the RUN card, quits keep the run, the menus' leftovers restyled\n- 7e74ea0 Rogue Desk: new chats start in Bypass (a card's Send, a report's, New chat)\n- 5cff47d Workshops are artifact pages: desk chats get the artifact tools, the button's prompt says never a Claude Doc\n- 1a807e0 Rogue Desk on a phone: the card to test\n- 00fbf00 Rogue Desk: wesker-supply-perk to test (eea79b3)\n- 10fdd2d Skin and perk texts in plain sentences (Discord \"Gramatical errors in some descriptions\")\n- d78cf73 0.3.6f packaged: on desktop-ejb6m8p, the Rogue Desk's package marked; the Deck was offline\n- 7d9eb64 Rogue Desk: download a package's zips and test lists from the Package view\n- 0e5552f Albums for 0.3.6f: the catalogue as made on Rogue Desk (Goin' Rogue's six songs, Resident Evil, Resident Evil 2, Resident Evil 3: Nemesis) (already in the 0.3.6f zips)\n\n## Not committed\n\nNothing that ships. `.claude/worktrees/` holds four old subagent worktrees of the smaller-improvements work; their changes are in main (checked at packaging: the new files byte for byte, the rest reverse-applies or was superseded), and nothing in them is in the zips.\n",
+   "edited": false,
+   "note": "",
+   "packaged": "2026-12-09T11:07:04+01:00"
+  },
   {
    "version": "0.3.6f",
    "since": "0.3.6e",
