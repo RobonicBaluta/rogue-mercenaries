@@ -60,7 +60,7 @@ std::optional<int> HostLobbyContinueArena();
 void SetHostBossProbe(int stage);
 std::optional<int> HostLobbyBossProbe();
 // Test builds (the user's T1 "beta" in the Online: What's Next workshop, 2026-12-09): whether this player's hosted lobbies
-// have bosses, more enemy types and champion fights (a test build with ONLINE CO-OP's TEST BUILD row ON), and the joined
+// have bosses and champion fights (a test build with ONLINE CO-OP's TEST BUILD row ON), and the joined
 // lobby's as its host published it, so the guest's lobby card says so ("Your partner gets your choice").
 void SetHostTestBuild(bool on);
 bool HostLobbyTestBuild();

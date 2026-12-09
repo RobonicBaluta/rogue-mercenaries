@@ -1,6 +1,6 @@
-// Test builds (the user's picks in the Online: What's Next workshop, 2026-12-09): T1 "beta", the host's online runs' bosses,
-// more enemy types and champion fights from a closed-beta package's TEST BUILD row, and T4 "card", ONLINE CO-OP's TESTS read
-// from configs/tests.json, each check marked WORKED, DIDN'T or NOT TRIED, the marks kept by version and sent with the logs
+// Test builds (the user's picks in the Online: What's Next workshop, 2026-12-09): T1 "beta", the host's online runs' bosses
+// and champion fights from a closed-beta package's TEST BUILD row (more enemy types are on for every host), and T4 "card",
+// ONLINE CO-OP's TESTS read from configs/tests.json, each check marked WORKED, DIDN'T or NOT TRIED, the marks kept by version and sent with the logs
 // (adapters/re5/src/test_checks.h).
 #include <catch_amalgamated.hpp>
 
@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "../adapters/re5/src/settings.h"
 #include "../adapters/re5/src/test_checks.h"
 
 using namespace rmre5;
@@ -26,21 +27,38 @@ std::string Fixture() {
 
 }  // namespace
 
-TEST_CASE("A closed beta's TEST BUILD row turns the host's wider online runs on; a public package never", "[test-checks]") {
+TEST_CASE("A closed beta's TEST BUILD row turns the host's online bosses on; a public package never", "[test-checks]") {
     // Test-build behaviour: adapter.json's test_build, or the developer's own config.
     CHECK(testbuild::On(true, false));
     CHECK(testbuild::On(false, true));
     CHECK_FALSE(testbuild::On(false, false));
-    // adapter.json's own online_more_enemies stays on whatever the row says; the row only adds to it in a test build.
-    CHECK(testbuild::MoreEnemies(true, false, false));
-    CHECK(testbuild::MoreEnemies(true, true, false));
-    CHECK(testbuild::MoreEnemies(false, true, true));
-    CHECK_FALSE(testbuild::MoreEnemies(false, true, false));  // TEST BUILD OFF
-    CHECK_FALSE(testbuild::MoreEnemies(false, false, true));  // a public package: the row's value counts for nothing
+    // adapter.json's own bosses stay on whatever the row says; the row only adds to them in a test build.
+    CHECK(testbuild::Bosses(true, false, false));
+    CHECK(testbuild::Bosses(true, true, false));
+    CHECK(testbuild::Bosses(false, true, true));
+    CHECK_FALSE(testbuild::Bosses(false, true, false));  // TEST BUILD OFF
+    CHECK_FALSE(testbuild::Bosses(false, false, true));  // a public package: the row's value counts for nothing
     // The words the user chose.
     CHECK(std::string(testbuild::kRowHelp).find("Your partner gets your choice.") != std::string::npos);
+    CHECK(std::string(testbuild::kRowHelp).find("more enemy") == std::string::npos);  // every host has them now
     CHECK(std::string(testbuild::kLobbyChip) == "TEST BUILD \xC2\xB7 BOSSES \xC2\xB7 MORE ENEMIES");
     CHECK(std::string(testbuild::kNotice).find("MOD SETTINGS > SEND LOGS turns it off.") != std::string::npos);
+}
+
+TEST_CASE("More enemy types online are on for every host; bosses wait for a test build or adapter.json", "[test-checks]") {
+    // The user saw executioners, the chainsaw Majini and elites online in the test builds (2026-12-09): a public package's
+    // host, with no adapter.json key at all, has more enemy types and no bosses.
+    CHECK(Settings{}.onlineMoreEnemies);
+    CHECK_FALSE(Settings{}.onlineBosses);
+    CHECK_FALSE(Settings{}.onlineBossesConfig);
+    // adapter.json's own bosses: online_bosses when present, else an explicit online_more_enemies true (which brought them
+    // before), else off.
+    CHECK_FALSE(testbuild::BossesConfigured(std::nullopt, std::nullopt));
+    CHECK(testbuild::BossesConfigured(true, std::nullopt));
+    CHECK(testbuild::BossesConfigured(std::nullopt, true));
+    CHECK_FALSE(testbuild::BossesConfigured(std::nullopt, false));
+    CHECK_FALSE(testbuild::BossesConfigured(false, true));  // online_bosses says so
+    CHECK(testbuild::BossesConfigured(true, false));         // more enemy types off, bosses on
 }
 
 TEST_CASE("TESTS reads this version's checks from configs/tests.json", "[test-checks]") {

@@ -34,8 +34,8 @@ constexpr bool OfflineOnly(int key) {
 }
 
 // A campaign area an online run can travel to (2026-12-06, "Campaign arenas online"): in the run rotation, not a boss's,
-// not offline-only, and with enemies the online director spawns there: the Town Majini, or with adapter.json
-// online_more_enemies any regular class of its own roster (loaded with the area on both machines).
+// not offline-only, and with enemies the online director spawns there: the Town Majini, or with more enemy types (on for
+// every host since 2026-12-09) any regular class of its own roster (loaded with the area on both machines).
 inline bool OnlineCampaignArea(const rm::MapDef& map, bool moreEnemies) {
     return IsCampaign(map.stage) && map.rotation && !map.boss && !OfflineOnly(map.stage) && !map.roster.empty() &&
            (moreEnemies || detail::HasMajini(map));

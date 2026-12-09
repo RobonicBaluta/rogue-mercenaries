@@ -3,11 +3,12 @@
 // 15 s turns into that arena's champion fight, and both logs say so"). Included by mod.cpp before the online arena's startup
 // and combat; the pure rules are online_bosses.h. Every step logs one line beginning "online boss:".
 
-// The boss arenas an online run plans (HostSession::SetBosses): with adapter.json online_more_enemies (the user's gate; the
-// public packages leave it off) and campaign areas reachable (a boss arena is its own campaign stage: campaign_arenas and
-// the stage override), the bosses made to work online; else none, every boss arena a champion fight as before.
+// The boss arenas an online run plans (HostSession::SetBosses): with Settings::onlineBosses (a test build's TEST BUILD row or
+// adapter.json online_bosses; the public packages leave it off) and campaign areas reachable (a boss arena is its own
+// campaign stage: campaign_arenas and the stage override), the bosses made to work online; else none, every boss arena a
+// champion fight as before.
 std::vector<int> OnlineBossStages() {
-    if (!g->settings.onlineMoreEnemies || !g->settings.campaignArenas || !host::Available() || !g->content) return {};
+    if (!g->settings.onlineBosses || !g->settings.campaignArenas || !host::Available() || !g->content) return {};
     return online_bosses::SupportedStages();
 }
 

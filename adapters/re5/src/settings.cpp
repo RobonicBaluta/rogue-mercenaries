@@ -60,8 +60,9 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
             }
         }
     }
-    // T1 "beta": the host's wider enemies, adapter.json's own value or a test build's TEST BUILD row (test_checks.h).
-    settings.onlineMoreEnemies = testbuild::MoreEnemies(settings.onlineMoreEnemiesConfig, settings.TestBuild(), settings.testBuildOnline);
+    // T1 "beta": the host's online bosses and champion fights, adapter.json's own value or a test build's TEST BUILD row
+    // (test_checks.h). More enemy types are adapter.json's alone (on unless it says false).
+    settings.onlineBosses = testbuild::Bosses(settings.onlineBossesConfig, settings.TestBuild(), settings.testBuildOnline);
     std::ifstream in(paths.dataDir / L"element_looks.json");
     if (in) {
         try {
@@ -185,7 +186,11 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
         settings.everythingUnlocked = json.value("everything_unlocked", settings.everythingUnlocked);
         settings.mapEditor = json.value("map_editor", settings.mapEditor);
         settings.onlineMoreEnemies = json.value("online_more_enemies", settings.onlineMoreEnemies);
-        settings.onlineMoreEnemiesConfig = settings.onlineMoreEnemies;  // adapter.json's own (a test build's row may add to it)
+        // adapter.json's own (a test build's row may add to it); an explicit online_more_enemies true still brings them.
+        const auto flag = [&](const char* key) {
+            return json.contains(key) && json[key].is_boolean() ? std::optional<bool>(json[key].get<bool>()) : std::nullopt;
+        };
+        settings.onlineBossesConfig = testbuild::BossesConfigured(flag("online_bosses"), flag("online_more_enemies"));
         settings.testBuild = json.value("test_build", settings.testBuild);  // the closed-beta packages (T1)
         settings.onlineElites = json.value("online_elites", settings.onlineElites);
         settings.onlineBossProbe = json.value("online_boss_probe", settings.onlineBossProbe);

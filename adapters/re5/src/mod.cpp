@@ -14504,8 +14504,8 @@ director::SpawnSpec NativeDirectorSpawn(const rm::SpawnRequest& request, std::sp
     return spec;
 }
 
-// M11b B7 (2026-11-29): the classes the host's online director may spawn. The Town Majini (uEm10) is the one verified on two
-// machines; with adapter.json "online_more_enemies" every regular class of the online maps' rosters joins it (each Duo stage
+// M11b B7 (2026-11-29): the classes the host's online director may spawn. The Town Majini (uEm10) always; with Settings::
+// onlineMoreEnemies (on for every host since 2026-12-09) every regular class of the online maps' rosters joins it (each Duo stage
 // loads its own; a class whose archive is not in memory when asked for is dropped from that arena, OnlineSpawnableClass).
 // The maps an online run's routes go to (2026-12-06, "Campaign arenas online"): the Duo stages, then the campaign areas
 // whose enemies the online director spawns (online_maps::RoutePool), unless adapter.json campaign_arenas is false or the
@@ -31031,8 +31031,10 @@ void DrawOnlineTest() {
     // The probe goes to the guest with the host's lobby (RogueMercenariesBossProbe), so set both before hosting.
     ImGui::Separator();
     ImGui::TextWrapped("Tests, set on the HOST before HOST PUBLIC or PRIVATE PARTY (until the game closes; the guest needs nothing):");
-    if (ImGui::Checkbox("More enemy types and champion fights (B7)", &g->settings.onlineMoreEnemies))
+    if (ImGui::Checkbox("More enemy types (B7, on by default)", &g->settings.onlineMoreEnemies))
         RM_LOGI("online test: more enemy types %s from the panel", g->settings.onlineMoreEnemies ? "on" : "off");
+    if (ImGui::Checkbox("Bosses and champion fights (B8)", &g->settings.onlineBosses))
+        RM_LOGI("online test: bosses and champion fights %s from the panel", g->settings.onlineBosses ? "on" : "off");
     {
         const rm::MapDef* chosen = g->content && g->settings.onlineBossProbe >= 0 ? g->content->FindMapByStage(g->settings.onlineBossProbe) : nullptr;
         const std::string shown = g->settings.onlineBossProbe < 0 ? std::string("off")

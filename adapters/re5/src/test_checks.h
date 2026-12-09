@@ -1,7 +1,8 @@
 #pragma once
 
 // Test builds (the user's picks in the Online: What's Next workshop, 2026-12-09): T1 "beta", closed-beta packages turn on
-// bosses, more enemy types and champion fights for the host's online runs (ONLINE CO-OP's TEST BUILD row switches them off;
+// bosses and champion fights for the host's online runs (more enemy types too until 2026-12-09, now on for every host;
+// ONLINE CO-OP's TEST BUILD row switches them off;
 // the guest gets the host's choice from the lobby), and T4 "card", ONLINE CO-OP's TESTS: this version's online checks from
 // configs/tests.json (the Rogue Desk writes it at packaging), each marked WORKED, DIDN'T or NOT TRIED; the marks are kept by
 // version and check in their own file and go with the tester's next logs (send_logs.h Meta::tests). No game code here.
@@ -21,12 +22,19 @@ namespace rmre5::testbuild {
 /// own config (developer_mode; the user's PC has it).
 inline bool On(bool testBuild, bool developerMode) { return testBuild || developerMode; }
 
-/// The host's online runs' wider enemies and champion fights (Settings::onlineMoreEnemies, read live): adapter.json's own
-/// "online_more_enemies", or a test build with its TEST BUILD row ON. adapter.json's value itself is never changed.
-inline bool MoreEnemies(bool configured, bool testBuild, bool rowOn) { return configured || (testBuild && rowOn); }
+/// The host's online runs' real bosses and champion fights (Settings::onlineBosses, read live): adapter.json's own, or a test
+/// build with its TEST BUILD row ON. adapter.json's value itself is never changed. More enemy types are on for every host
+/// since 2026-12-09 (Settings::onlineMoreEnemies), whatever the row says.
+inline bool Bosses(bool configured, bool testBuild, bool rowOn) { return configured || (testBuild && rowOn); }
+
+/// adapter.json's own bosses: "online_bosses" when it has one; else an explicit "online_more_enemies" true, which brought
+/// bosses and champion fights before more enemy types were on for everyone (2026-12-09); else off.
+inline bool BossesConfigured(std::optional<bool> onlineBosses, std::optional<bool> onlineMoreEnemies) {
+    return onlineBosses.value_or(onlineMoreEnemies.value_or(false));
+}
 
 inline constexpr char kRowLabel[] = "TEST BUILD";
-inline constexpr char kRowHelp[] = "Closed beta: your hosted runs have bosses, more enemy\ntypes and champion fights. Your partner gets your choice.";
+inline constexpr char kRowHelp[] = "Closed beta: your hosted runs have bosses and champion\nfights. Your partner gets your choice.";
 /// The lobby's chip, on the guest's card when its host's TEST BUILD is ON (and on the host's own).
 inline constexpr char kLobbyChip[] = "TEST BUILD \xC2\xB7 BOSSES \xC2\xB7 MORE ENEMIES";
 /// The first time's card (T3: "a notice the first time"), before anything is sent: the page's "TEST BUILD ·" its header, the

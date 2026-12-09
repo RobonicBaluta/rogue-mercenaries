@@ -33,19 +33,22 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   The Mines, Missile Area, Ship Deck, Prison); its routes also go to campaign areas,
   as solo runs do: Civilian Checkpoint, The Bridge, Shanty Town, Drilling Facilities,
   the campaign's Ship Deck, Missile Area 2nd Floor, Engine Room, Caves and Last
-  Platform. Both PCs load the area; each player starts at its entrance.
-  "campaign_arenas": false in the host's adapter.json keeps them out.
-  Not there yet in public packages: the basic Majini only and no boss. A run of 4, 8 or
-  12 arenas is that many regular arenas; ENDLESS goes on until both of you fall. At the
-  end each player banks the Credits they earned.
-  Test builds (closed betas), or "online_more_enemies": true in adapter.json on both
-  PCs, bring more: the stages' other enemies, four more campaign areas on the routes
-  (the campaign's Village, Ancient Village, Worship Area, Power Station), and real
-  bosses: arena 4 is the Uroboros (later also U-8 or Popokarimu) and arena 8 Uroboros
-  Mkono, fought on both screens with the boss bar; a boss beaten counts for both of you.
-  The other bosses, and arena 12 (endless: every 4th), are CHAMPION fights for now: the
-  stage's own heavyweight with a boss bar, calling in Majini as it weakens. A test
-  build's host can turn all this off with TEST BUILD in ONLINE CO-OP.
+  Platform, and four more with other enemies than the Majini: the campaign's Village,
+  Ancient Village, Worship Area and Power Station. Both PCs load the area; each player
+  starts at its entrance. "campaign_arenas": false in the host's adapter.json keeps
+  them out.
+  Each stage and area brings its own enemies, as offline: the Majini and their
+  variants, the big ones (Executioner, Chainsaw Majini and the rest), elites.
+  "online_more_enemies": false in the host's adapter.json keeps it to the basic Majini.
+  Not there yet in public packages: bosses. A run of 4, 8 or 12 arenas is that many
+  regular arenas; ENDLESS goes on until both of you fall. At the end each player banks
+  the Credits they earned.
+  Test builds (closed betas), or "online_bosses": true in adapter.json on both PCs,
+  bring real bosses: arena 4 is the Uroboros (later also U-8 or Popokarimu) and arena 8
+  Uroboros Mkono, fought on both screens with the boss bar; a boss beaten counts for
+  both of you. The other bosses, and arena 12 (endless: every 4th), are CHAMPION fights
+  for now: the stage's own heavyweight with a boss bar, calling in Majini as it weakens.
+  A test build's host can turn the bosses off with TEST BUILD in ONLINE CO-OP.
   "?" stops come up on the run's map: each of you has one vote for its choices, a split
   vote is drawn at random, and what a stop gives goes to each of you (Naira once,
   shared).

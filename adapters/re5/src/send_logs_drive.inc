@@ -1,7 +1,8 @@
 // ---- Test builds: the TEST BUILD and TESTS rows, the first time's card, and the logs sent (included by mod.cpp) -----------
 // The user's picks in the Online: What's Next workshop (2026-12-09):
-//   T1 "beta": closed-beta packages turn on bosses, more enemy types and champion fights for the host's online runs; ONLINE
-//      CO-OP's TEST BUILD row switches them off, and the guest gets the host's choice from the lobby. Public packages: off.
+//   T1 "beta": closed-beta packages turn on bosses and champion fights for the host's online runs; ONLINE CO-OP's TEST
+//      BUILD row switches them off, and the guest gets the host's choice from the lobby. Public packages: off. (More enemy
+//      types came with them too until 2026-12-09; now every host has them.)
 //   T2 "upload": one press (SEND LOGS NOW) sends the bug report's ZIP to the mod's developer; LOGS SENT and a short code.
 //   T3 "auto": every online session's logs and every crash's go without asking; a notice the first time, an off switch in
 //      MOD SETTINGS (SEND LOGS).
@@ -134,8 +135,8 @@ sendlogs::PackRequest PackRequestFor(const char* kind) {
                SendLogsFile(L"test_marks.json")};
     r.users = WindowsUserNames();
     r.summary = std::string("mod ") + kModVersion + " adapter " + kAdapterVersion + "\ncapabilities " + g->run->capabilities().ToString() +
-                "\nonline more enemies " + (g->settings.onlineMoreEnemies ? "on" : "off") + " (TEST BUILD row " +
-                (g->settings.testBuildOnline ? "ON" : "OFF") + ")\n";
+                "\nonline more enemies " + (g->settings.onlineMoreEnemies ? "on" : "off") + ", bosses " +
+                (g->settings.onlineBosses ? "on" : "off") + " (TEST BUILD row " + (g->settings.testBuildOnline ? "ON" : "OFF") + ")\n";
     if (g->onlineIdentity.valid()) r.summary += "online identity config_sha256=" + g->onlineIdentity.configSha256 + "\n";
     return r;
 }
@@ -177,9 +178,9 @@ void StartSendLogs() {
     if (!s.sheet.checks.empty())
         RM_LOGI("tests: %d of %zu marked so far", testchecks::MarkedCount(s.sheet, s.marks), s.sheet.checks.size());
     sendlogs::Configure(SendLogsFile(L"send_logs_outbox"), ThisDllPath());
-    RM_LOGI("test build: on (%s); TEST BUILD row %s, the host's online runs' bosses and more enemies %s; SEND LOGS %s%s",
+    RM_LOGI("test build: on (%s); TEST BUILD row %s, the host's online runs' bosses and champion fights %s; SEND LOGS %s%s",
             g->settings.testBuild ? "adapter.json test_build" : "developer_mode", g->settings.testBuildOnline ? "ON" : "OFF",
-            g->settings.onlineMoreEnemies ? "on" : "off", g->settings.sendLogsAuto ? "AUTO" : "OFF",
+            g->settings.onlineBosses ? "on" : "off", g->settings.sendLogsAuto ? "AUTO" : "OFF",
             s.noticeSeen ? "" : " (after the first time's card)");
     // The session the game closed on, if any (its marker), and the previous start's log: one upload says what came of it.
     const auto marker = SendLogsFile(L"send_logs_session.json");
@@ -445,7 +446,7 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
             screen.lobby.chips.push_back(testbuild::kLobbyChip);
             if (const std::uint64_t lobby = online_sessions::CurrentLobbyId(); !host && lobby != g_sendLogs.chipLobby) {
                 g_sendLogs.chipLobby = lobby;
-                RM_LOGI("test build: the host's lobby says TEST BUILD ON: bosses, more enemy types and champion fights");
+                RM_LOGI("test build: the host's lobby says TEST BUILD ON: bosses and champion fights");
             }
             return;
         }
@@ -509,11 +510,11 @@ nativemenu::Decision TestRowDecide(nativemenu::ScreenId id, const std::string& k
         d.focus = key;
     } else if (key == kTestRowOnline) {
         g->settings.testBuildOnline = !g->settings.testBuildOnline;
-        g->settings.onlineMoreEnemies = testbuild::MoreEnemies(g->settings.onlineMoreEnemiesConfig, TestBuild(), g->settings.testBuildOnline);
+        g->settings.onlineBosses = testbuild::Bosses(g->settings.onlineBossesConfig, TestBuild(), g->settings.testBuildOnline);
         online_sessions::SetHostTestBuild(g->settings.testBuildOnline);
         if (!SaveMenuSettings(g->paths, g->settings)) RM_LOGW("menu settings: could not save the TEST BUILD row");
-        RM_LOGI("test build: TEST BUILD %s (ONLINE CO-OP): the host's online runs' bosses, more enemy types and champion fights %s",
-                g->settings.testBuildOnline ? "ON" : "OFF", g->settings.onlineMoreEnemies ? "on" : "off");
+        RM_LOGI("test build: TEST BUILD %s (ONLINE CO-OP): the host's online runs' bosses and champion fights %s",
+                g->settings.testBuildOnline ? "ON" : "OFF", g->settings.onlineBosses ? "on" : "off");
         d.outcome = nativemenu::Outcome::Refresh;
         d.focus = key;
     } else if (key == kTestRowTests) {

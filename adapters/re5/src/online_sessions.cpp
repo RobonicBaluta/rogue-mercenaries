@@ -411,7 +411,7 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
         else RM_LOGW("online lobby: the boss probe could not be published (%s)", stage.c_str());
     }
     if (g_hostTestBuild.load()) {
-        if (set(matchmaking, lobby, kLobbyTestBuildKey, "1")) RM_LOGI("test build: the lobby says bosses and more enemies (TEST BUILD ON) for the guest");
+        if (set(matchmaking, lobby, kLobbyTestBuildKey, "1")) RM_LOGI("test build: the lobby says bosses and champion fights (TEST BUILD ON) for the guest");
         else RM_LOGW("test build: the lobby's TEST BUILD could not be published");
     }
     if (const auto run = g_hostContinue.load()) {

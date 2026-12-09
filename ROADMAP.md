@@ -603,7 +603,9 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   on its own machine; a vampiric hit on the guest heals the host's) Specials,
   elements and procs, elites and mini-bosses online (their effects played on both, damage on the host). Check (2).
 - [~] B7 (2026-11-29, first step: adapter.json "online_more_enemies" lets the host's director spawn the five maps' other
-  regular classes; off by default until each is seen on both machines; 2026-11-30: or the host's F7 panel, until the game closes) More enemies than uEm10: each class replicated and
+  regular classes; off by default until each is seen on both machines; 2026-11-30: or the host's F7 panel, until the game closes;
+  2026-12-09: on for every host, the user having seen executioners, the chainsaw Majini and elites online in the test builds;
+  bosses and champion fights stay with test builds and adapter.json "online_bosses") More enemies than uEm10: each class replicated and
   checked on both machines, the enemy_health table applied. Check (2): every class of the five maps.
 - [~] B8 (2026-11-29, the user's pick: real bosses once the probe shows them on both machines, champion fights at arenas
   4/8/12 until then: done in code with online_more_enemies, EconomyConfig::Champions, RunControllerOptions::champions, the
