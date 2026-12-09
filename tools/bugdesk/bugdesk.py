@@ -1194,7 +1194,8 @@ def rm_prompt(it: dict, what: str, note: str) -> str:
     note = one_line(note, 800)
     mine = f" My note: {note}" if note else ""
     if what == "workshop":
-        return (f'Roadmap item "{t}" (desk id {i}). {read}. Make a workshop for it as {skill} says: an artifact page with every '
+        return (f'Roadmap item "{t}" (desk id {i}). {read}. Make a workshop for it as {skill} says: an HTML artifact page '
+                f"published with the Artifact tool, like the earlier workshops (never a Claude Doc), with every "
                 f"question this needs from me, options with pictures or mockups where a look is involved, your pick marked, a note on "
                 f"each, my answers kept in its store. Then put it on the desk: {CLI} work {i} workshop \"what the page asks\" "
                 f'--workshop <its URL> --title "<the page title>". Build nothing until I answer.{mine}')

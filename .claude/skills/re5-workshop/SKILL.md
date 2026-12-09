@@ -36,6 +36,15 @@ worktree too, it writes the main checkout's `desk/roadmap.json` (the one the pag
 
 When the prompt says "make a workshop":
 
+The page is an HTML artifact published with the Artifact tool (or the `mcp__claude-artifacts__*` tools), **never a Claude
+Doc** (the user, 2026-12-09: "when we ask to make a workshop we want an artifact with options like the other ones we
+had"). Claude Code turns those tools off in `-p` sessions unless `CLAUDE_CODE_ARTIFACT=1`; the desk's chats set it
+(`tools/bugdesk/chats.py`, from the desk's next restart). No artifact tools in your session: say so and stop, don't
+fall back to a Doc. Declaring the page's `db` and `user` capabilities needs the user's approval for each call (the
+prompt reaches the desk page as Allow/Deny). Keep the page's source in `build/workshops/<desk id>/page.html` (git-ignored);
+`build/workshops/smaller-improvements/page.html` is a full example: Kijuju Heat look, mockups in HTML, picks, notes,
+quick picks, the answers store and a copy box for when the store can't be reached.
+
 1. Read the item, the code and notes it touches, and the earlier pages it builds on (the Workshops view lists every
    page; memory has each page's store layout). Decide everything that needs no guidance yourself.
 2. Ask only what the user must decide, and ask it all at once: one page, every question. Each question:

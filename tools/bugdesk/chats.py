@@ -49,6 +49,10 @@ def child_env() -> dict:
         if k in INHERITED or (k.startswith("CLAUDE_CODE_") and k not in KEEP_CLAUDE_CODE):
             continue
         env[k] = v
+    # Claude Code turns the Artifact tool off in -p (SDK) sessions unless this is set ("sdk_default_off"), and workshops
+    # are artifact pages with options and a store (the user, 2026-12-09: "when we ask to make a workshop we want an
+    # artifact with options like the other ones we had"). VS Code's sessions have it on by default.
+    env["CLAUDE_CODE_ARTIFACT"] = "1"
     return env
 
 
