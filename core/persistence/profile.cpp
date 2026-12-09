@@ -189,6 +189,8 @@ json Body(const Profile& p) {
             rows.push_back({{"target", arena.target}, {"kills", arena.kills}, {"credits", arena.credits},
                             {"rating", arena.rating ? std::string(RatingName(*arena.rating)) : ""},
                             {"no_damage", arena.no_damage}});
+        for (std::size_t i = 0; i < cp.arenas.size(); ++i)
+            if (cp.arenas[i].boss >= 0) rows[i]["boss"] = cp.arenas[i].boss;  // real bosses online (2026-12-09)
         j["online_run"] = {{"first_epoch", cp.first_epoch}, {"character", cp.character_id}, {"arenas", std::move(rows)}};
         if (cp.ascension > 0) j["online_run"]["ascension"] = cp.ascension;
         if (!cp.own.empty()) {
@@ -417,6 +419,13 @@ Result<ParsedProfile> ParseV1(const json& doc) {
             a.rating = ParseRating(label);
             if ((!label.empty() && !a.rating) || (!a.rating && a.no_damage)) {
                 err = "invalid online arena rating"; return fail();
+            }
+            // A boss beaten (real bosses online, 2026-12-09): a stage, in a cleared arena.
+            if (const auto boss = row.find("boss"); boss != row.end()) {
+                if (!boss->is_number_integer() || boss->get<std::int64_t>() < 0 || boss->get<std::int64_t>() > 9999 || !a.rating) {
+                    err = "invalid online arena boss"; return fail();
+                }
+                a.boss = static_cast<int>(boss->get<std::int64_t>());
             }
             cp.arenas.push_back(a);
         }

@@ -1115,6 +1115,8 @@ std::optional<GuestSpecials> TakeGuestSpecials(std::uint64_t epoch) {
     out.carried = g_specialsIn.carried;
     out.applied = g_specialsIn.applied;
     out.look = g_specialsIn.latest.look;
+    out.bossSeen = g_specialsIn.latest.bossSeen;
+    out.bossId = g_specialsIn.latest.bossId;
     if (const auto* next = g_specialsIn.Next()) out.next = *next;
     return out;
 }

@@ -58,6 +58,11 @@ struct Message {
     std::uint32_t revision = 0;  // the message's own, strictly rising
     std::uint8_t carried = 0;    // bit n: the guest's build charm n is in its grid
     wesker::Look look{};         // how the guest's player looks (its form, its borrowed move, its bursts) for the host's copy
+    // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): what the guest's PC sees
+    // of the arena's boss (online_bosses::Seen: 0 none, 1 standing, 2 moving) and that unit's network id (0 with none); the
+    // host's check turns a boss the guest never sees moving into a champion fight. The header's reserved bytes 42-44.
+    std::uint8_t bossSeen = 0;
+    std::uint16_t bossId = 0;
     std::uint8_t count = 0;      // uses, oldest first, their revisions consecutive
     std::array<Action, kActions> actions{};
     bool operator==(const Message&) const = default;
@@ -78,7 +83,8 @@ inline bool Valid(const Action& a) {
     return true;
 }
 inline bool Valid(const Message& m) {
-    if (!m.epoch || !m.revision || m.count > kActions || !wesker::Valid(m.look)) return false;
+    if (!m.epoch || !m.revision || m.count > kActions || !wesker::Valid(m.look) || m.bossSeen > 2 || (m.bossSeen == 0) != (m.bossId == 0))
+        return false;
     for (std::size_t i = 0; i < kActions; ++i) {
         if (i >= m.count) {
             if (!(m.actions[i] == Action{})) return false;
@@ -104,6 +110,8 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     p[39] = static_cast<std::uint8_t>(m.look.move);
     p[40] = m.look.serial;
     p[41] = m.look.bursts;
+    p[42] = m.bossSeen;  // ... and 42-44 (2026-12-09)
+    online_inventory::Write16(p.data() + 43, m.bossId);
     for (std::size_t i = 0; i < m.count; ++i) {
         const Action& a = m.actions[i];
         auto* q = p.data() + kHeader + i * kActionSize;
@@ -134,6 +142,8 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
     m.count = p[36];
     m.carried = p[37];
     m.look = {p[38], static_cast<wesker::Move>(p[39]), p[40], p[41]};
+    m.bossSeen = p[42];
+    m.bossId = online_inventory::Read16(p.data() + 43);
     if (m.count > kActions) return false;
     for (std::size_t i = 0; i < m.count; ++i) {
         Action& a = m.actions[i];

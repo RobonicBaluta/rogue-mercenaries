@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T18:50:10+01:00",
+ "updated": "2026-12-09T19:29:56+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -4808,7 +4808,7 @@
    "rank": 27,
    "stage": "building",
    "created": "2026-12-09T18:29:48+01:00",
-   "updated": "2026-12-09T18:50:10+01:00",
+   "updated": "2026-12-09T19:29:56+01:00",
    "history": [
     {
      "at": "2026-12-09T18:29:48+01:00",
@@ -4851,9 +4851,21 @@
      "by": "claude",
      "stage": "building",
      "text": "Five builds in parallel: tester tools in the game (TEST BUILD, SEND LOGS on their own, TESTS), bosses on their own arenas online, the RUN card and STUCK? online with the partner's agreement, \"?\" stops online with votes, the desk's TESTER LOGS view; I'm putting up the upload service on Supabase"
+    },
+    {
+     "at": "2026-12-09T18:54:47+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The tester logs service is up on your Supabase (66ad8d6): uploads go to a private store, only Rogue Desk reads them with its key; checked end to end. Closed-beta packages get test_build and the TESTS list (package_release.ps1 -TestBuild). Four game builds and the desk view are still in progress."
+    },
+    {
+     "at": "2026-12-09T19:29:56+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Tester tools merged (4f89bba): TEST BUILD and TESTS on ONLINE CO-OP, SEND LOGS on their own, the first-time card; the desk's TESTER LOGS view merged (806b085). Waiting on bosses online, the RUN card online and \"?\" stops online"
     }
    ],
-   "progress": "Five builds in parallel: tester tools in the game (TEST BUILD, SEND LOGS on their own, TESTS), bosses on their own arenas online, the RUN card and STUCK? online with the partner's agreement, \"?\" stops online with votes, the desk's TESTER LOGS view; I'm putting up the upload service on Supabase",
+   "progress": "Tester tools merged (4f89bba): TEST BUILD and TESTS on ONLINE CO-OP, SEND LOGS on their own, the first-time card; the desk's TESTER LOGS view merged (806b085). Waiting on bosses online, the RUN card online and \"?\" stops online",
    "workshop": {
     "url": "https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW",
     "title": "Online: What's Next"

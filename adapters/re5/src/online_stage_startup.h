@@ -107,6 +107,9 @@ struct Callbacks {
     bool champions = false;
     // The online boss probe (M11b B8, 2026-12-06): with champions, every champion fight's champion is this boss.
     std::optional<rm::EconomyConfig::Champions::Class> bossChampion;
+    // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): the boss arenas the
+    // host's session plans (HostSession::SetBosses); empty: none, champion fights where they would be.
+    std::vector<int> bossStages;
     // Elites (M11b B6, 2026-11-30): the host's session makes them as offline's run does (its profile opens them).
     bool elites = false;
     // M11b B9, CONTINUE ONLINE RUN: a saved run goes on. The host's session comes from `resume` (HostSession::SaveResume's
@@ -463,6 +466,7 @@ private:
             refused("the enemy classes", session_->AllowOnlyClasses(callbacks_.enemyClasses)) ||
             refused("champion fights", session_->SetChampions(callbacks_.champions)) ||
             refused("the boss champion", session_->SetBossChampion(callbacks_.bossChampion)) ||
+            refused("the online bosses", session_->SetBosses(callbacks_.bossStages)) ||
             refused("elites", session_->SetElites(callbacks_.elites))) {
             return false;
         }

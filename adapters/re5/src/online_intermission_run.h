@@ -181,8 +181,9 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             const auto& offer = run->route_offers[i];
             const auto* route = session.controller()->content().FindRoute(offer.id);
             const std::string title = offer.title + (route && offer.title != route->name ? " / " + route->name : "");
+            // A boss arena goes when the session fights that boss online (2026-12-09, real bosses online: HostSession::SetBosses).
             const bool enabled = !loadedStage || (online_maps::Supported(*loadedStage) && i < choices.size() &&
-                online_maps::Supported(choices[i].map_key) && !offer.boss);
+                online_maps::Supported(choices[i].map_key) && (!offer.boss || session.PlaysBoss(choices[i].map_key)));
             if (!add(Kind::VoteRoute, i, enabled, title, enabled ? offer.detail : "Outside the online test map pool."))
                 return std::nullopt;
             playable |= enabled;

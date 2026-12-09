@@ -70,6 +70,9 @@ struct ArenaSpecials {
 // economy.json's champions), its phase of its phases, and its health on the host.
 // The online boss probe's boss (M11b B8, 2026-12-06) is no class of that list: this kind, named from the guest's probe.
 inline constexpr std::uint8_t kBossChampionKind = 0xFF;
+// Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): the arena's own boss, which
+// both machines name from the stage's boss (maps.json); its phase of its phases as solo counts them.
+inline constexpr std::uint8_t kRealBossKind = 0xFE;
 struct ArenaChampion {
     std::uint8_t kind = 0, phase = 0, phases = 0;
     std::uint32_t hp = 0, max = 0;

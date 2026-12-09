@@ -142,7 +142,8 @@ struct OnlineExperimentalStartup {
             const auto resumed = online_run::ResumedArenaBudget(g->content, online_run::OnlineRunProfile(g->run->profile()), localCaps,
                                                                 pool ? OnlineRoutePool() : std::vector<int>{},
                                                                 OnlineEnemyClasses(), g->settings.onlineMoreEnemies || OnlineBossChampion(),
-                                                                going->resume, loadedStage, now, g->settings.onlineElites, OnlineBossChampion());
+                                                                going->resume, loadedStage, now, g->settings.onlineElites, OnlineBossChampion(),
+                                                                OnlineBossStages());
             if (!resumed) {
                 refused = true;
                 message = "Your saved online run could not go on here.";
@@ -179,6 +180,20 @@ struct OnlineExperimentalStartup {
         callbacks.bossChampion = OnlineBossChampion();
         callbacks.champions = g->settings.onlineMoreEnemies || callbacks.bossChampion.has_value();
         callbacks.elites = g->settings.onlineElites;  // M11b B6: the host's profile opens them, as offline
+        // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): with online_more_enemies
+        // the boss arenas fight the bosses made to work online; the rest stay champion fights (the probe's boss, if on).
+        callbacks.bossStages = OnlineBossStages();
+        if (host && !callbacks.bossStages.empty()) {
+            std::string on, off;
+            for (const auto& b : online_bosses::kBosses) {
+                const rm::MapDef* map = g->content->FindMapByStage(b.stage);
+                if (!map || !map->boss) continue;
+                std::string& list = b.online ? on : off;
+                list += (list.empty() ? "" : ", ") + map->boss->name;
+            }
+            RM_LOGI("online boss: real bosses on (adapter.json online_more_enemies): %s; champion fights for %s", on.c_str(),
+                    off.empty() ? "none" : off.c_str());
+        }
         if (host && callbacks.bossChampion) {
             RM_LOGI("online run: length %s; the boss probe's %s (%s, health %d) where the bosses would be",
                     callbacks.runLength.empty() ? "(the first)" : callbacks.runLength.c_str(), callbacks.bossChampion->name.c_str(),

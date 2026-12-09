@@ -432,6 +432,38 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
     return out;
 }
 
+bool Director::ReplaceBoss(MapBoss boss) {
+    if (!map_.boss || dead_ > 0 || boss.unit_class.empty() || boss.hp <= 0) return false;
+    // The boss's tickets (it alone is the budget: its request pending or its unit out), forgotten as a failed spawn is.
+    for (const auto& [ticket, point] : pending_) {
+        ticket_seat_.erase(ticket);
+        ticket_enemy_.erase(ticket);
+        ticket_point_.erase(ticket);
+    }
+    for (const auto& [unit, ticket] : alive_) {
+        ticket_seat_.erase(ticket);
+        ticket_enemy_.erase(ticket);
+        ticket_point_.erase(ticket);
+    }
+    pending_.clear();
+    alive_.clear();
+    class_requested_.clear();
+    requested_ = 0;
+    boss.spawn.reset();
+    boss.facing.reset();
+    boss.trigger = 0.0;
+    boss.trigger_box.reset();
+    boss.trigger_wait = 0.0;
+    boss.phases.clear();
+    MapEnemy e;
+    e.unit_class = boss.unit_class;
+    map_.roster = {e};
+    map_.boss = std::move(boss);
+    boss_waiting_ = false;
+    next_spawn_time_ = std::max(next_spawn_time_, last_now_ + kSpawnInterval);
+    return true;
+}
+
 int Director::BossHp() const {
     return map_.boss ? static_cast<int>(std::lround(map_.boss->hp * std::max(0.1, threat_.boss_hp_mult))) : 0;
 }

@@ -14,6 +14,34 @@ credit banking. The current playtest covers five possible starting maps and
 three regular arenas. The scope, hardware checks and remaining gameplay
 differences are tracked in the [online co-op roadmap](../ROADMAP.md).
 
+## Real bosses online (2026-12-09)
+
+The user's picks on the Online: What's Next workshop: real bosses first (q-bosses), each loading its own stage on both PCs
+(N1 "own"); a boss the guest's PC does not see moving within 15 s turns into that arena's champion fight, both logs saying
+so. Gate: adapter.json `online_more_enemies` with `campaign_arenas` (public packages leave it off).
+
+What was checked statically:
+
+- **The announcement.** Event 6 (sender `0x007880A0`, receiver `0x0078FD40`) is class-generic: the guest makes the class
+  from its DTI id and sets the look byte back (`0x0084DBF0`). The mod refused every class whose vtable slot `+0x1BC` was not
+  uEm10's look initializer `0x0085DAE0`, which refused every boss (and the Executioner and Chainsaw Majini of the champion
+  fights): the developer boss probe could never have shown its boss on the guest. All eight boss classes keep uEnemy's
+  slot, a bare `ret` at `0x00A75400`; they now go with their look as constructed (re5-engine-map.md "Online announcement").
+- **The stages.** Every boss stage (103, 304, 108, 308, 309, 511, 508, 506) is a campaign key `online_maps` carries
+  (`IsCampaign`, one wire byte), so B10's campaign replay loads it on both PCs with its maps.json preload (the boss class and
+  archives; UpdatePreloads), plus the fallback Big Man (uEm13, a Majini kind: uEm10's look initializer).
+- **Per boss** (`adapters/re5/src/online_bosses.h`): online are the Uroboros (103: the host releases its brain as solo's
+  WakeUroboros), the U-8 (304: its catch-kill turned into a plain attack, TameBossKills), Popokarimu (108: no script of the
+  mod's) and Uroboros Mkono (308: the game's fight from its trigger; holds let go, ReleaseBossHolds). None of the four has
+  phases. Not yet: Uroboros Aheri (511, solo's fight is DriveAheri's core and slime script), Jill (309, DriveBossTuning),
+  Uroboros Wesker (508, tuning and drill holds) and the finale Wesker (506, phases with six classes); their arenas stay
+  champion fights by planning (RunControllerOptions::boss_stages), so a Long run fights Mkono at 8 and a Marathon a
+  champion at 12.
+
+Needs a two-PC session: the boss on the guest's PC (its look, its moves following the host's), each boss's own fight
+through to its death, the death sequences (solo's falls and dives are not run online: the arena ends when the host counts
+it), the 15 s fallback, and the route from arena 3 to the boss stage.
+
 ## 0.3.2d host map selection
 
 In **Rogue Mercenaries → Online Co-op**, **Host Arena** selects Public Assembly or The Mines

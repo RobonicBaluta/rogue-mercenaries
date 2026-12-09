@@ -68,6 +68,7 @@ RunController::RunController(std::shared_ptr<const Content> content, Profile pro
       bosses_(options.bosses),
       champions_(options.champions),
       boss_champion_(options.boss_champion ? std::make_shared<const EconomyConfig::Champions::Class>(*options.boss_champion) : nullptr),
+      boss_stages_(options.boss_stages),
       elites_(options.elites),
       break_ins_(options.break_ins),
       named_guns_(options.named_guns),
@@ -598,18 +599,20 @@ RunMap RunController::EndlessMap(int layers, Rng& rng) const {
     RunMapPlan plan;
     plan.layers = layers;
     if (bosses_) {
-        for (int a = every; a < layers; a += every) plan.earlier_bosses[a] = EndlessBossesAt(a);
-        plan.bosses = EndlessBossesAt(layers);
+        // Online, only the bosses made to work there (RunControllerOptions::boss_stages): a turn with none is a regular arena.
+        for (int a = every; a < layers; a += every) plan.earlier_bosses[a] = AllowedBosses(EndlessBossesAt(a));
+        plan.bosses = AllowedBosses(EndlessBossesAt(layers));
     }
     return GenerateRunMap(*content_, rng, MapPool(), first_arena_, plan);
 }
 
 std::vector<int> RunController::MapPool() const {
-    if (bosses_ && !run_.style) return arena_pool_;  // a style run has no boss arenas
+    const bool bosses = bosses_ && !run_.style;  // a style run has no boss arenas
     std::vector<int> pool;
     for (const int key : arena_pool_) {
         const MapDef* map = content_->FindMapByStage(key);
-        if (map == nullptr || !map->boss) pool.push_back(key);
+        // Online, only the bosses made to work there (boss_stages, 2026-12-09): a layer left without one is no boss layer.
+        if (map == nullptr || !map->boss || (bosses && BossAllowed(key))) pool.push_back(key);
     }
     return pool;
 }
@@ -1416,9 +1419,11 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
         plan.layers = run_.arena_count;
         if (bosses_) {
             // A daily run: every tier's bosses, easy and hard, and no finale: the same map for everyone.
-            const bool finale = daily == nullptr && FinalePossible(*length);
+            const bool finale = daily == nullptr && FinalePossible(*length) && BossAllowed(eco.ladder.finale.boss);
+            // Online, only the bosses made to work there (RunControllerOptions::boss_stages, 2026-12-09): a length whose
+            // choices are all left out has a regular arena there, its champion fight with champions.
             const auto choices = [&](const EconomyConfig::Ladder::Length& tier) {
-                return daily != nullptr ? DailyBossChoices(tier) : BossChoices(tier);
+                return AllowedBosses(daily != nullptr ? DailyBossChoices(tier) : BossChoices(tier));
             };
             plan.layers += finale ? 1 : 0;
             for (const auto* tier : eco.ladder.BossTiers(length->id)) {
@@ -1958,6 +1963,7 @@ Status RunController::BeginArena(double now) {
     champion_adds_used_ = 0;
     champion_adds_.clear();
     enraged_add_.reset();
+    boss_fell_back_ = false;
     enraged_adds_used_ = 0;
     std::string guests;
     std::string breakIn;
@@ -2010,7 +2016,7 @@ Status RunController::BeginArena(double now) {
             const auto nodeIndex = static_cast<std::size_t>(run_.map_node);
             // Online where a boss would be (MarkChampions); offline a route champion (MarkRouteChampions).
             const bool championNode = stopMods.fight == "champion" ||
-                                      (((!bosses_ && champions_) || (bosses_ && content_->economy().champions.route_chance > 0.0)) &&
+                                      ((champions_ || (bosses_ && content_->economy().champions.route_chance > 0.0)) &&
                                        layer < layers.size() && nodeIndex < layers[layer].size() && layers[layer][nodeIndex].champion);
             if (championNode && !arena.boss) {
                 if (const auto* champion = ChampionFor(arena)) {
@@ -3169,8 +3175,50 @@ int RunController::ChampionPhases() const {
     return Champion() != nullptr ? static_cast<int>(content_->economy().champions.add_at.size()) + 1 : 0;
 }
 
+bool RunController::BossAllowed(int map_key) const {
+    return boss_stages_.empty() || std::find(boss_stages_.begin(), boss_stages_.end(), map_key) != boss_stages_.end();
+}
+
+std::vector<int> RunController::AllowedBosses(std::vector<int> keys) const {
+    keys.erase(std::remove_if(keys.begin(), keys.end(), [this](int key) { return !BossAllowed(key); }), keys.end());
+    return keys;
+}
+
+Status RunController::BossToChampion(std::string_view champion_class, std::vector<MapEnemy> adds, double now) {
+    constexpr std::string_view op = "boss_to_champion";
+    if (!run_.active || run_.phase != Phase::ArenaActive) return Fail(op, ErrorCode::WrongPhase, "no arena running");
+    if (!director_ || !director_->map().boss || champion_ != nullptr || boss_fell_back_)
+        return Fail(op, ErrorCode::InvalidEncounter, "no boss of its own in this arena");
+    const auto& classes = content_->economy().champions.classes;
+    const auto found = std::find_if(classes.begin(), classes.end(), [&](const auto& c) { return c.unit_class == champion_class; });
+    if (found == classes.end()) return Fail(op, ErrorCode::InvalidArgument, "no such champion class");
+    // Its health as BeginArena gives a champion fight's: its own times hp_mult and the arena's champion multiplier, at most
+    // 32000 once the director's boss multiplier (co-op's) is on it.
+    const double mult = std::max(0.1, director_->boss_hp_mult());
+    MapBoss boss;
+    boss.unit_class = found->unit_class;
+    boss.name = found->name;
+    boss.hp = std::clamp(static_cast<int>(std::lround(found->hp * content_->economy().champions.hp_mult * ChampionHpMult())), 1,
+                         std::max(1, static_cast<int>(32000.0 / mult)));
+    const std::string was = director_->map().boss->unit_class;
+    if (!director_->ReplaceBoss(boss)) return Fail(op, ErrorCode::InvalidEncounter, "the boss's arena has gone on");
+    champion_ = &*found;
+    champion_adds_used_ = 0;
+    champion_adds_.clear();
+    for (MapEnemy& e : adds) {
+        if (!e.special && e.weight > 0.0 && e.unit_class != found->unit_class) champion_adds_.push_back(std::move(e));
+    }
+    std::stable_sort(champion_adds_.begin(), champion_adds_.end(), [](const MapEnemy& a, const MapEnemy& b) { return a.weight > b.weight; });
+    enraged_add_.reset();
+    boss_fell_back_ = true;
+    Event e = MakeEvent(EventType::BossPhase);
+    e.Add("boss", was).Add("champion", true).Add("fell_back_to", found->unit_class).Add("hp", director_->BossHp()).Add("now", now);
+    Emit(std::move(e));
+    return Status::Success();
+}
+
 void RunController::MarkChampions(std::size_t from_layer) {
-    if (bosses_ || !champions_) return;
+    if (!champions_) return;
     const EconomyConfig& eco = content_->economy();
     const EconomyConfig::Ladder& ladder = eco.ladder;
     // The arenas (1-based) where a boss would be: the ladder's boss arenas up to the run's length, or endless every
@@ -3199,7 +3247,8 @@ const EconomyConfig::Champions::Class* RunController::ChampionFor(const MapDef& 
 
 void RunController::MarkRouteChampions(std::uint64_t seed) {
     const EconomyConfig::Champions& c = content_->economy().champions;
-    if (!bosses_ || c.route_chance <= 0.0 || run_.style) return;  // a style run fights no champions
+    // Not with champions (online: where a boss would be and none is fought, MarkChampions; offline's route champions stay off).
+    if (!bosses_ || champions_ || c.route_chance <= 0.0 || run_.style) return;  // a style run fights no champions
     Rng rng = Rng::Derive(seed, streams::kChampionRoute);
     auto& layers = run_.run_map.layers;
     bool last = false;  // the layer before held one
@@ -3223,7 +3272,7 @@ void RunController::MarkRouteChampions(std::uint64_t seed) {
 }
 
 bool RunController::RouteChampionNow() const {
-    if (!bosses_ || content_->economy().champions.route_chance <= 0.0 || run_.style) return false;
+    if (!bosses_ || champions_ || content_->economy().champions.route_chance <= 0.0 || run_.style) return false;
     const auto& layers = run_.run_map.layers;
     const auto layer = static_cast<std::size_t>(run_.map_layer);
     const auto node = static_cast<std::size_t>(run_.map_node);
@@ -3405,7 +3454,8 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     result.style_added = a.style_added;
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) {
         result.arena_name = map->name;
-        result.boss = map->boss.has_value();
+        // A boss arena whose boss became its champion fight (BossToChampion) beat no boss.
+        result.boss = map->boss.has_value() && !boss_fell_back_;
         // A boss left standing is not beaten, nor one the director could never make (DirectorGiveUp).
         if (result.boss && !cut && a.written_off == 0) RecordBossBeaten(map_stage_);
     }

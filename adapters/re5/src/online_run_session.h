@@ -24,6 +24,7 @@
 #include "rm/routes.h"
 #include "rm/shop.h"
 #include "online_arena_codec.h"
+#include "online_bosses.h"
 #include "online_chest_codec.h"
 #include "online_inventory_codec.h"
 
@@ -159,6 +160,22 @@ public:
         return rm::Status::Success();
     }
 
+    // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own": "Arena 4, 8 or 12 loads
+    // the boss's own stage on both PCs, with its phases, adds and holds as in solo"): the boss arenas the run plans at the
+    // ladder's arenas (endless every boss_every), on these stages only (online_bosses::SupportedStages); a boss arena with
+    // none of them left is a champion fight with SetChampions. Empty: no boss arenas online. Before Start.
+    rm::Status SetBosses(std::vector<int> stages) {
+        if (run_) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set the online bosses before starting");
+        for (const int stage : stages) {
+            const rm::MapDef* map = content_ ? content_->FindMapByStage(stage) : nullptr;
+            if (!map || !map->boss) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "an online boss stage is no boss arena");
+        }
+        bossStages_ = std::move(stages);
+        return rm::Status::Success();
+    }
+    bool PlaysBosses() const { return !bossStages_.empty(); }
+    bool PlaysBoss(int stage) const { return std::find(bossStages_.begin(), bossStages_.end(), stage) != bossStages_.end(); }
+
     // Elites online (M11b B6, 2026-11-30): RunControllerOptions::elites, so the host's profile (its bosses beaten, the
     // online run's) opens them as offline's does; the adapter's arena plays them on both machines. Before Start.
     rm::Status SetElites(bool on) {
@@ -187,7 +204,8 @@ public:
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "online run requires a known stage and verified director and kill hooks");
         rm::RunControllerOptions options;
         options.capabilities = capabilities_;
-        options.bosses = false;
+        options.bosses = PlaysBosses();  // SetBosses (2026-12-09): the bosses made to work online, the rest champion fights
+        options.boss_stages = bossStages_;
         options.champions = champions_;
         options.boss_champion = bossChampion_;
         options.elites = elites_;  // SetElites (M11b B6): off until the adapter's arena plays them
@@ -215,14 +233,14 @@ public:
             return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "online arena director was not created");
         if (allowedClasses_) {
             const auto& map = candidate->director()->map();
-            if (map.boss)
+            if (map.boss && !PlaysBoss(stage))
                 return rm::Status::Error(rm::ErrorCode::NotEligible, "boss arenas require separate online verification");
             bool eligible = false;
             for (const auto& enemy : map.roster) {
                 if (!allowedClasses_->count(enemy.unit_class)) candidate->DirectorClassUnavailable(enemy.unit_class);
                 else if (enemy.weight > 0.0) eligible = true;
             }
-            if (!eligible)
+            if (!eligible && !map.boss)
                 return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "stage has no allowed enemy class");
         }
         run_ = std::move(candidate);
@@ -271,7 +289,8 @@ public:
         profile.active_run = std::move(cp);
         rm::RunControllerOptions options;
         options.capabilities = capabilities_;
-        options.bosses = false;
+        options.bosses = PlaysBosses();  // as Start
+        options.boss_stages = bossStages_;
         options.champions = champions_;
         options.boss_champion = bossChampion_;
         options.elites = elites_;  // as Start
@@ -292,7 +311,7 @@ public:
         if (loaded >= 0 && stage != loaded)
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "the saved run goes on at another arena than the loaded one");
         if (stage < 0 || !content_->FindMapByStage(stage) ||
-            (arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end()))
+            (arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end() && !PlaysBoss(stage)))
             return rm::Status::Error(rm::ErrorCode::NotEligible, "the saved run's next arena is not in the online map pool");
         candidate->SetArenaPool(arenaPool_ ? *arenaPool_ : std::vector<int>{stage}, stage);
         candidate->SetMapStage(stage);
@@ -564,6 +583,44 @@ public:
         return run_->ChampionHealth(static_cast<double>(championHealth_.first) / max, now);
     }
 
+    // Real bosses online (SetBosses): the arena's own boss while it runs and is no champion fight (BossFellBack), nullptr
+    // otherwise; its health as the host reads it, for both players' boss bar (CombatHud).
+    const rm::MapBoss* Boss() const {
+        if (!active() || run_->Champion() != nullptr || !run_->director() || !run_->director()->map().boss) return nullptr;
+        return &*run_->director()->map().boss;
+    }
+    bool BossFellBack() const { return run_ && run_->BossFellBack(); }
+    void ObserveBoss(int hp, int max) {
+        if (Boss() != nullptr && max > 0 && hp >= 0) championHealth_ = {std::min(hp, max), max};
+    }
+
+    // A boss the guest's PC does not see moving (online_bosses::SightCheck) or this machine cannot make: its arena goes on as
+    // a champion fight (RunController::BossToChampion) of `champion` with adds of `add` (as the first map's roster holding it
+    // has them). The tickets the boss's arena had live or pending leave the session: the caller has taken their units away.
+    // Empty when refused (`why` says why).
+    std::optional<std::vector<std::uint64_t>> FallBackToChampion(std::string_view champion, std::string_view add, double now,
+                                                                 std::string* why = nullptr) {
+        const auto refuse = [&](std::string text) -> std::optional<std::vector<std::uint64_t>> {
+            if (why) *why = std::move(text);
+            return std::nullopt;
+        };
+        if (Boss() == nullptr || !std::isfinite(now)) return refuse("no boss of its own in this arena");
+        std::vector<rm::MapEnemy> adds;
+        for (const auto& map : content_->maps()) {
+            for (const auto& enemy : map.roster)
+                if (enemy.unit_class == add && enemy.weight > 0.0 && !enemy.special) { adds.push_back(enemy); break; }
+            if (!adds.empty()) break;
+        }
+        const auto status = run_->BossToChampion(champion, std::move(adds), now);
+        if (!status.ok()) return refuse(status.message);
+        std::vector<std::uint64_t> tickets(pending_.begin(), pending_.end());
+        for (const auto& [ticket, id] : live_) tickets.push_back(ticket);
+        pending_.clear();
+        live_.clear();
+        championHealth_ = {};
+        return tickets;
+    }
+
     bool PlayerFell(int seat, double now) {
         if (!active() || seat < 0 || seat > 1 || !std::isfinite(now)) return false;
         rm::SeatScope scope(*run_, seat);
@@ -604,6 +661,12 @@ public:
                     static_cast<std::uint8_t>(std::clamp(run_->ChampionPhase(), 1, 8)), static_cast<std::uint8_t>(std::clamp(run_->ChampionPhases(), 1, 8)),
                     static_cast<std::uint32_t>(championHealth_.first), static_cast<std::uint32_t>(championHealth_.second)};
             }
+        } else if (const auto* boss = Boss(); boss != nullptr && championHealth_.second > 0) {
+            // The arena's own boss (2026-12-09, real bosses online): its kind, which both machines name from the stage.
+            const int phases = std::clamp(static_cast<int>(boss->phases.size()) + 1, 1, 8);
+            const int phase = std::clamp(phases - run_->BossPhasesLeft(), 1, phases);
+            hud.champion = netprobe::ArenaChampion{netprobe::kRealBossKind, static_cast<std::uint8_t>(phase), static_cast<std::uint8_t>(phases),
+                static_cast<std::uint32_t>(championHealth_.first), static_cast<std::uint32_t>(championHealth_.second)};
         }
         // Score climb: the team's score for both players' arena box (2026-11-29).
         if (snapshot.score_enabled) {
@@ -840,8 +903,9 @@ public:
         if (!std::isfinite(now) || now < lastCompletedAt_ || !pending_.empty() || !live_.empty() ||
             stage < 0 || stage != run_->PlannedMapKey())
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "next arena does not match the prepared run");
-        if ((arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end()) ||
-            (!arenaPool_ && stage != initialStage_))
+        // A boss arena online (SetBosses) is its own stage, no map of the pool.
+        if (!PlaysBoss(stage) && ((arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end()) ||
+                                  (!arenaPool_ && stage != initialStage_)))
             return rm::Status::Error(rm::ErrorCode::NotEligible, "next arena has not been approved in the map pool");
         for (int seat = 0; seat < 2; ++seat)
             if (ChestDeliveryPending(seat) || grants_[static_cast<std::size_t>(seat)].lastRevision == UINT32_MAX || PendingGrantsForSeat(seat))
@@ -849,8 +913,9 @@ public:
         const auto map = run_->ArenaMap(stage);
         if (!map) return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "next arena map is unavailable");
         if (allowedClasses_) {
-            if (map->boss) return rm::Status::Error(rm::ErrorCode::NotEligible, "boss arenas require separate online verification");
-            bool eligible = false;
+            if (map->boss && !PlaysBoss(stage))
+                return rm::Status::Error(rm::ErrorCode::NotEligible, "boss arenas require separate online verification");
+            bool eligible = map->boss.has_value();  // its boss alone (Allowed)
             for (const auto& enemy : map->roster)
                 if (allowedClasses_->count(enemy.unit_class) && enemy.weight > 0.0) eligible = true;
             if (!eligible) return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "stage has no allowed enemy class");
@@ -1158,7 +1223,18 @@ private:
     // A class the director may make: the allowlist's, and the boss champion's (the boss probe: its preload loads it on
     // both machines, and seeing it there is the probe's test).
     bool Allowed(const std::string& cls) const {
-        return !allowedClasses_ || allowedClasses_->count(cls) || (bossChampion_ && cls == bossChampion_->unit_class);
+        return !allowedClasses_ || allowedClasses_->count(cls) || (bossChampion_ && cls == bossChampion_->unit_class) || BossClass(cls);
+    }
+    // Real bosses online (SetBosses): their own classes and the champion fight a boss arena falls back to.
+    std::vector<int> bossStages_;
+    bool BossClass(const std::string& cls) const {
+        if (bossStages_.empty()) return false;
+        if (cls == online_bosses::kFallbackChampion || cls == online_bosses::kFallbackAdd) return true;
+        for (const int stage : bossStages_) {
+            const rm::MapDef* map = content_->FindMapByStage(stage);
+            if (map && map->boss && map->boss->unit_class == cls) return true;
+        }
+        return false;
     }
     bool elites_ = false;  // SetElites
     std::pair<int, int> championHealth_{};  // the champion's health and its most, as the host last read them
@@ -1177,11 +1253,12 @@ inline std::optional<std::uint32_t> ResumedArenaBudget(std::shared_ptr<const rm:
                                                        rm::Capabilities caps, std::vector<int> pool,
                                                        const std::vector<std::string>& classes, bool champions,
                                                        std::string_view saved, int loaded, double now, bool elites = false,
-                                                       std::optional<rm::EconomyConfig::Champions::Class> bossChampion = std::nullopt) {
+                                                       std::optional<rm::EconomyConfig::Champions::Class> bossChampion = std::nullopt,
+                                                       std::vector<int> bossStages = {}) {
     HostSession scratch(std::move(content), std::move(profile), std::move(caps));
     if ((!pool.empty() && !scratch.SetArenaPool(std::move(pool)).ok()) || !scratch.AllowOnlyClasses(classes).ok() ||
         !scratch.SetChampions(champions).ok() || !scratch.SetBossChampion(std::move(bossChampion)).ok() ||
-        !scratch.SetElites(elites).ok() || !scratch.Resume(saved, now, loaded).ok() ||
+        !scratch.SetBosses(std::move(bossStages)).ok() || !scratch.SetElites(elites).ok() || !scratch.Resume(saved, now, loaded).ok() ||
         scratch.remaining() <= 0)
         return std::nullopt;
     return static_cast<std::uint32_t>(scratch.remaining());

@@ -94,6 +94,8 @@ struct GuestSpecials {
     std::uint8_t carried = 0;
     std::uint32_t applied = 0;
     wesker::Look look{};  // how the guest's player looks (2026-11-30)
+    std::uint8_t bossSeen = 0;  // what the guest's PC sees of the arena's boss and its network id (2026-12-09, online_bosses)
+    std::uint16_t bossId = 0;
     std::optional<online_specials::Action> next;
 };
 std::optional<GuestSpecials> TakeGuestSpecials(std::uint64_t epoch);

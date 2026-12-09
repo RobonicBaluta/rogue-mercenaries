@@ -316,13 +316,19 @@ struct RunControllerOptions {
     /// are seen on both machines: M11b B8; 2026-11-29, M11b B1: "the run's length chosen online").
     bool bosses = true;
     /// With bosses false: the arenas where a boss would be fought are champion fights (EconomyConfig::Champions, the
-    /// user's pick for online runs until their bosses are seen on both machines).
+    /// user's pick for online runs until their bosses are seen on both machines). With bosses: those where no boss of
+    /// boss_stages is (online, 2026-12-09); offline's route champions are not marked then.
     bool champions = false;
     /// With champions: every champion fight's champion, on any map (the online boss probe, M11b B8, 2026-12-06: a boss
     /// fought where an offline run fights its bosses, through the champion fight's spawn, boss bar and adds, until its own
     /// arena works online). Its hp is a boss's: times the arena's boss multipliers only (not Champions::hp_mult). Unset:
     /// each map's heavyweight (Champions::For).
     std::optional<EconomyConfig::Champions::Class> boss_champion;
+    /// With bosses: the boss arenas this run may fight (maps.json stages; empty: every one). A boss the list leaves out is
+    /// not planned: where it would be fought (its ladder arena, the finale, endless's turn) the run has its other choices,
+    /// and with none left a regular arena, a champion fight with `champions` (online, 2026-12-09, the Online: What's Next
+    /// workshop, q-bosses "first", N1 "own": the bosses not made to work online yet are their arena's champion fight).
+    std::vector<int> boss_stages;
     /// False: no elites, whatever the profile has opened (online, until elites are seen on both machines: M11b B6; the
     /// online combat stops an arena on an elite request).
     bool elites = true;
@@ -467,6 +473,17 @@ public:
     int EnragedBossHealth(double share, double now);
     /// This arena's champion is the run's boss champion (RunControllerOptions::boss_champion), not a map's heavyweight.
     [[nodiscard]] bool BossChampionNow() const { return boss_champion_ && Champion() == boss_champion_.get(); }
+    /// The arena's own boss cannot be fought here (online, 2026-12-09, the Online: What's Next workshop: "a boss the guest's PC
+    /// doesn't see moving within 15 s turns into that arena's champion fight"): the arena becomes a champion fight on the
+    /// same map, its champion the class `champion_class` of EconomyConfig::Champions (its health as a champion fight's at
+    /// this arena), its adds `adds` (the commonest first). The boss's spawn is forgotten without a kill (the adapter
+    /// removes its unit); the arena still clears on one death, and its boss is not beaten. Only while a boss arena of the
+    /// map's own boss runs and nothing of its budget has died.
+    Status BossToChampion(std::string_view champion_class, std::vector<MapEnemy> adds, double now);
+    /// This arena's boss became its champion fight (BossToChampion).
+    [[nodiscard]] bool BossFellBack() const { return boss_fell_back_; }
+    /// A boss arena this run may fight (RunControllerOptions::boss_stages).
+    [[nodiscard]] bool BossAllowed(int map_key) const;
     /// The champion's phase (1 + the add_at shares it fell past) and its phases in all (add_at's count + 1); 0 when no
     /// champion fight runs.
     [[nodiscard]] int ChampionPhase() const;
@@ -1209,6 +1226,10 @@ private:
     bool break_ins_ = true;   // RunControllerOptions::break_ins
     bool named_guns_ = true;  // RunControllerOptions::named_guns
     bool online_run_ = false;  // RunControllerOptions::online
+    std::vector<int> boss_stages_;  // RunControllerOptions::boss_stages
+    bool boss_fell_back_ = false;   // this arena's boss became its champion fight (BossToChampion)
+    /// `keys` without the bosses this run may not fight (BossAllowed), in their order.
+    [[nodiscard]] std::vector<int> AllowedBosses(std::vector<int> keys) const;
     std::int64_t shot_payments_ = 0;  // shots paid in Naira (a stop's curse): their transaction ids
     std::shared_ptr<const EconomyConfig::Champions::Class> boss_champion_;  // RunControllerOptions::boss_champion
     const EconomyConfig::Champions::Class* champion_ = nullptr;  // this arena's champion (a champion fight)
@@ -1221,8 +1242,9 @@ private:
     std::size_t enraged_adds_used_ = 0;
     /// The arena pool the run map draws from: without bosses, its boss maps left out.
     [[nodiscard]] std::vector<int> MapPool() const;
-    /// Without bosses and with champions: the nodes of the layers from `from_layer` on that stand where a boss arena
-    /// would be (the ladder's boss arenas; endless every boss_every) are champion fights, where their map has one.
+    /// With champions: the nodes of the layers from `from_layer` on that stand where a boss arena would be (the ladder's
+    /// boss arenas; endless every boss_every) and hold no boss (without bosses, or with none of boss_stages) are champion
+    /// fights, where their map has one.
     void MarkChampions(std::size_t from_layer);
     /// A map's champion: the run's boss champion (RunControllerOptions::boss_champion) on any map, else its heavyweight.
     [[nodiscard]] const EconomyConfig::Champions::Class* ChampionFor(const MapDef& map) const;

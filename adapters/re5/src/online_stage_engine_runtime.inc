@@ -139,8 +139,12 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
             const auto& result = run->state().results.back();
             award = rm::OnlineArenaEarnings{static_cast<int>(startup.budget), result.kills, result.credits_accrued,
                                             result.rating, result.no_damage};
+            if (result.boss) award->boss = host::OnlineStageKey();  // real bosses online (2026-12-09): its own boss beaten
         }
-    } else if (!startup.host) award = startup.bridge->GuestEarnings(exchange);
+    } else if (!startup.host) {
+        award = startup.bridge->GuestEarnings(exchange);
+        if (award && award->rating) award->boss = OnlineGuestBossBeaten();  // real bosses online (2026-12-09)
+    }
     if (!award) return;
     OnlineProfileWrite write{startup.firstEpoch, startup.bridge->LocalCharacter(), arena, award, false};
     write.replay = arena == startup.continuedArena;

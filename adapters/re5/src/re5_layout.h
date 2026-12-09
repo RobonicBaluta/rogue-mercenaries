@@ -42,6 +42,10 @@ constexpr std::uintptr_t kDtiUEnemy = 0x011F4F4C;
 // Functions (all __thiscall).
 constexpr std::uintptr_t kFnEnemyOnHit = 0x009E0840;      // void uEnemy::OnHit(cHit*)
 constexpr std::uintptr_t kFnCharacterSubHp = 0x0084F7C0;  // void uCharacter::SubHp(short)
+// uEnemy's vtable slot 0x1BC (the look initializer the native spawn runs before event 6): a bare RET, kept by every boss
+// class (uEm40-44, uEm81, uEm82, uEm84) and the Executioner and Chainsaw Majini; uEm10 and its kinds have 0x0085DAE0
+// (2026-12-09, real bosses online: scratchpad vt1bc over the dump's vtables; director.cpp PrepareDynamicPlainAppearance).
+constexpr std::uintptr_t kFnEnemyNoAppearanceInit = 0x00A75400;
 constexpr std::uintptr_t kFnPlayerSubHp = 0x00B7C950;     // void uPlayer::SubHp(short)
 // void uPlayer::AddHp(short): adds, clamps to the maximum, flags +0x2D8C |= 2 (the vtable slot
 // before SubHp; uCharacter's own SetHp/AddHp/SubHp are 0x0084F740/F780/F7C0). Healing items.
@@ -1383,6 +1387,8 @@ inline constexpr Signature kSignatures[] = {
     // `push ebp; mov ebp, esp; and esp, -16; sub esp, 0x54; push ebx; push esi; mov esi, ecx; mov ecx, [esi+0x280]`.
     {"em20_find_target", addr::kFnEm20FindTarget, "55 8B EC 83 E4 F0 83 EC 54 53 56 8B F1 8B 8E 80 02 00 00"},
     {"character_sub_hp", addr::kFnCharacterSubHp, "66 8B 44 24 04 66 29 81 64 13 00 00"},
+    // `ret` and the padding up to the next function (0x00A75410, `push esi; mov esi, ecx`).
+    {"enemy_no_appearance_init", addr::kFnEnemyNoAppearanceInit, "C3 CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC 56 8B F1"},
     {"player_sub_hp", addr::kFnPlayerSubHp, "56 8B F1 66 8B 4C 24 08 57 0F BF BE 64 13 00 00"},
     {"player_add_hp", addr::kFnPlayerAddHp, "66 8B 44 24 04 56 8B F1 57 0F BF BE 64 13 00 00 66 01 86 64 13 00 00"},
     {"pickup_item", addr::kFnPickUpItem, "83 EC 38 56 8B 74 24 40 57 6A 01 8B CE E8 CE 20 37 00"},

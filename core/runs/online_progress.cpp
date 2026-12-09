@@ -17,6 +17,13 @@ bool Fits(std::int64_t balance, std::int64_t increase) {
 bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
     if (a.target <= 0 || a.kills < 0 || a.kills > a.target || a.credits < 0 ||
         (a.rating ? RatingIndex(*a.rating) >= kRatingCount : a.no_damage)) return false;
+    // A boss beaten (real bosses online, 2026-12-09): a boss arena's stage, in a cleared arena.
+    if (a.boss >= 0) {
+        const MapDef* map = content.FindMapByStage(a.boss);
+        if (!a.rating || map == nullptr || !map->boss) return false;
+    } else if (a.boss != -1) {
+        return false;
+    }
     const auto& credits = content.economy().credits;
     const double base = static_cast<double>(credits.per_kill) * a.kills +
         (a.rating ? static_cast<double>(credits.per_arena_clear) * credits.rating_mult[RatingIndex(*a.rating)] : 0);
@@ -184,6 +191,25 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
             }
         }
     }
+    // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): each boss the two beat,
+    // as solo's RecordBossBeaten keeps it: its class's key and its ladder length's (the length whose arena it was: easy or
+    // hard), which open the hard bosses and the longer lengths as a solo win does.
+    std::vector<std::string> fresh;
+    for (std::size_t i = 0; i < cp->arenas.size(); ++i) {
+        const int stage = cp->arenas[i].boss;
+        const MapDef* map = stage >= 0 && cp->arenas[i].rating ? content_->FindMapByStage(stage) : nullptr;
+        if (map == nullptr || !map->boss) continue;
+        std::vector<std::string> keys{"boss:" + map->boss->unit_class};
+        for (const auto& tier : economy.ladder.lengths) {
+            if (!economy.ladder.enabled || tier.arenas != static_cast<int>(i) + 1) continue;
+            if (stage == tier.easy_boss) keys.push_back(tier.id + ":easy");
+            else if (tier.IsHard(stage)) keys.push_back(tier.id + ":hard");
+        }
+        for (auto& key : keys) {
+            if (profile_.stats.bosses_beaten.insert(key).second) fresh.push_back(std::move(key));
+        }
+    }
+    for (auto& unlock : LadderUnlocksFor(fresh)) s.ladder_unlocks.push_back(std::move(unlock));
     profile_.online_run.reset();
     std::vector<Event> unlocks;
     s.unlocked = ApplyCharacterUnlocks(unlocks);

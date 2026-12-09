@@ -13571,6 +13571,7 @@ constexpr std::int16_t kEm40HeadLife = 375;  // HEAD_LIFE 175 + 200
 // A dead boss's fall (kScriptedFalls, BossFallStep), a boss's scripted kills turned into a plain attack (kScriptedKills) and
 // its holds that end in a kill let go after kHoldRelease (kLethalHolds): boss_holds.h (moved 2026-12-09 so the tests run them).
 std::uintptr_t g_fallDone = 0;
+std::uintptr_t OnlineBossUnit();  // the host's online boss (online_boss_runtime.inc, 2026-12-09): solo's rules act on it too
 
 bool ReleaseHold(std::uintptr_t grabber, const BossHold& h) {
     const auto ids = engine::ActionIdsOf(grabber, h.escape);
@@ -13588,6 +13589,8 @@ void ReleaseBossHolds(double now) {
     if (g->run->HasActiveRun()) {
         if (g->boss.unit) units.push_back(g->boss.unit);
         units.insert(units.end(), g_bossAddUnits.begin(), g_bossAddUnits.end());
+    } else if (const std::uintptr_t online = OnlineBossUnit()) {
+        units.push_back(online);
     }
     std::map<std::uintptr_t, Held> still;
     for (const std::uintptr_t unit : units) {
@@ -13629,8 +13632,8 @@ void ReleaseBossHolds(double now) {
 }
 
 void TameBossKills() {
-    const std::uintptr_t unit = g->boss.unit;
-    if (!unit || !g->run->HasActiveRun()) return;
+    const std::uintptr_t unit = g->run->HasActiveRun() ? g->boss.unit : OnlineBossUnit();
+    if (!unit) return;
     static std::uintptr_t lastUnit = 0;
     static std::string lastAction;
     const std::string action = engine::CurrentActionName(unit);
@@ -14357,9 +14360,14 @@ void WatchUnit(double now) {
     w.since = now;
 }
 
+void WakeUroborosUnit(std::uintptr_t unit);
 void WakeUroboros() {
-    const std::uintptr_t unit = g->boss.unit;
-    if (!unit || g->boss.dead || engine::ClassName(unit) != "uEm40") return;
+    if (!g->boss.dead) WakeUroborosUnit(g->boss.unit);
+}
+
+// Solo's boss, or the host's online one (online_boss_runtime.inc, 2026-12-09).
+void WakeUroborosUnit(std::uintptr_t unit) {
+    if (!unit || engine::ClassName(unit) != "uEm40") return;
     if (!engine::Caps().bossBrain) {
         static bool warned = false;
         if (!warned) RM_LOGW("boss: uEm40's brain cannot be released (signature check failed); it will only walk");
@@ -14486,8 +14494,11 @@ std::optional<rm::EconomyConfig::Champions::Class> OnlineBossChampion() {
 
 // A class the director asked for that this arena can make: allowed, and (past the Town Majini) its archive in memory.
 // The boss probe's boss too, once its archive is in memory (its preload loads it with every online stage).
+bool OnlineBossClass(const std::string& cls);  // online_boss_runtime.inc
 bool OnlineSpawnableClass(const std::string& cls) {
     if (cls == "uEm10") return true;
+    // Real bosses online (2026-12-09): a planned boss and the champion fight it falls back to, once in memory.
+    if (OnlineBossClass(cls)) return !resources::Available() || resources::ArchiveLoaded(cls.c_str());
     if (const auto boss = OnlineBossChampion(); boss && cls == boss->unit_class)
         return !resources::Available() || resources::ArchiveLoaded(cls.c_str());
     if (!g->settings.onlineMoreEnemies) return false;
@@ -14529,6 +14540,7 @@ nativemenu::VoteDraw OnlineVoteDrawFor(int stage) {
     return g_onlineVoteDraw.draw;
 }
 
+#include "online_boss_runtime.inc"
 #include "online_arena_runtime.inc"
 #include "online_stage_engine_startup.inc"
 #include "online_stage_engine_combat.inc"
@@ -16053,6 +16065,12 @@ void UpdatePreloads() {
             extras.enemyArchives = map->preload;
             layouts = map->layouts;
             if (map->boss) extras.enemyClasses.push_back(map->boss->unit_class);
+            // Real bosses online (2026-12-09): the champion fight a boss arena falls back to, on both machines.
+            if (map->boss && onlineLoads && online_bosses::SupportedOnline(map->stage)) {
+                extras.enemyClasses.push_back(std::string(online_bosses::kFallbackChampion));
+                RM_LOGI("online boss: stage %d loads the %s and its fallback champion %s", map->stage, map->boss->name.c_str(),
+                        std::string(online_bosses::kFallbackChampion).c_str());
+            }
             auto addClass = [&](const std::string& name) {
                 if (std::find(extras.enemyClasses.begin(), extras.enemyClasses.end(), name) == extras.enemyClasses.end()) {
                     extras.enemyClasses.push_back(name);
@@ -17223,6 +17241,7 @@ std::optional<PanelReading> ReadPanel(double now) {
         // A champion fight (the user's pick for online runs until bosses are seen there): its bar, and its name once.
         data.champion = state->champion;
         if (state->champion) {
+            NoteOnlineBossBar(*state->champion);  // real bosses online (2026-12-09): the boss named, its fallback logged
             static int named = -2;  // the arena's match generation it was named in
             const auto& classes = g->content->economy().champions.classes;
             if (named != g->onlineWave.generation && state->champion->kind < classes.size()) {
@@ -19280,6 +19299,7 @@ void DriveOnlineSpecials(double now) {
             const std::size_t fresh = gs.out.sealed;  // the uses from here on go out for the first time
             auto message = gs.out.Build(carried);
             message.look = look;
+            OnlineGuestBossSight(message.bossSeen, message.bossId);  // real bosses online: what this PC sees of the boss
             if (netprobe::SendSpecials(message)) {
                 gs.lastSent = now;
                 gs.lastLook = look;
@@ -30163,6 +30183,7 @@ private:
         { ProfileScope p("tick:StepPartnerLook"); StepPartnerLook(now); }  // his Uroboros and moves on the copy (2026-11-30)
         { ProfileScope p("tick:DriveOnlineMenuLock"); DriveOnlineMenuLock(); }  // the player still under online Rogue screens
         OnlineBossProbeWatch(now);  // M11b B8 probe (developer): both machines log the probe's boss
+        WatchOnlineBoss(now);       // real bosses online (2026-12-09): the guest's PC looks at the arena's boss
         { ProfileScope playersScope("tick:players");
         ForEachSeatTurn([&] {
             ApplyHeals();

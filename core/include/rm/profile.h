@@ -55,6 +55,9 @@ struct OnlineArenaEarnings {
     std::int64_t credits = 0;
     std::optional<Rating> rating;  // absent for a verified team wipe during this arena
     bool no_damage = false;
+    /// Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): the boss arena's stage
+    /// when its own boss was beaten there (not its champion fight), banked as solo's RecordBossBeaten keeps it; -1: none.
+    int boss = -1;
     bool operator==(const OnlineArenaEarnings&) const = default;
 };
 
