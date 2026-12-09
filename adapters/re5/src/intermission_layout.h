@@ -1,9 +1,29 @@
 #pragma once
 
 #include <algorithm>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace rmre5::intermissionlayout {
+
+// Help text wraps to its box at every MENU TEXT size (the Smaller Improvements page, 2026-12-09; the breaks were placed
+// by hand for one size): a line break inside a sentence (the next line starts in lower case or with "(", the line before
+// ends without . ! ? or :) becomes a space, and the box's wrap places the line ends. A sentence's end, a title line and a
+// line starting in capitals keep their break.
+inline std::string Reflow(std::string text) {
+    constexpr std::string_view kEnds = ".!?:\n";
+    for (std::size_t i = 1; i + 1 < text.size(); ++i) {
+        if (text[i] != '\n') continue;
+        std::size_t p = i;
+        while (p > 0 && text[p - 1] == ' ') --p;
+        if (p == 0) continue;
+        const char after = text[i + 1];
+        const bool continues = (after >= 'a' && after <= 'z') || after == '(';
+        if (continues && kEnds.find(text[p - 1]) == std::string_view::npos) text[i] = ' ';
+    }
+    return text;
+}
 
 // Local to a player's viewport on the game's centred 1280 x 720 canvas.
 struct Rect {

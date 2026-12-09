@@ -59,7 +59,8 @@ TEST_CASE("The footer's prompts are the Xbox buttons in a fixed order, A and B s
     CHECK(ButtonGlyph("B", true) == Glyph::A);
     CHECK(ButtonGlyph("X", true) == Glyph::X);
     CHECK(ButtonGlyph("") == Glyph::None);
-    CHECK(ButtonGlyph("START") == Glyph::None);
+    CHECK(ButtonGlyph("START") == Glyph::Start);  // its own glyph since 2026-12-09 (a keycap before)
+    CHECK(ButtonGlyph("SELECT") == Glyph::None);
 }
 
 TEST_CASE("The online messages carry printable ASCII and the Naira sign, nothing else", "[menu]") {
@@ -380,18 +381,30 @@ TEST_CASE("Split screen votes on one map across the screen, a half for each play
     map.layers[1].push_back({"Mines", 3, 2, false, State::Choice, "", 0, {0}});
     map.layers[1].push_back({"Port", 2, 2, false, State::Choice, "", 1, {0}});
     map.layers[2].push_back({"Uroboros", 5, 3, true, State::Later, "", -1, {}});
-    const auto panel = runmaplayout::SplitRoutePanel(1);
-    const auto boxes = runmaplayout::Make(panel, map, false);
-    const auto halves = runmaplayout::SplitRouteHalves(panel, boxes);
-    // The map spans the screen's width at the top; the halves sit under it, side by side.
-    CHECK(boxes.map.left == Catch::Approx(panel.list.left));
-    CHECK(boxes.map.right == Catch::Approx(panel.help.right));
-    CHECK(boxes.map.Height() > 200.0f);
-    CHECK(halves.seat[0].top > boxes.map.bottom);
-    CHECK(halves.seat[0].right < halves.seat[1].left);
-    CHECK(halves.seat[0].top == Catch::Approx(halves.seat[1].top));
-    CHECK(halves.seat[1].bottom <= panel.panel.bottom);
-    CHECK(halves.seat[0].Height() > 150.0f);
+    // Restyled 2026-12-09 (the Smaller Improvements quick pick: "the map as big as each player's half allows"): the slabs
+    // only as tall as their lines, the map down to them, at every MENU TEXT size.
+    for (const int size : {0, 1, 2}) {
+        const auto s = runmaplayout::MakeSplitRoute(size, map);
+        CHECK(s.map.map.left == Catch::Approx(s.panel.list.left));
+        CHECK(s.map.map.right == Catch::Approx(s.panel.help.right));
+        CHECK(s.map.map.top > s.panel.header.bottom);
+        CHECK(s.map.map.Height() > 300.0f);  // it was 246 before the restyle
+        CHECK(s.seat[0].top > s.map.map.bottom);
+        CHECK(s.seat[0].top - s.map.map.bottom < 20.0f);  // no box left empty between them
+        CHECK(s.seat[0].right < s.seat[1].left);
+        CHECK(s.seat[0].top == Catch::Approx(s.seat[1].top));
+        CHECK(s.seat[1].bottom <= s.panel.panel.bottom);
+        CHECK(s.seat[0].Height() == Catch::Approx(runmaplayout::SplitSlabHeight(s.panel)));
+        CHECK(s.seat[0].Height() < 160.0f);
+        for (const auto& node : s.map.nodes) {
+            CHECK(node.rect.top >= s.map.map.top);
+            CHECK(node.rect.bottom <= s.map.map.bottom);
+        }
+        CHECK(s.map.nodeH > 64.0f);  // larger than the one-player map's nodes
+    }
+    const auto split = runmaplayout::MakeSplitRoute(1, map);
+    const auto& boxes = split.map;
+    const auto& halves = split;
     // The mouse picks a choice on the whole screen, whichever player it belongs to.
     nativemenu::Screen screen;
     screen.panel = nativemenu::Panel::Route;

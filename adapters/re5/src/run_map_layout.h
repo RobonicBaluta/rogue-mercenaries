@@ -27,8 +27,9 @@ struct Layout {
     std::vector<NodeBox> nodes;
 };
 
-// The panel's area for the map: the list and help columns together, between the header and the footer.
-inline Layout Make(const intermissionlayout::Layout& panel, const nativemenu::RunMap& map, bool compact) {
+// The panel's area for the map: the list and help columns together, between the header and the footer. `mapBottom` (split
+// screen's vote): the map down to there and no details box, its nodes allowed larger.
+inline Layout Make(const intermissionlayout::Layout& panel, const nativemenu::RunMap& map, bool compact, float mapBottom = 0.0f) {
     Layout l;
     const float left = panel.list.left, right = panel.help.right;
     const float top = panel.list.top, bottom = panel.footer.top - panel.gap;
@@ -36,17 +37,19 @@ inline Layout Make(const intermissionlayout::Layout& panel, const nativemenu::Ru
     l.legend = {left, top, right, top + legendH};
     l.labels = {left, l.legend.bottom + gap, right, l.legend.bottom + gap + labelsH};
     const float mapTop = l.labels.bottom + gap * 0.5f;
-    const float mapH = std::max(0.0f, (bottom - mapTop) * (compact ? 0.62f : 0.6f));
+    const bool whole = mapBottom > mapTop;
+    const float mapH = whole ? mapBottom - mapTop : std::max(0.0f, (bottom - mapTop) * (compact ? 0.62f : 0.6f));
     l.map = {left, mapTop, right, mapTop + mapH};
-    l.details = {left, l.map.bottom + gap * 1.5f, right, bottom};
+    l.details = whole ? Rect{left, l.map.bottom, right, l.map.bottom} : Rect{left, l.map.bottom + gap * 1.5f, right, bottom};
     const int layers = static_cast<int>(map.layers.size());
     if (layers <= 0) return l;
-    // Nodes as wide as the columns allow (at most 110 on the full canvas), a third of a node between two columns.
-    const float maxW = compact ? 92.0f : 110.0f;
+    // Nodes as wide as the columns allow (at most 110 on the full canvas, 150 on split screen's whole map), a third of a
+    // node between two columns.
+    const float maxW = whole ? 150.0f : compact ? 92.0f : 110.0f;
     l.nodeW = std::min(maxW, l.map.Width() / (static_cast<float>(layers) + 0.33f * static_cast<float>(layers - 1)));
     std::size_t most = 1;
     for (const auto& layer : map.layers) most = std::max(most, layer.size());
-    l.nodeH = std::min(compact ? 46.0f : 64.0f, (l.map.Height() - gap * static_cast<float>(most - 1)) / static_cast<float>(most));
+    l.nodeH = std::min(whole ? 100.0f : compact ? 46.0f : 64.0f, (l.map.Height() - gap * static_cast<float>(most - 1)) / static_cast<float>(most));
     l.pictureH = std::max(0.0f, l.nodeH - (compact ? 15.0f : 21.0f));
     const float stepX = layers > 1 ? (l.map.Width() - l.nodeW) / static_cast<float>(layers - 1) : 0.0f;
     for (int i = 0; i < layers; ++i) {
@@ -61,26 +64,30 @@ inline Layout Make(const intermissionlayout::Layout& panel, const nativemenu::Ru
     return l;
 }
 
-// Split screen's vote on one map (2026-11-29): the map across the whole screen's top, each player's half under it (player
-// 1 on the left). The map's box comes from Make with this panel; the halves start under it.
-inline intermissionlayout::Layout SplitRoutePanel(int textSize) {
-    auto panel = intermissionlayout::Make(false, textSize, false);
-    panel.list.top = 124.0f;
-    panel.footer.top = 589.0f;  // with Make's shares: the map from about 174 down to 420
-    return panel;
-}
-
-struct SplitHalves {
+// Split screen's vote on one map (2026-11-29): the map across the whole screen's top, each player's slab under it (player
+// 1 on the left). Restyled 2026-12-09 (the user's quick pick in the Smaller Improvements workshop: "Slabs and Anton like
+// every other screen, with the map as big as each player's half allows"): the slabs only as tall as their lines (the
+// arena with the player and the vote, its details, two lines of help, the buttons), the map down to them.
+struct SplitRoute {
+    intermissionlayout::Layout panel;
+    Layout map;
     Rect seat[2];
 };
-
-inline SplitHalves SplitRouteHalves(const intermissionlayout::Layout& panel, const Layout& map) {
-    SplitHalves h;
-    const float top = map.map.bottom + 14.0f, bottom = 664.0f;
-    const float left = panel.list.left, right = panel.help.right, mid = (left + right) * 0.5f;
-    h.seat[0] = {left, top, mid - 8.0f, bottom};
-    h.seat[1] = {mid + 8.0f, top, right, bottom};
-    return h;
+inline float SplitSlabHeight(const intermissionlayout::Layout& p) {
+    const float note = std::max(11.0f, p.detailSize * 0.7f);  // the details' line
+    return 24.0f + (p.rowSize * 1.15f + 4.0f) + (note + 4.0f) + p.helpSize * 0.75f * 2.0f + (p.detailSize * 0.8f + 6.0f);
+}
+inline SplitRoute MakeSplitRoute(int textSize, const nativemenu::RunMap& map) {
+    SplitRoute s;
+    s.panel = intermissionlayout::Make(false, textSize, false);
+    s.panel.list.top = s.panel.header.bottom + 10.0f;  // the legend close under the header
+    const auto& p = s.panel;
+    const float bottom = p.panel.bottom - 12.0f, top = bottom - SplitSlabHeight(p);
+    const float left = p.list.left, right = p.help.right, mid = (left + right) * 0.5f;
+    s.seat[0] = {left, top, mid - 10.0f, bottom};
+    s.seat[1] = {mid + 10.0f, top, right, bottom};
+    s.map = Make(p, map, false, top - 14.0f);
+    return s;
 }
 
 // The screen's item under (x, y): a choice node's; -1 elsewhere.

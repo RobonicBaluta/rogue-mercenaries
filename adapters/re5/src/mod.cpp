@@ -6869,11 +6869,17 @@ private:
                                 const std::string p2Id = seats->front().value("character_id", std::string());
                                 if (const rm::CharacterDef* p2 = g->content->FindCharacter(p2Id)) second = Plain(p2->name);
                             }
+                            // Saved between two arenas (S3, resume version 2 with its phase): back on the screen it was left
+                            // on, with the same offers; otherwise the arena starts again.
+                            const bool between = resume.is_object() && resume.value("version", 0) >= 2 && resume.contains("phase");
+                            const std::string where = between ? (second.empty() ? "You go back to the screen you left, with the same offers."
+                                                                                : "After the lobby you go back to the screen you left, with the same offers.")
+                                                              : (second.empty() ? "The arena you left starts again."
+                                                                                : "After the lobby the arena you left starts again.");
                             screen.items.push_back(Item{"CONTINUE RUN",
                                                         (who ? Plain(who->name) : std::string("Your run")) +
                                                             (second.empty() ? std::string() : " and " + second) + ", " +
-                                                            Plural(cp.arenas_cleared, "arena") + " cleared.\n" +
-                                                            (second.empty() ? "The arena you left starts again." : "After the lobby the arena you left starts again."),
+                                                            Plural(cp.arenas_cleared, "arena") + " cleared.\n" + where,
                                                         false, 0, "flag"});
                             // A daily run (rm/daily.h) goes on as its day's.
                             if (const std::string day = resume.is_object() ? resume.value("daily_date", std::string()) : std::string(); !day.empty()) {
@@ -7209,7 +7215,7 @@ private:
             case ScreenId::OnlinePrivate: OwnFrame([&] {
                 screen.header = "PRIVATE PARTY";
                 screen.items.push_back(Item{"HOST PRIVATE PARTY", "Create an invite-only RE5 lobby for two\nplayers. Invite your friend through Steam.", false, 0, "radio"});
-                screen.items.push_back(Item{"JOIN FRIEND'S INVITE", "Open this screen, then accept your friend's\nRE5 invitation in Steam.", false, 0, "person"});
+                screen.items.push_back(Item{"JOIN FRIEND'S INVITE", "Open this screen, then accept your friend's RE5 invitation in Steam.", false, 0, "person"});
                 screen.items.push_back(Item{"BACK", "Return to Online Co-op.", false, 0, ""});
             }); break;
             case ScreenId::OnlineLobby: OwnFrame([&] {
@@ -25486,12 +25492,11 @@ void DriveSpecial(double now) {
     }
 }
 
-// A pad button's glyph for the specials' HUD and cards (2026-11-30): the face buttons and bumpers as the screens draw them
-// (ui_glyphs), a stick's click a ring with L3 or R3 in it. Its width; `draw` false only measures.
+// A pad button's glyph for the specials' HUD and cards (2026-11-30): every button as the screens draw them (ui_glyphs; the
+// sticks' clicks and the triggers too since 2026-12-09), anything else a ring with its name. Its width; `draw` false only
+// measures.
 prompts::Glyph PadGlyphOf(const std::string& name) {
-    using prompts::Glyph;
-    return name == "A" ? Glyph::A : name == "B" ? Glyph::B : name == "X" ? Glyph::X : name == "Y" ? Glyph::Y
-         : name == "LB" ? Glyph::LB : name == "RB" ? Glyph::RB : Glyph::None;
+    return prompts::ButtonGlyph(name);  // the sticks' clicks and the triggers have their own glyphs since 2026-12-09
 }
 float DrawPadButton(ImDrawList* list, ImFont* font, ImVec2 at, float size, const std::string& name, bool draw = true) {
     if (const prompts::Glyph glyph = PadGlyphOf(name); glyph != prompts::Glyph::None) {

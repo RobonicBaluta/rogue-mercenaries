@@ -7,7 +7,7 @@ namespace rmre5 {
 
 void InstallCrashDiagnostics();
 // Developer: logs where the game's main thread is when it stops presenting frames.
-void StartHangWatchdog();
+void StartHangWatchdog(bool developer);  // log only; everyone's since 2026-12-09
 // Logs the message of the engine's fatal error handler (FUN_006CFEF0) before the game shows it
 // and exits. Queued with the other hooks.
 bool InstallFatalErrorHook();

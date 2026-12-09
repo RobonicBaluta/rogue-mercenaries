@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T09:36:45+01:00",
+ "updated": "2026-12-09T09:50:11+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -4327,7 +4327,7 @@
    "rank": 25,
    "stage": "building",
    "created": "2026-12-09T00:13:43+01:00",
-   "updated": "2026-12-09T09:36:45+01:00",
+   "updated": "2026-12-09T09:50:11+01:00",
    "history": [
     {
      "at": "2026-12-09T00:13:43+01:00",
@@ -4394,9 +4394,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Not finished yet: STATISTICS sections done; S3 (quits keep the run) and U7 (split-screen pick together) merged, 29/29 tests pass. Left: the split vote restyle, the without-asking items (safety-net tests, rescue reasons, hang watchdog, offline spawn give-up, glyphs, help wrap, README), then install and the test list"
+    },
+    {
+     "at": "2026-12-09T09:50:11+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Split vote restyled (bigger map, slabs, Anton), real LT/RT/L3/R3/START glyphs, help text reflows to its box, hang watchdog for everyone, CONTINUE RUN's line for runs saved between arenas, README and MOD SETTINGS guide; 29/29 pass. Waiting on the safety-net tests and rescue reasons (background), then install and the test list"
     }
    ],
-   "progress": "Not finished yet: STATISTICS sections done; S3 (quits keep the run) and U7 (split-screen pick together) merged, 29/29 tests pass. Left: the split vote restyle, the without-asking items (safety-net tests, rescue reasons, hang watchdog, offline spawn give-up, glyphs, help wrap, README), then install and the test list",
+   "progress": "Split vote restyled (bigger map, slabs, Anton), real LT/RT/L3/R3/START glyphs, help text reflows to its box, hang watchdog for everyone, CONTINUE RUN's line for runs saved between arenas, README and MOD SETTINGS guide; 29/29 pass. Waiting on the safety-net tests and rescue reasons (background), then install and the test list",
    "workshop": {
     "url": "https://claude.ai/artifact/Un2cDRyXf7CSkhNPD4F3K5",
     "title": "Smaller Improvements"

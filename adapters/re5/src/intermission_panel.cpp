@@ -168,8 +168,9 @@ struct Canvas {
         Line(text, {left, r.top, left + width + 0.5f, r.bottom}, size, color);
     }
     // At most `lines` lines centred in `r`, wrapped at its width (the last one shortened).
-    void CentredLines(const std::string& text, Rect r, float size, ImU32 color, int lines) const {
+    void CentredLines(const std::string& raw, Rect r, float size, ImU32 color, int lines) const {
         ImFont* font = Font(size);
+        const std::string text = intermissionlayout::Reflow(raw);  // help wraps to its box, not where it was broken by hand
         const char* p = text.c_str();
         const char* end = p + text.size();
         std::vector<std::string> out;
@@ -191,10 +192,12 @@ struct Canvas {
         }
     }
     float WrappedHeight(const std::string& text, float size, float width) const {
-        return Font(size)->CalcTextSizeA(size, FLT_MAX, width, text.c_str()).y;
+        return Font(size)->CalcTextSizeA(size, FLT_MAX, width, intermissionlayout::Reflow(text).c_str()).y;
     }
-    void Block(const std::string& text, Rect r, float size, ImU32 color, float scroll = 0.0f) const {
-        if (text.empty() || r.Height() <= 0 || r.Width() <= 0) return;
+    // A paragraph wrapped to `r` (its hand-placed breaks inside sentences undone: intermissionlayout::Reflow).
+    void Block(const std::string& raw, Rect r, float size, ImU32 color, float scroll = 0.0f) const {
+        if (raw.empty() || r.Height() <= 0 || r.Width() <= 0) return;
+        const std::string text = intermissionlayout::Reflow(raw);
         const ImVec2 a = At(r.left, r.top), b = At(r.right, r.bottom);
         const ImVec4 clip(a.x, a.y, b.x, b.y);
         draw->AddText(Font(size), size * scale, At(r.left, r.top - scroll), color, text.c_str(), nullptr, r.Width() * scale, &clip);
@@ -878,10 +881,10 @@ void DrawTabs(const Canvas& c, const Layout& layout, const View& v, const ViewRo
 // `second`: split screen's one map, player 2's cursor (in blue; `selected` is player 1's); `details`: the chosen arena's
 // box under the map (split screen draws a half per player instead).
 void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewRow* selected, const ViewRow* second = nullptr,
-                bool details = true) {
+                bool details = true, const runmaplayout::Layout* given = nullptr) {
     using nativemenu::MapNode;
     const bool split = second != nullptr || !details;
-    const auto l = runmaplayout::Make(panel, v.map, split ? false : v.compact);
+    const auto l = given ? *given : runmaplayout::Make(panel, v.map, split ? false : v.compact);
     const float small = std::max(10.0f, panel.detailSize * 0.62f);
     // The legend.
     {
@@ -1555,7 +1558,9 @@ void DrawStats(const Canvas& c, const Layout& layout, const View& v) {
 }  // namespace
 
 // Split screen's vote on one map (2026-11-29): the map across the whole screen, both players' cursors on it, each
-// player's half under it with the arena they look at (or have voted for) and their own buttons.
+// player's slab under it with the arena they look at (or have voted for) and their own buttons. Restyled 2026-12-09 (the
+// user's quick pick in the Smaller Improvements workshop: "Slabs and Anton like every other screen, with the map as big as
+// each player's half allows"): the menus' slanted panel and Anton header, slim slabs, the map down to them.
 void DrawSplitRoute(const View* first, const View* second) {
     const View* seats[2] = {first, second};
     const View* any = first && !first->map.layers.empty() ? first : second && !second->map.layers.empty() ? second : nullptr;
@@ -1564,13 +1569,26 @@ void DrawSplitRoute(const View* first, const View* second) {
     const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
     if (k <= 0.0f) return;
     const Canvas c{ImGui::GetBackgroundDrawList(), k, (display.x - 1280.0f * k) * 0.5f, (display.y - 720.0f * k) * 0.5f};
-    const Layout panel = runmaplayout::SplitRoutePanel(any->textSize);
+    View map = *any;
+    map.compact = false;
+    const auto split = runmaplayout::MakeSplitRoute(any->textSize, map.map);
+    const Layout& panel = split.panel;
     c.draw->PushClipRect(c.At(0, 0), c.At(1280.0f, 720.0f), true);
     c.Fill({0, 0, 1280, 720}, IM_COL32(0, 0, 0, 130));
-    c.Fill(panel.panel, kPanel);
-    c.Frame(panel.panel, kRule);
-    c.Line("NEXT ROUTE   VOTE", panel.header, panel.titleSize, kGold);
-    c.Fill({panel.header.left, panel.header.bottom, panel.header.right, panel.header.bottom + 1.0f}, kRule);
+    c.Slab(panel.panel, kPanel, kPanelSlant);
+    c.SlabFrame(panel.panel, kRule, kPanelSlant);
+    c.Stripes({panel.panel.left + kPanelSlant, panel.panel.top, panel.panel.right, panel.panel.top + 9.0f}, Fade(kGold, 0.85f));
+    // The header: NEXT ROUTE in Anton, the vote's count at the right.
+    int voted = 0;
+    for (const int vote : map.map.votes) voted += vote >= 0 ? 1 : 0;
+    Rect title = panel.header;
+    title.left += kPanelSlant * 0.6f;
+    const std::string count = "VOTE   " + std::to_string(voted) + " OF 2 VOTED";
+    const float countWidth = c.Width(count, panel.detailSize) + 2.0f;
+    c.Line(count, {title.right - countWidth, title.top, title.right, title.bottom}, panel.detailSize, voted == 2 ? kGreen : kMuted, true);
+    title.right -= countWidth + 16.0f;
+    c.Title("NEXT ROUTE", title, panel.titleSize * 1.12f, kGold);
+    c.Fill({panel.header.left + kPanelSlant * 0.6f, title.bottom, panel.header.right, title.bottom + 3.0f}, kRule);
     const auto selectedOf = [](const View* v) -> const ViewRow* {
         if (!v || v->panel != nativemenu::Panel::Route || v->map.layers.empty()) return nullptr;
         for (const ViewRow& row : v->rows) {
@@ -1579,26 +1597,20 @@ void DrawSplitRoute(const View* first, const View* second) {
         return nullptr;
     };
     const ViewRow* cursors[2] = {selectedOf(first), selectedOf(second)};
-    View map = *any;
-    map.compact = false;
     // A player who voted has no cursor: their vote's chip shows on the map.
-    DrawRunMap(c, panel, map, cursors[0], cursors[1], false);
-    const auto halves = runmaplayout::SplitRouteHalves(panel, runmaplayout::Make(panel, map.map, false));
+    DrawRunMap(c, panel, map, cursors[0], cursors[1], false, &split.map);
     const float small = std::max(11.0f, panel.detailSize * 0.7f);
     for (int s = 0; s < 2; ++s) {
-        const Rect h = halves.seat[s];
+        const Rect h = split.seat[s];
         const View* v = seats[s];
         const ViewRow* row = cursors[s];
-        c.Fill(h, kBox);
-        c.Frame(h, Fade(kSeatColour[s], 0.8f), 2.0f);
-        const Rect band{h.left, h.top, h.right, h.top + panel.detailSize + 10.0f};
-        c.Fill(band, Fade(kSeatColour[s], 0.22f));
         const int vote = map.map.votes[s];
-        const bool voted = vote >= 0;
-        c.Line("PLAYER " + std::to_string(s + 1), {band.left + 10.0f, band.top, band.right, band.bottom}, panel.detailSize, kSeatColour[s]);
-        c.Line(voted ? "VOTED" : "CHOOSING", {band.left, band.top, band.right - 10.0f, band.bottom}, small, voted ? kGreen : kMuted, true);
+        const bool hasVoted = vote >= 0;
+        c.Slab(h, kBox, kRowSlant);
+        c.SlabFrame(h, Fade(kSeatColour[s], 0.85f), kRowSlant, 2.0f);
+        c.Stripes({h.left + kRowSlant, h.top, h.right, h.top + 5.0f}, Fade(kSeatColour[s], 0.7f));
         const float pad = 12.0f;
-        Rect body{h.left + pad, band.bottom + pad * 0.6f, h.right - pad, h.bottom - pad};
+        const Rect body{h.left + kRowSlant + 4.0f, h.top + pad, h.right - kRowSlant * 0.5f - pad, h.bottom - pad * 0.7f};
         // The arena: the player's cursor, or the one they voted for.
         std::string name, detail, help;
         int stage = -1;
@@ -1607,7 +1619,7 @@ void DrawSplitRoute(const View* first, const View* second) {
             detail = row->detail;
             help = v->help;
             stage = v->stage;
-        } else if (voted) {
+        } else if (hasVoted) {
             for (const auto& layer : map.map.layers) {
                 for (const auto& node : layer) {
                     if (node.item == vote) {
@@ -1620,9 +1632,9 @@ void DrawSplitRoute(const View* first, const View* second) {
         } else {
             help = "Waiting for this player.";
         }
-        const float picH = std::min(body.Height() - 40.0f, 96.0f), picW = picH * portraits::kStageAspect;
+        const float picH = body.Height(), picW = picH * portraits::kStageAspect;
         float textLeft = body.left;
-        if (stage >= 0 && picW < body.Width() * 0.5f) {
+        if (stage >= 0 && picW < body.Width() * 0.4f) {
             const Rect pic{body.left, body.top, body.left + picW, body.top + picH};
             if (c.Picture(stage, pic, IM_COL32(255, 255, 255, 255))) {
                 c.Frame(pic, kSeatColour[s], 2.0f);
@@ -1630,17 +1642,21 @@ void DrawSplitRoute(const View* first, const View* second) {
             }
         }
         float top = body.top;
-        if (!name.empty()) {
-            c.Line(name, {textLeft, top, body.right, top + panel.rowSize + 2.0f}, panel.rowSize, kSeatColour[s]);
-            top += panel.rowSize + 4.0f;
-        }
-        if (!detail.empty()) {
-            c.Line(detail, {textLeft, top, body.right, top + small + 2.0f}, small, kMuted);
-            top += small + 6.0f;
-        }
-        const float footH = panel.detailSize + 6.0f;
+        // The arena in Anton; PLAYER 1 and the vote's state at the line's right.
+        const float nameH = panel.rowSize * 1.15f;
+        const std::string state = hasVoted ? "VOTED" : "CHOOSING";
+        const std::string who = "PLAYER " + std::to_string(s + 1);
+        const float stateW = c.Width(state, small) + 2.0f, whoW = c.Width(who, small) + 2.0f;
+        const Rect line{textLeft, top, body.right, top + nameH};
+        c.Line(state, line, small, hasVoted ? kGreen : kMuted, true);
+        c.Line(who, {line.right - stateW - 12.0f - whoW, line.top, line.right - stateW - 12.0f, line.bottom}, small, kSeatColour[s]);
+        if (!name.empty()) c.Title(name, {line.left, line.top, line.right - stateW - whoW - 30.0f, line.bottom}, nameH, kPaper);
+        top += nameH + 4.0f;
+        if (!detail.empty()) c.Line(detail, {textLeft, top, body.right, top + small + 2.0f}, small, kMuted);
+        top += small + 4.0f;
+        const float footH = panel.detailSize * 0.8f + 4.0f;
         c.Block(help, {textLeft, top, body.right, body.bottom - footH}, panel.helpSize * 0.75f, kPaper);
-        if (v && row) c.Prompts(FooterPrompts(*v, row), {body.left, body.bottom - footH, body.right, body.bottom}, panel.detailSize * 0.8f, kMuted);
+        if (v && row) c.Prompts(FooterPrompts(*v, row), {textLeft, body.bottom - footH, body.right, body.bottom}, panel.detailSize * 0.8f, kMuted);
     }
     c.draw->PopClipRect();
 }
@@ -2574,7 +2590,8 @@ ClearClock g_clear[2];
 // ---- the refined LEADERBOARDS (the user's Leaderboards Refined canvas, 2026-12-02, "start now"; board_menus.h builds the
 // data, board_layout.h the boxes) ----------------------------------------------------------------------------------------
 
-// A button's prompt as the player's device shows it: the pad's glyph (R3, START and LT as keycaps), the keyboard's key.
+// A button's prompt as the player's device shows it: the pad's glyph (R3, START and LT their own since 2026-12-09), the
+// keyboard's key.
 // `name`: "A", "B", "X", "Y", "LBRB", "R3", "START", "LT", "DPAD"; nothing for a button the device has no key for.
 void AddPrompt(std::vector<Prompt>& out, const View& v, const std::string& name, const std::string& label) {
     const bool pad = v.input == prompts::Input::Pad;
@@ -2586,7 +2603,7 @@ void AddPrompt(std::vector<Prompt>& out, const View& v, const std::string& name,
         if (pad) out.push_back({Glyph::DPad, Glyph::None, label});
         else if (!mouse) out.push_back({Glyph::Arrows, Glyph::None, label});
     } else if (name == "R3" || name == "START" || name == "LT") {
-        if (pad) out.push_back({Glyph::Key, Glyph::None, label, name == "R3" ? "RS" : name});
+        if (pad) out.push_back({prompts::ButtonGlyph(name), Glyph::None, label});
     } else if (pad) {
         const Glyph g = prompts::ButtonGlyph(name, v.confirmIsB);
         if (g != Glyph::None) out.push_back({g, Glyph::None, label});

@@ -12,7 +12,8 @@
 
 namespace rmre5::prompts {
 
-enum class Glyph : unsigned char { None, A, B, X, Y, LB, RB, DPad, DPadUpDown, DPadLeftRight, Key, Arrows, ArrowsUpDown, View };
+// LT, RT, L3, R3 and Start: real glyphs since 2026-12-09 (the Smaller Improvements page; keycaps reading "LT" and "RS" before).
+enum class Glyph : unsigned char { None, A, B, X, Y, LB, RB, DPad, DPadUpDown, DPadLeftRight, Key, Arrows, ArrowsUpDown, View, LT, RT, L3, R3, Start };
 
 // What the player is using now.
 enum class Input : unsigned char { Pad, Keyboard, Mouse };
@@ -74,8 +75,9 @@ inline std::vector<Prompt> Build(const Footer& f) {
     return out;
 }
 
-// A shop tile's or row's shortcut button by its name ("X", "Y"; the lobby's bar also "A", "B", "LB", "RB"); None
-// otherwise. `confirmIsB`: the game's confirm is B, so the confirm's "A" draws as B and the back's "B" as A.
+// A shop tile's or row's shortcut button by its name ("X", "Y"; the lobby's bar also "A", "B", "LB", "RB"; the moves and
+// the leaderboards' "LT", "RT", the sticks' clicks "L3"/"R3" (the settings' "LS"/"RS") and "START"); None otherwise.
+// `confirmIsB`: the game's confirm is B, so the confirm's "A" draws as B and the back's "B" as A.
 inline Glyph ButtonGlyph(const std::string& name, bool confirmIsB = false) {
     if (name == "A") return confirmIsB ? Glyph::B : Glyph::A;
     if (name == "B") return confirmIsB ? Glyph::A : Glyph::B;
@@ -84,6 +86,11 @@ inline Glyph ButtonGlyph(const std::string& name, bool confirmIsB = false) {
     if (name == "LB") return Glyph::LB;
     if (name == "RB") return Glyph::RB;
     if (name == "VIEW") return Glyph::View;
+    if (name == "LT") return Glyph::LT;
+    if (name == "RT") return Glyph::RT;
+    if (name == "L3" || name == "LS") return Glyph::L3;
+    if (name == "R3" || name == "RS") return Glyph::R3;
+    if (name == "START" || name == "Start" || name == "MENU") return Glyph::Start;
     return Glyph::None;
 }
 

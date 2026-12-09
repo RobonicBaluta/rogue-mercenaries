@@ -96,10 +96,13 @@ LONG WINAPI Unhandled(EXCEPTION_POINTERS* info) {
     return g_previousFilter ? g_previousFilter(info) : EXCEPTION_CONTINUE_SEARCH;
 }
 
-// Developer: the game's main thread stopped presenting frames. Up to six samples of where it is
-// (instruction pointer and the game code addresses on its stack), read while the thread is
-// briefly suspended and logged after it runs again (it might hold the log's lock).
-DWORD WINAPI HangWatchdog(LPVOID) {
+// The game's main thread stopped presenting frames. Up to six samples of where it is (instruction pointer and the game
+// code addresses on its stack), read while the thread is briefly suspended and logged after it runs again (it might hold
+// the log's lock). For everyone since 2026-12-09 (the Smaller Improvements page: "a player's hang leaves no trace"), log
+// only: a player's after 10 s with three samples (a long load or a minimised game stays quiet), a developer's after 4 s.
+DWORD WINAPI HangWatchdog(LPVOID developer) {
+    const DWORD after = developer ? 4000 : 10000;
+    const int most = developer ? 6 : 3;
     unsigned long long lastPresents = 0;
     DWORD lastChange = GetTickCount();
     int samples = 0;
@@ -114,7 +117,7 @@ DWORD WINAPI HangWatchdog(LPVOID) {
             continue;
         }
         const DWORD stalled = GetTickCount() - lastChange;
-        if (lastPresents == 0 || stalled < 4000 || samples >= 6 || !status.gameThreadId) continue;
+        if (lastPresents == 0 || stalled < after || samples >= most || !status.gameThreadId) continue;
         ++samples;
         HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, status.gameThreadId);
         if (!thread) continue;
@@ -264,10 +267,10 @@ bool InstallFatalErrorHook() {
     return true;
 }
 
-void StartHangWatchdog() {
-    if (HANDLE thread = CreateThread(nullptr, 0, &HangWatchdog, nullptr, 0, nullptr)) {
+void StartHangWatchdog(bool developer) {
+    if (HANDLE thread = CreateThread(nullptr, 0, &HangWatchdog, developer ? reinterpret_cast<LPVOID>(1) : nullptr, 0, nullptr)) {
         CloseHandle(thread);
-        RM_LOGI("hang watchdog started");
+        RM_LOGI("hang watchdog started (log only, %s)", developer ? "developer: 4 s" : "10 s");
     }
 }
 

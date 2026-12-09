@@ -10,6 +10,7 @@
 #include "../adapters/re5/src/hold_press.h"
 #include "../adapters/re5/src/intermission_view.h"
 #include "../adapters/re5/src/run_card.h"
+#include "../adapters/re5/src/ui_prompts.h"
 #include "../adapters/re5/src/value_rows.h"
 #include "test_support.h"
 
@@ -211,6 +212,43 @@ TEST_CASE("The confirm card's two buttons are its two items, going on at the lef
         CHECK(keep->index == 1);
         CHECK(matchui::MenuRowAt(view, MidX(card.text), MidY(card.text)) == nullptr);  // the question is not a button
     }
+}
+
+TEST_CASE("Help text wraps to its box: a break inside a sentence goes, a sentence's end and a title keep theirs", "[smaller-improvements][menu]") {
+    using intermissionlayout::Reflow;
+    // Broken by hand for one MENU TEXT size: the box wraps it now.
+    CHECK(Reflow("Press for the MUSIC screen: albums on and off, a taste,\ntheir songs.") ==
+          "Press for the MUSIC screen: albums on and off, a taste, their songs.");
+    CHECK(Reflow("Choose who you play. Locked characters show\nhow to unlock them.") == "Choose who you play. Locked characters show how to unlock them.");
+    CHECK(Reflow("Press to switch between one player and two\n(split screen, a controller each).") ==
+          "Press to switch between one player and two (split screen, a controller each).");
+    CHECK(Reflow("Today's run can go on: CONTINUE RUN\non the Rogue Mercenaries menu.") ==
+          "Today's run can go on: CONTINUE RUN on the Rogue Mercenaries menu.");
+    // A sentence's end, a colon, a title line and a paragraph keep their breaks.
+    CHECK(Reflow("A new run.\nThe old one is banked.") == "A new run.\nThe old one is banked.");
+    CHECK(Reflow("Loadout:\nnone yet") == "Loadout:\nnone yet");
+    CHECK(Reflow("CHRIS REDFIELD (BSAA)\nThe build's words.") == "CHRIS REDFIELD (BSAA)\nThe build's words.");
+    CHECK(Reflow("One.\n\nand two") == "One.\n\nand two");
+    CHECK(Reflow("Ends with a break\n") == "Ends with a break\n");
+    CHECK(Reflow("") == "");
+}
+
+TEST_CASE("LT, RT, the sticks' clicks and START have their own glyphs, by every name the settings and screens use", "[smaller-improvements][menu]") {
+    using prompts::Glyph;
+    CHECK(prompts::ButtonGlyph("LT") == Glyph::LT);
+    CHECK(prompts::ButtonGlyph("RT") == Glyph::RT);
+    CHECK(prompts::ButtonGlyph("L3") == Glyph::L3);
+    CHECK(prompts::ButtonGlyph("LS") == Glyph::L3);  // the settings' name for the left stick's click
+    CHECK(prompts::ButtonGlyph("R3") == Glyph::R3);
+    CHECK(prompts::ButtonGlyph("RS") == Glyph::R3);
+    CHECK(prompts::ButtonGlyph("START") == Glyph::Start);
+    // The others as before; the confirm's swap only for A and B.
+    CHECK(prompts::ButtonGlyph("A", true) == Glyph::B);
+    CHECK(prompts::ButtonGlyph("LB") == Glyph::LB);
+    CHECK(prompts::ButtonGlyph("VIEW") == Glyph::View);
+    CHECK(prompts::ButtonGlyph("DPAD") == Glyph::None);
+    // No key on the keyboard for the triggers and the sticks: no keycap prompt for them.
+    for (const char* name : {"LT", "RT", "L3", "R3"}) CHECK(prompts::KeyCap(name, prompts::Input::Keyboard).empty());
 }
 
 TEST_CASE("STATISTICS shows every record as a tile in its section, two sections to a row, and a click picks the tile", "[smaller-improvements][menu]") {

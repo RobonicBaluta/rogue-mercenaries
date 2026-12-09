@@ -1,6 +1,6 @@
 ---
 title: MOD SETTINGS
-summary: The Rogue menu's settings page - sniper aim, menu text size, leaderboards, music - and the ENHANCED MOVEMENT line that says whether that mod runs.
+summary: The Rogue menu's settings page - sniper aim, menu text size, leaderboards, music, the top right line, a bug report - and the ENHANCED MOVEMENT line that says whether that mod runs.
 order: 3
 group: In-game dev tools
 ---
@@ -12,12 +12,13 @@ group: In-game dev tools
 ## When to use it
 
 - A player asks how to change sniper aim, the menu text size, the music or their leaderboard name.
+- A player reports a bug: ask them for **MAKE A BUG REPORT**'s ZIP.
 - A player has trouble with Enhanced Movement: ask what its line here says before you suggest anything.
 - You want to check your own settings after an install.
 
 ## How to run it
 
-Open the Rogue menu and pick **MOD SETTINGS**. Each row changes when you press it.
+Open the Rogue menu and pick **MOD SETTINGS**. A row with a value shows it between arrows (`◀ LARGE ▶`, since 2026-12-09): left and right (the D-pad, the arrow keys, or a click on an arrow) change it, A steps to the next one, and the row's help lists every value. Each goes round.
 
 | Row | Values | What it does |
 |---|---|---|
@@ -25,8 +26,10 @@ Open the Rogue menu and pick **MOD SETTINGS**. Each row changes when you press i
 | **MENU TEXT** | STANDARD / LARGE / EXTRA LARGE | The text size of all Rogue menus on this device (and the HUD strips) |
 | **LEADERBOARDS** | ON / OFF | Whether your finished runs go to the online leaderboards |
 | **NAME** | your name | Opens **YOUR NAME ON THE BOARDS**, an on-screen keyboard; a real keyboard types into it too |
-| **MUSIC** | BATTLE THEMES / MERCENARIES | Each arena plays one of the game's battle themes, or the Mercenaries theme only |
+| **MUSIC** | how many are on | Opens the **MUSIC** screen: the battle themes, the Mercenaries theme and the albums, each on or off |
+| **TOP RIGHT TEXT** | ALWAYS / MENUS ONLY / HIDDEN | The *Rogue Mercenaries* tag at the top right (MENUS ONLY, the default, takes it off while a character is on screen) |
 | **ENHANCED MOVEMENT** | see below | Shown only when something of Enhanced Movement is there. It only tells; pressing it does nothing |
+| **MAKE A BUG REPORT** | | Puts the logs, the settings and the profile in one ZIP and opens its folder (see below) |
 | **BACK** | | Back to the Rogue menu |
 
 ### The ENHANCED MOVEMENT line
@@ -50,6 +53,7 @@ The log has the same in lines that start with `enhanced movement:`.
 
 - **SNIPER AIM**, **MENU TEXT** and **MUSIC** save at once to `%LOCALAPPDATA%\RogueMercenaries\menu_settings.json` (`sniper_normal_aim`, `split_menu_text_size`, `music_rotation`).
 - **LEADERBOARDS** and **NAME** save to the leaderboard player file, `%LOCALAPPDATA%\RogueMercenaries\leaderboard.json`.
+- **MAKE A BUG REPORT** writes `%LOCALAPPDATA%\RogueMercenariesogue-mercenaries-bug-report.zip` (the logs, the mod's configs, `menu_settings.json` and the profile with its saved run, plus the mod and adapter versions) and opens Explorer on it. A new report replaces the last one. The RUN card (the game's pause screen, **ROGUE: RUN**, or F7 in an arena) has the same row; there the folder does not open, and the message says where the ZIP is.
 
 ## Gotchas
 

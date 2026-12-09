@@ -43,7 +43,9 @@ float Width(Glyph glyph, float size) {
         case Glyph::None:
         case Glyph::Key: return 0.0f;  // KeyWidth, by its text
         case Glyph::LB:
-        case Glyph::RB: return size * 1.45f;
+        case Glyph::RB:
+        case Glyph::LT:
+        case Glyph::RT: return size * 1.45f;
         case Glyph::Arrows: return size * 1.5f;
         default: return size;
     }
@@ -116,6 +118,40 @@ void Draw(ImDrawList* list, ImVec2 at, float size, Glyph glyph) {
         list->AddRectFilled(ImVec2(a.x, (a.y + b.y) * 0.5f), b, IM_COL32(52, 55, 47, 255), size * 0.12f, ImDrawFlags_RoundCornersBottom);
         list->AddRect(a, b, IM_COL32(112, 116, 106, 255), size * 0.25f, 0, std::max(1.0f, size * 0.05f));
         Centred(list, LetterFont(size * 0.44f), size * 0.44f, centre, IM_COL32(244, 238, 219, 255), glyph == Glyph::LB ? "LB" : "RB");
+        return;
+    }
+    if (glyph == Glyph::LT || glyph == Glyph::RT) {
+        // A trigger: taller than a bumper, its top rounded deep, its name on it.
+        const ImVec2 a(at.x + size * 0.08f, at.y), b(at.x + Width(glyph, size) - size * 0.08f, at.y + size);
+        const ImU32 body = IM_COL32(52, 55, 47, 255);
+        list->AddRectFilled(a, b, body, size * 0.42f, ImDrawFlags_RoundCornersTop);
+        list->AddRectFilled(ImVec2(a.x, (a.y + b.y) * 0.5f), b, body, size * 0.1f, ImDrawFlags_RoundCornersBottom);
+        list->AddRect(a, b, IM_COL32(112, 116, 106, 255), size * 0.36f, 0, std::max(1.0f, size * 0.05f));
+        Centred(list, LetterFont(size * 0.44f), size * 0.44f, ImVec2(centre.x, centre.y + size * 0.06f), IM_COL32(244, 238, 219, 255),
+                glyph == Glyph::LT ? "LT" : "RT");
+        return;
+    }
+    if (glyph == Glyph::L3 || glyph == Glyph::R3) {
+        // A stick pressed in: its round cap with the grip's ring, L or R on it, a small press mark under.
+        const float r = size * 0.5f;
+        list->AddCircleFilled(centre, r, IM_COL32(0, 0, 0, 140), 28);
+        list->AddCircleFilled(centre, r - size * 0.06f, IM_COL32(52, 55, 47, 255), 28);
+        list->AddCircle(centre, r - size * 0.17f, IM_COL32(112, 116, 106, 255), 28, std::max(1.0f, size * 0.05f));
+        Centred(list, LetterFont(size * 0.42f), size * 0.42f, ImVec2(centre.x, centre.y - size * 0.03f), IM_COL32(244, 238, 219, 255),
+                glyph == Glyph::L3 ? "L3" : "R3");
+        return;
+    }
+    if (glyph == Glyph::Start) {
+        // The Menu (START) button: a small dark round button with its three lines.
+        const float r = size * 0.5f;
+        list->AddCircleFilled(centre, r, IM_COL32(0, 0, 0, 140), 28);
+        list->AddCircleFilled(centre, r - size * 0.06f, IM_COL32(52, 55, 47, 255), 28);
+        const ImU32 ink = IM_COL32(244, 238, 219, 255);
+        const float w = size * 0.17f, line = std::max(1.0f, size * 0.065f);
+        for (int i = -1; i <= 1; ++i) {
+            const float y = centre.y + static_cast<float>(i) * size * 0.11f;
+            list->AddLine(ImVec2(centre.x - w, y), ImVec2(centre.x + w, y), ink, line);
+        }
         return;
     }
     if (glyph == Glyph::View) {
