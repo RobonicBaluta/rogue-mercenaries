@@ -193,11 +193,11 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
         settings.onlineBossesConfig = testbuild::BossesConfigured(flag("online_bosses"), flag("online_more_enemies"));
         settings.testBuild = json.value("test_build", settings.testBuild);  // the closed-beta packages (T1)
         settings.onlineElites = json.value("online_elites", settings.onlineElites);
+        // M11b B8: the probe is on only when adapter.json names it (or the host's F7 panel picks it). Until 2026-12-10 the
+        // developer config probed Wesker by itself; the 9 Dec tester logs (lobby 243754637611098) showed that host's lobby
+        // publishing probe 506 and its run planning Wesker where the bosses go, so a developer's online run did not play
+        // the real online bosses a tester build plays. The Online: The Next Level workshop decided it leaves online runs.
         settings.onlineBossProbe = json.value("online_boss_probe", settings.onlineBossProbe);
-        // M11b B8 (2026-12-06): the developer config probes Wesker by itself, so an ordinary online run hosted there fights
-        // him at arena 4 (the user's two-machine test had the probe off: it needed the F7 panel before hosting). The panel's
-        // "off", or "online_boss_probe": -1, turns it off.
-        if (settings.developerMode && !json.contains("online_boss_probe")) settings.onlineBossProbe = Settings::kDeveloperBossProbe;
         settings.testCharacter = json.value("test_character", settings.testCharacter);
         settings.infoPanel = json.value("info_panel", settings.infoPanel);
         settings.scopeKey = json.value("scope_key_scancode", settings.scopeKey);

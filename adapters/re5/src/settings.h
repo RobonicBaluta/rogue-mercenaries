@@ -133,9 +133,8 @@ struct Settings {
     // M11b B8, first step (2026-11-29): a boss arena's stage key (506 Wesker, 309 Jill, 103 Uroboros...): its boss loads with
     // every online stage on this machine (set it on both), the host's online test panel can spawn it, and both machines log
     // it every 2 s ("online boss probe:"). adapter.json "online_boss_probe"; -1 (off) by default. Developer use only.
-    // 2026-12-06: with a probe the host's online run fights its boss where the bosses would be (arenas 4, 8, 12), and
-    // developer_mode without the key probes kDeveloperBossProbe (Wesker's Hangar).
-    static constexpr int kDeveloperBossProbe = 506;
+    // 2026-12-06: with a probe the host's online run fights its boss where the bosses would be (arenas 4, 8, 12).
+    // 2026-12-10: developer_mode no longer turns it on by itself (the 9 Dec tester logs): only the key or the F7 panel does.
     int onlineBossProbe = -1;
     // The tester (characters.json tester_only: a Gatling and a rocket launcher that never run out, for
     // trying bosses and maps): listed only with adapter.json "test_character": true.

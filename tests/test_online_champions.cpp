@@ -261,7 +261,7 @@ TEST_CASE("The online boss probe: its boss is arena 4's champion on any map, at 
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
     const auto& content = loaded.content;
-    // The developer's probe (adapter settings kDeveloperBossProbe): Wesker's Hangar.
+    // A developer's probe (adapter.json "online_boss_probe": 506): Wesker's Hangar.
     const MapDef* hangar = content->FindMapByStage(506);
     REQUIRE(hangar != nullptr);
     REQUIRE(hangar->boss);
