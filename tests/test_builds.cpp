@@ -1014,6 +1014,19 @@ TEST_CASE("Ada Wong wears Sheva's three outfits, each skin with its build", "[bu
         REQUIRE(h.rc.StartRun("ada", 7, "ada_agent").ok());
         CHECK(has(h.rc.state(), "px4") != h.rc.state().weapons.end());  // her own gun, a gun of its own
         CHECK(h.rc.state().character.build.pistol_in_hand);
+        // ...and it is her pistol, no M92F beside it (MrPatriot, 2026-12-09: "she also has an extra handgun there (M92F)").
+        CHECK(h.rc.state().loadout.weapon_id == "px4");
+        CHECK(has(h.rc.state(), "m92f") == h.rc.state().weapons.end());
+        CHECK(std::count_if(h.rc.state().weapons.begin(), h.rc.state().weapons.end(),
+                            [](const WeaponInstance& w) { return w.base_id == "px4"; }) == 1);
+    }
+    {
+        // A build's gun of another kind leaves the pistol: Assignment's MP5 beside her M92F.
+        test::Harness h(r.content, open);
+        h.rc.SetInstalledModSkins({"ada_assignment"});
+        REQUIRE(h.rc.StartRun("ada", 7, "ada_assignment").ok());
+        CHECK(h.rc.state().loadout.weapon_id == "m92f");
+        CHECK(has(h.rc.state(), "h_and_k_mp5") != h.rc.state().weapons.end());
     }
     {
         test::Harness h(r.content, open);

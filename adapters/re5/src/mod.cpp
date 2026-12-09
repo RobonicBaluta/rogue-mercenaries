@@ -10626,15 +10626,37 @@ void StripToPistol() {
             ammo = AmmoItemFor(w->category);
         }
     }
-    // A build that starts with a handgun in the hands (Hound Wolf Sheva: her costume is Fairy Tale's,
-    // which holds its M3; the user, 2026-11-11: "she also starts with an M3, make her start with a
-    // pistol"): the hands take the loadout's own handgun, through the game's own change of weapon,
-    // and the other gun goes with the rest of the loadout.
-    if (equipped != 0 && !isHandgun(equipped) && g->run->state().character.build.pistol_in_hand) {
-        // A costume whose loadout has no handgun at all (Ada's: an AK-74 in her hands; the user,
-        // 2026-11-21: "is weird to have several machineguns"): the run's own pistol is made first
-        // and the hands take it, so the rest of the loadout goes as everywhere else.
-        if (handgun == 0 && isHandgun(static_cast<std::uint32_t>(pistol))) {
+    // The run's own gun takes the hands from the costume's long gun (rmre5::RunGunTakesTheHands): a skin that asks for a
+    // pistol in hand (Hound Wolf Sheva: her costume is Fairy Tale's, which holds its M3; the user, 2026-11-11: "she also
+    // starts with an M3, make her start with a pistol"), and since 2026-12-09 every skin with a gun of its own (MrPatriot's
+    // report "Character Loadout Problems Found": Sherry's Asia started with BSAA Jill's MP5, not her Px4). Through the
+    // game's own change of weapon; the costume's gun then goes with the rest of its loadout.
+    const rm::SkinBuild& startBuild = g->run->state().character.build;
+    const auto isBuildGun = [&startBuild](std::uint32_t id) {
+        const rm::WeaponBaseDef* w = WeaponForItem(id);
+        if (w == nullptr) return false;
+        const auto& more = startBuild.more_starting_weapons;
+        return w->id == startBuild.starting_weapon || std::find(more.begin(), more.end(), w->id) != more.end();
+    };
+    if (rmre5::RunGunTakesTheHands(equipped, static_cast<std::uint32_t>(pistol), equipped != 0 && isHandgun(equipped),
+                                   equipped != 0 && isBuildGun(equipped), startBuild.pistol_in_hand, !startBuild.starting_weapon.empty(),
+                                   startBuild.only_build_weapons)) {
+        // The run's own gun: its record in the costume's loadout (Claire's M92F in BSAA Sheva's), else one made (Ada's Px4,
+        // Sherry's Px4 in Battle Suit Jill's; before 2026-12-09 the costume's own handgun was taken, and Agent Ada had BSAA
+        // Sheva's M92F beside her Px4). A run's gun that is no handgun (none yet) leaves the costume's handgun to the hands.
+        std::uint32_t target = 0;
+        int targetCell = -1;
+        for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+            const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
+            if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) == 1 &&
+                ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) == static_cast<std::uint32_t>(pistol)) {
+                target = static_cast<std::uint32_t>(pistol);
+                targetCell = ReadOr<std::int32_t>(slot + kSlotCell, -1);
+                break;
+            }
+        }
+        bool made = false;
+        if (target == 0 && isHandgun(static_cast<std::uint32_t>(pistol))) {
             const auto table = ReadOr<std::uintptr_t>(re5::addr::kItemTableRoot + ((pistol >> 8) & 0xFF) * 4, 0);
             const int magazine = table ? std::max(1, ReadOr<std::int32_t>(table + (pistol & 0xFF) * 0x48 + 8, 1)) : 1;
             if (GiveItem("pistol", pistol, magazine) > 0) {
@@ -10642,21 +10664,26 @@ void StripToPistol() {
                     const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
                     if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) == 1 &&
                         ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) == static_cast<std::uint32_t>(pistol)) {
-                        handgun = static_cast<std::uint32_t>(pistol);
-                        handgunCell = ReadOr<std::int32_t>(slot + kSlotCell, -1);
+                        target = static_cast<std::uint32_t>(pistol);
+                        targetCell = ReadOr<std::int32_t>(slot + kSlotCell, -1);
+                        made = true;
                         break;
                     }
                 }
             }
         }
-        if (handgun != 0 && handgunCell >= 0 && handgunCell < kGridCells && TakeOutOfHand(player, equippedSlot, handgunCell)) {
-            RM_LOGI("inventory: the hands took the handgun %04X (cell %d), not %04X: the build starts with a pistol", handgun,
-                    handgunCell + 1, equipped);
-            equipped = handgun;
-            held = handgun;
+        if (target == 0 && handgun != 0) {  // no room for it: the costume's own handgun, as before
+            target = handgun;
+            targetCell = handgunCell;
+        }
+        if (target != 0 && targetCell >= 0 && targetCell < kGridCells && TakeOutOfHand(player, equippedSlot, targetCell)) {
+            RM_LOGI("inventory: the hands took the run's gun %04X (cell %d%s), not the costume's %04X: %s", target, targetCell + 1,
+                    made ? ", made" : "", equipped, startBuild.pistol_in_hand ? "the build starts with a pistol" : "the skin has a gun of its own");
+            equipped = target;
+            held = target;
         } else {
-            RM_LOGW("inventory: the build starts with a pistol, but %04X stays in the hands (%s)", equipped,
-                    handgun == 0 ? "no handgun in this costume's loadout" : "the change of weapon did not take");
+            RM_LOGW("inventory: the run's gun %04X should take the hands, but the costume's %04X stays (%s)", static_cast<unsigned>(pistol),
+                    equipped, target == 0 ? "it could not be made" : "the change of weapon did not take");
         }
     }
     if (equipped != 0) {
@@ -10675,8 +10702,11 @@ void StripToPistol() {
     }
     // A build that plays only its own guns (HUNK's Fourth Survivor, Fairy Tale Sheva) has its rounds among its starting items,
     // and the costume's gun goes once the hands hold the build's (DriveOnlyBuildWeapons): the costume's rounds go now, so the
-    // build starts with its own count (build_weapons.h; they went before too, with the build's own, 2026-12-01).
-    const std::uint32_t startRounds = g->run->state().character.build.only_build_weapons ? 0u : ammo;
+    // build starts with its own count (build_weapons.h; they went before too, with the build's own, 2026-12-01). So do they
+    // when the build hands over its own count of them (Darkside Chronicles Leon's 50; MrPatriot, 2026-12-09: 100 came).
+    std::vector<std::uint32_t> buildItems;
+    for (const auto& [item, count] : startBuild.starting_items) buildItems.push_back(static_cast<std::uint32_t>(item));
+    const std::uint32_t startRounds = rmre5::StartKeepsCostumeRounds(ammo, startBuild.only_build_weapons, buildItems) ? ammo : 0u;
     int removed = 0;
     bool havePistol = false;
     for (int i = 0; i < re5::off::kInventorySlots; ++i) {
@@ -10695,8 +10725,9 @@ void StripToPistol() {
         const int magazine = table ? std::max(1, ReadOr<std::int32_t>(table + (pistol & 0xFF) * 0x48 + 8, 1)) : 1;
         GiveItem("pistol", pistol, magazine);
     }
-    RM_LOGI("inventory: stripped to the pistol %04X (in hand %04X%s, %d record(s) removed%s)", static_cast<unsigned>(pistol), held,
-            held != 0 && equipped == 0 ? ", no gun" : "", removed, havePistol || equipped ? "" : ", pistol created");
+    RM_LOGI("inventory: stripped to the pistol %04X (in hand %04X%s, %d record(s) removed%s; the costume's rounds %04X %s)",
+            static_cast<unsigned>(pistol), held, held != 0 && equipped == 0 ? ", no gun" : "", removed,
+            havePistol || equipped ? "" : ", pistol created", ammo, startRounds != 0 ? "kept" : "gone, the build hands over its own");
 }
 
 // The run's first match (ApplyLoadoutToInventory): a skin's own guns are its start, so DriveOnlyBuildWeapons strips to them

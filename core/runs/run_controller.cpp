@@ -1538,6 +1538,15 @@ void RunController::SetUpSeat(const CharacterDef& ch, const SkinDef& skin) {
     run_.skin_id = skin.id;
     run_.character = ApplySkin(ch, skin);
     run_.loadout = RollLoadout(run_.character, *content_, streams_->loadout);
+    // A build's own handgun is the run's pistol, in the rolled one's place (MrPatriot's report "Character Loadout Problems
+    // Found", 2026-12-09: Agent Ada, "Her own Px4", started with her M92F beside it).
+    const SkinBuild& build = run_.character.build;
+    const WeaponBaseDef* own = build.starting_weapon.empty() ? nullptr : content_->FindWeapon(build.starting_weapon);
+    const WeaponBaseDef* rolled = content_->FindWeapon(run_.loadout.weapon_id);
+    if (own != nullptr && rolled != nullptr && own->id != rolled->id && own->category == WeaponCategory::Handgun &&
+        rolled->category == WeaponCategory::Handgun) {
+        run_.loadout.weapon_id = own->id;
+    }
 }
 
 void RunController::EquipSeat(const CharacterDef& character) {

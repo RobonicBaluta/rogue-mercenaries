@@ -37,6 +37,31 @@ inline bool BuildPassKeepsRunGun(std::string_view base, std::string_view loadout
     return base != loadoutGun;
 }
 
+// The start's hands (StripToPistol): whether the run's own gun (its pistol, or the build's handgun that is the pistol) takes
+// them from the gun the costume holds, which then goes with the rest of the costume's loadout. A skin that asks for a pistol
+// in hand (pistol_in_hand) has it whenever the costume holds a long gun. A skin with a gun of its own (MrPatriot's report
+// "Character Loadout Problems Found", 2026-12-09) starts with the run's pistol and that gun, never with the borrowed
+// costume's: Sherry's Asia had BSAA Jill's MP5 in place of her Px4, Western Gunslinger Chris Safari Chris's M3 beside his
+// M29, Defence Force Sheva BSAA Sheva's VZ61 beside her AK-74 (until then the gun in the hands stayed and became the run's
+// starting gun). The hands keep a handgun (S.T.A.R.S. Wesker's Samurai Edge for RE4 Wesker, whose build cannot hold his P8),
+// the run's own gun and one of the build's (RE6 Chris's SIG 556 is his costume's); a skin without a gun of its own keeps
+// its costume's (Sheva's VZ61). The build's own weapons only (only_build_weapons): DriveOnlyBuildWeapons changes them.
+// `held`: the gun in the hands (0: none, or the knife); `runGun`: the run's starting gun's item.
+inline bool RunGunTakesTheHands(std::uint32_t held, std::uint32_t runGun, bool heldIsHandgun, bool heldIsBuildGun, bool pistolInHand,
+                                bool buildHasGun, bool onlyBuildWeapons) {
+    if (held == 0 || heldIsHandgun) return false;
+    if (pistolInHand) return true;
+    return buildHasGun && !onlyBuildWeapons && held != runGun && !heldIsBuildGun;
+}
+
+// The costume's own stack of the starting gun's rounds stays at the start (StripToPistol), unless the build starts with its
+// own count of them (Darkside Chronicles Leon's "A level 2 M92F, 50 rounds" had BSAA Chris's 50 besides: 100; MrPatriot,
+// 2026-12-09) or with its own weapons only. `rounds`: the starting gun's; `buildItems`: the build's starting items' ids.
+inline bool StartKeepsCostumeRounds(std::uint32_t rounds, bool onlyBuildWeapons, const std::vector<std::uint32_t>& buildItems) {
+    if (rounds == 0 || onlyBuildWeapons) return false;
+    return std::find(buildItems.begin(), buildItems.end(), rounds) == buildItems.end();
+}
+
 // `id`: a record's item; `isAmmo`: it is a kind of rounds; `tester`: the tester's gun is kept alone (every other kind of
 // rounds goes); `costumeAmmo`: the rounds of the costume's gun, the one that goes (0: none); `kept`: the rounds of the guns
 // that stay and the build's own starting items. Weapons are not decided here.
