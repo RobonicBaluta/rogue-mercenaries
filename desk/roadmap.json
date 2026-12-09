@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T17:20:29+01:00",
+ "updated": "2026-12-09T18:50:10+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10,9 +10,9 @@
    "area": "online",
    "priority": "now",
    "rank": 1,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-05T12:00:00+01:00",
-   "updated": "2026-12-07T20:18:29+01:00",
+   "updated": "2026-12-09T18:22:37+01:00",
    "progress": "In 0.3.6d",
    "checks": [
     {
@@ -22,12 +22,12 @@
     },
     {
      "text": "Each kill counts for the player who made it. Field Medic heals only on its owner's kills.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "The BONUS TIME card shows on both halves.",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -51,8 +51,15 @@
      "stage": "testing",
      "text": "In 0.3.6d",
      "version": "0.3.6d"
+    },
+    {
+     "at": "2026-12-09T18:22:37+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
-   ]
+   ],
+   "waiting": ""
   },
   {
    "id": "fixes-036c-effects",
@@ -114,14 +121,14 @@
    "area": "online",
    "priority": "now",
    "rank": 3,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-05T12:00:00+01:00",
-   "updated": "2026-12-07T20:18:28+01:00",
+   "updated": "2026-12-09T18:22:45+01:00",
    "progress": "In 0.3.6d",
    "checks": [
     {
      "text": "Hosting as S.T.A.R.S. Barry starts without \"could not sync the inventory\".",
-     "result": "fail",
+     "result": "pass",
      "note": ""
     },
     {
@@ -150,8 +157,15 @@
      "stage": "testing",
      "text": "In 0.3.6d",
      "version": "0.3.6d"
+    },
+    {
+     "at": "2026-12-09T18:22:45+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
-   ]
+   ],
+   "waiting": ""
   },
   {
    "id": "fixes-036c-crashes",
@@ -2298,9 +2312,9 @@
    "area": "online",
    "priority": "next",
    "rank": 12,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-06T18:10:39+01:00",
-   "updated": "2026-12-07T20:18:26+01:00",
+   "updated": "2026-12-09T18:23:06+01:00",
    "history": [
     {
      "at": "2026-12-06T18:10:39+01:00",
@@ -2432,6 +2446,12 @@
      "stage": "testing",
      "text": "In 0.3.6d",
      "version": "0.3.6d"
+    },
+    {
+     "at": "2026-12-09T18:23:06+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "progress": "In 0.3.6d",
@@ -2450,22 +2470,22 @@
    "checks": [
     {
      "text": "Online, the PC as Piers hosting and the Deck as Barry: on both screens Piers looks like Piers and Barry like Barry (clothes and face); each log has a \"looks: ... wears its own look ... beside its costume slot's\" line",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "The same pair with the Deck as Piers and the PC as Barry: each sees the other in their own look",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Split screen, player 1 Barry and player 2 Piers (SKINS now lets player 2 take Piers): both in their own look",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Tell me which character select screen did not show the mod characters (the Rogue CHARACTERS screen, RE5's own lobby, or the partner's card)",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -4777,9 +4797,89 @@
    "commits": [
     "415a6c2"
    ]
+  },
+  {
+   "id": "online-work",
+   "title": "Online work",
+   "ask": "Continue with the online work, for this, you need to open a workshop artifact to let me choose what is next, tests will be carried out by server testers, so we don't have the probe or if we have I need an easy way to collect them from my testers.",
+   "source": "You, 2026-12-09",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 27,
+   "stage": "building",
+   "created": "2026-12-09T18:29:48+01:00",
+   "updated": "2026-12-09T18:50:10+01:00",
+   "history": [
+    {
+     "at": "2026-12-09T18:29:48+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-09T18:29:48+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-09T18:39:32+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Part 1, testing with your server's testers: T1 test features (bosses, more enemies) in testers' builds, T2 how their logs reach you (upload from the game, Discord, or the ZIP by hand), T3 when logs are sent, T4 how testers know what to test. Part 2, the order of the online work (First/Next/Later/Skip: bosses, more enemies for everyone, RUN card online, ? stops, rejoin, daily for two, style online, the early-test label), then N1 where bosses fight, N2 who decides on the RUN card online, N3 who chooses at a ? stop. Ideas card."
+    },
+    {
+     "at": "2026-12-09T18:44:37+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-09T18:45:54+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Testers get the test features in closed betas and their logs upload on their own; bosses online first, then the RUN card online, \"?\" stops online and more enemy types for everyone"
+    },
+    {
+     "at": "2026-12-09T18:45:58+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Research: the leaderboards' HTTP client and Supabase functions, the boss probe and campaign areas online, the RUN card's online lock, the stops' vote, packaging's adapter.json"
+    },
+    {
+     "at": "2026-12-09T18:50:10+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Five builds in parallel: tester tools in the game (TEST BUILD, SEND LOGS on their own, TESTS), bosses on their own arenas online, the RUN card and STUCK? online with the partner's agreement, \"?\" stops online with votes, the desk's TESTER LOGS view; I'm putting up the upload service on Supabase"
+    }
+   ],
+   "progress": "Five builds in parallel: tester tools in the game (TEST BUILD, SEND LOGS on their own, TESTS), bosses on their own arenas online, the RUN card and STUCK? online with the partner's agreement, \"?\" stops online with votes, the desk's TESTER LOGS view; I'm putting up the upload service on Supabase",
+   "workshop": {
+    "url": "https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW",
+    "title": "Online: What's Next"
+   },
+   "waiting": "",
+   "decisions": [
+    "T1 beta: closed-beta packages turn on bosses, more enemy types and champion fights for the host's online runs (the guest gets them from the lobby); ONLINE CO-OP has a TEST BUILD row the host can switch off; public packages leave them off, a lettered one going public too",
+    "T2 upload: SEND LOGS uploads the bug-report ZIP to the leaderboards' Supabase project (private storage); Rogue Desk gets a TESTER LOGS view with both PCs of a session side by side and Send to Claude; the tester sees LOGS SENT and a short code",
+    "T3 auto (not my pick): in test builds every online session's logs and every crash's are sent without asking, with a notice the first time and an off switch in MOD SETTINGS",
+    "T4 card: in test builds ONLINE CO-OP has a TESTS row with this version's online checks; testers mark WORKED / DIDN'T / NOT TRIED, the marks go with their logs and the desk card counts them",
+    "Order: real bosses online FIRST; NEXT: more enemy types for everyone, the RUN card and STUCK? online, \"?\" stops online (my pick was later); LATER: rejoin without leaving, DAILY RUN for two, dropping the early-test label; SKIP: STYLE RUN online",
+    "N1 own: a boss fights on its own arena as in solo, its stage loaded on both PCs, with its phases, adds and holds",
+    "N2 agree: online MOVE ME works alone; END THIS ARENA and SAVE AND LEAVE need the partner to hold A to agree; STUCK? shows on both screens",
+    "N3 vote (not my pick): every choice at a \"?\" stop online is one vote for both, a split vote drawn",
+    "Decided on the page without asking: Part 1 first; uploads leave out the leaderboard secret and the Windows user name; a session's two PCs paired by the Steam lobby; 10 MB, 20 a day, kept 30 days; a desk key reads them; a boss the guest doesn't see moving in 15 s becomes a champion fight; bosses in the ladder's order; the early-test label stays until a testers' Long run"
+   ]
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW",
+   "title": "Online: What's Next",
+   "date": "2026-12-09",
+   "state": "answered",
+   "about": "Part 1, testing with your server's testers: T1 test features (bosses, more enemies) in testers' builds, T2 how their logs reach you (upload from the game, Discord, or the ZIP by hand), T3 when logs are sent, T4 how testers know what to test. Part 2, the order of the online work (First/Next/Later/Skip: bosses, more enemies for everyone, RUN card online, ? stops, rejoin, daily for two, style online, the early-test label), then N1 where bosses fight, N2 who decides on the RUN card online, N3 who chooses at a ? stop. Ideas card."
+  },
   {
    "url": "https://claude.ai/artifact/Un2cDRyXf7CSkhNPD4F3K5",
    "title": "Smaller Improvements",
@@ -4847,7 +4947,7 @@
    "url": "https://claude.ai/artifact/NQSbL5gwfjYpsVx57ykp7f",
    "title": "Two Players, One Name",
    "date": "2026-12-06",
-   "state": "answered",
+   "state": "built",
    "about": "How each player gets their own name (own picture per player / mod-drawn / no name when shared), what the partner's name says (character or Steam name), split screen (online first or both together), and whether Piers's BARRY goes in the same work"
   },
   {

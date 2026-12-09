@@ -85,3 +85,28 @@ Checked with the publishable key: board_view2 answers, and submit answers `{}` w
 - The Steam sign-in that links a player (Steam's OpenID: no key needed; a one-time code in `link_codes`).
 - The daily's draw checked against the day (the server would need the mod's draw, rm/daily.h).
 - The web board for GitHub Pages; moderation's hide and block (the reports wait in `reports`).
+
+## Tester logs (2026-12-09)
+
+The user's Online: What's Next workshop (https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW): T2 "upload", T3 "auto", T4 "card".
+The game's test builds upload each online session's logs and each crash's; Rogue Desk reads them.
+
+- `migrations/20261209180000_tester_logs.sql`: `tester_logs` (one row an upload: the short code the tester sees, the install's
+  random ID, Steam name, version, DLL, kind `session|crash|previous|button`, host or guest, partner, the Steam lobby both PCs of
+  a session share, how it ended, arenas, the TESTS marks, size, the file's path), `desk_keys` (only a desk key's SHA-256) and
+  the private bucket `tester-logs` (ZIPs only, 10 MB each). Row-level security on, no policies, `anon` and `authenticated`
+  revoked: only the functions' secret key reads or writes.
+- `functions/_shared/tester_logs.ts`: the checks on arrival (the `x-rm-meta` header: base64 of UTF-8 JSON), the code, the path.
+  `node --test server/supabase/tests/*.ts` runs its tests with the receipt's.
+- `functions/upload-logs`: `POST` the ZIP as the body with `apikey`, `Content-Type: application/zip`, `x-rm-meta`. 201
+  `{code, id}`; 400 a bad meta or not a ZIP; 413 over 10 MB; 429 over 20 in 24 hours for that install; 500 not stored.
+- `functions/tester-logs`: `GET ?since=<ISO>` with `apikey` and `x-desk-key`; 200 `{uploads: [..., url]}` (signed links valid an
+  hour), 401 without a known key. Each call deletes uploads older than 30 days, files first.
+- The desk key: `rm_tester_logs_key.txt` in the Discord bot's folder (../re5modbot); `desk_keys` has its SHA-256 (note
+  "Rogue Desk on desktop-ejb6m8p"). Another PC's desk gets its own key: a random 64-hex file there, its hash inserted.
+
+Up since 2026-12-09 18:50 (both functions verify_jwt off: one takes anonymous uploads with its own checks, the other checks the
+desk key). Checked that day: an upload 201 with code GYCH (a marked smoke test, install 00000000-0000-4000-8000-00000000c0de,
+version `smoke-test`, steam "Smoke Test": it goes with the 30-day sweep), a bad install 400, a body that is not a ZIP 400, the
+read 401 without a key and with a wrong one, 200 with the desk's, the signed link downloading the same ZIP; with the publishable
+key the table and desk_keys answer 401, a file 400 and the bucket's listing nothing.

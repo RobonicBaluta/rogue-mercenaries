@@ -4,7 +4,8 @@ param(
     [switch]$Unlocked,  # the everything-unlocked package: its own progress file, the normal one untouched
     [switch]$Manual,    # no installer: the files as they go in the game folder, copied by hand (Nexus Mods)
     [switch]$Plugin,    # by hand, as another dinput8.dll loader's plugin: plugins\RogueMercenaries.dll
-    [switch]$OnlineTest # manual package for the two-player online Rogue test with diagnostics enabled
+    [switch]$OnlineTest, # manual package for the two-player online Rogue test with diagnostics enabled
+    [switch]$TestBuild   # a closed beta for testers: "test_build": true and configs\tests.json (see below)
 )
 
 # Builds dist\RogueMercenaries-<version>-installer.zip (not released; the user's own installs): Install.bat / Uninstall.bat (the
@@ -123,6 +124,18 @@ if ($OnlineTest) {
 } else {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'configs\adapter.json') -Destination (Join-Path $modFiles 'adapter.json')
 }
+# -TestBuild (2026-12-09, the user's Online: What's Next workshop, T1 "beta": closed-beta packages turn on bosses, more enemy
+# types and champion fights online, the TEST BUILD and TESTS rows, and T3 "auto": their logs go to the desk on their own). A
+# lettered version is a closed beta unless the user says it goes public. Its TESTS list is configs\tests.json, written by
+# `python tools/bugdesk/bugdesk.py tests-config --version <v>` before packaging; public packages ship neither.
+if ($TestBuild) {
+    if (-not (Test-Path -LiteralPath (Join-Path $repoRoot 'configs\tests.json'))) { throw 'a test build needs configs\tests.json: run bugdesk.py tests-config first' }
+    $adapterFile = Join-Path $modFiles 'adapter.json'
+    $adapterText = Get-Content -LiteralPath $adapterFile -Raw
+    $marker = '"developer_mode": false,'
+    if (-not $adapterText.Contains($marker)) { throw "adapter.json has no $marker line to flag the package after" }
+    [System.IO.File]::WriteAllText($adapterFile, $adapterText.Replace($marker, $marker + "`r`n  " + '"test_build": true,'), [System.Text.Encoding]::ASCII)
+}
 if ($Unlocked) {
     $adapterFile = Join-Path $modFiles 'adapter.json'
     $adapterText = Get-Content -LiteralPath $adapterFile -Raw
@@ -131,7 +144,7 @@ if ($Unlocked) {
     [System.IO.File]::WriteAllText($adapterFile, $adapterText.Replace($marker, $marker + "`r`n  " + '"everything_unlocked": true,'), [System.Text.Encoding]::ASCII)
 }
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs') -Filter '*.json' -File |
-    Where-Object { $_.Name -notlike 'adapter*.json' } |
+    Where-Object { $_.Name -notlike 'adapter*.json' -and ($TestBuild -or $_.Name -ne 'tests.json') } |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs') }
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\icons') -Filter '*.png' -File |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\icons') }
