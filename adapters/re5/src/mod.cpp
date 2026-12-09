@@ -22704,6 +22704,9 @@ void DriveStops(double now) {
 // that reached the game for the backup Sheva (or a stage's own partner) left the screen on her for good. Each tick of a
 // run's match: a computer player down, the player standing, a viewport on the fallen one's camera: the death camera's marks
 // cleared and the player's own camera handed back. What the screen held is logged once a match.
+// Online (2026-12-09 tester logs: a Chainsaw Majini's head cut on the host's Wesker left both PCs on his camera for the
+// rest of the arena): the partner's player (control 2) as well, should a death event still reach the game for it
+// (hooks_combat.cpp DeathEventDetour holds them back now).
 void DriveFallenPartnerCamera() {
     static int match = -1;
     static int fixes = 0;  // this match's
@@ -22711,7 +22714,8 @@ void DriveFallenPartnerCamera() {
         match = g->matchGeneration;
         fixes = 0;
     }
-    if (!g->match.inMatch || !g->run->HasActiveRun() || !engine::Caps().partnerCamera) return;
+    const bool online = g->match.inMatch && OnlineArenaOwnsMatch();
+    if (!g->match.inMatch || !(g->run->HasActiveRun() || online) || !engine::Caps().partnerCamera) return;
     const auto local = engine::LocalPlayer();
     const auto mine = local ? engine::ReadHp(local) : std::nullopt;
     const auto dead = [](std::uintptr_t player, int hp) {
@@ -22722,7 +22726,7 @@ void DriveFallenPartnerCamera() {
     const auto cameras = ReadOr<std::uintptr_t>(re5::addr::kSCameraInstance, 0);
     if (!ownCamera || !cameras) return;
     for (const auto& p : engine::ReadPlayers().players) {
-        if (!p.object || p.object == local || p.control != 1 || !dead(p.object, p.hp.hp)) continue;
+        if (!p.object || p.object == local || !(p.control == 1 || (online && p.control == 2)) || !dead(p.object, p.hp.hp)) continue;
         const std::uintptr_t hers = ReadOr<std::uintptr_t>(p.object + re5::off::kPlayerCamera, 0);
         if (!hers || hers == ownCamera) continue;
         int shown = 0;
@@ -22735,9 +22739,9 @@ void DriveFallenPartnerCamera() {
         const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
         // The first time a match, and once more if the game keeps putting it back (a second later at 60 frames a second).
         if (++fixes == 1 || fixes == 60) {
-            RM_LOGI("partner: %d viewport(s) on the fallen %s's camera %08X (number %d, %s; death camera %d for player %d, app flags %08X, "
+            RM_LOGI("partner: %d viewport(s) on the fallen %s%s's camera %08X (number %d, %s; death camera %d for player %d, app flags %08X, "
                     "event word %08X); the player's camera %08X back (%d time(s) this match)",
-                    shown, engine::ClassName(p.object).c_str(), static_cast<unsigned>(hers), p.number,
+                    shown, p.control == 2 ? "online partner " : "", engine::ClassName(p.object).c_str(), static_cast<unsigned>(hers), p.number,
                     engine::CurrentActionName(p.object).c_str(), deathCamera,
                     ReadOr<std::int32_t>(cameras + re5::off::kSCameraDeathPlayer, -1),
                     app ? ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) : 0u,

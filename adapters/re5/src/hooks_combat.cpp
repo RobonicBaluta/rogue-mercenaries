@@ -20,6 +20,7 @@
 #include "late_hooks.h"
 #include "boss_armor.h"
 #include "player_rescues.h"
+#include "online_survivors.h"
 
 namespace rmre5 {
 
@@ -197,6 +198,26 @@ OnlineDeathPair ReadOnlineDeathPair() {
     pair.valid = read(g_onlineDeathOwnerSlot.load(), 0, pair.owner, pair.ownerStanding, pair.ownerDead) &&
                  read(g_onlineDeathPeerSlot.load(), 2, pair.peer, pair.peerStanding, pair.peerDead);
     return pair;
+}
+
+// The two online players for the death event (online_survivors::HeldExecution), read as ReadOnlineDeathPair reads them.
+bool ReadOnlineExecutionSides(online_survivors::ExecutionSide& owner, online_survivors::ExecutionSide& peer) {
+    const auto ownerUnit = g_onlineDeathOwner.load(), peerUnit = g_onlineDeathPeer.load();
+    if (!ownerUnit || !peerUnit || ownerUnit == peerUnit || GetTickCount64() - g_onlineDeathSeen.load() > 1500) return false;
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
+    if (!manager) return false;
+    const auto read = [&](int slot, int control, std::uintptr_t actor, online_survivors::ExecutionSide& side) {
+        if (slot < 0 || slot >= 4 || ReadOr<std::uintptr_t>(manager + re5::off::kSPlayerList + slot * 4, 0) != actor ||
+            ReadOr<int>(actor + re5::off::kPlayerControl, -1) != control) return false;
+        const auto hp = engine::ReadHp(actor);
+        if (!hp || hp->max <= 0) return false;
+        side.present = true;
+        side.number = ReadOr<std::uint8_t>(actor + re5::off::kPlayerNumber, 0xFF);
+        side.hp = hp->hp;
+        side.marked = (ReadOr<std::uint32_t>(actor + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
+        return true;
+    };
+    return read(g_onlineDeathOwnerSlot.load(), 0, ownerUnit, owner) && read(g_onlineDeathPeerSlot.load(), 2, peerUnit, peer);
 }
 
 // The match's players as the fall checks see them (player_rescues.h's PlayerSeen).
@@ -811,6 +832,22 @@ void __fastcall DeathEventDetour(std::uintptr_t self, void* edx, int player) {
     // M10: a co-op run goes on while a human player stands; the fallen one lies where they fell
     // until the next arena (the game would end the match for both).
     if (g_coopDeathHold.load(std::memory_order_relaxed) && !g_deathEventPass.load(std::memory_order_relaxed)) {
+        // Online: the executed player falls even before the death mark or a die action (online_survivors::HeldExecution).
+        online_survivors::ExecutionSide owner, peer;
+        if (g_onlineDeathOwner.load() && ReadOnlineExecutionSides(owner, peer)) {
+            if (const int held = online_survivors::HeldExecution(player, owner, peer); held >= 0) {
+                static std::atomic<int> logged{0};
+                if (logged.fetch_add(1) < 8) {
+                    const std::uintptr_t victim = held == 0 ? g_onlineDeathOwner.load() : g_onlineDeathPeer.load();
+                    const auto& v = held == 0 ? owner : peer;
+                    RM_LOGI("co-op: online: the death event for player %d (%s %08X, %s, hp %d, death mark %d) held back: the other player "
+                            "stands, no death camera on this PC",
+                            player, held == 0 ? "this PC's" : "the partner's", static_cast<unsigned>(victim),
+                            engine::CurrentActionName(victim).c_str(), v.hp, v.marked ? 1 : 0);
+                }
+                return;
+            }
+        }
         const int standing = StandingHumans();
         if (standing > 0) {
             static std::atomic<int> logged{0};
