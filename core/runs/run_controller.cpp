@@ -74,6 +74,9 @@ RunController::RunController(std::shared_ptr<const Content> content, Profile pro
       named_guns_(options.named_guns),
       online_run_(options.online) {
     if (content_ == nullptr) throw std::invalid_argument("RunController requires loaded content");
+    // "?" stops online (2026-12-09, the Online: What's Next workshop, q-stops "next"): only the stops whose every choice
+    // works between two machines.
+    if (online_run_) online_stops_ = std::make_shared<const StopsConfig>(OnlineStops(*content_, content_->stops(), &stops_left_out_));
     // Challenges added after a profile was written, or met by an older build, unlock on load.
     if (!EvaluateCharacterUnlocks().empty()) (void)SaveProfile("character_unlocks");
 }
@@ -645,7 +648,7 @@ void RunController::ExtendEndless() {
     PlanRunRosters(*content_, rosters, run_.run_map);
     Rng breakIns = Rng::Derive(run_.seed, streams::kBreakIn);
     if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map, AscensionBreakIns());
-    if (!online_run_ && !run_.style) MarkStops(*content_, content_->stops(), run_.seed, run_.run_map, static_cast<std::size_t>(from));
+    if (!run_.style) MarkStops(*content_, Stops(), run_.seed, run_.run_map, static_cast<std::size_t>(from), StopsUntil());
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "ladder").Add("trigger", "endless_grown").Add("arenas", to);
     Emit(std::move(e));
@@ -1448,8 +1451,9 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     PlanRunRosters(*content_, rosters, run_.run_map);
     Rng breakIns = Rng::Derive(seed, streams::kBreakIn);
     if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map, AscensionBreakIns());
-    // "?" stops (rm/stops.h): offline, never in a style run (the user's answers: online later, style "no").
-    if (!online_run_ && !style) MarkStops(*content_, content_->stops(), seed, run_.run_map);
+    // "?" stops (rm/stops.h): never in a style run (the user's answers: style "no"); online since 2026-12-09 (the Online:
+    // What's Next workshop, q-stops "next"), from its own pool and never on its last layer.
+    if (!style) MarkStops(*content_, Stops(), seed, run_.run_map, 1, StopsUntil());
     last_summary_.reset();
     ++profile_.next_run_number;
     ++profile_.stats.runs_started;
@@ -1913,13 +1917,13 @@ Status RunController::BeginArena(double now) {
         if (!caps_.Has(cap::kInventory)) return;
         for (const auto& [item, count] : stopMods.supply_drop) run_.item_grants.push_back(ItemGrant{item, count, "stop"});
         if (!bossArena) return;
-        for (const StopGift& gift : content_->stops().gifts) {
+        for (const StopGift& gift : Stops().gifts) {
             if (run_.stop_flags.count(gift.flag) == 0) continue;
             for (const auto& [item, count] : gift.items) run_.item_grants.push_back(ItemGrant{item, count, "stop_gift"});
         }
     });
     if (bossArena) {
-        for (const StopGift& gift : content_->stops().gifts) {
+        for (const StopGift& gift : Stops().gifts) {
             if (run_.stop_flags.erase(gift.flag) == 0) continue;
             StopRequest r;
             r.kind = "notice";
@@ -3472,7 +3476,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     // Endless: its last arena (a boss) cleared, the map reaches boss_every arenas further.
     if (EndlessRun() && run_.arena_index >= run_.arena_count) ExtendEndless();
     // A stop's fight keeps the stop's name on its result.
-    const StopDef* fightStop = a.stop.fight_stop.empty() ? nullptr : content_->stops().Find(a.stop.fight_stop);
+    const StopDef* fightStop = a.stop.fight_stop.empty() ? nullptr : Stops().Find(a.stop.fight_stop);
     if (fightStop != nullptr) result.stop_title = fightStop->title;
     run_.results.push_back(result);
     if (!cut) RecordAscensionWin();  // Ascension: a climbing run's winning arena opens the next level (not one cut short)
@@ -4285,7 +4289,7 @@ Status RunController::ChooseRoute(std::size_t index, double now) {
     }
     if (node != nullptr && node->stop) {
         // A "?" stop: its scene and choices now, no arena yet (a fight's arena comes with its choice).
-        const StopDef* stop = DrawStop(content_->stops(), run_.seed, run_.map_layer, run_.stops_met);
+        const StopDef* stop = DrawStop(Stops(), run_.seed, run_.map_layer, run_.stops_met);
         if (stop != nullptr) {
             run_.stop_id = stop->id;
             run_.stops_met.push_back(stop->id);
@@ -4314,7 +4318,15 @@ Status RunController::ChooseRoute(std::size_t index, double now) {
 
 const StopDef* RunController::CurrentStop() const {
     if (!run_.active || run_.phase != Phase::Stop || run_.stop_id.empty()) return nullptr;
-    return content_->stops().Find(run_.stop_id);
+    return Stops().Find(run_.stop_id);
+}
+
+const StopsConfig& RunController::Stops() const { return online_stops_ != nullptr ? *online_stops_ : content_->stops(); }
+
+std::size_t RunController::StopsUntil() const {
+    // Online, never the last layer: a stop there would end the run at the stop, where an online run ends after an arena.
+    if (!online_run_ || run_.run_map.layers.empty()) return static_cast<std::size_t>(-1);
+    return run_.run_map.layers.size() - 1;
 }
 
 bool RunController::StopChoiceOpen(std::size_t index, bool has_item) const {
@@ -4481,7 +4493,7 @@ void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view sour
         std::string curse = o.curse;
         if (curse == "random") {
             std::vector<std::string> pool;
-            for (const std::string& id : content_->stops().curses) {
+            for (const std::string& id : Stops().curses) {
                 const PerkDef* def = content_->FindPerk(id);
                 if (def != nullptr && CheckPerk(*def, MakeGateInput(CursePolicy::Only)) == PerkGate::Eligible) pool.push_back(id);
             }
@@ -4502,6 +4514,7 @@ std::vector<std::string> RunController::RunOnlyPerks(Rarity at_least) const {
     in.ignore_unlock = true;
     for (const PerkDef& p : content_->perks()) {
         if (!p.run_only || RarityIndex(p.rarity) < RarityIndex(at_least)) continue;
+        if (online_run_ && !PerkWorksOnline(p)) continue;  // online: only the perks that work between two machines
         if (CheckPerk(p, in) == PerkGate::Eligible) out.push_back(p.id);
     }
     return out;
@@ -4554,7 +4567,9 @@ void RunController::BuildStopPick(const StopOutcome& o) {
         } else if (const auto r = ParseRarity(o.gun)) {
             rarity = *r;
         }
-        if (o.named_gun) {
+        // Named guns only where the run has them (online: off until the wire carries them; there The Locked Case offers
+        // Legendary guns, as below).
+        if (o.named_gun && named_guns_) {
             std::vector<const NamedWeaponDef*> named;
             for (const NamedWeaponDef& n : content_->named_weapons()) {
                 // Not one the run holds, nor (unless it comes beside its base gun) one of a base the run holds.
@@ -4634,7 +4649,9 @@ void RunController::OfferElementSwap() {
     }
     Rng rng = Rng::Derive(run_.seed, "stop_element_" + std::to_string(run_.map_layer));
     std::vector<Element> offer;
-    while (offer.size() < 3 && !pool.empty()) {
+    // Online two (and a random one), as the online element screen shows them (online_intermission::kRandomElement).
+    const std::size_t want = online_run_ ? 2 : 3;
+    while (offer.size() < want && !pool.empty()) {
         const std::size_t k = rng.Index(pool.size());
         offer.push_back(pool[k]);
         pool.erase(pool.begin() + static_cast<std::ptrdiff_t>(k));

@@ -68,7 +68,7 @@ TEST_CASE("online shop views carry upgrade rows and the guns' upgrade steps", "[
     CHECK(RoundTrips(shop));
     wire::Body body{};
     REQUIRE(wire::EncodeBody(shop, body));
-    CHECK(body[3] == 10);  // format 10: the maps as wire codes (2026-12-06); 9 each seat's voted map, 8 the vote, 7 the box
+    CHECK(body[3] == 11);  // format 11: a "?" stop's block (2026-12-09); 10 the maps as wire codes, 9 each seat's voted map, 8 the vote, 7 the box
     CHECK(body[wire::kGunStepsOffset] == 2);
     CHECK(body[wire::kGunStepsOffset + 1] == 0x01);
     CHECK(body[wire::kGunStepsOffset + 2] == 2);

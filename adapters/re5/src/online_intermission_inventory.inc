@@ -168,6 +168,21 @@ public:
         return grid;
     }
 
+    // A stop's vote or pick (2026-12-09, the Online: What's Next workshop, q-stops "next"): the grid it is sent with, kept as
+    // the base of what the stop delivers to this player (no fit check: the host plans each item against it, and what does
+    // not fit goes to the team box or the shared Naira). Retries keep the same base.
+    std::optional<online_inventory::Inventory> GuestGrid(std::uint32_t request) {
+        if (failed_ || ctx_.host || !request || request < ownRequest_) return std::nullopt;
+        if (request == ownRequest_) return ownGrid_;
+        const auto grid = ReadOwn();
+        if (!grid) return std::nullopt;
+        ownRequest_ = request;
+        ownGrid_ = grid;
+        return grid;
+    }
+    // This machine's own grid now (the host's ammo for its own guns from a stop).
+    std::optional<online_inventory::Inventory> OwnGrid() { return ReadOwn(); }
+
     bool CanPurchase(int seat, const online_intermission::Action& action, const rm::ItemGrant& expected) {
         if (failed_ || !ctx_.host || !Live() || seat < 0 || seat > 1 || deliveries_[seat] ||
             (seat == 0 && action.inventoryRevision) ||

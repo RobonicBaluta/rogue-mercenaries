@@ -852,6 +852,11 @@ public:
     Status ChooseStop(std::size_t index, bool has_item, double now = 0.0);
     /// What the stops asked of the adapter since the last call.
     std::vector<StopRequest> ConsumeStopRequests();
+    /// The stops this run meets: content's, or an online run's own (OnlineStops: the ones whose every choice works between
+    /// two machines; 2026-12-09, the Online: What's Next workshop, q-stops "next").
+    [[nodiscard]] const StopsConfig& Stops() const;
+    /// An online run's stops left out of its pool and why (empty offline).
+    [[nodiscard]] const std::vector<std::pair<std::string, std::string>>& StopsLeftOut() const { return stops_left_out_; }
     /// The current arena's stop changes (rm/stops.h), or null.
     [[nodiscard]] const StopArenaMods* ArenaStopMods() const;
     /// The sum of `field` over the active seat's perks' effects of `kind` (their stacks in): e.g. MaxHealthMult's value.
@@ -1154,6 +1159,8 @@ private:
     void ApplyStopOutcome(const StopOutcome& outcome, std::string_view source);
     [[nodiscard]] std::vector<std::string> RunOnlyPerks(Rarity at_least) const;
     void BuildStopPick(const StopOutcome& outcome);
+    /// MarkStops' `until`: an online run's last layer (no stop there), else none.
+    [[nodiscard]] std::size_t StopsUntil() const;
     void ExtendRewardOffer();
     void OfferElementSwap();
     void ForceBreakIn(RunMapNode& node, int arena);
@@ -1230,6 +1237,8 @@ private:
     bool boss_fell_back_ = false;   // this arena's boss became its champion fight (BossToChampion)
     /// `keys` without the bosses this run may not fight (BossAllowed), in their order.
     [[nodiscard]] std::vector<int> AllowedBosses(std::vector<int> keys) const;
+    std::shared_ptr<const StopsConfig> online_stops_;  // an online run's stops (Stops())
+    std::vector<std::pair<std::string, std::string>> stops_left_out_;
     std::int64_t shot_payments_ = 0;  // shots paid in Naira (a stop's curse): their transaction ids
     std::shared_ptr<const EconomyConfig::Champions::Class> boss_champion_;  // RunControllerOptions::boss_champion
     const EconomyConfig::Champions::Class* champion_ = nullptr;  // this arena's champion (a champion fight)

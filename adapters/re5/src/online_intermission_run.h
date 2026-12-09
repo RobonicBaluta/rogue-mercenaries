@@ -21,6 +21,43 @@ inline std::string MenuText(std::string_view value, std::size_t limit) {
     return text;
 }
 
+// The view's "?" stop block (2026-12-09, the Online: What's Next workshop, q-stops "next", N3 "vote"): the stop met now and
+// both votes, or the one settled in this intermission and what this seat's machine does once.
+inline void FillStop(View& view, online_run::HostSession& session, int seat) {
+    const auto vote = [](std::optional<int> v) { return static_cast<std::uint8_t>(v && *v >= 0 && *v < static_cast<int>(kMaxRows) ? *v + 1 : 0); };
+    const auto contentIndex = [&](const std::string& id) {
+        const auto& stops = session.controller()->content().stops().stops;
+        for (std::size_t i = 0; i < stops.size() && i < 255; ++i)
+            if (stops[i].id == id) return static_cast<std::uint8_t>(i + 1);
+        return std::uint8_t{0};
+    };
+    if (session.phase() == rm::Phase::Stop) {
+        const auto* stop = session.controller()->CurrentStop();
+        if (!stop) return;
+        view.stop.index = contentIndex(stop->id);
+        if (!view.stop.index) return;
+        view.stop.votes = {vote(session.StopVoteState().Vote(0)), vote(session.StopVoteState().Vote(1))};
+        return;
+    }
+    const auto& last = session.LastStop();
+    if (!last || last->choice < 0 || last->choice >= static_cast<int>(kMaxRows)) return;
+    StopBlock s;
+    s.index = contentIndex(last->id);
+    if (!s.index) return;
+    s.votes = {vote(last->votes[0]), vote(last->votes[1])};
+    if (!s.votes[0] || !s.votes[1]) return;
+    s.chosen = static_cast<std::uint8_t>(last->choice + 1);
+    s.flags = static_cast<std::uint8_t>((last->drawn ? kStopDrawn : 0) | (last->won ? kStopWon : 0));
+    s.serial = static_cast<std::uint16_t>(last->serial & 0xFFFF);
+    if (!s.serial) s.serial = 1;
+    const auto percent = [](double f) { return static_cast<std::uint8_t>(std::clamp(std::lround(f * 100.0), 0L, 100L)); };
+    s.heal = percent(last->heal[static_cast<std::size_t>(seat)]);
+    s.hurt = percent(last->hurt);
+    s.ammo = last->ammo == "ammo_all" ? kStopAmmoAll : last->ammo == "ammo_in_hand" ? kStopAmmoInHand : 0;
+    if (last->giver == seat && last->takeItem > 0 && last->takeItem <= UINT16_MAX) s.takeItem = static_cast<std::uint16_t>(last->takeItem);
+    view.stop = s;
+}
+
 inline std::optional<View> RunView(online_run::HostSession& session, int seat, double now,
                                    std::optional<int> loadedStage = std::nullopt) {
     const auto run = session.SnapshotForSeat(seat, now);
@@ -52,12 +89,64 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         if (view.boxCount >= kBoxSlots) break;
         view.box[view.boxCount++] = {entry.id, static_cast<std::uint16_t>(entry.item), static_cast<std::uint16_t>(entry.count)};
     }
-    const bool hasShop = run->phase == rm::Phase::Shop || (run->phase == rm::Phase::RewardSelection && run->reward_chosen);
-    const auto element = hasShop && !run->shop_done ? session.PendingElementChoice(seat) : std::nullopt;
-    if (element) {
+    // A stop's pick is no shop (2026-12-09): no shop after a stop, as offline.
+    const bool stopPick = session.controller()->state().stop_pick;
+    const bool hasShop = run->phase == rm::Phase::Shop || (run->phase == rm::Phase::RewardSelection && run->reward_chosen && !stopPick);
+    // After a stop (its bench's element re-pick): the gun's element before the route vote.
+    const bool afterStop = session.LastStop().has_value() && run->phase == rm::Phase::RouteSelection && !session.RouteVoteForSeat(seat);
+    const auto element = (hasShop && !run->shop_done) || afterStop ? session.PendingElementChoice(seat) : std::nullopt;
+    FillStop(view, session, seat);
+    if (run->phase == rm::Phase::Stop) {
+        // "?" stops online (2026-12-09, N3 "vote"): each choice one vote for both; the partner's vote shows in the block.
+        const auto* stop = session.controller()->CurrentStop();
+        if (!stop || !view.stop.index) return std::nullopt;
+        view.phase = Phase::Stop;
+        const auto mine = session.StopVoteState().Vote(seat), theirs = session.StopVoteState().Vote(1 - seat);
+        for (std::size_t i = 0; i < stop->choices.size(); ++i) {
+            const auto& c = stop->choices[i];
+            std::string detail;
+            if (!c.odds.empty()) detail = c.odds;
+            if (c.cost_naira > 0) detail += (detail.empty() ? "" : ", ") + std::string("costs ") + std::to_string(c.cost_naira) + " Naira";
+            if (c.needs_item >= 0) detail += (detail.empty() ? "" : ", ") + std::string("needs ") + c.needs_item_name;
+            const bool affordable = c.cost_naira <= 0 || run->supplies >= c.cost_naira;
+            if (!add(Kind::VoteStop, i, !mine && affordable, c.label, detail)) return std::nullopt;
+            auto& row = view.rows[view.count - 1];
+            row.price = static_cast<std::uint64_t>(std::max<std::int64_t>(0, c.cost_naira));
+            if (c.needs_item > 0 && c.needs_item <= UINT16_MAX) row.gameItem = static_cast<std::uint16_t>(c.needs_item);
+            if (stop->id.size() <= kCatalogLimit) row.catalogId = MenuText(stop->id, kCatalogLimit + 1);
+        }
+        view.status = MenuText(mine ? (theirs ? "Both votes are in." : "Your vote is in. Waiting for your partner.")
+                                    : theirs ? "Your partner has voted. Your vote decides it or goes to a draw." : stop->title,
+                               kStatusLimit);
+    } else if (session.StopGrantsPending(seat)) {
+        view.phase = Phase::Waiting;
+        view.status = "What the stop gives you is on its way.";
+    } else if (stopPick && run->phase == rm::Phase::RewardSelection && !run->reward_chosen) {
+        // The seat's own pick after the stop (its own offer: its perks, guns and build decide it).
+        view.phase = Phase::Pick;
+        for (std::size_t i = 0; i < run->reward_offers.size(); ++i) {
+            const auto& o = run->reward_offers[i];
+            if (!add(Kind::PickStop, i, true, o.title, o.detail)) return std::nullopt;
+            auto& row = view.rows[view.count - 1];
+            if (!o.id.empty() && o.id.size() <= kCatalogLimit) row.catalogId = MenuText(o.id, kCatalogLimit + 1);
+            const std::string gun = o.kind == "weapon" ? o.id : o.kind == "refine" ? o.base_id : std::string();
+            if (const auto* base = gun.empty() ? nullptr : session.controller()->content().FindWeapon(gun);
+                base && base->game_item >= 0x0100 && base->game_item <= 0x01FF) row.gameItem = static_cast<std::uint16_t>(base->game_item);
+            if (o.kind == "item" && o.game_item > 0 && o.game_item <= UINT16_MAX) {
+                row.gameItem = static_cast<std::uint16_t>(o.game_item);
+                row.quantity = static_cast<std::uint16_t>(std::clamp<int>(o.quantity, 1, online_inventory::kMaxCount));
+            }
+            if (o.kind == "supplies") row.price = static_cast<std::uint64_t>(std::max<std::int64_t>(0, o.amount));
+        }
+        if (!view.count) return std::nullopt;
+        view.status = "Your own pick from the stop.";
+    } else if (stopPick && run->phase == rm::Phase::RewardSelection) {
+        view.phase = Phase::Waiting;
+        view.status = "Your partner is making their pick.";
+    } else if (element) {
         // M11b B5: a gun refined to Epic takes its element before anything else, as offline (MatchElement): the two
-        // offered and a random one. The owner's screen names them from its own content.
-        view.phase = Phase::Shop;
+        // offered and a random one. The owner's screen names them from its own content. After a stop: its own pick screen.
+        view.phase = hasShop ? Phase::Shop : Phase::Pick;
         std::uint16_t gun = 0;
         std::string name = "your gun";
         if (const auto* base = session.controller()->content().FindWeapon(element->base_id)) {
@@ -186,6 +275,14 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                 online_maps::Supported(choices[i].map_key) && (!offer.boss || session.PlaysBoss(choices[i].map_key)));
             if (!add(Kind::VoteRoute, i, enabled, title, enabled ? offer.detail : "Outside the online test map pool."))
                 return std::nullopt;
+            // A "?" stop's node (2026-12-09): both machines' maps show it.
+            if (i < choices.size() && choices[i].node >= 0) {
+                const auto& st = session.controller()->state();
+                const auto layer = static_cast<std::size_t>(st.map_layer + 1);
+                if (layer < st.run_map.layers.size() && static_cast<std::size_t>(choices[i].node) < st.run_map.layers[layer].size() &&
+                    st.run_map.layers[layer][static_cast<std::size_t>(choices[i].node)].stop)
+                    view.rows[view.count - 1].catalogId = kStopRouteId;
+            }
             playable |= enabled;
         }
         if (!view.count) return std::nullopt;
@@ -209,6 +306,12 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         view.phase = Phase::Finished;
         view.status = "Run complete.";
     } else return std::nullopt;
+    // What this player got from the stop that no screen shows (2026-12-09): its perks and curses, on the screens after it.
+    if (view.stop.chosen && view.status.empty() && session.LastStop()) {
+        std::string gained;
+        for (const auto& name : session.LastStop()->gained[static_cast<std::size_t>(seat)]) gained += (gained.empty() ? "" : ", ") + name;
+        if (!gained.empty()) view.status = MenuText("From the stop: " + gained + ".", kStatusLimit);
+    }
     return view;
 }
 
@@ -261,6 +364,8 @@ inline online_run::CommandKind CommandFor(Kind kind) {
         case Kind::Reroll: return online_run::CommandKind::RerollShop;
         case Kind::LeaveShop: return online_run::CommandKind::LeaveShop;
         case Kind::VoteRoute: return online_run::CommandKind::VoteRoute;
+        case Kind::VoteStop: return online_run::CommandKind::VoteStop;
+        case Kind::PickStop: return online_run::CommandKind::PickStop;
         case Kind::ReadyForMap: break; // handled by the native map handoff
         case Kind::Sell:
         case Kind::Store:

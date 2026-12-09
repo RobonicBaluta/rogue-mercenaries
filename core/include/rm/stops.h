@@ -119,8 +119,32 @@ struct StopsConfig {
 
 /// Marks "?" nodes on `map` from layer `from` on: never the first layer nor a boss's (a node whose map has a boss), never
 /// a champion's; at most one a layer, in a layer of two nodes or more; `min_gap` layers apart. Each layer draws from its
-/// own stream (`seed`, "stops_<layer>"): the same seed marks the same nodes (the daily: the same for everyone).
-void MarkStops(const Content& content, const StopsConfig& config, std::uint64_t seed, RunMap& map, std::size_t from = 1);
+/// own stream (`seed`, "stops_<layer>"): the same seed marks the same nodes (the daily: the same for everyone). No layer
+/// from `until` on gets one (an online run's last layer: a stop there would end the run at the stop).
+void MarkStops(const Content& content, const StopsConfig& config, std::uint64_t seed, RunMap& map, std::size_t from = 1,
+               std::size_t until = static_cast<std::size_t>(-1));
+
+// ---- "?" stops online (2026-12-09, the Online: What's Next workshop, q-stops "next": online stops come next) -------------
+// An online run's stops are the solo ones whose every choice works between two machines; the others are left out of its
+// pool (and said so in the log), never half-working.
+
+/// Whether a perk works in an online run: none of its effects is one the solo adapter applies to its own run only (the
+/// player's max health, guns that never run out, a hit's own health or Naira, a big one breaking in: online runs have no
+/// local run and no break-ins).
+bool PerkWorksOnline(const PerkDef& perk);
+
+/// The online reward screen's most choices (online_reward::kMaxChoices): a stop asking for more cannot go online.
+constexpr int kOnlineRewardChoices = 3;
+
+/// Why `stop` cannot go in an online run's pool: empty when every choice works online, else the first thing that does not
+/// (a fight, the computer partner, a supply drop at the next arena, a big one breaking in, a fourth reward choice, a perk
+/// or curse that only works solo).
+std::string StopOnlineGap(const Content& content, const StopDef& stop);
+
+/// An online run's stops: `config` without the stops StopOnlineGap refuses and without the curses that only work solo
+/// (a random curse draws from the rest). `left_out` gets each stop left out and why.
+StopsConfig OnlineStops(const Content& content, const StopsConfig& config,
+                        std::vector<std::pair<std::string, std::string>>* left_out = nullptr);
 
 /// The stop met at `layer`: drawn by weight from its own stream (`seed`, "stop_<layer>"), one not yet met this run when
 /// there is one. Null without stops.

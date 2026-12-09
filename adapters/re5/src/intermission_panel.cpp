@@ -4073,7 +4073,8 @@ void DrawStuckCard(const StuckCard& card) {
     for (const StuckCard::Choice& ch : card.choices) {
         float bw = 0.0f;
         if (card.pad) {
-            const prompts::Glyph g = ch.button == 'X' ? prompts::Glyph::X : prompts::Glyph::Y;
+            const prompts::Glyph g = ch.button == 'X' ? prompts::Glyph::X : ch.button == 'A' ? prompts::Glyph::A
+                                   : ch.button == 'B' ? prompts::Glyph::B : prompts::Glyph::Y;
             bw = glyphs::Width(g, choiceSize);
             c.Glyph(g, x, top, choiceSize);
         } else {
@@ -4081,13 +4082,14 @@ void DrawStuckCard(const StuckCard& card) {
             bw = choiceSize * 1.4f;
             c.Prompts({p}, {x, top, x + bw, top + choiceSize}, choiceSize, a(kPaper), true);
         }
-        const std::string label = "HOLD   " + ch.label;
+        const std::string label = ch.hold ? "HOLD   " + ch.label : ch.label;
         const float lw = c.Width(label, choiceSize);
         c.Line(label, {x + bw + 8.0f, top, x + bw + 8.0f + lw + 4.0f, top + choiceSize}, choiceSize, a(kDust));
-        // The hold's bar under the button and its label.
+        // The hold's bar under the button and its label (a press has none).
         const Rect bar{x, top + choiceSize + 4.0f, x + bw + 8.0f + lw, top + choiceSize + 8.0f};
-        c.Fill(bar, a(kRowLine));
-        if (ch.held > 0.0f) c.Fill({bar.left, bar.top, bar.left + (bar.right - bar.left) * std::clamp(ch.held, 0.0f, 1.0f), bar.bottom}, a(kGold));
+        if (ch.hold) c.Fill(bar, a(kRowLine));
+        if (ch.hold && ch.held > 0.0f)
+            c.Fill({bar.left, bar.top, bar.left + (bar.right - bar.left) * std::clamp(ch.held, 0.0f, 1.0f), bar.bottom}, a(kGold));
         x += bw + lw + 48.0f;
     }
     // Its time left, along its foot.

@@ -673,7 +673,7 @@ TEST_CASE("The partner's vote rides in the view while the route is voted on or c
     REQUIRE(oi::wire::ValidView(view));
     oi::wire::Body body{};
     REQUIRE(oi::wire::EncodeBody(view, body));
-    CHECK(body[3] == 10);  // format 10: the maps as wire codes (2026-12-06)
+    CHECK(body[3] == 11);  // format 11: a "?" stop's block (2026-12-09; format 10: the maps as wire codes, 2026-12-06)
     CHECK(body[oi::wire::kPartnerVoteOffset] == 2);
     oi::View back;
     REQUIRE(oi::wire::DecodeBody(body, view.epoch, view.revision, back));

@@ -42,6 +42,8 @@ constexpr std::uint16_t kSelectionProtocol = 7;
 constexpr std::uint16_t kIntermissionProtocol = 8;
 constexpr std::uint16_t kChestProtocol = 9;
 constexpr std::uint16_t kSpecialsProtocol = 10;  // M11b B6: the guest's special uses (online_specials_codec.h)
+constexpr std::uint16_t kRunCardProtocol = online_runcard::kProtocol;  // the RUN card online (online_run_card.h, 2026-12-09)
+static_assert(online_runcard::kProtocol == 20 && online_runcard::kPacketSize == 80, "Update the native run card packet check as well");
 static_assert(online_chest::Packet{}.size() == 88, "Update the native chest packet check as well");
 static_assert(online_specials::kPacketSize == 384, "Update the native specials packet check as well");
 static_assert(arena_wire::kPacketSize == 380, "Update the native arena packet check as well");
@@ -145,9 +147,10 @@ struct IntermissionExchange {
 IntermissionExchange g_intermission;
 online_chest::Exchange g_chests;
 online_specials::Inbox g_specialsIn;  // the host's: the guest's special uses
+online_runcard::Inbox g_runCardIn;    // each machine's: the partner's RUN card side (2026-12-09)
 
 void ResetArenaStreamsLocked() {
-    g_inventory = {}; g_reward = {}; g_selection = {}; g_intermission = {}; g_chests = {}; g_specialsIn = {};
+    g_inventory = {}; g_reward = {}; g_selection = {}; g_intermission = {}; g_chests = {}; g_specialsIn = {}; g_runCardIn = {};
 }
 void ResetArenaLocked() { g_arena = {}; ResetArenaStreamsLocked(); }
 
@@ -277,6 +280,20 @@ void ReceiveSpecials(std::uintptr_t manager, const std::uint8_t* bytes, std::uin
     const auto binding = ChestBindingLocked(live, host, GetTickCount());
     online_specials::Message message;
     if (binding && online_specials::Decode(*binding, packet, message)) g_specialsIn.Accept(message);
+}
+
+// The RUN card online (2026-12-09): the partner's side, the host's view on the guest and the guest's asks on the host
+// (the chest messages' binding; the direction must be the partner's).
+void ReceiveRunCard(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    online_runcard::Packet packet{};
+    LiveSession live;
+    bool host = false;
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), size) ||
+        !ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(host)) return;
+    std::lock_guard lock(g_statusMutex);
+    const auto binding = ChestBindingLocked(live, host, GetTickCount());
+    online_runcard::Message message;
+    if (binding && online_runcard::Decode(*binding, packet, message) && message.fromHost != host) (void)g_runCardIn.Accept(message);
 }
 
 void ReceiveIntermission(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
@@ -589,6 +606,10 @@ void ReceivePing(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_
         ReceiveSpecials(manager, bytes, size);
         return;
     }
+    if (protocol == kRunCardProtocol) {
+        ReceiveRunCard(manager, bytes, size);
+        return;
+    }
     if (size != kPingSize) {
         RM_LOGW("online probe: malformed ping discarded (size=%u)", size);
         return;
@@ -669,6 +690,8 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         je check_chest_size
         cmp word ptr [edi + 2], 10
         je check_specials_size
+        cmp word ptr [edi + 2], 20
+        je check_run_card_size
         cmp word ptr [edi + 2], 3
         jne forward_to_game
         cmp dword ptr [esp + 4], 152
@@ -710,6 +733,12 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         cmp dword ptr [esp + 4], 384
         jne forward_to_game
         cmp dword ptr [edi + 4], 31504D52h  // "RMP1": the guest's special uses
+        jne forward_to_game
+        jmp consume_probe
+    check_run_card_size:
+        cmp dword ptr [esp + 4], 80
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 314B4D52h  // "RMK1": the RUN card online (2026-12-09)
         jne forward_to_game
         jmp consume_probe
     check_intermission_size:
@@ -1119,6 +1148,30 @@ std::optional<GuestSpecials> TakeGuestSpecials(std::uint64_t epoch) {
     out.bossId = g_specialsIn.latest.bossId;
     if (const auto* next = g_specialsIn.Next()) out.next = *next;
     return out;
+}
+
+bool SendRunCard(const online_runcard::Message& message) {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host) || host != message.fromHost) return false;
+    online_runcard::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        const auto binding = ChestBindingLocked(live, host, GetTickCount());
+        if (!binding || binding->epoch != message.epoch || !online_runcard::Encode(*binding, message, packet)) return false;
+    }
+    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+std::optional<online_runcard::Message> LatestRunCard(std::uint64_t epoch) {
+    LiveSession live;
+    bool host = false;
+    if (!epoch || !ReadLiveSession(live) || !ReadArenaRole(host)) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    if (g_runCardIn.epoch != epoch || !g_runCardIn.sequence || g_runCardIn.latest.fromHost == host) return std::nullopt;
+    return g_runCardIn.latest;
 }
 
 bool GuestSpecialApplied(std::uint64_t epoch, std::uint32_t use) {

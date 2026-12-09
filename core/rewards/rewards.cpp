@@ -404,6 +404,12 @@ std::vector<RewardChoice> GenerateBoxLoot(Rng& rng, const OfferContext& ctx, Rar
     std::erase_if(weapons, [&](const WeaponBaseDef* w) { return !UsableWeapon(ctx, *w) || taken.count(key("weapon", w->id)) != 0; });
     std::vector<const EquipmentDef*> items = OfferableItems(ctx);
     std::erase_if(items, [&](const EquipmentDef* e) { return taken.count(key("item", e->id)) != 0; });
+    // Online (a stop's contract pick on the online reward screen, 2026-12-09, the Online: What's Next workshop, q-stops
+    // "next"): only items and Naira reach the players there.
+    if (ctx.online) {
+        perks.clear();
+        weapons.clear();
+    }
     StringSet perks_taken;
     for (const PerkDef* p : perks) {
         if (taken.count(key("perk", p->id)) != 0) perks_taken.insert(p->id);

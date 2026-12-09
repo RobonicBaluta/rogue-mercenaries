@@ -26,10 +26,11 @@ struct StuckCard {
     std::string title;  // "STUCK?"
     std::string line;   // "Nothing has happened for 90 s."
     struct Choice {
-        char button = 'Y';  // the pad's: 'X' or 'Y'
+        char button = 'Y';  // the pad's: 'X' or 'Y' (online's agree card, 2026-12-09: 'A' or 'B' too)
         std::string key;    // the keyboard's ("F")
         std::string label;  // "MOVE ME"
         float held = 0.0f;  // 0..1
+        bool hold = true;   // "HOLD   <label>" with its bar; false: a press, the label alone (B NO)
     };
     std::vector<Choice> choices;
     bool pad = true;     // glyphs (else keycaps)

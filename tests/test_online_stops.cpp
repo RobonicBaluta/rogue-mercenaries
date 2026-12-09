@@ -1,0 +1,471 @@
+// "?" stops online (2026-12-09, the Online: What's Next workshop, q-stops "next": online stops come next; N3 "vote": "Every
+// choice at a stop is one vote for both, and a split vote is drawn."): the online pool, the vote, what is the team's and what
+// each player's, the host's session at a stop, and the stop on the intermission's wire.
+#include <catch_amalgamated.hpp>
+
+#include <algorithm>
+#include <array>
+#include <memory>
+#include <optional>
+#include <set>
+
+#include "../adapters/re5/src/online_intermission_codec.h"
+#include "../adapters/re5/src/online_intermission_run.h"
+#include "../adapters/re5/src/online_run_session.h"
+#include "../adapters/re5/src/online_stop_vote.h"
+#include "rm/stops.h"
+#include "test_support.h"
+
+using namespace rm;
+using namespace rmre5::online_run;
+namespace im = rmre5::online_intermission;
+namespace os = rmre5::online_stops;
+
+namespace {
+
+std::shared_ptr<const Content> LoadContent() {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    return loaded.content;
+}
+
+void ClearArena(HostSession& host) {
+    const std::vector<PlayerSpot> players{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+    for (double now = 2.0; now < 300.0 && host.remaining(); ++now) {
+        for (const auto& request : host.Tick(now, players)) {
+            REQUIRE(host.Spawned(request.ticket));
+            KillEvent kill;
+            kill.now = now + 0.1;
+            kill.by_player = true;
+            kill.enemy_class = request.unit_class;
+            REQUIRE(host.Killed(request.ticket, static_cast<int>(request.ticket % 2), kill).counted);
+        }
+    }
+    REQUIRE(host.remaining() == 0);
+    REQUIRE(host.FinishArena(301.0).ok());
+}
+
+std::string content_stop(const Content& c, std::uint8_t index) {
+    return index && index <= c.stops().stops.size() ? c.stops().stops[index - 1u].id : std::string();
+}
+
+bool HasStop(const std::vector<RunMapNode>& layer) {
+    return std::any_of(layer.begin(), layer.end(), [](const RunMapNode& n) { return n.stop; });
+}
+
+// A two-player online run whose second layer has a "?" stop, played to the route vote after its first arena (both seats'
+// command revisions at 3 used).
+struct StopRun {
+    std::shared_ptr<const Content> content = LoadContent();
+    std::unique_ptr<HostSession> host;
+    std::uint64_t seed = 0;
+    std::size_t stopRoute = 0;
+    std::array<std::uint32_t, 2> revision{3, 3};
+
+    explicit StopRun(std::uint64_t first = 1) {
+        bool found = false;
+        for (seed = first; seed < first + 600 && !found; ++seed) {
+            host = std::make_unique<HostSession>(content, Profile{}, Capabilities::All());
+            REQUIRE(host->AllowOnlyClasses({"uEm10"}).ok());
+            if (!host->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, seed, 0, 1).ok()) continue;
+            const auto& layers = host->controller()->state().run_map.layers;
+            found = layers.size() > 2 && HasStop(layers[1]);
+        }
+        --seed;
+        REQUIRE(found);
+        ClearArena(*host);
+        REQUIRE(host->ApplyCommand({0, 1, CommandKind::ResultsReady, 0}).status.ok());
+        REQUIRE(host->ApplyCommand({1, 1, CommandKind::ResultsReady, 0}).status.ok());
+        REQUIRE(host->ApplyCommand({0, 2, CommandKind::ChooseReward, 0}).status.ok());
+        REQUIRE(host->ApplyCommand({1, 2, CommandKind::ChooseReward, 0}).status.ok());
+        for (int s = 0; s < 2; ++s) {
+            if (const auto rewards = host->PendingGrantsForSeat(s)) REQUIRE(host->AcknowledgeGrants(s, rewards->revision));
+        }
+        REQUIRE(host->ApplyCommand({0, 3, CommandKind::LeaveShop, 0}).status.ok());
+        REQUIRE(host->ApplyCommand({1, 3, CommandKind::LeaveShop, 0}).status.ok());
+        REQUIRE(host->phase() == Phase::RouteSelection);
+        const auto& layer = host->controller()->state().run_map.layers[1];
+        const auto& choices = host->controller()->RouteChoices();
+        bool routed = false;
+        for (std::size_t i = 0; i < choices.size() && !routed; ++i) {
+            if (choices[i].node >= 0 && layer[static_cast<std::size_t>(choices[i].node)].stop) {
+                stopRoute = i;
+                routed = true;
+            }
+        }
+        REQUIRE(routed);
+    }
+    CommandOutcome Do(int seat, CommandKind kind, std::size_t choice = 0, bool holds = false) {
+        return host->ApplyCommand({seat, ++revision[static_cast<std::size_t>(seat)], kind, choice, holds});
+    }
+    void ToStop() {
+        REQUIRE(Do(0, CommandKind::VoteRoute, stopRoute).status.ok());
+        REQUIRE(Do(1, CommandKind::VoteRoute, stopRoute).status.ok());
+        REQUIRE(host->phase() == Phase::Stop);
+    }
+    // Every item the stop gives, delivered (as the owners' machines confirm them).
+    void Deliver() {
+        for (int s = 0; s < 2; ++s) {
+            for (int n = 0; n < 32 && host->StopGrantsPending(s); ++n) {
+                const auto batch = host->NextStopGrant(s);
+                REQUIRE(batch);
+                REQUIRE(batch->items.size() == 1);
+                REQUIRE(host->AcknowledgeGrants(s, batch->revision));
+            }
+            REQUIRE_FALSE(host->StopGrantsPending(s));
+        }
+    }
+};
+
+im::View StopView() {
+    im::View v;
+    v.epoch = 10;
+    v.revision = 3;
+    v.phase = im::Phase::Stop;
+    v.stop.index = 1;
+    v.count = 2;
+    v.rows[0] = {im::Kind::VoteStop, 0, true, "AMMO FOR EVERY GUN", "", "cache"};
+    v.rows[1] = {im::Kind::VoteStop, 1, true, "TWO SPRAYS", "", "cache"};
+    return v;
+}
+
+}  // namespace
+
+TEST_CASE("Online stops: the pool is the stops whose every choice works between two machines", "[online-stops]") {
+    const auto content = LoadContent();
+    std::vector<std::pair<std::string, std::string>> out;
+    const StopsConfig online = OnlineStops(*content, content->stops(), &out);
+    std::set<std::string> in, left;
+    for (const auto& s : online.stops) in.insert(s.id);
+    for (const auto& [id, why] : out) {
+        left.insert(id);
+        CHECK_FALSE(why.empty());
+    }
+    CHECK(in == std::set<std::string>{"cache", "merchant", "stranger", "soldier", "dice", "bench", "case", "nest"});
+    CHECK(left == std::set<std::string>{"sample", "ambush", "champion", "ruins", "bounty", "radio", "hunted"});
+    CHECK(in.size() + left.size() == content->stops().stops.size());
+    // Perks the solo adapter's run alone applies are left out online (max health, endless ammo, a hit's own health or Naira,
+    // break-ins, a melee kill online).
+    CHECK_FALSE(PerkWorksOnline(*content->FindPerk("stop_uroboros_strain")));
+    CHECK_FALSE(PerkWorksOnline(*content->FindPerk("stop_brawler")));
+    CHECK_FALSE(PerkWorksOnline(*content->FindPerk("curse_frailty")));
+    CHECK_FALSE(PerkWorksOnline(*content->FindPerk("curse_empty_pockets")));
+    CHECK_FALSE(PerkWorksOnline(*content->FindPerk("curse_marked")));
+    CHECK(PerkWorksOnline(*content->FindPerk("stop_last_breath")));
+    CHECK(PerkWorksOnline(*content->FindPerk("curse_dull_rifle")));
+    CHECK(std::none_of(online.curses.begin(), online.curses.end(), [](const std::string& c) {
+        return c == "curse_frailty" || c == "curse_empty_pockets" || c == "curse_marked";
+    }));
+    CHECK_FALSE(online.curses.empty());
+    CHECK(online.gifts.empty());  // a remembered gift comes at a boss arena: none online
+}
+
+TEST_CASE("Online stops: an online run marks them from its own pool, never on its first or last layer", "[online-stops]") {
+    const auto content = LoadContent();
+    const StopsConfig online = OnlineStops(*content, content->stops());
+    int withStops = 0;
+    for (std::uint64_t seed = 1; seed <= 60; ++seed) {
+        HostSession host(content, Profile{}, Capabilities::All());
+        REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+        if (!host.Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, seed, 0, 1).ok()) continue;
+        const auto& layers = host.controller()->state().run_map.layers;
+        REQUIRE(layers.size() > 1);
+        CHECK_FALSE(HasStop(layers.front()));
+        CHECK_FALSE(HasStop(layers.back()));
+        for (std::size_t d = 1; d < layers.size(); ++d) CHECK_FALSE((HasStop(layers[d]) && HasStop(layers[d - 1])));
+        withStops += std::any_of(layers.begin(), layers.end(), HasStop) ? 1 : 0;
+        CHECK(host.controller()->Stops().stops.size() == online.stops.size());
+        CHECK(host.controller()->StopsLeftOut().size() == content->stops().stops.size() - online.stops.size());
+    }
+    CHECK(withStops > 0);
+}
+
+TEST_CASE("Online stops: the vote takes one pick from each seat, the same pick goes, a split one is drawn", "[online-stops]") {
+    os::StopVote vote;
+    vote.Open(1);
+    SECTION("both the same") {
+        REQUIRE(vote.Record(0, 1, 2, 3, true) == os::Refusal::None);
+        CHECK_FALSE(vote.Resolved());
+        REQUIRE(vote.Record(1, 1, 2, 3, true) == os::Refusal::None);
+        REQUIRE(vote.Resolved());
+        CHECK(*vote.Resolved() == 2);
+        CHECK_FALSE(vote.Drawn());
+    }
+    SECTION("a split vote is drawn between the two picks") {
+        std::set<int> seen;
+        for (int round = 0; round < 64; ++round) {
+            os::StopVote v;
+            v.Open(7);
+            REQUIRE(v.Record(1, 7, 0, 3, true) == os::Refusal::None);
+            REQUIRE(v.Record(0, 7, 2, 3, true) == os::Refusal::None);
+            REQUIRE(v.Resolved());
+            CHECK((*v.Resolved() == 0 || *v.Resolved() == 2));
+            CHECK(v.Drawn());
+            seen.insert(*v.Resolved());
+        }
+        CHECK(seen.size() == 2);  // both sides come up (64 draws)
+    }
+    SECTION("a repeated vote, a late one and one after it settled are refused") {
+        REQUIRE(vote.Record(0, 1, 0, 3, true) == os::Refusal::None);
+        CHECK(vote.Record(0, 1, 1, 3, true) == os::Refusal::AlreadyVoted);
+        CHECK(*vote.Vote(0) == 0);
+        CHECK(vote.Record(1, 0, 1, 3, true) == os::Refusal::NotOpen);  // the stop before this one
+        CHECK(vote.Record(1, 1, 5, 3, true) == os::Refusal::NoSuchChoice);
+        CHECK(vote.Record(1, 1, 1, 3, false) == os::Refusal::ChoiceClosed);
+        REQUIRE(vote.Record(1, 1, 0, 3, true) == os::Refusal::None);
+        CHECK(vote.Record(1, 1, 0, 3, true) == os::Refusal::Settled);
+    }
+    SECTION("a player leaving mid-vote: the votes go, the same stop is voted again") {
+        REQUIRE(vote.Record(0, 1, 1, 3, true) == os::Refusal::None);
+        vote.Reset();
+        CHECK_FALSE(vote.Vote(0));
+        vote.Open(1);  // the same stop again keeps what it has (nothing now)
+        REQUIRE(vote.Record(0, 1, 2, 3, true) == os::Refusal::None);
+        REQUIRE(vote.Record(1, 1, 2, 3, true) == os::Refusal::None);
+        CHECK(*vote.Resolved() == 2);
+    }
+    SECTION("the item is handed over by a voter of that choice who holds it, the host's first") {
+        CHECK(os::Giver({1, 1}, 1, {true, true}) == 0);
+        CHECK(os::Giver({1, 1}, 1, {false, true}) == 1);
+        CHECK(os::Giver({0, 1}, 1, {true, true}) == 1);
+        CHECK(os::Giver({0, 1}, 1, {true, false}) == -1);
+    }
+}
+
+TEST_CASE("Online stops: what is the team's (once) and what each player's (their own copy)", "[online-stops]") {
+    const auto content = LoadContent();
+    const auto& stops = content->stops();
+    const auto choice = [&](const char* id, std::size_t i) -> const StopChoice& { return stops.Find(id)->choices.at(i); };
+    const auto ammo = os::Split(choice("cache", 0), choice("cache", 0).win);
+    CHECK((ammo.ammo && ammo.items && !ammo.AnyShared()));
+    const auto sprays = os::Split(choice("cache", 1), choice("cache", 1).win);
+    CHECK((sprays.naira == 3000 && sprays.items));
+    const auto merchant = os::Split(choice("merchant", 0), choice("merchant", 0).win);
+    CHECK((merchant.cost == 6000 && merchant.pick && merchant.naira == 0));
+    const auto stranger = os::Split(choice("stranger", 0), choice("stranger", 0).win);
+    CHECK((stranger.perk && stranger.curse && !stranger.AnyShared()));
+    const auto dice = os::Split(choice("dice", 1), choice("dice", 1).lose);
+    CHECK((dice.cost == 10000 && dice.curse && dice.naira == 0));
+    const auto nest = os::Split(choice("nest", 0), choice("nest", 0).win);
+    CHECK((nest.nextArena && !nest.AnyPersonal()));
+    const auto soldier = os::Split(choice("soldier", 0), choice("soldier", 0).win);
+    CHECK((soldier.handOver && soldier.pick && soldier.remember));
+    const auto bench = os::Split(choice("bench", 1), choice("bench", 1).win);
+    CHECK((bench.element && !bench.AnyShared()));
+    CHECK(os::Describe(sprays) == "team: 3000 Naira; each player: items");
+}
+
+TEST_CASE("Online stops: the host's session at a stop: both screens, one vote each, settled once", "[online-stops]") {
+    StopRun run;
+    run.ToStop();
+    auto& host = *run.host;
+    // No travel: the route's votes are gone and the stop's vote is open.
+    CHECK_FALSE(host.ResolvedRouteVote());
+    CHECK_FALSE(host.RouteVoteForSeat(0));
+    CHECK(Phase::Stop == host.phase());
+    CHECK(run.Do(0, CommandKind::VoteRoute, 0).status.code == ErrorCode::WrongPhase);
+    const StopDef* stop = host.controller()->CurrentStop();
+    REQUIRE(stop);
+    auto view = std::make_unique<std::optional<im::View>>();  // one view at a time, off the stack
+    for (int seat = 0; seat < 2; ++seat) {
+        *view = im::RunView(host, seat, 400.0);
+        const auto& v = *view;
+        REQUIRE(v);
+        CHECK(v->phase == im::Phase::Stop);
+        CHECK(v->count == stop->choices.size());
+        CHECK(v->rows[0].kind == im::Kind::VoteStop);
+        CHECK(v->stop.index > 0);
+        CHECK(content_stop(*run.content, v->stop.index) == stop->id);
+    }
+    // The first open choice for both (no item handed over, its Naira there).
+    std::size_t open = 0;
+    while (open < stop->choices.size() && !host.controller()->StopChoiceOpen(open, false)) ++open;
+    REQUIRE(open < stop->choices.size());
+    const std::int64_t before = host.controller()->state().supplies.balance();
+    REQUIRE(run.Do(1, CommandKind::VoteStop, open).status.ok());
+    CHECK(run.Do(1, CommandKind::VoteStop, open).status.code == ErrorCode::AlreadyChosen);  // a repeated vote
+    {
+        *view = im::RunView(host, 1, 400.0);
+        const auto& guest = *view;
+        REQUIRE(guest);
+        CHECK(guest->stop.votes[1] == open + 1);
+        CHECK(std::none_of(guest->rows.begin(), guest->rows.begin() + guest->count, [](const im::Row& r) { return r.enabled; }));
+        *view = im::RunView(host, 0, 400.0);
+        const auto& mine = *view;
+        REQUIRE(mine);
+        CHECK(mine->stop.votes[1] == open + 1);  // the partner's vote shows on this screen
+    }
+    REQUIRE(run.Do(0, CommandKind::VoteStop, open).status.ok());
+    REQUIRE(host.LastStop());
+    const auto& settled = *host.LastStop();
+    CHECK(settled.id == stop->id);
+    CHECK(settled.choice == static_cast<int>(open));
+    CHECK_FALSE(settled.drawn);
+    CHECK(settled.votes == std::array<int, 2>{static_cast<int>(open), static_cast<int>(open)});
+    CHECK(host.phase() != Phase::Stop);
+    // Its cost once from the shared Naira, whatever both voted.
+    const auto& c = host.controller()->content().stops().Find(settled.id)->choices[open];
+    const auto& o = settled.won ? c.win : c.lose;
+    CHECK(host.controller()->state().supplies.balance() == before - c.cost_naira + o.naira);
+    // A late vote is refused.
+    CHECK_FALSE(run.Do(1, CommandKind::VoteStop, open).status.ok());
+    // Each seat its own pick, once.
+    if (host.controller()->state().stop_pick) {
+        for (int seat = 0; seat < 2; ++seat) {
+            run.Deliver();
+            *view = im::RunView(host, seat, 400.0);
+            const auto& pick = *view;
+            REQUIRE(pick);
+            REQUIRE(pick->phase == im::Phase::Pick);
+            REQUIRE(pick->rows[0].kind == im::Kind::PickStop);
+            REQUIRE(run.Do(seat, CommandKind::PickStop, 0).status.ok());
+            CHECK_FALSE(run.Do(seat, CommandKind::PickStop, 0).status.ok());
+        }
+    } else {
+        CHECK(run.Do(0, CommandKind::PickStop, 0).status.code == ErrorCode::WrongPhase);
+    }
+    run.Deliver();
+    // Then the route ahead, voted again, and the next arena (the stop counts as its layer's).
+    REQUIRE(host.phase() == Phase::RouteSelection);
+    for (int seat = 0; seat < 2; ++seat) {
+        if (const auto element = host.PendingElementChoice(seat)) REQUIRE(run.Do(seat, CommandKind::ChooseElement, 2).status.ok());
+    }
+    *view = im::RunView(host, 0, 400.0);
+    const auto& route = *view;
+    REQUIRE(route);
+    CHECK(route->phase == im::Phase::Route);
+    CHECK(route->stop.chosen == open + 1);  // the stop stays on the screens after it (its reveal)
+    REQUIRE(run.Do(0, CommandKind::VoteRoute, 0).status.ok());
+    REQUIRE(run.Do(1, CommandKind::VoteRoute, 0).status.ok());
+    REQUIRE(host.ResolvedRouteVote());
+    REQUIRE(host.BeginNextArena(host.controller()->PlannedMapKey(), 500.0).ok());
+    CHECK(host.controller()->state().arena_index == 3);  // arena 1, the stop (2), and now the third layer's arena
+    CHECK_FALSE(host.LastStop());
+}
+
+TEST_CASE("Online stops: a split vote is drawn, and every choice's personal part goes to each seat", "[online-stops]") {
+    // A run whose stop has two choices open to both (its Naira there, no item handed over).
+    std::unique_ptr<StopRun> found;
+    std::vector<std::size_t> open;
+    for (std::uint64_t from = 1; from < 400 && open.size() < 2;) {
+        found = std::make_unique<StopRun>(from);
+        found->ToStop();
+        const StopDef* at = found->host->controller()->CurrentStop();
+        REQUIRE(at);
+        open.clear();
+        for (std::size_t i = 0; i < at->choices.size(); ++i)
+            if (found->host->controller()->StopChoiceOpen(i, false)) open.push_back(i);
+        from = found->seed + 1;
+    }
+    REQUIRE(open.size() >= 2);
+    auto& run = *found;
+    auto& host = *run.host;
+    REQUIRE(run.Do(0, CommandKind::VoteStop, open[0]).status.ok());
+    // The guest leaves mid-vote and comes back: the votes go, the same stop is voted again.
+    host.StopVoteAbandoned();
+    CHECK_FALSE(host.StopVoteState().Vote(0));
+    REQUIRE(run.Do(0, CommandKind::VoteStop, open[0]).status.ok());
+    REQUIRE(run.Do(1, CommandKind::VoteStop, open[1]).status.ok());
+    REQUIRE(host.LastStop());
+    const auto& s = *host.LastStop();
+    CHECK(s.drawn);
+    CHECK((s.choice == static_cast<int>(open[0]) || s.choice == static_cast<int>(open[1])));
+    // Both seats' views carry the same settled stop, each with its own share.
+    const auto views = std::make_unique<std::array<std::optional<im::View>, 2>>();
+    (*views)[0] = im::RunView(host, 0, 400.0);
+    (*views)[1] = im::RunView(host, 1, 400.0);
+    const auto& a = (*views)[0];
+    const auto& b = (*views)[1];
+    REQUIRE(a);
+    REQUIRE(b);
+    CHECK(a->stop.chosen == b->stop.chosen);
+    CHECK(a->stop.serial == b->stop.serial);
+    CHECK((a->stop.flags & im::kStopDrawn) != 0);
+    // A pick, if the choice gives one, is each seat's own offer.
+    if (host.controller()->state().stop_pick) {
+        for (int seat = 0; seat < 2; ++seat) {
+            const auto snap = host.SnapshotForSeat(seat, 400.0);
+            REQUIRE(snap);
+            CHECK_FALSE(snap->reward_offers.empty());
+        }
+    }
+}
+
+TEST_CASE("Online stops: the same seed meets the same stop with the same roll (a continued run's stop comes back)", "[online-stops]") {
+    StopRun first;
+    StopRun second(first.seed);
+    REQUIRE(second.seed == first.seed);
+    first.ToStop();
+    second.ToStop();
+    const StopDef* a = first.host->controller()->CurrentStop();
+    const StopDef* b = second.host->controller()->CurrentStop();
+    REQUIRE(a);
+    REQUIRE(b);
+    CHECK(a->id == b->id);
+    std::size_t open = 0;
+    while (open < a->choices.size() && !first.host->controller()->StopChoiceOpen(open, false)) ++open;
+    REQUIRE(open < a->choices.size());
+    for (auto* run : {&first, &second}) {
+        REQUIRE(run->Do(0, CommandKind::VoteStop, open).status.ok());
+        REQUIRE(run->Do(1, CommandKind::VoteStop, open).status.ok());
+    }
+    CHECK(first.host->LastStop()->won == second.host->LastStop()->won);
+    CHECK(first.host->LastStop()->result == second.host->LastStop()->result);
+}
+
+TEST_CASE("Online stops: the stop on the intermission's wire", "[online-stops]") {
+    using namespace im::wire;
+    struct Views {
+        im::View v, back, bad, after;
+        Body body{};
+    };
+    const auto all = std::make_unique<Views>();
+    auto& [v, back, bad, after, body] = *all;
+    v = StopView();
+    v.stop.votes = {1, 0};
+    REQUIRE(ValidView(v));
+    REQUIRE(EncodeBody(v, body));
+    REQUIRE(DecodeBody(body, v.epoch, v.revision, back));
+    CHECK(back == v);
+    // A stop's screen names its stop and is not settled; a settled stop's choice is one of the two votes.
+    bad = v;
+    bad.stop.index = 0;
+    bad.stop.votes = {};
+    CHECK_FALSE(ValidView(bad));
+    bad = v;
+    bad.stop.chosen = 1;
+    bad.stop.votes = {1, 1};
+    bad.stop.serial = 4;
+    CHECK_FALSE(ValidView(bad));  // settled on the vote's own screen
+    after = v;
+    after.phase = im::Phase::Route;
+    after.count = 1;
+    after.rows = {};
+    after.rows[0] = {im::Kind::VoteRoute, 0, true, "PUBLIC ASSEMBLY", "", im::kStopRouteId};
+    after.stop = {1, {1, 2}, 2, im::kStopDrawn | im::kStopWon, 4, 0, 25, im::kStopAmmoAll, 0x0304};
+    REQUIRE(ValidView(after));
+    REQUIRE(EncodeBody(after, body));
+    REQUIRE(DecodeBody(body, after.epoch, after.revision, back));
+    CHECK(back == after);
+    bad = after;
+    bad.stop.chosen = 3;  // nobody voted for it
+    CHECK_FALSE(ValidView(bad));
+    bad = after;
+    bad.stop.flags = im::kStopWon;  // split votes but not drawn
+    CHECK_FALSE(ValidView(bad));
+    bad = after;
+    bad.rows[0].catalogId = "other";
+    CHECK_FALSE(ValidView(bad));
+    // A vote outside a stop's screen, a pick outside a pick's.
+    bad = v;
+    bad.phase = im::Phase::Pick;
+    CHECK_FALSE(ValidView(bad));
+    // The vote and the pick carry the voter's grid.
+    im::Action action{10, 3, 7, im::Kind::VoteStop, 1, 7, {}};
+    action.buyerGrid[0] = {0x0304, 1, 0, 0, false};
+    CHECK(ValidAction(action));
+    action.inventoryRevision = 0;
+    CHECK_FALSE(ValidAction(action));
+    CHECK(CommandFor(im::Kind::VoteStop) == CommandKind::VoteStop);
+    CHECK(CommandFor(im::Kind::PickStop) == CommandKind::PickStop);
+}

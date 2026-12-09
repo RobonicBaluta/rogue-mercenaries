@@ -185,12 +185,13 @@ json Body(const Profile& p) {
     if (p.online_run) {
         const auto& cp = *p.online_run;
         json rows = json::array();
-        for (const auto& arena : cp.arenas)
-            rows.push_back({{"target", arena.target}, {"kills", arena.kills}, {"credits", arena.credits},
-                            {"rating", arena.rating ? std::string(RatingName(*arena.rating)) : ""},
-                            {"no_damage", arena.no_damage}});
-        for (std::size_t i = 0; i < cp.arenas.size(); ++i)
-            if (cp.arenas[i].boss >= 0) rows[i]["boss"] = cp.arenas[i].boss;  // real bosses online (2026-12-09)
+        for (const auto& arena : cp.arenas) {
+            json row = {{"target", arena.target}, {"kills", arena.kills}, {"credits", arena.credits},
+                        {"rating", arena.rating ? std::string(RatingName(*arena.rating)) : ""}, {"no_damage", arena.no_damage}};
+            if (arena.boss >= 0) row["boss"] = arena.boss;  // real bosses online (2026-12-09)
+            if (arena.cut) row["cut"] = true;  // END THIS ARENA online (2026-12-09); absent in older saves
+            rows.push_back(std::move(row));
+        }
         j["online_run"] = {{"first_epoch", cp.first_epoch}, {"character", cp.character_id}, {"arenas", std::move(rows)}};
         if (cp.ascension > 0) j["online_run"]["ascension"] = cp.ascension;
         if (!cp.own.empty()) {
@@ -426,6 +427,13 @@ Result<ParsedProfile> ParseV1(const json& doc) {
                     err = "invalid online arena boss"; return fail();
                 }
                 a.boss = static_cast<int>(boss->get<std::int64_t>());
+            }
+            if (const auto cut = row.find("cut"); cut != row.end()) {
+                // END THIS ARENA online (2026-12-09): always a C, never with a boss beaten.
+                if (!cut->is_boolean() || (cut->get<bool>() && (a.rating != Rating::C || a.boss >= 0))) {
+                    err = "invalid online arena cut"; return fail();
+                }
+                a.cut = cut->get<bool>();
             }
             cp.arenas.push_back(a);
         }

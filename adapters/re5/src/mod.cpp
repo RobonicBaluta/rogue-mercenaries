@@ -479,13 +479,21 @@ std::string ExportDiagnosticBundle();
 std::string ExportDiagnosticBundle(const std::filesystem::path& zip, const std::vector<std::filesystem::path>& extra);
 std::string ExportBugReport(bool openFolder);  // MAKE A BUG REPORT (S4), below
 void UnitPosition(std::uintptr_t unit, float out[3]);  // below
-bool MoveMe(int seat, const char* from);  // MOVE ME (the RUN card, the STUCK? card), below
+// MOVE ME (the RUN card, the STUCK? card), below: `onMap` the map whose points it uses (nullptr: the current one), `movedTo`
+// where it put the player.
+bool MoveMe(int seat, const char* from, const rm::MapDef* onMap = nullptr, float* movedTo = nullptr);
 // Test builds (send_logs_drive.inc, below; the user's picks in the Online: What's Next workshop, 2026-12-09): their rows and
 // screens in the Rogue menus. Model's Build, Decide and Press pass through these first.
 void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen);
 bool TestBuildDecide(nativemenu::ScreenId id, int& index, nativemenu::Decision& d, const std::function<nativemenu::Screen()>& build);
 bool TestBuildPress(nativemenu::ScreenId id, const std::string& button, int& index, nativemenu::Decision& d,
                     const std::function<nativemenu::Screen()>& build);
+// The RUN card and the STUCK? card online (the Online: What's Next workshop, 2026-12-09, N2 "agree"): online_run_card.inc.
+bool OnlineRunCardOn();
+nativemenu::Screen OnlineRunCardScreen();
+nativemenu::Decision OnlineRunCardDecide(int index);
+bool OnlineRunCardSaveBeforeNext(double now);  // SAVE AND LEAVE's save before the next arena on one map
+const char* OnlineRunCardLeaving();             // SAVE AND LEAVE agreed: the stop's reason (nullptr: not leaving)
 
 void DisableMod(const char* where, const char* what) {
     if (!g->disabled.exchange(true)) {
@@ -6443,6 +6451,7 @@ private:
     }
 
     nativemenu::Screen RunCardScreen(rm::RunController& run) {
+        if (IsOnlineMercenaries()) return OnlineRunCardScreen();  // online: asks the partner (online_run_card.inc, 2026-12-09)
         nativemenu::Screen screen;
         const auto& s = run.state();
         screen.header = "RUN   ARENA " + std::to_string(s.arena_index) + (run.EndlessRun() ? std::string() : " OF " + std::to_string(s.arena_count));
@@ -6488,6 +6497,7 @@ private:
     }
 
     nativemenu::Decision RunCardDecide(rm::RunController& run, int index) {
+        if (IsOnlineMercenaries()) return OnlineRunCardDecide(index);
         nativemenu::Decision d;
         const bool active = run.phase() == rm::Phase::ArenaActive && !IsOnlineMercenaries();
         if (index < 0 || index == kRunCardBack) {
@@ -12740,7 +12750,14 @@ bool HandleToggleKey() {
     if (matchui::IsOpen()) return g->runCardOpen;
     if (g->match.inMatch) {
         if (IsOnlineMercenaries()) {
-            g->toasts.Push("Online, pause for the game's menu: the RUN card is for runs on this PC");
+            // The RUN card online (the Online: What's Next workshop, 2026-12-09): while an online arena runs.
+            if (OnlineRunCardOn()) {
+                g->runCardRequested = true;
+                g->runCardSeat = -1;
+                RM_LOGI("F7: the RUN card online");
+            } else {
+                g->toasts.Push("Online, the RUN card opens while an arena runs");
+            }
         } else if (run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive) {
             g->runCardRequested = true;
             g->runCardSeat = run.SeatCount() > 1 ? KeyboardSeat() : -1;
@@ -14547,6 +14564,7 @@ nativemenu::VoteDraw OnlineVoteDrawFor(int stage) {
 #include "online_stage_intermission.inc"
 #include "online_stage_engine_runtime.inc"
 #include "send_logs_drive.inc"
+#include "online_run_card.inc"
 
 // M11b B3 (2026-11-28, the user: "making sure the online mode works the same way as the offline one"): online, the host's
 // damage hook runs for both players' hits (the guest's arrive with local=0 and the host's health is the one that counts), so
@@ -15628,9 +15646,9 @@ void DriveArena(double now) {
 
 // MOVE ME (the RUN card and the STUCK? card; Smaller Improvements S1/S2): the player to the map's nearest spawn point with no
 // enemy within 6 m (runcard::SafePoint; none clear: the one farthest from them). `seat` -1: the local player. Whether they moved.
-bool MoveMe(int seat, const char* from) {
+bool MoveMe(int seat, const char* from, const rm::MapDef* onMap, float* movedTo) {
     const std::uintptr_t unit = seat > 0 ? engine::HumanPlayerInSlot(seat) : engine::LocalPlayer();
-    const rm::MapDef* map = CurrentMap();
+    const rm::MapDef* map = onMap != nullptr ? onMap : CurrentMap();
     if (!unit || map == nullptr || map->points.empty()) {
         RM_LOGW("move me (%s): %s", from, !unit ? "no player" : "no spawn points on this map");
         return false;
@@ -15652,6 +15670,7 @@ bool MoveMe(int seat, const char* from) {
     const auto& to = map->points[static_cast<std::size_t>(pick)];
     const float dest[3] = {static_cast<float>(to[0]), static_cast<float>(to[1]), static_cast<float>(to[2])};
     const int copies = engine::WarpUnit(unit, dest);
+    if (movedTo != nullptr) std::copy(std::begin(dest), std::end(dest), movedTo);
     RM_LOGI("move me (%s): player %d from %.0f %.0f %.0f to point %d at %.0f %.0f %.0f on %s (%zu enemies, %d copies)", from,
             std::max(seat, 0) + 1, at[0], at[1], at[2], pick, dest[0], dest[1], dest[2], map->id.c_str(), enemies.size(), copies);
     return copies > 0;
@@ -25383,6 +25402,7 @@ void DriveSpecial(double now) {
     const bool arena = run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive && g->match.inMatch;
     const rm::SkinBuild& build = run.state().character.build;
     std::vector<OwnedInput> owned;
+    AddOnlineRunCardInputs(owned);  // the partner's agree card online: its A and B while it shows (2026-12-09)
     if (arena) {
         for (int slot = 0; slot < rm::kFormSlots; ++slot) {
             if (SpecialButtonLive(run, now, slot)) owned.push_back(OwnedFor(slot));
@@ -26533,11 +26553,16 @@ void UpdateMatchStatus() {
     // The tester's element screen is opened in the fight (the user, 2026-11-22: "special menu instantly
     // closes itself": this rule closed it the next frame).
     if (!matchui::IsOpen()) g->elementPickOpen = g->runCardOpen = false;
-    // The pause screen's ROGUE: RUN row: a local run's arena (an online run's arena is the host's).
-    matchui::SetPauseRunRow(run.HasActiveRun() && phase == rm::Phase::ArenaActive && g->match.inMatch && !IsOnlineMercenaries());
+    // The pause screen's ROGUE: RUN row: a local run's arena, or an online one while it runs (online_run_card.inc, 2026-12-09).
+    matchui::SetPauseRunRow((run.HasActiveRun() && phase == rm::Phase::ArenaActive && g->match.inMatch && !IsOnlineMercenaries()) ||
+                            OnlineRunCardOn());
     // The RUN card (S1) is opened in the fight too.
     const bool elementPick = (g->elementPickOpen || g->runCardOpen) && phase == rm::Phase::ArenaActive;
-    if (!g_onlineStageUiHost.SuppressNormalUi() && matchui::IsOpen() &&
+    // Online the RUN card stays while its arena runs (this machine has no run: the host's session holds it) and goes as the
+    // arena ends, before the results' screen wants the stack.
+    const bool onlineCard = g->runCardOpen && IsOnlineMercenaries() && matchui::IsOpen();
+    if (onlineCard && !OnlineRunCardOn()) matchui::Close();
+    if (!onlineCard && !g_onlineStageUiHost.SuppressNormalUi() && matchui::IsOpen() &&
         (!run.HasActiveRun() || (!between && !elementPick) || !g->match.inMatch)) matchui::Close();
     matchui::Hud hud;
     int counter = -1;
@@ -26620,7 +26645,11 @@ void UpdateMatchStatus() {
                         hud.right += "   " + Upper(Plural(intel->keys, "key"));
                 }
             }
-        } else hud.notice = wave.displayPhase == 2 ? "ARENA CLEARED" : "PREPARING ARENA";
+        } else {
+            hud.notice = wave.displayPhase == 2 ? "ARENA CLEARED" : "PREPARING ARENA";
+            // END THIS ARENA online (2026-12-09): "ARENA ENDED   NO CLEAR BONUS" for its 4 s.
+            if (wave.displayPhase == 2 && Now() < wave.pickupNoticeUntil) hud.notice = wave.pickupNotice;
+        }
     }
     hud.split = run.HasActiveRun() && run.SeatCount() > 1 && g->match.inMatch;
     // One view with the HUD's strip: the game's own ARENA text only when the layout keeps it (hud_layout.h gameline).
@@ -30011,6 +30040,10 @@ private:
             if (g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && !IsOnlineMercenaries()) {
                 g->runCardRequested = true;
                 g->runCardSeat = g->run->SeatCount() > 1 ? seat : -1;
+            } else if (OnlineRunCardOn()) {
+                g->runCardRequested = true;  // the RUN card online (2026-12-09)
+                g->runCardSeat = -1;
+                RM_LOGI("online run card: opened from the pause screen's ROGUE: RUN row");
             }
         }
         if (g_toggleAsked.exchange(false) && HandleToggleKey()) {
@@ -30018,11 +30051,13 @@ private:
             matchui::Close();
         }
         if (g->runCardRequested) {
-            // The RUN card (S1): over a paused world, the player who asked for it alone on a split screen.
+            // The RUN card (S1): over a paused world, the player who asked for it alone on a split screen; online over the
+            // world going on (online has no pause, 2026-12-09).
             g->runCardRequested = false;
             if (!matchui::IsOpen()) {
                 g->runCardOpen = true;
-                matchui::Open(nativemenu::ScreenId::RunCard, matchui::Presentation::PauseWorld, g->runCardSeat);
+                matchui::Open(nativemenu::ScreenId::RunCard,
+                              IsOnlineMercenaries() ? matchui::Presentation::LiveWorld : matchui::Presentation::PauseWorld, g->runCardSeat);
             }
         }
         if (const char* why = std::exchange(g->leaveMatchWhy, nullptr)) LeaveMatch(why, std::exchange(g->leaveMatchReason, nullptr));
@@ -30097,6 +30132,7 @@ private:
         }
         DriveOnlineStage(now);
         WatchOnlinePlayers(now);
+        { ProfileScope p("tick:TickOnlineRunCard"); TickOnlineRunCard(now); }  // the RUN card and STUCK? online (2026-12-09)
         if (g->onlineTestAutoPending) {
             if (now >= g->onlineTestAutoDeadline) {
                 g->onlineTestAutoPending = false;
@@ -32333,6 +32369,7 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawMovesCard"); WithSpecialsRun([] { DrawMovesCard(); }); }
     { ProfileScope p("draw:DrawInfoPanel"); DrawInfoPanel(Now()); }
     DrawStuckOffer(Now());  // S2
+    DrawOnlineRunCards(Now());  // online: the partner's agree card, STUCK? and the asker's wait (2026-12-09)
     if (g->run->SeatCount() > 1) {
         ForEachSeatTurn([] {  // M10: each player's card on their half
             g_drawShiftY = g->run->ActiveSeat() == 0 ? -kSplitHalfLines : 0.0f;

@@ -3,6 +3,8 @@
 #include <algorithm>
 
 #include "rm/content.h"
+#include "rm/perks.h"
+#include "rm/rarity.h"
 
 namespace rm {
 
@@ -15,7 +17,8 @@ bool BossNode(const Content& content, const RunMapNode& node) {
 
 }  // namespace
 
-void MarkStops(const Content& content, const StopsConfig& config, std::uint64_t seed, RunMap& map, std::size_t from) {
+void MarkStops(const Content& content, const StopsConfig& config, std::uint64_t seed, RunMap& map, std::size_t from,
+               std::size_t until) {
     if (!config.enabled || config.stops.empty() || config.layer_chance <= 0.0) return;
     auto& layers = map.layers;
     // A stop's own fight never has a planned break-in (the planning runs again as an endless map grows).
@@ -27,7 +30,7 @@ void MarkStops(const Content& content, const StopsConfig& config, std::uint64_t 
     const auto hasStop = [&](std::size_t d) {
         return std::any_of(layers[d].begin(), layers[d].end(), [](const RunMapNode& n) { return n.stop; });
     };
-    for (std::size_t d = std::max<std::size_t>(1, from); d < layers.size(); ++d) {
+    for (std::size_t d = std::max<std::size_t>(1, from); d < std::min(layers.size(), until); ++d) {
         std::vector<RunMapNode>& layer = layers[d];
         if (layer.size() < 2 || hasStop(d)) continue;
         if (std::any_of(layer.begin(), layer.end(), [&](const RunMapNode& n) { return BossNode(content, n); })) continue;
@@ -73,6 +76,101 @@ bool RollStopChoice(const StopChoice& choice, std::uint64_t seed, int layer) {
     if (choice.chance <= 0.0) return false;
     Rng rng = Rng::Derive(seed, "stop_roll_" + std::to_string(layer));
     return rng.NextDouble() < choice.chance;
+}
+
+// ---- "?" stops online (2026-12-09, the Online: What's Next workshop, q-stops "next") --------------------------------------
+
+bool PerkWorksOnline(const PerkDef& perk) {
+    // A build's changes are partly the solo adapter's (its max health, its filters): none of the stops' perks has one.
+    if (perk.build.has_value()) return false;
+    for (const EffectDef& e : perk.effects) {
+        // A melee kill is told apart online only for Krauser's arm: a perk that waits for one would hardly ever work there.
+        if (e.condition == ConditionKind::AfterMelee || e.melee_only) return false;
+        switch (e.kind) {
+            case EffectKind::MaxHealthMult:      // the solo adapter's run sets the player's max health
+            case EffectKind::InfiniteAmmo:       // ... and keeps its guns full
+            case EffectKind::SelfDamagePerShot:  // ... and charges a gun hit in health
+            case EffectKind::SuppliesPerDamage:  // ... or in Naira
+            case EffectKind::BreakInEachArena:   // online runs have no break-ins (RunControllerOptions::break_ins)
+            case EffectKind::ItemOnKill:         // items mid-arena reach no player online
+            case EffectKind::ItemOnArenaClear:
+            case EffectKind::ItemOnRunStart:
+                return false;
+            default:
+                break;
+        }
+    }
+    return true;
+}
+
+namespace {
+
+// Why one outcome cannot go online (empty: it can).
+std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, const StopOutcome& o) {
+    if (!o.next.fight.empty()) return "a fight: an online arena ends only when every enemy is gone, and a stop's own fight is not wired online";
+    if (o.next.partner) return "the computer partner cannot join an online match";
+    if (!o.next.supply_drop.empty()) return "the next arena's supply drop is not delivered online";
+    if (o.next.break_in_start) return "big ones never break in online";
+    if (o.next.contract == "melee") return "a melee kill is told apart online only for Krauser's arm, so its contract could hardly be done";
+    if (o.next_reward_choices > kOnlineRewardChoices || o.reward_choices > kOnlineRewardChoices)
+        return "the online reward screen shows three choices at most";
+    if (!o.perk.empty() && o.perk != "random") {
+        const PerkDef* p = content.FindPerk(o.perk);
+        if (p == nullptr || !PerkWorksOnline(*p)) return "the perk " + (p ? p->name : o.perk) + " only works in a solo run";
+    }
+    if (o.perk == "random") {
+        const auto floor = ParseRarity(o.perk_rarity).value_or(Rarity::Common);
+        const bool any = std::any_of(content.perks().begin(), content.perks().end(), [&](const PerkDef& p) {
+            return p.run_only && RarityIndex(p.rarity) >= RarityIndex(floor) && PerkWorksOnline(p);
+        });
+        if (!any) return "no run-only perk of that rarity works online";
+    }
+    if (o.perk_offer > 0 && std::none_of(content.perks().begin(), content.perks().end(),
+                                         [](const PerkDef& p) { return p.run_only && PerkWorksOnline(p); }))
+        return "no run-only perk works online";
+    if (!o.curse.empty() && o.curse != "random") {
+        const PerkDef* c = content.FindPerk(o.curse);
+        if (c == nullptr || !PerkWorksOnline(*c)) return "the curse " + (c ? c->name : o.curse) + " only works in a solo run";
+    }
+    if (o.curse == "random" && std::none_of(config.curses.begin(), config.curses.end(), [&](const std::string& id) {
+            const PerkDef* c = content.FindPerk(id);
+            return c != nullptr && PerkWorksOnline(*c);
+        }))
+        return "no curse works online";
+    return {};
+}
+
+}  // namespace
+
+std::string StopOnlineGap(const Content& content, const StopDef& stop) {
+    for (const StopChoice& c : stop.choices) {
+        for (const StopOutcome* o : {&c.win, &c.lose, &c.fight_win}) {
+            std::string why = OutcomeOnlineGap(content, content.stops(), *o);
+            if (!why.empty()) return "\"" + c.label + "\": " + why;
+        }
+    }
+    return {};
+}
+
+StopsConfig OnlineStops(const Content& content, const StopsConfig& config,
+                        std::vector<std::pair<std::string, std::string>>* left_out) {
+    StopsConfig online = config;
+    online.stops.clear();
+    for (const StopDef& s : config.stops) {
+        std::string why = StopOnlineGap(content, s);
+        if (why.empty()) {
+            online.stops.push_back(s);
+        } else if (left_out != nullptr) {
+            left_out->emplace_back(s.id, std::move(why));
+        }
+    }
+    std::erase_if(online.curses, [&](const std::string& id) {
+        const PerkDef* c = content.FindPerk(id);
+        return c == nullptr || !PerkWorksOnline(*c);
+    });
+    // No gift online: its items would come at an arena's start, which online runs deliver only at the first one.
+    online.gifts.clear();
+    return online;
 }
 
 }  // namespace rm

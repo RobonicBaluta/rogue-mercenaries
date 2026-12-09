@@ -12,6 +12,7 @@
 #include "online_reward_codec.h"
 #include "online_selection_codec.h"
 #include "online_intermission_messages.h"
+#include "online_run_card.h"
 
 namespace rmre5::netprobe {
 
@@ -100,6 +101,13 @@ struct GuestSpecials {
 };
 std::optional<GuestSpecials> TakeGuestSpecials(std::uint64_t epoch);
 bool GuestSpecialApplied(std::uint64_t epoch, std::uint32_t use);
+
+// The RUN card and the STUCK? card online (the Online: What's Next workshop, 2026-12-09, N2 "agree"): each machine sends
+// its side about three times a second while an arena runs or its results show (the host its view of the team's question,
+// the guest its asks and answers; online_run_card.h, "RMK1"), bound as the chest messages are. The partner's newest, peeked
+// on the game thread (an older or repeated one changes nothing).
+bool SendRunCard(const online_runcard::Message& message);
+std::optional<online_runcard::Message> LatestRunCard(std::uint64_t epoch);
 
 bool SendChestState(const online_chest::State& state);
 bool SendChestRequest(const online_chest::Request& request);

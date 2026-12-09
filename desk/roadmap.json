@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T19:29:56+01:00",
+ "updated": "2026-12-09T19:49:43+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -4808,7 +4808,7 @@
    "rank": 27,
    "stage": "building",
    "created": "2026-12-09T18:29:48+01:00",
-   "updated": "2026-12-09T19:29:56+01:00",
+   "updated": "2026-12-09T19:49:43+01:00",
    "history": [
     {
      "at": "2026-12-09T18:29:48+01:00",
@@ -4863,9 +4863,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Tester tools merged (4f89bba): TEST BUILD and TESTS on ONLINE CO-OP, SEND LOGS on their own, the first-time card; the desk's TESTER LOGS view merged (806b085). Waiting on bosses online, the RUN card online and \"?\" stops online"
+    },
+    {
+     "at": "2026-12-09T19:49:43+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Bosses online committed (d996a3a); merging the online RUN card + STUCK? and the \"?\" stops with votes"
     }
    ],
-   "progress": "Tester tools merged (4f89bba): TEST BUILD and TESTS on ONLINE CO-OP, SEND LOGS on their own, the first-time card; the desk's TESTER LOGS view merged (806b085). Waiting on bosses online, the RUN card online and \"?\" stops online",
+   "progress": "Bosses online committed (d996a3a); merging the online RUN card + STUCK? and the \"?\" stops with votes",
    "workshop": {
     "url": "https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW",
     "title": "Online: What's Next"

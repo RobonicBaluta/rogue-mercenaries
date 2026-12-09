@@ -179,7 +179,7 @@ public:
         if (snap.phase == netprobe::ArenaPhase::Cleared && snap.remaining == 0 && snap.result) {
             const auto& result = *snap.result;
             return rm::OnlineArenaEarnings{static_cast<int>(budget_), static_cast<int>(result.kills), result.credits,
-                                          result.rating, result.damage == 0};
+                                          result.rating, result.damage == 0, result.cut};
         }
         if (snap.phase == netprobe::ArenaPhase::Aborted && snap.playerDied && snap.fallenSeats == 3 && snap.wipe)
             return rm::OnlineArenaEarnings{static_cast<int>(budget_), static_cast<int>(snap.wipe->kills),

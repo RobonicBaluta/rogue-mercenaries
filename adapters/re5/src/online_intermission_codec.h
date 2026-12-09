@@ -1,5 +1,7 @@
 #pragma once
 
+// View format 11 (2026-12-09: a "?" stop's block after the voted maps, the Stop and Pick phases and the VoteStop and PickStop
+// actions; the Online: What's Next workshop, q-stops "next", N3 "vote").
 // View format 10 (2026-12-06: the maps as online_maps::WireCode, so a campaign area fits a byte; format 9 the key itself).
 // View format 9 (2026-11-30: each seat's voted map after the partner's vote, for the loading card's draw; format 8 the
 // partner's vote without them; format 7 neither; format 6 without the team box; format 4, three
@@ -36,8 +38,10 @@ constexpr std::size_t kBoxOffset = kGunStepsOffset + 1 + kMaxGunSteps * 2;  // c
 constexpr std::size_t kBoxEntrySize = 5;
 constexpr std::size_t kPartnerVoteOffset = kBoxOffset + 1 + kBoxSlots * kBoxEntrySize;  // the partner's vote plus one (0: none)
 constexpr std::size_t kVoteStagesOffset = kPartnerVoteOffset + 1;  // P1's and P2's voted maps plus one (0: none)
-constexpr std::size_t kSpareOffset = kVoteStagesOffset + 2;  // zero up to the destination byte
-constexpr std::uint8_t kViewFormat = 10;
+constexpr std::size_t kStopOffset = kVoteStagesOffset + 2;  // the "?" stop's block (StopBlock)
+constexpr std::size_t kStopSize = 13;
+constexpr std::size_t kSpareOffset = kStopOffset + kStopSize;  // zero up to the destination byte
+constexpr std::uint8_t kViewFormat = 11;
 static_assert(kSpareOffset <= kBodySize - 1, "the team box ends before the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -49,7 +53,7 @@ inline bool Printable(const std::string& s, std::size_t max) { return s.size() <
 inline bool ValidKind(Kind k) {
     return k == Kind::Purchase || k == Kind::Reroll || k == Kind::LeaveShop || k == Kind::VoteRoute || k == Kind::ReadyForMap ||
            k == Kind::BuyRewardToken || k == Kind::BuyHeal || k == Kind::Upgrade || k == Kind::ChooseElement || k == Kind::Sell ||
-           k == Kind::Store || k == Kind::Take;
+           k == Kind::Store || k == Kind::Take || k == Kind::VoteStop || k == Kind::PickStop;
 }
 // The actions ORGANIZE sends: no view row offers them.
 constexpr bool OrganizerKind(Kind k) { return k == Kind::Sell || k == Kind::Store || k == Kind::Take; }
@@ -70,11 +74,25 @@ inline bool ValidBox(const View& v) {
 }
 constexpr int kElementKinds = 5;  // rm::Element's (kAllElements)
 inline bool ValidPhase(Phase p) {
-    return p == Phase::Shop || p == Phase::Route || p == Phase::Waiting || p == Phase::Chosen ||
+    return p == Phase::Shop || p == Phase::Route || p == Phase::Waiting || p == Phase::Chosen || p == Phase::Stop || p == Phase::Pick ||
            EndsSession(p);
 }
+// The "?" stop's block: nothing without a stop; votes and the choice among the rows a stop has; what this seat's machine does
+// only once the stop is settled; a stop's screen always names its stop.
+inline bool ValidStop(const View& v) {
+    const auto& s = v.stop;
+    if (!s.index) return s == StopBlock{} && v.phase != Phase::Stop;
+    if (s.votes[0] > kMaxRows || s.votes[1] > kMaxRows || s.chosen > kMaxRows || (s.flags & ~(kStopDrawn | kStopWon)) ||
+        s.heal > 100 || s.hurt > 100 || s.ammo > kStopAmmoInHand) return false;
+    if (!s.chosen && (s.flags || s.serial || s.heal || s.hurt || s.ammo || s.takeItem)) return false;
+    // A settled stop's choice is one both voted for or one of the two (a split vote, drawn).
+    if (s.chosen && (s.votes[0] == 0 || s.votes[1] == 0 || !s.serial ||
+                     (s.chosen != s.votes[0] && s.chosen != s.votes[1]) || ((s.flags & kStopDrawn) != 0) != (s.votes[0] != s.votes[1])))
+        return false;
+    return v.phase != Phase::Stop || !s.chosen;
+}
 inline bool ValidView(const View& v) {
-    if (v.gunStepCount > kMaxGunSteps || !ValidBox(v)) return false;
+    if (v.gunStepCount > kMaxGunSteps || !ValidBox(v) || !ValidStop(v)) return false;
     for (std::size_t i = 0; i < kMaxGunSteps; ++i) {
         const auto& step = v.gunSteps[i];
         if (i >= v.gunStepCount ? !(step == GunStep{}) : (!step.gun || !step.steps || step.steps > 60)) return false;
@@ -106,14 +124,23 @@ inline bool ValidView(const View& v) {
             // The gun it is for (its item, for its picture), no count, no catalog id.
             if (v.phase != Phase::Shop || (row.gameItem && (row.gameItem < 0x0100 || row.gameItem > 0x01FF)) || row.quantity ||
                 !row.catalogId.empty() || (row.purchased && row.enabled)) return false;
+        } else if (row.kind == Kind::VoteStop) {
+            // A stop's choice: its cost (price), the item it hands over (gameItem), nothing bought.
+            if (v.phase != Phase::Stop || row.quantity || row.purchased || !Printable(row.catalogId, kCatalogLimit)) return false;
+        } else if (row.kind == Kind::PickStop) {
+            // The seat's own pick after the stop: a gun or an item (its picture and count), a perk, Naira (its amount in price).
+            if (v.phase != Phase::Pick || row.quantity > online_inventory::kMaxCount || row.purchased ||
+                !Printable(row.catalogId, kCatalogLimit)) return false;
         } else if (row.kind == Kind::ChooseElement) {
-            // The refined gun's item, the element offered (none for the random one), never bought or priced.
+            // The refined gun's item, the element offered (none for the random one), never bought or priced. Also after a
+            // stop's element re-pick (Phase::Pick).
             const int element = ElementOf(row.quantity);
             const bool random = row.choice == kRandomElement;
-            if (v.phase != Phase::Shop || row.choice > kRandomElement || (row.gameItem && (row.gameItem < 0x0100 || row.gameItem > 0x01FF)) ||
+            if ((v.phase != Phase::Shop && v.phase != Phase::Pick) || row.choice > kRandomElement || (row.gameItem && (row.gameItem < 0x0100 || row.gameItem > 0x01FF)) ||
                 (random ? row.quantity != 0 : (element < 0 || element >= kElementKinds || (row.quantity & ~(kEvolvedElement | 0xFF)))) ||
                 row.price || row.purchased || !row.catalogId.empty()) return false;
-        } else if (row.gameItem || row.quantity || row.purchased || !row.catalogId.empty() ||
+        } else if (row.gameItem || row.quantity || row.purchased ||
+                   (!row.catalogId.empty() && !(row.kind == Kind::VoteRoute && row.catalogId == kStopRouteId)) ||
                    (row.kind != Kind::Reroll && row.price)) return false;
     }
     return true;
@@ -166,6 +193,13 @@ inline bool EncodeBody(const View& v, Body& body) {
     // A map as its wire code plus one (0: none), so a campaign area's stage number fits (2026-12-06).
     const auto code = [](int stage) { return static_cast<std::uint8_t>(stage == -1 ? 0 : online_maps::WireCode(stage) + 1); };
     for (std::size_t i = 0; i < 2; ++i) body[kVoteStagesOffset + i] = code(v.voteStages[i]);
+    {
+        auto* s = body.data() + kStopOffset;
+        s[0] = v.stop.index; s[1] = v.stop.votes[0]; s[2] = v.stop.votes[1]; s[3] = v.stop.chosen; s[4] = v.stop.flags;
+        Write16(s + 5, v.stop.serial);
+        s[7] = v.stop.heal; s[8] = v.stop.hurt; s[9] = v.stop.ammo;
+        Write16(s + 10, v.stop.takeItem);
+    }
     body.back() = code(v.destination);
     Write64(body.data() + 4, v.supplies); Write32(body.data() + 12, v.acknowledged);
     PutText(body.data() + 16, v.status, kStatusLimit);
@@ -191,6 +225,11 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
     v.destination = stageOf(body.back());
     v.partnerVote = static_cast<int>(body[kPartnerVoteOffset]) - 1;
     for (std::size_t i = 0; i < 2; ++i) v.voteStages[i] = stageOf(body[kVoteStagesOffset + i]);
+    {
+        const auto* s = body.data() + kStopOffset;
+        v.stop = {s[0], {s[1], s[2]}, s[3], s[4], Read16(s + 5), s[7], s[8], s[9], Read16(s + 10)};
+        if (s[12] != 0) return false;
+    }
     v.healFraction = std::bit_cast<double>(Read64(body.data() + kHealOffset));
     if (body[3] != kViewFormat || v.count > kMaxRows || !GetText(body.data() + 16, kStatusLimit, v.status) ||
         !GetText(body.data() + 17 + kStatusLimit, kOwnerLimit, v.owner)) return false;

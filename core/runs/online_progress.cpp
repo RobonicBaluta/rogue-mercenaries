@@ -24,9 +24,12 @@ bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
     } else if (a.boss != -1) {
         return false;
     }
+    // END THIS ARENA online (2026-12-09, N2 "agree"): the kills pay, no clear part, a C (CompleteArena's ArenaEnd::Cut),
+    // and a cut arena's boss was not beaten.
+    if (a.cut && (a.rating != Rating::C || a.boss >= 0)) return false;
     const auto& credits = content.economy().credits;
     const double base = static_cast<double>(credits.per_kill) * a.kills +
-        (a.rating ? static_cast<double>(credits.per_arena_clear) * credits.rating_mult[RatingIndex(*a.rating)] : 0);
+        (a.rating && !a.cut ? static_cast<double>(credits.per_arena_clear) * credits.rating_mult[RatingIndex(*a.rating)] : 0);
     // Score climb: an S+ clear's credits once more by plus_credits_mult (CompleteArena's own rounding).
     const auto& score = content.economy().rating.score;
     const double plus = score.enabled && a.rating && *a.rating == Rating::S ? score.plus_credits_mult : 1.0;

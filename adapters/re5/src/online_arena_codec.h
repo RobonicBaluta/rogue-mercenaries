@@ -171,6 +171,9 @@ struct ArenaClear {
     std::uint32_t seconds = 0, kills = 0, damage = 0;
     std::int64_t supplies = 0, credits = 0;
     std::optional<ArenaClearScore> score;
+    // Ended by END THIS ARENA, both players agreeing (the Online: What's Next workshop, 2026-12-09, N2 "agree"): the kills
+    // pay, no clear part, a C (byte 76 of the result block, which was zero).
+    bool cut = false;
     bool operator==(const ArenaClear&) const = default;
 };
 
@@ -282,7 +285,7 @@ inline bool Valid(const Message& m) {
                    s.wipe->kills > s.target || s.wipe->credits < 0)) return false;
     if (s.result && (s.phase != ArenaPhase::Cleared || s.result->rating < rm::Rating::S ||
         s.result->rating > rm::Rating::C || s.result->kills > s.target ||
-        s.result->credits < 0 || s.result->supplies < 0)) return false;
+        s.result->credits < 0 || s.result->supplies < 0 || (s.result->cut && s.result->rating != rm::Rating::C))) return false;
     if (s.fallenSeats > 3 || (s.fallenSeats && (s.phase == ArenaPhase::Ready || s.phase == ArenaPhase::Preparing)) ||
         (s.fallenSeats == 3 && s.phase != ArenaPhase::Cleared && (!s.playerDied || s.phase != ArenaPhase::Aborted))) return false;
     if (s.hud) {
@@ -476,6 +479,7 @@ inline bool Encode(const Message& m, Packet& out) {
         Write32(out.data() + 64, r.seconds);
         Write32(out.data() + 68, r.kills);
         Write32(out.data() + 72, r.damage);
+        out[76] = r.cut ? 1 : 0;  // END THIS ARENA online (2026-12-09)
         out[92] = 8;
         out[93] = static_cast<std::uint8_t>(1 + static_cast<int>(r.rating));
         if (r.score) {
@@ -642,9 +646,11 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
     } else if (bytes[92] == 8) {
         const auto supplies = Read64(bytes + 48), credits = Read64(bytes + 56);
         if (!bytes[93] || supplies > INT64_MAX || credits > INT64_MAX) return false;
-        for (std::size_t i = 76; i < 92; ++i) if (bytes[i]) return false;
+        if (bytes[76] > 1) return false;
+        for (std::size_t i = 77; i < 92; ++i) if (bytes[i]) return false;
         value.snapshot.result = ArenaClear{static_cast<rm::Rating>(bytes[93] - 1), Read32(bytes + 64),
             Read32(bytes + 68), Read32(bytes + 72), static_cast<std::int64_t>(supplies), static_cast<std::int64_t>(credits)};
+        value.snapshot.result->cut = bytes[76] == 1;  // END THIS ARENA online (2026-12-09)
         if (const auto* sp = bytes + kScoreAt; sp[0] == 2) {
             value.snapshot.result->score = ArenaClearScore{Read32(sp + 4), Read32(sp + 8), Read32(sp + 12), Read32(sp + 16),
                                                            Read32(sp + 20), sp[3] != 0};
