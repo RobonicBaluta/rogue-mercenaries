@@ -1870,6 +1870,7 @@ ArenaExchangeStatus GetArenaExchangeStatus() {
     result.peerSlot = g_arena.peerSlot;
     result.localReady = Recent(g_arena.localReady, g_arena.localReadyAt, now);
     result.peerReady = Recent(g_arena.peerReady, g_arena.peerReadyAt, now);
+    result.peerWithdrew = !g_arena.peerReady && g_arena.peerReadyAt != 0 && Recent(true, g_arena.peerReadyAt, now);
     const auto& window = localHost ? g_arena.sent : g_arena.received;
     result.hasSnapshot = window.hasSnapshot;
     result.snapshot = window.lastSnapshot;

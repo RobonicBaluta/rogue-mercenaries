@@ -359,6 +359,89 @@ TEST_CASE("a stopped start says which side stopped it", "[online][online_startup
         bridge.Tick(91.0);
         CHECK(bridge.error() == "Online startup timed out or the session changed.");
     }
+    // 2026-12-09, lobby 243748783644814: the guest took its kit, its own grid check stopped it 15 ms later and withdrew its
+    // readiness; the host heard "not ready" 78 ms after and said "timed out".
+    SECTION("the host, the guest's readiness withdrawn after it took its kit") {
+        FakeWire wire(true);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        hostAtCommand(wire, bridge);
+        wire.inventory.acknowledged = 1;
+        wire.arena.peerReady = false;
+        wire.arena.peerWithdrew = true;
+        bridge.Tick(2.0);
+        CHECK(bridge.phase() == Phase::Aborted);
+        CHECK(bridge.error() == "The guest stopped the start (the guest's log says why).");
+    }
+    SECTION("the guest, the host's readiness withdrawn with no Aborted frame") {
+        FakeWire wire(false);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        guestAtInventory(wire, bridge);
+        wire.arena.peerReady = false;
+        wire.arena.peerWithdrew = true;
+        bridge.Tick(2.0);
+        CHECK(bridge.error() == "The host stopped the start (the host's log says why).");
+    }
+    SECTION("a partner gone silent mid-start (no \"not ready\" heard) still reads timed out") {
+        FakeWire wire(true);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        hostAtCommand(wire, bridge);
+        wire.arena.peerReady = false;
+        bridge.Tick(2.0);
+        CHECK(bridge.error() == "Online startup timed out or the session changed.");
+    }
+}
+
+// 2026-12-09, lobby 243748783644814: the guest's Krauser took his kit (the longbow 010F x1), then his shadow run's bow took
+// its 35 arrows (DriveArrows) while the start still compared his grid with the acknowledged one, and the start stopped:
+// "Acknowledged starting inventory changed or could not be verified." Nothing but the start may write the grid until this
+// machine's arena runs (HoldsOwnGrid); the host's specials already waited for HostReady.
+TEST_CASE("the start holds this machine's grid until its arena runs", "[online][online_startup]") {
+    const auto content = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(content.ok());
+    int applies = 0;
+    bool grantSeen = false;
+    FakeWire wire(false);
+    wire.peer = Peer(Sel("chris", "chris_bsaa"));
+    online_inventory::Inventory grid{};
+    auto callbacks = TestCallbacks(applies, grantSeen);
+    callbacks.readOwnGrid = [&grid]() -> std::optional<online_inventory::Inventory> { return grid; };
+    Bridge<FakeWire> bridge(wire, std::move(callbacks));
+    CHECK_FALSE(HoldsOwnGrid(bridge.phase(), 0));  // no start yet
+    REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("krauser", "krauser_face_paint"), 55, kCoopBudget, 0.0));
+    CHECK(HoldsOwnGrid(bridge.phase(), 0));
+    bridge.Tick(0.0);
+    wire.selection.ownAccepted = true;
+    bridge.Tick(1.0);
+    CHECK(HoldsOwnGrid(bridge.phase(), 0));
+    online_inventory::Message command;
+    command.revision = 1;
+    command.inventory[1].item = 0x010F;  // the longbow, as the host's start gave it: one "round"
+    command.inventory[1].count = 1;
+    wire.command = command;
+    grid = command.inventory;  // applyOwn's write, as the game holds it after
+    bridge.Tick(2.0);
+    REQUIRE(bridge.phase() == Phase::GuestWaiting);
+    // The guest's shadow run is made here, before the host's Active: still held.
+    CHECK(HoldsOwnGrid(bridge.phase(), 0));
+    bridge.Tick(3.0);
+    CHECK(bridge.phase() == Phase::GuestWaiting);  // the grid as acknowledged: the start goes on
+    // What a write while held does (the bow's arrows went on): the start stops.
+    SECTION("a write while held stops the start") {
+        grid[1].count = 35;
+        bridge.Tick(4.0);
+        CHECK(bridge.phase() == Phase::Aborted);
+        CHECK(bridge.error() == "Acknowledged starting inventory changed or could not be verified.");
+    }
+    SECTION("once the arena runs the grid is the player's") {
+        wire.arena.snapshot.phase = netprobe::ArenaPhase::Active;
+        CHECK_FALSE(HoldsOwnGrid(bridge.phase(), 1));
+        CHECK_FALSE(HoldsOwnGrid(bridge.phase(), 2));
+        CHECK_FALSE(HoldsOwnGrid(Phase::HostReady, 0));
+        CHECK_FALSE(HoldsOwnGrid(Phase::Aborted, 0));
+        grid[1].count = 35;
+        bridge.Tick(4.0);
+        CHECK(bridge.phase() == Phase::GuestWaiting);
+    }
 }
 
 TEST_CASE("startup waits for owner weapon preparation before reading or applying either grid", "[online][online_startup]") {

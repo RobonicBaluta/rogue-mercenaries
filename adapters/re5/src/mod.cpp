@@ -11222,6 +11222,8 @@ void UpdateBowLaser() {
     RM_LOGI("bow laser: the longbow's laser sight %s (its record's mbLaserSight %d -> %d)", want ? "on" : "as the game has it", now, to);
 }
 
+bool OnlineStartHoldsOwnGrid();  // below
+
 // Each player in turn (ForEachSeatTurn): this seat's bow and arrows; seat 0's turn also decides the record's flag for the
 // match and marks the bows of players who are no seat (a computer partner) to never run out.
 void DriveArrows(double now) {
@@ -11262,6 +11264,9 @@ void DriveArrows(double now) {
             }
         }
     }
+    // The online start still compares this machine's grid with the one both acknowledged: its bow waits (a fresh bow's
+    // arrows went on mid-check and stopped the start, 2026-12-09). Nothing is consumed or heard yet, so nothing is lost.
+    if (online && OnlineStartHoldsOwnGrid()) return;
     int owed = run.ConsumeArrows();
     if (online && !g->onlineWave.isHost) {
         // The guest's own: earned on the host (HearGuestArrows).
@@ -14758,6 +14763,13 @@ online_run::HostSession* OnlineHostSpecialsSession() {
     if (!OnlineArenaOwnsMatch() || !g->onlineWave.isHost || !g_onlineStageStartup || !g_onlineStageStartup->bridge) return nullptr;
     auto* session = g_onlineStageStartup->bridge->Session();
     return session && session->active() ? session : nullptr;
+}
+
+// The online start still checks this machine's own grid (online_startup::HoldsOwnGrid): the guest's shadow run is made at
+// GuestWaiting, before the host's Active, so whatever it drives that writes the grid waits for this.
+bool OnlineStartHoldsOwnGrid() {
+    if (!OnlineArenaOwnsMatch() || !g_onlineStageStartup || !g_onlineStageStartup->bridge) return false;
+    return online_startup::HoldsOwnGrid(g_onlineStageStartup->bridge->phase(), g->onlineWave.displayPhase);
 }
 
 struct OnlineGuestSpecials {

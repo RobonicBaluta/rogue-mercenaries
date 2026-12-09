@@ -57,6 +57,9 @@ struct ArenaExchangeStatus {
     std::uint8_t peerSlot = 0xFF;
     bool localReady = false; // local resource claim sent recently
     bool peerReady = false;  // peer resource claim received recently
+    // The peer said "not ready" recently: it withdrew on purpose (its own stop), not a silence. 2026-12-09, the guest
+    // stopped its start and the host, seeing only `peerReady` false, said "timed out".
+    bool peerWithdrew = false;
     bool hasSnapshot = false;
     bool snapshotStale = false;
     ArenaSnapshot snapshot{};

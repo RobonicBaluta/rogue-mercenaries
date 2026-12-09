@@ -35,6 +35,14 @@ inline std::optional<std::uint32_t> FirstCoopBudget(const rm::Content& content) 
     return static_cast<std::uint32_t>(std::max(1L, std::lround(scaled)));
 }
 
+// Whether the start still compares this machine's own grid with the one both acknowledged (each Preparing tick; the guest
+// once more as it sees Active), so nothing but the start may write it: from Begin or Continue until this machine's arena
+// runs (`displayPhase` 1; 0 while an arena is prepared). The host's specials wait for HostReady already; the guest's ran
+// from GuestWaiting on, and Krauser's bow taking its 35 arrows stopped the start (2026-12-09, lobby 243748783644814).
+inline bool HoldsOwnGrid(Phase phase, int displayPhase) {
+    return phase != Phase::Idle && phase != Phase::Aborted && phase != Phase::HostReady && displayPhase == 0;
+}
+
 struct PreparationBindResult {
     bool bound = false;
     bool preparingPublished = false;
@@ -512,6 +520,10 @@ private:
         if (!host_ && arena.armed && arena.hasSnapshot && arena.snapshot.epoch == epoch_ &&
             arena.snapshot.phase == netprobe::ArenaPhase::Aborted)
             return "The host stopped the arena (the host's log says why).";
+        // A stop after the kit was accepted reaches the other side only as its readiness withdrawn (2026-12-09, lobby
+        // 243748783644814: the guest's own grid check stopped it and the host said "timed out").
+        if (arena.armed && arena.peerWithdrew)
+            return host_ ? "The guest stopped the start (the guest's log says why)." : "The host stopped the start (the host's log says why).";
         return "Online startup timed out or the session changed.";
     }
     Apply ApplyOrVerify(const online_inventory::Inventory& target, std::uint32_t revision) {
