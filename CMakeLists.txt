@@ -265,6 +265,7 @@ if(RM_BUILD_TESTS)
         tests/test_send_logs.cpp
         tests/test_test_checks.cpp
         tests/test_online_run_card.cpp
+        tests/test_online_rejoin.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

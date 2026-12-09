@@ -55,6 +55,13 @@ int HostLobbyAscension();
 void SetHostContinue(std::uint64_t run, int arena = 0);
 std::optional<std::uint64_t> HostLobbyContinue();
 std::optional<int> HostLobbyContinueArena();
+// One-press rejoin (the Online: The Next Level workshop, N5 "press"; online_rejoin.h): a host going on with run `run` (its
+// first epoch) publishes the run's own build value (online_rejoin::RejoinTag) in place of the plain one, so only its partner's
+// search lists the lobby; and a partner's next searches ask for that value alone. 0: the plain tag, as every other lobby.
+void SetHostRejoin(std::uint64_t run);
+std::uint64_t HostRejoin();
+void SetRejoinSearch(std::uint64_t run);
+std::uint64_t RejoinSearch();
 // M11b B8's probe (2026-11-30): the boss arena (its stage key; -1 none) this player's hosted lobbies publish, and the joined
 // lobby's as its host published it, so the guest loads the probe's boss with its stage too and only the host turns it on.
 void SetHostBossProbe(int stage);

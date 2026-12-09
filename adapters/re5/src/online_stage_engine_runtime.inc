@@ -182,7 +182,13 @@ void SettleOnlineProfile() {
     if (!complete && !startup.confirmedWipe && startup.continuationQueued) {
         startup.settlementQueued = true;
         RM_LOGI("online resume: the run stopped before its end; kept for CONTINUE ONLINE RUN, not banked");
-        g->toasts.Push("Run saved: CONTINUE ONLINE RUN in ONLINE CO-OP picks it up with your partner.");
+        // N5 "press" (2026-12-10): back in ONLINE CO-OP the host's game hosts the run again and the partner's looks for it,
+        // unless both chose SAVE AND LEAVE (online_rejoin.inc).
+        const bool leaving = OnlineRunCardLeaving() != nullptr;
+        NoteOnlineRunKept(startup.host, startup.firstEpoch, leaving);
+        g->toasts.Push(leaving ? "Run saved: CONTINUE ONLINE RUN in ONLINE CO-OP picks it up with your partner."
+                       : startup.host ? "Run saved: back in ONLINE CO-OP your game hosts it again for your partner."
+                                      : "Run saved: back in ONLINE CO-OP your game looks for your host to rejoin.");
         return;
     }
     g_onlineProfileWrites.push_back({startup.firstEpoch, {}, 0, {}, complete});

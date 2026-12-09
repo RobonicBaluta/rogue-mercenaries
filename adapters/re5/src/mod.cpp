@@ -5221,6 +5221,8 @@ bool ArmOnlineContinue(const rm::RunController& run, const rm::OnlineRunCheckpoi
 void DropOnlineContinue() {
     g->onlineContinue.reset();
     online_sessions::SetHostContinue(0);
+    online_sessions::SetHostRejoin(0);    // nor is it a rejoin's lobby or search (online_rejoin.inc)
+    online_sessions::SetRejoinSearch(0);
 }
 
 // The Rogue lobby and a saved run (M11b B9): none; this lobby goes on with this player's saved run (a guest arms it when
@@ -5274,6 +5276,8 @@ LobbyContinue OnlineLobbyContinue(const rm::RunController& run, bool host) {
     g_lobbyContinueWhy.clear();
     return LobbyContinue::Continuing;
 }
+
+#include "online_rejoin.inc"  // one-press rejoin after a stop or a drop (N5 "press"): CONTINUE ONLINE RUN by itself
 
 // RUN LENGTH's ASCENSION row (the user's Ascension Workshop, answered 2026-12-07: "A row on RUN LENGTH": left and right change
 // it, the box lists what's on, it starts at your highest): on top once a level is open (Uroboros Wesker beaten). Its box: the
@@ -7198,12 +7202,13 @@ private:
                                        online_sessions::GetStatus().hookInstalled && autopilot::OnlineFlowAvailable();
                 const bool publicAvailable = available && online_sessions::RogueDiscoveryAvailable();
                 // M11b B9 (2026-11-30, the user: "a way to continue playing the same run together after someone dropped"):
-                // a run kept to go on together comes first. Its host opens a private party on the saved arena and invites;
-                // its partner accepts that invite. Each goes on as the character, items and run it had.
+                // a run kept to go on together comes first. Each goes on as the character, items and run it had. Since N5
+                // "press" (the Online: The Next Level workshop, 2026-12-10) its host opens the saved run's own lobby and its
+                // partner's game finds it (online_rejoin.inc), as both games do by themselves after a stop.
                 if (const auto* saved = run.OnlineContinue()) {
                     const auto part = ReadSavedOnlineRun(*saved);
-                    Item go{"CONTINUE ONLINE RUN", saved->host ? "Host your saved run again as a private party\nand invite your partner. Both go on as you were."
-                                                              : "Accept your host's Steam invitation to go on\nwith your saved run, as you were.",
+                    Item go{"CONTINUE ONLINE RUN", saved->host ? "Host your saved run again. Your partner's game\nfinds it and rejoins with one press."
+                                                              : "Find your host's lobby of your saved run and\nrejoin it with one press (up to 5 minutes).",
                             !available || !part, 0, "flag"};
                     go.key = "online:continue";
                     if (part) go.detail = "ARENA " + std::to_string(part->arena);
@@ -7214,7 +7219,7 @@ private:
                     if (before && before->arena != part->arena) {
                         go.detail = "ARENA " + std::to_string(std::min(before->arena, part->arena)) + " OR " +
                                     std::to_string(std::max(before->arena, part->arena));
-                        go.help = "Accept your host's Steam invitation to go on\nat the arena your host's save is at.";
+                        go.help = "Find your host's lobby of your saved run and go\non at the arena your host's save is at.";
                     }
                     if (part && saved->host) go.stage = part->stage;
                     screen.items.push_back(std::move(go));
@@ -7292,7 +7297,10 @@ private:
                 lobby.title = (part ? "ARENA " + std::to_string(part->arena) : std::string("FIRST ARENA")) + "   " +
                               (map ? Upper(online_maps::Name(*map)) : std::string("THE HOST'S CHOICE"));
                 if (map) lobby.stage = *map;
-                if (host) lobby.chips.push_back(online_sessions::RoguePrivateLobbyId() != 0 ? "PRIVATE LOBBY   INVITE ONLY" : "PUBLIC LOBBY");
+                // N5 "press": a rejoin's lobby is listed to its partner's search alone (online_rejoin.inc).
+                const bool rejoinHost = host && online_sessions::HostRejoin() != 0;
+                if (host) lobby.chips.push_back(rejoinHost ? "REJOIN LOBBY   FOR YOUR PARTNER" :
+                                                online_sessions::RoguePrivateLobbyId() != 0 ? "PRIVATE LOBBY   INVITE ONLY" : "PUBLIC LOBBY");
                 lobby.chips.push_back(host && partner < 0 ? "1 OF 2 PLAYERS" : "2 OF 2 PLAYERS");
                 if (host) lobby.chips.push_back("YOU HOST");
                 if (part) lobby.chips.push_back("SAVED RUN   ARENA " + std::to_string(part->arena));
@@ -7372,7 +7380,9 @@ private:
                         other.footnote = "Your partner is choosing a character and perks.";
                     } else {
                         other.state = "NOT HERE YET";
-                        other.footnote = invite ? "RB opens Steam to invite a friend." : "Your partner can join with Browse Hosts or Quick Join.";
+                        other.footnote = invite ? "RB opens Steam to invite a friend." :
+                                         rejoinHost ? "Their game finds this lobby and rejoins with one press." :
+                                                      "Your partner can join with Browse Hosts or Quick Join.";
                     }
                     lobby.cards.push_back(std::move(other));
                 }
@@ -7384,7 +7394,7 @@ private:
                 if (going == LobbyContinue::Mismatch)
                     lobby.note = g_lobbyContinueWhy.rfind("the host goes on at arena", 0) == 0
                                      ? "Your saved run and your host's are at different arenas: LEAVE"
-                                 : g->onlineContinue ? "This lobby is not your saved run: LEAVE, then accept your host's invitation"
+                                 : g->onlineContinue ? "This lobby is not your saved run: LEAVE, then CONTINUE ONLINE RUN finds your host's"
                                                      : "The host goes on with a saved run that is not yours: LEAVE to choose again";
                 Item arena{map ? "ARENA   " + Upper(online_maps::Name(*map)) : std::string("ARENA   THE HOST'S CHOICE"),
                            host ? "The arena you host. It is chosen in Online Co-op\nbefore the lobby opens." : "The host's starting arena.",
@@ -7427,7 +7437,8 @@ private:
                     partnerHelp = "Your partner is choosing a character and perks.";
                 } else {
                     partnerLabel += "NOT HERE YET";
-                    partnerHelp = "Your partner can join with Browse Hosts or Quick Join.";
+                    partnerHelp = rejoinHost ? "Their game finds this lobby and rejoins with one press." :
+                                               "Your partner can join with Browse Hosts or Quick Join.";
                 }
                 Item partnerRow{partnerLabel, partnerHelp, !invite, 0, invite ? "radio" : "person"};
                 partnerRow.key = "lobby/partner";
@@ -8616,42 +8627,16 @@ private:
                         d.next = ScreenId::OnlineStatus;
                         break;
                     }
-                    if (saved->host) {
-                        // The host's private party on the saved arena, its lobby naming the run (its partner's checks it).
-                        g->onlineMenuMode = 4;
-                        if (!autopilot::OnlineFlowAvailable() || !online_sessions::ArmPrivateHost()) {
-                            DropOnlineContinue();
-                            g->onlineMenuMessage = "PRIVATE PARTY UNAVAILABLE";
-                            d.outcome = Outcome::Push;
-                            d.next = ScreenId::OnlineStatus;
-                            break;
-                        }
-                        autopilot::SetOnlineHostStage(part->stage);
-                        if (part->arenas >= 0) online_sessions::SetHostRunArenas(part->arenas);
-                        online_sessions::SetHostContinue(saved->first_epoch, part->arena);  // its partner goes on at this arena
-                        host::ArmEarlyOnlineGate(part->stage);
-                        autopilot::SetOnlineMercenariesRole(0);
-                        RM_LOGI("online resume: CONTINUE ONLINE RUN hosts the saved run %llu at arena %d on %s",
-                                static_cast<unsigned long long>(saved->first_epoch), part->arena, online_maps::Name(part->stage));
-                    } else {
-                        // The partner joins by the host's invitation, as JOIN FRIEND'S INVITE.
-                        host::CancelEarlyOnlineGate();
-                        if (!autopilot::OnlineInviteFlowAvailable()) {
-                            DropOnlineContinue();
-                            g->onlineMenuMode = 0;
-                            g->onlineMenuMessage = "STEAM INVITES UNAVAILABLE";
-                            d.outcome = Outcome::Push;
-                            d.next = ScreenId::OnlineStatus;
-                            break;
-                        }
-                        g->onlineMenuMode = 6;
-                        g->onlineMenuMessage = "STEAM INVITE";
-                        online_sessions::ClearPrivateHostIntent();
-                        online_sessions::SetHostContinue(0);
-                        autopilot::SetOnlineMercenariesRole(1);
-                        autopilot::SetOnlineGuestMode(false, true);
-                        RM_LOGI("online resume: CONTINUE ONLINE RUN waits for the host's invitation to the saved run %llu",
-                                static_cast<unsigned long long>(saved->first_epoch));
+                    // N5 "press" (2026-12-10): the host's lobby of the saved run, its build value the run's own, or the
+                    // partner's search for it (online_rejoin.inc), the same entry the landing after a stop starts by itself. So a
+                    // game that closed and came back meets the other: the host here, the partner's game still looking; or the
+                    // partner here, the host's lobby still open.
+                    if (const char* why = BeginOnlineRejoin(*saved, *part, false)) {
+                        DropOnlineContinue();
+                        g->onlineMenuMessage = why;
+                        d.outcome = Outcome::Push;
+                        d.next = ScreenId::OnlineStatus;
+                        break;
                     }
                     d.outcome = Outcome::StartNativeMercenaries;
                     break;
@@ -30279,6 +30264,7 @@ private:
         }
         nativemenu::OnGameTick();
         autopilot::OnGameTick();
+        { ProfileScope p("tick:DriveOnlineRejoin"); DriveOnlineRejoin(now); }  // N5 "press": back to the saved run by itself
         if (g->settings.uiDemo) {
             DriveUiDemo(now);
         } else {
@@ -30712,7 +30698,8 @@ void DrawHud(const rm::RunSnapshot& s) {
         if (g_onlineStopReturn && !g_onlineStopReturn->ending) {  // M11b A6
             const bool kept = g_onlineStageStartup && g_onlineStageStartup->continuationQueued && !g_onlineStageStartup->confirmedWipe;
             const int left = std::max(1, static_cast<int>(std::ceil(g_onlineStopReturn->at - Now())));
-            tag.cardLines.push_back((kept ? std::string("The run is saved: CONTINUE ONLINE RUN picks it up. ") : std::string("The run is banked. ")) +
+            // N5 "press": a kept run is hosted again or looked for by itself once ONLINE CO-OP opens (online_rejoin.inc).
+            tag.cardLines.push_back((kept ? KeptRunStopLine() : std::string("The run is banked. ")) +
                                     "Back to the online menu in " + std::to_string(left) + " s.");
         }
     } else if (OnlineArenaOwnsMatch()) {
@@ -32107,6 +32094,16 @@ void DriveRogueLobby(std::uintptr_t menu) {
     WearLobbyPick();
     // The model takes g->mutex; the lobby's own lock is never held with it.
     nativemenu::Screen screen = g_menuModel.Build(level.id);
+    // N5 "press" (2026-12-10): a rejoin's lobby goes READY by itself once, its own READY as Y presses it (online_rejoin.inc):
+    // the saved run's character and perks are locked anyway, and the partner's A on REJOIN was the one press.
+    if (level.id == ScreenId::OnlineLobby && RejoinReadyDue()) {
+        for (int i = 0; i < static_cast<int>(screen.items.size()); ++i) {
+            if (screen.items[static_cast<std::size_t>(i)].key != "lobby/ready") continue;
+            if (g_menuModel.Decide(level.id, i).outcome == Outcome::Refresh) nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+            screen = g_menuModel.Build(level.id);
+            break;
+        }
+    }
     const int n = static_cast<int>(screen.items.size());
     if (level.fresh) {
         if (const int at = intermissionnav::FocusIndex(screen); at > 0) level.cursor = at;
@@ -32291,9 +32288,11 @@ bool DrawOnlineLobby() {
         return false;
     }
     int mode;
+    std::optional<online_rejoin::Card> rejoin;  // N5 "press": the rejoin's card while its entry runs (online_rejoin.inc)
     {
         std::lock_guard lock(g->mutex);
         mode = g->onlineMenuMode;
+        rejoin = RejoinCardNow(Now());
     }
     auto browser = autopilot::GetOnlineBrowser();
     {
@@ -32315,7 +32314,7 @@ bool DrawOnlineLobby() {
     auto screen = rogueLobby ? lobbyScreen :
         online_lobby::LobbyScreen(phase, mode, autopilot::OnlineEntryIsHost(), autopilot::OnlineHostStage(),
                                   autopilot::OnlineRematchStage(), browser, online_sessions::InviteProgress(),
-                                  online_sessions::HostLobbyStage().value_or(-1));
+                                  online_sessions::HostLobbyStage().value_or(-1), rejoin ? &*rejoin : nullptr);
     // A map change's loading card plays the route vote's draw first (the user's pick C "Slant Split", 2026-11-30).
     if (screen.loading && autopilot::OnlineRematchStage() >= 0) screen.draw = OnlineVoteDrawFor(autopilot::OnlineRematchStage());
     const bool hosts = !rogueLobby && screen.panel == nativemenu::Panel::Menu;
@@ -32344,6 +32343,7 @@ bool DrawOnlineLobby() {
                                                                                              online_lobby::PointerAction::Focus, row});
             else if (mouse.leftPresses) {
                 if (key == "refresh") autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Refresh});
+                else if (key == "rejoin") autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Choose, 0});
                 else if (key == "friends" || key == "invite") autopilot::RequestPartyOverlay();
                 else if (key == "back") autopilot::CancelOnlineEntry();
             }

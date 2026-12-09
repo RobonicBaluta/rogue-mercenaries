@@ -4,14 +4,16 @@
 #include "online_lobby_browser.h"
 #include "online_lobby_input.h"
 #include "online_maps.h"
+#include "online_rejoin.h"
 #include "online_sessions.h"
 
 namespace rmre5::online_lobby {
 
+// `rejoin`: a one-press rejoin under way on this machine (online_rejoin.h), its card's facts; null for every other entry.
 inline nativemenu::Screen LobbyScreen(autopilot::OnlineEntryPhase phase, int mode, bool host, int selectedStage,
                                       int rematchStage, const Browser& browser,
                                       online_sessions::InviteStatus invite = online_sessions::InviteStatus::Waiting,
-                                      int lobbyStage = -1) {
+                                      int lobbyStage = -1, const online_rejoin::Card* rejoin = nullptr) {
     using Phase = autopilot::OnlineEntryPhase;
     using InviteStatus = online_sessions::InviteStatus;
     nativemenu::Screen screen;
@@ -27,7 +29,26 @@ inline nativemenu::Screen LobbyScreen(autopilot::OnlineEntryPhase phase, int mod
     switch (phase) {
         case Phase::Idle: break;
         case Phase::Connecting:
-            if (mode == 6) {
+            if (rejoin && !rejoin->host && mode == 2) {
+                // N5 "press": WAITING FOR <HOST> while their lobby is not listed, REJOIN <HOST>'S RUN (A) once it is. RE5's
+                // own list holds the one row the run's filter lets through, so A there is RE5's join and B its cancel.
+                const bool found = browser.state == State::Browsing && browser.count > 0;
+                if (browser.state == State::Joining) {
+                    screen.header = "REJOINING";
+                    screen.empty_help = "Connecting to " + rejoin->name + "'s lobby of your saved run.";
+                    break;
+                }
+                screen.header = online_rejoin::Title(*rejoin, found, found ? browser.rows[0].Text() : std::string());
+                if (found) {
+                    action("rejoin", "REJOIN", online_rejoin::Line(*rejoin, true) + "\nA: go on with your saved run together.");
+                    screen.items.back().button = "A";
+                    if (online_maps::Supported(browser.rows[0].stage)) screen.items.back().stage = browser.rows[0].stage;
+                }
+                action("back", "NOT NOW", (found ? std::string() : online_rejoin::Line(*rejoin, false) + "\n") +
+                                              (found ? std::string("B: back to Online Co-op. CONTINUE ONLINE RUN stays there.")
+                                                     : online_rejoin::WaitingHelp(*rejoin)));
+                screen.items.back().button = "B";
+            } else if (mode == 6) {
                 if (browser.state == State::Joining || invite == InviteStatus::Loading || invite == InviteStatus::Ready) {
                     screen.header = "JOINING PRIVATE PARTY";
                     screen.empty_help = "Connecting to your friend's Rogue lobby.";
@@ -35,6 +56,9 @@ inline nativemenu::Screen LobbyScreen(autopilot::OnlineEntryPhase phase, int mod
                     screen.header = "JOIN A PRIVATE PARTY";
                     action("friends", "OPEN STEAM FRIENDS", "Accept your partner's RE5 invitation in Steam, then return here.");
                 }
+            } else if (host && rejoin && rejoin->host) {
+                screen.header = online_rejoin::Title(*rejoin, false);
+                screen.empty_help = online_rejoin::HostingHelp(*rejoin);
             } else if (host) {
                 screen.header = mode == 4 ? "PRIVATE PARTY" : "PUBLIC LOBBY";
                 screen.empty_help = "Opening your lobby on Steam.";
@@ -91,11 +115,17 @@ inline nativemenu::Screen LobbyScreen(autopilot::OnlineEntryPhase phase, int mod
                 action("invite", "INVITE A FRIEND", "Choose your partner in Steam. Your arena starts when they join.");
             } else {
                 screen.header = "ROGUE LOBBY";
-                screen.empty_help = host ? "Your partner can join with Browse Hosts or Quick Join." : "Connected. Getting both players ready.";
+                screen.empty_help = host && rejoin && rejoin->host ? rejoin->name + "'s game finds this lobby and rejoins with one press."
+                                    : host ? "Your partner can join with Browse Hosts or Quick Join." : "Connected. Getting both players ready.";
             }
             break;
         case Phase::Failed:
-            if (mode == 6 && invite == InviteStatus::Incompatible) {
+            if (rejoin && !rejoin->host && mode == 2) {
+                // The rejoin's own retry (online_rejoin::Wait): this card shows a moment, then the search starts again.
+                screen.header = "NOT REJOINED YET";
+                action("back", "NOT NOW", "Looking for " + rejoin->name + " again in a moment.\nB: back to Online Co-op.");
+                screen.items.back().button = "B";
+            } else if (mode == 6 && invite == InviteStatus::Incompatible) {
                 screen.header = "ROGUE BUILD MISMATCH";
                 action("back", "BACK TO ONLINE CO-OP", "Both players need the same Rogue version and gameplay files.");
             } else if (mode == 6 && invite == InviteStatus::Unavailable) {

@@ -18,6 +18,7 @@
 #include "memory.h"
 #include "online_handshake_codec.h"
 #include "online_maps.h"
+#include "online_rejoin.h"
 #include "re5_layout.h"
 #include "steam_ping.h"
 
@@ -115,13 +116,21 @@ std::uintptr_t Matchmaking() {
     return get ? get() : 0;
 }
 
+// One-press rejoin (N5 "press"): the run a host's next lobby goes on with for its partner alone, and the run a partner's next
+// searches look for (0: none). Their lobby's build value is the run's own (online_rejoin::RejoinTag).
+std::atomic<std::uint64_t> g_hostRejoin{0};
+std::atomic<std::uint64_t> g_rejoinSearch{0};
+
 bool FilterRogueSearch() {
-    const auto tag = DiscoveryTag();
+    // A rejoin's search asks for its run's lobby alone: the equal filter on the run's own build value lets nothing else through.
+    const auto rejoin = g_rejoinSearch.load();
+    const auto tag = online_rejoin::RejoinTag(DiscoveryTag(), rejoin);
     const auto matchmaking = Matchmaking();
     const auto methods = ReadOr<std::uintptr_t>(matchmaking, 0);
     const auto filter = ReadOr<FilterFn>(methods + 0x14, nullptr);
     if (!filter || tag.empty()) return false;
     filter(matchmaking, kLobbyKey, tag.c_str(), 0); // k_ELobbyComparisonEqual
+    if (rejoin) RM_LOGI("online rejoin: searching Steam for the saved run %llu's lobby only", static_cast<unsigned long long>(rejoin));
     return true;
 }
 
@@ -383,11 +392,17 @@ int EstimatePing(const std::string& place) {
 }
 
 bool AdvertiseRogueLobby(std::uint64_t lobby) {
-    const auto tag = DiscoveryTag();
+    // A rejoin's lobby publishes its run's own build value: other players' searches (the plain tag) never list it, its
+    // partner's (SetRejoinSearch) lists nothing else.
+    const auto rejoin = g_hostRejoin.load();
+    const auto tag = online_rejoin::RejoinTag(DiscoveryTag(), rejoin);
     const auto matchmaking = Matchmaking();
     const auto methods = ReadOr<std::uintptr_t>(matchmaking, 0);
     const auto set = ReadOr<SetLobbyDataFn>(methods + 0x50, nullptr);
     if (!set || !lobby || tag.empty() || !set(matchmaking, lobby, kLobbyKey, tag.c_str())) return false;
+    if (rejoin)
+        RM_LOGI("online rejoin: this lobby goes on with the saved run %llu for the partner's rejoin search only",
+                static_cast<unsigned long long>(rejoin));
     {
         // The host's pick and place, for a searching guest's Browse Hosts (DriveWear keeps them current).
         std::string wear, place;
@@ -1006,6 +1021,11 @@ std::optional<int> HostLobbyContinueArena() {
     const auto arena = Digits(HostLobbyValue(kLobbyContinueArenaKey), 3);
     return arena && *arena ? std::optional<int>(static_cast<int>(*arena)) : std::nullopt;
 }
+
+void SetHostRejoin(std::uint64_t run) { g_hostRejoin = run; }
+std::uint64_t HostRejoin() { return g_hostRejoin.load(); }
+void SetRejoinSearch(std::uint64_t run) { g_rejoinSearch = run; }
+std::uint64_t RejoinSearch() { return g_rejoinSearch.load(); }
 
 void SetHostBossProbe(int stage) { g_hostBossProbe = stage >= 0 && stage <= 9999 ? stage : -1; }
 
