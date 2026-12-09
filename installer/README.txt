@@ -824,6 +824,8 @@ ONLINE LEADERBOARDS
       Gunslinger Chris with his M92F and M29 (no M3), Defence Force Sheva with her M92F
       and AK-74 (no VZ61), and Darkside Chronicles Leon with the 50 rounds his text
       gives, not 100.
+    - New in 0.3.7: the public release of the closed betas 0.3.6a to 0.3.6h (their notes
+      here); nothing else changed since 0.3.6h.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
