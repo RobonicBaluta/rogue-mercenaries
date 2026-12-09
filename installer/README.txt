@@ -35,16 +35,32 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   the campaign's Ship Deck, Missile Area 2nd Floor, Engine Room, Caves and Last
   Platform. Both PCs load the area; each player starts at its entrance.
   "campaign_arenas": false in the host's adapter.json keeps them out.
-  Not there yet: the basic Majini only and no boss. A run of 4, 8 or 12 arenas is that
-  many regular arenas; ENDLESS goes on until both of you fall. At the end each player
-  banks the Credits they earned.
-  To test more, set "online_more_enemies": true in adapter.json on both PCs: the stages'
-  other enemies come too, four more campaign areas join the routes (the campaign's
-  Village, Ancient Village, Worship Area, Power Station), and arenas 4, 8 and 12
-  (endless: every 4th) are CHAMPION
-  fights, the stage's own heavyweight with a boss bar, calling in Majini as it weakens.
+  Not there yet in public packages: the basic Majini only and no boss. A run of 4, 8 or 12
+  arenas is that many regular arenas; ENDLESS goes on until both of you fall. At the end
+  each player banks the Credits they earned.
+  Test builds (closed betas), or "online_more_enemies": true in adapter.json on both PCs,
+  bring more: the stages' other enemies, four more campaign areas on the routes (the
+  campaign's Village, Ancient Village, Worship Area, Power Station), and real bosses:
+  arena 4 is the Uroboros (later also U-8 or Popokarimu) and arena 8 Uroboros Mkono,
+  fought on both screens with the boss bar; a boss beaten counts for both of you. The
+  other bosses, and arena 12 (endless: every 4th), are CHAMPION fights for now: the
+  stage's own heavyweight with a boss bar, calling in Majini as it weakens. A test
+  build's host can turn all this off with TEST BUILD in ONLINE CO-OP.
+  "?" stops come up on the run's map: each of you has one vote for its choices, a split
+  vote is drawn at random, and what a stop gives goes to each of you (Naira once, shared).
+  START's ROGUE: RUN (or F7) opens the RUN card: MOVE ME moves only you; END THIS ARENA
+  (after a minute with no kill) and SAVE AND LEAVE ask your partner, who holds A to agree.
+  STUCK? shows on both screens after 90 s without a kill.
   If one player falls, the other can finish the arena; the next arena brings them back.
   If the run stalls, send adapter.log from each PC and say which player hosted.
+
+TEST BUILDS (CLOSED BETAS)
+  A test build sends each online session's logs, and a crash's, to the mod's makers by
+  itself (the logs only: no Windows user name, no leaderboard key), says so the first
+  time, and shows LOGS SENT with a short code: give that code with your report. MOD
+  SETTINGS > SEND LOGS turns it off; SEND LOGS NOW sends them by hand. ONLINE CO-OP >
+  TESTS lists the version's online checks: mark each WORKED, DIDN'T or NOT TRIED, and
+  your marks go with your logs.
 
 THE LADDER
   Your first runs are 4 arenas long and end on a boss. Beating bosses opens harder

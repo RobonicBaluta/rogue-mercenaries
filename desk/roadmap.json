@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T19:49:43+01:00",
+ "updated": "2026-12-09T20:10:34+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -639,8 +639,8 @@
    "rank": 4,
    "stage": "testing",
    "created": "2026-11-29T12:00:00+01:00",
-   "updated": "2026-12-07T20:18:27+01:00",
-   "progress": "In 0.3.6d",
+   "updated": "2026-12-09T20:10:33+01:00",
+   "progress": "Real bosses online (Online: What's Next, q-bosses \"first\", N1 \"own\"): Uroboros, U-8, Popokarimu and Uroboros Mkono fight on their own stages at arenas 4 and 8 for both players; the other bosses stay champion fights; in test builds (TEST BUILD row) or with online_more_enemies. Replaces the Wesker probe checks.",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
@@ -650,7 +650,8 @@
     "00fddd5",
     "1a5644d",
     "72e7d2c",
-    "fb6f11f"
+    "fb6f11f",
+    "d996a3a"
    ],
    "history": [
     {
@@ -696,31 +697,43 @@
      "stage": "testing",
      "text": "In 0.3.6d",
      "version": "0.3.6d"
+    },
+    {
+     "at": "2026-12-09T20:10:33+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Real bosses online (Online: What's Next, q-bosses \"first\", N1 \"own\"): Uroboros, U-8, Popokarimu and Uroboros Mkono fight on their own stages at arenas 4 and 8 for both players; the other bosses stay champion fights; in test builds (TEST BUILD row) or with online_more_enemies. Replaces the Wesker probe checks.",
+     "commit": "d996a3a"
     }
    ],
    "checks": [
     {
-     "text": "Host an online run on the PC (HOST PUBLIC or PRIVATE PARTY), the Deck joins: at arena 3's NEXT ROUTE the arena 4 choices read 'Boss fight, Wesker'",
+     "text": "Host a Short run with TEST BUILD ON (ONLINE CO-OP), a partner joins: arena 4 is the Uroboros, on its own stage on both PCs",
      "result": "",
      "note": ""
     },
     {
-     "text": "Arena 4 on the PC: Wesker comes alone, a boss bar with three PHASE pips and a 'Boss: Wesker' toast",
+     "text": "Arena 4: both screens show \"Boss: Uroboros\" and its boss bar, and on the guest's screen it moves and attacks (not frozen, not invisible)",
      "result": "",
      "note": ""
     },
     {
-     "text": "Arena 4 on the Deck: Wesker is there too, at the same spot, moving and attacking (not frozen, not invisible)",
+     "text": "Shoot the Uroboros from either PC: its bar goes down on both screens; when it dies the arena clears on both and the run goes on",
      "result": "",
      "note": ""
     },
     {
-     "text": "Shoot Wesker from the Deck: his bar goes down on both screens",
+     "text": "The boss stays the boss: 15 s into arena 4 it does not turn into a Big Man Majini champion fight (that would mean the guest's PC did not see it)",
      "result": "",
      "note": ""
     },
     {
-     "text": "At two thirds and one third of his health four Majini come; when he dies they die with him and the arena clears",
+     "text": "After a Short run won, a new Short run's arena 4 can also be U-8 or Popokarimu: that boss fights on both screens too",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A Long run: arena 8 is Uroboros Mkono, fighting on both screens",
      "result": "",
      "note": ""
     }
@@ -1016,8 +1029,8 @@
    "rank": 9,
    "stage": "building",
    "created": "2026-11-29T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
-   "progress": "They come only with online_more_enemies or the host's F7 panel, off by default until seen on both machines.",
+   "updated": "2026-12-09T20:10:34+01:00",
+   "progress": "In test builds since 4f89bba: the TEST BUILD row turns more enemy types on for the host's online runs (checks on Online work). Default for everyone once the testers' marks pass (the Online: What's Next workshop, q-enemies \"next\").",
    "waiting": "A two-machine session with more enemy types on.",
    "workshop": {
     "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
@@ -1029,6 +1042,12 @@
      "by": "claude",
      "stage": "building",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-09T20:10:34+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "In test builds since 4f89bba: the TEST BUILD row turns more enemy types on for the host's online runs (checks on Online work). Default for everyone once the testers' marks pass (the Online: What's Next workshop, q-enemies \"next\")."
     }
    ]
   },
@@ -1214,9 +1233,9 @@
    "area": "online",
    "priority": "later",
    "rank": 7,
-   "stage": "asked",
+   "stage": "testing",
    "created": "2026-12-02T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
+   "updated": "2026-12-09T20:10:34+01:00",
    "workshop": {
     "url": "https://claude.ai/artifact/Xf7ddhdPEiwuCa2xGVWn8T",
     "title": "Run Events Workshop"
@@ -1227,8 +1246,47 @@
      "by": "claude",
      "stage": "asked",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-09T20:10:34+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "\"?\" stops online (Online: What's Next, q-stops \"next\", N3 \"vote\"): the same stops on both machines, one vote each per choice, a split vote drawn; the host settles, each player gets their own gains, Naira once. 8 of the 15 stops come up online.",
+     "commit": "37fae70"
     }
-   ]
+   ],
+   "progress": "\"?\" stops online (Online: What's Next, q-stops \"next\", N3 \"vote\"): the same stops on both machines, one vote each per choice, a split vote drawn; the host settles, each player gets their own gains, Naira once. 8 of the 15 stops come up online.",
+   "checks": [
+    {
+     "text": "The run map shows the same \"?\" stops on both screens, never on the first layer or a boss's",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Vote the route onto a \"?\": nobody travels; both see the stop's choices and each other's vote",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Pick different choices at a stop: \"Drawn at random\" shows and both of you get the same outcome",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "What a stop gives (items, ammo, a gun or perk pick) comes to each of you; the Naira it pays or costs changes once for the team",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Quit during a stop's vote, then CONTINUE ONLINE RUN: the same stop comes back with the same choices",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "37fae70"
+   ],
+   "waiting": ""
   },
   {
    "id": "bonus-time-campaign",
@@ -4808,7 +4866,7 @@
    "rank": 27,
    "stage": "building",
    "created": "2026-12-09T18:29:48+01:00",
-   "updated": "2026-12-09T19:49:43+01:00",
+   "updated": "2026-12-09T20:05:59+01:00",
    "history": [
     {
      "at": "2026-12-09T18:29:48+01:00",
@@ -4869,9 +4927,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Bosses online committed (d996a3a); merging the online RUN card + STUCK? and the \"?\" stops with votes"
+    },
+    {
+     "at": "2026-12-09T20:05:59+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "RUN card + STUCK? and \"?\" stops online merged (37fae70, 36/36 test groups); writing the testers' checks and the docs, then installing"
     }
    ],
-   "progress": "Bosses online committed (d996a3a); merging the online RUN card + STUCK? and the \"?\" stops with votes",
+   "progress": "RUN card + STUCK? and \"?\" stops online merged (37fae70, 36/36 test groups); writing the testers' checks and the docs, then installing",
    "workshop": {
     "url": "https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW",
     "title": "Online: What's Next"

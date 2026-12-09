@@ -605,7 +605,7 @@ Each step is done when its check passes; the ones marked (2) need two machines (
 - [~] B7 (2026-11-29, first step: adapter.json "online_more_enemies" lets the host's director spawn the five maps' other
   regular classes; off by default until each is seen on both machines; 2026-11-30: or the host's F7 panel, until the game closes) More enemies than uEm10: each class replicated and
   checked on both machines, the enemy_health table applied. Check (2): every class of the five maps.
-- [ ] B8 (2026-11-29, the user's pick: real bosses once the probe shows them on both machines, champion fights at arenas
+- [~] B8 (2026-11-29, the user's pick: real bosses once the probe shows them on both machines, champion fights at arenas
   4/8/12 until then: done in code with online_more_enemies, EconomyConfig::Champions, RunControllerOptions::champions, the
   arena heartbeat's champion block for both boss bars; first step: a developer probe, adapter.json "online_boss_probe": a boss arena's stage key on both
   machines loads that boss with every online stage (2026-11-30: or the host's F7 panel picks it, and its lobby carries it to the guest, RogueMercenariesBossProbe), the host's online test panel spawns it 4 m ahead announced as the
@@ -621,6 +621,17 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   kind 0xFF, NEXT ROUTE's "Boss fight, Wesker"), and developer_mode without "online_boss_probe" probes 506 (Wesker), so
   an ordinary online run hosted on the PC tests it at arena 4. Next, once he is seen on both machines: his phases'
   own adds and downs, then his arena (506 rides the Duo replay as the campaign areas do).
+  2026-12-09 (the Online: What's Next workshop, q-bosses "first", N1 "own"; d996a3a, not seen in game): real bosses on
+  their own stages at arenas 4 and 8 (Uroboros, U-8, Popokarimu, Uroboros Mkono: online_bosses.h), riding the Duo replay as
+  the campaign areas do; Aheri, Jill, Uroboros Wesker and Wesker stay champion fights; a boss the guest's PC does not see
+  moving in 15 s becomes a Big Man champion fight; bosses beaten banked for both. With online more enemies (test builds'
+  TEST BUILD row) and campaign arenas. Next: arena 12's bosses.
+- [~] B11 (2026-12-09, the same workshop: q-wayout "next", N2 "agree"; q-stops "next", N3 "vote"; 37fae70, not seen in
+  game) The RUN card and STUCK? online: MOVE ME alone, END THIS ARENA and SAVE AND LEAVE agreed by the partner (hold A,
+  20 s), ABANDON RUN locked; "?" stops online: one vote each per choice, a split drawn, the host settles, 8 of 15 events.
+- [~] B12 (2026-12-09, T1 "beta", T2 "upload", T3 "auto", T4 "card"; 66ad8d6, 806b085, 4f89bba) Testing by the server's
+  testers: closed betas are test builds (TEST BUILD row: bosses, more enemy types, champion fights), each online session's
+  and crash's logs uploaded on their own to the desk's TESTER LOGS, the TESTS row's marks with them.
 - [~] B9 (2026-11-30: layers 1 to 3 in code: the save at each map travel, the kept run, ABANDON, CONTINUE ONLINE RUN
   for both with the lobby's check, the resumed startup; not played) Resume: an online run's save point on the host,
   CONTINUE for both. Check (2).
