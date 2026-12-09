@@ -30419,10 +30419,10 @@ private:
         }
         { ProfileScope p("tick:DriveOnlineWear"); DriveOnlineWear(now); }
         { ProfileScope p("tick:DriveOnlineLobbyGate"); DriveOnlineLobbyGate(now); }  // a joiner without the mod (2026-12-10)
-        DriveOnlineDrops();
         { ProfileScope p("tick:UpdateModRedirects"); UpdateModRedirects(); }
         { ProfileScope p("tick:TraceTwinShots"); TraceTwinShots(now); }
         { ProfileScope p("tick:DrivePartner"); DrivePartner(now); }
+        { ProfileScope p("tick:DriveOnlineDrops"); DriveOnlineDrops(); }
         { ProfileScope p("tick:DriveFallenPartnerCamera"); DriveFallenPartnerCamera(); }
         { ProfileScope p("tick:DriveStops"); DriveStops(now); }
         { ProfileScope p("tick:DriveMissions"); DriveMissions(now); }
