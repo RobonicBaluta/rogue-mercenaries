@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T10:11:43+01:00",
+ "updated": "2026-12-09T10:42:33+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -4380,9 +4380,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 25,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-09T00:13:43+01:00",
-   "updated": "2026-12-09T09:50:11+01:00",
+   "updated": "2026-12-09T10:42:33+01:00",
    "history": [
     {
      "at": "2026-12-09T00:13:43+01:00",
@@ -4455,9 +4455,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Split vote restyled (bigger map, slabs, Anton), real LT/RT/L3/R3/START glyphs, help text reflows to its box, hang watchdog for everyone, CONTINUE RUN's line for runs saved between arenas, README and MOD SETTINGS guide; 29/29 pass. Waiting on the safety-net tests and rescue reasons (background), then install and the test list"
+    },
+    {
+     "at": "2026-12-09T10:42:33+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "All of it is built and installed on the PC (DLL 97110EA8): the RUN card from the pause screen and F7 (move me, end this arena, save and leave, held abandon, bug report), the STUCK? card, quits keep the run everywhere, the bug report, value arrows, confirm cards and a quick held SELL, the message strip, the corner tag, arena tags, waiting screens, STATISTICS in sections, split-screen select together and a bigger vote map, real LT/RT/L3/R3/START glyphs, help that wraps, and the safety nets tested with every rescue logged. 31/31 test groups; not played yet.",
+     "commit": "3e16ea8"
     }
    ],
-   "progress": "Split vote restyled (bigger map, slabs, Anton), real LT/RT/L3/R3/START glyphs, help text reflows to its box, hang watchdog for everyone, CONTINUE RUN's line for runs saved between arenas, README and MOD SETTINGS guide; 29/29 pass. Waiting on the safety-net tests and rescue reasons (background), then install and the test list",
+   "progress": "All of it is built and installed on the PC (DLL 97110EA8): the RUN card from the pause screen and F7 (move me, end this arena, save and leave, held abandon, bug report), the STUCK? card, quits keep the run everywhere, the bug report, value arrows, confirm cards and a quick held SELL, the message strip, the corner tag, arena tags, waiting screens, STATISTICS in sections, split-screen select together and a bigger vote map, real LT/RT/L3/R3/START glyphs, help that wraps, and the safety nets tested with every rescue logged. 31/31 test groups; not played yet.",
    "workshop": {
     "url": "https://claude.ai/artifact/Un2cDRyXf7CSkhNPD4F3K5",
     "title": "Smaller Improvements"
@@ -4477,6 +4484,116 @@
     "U7: split screen: both players pick on one character select at once, player 1's cursor orange, player 2's blue, each pad its own; skins on each player's half",
     "Quick picks: WAITING and connecting get a turning ring, the seconds waited and B CANCEL; STATISTICS in sections with big numbers; the split route vote restyled with the map as big as each half allows; the BACK rows stay",
     "Without asking: tests for the fixes that have none and the four safety nets; every rescue logs why; the hang watchdog for everyone (log only); offline spawns give up like online; real LT/RT/L3/R3/START glyphs; help text wraps itself; README's last-enemy text"
+   ],
+   "checks": [
+    {
+     "text": "Pause in an arena (START/Esc): ROGUE: RUN is under the game's rows (mouse too) and opens the RUN card; F7 in an arena opens and closes it too",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "RUN card, MOVE ME: you land on a spawn point with no enemy on it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "RUN card, END THIS ARENA: locked with IN N S until a minute passes with no kill, then it ends the arena: ARENA ENDED NO CLEAR BONUS, a C, the kills' Naira kept",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "RUN card, SAVE AND LEAVE: back to the Play menu; CONTINUE RUN starts that arena again (try it in arena 1 too)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "RUN card, ABANDON RUN: a tap does nothing; holding A about a second fills the bar and ends the run with RUN OVER",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "STUCK?: stand still with enemies left and no kill for 90 s: a card at the bottom; hold Y (F) moves you, hold X (R) ends the arena; it goes after 10 s or on a kill",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Quit (pause > QUIT) at the results, reward, SHOP, map or a ? stop: CONTINUE RUN comes back on that same screen with the same offers, and its help says so",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MAKE A BUG REPORT in MOD SETTINGS: Explorer opens on rogue-mercenaries-bug-report.zip; on the RUN card a message says where it is",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "F7 at the game's menus: the Rogue menu opens on the Play menu (no old F7 window)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS and RUN LENGTH's ASCENSION: values read < LARGE >; left/right and clicking an arrow change them, A steps on",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Confirm cards: ABANDON on CONTINUE RUN, START RUN over a saved run, and today's DAILY ask first (A goes on, B keeps)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "ORGANIZE: SELL needs a short hold (a tap doesn't sell); 'Sold for' and refusals show in a strip above the buttons",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Top right: a small tag in the menus' look; between arenas no debug list",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In an arena: boss tags, last-enemy markers, YOUR MOVES, Uroboros' form and the special rings in the menus' slabs, bigger with MENU TEXT",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Waiting screens (online, or split screen's WAITING FOR PLAYER 2): a turning ring and WAITING m:ss",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "STATISTICS: sections RUNS, KILLS, BOSSES, CHARACTERS, RECORDS, LAST RUN with big numbers; LAST RUN opens its results",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen with two pads: PLAYER 1 or 2 opens one CHARACTERS screen, an orange and a blue cursor, each pad its own, skins and READY on each player's card",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen's route vote: the map much bigger, each player's slab under it with the arena in big letters and VOTED/CHOOSING",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Pad glyphs: leaderboards' R3 / START / LT and the moves cards' stick clicks show a stick, the Menu button and a trigger, not text keycaps",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MENU TEXT on EXTRA LARGE: help text wraps evenly, no one-word lines",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After any rescue (a stuck enemy moved, a boss hold let go): adapter.log has a line starting 'rescue:' that says why",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "3e16ea8"
    ]
   },
   {
