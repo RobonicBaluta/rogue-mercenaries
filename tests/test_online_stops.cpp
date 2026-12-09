@@ -343,6 +343,102 @@ TEST_CASE("Online stops: the host's session at a stop: both screens, one vote ea
     CHECK_FALSE(host.LastStop());
 }
 
+// 2026-12-09, lobby 243750444682252: arena 1 cleared, the route vote went to a "?" stop and both chose "Leave". The core gave
+// the stop the next arena number and a result of its own; the host's next clear heartbeat read the run's last result (the
+// stop's) in place of the arena's, the wire refused the changed result and the host stopped the run ("The arena result could
+// not be sent."). The heartbeat reads FinishedArenaResult: the arena's, through the stop, until the next arena begins.
+TEST_CASE("Online stops: a settled stop leaves the clear's heartbeat the cleared arena's result", "[online-stops]") {
+    namespace aw = rmre5::netprobe::arena_wire;
+    const auto clearOf = [](const ArenaResult& r) {  // as the combat's Publish fills a Cleared frame
+        return rmre5::netprobe::ArenaClear{r.rating, static_cast<std::uint32_t>(r.time_seconds), static_cast<std::uint32_t>(r.kills),
+                                            static_cast<std::uint32_t>(std::ceil(r.damage_taken)), r.supplies_awarded, r.credits_accrued};
+    };
+    StopRun run;
+    auto& host = *run.host;
+    REQUIRE(host.FinishedArenaResult());
+    const ArenaResult arena = *host.FinishedArenaResult();
+    CHECK(arena.arena == 1);
+    CHECK(arena.stop_id.empty());
+    CHECK(arena.arena == host.controller()->state().arena_index);  // no stop yet: the run's last result is the arena's
+
+    // The host's frames to the guest: Preparing, Active, the kill's Cleared (FinishArena not yet), then the clear's result.
+    aw::Message frame;
+    frame.slot = 0;
+    frame.senderIsHost = true;
+    frame.resourcesReady = true;
+    frame.senderChallenge = 21;
+    frame.recipientChallenge = 42;
+    frame.snapshot.epoch = 99;
+    frame.snapshot.sequence = 1;
+    frame.snapshot.target = static_cast<std::uint32_t>(std::max(1, arena.kills));
+    frame.snapshot.remaining = frame.snapshot.target;
+    frame.snapshot.phase = rmre5::netprobe::ArenaPhase::Preparing;
+    aw::ReplayWindow sent;
+    REQUIRE(sent.Accept(frame));
+    ++frame.snapshot.sequence;
+    frame.snapshot.phase = rmre5::netprobe::ArenaPhase::Active;
+    REQUIRE(sent.Accept(frame));
+    ++frame.snapshot.sequence;
+    frame.snapshot.phase = rmre5::netprobe::ArenaPhase::Cleared;
+    frame.snapshot.remaining = 0;
+    REQUIRE(sent.Accept(frame));
+    ++frame.snapshot.sequence;
+    frame.snapshot.result = clearOf(arena);
+    REQUIRE(sent.Accept(frame));
+
+    // To the stop, and both vote its first open choice: settled.
+    run.ToStop();
+    const StopDef* stop = host.controller()->CurrentStop();
+    REQUIRE(stop);
+    std::size_t open = 0;
+    while (open < stop->choices.size() && !host.controller()->StopChoiceOpen(open, false)) ++open;
+    REQUIRE(open < stop->choices.size());
+    REQUIRE(run.Do(1, CommandKind::VoteStop, open).status.ok());
+    REQUIRE(run.Do(0, CommandKind::VoteStop, open).status.ok());
+    REQUIRE(host.LastStop());
+
+    // The run's last result is now the stop's, under the next arena number: what the heartbeat read before, refused.
+    const auto& state = host.controller()->state();
+    REQUIRE(state.results.size() == 2);
+    CHECK(state.results.back().arena == state.arena_index);
+    CHECK(state.results.back().arena == 2);
+    CHECK(state.results.back().stop_id == stop->id);
+    {
+        auto before = frame;
+        ++before.snapshot.sequence;
+        before.snapshot.result = clearOf(state.results.back());
+        auto window = sent;
+        CHECK_FALSE(window.Accept(before));
+    }
+    // What it reads now: the arena's own, unchanged, and the window takes it.
+    REQUIRE(host.FinishedArenaResult());
+    CHECK(host.FinishedArenaResult()->arena == 1);
+    CHECK(host.FinishedArenaResult()->stop_id.empty());
+    ++frame.snapshot.sequence;
+    frame.snapshot.result = clearOf(*host.FinishedArenaResult());
+    CHECK(frame.snapshot.result == clearOf(arena));
+    CHECK(sent.Accept(frame));
+
+    // Through the stop's pick and the route vote after it, the same; the next arena's start forgets it (its own clear's comes).
+    if (host.controller()->state().stop_pick) {
+        for (int seat = 0; seat < 2; ++seat) {
+            run.Deliver();
+            REQUIRE(run.Do(seat, CommandKind::PickStop, 0).status.ok());
+        }
+    }
+    run.Deliver();
+    REQUIRE(host.phase() == Phase::RouteSelection);
+    for (int seat = 0; seat < 2; ++seat) {
+        if (host.PendingElementChoice(seat)) REQUIRE(run.Do(seat, CommandKind::ChooseElement, 2).status.ok());
+    }
+    REQUIRE(host.FinishedArenaResult());
+    CHECK(clearOf(*host.FinishedArenaResult()) == clearOf(arena));
+    REQUIRE(run.Do(0, CommandKind::VoteRoute, 0).status.ok());
+    REQUIRE(run.Do(1, CommandKind::VoteRoute, 0).status.ok());
+    REQUIRE(host.BeginNextArena(host.controller()->PlannedMapKey(), 500.0).ok());
+    CHECK_FALSE(host.FinishedArenaResult());
+}
+
 TEST_CASE("Online stops: a split vote is drawn, and every choice's personal part goes to each seat", "[online-stops]") {
     // A run whose stop has two choices open to both (its Naira there, no item handed over).
     std::unique_ptr<StopRun> found;

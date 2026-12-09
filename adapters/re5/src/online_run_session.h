@@ -804,6 +804,7 @@ public:
         auto result = run_->CompleteArena(now, cut_ ? rm::ArenaEnd::Cut : rm::ArenaEnd::Cleared);
         if (result.ok()) {
             lastCompletedAt_ = now;
+            finishedArena_ = result->arena;
             // A cut arena's enemies left standing are the adapter's to put down; none of them counts any more.
             if (cut_) {
                 live_.clear();
@@ -968,6 +969,7 @@ public:
         resolvedRouteVote_ = -1;
         stopVote_.Close();
         lastStop_.reset();
+        finishedArena_ = 0;
         stopRouteVotes_ = {-1, -1};
         arenaStartedAt_ = now;
         startupCompensated_ = false;
@@ -1002,6 +1004,18 @@ public:
     };
     const online_stops::StopVote& StopVoteState() const { return stopVote_; }
     const std::optional<StopRecord>& LastStop() const { return lastStop_; }
+    // The result of the arena this session finished last (FinishArena: its clear or its cut), as the run holds it; null
+    // before FinishArena and from the next arena's start. Not the run's last result: a "?" stop settled after the arena
+    // takes the next arena number and a result of its own (core ChooseStop), and the clear's heartbeats must keep sending
+    // this one (2026-12-09, lobby 243750444682252: the stop's result went out in its place, the wire refused the changed
+    // result and the host stopped the run with "The arena result could not be sent.").
+    const rm::ArenaResult* FinishedArenaResult() const {
+        if (!run_ || finishedArena_ <= 0) return nullptr;
+        const auto& results = run_->state().results;
+        for (auto it = results.rbegin(); it != results.rend(); ++it)
+            if (it->arena == finishedArena_ && it->stop_id.empty()) return &*it;
+        return nullptr;
+    }
     // The route votes that led to the stop (the stop's screen keeps them for the log and the draw).
     const std::array<int, 2>& StopRouteVotes() const { return stopRouteVotes_; }
     // The stop met now, its index in the run's stops (-1: none).
@@ -1483,6 +1497,7 @@ private:
     double arenaStartedAt_ = 0.0;
     double lastCompletedAt_ = 0.0;
     bool cut_ = false;  // CutArena: the next FinishArena is END THIS ARENA's
+    int finishedArena_ = 0;  // FinishedArenaResult: the run's number of the arena FinishArena ended (0: none since it began)
     int initialStage_ = -1;
     bool startupCompensated_ = false;
     bool directorTicked_ = false;

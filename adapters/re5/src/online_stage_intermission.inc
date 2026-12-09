@@ -152,11 +152,12 @@ private:
                 return entry.kind == action->kind && entry.choice == action->choice;
             });
             bool doesNotFit = false;
-            const auto grid = row == end ? std::nullopt : inventory_.GuestPurchaseGrid(action->request, *row, doesNotFit);
+            const char* refused = nullptr;
+            const auto grid = row == end ? std::nullopt : inventory_.GuestPurchaseGrid(action->request, *row, doesNotFit, &refused);
             if (!grid) {
                 if (g_onlineStageUiHost.ViewModel().DeclineUnsentPurchase(action->request, doesNotFit)) {
-                    RM_LOGW("online shop: guest request %u not sent (%s); funds unchanged", action->request,
-                            doesNotFit ? "item does not fit" : "inventory or offer unavailable");
+                    RM_LOGW("online shop: guest request %u not sent (%s%s%s); funds unchanged", action->request,
+                            doesNotFit ? "item does not fit" : "inventory or offer unavailable", refused ? ": " : "", refused ? refused : "");
                     g_onlineStageUiHost.RequestRefresh();
                 }
                 return true;
@@ -170,18 +171,33 @@ private:
             const auto end = incoming->box.begin() + incoming->boxCount;
             const auto entry = std::find_if(incoming->box.begin(), end, [&](const auto& e) { return e.id == action->choice; });
             bool doesNotFit = false;
+            const char* refused = nullptr;
             std::optional<online_inventory::Inventory> grid;
             if (entry != end) {
                 online_intermission::Row row;
                 row.gameItem = entry->item;
                 row.quantity = entry->count;
-                grid = inventory_.GuestPurchaseGrid(action->request, row, doesNotFit);
+                grid = inventory_.GuestPurchaseGrid(action->request, row, doesNotFit, &refused);
             }
             if (!grid) {
                 const char* why = entry == end ? "Your partner took it first." : doesNotFit ? "There is no room for it in your inventory."
                                                                                             : "Your inventory could not be read. Try again.";
                 if (g_onlineStageUiHost.ViewModel().DeclineUnsentTake(action->request, why)) {
                     RM_LOGW("online box: guest request %u not sent (%s)", action->request, why);
+                    if (entry != end && refused) {
+                        // Which check said no, and the cells it was planned against (2026-12-09: "no room" with cells free).
+                        std::string cells;
+                        if (const auto own = inventory_.OwnGrid()) {
+                            for (std::size_t i = 0; i < own->size(); ++i) {
+                                char one[24];
+                                std::snprintf(one, sizeof one, " C%u:%04Xx%u", static_cast<unsigned>(i), static_cast<unsigned>((*own)[i].item),
+                                              static_cast<unsigned>((*own)[i].count));
+                                cells += one;
+                            }
+                        } else cells = " (not read)";
+                        RM_LOGW("online box: entry %u (%04X x%u) refused: %s; the grid:%s", static_cast<unsigned>(entry->id),
+                                static_cast<unsigned>(entry->item), static_cast<unsigned>(entry->count), refused, cells.c_str());
+                    }
                     g_onlineStageUiHost.RequestRefresh();
                 }
                 return true;

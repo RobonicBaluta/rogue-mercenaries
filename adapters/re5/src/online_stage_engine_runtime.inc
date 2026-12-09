@@ -134,9 +134,9 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
         award = rm::OnlineArenaEarnings{static_cast<int>(startup.budget), static_cast<int>(wipe.kills), wipe.credits, {}, false};
     } else if (startup.host && g_onlineStageCombat.cleared) {
         const auto* session = startup.bridge->Session();
-        const auto* run = session ? session->controller() : nullptr;
-        if (run && !run->state().results.empty() && run->state().results.back().arena == arena) {
-            const auto& result = run->state().results.back();
+        // The arena finished, not the run's last result (a "?" stop settled after it has its own; 2026-12-09).
+        if (const auto* finished = session ? session->FinishedArenaResult() : nullptr; finished && finished->arena == arena) {
+            const auto& result = *finished;
             award = rm::OnlineArenaEarnings{static_cast<int>(startup.budget), result.kills, result.credits_accrued,
                                             result.rating, result.no_damage};
             award->cut = result.cut;  // END THIS ARENA online (2026-12-09)

@@ -298,9 +298,10 @@ struct OnlineStageCombat {
         }
         if (phase == netprobe::ArenaPhase::Cleared && startup.bridge) {
             const auto* session = startup.bridge->Session();
-            const auto* run = session ? session->controller() : nullptr;
-            if (run && !run->state().results.empty() && run->state().results.back().arena == run->state().arena_index) {
-                const auto& r = run->state().results.back();
+            // The arena this session finished, not the run's last result: a "?" stop settled in the intermission has one of
+            // its own, and the wire refuses a clear whose result changes (2026-12-09, lobby 243750444682252).
+            if (const auto* finished = session ? session->FinishedArenaResult() : nullptr) {
+                const auto& r = *finished;
                 snapshot.result = netprobe::ArenaClear{r.rating, static_cast<std::uint32_t>(r.time_seconds),
                     static_cast<std::uint32_t>(r.kills), static_cast<std::uint32_t>(std::ceil(r.damage_taken)),
                     r.supplies_awarded, r.credits_accrued};
@@ -312,7 +313,36 @@ struct OnlineStageCombat {
                 }
             }
         }
-        return netprobe::PublishArenaSnapshot(snapshot);
+        if (netprobe::PublishArenaSnapshot(snapshot)) return true;
+        LogRefusedFrame(snapshot);
+        return false;
+    }
+
+    // Why a frame did not go, once an epoch and phase: the wire's own checks give no reason (2026-12-09, the stop's result
+    // sent in the clear's place could only be read from the code). The window's last frame against this one.
+    static void LogRefusedFrame(const netprobe::ArenaSnapshot& s) {
+        static std::uint64_t loggedEpoch = 0;
+        static int loggedPhase = -1;
+        if (loggedEpoch == s.epoch && loggedPhase == static_cast<int>(s.phase)) return;
+        loggedEpoch = s.epoch;
+        loggedPhase = static_cast<int>(s.phase);
+        const auto clear = [](const std::optional<netprobe::ArenaClear>& r) {
+            if (!r) return std::string("none");
+            char text[160];
+            std::snprintf(text, sizeof text, "rating %d, %u s, %u kills, %u damage, %lld supplies, %lld credits, score %u%s",
+                          static_cast<int>(r->rating), r->seconds, r->kills, r->damage, static_cast<long long>(r->supplies),
+                          static_cast<long long>(r->credits), r->score ? r->score->score : 0u, r->cut ? ", cut" : "");
+            return std::string(text);
+        };
+        const auto ex = netprobe::GetArenaExchangeStatus();
+        const auto& last = ex.snapshot;
+        RM_LOGW("online combat: frame %u (phase %d, epoch %llu, %u left) not sent: exchange %s, local %s, peer %s; the last sent: %s"
+                "frame %u, phase %d, epoch %llu, %u left; results: last %s, this %s; earned heals: last %u/%u, this %u/%u",
+                s.sequence, static_cast<int>(s.phase), static_cast<unsigned long long>(s.epoch), s.remaining,
+                ex.armed ? "armed" : "not armed", ex.localReady ? "ready" : "not ready", ex.peerReady ? "ready" : "not ready",
+                ex.hasSnapshot ? "" : "(none) ", last.sequence, static_cast<int>(last.phase),
+                static_cast<unsigned long long>(last.epoch), last.remaining, clear(last.result).c_str(), clear(s.result).c_str(),
+                last.earnedHealHp[0], last.earnedHealHp[1], s.earnedHealHp[0], s.earnedHealHp[1]);
     }
 
     void Stop(OnlineExperimentalStartup& startup, const char* reason) {
