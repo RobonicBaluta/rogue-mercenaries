@@ -35,22 +35,23 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   the campaign's Ship Deck, Missile Area 2nd Floor, Engine Room, Caves and Last
   Platform. Both PCs load the area; each player starts at its entrance.
   "campaign_arenas": false in the host's adapter.json keeps them out.
-  Not there yet in public packages: the basic Majini only and no boss. A run of 4, 8 or 12
-  arenas is that many regular arenas; ENDLESS goes on until both of you fall. At the end
-  each player banks the Credits they earned.
-  Test builds (closed betas), or "online_more_enemies": true in adapter.json on both PCs,
-  bring more: the stages' other enemies, four more campaign areas on the routes (the
-  campaign's Village, Ancient Village, Worship Area, Power Station), and real bosses:
-  arena 4 is the Uroboros (later also U-8 or Popokarimu) and arena 8 Uroboros Mkono,
-  fought on both screens with the boss bar; a boss beaten counts for both of you. The
-  other bosses, and arena 12 (endless: every 4th), are CHAMPION fights for now: the
+  Not there yet in public packages: the basic Majini only and no boss. A run of 4, 8 or
+  12 arenas is that many regular arenas; ENDLESS goes on until both of you fall. At the
+  end each player banks the Credits they earned.
+  Test builds (closed betas), or "online_more_enemies": true in adapter.json on both
+  PCs, bring more: the stages' other enemies, four more campaign areas on the routes
+  (the campaign's Village, Ancient Village, Worship Area, Power Station), and real
+  bosses: arena 4 is the Uroboros (later also U-8 or Popokarimu) and arena 8 Uroboros
+  Mkono, fought on both screens with the boss bar; a boss beaten counts for both of you.
+  The other bosses, and arena 12 (endless: every 4th), are CHAMPION fights for now: the
   stage's own heavyweight with a boss bar, calling in Majini as it weakens. A test
   build's host can turn all this off with TEST BUILD in ONLINE CO-OP.
   "?" stops come up on the run's map: each of you has one vote for its choices, a split
-  vote is drawn at random, and what a stop gives goes to each of you (Naira once, shared).
+  vote is drawn at random, and what a stop gives goes to each of you (Naira once,
+  shared).
   START's ROGUE: RUN (or F7) opens the RUN card: MOVE ME moves only you; END THIS ARENA
-  (after a minute with no kill) and SAVE AND LEAVE ask your partner, who holds A to agree.
-  STUCK? shows on both screens after 90 s without a kill.
+  (after a minute with no kill) and SAVE AND LEAVE ask your partner, who holds A to
+  agree. STUCK? shows on both screens after 90 s without a kill.
   If one player falls, the other can finish the arena; the next arena brings them back.
   If the run stalls, send adapter.log from each PC and say which player hosted.
 
@@ -846,6 +847,22 @@ ONLINE LEADERBOARDS
       MUSIC and an album's songs over the shop between arenas: before, only M (View on a
       pad) left them (thanks for the report).
     - New in 0.3.7a: MrPatriot's cleaner cut of Claire's Ultimate I and II portraits.
+    - New in 0.3.7b (a tester build): online bosses. Arena 4 is the Uroboros (later also
+      U-8 or Popokarimu) and arena 8 Uroboros Mkono, fought by both of you on the boss's
+      own stage, with the boss bar on both screens. The other bosses are still champion
+      fights.
+    - New in 0.3.7b: online "?" stops. Each of you votes on the stop's choices and a
+      split vote is drawn at random; what the stop gives goes to each of you, and its
+      Naira once.
+    - New in 0.3.7b: the RUN card online (START > ROGUE: RUN, or F7): MOVE ME moves only
+      you; END THIS ARENA and SAVE AND LEAVE ask your partner, who holds A to agree.
+      STUCK? shows on both screens.
+    - New in 0.3.7b: the host's TEST BUILD row in ONLINE CO-OP turns the online bosses,
+      more enemy types and champion fights on or off.
+    - New in 0.3.7b: a tester build sends each online session's logs, and a crash's, by
+      itself and shows LOGS SENT with a short code to give with your report; MOD
+      SETTINGS > SEND LOGS turns it off. ONLINE CO-OP > TESTS lists what to try: mark
+      each WORKED, DIDN'T or NOT TRIED.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

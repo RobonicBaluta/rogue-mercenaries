@@ -55,6 +55,8 @@ $player = Get-Content -LiteralPath (Join-Path $repoRoot 'configs\adapter.json') 
 if ($player.developer_mode) { throw 'configs\adapter.json has developer_mode on; testers get the player config' }
 
 $name = "RogueMercenaries-$Version"
+# A test build's files say so (the user, 2026-12-09: "make a package 0.3.7b-TesterBuild"): RogueMercenaries-0.3.7b-TesterBuild[-unlocked][-plugin].zip; the game's version stays 0.3.7b.
+if ($TestBuild) { $name += '-TesterBuild' }
 if ($OnlineTest) {
     $name += '-online-test'
 } else {
@@ -206,7 +208,7 @@ foreach ($album in (Get-Content -LiteralPath (Join-Path $repoRoot 'configs\music
 
 # Text files: Windows line endings, the version filled in.
 function Write-Text([string]$text, [string]$dst, [string]$version) {
-    $text = $text.Replace("`r`n", "`n").Replace("`n", "`r`n").Replace('{VERSION}', $version)
+    $text = $text.Replace("`r`n", "`n").Replace("`n", "`r`n").Replace('{VERSION}', $(if ($TestBuild) { "$version (TESTER BUILD)" } else { $version }))
     [System.IO.File]::WriteAllText($dst, $text, [System.Text.Encoding]::ASCII)
 }
 if ($pluginNote) { Write-Text $pluginNote (Join-Path $files 'plugins\README.txt') $Version }

@@ -1,0 +1,131 @@
+{
+  "version": "0.3.7b",
+  "checks": [
+    {
+      "id": "online-bosses#1",
+      "card": "online-bosses",
+      "label": "BOSSES ONLINE #1",
+      "text": "Host a Short run with TEST BUILD ON (ONLINE CO-OP), a partner joins: arena 4 is the Uroboros, on its own stage on both PCs"
+    },
+    {
+      "id": "online-bosses#2",
+      "card": "online-bosses",
+      "label": "BOSSES ONLINE #2",
+      "text": "Arena 4: both screens show \"Boss: Uroboros\" and its boss bar, and on the guest's screen it moves and attacks (not frozen, not invisible)"
+    },
+    {
+      "id": "online-bosses#3",
+      "card": "online-bosses",
+      "label": "BOSSES ONLINE #3",
+      "text": "Shoot the Uroboros from either PC: its bar goes down on both screens; when it dies the arena clears on both and the run goes on"
+    },
+    {
+      "id": "online-bosses#4",
+      "card": "online-bosses",
+      "label": "BOSSES ONLINE #4",
+      "text": "The boss stays the boss: 15 s into arena 4 it does not turn into a Big Man Majini champion fight (that would mean the guest's PC did not see it)"
+    },
+    {
+      "id": "online-bosses#5",
+      "card": "online-bosses",
+      "label": "BOSSES ONLINE #5",
+      "text": "After a Short run won, a new Short run's arena 4 can also be U-8 or Popokarimu: that boss fights on both screens too"
+    },
+    {
+      "id": "online-bosses#6",
+      "card": "online-bosses",
+      "label": "BOSSES ONLINE #6",
+      "text": "A Long run: arena 8 is Uroboros Mkono, fighting on both screens"
+    },
+    {
+      "id": "online-browse-hosts#1",
+      "card": "online-browse-hosts",
+      "label": "BROWSE HOSTS",
+      "text": "Open ONLINE CO-OP and try HOST PUBLIC, then QUICK JOIN and BROWSE HOSTS: no Runtime Error, and each host in BROWSE HOSTS shows its map, character and ping; QUICK JOIN picks the lowest ping"
+    },
+    {
+      "id": "online-work#1",
+      "card": "online-work",
+      "label": "ONLINE WORK #1",
+      "text": "Host's ONLINE CO-OP shows TEST BUILD < ON > and TESTS; the guest's lobby card reads TEST BUILD · BOSSES · MORE ENEMIES"
+    },
+    {
+      "id": "online-work#2",
+      "card": "online-work",
+      "label": "ONLINE WORK #2",
+      "text": "With TEST BUILD ON, online arenas bring other enemies besides the town Majini, on both screens (none frozen or invisible on the guest's)"
+    },
+    {
+      "id": "online-work#3",
+      "card": "online-work",
+      "label": "ONLINE WORK #3",
+      "text": "After an online session, back in the menus: LOGS SENT and a 4-letter code (MOD SETTINGS > SEND LOGS NOW does the same by hand)"
+    },
+    {
+      "id": "online-work#4",
+      "card": "online-work",
+      "label": "ONLINE WORK #4",
+      "text": "TESTS: mark a check WORKED, DIDN'T or NOT TRIED; it keeps its mark when you leave and come back"
+    },
+    {
+      "id": "online-work#5",
+      "card": "online-work",
+      "label": "ONLINE WORK #5",
+      "text": "In an online arena, START > ROGUE: RUN (or F7): MOVE ME moves only you; your partner stays where they are"
+    },
+    {
+      "id": "online-work#6",
+      "card": "online-work",
+      "label": "ONLINE WORK #6",
+      "text": "After a minute without a kill, END THIS ARENA on the RUN card: your partner gets an agree card; when they hold A, both see ARENA ENDED NO CLEAR BONUS, then results with a C"
+    },
+    {
+      "id": "online-work#7",
+      "card": "online-work",
+      "label": "ONLINE WORK #7",
+      "text": "Ask END THIS ARENA again and the partner presses B (or waits 20 s): the arena goes on and you are told"
+    },
+    {
+      "id": "online-work#8",
+      "card": "online-work",
+      "label": "ONLINE WORK #8",
+      "text": "From arena 2 on, SAVE AND LEAVE agreed by the partner: both leave, and CONTINUE ONLINE RUN in ONLINE CO-OP starts that arena again"
+    },
+    {
+      "id": "online-work#9",
+      "card": "online-work",
+      "label": "ONLINE WORK #9",
+      "text": "Stand still for 90 s with enemies left: the STUCK? card shows on both screens; holding Y moves only you"
+    },
+    {
+      "id": "stops-online#1",
+      "card": "stops-online",
+      "label": "STOPS ONLINE #1",
+      "text": "The run map shows the same \"?\" stops on both screens, never on the first layer or a boss's"
+    },
+    {
+      "id": "stops-online#2",
+      "card": "stops-online",
+      "label": "STOPS ONLINE #2",
+      "text": "Vote the route onto a \"?\": nobody travels; both see the stop's choices and each other's vote"
+    },
+    {
+      "id": "stops-online#3",
+      "card": "stops-online",
+      "label": "STOPS ONLINE #3",
+      "text": "Pick different choices at a stop: \"Drawn at random\" shows and both of you get the same outcome"
+    },
+    {
+      "id": "stops-online#4",
+      "card": "stops-online",
+      "label": "STOPS ONLINE #4",
+      "text": "What a stop gives (items, ammo, a gun or perk pick) comes to each of you; the Naira it pays or costs changes once for the team"
+    },
+    {
+      "id": "stops-online#5",
+      "card": "stops-online",
+      "label": "STOPS ONLINE #5",
+      "text": "Quit during a stop's vote, then CONTINUE ONLINE RUN: the same stop comes back with the same choices"
+    }
+  ]
+}
