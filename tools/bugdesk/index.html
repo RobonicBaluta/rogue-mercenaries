@@ -513,6 +513,46 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
 .post { position: relative; }
 .post.fresh::after { content: ""; position: absolute; top: 15px; left: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
 .prow.fresh .tt::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); margin-right: 7px; vertical-align: 1px; }
+
+/* tester logs: what test builds upload on their own, an online session a row, and the testers' marks on the cards */
+.sec.testers { grid-template-rows: auto minmax(0, 1fr); }
+.tread { color: var(--faint); font-size: 12px; }
+.tbody { overflow-y: auto; padding: 12px 18px 40px; min-width: 0; }
+.tbanner { max-width: 1100px; margin: 0 0 12px; }
+.tlist { display: flex; flex-direction: column; gap: 10px; max-width: 1100px; }
+.trow { position: relative; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--tc); border-radius: 6px; padding: 10px 14px 11px; min-width: 0; }
+.t-online { --tc: var(--blue); } .t-crash { --tc: var(--red); } .t-other { --tc: #8c806f; }
+.trow.focus { box-shadow: 0 0 0 2px var(--gold); }
+.trow.fresh::after { content: ""; position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 2px var(--bg); }
+.thead { display: flex; gap: 4px 12px; align-items: baseline; flex-wrap: wrap; }
+.thead h3 { margin: 0; flex: 1 1 auto; min-width: 0; font: 600 15.5px "Segoe UI", system-ui, sans-serif; color: var(--text); letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
+.thead .when { color: var(--faint); font-size: 12.5px; white-space: nowrap; }
+.tsum { color: var(--dim); font-size: 13px; margin-top: 3px; overflow-wrap: anywhere; }
+.tsum .tl { font: 600 11.5px Bahnschrift, sans-serif; letter-spacing: .1em; color: var(--gold); }
+.mk-worked { color: var(--olive); } .mk-didnt { color: var(--red); } .mk-not_tried { color: var(--faint); }
+.tchips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; align-items: center; }
+.chip.side { color: var(--olive); border-color: #3f4a23; }
+.chip.side.miss { color: var(--faint); border-style: dashed; border-color: var(--line); }
+.chip.code { font-family: Consolas, "Cascadia Mono", monospace; color: var(--gold); letter-spacing: .08em; }
+.chip.saved { color: var(--blue); border-color: #2c3f55; }
+.tacts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; align-items: center; }
+.tacts .btn { padding: 4px 11px; }
+.tmarks { margin-top: 8px; }
+.tmarks summary { cursor: pointer; color: var(--dim); font: 600 12px Bahnschrift, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+.tmarks ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.tmarks li { border-top: 1px dashed var(--line); padding: 5px 0; font-size: 13px; }
+.tmk { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.tmk .mono { color: var(--gold); text-decoration: none; }
+.tmarks .hint { margin: 2px 0 0; overflow-wrap: anywhere; }
+.tfoot { margin: 14px 0 0; }
+.ttally { margin: 4px 0 0 68px; font-size: 12.5px; color: var(--dim); }
+.ttally .tlbl { color: #cdb3ea; font: 600 11.5px Bahnschrift, sans-serif; letter-spacing: .04em; }
+.ttally.bad .tlbl { color: #f0b2a4; }
+.dsec .tchecks li > .ttally, .pkgitem .ttally { margin-left: 0; }
+.flag.testers { color: #a4c3e6; border-color: #2c3f55; }
+.flag.testers.bad { color: #f0b2a4; border-color: #5a2a20; }
+.btag.tl { color: var(--blue); }
+.btag.tl.crash { color: var(--red); }
 @media (max-width: 820px) {
   main { grid-template-columns: 1fr; grid-template-rows: 45vh 1fr; }
   nav.sections button { padding: 6px 7px; letter-spacing: .02em; }
@@ -692,7 +732,7 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
   .bell { width: 42px; height: 40px; }
 
   /* the sections: a tab bar at the bottom, in reach of a thumb */
-  nav.sections { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; height: var(--navh); margin: 0; padding: 0 2px env(safe-area-inset-bottom, 0px); display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; background: #110e0b; border-top: 1px solid var(--line); }
+  nav.sections { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; height: var(--navh); margin: 0; padding: 0 2px env(safe-area-inset-bottom, 0px); display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; background: #110e0b; border-top: 1px solid var(--line); }
   nav.sections button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; padding: 6px 0 5px; border-radius: 0; color: var(--faint); font: 600 11px/1.1 Bahnschrift, system-ui, sans-serif; letter-spacing: .02em; text-transform: none; }
   nav.sections button .l { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   nav.sections button[aria-current="true"] { background: transparent; color: var(--gold); }
@@ -880,6 +920,17 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
   .editbtn { padding: 8px 9px; }
   .song .rm { padding: 8px; }
   .removedlist .rmrow { flex-wrap: wrap; }
+
+  /* Tester logs */
+  .sec.testers .bar > .label, .sec.testers .bar > .grow { display: none; }
+  .sec.testers .bar > .tread { flex: 1 1 100%; }
+  .tbody { padding: 10px 12px 30px; }
+  .trow { padding: 10px 12px 12px; }
+  .thead h3 { flex-basis: 100%; font-size: 15.5px; }
+  .tacts .btn { flex: 1 1 auto; justify-content: center; padding: 8px 12px; }
+  .tmarks summary { padding: 10px 0; }
+  .tmk .mono { display: inline-block; padding: 7px 0; }
+  .ttally { margin-left: 0; }
 }
 </style>
 </head>
@@ -890,6 +941,7 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
     <h1>Rogue Desk</h1>
     <nav class="sections" aria-label="Sections">
       <button type="button" data-sec="bugs" aria-current="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="13.5" rx="5" ry="6.5"/><path d="M12 7v13M9.2 4.5 10.6 7M14.8 4.5 13.4 7M7 10.5H3.5M7 14.5H3M7.6 18 4.8 20.5M17 10.5h3.5M17 14.5h4M16.4 18l2.8 2.5"/></svg><span class="l">Bugs</span></button>
+      <button type="button" data-sec="testers" aria-current="false" title="Tester logs: what test builds upload on their own (online sessions, crashes); the number is what came since you last looked"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4" width="15" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.4 2.4 4.6-4.8"/></svg><span class="l"><span class="lf">Tester logs</span><span class="ls">Testers</span></span><span class="badge" id="testcount"></span></button>
       <button type="button" data-sec="roadmap" aria-current="false" title="Roadmap: the number is what waits on you"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/></svg><span class="l">Roadmap</span><span class="badge" id="roadcount"></span></button>
       <button type="button" data-sec="guides" aria-current="false"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5h6a2.5 2.5 0 0 1 2.5 2.5V20a2 2 0 0 0-2-2H3.5zM20.5 5h-6A2.5 2.5 0 0 0 12 7.5V20a2 2 0 0 1 2-2h6.5z"/></svg><span class="l">Guides</span></button>
       <button type="button" data-sec="walkthroughs" aria-current="false" aria-label="Walkthroughs"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6h10.5M10 12h10.5M10 18h10.5M3.5 6l1.6 1.6L8 4.6M3.5 12l1.6 1.6L8 10.6M3.5 18l1.6 1.6L8 16.6"/></svg><span class="l"><span class="lf">Walkthroughs</span><span class="ls">Walks</span></span></button>
@@ -925,6 +977,21 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
     <nav class="list" id="list" aria-label="Bug reports"><div class="empty spin">Reading the forum…</div></nav>
     <section class="detail" id="detail"><div class="empty">Pick a report on the left.</div></section>
   </main>
+  </section>
+  <section class="sec testers" id="sec-testers" hidden>
+    <div class="bar">
+      <span class="label">Tester logs</span>
+      <div class="seg" role="group" aria-label="Show">
+        <button type="button" data-tf="all" aria-pressed="true">All <span class="c"></span></button>
+        <button type="button" data-tf="online" aria-pressed="false">Online sessions <span class="c"></span></button>
+        <button type="button" data-tf="crash" aria-pressed="false">Crashes <span class="c"></span></button>
+        <button type="button" data-tf="didnt" aria-pressed="false" title="Sessions where a tester marked a check DIDN'T">A check didn't work <span class="c"></span></button>
+      </div>
+      <input type="search" id="tsearch" placeholder="Search names, versions, codes" aria-label="Search the tester logs">
+      <span class="grow"></span>
+      <span class="tread" id="tread"></span>
+    </div>
+    <div class="tbody" id="tbody"><div class="empty spin">Reading the tester logs…</div></div>
   </section>
   <section class="sec road" id="sec-road" hidden>
     <div class="bar roadbar">
@@ -1590,8 +1657,8 @@ const N = {
   events: [], latest: new Map(), unreadBy: new Map(), unreadN: 0,
 };
 const BELL_KEY = 'bugdesk.bell';
-const BELL_FILTERS = [['all', 'All'], ['claude', 'Claude'], ['road', 'Roadmap'], ['bug', 'Reports'], ['discord', 'Discord']];
-const BELL_SRC = { road: 'Roadmap', bug: 'Bug report', discord: 'Discord' };
+const BELL_FILTERS = [['all', 'All'], ['claude', 'Claude'], ['road', 'Roadmap'], ['bug', 'Reports'], ['discord', 'Discord'], ['testers', 'Testers']];
+const BELL_SRC = { road: 'Roadmap', bug: 'Bug report', discord: 'Discord', testers: 'Tester logs' };
 const msOf = (iso) => (iso ? Date.parse(iso) || 0 : 0);
 const goHash = (h) => { if (location.hash.slice(1) === h) route(); else location.hash = h; };
 
@@ -1635,6 +1702,12 @@ function bellEvents() {
     }
     for (const h of desk(p).history || []) add({ ...base, src: 'bug', at: msOf(h.at), by: h.by, who: byName(h.by), status: h.status, text: h.text || '' });
   }
+  for (const s of tSessions()) {  // each upload a tester's build made on its own
+    for (const u of s.uploads) {
+      add({ src: 'testers', key: 'tester:' + s.key, id: s.key, title: s.title, at: msOf(u.created_at), by: 'tester', who: u.steam, kind: u.kind,
+        text: [(KIND_WORD[u.kind] || u.kind) + (u.role ? ` (${u.role})` : ''), u.version, u.ended].filter(Boolean).join(' · ') });
+    }
+  }
   return out.sort((a, b) => b.at - a.at);
 }
 
@@ -1646,6 +1719,7 @@ function bellOpenKey() {
   if (document.hidden) return null;
   if (S.sec === 'roadmap' && R.open) return 'road:' + R.open;
   if (S.sec === 'bugs' && S.view === 'post' && S.current) return 'bug:' + S.current;
+  if (S.sec === 'testers' && T.open) return 'tester:' + T.open;
   return null;
 }
 
@@ -1675,6 +1749,8 @@ function bellRecount() {
   if (N.rung >= 0 && n > N.rung) { b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring'); }
   N.rung = n;
   for (const node of document.querySelectorAll('[data-bell]')) node.classList.toggle('fresh', N.unreadBy.has(node.dataset.bell));
+  const tn = [...N.unreadBy.keys()].filter((k) => k.startsWith('tester:')).length;
+  $('#testcount').textContent = tn ? String(tn) : '';
   if (N.open) bellPanel();
 }
 
@@ -1711,6 +1787,7 @@ function bellGo(e) {
   bellRead(e.key);
   bellShow(false);
   if (e.key.startsWith('road:')) return openItem(e.id);
+  if (e.key.startsWith('tester:')) return goHash('testers/' + e.id);
   goHash(e.id);
 }
 
@@ -1728,6 +1805,7 @@ const bellWhen = (t) => (Date.now() - t < 3600e3 ? ago(t) : new Date(t).toLocale
 function bellTag(e) {
   if (e.src === 'road') return e.stage === 'need' ? el('span', { class: 'btag need', text: 'Needs you' }) : el('span', { class: `btag road s-${e.stage}`, text: stageName(e.stage) });
   if (e.src === 'bug') return el('span', { class: `btag st-${e.status}`, text: LABEL[e.status] || e.status || '' });
+  if (e.src === 'testers') return el('span', { class: 'btag tl' + (e.kind === 'crash' ? ' crash' : ''), text: e.kind === 'crash' ? 'Crash' : 'Upload' });
   return el('span', { class: 'btag dc', text: e.kind === 'new' ? 'New post' : 'Reply' });
 }
 
@@ -1737,6 +1815,11 @@ function bellNowTag(e) {
     const it = rItem(e.id);
     if (!it) return null;
     return it.waiting ? el('span', { class: 'btag need', text: 'Needs you' }) : el('span', { class: `btag road s-${it.stage}`, text: stageName(it.stage) });
+  }
+  if (e.key.startsWith('tester:')) {
+    const s = tSessions().find((x) => x.key === e.id);
+    if (!s) return null;
+    return el('span', { class: 'btag tl' + (s.marks.didnt || s.kinds.includes('crash') ? ' crash' : ''), text: s.marks.didnt ? `${s.marks.didnt} didn't` : s.online ? 'Online' : KIND_WORD[s.uploads[0].kind] || 'Upload' });
   }
   const p = S.posts.find((x) => x.id === e.id);
   if (!p) return null;
@@ -1869,6 +1952,7 @@ $('#refresh').addEventListener('click', () => {
   }
   if (S.sec === 'chats') { loadChats(); if (C.open && C.open !== 'new') pollNow(); return; }
   if (S.sec === 'albums') return loadAlbums();
+  if (S.sec === 'testers') return loadTesters(true);
   D.sec = null;  // the page list again, then the page
   openDocRoute(S.sec, D.path);
 });
@@ -2031,8 +2115,9 @@ function showSection(sec) {
   $('#sec-road').hidden = sec !== 'roadmap';
   $('#sec-albums').hidden = sec !== 'albums';
   $('#sec-chats').hidden = sec !== 'chats';
+  $('#sec-testers').hidden = sec !== 'testers';
   if (sec !== 'chats') { clearTimeout(C.timer); C.gen++; $('#chatdetail').dataset.chat = ''; }
-  $('#sec-docs').hidden = sec === 'bugs' || sec === 'roadmap' || sec === 'albums' || sec === 'chats';
+  $('#sec-docs').hidden = ['bugs', 'roadmap', 'albums', 'chats', 'testers'].includes(sec);
   if (sec !== 'albums') { const a = $('#albaudio'); if (a && !a.paused) { a.pause(); A.playing = null; } }
   $('#package').hidden = sec !== 'bugs';
   if (sec !== 'roadmap') $('#drawer').hidden = true;
@@ -2499,6 +2584,7 @@ function rCard(it) {
       : claudeActive(it) ? el('span', { class: 'flag work' }, el('span', { class: 'dot' }), 'Claude on it') : null,
     it.workshop ? el('span', { class: 'flag ws', title: it.workshop.title, text: '⧉ ' + it.workshop.title }) : null,
     c.n ? el('span', { class: 'flag tests' + (c.fail ? ' bad' : ''), text: `✓ ${c.pass}/${c.n}` + (c.fail ? ` · ✗ ${c.fail}` : '') }) : null,
+    testerFlag(it),
     it.version ? el('span', { class: 'flag ver', text: it.version }) : null),
   qa ? el('button', { type: 'button', class: 'qa', onclick: (e) => { e.stopPropagation(); qa[1](e.currentTarget); }, text: qa[0] }) : null);
   draggable(card, it.id);
@@ -3056,7 +3142,7 @@ function checkRows(it) {
         el('button', { type: 'button', class: 'tb ok', 'aria-pressed': String(ch.result === 'pass'), title: 'Works', 'aria-label': `Works: ${ch.text}`, onclick: () => set('pass'), text: '✓' }),
         el('button', { type: 'button', class: 'tb no', 'aria-pressed': String(ch.result === 'fail'), title: 'Does not work', 'aria-label': `Does not work: ${ch.text}`, onclick: () => set('fail'), text: '✗' }),
         el('span', { class: 'tt', text: ch.text })),
-      noteIn);
+      noteIn, tallyLine(tallyOf(it, i)));
   }));
 }
 
@@ -3193,6 +3279,7 @@ function renderDrawer() {
     }, el('button', { type: 'button', disabled: i === at || null, title: i === at ? 'It is here' : `Move it to ${stageName(s)}`, onclick: () => moveItem(it.id, s), text: stageName(s) })))),
     ...claudeBoxes(it),
     nextStep(it),
+    testersSec(it),
     decisionsSec(it),
     el('section', { class: 'dsec' }, el('h3', {}, 'The ask',
       el('button', { type: 'button', class: 'linkbtn', onclick: () => editInline(askEl, it.ask || '', (v) => rPost(`item/${it.id}/edit`, { ask: v }), true), text: 'edit' })),
@@ -3899,6 +3986,7 @@ function chatRef(ref) {
   if (ref.kind === 'post') return el('a', { href: '#' + ref.id }, 'its report');
   if (ref.kind === 'item') return el('a', { href: `#roadmap/item/${ref.id}` }, 'its card');
   if (ref.kind === 'package') return el('a', { href: '#roadmap/package' }, `package ${ref.id}`);
+  if (ref.kind === 'tester') return el('a', { href: `#testers/${ref.id}` }, 'its tester logs');
   return null;
 }
 // After a Send: the chat opens, or (no claude command on the desk's PC) the old VS Code tab is reported.
@@ -4197,13 +4285,203 @@ function settleAsk(box, ev) {
   else if (ev) { const a = box.querySelector('.asked'); if (a) a.textContent = (ev.allow ? '✓ ' : '✗ ') + ev.text; }
 }
 
+// ------------------------------------------------------------------------------------------------ tester logs
+// What test builds upload on their own to the project's Supabase (the Online: What's Next workshop, 2026-12-09: T2
+// "upload", T3 "auto", T4 "card"): each online session one row, the host's and the guest's logs side by side, with the
+// TESTS marks the testers gave the version's online checks; a crash without a lobby is a row of its own. The desk reads
+// the service at most once a minute with its own key; the marks are tallied on the roadmap cards' checks too.
+const T = { data: null, loaded: false, filter: 'all', q: '', open: null, scroll: false, ids: null, sig: '', prompts: {}, marksOpen: new Set() };
+const KIND_WORD = { session: 'Online session', crash: 'Crash', previous: 'Earlier run', button: 'Sent by hand' };
+const MARK_WORD = { worked: 'worked', didnt: "didn't", not_tried: 'not tried' };
+const T_PROBLEM = { nokey: 'No key for the tester logs yet', badkey: 'The desk key was refused', down: 'The tester logs could not be read', setup: 'The tester logs are not set up' };
+const T_FILTER = { all: () => true, online: (s) => s.online, crash: (s) => s.kinds.includes('crash'), didnt: (s) => s.marks.didnt > 0 };
+const tSessions = () => (T.data ? T.data.sessions : []);
+const tallyOf = (it, i) => (T.data && T.data.tallies ? T.data.tallies[`${it.id}#${i + 1}`] || null : null);
+const roleName = (r) => r.charAt(0).toUpperCase() + r.slice(1);
+
+async function loadTesters(force) {
+  let j;
+  try {
+    j = await api('/api/testers' + (force ? '?refresh=1' : ''));
+  } catch (e) {
+    if (force) toast(e.message, 'err');
+    return;
+  }
+  const before = T.ids;
+  T.data = j;
+  T.loaded = true;
+  T.ids = new Set(j.sessions.flatMap((s) => s.uploads.map((u) => u.id)));
+  if (before) {
+    const fresh = j.sessions.filter((s) => s.uploads.some((u) => !before.has(u.id)));
+    if (fresh.length) testersNews(fresh);
+  }
+  bellRefresh();
+  if (S.sec === 'testers') renderTesters();
+  const sig = JSON.stringify(j.tallies || {});
+  if (sig !== T.sig) {  // the cards' checks show the tallies
+    T.sig = sig;
+    if (S.sec === 'roadmap' && R.data) {
+      if (!R.drag) renderRoad();
+      if (!R.editing) renderDrawer();
+    }
+  }
+}
+
+function testersNews(fresh) {
+  const title = `New tester logs: ${fresh[0].title}` + (fresh.length > 1 ? ` and ${fresh.length - 1} more` : '');
+  const s = fresh[0];
+  toast(title, s.marks.didnt || s.kinds.includes('crash') ? 'err' : 'good');
+  if (S.notify && 'Notification' in window && Notification.permission === 'granted') {
+    const n = new Notification(title, { body: s.line || '', tag: `tester-${s.key}` });
+    n.onclick = () => { window.focus(); goHash('testers/' + s.key); n.close(); };
+  }
+}
+
+function openTesters(rest) {
+  showSection('testers');
+  T.open = rest || null;
+  T.scroll = !!rest;
+  if (T.loaded) renderTesters(); else loadTesters(false);
+}
+
+// The line under a row's title: version, arenas, how it ended, the TESTS marks summed.
+function tLine(s) {
+  const parts = [s.versions.join(' / '), s.arenas ? `${s.arenas} arena${s.arenas === 1 ? '' : 's'}` : '', s.ended].filter(Boolean).map((t) => el('span', { text: t }));
+  const m = s.marks;
+  if (m.worked || m.didnt) {
+    parts.push(el('span', {}, el('span', { class: 'tl', text: 'TESTS ' }), m.worked ? el('span', { class: 'mk-worked', text: `${m.worked} worked` }) : null,
+      m.worked && m.didnt ? ', ' : null, m.didnt ? el('span', { class: 'mk-didnt', text: `${m.didnt} didn't` }) : null));
+  }
+  return parts.flatMap((p, i) => (i ? [' · ', p] : [p]));
+}
+
+// Each tester's latest mark per check in this session, with the check's words from its card.
+function tMarks(s) {
+  const latest = new Map();
+  for (const u of s.uploads) {
+    for (const t of u.tests || []) {
+      const k = `${t.id}|${u.install || u.steam}`, at = msOf(u.created_at);
+      if (!latest.has(k) || at >= latest.get(k).at) latest.set(k, { cid: t.id, mark: t.mark, at, who: u.steam });
+    }
+  }
+  if (!latest.size) return null;
+  const by = new Map();
+  for (const v of latest.values()) { if (!by.has(v.cid)) by.set(v.cid, []); by.get(v.cid).push(v); }
+  const order = (c) => { const [card, n] = c.split('#'); return [card, +n]; };
+  const ids = [...by.keys()].sort((a, b) => { const [ca, na] = order(a), [cb, nb] = order(b); return ca.localeCompare(cb) || na - nb; });
+  return el('details', { class: 'tmarks', open: T.open === s.key || T.marksOpen.has(s.key) || null,  // kept open across the minute's redraw
+    ontoggle: (e) => { if (e.currentTarget.open) T.marksOpen.add(s.key); else T.marksOpen.delete(s.key); } },
+    el('summary', {}, `TESTS marks · ${ids.length} check${ids.length === 1 ? '' : 's'}`),
+    el('ul', {}, ids.map((cid) => {
+      const [card, n] = order(cid), it = rItem(card), ch = it && (it.checks || [])[n - 1];
+      return el('li', {},
+        el('div', { class: 'tmk' }, it ? el('a', { class: 'mono', href: `#roadmap/item/${card}`, title: it.title, text: cid }) : el('span', { class: 'mono', text: cid }),
+          by.get(cid).map((v) => el('span', { class: `mk-${v.mark}`, text: `${v.who}: ${MARK_WORD[v.mark] || v.mark}` }))),
+        ch ? el('p', { class: 'hint', text: ch.text }) : null);
+    })));
+}
+
+function tRow(s) {
+  const kind = s.online ? 'online' : s.kinds.includes('crash') ? 'crash' : 'other';
+  const chips = s.online
+    ? s.sides.map((x) => el('span', { class: 'chip side' + (x.sent ? '' : ' miss'), title: x.name || '', text: x.sent ? `${roleName(x.role)} log` : `${roleName(x.role)}: not sent` }))
+    : [el('span', { class: 'chip side', text: KIND_WORD[s.uploads[0].kind] || 'Log' })];
+  const all = s.have && s.have === s.uploads.length;
+  const p = T.prompts[s.key];
+  const row = el('article', { class: `trow t-${kind}` + (T.open === s.key ? ' focus' : ''), 'data-key': s.key, onclick: () => bellRead('tester:' + s.key) },
+    el('div', { class: 'thead' }, el('h3', { text: s.title }), el('span', { class: 'when', title: new Date(s.at).toLocaleString(), text: `${clock(s.at)} · ${ago(s.at)}` })),
+    el('div', { class: 'tsum' }, tLine(s)),
+    el('div', { class: 'tchips' }, chips,
+      s.codes.map((c) => el('span', { class: 'chip code', title: 'The code the tester saw in the game', text: c })),
+      s.uploads.some((u) => u.dll) ? el('span', { class: 'chip', title: 'The DLL each side ran', text: [...new Set(s.uploads.map((u) => u.dll).filter(Boolean))].join(' / ') }) : null,
+      s.have ? el('span', { class: 'chip saved', title: s.path, text: all ? 'saved' : `${s.have} of ${s.uploads.length} saved` }) : null),
+    tMarks(s),
+    el('div', { class: 'tacts' },
+      button('Send to Claude ▸', (e) => testerAct('send', s, e.currentTarget), 'primary'),
+      button(all ? 'Download again' : 'Download logs', (e) => testerAct('download', s, e.currentTarget)),
+      s.have ? button('Open folder', (e) => testerAct('open-folder', s, e.currentTarget), 'ghost') : null,
+      chatButton('tester', s.key)),
+    p && !p.chat ? promptBox('Sent to Claude', p) : null);
+  return bellFresh(row, 'tester:' + s.key);
+}
+
+function testerAct(what, s, btn) {
+  bellRead('tester:' + s.key);
+  const label = { send: 'Saving logs…', download: 'Downloading…', 'open-folder': 'Opening…' }[what];
+  return busy(btn, label, async () => {
+    const j = await api(`/api/testers/${what}`, { key: s.key });
+    if (what === 'download') toast(`Saved in ${j.folder}/` + (j.notes && j.notes.length ? `, but: ${j.notes.join('; ')}` : ''), j.notes && j.notes.length ? 'err' : 'good');
+    if (what === 'send') {
+      T.prompts[s.key] = j;
+      if (!afterSend(j, 'Sent')) toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'Copy the prompt into Claude Code.');
+    }
+    await loadTesters(false);
+  });
+}
+
+function renderTesters() {
+  const box = $('#tbody'), d = T.data;
+  if (!d) return fill(box, el('div', { class: 'empty spin', text: 'Reading the tester logs…' }));
+  for (const b of document.querySelectorAll('[data-tf]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.tf === T.filter));
+    b.querySelector('.c').textContent = d.sessions.filter(T_FILTER[b.dataset.tf]).length || '';
+  }
+  const q = T.q.toLowerCase();
+  const list = d.sessions.filter(T_FILTER[T.filter]).filter((s) => !q || [s.title, s.line, s.key, ...s.codes, ...s.uploads.map((u) => `${u.steam} ${u.partner} ${u.version} ${u.dll}`)]
+    .join(' ').toLowerCase().includes(q));
+  $('#tread').textContent = d.read ? `read ${ago(d.read)} · ${d.count} upload${d.count === 1 ? '' : 's'} in ${d.days} days` : '';
+  const p = d.problem;
+  const keep = box.scrollTop;
+  fill(box,
+    p ? el('div', { class: 'box stuckbox tbanner', role: 'status' }, el('div', { class: 'label', text: T_PROBLEM[p.kind] || 'The tester logs' }),
+      el('div', { class: 'body', text: p.error }), el('p', { class: 'hint', text: p.fix }),
+      d.sessions.length ? el('p', { class: 'hint', text: 'The rows below are the ones read before.' }) : null) : null,
+    el('div', { class: 'tlist' }, list.length ? list.map(tRow)
+      : el('div', { class: 'empty', text: d.sessions.length ? 'Nothing here matches.' : p ? 'Nothing read yet.' : `No tester uploads in the last ${d.days} days.` })),
+    el('p', { class: 'hint tfoot', text: `Test builds upload each online session's logs and every crash's on their own; the service keeps them ${d.days} days. `
+      + 'Download saves a session in user-logs/testers/, each ZIP unpacked beside it; Send to Claude saves it and starts a chat that reads both sides\' logs.' }));
+  box.scrollTop = keep;
+  if (T.scroll && T.open) {
+    T.scroll = false;
+    box.querySelector(`[data-key="${CSS.escape(T.open)}"]`)?.scrollIntoView({ block: 'center' });
+  }
+}
+
+for (const b of document.querySelectorAll('[data-tf]')) b.addEventListener('click', () => { T.filter = b.dataset.tf; renderTesters(); });
+$('#tsearch').addEventListener('input', (e) => { T.q = e.target.value.trim(); renderTesters(); });
+
+// On the roadmap: the testers' tally under a check, on the card, and in the drawer of a card that is not To test.
+function tallyLine(t) {
+  if (!t) return null;
+  const parts = [t.worked ? `${t.worked} worked` : '', t.didnt ? `${t.didnt} didn't` : '', t.not_tried ? `${t.not_tried} not tried` : ''].filter(Boolean);
+  return el('div', { class: 'ttally' + (t.didnt ? ' bad' : ''), title: `Each tester's latest mark on the game's TESTS screen, in ${t.version} (uploads of the last 30 days)` },
+    el('span', { class: 'tlbl', text: `Testers on ${t.version}:` }), ' ', parts.join(' · '));
+}
+
+function testerFlag(it) {
+  const ts = (it.checks || []).map((_, i) => tallyOf(it, i)).filter(Boolean);
+  if (!ts.length) return null;
+  const sum = (k) => ts.reduce((n, t) => n + t[k], 0);
+  const versions = [...new Set(ts.map((t) => t.version))];
+  return el('span', { class: 'flag testers' + (sum('didnt') ? ' bad' : ''), title: `Testers' marks on ${versions.join(', ')}: ${sum('worked')} worked, ${sum('didnt')} didn't, ${sum('not_tried')} not tried`,
+    text: `Testers ✓${sum('worked')}` + (sum('didnt') ? ` ✗${sum('didnt')}` : '') });
+}
+
+function testersSec(it) {
+  if (it.stage === 'testing') return null;  // Your test's checks show them
+  const rows = (it.checks || []).map((ch, i) => [ch, tallyOf(it, i)]).filter(([, t]) => t);
+  if (!rows.length) return null;
+  return el('section', { class: 'dsec' }, el('h3', { text: "Testers' marks" }),
+    el('ul', { class: 'tchecks' }, rows.map(([ch, t]) => el('li', {}, el('div', { class: 'tt', text: ch.text }), tallyLine(t)))));
+}
+
 // ------------------------------------------------------------------------------------------------ the phone layout
 // 820 px wide or less, or a phone on its side (the CSS's @media): one pane at a time. A report, a page, a chat or a card opens full screen,
 // with Back in the header (and the phone's own Back) to the list; the sections are tabs at the bottom.
 const PHONE = matchMedia('(max-width: 820px), (max-height: 520px) and (pointer: coarse)');  // the CSS's phone @media
 const isPhone = () => PHONE.matches;
 const M = { prev: null, cur: null, scroll: {} };
-const PANE = { bugs: '#list', guides: '#doclist', walkthroughs: '#doclist', chats: '#chatlist' };
+const PANE = { bugs: '#list', guides: '#doclist', walkthroughs: '#doclist', chats: '#chatlist', testers: '#tbody' };
 try { R.mstage = localStorage.getItem('rm.mstage') || null; } catch { /* per browser only */ }
 
 function showPost(id) {
@@ -4243,7 +4521,7 @@ function syncPhone() {
   body.dataset.sec = sec || '';
   if (pane && !detail && was && M.scroll[sec] != null) pane.scrollTop = M.scroll[sec];
   $('#mback').hidden = !detail;
-  $('#mbacklbl').textContent = { bugs: 'Bugs', roadmap: 'Roadmap', guides: 'Guides', walkthroughs: 'Walks', chats: 'Chats' }[sec] || 'Back';
+  $('#mbacklbl').textContent = { bugs: 'Bugs', roadmap: 'Roadmap', guides: 'Guides', walkthroughs: 'Walks', chats: 'Chats', testers: 'Testers' }[sec] || 'Back';
 }
 $('#mback').addEventListener('click', goList);
 PHONE.addEventListener('change', () => { syncPhone(); if (S.sec === 'roadmap') renderRoad(); });
@@ -4260,6 +4538,7 @@ function route() {
   let m;
   if (h === 'albums') return openAlbums();
   if (h === 'chats' || h.startsWith('chats/')) return openChats(h.slice(6));
+  if (h === 'testers' || h.startsWith('testers/')) return openTesters(h.slice(8));
   if (h === 'ideas') { location.replace('#roadmap/plan'); return; }  // the old Ideas page is the Plan view's lanes now
   if (h === 'package') { location.replace('#roadmap/package'); return; }  // packages are made on the board now
   if (h === 'roadmap' || h.startsWith('roadmap/')) return openRoad(h.slice(8));
@@ -4287,6 +4566,7 @@ route();
 load(false);
 pollRoad();
 loadChats();
+loadTesters(false);
 setInterval(() => {
   if (document.hidden) return;
   poll();
@@ -4295,6 +4575,7 @@ setInterval(() => {
   if (S.sec === 'roadmap' && ['board', 'package'].includes(R.view)) ensurePlan();  // new commits: read again after 30 s
 }, 4000);
 setInterval(() => { if (!document.hidden && !S.busy) load(false); }, 120000);
+setInterval(() => { if (!document.hidden) loadTesters(false); }, 60000);  // the desk reads the service once a minute at most
 </script>
 </body>
 </html>
