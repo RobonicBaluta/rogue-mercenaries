@@ -260,6 +260,8 @@ if(RM_BUILD_TESTS)
         tests/test_split_pick.cpp
         tests/test_safety_nets.cpp
         tests/test_softlock_fixes.cpp
+        tests/test_send_logs.cpp
+        tests/test_test_checks.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

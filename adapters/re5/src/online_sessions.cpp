@@ -143,6 +143,9 @@ std::atomic<int> g_hostContinueArena{0};
 // The developer's boss probe (M11b B8, 2026-11-30): its boss arena's stage key, so the guest loads that boss with its stage.
 constexpr char kLobbyBossProbeKey[] = "RogueMercenariesBossProbe";
 std::atomic<int> g_hostBossProbe{-1};
+// A test build's TEST BUILD row ON (the user's T1 "beta", 2026-12-09): "1" in the host's lobby, for the guest's lobby card.
+constexpr char kLobbyTestBuildKey[] = "RogueMercenariesTestBuild";
+std::atomic<bool> g_hostTestBuild{false};
 
 // ---- Each player's pick and Steam's relay network (2026-12-06) ----------------------------------------------------------
 // The pick ("character/skin", online_character_pick.h WearText): the player's lobby member data, the host's in the lobby's
@@ -407,6 +410,10 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
         if (set(matchmaking, lobby, kLobbyBossProbeKey, stage.c_str())) RM_LOGI("online lobby: the boss probe %s published for the guest", stage.c_str());
         else RM_LOGW("online lobby: the boss probe could not be published (%s)", stage.c_str());
     }
+    if (g_hostTestBuild.load()) {
+        if (set(matchmaking, lobby, kLobbyTestBuildKey, "1")) RM_LOGI("test build: the lobby says bosses and more enemies (TEST BUILD ON) for the guest");
+        else RM_LOGW("test build: the lobby's TEST BUILD could not be published");
+    }
     if (const auto run = g_hostContinue.load()) {
         const std::string id = std::to_string(run);
         const std::string arena = std::to_string(g_hostContinueArena.load());
@@ -436,7 +443,7 @@ std::string ReadLobbyDigits(std::uint64_t lobby, const char* key) {
 }
 
 constexpr const char* kInviteValueKeys[] = {kLobbyMapKey, kLobbyArenasKey, kLobbyContinueKey, kLobbyContinueArenaKey, kLobbyBossProbeKey,
-                                            kLobbyAscensionKey};
+                                            kLobbyAscensionKey, kLobbyTestBuildKey};
 
 std::string ReadLobbyTag(std::uint64_t lobby) {
     const auto matchmaking = Matchmaking();
@@ -1144,6 +1151,78 @@ bool ArmPrivateHost() {
 void ClearPrivateHostIntent() {
     g_privateHostIntent = false;
     g_privateLobby = 0;
+}
+
+void SetHostTestBuild(bool on) { g_hostTestBuild = on; }
+
+bool HostLobbyTestBuild() {
+    const auto on = Digits(HostLobbyValue(kLobbyTestBuildKey), 1);
+    return on && *on == 1;
+}
+
+std::uint64_t CurrentLobbyId() { return g_discoveryLayout.load() ? CurrentLobby() : 0; }
+
+// ---- Each player's Steam name in the lobby's member data (test builds' logs, 2026-12-09) -----------------------------------
+namespace {
+constexpr char kLobbyNameKey[] = "RogueMercenariesName";
+constexpr std::size_t kNameLimit = 400;  // 128 bytes of a name, each as %XX at most
+std::mutex g_nameMutex;
+std::string g_partnerName;      // the other player's, encoded as published (g_nameMutex)
+std::uint64_t g_nameLobby = 0;  // the lobby this player's name was last published in
+bool g_namePublished = false;
+}  // namespace
+
+void DriveNames(const std::string& localName, bool active) {
+    if (!active || !g_discoveryLayout.load() || localName.empty()) return;
+    const int role = autopilot::OnlineEntryRole();
+    const auto lobby = CurrentLobby();
+    const auto matchmaking = lobby ? Matchmaking() : 0;
+    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    if (!methods) return;
+    const auto setMember = ReadOr<SetMemberDataFn>(methods + 0x64, nullptr);
+    const auto getMember = ReadOr<GetMemberDataFn>(methods + 0x60, nullptr);
+    const auto memberCount = ReadOr<GetMemberCountFn>(methods + 0x44, nullptr);
+    const auto memberAt = ReadOr<GetMemberByIndexFn>(methods + 0x48, nullptr);
+    const auto ownerOf = ReadOr<GetLobbyOwnerFn>(methods + 0x8C, nullptr);
+    if (!setMember || !getMember || !memberCount || !memberAt || !ownerOf) return;
+    if (lobby != g_nameLobby) {  // another session: another partner too
+        g_nameLobby = lobby;
+        g_namePublished = false;
+        std::lock_guard lock(g_nameMutex);
+        g_partnerName.clear();
+    }
+    if (!g_namePublished) {
+        setMember(matchmaking, lobby, kLobbyNameKey, localName.c_str());
+        g_namePublished = true;
+        RM_LOGI("send logs: this player's Steam name is in the lobby's member data (for the partner's logs)");
+    }
+    // The other player's: a guest reads the host's (the lobby's owner), a host the member that is not itself.
+    std::uint64_t owner = 0;
+    ownerOf(matchmaking, &owner, lobby);
+    if (!owner) return;
+    std::string partner;
+    if (role == 1) {
+        partner = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, owner, kLobbyNameKey)), kNameLimit);
+    } else if (role == 0) {
+        const int members = std::clamp(memberCount(matchmaking, lobby), 0, 8);
+        for (int i = 0; i < members && partner.empty(); ++i) {
+            std::uint64_t member = 0;
+            memberAt(matchmaking, &member, lobby, i);
+            if (member && member != owner)
+                partner = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, member, kLobbyNameKey)), kNameLimit);
+        }
+    }
+    if (partner.empty()) return;  // the last one read stays through the arena's start and its replays
+    std::lock_guard lock(g_nameMutex);
+    if (partner != g_partnerName) {
+        g_partnerName = partner;
+        RM_LOGI("send logs: the partner's Steam name read from the lobby (%zu characters)", partner.size());
+    }
+}
+
+std::string PartnerName() {
+    std::lock_guard lock(g_nameMutex);
+    return g_partnerName;
 }
 
 }  // namespace rmre5::online_sessions

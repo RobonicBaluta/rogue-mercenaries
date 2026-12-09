@@ -186,6 +186,7 @@ struct View {
     bool musicButton = false;
     bool confirm = false;  // nativemenu::Screen::confirm: a confirm card, rows 0 (go on) and 1 (keep)
     bool stats = false;    // nativemenu::Screen::stats: STATISTICS' sections of tiles (every row)
+    std::string chooseWord, xWord, yWord;  // nativemenu::Screen's: the footer's words for A, X and Y (empty: the usual)
     int cursor = 0;
     bool confirmIsB = false;               // the game's confirm is the B button (its own setting): the glyphs swap
     prompts::Input input = prompts::Input::Pad;  // what the player uses now: the prompts are its buttons or keys

@@ -110,6 +110,17 @@ struct Settings {
     // M11b B7 (2026-11-29): online, the director may spawn every regular class of the online maps' rosters (not only the
     // Town Majini, the one verified on two machines): adapter.json "online_more_enemies", on the host. Off by default.
     bool onlineMoreEnemies = false;
+    // Test builds (the user's picks in the Online: What's Next workshop, 2026-12-09, T1 "beta"; test_checks.h): adapter.json
+    // "test_build" (the closed-beta packages; developer_mode counts as one too). There ONLINE CO-OP's TEST BUILD row (kept in
+    // the menu settings, ON by default) gives the host's online runs bosses, more enemy types and champion fights:
+    // onlineMoreEnemies above is then adapter.json's own value (onlineMoreEnemiesConfig, never changed) or that row's ON.
+    bool testBuild = false;
+    bool testBuildOnline = true;
+    bool onlineMoreEnemiesConfig = false;
+    bool TestBuild() const { return testBuild || developerMode; }
+    // MOD SETTINGS > SEND LOGS (T3 "auto", test builds): AUTO sends every online session's and every crash's logs by
+    // themselves (after the first time's notice); OFF only when SEND LOGS NOW is pressed.
+    bool sendLogsAuto = true;
     // M11b B6 (2026-11-30): elites and mini-bosses online, once the host's profile opens them (economy.json elites): on by
     // default; adapter.json "online_elites": false keeps them out of the host's online runs.
     bool onlineElites = true;

@@ -65,7 +65,11 @@ enum class ScreenId {
     Confirm,
     // The RUN card (the user's pick in the Smaller Improvements workshop, 2026-12-09, S1): in an arena, from the pause
     // screen or F7: MOVE ME, END THIS ARENA, SAVE AND LEAVE, ABANDON RUN (held), MAKE A BUG REPORT, the run's guns.
-    RunCard
+    RunCard,
+    // Test builds (the user's picks in the Online: What's Next workshop, 2026-12-09): the first time's card above the Rogue menu
+    // (T3: what is sent and where it is switched off), and ONLINE CO-OP's TESTS (T4: this version's checks, each marked).
+    TestBuildNotice,
+    OnlineTests
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -533,6 +537,9 @@ struct Screen {
     bool confirm = false;
     // STATISTICS: its items drawn as tiles (Item::tileNumber...), grouped in their sections, the cursor's help under them.
     bool stats = false;
+    // The footer's words for A, X and Y on a screen whose buttons do their own thing (TESTS: "Worked", "Didn't", "Not tried";
+    // Model::Press takes X and Y); empty: the usual ones.
+    std::string chooseWord, xWord, yWord;
 };
 
 enum class Outcome {

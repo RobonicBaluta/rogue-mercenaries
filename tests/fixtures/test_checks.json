@@ -1,0 +1,33 @@
+{
+  "version": "0.3.7b",
+  "checks": [
+    {
+      "id": "online-bosses#1",
+      "card": "online-bosses",
+      "label": "WESKER AT ARENA 4",
+      "text": "Host an online run of 4 arenas with TEST BUILD ON.\nYou should see Uroboros Wesker at arena 4, on both PCs."
+    },
+    {
+      "id": "online-enemies#1",
+      "card": "online-enemies",
+      "label": "MORE ENEMY TYPES",
+      "text": "Host an online run with TEST BUILD ON.\nYou should see more than the map's own enemies by arena 3."
+    },
+    {
+      "id": "online-enemies#1",
+      "card": "online-enemies",
+      "label": "A REPEATED ID",
+      "text": "Counted once: its first."
+    },
+    {
+      "id": "online-logs#1",
+      "card": "online-logs",
+      "text": "No label: left out."
+    },
+    {
+      "id": "online-logs#2",
+      "card": "online-logs",
+      "label": "LOGS SENT AFTER A SESSION"
+    }
+  ]
+}

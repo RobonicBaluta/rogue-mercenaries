@@ -59,6 +59,18 @@ std::optional<int> HostLobbyContinueArena();
 // lobby's as its host published it, so the guest loads the probe's boss with its stage too and only the host turns it on.
 void SetHostBossProbe(int stage);
 std::optional<int> HostLobbyBossProbe();
+// Test builds (the user's T1 "beta" in the Online: What's Next workshop, 2026-12-09): whether this player's hosted lobbies
+// have bosses, more enemy types and champion fights (a test build with ONLINE CO-OP's TEST BUILD row ON), and the joined
+// lobby's as its host published it, so the guest's lobby card says so ("Your partner gets your choice").
+void SetHostTestBuild(bool on);
+bool HostLobbyTestBuild();
+// The Steam lobby RE5's session is in (0: none): both machines of one session see the same id (test builds' logs pair the
+// two PCs' uploads by it, send_logs.h).
+std::uint64_t CurrentLobbyId();
+// Test builds' logs (T2): each player's Steam name in its lobby member data (send_logs.h EncodeName), so each upload names the
+// partner. Game thread, about twice a second while the online menus run (`active`); PartnerName is the other's as last read.
+void DriveNames(const std::string& localName, bool active);
+std::string PartnerName();
 Status GetStatus();
 
 // Each player's pick in the lobby (2026-12-06, online_character_pick.h): "character/skin" in the player's Steam lobby member

@@ -1464,6 +1464,10 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected, bool s
         if (row.button == "X" && f.x.empty()) f.x = word(row.label);
         if (row.button == "Y" && f.y.empty()) f.y = word(row.label);
     }
+    // The screen's own words (TESTS: A worked, X didn't, Y not tried).
+    if (open && !v.chooseWord.empty()) f.choose = v.chooseWord;
+    if (open && f.x.empty()) f.x = v.xWord;
+    if (open && f.y.empty()) f.y = v.yWord;
     // The View button's MUSIC (the user's Music Menu answers, 2026-12-08: "the dedicated button").
     if (v.musicButton && !skipping) f.view = "Music";
     if (skipping) {

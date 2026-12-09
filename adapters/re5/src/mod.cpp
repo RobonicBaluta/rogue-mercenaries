@@ -160,6 +160,8 @@
 #include "value_rows.h"
 #include "hold_press.h"
 #include "run_card.h"
+#include "send_logs_net.h"
+#include "test_checks.h"
 
 namespace rmre5 {
 void DriveRogueLobby(std::uintptr_t menu);  // the Rogue lobby's screens, near DrawOnlineLobby
@@ -478,6 +480,12 @@ std::string ExportDiagnosticBundle(const std::filesystem::path& zip, const std::
 std::string ExportBugReport(bool openFolder);  // MAKE A BUG REPORT (S4), below
 void UnitPosition(std::uintptr_t unit, float out[3]);  // below
 bool MoveMe(int seat, const char* from);  // MOVE ME (the RUN card, the STUCK? card), below
+// Test builds (send_logs_drive.inc, below; the user's picks in the Online: What's Next workshop, 2026-12-09): their rows and
+// screens in the Rogue menus. Model's Build, Decide and Press pass through these first.
+void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen);
+bool TestBuildDecide(nativemenu::ScreenId id, int& index, nativemenu::Decision& d, const std::function<nativemenu::Screen()>& build);
+bool TestBuildPress(nativemenu::ScreenId id, const std::string& button, int& index, nativemenu::Decision& d,
+                    const std::function<nativemenu::Screen()>& build);
 
 void DisableMod(const char* where, const char* what) {
     if (!g->disabled.exchange(true)) {
@@ -6580,6 +6588,7 @@ private:
         rm::RunController& run = *g->run;
         nativemenu::Decision d;
         if (id == ScreenId::Characters && SplitPickPress(button, index, d)) return d;  // both players' CHARACTERS
+        if (TestBuildPress(id, button, index, d, [&] { return BuildLocked(id); })) return d;  // test builds' (send_logs_drive.inc)
         if (button == "VIEW") {
             // The View button (the keyboard's M): the MUSIC screen from any Rogue screen, and away again (the user's Music
             // Menu answer, 2026-12-08: "the dedicated button").
@@ -6768,6 +6777,7 @@ private:
         if (id == ScreenId::Characters && seatOfScreen < 0 && SplitPickOn()) return SplitPickScreen(*g->run);
         MenuPlayerScope menuPlayer(id);
         nativemenu::Screen screen = BuildLocked(id);
+        TestBuildScreen(id, screen);  // test builds' rows and screens (send_logs_drive.inc)
         AttachRefineReveal(id, screen);
         if (g->coopPlayers == 2 && (id == ScreenId::Characters || id == ScreenId::Skins || id == ScreenId::Perks || id == ScreenId::PerkList)) {
             screen.header = "PLAYER " + std::to_string(g->menuPlayer + 1) + "   " + screen.header;
@@ -8433,6 +8443,8 @@ private:
     nativemenu::Decision DecideLocked(ScreenId id, int index) {
         rm::RunController& run = *g->run;
         nativemenu::Decision d;
+        // Test builds' rows and screens (send_logs_drive.inc); the rows after theirs keep their indices here.
+        if (TestBuildDecide(id, index, d, [&] { return BuildLocked(id); })) return d;
         auto purchase = [&](rm::UnlockKind kind, const std::string& unlockId, std::int64_t cost) {
             if (run.profile().credits.balance() < cost) {
                 d.outcome = Outcome::Denied;
@@ -14522,6 +14534,7 @@ nativemenu::VoteDraw OnlineVoteDrawFor(int stage) {
 #include "online_stage_engine_combat.inc"
 #include "online_stage_intermission.inc"
 #include "online_stage_engine_runtime.inc"
+#include "send_logs_drive.inc"
 
 // M11b B3 (2026-11-28, the user: "making sure the online mode works the same way as the offline one"): online, the host's
 // damage hook runs for both players' hits (the guest's arrive with local=0 and the host's health is the one that counts), so
@@ -30325,6 +30338,7 @@ private:
         autopilot::SetSaveGuard(g_devSaveGuard || now - runMatchSeenAt < kSaveGuardAfterMatch);
         LogProfile(now);
         DriveBoards(now);  // the online leaderboards' answers and the next record to send
+        DriveSendLogs(now);  // test builds: the online session watched, the logs sent from the menus (send_logs_drive.inc)
         const bool onlineHold = BindOnlineDeathPair();
         SetCoopDeathHold(onlineHold || (g->run->HasActiveRun() && g->run->SeatCount() > 1));
         if (!onlineHold) SetOnlineDeathPair(0, -1, 0, -1, false);

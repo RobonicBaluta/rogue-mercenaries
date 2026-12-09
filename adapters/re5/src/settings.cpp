@@ -9,6 +9,7 @@
 #include <fstream>
 
 #include "nlohmann/json.hpp"
+#include "test_checks.h"
 
 namespace rmre5 {
 
@@ -51,11 +52,16 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                 settings.splitMenuTextSize = std::clamp(json.value("split_menu_text_size", settings.splitMenuTextSize), 0, 2);
                 // Not there (a file from 0.3.6c or before): MENUS ONLY, the default (the workshop "Top Right Text").
                 settings.topRightText = toprighttext::FromKey(json.value("top_right_text", std::string()), settings.topRightText);
+                // Test builds (the Online: What's Next workshop, T1 and T3): ONLINE CO-OP's TEST BUILD row, MOD SETTINGS' SEND LOGS.
+                settings.testBuildOnline = json.value("test_build_online", settings.testBuildOnline);
+                settings.sendLogsAuto = json.value("send_logs", std::string("auto")) != "off";
             } catch (const std::exception&) {
                 // A broken per-user file leaves adapter.json's values and defaults in place.
             }
         }
     }
+    // T1 "beta": the host's wider enemies, adapter.json's own value or a test build's TEST BUILD row (test_checks.h).
+    settings.onlineMoreEnemies = testbuild::MoreEnemies(settings.onlineMoreEnemiesConfig, settings.TestBuild(), settings.testBuildOnline);
     std::ifstream in(paths.dataDir / L"element_looks.json");
     if (in) {
         try {
@@ -106,6 +112,8 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
         {"music_rotation", settings.musicRotation},  // older builds read this one
         {"music", settings.music},
         {"top_right_text", toprighttext::Key(settings.topRightText)},
+        {"test_build_online", settings.testBuildOnline},  // ONLINE CO-OP's TEST BUILD (test builds)
+        {"send_logs", settings.sendLogsAuto ? "auto" : "off"},  // MOD SETTINGS' SEND LOGS (test builds)
     };
     if (settings.musicOnSaved) json["music_on"] = settings.musicOn;  // the MUSIC screen's tiles on
     out << json.dump(2) << "\n";
@@ -177,6 +185,8 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
         settings.everythingUnlocked = json.value("everything_unlocked", settings.everythingUnlocked);
         settings.mapEditor = json.value("map_editor", settings.mapEditor);
         settings.onlineMoreEnemies = json.value("online_more_enemies", settings.onlineMoreEnemies);
+        settings.onlineMoreEnemiesConfig = settings.onlineMoreEnemies;  // adapter.json's own (a test build's row may add to it)
+        settings.testBuild = json.value("test_build", settings.testBuild);  // the closed-beta packages (T1)
         settings.onlineElites = json.value("online_elites", settings.onlineElites);
         settings.onlineBossProbe = json.value("online_boss_probe", settings.onlineBossProbe);
         // M11b B8 (2026-12-06): the developer config probes Wesker by itself, so an ordinary online run hosted there fights

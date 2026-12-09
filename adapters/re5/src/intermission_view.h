@@ -48,6 +48,9 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.music = screen.music;
     view.confirm = screen.confirm;
     view.stats = screen.stats;
+    view.chooseWord = screen.chooseWord;
+    view.xWord = screen.xWord;
+    view.yWord = screen.yWord;
     for (const auto& item : screen.items) {
         if (!item.category.empty() && std::find(view.categories.begin(), view.categories.end(), item.category) == view.categories.end())
             view.categories.push_back(item.category);
