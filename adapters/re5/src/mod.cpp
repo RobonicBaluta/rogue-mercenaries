@@ -58,6 +58,7 @@
 #include "majini_loads.h"
 #include "build_weapons.h"
 #include "online_character_pick.h"
+#include "online_drops.h"
 #include "u8_grenade.h"
 #include "intermission_item_icons.h"
 #include "intermission_screens.h"
@@ -3586,6 +3587,15 @@ void UpdateModRedirects() {
         key += (key.empty() ? "" : ",") + skin;
         redirects.insert(redirects.end(), it->second.begin(), it->second.end());
         wearing.push_back(skin);
+    }
+    // The online partner's mod skin known only once their arena had loaded (online_character_pick.h LateLook): this arena shows
+    // them in the costume slot's own look here, the next ones in theirs.
+    static LateLook lateLook;
+    const bool partnerWorn = !g_partnerSkinWorn.empty() && std::find(wearing.begin(), wearing.end(), g_partnerSkinWorn) != wearing.end();
+    if (lateLook.Observe(g->matchGeneration, g->match.inMatch, partnerWorn, Now())) {
+        RM_LOGW("online lobby: the partner's %s was known only after this arena loaded (no pick came through the Steam lobby): "
+                "this machine shows them in costume slot %lld's own look until the next arena",
+                g_partnerSkinWorn.c_str(), static_cast<long long>(SkinCostume(*g->content, g_partnerSkinWorn)));
     }
     key += effects.empty() ? "" : "|effects";
     // The arena's track in the Mercenaries theme's place (music.h).
@@ -22302,30 +22312,25 @@ Partner g_partner;
 // Josh's backup (the user, 2026-11-11: "while the partner is out it should give you your ammo and not
 // your partners weapons ammo"): the game drops ammo for the partner's guns too. While the partner the
 // mod added is in this match, ammo none of the player's guns takes is picked up as ammo for the gun
-// in hand (else for the first gun in the grid that takes any). 0: kept as it is.
+// in hand (else for the first gun in the grid that takes any). Online too (2026-12-10): there the game
+// drops for the guns its copy of the other player holds, their costume's own loadout and not the run's
+// (online_drops.h; DriveOnlineDrops sets the rule for each online arena). 0: kept as it is.
 std::uint32_t PartnerAmmoSwap(std::uint32_t id) {
-    if (!g_partner.unit || g_partner.generation != g->matchGeneration || !g->match.inMatch) return 0;
+    const bool partnerOut = g_partner.unit && g_partner.generation == g->matchGeneration && g->match.inMatch;
+    if (!partnerOut && !OnlineArenaOwnsMatch()) return 0;
     static constexpr std::uint32_t kLauncherRounds[] = {0x0206, 0x0207, 0x0208, 0x020E, 0x020F, 0x0210};
-    std::set<std::uint32_t> own;
-    std::uint32_t first = 0;
+    std::vector<std::uint32_t> takes;  // each gun's ammo, in grid order
     for (const GridCell& c : ReadGrid()) {
         if (!c.record || ItemStackMax(c.id) != 0) continue;  // guns only
-        std::vector<std::uint32_t> takes;
         if (c.id == kItemGrenadeLauncher) {
-            takes.assign(std::begin(kLauncherRounds), std::end(kLauncherRounds));  // any round it can load
+            takes.insert(takes.end(), std::begin(kLauncherRounds), std::end(kLauncherRounds));  // any round it can load
         } else if (c.id != 0x010D) {  // the rocket launcher takes none
             if (const rm::WeaponBaseDef* w = WeaponForItem(c.id)) {
                 if (const std::uint32_t a = AmmoItemFor(w->category)) takes.push_back(a);
             }
         }
-        for (const std::uint32_t a : takes) {
-            own.insert(a);
-            if (first == 0) first = a;
-        }
     }
-    if (own.empty() || own.count(id)) return 0;
-    const std::uint32_t held = HeldAmmoItem();
-    return held != 0 && own.count(held) ? held : first;
+    return online_drops::OwnAmmo(id, takes, HeldAmmoItem());
 }
 
 constexpr double kPartnerPlaceAfter = 0.5;  // seconds: his setup puts him at the slot's own start first
@@ -30414,6 +30419,7 @@ private:
         }
         { ProfileScope p("tick:DriveOnlineWear"); DriveOnlineWear(now); }
         { ProfileScope p("tick:DriveOnlineLobbyGate"); DriveOnlineLobbyGate(now); }  // a joiner without the mod (2026-12-10)
+        DriveOnlineDrops();
         { ProfileScope p("tick:UpdateModRedirects"); UpdateModRedirects(); }
         { ProfileScope p("tick:TraceTwinShots"); TraceTwinShots(now); }
         { ProfileScope p("tick:DrivePartner"); DrivePartner(now); }

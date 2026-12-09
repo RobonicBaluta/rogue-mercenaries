@@ -61,6 +61,12 @@ LobbyEnterFn g_originalLobbyEnter = nullptr;
 InvitePromptFn g_originalInvitePrompt = nullptr;
 std::atomic<bool> g_waitForInvite{false}, g_inviteQueued{false};
 std::atomic<std::uint64_t> g_invitedLobby{0};
+// The Steam lobby this machine's Rogue online flow made (a host's create) or entered (a guest's join, Steam's answer a
+// success), as Steam named it; 0 none. On 2026-12-09 CurrentLobby read 0 all through the lobbies on both PCs (it read the
+// facade, see there), so no pick was ever published or read and the host named its HUNK RE2R guest by costume slot 2 alone
+// (Chris S.T.A.R.S.). CurrentLobby falls back to this one where the Steam manager has no lobby (a guest's join is not
+// known to fill it); DriveWear forgets it once the online menus are left.
+std::atomic<std::uint64_t> g_joinedLobby{0};
 std::atomic<bool> g_requestedInviteDataAgain{false};
 std::atomic<DWORD> g_inviteReceivedAt{0};
 std::atomic<InviteStatus> g_inviteProgress{InviteStatus::Waiting};
@@ -195,9 +201,16 @@ std::string ReadLobbyText(std::uint64_t lobby, const char* key, std::size_t limi
     return get ? ReadSteamText(reinterpret_cast<std::uintptr_t>(get(matchmaking, lobby, key)), limit) : std::string();
 }
 
+// The Steam lobby RE5 is in. The global at kNetworkManagerGlobal holds the game's network facade (vtable 0x00F5F8B8), not
+// the Steam session manager: that one is the facade's +0x38 (vtable 0x010A5B88), the object the create coroutine
+// (0x0040E580) is called on and reads kLobbyId and kSteamResult from, and the one net_probe reads the session (+0x0C) and
+// the local member (+0x13190) from. Up to 0.3.7d this read kLobbyId on the facade, which held 0 in every lobby, so no
+// player's pick was ever published or read through the lobby.
 std::uint64_t CurrentLobby() {
-    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
-    return manager ? ReadOr<std::uint64_t>(manager + kLobbyId, 0) : 0;
+    const auto facade = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
+    const auto steam = facade && ReadOr<std::uintptr_t>(facade, 0) == 0x00F5F8B8 ? ReadOr<std::uintptr_t>(facade + 0x38, 0) : 0;
+    const auto native = steam && ReadOr<std::uintptr_t>(steam, 0) == 0x010A5B88 ? ReadOr<std::uint64_t>(steam + kLobbyId, 0) : 0;
+    return native ? native : g_joinedLobby.load();
 }
 
 // Steam's networking utilities (ISteamNetworkingUtils004, 003 else) from steamclient's own CreateInterface: RE5's Steam module
@@ -536,6 +549,12 @@ void __fastcall InviteAcceptedDetour(std::uintptr_t listener, void*, const void*
 void __fastcall InviteLobbyDataDetour(std::uintptr_t listener, void*, const void* event) {
     const auto address = reinterpret_cast<std::uintptr_t>(event);
     const auto lobby = ReadOr<std::uint64_t>(address, 0);
+    // A member's own data changed in the lobby this flow is in (LobbyDataUpdate_t's member at +8 is not the lobby): only this
+    // mod writes member data (the picks and the names, DriveWear and DriveNames), and RE5's invitation listener leaves a
+    // lobby it sees updated (below), so those updates stop here, for a host's lobby and a Quick Join guest's too.
+    const auto member = ReadOr<std::uint64_t>(address + 8, 0);
+    if (lobby && member && member != lobby && lobby == g_joinedLobby.load() && listener == ReadOr<std::uintptr_t>(kInviteListener, 0))
+        return;
     if (lobby && g_invitedLobby.load() == lobby && listener == ReadOr<std::uintptr_t>(kInviteListener, 0)) {
         // Once RE5 consumes the ready record it clears the listener fields.
         // Its data callback remains registered and unconditionally leaves the
@@ -554,10 +573,14 @@ void __fastcall InviteLobbyDataDetour(std::uintptr_t listener, void*, const void
 void __fastcall LobbyEnterDetour(std::uintptr_t transport, void*, const void* event, bool ioFailure) {
     const auto expected = g_invitedLobby.load();
     const auto address = reinterpret_cast<std::uintptr_t>(event);
-    if (g_inviteQueued.load() && expected && ReadOr<std::uint64_t>(address, 0) == expected) {
-        RM_LOGI("online invite: Steam lobby entry response=%d io_failure=%d",
-                ReadOr<int>(address + 0x10, -1), static_cast<int>(ioFailure));
+    const auto entered = ReadOr<std::uint64_t>(address, 0);
+    const int response = ReadOr<int>(address + 0x10, -1);  // LobbyEnter_t's m_EChatRoomEnterResponse, 1 a success
+    if (g_inviteQueued.load() && expected && entered == expected) {
+        RM_LOGI("online invite: Steam lobby entry response=%d io_failure=%d", response, static_cast<int>(ioFailure));
     }
+    // A Rogue guest's lobby, whichever way it came (an invitation, Quick Join, Browse Hosts): the picks cross through it.
+    if (entered && response == 1 && !ioFailure && autopilot::OnlineEntryRole() == 1 && g_joinedLobby.exchange(entered) != entered)
+        RM_LOGI("online lobby: this guest is in the host's Steam lobby (the players' picks cross through it)");
     g_originalLobbyEnter(transport, event, ioFailure);
 }
 
@@ -677,6 +700,7 @@ int __fastcall CreateSessionDetour(std::uintptr_t manager, void*, std::uintptr_t
     if (rogueCreated && result == 1) {
         if (AdvertiseRogueLobby(lobby)) {
             if (g_privateHostIntent.load()) g_privateLobby = lobby;
+            g_joinedLobby = lobby;  // the picks cross through it (DriveWear)
             RM_LOGI("online lobby: published Rogue build and gameplay match filter");
         } else {
             RM_LOGW("online lobby: Steam could not advertise the Rogue lobby");
@@ -966,8 +990,7 @@ bool RogueSearchFiltered() { return g_searchFiltered.load(); }
 // A Rogue value of the host's lobby as this machine sees it: read from the lobby RE5 joined, else the invited lobby's as it
 // was captured before RE5 released it (an invite's join: the live lobby can answer nothing after it). Empty when neither has it.
 std::string HostLobbyValue(const char* key) {
-    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
-    const auto lobby = manager ? ReadOr<std::uint64_t>(manager + kLobbyId, 0) : 0;
+    const auto lobby = CurrentLobby();  // RE5's record of it, else the one this guest entered (g_joinedLobby)
     std::string text = ReadLobbyDigits(lobby, key);
     if (!text.empty()) return text;
     std::lock_guard lock(g_inviteMetadataMutex);
@@ -1039,6 +1062,7 @@ void DriveWear(const std::string& localWear, bool active) {
         std::lock_guard lock(g_wearMutex);
         g_localWear = localWear;
     }
+    if (!active) g_joinedLobby = 0;  // the online menus are left, and that flow's lobby with them
     if (!active || !g_discoveryLayout.load()) return;
     StartRelayNetwork();
     const std::string place = LocalPingText();
@@ -1104,6 +1128,16 @@ void DriveWear(const std::string& localWear, bool active) {
                 partner = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, member, kLobbyWearKey)), kWearLimit);
         }
         source = "the guest's member data";
+        // Who is in the host's Steam lobby, once each change: a guest who joined RE5's ready lobby but is not in it (or never
+        // published) leaves the host naming them by their costume slot alone.
+        static std::uint64_t toldLobby = 0;
+        static int toldMembers = -1;
+        if (lobby != toldLobby || members != toldMembers) {
+            toldLobby = lobby;
+            toldMembers = members;
+            RM_LOGI("online lobby: %d member(s) in this host's Steam lobby%s", members,
+                    members < 2 ? " (no guest in it yet)" : partner.empty() ? " (no pick from the guest yet)" : "");
+        }
     }
     if (role < 0 || partner.empty()) return;  // keep the last known through the arena's start and its replays
     std::lock_guard lock(g_wearMutex);

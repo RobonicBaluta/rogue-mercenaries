@@ -168,3 +168,43 @@ TEST_CASE("This machine loads the partner's mod skin unless a local player wears
     CHECK_FALSE(PartnerSkinLoads(c, {"leon", "leon_dsc"}, {"hunk_death", "leon_dsc"}));  // already worn here
     CHECK_FALSE(PartnerSkinLoads(c, {"leon", "nothing"}, {}));
 }
+
+TEST_CASE("The partner's HUNK RE2R published in the lobby is named before the arena loads", "[online][characters]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const Content& c = *r.content;
+    // 2026-12-09: nothing was published, so the host named its guest by costume slot 2 alone and loaded Chris S.T.A.R.S.
+    CHECK(rmre5::SkinCostume(c, "hunk_re2r") == 2);
+    const rmre5::OnlinePick unpublished = rmre5::PartnerPick(c, "", 2);
+    CHECK(unpublished.skin == "chris_stars");
+    CHECK_FALSE(rmre5::PartnerSkinLoads(c, unpublished, {"wesker_midnight"}));
+    // Published, it is named and its files load on the host (Wesker Midnight wears slot 8 there, not 2).
+    const rmre5::OnlinePick published = rmre5::PartnerPick(c, "hunk/hunk_re2r", 2);
+    CHECK(published.character == "hunk");
+    CHECK(published.skin == "hunk_re2r");
+    CHECK(rmre5::PartnerSkinLoads(c, published, {"wesker_midnight"}));
+}
+
+TEST_CASE("A partner's mod skin known after their arena loaded is told once that match", "[online][characters]") {
+    rmre5::LateLook look;
+    // The 2026-12-09 host: arena 1's match began at 23:21:46 without HUNK RE2R; the selection named him at 23:21:50.
+    CHECK_FALSE(look.Observe(7, true, false, 0.0));
+    CHECK_FALSE(look.Observe(7, true, false, 2.0));
+    CHECK(look.Observe(7, true, true, 4.0));
+    CHECK_FALSE(look.Observe(7, true, true, 5.0));  // once
+    // Arena 2's match loaded with his files already worn: nothing to tell.
+    CHECK_FALSE(look.Observe(8, true, true, 300.0));
+    CHECK_FALSE(look.Observe(8, true, true, 304.0));
+    // Out of a match nothing is looked at.
+    CHECK_FALSE(look.Observe(9, false, false, 600.0));
+    CHECK_FALSE(look.Observe(9, false, true, 601.0));
+}
+
+TEST_CASE("A partner's skin worn late in a match is the next arena's, set during this one's results", "[online][characters]") {
+    rmre5::LateLook look;
+    CHECK_FALSE(look.Observe(3, true, false, 100.0));
+    CHECK_FALSE(look.Observe(3, true, true, 100.0 + rmre5::LateLook::kWindowSeconds + 1.0));
+    // A new match that began without it and gets it early is told.
+    CHECK_FALSE(look.Observe(4, true, false, 400.0));
+    CHECK(look.Observe(4, true, true, 410.0));
+}
