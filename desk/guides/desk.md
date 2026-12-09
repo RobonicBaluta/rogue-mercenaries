@@ -77,7 +77,7 @@ Every **Send** (a report, a card, a package, "Add and build it now") starts Clau
 
 - A report or a card has one chat. Sending it again goes on in that chat, so Claude keeps what it learned. **Open its chat ▸** on the report or the card's drawer goes there.
 - **Claude wants to use…** boxes ask before a tool runs: **Allow**, **Always allow <tool> in this chat**, **Allow, and accept edits for this chat** (for file edits), or **Deny** with a reason. Claude's own questions (AskUserQuestion) come with their options as buttons and a box for your own answer.
-- The select in the chat's header is the permission mode: **Ask me** (new chats start here), **Accept edits**, **Plan only** or **Bypass (no questions)**.
+- The select in the chat's header is the permission mode: **Ask me**, **Accept edits**, **Plan only** or **Bypass (no questions)**. New chats (a card's or report's first Send, **＋ New chat**) start in Bypass; a chat that already exists keeps its own pick.
 - **Stop** interrupts what Claude is doing. **End** closes its process. A chat that ended (or a desk that restarted) picks the same conversation up again with your next message.
 - **＋ New chat** starts one about anything, not tied to a card.
 - The **Chats** tab's number is the questions waiting for you. A toast tells you when a chat asks something or finishes its turn.

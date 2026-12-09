@@ -6,7 +6,8 @@ Each chat is one `claude -p --input-format stream-json --output-format stream-js
 process in the repo. Its permission questions come to the page (Allow, Always in this chat, Deny; AskUserQuestion's
 options), and the user's messages go back on its stdin. When the process is gone (the desk restarted, or it was ended),
 the next message resumes the same session with --resume. The permission mode is the user's pick on the page; new chats
-start in "default" (Claude asks). Kept in tools/bugdesk/chats/ (git-ignored): <id>.json the chat, <id>.jsonl its events.
+(a card's Send, a report's, New chat) start in Bypass, the user's ask of 2026-12-09. Kept in tools/bugdesk/chats/
+(git-ignored): <id>.json the chat, <id>.jsonl its events.
 """
 from __future__ import annotations
 
@@ -22,6 +23,8 @@ from collections import deque
 from pathlib import Path
 
 MODES = {"default": "Ask me", "acceptEdits": "Accept edits", "plan": "Plan only", "bypassPermissions": "Bypass (no questions)"}
+# What a new chat starts in (the user, 2026-12-09: "when creating cards, make it so permissions are 'bypass' by default").
+DEFAULT_MODE = "bypassPermissions"
 CLIP_INPUT = 4000
 CLIP_OUTPUT = 6000
 # What a Claude session running this desk sets for its children; a chat must not look like a nested session.
@@ -417,14 +420,14 @@ class Chats:
         found = [c for c in self.chats.values() if c.meta.get("ref") == ref]
         return max(found, key=lambda c: c.meta.get("updated", "")) if found else None
 
-    def new(self, title: str, ref: dict | None = None, mode: str = "default") -> Chat:
+    def new(self, title: str, ref: dict | None = None, mode: str = DEFAULT_MODE) -> Chat:
         stamp = time.strftime("%Y%m%d-%H%M%S")
         cid = f"{stamp}-{re.sub(r'[^a-z0-9]+', '-', (title or 'chat').lower()).strip('-')[:40] or 'chat'}"
         with self.lock:
             while cid in self.chats:
                 cid += "-x"
             chat = Chat(self, {"id": cid, "title": (title or "Chat")[:140], "ref": ref, "created": now_iso(),
-                               "updated": now_iso(), "mode": mode if mode in MODES else "default", "session": "",
+                               "updated": now_iso(), "mode": mode if mode in MODES else DEFAULT_MODE, "session": "",
                                "allow_tools": [], "last": ""})
             chat._save_meta()
             self.chats[cid] = chat

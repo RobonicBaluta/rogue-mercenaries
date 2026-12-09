@@ -3918,6 +3918,7 @@ async function loadChats() {
   C.list = j.chats || [];
   C.available = j.available;
   C.modes = j.modes || {};
+  C.defaultMode = j.default_mode || 'bypassPermissions';
   for (const c of C.list) {
     const b = before.find((x) => x.id === c.id);
     if (b && b.status !== c.status && (c.status === 'asking' || (b.status === 'running' && c.status === 'idle'))) chatNews(c);
@@ -3976,7 +3977,7 @@ function renderChatDetail() {
 function newChatForm() {
   const title = el('input', { type: 'text', id: 'nctitle', maxlength: 120, placeholder: 'A short name (optional)', 'aria-label': 'Chat name' });
   const text = el('textarea', { id: 'nctext', rows: 6, placeholder: `What Claude should do. It works in the re5mod repo on the desk's PC.${isPhone() ? '' : ' Ctrl+Enter starts.'}`, 'aria-label': 'What Claude should do' });
-  const mode = modeSelect('default');
+  const mode = modeSelect(C.defaultMode || 'bypassPermissions');
   const start = async (btn) => {
     if (!text.value.trim()) { toast('Write what Claude should do first.', 'err'); text.focus(); return; }
     const j = await busy(btn, 'Starting…', () => api('/api/chat/new', { title: title.value.trim(), text: text.value.trim(), mode: mode.value }));
@@ -3987,7 +3988,7 @@ function newChatForm() {
   return el('div', { class: 'detail chatform' }, el('h2', { text: 'New chat' }), title, el('div', { style: 'height:8px' }), text,
     el('div', { class: 'row' }, el('label', { class: 'hint' }, 'Permissions ', mode), el('span', { style: 'flex:1' }),
       button('Start ▸', (e) => start(e.currentTarget), 'primary')),
-    el('p', { class: 'hint', text: 'Claude Code runs on the desk\'s PC, in the repo, with your usual settings, memory and skills. "Ask me" brings each tool it wants to use here for an Allow or Deny.' }));
+    el('p', { class: 'hint', text: 'Claude Code runs on the desk\'s PC, in the repo, with your usual settings, memory and skills. New chats start in Bypass (no questions); pick "Ask me" to get each tool it wants to use here for an Allow or Deny.' }));
 }
 
 function modeSelect(value, onchange) {

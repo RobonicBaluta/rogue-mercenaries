@@ -61,7 +61,7 @@ from pathlib import Path
 HERE = Path(os.path.abspath(__file__)).parent  # not resolve(): it turns G: (a subst drive) into D:\Proyectos
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
-from chats import MODES as CHAT_MODES, ChatError, Chats  # noqa: E402  (the page's Claude chats, beside this file)
+from chats import DEFAULT_MODE as CHAT_DEFAULT_MODE, MODES as CHAT_MODES, ChatError, Chats  # noqa: E402  (the page's Claude chats, beside this file)
 
 
 def main_checkout(repo: Path) -> Path:
@@ -3027,7 +3027,8 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                     return self.reply(404, str(e).encode("utf-8"), "text/plain; charset=utf-8")
                 self.send_file(path, ctype, {"Content-Disposition": f'attachment; filename="{path.name}"'})
             elif url.path == "/api/chats":
-                self.run(lambda: {"chats": CHATS.list(), "available": CHATS.available(), "modes": CHAT_MODES})
+                self.run(lambda: {"chats": CHATS.list(), "available": CHATS.available(), "modes": CHAT_MODES,
+                                   "default_mode": CHAT_DEFAULT_MODE})
             elif m := re.fullmatch(r"/api/chat/([0-9a-z\-]{6,90})", url.path):
                 after = (q.get("after") or ["0"])[0]
                 self.run(lambda: CHATS.get(m.group(1)).since(int(after) if after.isdigit() else 0))
@@ -3098,7 +3099,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             text = str(b.get("text") or "").strip()
             if not text:
                 raise ChatError("write what Claude should do first")
-            chat = CHATS.new(str(b.get("title") or "").strip() or one_line(text, 60), None, str(b.get("mode") or "default"))
+            chat = CHATS.new(str(b.get("title") or "").strip() or one_line(text, 60), None, str(b.get("mode") or CHAT_DEFAULT_MODE))
             chat.send(text)
             return {"chat": chat.id}
 
