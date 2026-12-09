@@ -697,6 +697,10 @@ public:
     /// screen between arenas comes back as saved). `reason` goes in the RunSuspended event.
     /// Fails without a resume point (the caller abandons it instead).
     Status SuspendRun(double now, std::string_view reason = "unknown");
+    /// A safety net caught a stuck run (the adapter's safety_nets.h, 2026-12-09: "every rescue writes why it fired in the
+    /// log and the run's history"): a Rescue event with the net, why and the time, in the active run (or, after its end, the
+    /// run that just ended: a run's end that never comes).
+    void RecordRescue(std::string_view net, std::string_view why, double now) const;
     /// Valid from Idle with a fresh run (first arena) or RouteSelection after ChooseRoute.
     Status BeginArena(double now);
     KillOutcome OnEnemyKilled(const KillEvent& kill, std::vector<HealRequest>* owner_heals = nullptr);
@@ -966,6 +970,12 @@ public:
     /// The adapter cannot create this class on the stage (its archive is not loaded): the
     /// director stops picking it this arena (Director::Unavailable).
     void DirectorClassUnavailable(const std::string& unit_class);
+    /// Spawns kept failing (the adapter's give-up: six within 30 s, as online's): the director asks for no more of the
+    /// arena's budget, and the enemies it never made count as killed (budget kills, ArenaMetrics::written_off; no player
+    /// kills, score or pay), so the arena ends once those standing fall. A boss arena whose boss was written off is not a boss
+    /// beaten. Not in an arena that ends on its time (a style stage, an ambush): it ends then anyway. Records a Rescue
+    /// (net spawn_give_up) when it wrote any off. Returns how many it wrote off.
+    int DirectorGiveUp(double now, std::string_view why);
     /// A director unit cannot reach the player: where to move it, a point `accept` takes when
     /// given (Director::Relocate).
     std::optional<std::array<double, 3>> DirectorRelocate(const std::string& unit_id,

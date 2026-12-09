@@ -732,10 +732,11 @@ camera never shows one vanish. One that has not moved for 30 s while far from ev
 a point within reach, but only while the fight is quiet (nothing died for 20 s), one at a time and some
 seconds apart; a boss after 8 s. The spot it stood at is not used again that arena (doors the story
 opens, ledges). One of the last three, when nothing has died for 25 s and it is far, comes nearer the
-same way. The very last enemy, when nothing has hurt it for 20 s and it is far (40 s if it is near),
-is pulled to a point nearer you but at least 12 m away, at most twice, 30 s apart; a Majini that never
-saw you walks back to its own spot, so after that it is finished and the arena ends. (Before alpha.32
-idle enemies were moved after 12 s, which a player saw as enemies teleporting all over the map.)
+same way. The very last enemy, when nothing has hurt it for 20 s and it is more than 15 m away (8 m on
+another floor; or 40 s and more than 10 m away), is pulled once to a point nearer you but at least 12 m
+away. If it is still that far and unhurt 20 s later, it is finished and the arena ends; and one nothing
+has hurt for 60 s is finished wherever it is. (Before alpha.32 idle enemies were moved after 12 s,
+which a player saw as enemies teleporting all over the map.)
 
 ## What still needs a human
 

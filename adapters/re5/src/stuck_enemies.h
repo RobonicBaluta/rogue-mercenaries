@@ -1,0 +1,100 @@
+// Enemies stuck or out of reach, and spawns that never show (moved from mod.cpp's RescueStuckEnemies and
+// DetectEnemyDeaths 2026-12-09 so the tests run them; online's host uses the same rules, M11b A3).
+#pragma once
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <vector>
+
+namespace rmre5 {
+
+// ---- One stuck far away -------------------------------------------------------------------------------------------------
+// A Majini that has not seen the player stands where it is (its search circle can be 5 m), so "unmoved 12 s, 9 m away"
+// moved idle enemies about all the time: "is it normal for enemies to teleport all over the map? ... pretty much any time
+// the enemy wasn't right in front of me" (a player's report, 2026-11-18). Now an enemy stands unmoved kStuckSeconds, and
+// only while the fight is quiet (nothing died for kQuietBeforeMoves), before it is moved; one move at a time, kMoveSpacing
+// apart. A boss after kBossStuckSeconds.
+inline constexpr double kStuckCheckEvery = 0.5;
+inline constexpr double kStuckSeconds = 30.0;
+inline constexpr double kQuietBeforeMoves = 20.0;  // no kill for this long before a stuck one is moved
+inline constexpr double kMoveSpacing = 6.0;        // seconds between two moves (bosses aside)
+inline constexpr double kBossStuckSeconds = 8.0;
+inline constexpr double kRescueSpacing = 15.0;     // seconds between two moves of one enemy (a pull aside)
+inline constexpr float kStuckMove = 150.0f;        // moved less than this ...
+inline constexpr float kStuckFar = 900.0f;         // ... while farther than this from the player
+// One of the last kLastEnemies, with no kill for kLastEnemiesQuiet and kLastEnemiesFar away, is pulled in.
+inline constexpr int kLastEnemies = 3;
+inline constexpr double kLastEnemiesQuiet = 25.0;
+inline constexpr float kLastEnemiesFar = 1500.0f;
+// One of the last back where it was after this many moves is finished (never a boss): a Licker in a campaign area went back
+// to the same spot after every move, the last enemy 51 m away, and the arena never ended (user playtest 2026-11-05, s310).
+inline constexpr int kFailedWarpsToFinish = 2;
+inline constexpr double kCannotMoveSpacing = 5.0;
+// The very last enemy came "too close" and moved "too much" (the user, 2026-11-18: the Mines' crawler): a pull's point is at
+// least this far from the player. Its steps (wait, one pull, finished) are lone_enemy.h's.
+inline constexpr float kLonePullMin = 1200.0f;
+
+// Standing unmoved far from every player: `stillFor` seconds at its spot, the fight quiet `quietFor` (a boss: its own time,
+// the fight's quiet aside). Never the very last one (`lone`: lone_enemy.h's rule).
+inline bool StuckFar(bool lone, bool boss, float away, double quietFor, double stillFor) {
+    if (lone || away <= kStuckFar) return false;
+    return boss ? stillFor > kBossStuckSeconds : quietFor > kQuietBeforeMoves && stillFor > kStuckSeconds;
+}
+
+// One of the last few, quiet and far: comes nearer (never a boss, never the very last).
+inline bool Straggler(bool lone, bool boss, int remaining, double quietFor, float away) {
+    return !lone && !boss && remaining <= kLastEnemies && quietFor > kLastEnemiesQuiet && away > kLastEnemiesFar;
+}
+
+// One of the last that cannot be moved (back where it was after kFailedWarpsToFinish moves): finished so the arena ends.
+inline bool CannotBeMoved(int failedWarps, int remaining, bool boss, double sinceRescue) {
+    return failedWarps >= kFailedWarpsToFinish && remaining <= kLastEnemies && !boss && sinceRescue >= kCannotMoveSpacing;
+}
+
+// A move now: stuck, a straggler or the last one's pull; a pull any time, the others kRescueSpacing after this enemy's last
+// move, and (bosses aside) kMoveSpacing after anyone's.
+inline bool MoveDue(bool stuck, bool straggler, bool pull, bool boss, double sinceRescue, double sinceAnyMove) {
+    if (!stuck && !straggler && !pull) return false;
+    if (!pull && sinceRescue < kRescueSpacing) return false;
+    return boss || sinceAnyMove >= kMoveSpacing;
+}
+
+// ---- Spots enemies stood stuck at -----------------------------------------------------------------------------------------
+// On the Port (stage 204) the same few dead ends caught one enemy after another, some right at a director point, and 94 moves
+// in two arenas did not end it (user playtest 2026-11-07): no enemy is moved to, nor preferably spawned at, a point near one.
+inline constexpr double kTrapRadius = 400.0;  // 4 m
+inline constexpr std::size_t kMaxTrapSpots = 64;
+
+struct TrapSpots {
+    std::vector<std::array<double, 3>> spots;
+
+    [[nodiscard]] bool Near(const std::array<double, 3>& p) const {
+        for (const auto& t : spots) {
+            const double dx = p[0] - t[0], dy = p[1] - t[1], dz = p[2] - t[2];
+            if (dx * dx + dy * dy + dz * dz < kTrapRadius * kTrapRadius) return true;
+        }
+        return false;
+    }
+    // Notes a new spot (not one near a known spot, at most kMaxTrapSpots a match); true when noted.
+    bool Note(const std::array<double, 3>& p) {
+        if (Near(p) || spots.size() >= kMaxTrapSpots) return false;
+        spots.push_back(p);
+        return true;
+    }
+    void Clear() { spots.clear(); }
+    [[nodiscard]] std::size_t size() const { return spots.size(); }
+};
+
+// ---- A spawn that never shows ---------------------------------------------------------------------------------------------
+// A spawned director unit can be removed before it ever has valid health or appears in the engine's enemy list; then no
+// track reports its disappearance and the director keeps one live ticket forever (a split-screen arena stuck at one enemy,
+// 0.3.1c, 2026-11-25). Missing kMissingSpawnGrace seconds, it is counted dead.
+inline constexpr double kMissingSpawnGrace = 2.0;
+
+// `missingSince` < 0: seen (listed or tracked); else when it was first missed.
+inline bool SpawnNeverShowed(bool listed, bool tracked, double missingSince, double now) {
+    return !listed && !tracked && missingSince >= 0.0 && now - missingSince >= kMissingSpawnGrace;
+}
+
+}  // namespace rmre5

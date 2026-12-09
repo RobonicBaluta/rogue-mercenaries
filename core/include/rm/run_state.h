@@ -106,6 +106,7 @@ struct ArenaMetrics {
     std::int64_t supplies_awarded = 0;
     std::int64_t credits_accrued = 0;
     int cheat_death_used = 0;
+    int written_off = 0;  // enemies the director could not make, counted as killed (RunController::DirectorGiveUp)
     bool completed = false;
     // Score climb (rm/score.h): the team's points, the scored kills' own points (x1.0) and count, the chain, when each
     // seat was last hit (from the arena's start), whether the last kill was in melee.

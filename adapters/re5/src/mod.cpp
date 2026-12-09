@@ -16,6 +16,8 @@
 #include <atomic>
 #include <cctype>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <deque>
@@ -49,6 +51,10 @@
 #include "boss_holds.h"
 #include "coop_targets.h"
 #include "lone_enemy.h"
+#include "player_rescues.h"
+#include "safety_nets.h"
+#include "stuck_enemies.h"
+#include "zero_health.h"
 #include "majini_loads.h"
 #include "build_weapons.h"
 #include "online_character_pick.h"
@@ -306,6 +312,7 @@ struct ModState {
     int runCardSeat = -1;
     bool arenaCutRequested = false;     // END THIS ARENA: DriveArena ends it as cut (rm::ArenaEnd::Cut)
     const char* leaveMatchWhy = nullptr;  // SAVE AND LEAVE / ABANDON RUN: the match left as the pause menu's quit leaves it
+    const char* leaveMatchReason = nullptr;  // ... and the reason a run suspended by it carries (safety_nets.h)
     std::string notice;       // short line shown instead of the status (chest contents)
     int organizePick = -1;    // ORGANIZE: grid cell picked up (-1 = none)
     double noticeUntil = 0.0;
@@ -331,6 +338,7 @@ struct ModState {
         bool pending = false;
         int generation = 0;     // matchGeneration when the match end was requested
         double startedAt = 0.0;
+        bool fromMatch = false; // a stage change from a match (StartStageTransition); false: CONTINUE RUN's wait at the menus
         std::vector<std::pair<std::uint32_t, int>> carry;  // (item id, count) per slot record
         std::array<std::uint32_t, 9> cells{};             // item id per grid cell (ORGANIZE layout)
         std::array<int, 9> counts{};                      // and its count
@@ -432,6 +440,24 @@ struct ModState {
 };
 
 ModState* g = nullptr;
+
+// printf into a string (a rescue's why).
+std::string Fmt(const char* fmt, ...) {
+    char text[1024];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(text, sizeof(text), fmt, args);
+    va_end(args);
+    return text;
+}
+
+// Every rescue says why it fired (safety_nets.h; the Smaller Improvements workshop, 2026-12-09: "Today a rescue looks like a
+// pause quit, so testers' logs can't tell them apart"): one log line `rescue: <net>: <why>` (`log` false: the event alone,
+// for a net that already logged its first few) and a Rescue event in the run's history (the JSONL telemetry).
+void Rescue(safetynets::Net net, double now, const std::string& why, bool log = true) {
+    if (log) RM_LOGW("%s", safetynets::RescueLine(net, why).c_str());
+    if (g && g->run) g->run->RecordRescue(safetynets::NetName(net), why, now);
+}
 
 // `mode` at gameWork+0x58 is the runtime Mercenaries mode (2 on these online
 // Duo logs); the selected Solo/Duo/Split-screen mode lives separately at +0x5CC.
@@ -6489,7 +6515,8 @@ private:
                 d.outcome = Outcome::Close;
                 return d;
             case kSaveLeave:
-                g->leaveMatchWhy = "the RUN card's SAVE AND LEAVE";  // WatchArenaMatch saves it as the pause menu's quit
+                g->leaveMatchWhy = "the RUN card's SAVE AND LEAVE";  // WatchArenaMatch saves it with its own reason
+                g->leaveMatchReason = safetynets::kSaveAndLeave.data();
                 RM_LOGI("run card: SAVE AND LEAVE (arena %d)", run.state().arena_index);
                 d.outcome = Outcome::Close;
                 return d;
@@ -10290,19 +10317,20 @@ void DetectEnemyDeaths(double now) {
             ++it;
         }
     }
-    constexpr double kMissingDirectorSpawnGrace = 2.0;
     std::vector<std::uintptr_t> vanished;
     for (const auto& [unit, id] : g->directorUnits) {
         (void)id;
-        if (listed.count(unit) > 0 || g_enemyTracks.count(unit) > 0) continue;
-        const auto [it, fresh] = g_directorMissingSince.try_emplace(unit, now);
-        if (!fresh && now - it->second >= kMissingDirectorSpawnGrace) vanished.push_back(unit);
+        const bool isListed = listed.count(unit) > 0, tracked = g_enemyTracks.count(unit) > 0;
+        if (isListed || tracked) continue;
+        const auto it = g_directorMissingSince.try_emplace(unit, now).first;
+        if (SpawnNeverShowed(isListed, tracked, it->second, now)) vanished.push_back(unit);  // stuck_enemies.h: kMissingSpawnGrace
     }
     for (const std::uintptr_t unit : vanished) {
         if (g->directorUnits.count(unit) == 0) continue;
         const int maxHp = engine::ReadHp(unit).value_or(engine::CharacterHp{}).max;
-        RM_LOGW("director: %s %08X never appeared in the enemy list; resolving its missing spawn after %.1f s",
-                engine::ClassName(unit).c_str(), static_cast<unsigned>(unit), now - g_directorMissingSince[unit]);
+        Rescue(safetynets::Net::MissingSpawn, now,
+               Fmt("%s %08X never appeared in the enemy list; its missing spawn counted dead after %.1f s", engine::ClassName(unit).c_str(),
+                   static_cast<unsigned>(unit), now - g_directorMissingSince[unit]));
         ReportEnemyDeath(unit, maxHp, now, "missing before first enemy snapshot");
         g_directorMissingSince.erase(unit);
     }
@@ -10689,7 +10717,6 @@ void ApplyLoadoutToInventory() {
 }
 
 // Items perks earned since the last tick.
-constexpr double kStageChangeTimeoutSeconds = 75.0;
 constexpr double kInventorySettleSeconds = 1.5;
 
 std::uintptr_t GameWorkPtr() {
@@ -11693,18 +11720,19 @@ void ApplyCarriedInventory() {
 
 // Health carries over a stage change (a new match starts at full health).
 void RestoreCarriedHp() {
-    int wanted = g->transition.hp;
+    const int carried = g->transition.hp;
     g->transition.hp = -1;
     const auto local = engine::LocalPlayer();
     const auto hp = local ? engine::ReadHp(local) : std::nullopt;
+    if (!hp) return;
     // Dying as the stage ended (the game holds a bleeding-out player at 1; the stage change lifts them to 2): the next arena
     // starts with the revive share a fallen co-op player gets, not dying again at once (the user, 2026-12-01: "I was reviving
-    // myself while a style run eneded and I got killed on arrival to the next stage").
-    if (hp && hp->max > 0 && wanted > 0 && wanted <= 2) {
-        wanted = std::max(3, static_cast<int>(std::lround(hp->max * g->content->economy().coop.revive_health)));
-        RM_LOGI("carried: dying as the stage ended; arrives with %d/%d (the revive share)", std::min(wanted, hp->hp), hp->max);
+    // myself while a style run eneded and I got killed on arrival to the next stage"). player_rescues.h's ArrivalHealth.
+    const int wanted = ArrivalHealth(carried, hp->hp, hp->max, g->content->economy().coop.revive_health);
+    if (ArrivedDying(carried, hp->max)) {
+        RM_LOGI("carried: dying as the stage ended; arrives with %d/%d (the revive share)", wanted > 0 ? wanted : hp->hp, hp->max);
     }
-    if (wanted <= 0 || !hp || wanted >= hp->hp) return;
+    if (wanted < 0) return;
     engine::WriteHp(local, wanted);
     RM_LOGI("carried: health %d -> %d/%d", hp->hp, wanted, hp->max);
 }
@@ -11723,18 +11751,18 @@ void LiftFromLastPoint(const char* why) {
     ForEachSeatTurn([&] {
         const auto player = engine::LocalPlayer();
         const auto hp = player ? engine::ReadHp(player) : std::nullopt;
-        if (hp && hp->hp > 0 && hp->hp <= 1 && engine::WriteHp(player, 2)) {
-            RM_LOGI("stage change: player %d at their last point of health, lifted to 2 so the game takes its time-up (%s)",
-                    g_adapterSeat + 1, why);
+        if (hp && LiftFromLastPointDue(hp->hp) && engine::WriteHp(player, kLiftedHealth)) {
+            RM_LOGI("stage change: player %d at their last point of health, lifted to %d so the game takes its time-up (%s)",
+                    g_adapterSeat + 1, kLiftedHealth, why);
         }
-        if (!player || !hp || hp->hp <= 0) return;
+        if (!player || !hp) return;
         const auto action = ReadOr<std::uint32_t>(player + re5::off::kPlayerActionFlags, 0);
         const auto more = ReadOr<std::uint32_t>(player + re5::off::kPlayerDeathFlags2, 0);
-        if ((action & re5::off::kPlayerDeathMark) == 0 && (more & re5::off::kPlayerDeathMark) == 0) return;
+        if (!StillMarkedDying(hp->hp, action, more, re5::off::kPlayerDeathMark)) return;
         if ((action & re5::off::kPlayerDeathMark) != 0)
-            SafeStore<std::uint32_t>(player + re5::off::kPlayerActionFlags, action & ~re5::off::kPlayerDeathMark);
+            SafeStore<std::uint32_t>(player + re5::off::kPlayerActionFlags, WithoutDeathMark(action, re5::off::kPlayerDeathMark));
         if ((more & re5::off::kPlayerDeathMark) != 0)
-            SafeStore<std::uint32_t>(player + re5::off::kPlayerDeathFlags2, more & ~re5::off::kPlayerDeathMark);
+            SafeStore<std::uint32_t>(player + re5::off::kPlayerDeathFlags2, WithoutDeathMark(more, re5::off::kPlayerDeathMark));
         RM_LOGI("stage change: player %d alive (health %d) but still marked as dying (flags %08X %08X): the marks cleared so the "
                 "game takes its time-up (%s); its in-death test now says %d",
                 g_adapterSeat + 1, hp->hp, action, more, why, engine::PlayerInDeath(player));
@@ -11778,6 +11806,7 @@ void StartStageTransition(double now) {
     g->transition.pending = true;
     g->transition.generation = g->matchGeneration;
     g->transition.startedAt = now;
+    g->transition.fromMatch = true;
     RM_LOGI("stage change: stage %d -> %d (costume slot %d, %s), ending the match", g->currentStage, stage, costume,
             stage == planned ? "run map" : "random pick");
     ArmMap(stage, costume);
@@ -12264,8 +12293,7 @@ bool MoveOnlineToCampaignStart(const rm::MapDef& map, const char* when) {
 
 // An arena began: the director's grace starts, and the HUD names the map and the route (or the
 // boss) for a few seconds (M5.3).
-int g_arenaGeneration = -1;        // the match the arena began in (-1: none watched)
-double g_arenaMatchGoneSince = -1.0;
+safetynets::ArenaMatchWatch g_arenaMatch;  // the match the arena began in, and whether the mod asked it to leave (WatchArenaMatch)
 
 void StopBossWatch();  // below, with the developer watch
 
@@ -12390,8 +12418,7 @@ void RestoreUncappedLevels() {
 
 void ArenaBegan(double now) {
     g->arenaBeganAt = now;
-    g_arenaGeneration = g->matchGeneration;
-    g_arenaMatchGoneSince = -1.0;
+    g_arenaMatch.Watch(g->matchGeneration);
     g->boss = {};
     StopBossWatch();
     ApplyBuildHealth();
@@ -12449,11 +12476,10 @@ void ArenaBegan(double now) {
 // next START RUN went on with the same arena on another stage, with its enemies and chests from
 // the first (user playtest 2026-11-05: Chris's arena 3 on stages 505, 105 and 407, the last time
 // as Jill, whose death then ended Chris's run). A death, a cleared arena or a finished run leave
-// the arena phase before their match ends, and stage changes happen between arenas.
-constexpr double kArenaMatchGoneSeconds = 1.0;
-// Between arenas and before the first one (S3) the match is gone a little longer before the run is suspended: only a quit
-// ends it there, never the mod (a stage change is watched by WatchStageChange).
-constexpr double kBetweenMatchGoneSeconds = 3.0;
+// the arena phase before their match ends, and stage changes happen between arenas. Between arenas and before the first
+// one (S3) the match is gone a little longer before the run is suspended: only a quit ends it there, never the mod (a stage
+// change is watched by WatchStageChange). The times and the decision are safety_nets.h's (StepArenaMatch); a leave the mod
+// asked for itself (the RUN card's SAVE AND LEAVE, a stuck stage change) carries its own reason, not a quit's.
 constexpr double kSaveGuardAfterMatch = 30.0;  // seconds the save stays held after a run's match
 
 // The phases whose match WatchArenaMatch watches: an arena, and (S3) before the first arena and the screens between arenas
@@ -12468,39 +12494,32 @@ bool WatchedPhase(const rm::RunController& run) {
 void WatchArenaMatch(double now) {
     rm::RunController& run = *g->run;
     const bool fighting = run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive;
+    safetynets::ArenaMatchSeen seen;
+    seen.watched = WatchedPhase(run);
+    seen.fighting = fighting;
     // The mod's own end of the match after a clear (the developer's end_match_on_clear) is no quit.
-    const bool modEnded = !fighting && g->arenaEndRequested;
-    if (!WatchedPhase(run) || modEnded) g_arenaGeneration = -1;  // set again by ArenaBegan, or below
-    // Before the first arena and between arenas: watched from the match the run is in (a resumed run's once it is in).
-    if (g_arenaGeneration < 0 && !fighting && !modEnded && WatchedPhase(run) && g->match.inMatch && !g->transition.pending) {
-        g_arenaGeneration = g->matchGeneration;
-        g_arenaMatchGoneSince = -1.0;
-    }
-    if (g_arenaGeneration < 0) {
-        g_arenaMatchGoneSince = -1.0;
-        return;
-    }
-    if (!g->match.inMatch) {
-        if (g_arenaMatchGoneSince < 0.0) g_arenaMatchGoneSince = now;
-    } else {
-        g_arenaMatchGoneSince = -1.0;
-    }
-    const bool restarted = g->match.inMatch && g->matchGeneration != g_arenaGeneration;
-    const bool left = g_arenaMatchGoneSince >= 0.0 && now - g_arenaMatchGoneSince > (fighting ? kArenaMatchGoneSeconds : kBetweenMatchGoneSeconds);
-    if (!restarted && !left) return;
+    seen.modEnded = !fighting && g->arenaEndRequested;
+    seen.inMatch = g->match.inMatch;
+    seen.matchGeneration = g->matchGeneration;
+    seen.transitionPending = g->transition.pending;
     // The game's Organize/Buy screen holds the run in the campaign's save data: put back first (PollItemBoxNow, this tick).
-    if (left && ItemBoxOpen()) return;
-    g_arenaGeneration = -1;
+    seen.itemBoxOpen = ItemBoxOpen();
+    const safetynets::ArenaMatchOutcome out = safetynets::StepArenaMatch(g_arenaMatch, seen, now);
+    if (out.step == safetynets::ArenaMatchStep::Watching) return;
+    const bool restarted = out.step == safetynets::ArenaMatchStep::Restarted;
     // Suspended at its resume point: CONTINUE RUN plays this arena again (an arena's, written by the stage change before it;
     // the first arena's, by the run's start), or (S3) brings back the screen between arenas it was left on, with the same
     // offers (SaveBetweenArenas). Never abandoned outside a fight.
     const int arena = run.state().arena_index;
     const std::string phase(rm::PhaseName(run.phase()));
     const bool before = run.phase() == rm::Phase::Idle;
-    const char* reason = restarted ? "match_restarted" : "match_left";
-    const rm::Status suspended = run.SuspendRun(now, reason);
+    const char* reason = out.reason.c_str();
+    const rm::Status suspended = run.SuspendRun(now, out.reason);
     if (suspended.ok()) {
-        if (fighting) {
+        if (out.byMod) {
+            RM_LOGI("run: its match was left by the mod at %s (%s); the run is suspended there (CONTINUE RUN; %s)", phase.c_str(),
+                    before ? "before arena 1" : ("arena " + std::to_string(arena)).c_str(), reason);
+        } else if (fighting) {
             RM_LOGI("run: arena %d's match %s without the mod (the pause menu's %s?); the run is suspended (CONTINUE RUN; %s)", arena,
                     restarted ? "started over" : "was left", restarted ? "retry" : "quit", reason);
         } else {
@@ -12542,32 +12561,41 @@ void WatchArenaMatch(double now) {
 
 bool ClearBossEventFlags(std::uintptr_t unit, const char* why);  // with the boss's fall, below
 
+bool RequestLeaveMatch();  // below
+
 // The stage change asked the game's time-up and the game has not taken it: its match object still runs (the mod
-// counts the match as ended once the countdown is 0, so TryBeginArena no longer looks).
+// counts the match as ended once the countdown is 0, so TryBeginArena no longer looks). When to ask again and when to leave
+// are safety_nets.h's (StepStageChange, tests/test_safety_nets.cpp); each is a rescue (`rescue: stage_change: ...`).
+safetynets::StageChangeWatch g_stageChangeWatch;
+
 void WatchStageChange(double now) {
     if (!g->transition.pending || !g->run->HasActiveRun()) return;
+    const MercTimerView timer = ReadMercTimer();
+    const auto gw = GameWorkPtr();
+    const int phase = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkMercPhase, -1) : -1;
+    safetynets::StageChangeSeen seen;
+    seen.generation = g->transition.generation;
+    seen.waited = now - g->transition.startedAt;
+    seen.sameMatch = g->matchGeneration == g->transition.generation;
+    seen.fromMatch = g->transition.fromMatch;
+    seen.timerRecent = timer.recent;
+    seen.timerState = timer.state;
+    seen.mercPhase = phase;
+    const safetynets::StageChangeStep step = safetynets::StepStageChange(g_stageChangeWatch, seen);
     // The game's time-up not taken: the match object still running (the user, 2026-11-23, after Uroboros
     // Wesker: "the next stage never comes"; it ran on for 20 s). From 6 s on, every 5 s, three times: what
     // holds it in the log, the dead boss's event flags cleared, the time-up asked again. Only while the old match
     // object still runs (state 0): after the game's own time-up (state 1) a request would end the next match.
-    static int nudged = 0;
-    static int nudgeGeneration = -1;
-    if (nudgeGeneration != g->transition.generation) {
-        nudgeGeneration = g->transition.generation;
-        nudged = 0;
-    }
-    const MercTimerView timer = ReadMercTimer();
-    if (g->matchGeneration == g->transition.generation && timer.recent && timer.state == 0 && nudged < 3 &&
-        now - g->transition.startedAt >= 6.0 + 5.0 * nudged) {
-        ++nudged;
+    if (step.askAgain) {
         const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
-        RM_LOGW("stage change: the match still runs %.0f s after its end was asked (countdown %.1f, state %d; flags %08X %08X, "
-                "screens %08X; boss %s %s); asking again (%d of 3)",
-                now - g->transition.startedAt, timer.countdown, timer.state,
-                app ? ReadOr<std::uint32_t>(app + re5::off::kAppEventFlags, 0) : 0u, app ? ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) : 0u,
-                app ? ReadOr<std::uint32_t>(app + re5::off::kAppScreenFlags, 0) : 0u,
-                g->boss.fallen ? engine::ClassName(g->boss.fallen).c_str() : "-",
-                g->boss.fallen ? engine::CurrentActionName(g->boss.fallen).c_str() : "", nudged);
+        Rescue(safetynets::Net::StageChange, now,
+               Fmt("the match still runs %.0f s after its end was asked (countdown %.1f, state %d; flags %08X %08X, screens %08X; "
+                   "boss %s %s); asking again (%d of %d)",
+                   seen.waited, timer.countdown, timer.state,
+                   app ? ReadOr<std::uint32_t>(app + re5::off::kAppEventFlags, 0) : 0u, app ? ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) : 0u,
+                   app ? ReadOr<std::uint32_t>(app + re5::off::kAppScreenFlags, 0) : 0u,
+                   g->boss.fallen ? engine::ClassName(g->boss.fallen).c_str() : "-",
+                   g->boss.fallen ? engine::CurrentActionName(g->boss.fallen).c_str() : "", g_stageChangeWatch.asked, safetynets::kAsks));
         ClearBossEventFlags(g->boss.fallen, "the stage change waited");
         LiftFromLastPoint("the stage change waited");
         RequestMercMatchEnd();
@@ -12575,30 +12603,19 @@ void WatchStageChange(double now) {
     // The time-up sent (state 1) but not taken: the Mercenaries phase never became 2 (the end handler dropped it, its
     // player "in death"). From 6 s on, every 5 s, three times: the players lifted from their last point, the time-up sent
     // again the way the countdown sends it.
-    static int resent = 0;
-    static bool fadedBack = false;
-    if (nudgeGeneration != g->transition.generation || g->matchGeneration != g->transition.generation) {
-        resent = 0;
-        fadedBack = false;
-    }
-    const auto gw = GameWorkPtr();
-    const int phase = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkMercPhase, -1) : -1;
-    if (g->matchGeneration == g->transition.generation && timer.recent && timer.state == 1 && phase != 2 && phase != 3 &&
-        resent < 3 && now - g->transition.startedAt >= 6.0 + 5.0 * resent) {
-        ++resent;
+    if (step.sendAgain) {
         const auto local = engine::LocalPlayer();
         const auto hp = local ? engine::ReadHp(local) : std::nullopt;
-        RM_LOGW("stage change: the time-up was not taken %.0f s on (state 1, phase %d; player health %d, in %s; %s); sending it "
-                "again (%d of 3)",
-                now - g->transition.startedAt, phase, hp ? hp->hp : -1, local ? engine::CurrentActionName(local).c_str() : "-",
-                EndHandlerView().c_str(), resent);
+        Rescue(safetynets::Net::StageChange, now,
+               Fmt("the time-up was not taken %.0f s on (state 1, phase %d; player health %d, in %s; %s); sending it again (%d of %d)",
+                   seen.waited, phase, hp ? hp->hp : -1, local ? engine::CurrentActionName(local).c_str() : "-", EndHandlerView().c_str(),
+                   g_stageChangeWatch.resent, safetynets::kAsks));
         LiftFromLastPoint("the time-up sent again");
         if (!engine::ResendMercTimeUp(timer.countdown)) RM_LOGW("stage change: the time-up could not be sent again");
     }
-    // Still the old match 30 s on: the screen comes back from black, and the way out is said (the run's resume point already
-    // holds the next arena: QUIT, then CONTINUE RUN).
-    if (!fadedBack && g->matchGeneration == g->transition.generation && now - g->transition.startedAt >= 30.0) {
-        fadedBack = true;
+    // Still the old match 30 s on: the screen comes back from black, the run is suspended and the match left (never for
+    // CONTINUE RUN's wait at the menus: a co-op lobby can take minutes, and there is no old match to leave).
+    if (step.leave) {
         const auto fader = ReadOr<std::uintptr_t>(re5::addr::kFadeInstance, 0);
         const auto vtable = fader ? ReadOr<std::uintptr_t>(fader, 0) : 0;
         const auto fn = vtable ? ReadOr<std::uintptr_t>(vtable + re5::off::kFadeVtableIn, 0) : 0;
@@ -12606,9 +12623,6 @@ void WatchStageChange(double now) {
             using FadeFn = void(__thiscall*)(std::uintptr_t self, float alpha, int frames);
             reinterpret_cast<FadeFn>(fn)(fader, 1.0f, 30);
         }
-        RM_LOGW("stage change: still the old match after %.0f s (state %d, phase %d; %s); the screen back from black, the run "
-                "suspended and the match left",
-                now - g->transition.startedAt, timer.state, phase, EndHandlerView().c_str());
         // The run is never lost to it (a tester, 2026-12-02: "Stage 12 Marathon Wesker Uroboros in Volcano stage is stuck, it
         // won't proceed to stage 13 ... I have to quit and all the runs from stage 1 and all its loot is WASTED"; the note
         // asking to QUIT went unseen): the run is suspended at its resume point (the next arena, written by the stage change)
@@ -12616,7 +12630,11 @@ void WatchStageChange(double now) {
         // RUN, at the top of the menu, goes on from the next arena.
         rm::RunController& run = *g->run;
         const int next = run.state().arena_index + 1;
-        const rm::Status suspended = run.SuspendRun(now, "stage_change_stuck");
+        Rescue(safetynets::Net::StageChange, now,
+               Fmt("still the old match after %.0f s (state %d, phase %d; %s); the screen back from black, the run suspended at "
+                   "arena %d and the match left",
+                   seen.waited, timer.state, phase, EndHandlerView().c_str(), next));
+        const rm::Status suspended = run.SuspendRun(now, safetynets::kStageChangeStuck);
         RM_LOGW("stage change: run %s at arena %d (%s)", suspended.ok() ? "suspended" : "not suspended", next,
                 suspended.ok() ? "CONTINUE RUN goes on from it" : suspended.message.c_str());
         g->transition = {};
@@ -12629,12 +12647,9 @@ void WatchStageChange(double now) {
         RestoreUncappedLevels();
         world::SetDropRules({});
         host::SetStageOverride(-1);
-        if (const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0); app && engine::Caps().appRequest) {
-            using RequestFn = void(__thiscall*)(std::uintptr_t app, unsigned flags);
-            reinterpret_cast<RequestFn>(re5::addr::kFnAppRequest)(app, 0x10000);
-        } else {
-            RM_LOGW("stage change: no application request to leave the match: the player's QUIT is needed");
-        }
+        // Its own reason should WatchArenaMatch still see the run (a suspend that failed), not a quit's.
+        g_arenaMatch.Ask(g->matchGeneration, safetynets::kStageChangeStuck);
+        if (!RequestLeaveMatch()) RM_LOGW("stage change: no application request to leave the match: the player's QUIT is needed");
         autopilot::ReturnToTitle(true);
         nativemenu::OpenOnPlayMenu(nativemenu::ScreenId::Main);  // CONTINUE RUN at its top
         g->toasts.Push(suspended.ok() ? "The stage change got stuck: your run is saved. CONTINUE RUN goes on from arena " + std::to_string(next)
@@ -12692,9 +12707,11 @@ bool HandleToggleKey() {
 }
 
 // The RUN card's SAVE AND LEAVE and ABANDON RUN (S1): the match left as the pause menu's QUIT leaves it. WatchArenaMatch then
-// saves the run (CONTINUE RUN plays the arena again), or SettleFinishedRun banks the abandoned one and shows its end.
-void LeaveMatch(const char* why) {
+// saves the run (CONTINUE RUN plays the arena again) with `reason` (safety_nets.h), or SettleFinishedRun banks the abandoned
+// one and shows its end.
+void LeaveMatch(const char* why, const char* reason) {
     if (!g->match.inMatch) return;
+    if (reason != nullptr) g_arenaMatch.Ask(g->matchGeneration, reason);
     if (RequestLeaveMatch()) {
         RM_LOGI("leave: the match left for the menus (%s)", why);
         return;
@@ -12708,50 +12725,37 @@ void LeaveMatch(const char* why) {
 // adds until the player's death at 20:39:50: "I didn't get the run complete until I died"). As for a stage change: from 6 s,
 // every 5 s, three times, the dead boss's event flags cleared, the players lifted from their last point and the time-up asked
 // again (or sent again); still the same match at 25 s, it leaves for the menus as the pause menu's quit makes it (the run
-// is banked already: its end screen comes on the menu).
-struct RunOverWatch {
-    bool active = false;
-    int generation = -1;
-    double at = 0.0;
-    int nudged = 0;
-    bool left = false;
-};
-RunOverWatch g_runOverWatch;
+// is banked already: its end screen comes on the menu). The times are safety_nets.h's (StepRunOver); each is a rescue.
+safetynets::RunOverWatch g_runOverWatch;
 
 void WatchRunOverMatch(double now) {
-    RunOverWatch& w = g_runOverWatch;
-    if (!w.active) return;
-    if (!g->match.inMatch || g->matchGeneration != w.generation) {
-        if (w.nudged > 0 || w.left) RM_LOGI("run over: the match ended %.0f s after its end was asked", now - w.at);
-        w = {};
+    const safetynets::RunOverStep step = safetynets::StepRunOver(g_runOverWatch, g->match.inMatch, g->matchGeneration, now);
+    if (step.ended) {
+        if (step.lateEnd) RM_LOGI("run over: the match ended %.0f s after its end was asked", step.waited);
         return;
     }
-    const double waited = now - w.at;
-    if (w.nudged < 3 && waited >= 6.0 + 5.0 * w.nudged) {
-        ++w.nudged;
+    if (step.askAgain) {
         const MercTimerView timer = ReadMercTimer();
         const auto gw = GameWorkPtr();
         const int phase = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkMercPhase, -1) : -1;
-        RM_LOGW("run over: the match still runs %.0f s after its end was asked (countdown %.1f, state %d, phase %d; %s); asking again "
-                "(%d of 3)",
-                waited, timer.countdown, timer.state, phase, EndHandlerView().c_str(), w.nudged);
+        const bool resend = safetynets::ResendTimeUp(timer.recent, timer.state, phase);
+        Rescue(safetynets::Net::RunOver, now,
+               Fmt("the match still runs %.0f s after its end was asked (countdown %.1f, state %d, phase %d; %s); %s (%d of %d)",
+                   step.waited, timer.countdown, timer.state, phase, EndHandlerView().c_str(),
+                   resend ? "sending the time-up again" : "asking again", g_runOverWatch.asked, safetynets::kAsks));
         ClearBossEventFlags(g->boss.fallen, "the run's end waited");
         LiftFromLastPoint("the run's end waited");
-        if (timer.recent && timer.state == 1 && phase != 2 && phase != 3) {
+        if (resend) {
             if (!engine::ResendMercTimeUp(timer.countdown)) RM_LOGW("run over: the time-up could not be sent again");
         } else {
             RequestMercMatchEnd();
         }
     }
-    if (!w.left && waited >= 25.0) {
-        w.left = true;
-        if (const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0); app && engine::Caps().appRequest) {
-            using RequestFn = void(__thiscall*)(std::uintptr_t app, unsigned flags);
-            reinterpret_cast<RequestFn>(re5::addr::kFnAppRequest)(app, 0x10000);
-            RM_LOGW("run over: still the same match after %.0f s; it leaves for the menus (the run is banked)", waited);
-        } else {
-            RM_LOGW("run over: still the same match after %.0f s and no application request: the player's QUIT is needed", waited);
-        }
+    if (step.leave) {
+        const bool asked = RequestLeaveMatch();
+        Rescue(safetynets::Net::RunOver, now,
+               Fmt("still the same match after %.0f s; %s", step.waited,
+                   asked ? "it leaves for the menus (the run is banked)" : "no application request: the player's QUIT is needed"));
         autopilot::ReturnToTitle(true);
         g->notice = "RUN COMPLETE";
         g->noticeUntil = now + 6.0;
@@ -12810,8 +12814,7 @@ void OpenResumedScreens(double now) {
     const double waited = now - g_resumeScreens.since;
     g_resumeScreens = {};
     JoinResumedCoop(run);
-    g_arenaGeneration = g->matchGeneration;  // WatchArenaMatch: a quit from these screens suspends the run again
-    g_arenaMatchGoneSince = -1.0;
+    g_arenaMatch.Watch(g->matchGeneration);  // WatchArenaMatch: a quit from these screens suspends the run again
     g->arenaEndRequested = false;
     ApplyBuildStacks();
     ApplyFireCurves();
@@ -12870,34 +12873,27 @@ void TryBeginArena(double now) {
         return;
     }
     if (waitingNext && g->transition.pending) {
-        if (now - g->transition.startedAt > kStageChangeTimeoutSeconds && g->matchGeneration == g->transition.generation) {
-            RM_LOGW("stage change: no new match after %.0f s; continuing in the current match",
-                    now - g->transition.startedAt);
-            g->toasts.Push("Stage change failed; the run continues here");
+        // Waiting for the match on the next stage (one that never comes: WatchStageChange, which leaves at 30 s; the 75 s
+        // "continuing in the current match" here could never run after it and is gone, 2026-12-09).
+        if (g->matchGeneration == g->transition.generation || !matchRunning) return;
+        JoinResumedCoop(run);
+        const rm::Status status = run.BeginArena(now);
+        Report(status, "begin arena");
+        g->arenaEndRequested = false;
+        if (status.ok()) {
+            ArenaBegan(now);
+            ForEachSeatTurn([] {
+                ApplyBuildHealth();  // (player 1's: done by ArenaBegan) before the carried health
+                ApplyCarriedInventory();
+                RestockWeapons();
+                RestoreCarriedHp();
+            });
+            for (const int seat : run.ConsumeRevivedSeats()) ReviveSeat(seat);
             g->transition.pending = false;
             autopilot::SetQueuedCoopStage(false);
-        } else {
-            // Waiting for the match on the next stage.
-            if (g->matchGeneration == g->transition.generation || !matchRunning) return;
-            JoinResumedCoop(run);
-            const rm::Status status = run.BeginArena(now);
-            Report(status, "begin arena");
-            g->arenaEndRequested = false;
-            if (status.ok()) {
-                ArenaBegan(now);
-                ForEachSeatTurn([] {
-                    ApplyBuildHealth();  // (player 1's: done by ArenaBegan) before the carried health
-                    ApplyCarriedInventory();
-                    RestockWeapons();
-                    RestoreCarriedHp();
-                });
-                for (const int seat : run.ConsumeRevivedSeats()) ReviveSeat(seat);
-                g->transition.pending = false;
-                autopilot::SetQueuedCoopStage(false);
-                RM_LOGI("stage change: arena %d started on stage %d", run.state().arena_index, g->currentStage);
-            }
-            return;
+            RM_LOGI("stage change: arena %d started on stage %d", run.state().arena_index, g->currentStage);
         }
+        return;
     }
     if (waitingNext && g->settings.stagePerArena && autopilot::CanChangeStage() && engine::Caps().inventory) {
         StartStageTransition(now);
@@ -13227,55 +13223,23 @@ bool OpenToPlayer(const std::array<double, 3>& player, const std::array<double, 
     return !hit || !hit->Blocked();
 }
 std::unordered_map<std::uintptr_t, StuckTrack> g_stuckTracks;
-// Spots where an enemy stood stuck this match. On the Port (stage 204, floors at about 1, 3.6,
-// 4.3 and 7 m) the same few dead ends caught one enemy after another, some of them right at a
-// director point, and some 94 moves in two arenas did not end it (user playtest 2026-11-07): no
-// enemy is moved to, nor preferably spawned at, a point near one.
-std::vector<std::array<double, 3>> g_trapSpots;
-constexpr double kTrapRadius = 400.0;  // 4 m
+// Spots where an enemy stood stuck this match (stuck_enemies.h's TrapSpots; the Port, stage 204, has floors at about 1, 3.6,
+// 4.3 and 7 m): no enemy is moved to, nor preferably spawned at, a point near one.
+TrapSpots g_trapSpots;
 constexpr double kSameFloor = 250.0;   // 2.5 m: the player's floor
-constexpr std::size_t kMaxTrapSpots = 64;
 
-bool NearTrap(const std::array<double, 3>& p) {
-    for (const auto& t : g_trapSpots) {
-        const double dx = p[0] - t[0], dy = p[1] - t[1], dz = p[2] - t[2];
-        if (dx * dx + dy * dy + dz * dz < kTrapRadius * kTrapRadius) return true;
-    }
-    return false;
-}
+bool NearTrap(const std::array<double, 3>& p) { return g_trapSpots.Near(p); }
 
 void NoteTrap(const float pos[3], const std::string& cls) {
-    const std::array<double, 3> at = {pos[0], pos[1], pos[2]};
-    if (NearTrap(at) || g_trapSpots.size() >= kMaxTrapSpots) return;
-    g_trapSpots.push_back(at);
+    if (!g_trapSpots.Note({pos[0], pos[1], pos[2]})) return;
     RM_LOGI("director: %s stuck at %.0f %.0f %.0f; no enemy goes within 4 m of it this match (%zu such spots)", cls.c_str(), pos[0],
             pos[1], pos[2], g_trapSpots.size());
 }
 double g_stuckCheckAt = 0.0;
 int g_stuckRemaining = -1;
 double g_stuckRemainingSince = 0.0;
-constexpr double kStuckCheckEvery = 0.5;
-// A Majini that has not seen the player stands where it is (its search circle can be 5 m), so
-// "unmoved 12 s, 9 m away" moved idle enemies about all the time: "is it normal for enemies to
-// teleport all over the map? ... pretty much any time the enemy wasn't right in front of me" (a
-// player's report, 2026-11-18). Now an enemy stands unmoved 30 s, and only while the fight is
-// quiet (nothing died for a while), before it is moved; one move at a time, some seconds apart.
-constexpr double kStuckSeconds = 30.0;
-constexpr double kQuietBeforeMoves = 20.0;     // no kill for this long before a stuck one is moved
-constexpr double kMoveSpacing = 6.0;           // seconds between two moves (bosses aside)
-constexpr double kBossStuckSeconds = 8.0;
+// When one is moved or finished (stuck far away, one of the last few, the very last one): stuck_enemies.h and lone_enemy.h.
 constexpr double kBossLogEvery = 5.0;
-constexpr float kStuckMove = 150.0f;           // moved less than this ...
-constexpr float kStuckFar = 900.0f;            // ... while farther than this from the player
-constexpr int kLastEnemies = 3;
-constexpr double kLastEnemiesQuiet = 25.0;     // no kill for this long ...
-constexpr float kLastEnemiesFar = 1500.0f;     // ... and this far: pulled in
-constexpr int kFailedWarpsToFinish = 2;        // one of the last back where it was after this many moves: finished
-// The very last enemy came "too close" and moved "too much" (the user, 2026-11-18: the Mines'
-// crawler, often on a wall above the player's floor): it waits longer, is pulled only from
-// farther, never to a point nearer than kLonePullMin, and its wait starts over after a pull.
-// Its steps (wait, one pull, finished) are lone_enemy.h's (2026-11-29).
-constexpr float kLonePullMin = 1200.0f;        // a pull's point is at least this far from the player
 double g_lastMoveAt = -1.0e9;
 
 // coop_targets.h: twice a second, a director enemy whose target is a fallen co-op player goes for the one standing (not a
@@ -13372,7 +13336,8 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
         g_stuckRemaining = remaining;
         g_stuckRemainingSince = now;
     }
-    const bool lastFew = remaining <= kLastEnemies && now - g_stuckRemainingSince > kLastEnemiesQuiet;
+    const double quietFor = now - g_stuckRemainingSince;
+    const bool lastFew = remaining <= kLastEnemies && quietFor > kLastEnemiesQuiet;
     for (auto it = g_stuckTracks.begin(); it != g_stuckTracks.end();) {
         it = g->directorUnits.count(it->first) ? std::next(it) : g_stuckTracks.erase(it);
     }
@@ -13407,13 +13372,14 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
                         pos[2], t.failedWarps);
             }
         }
-        if (t.failedWarps >= kFailedWarpsToFinish && remaining <= kLastEnemies && unit != g->boss.unit && now - t.lastRescue >= 5.0) {
+        if (CannotBeMoved(t.failedWarps, remaining, unit == g->boss.unit, now - t.lastRescue)) {
             // One of the last that cannot be moved and has not come to the player: finished, so
             // the arena can end (counted like any death, DetectEnemyDeaths). Never a boss.
             const bool done = director::Damage(unit, hp->hp);
-            RM_LOGI("director: %s cannot be moved (back at %.0f %.0f %.0f after %d moves), %.0f m from the player, %d left; %s",
-                    engine::ClassName(unit).c_str(), pos[0], pos[1], pos[2], t.failedWarps, away / 100.0f, remaining,
-                    done ? "finished so the arena can end" : "its damage was refused");
+            Rescue(safetynets::Net::StuckEnemy, now,
+                   Fmt("%s cannot be moved (back at %.0f %.0f %.0f after %d moves), %.0f m from the player, %d left; %s",
+                       engine::ClassName(unit).c_str(), pos[0], pos[1], pos[2], t.failedWarps, away / 100.0f, remaining,
+                       done ? "finished so the arena can end" : "its damage was refused"));
             t.failedWarps = done ? 0 : t.failedWarps;
             t.lastRescue = now;
             continue;
@@ -13448,11 +13414,10 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
             t.seenNoted = false;
             if (!lastFew && !lone) continue;
         }
-        const bool quiet = now - g_stuckRemainingSince > kQuietBeforeMoves;
         // The very last enemy only by its own rule below (towards the player): moved as "stuck" to
         // any point in reach it was taken 36 m away, from 12 m (2026-11-18).
-        const bool stuck = !lone && away > kStuckFar && (boss ? now - t.anchorAt > kBossStuckSeconds : quiet && now - t.anchorAt > kStuckSeconds);
-        const bool straggler = !lone && lastFew && !boss && away > kLastEnemiesFar;
+        const bool stuck = StuckFar(lone, boss, away, quietFor, now - t.anchorAt);
+        const bool straggler = Straggler(lone, boss, remaining, quietFor, away);
         const double unhurt = now - std::max(t.hurtAt, g_stuckRemainingSince);
         const bool otherFloor = std::fabs(pos[1] - static_cast<float>(nearest[1])) > static_cast<float>(kSameFloor);
         const LoneStep step = lone ? LastEnemyStep(unhurt, away, otherFloor, t.lonePulls, now - t.lastRescue) : LoneStep::Wait;
@@ -13464,13 +13429,14 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
             // reach: a Licker 8 m away for 92 s, 2026-11-27), the last enemy is finished so the
             // arena can end (counted like any death, DetectEnemyDeaths), as one that cannot be moved is.
             const bool done = director::Damage(unit, hp->hp);
-            RM_LOGI("director: %s, the last one, %.0f m from the player and unhurt %.0f s after %d pulls; %s", engine::ClassName(unit).c_str(),
-                    away / 100.0f, unhurt, t.lonePulls, done ? "finished so the arena can end" : "its damage was refused");
+            Rescue(safetynets::Net::LastEnemy, now,
+                   Fmt("%s, the last one, %.0f m from the player and unhurt %.0f s after %d pulls; %s", engine::ClassName(unit).c_str(),
+                       away / 100.0f, unhurt, t.lonePulls, done ? "finished so the arena can end" : "its damage was refused"));
             t.lastRescue = now;
             continue;
         }
-        if ((!stuck && !straggler && !lost) || (!lost && now - t.lastRescue < 15.0)) continue;
-        if (!boss && now - g_lastMoveAt < kMoveSpacing) continue;  // one at a time
+        // Its own move kRescueSpacing apart (a pull aside), and one at a time (kMoveSpacing, bosses aside).
+        if (!MoveDue(stuck, straggler, lost, boss, now - t.lastRescue, now - g_lastMoveAt)) continue;
         // Never before the players' eyes: one they may be looking at stays where it is, and the
         // others go only to a point out of their sight (user playtest 2026-11-04: enemies vanished
         // in view and appeared elsewhere).
@@ -13520,9 +13486,10 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
         }
         const float dest[3] = {static_cast<float>((*to)[0]), static_cast<float>((*to)[1]), static_cast<float>((*to)[2])};
         const int copies = engine::WarpUnit(unit, dest);
-        RM_LOGI("director: %s %s %.0f s at %.0f %.0f %.0f, %.0f m from the player; moved to %.0f %.0f %.0f (%d copies)",
-                engine::ClassName(unit).c_str(), stuck ? "stuck" : lost ? "the last one, not being hurt" : "one of the last, quiet", now - t.anchorAt,
-                pos[0], pos[1], pos[2], away / 100.0f, dest[0], dest[1], dest[2], copies);
+        Rescue(lost ? safetynets::Net::LastEnemy : safetynets::Net::StuckEnemy, now,
+               Fmt("%s %s %.0f s at %.0f %.0f %.0f, %.0f m from the player; moved to %.0f %.0f %.0f (%d copies)",
+                   engine::ClassName(unit).c_str(), stuck ? "stuck" : lost ? "the last one, not being hurt" : "one of the last, quiet",
+                   now - t.anchorAt, pos[0], pos[1], pos[2], away / 100.0f, dest[0], dest[1], dest[2], copies));
         for (int k = 0; k < 3; ++k) {
             t.warpedFrom[k] = pos[k];
             t.anchor[k] = dest[k];
@@ -13550,93 +13517,9 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
 constexpr std::int16_t kEm40ArmLife = 420;   // s103_em00 ARM_L_LIFE, ARM_R_LIFE 220, + the 200 of its apply
 constexpr std::int16_t kEm40HeadLife = 375;  // HEAD_LIFE 175 + 200
 
-constexpr double kBossFallSeconds = 3.0;  // a dead boss's fall before the arena's screens (DriveArena)
-
-// A dead boss's fall. The mod counts a boss dead when its health reaches zero, but some never die
-// there: Wesker (uEm81) fights on at 0 of 8500 (his death is scripted in the campaign), and the
-// others only start their death from the hit that kills them, not from health taken some other way
-// (Popokarimu walked on at zero after SubHp; build/runs/20261108-011728-bossarena-uEm44-s108). So a
-// boss that has not begun a death of its own shortly after (an action named Die/Dead) is given
-// its own: Wesker his Shrink, the weakened stagger the campaign's injection follows (6 s;
-// build/runs/20261107-233900-boss-uEm81-s506), the others their death. The Uroboros dies by itself.
-struct ScriptedFall {
-    const char* cls;
-    const char* action;
-    double after;  // seconds after its death: a killing hit's own death starts at once
-};
-constexpr ScriptedFall kScriptedFalls[] = {
-    {"uEm81", "cEm80ActShrink", 0.0},    {"uEm80", "cEm80ActShrink", 0.0},    {"uEm44", "cEm44ActDie", 0.3},
-    {"uEm84", "cEm84ActDieNormal", 0.3}, {"uEm83", "cEm83ActDieNormal", 0.3},
-    // Uroboros Wesker fights on at zero health too (his end is the story's): his last pinned fall.
-    {"uEm82", "cEm82DmgLastPinionDie", 0.0},
-    // Uroboros Mkono (uEm41) has the Uroboros' deaths; its own health is 32767 (its end in the story
-    // is the flamethrower room's), so one is given if it has not begun its own.
-    {"uEm41", "cEm40ActDead", 0.3},
-};
+// A dead boss's fall (kScriptedFalls, BossFallStep), a boss's scripted kills turned into a plain attack (kScriptedKills) and
+// its holds that end in a kill let go after kHoldRelease (kLethalHolds): boss_holds.h (moved 2026-12-09 so the tests run them).
 std::uintptr_t g_fallDone = 0;
-
-bool FallingByItself(const std::string& action) {
-    return action.find("Die") != std::string::npos || action.find("Dead") != std::string::npos;
-}
-
-// A boss's scripted kills, turned into a plain attack in a run as they begin (before the player
-// is caught). Wesker's knife-hand (cEm80ActAtkSyutoStart, then AtkSyuto with the player in
-// SyutoEsc_PL, then AtkSyutoDie) kills at full health past the run's health, its perks and the
-// developer invulnerability, with the story's death fade (2026-11-08, scripts/test_black_screen.sh:
-// two of four arenas, build/runs/20261108-150643-blackscreen r3, r4). His other grabs (the knee,
-// the choke) take the camera for their close-up and give it back.
-struct ScriptedKill {
-    const char* cls;
-    const char* start;   // the move's first action
-    const char* instead; // the attack started in its place
-    double hurt = 0.0;   // the share of the nearest player's maximum health it takes instead (never the last 1)
-};
-constexpr ScriptedKill kScriptedKills[] = {
-    {"uEm81", "cEm80ActAtkSyutoStart", "cEm80ActAtkKick"},
-    {"uEm80", "cEm80ActAtkSyutoStart", "cEm80ActAtkKick"},
-    // Its later parts, should one begin on its own (2026-11-22: at zero health, after his fall, he went
-    // straight into AtkSyutoDie and the player took the story's death in a won arena).
-    {"uEm81", "cEm80ActAtkSyuto", "cEm80ActAtkKick"},
-    {"uEm80", "cEm80ActAtkSyuto", "cEm80ActAtkKick"},
-    {"uEm81", "cEm80ActAtkSyutoDie", "cEm80ActAtkKick"},
-    {"uEm80", "cEm80ActAtkSyutoDie", "cEm80ActAtkKick"},
-    // The user, 2026-11-22 (Midnight Wesker): "he uses the rocket launching but has no animation so he
-    // just tps there so take that out". AtkMissile is the hangar story's (8 s, then he stood 24 m away
-    // on another level); his gun instead. RokeUke, his stand after a rocket hits him, held him 6 s at 1
-    // health ("he does his stand down animation and stays 1 hp for a long time"); a stagger instead.
-    {"uEm81", "cEm80ActAtkMissile", "cEm80ActAtkGunReadyBgn"},
-    {"uEm80", "cEm80ActAtkMissile", "cEm80ActAtkGunReadyBgn"},
-    {"uEm81", "cEm80ActRokeUke", "cEm80ActDmgS"},
-    {"uEm80", "cEm80ActRokeUke", "cEm80ActDmgS"},
-    // Uroboros Wesker's drill grab (his second form, boss tuning): it ends in DrillDie, by its name the
-    // story's kill (not seen: the grab never ran before 2026-11-22); his release and a heavy hit instead.
-    {"uEm82", "cEm82AtkDrillDie", "cEm82AtkDrillRelease", 0.35},
-};
-
-// A boss's hold that ends in a kill. The Uroboros' near grab and Uroboros Mkono's share one hold
-// (cEm40ActNearCatchOk, cEm41ActNearCatchOk: update 0x008ABF90): it loops, then plays its kill and
-// sets the player's health to 0, past the run's health and the developer invulnerability (2026-11-08,
-// build/runs/20261108-174744-bossarena-uEm41-s308: caught at full health, dead 11 s later). The
-// player mashes to break free, which starts the grabber's NearEscape: it puts the player into his
-// own escape (0x008B0880). In a run that escape comes after kHoldRelease if he is still held (the
-// far grabs drain a little and pull him in; they do not kill). research/re5-engine-map.md.
-struct BossHold {
-    const char* hold;
-    const char* escape;
-};
-constexpr BossHold kLethalHolds[] = {
-    {"cEm40ActNearCatchOk", "cEm40ActNearEscape"},
-    {"cEm41ActNearCatchOk", "cEm40ActNearEscape"},
-    {"cEm82AtkDrillWait", "cEm82AtkDrillRelease"},  // Uroboros Wesker's drill (before its DrillDie)
-};
-constexpr double kHoldRelease = 4.0;
-
-const BossHold* LethalHold(const std::string& action) {
-    for (const BossHold& h : kLethalHolds) {
-        if (action == h.hold) return &h;
-    }
-    return nullptr;
-}
 
 bool ReleaseHold(std::uintptr_t grabber, const BossHold& h) {
     const auto ids = engine::ActionIdsOf(grabber, h.escape);
@@ -13673,19 +13556,21 @@ void ReleaseBossHolds(double now) {
                 s.done = true;
                 const auto ids = engine::ActionIdsOf(unit, kill->after);
                 const bool ok = !ids.empty() && engine::StartAction(unit, ids.front(), kill->after);
-                RM_LOGI("boss: %s held %s %.1f s in %s (health %s); %s", engine::ClassName(unit).c_str(),
-                        victim ? engine::ClassName(victim).c_str() : "nobody", now - s.since, action.c_str(),
-                        victimHp ? std::to_string(*victimHp).c_str() : "unread",
-                        ok ? (std::string(kill->after) + ", it fights on").c_str() : "no way out found, left as it is");
+                Rescue(safetynets::Net::BossHold, now,
+                       Fmt("%s held %s %.1f s in %s (health %s); %s", engine::ClassName(unit).c_str(),
+                           victim ? engine::ClassName(victim).c_str() : "nobody", now - s.since, action.c_str(),
+                           victimHp ? std::to_string(*victimHp).c_str() : "unread",
+                           ok ? (std::string(kill->after) + ", it fights on").c_str() : "no way out found, left as it is"));
             }
             still[unit] = s;
             continue;
         }
-        if (!s.done && now - s.since >= kHoldRelease) {
+        if (HoldReleaseDue(now - s.since, s.done)) {
             s.done = true;
             const bool ok = ReleaseHold(unit, *h);
-            RM_LOGI("boss: %s held the player %.1f s in %s (a kill at its end); %s", engine::ClassName(unit).c_str(), now - s.since,
-                    action.c_str(), ok ? (std::string(h->escape) + ", he is let go").c_str() : "no escape found, left as it is");
+            Rescue(safetynets::Net::BossHold, now,
+                   Fmt("%s held the player %.1f s in %s (a kill at its end); %s", engine::ClassName(unit).c_str(), now - s.since,
+                       action.c_str(), ok ? (std::string(h->escape) + ", he is let go").c_str() : "no escape found, left as it is"));
         }
         still[unit] = s;
     }
@@ -13702,12 +13587,13 @@ void TameBossKills() {
     lastUnit = unit;
     lastAction = action;
     const std::string cls = engine::ClassName(unit);
-    for (const ScriptedKill& k : kScriptedKills) {
-        if (cls != k.cls || action != k.start) continue;
+    if (const ScriptedKill* found = FindScriptedKill(cls, action)) {
+        const ScriptedKill& k = *found;
         const auto ids = engine::ActionIdsOf(unit, k.instead);
         const bool ok = !ids.empty() && engine::StartAction(unit, ids.front(), k.instead);
-        RM_LOGI("boss: %s began %s (a scripted kill); %s", cls.c_str(), k.start,
-                ok ? (std::string(k.instead) + " instead").c_str() : "left as it is (no replacement)");
+        Rescue(safetynets::Net::BossHold, Now(),
+               Fmt("%s began %s (a scripted kill); %s", cls.c_str(), k.start,
+                   ok ? (std::string(k.instead) + " instead").c_str() : "left as it is (no replacement)"));
         if (ok && k.hurt > 0.0) {
             // The player it held (the nearest one standing) takes a heavy hit, never the last health.
             std::uintptr_t nearest = 0;
@@ -13727,7 +13613,7 @@ void TameBossKills() {
                 }
             }
             if (const auto hp = nearest ? engine::ReadHp(nearest) : std::nullopt; hp && !OnlineTestProtectsPlayer(nearest)) {
-                const int left = std::max(1, hp->hp - static_cast<int>(std::lround(hp->max * k.hurt)));
+                const int left = HealthAfterScriptedKill(hp->hp, hp->max, k.hurt);
                 SafeStore<std::int16_t>(nearest + re5::off::kHp, static_cast<std::int16_t>(left));
                 RM_LOGI("boss: the held player takes %d (%d -> %d)", hp->hp - left, hp->hp, left);
             }
@@ -13768,10 +13654,7 @@ void DriveBossFall(double now) {
     const std::uintptr_t unit = g->boss.fallen;
     if (!g->boss.dead || !unit || !g->match.inMatch) return;
     const std::string cls = engine::ClassName(unit);
-    const ScriptedFall* fall = nullptr;
-    for (const ScriptedFall& f : kScriptedFalls) {
-        if (cls == f.cls) fall = &f;
-    }
+    const ScriptedFall* fall = FindScriptedFall(cls);
     if (unit == g_fallDone) {
         // Fallen, one that fights on at zero health attacks no more (the user, 2026-11-22: "when you kill
         // wesker, he played the taking chris heart animation and said I died yet I won": after his
@@ -13783,32 +13666,36 @@ void DriveBossFall(double now) {
             refalls = 0;
         }
         const std::string now_ = fall ? engine::CurrentActionName(unit) : std::string();
-        if (fall && now_.find("Atk") != std::string::npos && refalls < 20) {
+        if (fall && RefallDue(now_, refalls)) {
             const auto ids = engine::ActionIdsOf(unit, fall->action);
             if (!ids.empty() && engine::StartAction(unit, ids.front(), fall->action, true)) {
                 ++refalls;
-                RM_LOGI("boss fall: %s began %s after its fall; %s again", cls.c_str(), now_.c_str(), fall->action);
+                Rescue(safetynets::Net::ZeroHealth, now, Fmt("boss fall: %s began %s after its fall; %s again", cls.c_str(), now_.c_str(), fall->action));
             }
         }
         return;
     }
-    if (now - g->boss.diedAt > kBossFallSeconds) return;
-    if (!fall) {
-        g_fallDone = unit;  // falls by itself (the Uroboros' death sequence)
-        return;
+    const std::string current = fall ? engine::CurrentActionName(unit) : std::string();
+    switch (BossFallStep(fall, now - g->boss.diedAt, current)) {
+        case FallStep::Late:
+        case FallStep::Wait:
+            return;
+        case FallStep::ItsOwn:
+            g_fallDone = unit;  // falls by itself (the Uroboros' death sequence)
+            return;
+        case FallStep::Fell:
+            RM_LOGI("boss fall: %s fell by itself (%s), %.2f s after its death", cls.c_str(), current.c_str(), now - g->boss.diedAt);
+            g_fallDone = unit;
+            return;
+        case FallStep::Start:
+            break;
     }
-    const std::string current = engine::CurrentActionName(unit);
-    if (current == fall->action || (FallingByItself(current) && current.find("Atk") == std::string::npos)) {
-        RM_LOGI("boss fall: %s fell by itself (%s), %.2f s after its death", cls.c_str(), current.c_str(), now - g->boss.diedAt);
-        g_fallDone = unit;
-        return;
-    }
-    if (now - g->boss.diedAt < fall->after) return;
     const auto ids = engine::ActionIdsOf(unit, fall->action);
     if (!ids.empty() && engine::StartAction(unit, ids.front(), fall->action, true)) {
         g_fallDone = unit;
-        RM_LOGI("boss fall: %s %s (action %d) %.2f s after its death (it was in %s)", cls.c_str(), fall->action, ids.front(),
-                now - g->boss.diedAt, current.c_str());
+        Rescue(safetynets::Net::ZeroHealth, now,
+               Fmt("boss fall: %s fights on at zero health: %s (action %d) %.2f s after its death (it was in %s)", cls.c_str(), fall->action,
+                   ids.front(), now - g->boss.diedAt, current.c_str()));
     }
 }
 
@@ -13895,23 +13782,20 @@ void DriveAddFalls(double now) {
         const std::uintptr_t unit = it->first;
         const double diedAt = it->second;
         const std::string cls = engine::ClassName(unit);
-        const ScriptedFall* fall = nullptr;
-        for (const ScriptedFall& f : kScriptedFalls) {
-            if (cls == f.cls) fall = &f;
-        }
+        const ScriptedFall* fall = FindScriptedFall(cls);
         const std::string current = fall ? engine::CurrentActionName(unit) : std::string();
-        if (!fall || now - diedAt > kBossFallSeconds || current == fall->action ||
-            (FallingByItself(current) && current.find("Atk") == std::string::npos)) {
-            it = g_addFalls.erase(it);
+        const FallStep step = BossFallStep(fall, now - diedAt, current);
+        if (step == FallStep::Wait) {
+            ++it;
             continue;
         }
-        if (now - diedAt < fall->after) {
-            ++it;
+        if (step != FallStep::Start) {  // late, its own, or fallen
+            it = g_addFalls.erase(it);
             continue;
         }
         const auto ids = engine::ActionIdsOf(unit, fall->action);
         const bool ok = !ids.empty() && engine::StartAction(unit, ids.front(), fall->action, true);
-        RM_LOGI("boss add fall: %s %s %s", cls.c_str(), fall->action, ok ? "started" : "refused");
+        Rescue(safetynets::Net::ZeroHealth, now, Fmt("boss add fall: %s fights on at zero health: %s %s", cls.c_str(), fall->action, ok ? "started" : "refused"));
         it = g_addFalls.erase(it);
     }
 }
@@ -14010,8 +13894,10 @@ bool ClearBossEventFlags(std::uintptr_t unit, const char* why) {
 // The arena's boss, dead: its death's event flags cleared each tick while the match lasts and while the stage
 // change waits (its last fall is played again and again: DriveBossFall).
 void ClearDeadBossFlags(double now) {
-    if (!g->run->HasActiveRun() || !g->boss.dead || !g->boss.fallen || now - g->boss.diedAt < 0.3) return;
-    if (!g->match.inMatch && !g->transition.pending) return;
+    if (!ClearDeadBossFlagsDue(g->run->HasActiveRun(), g->boss.dead, g->boss.fallen != 0, now - g->boss.diedAt, g->match.inMatch,
+                               g->transition.pending)) {
+        return;
+    }
     ClearBossEventFlags(g->boss.fallen, "after its death");
 }
 
@@ -15023,6 +14909,34 @@ struct AddHealth {
 };
 std::vector<AddHealth> g_addHealth;
 
+// An offline spawn the game refused (director::Spawn returned nothing; a class whose archive is not loaded is dropped
+// apart). As online (safetynets::SpawnSetbacks: 6 within 30 s), the director then gives up on this arena: what it could
+// not make counts as killed (RunController::DirectorGiveUp), so the arena ends once those standing fall. Before, the
+// director tried again for good and the arena never ended. A failure after the give-up is written off with the rest.
+void NoteSpawnFailure(double now, const std::string& unitClass) {
+    static std::int64_t arena = -1;
+    static safetynets::SpawnSetbacks setbacks;
+    static bool gaveUp = false;
+    rm::RunController& run = *g->run;
+    const std::int64_t key = static_cast<std::int64_t>(g->matchGeneration) * 1000 + run.state().arena_index;
+    if (key != arena) {
+        arena = key;
+        setbacks = {};
+        gaveUp = false;
+    }
+    if (!setbacks.Fail(now) && !gaveUp) return;
+    const std::string why = Fmt("%d spawns failed within %.0f s (the last %s)", setbacks.count(), safetynets::SpawnSetbacks::kWindowSeconds,
+                                unitClass.c_str());
+    const int off = run.DirectorGiveUp(now, why);
+    if (off <= 0) return;  // a timed arena (it ends on its clock), or nothing left to make
+    RM_LOGW("%s", safetynets::RescueLine(safetynets::Net::SpawnGiveUp,
+                                         Fmt("%s; the director gives up: %d enemies it could not make count as killed (%d left standing)",
+                                             why.c_str(), off, run.RemainingEnemies()))
+                      .c_str());
+    if (!gaveUp) g->toasts.Push("The enemies stopped coming");
+    gaveUp = true;
+}
+
 void DriveDirector(double now) {
     WatchUnit(now);  // a developer watch, quiet or not
     rm::RunController& run = *g->run;
@@ -15041,7 +14955,7 @@ void DriveDirector(double now) {
         g_bossDown = {};
         StopBossWatch();
         g_stuckTracks.clear();
-        g_trapSpots.clear();
+        g_trapSpots.Clear();
         g_stuckRemaining = -1;
     }
     if (!run.DirectorActive() || run.phase() != rm::Phase::ArenaActive || g->devQuiet || mapeditor::HoldWaves()) return;
@@ -15156,6 +15070,7 @@ void DriveDirector(double now) {
         if (!unit) {
             RM_LOGW("director: %s at %.0f %.0f %.0f failed", r.unit_class.c_str(), pos[0], pos[1], pos[2]);
             run.DirectorSpawnFailed(r.ticket);
+            NoteSpawnFailure(now, r.unit_class);
             continue;
         }
         std::string id = "dir_" + std::to_string(r.ticket);
@@ -15582,12 +15497,12 @@ void DriveArena(double now) {
     if (!bossDown && run.SeatCount() > 1) {
         for (int seat = 0; seat < run.SeatCount() && seat < 2; ++seat) {
             const double since = g->match.seatZeroHpSince[static_cast<std::size_t>(seat)];
-            if (run.SeatDown(seat) || since < 0 || now - since < 2.0) continue;
+            if (run.SeatDown(seat) || since < 0 || now - since < kSeatDownAfter) continue;
             // Dying is not down: the other player can still help them up (the game's revive). Down
-            // is a death action (die_common, an execution's die_*), or a minute at zero.
+            // is a death action (die_common, an execution's die_*), or a minute at zero (player_rescues.h).
             const auto unit = engine::HumanPlayerInSlot(seat);
             const std::string action = unit ? engine::CurrentActionName(unit) : std::string();
-            if (action.rfind("cPlAction_pl_act_die", 0) != 0 && now - since < 60.0) continue;
+            if (!SeatCountsDown(now - since, action)) continue;
             SeatTurn turn(seat);
             Report(run.OnPlayerDied(now), seat == 0 ? "player 1 down" : "player 2 down");
             g->notice = "PLAYER " + std::to_string(seat + 1) + " IS DOWN";
@@ -16679,7 +16594,6 @@ struct BossFlinch {
     int logs = 0;
 };
 BossFlinch g_bossFlinch;
-bool DyingAction(const std::string& action);  // with DriveZeroHealth, below
 
 struct BossTuning {
     std::uintptr_t unit = 0;
@@ -18283,46 +18197,24 @@ bool ElementDamage(std::uintptr_t enemy, double amount, double now, Reaction onK
 // An enemy at zero health that is not dying (the user, 2026-11-22: "the normal majini it kills it
 // gives no kills and they behave weirdly by being able to walk around and deal damage"). The mod's
 // own damage (the flamethrower's flame of its own, burns, poison, shock arcs, a straggler finished
-// off) takes health outside a hit, and only the hit that kills starts a death: a Majini at zero drops
-// when its current action ends (a walk never does), the other classes walk on (Popokarimu did after
-// SubHp, 2026-11-08). One at zero for 1 s doing anything but dying gets its death: a Majini its
-// blow-away reaction, any other class the death in its own action table (DieNormal, else Die, else
-// Dead); 6 s on and still not dying, it is taken out (engine::DeleteUnit; it was counted dead at zero
+// off) takes health outside a hit, and only the hit that kills starts a death. Its steps (the
+// grace, the death asked, taken out kZeroHealthTakeOut later; a player's hold left kHoldGrace) are
+// zero_health.h's (2026-12-09). Taken out with engine::DeleteUnit (it was counted dead at zero
 // already, DetectEnemyDeaths). Only the director's own units; never while it holds the player,
 // climbs or jumps (CanReact), never the arena's boss (DriveBossFall) nor a boss's add that is a boss
 // itself (TameAddDeaths).
 struct ZeroHealthTrack {
     double since = 0.0;
     bool tried = false;
+    bool toldTakeOut = false;
 };
 std::map<std::uintptr_t, ZeroHealthTrack> g_zeroHealth;
 
-// Seconds a player's hold (kill_credit.h) may keep an enemy at zero health before the zero-health watch steps in.
-constexpr double kHoldGrace = 8.0;
-
-bool DyingAction(const std::string& action) {
-    if (action.empty()) return true;  // no action any more
-    for (const char* d : {"Die", "Dead", "Death", "Erase", "Flyoff", "HeadExplosion"}) {
-        if (action.find(d) != std::string::npos) return true;
-    }
-    return false;
-}
-
+// The best death in its own action table (zero_health.h's BestDeathAction: DieNormal, else Die, else Dead).
 int DeathActionOf(std::uintptr_t unit, std::string& name) {
     const auto names = engine::ActionNames(unit);
-    int best = -1, bestRank = 99;
-    for (std::size_t i = 0; i < names.size(); ++i) {
-        const std::string& n = names[i];
-        const int rank = n.find("DieNormal") != std::string::npos                                ? 0
-                         : n.find("Die") != std::string::npos                                    ? 1
-                         : n.find("Dead") != std::string::npos && n.find("Head") == std::string::npos ? 2
-                                                                                                  : 99;
-        if (rank < bestRank) {
-            best = static_cast<int>(i);
-            bestRank = rank;
-            name = n;
-        }
-    }
+    const int best = BestDeathAction(names);
+    if (best >= 0) name = names[static_cast<std::size_t>(best)];
     return best;
 }
 
@@ -18354,10 +18246,13 @@ void DriveZeroHealth(double now) {
         const std::string action = engine::CurrentActionName(unit);
         // A player's hold (kill_credit.h: the neck snap, Excella's finisher, up to 440 frames) ends in the enemy's death by
         // itself: it is left its time (the user's style run, 2026-12-03: HUNK's three neck snaps were blown away 1 s in).
-        const double grace = killcredit::HoldOf(action).held ? kHoldGrace : 1.0;
-        if (DyingAction(action) || !CanReact(unit) || now - t.since < grace) continue;
+        const bool held = killcredit::HoldOf(action).held;
+        const double grace = held ? kHoldGrace : kZeroHealthGrace;
+        const bool canReact = !DyingAction(action) && CanReact(unit);  // (a dying one is never asked whether it can react)
+        const ZeroHealthStep step = ZeroHealthStepFor(now - t.since, held, action, canReact, t.tried);
+        if (step == ZeroHealthStep::Wait) continue;
         const std::string cls = engine::ClassName(unit);
-        if (!t.tried) {
+        if (step == ZeroHealthStep::StartDeath) {
             t.tried = true;
             bool started = false;
             std::string how;
@@ -18370,15 +18265,19 @@ void DriveZeroHealth(double now) {
                 started = id >= 0 && engine::StartAction(unit, id, name.c_str(), true);
                 how = id >= 0 ? name : std::string("no death in its table");
             }
-            if (logged++ < 16) {
-                RM_LOGI("zero health: %s %08X still in %s %.0f s at zero: %s %s", cls.c_str(), static_cast<unsigned>(unit), action.c_str(),
-                        grace, how.c_str(), started ? "started" : "refused");
-            }
-        } else if (now - t.since >= grace + 5.0) {
+            Rescue(safetynets::Net::ZeroHealth, now,
+                   Fmt("%s %08X still in %s %.0f s at zero: %s %s", cls.c_str(), static_cast<unsigned>(unit), action.c_str(), grace,
+                       how.c_str(), started ? "started" : "refused"),
+                   logged++ < 16);
+        } else {
             const bool gone = engine::DeleteUnit(unit);
-            if (logged++ < 16) {
-                RM_LOGW("zero health: %s %08X still in %s %.0f s at zero: taken out (%s)", cls.c_str(), static_cast<unsigned>(unit),
-                        action.c_str(), grace + 5.0, gone ? "ok" : "FAILED");
+            // Asked again each tick while its delete fails: the rescue is written once for it.
+            if (gone || !t.toldTakeOut) {
+                t.toldTakeOut = true;
+                Rescue(safetynets::Net::ZeroHealth, now,
+                       Fmt("%s %08X still in %s %.0f s at zero: taken out (%s)", cls.c_str(), static_cast<unsigned>(unit), action.c_str(),
+                           grace + kZeroHealthTakeOut, gone ? "ok" : "FAILED"),
+                       logged++ < 16);
             }
             if (gone) t.since = now + 1.0e9;  // asked once
         }
@@ -24698,8 +24597,7 @@ void DriveU8Grenade(double now) {
 // The game's jump down (cPlAction_pl_act_jump_down) started within one of the map's no_jump_down places is refused: the
 // player waits again where they stood before it. One that holds a player for kJumpStuckSeconds (no way out of where it
 // went) puts them at the arena's start. Each jump down is logged with where it began (up to 24 a match), so a place
-// that traps players shows in the logs.
-constexpr double kJumpStuckSeconds = 6.0;
+// that traps players shows in the logs. When: player_rescues.h (JumpDownAction, JumpRefused, JumpHeldTooLong).
 struct JumpWatch {
     std::uintptr_t player = 0;
     bool jumping = false;
@@ -24729,7 +24627,7 @@ void DriveJumpDown(double now) {
     float at[3];
     UnitPosition(local, at);
     const std::string action = engine::CurrentActionName(local);
-    if (action.rfind("cPlAction_pl_act_jump_down", 0) != 0) {
+    if (!JumpDownAction(action)) {
         w.jumping = false;
         for (int k = 0; k < 3; ++k) w.before[k] = at[k];
         return;
@@ -24742,20 +24640,20 @@ void DriveJumpDown(double now) {
             RM_LOGI("jump down: player %d from %.0f %.0f %.0f on %s", seat + 1, w.before[0], w.before[1], w.before[2], map ? map->id.c_str() : "?");
         }
         for (const auto& b : map ? map->no_jump_down : std::vector<rm::MapDef::JumpBlock>{}) {
-            const double dx = w.before[0] - b.at[0], dz = w.before[2] - b.at[2];
-            if (std::sqrt(dx * dx + dz * dz) > b.radius) continue;
+            if (!JumpRefused(w.before[0], w.before[2], b.at[0], b.at[2], b.radius)) continue;
             const bool waits = engine::StartAction(local, 0, "cPlAction_pl_act_wait");
             engine::WarpUnit(local, w.before);
             w.jumping = false;
             g->notice = "NO WAY DOWN HERE";
             g->noticeUntil = now + 2.0;
-            RM_LOGI("jump down: refused within %.0f m of %.0f %.0f (the map's no_jump_down), %s", b.radius / 100.0, b.at[0], b.at[2],
-                    waits ? "back to wait" : "the wait refused");
+            Rescue(safetynets::Net::JumpDown, now,
+                   Fmt("player %d's jump down refused within %.0f m of %.0f %.0f (the map's no_jump_down), %s", seat + 1, b.radius / 100.0,
+                       b.at[0], b.at[2], waits ? "back to wait" : "the wait refused"));
             return;
         }
         return;
     }
-    if (now - w.since < kJumpStuckSeconds) return;
+    if (!JumpHeldTooLong(now - w.since)) return;
     // Held in it: out to the arena's start (else where it began).
     float to[3] = {w.before[0], w.before[1], w.before[2]};
     if (map && map->start) {
@@ -24766,8 +24664,9 @@ void DriveJumpDown(double now) {
     w.jumping = false;
     g->notice = "BACK ON YOUR FEET";
     g->noticeUntil = now + 2.0;
-    RM_LOGI("jump down: player %d held %.1f s in it at %.0f %.0f %.0f (from %.0f %.0f %.0f); moved to %.0f %.0f %.0f", seat + 1,
-            now - w.since, at[0], at[1], at[2], w.before[0], w.before[1], w.before[2], to[0], to[1], to[2]);
+    Rescue(safetynets::Net::JumpDown, now,
+           Fmt("player %d held %.1f s in a jump down at %.0f %.0f %.0f (from %.0f %.0f %.0f); moved to %.0f %.0f %.0f", seat + 1,
+               now - w.since, at[0], at[1], at[2], w.before[0], w.before[1], w.before[2], to[0], to[1], to[2]));
 }
 
 // Classic Jill's Perfect Dodge (the user's pick, 2026-11-24: RE3's dodge, in place of her three elements on every gun).
@@ -26671,7 +26570,7 @@ void SettleFinishedRun() {
         if (phase == rm::Phase::RunComplete && g->match.inMatch && !g->arenaEndRequested) {
             RequestMercMatchEnd();
             g->arenaEndRequested = true;
-            g_runOverWatch = {true, g->matchGeneration, Now(), 0, false};  // WatchRunOverMatch: if the game does not take it
+            g_runOverWatch = safetynets::WatchRunOver(g->matchGeneration, Now());  // WatchRunOverMatch: if the game does not take it
             RM_LOGI("run over (%s): requested mercenaries time-up to end the match", std::string(rm::PhaseName(phase)).c_str());
         }
         const auto summary = run.EndRun();
@@ -27856,8 +27755,9 @@ void PollItemBoxNow() {
     // the player walked about under the screen (the user, 2026-11-11: "if I tab out ... I can move").
     if (paused) matchui::HoldWorldPause("the Organize screen");
     // Never stuck in it: after 90 s the screen goes (the save data is restored all the same).
-    if (paused && Now() - openedAt > 90.0 && ReadOr<std::uint8_t>(g_itemBox + 0x3C, 0) == 0) {
-        RM_LOGE("itembox: no answer after 90 s; closing it");
+    if (safetynets::OrganizeGivesUp(paused, Now() - openedAt, ReadOr<std::uint8_t>(g_itemBox + 0x3C, 0) != 0)) {
+        Rescue(safetynets::Net::Organize, Now(),
+               Fmt("the Organize screen gave no answer for %.0f s; closed, the save data put back", Now() - openedAt));
         DeleteItemBox(g_itemBox);
         g_itemBox = 0;
         g_runInBox.active = false;
@@ -30053,7 +29953,7 @@ private:
                 matchui::Open(nativemenu::ScreenId::RunCard, matchui::Presentation::PauseWorld, g->runCardSeat);
             }
         }
-        if (const char* why = std::exchange(g->leaveMatchWhy, nullptr)) LeaveMatch(why);
+        if (const char* why = std::exchange(g->leaveMatchWhy, nullptr)) LeaveMatch(why, std::exchange(g->leaveMatchReason, nullptr));
     }
 
     void TickLocked() {

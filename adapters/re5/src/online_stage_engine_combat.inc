@@ -114,15 +114,17 @@ struct OnlineStageCombat {
             const LoneStep step = lone ? LastEnemyStep(unhurt, away, otherFloor, r.pulls, now - r.lastStep) : LoneStep::Wait;
             if (step == LoneStep::Finish) {
                 const bool done = director::Damage(unit, hp->hp);
-                RM_LOGI("online combat: ticket=%llu %s, the last one, %.0f m from the nearer player and unhurt %.0f s after %d pulls; %s",
-                        static_cast<unsigned long long>(enemy.ticket), engine::ClassName(unit).c_str(), away / 100.0f, unhurt, r.pulls,
-                        done ? "finished so the arena can end" : "its damage was refused");
+                RM_LOGI("%s", safetynets::RescueLine(safetynets::Net::LastEnemy,
+                                                     Fmt("online ticket=%llu %s, the last one, %.0f m from the nearer player and unhurt %.0f s after %d pulls; %s",
+                                                         static_cast<unsigned long long>(enemy.ticket), engine::ClassName(unit).c_str(), away / 100.0f,
+                                                         unhurt, r.pulls, done ? "finished so the arena can end" : "its damage was refused"))
+                                  .c_str());
                 r.lastStep = now;
                 continue;
             }
             const bool pull = step == LoneStep::Pull;
-            const bool stuck = !lone && away > kStuckFar && now - rescueQuietSince > kQuietBeforeMoves && now - r.anchorAt > kStuckSeconds;
-            if ((!stuck && !pull) || (!pull && now - r.lastStep < 15.0) || now - lastMove < kMoveSpacing) continue;
+            const bool stuck = StuckFar(lone, false, away, now - rescueQuietSince, now - r.anchorAt);  // stuck_enemies.h, as offline
+            if (!MoveDue(stuck, false, pull, false, now - r.lastStep, now - lastMove)) continue;
             if (maySee(pos)) continue;  // never before either player's eyes
             const float awayNow = away;
             const auto accept = [&](bool sameFloor) {
@@ -151,9 +153,12 @@ struct OnlineStageCombat {
             }
             const float dest[3] = {static_cast<float>((*to)[0]), static_cast<float>((*to)[1]), static_cast<float>((*to)[2])};
             const int copies = engine::WarpUnit(unit, dest);
-            RM_LOGI("online combat: ticket=%llu %s %s %.0f s at %.0f %.0f %.0f, %.0f m from the nearer player; moved to %.0f %.0f %.0f (%d copies)",
-                    static_cast<unsigned long long>(enemy.ticket), engine::ClassName(unit).c_str(), pull ? "the last one, not being hurt" : "stuck",
-                    now - r.anchorAt, pos[0], pos[1], pos[2], away / 100.0f, dest[0], dest[1], dest[2], copies);
+            RM_LOGI("%s", safetynets::RescueLine(pull ? safetynets::Net::LastEnemy : safetynets::Net::StuckEnemy,
+                                                 Fmt("online ticket=%llu %s %s %.0f s at %.0f %.0f %.0f, %.0f m from the nearer player; moved to %.0f %.0f %.0f (%d copies)",
+                                                     static_cast<unsigned long long>(enemy.ticket), engine::ClassName(unit).c_str(),
+                                                     pull ? "the last one, not being hurt" : "stuck", now - r.anchorAt, pos[0], pos[1], pos[2],
+                                                     away / 100.0f, dest[0], dest[1], dest[2], copies))
+                              .c_str());
             for (int k = 0; k < 3; ++k) r.anchor[k] = dest[k];
             r.anchorAt = now;
             r.lastStep = now;

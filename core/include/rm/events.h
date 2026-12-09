@@ -45,6 +45,7 @@ enum class EventType {
     WeaponLost,         // a gun left the run: no longer held (sold, used up) or given up
     PlayerJoined,       // local co-op: another player's seat joined the run (M10)
     BossPhase,          // a boss went down into its next phase instead of dying (MapBoss phases)
+    Rescue,             // a safety net caught a stuck run: "net" and "why" (the adapter's safety_nets.h; RecordRescue)
 };
 std::string_view EventTypeName(EventType type);
 

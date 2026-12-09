@@ -346,6 +346,12 @@ public:
     [[nodiscard]] int pick_level() const { return pick_level_; }
     /// ArenaThreat::break_in asked for (or dropped: its class not loaded here, or three failed spawns).
     [[nodiscard]] bool break_in_done() const { return break_in_done_; }
+    /// Spawns kept failing (the adapter's give-up, 2026-12-09: six within 30 s, as online's): no more of the budget is asked
+    /// for; the arena is complete once those already out are dead. Returns how many of the budget were never made (0 when
+    /// all were); a later call writes off only what was given back since (a spawn that failed after it, one retired missing).
+    /// Boss adds are not part of the budget and still come.
+    int GiveUp();
+    [[nodiscard]] bool given_up() const { return given_up_; }
 
 private:
     const MapEnemy* PickEnemy();
@@ -393,6 +399,7 @@ private:
     StringSet unavailable_;  // classes the adapter cannot create on this stage
     StringMap<int> class_requested_;  // class -> spawns asked for and not given back this arena (max_per_arena)
     bool break_in_done_ = false;      // ArenaThreat::break_in asked for, or dropped
+    bool given_up_ = false;           // GiveUp: the budget cut to what was asked for
     int break_in_tries_ = 0;          // its failed spawns (the third drops it)
     std::uint64_t break_in_ticket_ = 0;
     struct QueuedAdd {

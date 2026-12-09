@@ -531,6 +531,13 @@ void Director::SpawnFailed(std::uint64_t ticket) {
     next_spawn_time_ = std::max(next_spawn_time_, last_now_ + kSpawnInterval);
 }
 
+int Director::GiveUp() {
+    const int off = std::max(0, budget_ - requested_);
+    budget_ -= off;  // == requested_: nothing more is asked for
+    given_up_ = true;
+    return off;
+}
+
 bool Director::RetireMissing(const std::string& unit_id) {
     if (map_.boss || requested_ <= 0) return false;
     const auto it = alive_.find(unit_id);

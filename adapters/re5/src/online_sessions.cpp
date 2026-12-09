@@ -19,6 +19,7 @@
 #include "online_handshake_codec.h"
 #include "online_maps.h"
 #include "re5_layout.h"
+#include "steam_ping.h"
 
 namespace rmre5::online_sessions {
 namespace {
@@ -208,8 +209,8 @@ struct RelayStatus {                // SteamRelayNetworkStatus_t (272 bytes), wi
     char debugMsg[256];
     unsigned char spare[256];
 };
-constexpr int kSlotRelayStatus = 1, kSlotLocalPing = 2, kSlotEstimateFromHere = 4, kSlotPingToText = 5, kSlotPingFromText = 6,
-              kSlotCheckPingData = 7;
+// The slots and the rules for trusting slot 1: steam_ping.h (so the tests pin them, 2026-12-09).
+using namespace steamping;
 using CreateInterfaceFn = void*(__cdecl*)(const char* version, int* result);
 using HandleFn = int(__cdecl*)();
 using GenericInterfaceFn = void*(__thiscall*)(void* client, int user, int pipe, const char* version);
@@ -247,7 +248,7 @@ int CallRelayStatus(void* utils, RelayStatus* out) {
 }
 bool CallInitRelay(void* utils) {   // Valve's inline InitRelayNetworkAccess
     __try {
-        reinterpret_cast<CheckPingDataFn>(VirtualAt(utils, kSlotCheckPingData))(utils, 1e10f);
+        reinterpret_cast<CheckPingDataFn>(VirtualAt(utils, kSlotCheckPingData))(utils, kInitRelayMaxAge);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         NoteSteamFault("CheckPingDataUpToDate");
@@ -285,14 +286,6 @@ bool CallPingFromText(void* utils, const char* text, PingLocation* out) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         NoteSteamFault("ParsePingLocationString");
         return false;
-    }
-}
-
-// ESteamNetworkingAvailability's values: anything else from slot 1 means the vtable is not the one above.
-bool KnownAvailability(int value) {
-    switch (value) {
-    case -102: case -101: case -100: case -10: case 0: case 1: case 2: case 3: case 100: return true;
-    default: return false;
     }
 }
 
@@ -340,7 +333,7 @@ void StartRelayNetwork() {
     RelayStatus status{};
     status.avail = INT_MIN;
     const int avail = CallRelayStatus(utils, &status);
-    if (g_netFaulted.load() || avail != status.avail || !KnownAvailability(avail)) {
+    if (!RelayStatusTrusted(g_netFaulted.load(), avail, status.avail)) {
         RM_LOGW("online ping: %s does not answer as expected (relay status %d, field %d); Browse Hosts shows no ping", version, avail,
                 status.avail);
         return;

@@ -71,6 +71,22 @@ struct SearchRetry {
     }
 };
 
+// The game's own search or join that never answers gives up (autopilot's browser watch): a search after kSearchGiveUpMs, a
+// join after kJoinGiveUpMs, each with no change in what it shows.
+inline constexpr std::uint64_t kSearchGiveUpMs = 20000, kJoinGiveUpMs = 120000;
+inline bool BrowserGivesUp(State state, std::uint64_t msWithoutProgress) {
+    return (state == State::Searching && msWithoutProgress > kSearchGiveUpMs) || (state == State::Joining && msWithoutProgress > kJoinGiveUpMs);
+}
+
+// The ready lobby's seat rank (autopilot's LobbySeatRankDetour): RE5's record lookup knows the Mercenaries characters only
+// and the rank reads its answer unchecked, so a Reunion character's costume slot (10..17: Rebecca 17) crashed the lobby
+// (re5dx9.exe+0x643403: the host on READY, three times, 2026-11-29). A slot has a record only within the table's rows,
+// stages and costumes (record mode 2 has a third row and ten costumes); any other takes an empty record's rank, 6.
+inline constexpr int kNoRecordRank = 6;
+inline bool SeatHasRecord(bool wideMode, std::uint32_t row, std::uint32_t stage, std::uint32_t costume) {
+    return wideMode ? row < 3 && stage < 8 && costume < 10 : row < 2 && stage < 8 && costume < 8;
+}
+
 struct Browser {
     State state = State::Hidden;
     std::uint64_t revision = 0;

@@ -1,0 +1,300 @@
+// The softlock and crash fixes that had no test (the Smaller Improvements workshop, 2026-12-09: "every softlock or crash fix
+// without an automatic test gets one"), from the next stage that never came to Browse Hosts' ping. Their decisions moved
+// out of mod.cpp, hooks_combat.cpp, autopilot.cpp and online_sessions.cpp into game-free headers; each case names the fix.
+#include <catch_amalgamated.hpp>
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "../adapters/re5/src/boss_holds.h"
+#include "../adapters/re5/src/online_lobby_browser.h"
+#include "../adapters/re5/src/player_rescues.h"
+#include "../adapters/re5/src/steam_ping.h"
+#include "../adapters/re5/src/stuck_enemies.h"
+#include "../adapters/re5/src/zero_health.h"
+
+using namespace rmre5;
+
+// ---- Bosses ------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("A boss's lethal hold lets the player go after 4 s, once (3af76c4)", "[softlocks][bosses]") {
+    const BossHold* h = LethalHold("cEm40ActNearCatchOk");
+    REQUIRE(h != nullptr);
+    CHECK(std::string(h->escape) == "cEm40ActNearEscape");
+    REQUIRE(LethalHold("cEm41ActNearCatchOk") != nullptr);
+    REQUIRE(LethalHold("cEm82AtkDrillWait") != nullptr);
+    CHECK(std::string(LethalHold("cEm82AtkDrillWait")->escape) == "cEm82AtkDrillRelease");
+    CHECK(LethalHold("cEm40ActFarCatch") == nullptr);  // the far grabs pull in; they do not kill
+    CHECK(LethalHold("") == nullptr);
+    CHECK_FALSE(HoldReleaseDue(3.9, false));
+    CHECK(HoldReleaseDue(4.0, false));
+    CHECK_FALSE(HoldReleaseDue(10.0, true));
+}
+
+TEST_CASE("Wesker's knife-hand and the other scripted kills become a plain attack; the drill's a heavy hit, never the last point (8f825af)",
+          "[softlocks][bosses]") {
+    const ScriptedKill* k = FindScriptedKill("uEm81", "cEm80ActAtkSyutoStart");
+    REQUIRE(k != nullptr);
+    CHECK(std::string(k->instead) == "cEm80ActAtkKick");
+    CHECK(k->hurt == 0.0);
+    // Every part of the knife-hand, for both Weskers (2026-11-22: AtkSyutoDie began by itself at zero health).
+    for (const char* cls : {"uEm80", "uEm81"}) {
+        for (const char* part : {"cEm80ActAtkSyutoStart", "cEm80ActAtkSyuto", "cEm80ActAtkSyutoDie", "cEm80ActAtkMissile", "cEm80ActRokeUke"}) {
+            INFO(cls << " " << part);
+            CHECK(FindScriptedKill(cls, part) != nullptr);
+        }
+    }
+    CHECK(FindScriptedKill("uEm40", "cEm80ActAtkSyutoStart") == nullptr);  // another class's action of that name
+    CHECK(FindScriptedKill("uEm81", "cEm80ActAtkKick") == nullptr);
+    const ScriptedKill* drill = FindScriptedKill("uEm82", "cEm82AtkDrillDie");
+    REQUIRE(drill != nullptr);
+    CHECK(drill->hurt == Catch::Approx(0.35));
+    CHECK(HealthAfterScriptedKill(1000, 1000, drill->hurt) == 650);
+    CHECK(HealthAfterScriptedKill(200, 1000, drill->hurt) == 1);  // never the last point
+    CHECK(HealthAfterScriptedKill(1, 1000, drill->hurt) == 1);
+}
+
+TEST_CASE("A boss at zero health that fights on is given its fall; one falling by itself is left (48e3eee)", "[softlocks][bosses]") {
+    const ScriptedFall* wesker = FindScriptedFall("uEm81");
+    REQUIRE(wesker != nullptr);
+    CHECK(std::string(wesker->action) == "cEm80ActShrink");
+    CHECK(FindScriptedFall("uEm40") == nullptr);  // the Uroboros dies by itself
+    CHECK(BossFallStep(nullptr, 0.5, "") == FallStep::ItsOwn);
+    CHECK(BossFallStep(wesker, 0.0, "cEm80ActAtkGun") == FallStep::Start);  // a killing hit's own death starts at once
+    CHECK(BossFallStep(wesker, 0.1, "cEm80ActShrink") == FallStep::Fell);
+    CHECK(BossFallStep(wesker, 4.0, "cEm80ActWalk") == FallStep::Late);
+    const ScriptedFall* popo = FindScriptedFall("uEm44");
+    REQUIRE(popo != nullptr);
+    CHECK(BossFallStep(popo, 0.1, "cEm44ActWalk") == FallStep::Wait);  // its own death may still come from the hit
+    CHECK(BossFallStep(popo, 0.3, "cEm44ActWalk") == FallStep::Start);
+    CHECK(BossFallStep(popo, 0.3, "cEm44ActDie") == FallStep::Fell);
+    CHECK(BossFallStep(popo, 0.3, "cEm44ActAtkDie") == FallStep::Start);  // an attack is no fall, whatever its name
+    CHECK(FallingByItself("cEm40ActDead"));
+    CHECK_FALSE(FallingByItself("cEm40ActWalk"));
+}
+
+TEST_CASE("Fallen, a boss that attacks is put back in its fall, at most 20 times (0c841fe)", "[softlocks][bosses]") {
+    CHECK(RefallDue("cEm80ActAtkSyutoDie", 0));
+    CHECK(RefallDue("cEm80ActAtkKick", 19));
+    CHECK_FALSE(RefallDue("cEm80ActAtkKick", 20));
+    CHECK_FALSE(RefallDue("cEm80ActShrink", 0));
+}
+
+TEST_CASE("A dead boss's event flags are cleared while its match lasts and while the stage change waits (4a7210d)",
+          "[softlocks][bosses]") {
+    CHECK(ClearDeadBossFlagsDue(true, true, true, 0.3, true, false));
+    CHECK(ClearDeadBossFlagsDue(true, true, true, 5.0, false, true));  // the next stage never came: still cleared
+    CHECK_FALSE(ClearDeadBossFlagsDue(true, true, true, 0.2, true, false));
+    CHECK_FALSE(ClearDeadBossFlagsDue(true, true, true, 5.0, false, false));
+    CHECK_FALSE(ClearDeadBossFlagsDue(false, true, true, 5.0, true, false));
+    CHECK_FALSE(ClearDeadBossFlagsDue(true, false, true, 5.0, true, false));
+    CHECK_FALSE(ClearDeadBossFlagsDue(true, true, false, 5.0, true, false));
+}
+
+// ---- Enemies at zero health (689a769; the hold's grace eed68fa) ---------------------------------------------------------------
+
+TEST_CASE("An enemy at zero health still walking is given its death after 1 s and taken out 5 s on", "[softlocks][enemies]") {
+    CHECK(ZeroHealthStepFor(0.9, false, "cEm10ActWalk", true, false) == ZeroHealthStep::Wait);
+    CHECK(ZeroHealthStepFor(1.0, false, "cEm10ActWalk", true, false) == ZeroHealthStep::StartDeath);
+    CHECK(ZeroHealthStepFor(5.9, false, "cEm10ActWalk", true, true) == ZeroHealthStep::Wait);
+    CHECK(ZeroHealthStepFor(6.0, false, "cEm10ActWalk", true, true) == ZeroHealthStep::TakeOut);
+    // Dying already, or holding the player / climbing (it cannot react): left.
+    CHECK(ZeroHealthStepFor(30.0, false, "cEm10ActDieNormal", true, true) == ZeroHealthStep::Wait);
+    CHECK(ZeroHealthStepFor(30.0, false, "", true, false) == ZeroHealthStep::Wait);
+    CHECK(ZeroHealthStepFor(30.0, false, "cEm10ActWalk", false, false) == ZeroHealthStep::Wait);
+}
+
+TEST_CASE("A player's hold (a neck snap) keeps its enemy at zero 8 s before the watch steps in", "[softlocks][enemies]") {
+    CHECK(ZeroHealthStepFor(7.9, true, "cEm10ActNeckSnap", true, false) == ZeroHealthStep::Wait);
+    CHECK(ZeroHealthStepFor(8.0, true, "cEm10ActNeckSnap", true, false) == ZeroHealthStep::StartDeath);
+    CHECK(ZeroHealthStepFor(12.9, true, "cEm10ActNeckSnap", true, true) == ZeroHealthStep::Wait);
+    CHECK(ZeroHealthStepFor(13.0, true, "cEm10ActNeckSnap", true, true) == ZeroHealthStep::TakeOut);
+}
+
+TEST_CASE("The death an enemy is given: DieNormal, else Die, else a Dead that is not a head's", "[softlocks][enemies]") {
+    CHECK(BestDeathAction({"cEm22ActWalk", "cEm22ActDead", "cEm22ActDie", "cEm22ActDieNormal"}) == 3);
+    CHECK(BestDeathAction({"cEm22ActWalk", "cEm22ActDead", "cEm22ActDie"}) == 2);
+    CHECK(BestDeathAction({"cEm22ActHeadDead", "cEm22ActDead"}) == 1);
+    CHECK(BestDeathAction({"cEm22ActHeadDead", "cEm22ActWalk"}) == -1);
+    CHECK(BestDeathAction({}) == -1);
+    for (const char* dying : {"cEm10ActDie", "cEm10ActDead", "cEm10ActDeath", "cEm10ActErase", "cEm10ActFlyoff", "cEm10ActHeadExplosion"}) {
+        CHECK(DyingAction(dying));
+    }
+    CHECK_FALSE(DyingAction("cEm10ActAtk"));
+}
+
+// ---- Enemies stuck or out of reach (a410e1a; traps 6e567fc; cannot be moved 2d5f750; missing spawns 303ca93) -----------------
+
+TEST_CASE("An enemy is moved only after 30 s unmoved far away in a quiet fight; a boss after 8 s", "[softlocks][enemies]") {
+    CHECK_FALSE(StuckFar(false, false, 2000.0f, 25.0, 29.0));
+    CHECK(StuckFar(false, false, 2000.0f, 25.0, 31.0));
+    CHECK_FALSE(StuckFar(false, false, 2000.0f, 19.0, 31.0));  // the fight not quiet
+    CHECK_FALSE(StuckFar(false, false, kStuckFar, 25.0, 31.0));  // not far
+    CHECK_FALSE(StuckFar(true, false, 2000.0f, 25.0, 31.0));     // the very last one: its own rule
+    CHECK(StuckFar(false, true, 2000.0f, 0.0, 8.5));
+    CHECK_FALSE(StuckFar(false, true, 2000.0f, 0.0, 7.5));
+}
+
+TEST_CASE("One of the last three, quiet 25 s and 15 m away, is pulled in; never a boss nor the very last", "[softlocks][enemies]") {
+    CHECK(Straggler(false, false, 3, 26.0, 1600.0f));
+    CHECK_FALSE(Straggler(false, false, 4, 26.0, 1600.0f));
+    CHECK_FALSE(Straggler(false, false, 3, 24.0, 1600.0f));
+    CHECK_FALSE(Straggler(false, false, 3, 26.0, 1400.0f));
+    CHECK_FALSE(Straggler(false, true, 3, 26.0, 1600.0f));
+    CHECK_FALSE(Straggler(true, false, 1, 26.0, 1600.0f));
+}
+
+TEST_CASE("One of the last that goes back after two moves is finished so the arena ends; never a boss", "[softlocks][enemies]") {
+    CHECK(CannotBeMoved(2, 3, false, 5.0));
+    CHECK_FALSE(CannotBeMoved(1, 3, false, 5.0));
+    CHECK_FALSE(CannotBeMoved(2, 4, false, 5.0));
+    CHECK_FALSE(CannotBeMoved(2, 3, true, 5.0));
+    CHECK_FALSE(CannotBeMoved(2, 3, false, 4.0));
+}
+
+TEST_CASE("Moves come one at a time: an enemy's own 15 s apart, anyone's 6 s; the last one's pull any time", "[softlocks][enemies]") {
+    CHECK_FALSE(MoveDue(false, false, false, false, 100.0, 100.0));
+    CHECK(MoveDue(true, false, false, false, 15.0, 6.0));
+    CHECK_FALSE(MoveDue(true, false, false, false, 14.0, 6.0));
+    CHECK_FALSE(MoveDue(true, false, false, false, 15.0, 5.0));
+    CHECK(MoveDue(true, false, false, true, 15.0, 0.0));  // a boss waits for nobody else
+    CHECK(MoveDue(false, false, true, false, 0.0, 6.0));
+    CHECK(MoveDue(false, true, false, false, 20.0, 7.0));
+}
+
+TEST_CASE("A spot an enemy stood stuck at keeps others 4 m away, 64 spots a match at most", "[softlocks][enemies]") {
+    TrapSpots t;
+    CHECK(t.Note({0, 0, 0}));
+    CHECK_FALSE(t.Note({300, 0, 0}));  // near a known one
+    CHECK(t.Near({0, 399, 0}));
+    CHECK_FALSE(t.Near({0, 401, 0}));
+    for (int i = 1; i < 80; ++i) t.Note({i * 1000.0, 0, 0});
+    CHECK(t.size() == kMaxTrapSpots);
+    t.Clear();
+    CHECK(t.size() == 0);
+    CHECK_FALSE(t.Near({0, 0, 0}));
+}
+
+TEST_CASE("A spawn that never shows in the enemy list is counted dead after 2 s", "[softlocks][enemies]") {
+    CHECK_FALSE(SpawnNeverShowed(false, false, 10.0, 11.9));
+    CHECK(SpawnNeverShowed(false, false, 10.0, 12.0));
+    CHECK_FALSE(SpawnNeverShowed(true, false, 10.0, 20.0));
+    CHECK_FALSE(SpawnNeverShowed(false, true, 10.0, 20.0));
+    CHECK_FALSE(SpawnNeverShowed(false, false, -1.0, 20.0));
+}
+
+// ---- Players -------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("A co-op fall with a player standing is no game over and the freeze is taken back (303ca93)", "[softlocks][coop]") {
+    const std::vector<PlayerSeen> oneDown{{kControlHuman, true}, {kControlHuman, false}};
+    const std::vector<PlayerSeen> bothDown{{kControlHuman, true}, {kControlHuman, true}};
+    const std::vector<PlayerSeen> none{{kControlHuman, false}, {kControlHuman, false}};
+    CHECK(StandingHumans(oneDown) == 1);
+    CHECK(FallWithSurvivor(oneDown));
+    CHECK_FALSE(FallWithSurvivor(bothDown));
+    CHECK_FALSE(FallWithSurvivor(none));
+    CHECK(AnswerGameOverCheck(true, false, true, FallWithSurvivor(oneDown), false) == GameOverAnswer::CoopFall);
+    // The mod ends the match itself (a stage change with a player down): the game's own check.
+    CHECK(AnswerGameOverCheck(true, true, true, true, false) == GameOverAnswer::Game);
+    CHECK(AnswerGameOverCheck(true, false, true, FallWithSurvivor(bothDown), false) == GameOverAnswer::Game);
+}
+
+TEST_CASE("A computer partner's fall in a run keeps the player's HUD and is no game over (f14062e)", "[softlocks][coop]") {
+    const std::vector<PlayerSeen> partnerDown{{kControlHuman, false}, {kControlComputer, true}};
+    const std::vector<PlayerSeen> humanDown{{kControlHuman, true}, {kControlComputer, false}};
+    CHECK(ComputerPartnerDown(partnerDown));
+    CHECK_FALSE(ComputerPartnerDown(humanDown));
+    CHECK_FALSE(ComputerPartnerDown({{kControlHuman, true}, {kControlComputer, true}}));
+    CHECK(AnswerGameOverCheck(false, false, true, false, true) == GameOverAnswer::PartnerFall);
+    CHECK(AnswerGameOverCheck(false, false, false, false, true) == GameOverAnswer::Game);  // no run: the story's way
+    CHECK(AnswerGameOverCheck(false, true, true, false, true) == GameOverAnswer::Game);
+}
+
+TEST_CASE("A co-op player is down 2 s into a death action, or a minute at zero whatever they play (1cce20e)", "[softlocks][coop]") {
+    CHECK_FALSE(SeatCountsDown(1.9, "cPlAction_pl_act_die_common"));
+    CHECK(SeatCountsDown(2.0, "cPlAction_pl_act_die_common"));
+    CHECK_FALSE(SeatCountsDown(30.0, "cPlAction_pl_act_dying"));  // bleeding out: the other can still help them up
+    CHECK_FALSE(SeatCountsDown(59.9, "cPlAction_pl_act_dying"));
+    CHECK(SeatCountsDown(60.0, "cPlAction_pl_act_dying"));
+}
+
+TEST_CASE("A jump down at a no_jump_down place is refused; one that holds a player 6 s puts them back (a6b257d)", "[softlocks][players]") {
+    CHECK(JumpDownAction("cPlAction_pl_act_jump_down"));
+    CHECK(JumpDownAction("cPlAction_pl_act_jump_down_end"));
+    CHECK_FALSE(JumpDownAction("cPlAction_pl_act_jump"));
+    CHECK(JumpRefused(28544.0 + 1000.0, -92638.0, 28544.0, -92638.0, 1500.0));
+    CHECK_FALSE(JumpRefused(28544.0 + 1600.0, -92638.0, 28544.0, -92638.0, 1500.0));
+    CHECK_FALSE(JumpHeldTooLong(5.9));
+    CHECK(JumpHeldTooLong(6.0));
+}
+
+TEST_CASE("A player on their last point, or alive but marked dying, is lifted so the stage change's time-up is taken (3f9d1c3, 6015268)",
+          "[softlocks][players]") {
+    CHECK(LiftFromLastPointDue(1));
+    CHECK_FALSE(LiftFromLastPointDue(0));  // fallen: not this
+    CHECK_FALSE(LiftFromLastPointDue(2));
+    CHECK(kLiftedHealth == 2);
+    constexpr std::uint32_t mark = 0x2;
+    CHECK(StillMarkedDying(387, 0x2, 0, mark));
+    CHECK(StillMarkedDying(387, 0, 0x6, mark));
+    CHECK_FALSE(StillMarkedDying(387, 0x4, 0x4, mark));
+    CHECK_FALSE(StillMarkedDying(0, 0x2, 0x2, mark));
+    CHECK(WithoutDeathMark(0x7, mark) == 0x5);
+    CHECK(WithoutDeathMark(0x5, mark) == 0x5);
+}
+
+TEST_CASE("Dying as the stage ended, the next arena starts with the revive share, not dying again (3a0aeb1)", "[softlocks][players]") {
+    CHECK(ArrivalHealth(1, 1000, 1000, 0.3) == 300);
+    CHECK(ArrivalHealth(2, 1000, 1000, 0.3) == 300);
+    CHECK(ArrivalHealth(2, 1000, 1000, 0.001) == 3);  // at least 3
+    CHECK(ArrivedDying(2, 1000));
+    CHECK_FALSE(ArrivedDying(3, 1000));
+    CHECK(ArrivalHealth(500, 1000, 1000, 0.3) == 500);  // the carried health as ever
+    CHECK(ArrivalHealth(1000, 1000, 1000, 0.3) == -1);  // no less than the match's own: left
+    CHECK(ArrivalHealth(-1, 1000, 1000, 0.3) == -1);    // nothing carried
+}
+
+// ---- Online ----------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("A Reunion character's costume slot takes an empty record's rank instead of crashing the ready lobby (da68ea1)",
+          "[softlocks][online]") {
+    CHECK(online_lobby::SeatHasRecord(false, 1, 7, 7));
+    CHECK_FALSE(online_lobby::SeatHasRecord(false, 1, 7, 8));
+    CHECK_FALSE(online_lobby::SeatHasRecord(false, 1, 7, 17));  // Rebecca's slot
+    CHECK(online_lobby::SeatHasRecord(true, 2, 7, 9));
+    CHECK_FALSE(online_lobby::SeatHasRecord(true, 2, 7, 10));
+    CHECK_FALSE(online_lobby::SeatHasRecord(true, 3, 0, 0));
+    CHECK_FALSE(online_lobby::SeatHasRecord(false, 2, 0, 0));
+    CHECK_FALSE(online_lobby::SeatHasRecord(false, 0, 8, 0));
+    CHECK(online_lobby::kNoRecordRank == 6);
+}
+
+TEST_CASE("A native search that never answers gives up after 20 s, a join after 2 minutes (303ca93)", "[softlocks][online]") {
+    using online_lobby::State;
+    CHECK_FALSE(online_lobby::BrowserGivesUp(State::Searching, 20000));
+    CHECK(online_lobby::BrowserGivesUp(State::Searching, 20001));
+    CHECK_FALSE(online_lobby::BrowserGivesUp(State::Joining, 120000));
+    CHECK(online_lobby::BrowserGivesUp(State::Joining, 120001));
+    CHECK_FALSE(online_lobby::BrowserGivesUp(State::Browsing, 1000000));
+    CHECK_FALSE(online_lobby::BrowserGivesUp(State::Hidden, 1000000));
+}
+
+TEST_CASE("Browse Hosts' ping uses Steam's real slots and trusts slot 1 only when it answers as the status (20e6e18)",
+          "[softlocks][online]") {
+    // Slot 1 is GetRelayNetworkStatus, never InitRelayNetworkAccess (Valve's inline CheckPingDataUpToDate, slot 7).
+    CHECK(steamping::kSlotRelayStatus == 1);
+    CHECK(steamping::kSlotCheckPingData == 7);
+    CHECK(steamping::kSlotLocalPing == 2);
+    CHECK(steamping::kSlotEstimateFromHere == 4);
+    CHECK(steamping::kSlotPingToText == 5);
+    CHECK(steamping::kSlotPingFromText == 6);
+    CHECK(steamping::kInitRelayMaxAge == 1e10f);
+    CHECK(steamping::RelayStatusTrusted(false, 100, 100));
+    CHECK(steamping::RelayStatusTrusted(false, -10, -10));
+    CHECK_FALSE(steamping::RelayStatusTrusted(true, 100, 100));     // a fault left steamclient's lock taken
+    CHECK_FALSE(steamping::RelayStatusTrusted(false, 100, 3));      // not the status's own field
+    CHECK_FALSE(steamping::RelayStatusTrusted(false, 0x1234, 0x1234));  // no availability: another vtable
+    CHECK_FALSE(steamping::RelayStatusTrusted(false, INT32_MIN, INT32_MIN));
+}

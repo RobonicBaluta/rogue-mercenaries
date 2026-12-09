@@ -3397,7 +3397,8 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) {
         result.arena_name = map->name;
         result.boss = map->boss.has_value();
-        if (result.boss && !cut) RecordBossBeaten(map_stage_);  // a boss left standing is not beaten
+        // A boss left standing is not beaten, nor one the director could never make (DirectorGiveUp).
+        if (result.boss && !cut && a.written_off == 0) RecordBossBeaten(map_stage_);
     }
     // The run's last boss beaten after the needs_hard bosses: the finale's arena follows.
     const EconomyConfig::Ladder& ladder = eco.ladder;
@@ -3483,6 +3484,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
         .Add("non_player_kills", a.non_player_kills).Add("damage_taken", a.damage_taken)
         .Add("no_damage", result.no_damage).Add("rating", RatingName(rating)).Add("supplies", a.supplies_awarded)
         .Add("credits", accrued).Add("reward_choices", run_.reward_offer.size());
+    if (a.written_off > 0) e.Add("written_off", a.written_off);
     if (run_.style) {
         std::string tiers;
         for (const StyleBox& b : run_.style_boxes) tiers += (tiers.empty() ? "" : ",") + std::string(RarityName(b.rarity));
@@ -4706,6 +4708,29 @@ void RunController::DirectorSpawnFailed(std::uint64_t ticket) {
 
 bool RunController::DirectorRetireMissing(const std::string& unit_id) {
     return run_.active && run_.phase == Phase::ArenaActive && director_ && director_->RetireMissing(unit_id);
+}
+
+int RunController::DirectorGiveUp(double now, std::string_view why) {
+    if (!run_.active || run_.phase != Phase::ArenaActive || !director_ || ArenaTimeLeft(now).has_value()) return 0;
+    ArenaMetrics* a = CurrentArena();
+    if (a == nullptr) return 0;
+    const int off = std::min(director_->GiveUp(), std::max(0, a->budget - a->budget_kills));
+    if (off <= 0) return 0;
+    a->budget_kills += off;
+    a->written_off += off;
+    Event e = MakeEvent(EventType::Rescue);
+    e.Add("net", "spawn_give_up").Add("why", why).Add("time", now).Add("written_off", off)
+        .Add("remaining", RemainingEnemies()).Add("budget", a->budget);
+    Emit(std::move(e));
+    return off;
+}
+
+void RunController::RecordRescue(std::string_view net, std::string_view why, double now) const {
+    Event e = MakeEvent(EventType::Rescue);
+    if (!run_.active && last_summary_) e.run_id = last_summary_->run_id;
+    e.Add("net", net).Add("why", why).Add("time", now);
+    if (run_.active) e.Add("phase", PhaseName(run_.phase));
+    Emit(std::move(e));
 }
 
 void RunController::DirectorClassUnavailable(const std::string& unit_class) {

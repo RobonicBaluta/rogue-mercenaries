@@ -189,24 +189,18 @@ void SettleOnlineProfile() {
 // short notice and takes this player back to ONLINE CO-OP, the run banked already (SettleOnlineProfile). RE5's own
 // Mercenaries had carried on with its own enemies and the player was left in it (the PC's 0.3.2m test, 10:55: "native
 // spawns allowed", then minutes in the match). A team wipe keeps its own way back (the native defeat, CheckpointOnlineArena).
-struct OnlineStopReturn {
-    double at = 0.0;
-    int generation = -1;
-    bool host = false;
-    bool ending = false;
-};
-std::optional<OnlineStopReturn> g_onlineStopReturn;
-constexpr double kOnlineStopReturnSeconds = 6.0;
+// The return's steps and times are safety_nets.h's (OnlineStopReturns, StepOnlineStopReturn; 2026-12-09).
+std::optional<safetynets::OnlineStopReturn> g_onlineStopReturn;
 
 void ServiceOnlineStopReturn(double now) {
     if (!g_onlineStopReturn) return;
     auto& r = *g_onlineStopReturn;
-    if (r.generation != g->matchGeneration || !g->match.inMatch) {
+    const safetynets::OnlineReturnStep step = safetynets::StepOnlineStopReturn(r, g->matchGeneration, g->match.inMatch, now);
+    if (step == safetynets::OnlineReturnStep::Cancel) {
         g_onlineStopReturn.reset();
         return;
     }
-    if (r.ending || now < r.at) return;
-    r.ending = true;
+    if (step == safetynets::OnlineReturnStep::Wait) return;
     const bool menus = autopilot::BeginOnlineMatchReturn(r.host);
     SetMercTimerFloor(-1.0f);
     RequestMercMatchEnd();
@@ -236,9 +230,14 @@ void StopOnlineStage(const char* reason) {
             g_onlineStageStartup->AnnounceAbort(reason);
     }
     SettleOnlineProfile();
-    if (owned && g->match.inMatch && !g_onlineStopReturn && !(g_onlineStageStartup && g_onlineStageStartup->confirmedWipe) &&
-        !autopilot::ReturningFromOnlineMatch()) {
-        g_onlineStopReturn = OnlineStopReturn{Now() + kOnlineStopReturnSeconds, g->matchGeneration, wave.isHost, false};
+    if (safetynets::OnlineStopReturns(owned, g->match.inMatch, g_onlineStopReturn.has_value(),
+                                      g_onlineStageStartup && g_onlineStageStartup->confirmedWipe, autopilot::ReturningFromOnlineMatch())) {
+        g_onlineStopReturn = safetynets::OnlineStopReturn{Now() + safetynets::kOnlineStopReturnSeconds, g->matchGeneration, wave.isHost, false};
+        // The run is saved or banked (SettleOnlineProfile); this player leaves the stopped match for ONLINE CO-OP.
+        RM_LOGW("%s", safetynets::RescueLine(safetynets::Net::OnlineStopped,
+                                             Fmt("%s; the match ends in %.0f s and ONLINE CO-OP opens (the run saved or banked)",
+                                                 reason ? reason : "stopped", safetynets::kOnlineStopReturnSeconds))
+                          .c_str());
     }
     // Keep the last valid readiness until the guest receives the wipe. Withdrawing
     // it here could overtake the partial-credit receipt on the other machine.

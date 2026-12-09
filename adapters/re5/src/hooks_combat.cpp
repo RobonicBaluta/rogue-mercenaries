@@ -19,6 +19,7 @@
 #include "re5_layout.h"
 #include "late_hooks.h"
 #include "boss_armor.h"
+#include "player_rescues.h"
 
 namespace rmre5 {
 
@@ -198,18 +199,22 @@ OnlineDeathPair ReadOnlineDeathPair() {
     return pair;
 }
 
+// The match's players as the fall checks see them (player_rescues.h's PlayerSeen).
+std::vector<PlayerSeen> SeenPlayers() {
+    std::vector<PlayerSeen> seen;
+    for (const auto& p : engine::ReadPlayers().players) {
+        if (p.object) seen.push_back(PlayerSeen{p.control, MarkedDead(p.object, p.hp.hp)});
+    }
+    return seen;
+}
+
 // Human players with health left (M10: a co-op match goes on while one stands).
 int StandingHumans() {
     if (g_onlineDeathOwner.load()) {
         const auto pair = ReadOnlineDeathPair();
         return pair.Survivor() ? 1 : 0;
     }
-    const auto snap = engine::ReadPlayers();
-    int standing = 0;
-    for (const auto& p : snap.players) {
-        if (p.object && p.control == 0 && !MarkedDead(p.object, p.hp.hp)) ++standing;
-    }
-    return standing;
+    return rmre5::StandingHumans(SeenPlayers());
 }
 
 // The application's request (thiscall (flags), re5::addr::kFnAppRequest): every way the game ends a
@@ -305,8 +310,7 @@ bool HiddenFall(std::uintptr_t self) {
 std::atomic<bool> g_runMatchHooks{false};
 
 // uPlayer +0x2DA8 (re5::off::kPlayerControl): 0 a player at this machine, 1 the computer (Josh's backup, a stage's own
-// partner: adapter.log "control 1"), 2 an online player (ReadOnlineDeathPair's peer).
-constexpr std::int32_t kControlComputer = 1;
+// partner: adapter.log "control 1"), 2 an online player (ReadOnlineDeathPair's peer). kControlComputer: player_rescues.h.
 
 // A player at this machine with health and without the death mark.
 bool HumanStands(std::uintptr_t self) {
@@ -342,15 +346,7 @@ bool ComputerPartnerFall(std::uintptr_t self) {
 // frame while any player is dead, outside the campaign) are not wanted.
 bool ComputerPartnerDown() {
     if (!g_runMatchHooks.load(std::memory_order_relaxed) || g_coopEndWanted.load(std::memory_order_relaxed)) return false;
-    bool down = false;
-    bool standing = false;
-    for (const auto& p : engine::ReadPlayers().players) {
-        if (!p.object) continue;
-        const bool dead = MarkedDead(p.object, p.hp.hp);
-        if (p.control == kControlComputer && dead) down = true;
-        if (p.control == 0 && !dead) standing = true;
-    }
-    return down && standing;
+    return rmre5::ComputerPartnerDown(SeenPlayers());
 }
 
 // The computer player a death event names (its player number; -1, the game's own pick: one at zero health) in a run's
@@ -682,17 +678,26 @@ void __fastcall AppRequestWordDetour(std::uintptr_t app, void* edx, std::uint32_
 }
 
 std::uint32_t __fastcall GameOverCheckDetour(std::uintptr_t self, void* edx) {
-    if (g_coopDeathHold.load(std::memory_order_relaxed) && !g_coopEndWanted.load(std::memory_order_relaxed) && CoopFallWithSurvivor()) {
-        ReleaseCoopFreeze();
-        return 0;
-    }
-    // A computer partner down in a run (one player too): outside the campaign the check freezes the match for any dead
-    // player (app flags 0x20000000: no HUD, no inventory; request word 1's input lock); not while one stands here.
-    if (!g_coopDeathHold.load(std::memory_order_relaxed) && ComputerPartnerDown()) {
-        static std::atomic<int> logged{0};
-        if (logged.fetch_add(1) < 2) RM_LOGI("partner: a computer partner is down; the match is not frozen while a player stands (a run)");
-        ReleaseCoopFreeze();
-        return 0;
+    // player_rescues.h's AnswerGameOverCheck: a co-op fall with a player standing, or (one player too) a computer partner
+    // down in a run: outside the campaign the check freezes the match for any dead player (app flags 0x20000000: no HUD, no
+    // inventory; request word 1's input lock); not while one stands here.
+    const bool hold = g_coopDeathHold.load(std::memory_order_relaxed);
+    const bool endWanted = g_coopEndWanted.load(std::memory_order_relaxed);
+    const bool runMatch = g_runMatchHooks.load(std::memory_order_relaxed);
+    const bool fallWithSurvivor = hold && !endWanted && CoopFallWithSurvivor();
+    const bool computerDown = !hold && runMatch && !endWanted && ComputerPartnerDown();
+    switch (AnswerGameOverCheck(hold, endWanted, runMatch, fallWithSurvivor, computerDown)) {
+        case GameOverAnswer::CoopFall:
+            ReleaseCoopFreeze();
+            return 0;
+        case GameOverAnswer::PartnerFall: {
+            static std::atomic<int> logged{0};
+            if (logged.fetch_add(1) < 2) RM_LOGI("partner: a computer partner is down; the match is not frozen while a player stands (a run)");
+            ReleaseCoopFreeze();
+            return 0;
+        }
+        case GameOverAnswer::Game:
+            break;
     }
     if (g_coopDeathHold.load(std::memory_order_relaxed) && !g_coopEndWanted.load(std::memory_order_relaxed)) {
         const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
@@ -757,16 +762,7 @@ bool AnyPlayerDown() {
 
 bool CoopFallWithSurvivor() {
     if (g_onlineDeathOwner.load()) return ReadOnlineDeathPair().Survivor();
-    const auto snap = engine::ReadPlayers();
-    bool standingHuman = false;
-    bool anyoneDown = false;
-    for (const auto& p : snap.players) {
-        if (!p.object) continue;
-        const bool down = MarkedDead(p.object, p.hp.hp);
-        if (p.control == 0 && !down) standingHuman = true;
-        if (down) anyoneDown = true;
-    }
-    return standingHuman && anyoneDown;
+    return FallWithSurvivor(SeenPlayers());
 }
 
 bool CoopHumanMayAct(std::uintptr_t self) {

@@ -44,6 +44,7 @@ std::string_view EventTypeName(EventType type) {
         case EventType::ChestOpened: return "chest_opened";
         case EventType::RunSuspended: return "run_suspended";
         case EventType::RunResumed: return "run_resumed";
+        case EventType::Rescue: return "rescue";
     }
     return "unknown";
 }

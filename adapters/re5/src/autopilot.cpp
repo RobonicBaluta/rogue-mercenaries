@@ -960,8 +960,7 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
     view.timedOut = g_browser.timedOut;
     const DWORD now = GetTickCount();
     if (!g_browserProgressAt || view.state != g_browser.state) g_browserProgressAt = now;
-    if ((view.state == online_lobby::State::Searching && now - g_browserProgressAt > 20000) ||
-        (view.state == online_lobby::State::Joining && now - g_browserProgressAt > 120000)) {
+    if (online_lobby::BrowserGivesUp(view.state, now - g_browserProgressAt)) {
         if (OnlineEntryStatus() == OnlineEntryPhase::Connecting)
             RM_LOGW("online lobby: native %s timed out, Back can cancel it",
                     view.state == online_lobby::State::Searching ? "search" : "join");
@@ -985,16 +984,15 @@ int __fastcall LobbySeatRankDetour(std::uintptr_t lobby, void* edx, int seat) {
         const auto row = ReadOr<std::uint32_t>(lobby + re5::off::kLobbyRecordRow, 0);
         const auto stage = ReadOr<std::uint32_t>(lobby + re5::off::kLobbyRecordStage, 0);
         const bool wide = ReadOr<std::int32_t>(gw + re5::off::kGameWorkRecordMode, 0) == 2;
-        const bool recorded = wide ? row < 3 && stage < 8 && costume < 10 : row < 2 && stage < 8 && costume < 8;
-        if (!recorded) {
-            SafeStore<std::int32_t>(gw + re5::off::kGameWorkSeatRank + slot, 6);
+        if (!online_lobby::SeatHasRecord(wide, row, stage, costume)) {
+            SafeStore<std::int32_t>(gw + re5::off::kGameWorkSeatRank + slot, online_lobby::kNoRecordRank);
             static std::atomic<std::uint32_t> told{0};
             const std::uint32_t bit = 1u << (costume & 31);
             if (!(told.fetch_or(bit) & bit)) {
-                RM_LOGI("online lobby: seat %d's costume slot %u has no Mercenaries record (row %u, stage %u%s): its rank 6, the record "
-                        "not read", seat, costume, row, stage, wide ? ", mode 2" : "");
+                RM_LOGI("online lobby: seat %d's costume slot %u has no Mercenaries record (row %u, stage %u%s): its rank %d, the record "
+                        "not read", seat, costume, row, stage, wide ? ", mode 2" : "", online_lobby::kNoRecordRank);
             }
-            return 6;
+            return online_lobby::kNoRecordRank;
         }
     }
     return g_origLobbySeatRank(lobby, edx, seat);

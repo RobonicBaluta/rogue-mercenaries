@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T09:50:11+01:00",
+ "updated": "2026-12-09T10:11:43+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -209,39 +209,39 @@
    "area": "tools",
    "priority": "now",
    "rank": 5,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-06T12:00:00+01:00",
-   "updated": "2026-12-07T20:18:28+01:00",
+   "updated": "2026-12-09T10:03:13+01:00",
    "progress": "In 0.3.6d",
    "checks": [
     {
      "text": "The tabs (LB and RB) and the window.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "The map view: the drawing matches the place, and how long it takes to draw.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Clicking points onto the map.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Big-enemy points.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Three tests at once.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Undo.",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -265,9 +265,16 @@
      "stage": "testing",
      "text": "In 0.3.6d",
      "version": "0.3.6d"
+    },
+    {
+     "at": "2026-12-09T10:03:13+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
-   "version": "0.3.6d"
+   "version": "0.3.6d",
+   "waiting": ""
   },
   {
    "id": "nexus-kit-036c",
@@ -3042,9 +3049,9 @@
    "area": "tools",
    "priority": "now",
    "rank": 10,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-07T18:25:27+01:00",
-   "updated": "2026-12-07T20:18:25+01:00",
+   "updated": "2026-12-09T10:04:47+01:00",
    "history": [
     {
      "at": "2026-12-07T18:25:27+01:00",
@@ -3071,6 +3078,12 @@
      "stage": "testing",
      "text": "In 0.3.6d",
      "version": "0.3.6d"
+    },
+    {
+     "at": "2026-12-09T10:04:47+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "progress": "In 0.3.6d",
@@ -3078,32 +3091,32 @@
    "checks": [
     {
      "text": "Roadmap > Board: a 'Next package' strip over the columns counts what is built and not tested, done and on no card since 0.3.6c; 'Make a package…' opens the Package view",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Package view: the five cards in To test since 0.3.6c are under 'Built, not tested', the three 0.3.6c fix cards under 'Shipped before', and the done ones under 'Tested and done'",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Untick a card: it leaves both test lists (For testers and For you) within a second; tick it back and it returns",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "For testers: no log lines or DLL hashes in it; type in it, then tick a card: your text stays, and 'Back to the cards' words' brings the generated one back; Copy pastes it",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "For you (dev): tick a check ✓ or ✗ there and the same card on the board shows it",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Ask Claude to package ▸ with the next version: a Claude tab opens, dist/ has RogueMercenaries-<v>-tests.txt and -tests-dev.md, and the strip says it is with Claude (Forget it… under 'Packages asked from here' takes it back)",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -3124,9 +3137,9 @@
    "area": "menus",
    "priority": "next",
    "rank": 18,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-07T19:16:20+01:00",
-   "updated": "2026-12-07T20:18:24+01:00",
+   "updated": "2026-12-09T10:11:43+01:00",
    "history": [
     {
      "at": "2026-12-07T19:16:20+01:00",
@@ -3189,6 +3202,12 @@
      "stage": "testing",
      "text": "In 0.3.6d",
      "version": "0.3.6d"
+    },
+    {
+     "at": "2026-12-09T10:11:43+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "progress": "In 0.3.6d",
@@ -3209,42 +3228,42 @@
    "checks": [
     {
      "text": "Run SHOP: with MUSIC on GOIN' ROGUE, open the SHOP after an arena: Breaking In fades in while the arena's song fades out, and clicks and buys stay at full volume",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "The SHOP's header shows a note, BREAKING IN and Chelas / Goin' Rogue beside the Naira while it plays",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "ORGANIZE from the SHOP (the mod's or the game's): the song keeps playing",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Leave the SHOP: the song fades out and the arena's music comes back; the next SHOP carries on from where it stopped, not from the top",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "A Back-Room Merchant stop: his screen and the pick after it play the shop song too",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Rogue menu SHOP: the shop song plays instead of the menu song; Y on GOIN' ROGUE plays the taste (menu song still out, clicks loud), then the shop song comes back where it was",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "MUSIC on BATTLE THEMES or MERCENARIES: the shops sound as before (no shop song)",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "A new run's first SHOP starts the song from the top",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -3281,9 +3300,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 19,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-07T20:50:34+01:00",
-   "updated": "2026-12-07T22:13:19+01:00",
+   "updated": "2026-12-09T10:11:32+01:00",
    "history": [
     {
      "at": "2026-12-07T20:50:34+01:00",
@@ -3340,6 +3359,12 @@
      "stage": "testing",
      "text": "In 0.3.6e",
      "version": "0.3.6e"
+    },
+    {
+     "at": "2026-12-09T10:11:32+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "progress": "In 0.3.6e",
@@ -3361,42 +3386,42 @@
    "checks": [
     {
      "text": "Finish a run with MUSIC on GOIN' ROGUE: only one song plays through the stage screen, the Rogue menu and the title menu, never two at once, and it does not restart between menus (log: menu song: the menus (stretch N ...), then menu song: album:goin-rogue/... from 0.0 s)",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "In the Rogue menu open SHOP: Breaking In plays steadily without restarting, and leaving the shop brings the menu song back where it was (log: back where it was left)",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "STATISTICS > MUSIC (the jukebox) and the SHOP's Y taste now make sound",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Start a run: the menu song fades as the arena begins and the arena song plays; between arenas no menu song comes in",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "At an arena's start the song card shows the album cover on the left, the song's name big, then from Goin' Rogue, then by Chelas",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Rogue Desk > Albums (game closed): drag Patrols Reaper onto your character (e.g. Barry), press Put it in my game, then play a run as that character: it comes up among the arenas' songs, and not for another character",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "A boss arena with an album that has no boss song plays its battle songs",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "MUSIC on BATTLE THEMES or MERCENARIES: the menus play the game's own menu music",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -3580,9 +3605,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 21,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-08T00:53:06+01:00",
-   "updated": "2026-12-08T18:08:32+01:00",
+   "updated": "2026-12-09T10:11:06+01:00",
    "history": [
     {
      "at": "2026-12-08T00:53:06+01:00",
@@ -3621,6 +3646,12 @@
      "stage": "testing",
      "text": "In 0.3.6f",
      "version": "0.3.6f"
+    },
+    {
+     "at": "2026-12-09T10:11:06+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "progress": "In 0.3.6f",
@@ -3628,17 +3659,17 @@
    "checks": [
     {
      "text": "Play a run until NEXT ROUTE offers the Caves: its row and the description box show the stone stairs under the cavern rock, not a dark wall with the HUD in it.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "When the Caves is the next arena, the loading card shows the same cavern picture.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Optional: after a run, the log has 'portraits: map pictures for 36 maps (0 left out)' and no 'not read from' line for stage 313.",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -3655,9 +3686,9 @@
    "area": "tools",
    "priority": "now",
    "rank": 11,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-08T01:32:58+01:00",
-   "updated": "2026-12-08T18:08:32+01:00",
+   "updated": "2026-12-09T10:03:34+01:00",
    "history": [
     {
      "at": "2026-12-08T01:32:58+01:00",
@@ -3684,6 +3715,12 @@
      "stage": "testing",
      "text": "In 0.3.6f",
      "version": "0.3.6f"
+    },
+    {
+     "at": "2026-12-09T10:03:34+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "progress": "In 0.3.6f",
@@ -3691,27 +3728,27 @@
    "checks": [
     {
      "text": "Restart Rogue Desk, open Albums, press ✎ beside the album's name: ALBUM and AUTHOR boxes open, the line under them shows how the game will word it; Save changes the header and the album picker",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Empty the AUTHOR box and save: the header says No author yet with a Set the author link",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Press ✎ on a song, type a name with quotes or a slash (e.g. \"T\"-A), Enter: the song and its pills on the places show it; its places stay",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Run python scripts/music_pack.py: the names you gave stay; a new album folder in core/music shows up with no author",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Put it in my game (game closed), start RE5: SHOP > MUSIC and the song card show the new album name, author and song names",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -3811,9 +3848,9 @@
    "area": "tools",
    "priority": "now",
    "rank": 12,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-08T01:58:54+01:00",
-   "updated": "2026-12-08T18:08:32+01:00",
+   "updated": "2026-12-09T10:08:58+01:00",
    "history": [
     {
      "at": "2026-12-08T01:58:54+01:00",
@@ -3834,23 +3871,29 @@
      "stage": "testing",
      "text": "In 0.3.6f",
      "version": "0.3.6f"
+    },
+    {
+     "at": "2026-12-09T10:08:58+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "progress": "In 0.3.6f",
    "checks": [
     {
      "text": "Restart Rogue Desk, Albums: pick Resident Evil 3 Nemesis; its 9 songs show, ▶ plays one",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "✎ the album: set its author; ✎ songs to fix names (Missle Approaching, Nemesis Doesnt Give Up, Nemesis Theme); give each song its places (Free From Fear on SHOP)",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Put it in my game (game closed), start RE5: SHOP > MUSIC sells RESIDENT EVIL 3 NEMESIS; bought and picked in MOD SETTINGS > MUSIC, its songs play in the arenas",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -4014,9 +4057,9 @@
    "area": "tools",
    "priority": "now",
    "rank": 13,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-08T15:29:45+01:00",
-   "updated": "2026-12-08T18:08:31+01:00",
+   "updated": "2026-12-09T10:09:39+01:00",
    "history": [
     {
      "at": "2026-12-08T15:29:45+01:00",
@@ -4037,28 +4080,34 @@
      "stage": "testing",
      "text": "In 0.3.6f",
      "version": "0.3.6f"
+    },
+    {
+     "at": "2026-12-09T10:09:39+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "progress": "In 0.3.6f",
    "checks": [
     {
      "text": "From the other PC open http://desktop-ejb6m8p:8765 : the Roadmap and the Chats tab load",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Chats > New chat: ask something small; Allow its tool box from the page and read the answer",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Send a card (Make a workshop or Build it now): the chat opens by itself and Claude moves the card",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "End a chat, write again: Claude picks the same conversation up",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -4076,9 +4125,9 @@
    "area": "tools",
    "priority": "now",
    "rank": 14,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-08T15:38:30+01:00",
-   "updated": "2026-12-08T18:08:31+01:00",
+   "updated": "2026-12-09T10:09:58+01:00",
    "history": [
     {
      "at": "2026-12-08T15:38:30+01:00",
@@ -4147,6 +4196,12 @@
      "stage": "testing",
      "text": "In 0.3.6f",
      "version": "0.3.6f"
+    },
+    {
+     "at": "2026-12-09T10:09:58+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "progress": "In 0.3.6f",
@@ -4167,32 +4222,32 @@
    "checks": [
     {
      "text": "From the other PC (desktop-ejb6m8p:8765, Albums): + New album, leave the name empty, drop a ripped album's folder on 'Or drop its songs here'. The album appears named and authored from the tags, cover 'from the songs', colour from the cover; each song shows uploading with a bar, then converting %, then 'ready - m:ss', and play works",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Drop a song file straight onto BOSS (or a character): it uploads and shows only in that box, its card with BOSS lit and 'Set here'",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Drag a song onto another: it moves before or after it, and stays so after reloading the page",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Drop a .jpg on the cover (or click the cover): it becomes the cover ('dropped') and the colour changes; the pencil on the album sets price, colour and Public, shown under the name",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "x on a song: it goes and the toast's Put back returns it where it was; Remove album, then Removed (1) > Put back restores it with its songs",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Drop Goin' Rogue's three mp3s (core/music/Goin' Rogue on the other PC) on Goin' Rogue: they join its three songs (names and places kept, no new songs) and convert; Put it in my game (game closed) then copies, and the bar says 'Your game has these albums as they are'",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -4434,7 +4489,7 @@
    "rank": 15,
    "stage": "testing",
    "created": "2026-12-09T00:50:26+01:00",
-   "updated": "2026-12-09T00:50:49+01:00",
+   "updated": "2026-12-09T10:04:09+01:00",
    "history": [
     {
      "at": "2026-12-09T00:50:26+01:00",
@@ -4461,17 +4516,17 @@
    "checks": [
     {
      "text": "On the phone (Tailscale on) open http://desktop-ejb6m8p:8765 and reload: it fits the screen with no sideways scrolling, and the sections are tabs at the bottom",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Bugs: tap a report, it opens full screen; ‹ Bugs (or the phone's Back) returns to the list where you were",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Roadmap: tap a stage tab (Asked ... Done) to see its cards; open a card, tick its checks with ✓ / ✗, Back closes it",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
@@ -4529,7 +4584,7 @@
    "url": "https://claude.ai/artifact/DRWyXQcTjCvVurRf5p3etJ",
    "title": "Albums on the Desk",
    "date": "2026-12-08",
-   "state": "answered",
+   "state": "built",
    "about": "Six questions: how songs reach the desk (drop from either PC or the desk PC's folders), when they convert, where a new song plays first, the cover, removing, loop points now or later"
   },
   {
@@ -4550,14 +4605,14 @@
    "url": "https://claude.ai/artifact/JpQSSE7rbAFEuKMWHkM73L",
    "title": "Music Overlaps",
    "date": "2026-12-07",
-   "state": "answered",
+   "state": "built",
    "about": "Seven questions: what plays in the menus after a run (one song throughout / each screen / the game's), where songs' places are set (in game / Rogue Desk / folders), the in-game look (tags, grid, tab per place), boss songs per boss, what a character song does, character or costume, split screen. Found in the 20:44 log: the game starts the stage screen's and title menu's tracks 20 ms apart after a run (both album songs, 42 s together), and the shop song restarted 152 times (fade-in counted as its end; jukebox and taste silent too). Both fixes need no answer."
   },
   {
    "url": "https://claude.ai/artifact/Gpw2jNTLGHKN72jWnK5Wwv",
    "title": "Shop Songs",
    "date": "2026-12-07",
-   "state": "answered",
+   "state": "built",
    "about": "Six questions: which shops play a shop song (the run's SHOP, the Merchant stop, the Rogue menu's SHOP), what happens to the arena's song and the game's clicks under it, what an album with no shop song does, whether the game's own MUSIC settings get one, where the song starts each visit (top, where it left off, loop point), and how it shows (a header line, the now-playing card, nothing)"
   },
   {

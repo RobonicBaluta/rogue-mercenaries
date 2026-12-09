@@ -4,6 +4,7 @@
 // Native addresses and IDs can be recycled after death. Hit completion must
 // carry the ticket captured at entry so it can identify the correct lifetime.
 #include "online_combat_authority.h"
+#include "safety_nets.h"
 #include <unordered_map>
 
 namespace rmre5::online_stage_combat {
@@ -26,25 +27,8 @@ private:
 
 // A spawn that fails (refused by the game, not announced to the other player) is dropped and the director tries again after
 // kRetrySeconds, as offline drops a class it cannot make; only kLimit failures within kWindowSeconds end the stage (a real
-// fault, not a passing one).
-class SpawnSetbacks {
-public:
-    static constexpr int kLimit = 6;
-    static constexpr double kWindowSeconds = 30.0, kRetrySeconds = 1.0;
-    // Records one failure at `now`; true when the stage must end.
-    bool Fail(double now) {
-        if (windowStart_ < 0.0 || now - windowStart_ > kWindowSeconds) {
-            windowStart_ = now;
-            count_ = 0;
-        }
-        return ++count_ >= kLimit;
-    }
-    [[nodiscard]] int count() const { return count_; }
-
-private:
-    double windowStart_ = -1.0;
-    int count_ = 0;
-};
+// fault, not a passing one). One rule with offline's give-up (safety_nets.h, 2026-12-09).
+using SpawnSetbacks = safetynets::SpawnSetbacks;
 
 enum class Presence { Alive, Dead, Missing, Unknown };
 enum class Recovery { Continue, Wait, CountDeath, Replace, Unresolved };

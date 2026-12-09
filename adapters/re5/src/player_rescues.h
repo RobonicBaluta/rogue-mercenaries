@@ -1,0 +1,113 @@
+// What keeps a player from being stuck (moved from mod.cpp and hooks_combat.cpp 2026-12-09 so the tests run them): a co-op
+// fall, a jump with no way down, a player the game counts as dying at a stage change, and the health a stage's end carries.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+namespace rmre5 {
+
+// ---- A co-op fall (0.2.5, 2026-11-21: "a co-op fall no longer stops the other player"; 2026-12-02: a computer partner's) ---
+// In a split-screen match the game freezes everyone as soon as one player is dead (its game-over check, the UI's input
+// lock). While someone is down and a player at this machine stands, and the mod is not ending the match, the freeze and the
+// lock are taken back: the other fights on and keeps the HUD. A computer partner's fall (Josh's backup, a stage's own
+// partner) the same, one player too (the user's run 2026-12-02 08:07: "my hp bar and normal HUD was gone and I couldn't pick
+// up anything from the floor"; a tester's 0.3.3a: "sheva from Josh died and it was game over").
+struct PlayerSeen {
+    int control = -1;   // uPlayer +0x2DA8: 0 a player at this machine, 1 the computer, 2 an online player
+    bool dead = false;  // no health, or the death mark
+};
+inline constexpr int kControlHuman = 0;
+inline constexpr int kControlComputer = 1;
+
+inline int StandingHumans(const std::vector<PlayerSeen>& players) {
+    return static_cast<int>(std::count_if(players.begin(), players.end(), [](const PlayerSeen& p) { return p.control == kControlHuman && !p.dead; }));
+}
+
+// Someone is down and a player at this machine stands.
+inline bool FallWithSurvivor(const std::vector<PlayerSeen>& players) {
+    const bool down = std::any_of(players.begin(), players.end(), [](const PlayerSeen& p) { return p.dead; });
+    return down && StandingHumans(players) > 0;
+}
+
+// A computer partner is down and a player at this machine stands.
+inline bool ComputerPartnerDown(const std::vector<PlayerSeen>& players) {
+    const bool down = std::any_of(players.begin(), players.end(), [](const PlayerSeen& p) { return p.control == kControlComputer && p.dead; });
+    return down && StandingHumans(players) > 0;
+}
+
+enum class GameOverAnswer {
+    Game,          // the game's own check
+    CoopFall,      // a co-op fall with a player standing: no game over, the freeze taken back
+    PartnerFall,   // a computer partner down in a run: no game over, the freeze taken back
+};
+
+// The game-over check's answer. `coopHold`: a co-op run's match holds a fallen player (SetCoopDeathHold); `endWanted`: the
+// mod ends the match itself; `runMatch`: a run's match is on.
+inline GameOverAnswer AnswerGameOverCheck(bool coopHold, bool endWanted, bool runMatch, bool fallWithSurvivor, bool computerDown) {
+    if (coopHold && !endWanted && fallWithSurvivor) return GameOverAnswer::CoopFall;
+    if (!coopHold && runMatch && !endWanted && computerDown) return GameOverAnswer::PartnerFall;
+    return GameOverAnswer::Game;
+}
+
+// ---- When a co-op player is down (M10) ----------------------------------------------------------------------------------
+// Dying is not down: the other player can still help them up (the game's revive). Down is kSeatDownAfter at zero health in
+// a death action (die_common, an execution's die_*), or kSeatDownLongest at zero whatever it plays.
+inline constexpr double kSeatDownAfter = 2.0;
+inline constexpr double kSeatDownLongest = 60.0;
+
+inline bool InDeathAction(std::string_view action) { return action.rfind("cPlAction_pl_act_die", 0) == 0; }
+
+inline bool SeatCountsDown(double atZeroFor, std::string_view action) {
+    if (atZeroFor < kSeatDownAfter) return false;
+    return InDeathAction(action) || atZeroFor >= kSeatDownLongest;
+}
+
+// ---- A jump with no way down (2026-11-24, the Drilling Facilities' boat) --------------------------------------------------
+// The game's jump down started within one of the map's no_jump_down places is refused (NO WAY DOWN HERE: the player waits
+// again where they stood before it); one that holds a player kJumpStuckSeconds puts them at the arena's start (BACK ON YOUR
+// FEET).
+inline constexpr double kJumpStuckSeconds = 6.0;
+
+inline bool JumpDownAction(std::string_view action) { return action.rfind("cPlAction_pl_act_jump_down", 0) == 0; }
+
+// A jump begun at (x, z) inside a no_jump_down place around (bx, bz) of `radius`.
+inline bool JumpRefused(double x, double z, double bx, double bz, double radius) {
+    const double dx = x - bx, dz = z - bz;
+    return std::sqrt(dx * dx + dz * dz) <= radius;
+}
+
+inline bool JumpHeldTooLong(double jumpingFor) { return jumpingFor >= kJumpStuckSeconds; }
+
+// ---- A player the game counts as dying at a stage change (2026-11-28, 2026-12-02) --------------------------------------
+// A player at their last point of health is "in death" to the game's end handler (0x00792830 asks 0x00B6B330), which then
+// drops the time-up for good: the stage change stood black (the user, 2026-11-28: "Wesker 13 stage still black screen").
+// Each human player at 1 goes to 2 first; a living one still marked dying has the marks cleared.
+inline constexpr int kLiftedHealth = 2;
+inline bool LiftFromLastPointDue(int hp) { return hp > 0 && hp <= 1; }
+
+// The flag word without the death mark (unchanged when it has none).
+constexpr std::uint32_t WithoutDeathMark(std::uint32_t flags, std::uint32_t mark) { return flags & ~mark; }
+// A living player (health above 0) still marked dying in either word.
+constexpr bool StillMarkedDying(int hp, std::uint32_t actionFlags, std::uint32_t moreFlags, std::uint32_t mark) {
+    return hp > 0 && ((actionFlags & mark) != 0 || (moreFlags & mark) != 0);
+}
+
+// ---- The health a stage's end carries (2026-12-01, the user: "I got killed on arrival to the next stage") ----------------
+// Dying as the stage ended (the game holds a bleeding-out player at 1; the stage change lifts them to 2): the next arena
+// starts with the revive share a fallen co-op player gets (at least 3), not dying again at once. Returns the health to
+// write, or -1 to leave the new match's own (more than carried, or nothing carried).
+inline int ArrivalHealth(int carried, int hpNow, int hpMax, double reviveShare) {
+    int wanted = carried;
+    if (hpMax > 0 && wanted > 0 && wanted <= 2) wanted = std::max(3, static_cast<int>(std::lround(hpMax * reviveShare)));
+    if (wanted <= 0 || wanted >= hpNow) return -1;
+    return wanted;
+}
+
+// Whether the carried health was a dying player's (the log's line).
+inline bool ArrivedDying(int carried, int hpMax) { return hpMax > 0 && carried > 0 && carried <= 2; }
+
+}  // namespace rmre5
