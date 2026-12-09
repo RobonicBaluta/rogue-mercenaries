@@ -1,6 +1,6 @@
 ---
 title: Status
-summary: Where Rogue Mercenaries stands at 0.3.7a: the version, what is installed where, the bug desk. The lists are on the Roadmap board.
+summary: Where Rogue Mercenaries stands at 0.3.7b (a tester build): the version, what is installed where, the bug desk. The lists are on the Roadmap board.
 order: 1
 group: Roadmap
 ---
@@ -11,12 +11,12 @@ Written on 2026-12-09. The plan's items (asked, workshops, decided, building, to
 
 ## Where it stands
 
-- **Version:** 0.3.7a, a public release with a letter, packaged on 2026-12-09 at 17:17 on desktop-ejb6m8p (DLL 950A94A1): 0.3.7 with B going back from MUSIC and an album's songs over the shop between arenas (Discord 1580249279333802044) and MrPatriot's cleaner Claire Ultimate I/II portraits. Its Nexus kit, with the 0.3.7a changelog and files (0.3.7's lines under it), the description and the ten images (unchanged: no number changed): https://claude.ai/artifact/EkU1dStffV15dKbWP6VeiA.
-- **Downloads:** dist/RogueMercenaries-0.3.7a.zip (main) and -plugin.zip, their -unlocked twins; the -installer zips are only for your own installs.
-- **Installed:** 0.3.7a unlocked on desktop-ejb6m8p (2026-12-09 17:18; adapter.json kept; the test DLL 07FBA8AC over 0.3.7 before it, in build/backups/pc-before-0.3.7a-unlocked-20261209-171809). The Steam Deck has 0.3.7a normal (17:18; adapter.json kept; 0.3.7 before it, in ~/rm-backups/before-0.3.7a-96f6488f-20261209-171846). desktop-rjc1qut has 0.3.6e unlocked.
-- **Leaderboards:** 0.3.7a posts, as do 0.3.7, 0.3.5b, 0.3.6 and 0.3.6a to 0.3.6h.
+- **Version:** 0.3.7b, a tester build (a closed beta made with -TestBuild), packaged on 2026-12-09 at 20:25 on desktop-ejb6m8p (DLL 285290C7): the Online work (TEST BUILD and TESTS on ONLINE CO-OP, logs sent on their own to the desk's TESTER LOGS, real bosses online at arenas 4 and 8, the RUN card and STUCK? online with the partner's agreement, "?" stops online with votes). The last public release is 0.3.7a; the Nexus kit (https://claude.ai/artifact/EkU1dStffV15dKbWP6VeiA, version 28) has 0.3.7b's changelog on top for the testers' post and keeps the Nexus files at 0.3.7a.
+- **Downloads:** dist/RogueMercenaries-0.3.7b-TesterBuild.zip (main) and -plugin.zip, their -unlocked twins (for testers); the -installer zips are only for your own installs. The test lists: dist/RogueMercenaries-0.3.7b-tests.txt (testers) and -tests-dev.md.
+- **Installed:** the 0.3.7b tester build unlocked on desktop-ejb6m8p (2026-12-09 20:26; adapter.json kept; before it in build/backups/pc-before-0.3.7b-TesterBuild-unlocked-20261209-202603). The Steam Deck has the 0.3.7b tester build normal (20:26; adapter.json kept plus "test_build": true; before it in ~/rm-backups/before-0.3.7b-TesterBuild-20261209-202629). desktop-rjc1qut has 0.3.6e unlocked.
+- **Leaderboards:** 0.3.7b posts, as do 0.3.7a, 0.3.7, 0.3.5b, 0.3.6 and 0.3.6a to 0.3.6h.
 - **Last public release:** 0.3.7a (2026-12-09); before it 0.3.7 (2026-12-09) and 0.3.6 (2026-12-04).
-- **Bug desk:** the report Stuck at the "Music" section in the shop (1580249279333802044) packaged in 0.3.7a. Nothing was posted on Discord.
+- **Bug desk:** no reports in 0.3.7b (0.3.7a packaged Stuck at the "Music" section in the shop, 1580249279333802044). Nothing was posted on Discord.
 
 ## How the board works
 
