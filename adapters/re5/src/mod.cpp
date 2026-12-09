@@ -8442,6 +8442,12 @@ private:
             Report(receipt.ok() ? rm::Status::Success() : receipt.status(), ("menu unlock " + unlockId).c_str());
             d.outcome = receipt.ok() ? Outcome::Refresh : Outcome::Denied;
         };
+        if (metamenus::MusicBack(id, index)) {
+            // B on MUSIC or an album's songs: back (over the SHOP between arenas the screens ask; metamenus::MusicBack).
+            RM_LOGI("music: B on screen %d: back", static_cast<int>(id));
+            d.outcome = Outcome::Back;
+            return d;
+        }
         switch (id) {
             case ScreenId::Main: {
                 // CONTINUE RUN comes first while a run can go on; the other rows follow it (MainRows).
