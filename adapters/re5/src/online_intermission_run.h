@@ -374,4 +374,19 @@ inline online_run::CommandKind CommandFor(Kind kind) {
     return online_run::CommandKind::Purchase;
 }
 
+// What a Take from the team box may make again in a grid that no longer holds it (2026-12-10, the 9 Dec tester logs: in
+// lobby 243750444682252 the guest stored its only Flash Rounds, 020F x6, and its nine Takes of them were refused as "There is
+// no room for it in your inventory." with two cells free). The box takes any ammo, healing item or grenade
+// (online_inventory::ShopConsumable), but the grid's item rule knew only what the grid held and loadouts.json's equipment,
+// so the launcher's other rounds and the herbs, which loadouts.json prices in its values, could go in and never come out.
+// Every consumable the run's content names, in its equipment or its values, comes back out.
+inline bool TeamBoxGivesBack(const rm::LoadoutConfig& loadouts, std::uint16_t id) {
+    if (!online_inventory::ShopConsumable(id)) return false;
+    for (const auto& item : loadouts.equipment)
+        if (item.game_item == static_cast<std::int64_t>(id)) return true;
+    for (const auto& value : loadouts.values)
+        if (value.game_item == static_cast<std::int64_t>(id)) return true;
+    return false;
+}
+
 }  // namespace rmre5::online_intermission
