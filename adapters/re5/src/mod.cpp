@@ -12674,9 +12674,11 @@ bool RequestLeaveMatch() {
 
 // F7 (the user's pick in the Smaller Improvements workshop, 2026-12-09, U3: "F7 opens the Rogue menu"): noted on the window's
 // thread (overlay::SetToggleHandler), handled in the tick. Developer mode, or no native screens: the old window, as before.
+// Neither with a game font that is not Latin (Japanese, Chinese, Russian): the Play menu has no Rogue row to open there,
+// and the old window is how those players start a run (README, KNOWN ISSUES).
 std::atomic<bool> g_toggleAsked{false};
 bool OnToggleKey() {
-    if (!g || g->settings.developerMode || !matchui::Available()) return false;
+    if (!g || g->settings.developerMode || !matchui::Available() || nativemenu::TextsFailed()) return false;
     g_toggleAsked = true;
     return true;
 }

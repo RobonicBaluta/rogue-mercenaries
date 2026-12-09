@@ -596,6 +596,8 @@ void SetDevSimulation(bool noExtraContent, bool mercenariesLocked);
 constexpr int kHelpSlot = 8;
 constexpr int kHeaderSlot = 9;
 bool TextsReady();
+/// The game's font is not Latin (Japanese, Chinese, Russian): no Rogue row on the Play menu, no borrowed texts.
+bool TextsFailed();
 /// While held, the borrowed messages stay applied outside the Play menu (in-match screens).
 void HoldTexts(bool hold);
 void SetSlotText(int slot, const std::string& text);

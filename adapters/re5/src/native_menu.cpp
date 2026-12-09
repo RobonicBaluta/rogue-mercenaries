@@ -135,7 +135,7 @@ std::array<std::uintptr_t, kSlots> g_slotAddress{};   // message pointer cells
 std::array<std::uintptr_t, kSlots> g_slotOriginal{};  // their original values
 std::array<std::uint16_t, 0x200> g_width{};           // glyph widths from the loaded messages
 bool g_widthsReady = false;
-bool g_textFailed = false;
+std::atomic<bool> g_textFailed{false};  // the game's font is not Latin (Japanese, Chinese, Russian): no Rogue row
 std::atomic<bool> g_applied{false};
 
 struct Messages {
@@ -1482,6 +1482,7 @@ void SetDevSimulation(bool noExtraContent, bool mercenariesLocked) {
 
 std::atomic<bool> g_holdTexts{false};
 bool TextsReady() { return ApplyTexts(); }
+bool TextsFailed() { return g_textFailed.load(); }
 void HoldTexts(bool hold) { g_holdTexts = hold; }
 void SetSlotText(int slot, const std::string& text) {
     if (slot >= 0 && slot < kSlots) Encode(slot, text);

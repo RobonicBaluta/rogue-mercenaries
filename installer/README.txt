@@ -156,7 +156,8 @@ PLAY
   In the Play menu choose ROGUE MERCENARIES: it is the last row (press Up from the first
   row). Then:
     CONTINUE RUN - only after a run was interrupted (a quit or a crash): the arena you
-                   left starts again.
+                   left starts again, or the screen between arenas you left, with the
+                   same offers.
     START RUN    - starts a run with the selected character.
     PLAYERS      - 1, or 2 on a split screen (see TWO PLAYERS below).
     PLAYER 1     - with 2 players, in place of CHARACTERS: each player picks a character
@@ -176,12 +177,20 @@ PLAY
                    ON or OFF, and NAME (your name on them, picked a letter at a time).
                    TOP RIGHT TEXT: the "Rogue Mercenaries" line ALWAYS, on the MENUS
                    ONLY (from the start: gone while you play) or HIDDEN.
-                   MUSIC opens the MUSIC screen (below).
+                   MUSIC opens the MUSIC screen (below). MAKE A BUG REPORT puts your
+                   logs, settings and progress in rogue-mercenaries-bug-report.zip and
+                   opens its folder.
     CREDITS      - the people whose work is in the mod: its makers (MrPatriot made the
                    skins' portraits), the mod makers, the libraries, the fonts and the
                    game. Press a mod to open its page.
   Arrow keys move, Enter confirms, Esc goes back (on a controller: the game's own menu
-  buttons). F7 opens the mod's overlay at any time.
+  buttons). F7 opens the Rogue menu from the game's menus.
+  In an arena, the game's pause screen (START, Esc) has a ROGUE: RUN row, and F7 opens
+  the same RUN card: MOVE ME (to the nearest spawn point with no enemy on it), END THIS
+  ARENA (after a minute with no kill: the kills pay, no clear bonus), SAVE AND LEAVE
+  (the run waits on CONTINUE RUN), ABANDON RUN (hold A) and MAKE A BUG REPORT. When
+  nothing happens for 90 seconds with enemies left, a STUCK? card offers the same way
+  out: hold Y (F) to be moved, hold X (R) to end the arena.
   The MUSIC screen: the View button (M on the keyboard) opens it from any Rogue screen,
   the run's SHOP and map too. A cover for MERCENARIES THEME, BATTLE THEMES and each
   album: A switches a cover on or off (several on take turns at random) or buys a locked
@@ -761,6 +770,54 @@ ONLINE LEADERBOARDS
       the final boss) while an album or a battle theme plays.
     - New in 0.3.6f: a BONUS TIME card pays its Naira the moment it is done (it paid
       only at the arena's clear).
+    - New in 0.3.6g: the game's pause screen (START, Esc) has one more row, ROGUE: RUN,
+      and F7 in an arena opens the same RUN card: MOVE ME puts you on the nearest spawn
+      point with no enemy on it; END THIS ARENA opens after a minute with no kill and
+      ends the arena (the kills pay, no clear bonus, a C); SAVE AND LEAVE keeps the run
+      for CONTINUE RUN; ABANDON RUN (hold A) ends the run; MAKE A BUG REPORT; your guns
+      and bonuses. Online its rows are locked.
+    - New in 0.3.6g: STUCK?: 90 seconds with enemies left and nothing happening (2
+      minutes with a boss nobody hits) bring a card at the bottom: hold Y (F) to be
+      moved, hold X (R) to end the arena. It goes after 10 seconds or as soon as
+      anything moves. Not online and not on style stages.
+    - New in 0.3.6g: a quit or a crash keeps the run wherever it happens, from the first
+      arena on and on every screen between two arenas (results, reward, SHOP, map, a "?"
+      stop): CONTINUE RUN goes back to that arena, or to the screen you left with the
+      same offers.
+    - New in 0.3.6g: MOD SETTINGS > MAKE A BUG REPORT puts your logs, settings and
+      progress in one file, rogue-mercenaries-bug-report.zip, and opens its folder: send
+      that file with your report.
+    - New in 0.3.6g: F7 at the game's menus opens the Rogue menu on the Play menu. With
+      the game in Japanese, Chinese or Russian it still opens the old F7 window.
+    - New in 0.3.6g: the menus' last old screens in the menus' look: values with arrows
+      (< LARGE >, left and right or a click change them), a card that asks first before
+      ABANDON, before START RUN over a saved run and before today's DAILY, SELL in
+      ORGANIZE a short hold (a tap does not sell) with its messages in a strip above the
+      buttons, a small tag at the top right, and in the arena the boss tags, last-enemy
+      markers, YOUR MOVES and Uroboros' form, bigger with MENU TEXT.
+    - New in 0.3.6g: STATISTICS in sections (RUNS, KILLS, BOSSES, CHARACTERS, RECORDS,
+      LAST RUN) with big numbers. Waiting screens (online, split screen's WAITING FOR
+      PLAYER 2) show a turning ring and the time waited.
+    - New in 0.3.6g: split screen with two controllers: PLAYER 1 or PLAYER 2 opens one
+      CHARACTERS screen where both pick at once, each with their own cursor (orange and
+      blue), skins and READY. The route vote has a much bigger map and each player's
+      choice under it.
+    - New in 0.3.6g: the triggers, stick clicks and START show as the pad's own buttons
+      (leaderboards, the moves cards), and help text wraps evenly at every MENU TEXT
+      size.
+    - New in 0.3.6g: a Supply perk that hands over a gun gives every skin one it can
+      hold, and the PERKS and SHOP rows name it: Hand Cannon gives Midnight Wesker an S
+      and W M500, S.T.A.R.S. Wesker a Lightning Hawk and RE4 Wesker his own Lightning
+      Hawk made Epic, 6 magnum rounds each; Shotgun Licence gives Western Gunslinger
+      Chris an M93R and 30 handgun rounds, Rapid Response gives Classic Jill an Ithaca
+      M37 and 12 shells (both got nothing). The first arena shows what came for 4
+      seconds.
+    - New in 0.3.6g: every skin's description reads as plain sentences (thanks for the
+      report). Barry's skin gives half again as much health (Health x1.5), and HUNK's
+      refill is a 1 in 4 chance on each kill.
+    - New in 0.3.6g: an arena no longer waits for enemies the game keeps refusing to
+      place: after six refusals in 30 seconds they count as killed and a message says
+      so.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
@@ -965,9 +1022,11 @@ WHEN SOMETHING BREAKS
   the game was reading and check each one.
   Please send:
     - what you were doing, the character and skin, and the stage;
-    - the folder %LOCALAPPDATA%\RogueMercenaries\logs (paste that path into Explorer's
-      address bar, then zip the folder). adapter.log has the details; after a crash also
-      send adapter.prev.log.
+    - rogue-mercenaries-bug-report.zip: MOD SETTINGS > MAKE A BUG REPORT makes it and
+      opens its folder (the RUN card's row makes it too and says where). Without the
+      game: the folder %LOCALAPPDATA%\RogueMercenaries\logs (paste that path into
+      Explorer's address bar, then zip the folder). adapter.log has the details; after a
+      crash also send adapter.prev.log.
 
 START OVER
   Your progress is in %LOCALAPPDATA%\RogueMercenaries\profile.json. Delete that file
