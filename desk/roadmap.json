@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-09T12:58:00+01:00",
+ "updated": "2026-12-09T13:05:15+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -4713,9 +4713,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 26,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-09T12:52:05+01:00",
-   "updated": "2026-12-09T12:58:00+01:00",
+   "updated": "2026-12-09T13:05:15+01:00",
    "history": [
     {
      "at": "2026-12-09T12:52:05+01:00",
@@ -4746,10 +4746,37 @@
      "by": "claude",
      "stage": "building",
      "text": "Remaking the Nexus images in Kijuju Heat with today's numbers (30 arenas, 15 characters, 48 skins, 34 guns, 83 perks) and three new cards: ways to play, the ? stops, mods"
+    },
+    {
+     "at": "2026-12-09T13:05:15+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The Nexus images remade for the official release, in the menus' look (Kijuju Heat) with today's numbers: main, header and five cards updated, three new cards (ways to play, the ? stops, mods); in dist/nexus-images with captions.txt (a title and a line for each); the old sets in old-2026-11-29",
+     "commit": "415a6c2"
     }
    ],
-   "progress": "Remaking the Nexus images in Kijuju Heat with today's numbers (30 arenas, 15 characters, 48 skins, 34 guns, 83 perks) and three new cards: ways to play, the ? stops, mods",
-   "waiting": ""
+   "progress": "The Nexus images remade for the official release, in the menus' look (Kijuju Heat) with today's numbers: main, header and five cards updated, three new cards (ways to play, the ? stops, mods); in dist/nexus-images with captions.txt (a title and a line for each); the old sets in old-2026-11-29",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Open G:\\Projects\\re5mod\\dist\\nexus-images and look through 01-main to 10-mods: every number and claim right (30 arenas, 8 bosses, 34 guns, 15 characters, 48 skins, 83 perks), nothing cut off; tell me any wording to change",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "01-main is the Nexus main image and 02-header the page header (1920x480); captions.txt has each image's title and description for the upload",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Screenshots from the game: the newest (0.2.1) show the old menus. Say here who takes the new ones: you (the shot list is dist/nexus-images/screenshot-list.txt, 20 shots), or me when you tell me the PC is free",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "415a6c2"
+   ]
   }
  ],
  "workshops": [
