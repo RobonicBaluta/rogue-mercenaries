@@ -21,6 +21,7 @@
 #include "online_rejoin.h"
 #include "re5_layout.h"
 #include "steam_ping.h"
+#include "test_proof.h"
 
 namespace rmre5::online_sessions {
 namespace {
@@ -361,16 +362,20 @@ void StartRelayNetwork() {
     if (!RelayStatusTrusted(g_netFaulted.load(), avail, status.avail)) {
         RM_LOGW("online ping: %s does not answer as expected (relay status %d, field %d); Browse Hosts shows no ping", version, avail,
                 status.avail);
+        testproof::Prove("relay_measuring", false, std::string(version) + " does not answer as expected");  // online-browse-hosts#1
         return;
     }
     if (!CallInitRelay(utils)) {
         RM_LOGW("online ping: Steam's relay network would not start; Browse Hosts shows no ping");
+        testproof::Prove("relay_measuring", false, "Steam's relay network would not start");
         return;
     }
     g_netUtils = utils;
     g_netStartedAt = GetTickCount();
     g_netState = 1;
     RM_LOGI("online ping: Steam's relay network measuring (%s, relay status %d)", version, avail);
+    // The test guide's proof for online-browse-hosts#1 (the Online: The Next Level workshop, T6 "desk").
+    testproof::Prove("relay_measuring", true, "Steam's relay network measuring (" + std::string(version) + ", relay status " + std::to_string(avail) + ")");
 }
 
 // This machine's place on the relay network once Steam has measured it ("" not yet).

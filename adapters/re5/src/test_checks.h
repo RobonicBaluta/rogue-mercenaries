@@ -53,6 +53,13 @@ struct Check {
     std::string card;   // "online-bosses"
     std::string label;  // the row: "WESKER AT ARENA 4"
     std::string text;   // the help: what to do and what you should see
+    // The test guide's (the Online: The Next Level workshop, T5 "ingame"; test_guide.h), from desk/check_guide.json through
+    // tests-config, each optional: when the guide shows the check, the key its proof is logged under, whether it needs the
+    // tester's eyes (only those are asked on the strip and in the shop), and the strip's short words.
+    std::string moment;
+    std::string proof;
+    bool eyes = false;
+    std::string step;
 };
 
 struct Sheet {
@@ -60,7 +67,8 @@ struct Sheet {
     std::vector<Check> checks;
 };
 
-/// configs/tests.json: {"version": "...", "checks": [{"id", "card", "label", "text"}]}. A check needs its id and label; a
+/// configs/tests.json: {"version": "...", "checks": [{"id", "card", "label", "text"}]}, each check with the guide's optional
+/// "moment", "proof", "eyes" and "step" (T5 "ingame"). A check needs its id and label; a
 /// repeated id counts once (its first). Anything else (no file, not JSON): no checks, and `error` says why.
 inline Sheet ParseSheet(std::string_view text, std::string* error = nullptr) {
     Sheet sheet;
@@ -82,6 +90,10 @@ inline Sheet ParseSheet(std::string_view text, std::string* error = nullptr) {
             return c.is_object() && c.contains(key) && c[key].is_string() ? c[key].get<std::string>() : std::string();
         };
         Check check{field("id"), field("card"), field("label"), field("text")};
+        check.moment = field("moment");
+        check.proof = field("proof");
+        check.eyes = c.is_object() && c.contains("eyes") && c["eyes"].is_boolean() && c["eyes"].get<bool>();
+        check.step = field("step");
         if (check.id.empty() || check.label.empty() || !seen.insert(check.id).second) {
             ++skipped;
             continue;

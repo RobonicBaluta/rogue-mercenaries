@@ -127,6 +127,9 @@ struct Settings {
     // MOD SETTINGS > SEND LOGS (T3 "auto", test builds): AUTO sends every online session's and every crash's logs by
     // themselves (after the first time's notice); OFF only when SEND LOGS NOW is pressed.
     bool sendLogsAuto = true;
+    // MOD SETTINGS > TEST GUIDE (the Online: The Next Level workshop, T5 "ingame", test builds): the strip at the top of online
+    // arenas that names the step to look at. ON by default; OFF hides it (the shop's TESTS tab and ONLINE CO-OP > TESTS stay).
+    bool testGuide = true;
     // M11b B6 (2026-11-30): elites and mini-bosses online, once the host's profile opens them (economy.json elites): on by
     // default; adapter.json "online_elites": false keeps them out of the host's online runs.
     bool onlineElites = true;

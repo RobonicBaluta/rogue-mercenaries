@@ -551,6 +551,11 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
 .dsec .tchecks li > .ttally, .pkgitem .ttally { margin-left: 0; }
 .flag.testers { color: #a4c3e6; border-color: #2c3f55; }
 .flag.testers.bad { color: #f0b2a4; border-color: #5a2a20; }
+.ttally .tproved { color: var(--olive); font: 600 11.5px Bahnschrift, sans-serif; letter-spacing: .06em; }
+.ttally .tfailed { color: var(--red); font: 600 11.5px Bahnschrift, sans-serif; letter-spacing: .06em; }
+.ttally .twins { color: #f0b2a4; }
+.ttally .tsess { color: var(--gold); text-decoration: none; font-size: 12px; }
+.tlogline { margin: 3px 0 0; color: #f0b2a4; font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .btag.tl { color: var(--blue); }
 .btag.tl.crash { color: var(--red); }
 @media (max-width: 820px) {
@@ -985,7 +990,7 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
         <button type="button" data-tf="all" aria-pressed="true">All <span class="c"></span></button>
         <button type="button" data-tf="online" aria-pressed="false">Online sessions <span class="c"></span></button>
         <button type="button" data-tf="crash" aria-pressed="false">Crashes <span class="c"></span></button>
-        <button type="button" data-tf="didnt" aria-pressed="false" title="Sessions where a tester marked a check DIDN'T">A check didn't work <span class="c"></span></button>
+        <button type="button" data-tf="didnt" aria-pressed="false" title="Sessions where a tester marked a check DIDN'T, or their logs failed one">A check didn't work <span class="c"></span></button>
       </div>
       <input type="search" id="tsearch" placeholder="Search names, versions, codes" aria-label="Search the tester logs">
       <span class="grow"></span>
@@ -4294,7 +4299,7 @@ const T = { data: null, loaded: false, filter: 'all', q: '', open: null, scroll:
 const KIND_WORD = { session: 'Online session', crash: 'Crash', previous: 'Earlier run', button: 'Sent by hand' };
 const MARK_WORD = { worked: 'worked', didnt: "didn't", not_tried: 'not tried' };
 const T_PROBLEM = { nokey: 'No key for the tester logs yet', badkey: 'The desk key was refused', down: 'The tester logs could not be read', setup: 'The tester logs are not set up' };
-const T_FILTER = { all: () => true, online: (s) => s.online, crash: (s) => s.kinds.includes('crash'), didnt: (s) => s.marks.didnt > 0 };
+const T_FILTER = { all: () => true, online: (s) => s.online, crash: (s) => s.kinds.includes('crash'), didnt: (s) => s.marks.didnt > 0 || s.failed > 0 };
 const tSessions = () => (T.data ? T.data.sessions : []);
 const tallyOf = (it, i) => (T.data && T.data.tallies ? T.data.tallies[`${it.id}#${i + 1}`] || null : null);
 const roleName = (r) => r.charAt(0).toUpperCase() + r.slice(1);
@@ -4330,7 +4335,7 @@ async function loadTesters(force) {
 function testersNews(fresh) {
   const title = `New tester logs: ${fresh[0].title}` + (fresh.length > 1 ? ` and ${fresh.length - 1} more` : '');
   const s = fresh[0];
-  toast(title, s.marks.didnt || s.kinds.includes('crash') ? 'err' : 'good');
+  toast(title, s.marks.didnt || s.failed || s.kinds.includes('crash') ? 'err' : 'good');
   if (S.notify && 'Notification' in window && Notification.permission === 'granted') {
     const n = new Notification(title, { body: s.line || '', tag: `tester-${s.key}` });
     n.onclick = () => { window.focus(); goHash('testers/' + s.key); n.close(); };
@@ -4352,7 +4357,31 @@ function tLine(s) {
     parts.push(el('span', {}, el('span', { class: 'tl', text: 'TESTS ' }), m.worked ? el('span', { class: 'mk-worked', text: `${m.worked} worked` }) : null,
       m.worked && m.didnt ? ', ' : null, m.didnt ? el('span', { class: 'mk-didnt', text: `${m.didnt} didn't` }) : null));
   }
+  if (s.proved || s.failed) {  // T6 "desk": the checks this session's logs prove
+    parts.push(el('span', {}, el('span', { class: 'tl', text: 'LOGS ' }), s.proved ? el('span', { class: 'mk-worked', text: `${s.proved} proved` }) : null,
+      s.proved && s.failed ? ', ' : null, s.failed ? el('span', { class: 'mk-didnt', text: `${s.failed} failed` }) : null));
+  }
   return parts.flatMap((p, i) => (i ? [' · ', p] : [p]));
+}
+
+// The checks this session's logs prove or fail (T6 "desk"), each with its side and line, failures first and open.
+function tProofs(s) {
+  const rows = s.proofs || [];
+  if (!rows.length) return null;
+  const by = new Map();
+  for (const r of rows) { if (!by.has(r.check)) by.set(r.check, []); by.get(r.check).push(r); }
+  const key = `logs:${s.key}`;
+  return el('details', { class: 'tmarks tproofs', open: T.marksOpen.has(key) || (s.failed && T.open === s.key) || null,
+    ontoggle: (e) => { if (e.currentTarget.open) T.marksOpen.add(key); else T.marksOpen.delete(key); } },
+    el('summary', {}, `What the logs prove · ${s.proved} proved` + (s.failed ? ` · ${s.failed} failed` : '')),
+    el('ul', {}, [...by.entries()].map(([cid, rs]) => {
+      const [card] = cid.split('#'), it = rItem(card);
+      return el('li', {},
+        el('div', { class: 'tmk' }, it ? el('a', { class: 'mono', href: `#roadmap/item/${card}`, title: it.title, text: cid }) : el('span', { class: 'mono', text: cid }),
+          rs.map((r) => el('span', { class: r.pass ? 'mk-worked' : 'mk-didnt', title: r.detail, text: `${r.pass ? 'PROVED BY LOGS' : 'FAILED IN LOGS'} (${r.side}, ${r.steam})` }))),
+        rs.filter((r) => !r.pass).map((r) => el('p', { class: 'hint tlogline mono', text: r.line || r.detail })),
+        rs.some((r) => !r.pass) ? null : el('p', { class: 'hint', text: rs[0].detail }));
+    })));
 }
 
 // Each tester's latest mark per check in this session, with the check's words from its card.
@@ -4396,6 +4425,7 @@ function tRow(s) {
       s.uploads.some((u) => u.dll) ? el('span', { class: 'chip', title: 'The DLL each side ran', text: [...new Set(s.uploads.map((u) => u.dll).filter(Boolean))].join(' / ') }) : null,
       s.have ? el('span', { class: 'chip saved', title: s.path, text: all ? 'saved' : `${s.have} of ${s.uploads.length} saved` }) : null),
     tMarks(s),
+    tProofs(s),
     el('div', { class: 'tacts' },
       button('Send to Claude ▸', (e) => testerAct('send', s, e.currentTarget), 'primary'),
       button(all ? 'Download again' : 'Download logs', (e) => testerAct('download', s, e.currentTarget)),
@@ -4450,21 +4480,44 @@ function renderTesters() {
 for (const b of document.querySelectorAll('[data-tf]')) b.addEventListener('click', () => { T.filter = b.dataset.tf; renderTesters(); });
 $('#tsearch').addEventListener('input', (e) => { T.q = e.target.value.trim(); renderTesters(); });
 
-// On the roadmap: the testers' tally under a check, on the card, and in the drawer of a card that is not To test.
+// A session in the tally's words: the code its tester saw in the game (else its key), a link to its row.
+function tSessionLink(key) {
+  const s = tSessions().find((x) => x.key === key);
+  return el('a', { class: 'mono tsess', href: `#testers/${key}`, title: s ? `${s.title} · ${new Date(s.at).toLocaleString()}` : key, text: (s && s.codes[0]) || key });
+}
+
+// On the roadmap: the testers' tally under a check, on the card, and in the drawer of a card that is not To test. With what
+// the uploads' logs prove (the Online: The Next Level workshop, T6 "desk"): PROVED BY LOGS with the sessions, FAILED IN LOGS
+// with the line; a tester's DIDN'T still wins, so the line stays red when someone saw it fail.
 function tallyLine(t) {
   if (!t) return null;
   const parts = [t.worked ? `${t.worked} worked` : '', t.didnt ? `${t.didnt} didn't` : '', t.not_tried ? `${t.not_tried} not tried` : ''].filter(Boolean);
-  return el('div', { class: 'ttally' + (t.didnt ? ' bad' : ''), title: `Each tester's latest mark on the game's TESTS screen, in ${t.version} (uploads of the last 30 days)` },
-    el('span', { class: 'tlbl', text: `Testers on ${t.version}:` }), ' ', parts.join(' · '));
+  const proved = t.proved_sessions || [], lines = t.failed_lines || [];
+  const out = [el('span', { class: 'tlbl', text: `${t.testers ? 'Testers' : 'Logs'} on ${t.version}:` }), ' ', parts.join(' · ')];
+  if (t.proved) {
+    out.push(parts.length ? ' · ' : '', el('span', { class: 'tproved', title: "The sessions whose logs passed this check (the test build's `test proof:` lines)", text: 'PROVED BY LOGS' }), ' ',
+      ...proved.flatMap((k, i) => (i ? [', ', tSessionLink(k)] : [tSessionLink(k)])), t.proved > proved.length ? ` +${t.proved - proved.length}` : '');
+  }
+  if (t.failed) out.push(parts.length || t.proved ? ' · ' : '', el('span', { class: 'tfailed', text: `FAILED IN LOGS${t.failed > 1 ? ` ×${t.failed}` : ''}` }));
+  if (t.didnt && t.proved) out.push(el('span', { class: 'twins', text: " · a tester's DIDN'T wins" }));
+  const last = lines[lines.length - 1];
+  return el('div', { class: 'ttally' + (t.didnt || t.failed ? ' bad' : ''), title: `Each tester's latest mark on the game's TESTS screen, in ${t.version}, and what their logs prove (uploads of the last 30 days)` },
+    ...out,
+    last ? el('div', { class: 'tlogline mono', title: `${roleName(last.side || 'log')}, ${last.steam}, session ${last.session}`, text: last.line }) : null);
 }
 
 function testerFlag(it) {
   const ts = (it.checks || []).map((_, i) => tallyOf(it, i)).filter(Boolean);
   if (!ts.length) return null;
-  const sum = (k) => ts.reduce((n, t) => n + t[k], 0);
+  const sum = (k) => ts.reduce((n, t) => n + (t[k] || 0), 0);
   const versions = [...new Set(ts.map((t) => t.version))];
-  return el('span', { class: 'flag testers' + (sum('didnt') ? ' bad' : ''), title: `Testers' marks on ${versions.join(', ')}: ${sum('worked')} worked, ${sum('didnt')} didn't, ${sum('not_tried')} not tried`,
-    text: `Testers ✓${sum('worked')}` + (sum('didnt') ? ` ✗${sum('didnt')}` : '') });
+  const proved = ts.filter((t) => t.verdict === 'proved').length, failed = ts.filter((t) => t.verdict === 'failed').length;
+  const marks = sum('worked') || sum('didnt') ? `Testers ✓${sum('worked')}` + (sum('didnt') ? ` ✗${sum('didnt')}` : '') : '';
+  const logs = proved || failed ? `Logs ✓${proved}` + (failed ? ` ✗${failed}` : '') : '';
+  return el('span', { class: 'flag testers' + (sum('didnt') || failed ? ' bad' : ''),
+    title: `Testers' marks on ${versions.join(', ')}: ${sum('worked')} worked, ${sum('didnt')} didn't, ${sum('not_tried')} not tried`
+      + (logs ? `. Checks the logs proved: ${proved}; failed in the logs: ${failed} (a tester's DIDN'T wins over a pass)` : ''),
+    text: [marks, logs].filter(Boolean).join(' · ') || 'Testers' });
 }
 
 function testersSec(it) {

@@ -164,6 +164,8 @@
 #include "run_card.h"
 #include "send_logs_net.h"
 #include "test_checks.h"
+#include "test_guide.h"
+#include "test_proof.h"
 
 namespace rmre5 {
 void DriveRogueLobby(std::uintptr_t menu);  // the Rogue lobby's screens, near DrawOnlineLobby
@@ -17493,6 +17495,7 @@ void DrawCompactIntel(const std::vector<InfoCell>& cells, combathud::Strip strip
 }
 
 #include "hud_modules.inc"
+#include "test_guide.inc"  // tester builds' strip, the shop's TESTS tab and the proofs (the Online: The Next Level workshop, T5, T6)
 
 void DrawInfoPanel(double now) {
     if (matchui::IsOpen() || matchui::PauseMenuOpen() || overlay::IsFocused() || mapeditor::Open() || !PreparePanelStats()) return;
@@ -25489,6 +25492,7 @@ void DriveSpecial(double now) {
     }
     // The map editor's L3 + R3 (the game never sees them together in a match).
     if (g->match.inMatch && mapeditor::PadCombo() != 0) owned.push_back(OwnedInput{-1, mapeditor::PadCombo(), 0});
+    AddTestGuideInputs(owned);  // tester builds: the guide strip's LB+Y and LB+X while it names a step (test_guide.inc)
     if (run.ActiveSeat() == 0) {
         SetOwnedInputs(owned);
         if (run.SeatCount() < 2 || SpecialsOnline()) {  // online the other seat is the other machine's
@@ -30495,6 +30499,7 @@ private:
         LogProfile(now);
         DriveBoards(now);  // the online leaderboards' answers and the next record to send
         DriveSendLogs(now);  // test builds: the online session watched, the logs sent from the menus (send_logs_drive.inc)
+        DriveTestGuide(now);  // test builds: the proofs, the guide's strip and the shop's TESTS tab (test_guide.inc)
         const bool onlineHold = BindOnlineDeathPair();
         SetCoopDeathHold(onlineHold || (g->run->HasActiveRun() && g->run->SeatCount() > 1));
         if (!onlineHold) SetOnlineDeathPair(0, -1, 0, -1, false);
@@ -32485,6 +32490,7 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawInfoPanel"); DrawInfoPanel(Now()); }
     DrawStuckOffer(Now());  // S2
     DrawOnlineRunCards(Now());  // online: the partner's agree card, STUCK? and the asker's wait (2026-12-09)
+    DrawTestGuide(Now());       // test builds: the guide's strip at the top (test_guide.inc)
     if (g->run->SeatCount() > 1) {
         ForEachSeatTurn([] {  // M10: each player's card on their half
             g_drawShiftY = g->run->ActiveSeat() == 0 ? -kSplitHalfLines : 0.0f;

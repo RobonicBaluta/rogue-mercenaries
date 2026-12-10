@@ -454,6 +454,9 @@ void OrcCheckMoves(double now) {
         if (d <= 300.0f) RM_LOGI("online run card: the partner's MOVE ME seen here: their player %.1f m from the spot", d / 100.0f);
         else RM_LOGW("online run card: the partner's MOVE ME not seen here: their player %.1f m from the spot 2 s after (at %.0f %.0f %.0f)",
                      d / 100.0f, at[0], at[1], at[2]);
+        // The test guide's proof for online-work#5 (the Online: The Next Level workshop, T6 "desk").
+        testproof::Prove("move_me_seen", d <= 300.0f, Fmt("the partner's MOVE ME %s on the %s's screen: their player %.1f m from the spot",
+                                                          d <= 300.0f ? "seen" : "not seen", g_orc.host ? "host" : "guest", d / 100.0f));
     }
 }
 

@@ -5,139 +5,215 @@
       "id": "online-bosses#1",
       "card": "online-bosses",
       "label": "BOSSES ONLINE #1",
-      "text": "Host a Short run with TEST BUILD ON (ONLINE CO-OP), a partner joins: arena 4 is the Uroboros, on its own stage on both PCs"
+      "text": "Host a Short run with TEST BUILD ON (ONLINE CO-OP), a partner joins: arena 4 is the Uroboros, on its own stage on both PCs",
+      "moment": "boss",
+      "proof": "boss_stage_both"
     },
     {
       "id": "online-bosses#2",
       "card": "online-bosses",
       "label": "BOSSES ONLINE #2",
-      "text": "Arena 4: both screens show \"Boss: Uroboros\" and its boss bar, and on the guest's screen it moves and attacks (not frozen, not invisible)"
+      "text": "Arena 4: both screens show \"Boss: Uroboros\" and its boss bar, and on the guest's screen it moves and attacks (not frozen, not invisible)",
+      "moment": "boss",
+      "proof": "boss_moves_guest",
+      "eyes": true,
+      "step": "{boss} moves and attacks on both screens"
     },
     {
       "id": "online-bosses#3",
       "card": "online-bosses",
       "label": "BOSSES ONLINE #3",
-      "text": "Shoot the Uroboros from either PC: its bar goes down on both screens; when it dies the arena clears on both and the run goes on"
+      "text": "Shoot the Uroboros from either PC: its bar goes down on both screens; when it dies the arena clears on both and the run goes on",
+      "moment": "boss",
+      "proof": "boss_beaten"
     },
     {
       "id": "online-bosses#4",
       "card": "online-bosses",
       "label": "BOSSES ONLINE #4",
-      "text": "The boss stays the boss: 15 s into arena 4 it does not turn into a Big Man Majini champion fight (that would mean the guest's PC did not see it)"
+      "text": "The boss stays the boss: 15 s into arena 4 it does not turn into a Big Man Majini champion fight (that would mean the guest's PC did not see it)",
+      "moment": "boss",
+      "proof": "boss_stays"
     },
     {
       "id": "online-bosses#5",
       "card": "online-bosses",
       "label": "BOSSES ONLINE #5",
-      "text": "After a Short run won, a new Short run's arena 4 can also be U-8 or Popokarimu: that boss fights on both screens too"
+      "text": "After a Short run won, a new Short run's arena 4 can also be U-8 or Popokarimu: that boss fights on both screens too",
+      "moment": "boss",
+      "proof": "alt_boss_moves_guest"
     },
     {
       "id": "online-bosses#6",
       "card": "online-bosses",
       "label": "BOSSES ONLINE #6",
-      "text": "A Long run: arena 8 is Uroboros Mkono, fighting on both screens"
+      "text": "A Long run: arena 8 is Uroboros Mkono, fighting on both screens",
+      "moment": "boss",
+      "proof": "arena8_boss_moves_guest"
     },
     {
       "id": "online-browse-hosts#1",
       "card": "online-browse-hosts",
       "label": "BROWSE HOSTS WITH MAP",
-      "text": "Enter online from the Rogue menu on the PC (HOST PUBLIC, then QUICK JOIN): no Runtime Error. PC log: online ping: Steam's relay network measuring (SteamNetworkingUtils004, relay status N), and no steamclient.dll first-chance line"
+      "text": "Enter online from the Rogue menu on the PC (HOST PUBLIC, then QUICK JOIN): no Runtime Error. PC log: online ping: Steam's relay network measuring (SteamNetworkingUtils004, relay status N), and no steamclient.dll first-chance line",
+      "moment": "lobby",
+      "proof": "relay_measuring"
+    },
+    {
+      "id": "online-more-enemies#1",
+      "card": "online-more-enemies",
+      "label": "MORE ENEMY TYPES ONLINE #1",
+      "text": "Host online with ONLINE CO-OP's TEST BUILD < OFF > (a partner joins): the arenas still bring other enemies besides the town Majini (Executioners, Chainsaw Majini, elites), on both screens"
+    },
+    {
+      "id": "online-more-enemies#2",
+      "card": "online-more-enemies",
+      "label": "MORE ENEMY TYPES ONLINE #2",
+      "text": "Same run, TEST BUILD OFF: arena 4 is a regular arena (no Uroboros, no champion fight with a boss bar)"
+    },
+    {
+      "id": "online-more-enemies#3",
+      "card": "online-more-enemies",
+      "label": "MORE ENEMY TYPES ONLINE #3",
+      "text": "A route can lead to the Village, Ancient Village, Worship Area or Power Station with TEST BUILD OFF, and both PCs load it with its own enemies"
+    },
+    {
+      "id": "online-more-enemies#4",
+      "card": "online-more-enemies",
+      "label": "MORE ENEMY TYPES ONLINE #4",
+      "text": "TEST BUILD < ON >: arena 4 is the Uroboros again, as in 0.3.7d"
     },
     {
       "id": "online-work#1",
       "card": "online-work",
       "label": "ONLINE WORK #1",
-      "text": "Host's ONLINE CO-OP shows TEST BUILD < ON > and TESTS; the guest's lobby card reads TEST BUILD · BOSSES · MORE ENEMIES"
+      "text": "Host's ONLINE CO-OP shows TEST BUILD < ON > and TESTS; the guest's lobby card reads TEST BUILD · BOSSES · MORE ENEMIES",
+      "moment": "lobby",
+      "proof": "lobby_chip_guest"
     },
     {
       "id": "online-work#2",
       "card": "online-work",
       "label": "ONLINE WORK #2",
-      "text": "With TEST BUILD ON, online arenas bring other enemies besides the town Majini, on both screens (none frozen or invisible on the guest's)"
+      "text": "With TEST BUILD ON, online arenas bring other enemies besides the town Majini, on both screens (none frozen or invisible on the guest's)",
+      "moment": "arena",
+      "proof": "more_enemies_guest",
+      "eyes": true,
+      "step": "Other enemies than Majini, none frozen or invisible"
     },
     {
       "id": "online-work#3",
       "card": "online-work",
       "label": "ONLINE WORK #3",
-      "text": "After an online session, back in the menus: LOGS SENT and a 4-letter code (MOD SETTINGS > SEND LOGS NOW does the same by hand)"
+      "text": "After an online session, back in the menus: LOGS SENT and a 4-letter code (MOD SETTINGS > SEND LOGS NOW does the same by hand)",
+      "moment": "menus",
+      "proof": "logs_sent"
     },
     {
       "id": "online-work#4",
       "card": "online-work",
       "label": "ONLINE WORK #4",
-      "text": "TESTS: mark a check WORKED, DIDN'T or NOT TRIED; it keeps its mark when you leave and come back"
+      "text": "TESTS: mark a check WORKED, DIDN'T or NOT TRIED; it keeps its mark when you leave and come back",
+      "moment": "menus",
+      "proof": "marks_kept"
     },
     {
       "id": "online-work#5",
       "card": "online-work",
       "label": "ONLINE WORK #5",
-      "text": "In an online arena, START > ROGUE: RUN (or F7): MOVE ME moves only you; your partner stays where they are"
+      "text": "In an online arena, START > ROGUE: RUN (or F7): MOVE ME moves only you; your partner stays where they are",
+      "moment": "run_card",
+      "proof": "move_me_seen"
     },
     {
       "id": "online-work#6",
       "card": "online-work",
       "label": "ONLINE WORK #6",
-      "text": "After a minute without a kill, END THIS ARENA on the RUN card: your partner gets an agree card; when they hold A, both see ARENA ENDED NO CLEAR BONUS, then results with a C"
+      "text": "After a minute without a kill, END THIS ARENA on the RUN card: your partner gets an agree card; when they hold A, both see ARENA ENDED NO CLEAR BONUS, then results with a C",
+      "moment": "run_card",
+      "proof": "end_arena_agreed"
     },
     {
       "id": "online-work#7",
       "card": "online-work",
       "label": "ONLINE WORK #7",
-      "text": "Ask END THIS ARENA again and the partner presses B (or waits 20 s): the arena goes on and you are told"
+      "text": "Ask END THIS ARENA again and the partner presses B (or waits 20 s): the arena goes on and you are told",
+      "moment": "run_card",
+      "proof": "end_arena_declined"
     },
     {
       "id": "online-work#8",
       "card": "online-work",
       "label": "ONLINE WORK #8",
-      "text": "From arena 2 on, SAVE AND LEAVE agreed by the partner: both leave, and CONTINUE ONLINE RUN in ONLINE CO-OP starts that arena again"
+      "text": "From arena 2 on, SAVE AND LEAVE agreed by the partner: both leave, and CONTINUE ONLINE RUN in ONLINE CO-OP starts that arena again",
+      "moment": "run_card",
+      "proof": "continue_same_arena"
     },
     {
       "id": "online-work#9",
       "card": "online-work",
       "label": "ONLINE WORK #9",
-      "text": "Stand still for 90 s with enemies left: the STUCK? card shows on both screens; holding Y moves only you"
+      "text": "Stand still for 90 s with enemies left: the STUCK? card shows on both screens; holding Y moves only you",
+      "moment": "stuck",
+      "proof": "stuck_card_both"
     },
     {
       "id": "online-work#10",
       "card": "online-work",
       "label": "ONLINE WORK #10",
-      "text": "Start online runs with Sheva BSAA and Close Support, HUNK RE2R or Wesker Midnight, on the host's side and on the guest's: arena 1 begins on both screens, no stopped card in its first seconds"
+      "text": "Start online runs with Sheva BSAA and Close Support, HUNK RE2R or Wesker Midnight, on the host's side and on the guest's: arena 1 begins on both screens, no stopped card in its first seconds",
+      "moment": "arena1",
+      "proof": "arena1_began"
     },
     {
       "id": "online-work#11",
       "card": "online-work",
       "label": "ONLINE WORK #11",
-      "text": "If an online start does stop, the message \"Online Rogue stage stopped: ...\" says which side stopped it (the host or the guest), not \"timed out\""
+      "text": "If an online start does stop, the message \"Online Rogue stage stopped: ...\" says which side stopped it (the host or the guest), not \"timed out\"",
+      "moment": "arena1",
+      "proof": "stop_named_side"
     },
     {
       "id": "stops-online#1",
       "card": "stops-online",
       "label": "STOPS ONLINE #1",
-      "text": "The run map shows the same \"?\" stops on both screens, never on the first layer or a boss's"
+      "text": "The run map shows the same \"?\" stops on both screens, never on the first layer or a boss's",
+      "moment": "stop",
+      "proof": "stop_on_map"
     },
     {
       "id": "stops-online#2",
       "card": "stops-online",
       "label": "STOPS ONLINE #2",
-      "text": "Vote the route onto a \"?\": nobody travels; both see the stop's choices and each other's vote"
+      "text": "Vote the route onto a \"?\": nobody travels; both see the stop's choices and each other's vote",
+      "moment": "stop",
+      "proof": "stop_votes_seen"
     },
     {
       "id": "stops-online#3",
       "card": "stops-online",
       "label": "STOPS ONLINE #3",
-      "text": "Pick different choices at a stop: \"Drawn at random\" shows and both of you get the same outcome"
+      "text": "Pick different choices at a stop: \"Drawn at random\" shows and both of you get the same outcome",
+      "moment": "stop",
+      "proof": "stop_draw_same"
     },
     {
       "id": "stops-online#4",
       "card": "stops-online",
       "label": "STOPS ONLINE #4",
-      "text": "What a stop gives (items, ammo, a gun or perk pick) comes to each of you; the Naira it pays or costs changes once for the team"
+      "text": "What a stop gives (items, ammo, a gun or perk pick) comes to each of you; the Naira it pays or costs changes once for the team",
+      "moment": "stop",
+      "proof": "stop_items_each",
+      "eyes": true,
+      "step": "What the stop gave reached each of you"
     },
     {
       "id": "stops-online#5",
       "card": "stops-online",
       "label": "STOPS ONLINE #5",
-      "text": "Quit during a stop's vote, then CONTINUE ONLINE RUN: the same stop comes back with the same choices"
+      "text": "Quit during a stop's vote, then CONTINUE ONLINE RUN: the same stop comes back with the same choices",
+      "moment": "stop",
+      "proof": "stop_resumed"
     }
   ]
 }

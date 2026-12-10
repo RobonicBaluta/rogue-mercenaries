@@ -2,6 +2,9 @@
 // arena (each counts as its layer's arena: ContinueOnlineArena adds them), and solo's hand-over (mod.cpp).
 int g_onlineStopArenas = 0;
 int TakeAmmo(std::uint32_t ammo, int want);
+// The test guide sees each view this machine shows (test_guide.inc: the "?" stops' proofs, the Online: The Next Level
+// workshop, T6 "desk").
+void TestGuideSawView(const online_intermission::View& view, bool host);
 
 // The native session remains live after clear. Each device owns its inventory;
 // the existing Rogue HostSession owns the commands, supplies and route result.
@@ -374,6 +377,7 @@ private:
         if (state == online_stage::Delivery::Confirmed) {
             if (!session_->AcknowledgeGrants(seat, delivery.grant)) return false;
             RM_LOGI("online stop: seat=%d's item %u delivered", seat, delivery.grant);
+            testproof::Prove("stop_items_each", true, Fmt("seat %d's item %u from the stop delivered (the host's log)", seat, delivery.grant));
             dirty_ = true;
         }
         return true;
@@ -426,6 +430,7 @@ private:
                     stop ? stop->title.c_str() : "?", static_cast<unsigned>(view.count));
         }
         lastPhase_ = view.phase;
+        TestGuideSawView(view, session_ != nullptr);
         if (view.stop.chosen && view.stop.serial != stopApplied_) {
             stopApplied_ = view.stop.serial;
             ApplyLocalStop(view);

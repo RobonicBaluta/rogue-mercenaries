@@ -37,6 +37,7 @@ constexpr char kTestRowOnline[] = "testbuild:online";     // ONLINE CO-OP: TEST 
 constexpr char kTestRowTests[] = "testbuild:tests";       // ONLINE CO-OP: TESTS
 constexpr char kTestRowSendLogs[] = "testbuild:sendlogs"; // MOD SETTINGS: SEND LOGS < AUTO / OFF >
 constexpr char kTestRowSendNow[] = "testbuild:sendnow";   // MOD SETTINGS and the RUN card: SEND LOGS NOW
+constexpr char kTestRowGuide[] = "testbuild:guide";       // MOD SETTINGS: TEST GUIDE < ON / OFF > (T5 "ingame", test_guide.inc)
 constexpr char kTestsCheckKey[] = "tests/";               // TESTS: a check's row ("tests/<id>")
 constexpr char kTestsBackKey[] = "tests:back";
 
@@ -464,6 +465,10 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
                                                              : "Only SEND LOGS NOW sends your logs.",
                                     {"AUTO", "OFF"}, g->settings.sendLogsAuto ? 0 : 1, "radio", kTestRowSendLogs));
         rows.push_back(SendNowRow(false));
+        // The Online: The Next Level workshop, T5 "ingame": the guide's strip, which this row hides.
+        rows.push_back(TestValueRow("TEST GUIDE",
+                                    "Test build: a strip at the top of online arenas names the step to\nlook at. LB+Y: it worked. LB+X: it didn't.",
+                                    {"ON", "OFF"}, g->settings.testGuide ? 0 : 1, "flag", kTestRowGuide));
         screen.items.insert(screen.items.begin() + at, std::make_move_iterator(rows.begin()), std::make_move_iterator(rows.end()));
     } else if (id == ScreenId::RunCard) {
         screen.items.insert(screen.items.begin() + static_cast<std::ptrdiff_t>(TestRowsAt(screen, "MAKE A BUG REPORT")), SendNowRow(g->match.inMatch));
@@ -501,6 +506,12 @@ nativemenu::Decision TestRowDecide(nativemenu::ScreenId id, const std::string& k
         RM_LOGI("send logs: SEND LOGS %s (MOD SETTINGS)", g->settings.sendLogsAuto ? "AUTO" : "OFF");
         if (g->settings.sendLogsAuto) g_sendLogs.wantFlush = true;
         else sendlogs::DropAutomatic();  // what waits to go by itself is deleted; SEND LOGS NOW's stay
+        d.outcome = nativemenu::Outcome::Refresh;
+        d.focus = key;
+    } else if (key == kTestRowGuide) {
+        g->settings.testGuide = !g->settings.testGuide;  // two values: either way flips it
+        if (!SaveMenuSettings(g->paths, g->settings)) RM_LOGW("menu settings: could not save the TEST GUIDE switch");
+        RM_LOGI("test guide: TEST GUIDE %s (MOD SETTINGS)", g->settings.testGuide ? "ON" : "OFF");
         d.outcome = nativemenu::Outcome::Refresh;
         d.focus = key;
     } else if (key == kTestRowSendNow) {
