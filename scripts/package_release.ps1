@@ -344,8 +344,9 @@ if ($Manual) {
     $about = 'A roguelite mode for The Mercenaries: runs of arenas on a branching map, a boss every fourth, rewards and a shop between arenas, and Credits that unlock characters, skins, perks and guns. Solo, split screen or online (early test).'
     if ($Plugin) { $about += ' This one runs as a plugin of another mod''s dinput8.dll.' }
     if ($Unlocked) { $about += ' Everything unlocked, on a progress file of its own.' }
-    $modInfo = @("name=$modName", 'version={VERSION}', 'author=RobonicBaluta', "description=$about",
-        'category=!Other > Misc', '') -join "`n"
+    # homepage: the mod's Nexus page (the user, 2026-12-10: "OsoLibertoso is the name", mods/1274); Fluffy shows a home button.
+    $modInfo = @("name=$modName", 'version={VERSION}', 'author=OsoLibertoso', "description=$about",
+        'category=!Other > Misc', 'homepage=https://www.nexusmods.com/residentevil5goldedition/mods/1274', '') -join "`n"
     Write-Text $modInfo (Join-Path $files 'modinfo.ini') $Version
 }
 
