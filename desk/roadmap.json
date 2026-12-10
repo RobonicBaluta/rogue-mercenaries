@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T00:09:58+01:00",
+ "updated": "2026-12-10T01:21:56+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -5448,12 +5448,12 @@
    "title": "online",
    "ask": "with this update testers logs, probes, tests, and knowledge, I need you to make a nice workshop of what is next to bring the online experience to the next level and what to test step by step, with images all that good stuff",
    "source": "You, 2026-12-09",
-   "area": "gameplay",
+   "area": "online",
    "priority": "next",
    "rank": 28,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-09T23:46:10+01:00",
-   "updated": "2026-12-10T00:06:33+01:00",
+   "updated": "2026-12-10T01:21:56+01:00",
    "history": [
     {
      "at": "2026-12-09T23:46:10+01:00",
@@ -5490,9 +5490,28 @@
      "by": "claude",
      "stage": "building",
      "text": "Building in parallel worktrees: starts that never stop (repair and go + every character's start tested), the in-game test guide + checks proved by logs on the desk, one-press rejoin, the rest of the bosses online, the page's decided fixes (non-mod joiner refused, developer probe out, elites at 0 on the guest, box no room, arena 3's end); HUNK shown as Chris S.T.A.R.S. on its own card"
+    },
+    {
+     "at": "2026-12-10T00:51:56+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Merged so far: the 9 Dec tester-log fixes, Jill online at arena 8, and one-press rejoin (5f71a78). Still building: starts that never stop, the in-game test guide with log proofs, and HUNK's outfit online"
+    },
+    {
+     "at": "2026-12-10T01:21:38+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built from your answers and installed on the PC and the Deck (DLL E6F7B4ED, still says 0.3.7d; the PC as host, the Deck as guest): online starts that never stop (a bag difference is repaired: the host's copy wins, one line says what changed); one-press rejoin after a stop (both games go back to the saved run's lobby by themselves, the partner's A rejoins; not invite-only, RE5's search only lists lobbies with a public seat, so a value tied to the run hides it from other Rogue players); Jill online at arena 8 beside Mkono (Aheri and both Weskers stay champion fights), and a developer config's on",
+     "commit": "05ac594"
+    },
+    {
+     "at": "2026-12-10T01:21:56+01:00",
+     "by": "you",
+     "stage": "testing",
+     "text": "Edited: area online"
     }
    ],
-   "progress": "Building in parallel worktrees: starts that never stop (repair and go + every character's start tested), the in-game test guide + checks proved by logs on the desk, one-press rejoin, the rest of the bosses online, the page's decided fixes (non-mod joiner refused, developer probe out, elites at 0 on the guest, box no room, arena 3's end); HUNK shown as Chris S.T.A.R.S. on its own card",
+   "progress": "Built from your answers and installed on the PC and the Deck (DLL E6F7B4ED, still says 0.3.7d; the PC as host, the Deck as guest): online starts that never stop (a bag difference is repaired: the host's copy wins, one line says what changed); one-press rejoin after a stop (both games go back to the saved run's lobby by themselves, the partner's A rejoins; not invite-only, RE5's search only lists lobbies with a public seat, so a value tied to the run hides it from other Rogue players); Jill online at arena 8 beside Mkono (Aheri and both Weskers stay champion fights), and a developer config's on",
    "workshop": {
     "url": "https://claude.ai/artifact/EWSknhyfJGPr7racsFwfMZ",
     "title": "Online: The Next Level"
@@ -5506,6 +5525,46 @@
     "Order: FIRST starts that never stop (with a test that starts every character and skin through the check); NEXT back together after a stop or a drop, and the rest of the bosses (Aheri, Jill, Uroboros Wesker, Wesker); LATER all 15 ? events, lobbies on Discord, DAILY RUN for two, team perks, quick messages, the early-test label",
     "Decided on the page: fixes go in the next tester build; the open bugs are mine (the chainsaw grab, fixed in 18bf7f8; elites at health 0 on the guest; the box's no room; arena 3 ended by the host); a joiner without the mod is refused; the developer Wesker probe leaves online runs; bosses stay tester-only until steps 10-12 pass for two pairs; the label stays until step 12 passes",
     "Your idea: 'that game browser you showed me is not in the game, please add it too in another card' -> its own card; 'Hunk was Chris STARS the first stage and the drops continued to be for him the whole game' -> its own bug card"
+   ],
+   "checks": [
+    {
+     "text": "Arena 1 starts with no stop for each pick: your Deck as Krauser (Face Paint) with Spare Quiver, then Claire with Grenadier, Sheva BSAA with Close Support, Wesker Midnight. A toast like \"Your Longbow: 35 -> 1, as the host has it.\" is fine; a stop at arena 1 is not.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On arena 2 or later, cut one PC's network for about 20 s: both games go back to ONLINE CO-OP by themselves, the PC's lobby opens, the Deck shows WAITING FOR <host>, then REJOIN <host>'S RUN; A puts both READY and the stopped arena starts again. B on that card says NOT NOW and CONTINUE ONLINE RUN stays.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Close the Deck's RE5 mid-run (arena 2 or later), restart it, press CONTINUE ONLINE RUN: the REJOIN card shows and A carries on the same run. Close the PC's RE5 instead: the Deck waits with a 5:00 countdown until the PC's CONTINUE ONLINE RUN.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Arena 4 is a real boss (Uroboros, U-8 or Popokarimu) on both screens, never the Wesker probe. In a Long run, arena 7's route offers Mkono or Jill, never Aheri; Jill kicks, sweeps, rolls and jumps down on both screens, nobody can rescue her, and once killed she clears the arena and stays down.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The Deck joins the PC's Rogue lobby: READY starts as before. With the Deck's mod off (its dinput8.dll moved out), the PC shows NO ROGUE MOD and the arena never starts with it.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On the Deck, an elite's or mini-boss's health tag is full, not empty. Put Flash Rounds in ORGANIZE's TEAM BOX and take them back out with none left in your bag: they come back, no \"There is no room\".",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Arena 4 on the tester build: a strip at the top names the step (\"TEST ... · LB+Y WORKED LB+X DIDN'T\"); hold LB and press Y: it turns green. The shop after it has a TESTS tab with the steps just played; MOD SETTINGS > TEST GUIDE OFF hides the strip. Once the session's logs upload, the desk's cards say PROVED BY LOGS or FAILED IN LOGS.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "05ac594"
    ]
   },
   {
@@ -5536,9 +5595,9 @@
    "area": "fixes",
    "priority": "now",
    "rank": 16,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T00:04:58+01:00",
-   "updated": "2026-12-10T00:09:02+01:00",
+   "updated": "2026-12-10T01:21:44+01:00",
    "history": [
     {
      "at": "2026-12-10T00:04:58+01:00",
@@ -5551,10 +5610,37 @@
      "by": "claude",
      "stage": "building",
      "text": "Reading the 23:20 and 23:39 sessions (Grindin's HUNK RE2R, both PCs' logs) for why arena 1 showed Chris S.T.A.R.S. and the drops followed his guns; built with the online card's work"
+    },
+    {
+     "at": "2026-12-10T01:21:44+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Cause found in the 9 Dec logs: the mod read the Steam lobby from the wrong game object, so neither player's pick or name ever reached the other PC, and the guest loaded as the costume slot's Chris S.T.A.R.S. until arena 2; each PC's copy of the other player also kept that costume's guns, so the drops were his ammo. Now the lobby is read from Steam's session manager, and online pickups give ammo for the player's own guns. Installed on the PC and the Deck (DLL E6F7B4ED). Still open: your partner's copy on your PC still carries the costume's own guns (only the pickups are corrected).",
+     "commit": "05ac594"
     }
    ],
-   "progress": "Reading the 23:20 and 23:39 sessions (Grindin's HUNK RE2R, both PCs' logs) for why arena 1 showed Chris S.T.A.R.S. and the drops followed his guns; built with the online card's work",
-   "waiting": ""
+   "progress": "Cause found in the 9 Dec logs: the mod read the Steam lobby from the wrong game object, so neither player's pick or name ever reached the other PC, and the guest loaded as the costume slot's Chris S.T.A.R.S. until arena 2; each PC's copy of the other player also kept that costume's guns, so the drops were his ammo. Now the lobby is read from Steam's session manager, and online pickups give ammo for the player's own guns. Installed on the PC and the Deck (DLL E6F7B4ED). Still open: your partner's copy on your PC still carries the costume's own guns (only the pickups are corrected).",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Your Deck as HUNK (RE2R skin) joins the PC: HUNK shows on both screens from arena 1, not Chris S.T.A.R.S.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "As HUNK, picked-up ammo is for the gun in hand (machine gun rounds or shells), never magnum rounds, all run.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "At the session's end the PC's log names the partner (no \"partner not known\"), and a pick line says published \"hunk/hunk_re2r\", not published \"\".",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "05ac594"
+   ]
   }
  ],
  "workshops": [

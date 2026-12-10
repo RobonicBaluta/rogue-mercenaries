@@ -174,6 +174,54 @@
       "proof": "stop_named_side"
     },
     {
+      "id": "online#1",
+      "card": "online",
+      "label": "ONLINE #1",
+      "text": "Arena 1 starts with no stop for each pick: your Deck as Krauser (Face Paint) with Spare Quiver, then Claire with Grenadier, Sheva BSAA with Close Support, Wesker Midnight. A toast like \"Your Longbow: 35 -> 1, as the host has it.\" is fine; a stop at arena 1 is not.",
+      "moment": "arena1",
+      "eyes": true,
+      "step": "Arena 1 began with no stop"
+    },
+    {
+      "id": "online#2",
+      "card": "online",
+      "label": "ONLINE #2",
+      "text": "On arena 2 or later, cut one PC's network for about 20 s: both games go back to ONLINE CO-OP by themselves, the PC's lobby opens, the Deck shows WAITING FOR <host>, then REJOIN <host>'S RUN; A puts both READY and the stopped arena starts again. B on that card says NOT NOW and CONTINUE ONLINE RUN stays."
+    },
+    {
+      "id": "online#3",
+      "card": "online",
+      "label": "ONLINE #3",
+      "text": "Close the Deck's RE5 mid-run (arena 2 or later), restart it, press CONTINUE ONLINE RUN: the REJOIN card shows and A carries on the same run. Close the PC's RE5 instead: the Deck waits with a 5:00 countdown until the PC's CONTINUE ONLINE RUN."
+    },
+    {
+      "id": "online#4",
+      "card": "online",
+      "label": "ONLINE #4",
+      "text": "Arena 4 is a real boss (Uroboros, U-8 or Popokarimu) on both screens, never the Wesker probe. In a Long run, arena 7's route offers Mkono or Jill, never Aheri; Jill kicks, sweeps, rolls and jumps down on both screens, nobody can rescue her, and once killed she clears the arena and stays down."
+    },
+    {
+      "id": "online#5",
+      "card": "online",
+      "label": "ONLINE #5",
+      "text": "The Deck joins the PC's Rogue lobby: READY starts as before. With the Deck's mod off (its dinput8.dll moved out), the PC shows NO ROGUE MOD and the arena never starts with it."
+    },
+    {
+      "id": "online#6",
+      "card": "online",
+      "label": "ONLINE #6",
+      "text": "On the Deck, an elite's or mini-boss's health tag is full, not empty. Put Flash Rounds in ORGANIZE's TEAM BOX and take them back out with none left in your bag: they come back, no \"There is no room\".",
+      "moment": "arena",
+      "eyes": true,
+      "step": "Elites' health tags are full, not empty"
+    },
+    {
+      "id": "online#7",
+      "card": "online",
+      "label": "ONLINE #7",
+      "text": "Arena 4 on the tester build: a strip at the top names the step (\"TEST ... · LB+Y WORKED LB+X DIDN'T\"); hold LB and press Y: it turns green. The shop after it has a TESTS tab with the steps just played; MOD SETTINGS > TEST GUIDE OFF hides the strip. Once the session's logs upload, the desk's cards say PROVED BY LOGS or FAILED IN LOGS."
+    },
+    {
       "id": "stops-online#1",
       "card": "stops-online",
       "label": "STOPS ONLINE #1",
