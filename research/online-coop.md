@@ -42,6 +42,39 @@ Needs a two-PC session: the boss on the guest's PC (its look, its moves followin
 through to its death, the death sequences (solo's falls and dives are not run online: the arena ends when the host counts
 it), the 15 s fallback, and the route from arena 3 to the boss stage.
 
+## The Next Level (2026-12-10)
+
+The Online: The Next Level workshop's picks (N4 "repair", N5 "press", T5 "ingame", T6 "desk"; bosses "next") and the 9 Dec
+tester logs (lobbies 243748783644814, 243750444682252, 243754637611098; SUPER HOT is the user's PC, Grindin their Deck).
+
+- **Jill online.** The host runs DriveBossTuning/DriveBossFlinch on OnlineBossUnit; the guest's hits are known by
+  attackerIsPlayer, her targets come from the arena's actors, and the guest sets SetNoRescue on its copy. After a death both
+  PCs run solo's fall and flag clearing (DeadBoss). Aheri, Uroboros Wesker and Wesker stay champion fights (reasons in
+  online_bosses.h kBosses), so a Long run's arena 8 is Mkono or Jill and a Marathon's 12 a champion.
+- **The lobby the mod reads.** online_sessions::CurrentLobby read the lobby id at +0x131E8 of the game's network facade
+  ([0x01249C1C], vtable 0x00F5F8B8), where it is always 0: no Rogue lobby value (RogueMercenariesWear, the names) ever
+  crossed, every pick line said `published ""` and every session ended `partner not known`. +0x131E8 belongs to the Steam
+  session manager at facade+0x38 (vtable 0x010A5B88): the create coroutine 0x0040E580 reads it there, and net_probe and
+  director.cpp already read that object at +0x0C and +0x13190. CurrentLobby now reads it (both vtables checked) and falls
+  back to the lobby this PC created or entered. Not yet seen: whether the guest's manager holds the id.
+- **The Rogue hello.** Each Rogue lobby sends a custom message of the mod's kind 15 once a second ("RML1", protocol 21, the
+  member slot, the version, 32 bytes); the host's start waits for the partner's, and none within 6 s of joining refuses them
+  (NO ROGUE MOD). A PC that could not send its own hello (no live session) stands aside. adapter.json
+  `"online_lobby_check": false` turns it off. Removing a member from RE5's lobby (0x00411BE0) is not done: needs Ghidra.
+- **Rejoin is not invite-only.** RE5's search lists only lobbies with a public seat (0x0040EC72), and no call of the game's
+  invites a Steam friend without the overlay (InviteUserToLobby's address and a listener for the lobby-invite message not
+  found). The rejoin lobby keeps a public seat and a build value carrying the run's id (online_rejoin::RejoinTag), which only
+  the partner's search asks for; vanilla RE5 may still list it, as HOST PUBLIC.
+- **Starts.** The host's copy of each bag wins; a refused write is tried once more with the closest bag the game takes
+  (online_start_repair::SettleBag), a bag changed after its acknowledgement (Krauser's bow filling to 35) is set back once,
+  and the guest's readback carries its set-backs in the inventory codec's bytes 13-15. Gunslinger Chris + Shotgun Licence and
+  Leon (Darkside Chronicles, Jacket) + Matilda need the gun in hand swapped online, so they start with their own Mercenaries
+  grid.
+- **Drops.** Each PC's copy of the other player holds that costume's own loadout, and online arenas set no drop rules, so
+  the game dropped ammo for the costume's guns (a HUNK skin in Chris S.T.A.R.S.'s slot got magnum rounds all run).
+  DriveOnlineDrops gives every online arena the own-ammo rule (online_drops::OwnAmmo). The partner's copy still holds the
+  costume's guns.
+
 ## 0.3.2d host map selection
 
 In **Rogue Mercenaries → Online Co-op**, **Host Arena** selects Public Assembly or The Mines

@@ -557,6 +557,13 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   stopped arena banked already (SettleOnlineProfile) but left the player in RE5's own Mercenaries, its enemies spawning
   (the PC's 0.3.2m test); now the stop shows its reason and "The run is banked. Back to the online menu in N s", then ends
   the native match the cleared run's way and opens ONLINE CO-OP (a team wipe keeps the native defeat). Check (2).
+- [~] A7 (2026-12-10, the Online: The Next Level workshop, N4 "repair"; 6d1f3cd, not seen in game) Starts that never stop:
+  5 of the 9 Dec testers' 8 runs stopped 2 s into arena 1 on a bag difference. The host's copy wins; a refused write is
+  tried once more with the closest bag the game takes, a bag changed after its acknowledgement is set back once, the player
+  gets one line and both logs `online start repair:`; a start stops only when a bag cannot be read or no write was taken,
+  naming the side. Every character, skin and supply perk starts through the real check in a unit test (672 starts); Claire's
+  Grenadier starts now; Gunslinger + Shotgun Licence and Leon + Matilda start with their own grid. Check (2): Krauser with
+  Spare Quiver as the guest, Claire with Grenadier, Sheva with Close Support.
 
 **B. The same run as offline**
 - [~] B1 (2026-11-29: the host's ONLINE CO-OP has RUN LENGTH, the open lengths as START RUN lists them, shown in the ROGUE
@@ -628,12 +635,20 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   the campaign areas do; Aheri, Jill, Uroboros Wesker and Wesker stay champion fights; a boss the guest's PC does not see
   moving in 15 s becomes a Big Man champion fight; bosses beaten banked for both. With online more enemies (test builds'
   TEST BUILD row) and campaign arenas. Next: arena 12's bosses.
+  2026-12-10 (the Online: The Next Level workshop, bosses "next"; d70017e, not seen in game): Jill online at arena 8 beside
+  Mkono (the host tunes her as solo, the guest's copy cannot be rescued, both PCs run her fall); Aheri, Uroboros Wesker and
+  Wesker stay champion fights; a developer config's online runs play the real bosses, the Wesker probe only when adapter.json
+  names `online_boss_probe`.
 - [~] B11 (2026-12-09, the same workshop: q-wayout "next", N2 "agree"; q-stops "next", N3 "vote"; 37fae70, not seen in
   game) The RUN card and STUCK? online: MOVE ME alone, END THIS ARENA and SAVE AND LEAVE agreed by the partner (hold A,
   20 s), ABANDON RUN locked; "?" stops online: one vote each per choice, a split drawn, the host settles, 8 of 15 events.
 - [~] B12 (2026-12-09, T1 "beta", T2 "upload", T3 "auto", T4 "card"; 66ad8d6, 806b085, 4f89bba) Testing by the server's
   testers: closed betas are test builds (TEST BUILD row: bosses, more enemy types, champion fights), each online session's
   and crash's logs uploaded on their own to the desk's TESTER LOGS, the TESTS row's marks with them.
+  2026-12-10 (the Online: The Next Level workshop, T5 "ingame", T6 "desk"; e8a997f, not seen in game): a strip at the top of
+  a tester build's online arenas names the step for that moment (LB+Y worked, LB+X didn't; MOD SETTINGS > TEST GUIDE hides
+  it), the shop's TESTS tab lists the steps just played, and `test proof:` log lines let the desk mark a check PROVED BY LOGS
+  or FAILED IN LOGS (desk/check_guide.json; a tester's DIDN'T wins).
 - [~] B9 (2026-11-30: layers 1 to 3 in code: the save at each map travel, the kept run, ABANDON, CONTINUE ONLINE RUN
   for both with the lobby's check, the resumed startup; not played) Resume: an online run's save point on the host,
   CONTINUE for both. Check (2).
@@ -649,6 +664,10 @@ Each step is done when its check passes; the ones marked (2) need two machines (
      publishes the run's id and loads its next arena; a guest whose checkpoint has that id joins as its saved character;
      the startup restores the session (Resume) and each player's grid from its own part; earnings go on in the same
      checkpoint, banked once at the run's end.
+  2026-12-10 (the Online: The Next Level workshop, N5 "press"; a978825, not seen in game): one-press rejoin. After a stop
+  that keeps the run (arena 2 on) both games go back to ONLINE CO-OP by themselves: the host's hosts the saved run again,
+  the partner's searches for it up to 5 minutes (WAITING FOR <HOST>, then REJOIN <HOST>'S RUN: A), both lobbies go READY
+  by themselves; CONTINUE ONLINE RUN starts the same. Not invite-only (research/online-coop.md "The Next Level").
 
 - [~] B10 (2026-12-06, the Next Plan's p1.online_campaign "next", the desk's online-campaign) Campaign areas online. No
   campaign co-op session after all: a campaign area rides a Duo match as offline runs' do. The route vote's replay gives
@@ -676,9 +695,16 @@ Each step is done when its check passes; the ones marked (2) need two machines (
   Quick Join takes the lowest ping. The same session showed HUNK Mr. Death and Leon as Chris on each other's screen: each
   player's pick now crosses in the lobby before the arena loads and the partner's mod skin loads on both machines) Quick
   Join ranks by ping; Browse Hosts shows the host's map, character and ping. Check (2).
+  2026-12-10 (the 9 Dec tester logs; 9c2c8bc, not seen in game): none of those lobby values had ever been published:
+  CurrentLobby read the network facade, not the Steam session manager at its +0x38, so a HUNK guest stayed Chris S.T.A.R.S.
+  in arena 1 and got his ammo all run. Now the pick and the name cross; online pickups give ammo for the player's own guns.
+  Browse Hosts as the workshop drew it is its own card (browse-hosts-as-the-workshop-drew-it).
 - [~] C4 (2026-11-29: CHARACTER and PERKS rows in; CONTINUE and length with B1/B9; 2026-11-30: READY can be taken back,
   UNREADY, until the arena starts, RE5's own ready with it) The online menu has the same rows as
   the solo one (continue, character, perks, length). Check: menu tests.
+- [~] C5 (2026-12-10, the Online: The Next Level page's decision "a joiner without the mod gets refused"; 5c12a5f, not seen
+  in game) Each Rogue lobby says hello once a second; the host's start waits for the partner's, and a joiner with none in
+  6 s gets NO ROGUE MOD. Check (2): a Rogue partner still starts; a PC without the mod is refused.
 
 **D. Ship**
 - [~] D1 (2026-11-29: the Nexus kit's description has the online section and its "early test" disclaimer; the README's

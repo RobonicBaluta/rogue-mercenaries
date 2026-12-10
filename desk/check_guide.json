@@ -23,6 +23,8 @@
     "stops-online#2": {"moment": "stop", "proof": "stop_votes_seen"},
     "stops-online#3": {"moment": "stop", "proof": "stop_draw_same"},
     "stops-online#4": {"moment": "stop", "proof": "stop_items_each", "eyes": true, "step": "What the stop gave reached each of you"},
-    "stops-online#5": {"moment": "stop", "proof": "stop_resumed"}
+    "stops-online#5": {"moment": "stop", "proof": "stop_resumed"},
+    "online#1": {"moment": "arena1", "eyes": true, "step": "Arena 1 began with no stop"},
+    "online#6": {"moment": "arena", "eyes": true, "step": "Elites' health tags are full, not empty"}
   }
 }
