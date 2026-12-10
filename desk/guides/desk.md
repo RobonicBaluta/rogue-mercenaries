@@ -138,6 +138,18 @@ The **Test lists** panel has two tabs:
 
 Type the version (you name it; a letter is a closed beta), add a note if you like, and press **Ask Claude to package ▸**. The desk writes both lists to `dist/RogueMercenaries-<version>-tests.txt` (testers) and `-tests-dev.md` (you), puts the package on the board as asked, turns its reports to "packaging", and opens a Claude tab with the prompt. Claude packages it the re5-release way and makes the testers' list read right for players. Then it runs `packaged`: the strip and the history turn "packaged", with the zips and the lists as they ended up. **Forget it…** takes back a package Claude never made, and its reports go back to "may be fixed".
 
+## Your PCs and Deck
+
+The Package view's **Your PCs and Deck** lists every PC and Steam Deck on your tailnet. For each one it shows what its game has: the version, the DLL and adapter.json, or that RE5 is running. Offline devices are listed with when Tailscale last saw them.
+
+On a connected device you can install a package from `dist/`: pick the zip, press **Install on <device>…**, then **Install it**. How the desk reaches each device:
+
+- **The desk's own PC:** directly.
+- **Other Windows PCs:** through Rogue PC Agent (desktop-rjc1qut has it since 2026-12-10).
+- **The Deck:** over Tailscale SSH. When Tailscale wants your OK first, the row shows an **Approve in Tailscale ↗** link and waits for it.
+
+Every install checks the zip, needs RE5 closed and backs up every file it replaces. It keeps the device's adapter.json unless you tick **Use the package's adapter.json**. **Put back what was there…** undoes the last install. Setting a PC up, what an install does and the command line (`python tools/bugdesk/pcs.py`) are in the [Rogue PC Agent](#guides/pc-agent) guide.
+
 ## What it makes and where
 
 - `user-logs/discord/<date>-<title>-<ID>/`: `REPORT.md` (the thread, which logs were saved, and the `status` lines for Claude), the logs and images, and each archive unpacked into `<name>_files/`.
@@ -169,6 +181,7 @@ Type the version (you name it; a letter is a closed beta), add a note if you lik
 
 - [bugdesk.py](repo:tools/bugdesk/bugdesk.py)
 - [index.html](repo:tools/bugdesk/index.html)
+- [pcs.py](repo:tools/bugdesk/pcs.py) and [pcs.js](repo:tools/bugdesk/pcs.js): Your PCs and Deck, through [Rogue PC Agent](repo:tools/pcagent/pcagent.py)
 - [chats.py](repo:tools/bugdesk/chats.py): the Chats tab (Claude Code over `--input-format stream-json`, permission asks over `--permission-prompt-tool stdio`)
 - [VS Code task](repo:.vscode/tasks.json)
 - [re5-playtest-logs skill](repo:.claude/skills/re5-playtest-logs/SKILL.md)

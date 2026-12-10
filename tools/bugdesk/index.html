@@ -2918,6 +2918,7 @@ function buildPackageView() {
     el('p', { class: 'hint', text: 'Claude makes it the re5-release way: the version, the changelog, the build, the zips in dist/ and the installs. Both test lists go to dist/ with the request; Claude makes the testers\' one read right for players. Untick what should stay out of the lists: its code is in the build all the same.' }),
     el('div', { id: 'pkgout' }),
     el('div', { class: 'pkggrid' }, el('div', { id: 'pkggroups' }), lists),
+    typeof pcsSection === 'function' ? pcsSection() : null,  // pcs.js: Install on your PCs
     el('section', { class: 'pkghist', id: 'pkghist' }));
 }
 
@@ -4897,5 +4898,6 @@ setInterval(() => { if (!document.hidden) loadTesters(false); }, 60000);  // the
 setInterval(() => { if (!document.hidden && S.sec === 'season') loadSeason(false); }, 60000);  // the Season tab open: every minute
 setInterval(() => { if (!document.hidden && S.sec !== 'season') loadSeason(false); }, 600000);  // elsewhere: the badge, every 10 minutes
 </script>
+<script src="/pcs.js"></script>
 </body>
 </html>

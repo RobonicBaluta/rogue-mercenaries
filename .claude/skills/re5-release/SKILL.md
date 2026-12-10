@@ -62,9 +62,19 @@ Game closed. Back up `dinput8.dll` and the whole `RogueMercenaries` folder to
 unlocked zip over the game folder, write the kept adapter.json back (it has `"map_editor": true` and
 `"test_character": true`), verify the DLL hash. Update the `play-latest-build` memory.
 
+`python tools/bugdesk/pcs.py` (on a PC with the repo and Tailscale) lists every PC and Deck on the tailnet and what
+its game has. `python tools/bugdesk/pcs.py install <device> RogueMercenaries-<v>[-unlocked].zip` installs the same way
+there: RE5 closed, a backup of what it replaces, the device's adapter.json kept (`--package-adapter` takes the
+package's). `this PC` is the PC it runs on, the other Windows PCs need Rogue PC Agent (desktop-rjc1qut has it), and the
+Deck goes over Tailscale SSH. The user can also press Install on <device>… in the desk's Your PCs and Deck (Package
+view). See `desk/guides/pc-agent.md`.
+
 ## Steam Deck (normal package)
 
-See `re5-steam-deck`. The connection needs the user's Tailscale approval; if it times out, say so and offer a fresh link.
+`python tools/bugdesk/pcs.py install robodeck RogueMercenaries-<v>.zip` (backup in `~/rm-backups/before-<v>-<time>/`,
+the Deck's adapter.json and mods kept, every file checked). Run it in the background: if Tailscale wants the user's OK
+it prints the `login.tailscale.com/a/...` link; give it to the user and wait. If the OK times out, say so and offer a
+fresh link. The by-hand steps are in `re5-steam-deck`.
 
 ## Nexus kit page
 
