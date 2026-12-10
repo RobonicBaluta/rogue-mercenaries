@@ -937,6 +937,46 @@ ONLINE LEADERBOARDS
       off.
     - New in 0.3.7e: Goin' Rogue has eight songs: Open Fire plays in the menus and
       Confort Shoppe joins Comercial Break in the shops; Patrols Reaper is an arena song.
+    - New in 0.3.7f (a tester build): the daily run wears the day's outfit. A mod skin
+      picked in CHARACTERS (Leon over Chris) stayed on while the daily's first arena
+      loaded, so the day's Chris came out as Leon; CONTINUE RUN now shows the run's own
+      character (thanks for the report).
+    - New in 0.3.7f: character skills. Every character has a skill on LB+RB that charges
+      as you play (by time, kills, style kills, a streak or the hits you take, as the
+      character goes); its ring says how far along it is, then READY. A skin's own special
+      moves to LB+R3. The shop's UPGRADES make a skill charge faster, then hit harder.
+    - New in 0.3.7f: Midnight Wesker's Uroboros form has more punch: big hits shake the
+      screen, flash and throw the bodies, he speaks as he turns and as it ends, the arm
+      dance (Y, at CHAIN x3) and a leap (RB) join his moves, each kill adds half a second
+      (up to 40), and his damage grows in later arenas. His moves show while LB is held.
+      MOD SETTINGS > HIT SHAKE turns the shake and flashes off.
+    - New in 0.3.7f: supply crates. Run dry in a boss arena (every gun empty, no rounds
+      left for any of them) and a crate drops nearby, marked in gold with its distance:
+      break it and stand still for 3 seconds to get rounds for one of your guns. Supply
+      Line, a rare perk from the "?" stops, brings them to every arena. Not online yet.
+    - New in 0.3.7f: Chela's Dream, a new "?" stop after the first boss: survive 60
+      seconds of Reapers in The Mines, three at once (or 30 seconds, two at once), for
+      12,000 Naira (6,000) and a big pay for each one you kill. Falling ends the run.
+      Not online.
+    - New in 0.3.7f: co-op arenas (split screen and online) have 2.5 times the enemies
+      (was 2) and 1.8 times as many at once (was 1.5).
+    - New in 0.3.7f: the Season Shop. Runs on the leaderboards pay BOUNTY, spent in the
+      SHOP's new SEASON tab on name plates, titles, badges, colours and albums; WARDROBE
+      wears them, and your look shows on the leaderboards, the lobby, BROWSE HOSTS and
+      the run's end. MOD SETTINGS shows your SEASON TAG and links Steam (STEAM LINK);
+      CREDITS lists SUPPORTERS. The Winter season is a test until the public release:
+      what it pays and sells is cleared then.
+    - New in 0.3.7f: ACHIEVEMENTS, under STATISTICS: career counts in five tiers that pay
+      Credits, feats, secrets, five for each character and the unlocks. Each one earned
+      shows a card at the top of the screen, again at the stage clear, and a chip at the
+      run's end. A pins up to three to your profile, Y wears a title or badge. The
+      unlocked package lists them and earns none. The leaderboard ones, the Winter
+      event and the ACHIEVEMENTS board come once the server has them.
+    - New in 0.3.7f: after a crash the mod keeps a small crash file beside its log, and
+      the next start's crash report (tester builds) or MOD SETTINGS > SEND LOGS NOW sends
+      it along, with your Windows user name blanked out.
+    - New in 0.3.7f: the ZIP has a modinfo.ini, so Fluffy Mod Manager installs it as it
+      is; installing by hand, it does nothing.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
