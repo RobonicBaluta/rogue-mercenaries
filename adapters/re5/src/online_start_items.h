@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "rm/content.h"
+#include "online_intermission_run.h"
 #include "online_inventory_plan.h"
 #include "online_run_session.h"
 #include "online_starting_layout.h"
@@ -107,6 +108,8 @@ inline std::optional<online_inventory::ItemRule> Rule(const rm::Content& content
     bool known = owned || WeaponFor(content, id) != nullptr || IsKnife(id) || id == kUnarmed;
     for (const auto& item : content.loadouts().equipment)
         if (item.game_item >= 0 && RecordItemId(static_cast<std::uint32_t>(item.game_item)) == id) known = true;
+    // The team box's consumables come back out even when none is held (the 9 Dec tester logs: Flash Rounds refused as "no room").
+    if (online_intermission::TeamBoxGivesBack(content.loadouts(), id)) known = true;
     for (const auto& character : content.characters()) {
         for (const auto& skin : character.skins)
             for (const auto& charm : skin.build.charms)

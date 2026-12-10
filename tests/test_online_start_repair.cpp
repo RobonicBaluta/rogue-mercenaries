@@ -726,3 +726,18 @@ TEST_CASE("the closest bag a game takes keeps the gun in hand, each slot's size 
         CHECK(online_inventory::Empty(settled[2]));
     }
 }
+
+// 2026-12-10, the merge of the team box's give-back (9fd3076) with the item rules' move here: Flash Rounds the guest put in
+// the team box, with none left in its grid, still have a rule, so the Take comes back out (the 9 Dec "no room" ten times).
+TEST_CASE("the team box's Flash Rounds still have an item rule with none held", "[online][online_start_repair]") {
+    const auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(loaded.ok());
+    FakeGame game;
+    const auto facts = game.Facts();
+    const Inventory empty{};
+    const std::array<int, kCells> maxima{};
+    const auto rule = start_items::Rule(*loaded.content, facts, empty, maxima, 0x020F);
+    REQUIRE(rule.has_value());
+    CHECK(rule->allowed);
+    CHECK(rule->maxCount >= 1);
+}
