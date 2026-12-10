@@ -195,6 +195,9 @@ struct SkinBuild {
     /// reaches its cap in that many gains (each adds cap / gains), in place of melee_kill_stats.
     StringMap<StringMap<int>> melee_kill_gains_by_length;
     double heal_mult = 1.0;          // healing items heal this much
+    /// A supply crate's take lasts this much of supply_crates.take_seconds (Sheva's Scavenger: 0.5, twice as fast; the Ammo
+    /// on Bosses workshop, 2026-12-10).
+    double supply_take_mult = 1.0;
     /// A heal of at least this fraction of max health (spray, mixed herbs; 0 = never) also makes
     /// the player invulnerable and stronger for a while.
     double heal_buff_fraction = 0.0;

@@ -369,7 +369,8 @@ std::vector<ParamRule> EffectRules(EffectKind kind, ConditionKind cond) {
         case EffectKind::ShopDiscount: rules.push_back({"value", true, 0.0, 0.9, true}); break;
         case EffectKind::InfiniteAmmo:
         case EffectKind::BreakInEachArena:
-        case EffectKind::NoCrits: break;
+        case EffectKind::NoCrits:
+        case EffectKind::SupplyCratesEverywhere: break;
     }
     switch (cond) {
         case ConditionKind::TargetHpBelow:
@@ -420,7 +421,7 @@ bool ParseEffect(const Diag& d, const json& obj, EffectDef& effect) {
                   "outgoing_damage_mult, incoming_damage_mult, crit, heal_on_kill, supplies_on_kill, "
                   "supplies_on_arena_clear, cheat_death, item_on_kill, item_on_arena_clear, item_on_start, "
                   "supplies_kill_mult, max_health_mult, infinite_ammo, self_damage_per_shot, supplies_per_damage, "
-                  "break_in_each_arena, no_crits, shop_discount")) {
+                  "break_in_each_arena, no_crits, shop_discount, supply_crates_everywhere")) {
         return false;
     }
 
@@ -608,7 +609,7 @@ void ParsePerks(const Diag& file, const json& doc, std::vector<PerkDef>& out) {
                                    "headshot_refund", "melee_execute_below", "melee_kill_heal", "clear_items", "kill_supplies",
                                    "shop_price_mult", "chain_items", "overcharge", "special", "bow_arrows", "gun_elements",
                                    "chest_keys_exempt", "regen", "knockback", "special_refund_per_kill", "special_burns",
-                                   "special_sure_crits", "bow_laser"});
+                                   "special_sure_crits", "bow_laser", "supply_take_mult"});
                 SkinBuild build;
                 ParseBuild(bd, *b, build);
                 p.build = std::move(build);
@@ -1403,6 +1404,7 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
                      "free_shop_rerolls", "rarity_shift", "uncapped_upgrades", "starting_weapon",
                      "starting_weapon_rarity", "starting_weapon_level", "starting_items", "starting_supplies", "max_health_mult", "stack_max", "ammo_stack_mult", "extra_weapons",
                      "melee_damage", "melee_kill_stats", "melee_kill_caps", "melee_kill_gains_by_length", "heal_mult", "heal_buff_fraction", "heal_invulnerable_seconds",
+                     "supply_take_mult",
                      "heal_damage_bonus", "heal_damage_seconds", "drops_as", "chest_keys_exempt", "extra_chests", "special",
                      "special_2", "stack_mult", "never_offered", "drops_as_held_ammo", "pickup_as", "break_grabs",
                      "shop_weapon", "shop_weapon_price", "gun_elements", "arena_element", "refine_every_shop",
@@ -1499,6 +1501,9 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
         }
     }
     if (GetNumber(d, b, "heal_mult", out.heal_mult, false)) CheckRange(d, "heal_mult", out.heal_mult, 0.1, 10.0);
+    if (GetNumber(d, b, "supply_take_mult", out.supply_take_mult, false)) {
+        CheckRange(d, "supply_take_mult", out.supply_take_mult, 0.1, 10.0);
+    }
     if (GetNumber(d, b, "heal_buff_fraction", out.heal_buff_fraction, false)) CheckRange(d, "heal_buff_fraction", out.heal_buff_fraction, 0.0, 1.0);
     if (GetNumber(d, b, "heal_invulnerable_seconds", out.heal_invulnerable_seconds, false)) {
         CheckRange(d, "heal_invulnerable_seconds", out.heal_invulnerable_seconds, 0.0, 60.0);
@@ -2782,7 +2787,7 @@ void ParseLoadouts(const Diag& file, const json& doc, LoadoutConfig& out) {
 void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     const Diag d = file.Sub("");
     CheckKeys(d, doc, {"schema_version", "run", "rewards", "weapon_rarity", "upgrades", "supplies",
-                       "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "enemy_threat",
+                       "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "supply_crates", "enemy_threat",
                        "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins",
                        "daily", "style", "ascension", "_comment"});
     if (Get(doc, "ascension") != nullptr) {
@@ -3496,6 +3501,41 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
             eco.keys.start = static_cast<int>(start);
             eco.keys.max = static_cast<int>(max);
             if (eco.keys.enabled && eco.keys.classes.empty()) kd.Error("enabled keys need at least one enemy class prefix");
+        }
+    }
+    if (Get(doc, "supply_crates") != nullptr) {
+        if (const json* s = Section(d, doc, "supply_crates")) {
+            const Diag sd = d.Sub(": supply_crates");
+            auto& sc = eco.supply_crates;
+            CheckKeys(sd, *s, {"_comment", "enabled", "wait_seconds", "take_seconds", "still_radius", "reach", "min_distance",
+                               "max_distance", "rounds"});
+            GetBool(sd, *s, "enabled", sc.enabled, false);
+            const auto num = [&](const char* key, double& v, double lo, double hi) {
+                if (GetNumber(sd, *s, key, v, false)) CheckRange(sd, key, v, lo, hi);
+            };
+            num("wait_seconds", sc.wait_seconds, 0.0, 60.0);
+            num("take_seconds", sc.take_seconds, 0.25, 30.0);
+            num("still_radius", sc.still_radius, 10.0, 1000.0);
+            num("reach", sc.reach, 50.0, 2000.0);
+            num("min_distance", sc.min_distance, 0.0, 20000.0);
+            num("max_distance", sc.max_distance, 0.0, 50000.0);
+            if (sc.max_distance < sc.min_distance) sd.Error("max_distance must be >= min_distance");
+            if (const json* r = Get(*s, "rounds")) {
+                if (!r->is_object()) {
+                    sd.Error("field 'rounds' must be an object of weapon categories");
+                } else {
+                    for (const auto& [category, v] : r->items()) {
+                        if (!ParseWeaponCategory(category)) {
+                            sd.Error("rounds: unknown weapon category " + Q(category));
+                        } else if (!v.is_number_integer() || v.get<std::int64_t>() < 1 || v.get<std::int64_t>() > 999) {
+                            sd.Error("rounds " + Q(category) + " must be a whole number 1..999");
+                        } else {
+                            sc.rounds[category] = static_cast<int>(v.get<std::int64_t>());
+                        }
+                    }
+                }
+            }
+            if (sc.enabled && sc.rounds.empty()) sd.Error("enabled supply crates need rounds for at least one gun class");
         }
     }
     if (Get(doc, "chests") != nullptr) {

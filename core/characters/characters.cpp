@@ -122,6 +122,7 @@ void ApplyPerkBuild(SkinBuild& build, const SkinBuild& perk) {
     build.rarity_shift += perk.rarity_shift;
     build.max_health_mult *= perk.max_health_mult;
     build.heal_mult *= perk.heal_mult;
+    build.supply_take_mult *= perk.supply_take_mult;
     build.supplies_mult *= perk.supplies_mult;
     build.ammo_stack_mult *= perk.ammo_stack_mult;
     for (const auto& [item, mult] : perk.stack_mult) {

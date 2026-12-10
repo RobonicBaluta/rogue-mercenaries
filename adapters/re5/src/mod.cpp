@@ -59,6 +59,7 @@
 #include "build_weapons.h"
 #include "online_character_pick.h"
 #include "online_drops.h"
+#include "supply_crates.h"
 #include "u8_grenade.h"
 #include "intermission_item_icons.h"
 #include "intermission_screens.h"
@@ -16487,6 +16488,8 @@ int NearestSeat(const float pos[3]) {
     return best;
 }
 
+bool SupplyCrateBroken(std::uintptr_t unit, const float pos[3], double now);  // below: a supply crate's statue broke
+
 void OpenChests(double now) {
     rm::RunController& run = *g->run;
     SuppressMercAddTime((run.HasActiveRun() && g->match.inMatch) || OnlineArenaOwnsMatch());
@@ -16507,8 +16510,10 @@ void OpenChests(double now) {
     const int pickups = TakeTimeBonusPickups();
     for (int i = 0; i < pickups; ++i) {
         float pos[3] = {};
-        const bool located = TakeTimeBonusPosition(pos);
+        std::uintptr_t opened = 0;
+        const bool located = TakeTimeBonusPosition(pos, &opened);
         if (run.phase() != rm::Phase::ArenaActive) break;
+        if (located && SupplyCrateBroken(opened, pos, now)) continue;  // the Ammo on Bosses workshop: its take starts
         // M10: the chest is the nearest player's (their items, their gun refined).
         SeatTurn turn(located && run.SeatCount() > 1 ? NearestSeat(pos) : 0);
         const auto chest = run.OpenChest(now, EquippedWeaponBaseId());
@@ -18856,6 +18861,303 @@ void DriveEmptyAmmo(double now) {
             g->noticeUntil = now + 2.0;
         }
     });
+}
+
+// ---- Supply crates (the Ammo on Bosses workshop, 2026-12-10; supply_crates.h) ------------------------------------------------
+// The user's ask: "A way to get ammo, like reloading a weapon when you have no ammo on bosses or something". Their answers: a
+// player whose every gun is dry (none of their rounds in the case either) in a boss arena, or in any arena with the Supply Line
+// perk, gets a supply crate wait_seconds later: a time statue (a run's chest) at a free chest spot of the arena's map a walk
+// away, marked on their screen with its distance. Breaking it starts the take: standing still take_seconds (Sheva's Scavenger:
+// half) gives the rounds of one of their guns, drawn at random, by its class (economy.json supply_crates.rounds, Scavenger's
+// amounts); a step away, a hit or going down cancels it, nothing given, and the crate stands again where it was. One crate a
+// player at a time, again whenever they are dry. The screen stays quiet: the crate's marker and the take's bar, nothing when you
+// run dry. Solo and split screen: an online match leaves them out (each PC's grid takes guarded deliveries, the chests are the
+// host's, and Aheri's rounds and Scavenger's trickle are solo too).
+struct SupplyCrate {
+    int seat = 0;                  // whose crate it is (the marker is on their screen)
+    std::array<double, 3> spot{};  // its chest spot
+    std::uintptr_t unit = 0;       // the statue standing; 0 while broken or not placed yet
+    double placeAt = 0.0;          // when it stands (again); 0 while it stands or is being taken
+    int failures = 0;              // places in a row that made nothing (the first is logged; given up after kSupplyTries)
+    bool stood = false;            // it has stood once (its marker shows from then on)
+    bool taking = false;
+    int taker = 0;                 // the seat taking it
+    supply::Take take;
+};
+struct SupplyCrates {
+    std::uint64_t key = ~0ull;  // the match and arena they are for
+    int generation = -1;        // the match their statues stand in
+    std::vector<SupplyCrate> crates;
+    std::array<double, 4> drySince{-1.0, -1.0, -1.0, -1.0};
+    double pausedAt = -1.0;
+    bool noSpotLogged = false;
+    std::array<bool, 4> fullLogged{};  // "dry with a full grid", once an arena a player
+    int onlineLogged = -1;  // the online match the "left out" line was logged for
+};
+SupplyCrates g_supply;
+constexpr int kSupplyTries = 5;
+
+double SupplyRoll() {
+    static std::mt19937 rng(static_cast<unsigned>(GetTickCount64()));
+    return std::uniform_real_distribution<double>(0.0, 1.0)(rng);
+}
+
+// The crates go (a new arena, the arena over, online): the statues still standing in this match are taken away.
+void ClearSupplyCrates(const char* why) {
+    g_supply.drySince.fill(-1.0);
+    g_supply.pausedAt = -1.0;
+    if (g_supply.crates.empty()) return;
+    int retired = 0;
+    for (const SupplyCrate& c : g_supply.crates) {
+        if (!c.unit || !g->match.inMatch || g_supply.generation != g->matchGeneration) continue;
+        const float pos[3] = {static_cast<float>(c.spot[0]), static_cast<float>(c.spot[1]), static_cast<float>(c.spot[2])};
+        if (world::RetireChest(c.unit, pos)) ++retired;
+    }
+    RM_LOGI("supply: %zu crate(s) gone (%s); %d statue(s) taken away", g_supply.crates.size(), why, retired);
+    g_supply.crates.clear();
+}
+
+// This turn's player: dry, and no gun of theirs never runs out (a unique's or the build's infinite ammo, a curse's).
+// `room`: a grid cell is free for the rounds (dry, none of their rounds are in it to stack on).
+bool SupplyDry(bool* room = nullptr) {
+    if (CurseInfinite()) return false;
+    std::vector<supply::Cell> cells;
+    const auto grid = ReadGrid();
+    if (room) *room = std::any_of(grid.begin(), grid.end(), [](const GridCell& c) { return c.record == 0; });
+    for (const GridCell& c : grid) {
+        if (!c.record) continue;
+        if (supply::IsGun(c.id) && AmmoItemForGun(c.id) != 0 && InfiniteForRecord(c.record)) return false;
+        cells.push_back({c.id, c.count});
+    }
+    return supply::IsDry(cells, [](std::uint32_t id) { return AmmoItemForGun(id); });
+}
+
+// The take's end: the rounds of one of the taker's guns (each kind of rounds once, as Aheri's), drawn at random, by its class,
+// into the grid or the run's storage.
+void GiveSupplyCrate(int seat) {
+    const auto& cfg = g->content->economy().supply_crates;
+    SeatTurn turn(seat);
+    std::vector<supply::Gun> guns;
+    for (const GridCell& c : ReadGrid()) {
+        if (!c.record || !supply::IsGun(c.id)) continue;
+        const std::uint32_t ammo = AmmoItemForGun(c.id);
+        if (ammo == 0 || std::any_of(guns.begin(), guns.end(), [&](const supply::Gun& g2) { return g2.ammo == ammo; })) continue;
+        const rm::WeaponBaseDef* w = WeaponForItem(c.id);
+        // The grenade launcher's record (0x010C) may name no gun of the content: its rounds are the launcher's.
+        const std::string category = w != nullptr ? std::string(rm::WeaponCategoryName(w->category))
+                                     : RecordItemId(c.id) == kItemGrenadeLauncher || IsLauncherRoundsItem(c.id) ? "launcher" : "";
+        guns.push_back({ammo, category});
+    }
+    const auto gift = supply::PickGift(guns, cfg.rounds, SupplyRoll());
+    if (!gift) {
+        RM_LOGW("supply: seat %d took a crate, but carries no gun the crates have rounds for (%zu kinds of rounds)", seat, guns.size());
+        return;
+    }
+    const int inGrid = std::max(0, GiveItem("supply crate", gift->ammo, gift->count));
+    const int stored = inGrid < gift->count ? KeepInRunStash(gift->ammo, gift->count - inGrid, "did not fit") : 0;
+    RM_LOGI("supply: seat %d took a crate: %d of %04X (%s, one of %zu kinds carried; %d in the grid, %d to the storage)", seat,
+            gift->count, static_cast<unsigned>(gift->ammo), gift->category.c_str(), guns.size(), inGrid, stored);
+    if (inGrid > 0) g->toasts.Push("+" + std::to_string(inGrid) + " " + GridItemName(gift->ammo));
+    if (stored > 0) g->toasts.Push("+" + std::to_string(stored) + " " + GridItemName(gift->ammo) + " to the storage");
+}
+
+// A time statue broke (OpenChests): a supply crate's starts its take, its owner's, with them within reach; broken with
+// them farther (a shot, or the split screen's partner), it stands again a moment later. False: no crate's (a run chest).
+// The owner alone: a partner who took it would leave its owner dry, and a new crate would come for them after each.
+bool SupplyCrateBroken(std::uintptr_t unit, const float pos[3], double now) {
+    const auto& cfg = g->content->economy().supply_crates;
+    for (SupplyCrate& c : g_supply.crates) {
+        const supply::Point at = {pos[0], pos[1], pos[2]};
+        if (!(unit != 0 && c.unit == unit) && supply::Distance(at, c.spot) > 20.0) continue;
+        c.unit = 0;
+        const int taker = c.seat;
+        const std::uintptr_t player = engine::HumanPlayerInSlot(taker);
+        const auto hp = player ? engine::ReadHp(player) : std::nullopt;
+        float p[3] = {};
+        if (player) UnitPosition(player, p);
+        const double reach = supply::Distance({p[0], p[1], p[2]}, c.spot);
+        if (!player || !hp || hp->hp <= 0 || reach > cfg.reach) {
+            c.taking = false;
+            c.placeAt = now + 2.5;
+            RM_LOGI("supply: seat %d's crate broke with them %.0f m away (a shot, the partner); it stands again", c.seat, reach / 100.0);
+            return true;
+        }
+        double mult = 1.0;
+        {
+            SeatTurn turn(taker);
+            mult = g->run->state().character.build.supply_take_mult;
+        }
+        c.taking = true;
+        c.taker = taker;
+        c.placeAt = 0.0;
+        c.take = {now, supply::TakeSeconds(cfg.take_seconds, mult), {p[0], p[1], p[2]}, hp->hp};
+        RM_LOGI("supply: seat %d breaks their crate: stand still %.2f s", taker, c.take.seconds);
+        return true;
+    }
+    return false;
+}
+
+void DriveSupplyCrates(double now) {
+    rm::RunController& run = *g->run;
+    const auto& cfg = g->content->economy().supply_crates;
+    if (OnlineArenaOwnsMatch() || IsOnlineMercenaries()) {
+        ClearSupplyCrates("an online match");
+        g_supply.key = ~0ull;
+        if (cfg.enabled && g->match.inMatch && g_supply.onlineLogged != g->matchGeneration) {
+            g_supply.onlineLogged = g->matchGeneration;
+            RM_LOGI("supply crates: an online match: left out (solo and split screen only)");
+        }
+        return;
+    }
+    const rm::Director* director = run.director();
+    const bool arena = cfg.enabled && world::Available() && g->match.inMatch && run.HasActiveRun() &&
+                       run.phase() == rm::Phase::ArenaActive && director != nullptr;
+    const std::uint64_t key =
+        arena ? (static_cast<std::uint64_t>(g->matchGeneration) << 8) | static_cast<std::uint64_t>(run.state().arena_index) : ~0ull;
+    if (key != g_supply.key) {
+        ClearSupplyCrates(arena ? "a new arena" : "the arena is over");
+        g_supply.key = key;
+        g_supply.generation = g->matchGeneration;
+        g_supply.noSpotLogged = false;
+        g_supply.fullLogged.fill(false);
+        if (arena) {
+            const bool boss = director->map().boss.has_value();
+            int lines = 0;
+            ForEachSeatTurn([&] { lines += run.HasPerkEffect(rm::EffectKind::SupplyCratesEverywhere) ? 1 : 0; });
+            if (boss || lines > 0) {
+                RM_LOGI("supply crates: arena %d: %s%s", run.state().arena_index, boss ? "a boss arena" : "",
+                        lines > 0 ? (boss ? ", Supply Line" : "Supply Line") : "");
+            }
+        }
+    }
+    if (!arena) return;
+    // The game's pause stops the clocks: the take, the waits.
+    if (GamePaused()) {
+        if (g_supply.pausedAt < 0.0) g_supply.pausedAt = now;
+        return;
+    }
+    if (g_supply.pausedAt >= 0.0) {
+        const double paused = now - g_supply.pausedAt;
+        g_supply.pausedAt = -1.0;
+        for (SupplyCrate& c : g_supply.crates) {
+            if (c.taking) c.take.started += paused;
+            if (c.placeAt > 0.0) c.placeAt += paused;
+        }
+        for (double& d : g_supply.drySince) {
+            if (d >= 0.0) d += paused;
+        }
+    }
+    const bool boss = director->map().boss.has_value();
+    // Each player: dry long enough with no crate of theirs, a crate drops at a free chest spot a walk away.
+    ForEachSeatTurn([&] {
+        const int seat = std::clamp(g_adapterSeat, 0, 3);
+        double& since = g_supply.drySince[static_cast<std::size_t>(seat)];
+        const bool here = supply::CratesHere(cfg.enabled, boss, run.HasPerkEffect(rm::EffectKind::SupplyCratesEverywhere), false);
+        const bool has = std::any_of(g_supply.crates.begin(), g_supply.crates.end(), [&](const SupplyCrate& c) { return c.seat == seat; });
+        const std::uintptr_t player = engine::LocalPlayer();
+        const auto hp = player ? engine::ReadHp(player) : std::nullopt;
+        bool room = false;
+        if (!here || has || !player || !hp || hp->hp <= 0 || !SupplyDry(&room)) {
+            since = -1.0;
+            return;
+        }
+        if (!room) {  // the rounds would only go to the storage, crate after crate
+            since = -1.0;
+            if (!g_supply.fullLogged[static_cast<std::size_t>(seat)]) {
+                g_supply.fullLogged[static_cast<std::size_t>(seat)] = true;
+                RM_LOGI("supply: seat %d is dry with a full grid: no crate until a cell is free", seat);
+            }
+            return;
+        }
+        if (since < 0.0) {
+            since = now;
+            return;
+        }
+        if (now - since < cfg.wait_seconds) return;
+        since = -1.0;
+        float at[3] = {};
+        UnitPosition(player, at);
+        const auto& spots = director->map().chests;
+        std::vector<bool> taken(spots.size(), false);
+        for (std::size_t i = 0; i < spots.size(); ++i) {
+            for (const auto& chest : director->chests()) taken[i] = taken[i] || supply::Distance(spots[i], chest) < 1.0;
+            for (const SupplyCrate& c : g_supply.crates) taken[i] = taken[i] || supply::Distance(spots[i], c.spot) < 1.0;
+        }
+        const supply::Point from = {at[0], at[1], at[2]};
+        const auto pick = supply::PickSpot(spots, taken, from, cfg.min_distance, cfg.max_distance, SupplyRoll());
+        if (!pick) {
+            if (!g_supply.noSpotLogged) {
+                g_supply.noSpotLogged = true;
+                RM_LOGW("supply: seat %d is dry, but no chest spot of the map is free (%zu spots, %zu chests)", seat, spots.size(),
+                        director->chests().size());
+            }
+            return;
+        }
+        SupplyCrate crate;
+        crate.seat = seat;
+        crate.spot = spots[*pick];
+        crate.placeAt = now;
+        g_supply.crates.push_back(crate);
+        RM_LOGI("supply: seat %d is dry; a crate at chest spot %zu of %zu, %.0f m away", seat, *pick, spots.size(),
+                supply::Distance(from, crate.spot) / 100.0);
+    });
+    // The crates that are to stand (new, or back after a cancelled take); one that never stands is given up (the player gets
+    // another, at a spot drawn again).
+    for (auto it = g_supply.crates.begin(); it != g_supply.crates.end();) {
+        SupplyCrate& c = *it;
+        if (c.unit || c.taking || c.placeAt <= 0.0 || now < c.placeAt) {
+            ++it;
+            continue;
+        }
+        const float pos[3] = {static_cast<float>(c.spot[0]), static_cast<float>(c.spot[1]), static_cast<float>(c.spot[2])};
+        c.unit = world::PlaceChest(pos, 30);
+        if (c.unit) {
+            c.placeAt = 0.0;
+            c.failures = 0;
+            c.stood = true;
+            RM_LOGI("supply: seat %d's crate stands at %.0f %.0f %.0f -> %08X", c.seat, pos[0], pos[1], pos[2], static_cast<unsigned>(c.unit));
+            ++it;
+            continue;
+        }
+        if (++c.failures >= kSupplyTries) {
+            RM_LOGW("supply: seat %d's crate never stood at %.0f %.0f %.0f (%d tries); given up", c.seat, pos[0], pos[1], pos[2], c.failures);
+            it = g_supply.crates.erase(it);
+            continue;
+        }
+        c.placeAt = now + 2.5;
+        if (c.failures == 1) RM_LOGW("supply: seat %d's crate was not placed at %.0f %.0f %.0f; trying again", c.seat, pos[0], pos[1], pos[2]);
+        ++it;
+    }
+    // The takes: standing still to the end gives the rounds; a step away, a hit or going down puts the crate back.
+    for (auto it = g_supply.crates.begin(); it != g_supply.crates.end();) {
+        SupplyCrate& c = *it;
+        if (!c.taking) {
+            ++it;
+            continue;
+        }
+        const std::uintptr_t player = engine::HumanPlayerInSlot(c.taker);
+        const auto hp = player ? engine::ReadHp(player) : std::nullopt;
+        float p[3] = {};
+        if (player) UnitPosition(player, p);
+        const int health = hp ? hp->hp : 0;
+        const supply::Step step = supply::StepTake(c.take, now, {p[0], p[1], p[2]}, health, cfg.still_radius);
+        if (step == supply::Step::Running) {
+            c.take.hp = health;  // a heal meanwhile is the new mark
+            ++it;
+            continue;
+        }
+        if (step == supply::Step::Done) {
+            const int taker = c.taker;
+            it = g_supply.crates.erase(it);
+            GiveSupplyCrate(taker);
+            continue;
+        }
+        c.taking = false;
+        c.placeAt = now + 2.5;
+        RM_LOGI("supply: seat %d's take cancelled (%s) after %.1f s; the crate stands again", c.taker, supply::StepName(step),
+                now - c.take.started);
+        ++it;
+    }
 }
 
 // The starting guns a supply perk's gun of their kind replaced (g_startGunSwaps): once the new gun is in the grid
@@ -30444,6 +30746,7 @@ private:
         { ProfileScope p("tick:DriveHeadBursts"); DriveHeadBursts(now); }
         { ProfileScope p("tick:DriveFlashPouch"); DriveFlashPouch(now); }
         { ProfileScope p("tick:DriveEmptyAmmo"); DriveEmptyAmmo(now); }
+        { ProfileScope p("tick:DriveSupplyCrates"); DriveSupplyCrates(now); }
         { ProfileScope p("tick:SettleStartingGunSwaps"); SettleStartingGunSwaps(now); }
         { ProfileScope p("tick:OpenChests"); OpenChests(now); }
         // M10: player 1's pad is the mod's primary one; each player's own turn below.
@@ -31835,44 +32138,48 @@ void DrawElementArcsIn(const engine::CameraView& cam, float x0, float y0, float 
 // when the camera sees it, else on a ring round the screen's middle in its direction.
 constexpr int kMarkLastEnemies = 2;
 constexpr double kMarkLastQuiet = 8.0;
-void DrawLastEnemyMarkersIn(const engine::CameraView& cam, float x0, float y0, float width, float height,
-                            const std::vector<std::uintptr_t>& units) {
+// A point marked as the last enemies are (and the supply crates, in gold): `at` is the point over the thing, its distance
+// from `from` (on the ground) in its chip after `prefix`.
+struct PointMarker {
+    std::array<float, 3> at{};
+    ImU32 colour = 0;
+    const char* prefix = "";
+};
+void DrawPointMarkersIn(const engine::CameraView& cam, float x0, float y0, float width, float height,
+                        const std::vector<PointMarker>& marks, const float from[3]) {
     const rm::screenfx::Mat4 viewProj =
         rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
                                rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     const float fx = cam.target[0] - cam.eye[0], fz = cam.target[2] - cam.eye[2];
     const float facing = std::atan2(fx, fz);
-    const auto player = engine::LocalPlayer();
-    float at[3] = {cam.eye[0], cam.eye[1], cam.eye[2]};
-    if (player) UnitPosition(player, at);
+    const float at[3] = {from[0], from[1], from[2]};
     // The menus' look (U6, the Smaller Improvements workshop, 2026-12-09): the danger red's pointer framed in ink, the
     // distance in Barlow on a dark slanted chip framed in red, sized by MENU TEXT.
     const float px = arenalook::DisplayScale() * arenatags::TextScale(matchui::MenuTextSize());
     const float smallPx = arenatags::kTagSmall * px, slant = arenatags::kTagSlant * px;  // (`small` is a Windows macro)
     ImFont* body = arenalook::Body(smallPx);
-    const auto chip = [&](arenatags::Box b, const char* text) {
+    const auto chip = [&](arenatags::Box b, const char* text, ImU32 colour) {
         b = arenatags::KeepInside(b, x0 + 2.0f, y0 + 2.0f, x0 + width - 2.0f, y0 + height - 2.0f);
         arenalook::Slab(list, b, arenalook::kPanel, slant);
-        arenalook::SlabFrame(list, b, arenalook::kRed, slant, std::max(1.0f, 1.2f * px));
+        arenalook::SlabFrame(list, b, colour, slant, std::max(1.0f, 1.2f * px));
         arenalook::CentredIn(list, body, smallPx, b, arenalook::kPaper, text);
     };
-    for (const std::uintptr_t unit : units) {
-        float e[3];
-        UnitPosition(unit, e);
+    for (const PointMarker& mark : marks) {
+        const float* e = mark.at.data();
         const float meters = std::sqrt((e[0] - at[0]) * (e[0] - at[0]) + (e[2] - at[2]) * (e[2] - at[2])) / 100.0f;
-        char label[16];
-        std::snprintf(label, sizeof(label), "%.0f M", meters);
+        char label[40];
+        std::snprintf(label, sizeof(label), "%s%.0f M", mark.prefix, meters);
         const float textWidth = arenalook::Width(body, smallPx, label);
-        float head[3] = {e[0], e[1] + 200.0f, e[2]};
+        const float head[3] = {e[0], e[1], e[2]};
         const auto p = rm::screenfx::Project(viewProj, head, width, height);
         if (p && p->x >= 20.0f && p->x <= width - 20.0f && p->y >= 20.0f && p->y <= height - 20.0f) {
             const arenatags::Marker m = arenatags::MakeMarker(x0 + p->x, y0 + p->y, textWidth, px);
             const float edge = 2.0f * px;
             list->AddTriangleFilled({m.tipX - m.half - edge, m.tipY - m.tall - edge}, {m.tipX + m.half + edge, m.tipY - m.tall - edge},
                                     {m.tipX, m.tipY + edge}, arenalook::kInk);
-            list->AddTriangleFilled({m.tipX - m.half, m.tipY - m.tall}, {m.tipX + m.half, m.tipY - m.tall}, {m.tipX, m.tipY}, arenalook::kRed);
-            chip(m.chip, label);
+            list->AddTriangleFilled({m.tipX - m.half, m.tipY - m.tall}, {m.tipX + m.half, m.tipY - m.tall}, {m.tipX, m.tipY}, mark.colour);
+            chip(m.chip, label, mark.colour);
             continue;
         }
         // Off screen: an arrow on a ring round the middle, pointing its way (the angle from the camera's facing).
@@ -31885,11 +32192,90 @@ void DrawLastEnemyMarkersIn(const engine::CameraView& cam, float x0, float y0, f
         const ImVec2 side(-sy * wide, sx * wide), sideOut(-sy * (wide + edge), sx * (wide + edge));
         list->AddTriangleFilled({tip.x + sx * edge, tip.y + sy * edge}, {c.x + sideOut.x - sx * edge, c.y + sideOut.y - sy * edge},
                                 {c.x - sideOut.x - sx * edge, c.y - sideOut.y - sy * edge}, arenalook::kInk);
-        list->AddTriangleFilled(tip, {c.x + side.x, c.y + side.y}, {c.x - side.x, c.y - side.y}, arenalook::kRed);
+        list->AddTriangleFilled(tip, {c.x + side.x, c.y + side.y}, {c.x - side.x, c.y - side.y}, mark.colour);
         // Its distance behind the arrow, toward the middle.
         const float w = textWidth + 2.0f * arenatags::kTagPadX * px + slant, h = smallPx + 2.0f * arenatags::kTagPadY * px;
         const float cx = c.x - sx * (wide + w * 0.5f + 4.0f * px), cy = c.y - sy * (wide + h * 0.5f + 4.0f * px);
-        chip({cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f}, label);
+        chip({cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f}, label, mark.colour);
+    }
+}
+
+void DrawLastEnemyMarkersIn(const engine::CameraView& cam, float x0, float y0, float width, float height,
+                            const std::vector<std::uintptr_t>& units) {
+    std::vector<PointMarker> marks;
+    for (const std::uintptr_t unit : units) {
+        float e[3];
+        UnitPosition(unit, e);
+        marks.push_back({{e[0], e[1] + 200.0f, e[2]}, arenalook::kRed, ""});
+    }
+    const auto player = engine::LocalPlayer();
+    float at[3] = {cam.eye[0], cam.eye[1], cam.eye[2]};
+    if (player) UnitPosition(player, at);
+    DrawPointMarkersIn(cam, x0, y0, width, height, marks, at);
+}
+
+// The take's bar (the user's "quiet" screen: nothing when you run dry, this while you take a crate): SUPPLY over a gold bar,
+// below the middle of the taker's view.
+void DrawSupplyTakeIn(float x0, float y0, float width, float height, float share) {
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    const float px = arenalook::DisplayScale() * arenatags::TextScale(matchui::MenuTextSize());
+    const float titlePx = arenatags::kTagTitle * px, slant = arenatags::kTagSlant * px;
+    const float padX = arenatags::kTagPadX * px, padY = arenatags::kTagPadY * px, gap = arenatags::kBarGap * px;
+    ImFont* font = arenalook::Display(titlePx);
+    const char* title = "SUPPLY";
+    const float barW = 2.0f * arenatags::kBarWidth * px, barH = arenatags::kBarHeight * px;
+    const float slabW = std::max(arenalook::Width(font, titlePx, title), barW) + 2.0f * padX + slant;
+    const float slabH = padY + titlePx + gap + barH + 2.0f * padY;
+    const float cx = x0 + width * 0.5f, top = y0 + height * 0.68f;
+    const arenatags::Box slab{cx - slabW * 0.5f, top, cx + slabW * 0.5f, top + slabH};
+    arenalook::Slab(list, slab, arenalook::kPanel, slant);
+    arenalook::SlabFrame(list, slab, arenalook::kGold, slant, std::max(1.0f, 1.5f * px));
+    const arenatags::Box words{slab.left, top + padY, slab.right, top + padY + titlePx};
+    arenalook::CentredIn(list, font, titlePx, words, arenalook::kGold, title);
+    const arenatags::Box bar{cx - barW * 0.5f, words.bottom + gap, cx + barW * 0.5f, words.bottom + gap + barH};
+    arenalook::Bar(list, bar, share, arenalook::kGold);
+}
+
+// The supply crates on screen: each player's own crate marked in gold with its distance ("SUPPLY 14 M"), as the last enemies
+// are; the take's bar on the taker's. A split screen's views are the players in their order on screen: player 1's the top
+// half (the weapon cards' own rule, g_drawShiftY), player 2's below it.
+void DrawSupplyCrates() {
+    if (g_supply.crates.empty() || !g->match.inMatch) return;
+    const double now = g_supply.pausedAt >= 0.0 ? g_supply.pausedAt : Now();  // the take's clock stops with the game's pause
+    const auto views = engine::ReadCameraViews();
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    for (const engine::CameraView& cam : views) {
+        const bool region = cam.region[2] > cam.region[0] && cam.region[3] > cam.region[1];
+        const float x0 = region ? static_cast<float>(cam.region[0]) : 0.0f;
+        const float y0 = region ? static_cast<float>(cam.region[1]) : 0.0f;
+        const float w = region ? static_cast<float>(cam.region[2] - cam.region[0]) : display.x;
+        const float h = region ? static_cast<float>(cam.region[3] - cam.region[1]) : display.y;
+        if (views.size() > 1 && !region) continue;
+        int seat = 0;
+        if (views.size() > 1) {
+            for (const engine::CameraView& other : views) {
+                if (&other == &cam || !(other.region[2] > other.region[0] && other.region[3] > other.region[1])) continue;
+                const bool before = other.region[1] < cam.region[1] || (other.region[1] == cam.region[1] && other.region[0] < cam.region[0]);
+                if (before) ++seat;
+            }
+        }
+        const std::uintptr_t player = engine::HumanPlayerInSlot(seat);
+        float from[3] = {cam.eye[0], cam.eye[1], cam.eye[2]};
+        if (player) UnitPosition(player, from);
+        std::vector<PointMarker> marks;
+        const SupplyCrate* taking = nullptr;
+        for (const SupplyCrate& c : g_supply.crates) {
+            if (c.taking && c.taker == seat) taking = &c;
+            if (c.seat != seat || c.taking || !c.stood) continue;
+            marks.push_back({{static_cast<float>(c.spot[0]), static_cast<float>(c.spot[1]) + 150.0f, static_cast<float>(c.spot[2])},
+                             arenalook::kGold, "SUPPLY "});
+        }
+        if (marks.empty() && taking == nullptr) continue;
+        list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
+        if (!marks.empty()) DrawPointMarkersIn(cam, x0, y0, w, h, marks, from);
+        if (taking != nullptr) DrawSupplyTakeIn(x0, y0, w, h, static_cast<float>(supply::TakeShare(taking->take, now)));
+        list->PopClipRect();
     }
 }
 
@@ -32633,6 +33019,7 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawElementArcs"); DrawElementArcs(); }
     { ProfileScope p("draw:DrawFloorRings"); DrawFloorRings(); }
     { ProfileScope p("draw:DrawLastEnemyMarkers"); DrawLastEnemyMarkers(); }
+    { ProfileScope p("draw:DrawSupplyCrates"); DrawSupplyCrates(); }
     { ProfileScope p("draw:DrawMiniBossTags"); DrawMiniBossTags(); }
     mapeditor::Draw({g->run.get(), CurrentMapKey(), g->match.inMatch});
     { ProfileScope p("draw:DrawSplitHud"); DrawSplitHud(); }

@@ -94,6 +94,7 @@ bool PerkWorksOnline(const PerkDef& perk) {
             case EffectKind::SelfDamagePerShot:  // ... and charges a gun hit in health
             case EffectKind::SuppliesPerDamage:  // ... or in Naira
             case EffectKind::BreakInEachArena:   // online runs have no break-ins (RunControllerOptions::break_ins)
+            case EffectKind::SupplyCratesEverywhere:  // supply crates are solo and split screen (supply_crates.h)
             case EffectKind::ItemOnKill:         // items mid-arena reach no player online
             case EffectKind::ItemOnArenaClear:
             case EffectKind::ItemOnRunStart:

@@ -217,6 +217,25 @@
     "start": 0,
     "max": 3
   },
+  "supply_crates": {
+    "_comment": "Supply crates (the Ammo on Bosses workshop, 2026-12-10; adapters/re5/src/supply_crates.h): a player with every gun empty and none of their rounds in the case, in a boss arena (any arena with the Supply Line perk), gets a crate after wait_seconds at a free chest spot between min_distance and max_distance of them (engine units, 100 a metre), marked on their screen. Breaking it with them within reach starts the take: standing still (within still_radius) for take_seconds (Scavenger: half) gives rounds for one of their guns drawn at random, by its class (Scavenger's own amounts); a step away, a hit or going down cancels it and the crate stands again. One crate per player at a time; solo and split screen only.",
+    "enabled": true,
+    "wait_seconds": 2,
+    "take_seconds": 3,
+    "still_radius": 120,
+    "reach": 300,
+    "min_distance": 600,
+    "max_distance": 3000,
+    "rounds": {
+      "handgun": 10,
+      "smg": 30,
+      "machine_gun": 20,
+      "shotgun": 4,
+      "rifle": 3,
+      "magnum": 2,
+      "launcher": 1
+    }
+  },
   "enemy_threat": {
     "_comment": "Arena threat (ROADMAP M3.4, written by scripts/write_threats.py). A spawn's threat is the higher of its class's and its weapon's (weapons by uWp class, the arm id 0x701NN's NN; none = no weapon). The first arena is level 1, later arenas their route's tier plus later_arena_bonus, up to max_level. The director fields only spawns at or under the level (a map without any falls back to its mildest), keeps at most max_alive_by_level of them alive, and lets specials in from specials_from_level; the run map puts a map on a node only when it can field enemies at that node's level. class_weight_by_level: a class's weight in the picks at each level (index level - 1), times its roster weight (the dogs grow with the tier).",
     "enabled": true,

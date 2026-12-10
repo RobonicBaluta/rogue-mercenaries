@@ -42,6 +42,8 @@ enum class EffectKind {
     BreakInEachArena,  // a big one breaks into every arena (not a boss's or a champion's)
     NoCrits,           // no critical hits
     ShopDiscount,      // the shop's prices are `value` lower (0.25 = a quarter off)
+    // Supply Line (the Ammo on Bosses workshop, 2026-12-10): supply crates drop in every arena, not only a boss's (the adapter's)
+    SupplyCratesEverywhere,
 };
 std::string_view EffectKindName(EffectKind k);
 std::optional<EffectKind> ParseEffectKind(std::string_view name);

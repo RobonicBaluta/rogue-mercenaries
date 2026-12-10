@@ -6345,9 +6345,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 40,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-10T12:16:23+01:00",
-   "updated": "2026-12-10T13:03:07+01:00",
+   "updated": "2026-12-10T13:55:11+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:23+01:00",
@@ -6366,14 +6366,49 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Eight questions: how a dry player gets rounds on a boss (A your reload-when-dry, B trickle, C supply crates, D hits pay), how the dry reload plays, which gun, how much, how often, where it works, Sheva's Scavenger, how the screen tells you; quick picks (full magazines at a boss's start, BOSS NEXT shop, a free chest, quarter boxes); your ideas"
+    },
+    {
+     "at": "2026-12-10T13:37:41+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-10T13:38:39+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Supply crates when you run dry on a boss: one crate at a chest spot, a 3 s standing take, rounds for a random gun by Scavenger's amounts; a rare perk brings it to every arena; quick picks left"
+    },
+    {
+     "at": "2026-12-10T13:38:42+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading how chests are placed, opened and marked today, to make the supply crate from them"
+    },
+    {
+     "at": "2026-12-10T13:55:11+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Crates written (rules + tests, economy.json, Supply Line perk, Scavenger 2x, the game side: drop, break, stand-still take, gold marker, bar); building and testing now"
     }
    ],
-   "progress": "Eight questions: how a dry player gets rounds on a boss (A your reload-when-dry, B trickle, C supply crates, D hits pay), how the dry reload plays, which gun, how much, how often, where it works, Sheva's Scavenger, how the screen tells you; quick picks (full magazines at a boss's start, BOSS NEXT shop, a free chest, quarter boxes); your ideas",
+   "progress": "Crates written (rules + tests, economy.json, Supply Line perk, Scavenger 2x, the game side: drop, break, stand-still take, gold marker, bar); building and testing now",
    "workshop": {
     "url": "https://claude.ai/artifact/W49xGDjuTX3zYnP9LY94dC",
     "title": "Ammo on Bosses"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Q1 way: C, supply crates in the arena. When a player runs dry, an ammo crate drops at one of the map's chest spots, marked on screen with its distance; walk to it to take rounds.",
+    "Q2 feel: B, press, stand still. Read for the crate: press at the crate, stand still for 3 s, then the rounds are in; a hit cancels it and you get nothing that time (the crate stays to try again).",
+    "Q3 which gun: B, a gun you carry at random, as Aheri's drops (no magnum exploit).",
+    "Q4 how much: A, fewer for big guns, Scavenger's amounts: 10 handgun, 30 SMG, 20 machine gun, 4 shells, 3 rifle, 2 magnum, 1 grenade.",
+    "Q5 how often: A, whenever you're dry (every gun empty and no rounds in your case); one crate out per player at a time.",
+    "Q6 where: B, boss fights for everyone, plus a new rare run-only perk that brings the crates to every arena.",
+    "Q7 Sheva: A, hers stays better: with Scavenger she takes a crate twice as fast (1.5 s), and her trickle keeps working in every arena as now.",
+    "Q8 screen: C, quiet: no OUT OF AMMO message or prompt; only the bar while you take a crate (the crate's marker and distance are part of Q1's C); the README and loading tips explain it.",
+    "Quick picks: all four left (no full magazines at a boss's start, no BOSS NEXT shop, no free chest, no quarter boxes)."
+   ]
   },
   {
    "id": "elites-before-the-first-uroboros-wesker",

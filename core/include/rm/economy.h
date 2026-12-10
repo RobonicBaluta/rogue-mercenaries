@@ -316,6 +316,22 @@ struct EconomyConfig {
         int max = 9;
     } keys;
 
+    /// Supply crates (the Ammo on Bosses workshop, 2026-12-10; adapters/re5/src/supply_crates.h): a player dry in a boss
+    /// arena (every arena with the Supply Line perk) gets a crate at a free chest spot after `wait_seconds`, between
+    /// `min_distance` and `max_distance` of them (engine units, 100 a metre). Breaking it with the player within `reach`
+    /// starts the take: standing still (within `still_radius`) for `take_seconds` gives `rounds` (gun class -> rounds) for
+    /// one of their guns drawn at random. Disabled: no crates.
+    struct SupplyCrates {
+        bool enabled = false;
+        double wait_seconds = 2.0;
+        double take_seconds = 3.0;
+        double still_radius = 120.0;
+        double reach = 300.0;
+        double min_distance = 600.0;
+        double max_distance = 3000.0;
+        StringMap<int> rounds;
+    } supply_crates;
+
     /// Local co-op (M10, 2026-11-17): with two players an arena's enemy budget is enemy_mult times
     /// as large and a boss's health boss_hp_mult times; a player down comes back in the next arena
     /// with revive_health of their health. max_players: the seats a run takes.

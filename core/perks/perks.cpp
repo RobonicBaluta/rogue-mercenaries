@@ -74,6 +74,7 @@ std::string_view EffectKindName(EffectKind k) {
         case EffectKind::BreakInEachArena: return "break_in_each_arena";
         case EffectKind::NoCrits: return "no_crits";
         case EffectKind::ShopDiscount: return "shop_discount";
+        case EffectKind::SupplyCratesEverywhere: return "supply_crates_everywhere";
     }
     return "outgoing_damage_mult";
 }
@@ -85,7 +86,7 @@ std::optional<EffectKind> ParseEffectKind(std::string_view name) {
                          EffectKind::ItemOnArenaClear, EffectKind::ItemOnRunStart, EffectKind::SuppliesKillMult,
                          EffectKind::MaxHealthMult, EffectKind::InfiniteAmmo, EffectKind::SelfDamagePerShot,
                          EffectKind::SuppliesPerDamage, EffectKind::BreakInEachArena, EffectKind::NoCrits,
-                         EffectKind::ShopDiscount}) {
+                         EffectKind::ShopDiscount, EffectKind::SupplyCratesEverywhere}) {
         if (EffectKindName(k) == name) return k;
     }
     return std::nullopt;
@@ -172,6 +173,7 @@ std::vector<std::string> ImpliedCapabilities(const EffectDef& effect) {
         case EffectKind::BreakInEachArena: break;
         case EffectKind::NoCrits: add(cap::kOutgoingDamage); break;
         case EffectKind::ShopDiscount: break;
+        case EffectKind::SupplyCratesEverywhere: add(cap::kInventory); break;
     }
     return caps;
 }

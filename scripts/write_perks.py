@@ -155,10 +155,11 @@ perks += [
     # get ammo based on the weapon type (the bigger the class the more you have to wait and less ammo you get)").
     # Its pickups-into-ammo rule went (the user, 2026-11-24: "killing enemies refills current weapon (not completely) on
     # chance"): herbs and sprays stay herbs and sprays.
-    perk('sheva_scavenger', 'Scavenger', 'Sheva. A kill may refill a third of her magazine. With all guns dry, '
-         'rounds trickle back, fewer for big guns.', 'style',
+    # Supply crates (the Ammo on Bosses workshop, 2026-12-10, the user's pick A for her): she takes one twice as fast.
+    perk('sheva_scavenger', 'Scavenger', 'Sheva. Kills may refill a third of her magazine. Dry, rounds trickle back. '
+         'Supply crates take half as long.', 'style',
          [], ['sheva'], cost=150, rarity='rare', tags=['items'],
-         build={'kill_refill': {'chance': 0.3, 'fraction': 0.34},
+         build={'kill_refill': {'chance': 0.3, 'fraction': 0.34}, 'supply_take_mult': 0.5,
                 'empty_ammo_regen': {'handgun': [6, 10], 'smg': [8, 30], 'machine_gun': [10, 20], 'shotgun': [12, 4],
                                      'rifle': [15, 3], 'magnum': [18, 2], 'launcher': [25, 1]}}),
     perk('sheva_sharpshooter', 'Sharpshooter', 'Sheva. Rifles hit 35 percent harder, rifle rounds stack twice as high. Machine guns 20 percent less.', 'style',
@@ -820,6 +821,10 @@ stop_perks = [
          [{'kind': 'outgoing_damage_mult', 'value': 0.25}, {'kind': 'max_health_mult', 'value': -0.2}], rarity='epic', tags=['damage']),
     perk('stop_black_card', 'Black Card', 'A Tricell executive card. Everything in the shop costs a quarter less.', 'support',
          [{'kind': 'shop_discount', 'value': 0.25}], rarity='rare', tags=['supplies']),
+    # The Ammo on Bosses workshop (2026-12-10, the user's pick B for "where": "Boss fights for everyone, plus a new run-only
+    # perk you can find that makes it work in every arena"; "it should be rare").
+    perk('stop_supply_line', 'Supply Line', 'Run dry in any arena and a supply crate drops for you, as on a boss.', 'support',
+         [{'kind': 'supply_crates_everywhere'}], rarity='rare', tags=['items']),
 ]
 for sp in stop_perks:
     sp['run_only'] = True
@@ -849,7 +854,7 @@ ICONS = {
     'sherry_regeneration': 'heal', 'sherry_g_virus': 'syringe', 'sherry_dso_agent': 'crosshair', 'sherry_stun_rod': 'bolt',
     'stop_blood_money': 'supplies', 'stop_last_breath': 'second_wind', 'stop_clean_hands': 'supplies', 'stop_hot_streak': 'fire',
     'stop_thick_skin': 'shield', 'stop_brawler': 'fist', 'stop_executioner': 'skull', 'stop_uroboros_strain': 'syringe',
-    'stop_black_card': 'credits', 'curse_frailty': 'skull', 'curse_dull_blades': 'skull', 'curse_dull_shotgun': 'skull',
+    'stop_black_card': 'credits', 'stop_supply_line': 'ammo', 'curse_frailty': 'skull', 'curse_dull_blades': 'skull', 'curse_dull_shotgun': 'skull',
     'curse_dull_smg': 'skull', 'curse_dull_rifle': 'skull', 'curse_dull_magnum': 'skull', 'curse_empty_pockets': 'skull',
     'curse_marked': 'skull', 'curse_shaky_hands': 'skull',
 }
