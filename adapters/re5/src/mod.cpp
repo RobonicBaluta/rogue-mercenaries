@@ -3424,7 +3424,16 @@ std::vector<std::string> WornSkins() {
     return out;
 }
 
-// This machine's own players' skins: each seat's in a run, else the menu's (player 2's too with PLAYERS 2).
+// An armed daily run's outfit when the day fixes who, from DAILY RUN's PLAY to its run's start ("": none armed, or the day
+// leaves who to the menu). Its first stage loads in that time, before the run exists: MrPatriot on Discord, 0.3.7a,
+// 2026-12-10 17:34, the day's Chris (chris_bsaa, slot 0) on a menu pick of Leon (leon_dsc, a mod over slot 0's archive):
+// "leon_dsc wears its mod" at the arm and uPl00ChrisNormal.arc read from Leon's folder, so the day's Chris came out as Leon.
+std::string ArmedDailySkin() {
+    return !g->dailyPending.empty() && !g->dailyCharacterId.empty() ? g->dailySkinId : std::string();
+}
+
+// This machine's own players' skins: each seat's in a run, else the menu's (player 2's too with PLAYERS 2); player 1's is an
+// armed daily's outfit when the day fixes it.
 std::vector<std::string> WornSkinsHere() {
     rm::RunController& run = *g->run;
     std::vector<std::string> out;
@@ -3434,7 +3443,8 @@ std::vector<std::string> WornSkinsHere() {
             out.push_back(run.state().skin_id);
         }
     } else {
-        out.push_back(g->selectedSkin);
+        const std::string daily = ArmedDailySkin();
+        out.push_back(daily.empty() ? g->selectedSkin : daily);
         if (g->coopPlayers == 2) {
             static std::string key, pick;
             const std::string now = g->p2Skin + "|" + g->selectedSkin + "|" + std::to_string(g->selectedCharacter) + "|" +
@@ -3471,11 +3481,12 @@ std::string MenuLocalSkin() {
 }
 
 // The skins of the players this machine shows, in the order their looks go: online its own player, then the partner (their
-// published pick); else each seat's, player 1 first (WornSkinsHere, the menu's player 1 as the menu resolves it).
+// published pick); else each seat's, player 1 first (WornSkinsHere, the menu's player 1 as the menu resolves it, or an armed
+// daily's outfit).
 std::vector<std::string> ShownSkins() {
     if (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) return {OnlineLocalSkin(), OnlinePartnerPick().skin};
     std::vector<std::string> out = WornSkinsHere();
-    if (!g->run->HasActiveRun() && !out.empty()) out[0] = MenuLocalSkin();
+    if (!g->run->HasActiveRun() && !out.empty() && ArmedDailySkin().empty()) out[0] = MenuLocalSkin();
     return out;
 }
 
@@ -3643,6 +3654,15 @@ void UpdateModRedirects() {
         redirects.push_back({fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end())), effects.wstring()});
     }
     fileredirect::SetRedirects(redirects);
+    // A mod skin no longer worn (an armed daily's outfit over the menu's pick, another pick, a run's end): its slot's
+    // archive is the game's own again from the next load.
+    static std::vector<std::string> woreBefore;
+    for (const std::string& skin : woreBefore) {
+        if (std::find(wearing.begin(), wearing.end(), skin) == wearing.end()) {
+            RM_LOGI("mods: %s taken off (its costume slot's files are the game's own for the next loads)", skin.c_str());
+        }
+    }
+    woreBefore = wearing;
     for (const std::string& skin : wearing) {
         RM_LOGI("mods: %s wears its mod (%zu files read from the mods folder%s)", skin.c_str(), g_modSkinFiles[skin].size(),
                 skin == g_partnerSkinWorn ? "; the online partner's" : "");
@@ -5642,13 +5662,16 @@ std::string DailyLength(const std::string& lengthId) {
     return l != nullptr ? Plain(l->name) + ", " + Plural(l->arenas, "arena") : lengthId;
 }
 
-// The day's outfit's bust (-1: none).
-int DailyPortrait(const rm::DailyPlan& plan) {
-    const rm::CharacterDef* c = g->content->FindCharacter(plan.character_id);
-    const rm::SkinDef* s = c != nullptr ? rm::FindSkin(*c, plan.skin_id) : nullptr;
+// A character's outfit's bust (a mod skin's own picture; "" skin: the character's first; -1: unknown).
+int OutfitPortrait(const std::string& characterId, const std::string& skinId) {
+    const rm::CharacterDef* c = g->content->FindCharacter(characterId);
+    const rm::SkinDef* s = c != nullptr ? rm::FindSkin(*c, skinId) : nullptr;
     if (s == nullptr) return -1;
     return PortraitOf(s->id, static_cast<int>(s->costume_index >= 0 ? s->costume_index : c->costume_index));
 }
+
+// The day's outfit's bust (-1: none).
+int DailyPortrait(const rm::DailyPlan& plan) { return OutfitPortrait(plan.character_id, plan.skin_id); }
 
 // The run CONTINUE RUN would go on with is a daily run of `day`.
 bool DailyResumable(rm::RunController& run, const std::string& day) {
@@ -5781,6 +5804,11 @@ bool ArmDaily(rm::RunController& run, const std::string& day) {
     RM_LOGI("daily: %s armed: %s (%s), %s, seed %016llx; first map %d of %zu, costume slot %d", plan.date.c_str(),
             plan.character_id.c_str(), plan.skin_id.c_str(), plan.length_id.c_str(), static_cast<unsigned long long>(plan.seed),
             first, keys.size(), costume);
+    if (!g->dailySkinId.empty()) {
+        const std::string menu = MenuLocalSkin();
+        RM_LOGI("daily: the stage loads in the day's %s (WornSkinsHere), the menu's %s set aside until the run is over",
+                g->dailySkinId.c_str(), menu.empty() ? "none" : menu.c_str());
+    }
     return true;
 }
 
@@ -7109,6 +7137,12 @@ private:
                                                             (second.empty() ? std::string() : " and " + second) + ", " +
                                                             Plural(cp.arenas_cleared, "arena") + " cleared.\n" + where,
                                                         false, 0, "flag"});
+                            // The saved run's own bust, not the menu's pick (MrPatriot's screenshot, 2026-12-10: a daily's
+                            // "Chris Redfield, 0 arenas cleared" beside Leon, the CHARACTERS pick).
+                            if (const int bust = OutfitPortrait(cp.character_id, resume.is_object() ? resume.value("skin_id", std::string()) : std::string());
+                                bust >= 0) {
+                                screen.items.back().portrait = bust;
+                            }
                             // A daily run (rm/daily.h) goes on as its day's.
                             if (const std::string day = resume.is_object() ? resume.value("daily_date", std::string()) : std::string(); !day.empty()) {
                                 screen.items.back().detail = "DAILY " + Upper(rm::DailyLabel(day).substr(0, rm::DailyLabel(day).size() - 5));
