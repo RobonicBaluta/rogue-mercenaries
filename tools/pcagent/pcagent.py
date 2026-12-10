@@ -40,6 +40,7 @@ import os
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -80,6 +81,18 @@ WORKING = threading.Lock()  # one install or restore at a time
 
 class AgentError(Exception):
     pass
+
+
+class Server(ThreadingHTTPServer):
+    """The port is this agent's alone. HTTPServer sets SO_REUSEADDR, which on Windows lets a second agent bind the same
+    port without an error and take requests meant for the first; SO_EXCLUSIVEADDRUSE makes the second one fail."""
+
+    allow_reuse_address = not WINDOWS
+
+    def server_bind(self) -> None:
+        if WINDOWS and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 def now_iso() -> str:
@@ -621,7 +634,7 @@ def serve() -> None:
                     part.unlink()
 
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        server = Server(("127.0.0.1", PORT), Handler)
     except OSError as e:
         log(f"port {PORT} is taken ({e}): is the agent already running?")
         raise SystemExit(1) from None
@@ -665,7 +678,6 @@ def setup(undo: bool) -> int:
         print("tailscale serve failed: run that line in a terminal as this user (an administrator one if it asks).")
     up = False
     with contextlib.suppress(OSError):
-        import socket  # noqa: PLC0415
         with socket.create_connection(("127.0.0.1", PORT), timeout=1):
             up = True
     if up:

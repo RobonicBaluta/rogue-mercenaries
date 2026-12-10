@@ -42,6 +42,8 @@ if str(AGENT_FILE.parent) not in sys.path:
     sys.path.insert(0, str(AGENT_FILE.parent))
 import pcagent  # noqa: E402  (the desk's own PC installs in this process; the Deck runs the same file over SSH)
 
+pcagent.LOG_FILE = pcagent.WORK / "pcagent.log"  # this PC's installs log where its agent would, not in the desk's output
+
 AGENT_PORT = int(os.environ.get("RM_AGENT_PORT", "8766"))
 TAILSCALE = r"C:\Program Files\Tailscale\tailscale.exe"
 SSH = r"C:\Windows\System32\OpenSSH\ssh.exe" if os.path.exists(r"C:\Windows\System32\OpenSSH\ssh.exe") else "ssh"
