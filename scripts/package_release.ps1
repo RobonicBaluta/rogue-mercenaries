@@ -242,7 +242,9 @@ $saveSteps = @(
     '     files. It is the folder with re5dx9.exe.')
 $keptProgress = @(
     '  Your progress (Credits, unlocks) is kept in %LOCALAPPDATA%\RogueMercenaries, not in the',
-    '  game folder, so it carries over to a new version.')
+    '  game folder, so it carries over to a new version.',
+    '  Fluffy Mod Manager installs this ZIP as it is: put it in its Games\RE5\Mods folder.',
+    '  modinfo.ini is only for Fluffy; copied by hand, it does nothing.')
 if ($Plugin) {
     $install = @('', 'INSTALL (WITH ANOTHER dinput8.dll MOD)',
         '  Only one dinput8.dll can be in the game folder, and two cannot be merged into one. Many',
@@ -325,6 +327,27 @@ if ($Manual) {
     if ($left.Count -gt 0) { throw "the manual README still names the installer: $(($left | ForEach-Object { $_.Value.Trim() }) -join ' | ')" }
 }
 Write-Text $readmeText (Join-Path $docs 'README.txt') $Version
+
+# modinfo.ini at the ZIP's root, for Fluffy Mod Manager (the user, 2026-12-10: "add a modinfo.ini"). Checked
+# with Fluffy 3.084 on a stand-in game folder: it installs the by-hand ZIP as it is, reads key=value lines
+# ("name: value", its readme's form, is ignored), never copies modinfo.ini (nor .txt/.png) from the root into the
+# game, and lists every RE5 mode under Other > Misc. Two packages of one name look the same in its list, so the
+# name carries the version and the kind, in short words: its list cuts a name at about 37 characters and its
+# panel at about 75. ASCII only (it refuses a Unicode modinfo.ini).
+if ($Manual) {
+    $kind = @()
+    if ($TestBuild) { $kind += 'Tester' }
+    if ($OnlineTest) { $kind += 'Online Test' }
+    if ($Plugin) { $kind += 'Plugin' }
+    if ($Unlocked) { $kind += 'Unlocked' }
+    $modName = (@("Rogue Mercenaries $Version") + $kind) -join ' '
+    $about = 'A roguelite mode for The Mercenaries: runs of arenas on a branching map, a boss every fourth, rewards and a shop between arenas, and Credits that unlock characters, skins, perks and guns. Solo, split screen or online (early test).'
+    if ($Plugin) { $about += ' This one runs as a plugin of another mod''s dinput8.dll.' }
+    if ($Unlocked) { $about += ' Everything unlocked, on a progress file of its own.' }
+    $modInfo = @("name=$modName", 'version={VERSION}', 'author=RobonicBaluta', "description=$about",
+        'category=!Other > Misc', '') -join "`n"
+    Write-Text $modInfo (Join-Path $files 'modinfo.ini') $Version
+}
 
 if ($OnlineTest) {
     $onlineTestText = @(

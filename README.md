@@ -150,7 +150,10 @@ empty: the mod's profile lives in `%LOCALAPPDATA%`, which the package never ship
 
 `-Manual` writes `RogueMercenaries-<version>[-unlocked].zip`, the release, with no script (a mod site's scan flagged the
 installer's): the ZIP's root is the game folder (`dinput8.dll`, `RogueMercenaries\`, `plugins\`) and its README gives
-by-hand steps. From 0.2.6 to 0.2.72 it was the one release; since 0.3.0 `-Plugin`'s `...-plugin.zip` is released beside it
+by-hand steps. Its root also holds `modinfo.ini` for Fluffy Mod Manager (from the first package after 0.3.7e): the name with the version and
+the kind (Tester, Plugin, Unlocked), the version, author, description and Fluffy's Other > Misc category. Fluffy (3.084,
+checked 2026-12-10 on a stand-in game folder) installs these ZIPs as they are, copies every file but `modinfo.ini`
+unchanged, uninstalls cleanly and keeps a newer version's files when an older one is uninstalled. From 0.2.6 to 0.2.72 it was the one release; since 0.3.0 `-Plugin`'s `...-plugin.zip` is released beside it
 (the user: "we go back to dual releases, but we will stop calling the other one manual"), for a player who keeps another
 loader's `dinput8.dll` (the QoL fix). The
 `dinput8.dll` is a plugin loader too (`adapters/re5/src/plugin_host.cpp`). As the game's `dinput8.dll` it loads, from its
