@@ -138,9 +138,17 @@ The **Test lists** panel has two tabs:
 
 Type the version (you name it; a letter is a closed beta), add a note if you like, and press **Ask Claude to package ▸**. The desk writes both lists to `dist/RogueMercenaries-<version>-tests.txt` (testers) and `-tests-dev.md` (you), puts the package on the board as asked, turns its reports to "packaging", and opens a Claude tab with the prompt. Claude packages it the re5-release way and makes the testers' list read right for players. Then it runs `packaged`: the strip and the history turn "packaged", with the zips and the lists as they ended up. **Forget it…** takes back a package Claude never made, and its reports go back to "may be fixed".
 
-## Install on your PCs
+## Your PCs and Deck
 
-The Package view's **Install on your PCs** puts a package from `dist/` on another of your PCs: pick the zip, press **Install on <pc>…**, then **Install it**. That PC runs Rogue PC Agent (desktop-rjc1qut does since 2026-12-10): it checks the zip, needs RE5 closed, backs up every file it replaces, keeps its adapter.json unless you tick **Use the package's adapter.json**, and **Put back what was there…** undoes the last install. Setting a PC up, what an install does and the command line (`python tools/bugdesk/pcs.py`) are in the [Rogue PC Agent](#guides/pc-agent) guide.
+The Package view's **Your PCs and Deck** lists every PC and Steam Deck on your tailnet. For each one it shows what its game has: the version, the DLL and adapter.json, or that RE5 is running. Offline devices are listed with when Tailscale last saw them.
+
+On a connected device you can install a package from `dist/`: pick the zip, press **Install on <device>…**, then **Install it**. How the desk reaches each device:
+
+- **The desk's own PC:** directly.
+- **Other Windows PCs:** through Rogue PC Agent (desktop-rjc1qut has it since 2026-12-10).
+- **The Deck:** over Tailscale SSH. When Tailscale wants your OK first, the row shows an **Approve in Tailscale ↗** link and waits for it.
+
+Every install checks the zip, needs RE5 closed and backs up every file it replaces. It keeps the device's adapter.json unless you tick **Use the package's adapter.json**. **Put back what was there…** undoes the last install. Setting a PC up, what an install does and the command line (`python tools/bugdesk/pcs.py`) are in the [Rogue PC Agent](#guides/pc-agent) guide.
 
 ## What it makes and where
 
@@ -173,7 +181,7 @@ The Package view's **Install on your PCs** puts a package from `dist/` on anothe
 
 - [bugdesk.py](repo:tools/bugdesk/bugdesk.py)
 - [index.html](repo:tools/bugdesk/index.html)
-- [pcs.py](repo:tools/bugdesk/pcs.py) and [pcs.js](repo:tools/bugdesk/pcs.js): Install on your PCs, through [Rogue PC Agent](repo:tools/pcagent/pcagent.py)
+- [pcs.py](repo:tools/bugdesk/pcs.py) and [pcs.js](repo:tools/bugdesk/pcs.js): Your PCs and Deck, through [Rogue PC Agent](repo:tools/pcagent/pcagent.py)
 - [chats.py](repo:tools/bugdesk/chats.py): the Chats tab (Claude Code over `--input-format stream-json`, permission asks over `--permission-prompt-tool stdio`)
 - [VS Code task](repo:.vscode/tasks.json)
 - [re5-playtest-logs skill](repo:.claude/skills/re5-playtest-logs/SKILL.md)
