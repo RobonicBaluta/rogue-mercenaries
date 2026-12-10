@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T10:31:04+01:00",
+ "updated": "2026-12-10T11:39:38+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -5795,9 +5795,54 @@
     "05ac594"
    ],
    "version": "0.3.7e"
+  },
+  {
+   "id": "make-a-workshop-on-the-next-improvements",
+   "title": "make a workshop on the next improvements to gameplay, to animations, to skills how to make",
+   "ask": "make a workshop on the next improvements to gameplay, to animations, to skills how to make tools for you and skills for you to make better code and more efficient, make a nice presentation with options and images.\nsame with next things to add to the existing content, have a big view for the future, next \"?\" but original designs, one by one, we don't want batch entries anymore.\nOne that is \"Chela's dream, which is to survive 60 seconds of an ambush of reapers\"",
+   "source": "You, 2026-12-10",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 30,
+   "stage": "workshop",
+   "created": "2026-12-10T11:20:06+01:00",
+   "updated": "2026-12-10T11:39:38+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T11:20:06+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T11:20:06+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-10T11:39:38+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Five parts on one page: gameplay (G1 how an arena plays out, G2 skills for every character, G3 late-game money, 5 quick picks), moves (A1 which animation work first, A2 how you see a move before it's built, A3 a loader for your own animation edits, 3 quick picks), tools and skills for me (T1 the first tool, T2 desk chats changing the same code, 7 quick picks), the big view (the roadmap as a run map; V1 what 1.0 is, V2 the next content after the stops, V3 how a version is put together), and eight new \"?\" stops one at a time (Chela's Dream first: 60 s of Reapers in the Mines; then the Executione"
+    }
+   ],
+   "progress": "Five parts on one page: gameplay (G1 how an arena plays out, G2 skills for every character, G3 late-game money, 5 quick picks), moves (A1 which animation work first, A2 how you see a move before it's built, A3 a loader for your own animation edits, 3 quick picks), tools and skills for me (T1 the first tool, T2 desk chats changing the same code, 7 quick picks), the big view (the roadmap as a run map; V1 what 1.0 is, V2 the next content after the stops, V3 how a version is put together), and eight new \"?\" stops one at a time (Chela's Dream first: 60 s of Reapers in the Mines; then the Executione",
+   "workshop": {
+    "url": "https://claude.ai/artifact/T2pK4pXhSwLMVtARMZnFfu",
+    "title": "Next Improvements"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/T2pK4pXhSwLMVtARMZnFfu",
+   "title": "Next Improvements",
+   "date": "2026-12-10",
+   "state": "open",
+   "about": "Five parts on one page: gameplay (G1 how an arena plays out, G2 skills for every character, G3 late-game money, 5 quick picks), moves (A1 which animation work first, A2 how you see a move before it's built, A3 a loader for your own animation edits, 3 quick picks), tools and skills for me (T1 the first tool, T2 desk chats changing the same code, 7 quick picks), the big view (the roadmap as a run map; V1 what 1.0 is, V2 the next content after the stops, V3 how a version is put together), and eight new \"?\" stops one at a time (Chela's Dream first: 60 s of Reapers in the Mines; then the Executioner's Promise, the Signal Flare, Irving's Loan, the Quartermaster's Bet, Wesker's Test, the Chainsaw Lullaby, Crossfire), each Keep/Change/Cut with its own dials. Ideas card for your own."
+  },
   {
    "url": "https://claude.ai/artifact/YEEgK7j9SRGRuGwFMLBrdk",
    "title": "Browse Hosts and the Lobby, Refined",
