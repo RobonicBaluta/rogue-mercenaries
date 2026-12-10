@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T11:39:38+01:00",
+ "updated": "2026-12-10T13:03:07+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -5833,9 +5833,54 @@
     "title": "Next Improvements"
    },
    "waiting": ""
+  },
+  {
+   "id": "ammo-when-you-run-dry-on-bosses",
+   "title": "Ammo when you run dry on bosses",
+   "ask": "A way to get ammo, like reloading a weapon when you have no ammo on bosses or something.",
+   "source": "You, 2026-12-10, Next Improvements workshop, your idea: \"A way to get ammo, like reloading a weapon when you have no ammo on bosses or something.\"",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 40,
+   "stage": "workshop",
+   "created": "2026-12-10T12:16:23+01:00",
+   "updated": "2026-12-10T13:03:07+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:23+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:53:52+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-10T13:03:07+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Eight questions: how a dry player gets rounds on a boss (A your reload-when-dry, B trickle, C supply crates, D hits pay), how the dry reload plays, which gun, how much, how often, where it works, Sheva's Scavenger, how the screen tells you; quick picks (full magazines at a boss's start, BOSS NEXT shop, a free chest, quarter boxes); your ideas"
+    }
+   ],
+   "progress": "Eight questions: how a dry player gets rounds on a boss (A your reload-when-dry, B trickle, C supply crates, D hits pay), how the dry reload plays, which gun, how much, how often, where it works, Sheva's Scavenger, how the screen tells you; quick picks (full magazines at a boss's start, BOSS NEXT shop, a free chest, quarter boxes); your ideas",
+   "workshop": {
+    "url": "https://claude.ai/artifact/W49xGDjuTX3zYnP9LY94dC",
+    "title": "Ammo on Bosses"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/W49xGDjuTX3zYnP9LY94dC",
+   "title": "Ammo on Bosses",
+   "date": "2026-12-10",
+   "state": "open",
+   "about": "Eight questions: how a dry player gets rounds on a boss (A your reload-when-dry, B trickle, C supply crates, D hits pay), how the dry reload plays, which gun, how much, how often, where it works, Sheva's Scavenger, how the screen tells you; quick picks (full magazines at a boss's start, BOSS NEXT shop, a free chest, quarter boxes); your ideas"
+  },
   {
    "url": "https://claude.ai/artifact/T2pK4pXhSwLMVtARMZnFfu",
    "title": "Next Improvements",
