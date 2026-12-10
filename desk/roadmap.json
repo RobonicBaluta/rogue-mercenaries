@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T18:10:19+01:00",
+ "updated": "2026-12-10T18:23:15+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7240,7 +7240,7 @@
    "rank": 45,
    "stage": "testing",
    "created": "2026-12-10T15:46:03+01:00",
-   "updated": "2026-12-10T18:00:39+01:00",
+   "updated": "2026-12-10T18:23:15+01:00",
    "history": [
     {
      "at": "2026-12-10T15:46:03+01:00",
@@ -7296,9 +7296,15 @@
      "stage": "testing",
      "text": "ACHIEVEMENTS built as you answered: the row under STATISTICS (N OF M, NEW), tiles in seven tabs cast in their metal (dark until earned, ??? and a hint for secrets), a 4 s card at the top with the menu's sound as one is earned (mid-fight too, lower on a style run), the stage clear's lines and ALMOST THERE, the run end's chips, CAREER's five tiers paying 100 to 2,500 Credits, A pins three to STATISTICS' new ACHIEVEMENTS section, Y wears a title or badge; the unlocked package lists them and earns none. The server side (LADDER at a day's or season's close, the Winter event's missions and BOUNTY, r",
      "commit": "bcd8543"
+    },
+    {
+     "at": "2026-12-10T18:23:15+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The live season server is from before achievements (its board would show this season's BOUNTY as ACHIEVEMENTS points): the game now asks that board only once the server's state answer carries achievements; until the rollout the tab reads NO ANSWER, the season server has no achievements yet. Test DLL BC4668D3 on the PC (887BC291, with the daily run's fix, + this)."
     }
    ],
-   "progress": "ACHIEVEMENTS built as you answered: the row under STATISTICS (N OF M, NEW), tiles in seven tabs cast in their metal (dark until earned, ??? and a hint for secrets), a 4 s card at the top with the menu's sound as one is earned (mid-fight too, lower on a style run), the stage clear's lines and ALMOST THERE, the run end's chips, CAREER's five tiers paying 100 to 2,500 Credits, A pins three to STATISTICS' new ACHIEVEMENTS section, Y wears a title or badge; the unlocked package lists them and earns none. The server side (LADDER at a day's or season's close, the Winter event's missions and BOUNTY, r",
+   "progress": "The live season server is from before achievements (its board would show this season's BOUNTY as ACHIEVEMENTS points): the game now asks that board only once the server's state answer carries achievements; until the rollout the tab reads NO ANSWER, the season server has no achievements yet. Test DLL BC4668D3 on the PC (887BC291, with the daily run's fix, + this).",
    "workshop": {
     "url": "https://claude.ai/artifact/NWFTUZG91zzd8Yzn3gWv5Z",
     "title": "Achievements"

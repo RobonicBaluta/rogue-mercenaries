@@ -313,6 +313,7 @@ inline constexpr const char* kAchievementsBoardTitle = "ACHIEVEMENTS";
 // board can only count the server-checked ones").
 inline constexpr int kSeasonBoards = 3;
 inline constexpr const char* kSeasonBoardKinds[kSeasonBoards] = {"season", "lifetime", "achievements"};
+inline constexpr int kSeasonAchievementsBoard = 2;
 
 /// LEADERBOARDS' three season boards after the others (qp-board): this season's top BOUNTY, LIFETIME's and ACHIEVEMENTS'
 /// points, tabs `first` to `first` + 2; a row each ("lb/<tab>/<player>", as the other boards' rows), BOUNTY (or POINTS)

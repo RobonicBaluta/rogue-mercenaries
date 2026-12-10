@@ -54,6 +54,7 @@ struct SeasonClient {
     std::array<bool, seasonmenus::kSeasonBoards> boardLoaded{};
     // Achievements' part of the state (rm::achievements::ServerState): LADDER's and EVENTS', rarity, the server's points.
     rm::achievements::ServerState ach;
+    bool achAbsent = false;  // the last state answer had no achievements part (a server from before them)
     // What each run paid (submit's answer), by run id: the run's end shows it.
     std::map<std::string, rm::season::RunPay> pays;
     // The partner's look (from the lobby's member data), resolved; the last partner's name and tag (X gives to them).
@@ -153,7 +154,14 @@ std::string SeasonBlocked() {
 // one earned shows its card like the PC's).
 void SeasonAchievements(const std::string& body) {
     rm::achievements::ServerState st = rm::achievements::ParseServerState(body);
+    g_season.achAbsent = !st.reached;
     if (!st.reached) return;
+    if (!g_season.ach.reached) {  // the first answer with them: an older server's ACHIEVEMENTS rows (BOUNTY) go, asked anew
+        const auto k = static_cast<std::size_t>(seasonmenus::kSeasonAchievementsBoard);
+        g_season.boardLoaded[k] = false;
+        g_season.boards[k].clear();
+        g_season.boardAt[k] = -1.0e9;
+    }
     if (g && g->run) g->run->MergeServerAchievements(st.earned);
     RM_LOGI("achievements: the server has %zu, %lld point(s), %zu mission(s), %d player(s)", st.earned.size(),
             static_cast<long long>(st.points), st.missions.size(), st.players);
@@ -229,11 +237,22 @@ void AskSupporters(double now) {
     g_season.supportersCall = boardnet::Post(rm::season::kSupportersPath, "{}");
 }
 
+// ACHIEVEMENTS' board waits for a state answer with achievements: a server from before them answers its kind with the
+// season's BOUNTY, which would show as points. A player the state is not asked for (not registered, leaderboards off) asks
+// it anyway.
+bool AchievementsBoardWaits() {
+    return !g_season.ach.reached && (g_season.achAbsent || SeasonBlocked().empty());
+}
+
 // The season boards (0 this season, 1 LIFETIME, 2 ACHIEVEMENTS): asked when LEADERBOARDS opens, at most every two minutes.
 void AskSeasonBoards(double now) {
     if (!g_season.catalogue || !g_boards.loaded) return;
     for (int i = 0; i < seasonmenus::kSeasonBoards; ++i) {
         const auto k = static_cast<std::size_t>(i);
+        if (i == seasonmenus::kSeasonAchievementsBoard && AchievementsBoardWaits()) {
+            AskSeason(now);  // at most once a minute: the answer says whether the server has achievements
+            continue;
+        }
         if (g_season.boardCalls[k] != 0 || now - g_season.boardAt[k] < 120.0) continue;
         g_season.boardAt[k] = now;
         g_season.boardCalls[k] = boardnet::Post(rm::season::kBoardPath,
@@ -666,6 +685,12 @@ void DressBoards(boardmenus::BoardScreenParts& parts) {
     for (std::size_t k = 0; k < boards.size(); ++k) {
         if (g_season.boardLoaded[k]) boards[k].rows = &g_season.boards[k];
         else boards[k].error = g_season.boardError[k];
+        if (static_cast<int>(k) == seasonmenus::kSeasonAchievementsBoard && AchievementsBoardWaits()) {
+            boards[k].rows = nullptr;  // an older server's answer (asked before the state said so): BOUNTY, not points
+            boards[k].error = g_season.achAbsent ? std::string("the season server has no achievements yet")
+                              : g_season.stateCall != 0 ? std::string()  // LOADING while it is asked
+                                                         : g_season.status;
+        }
     }
     seasonmenus::AddSeasonBoards(parts.items, *parts.table, static_cast<int>(g_boards.tabs.size()), boards,
                                  g_season.state ? &*g_season.state : nullptr, SeasonNow(), g_boards.who.id, Plain,
@@ -677,6 +702,7 @@ bool SeasonBoardAgain(int tab) {
     const int k = tab - static_cast<int>(g_boards.tabs.size());
     if (k < 0 || k >= seasonmenus::kSeasonBoards || !g_season.catalogue) return false;
     const auto i = static_cast<std::size_t>(k);
+    if (k == seasonmenus::kSeasonAchievementsBoard && AchievementsBoardWaits()) AskSeason(Now(), true);  // the state first
     if (g_season.boardCalls[i] == 0) {
         g_season.boardAt[i] = -1.0e9;
         AskSeasonBoards(Now());
