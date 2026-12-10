@@ -138,6 +138,10 @@ The **Test lists** panel has two tabs:
 
 Type the version (you name it; a letter is a closed beta), add a note if you like, and press **Ask Claude to package ▸**. The desk writes both lists to `dist/RogueMercenaries-<version>-tests.txt` (testers) and `-tests-dev.md` (you), puts the package on the board as asked, turns its reports to "packaging", and opens a Claude tab with the prompt. Claude packages it the re5-release way and makes the testers' list read right for players. Then it runs `packaged`: the strip and the history turn "packaged", with the zips and the lists as they ended up. **Forget it…** takes back a package Claude never made, and its reports go back to "may be fixed".
 
+## Install on your PCs
+
+The Package view's **Install on your PCs** puts a package from `dist/` on another of your PCs: pick the zip, press **Install on <pc>…**, then **Install it**. That PC runs Rogue PC Agent (desktop-rjc1qut does since 2026-12-10): it checks the zip, needs RE5 closed, backs up every file it replaces, keeps its adapter.json unless you tick **Use the package's adapter.json**, and **Put back what was there…** undoes the last install. Setting a PC up, what an install does and the command line (`python tools/bugdesk/pcs.py`) are in the [Rogue PC Agent](#guides/pc-agent) guide.
+
 ## What it makes and where
 
 - `user-logs/discord/<date>-<title>-<ID>/`: `REPORT.md` (the thread, which logs were saved, and the `status` lines for Claude), the logs and images, and each archive unpacked into `<name>_files/`.
@@ -169,6 +173,7 @@ Type the version (you name it; a letter is a closed beta), add a note if you lik
 
 - [bugdesk.py](repo:tools/bugdesk/bugdesk.py)
 - [index.html](repo:tools/bugdesk/index.html)
+- [pcs.py](repo:tools/bugdesk/pcs.py) and [pcs.js](repo:tools/bugdesk/pcs.js): Install on your PCs, through [Rogue PC Agent](repo:tools/pcagent/pcagent.py)
 - [chats.py](repo:tools/bugdesk/chats.py): the Chats tab (Claude Code over `--input-format stream-json`, permission asks over `--permission-prompt-tool stdio`)
 - [VS Code task](repo:.vscode/tasks.json)
 - [re5-playtest-logs skill](repo:.claude/skills/re5-playtest-logs/SKILL.md)

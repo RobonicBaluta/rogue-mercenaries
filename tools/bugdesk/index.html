@@ -2780,6 +2780,7 @@ function buildPackageView() {
     el('p', { class: 'hint', text: 'Claude makes it the re5-release way: the version, the changelog, the build, the zips in dist/ and the installs. Both test lists go to dist/ with the request; Claude makes the testers\' one read right for players. Untick what should stay out of the lists: its code is in the build all the same.' }),
     el('div', { id: 'pkgout' }),
     el('div', { class: 'pkggrid' }, el('div', { id: 'pkggroups' }), lists),
+    typeof pcsSection === 'function' ? pcsSection() : null,  // pcs.js: Install on your PCs
     el('section', { class: 'pkghist', id: 'pkghist' }));
 }
 
@@ -4296,5 +4297,6 @@ setInterval(() => {
 }, 4000);
 setInterval(() => { if (!document.hidden && !S.busy) load(false); }, 120000);
 </script>
+<script src="/pcs.js"></script>
 </body>
 </html>

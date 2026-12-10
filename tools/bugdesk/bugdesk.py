@@ -32,7 +32,8 @@ Discord is read through its REST API with the bot's token; the only writes are t
 from the bot's folder beside this repo (../re5modbot, or RM_BOT_DIR): re5_bot_token.txt and re5-mod-server/state.json.
 The token stays in this process: the page gets no secrets. It listens on 127.0.0.1 only and answers to its own names;
 `tailscale serve --bg --http 8765 http://127.0.0.1:8765` brings it to the user's other PCs on the tailnet. Every Send
-starts Claude Code here and shows it on the Chats tab (chats.py): no VS Code tab to press Enter in.
+starts Claude Code here and shows it on the Chats tab (chats.py): no VS Code tab to press Enter in. The Package view's
+Install on your PCs puts dist/'s zips on the user's other PCs through their Rogue PC Agent (pcs.py, tools/pcagent).
 
 RAR and 7z logs are unpacked by build/x64/Release/rm_unpack.exe, the mod's own readers (tools/rm_unpack.cpp).
 """
@@ -62,6 +63,7 @@ HERE = Path(os.path.abspath(__file__)).parent  # not resolve(): it turns G: (a s
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 from chats import DEFAULT_MODE as CHAT_DEFAULT_MODE, MODES as CHAT_MODES, ChatError, Chats  # noqa: E402  (the page's Claude chats, beside this file)
+import pcs  # noqa: E402  (Install on your PCs: the other PCs' Rogue PC Agent, tools/pcagent)
 
 
 def main_checkout(repo: Path) -> Path:
@@ -2969,7 +2971,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
         def run(self, fn) -> None:
             try:
                 data, code = fn(), 200
-            except (DeskError, ChatError) as e:
+            except (DeskError, ChatError, pcs.PcError) as e:
                 data, code = {"error": str(e)}, 400
             except Exception as e:  # noqa: BLE001 - the page shows it instead of a dead request
                 data, code = {"error": f"{type(e).__name__}: {e}"}, 500
@@ -2997,6 +2999,10 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                        "script-src 'self' 'unsafe-inline'; connect-src 'self'")
                 page = (HERE / "index.html").read_bytes()  # each time: an edited page shows on reload
                 self.reply(200, page, "text/html; charset=utf-8", {"Content-Security-Policy": csp})
+            elif url.path == "/pcs.js":  # the page's Install on your PCs (pcs.py's side)
+                self.reply(200, (HERE / "pcs.js").read_bytes(), "text/javascript; charset=utf-8")
+            elif url.path == "/api/pcs":
+                self.run(lambda: pcs.view(DIST))
             elif url.path == "/api/posts":
                 self.run(lambda: desk.posts(refresh="refresh" in q))
             elif url.path == "/api/progress":
@@ -3057,6 +3063,11 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(lambda: package_forget(str(self.body().get("version", ""))))
             if path == "/api/open-dist":
                 return self.run(lambda: (os.startfile(str(DIST)), {"ok": True})[1])
+            if path == "/api/pcs/install":
+                return self.run(lambda: (lambda b: pcs.install(DIST, str(b.get("pc", "")), str(b.get("file", "")),
+                                                               bool(b.get("package_adapter"))))(self.body()))
+            if path == "/api/pcs/restore":
+                return self.run(lambda: (lambda b: pcs.restore(str(b.get("pc", "")), str(b.get("backup", ""))))(self.body()))
             if path == "/api/open":
                 return self.run(lambda: open_in_repo(str(self.body().get("path", ""))))
             if path == "/api/checks":

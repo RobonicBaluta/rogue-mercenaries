@@ -54,6 +54,11 @@ Game closed. Back up `dinput8.dll` and the whole `RogueMercenaries` folder to
 unlocked zip over the game folder, write the kept adapter.json back (it has `"map_editor": true` and
 `"test_character": true`), verify the DLL hash. Update the `play-latest-build` memory.
 
+The user's other PC (desktop-rjc1qut) runs Rogue PC Agent: from the desk's PC, `python tools/bugdesk/pcs.py` shows
+what its game has, and `python tools/bugdesk/pcs.py install desktop-rjc1qut RogueMercenaries-<v>-unlocked.zip` installs
+the same way there (backup in its `build\backups`, its adapter.json kept; `--package-adapter` takes the package's), RE5
+closed there. The user can also press Install on your PCs in the desk's Package view. See `desk/guides/pc-agent.md`.
+
 ## Steam Deck (normal package)
 
 See `re5-steam-deck`. The connection needs the user's Tailscale approval; if it times out, say so and offer a fresh link.
