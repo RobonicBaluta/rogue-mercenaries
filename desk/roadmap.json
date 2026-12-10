@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T15:41:46+01:00",
+ "updated": "2026-12-10T16:00:46+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7222,9 +7222,54 @@
    "commits": [
     "e0fc225"
    ]
+  },
+  {
+   "id": "achievements",
+   "title": "Achievements",
+   "ask": "We need a bunch of nice achievements, in different tabs like incrementals, specials, stuff for being top of the ladder, secrets.\nmissions for seasonal events too",
+   "source": "You, 2026-12-10",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 45,
+   "stage": "workshop",
+   "created": "2026-12-10T15:46:03+01:00",
+   "updated": "2026-12-10T16:00:46+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T15:46:03+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T15:46:03+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-10T16:00:46+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "23 questions in five parts: where the ACHIEVEMENTS screen lives and how it looks (tiles, tier-metal medals, the pop-up), how they count (five tiers, PC vs server checks, the unlocked package, secrets with hints, ladder timing, the character unlocks), what they give (points, WARDROBE titles and Credits), seasonal events (holiday events, the first one, pickups or decorations, rewards, missed events), and the list itself: 58 named achievements to keep, leave for later or cut, plus quick picks and an ideas card"
+    }
+   ],
+   "progress": "23 questions in five parts: where the ACHIEVEMENTS screen lives and how it looks (tiles, tier-metal medals, the pop-up), how they count (five tiers, PC vs server checks, the unlocked package, secrets with hints, ladder timing, the character unlocks), what they give (points, WARDROBE titles and Credits), seasonal events (holiday events, the first one, pickups or decorations, rewards, missed events), and the list itself: 58 named achievements to keep, leave for later or cut, plus quick picks and an ideas card",
+   "workshop": {
+    "url": "https://claude.ai/artifact/NWFTUZG91zzd8Yzn3gWv5Z",
+    "title": "Achievements"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/NWFTUZG91zzd8Yzn3gWv5Z",
+   "title": "Achievements",
+   "date": "2026-12-10",
+   "state": "open",
+   "about": "23 questions in five parts: where the ACHIEVEMENTS screen lives and how it looks (tiles, tier-metal medals, the pop-up), how they count (five tiers, PC vs server checks, the unlocked package, secrets with hints, ladder timing, the character unlocks), what they give (points, WARDROBE titles and Credits), seasonal events (holiday events, the first one, pickups or decorations, rewards, missed events), and the list itself: 58 named achievements to keep, leave for later or cut, plus quick picks and an ideas card"
+  },
   {
    "url": "https://claude.ai/artifact/RkMDGXrCAe7ELgMxb55ebY",
    "title": "Season Shop and VIP",
