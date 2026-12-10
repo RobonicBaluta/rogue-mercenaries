@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T01:21:56+01:00",
+ "updated": "2026-12-10T10:17:46+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -5575,16 +5575,119 @@
    "area": "online",
    "priority": "next",
    "rank": 29,
-   "stage": "asked",
+   "stage": "testing",
    "created": "2026-12-10T00:04:58+01:00",
-   "updated": "2026-12-10T00:04:58+01:00",
+   "updated": "2026-12-10T10:17:46+01:00",
    "history": [
     {
      "at": "2026-12-10T00:04:58+01:00",
      "by": "claude",
      "stage": "asked",
      "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T09:21:48+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop: a better more refined version of the online game browser. Same goes for the lobby UI, add the user names. make sure that the portraits are used. If you don't have the character model it should tell you (model missing, you'll see X) something like that. Give me options and refinement"
+    },
+    {
+     "at": "2026-12-10T09:35:21+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Browse Hosts: layout (list+preview, big cards, table), what each host shows, ping look, order/filters, hosts on other versions; the lobby: where Steam names go, portrait size, the MODEL MISSING card (you'll see X), telling the wearer; 9 quick refinements"
+    },
+    {
+     "at": "2026-12-10T09:40:41+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-10T09:41:15+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Browse Hosts as a list with a preview, best ping first, other versions greyed; the lobby as a face-off with Steam names as titles, MODEL MISSING shows what you'll see; 7 refinements"
+    },
+    {
+     "at": "2026-12-10T09:41:17+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the browser, lobby and Steam lobby code to plan the build"
+    },
+    {
+     "at": "2026-12-10T09:45:18+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Browse Hosts: list with preview, best ping first, other versions greyed (testable logic first)"
+    },
+    {
+     "at": "2026-12-10T10:08:23+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built: browser list+preview, ping order, greyed versions, empty list, Quick Join card, joining steps, face-off lobby; running tests"
+    },
+    {
+     "at": "2026-12-10T10:17:46+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Browse Hosts is a list with a preview: arena picture, portrait, Steam name, character, run, chips (SAVED RUN, ASCENSION, MODEL MISSING) and ping bars per host, best ping first, other versions greyed CAN'T JOIN; empty list offers HOST PUBLIC with a countdown; Quick Join shows its pick 2 s; joining shows the host and steps. The lobby is a face-off with Steam names under the portraits, the partner's perks and ping, the empty seat's wait, sounds on join/ready; MODEL MISSING shows the slot's own model, told only to the one who lacks the mod. Both PCs need this build: 0.3.7d and older don't list the",
+     "commit": "7a1d444"
     }
+   ],
+   "progress": "Browse Hosts is a list with a preview: arena picture, portrait, Steam name, character, run, chips (SAVED RUN, ASCENSION, MODEL MISSING) and ping bars per host, best ping first, other versions greyed CAN'T JOIN; empty list offers HOST PUBLIC with a countdown; Quick Join shows its pick 2 s; joining shows the host and steps. The lobby is a face-off with Steam names under the portraits, the partner's perks and ping, the empty seat's wait, sounds on join/ready; MODEL MISSING shows the slot's own model, told only to the one who lacks the mod. Both PCs need this build: 0.3.7d and older don't list the",
+   "workshop": {
+    "url": "https://claude.ai/artifact/YEEgK7j9SRGRuGwFMLBrdk",
+    "title": "Browse Hosts and the Lobby, Refined"
+   },
+   "waiting": "",
+   "decisions": [
+    "B1 layout: list with a preview (rows: arena picture, portrait, name, character and run, ping bars; the highlighted host in a preview with A JOIN)",
+    "B2 on every row: run length, MODEL MISSING, a saved run going on, Ascension; the host's perks only for the highlighted host; TEST BUILD, seats and country left out",
+    "B3 ping: bars and the number",
+    "B4 order: best connection first, nothing to set",
+    "B5 hosts on another Rogue version: listed, greyed out, VERSION x · CAN'T JOIN (OTHER FILES for the same version)",
+    "L1 Steam names: the name is the title (role above it, character and outfit under it)",
+    "L2 portraits: face-off, two big portraits side by side under the banner with a CO-OP mark",
+    "L3 model missing: what you'll see, labelled (the portrait is the slot's own model, a MODEL MISSING chip, a line naming the outfit that needs its mod)",
+    "L4 only the player who lacks the files is told",
+    "Do: JOINING shows the host; Quick Join shows who it picked; an empty list offers HOST PUBLIC; the empty seat waits visibly; the partner's perks and ping on their card; sounds when the partner joins and readies",
+    "Leave: Steam profile pictures; Y opening the missing mod's page"
+   ],
+   "checks": [
+    {
+     "text": "PC hosts publicly, the Deck opens BROWSE HOSTS: a list on the left (arena picture, portrait, your Steam name, character and outfit, run and arena, ping bars with ms) and the highlighted host's preview on the right with its perks and A JOIN; A joins",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With nobody hosting, BROWSE HOSTS says NO HOSTS RIGHT NOW with 'Searching again in N s'; Y searches at once, A HOST PUBLIC hosts a public lobby",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "QUICK JOIN with the PC hosting: the picked host shows with JOINING IN 2 for 2 seconds (B in that time leaves), then the JOINING card shows the host and the steps",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The lobby: two portraits face to face with CO-OP between them, each Steam name as the big title under its portrait; the partner's card shows their perks and the ping in ms",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Host before the Deck joins: the empty seat says WAITING m:ss counting up and how the lobby is listed (LISTED WORLDWIDE); a sound plays when the Deck comes in and again when it readies up",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Wear a mod skin on the PC that the Deck doesn't have (e.g. HUNK RE2R): on the Deck only, the PC's card shows the slot's own model's portrait, a MODEL MISSING chip and a line naming the mod it needs; the PC's own screen says nothing about it",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "7a1d444"
    ]
   },
   {
@@ -5644,6 +5747,13 @@
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/YEEgK7j9SRGRuGwFMLBrdk",
+   "title": "Browse Hosts and the Lobby, Refined",
+   "date": "2026-12-10",
+   "state": "answered",
+   "about": "Browse Hosts: layout (list+preview, big cards, table), what each host shows, ping look, order/filters, hosts on other versions; the lobby: where Steam names go, portrait size, the MODEL MISSING card (you'll see X), telling the wearer; 9 quick refinements"
+  },
   {
    "url": "https://claude.ai/artifact/EWSknhyfJGPr7racsFwfMZ",
    "title": "Online: The Next Level",

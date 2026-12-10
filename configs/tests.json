@@ -222,6 +222,42 @@
       "text": "Arena 4 on the tester build: a strip at the top names the step (\"TEST ... · LB+Y WORKED LB+X DIDN'T\"); hold LB and press Y: it turns green. The shop after it has a TESTS tab with the steps just played; MOD SETTINGS > TEST GUIDE OFF hides the strip. Once the session's logs upload, the desk's cards say PROVED BY LOGS or FAILED IN LOGS."
     },
     {
+      "id": "browse-hosts-as-the-workshop-drew-it#1",
+      "card": "browse-hosts-as-the-workshop-drew-it",
+      "label": "BROWSE HOSTS #1",
+      "text": "PC hosts publicly, the Deck opens BROWSE HOSTS: a list on the left (arena picture, portrait, your Steam name, character and outfit, run and arena, ping bars with ms) and the highlighted host's preview on the right with its perks and A JOIN; A joins"
+    },
+    {
+      "id": "browse-hosts-as-the-workshop-drew-it#2",
+      "card": "browse-hosts-as-the-workshop-drew-it",
+      "label": "BROWSE HOSTS #2",
+      "text": "With nobody hosting, BROWSE HOSTS says NO HOSTS RIGHT NOW with 'Searching again in N s'; Y searches at once, A HOST PUBLIC hosts a public lobby"
+    },
+    {
+      "id": "browse-hosts-as-the-workshop-drew-it#3",
+      "card": "browse-hosts-as-the-workshop-drew-it",
+      "label": "BROWSE HOSTS #3",
+      "text": "QUICK JOIN with the PC hosting: the picked host shows with JOINING IN 2 for 2 seconds (B in that time leaves), then the JOINING card shows the host and the steps"
+    },
+    {
+      "id": "browse-hosts-as-the-workshop-drew-it#4",
+      "card": "browse-hosts-as-the-workshop-drew-it",
+      "label": "BROWSE HOSTS #4",
+      "text": "The lobby: two portraits face to face with CO-OP between them, each Steam name as the big title under its portrait; the partner's card shows their perks and the ping in ms"
+    },
+    {
+      "id": "browse-hosts-as-the-workshop-drew-it#5",
+      "card": "browse-hosts-as-the-workshop-drew-it",
+      "label": "BROWSE HOSTS #5",
+      "text": "Host before the Deck joins: the empty seat says WAITING m:ss counting up and how the lobby is listed (LISTED WORLDWIDE); a sound plays when the Deck comes in and again when it readies up"
+    },
+    {
+      "id": "browse-hosts-as-the-workshop-drew-it#6",
+      "card": "browse-hosts-as-the-workshop-drew-it",
+      "label": "BROWSE HOSTS #6",
+      "text": "Wear a mod skin on the PC that the Deck doesn't have (e.g. HUNK RE2R): on the Deck only, the PC's card shows the slot's own model's portrait, a MODEL MISSING chip and a line naming the mod it needs; the PC's own screen says nothing about it"
+    },
+    {
       "id": "stops-online#1",
       "card": "stops-online",
       "label": "STOPS ONLINE #1",
