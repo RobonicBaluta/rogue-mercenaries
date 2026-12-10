@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T10:17:46+01:00",
+ "updated": "2026-12-10T10:20:13+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -5577,7 +5577,7 @@
    "rank": 29,
    "stage": "testing",
    "created": "2026-12-10T00:04:58+01:00",
-   "updated": "2026-12-10T10:17:46+01:00",
+   "updated": "2026-12-10T10:20:13+01:00",
    "history": [
     {
      "at": "2026-12-10T00:04:58+01:00",
@@ -5633,9 +5633,21 @@
      "stage": "testing",
      "text": "Browse Hosts is a list with a preview: arena picture, portrait, Steam name, character, run, chips (SAVED RUN, ASCENSION, MODEL MISSING) and ping bars per host, best ping first, other versions greyed CAN'T JOIN; empty list offers HOST PUBLIC with a countdown; Quick Join shows its pick 2 s; joining shows the host and steps. The lobby is a face-off with Steam names under the portraits, the partner's perks and ping, the empty seat's wait, sounds on join/ready; MODEL MISSING shows the slot's own model, told only to the one who lacks the mod. Both PCs need this build: 0.3.7d and older don't list the",
      "commit": "7a1d444"
+    },
+    {
+     "at": "2026-12-10T10:18:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Installed on the PC (DLL C7CC0A58, all three copies, with the 6 new TESTS checks). The Deck waits for your Tailscale approval: https://login.tailscale.com/a/l3790cf5359242"
+    },
+    {
+     "at": "2026-12-10T10:20:13+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Installed on the PC and the Deck: DLL C7CC0A58 (all three copies on each) with the 6 new TESTS checks; both need this build to see each other's lobbies"
     }
    ],
-   "progress": "Browse Hosts is a list with a preview: arena picture, portrait, Steam name, character, run, chips (SAVED RUN, ASCENSION, MODEL MISSING) and ping bars per host, best ping first, other versions greyed CAN'T JOIN; empty list offers HOST PUBLIC with a countdown; Quick Join shows its pick 2 s; joining shows the host and steps. The lobby is a face-off with Steam names under the portraits, the partner's perks and ping, the empty seat's wait, sounds on join/ready; MODEL MISSING shows the slot's own model, told only to the one who lacks the mod. Both PCs need this build: 0.3.7d and older don't list the",
+   "progress": "Installed on the PC and the Deck: DLL C7CC0A58 (all three copies on each) with the 6 new TESTS checks; both need this build to see each other's lobbies",
    "workshop": {
     "url": "https://claude.ai/artifact/YEEgK7j9SRGRuGwFMLBrdk",
     "title": "Browse Hosts and the Lobby, Refined"
