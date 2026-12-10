@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T18:46:13+01:00",
+ "updated": "2026-12-10T23:50:52+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7440,9 +7440,54 @@
     "bcd8543"
    ],
    "version": "0.3.7f"
+  },
+  {
+   "id": "online-2",
+   "title": "online",
+   "ask": "next online moves",
+   "source": "You, 2026-12-10",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 46,
+   "stage": "workshop",
+   "created": "2026-12-10T23:39:22+01:00",
+   "updated": "2026-12-10T23:50:52+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T23:39:22+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T23:39:22+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-10T23:50:52+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Where online stands tonight (0 online sessions since 9 Dec, 8 cards waiting on a two-PC test, 5 of 8 bosses and 8 of 16 stops online, the known gaps); G1 whether new online work waits on a test; the order of 11 next moves (solo's boss-arena extras, the last three bosses, the other 8 stops, what your partner sees of you, DAILY and STYLE for two, Discord lobby posts, team perks, quick messages, removing a player, the early-test label); the questions behind them with drawn screens: B1 reaching arenas 8/12 in tests, S1 supply crates for two, E1 Josh's partner online, E2 contracts for two, D1 daily"
+    }
+   ],
+   "progress": "Where online stands tonight (0 online sessions since 9 Dec, 8 cards waiting on a two-PC test, 5 of 8 bosses and 8 of 16 stops online, the known gaps); G1 whether new online work waits on a test; the order of 11 next moves (solo's boss-arena extras, the last three bosses, the other 8 stops, what your partner sees of you, DAILY and STYLE for two, Discord lobby posts, team perks, quick messages, removing a player, the early-test label); the questions behind them with drawn screens: B1 reaching arenas 8/12 in tests, S1 supply crates for two, E1 Josh's partner online, E2 contracts for two, D1 daily",
+   "workshop": {
+    "url": "https://claude.ai/artifact/U371pzpy7CfqQi25sbirEP",
+    "title": "Online: Next Moves"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/U371pzpy7CfqQi25sbirEP",
+   "title": "Online: Next Moves",
+   "date": "2026-12-10",
+   "state": "open",
+   "about": "Where online stands tonight (0 online sessions since 9 Dec, 8 cards waiting on a two-PC test, 5 of 8 bosses and 8 of 16 stops online, the known gaps); G1 whether new online work waits on a test; the order of 11 next moves (solo's boss-arena extras, the last three bosses, the other 8 stops, what your partner sees of you, DAILY and STYLE for two, Discord lobby posts, team perks, quick messages, removing a player, the early-test label); the questions behind them with drawn screens: B1 reaching arenas 8/12 in tests, S1 supply crates for two, E1 Josh's partner online, E2 contracts for two, D1 daily for two, Y1 style showdown, L1 Discord posts, M1 quick messages; P1 six team perks"
+  },
   {
    "url": "https://claude.ai/artifact/NWFTUZG91zzd8Yzn3gWv5Z",
    "title": "Achievements",
