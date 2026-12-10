@@ -16,6 +16,7 @@ std::string_view ShopOfferKindName(ShopOfferKind k) {
         case ShopOfferKind::Perk: return "perk";
         case ShopOfferKind::Item: return "item";
         case ShopOfferKind::Refine: return "refine";
+        case ShopOfferKind::SkillUpgrade: return "skill";
     }
     return "heal";
 }

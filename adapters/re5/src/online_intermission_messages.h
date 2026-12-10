@@ -82,6 +82,8 @@ constexpr std::uint8_t kStopWon = 2;    // the choice's chance came up
 constexpr std::uint8_t kStopAmmoAll = 1, kStopAmmoInHand = 2;
 // A route row's catalog id when its node is a "?" stop (both machines' maps show it).
 constexpr const char* kStopRouteId = "stop";
+// A shop's upgrade row's catalog id when it is the character skill's (2026-12-10): no gun, its own help line.
+constexpr const char* kSkillUpgradeId = "skill";
 struct StopBlock {
     std::uint8_t index = 0;               // the stop's index plus one (0: no stop)
     std::array<std::uint8_t, 2> votes{};  // P1's and P2's vote plus one (0: none yet)

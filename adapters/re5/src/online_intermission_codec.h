@@ -122,8 +122,10 @@ inline bool ValidView(const View& v) {
             if (v.phase != Phase::Shop || row.gameItem || row.quantity || !row.catalogId.empty() || (row.purchased && row.enabled)) return false;
         } else if (row.kind == Kind::Upgrade) {
             // The gun it is for (its item, for its picture), no count, no catalog id.
+            // A character skill's upgrade (2026-12-10) has no gun and the catalog id kSkillUpgradeId.
             if (v.phase != Phase::Shop || (row.gameItem && (row.gameItem < 0x0100 || row.gameItem > 0x01FF)) || row.quantity ||
-                !row.catalogId.empty() || (row.purchased && row.enabled)) return false;
+                (!row.catalogId.empty() && (row.catalogId != kSkillUpgradeId || row.gameItem)) || (row.purchased && row.enabled))
+                return false;
         } else if (row.kind == Kind::VoteStop) {
             // A stop's choice: its cost (price), the item it hands over (gameItem), nothing bought.
             if (v.phase != Phase::Stop || row.quantity || row.purchased || !Printable(row.catalogId, kCatalogLimit)) return false;

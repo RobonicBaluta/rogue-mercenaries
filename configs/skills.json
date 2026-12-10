@@ -1,0 +1,135 @@
+{
+  "_comment": [
+    "The character skills (the Character Skills workshop, 2026-12-10): one skill per character on LB+RB (key Q) from the run's start.",
+    "A skin's own special moves to LB+R3 (key X). Written by hand, not by scripts/write_perks.py.",
+    "Switches, no code change needed: \"enabled\" at the top turns every skill off; a character's \"enabled\" turns theirs off;",
+    "a skin set to false in \"skins\" plays without it (a skin not listed has it). Turned off, everything is as it was before.",
+    "charge kinds: time (cooldown_seconds), long (cooldown_seconds, seconds_per_kill off each kill), kills (kills; a melee kill",
+    "counts two), style (kills of one style: melee or headshot), stock (holds stock, one per kills), streak (kills in a row, each",
+    "within window_seconds), hurt (hurt_share of your health lost). Only your own kills fill it; it carries from arena to arena.",
+    "upgrades: the shop's two levels, first faster (kills, clock or damage needed x 0.75), then harder (power x 1.5), at prices.",
+    "own_special: the character's special as it is today is the skill (Claire's Biker Charge, Krauser's Mutated Arm)."
+  ],
+  "schema_version": 1,
+  "enabled": true,
+  "upgrades": {"faster": 0.25, "harder": 0.5, "prices": [5000, 9000]},
+  "characters": [
+    {
+      "character": "chris",
+      "enabled": true,
+      "skins": {"chris_bsaa": true, "chris_safari": true, "chris_stars": true, "chris_warrior": true, "chris_heavy_metal": true,
+                "chris_gunslinger": true, "chris_re6": true},
+      "skill": {"kind": "haymaker", "name": "One-Two Haymaker", "icon": "fist", "power": 600,
+                "charge": {"kind": "kills", "kills": 10},
+                "text": "Straight, Hook, Haymaker on whoever is ahead. 10 kills."}
+    },
+    {
+      "character": "sheva",
+      "enabled": true,
+      "skins": {"sheva_bsaa": true, "sheva_clubbin": true, "sheva_tribal": true, "sheva_business": true, "sheva_fairy_tale": true,
+                "sheva_hound_wolf": true, "sheva_andf": true},
+      "skill": {"kind": "scout_mark", "name": "Scout's Mark", "icon": "crosshair", "cooldown_seconds": 20, "duration_seconds": 10,
+                "power": 5, "charge": {"kind": "time"},
+                "text": "Marks the 5 nearest enemies for 10 s: every hit crits. 20 s."}
+    },
+    {
+      "character": "jill",
+      "enabled": true,
+      "skins": {"jill_bsaa": true, "jill_battle_suit": false, "jill_classic": false},
+      "skill": {"kind": "sweep_flip", "name": "Sweep and Flip", "icon": "boot", "cooldown_seconds": 12, "power": 500,
+                "charge": {"kind": "time"},
+                "text": "Sweep Kick knocks down those ahead, Flip Kick finishes one. 12 s."}
+    },
+    {
+      "character": "wesker",
+      "enabled": true,
+      "skins": {"wesker_midnight": false, "wesker_stars": false, "wesker_re4": true},
+      "skill": {"kind": "cobra_chain", "name": "Cobra Chain", "icon": "fist", "power": 700,
+                "charge": {"kind": "kills", "kills": 12},
+                "text": "Cobra Strike, Jaguar Kick, Panther Fang ahead. 12 kills."}
+    },
+    {
+      "character": "josh",
+      "enabled": true,
+      "skins": {"josh_bsaa": true},
+      "skill": {"kind": "max_straight", "name": "Maximum Straight", "icon": "fist", "power": 2500,
+                "charge": {"kind": "style", "kills": 5, "style": "melee"},
+                "text": "One punch that sends whoever is ahead flying. 5 melee kills."}
+    },
+    {
+      "character": "barry",
+      "enabled": true,
+      "skins": {"barry_stars": true},
+      "skill": {"kind": "demolition", "name": "Demolition Charge", "icon": "explosion", "power": 1500, "duration_seconds": 3,
+                "cooldown_seconds": 1, "charge": {"kind": "stock", "stock": 2, "kills": 10},
+                "text": "A charge at his feet: 3 s later it floors all within 5 m."}
+    },
+    {
+      "character": "rebecca",
+      "enabled": true,
+      "skins": {"rebecca_stars": true, "rebecca_winter": true},
+      "skill": {"kind": "field_surgery", "name": "Field Surgery", "icon": "medkit", "cooldown_seconds": 100, "power": 0.4,
+                "charge": {"kind": "long", "seconds_per_kill": 3},
+                "text": "Heals her and her partner 40%, clears burns and chills."}
+    },
+    {
+      "character": "excella",
+      "enabled": true,
+      "skins": {"excella_dress": true, "excella_experimenter": true},
+      "skill": {"kind": "disco_spin", "name": "Disco Spin", "icon": "tornado", "power": 800,
+                "charge": {"kind": "style", "kills": 4, "style": "melee"},
+                "text": "A spin that knocks down all within 3 m. 4 melee kills."}
+    },
+    {
+      "character": "leon",
+      "enabled": true,
+      "skins": {"leon_dsc": true, "leon_jacket": true},
+      "skill": {"kind": "lucky_break", "name": "Lucky Break", "icon": "star", "power": 6,
+                "charge": {"kind": "streak", "kills": 3, "window_seconds": 3},
+                "text": "Next 6 shots crit for triple damage. 3 kills in a row."}
+    },
+    {
+      "character": "ada",
+      "enabled": true,
+      "skins": {"ada_agent": true, "ada_assignment": true, "ada_red_dress": true, "ada_damnation": true},
+      "skill": {"kind": "assassin_mark", "name": "Assassin's Mark", "icon": "crosshair", "power": 0.5, "duration_seconds": 8,
+                "charge": {"kind": "style", "kills": 5, "style": "headshot"},
+                "text": "For 8 s her shots kill enemies under half health. 5 headshots."}
+    },
+    {
+      "character": "hunk",
+      "enabled": true,
+      "skins": {"hunk_re2r": true, "hunk_death": true},
+      "skill": {"kind": "umbrella_strike", "name": "Umbrella Strike", "icon": "rocket", "power": 1500, "duration_seconds": 2,
+                "charge": {"kind": "kills", "kills": 20},
+                "text": "Marks the spot ahead: 2 s later three blasts land. 20 kills."}
+    },
+    {
+      "character": "claire",
+      "enabled": true,
+      "own_special": true
+    },
+    {
+      "character": "krauser",
+      "enabled": true,
+      "own_special": true
+    },
+    {
+      "character": "piers",
+      "enabled": true,
+      "skins": {"piers_asia": true, "piers_driver_blue": true, "piers_driver_yellow": true, "piers_driver_elza": true,
+                "piers_injured": true, "piers_retro": true},
+      "skill": {"kind": "overcharge", "name": "Overcharge", "icon": "bolt", "power": 1500, "cooldown_seconds": 1,
+                "charge": {"kind": "stock", "stock": 3, "kills": 10},
+                "text": "Fires a bolt through all in a line 30 m long. Holds 3."}
+    },
+    {
+      "character": "sherry",
+      "enabled": true,
+      "skins": {"sherry_asia": true, "sherry_edonia": true, "sherry_monitor": true, "sherry_schoolgirl": true},
+      "skill": {"kind": "g_surge", "name": "G-Virus Surge", "icon": "syringe", "duration_seconds": 4,
+                "charge": {"kind": "hurt", "hurt_share": 0.5},
+                "text": "Heals her to full, untouchable for 4 s. Fills as she is hurt."}
+    }
+  ]
+}

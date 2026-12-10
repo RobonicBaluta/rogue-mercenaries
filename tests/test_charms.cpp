@@ -218,12 +218,19 @@ TEST_CASE("a charm's special and grab escape work only while it is carried", "[c
     CHECK(h.rc.Invulnerable(2.5));  // a flip is untouchable for its duration, as a dash is
     CHECK_FALSE(h.rc.Invulnerable(2.7));
 
-    // A build's own special stays; the charm's does not take its slot.
+    // A build's own special stays on LB+RB; the charm's takes the free LB+R3 (the Character Skills workshop's R2, 2026-12-10:
+    // Ada's Assassin's Mark on LB+RB, her Grapple Gun's Flip on LB+R3), usable only while the charm is carried.
     const json dash = {{"special", {{"kind", "dash"}, {"name", "Dash"}, {"cooldown_seconds", 3.0}}}, {"charms", {kGrapple}}};
     test::Harness w(test::Load(Sources(dash)));
     REQUIRE(w.rc.StartRun("alpha", 3, "alpha_build").ok());
+    REQUIRE(w.rc.BeginArena(0.0).ok());
     CHECK(w.rc.state().character.build.special.kind == "dash");
-    CHECK(w.rc.state().character.build.special_charm.empty());
+    CHECK(w.rc.state().character.build.special_2.kind == "flip");
+    CHECK(w.rc.state().character.build.special_charm_slot == 1);
+    CHECK(w.rc.UseSpecial(1.0, 1.0, 1).code == ErrorCode::NotEligible);  // not carried
+    REQUIRE(w.rc.UseSpecial(1.0).ok());  // the dash is its own
+    w.rc.SetCarriedCharms({"grapple_gun"});
+    CHECK(w.rc.UseSpecial(2.0, 1.0, 1).ok());
 }
 
 TEST_CASE("a supply perk's gun takes the place of the starting gun of its kind, better", "[charms]") {

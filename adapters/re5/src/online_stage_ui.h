@@ -614,6 +614,7 @@ private:
                 // M11b B5: an upgrade or a refine of one of your guns, done in the host's run (Shop B's UPGRADES tab).
                 item.key = "offer/upgrade/" + std::to_string(row.choice);
                 item.icon = "star";
+                const bool skill = row.catalogId == online_intermission::kSkillUpgradeId;  // the character skill's (2026-12-10)
                 item.gameItem = row.gameItem;  // its gun's picture, the star in its corner (the Shop Upgrade workshop)
                 item.category = "UPGRADES";
                 for (char& c : item.label) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
@@ -621,7 +622,7 @@ private:
                     for (char& c : name) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
                     item.label = name;
                     item.level = level;
-                    item.help = row.detail + "\nMore rounds, faster reload and fire, as levels allow.";
+                    item.help = skill ? row.detail : row.detail + "\nMore rounds, faster reload and fire, as levels allow.";
                     const auto to = row.title.rfind(" to Lv ");
                     if (upgradeLines_ && row.gameItem && to != std::string::npos) {
                         item.sections = upgradeLines_(row.gameItem, std::atoi(row.title.c_str() + to + 7), view.epoch);

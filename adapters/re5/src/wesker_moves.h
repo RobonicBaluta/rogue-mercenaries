@@ -85,11 +85,14 @@ constexpr std::uint8_t kFormWorn = 1;    // Uroboros's body and arm on him
 constexpr std::uint8_t kFormScene = 2;   // his transformation's scene
 constexpr std::uint8_t kFormEnding = 4;  // its end (the mass folds in)
 constexpr std::uint8_t kFormAll = kFormWorn | kFormScene | kFormEnding;
+// The character skills' chains (the Character Skills workshop, 2026-12-10): each character's own melee motions played in a
+// row (mod.cpp's SkillChains), for every character, not only Wesker.
 enum class Move : std::uint8_t {
     None, Dash, Lunge, Burst, Transform, TransformPlain, Revert, RevertPlain, Strike, Lash, Slam, Javelin, Tornado, Surge, Eruption,
     ArmDance, Leap,  // the Uroboros Wesker Oomph workshop, 2026-12-10
+    Haymaker, SweepFlip, CobraChain, MaxStraight, MaxStraightOwn, DiscoSpin,
 };
-constexpr std::uint8_t kLastMove = static_cast<std::uint8_t>(Move::Leap);
+constexpr std::uint8_t kLastMove = static_cast<std::uint8_t>(Move::DiscoSpin);
 struct Look {
     std::uint8_t form = 0;
     Move move = Move::None;
@@ -118,6 +121,12 @@ inline const char* BossMoveName(Move m) {
         case Move::Eruption: return "uroboros_eruption";
         case Move::ArmDance: return "uroboros_arm_dance";
         case Move::Leap: return "uroboros_leap";
+        case Move::Haymaker: return "haymaker";
+        case Move::SweepFlip: return "sweep_flip";
+        case Move::CobraChain: return "cobra_chain";
+        case Move::MaxStraight: return "max_straight";
+        case Move::MaxStraightOwn: return "max_straight_own";
+        case Move::DiscoSpin: return "disco_spin";
         case Move::None: break;
     }
     return "";

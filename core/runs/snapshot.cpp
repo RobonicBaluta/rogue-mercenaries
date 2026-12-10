@@ -349,6 +349,18 @@ RunSnapshot RunController::Snapshot(double now) const {
                     v.detail = p->description;
                 }
                 break;
+            case ShopOfferKind::SkillUpgrade: {
+                // The character's skill one level up (shown as Lv 1 to 3): first it charges faster, then it hits harder.
+                const int slot = run_.character.build.skill_slot;
+                const SkinSpecial& sp = run_.character.build.Special(std::max(0, slot));
+                v.id = sp.icon.empty() ? std::string("star") : sp.icon;
+                v.level = o.target_level;
+                v.title = sp.name + " to Lv " + std::to_string(o.target_level + 2);
+                const SkillsConfig& sk = c.skills();
+                v.detail = o.target_level == 0 ? "Your skill charges " + Percent(sk.faster) + " faster"
+                                               : "Your skill hits " + Percent(sk.harder) + " harder";
+                break;
+            }
             case ShopOfferKind::Item:
                 v.id = o.item_id;
                 if (const EquipmentDef* e = c.loadouts().FindEquipment(o.item_id)) {

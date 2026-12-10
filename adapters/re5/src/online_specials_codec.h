@@ -32,15 +32,20 @@ using online_inventory::Binding;
 // 2026-11-30 (Midnight Wesker's rework): the form's own moves, and End (END IT: the stacks its seconds gave back in `stacks`).
 // ArmSweep (Krauser's Mutated Arm, 2026-11-30): its kills are melee kills (his arrows back). Vampire (M11b B6, 2026-11-30):
 // a vampiric mini-boss's hit on the guest, its one hit the mini-boss and the health it took: the host heals it with that.
+// Skill (the Character Skills workshop, 2026-12-10): the guest's character skill (configs/skills.json). The use itself has
+// `stacks` 1: the host spends its charge on the guest's seat (RunController::HostUsesSkill: Lucky Break's crits, Assassin's
+// Mark's window), and with `heal` (Rebecca's Field Surgery) heals its own player that percent of their health. Its hits that
+// come once the use was sent go in more Skill uses with `stacks` 0 (nothing spent again).
 // ArmDance and Leap (the Uroboros Wesker Oomph workshop, 2026-12-10): the form's finisher and its leap.
 enum class Move : std::uint8_t { Other, Dash, Lunge, Burst, Flip, Dodge, Transform, Strike, Smg, Cover, Heal, End, Lash, Javelin, Slam,
-                                 Tornado, Surge, Eruption, ArmSweep, Vampire, ArmDance, Leap };
-constexpr Move kLastMove = Move::Leap;
+                                 Tornado, Surge, Eruption, ArmSweep, Vampire, ArmDance, Leap, Skill };
+constexpr Move kLastMove = Move::Skill;
 // The form's moves that hit (the host throws the bodies they kill, and knocks down the big ones that live).
 constexpr bool FormMove(Move m) {
     return m == Move::Lash || m == Move::Javelin || m == Move::Slam || m == Move::Tornado || m == Move::Surge || m == Move::Eruption ||
            m == Move::ArmDance || m == Move::Leap;
 }
+constexpr std::uint16_t kMaxSkillHeal = 100;  // Move::Skill's heal: a percent of the partner's health
 constexpr std::uint8_t kHoldAll = 1;   // flags: every arena enemy is held for `holdTenths` (Uroboros's scene)
 constexpr std::uint8_t kHoldHits = 2;  // flags: the hits' enemies are held for `holdTenths` (a perfect dodge; damage may be 0)
 
@@ -58,7 +63,8 @@ struct Action {
     std::uint8_t count = 0;       // hits
     std::uint8_t crits = 0;       // sure crits for the guest's next shots (a perfect dodge's reward)
     std::uint16_t heal = 0;       // Move::Heal: the health the big heal gave (1..65535), else 0
-    std::uint8_t stacks = 0;      // Move::Transform: the guest's stacks once it began; Move::End: once its seconds came back
+    std::uint8_t stacks = 0;      // Move::Transform: the guest's stacks once it began; Move::End: once its seconds came back;
+                                  // Move::Skill: 1 on the use itself
     std::array<Hit, kHits> hits{};
     bool operator==(const Action&) const = default;
 };
@@ -79,8 +85,11 @@ struct Message {
 
 inline bool Valid(const Action& a) {
     // A heal is that alone: its health, no hits, holds or crits; any other use has no heal.
-    if (a.move == Move::Heal ? (!a.heal || a.count || a.flags || a.holdTenths || a.crits) : a.heal != 0) return false;
-    if (a.stacks && a.move != Move::Transform && a.move != Move::End) return false;
+    // A skill's heal is a percent (Field Surgery's for the partner).
+    if (a.move == Move::Heal ? (!a.heal || a.count || a.flags || a.holdTenths || a.crits)
+                             : a.move == Move::Skill ? a.heal > kMaxSkillHeal : a.heal != 0) return false;
+    if (a.stacks && a.move != Move::Transform && a.move != Move::End && !(a.move == Move::Skill && a.stacks == 1)) return false;
+    if (a.move == Move::Skill && a.heal && a.stacks != 1) return false;  // the heal goes with the use itself
     if (a.move == Move::Vampire && (a.count != 1 || a.flags || a.crits)) return false;  // one hit: the mini-boss, the health
     if (!a.revision || a.move > kLastMove || a.flags > (kHoldAll | kHoldHits) ||
         (!(a.flags & (kHoldAll | kHoldHits)) && a.holdTenths) || a.count > kHits || a.crits > kMaxCrits) return false;

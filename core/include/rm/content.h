@@ -32,6 +32,7 @@ struct ContentSources {
     std::string maps;        // maps.json (optional; the director only runs on listed maps)
     std::string stops;       // stops.json (optional; no "?" stops without it)
     std::string missions;    // missions.json (optional; no style missions without it)
+    std::string skills;      // skills.json (optional; no character skills without it)
 };
 
 /// A content folder's files: each one's name, its ContentSources field and whether it must be there (the others are
@@ -144,6 +145,8 @@ public:
     [[nodiscard]] const StopsConfig& stops() const { return stops_; }
     /// missions.json: a style stage's 20-second missions (rm/missions.h); disabled without the file.
     [[nodiscard]] const MissionsConfig& missions() const { return missions_; }
+    /// skills.json: the characters' skills (rm/characters.h SkillsConfig), already on the skins' builds; off without the file.
+    [[nodiscard]] const SkillsConfig& skills() const { return skills_; }
     [[nodiscard]] const MapDef* FindMapByStage(int stage) const {
         for (const MapDef& m : maps_) {
             if (m.stage == stage) return &m;
@@ -178,6 +181,7 @@ private:
     std::vector<MapDef> maps_;
     StopsConfig stops_;
     MissionsConfig missions_;
+    SkillsConfig skills_;
 
     StringMap<std::size_t> perk_index_;
     StringMap<std::size_t> weapon_index_;

@@ -294,6 +294,8 @@ struct OnlineStageCombat {
                 snapshot.hud->guestRounds = HostGuestRounds(startup.epoch);
                 // The host's live elites (M11b B6, 2026-11-30): the guest's copies take their looks and threats from it.
                 snapshot.hud->elites = HostElites();
+                // The guest's character skill as its seat counts it, and the host's Field Surgery on the guest (2026-12-10).
+                snapshot.hud->skills = HostGuestSkills(*session, now);
             }
         }
         if (phase == netprobe::ArenaPhase::Cleared && startup.bridge) {

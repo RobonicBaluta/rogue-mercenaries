@@ -92,7 +92,7 @@ TEST_CASE("his look: the borrowed moves by name, and what a new look asks of the
     CHECK(wk::MoveOf("uroboros_tornado") == wk::Move::Tornado);
     CHECK(wk::MoveOf("uroboros_arm_dance") == wk::Move::ArmDance);
     CHECK(wk::MoveOf("uroboros_leap") == wk::Move::Leap);
-    CHECK(wk::kLastMove == static_cast<std::uint8_t>(wk::Move::Leap));
+    CHECK(static_cast<std::uint8_t>(wk::Move::Leap) <= wk::kLastMove);  // the character skills' chains come after it
     CHECK(wk::Valid(wk::Look{wk::kFormAll, wk::Move::ArmDance, 3, 9}));
     CHECK(wk::Valid(wk::Look{wk::kFormAll, wk::Move::Leap, 3, 9}));
     CHECK(wk::Valid(wk::Look{wk::kFormAll, wk::Move::Eruption, 3, 9}));
@@ -177,7 +177,7 @@ TEST_CASE("the guest's look and its transformation's stacks cross in its special
         CHECK(heard.actions[0].move == move);
         CHECK(heard.actions[0].hits[0].damage == 7560);
     }
-    CHECK(sp::kLastMove == sp::Move::Leap);
+    CHECK(sp::Move::Leap < sp::kLastMove);  // the character skill's use comes after it
     CHECK_FALSE(sp::FormMove(sp::Move::Dash));
     CHECK_FALSE(sp::FormMove(sp::Move::End));
 }
@@ -199,7 +199,7 @@ TEST_CASE("the host's look crosses in the heartbeat's last block", "[wesker][onl
     m.snapshot.hud = hud;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 380);  // 308 until the look, 316 until the guest's arrows (2026-11-30), 320 until the rounds back, 340 until the elites
+    CHECK(packet.size() == 388);  // 308 until the look, 316 until the guest's arrows (2026-11-30), 320 until the rounds back, 340 until the elites, 380 until the skills
     CHECK(packet[aw::kLookAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
@@ -312,7 +312,7 @@ TEST_CASE("the guest's headshot rounds cross by gun in the heartbeat's own block
     for (std::size_t i = aw::kRoundsAt; i < aw::kRoundsAt + aw::kRoundsSize; ++i) CHECK(packet[i] == 0);
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
     CHECK_FALSE(copy.snapshot.hud->guestRounds);
-    CHECK(aw::kPacketSize == 380);
+    CHECK(aw::kPacketSize == 388);
 }
 
 TEST_CASE("Krauser's arm crosses as its own move", "[wesker][online]") {

@@ -142,6 +142,22 @@ inline bool ValidElites(const ArenaElites& s) {
     }
     return true;
 }
+// The character skills (the Character Skills workshop, 2026-12-10): the host counts the guest's kills and the damage it takes, so
+// it sends what the guest's skill holds (RunController::MirrorSkill on the guest's shadow run): its charges, the way to the
+// next (of 255), its shop level and a long clock's seconds left; and its own Field Surgery's heals of the guest, counted on,
+// with the last one's percent.
+struct ArenaSkills {
+    std::uint8_t charges = 0;
+    std::uint8_t fill = 0;          // of 255
+    std::uint8_t level = 0;         // 0..2
+    std::uint8_t longLeft = 0;      // seconds
+    std::uint8_t healSerial = 0;    // counted on (it may wrap)
+    std::uint8_t healPercent = 0;   // 1..100 once there was one
+    bool operator==(const ArenaSkills&) const = default;
+};
+inline bool ValidSkills(const ArenaSkills& s) {
+    return s.level <= 2 && s.charges <= 9 && s.healPercent <= 100 && (s.healSerial == 0 || s.healPercent > 0);
+}
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
     std::int32_t keys = 0;
@@ -163,6 +179,8 @@ struct ArenaHud {
     std::optional<ArenaRounds> guestRounds;
     // 2026-11-30 (M11b B6): the host's live elites (ArenaElites).
     std::optional<ArenaElites> elites;
+    // 2026-12-10: the guest's skill as the host counts it (ArenaSkills).
+    std::optional<ArenaSkills> skills;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -219,7 +237,9 @@ constexpr std::size_t kRoundsAt = kArrowsAt + kArrowsSize;  // 320 until 2026-11
 constexpr std::size_t kRoundsSize = 4 + ArenaRounds::kMax * 4;  // flag, count, 0, 0; each gun's item 2, its total 2
 constexpr std::size_t kElitesAt = kRoundsAt + kRoundsSize;  // 340 until 2026-11-30; then the host's elites (M11b B6):
 constexpr std::size_t kElitesSize = 4 + ArenaElites::kMax * 6;  // flag, count, 0, 0; each enemy 2, kind, health, armor, 0
-constexpr std::size_t kPacketSize = kElitesAt + kElitesSize;
+constexpr std::size_t kSkillsAt = kElitesAt + kElitesSize;  // 380 until 2026-12-10; then the guest's skill (ArenaSkills):
+constexpr std::size_t kSkillsSize = 8;                      // flag, charges, fill, level, long seconds, heal serial, percent, 0
+constexpr std::size_t kPacketSize = kSkillsAt + kSkillsSize;
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -301,6 +321,7 @@ inline bool Valid(const Message& m) {
                            h.champion->phase > h.champion->phases || h.champion->phases > 8)) return false;
         if (h.statuses && !ValidStatuses(*h.statuses)) return false;
         if (h.elites && !ValidElites(*h.elites)) return false;
+        if (h.skills && !ValidSkills(*h.skills)) return false;
         if (h.look && !wesker::Valid(*h.look)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
@@ -438,6 +459,16 @@ inline bool Encode(const Message& m, Packet& out) {
                 q[3] = e.health;
                 q[4] = e.armor;
             }
+        }
+        if (h.skills) {
+            auto* p = out.data() + kSkillsAt;
+            p[0] = 1;
+            p[1] = h.skills->charges;
+            p[2] = h.skills->fill;
+            p[3] = h.skills->level;
+            p[4] = h.skills->longLeft;
+            p[5] = h.skills->healSerial;
+            p[6] = h.skills->healPercent;
         }
         if (h.look) {
             auto* p = out.data() + kLookAt;
@@ -604,6 +635,12 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             }
             if (!ValidElites(elites)) return false;
         } else if (std::any_of(ep, ep + kElitesSize, [](std::uint8_t b) { return b != 0; })) {
+            return false;
+        }
+        if (const auto* kp = bytes + kSkillsAt; kp[0] == 1 && !kp[7]) {
+            h.skills = ArenaSkills{kp[1], kp[2], kp[3], kp[4], kp[5], kp[6]};
+            if (!ValidSkills(*h.skills)) return false;
+        } else if (std::any_of(kp, kp + kSkillsSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
         if (const auto* lp = bytes + kLookAt; lp[0] == 1 && !lp[5] && !lp[6] && !lp[7]) {

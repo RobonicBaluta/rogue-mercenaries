@@ -1782,7 +1782,9 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
     CHECK(noon.headshot_refund.count("magnum") == 1);
     CHECK(noon.usable_weapons.Allows("m29", "magnum"));
     CHECK_FALSE(noon.usable_weapons.Allows("ithaca_m37", "shotgun"));
-    CHECK(skin("piers", "piers_asia")->build.special.kind == "dash");
+    // His Overcharge on the button is his skill (configs/skills.json, 2026-12-10): his Dash moved to LB+R3.
+    CHECK(skin("piers", "piers_asia")->build.special.kind == "overcharge");
+    CHECK(skin("piers", "piers_asia")->build.special_2.kind == "dash");
     // Krauser's trait is his Mutated Arm, a special on the first free button.
     const PerkDef* arm = r.content->FindPerk("krauser_mutated_arm");
     REQUIRE(arm != nullptr);

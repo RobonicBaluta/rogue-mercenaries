@@ -236,7 +236,7 @@ json ShopOfferToJson(const ShopOffer& o) {
 
 ShopOffer ShopOfferFromJson(const json& j) {
     ShopOffer o;
-    o.kind = KindByName(Get(j, "kind", std::string()), ShopOfferKind::Heal, ShopOfferKind::Refine, ShopOfferKind::Heal, ShopOfferKindName);
+    o.kind = KindByName(Get(j, "kind", std::string()), ShopOfferKind::Heal, ShopOfferKind::SkillUpgrade, ShopOfferKind::Heal, ShopOfferKindName);
     o.price = Get(j, "price", std::int64_t{0});
     o.purchased = Get(j, "purchased", false);
     o.rarity = ParseRarity(Get(j, "rarity", std::string("common"))).value_or(Rarity::Common);
@@ -358,7 +358,14 @@ void PlayerToJson(const RunState& run, json& j, bool offers) {
                   {"crit", Fin(run.stats.crit)},             {"move_speed", Fin(run.stats.move_speed)}, {"heal", Fin(run.stats.heal)},
                   {"supplies", Fin(run.stats.supplies)},     {"gains", run.stats.gains}};
     json specials = json::array();
-    for (const RunState::SpecialUse& s : run.specials) specials.push_back({{"used_arena", s.used_arena}, {"uses", s.uses}});
+    for (const RunState::SpecialUse& s : run.specials) {
+        // A skill's charge goes with the run (R4: it carries over): charges, the way to the next, the shop's level.
+        json one = {{"used_arena", s.used_arena}, {"uses", s.uses}};
+        if (s.charges != 0) one["charges"] = s.charges;
+        if (s.fill != 0.0) one["fill"] = Fin(s.fill);
+        if (s.level != 0) one["level"] = s.level;
+        specials.push_back(std::move(one));
+    }
     j["specials"] = std::move(specials);
     j["perks"] = MapToJson(run.perks);
     json weapons = json::array();
@@ -416,6 +423,9 @@ void PlayerFromJson(const json& j, RunState& r) {
     for (std::size_t i = 0; i < r.specials.size() && i < sp.size(); ++i) {
         r.specials[i].used_arena = Get(sp[i], "used_arena", 0);
         r.specials[i].uses = Get(sp[i], "uses", 0);
+        r.specials[i].charges = std::clamp(Get(sp[i], "charges", 0), 0, 9);
+        r.specials[i].fill = std::clamp(Get(sp[i], "fill", 0.0), 0.0, 200.0);
+        r.specials[i].level = std::clamp(Get(sp[i], "level", 0), 0, 2);
     }
     MapFromJson(Get(j, "perks", json::object()), r.perks);
     for (const json& w : Get(j, "weapons", json::array())) r.weapons.push_back(WeaponFromJson(w));

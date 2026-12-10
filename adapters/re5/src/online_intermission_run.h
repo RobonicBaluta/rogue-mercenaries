@@ -177,7 +177,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                 view.rows[view.count - 1].purchased = offer.purchased;
                 continue;
             }
-            if ((offer.kind == "upgrade" || offer.kind == "refine") && offer.price >= 0) {
+            if ((offer.kind == "upgrade" || offer.kind == "refine" || offer.kind == "skill") && offer.price >= 0) {
                 // M11b B5: the gun's upgrade or refine, done in the host's session (the gun's item for its picture).
                 std::uint16_t gun = 0;
                 for (const auto& w : run->weapons) {
@@ -188,7 +188,8 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                 if (!add(Kind::Upgrade, i, !offer.purchased && offer.price <= run->supplies, offer.title, offer.detail)) return std::nullopt;
                 view.rows[view.count - 1].price = static_cast<std::uint64_t>(offer.price);
                 view.rows[view.count - 1].purchased = offer.purchased;
-                view.rows[view.count - 1].gameItem = gun;
+                view.rows[view.count - 1].gameItem = offer.kind == "skill" ? 0 : gun;
+                if (offer.kind == "skill") view.rows[view.count - 1].catalogId = kSkillUpgradeId;  // the character skill's (2026-12-10)
                 continue;
             }
             if (offer.kind == "weapon" && offer.price >= 0) {

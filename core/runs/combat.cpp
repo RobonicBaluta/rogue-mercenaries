@@ -247,15 +247,25 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
         if (const ElementDef* d = content_->FindElement(Element::Toxic)) b.status_mult *= d->taken_mult;
     }
 
+    // Ada's Assassin's Mark: while it lasts a gun hit on an enemy under its share of health (no boss) kills it.
+    const bool skill_execute = hit.weapon_id && !hit.target_is_boss && !hit.is_melee.value_or(false) && hit.now < run_.execute_until &&
+                               target_fraction && *target_fraction < run_.execute_below;
+    if (skill_execute && weapon != nullptr) execute = true;
     b.crit_chance = no_crits ? 0.0 : std::clamp(crit_chance, 0.0, eco.damage.max_crit_chance);
     // Roll only when a crit is possible so the combat stream advances only for crit builds.
     if (b.crit_chance > 0.0) b.crit = streams_->combat.NextDouble() < b.crit_chance;
-    // A perfect dodge's sure crits: the next shots (not a kick) crit whatever the roll.
-    if (!no_crits && !b.crit && run_.sure_crits > 0 && hit.weapon_id && !hit.is_melee.value_or(false)) {
+    // Sheva's Scout's Mark: every hit on a marked enemy is a critical (anyone's, melee too).
+    if (!no_crits && hit.target_marked) b.crit = true;
+    // A perfect dodge's sure crits: the next shots (not a kick) crit whatever the roll. Leon's Lucky Break's crit harder
+    // (sure_crit_mult) and are spent even on a hit that rolled a crit of its own.
+    double sure_mult = 0.0;
+    if (!no_crits && run_.sure_crits > 0 && hit.weapon_id && !hit.is_melee.value_or(false) && (!b.crit || run_.sure_crit_mult > 0.0)) {
         b.crit = true;
-        --run_.sure_crits;
+        sure_mult = run_.sure_crit_mult;
+        if (--run_.sure_crits <= 0) run_.sure_crit_mult = 0.0;
     }
     b.crit_multiplier = (best_crit_mult > 0.0 ? best_crit_mult : eco.damage.default_crit_multiplier) + crit_extra;
+    b.crit_multiplier = std::max(b.crit_multiplier, sure_mult);
 
     b.raw = b.route_mult * std::max(0.0, 1.0 + b.perk_bonus + b.kill_streak_bonus + b.build_bonus) * b.weapon_base_mult *
             std::max(0.0, 1.0 + b.weapon_bonus) * (b.crit ? b.crit_multiplier : 1.0) * b.status_mult;
@@ -263,6 +273,12 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
     out.multiplier = b.clamped;
     out.crit = b.crit;
     if (weapon != nullptr && !hit.target_is_boss) AddHitProcs(*weapon, hit.base_damage * out.multiplier, execute, out.procs);
+    if (skill_execute && weapon == nullptr) {  // a gun the run does not track (the game's own): the skill's kill still
+        WeaponProc p;
+        p.kind = ProcKind::Execute;
+        p.source = "assassin_mark";
+        out.procs.push_back(std::move(p));
+    }
     if (weapon != nullptr && hit.target_is_boss) {
         // A boss: only the burn and the poison of its elements (no arcs, freezes or legendary effects).
         std::vector<WeaponProc> procs;

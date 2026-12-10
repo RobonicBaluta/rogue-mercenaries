@@ -207,12 +207,57 @@ void ApplyPerkBuild(SkinBuild& build, const SkinBuild& perk) {
 }
 
 void ApplyCharmSpecial(SkinBuild& build) {
-    if (build.special.Any()) return;
+    if (!build.special_charm.empty()) return;
     for (const CharmDef& charm : build.charms) {
         if (!charm.special.Any()) continue;
-        build.special = charm.special;
+        // The first free button: LB+RB, else LB+R3 (the character's skill has LB+RB).
+        if (!build.special.Any()) {
+            build.special = charm.special;
+            build.special_charm_slot = 0;
+        } else if (!build.special_2.Any()) {
+            build.special_2 = charm.special;
+            build.special_charm_slot = 1;
+        } else {
+            return;
+        }
         build.special_charm = charm.id;
         return;
+    }
+}
+
+void ApplySkills(std::vector<CharacterDef>& characters, const SkillsConfig& skills, std::vector<std::string>& errors) {
+    for (const SkillEntry& entry : skills.characters) {
+        const auto c = std::find_if(characters.begin(), characters.end(), [&entry](const CharacterDef& d) { return d.id == entry.character; });
+        if (c == characters.end()) {
+            errors.push_back("skills.json: unknown character '" + entry.character + "'");
+            continue;
+        }
+        for (const auto& [skin_id, on] : entry.skins) {
+            (void)on;
+            if (FindSkin(*c, skin_id) == nullptr || skin_id.empty()) {
+                errors.push_back("skills.json: " + entry.character + " has no skin '" + skin_id + "'");
+            }
+        }
+        if (!skills.enabled || !entry.enabled) continue;
+        for (SkinDef& skin : c->skins) {
+            const auto sw = entry.skins.find(skin.id);
+            if (sw != entry.skins.end() && !sw->second) continue;
+            SkinBuild& b = skin.build;
+            if (entry.own_special) {
+                b.skill_slot = 0;
+                continue;
+            }
+            if (b.special.Any()) {
+                if (b.special_2.Any()) {
+                    errors.push_back("skills.json: " + c->id + "'s skin " + skin.id + " has two specials already: no button for " +
+                                     entry.skill.name + " (switch it off for this skin)");
+                    continue;
+                }
+                b.special_2 = b.special;  // R2 "both": the skin's own special moves to LB+R3
+            }
+            b.special = entry.skill;
+            b.skill_slot = 0;
+        }
     }
 }
 

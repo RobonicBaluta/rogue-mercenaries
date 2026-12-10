@@ -71,7 +71,7 @@ TEST_CASE("The host's elites cross in the heartbeat's own block", "[online][onli
     m.snapshot.hud->elites = elites;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(aw::kPacketSize == 380);
+    CHECK(aw::kPacketSize == 388);
     CHECK(packet[aw::kElitesAt] == 1);
     CHECK(packet[aw::kElitesAt + 1] == 2);
     aw::Message copy;

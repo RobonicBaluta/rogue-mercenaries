@@ -252,6 +252,26 @@ ONLINE LEADERBOARDS
       stick's click on a controller) to look through the scope, and again to leave it.
     - Skins with a special: Q on the keyboard, or LB+RB together on a controller. A
       second special: X, or both sticks pressed together.
+    - Character skills: every character has one skill on LB+RB (Q) from the start of a
+      run. Its ring fills from your own kills, the clock, melee kills, headshots, a quick
+      streak or the damage you take, and the line under the ring says how far it is
+      ("7 / 10 KILLS", "44 S", "2 OF 3"). The charge carries from arena to arena. A
+      skin's own special moves to LB+R3 (X). The shop sells two upgrades for it: the
+      first charges it 25% faster, the second makes it hit 50% harder.
+        Chris: One-Two Haymaker (10 kills). Sheva: Scout's Mark, every hit on the 5
+        nearest enemies crits for 10 s (20 s). Jill (BSAA): Sweep and Flip (12 s). RE4
+        Wesker: Cobra Chain (12 kills). Josh: Maximum Straight (5 melee kills). Barry:
+        Demolition Charge, holds 2 (one per 10 kills). Rebecca: Field Surgery, heals her
+        and her partner 40% and ends burns and chills (100 s, 3 s less a kill). Excella:
+        Disco Spin (4 melee kills). Leon: Lucky Break, 3 kills in a row make his next 6
+        shots crit for triple damage. Ada: Assassin's Mark, 5 headshots for 8 s of
+        shots that kill enemies under half health. HUNK: Umbrella Strike (20 kills).
+        Claire and Krauser keep their specials. Piers: his Overcharge bolt on the
+        button, holds 3 (one per 10 kills). Sherry: G-Virus Surge, fills as she is hurt,
+        heals her to full and keeps her untouchable 4 s.
+      Turning skills off: configs\skills.json. "enabled": false at its top turns them
+      all off; a character's own "enabled": false turns theirs off; a skin set to false
+      under "skins" plays without it. Off, everything is as it was before.
     - Between arenas, choose a reward, visit the SHOP and vote for the NEXT ROUTE.
       ORGANIZE INVENTORY opens your nine-slot grid in solo, couch and online play.
       In solo, ITEM BOX opens RE5's own screen for combining items when available.

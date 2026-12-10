@@ -168,6 +168,8 @@ if(RM_BUILD_TESTS)
         tests/test_music.cpp
         tests/test_albums.cpp
         tests/test_builds.cpp
+        tests/test_skills.cpp
+        tests/test_skills_online.cpp
         tests/test_supply_gifts.cpp
         tests/test_threat.cpp
         tests/test_rosters.cpp
@@ -286,12 +288,12 @@ if(RM_BUILD_TESTS)
     rm_project_warnings(rm_tests)
 
     set(RM_TEST_OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/test_output)
-    foreach(tag rng content perks weapons economy shop rewards routes run persistence telemetry characters items director builds threat rosters ladder rarity fx music modfiles safety-nets softlocks send-logs test-checks test-guide online_bosses online-run-card online-stops)
+    foreach(tag rng content perks weapons economy shop rewards routes run persistence telemetry characters items director builds threat rosters ladder rarity fx music modfiles safety-nets softlocks send-logs test-checks test-guide online_bosses online-run-card online-stops skills)
         add_test(NAME rm_tests.${tag} COMMAND rm_tests "[${tag}]" --reporter compact)
     endforeach()
     # Safety net: any test without one of the tags above still runs.
     add_test(NAME rm_tests.untagged
-        COMMAND rm_tests "~[rng]~[content]~[perks]~[weapons]~[economy]~[shop]~[rewards]~[routes]~[run]~[persistence]~[telemetry]~[zip]~[fx]~[music]~[safety-nets]~[softlocks]~[send-logs]~[test-checks]~[test-guide]~[online_bosses]~[online-run-card]~[online-stops]"
+        COMMAND rm_tests "~[rng]~[content]~[perks]~[weapons]~[economy]~[shop]~[rewards]~[routes]~[run]~[persistence]~[telemetry]~[zip]~[fx]~[music]~[safety-nets]~[softlocks]~[send-logs]~[test-checks]~[test-guide]~[online_bosses]~[online-run-card]~[online-stops]~[skills]"
                 --allow-running-no-tests --reporter compact)
     # The ZIP tests also leave archives behind for an independent reader (Python zipfile).
     add_test(NAME rm_tests.zip COMMAND rm_tests "[zip]" --reporter compact)

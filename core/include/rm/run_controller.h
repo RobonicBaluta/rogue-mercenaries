@@ -173,6 +173,17 @@ struct SpecialState {
     int arenas_left = 0;         // every_arenas: arenas until it can be used again
     int stacks = 0;              // a transformation's button: the kill stacks it has ...
     int stacks_needed = 0;       // ... and needs
+    // The character's skill (SkinBuild::skill_slot; the Character Skills workshop, 2026-12-10).
+    bool skill = false;
+    std::string charge;          // its charge's kind (SkillCharge::kind; empty: the clock)
+    int charges = 0;             // the counted kinds: the charges it holds ...
+    int charges_max = 0;         // ... and can hold
+    double fill = 0.0;           // the ring: the way to the next charge (0..1), or the clock's
+    int fill_count = 0;          // ... counted (kills, the streak's) ...
+    int fill_need = 0;           // ... of these (the shop's first upgrade lowers it)
+    double chain_left = 0.0;     // a streak's: seconds the next kill has to keep it going
+    int level = 0;               // the shop's upgrades (R7)
+    std::string line;            // the line under its ring (R8): "7 / 10 kills", "44 s", "2 of 3", "64%", "Ready"
 };
 
 struct DamageEvent {
@@ -198,6 +209,8 @@ struct HitContext {
     bool target_frozen = false;
     bool target_poisoned = false;
     bool target_is_boss = false;
+    // Sheva's Scout's Mark (2026-12-10): the target is marked, so the hit is a critical.
+    bool target_marked = false;
     std::optional<int> magazine_left;
 };
 
@@ -745,6 +758,21 @@ public:
     /// The move UseSpecial started on `slot` (`form`: a transformation's move) is over now: its recharge starts.
     void SpecialMoveOver(double now, int slot, bool form);
 
+    // ---- The character skills (configs/skills.json; the Character Skills workshop, 2026-12-10) ----
+    /// The button of the active seat's skill (-1: none) and its shop level (0..2).
+    [[nodiscard]] int SkillSlot() const { return run_.active ? run_.character.build.skill_slot : -1; }
+    [[nodiscard]] int SkillLevel() const;
+    /// How much harder the special on `slot` hits now: 1, or 1 + SkillsConfig::harder once its skill has level 2. The
+    /// adapter scales the move's damage, heal, length or shots by it.
+    [[nodiscard]] double SkillPower(int slot = 0) const;
+    /// An online guest's skill, mirrored from the host's count for its seat (the host counts its kills and the damage
+    /// it takes): charges, the way to the next (`fraction` of what it needs), the shop level and a long clock's seconds
+    /// left. While uses of the guest's own wait for the host (`pending`), its charges and clock stay its own.
+    void MirrorSkill(double now, int charges, double fraction, int level, double long_left, bool pending);
+    /// The host applies an online guest's use of its skill on the guest's seat (the active one): a charge spent, and
+    /// what the skill does in the run (Lucky Break's crits, Assassin's Mark's window). False: nothing to spend.
+    bool HostUsesSkill(double now);
+
     // ---- Charms (CharmDef; the Perk Workshop's picks, 2026-11-24) ----
     /// The adapter's report: the charms (CharmDef ids) the active seat's player carries now.
     void SetCarriedCharms(std::vector<std::string> ids);
@@ -791,8 +819,11 @@ public:
     /// attack on the other button while transformed. UseSpecial uses it, and starts the transformation.
     [[nodiscard]] const SkinSpecial& ActiveSpecial(double now, int slot) const;
 
-    /// A perfect dodge's reward (Classic Jill): her next `count` shots crit.
-    void GrantSureCrits(int count);
+    /// A perfect dodge's reward (Classic Jill): her next `count` shots crit; `mult` > 0: they crit for that much
+    /// (Leon's Lucky Break: three times).
+    void GrantSureCrits(int count, double mult = 0.0);
+    /// Ada's Assassin's Mark: until `until` a gun hit kills an enemy (no boss) under `below` of its health.
+    [[nodiscard]] bool Executes(double now) const { return run_.active && now < run_.execute_until; }
     [[nodiscard]] int SureCrits() const { return run_.sure_crits; }
     /// The gun a supply perk gave in place of the starting gun of its kind (SwapStartingWeapon; the
     /// Perk Workshop's "doesn't start with 2 weapons of the same type"): the adapter puts it in the
@@ -1149,6 +1180,17 @@ private:
     bool CreditSupplies(const std::string& tx, std::int64_t amount, std::string_view reason, bool build_mult = true);
     /// A player kill's build effects: a melee-kill stat, a key drop.
     void ApplyBuildKill(const KillEvent& kill, KillOutcome& out);
+    /// The shop's skill upgrade tile (R7) while the seat's skill has a level to go.
+    void AddSkillOffer();
+    /// The active seat's own kill fills its skills' counted charges and shortens a long clock (SkillCharge).
+    void ChargeSkillsOnKill(const KillEvent& kill);
+    /// The damage the active seat's player took fills a hurt charge.
+    void ChargeSkillsOnHurt(double share, double now);
+    /// A skill's charge needed now (kills, or the share of health for hurt), the shop's first upgrade taken off.
+    [[nodiscard]] double SkillNeed(const SkinSpecial& sp, int level) const;
+    /// What a skill does in the run itself as it is used (Lucky Break's crits, Assassin's Mark's window, the heals and
+    /// G-Virus Surge's untouchable), at `power` (SkillPower).
+    void ApplySkillEffects(const SkinSpecial& sp, double now, double power);
     TxResult DebitSupplies(const std::string& tx, std::int64_t amount, std::string_view reason);
     Status GrantPerk(std::string_view perk_id, std::string_view source, CursePolicy curses,
                      bool ignore_unlock);

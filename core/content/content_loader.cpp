@@ -1241,8 +1241,57 @@ bool KnownFormMove(const std::string& kind) {
 
 // `only`: the one kind allowed (a charm's transformation's "transform" and "uroboros_strike"); `form`: a transformation's
 // own move (KnownFormMove); else a build's kinds.
+// A build's special kinds; the Character Skills workshop's skills (2026-12-10) from "haymaker" on.
+constexpr std::string_view kSpecialKinds[] = {"dash", "dual_smg", "backup", "burst", "element_pick", "flip", "perfect_dodge",
+                                              "arm_sweep", "charge", "haymaker", "scout_mark", "sweep_flip", "cobra_chain",
+                                              "max_straight", "demolition", "field_surgery", "disco_spin", "lucky_break",
+                                              "assassin_mark", "umbrella_strike", "overcharge", "g_surge"};
+bool KnownSpecial(const std::string& kind) {
+    return std::find(std::begin(kSpecialKinds), std::end(kSpecialKinds), kind) != std::end(kSpecialKinds);
+}
+
+// A skill's charge (SkillCharge): its kind's own numbers are required, the others refused.
+void ParseCharge(const Diag& d, const json& c, SkillCharge& out) {
+    CheckKeys(d, c, {"kind", "kills", "stock", "seconds_per_kill", "window_seconds", "hurt_share", "style"});
+    GetString(d, c, "kind", out.kind, true);
+    const std::string& k = out.kind;
+    if (k != "time" && k != "long" && k != "kills" && k != "style" && k != "stock" && k != "streak" && k != "hurt") {
+        d.Error("unknown charge kind " + Q(k) + " (time, long, kills, style, stock, streak, hurt)");
+        return;
+    }
+    const bool counted = k == "kills" || k == "style" || k == "stock" || k == "streak";
+    std::int64_t kills = 0;
+    if (GetInt(d, c, "kills", kills, counted)) {
+        if (!counted) d.Error("field 'kills' belongs to the kills, style, stock and streak charges");
+        CheckRange(d, "kills", static_cast<double>(kills), 1, 200);
+        out.kills = static_cast<int>(kills);
+    }
+    std::int64_t stock = 0;
+    if (GetInt(d, c, "stock", stock, k == "stock")) {
+        if (k != "stock") d.Error("field 'stock' belongs to the stock charge");
+        CheckRange(d, "stock", static_cast<double>(stock), 1, 9);
+        out.stock = static_cast<int>(stock);
+    }
+    if (GetNumber(d, c, "seconds_per_kill", out.seconds_per_kill, k == "long")) {
+        if (k != "long") d.Error("field 'seconds_per_kill' belongs to the long charge");
+        CheckRange(d, "seconds_per_kill", out.seconds_per_kill, 0.0, 60.0);
+    }
+    if (GetNumber(d, c, "window_seconds", out.window_seconds, k == "streak")) {
+        if (k != "streak") d.Error("field 'window_seconds' belongs to the streak charge");
+        CheckRange(d, "window_seconds", out.window_seconds, 0.5, 30.0);
+    }
+    if (GetNumber(d, c, "hurt_share", out.hurt_share, k == "hurt")) {
+        if (k != "hurt") d.Error("field 'hurt_share' belongs to the hurt charge");
+        CheckRange(d, "hurt_share", out.hurt_share, 0.05, 5.0);
+    }
+    if (GetString(d, c, "style", out.style, k == "style")) {
+        if (k != "style") d.Error("field 'style' belongs to the style charge");
+        else if (out.style != "melee" && out.style != "headshot") d.Error("style " + Q(out.style) + " (melee, headshot)");
+    }
+}
+
 void ParseSpecial(const Diag& d, const json& sp, SkinSpecial& out, std::string_view only = {}, bool form = false) {
-    CheckKeys(d, sp, {"kind", "name", "icon", "cooldown_seconds", "every_arenas", "power", "duration_seconds", "slot", "text", "needs_chain"});
+    CheckKeys(d, sp, {"kind", "name", "icon", "cooldown_seconds", "every_arenas", "power", "duration_seconds", "slot", "text", "needs_chain", "charge"});
     GetString(d, sp, "kind", out.kind, true);
     if (form) {
         if (!KnownFormMove(out.kind)) {
@@ -1256,10 +1305,15 @@ void ParseSpecial(const Diag& d, const json& sp, SkinSpecial& out, std::string_v
         d.Error("field 'slot' belongs to a transformation's moves");
     } else if (!only.empty()) {
         if (out.kind != only) d.Error("special kind " + Q(out.kind) + " must be " + Q(std::string(only)) + " here");
-    } else if (!out.kind.empty() && out.kind != "dash" && out.kind != "dual_smg" && out.kind != "backup" && out.kind != "burst" &&
-               out.kind != "element_pick" && out.kind != "flip" && out.kind != "perfect_dodge" && out.kind != "arm_sweep" &&
-               out.kind != "charge") {
-        d.Error("unknown special kind " + Q(out.kind) + " (dash, dual_smg, backup, burst, element_pick, flip, perfect_dodge, arm_sweep, charge)");
+    } else if (!out.kind.empty() && !KnownSpecial(out.kind)) {
+        std::string kinds;
+        for (std::string_view k : kSpecialKinds) kinds += (kinds.empty() ? "" : ", ") + std::string(k);
+        d.Error("unknown special kind " + Q(out.kind) + " (" + kinds + ")");
+    }
+    if (const json* c = Get(sp, "charge")) {
+        if (!c->is_object()) d.Error("field 'charge' must be an object");
+        else if (form || !only.empty()) d.Error("field 'charge' belongs to a build's specials");
+        else ParseCharge(d.Sub(" charge"), *c, out.charge);
     }
     GetString(d, sp, "name", out.name, true);
     if (GetString(d, sp, "icon", out.icon, false) && !IsValidId(out.icon)) d.Error("special icon " + Q(out.icon) + " is not a valid name");
@@ -2132,6 +2186,76 @@ void ParseStopOutcome(const Diag& d, const json& obj, StopOutcome& o) {
     if (const json* next = Get(obj, "next")) {
         if (!next->is_object()) d.Error("field 'next' must be an object");
         else ParseStopMods(d.Sub(".next"), *next, o.next);
+    }
+}
+
+// ---- skills.json: the characters' skills (rm/characters.h SkillsConfig) ----
+void ParseSkills(const Diag& file, const json& doc, SkillsConfig& out) {
+    if (!doc.is_object()) {
+        file.Error("the document must be an object");
+        return;
+    }
+    CheckKeys(file, doc, {"schema_version", "enabled", "upgrades", "characters"});
+    out.enabled = true;
+    GetBool(file, doc, "enabled", out.enabled, false);
+    if (const json* up = Get(doc, "upgrades")) {
+        const Diag d = file.Sub(" upgrades");
+        if (!up->is_object()) {
+            d.Error("must be an object");
+        } else {
+            CheckKeys(d, *up, {"faster", "harder", "prices"});
+            if (GetNumber(d, *up, "faster", out.faster, false)) CheckRange(d, "faster", out.faster, 0.0, 0.9);
+            if (GetNumber(d, *up, "harder", out.harder, false)) CheckRange(d, "harder", out.harder, 0.0, 5.0);
+            if (const json* prices = Get(*up, "prices")) {
+                if (!prices->is_array() || prices->size() != out.prices.size()) {
+                    d.Error("field 'prices' must list one price for each of the two levels");
+                } else {
+                    for (std::size_t i = 0; i < out.prices.size(); ++i) {
+                        if (!(*prices)[i].is_number_integer() || (*prices)[i].get<std::int64_t>() < 0) d.Error("prices must be whole numbers, 0 or more");
+                        else out.prices[i] = (*prices)[i].get<std::int64_t>();
+                    }
+                }
+            }
+        }
+    }
+    const json* chars = Get(doc, "characters");
+    if (chars == nullptr || !chars->is_array()) {
+        file.Error("field 'characters' must be an array");
+        return;
+    }
+    for (std::size_t i = 0; i < chars->size(); ++i) {
+        const json& c = (*chars)[i];
+        const Diag d = file.Sub(" characters[" + std::to_string(i) + "]");
+        if (!c.is_object()) {
+            d.Error("must be an object");
+            continue;
+        }
+        CheckKeys(d, c, {"character", "enabled", "own_special", "skill", "skins"});
+        SkillEntry e;
+        GetString(d, c, "character", e.character, true);
+        GetBool(d, c, "enabled", e.enabled, false);
+        GetBool(d, c, "own_special", e.own_special, false);
+        if (const json* sk = Get(c, "skill")) {
+            if (e.own_special) d.Error("an own_special entry has no 'skill' of its own");
+            else if (!sk->is_object()) d.Error("field 'skill' must be an object");
+            else ParseSpecial(d.Sub(" skill"), *sk, e.skill);
+            if (!e.own_special && e.skill.kind.empty()) d.Error("its skill needs a kind");
+        } else if (!e.own_special) {
+            d.Error("missing required field 'skill' (or \"own_special\": true)");
+        }
+        if (const json* skins = Get(c, "skins")) {
+            if (!skins->is_object()) {
+                d.Error("field 'skins' must be an object of skin ids and true or false");
+            } else {
+                for (const auto& [id, on] : skins->items()) {
+                    if (!id.empty() && id[0] == '_') continue;
+                    if (!on.is_boolean()) d.Error("skin " + Q(id) + " must be true or false");
+                    else e.skins[id] = on.get<bool>();
+                }
+            }
+        }
+        if (out.Of(e.character) != nullptr) d.Error("character " + Q(e.character) + " is listed twice");
+        out.characters.push_back(std::move(e));
     }
 }
 
@@ -3889,6 +4013,11 @@ public:
         if (!src.missions.empty()) {
             if (auto doc = ParseDocument(file("missions.json"), src.missions)) ParseMissions(file("missions.json"), *doc, content->missions_);
         }
+        // skills.json on the characters' skins (each skin's build gets its character's skill), before anything reads them.
+        if (!src.skills.empty()) {
+            if (auto doc = ParseDocument(file("skills.json"), src.skills)) ParseSkills(file("skills.json"), *doc, content->skills_);
+            ApplySkills(content->characters_, content->skills_, errors);
+        }
 
         IndexById(file("perks.json"), content->perks_, content->perk_index_, "perk");
         IndexById(file("weapons.json"), content->weapons_, content->weapon_index_, "weapon");
@@ -4107,10 +4236,14 @@ private:
                     d.Error("items_as gives a game item no loadouts.json equipment hands out");
                 }
             }
-            // A special that acts in the fight needs a limit; the tester's element screen (element_pick) is no move.
+            // A special that acts in the fight needs a limit (a cooldown, every_arenas, or a counted charge: kills, a stock,
+            // a streak, the damage taken); the tester's element screen (element_pick) is no move. A long charge is a clock.
             const auto unlimited = [](const SkinSpecial& sp) {
-                return !sp.kind.empty() && sp.kind != "element_pick" && sp.cooldown_seconds <= 0.0 && sp.every_arenas <= 0;
+                return !sp.kind.empty() && sp.kind != "element_pick" && sp.cooldown_seconds <= 0.0 && sp.every_arenas <= 0 &&
+                       !sp.charge.Counted();
             };
+            const auto clockless = [](const SkinSpecial& sp) { return sp.charge.kind == "long" && sp.cooldown_seconds <= 0.0; };
+            if (clockless(b.special) || clockless(b.special_2)) d.Error("a long charge needs its cooldown_seconds");
             if (unlimited(b.special) || unlimited(b.special_2)) {
                 d.Error("special has neither a cooldown nor every_arenas (it could be used without limit)");
             }
@@ -4289,7 +4422,7 @@ const std::vector<ContentFile>& ContentFiles() {
         {"characters.json", &ContentSources::characters, true}, {"routes.json", &ContentSources::routes, true},
         {"economy.json", &ContentSources::economy, true},       {"loadouts.json", &ContentSources::loadouts, false},
         {"maps.json", &ContentSources::maps, false},            {"stops.json", &ContentSources::stops, false},
-        {"missions.json", &ContentSources::missions, false},
+        {"missions.json", &ContentSources::missions, false},    {"skills.json", &ContentSources::skills, false},
     };
     return files;
 }

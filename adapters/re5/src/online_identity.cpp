@@ -76,7 +76,8 @@ Identity ComputeIdentity(const std::filesystem::path& configDir, const char* mod
     static constexpr const wchar_t* kGameplayFiles[] = {
         L"characters.json", L"economy.json", L"loadouts.json", L"maps.json",
         L"perks.json", L"routes.json", L"weapons.json",
-        L"stops.json"};  // "?" stops online (2026-12-09): both machines draw and settle the same stops
+        L"stops.json",   // "?" stops online (2026-12-09): both machines draw and settle the same stops
+        L"skills.json"}; // the character skills (2026-12-10): both machines play the same skills and charges
     std::vector<std::filesystem::path> files;
     for (const wchar_t* name : kGameplayFiles) {
         const auto file = configDir / name;
