@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T13:03:07+01:00",
+ "updated": "2026-12-10T13:08:38+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -1720,14 +1720,20 @@
    "rank": 19,
    "stage": "asked",
    "created": "2026-11-02T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
-   "progress": "None of them is in maps.json.",
+   "updated": "2026-12-10T12:16:27+01:00",
+   "progress": "Next Improvements workshop, V2: bosses are the next content after the \"?\" stops",
    "history": [
     {
      "at": "2026-12-06T16:00:00+01:00",
      "by": "claude",
      "stage": "asked",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-10T12:16:27+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Next Improvements workshop, V2: bosses are the next content after the \"?\" stops"
     }
    ]
   },
@@ -1837,7 +1843,7 @@
    "rank": 5,
    "stage": "asked",
    "created": "2026-11-24T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
+   "updated": "2026-12-10T12:16:26+01:00",
    "waiting": "Save the page from a browser into re5-tools.",
    "history": [
     {
@@ -1845,8 +1851,15 @@
      "by": "claude",
      "stage": "asked",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-10T12:16:26+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Next Improvements workshop: do, yours (save the page from your browser into re5-tools)"
     }
-   ]
+   ],
+   "progress": "Next Improvements workshop: do, yours (save the page from your browser into re5-tools)"
   },
   {
    "id": "style-missions",
@@ -5804,9 +5817,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 30,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-10T11:20:06+01:00",
-   "updated": "2026-12-10T11:39:38+01:00",
+   "updated": "2026-12-10T12:48:39+01:00",
    "history": [
     {
      "at": "2026-12-10T11:20:06+01:00",
@@ -5825,14 +5838,418 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Five parts on one page: gameplay (G1 how an arena plays out, G2 skills for every character, G3 late-game money, 5 quick picks), moves (A1 which animation work first, A2 how you see a move before it's built, A3 a loader for your own animation edits, 3 quick picks), tools and skills for me (T1 the first tool, T2 desk chats changing the same code, 7 quick picks), the big view (the roadmap as a run map; V1 what 1.0 is, V2 the next content after the stops, V3 how a version is put together), and eight new \"?\" stops one at a time (Chela's Dream first: 60 s of Reapers in the Mines; then the Executione"
+    },
+    {
+     "at": "2026-12-10T12:11:36+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-10T12:12:53+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All 43 answered: set pieces in arenas, a separate skills workshop, crash reader and merge gate first, six stops kept (Chela's Dream first), two cut; each piece gets its own card"
+    },
+    {
+     "at": "2026-12-10T12:15:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Making one desk card per decided piece; then the crash reader, the merge gate, my five skills and co-op the rest of the way under this card; Chela's Dream on its own card first of the stops"
+    },
+    {
+     "at": "2026-12-10T12:48:39+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built: crash dumps + the reader, the merge gate, four new skills, co-op 2.5/1.8, Chela's Dream. x64 tests all pass, each new check proved by breaking it; now the full build with debug info, then a second read and the install"
     }
    ],
-   "progress": "Five parts on one page: gameplay (G1 how an arena plays out, G2 skills for every character, G3 late-game money, 5 quick picks), moves (A1 which animation work first, A2 how you see a move before it's built, A3 a loader for your own animation edits, 3 quick picks), tools and skills for me (T1 the first tool, T2 desk chats changing the same code, 7 quick picks), the big view (the roadmap as a run map; V1 what 1.0 is, V2 the next content after the stops, V3 how a version is put together), and eight new \"?\" stops one at a time (Chela's Dream first: 60 s of Reapers in the Mines; then the Executione",
+   "progress": "Built: crash dumps + the reader, the merge gate, four new skills, co-op 2.5/1.8, Chela's Dream. x64 tests all pass, each new check proved by breaking it; now the full build with debug info, then a second read and the install",
    "workshop": {
     "url": "https://claude.ai/artifact/T2pK4pXhSwLMVtARMZnFfu",
     "title": "Next Improvements"
    },
+   "waiting": "",
+   "decisions": [
+    "G1 arenas: Set pieces: today's stream plus one set piece per arena from a list (an ambush from behind, a sniper on a roof, a dog pack, a Majini running at you with dynamite)",
+    "G2 skills: a meter filled by kills, with your note: \"Some with one and other with the other, check what can we do and make a separate skills workshop with all options, some skills should be kill based, some should be very long but get charged with kills, etc...\"",
+    "G3 late-game money: leave it as it is",
+    "Gameplay quick picks: co-op the rest of the way, do now; Uroboros Wesker gets oomph, do (your note: \"Now its fine\"); longer runs, elites before the first Uroboros Wesker, melee that pays: later",
+    "A1: skills for the characters come first (through the separate skills workshop); A2: moves previewed on the real model, moving; A3: a loader for your own animation edits",
+    "Moves quick picks: a pose at the stage clear, do; enemies react to skills, do; Wilsonso's animation list, do (yours: save the page into re5-tools)",
+    "T1: the crash reader first; T2: merge with a gate (a chat's work is built and tested with what's there before it lands)",
+    "Skills for me, do: adding one \"?\" stop, giving a character a move, an online check on every gameplay change, a second read before a test build, pictures for pages; later: the simulator for longer runs, a test room",
+    "V1: no 1.0, versions stay steps; V2: bosses are the next content after the stops; V3: one headline per version",
+    "Stops kept: Chela's Dream (3 Reapers at once, falling ends the run, after the first boss), the Executioner's Promise (12 men), the Signal Flare (45 s), Irving's Loan (+50%), the Quartermaster's Bet (40 a round), Wesker's Test (a flash every 15 s). Cut: the Chainsaw Lullaby, Crossfire",
+    "Your idea: \"A way to get ammo, like reloading a weapon when you have no ammo on bosses or something.\""
+   ]
+  },
+  {
+   "id": "stop-chela-s-dream",
+   "title": "\"?\" stop: Chela's Dream",
+   "ask": "Chela's dream, which is to survive 60 seconds of an ambush of reapers",
+   "source": "You, 2026-12-10: \"One that is \\\"Chela's dream, which is to survive 60 seconds of an ambush of reapers\\\"\"; kept on the Next Improvements workshop",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 31,
+   "stage": "building",
+   "created": "2026-12-10T12:16:21+01:00",
+   "updated": "2026-12-10T12:30:07+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:21+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:21+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Kept as drawn: 60 s of Reapers on The Mines, 3 at once, falling ends the run, after the first boss"
+    },
+    {
+     "at": "2026-12-10T12:30:07+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the director and the ambush fight to add a Reapers-only survival fight on The Mines"
+    }
+   ],
+   "progress": "Reading the director and the ambush fight to add a Reapers-only survival fight on The Mines",
+   "decisions": [
+    "Live the dream: survive 60 s on The Mines, Reapers only, 3 at once (the one-Reaper cap lifted for this fight); 12,000 Naira + 1,500 a Reaper",
+    "Half the dream: 30 s, fewer Reapers (2 at once), half the reward",
+    "Wake up: leave, nothing happens",
+    "If you fall: the run ends",
+    "Shows up: after the first boss"
+   ],
    "waiting": ""
+  },
+  {
+   "id": "stop-the-executioner-s-promise",
+   "title": "\"?\" stop: The Executioner's Promise",
+   "ask": "An Executioner who can't be hurt while one of his men stands (an original \"?\" stop from the workshop)",
+   "source": "You, 2026-12-10, Next Improvements workshop: kept",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 32,
+   "stage": "decided",
+   "created": "2026-12-10T12:16:21+01:00",
+   "updated": "2026-12-10T12:16:21+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:21+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:21+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Kept as drawn, with 12 men"
+    }
+   ],
+   "progress": "Kept as drawn, with 12 men",
+   "decisions": [
+    "Take the bet: kill his 12 men, then he falls to one hit; 9,000 Naira + an epic pick",
+    "Go for him alone: no men, double health; a champion's reward x1.5",
+    "Slip away: he breaks into your next arena (the Marked curse for one arena)",
+    "Public Assembly"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "stop-the-signal-flare",
+   "title": "\"?\" stop: The Signal Flare",
+   "ask": "Hold a flare's ring until a supply chopper comes (an original \"?\" stop from the workshop)",
+   "source": "You, 2026-12-10, Next Improvements workshop: kept",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 33,
+   "stage": "decided",
+   "created": "2026-12-10T12:16:21+01:00",
+   "updated": "2026-12-10T12:16:21+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:21+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:21+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Kept as drawn, with a 45 s hold"
+    }
+   ],
+   "progress": "Kept as drawn, with a 45 s hold",
+   "decisions": [
+    "Light it: hold the flare's ring for 45 s (the clock waits while nobody is in the ring); pick 1 of 3 from the crate",
+    "Throw it and run: the crate lands in your next arena with an elite on it",
+    "Keep it: your next arena starts with every Majini blinded for 5 s",
+    "Missile Area"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "stop-irving-s-loan",
+   "title": "\"?\" stop: Irving's Loan",
+   "ask": "Irving lends Naira now and wants it back three arenas later (an original \"?\" stop from the workshop)",
+   "source": "You, 2026-12-10, Next Improvements workshop: kept",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 34,
+   "stage": "decided",
+   "created": "2026-12-10T12:16:22+01:00",
+   "updated": "2026-12-10T12:16:22+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:22+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:22+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Kept as drawn, at +50%"
+    }
+   ],
+   "progress": "Kept as drawn, at +50%",
+   "decisions": [
+    "Take it all: +10,000 now, 15,000 due in three arenas",
+    "Take half: +5,000 now, 7,500 due",
+    "Refuse: nothing",
+    "When it's due the shop takes it first; if you can't pay, break-ins in the next two arenas and your Naira goes to 0"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "stop-the-quartermaster-s-bet",
+   "title": "\"?\" stop: The Quartermaster's Bet",
+   "ask": "No ammo drops for an arena, every round kept is paid (an original \"?\" stop from the workshop)",
+   "source": "You, 2026-12-10, Next Improvements workshop: kept",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 35,
+   "stage": "decided",
+   "created": "2026-12-10T12:16:22+01:00",
+   "updated": "2026-12-10T12:16:22+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:22+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:22+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Kept as drawn, at 40 a round"
+    }
+   ],
+   "progress": "Kept as drawn, at 40 a round",
+   "decisions": [
+    "Take the bet: no ammo drops next arena, every round you keep pays 40",
+    "Double or nothing: no ammo and no herbs, every round pays 100",
+    "Not today: walk on"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "stop-wesker-s-test",
+   "title": "\"?\" stop: Wesker's Test",
+   "ask": "Knife and flash grenades only for an arena (an original \"?\" stop from the workshop)",
+   "source": "You, 2026-12-10, Next Improvements workshop: kept",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 36,
+   "stage": "decided",
+   "created": "2026-12-10T12:16:22+01:00",
+   "updated": "2026-12-10T12:16:22+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:22+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:22+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Kept as drawn, a flash every 15 s"
+    }
+   ],
+   "progress": "Kept as drawn, a flash every 15 s",
+   "decisions": [
+    "Prove him wrong: guns put away for the next arena, knife and a flash grenade every 15 s; a new run-only perk, Wesker's Approval (a melee kill reloads the gun in your hands)",
+    "Handguns only: no shotguns, rifles or magnums next arena; 8,000 Naira",
+    "Hang up: walk on",
+    "Ship Deck"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "set-pieces-in-arenas",
+   "title": "Set pieces in arenas",
+   "ask": "Today's stream plus one set piece per arena from a list",
+   "source": "You, 2026-12-10, Next Improvements workshop, G1: Set pieces",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 37,
+   "stage": "decided",
+   "created": "2026-12-10T12:16:23+01:00",
+   "updated": "2026-12-10T12:16:23+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:23+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:23+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "One set piece per arena on top of today's stream"
+    }
+   ],
+   "progress": "One set piece per arena on top of today's stream",
+   "decisions": [
+    "From a list: an ambush from behind, a sniper on a roof, a dog pack, a Majini running at you with dynamite",
+    "Each set piece built and tested map by map"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "skills-for-every-character-workshop",
+   "title": "Skills for every character (workshop)",
+   "ask": "Some with one and other with the other, check what can we do and make a separate skills workshop with all options, some skills should be kill based, some should be very long but get charged with kills, etc...",
+   "source": "You, 2026-12-10, Next Improvements workshop, G2 (picked a meter filled by kills): \"Some with one and other with the other, check what can we do and make a separate skills workshop with all options\"; A1: skills for the characters first; enemies react to skills: do",
+   "area": "characters",
+   "priority": "next",
+   "rank": 38,
+   "stage": "workshop",
+   "created": "2026-12-10T12:16:23+01:00",
+   "updated": "2026-12-10T13:07:36+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:23+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:53:01+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-10T13:07:36+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Five parts on one page: what the game can build today (the four sources of a skill, each body's own moves, paired moves and the hold), the eight ways a skill can charge (time, kills, long with kills, stock, style kills, streak, hurt, once an arena: use or not), eight rules (R1 one skill or two, R2 skins with a special, R3 co-op kills, R4 between arenas, R5 bosses, R6 when you have it, R7 upgrades, R8 the HUD), three skill options for each of the fifteen characters with a charge menu each, and your ideas. A live roster at the top shows each character's ring in its charge colour"
+    }
+   ],
+   "progress": "Five parts on one page: what the game can build today (the four sources of a skill, each body's own moves, paired moves and the hold), the eight ways a skill can charge (time, kills, long with kills, stock, style kills, streak, hurt, once an arena: use or not), eight rules (R1 one skill or two, R2 skins with a special, R3 co-op kills, R4 between arenas, R5 bosses, R6 when you have it, R7 upgrades, R8 the HUD), three skill options for each of the fifteen characters with a charge menu each, and your ideas. A live roster at the top shows each character's ring in its charge colour",
+   "workshop": {
+    "url": "https://claude.ai/artifact/GZ9D5zdSXnpHkf1536z2xs",
+    "title": "Character Skills"
+   },
+   "waiting": ""
+  },
+  {
+   "id": "co-op-the-rest-of-the-way",
+   "title": "Co-op the rest of the way",
+   "ask": "Co-op enemy numbers and health go the rest of the way to the simulator's numbers",
+   "source": "You, 2026-12-10, Next Improvements workshop: co-op the rest of the way, do now",
+   "area": "gameplay",
+   "priority": "now",
+   "rank": 17,
+   "stage": "building",
+   "created": "2026-12-10T12:16:23+01:00",
+   "updated": "2026-12-10T12:36:09+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:23+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:23+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Co-op as hard as solo"
+    },
+    {
+     "at": "2026-12-10T12:36:09+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "economy.json coop: enemy_mult 2.0 -> 2.5 and alive_mult 1.5 -> 1.8, the simulator's numbers for co-op as hard as solo"
+    }
+   ],
+   "progress": "economy.json coop: enemy_mult 2.0 -> 2.5 and alive_mult 1.5 -> 1.8, the simulator's numbers for co-op as hard as solo",
+   "decisions": [
+    "Co-op enemy numbers and health go the rest of the way to the simulator's numbers"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "uroboros-wesker-gets-oomph",
+   "title": "Uroboros Wesker gets oomph",
+   "ask": "The final boss gets the tornado, javelin and eruption that player Wesker has",
+   "source": "You, 2026-12-10, Next Improvements workshop: picked do, with the note \"Now its fine\"",
+   "area": "bosses",
+   "priority": "next",
+   "rank": 39,
+   "stage": "workshop",
+   "created": "2026-12-10T12:16:23+01:00",
+   "updated": "2026-12-10T13:08:38+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:23+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:30+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Needs you: You picked do, with the note \"Now its fine\". Does that mean Uroboros Wesker is fine as he is now (so I leave him), or that now is a fine time to give him the tornado, javelin and eruption?"
+    },
+    {
+     "at": "2026-12-10T12:53:45+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Answered Claude: ooh, you meant the character not the boss... yeah of course make a workshop to see what we can do"
+    },
+    {
+     "at": "2026-12-10T12:55:09+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Making the workshop: reading what Uroboros Wesker (your Wesker's form, and the final boss) does today and what the game's files still hold for him"
+    },
+    {
+     "at": "2026-12-10T13:08:38+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "The workshop is about your Wesker's Uroboros form (the character), with one question on the final boss: how a hit feels (shake, flash, slow motion, thrown or torn apart, his voice) with a playable demo; three new moves from the boss's own animations (arm dance, leap, drill grab), each do/later/leave, and their buttons; how long the form lasts and how hard it hits"
+    }
+   ],
+   "waiting": "",
+   "progress": "The workshop is about your Wesker's Uroboros form (the character), with one question on the final boss: how a hit feels (shake, flash, slow motion, thrown or torn apart, his voice) with a playable demo; three new moves from the boss's own animations (arm dance, leap, drill grab), each do/later/leave, and their buttons; how long the form lasts and how hard it hits",
+   "workshop": {
+    "url": "https://claude.ai/artifact/TiXH6gDsg72PpVeKSAKAdG",
+    "title": "Uroboros Wesker Oomph"
+   }
   },
   {
    "id": "ammo-when-you-run-dry-on-bosses",
@@ -5871,9 +6288,356 @@
     "title": "Ammo on Bosses"
    },
    "waiting": ""
+  },
+  {
+   "id": "elites-before-the-first-uroboros-wesker",
+   "title": "Elites before the first Uroboros Wesker",
+   "ask": "Elites from arena 6 of any run, not only after beating him once",
+   "source": "You, 2026-12-10, Next Improvements workshop: later",
+   "area": "gameplay",
+   "priority": "later",
+   "rank": 33,
+   "stage": "decided",
+   "created": "2026-12-10T12:16:24+01:00",
+   "updated": "2026-12-10T12:16:24+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:24+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:24+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Later"
+    }
+   ],
+   "progress": "Later",
+   "decisions": [
+    "Elites from arena 6 of any run, after the new stops"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "melee-that-pays",
+   "title": "Melee that pays",
+   "ask": "A melee kill drops a little more ammo or Naira, and its stagger lasts longer",
+   "source": "You, 2026-12-10, Next Improvements workshop: later",
+   "area": "gameplay",
+   "priority": "later",
+   "rank": 34,
+   "stage": "decided",
+   "created": "2026-12-10T12:16:24+01:00",
+   "updated": "2026-12-10T12:16:24+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:24+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:24+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Later"
+    }
+   ],
+   "progress": "Later",
+   "decisions": [
+    "After Wesker's Test shows whether melee is fun"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "moves-previewed-on-the-real-model",
+   "title": "Moves previewed on the real model",
+   "ask": "A short looping clip of a move on the character's own model, rendered in Blender from the game files",
+   "source": "You, 2026-12-10, Next Improvements workshop, A2: on the real model, moving",
+   "area": "tools",
+   "priority": "next",
+   "rank": 41,
+   "stage": "decided",
+   "created": "2026-12-10T12:16:24+01:00",
+   "updated": "2026-12-10T12:16:24+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:24+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:24+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Moves previewed on the real model, moving"
+    }
+   ],
+   "progress": "Moves previewed on the real model, moving",
+   "decisions": [
+    "Rendered in Blender from your game files, posed frame by frame from the motion data; on the workshop pages and the desk; clips stay local"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "a-loader-for-your-animation-edits",
+   "title": "A loader for your animation edits",
+   "ask": "The mods folder takes your edited motion lists; the mod ships only what you changed",
+   "source": "You, 2026-12-10, Next Improvements workshop, A3: a loader for your edits",
+   "area": "characters",
+   "priority": "next",
+   "rank": 42,
+   "stage": "decided",
+   "created": "2026-12-10T12:16:24+01:00",
+   "updated": "2026-12-10T12:16:25+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:24+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:25+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "A loader for your own animation edits"
+    }
+   ],
+   "progress": "A loader for your own animation edits",
+   "decisions": [
+    "The mod ships only what you changed and builds the file from the player's own game at start, the plan your own guns follow"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "a-pose-at-the-stage-clear",
+   "title": "A pose at the stage clear",
+   "ask": "Your character plays their taunt as the stage clear tally starts",
+   "source": "You, 2026-12-10, Next Improvements workshop: a pose at the stage clear, do",
+   "area": "characters",
+   "priority": "next",
+   "rank": 43,
+   "stage": "decided",
+   "created": "2026-12-10T12:16:25+01:00",
+   "updated": "2026-12-10T12:16:25+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:25+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:25+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Do"
+    }
+   ],
+   "progress": "Do",
+   "decisions": [
+    "The game's own taunt motion (R3 + L3) as the stage clear tally starts"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "crash-reader",
+   "title": "Crash reader",
+   "ask": "On a crash the mod writes a small dump beside the log; a tool names every address and drafts the desk report",
+   "source": "You, 2026-12-10, Next Improvements workshop, T1: the crash reader first",
+   "area": "tools",
+   "priority": "now",
+   "rank": 18,
+   "stage": "building",
+   "created": "2026-12-10T12:16:25+01:00",
+   "updated": "2026-12-10T12:16:34+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:25+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:25+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "The crash reader first"
+    },
+    {
+     "at": "2026-12-10T12:16:34+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "A dump beside the log on a crash, and scripts/crash_read.py to name its addresses"
+    }
+   ],
+   "progress": "A dump beside the log on a crash, and scripts/crash_read.py to name its addresses",
+   "decisions": [
+    "A small dump beside the log on a crash",
+    "A tool names our addresses by file and line and the game's from the Ghidra project, and drafts the desk report"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "merge-gate-for-desk-chats",
+   "title": "Merge gate for desk chats",
+   "ask": "Before a chat's work lands, the desk builds it with what's there and runs the tests",
+   "source": "You, 2026-12-10, Next Improvements workshop, T2: merge with a gate",
+   "area": "tools",
+   "priority": "now",
+   "rank": 19,
+   "stage": "building",
+   "created": "2026-12-10T12:16:25+01:00",
+   "updated": "2026-12-10T12:26:13+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:25+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:25+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Merge with a gate"
+    },
+    {
+     "at": "2026-12-10T12:26:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading how desk chats land their work, to build and test it with what's on main first"
+    }
+   ],
+   "progress": "Reading how desk chats land their work, to build and test it with what's on main first",
+   "decisions": [
+    "A chat's work is built and tested with what's already there before it lands; a failing merge goes back to that chat"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "skills-for-claude",
+   "title": "Skills for Claude",
+   "ask": "Skills to make better code and more efficient",
+   "source": "You, 2026-12-10: \"skills how to make tools for you and skills for you to make better code and more efficient\"; Next Improvements workshop quick picks",
+   "area": "tools",
+   "priority": "now",
+   "rank": 20,
+   "stage": "building",
+   "created": "2026-12-10T12:16:26+01:00",
+   "updated": "2026-12-10T12:28:23+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:26+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:26+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Five skills now"
+    },
+    {
+     "at": "2026-12-10T12:28:23+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Writing the five skills: a new stop, a new move, the online check, the second read, pictures for pages"
+    }
+   ],
+   "progress": "Writing the five skills: a new stop, a new move, the online check, the second read, pictures for pages",
+   "decisions": [
+    "Adding one \"?\" stop",
+    "Giving a character a move",
+    "An online check on every gameplay change",
+    "A second read before a test build",
+    "Pictures for pages"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "simulator-for-longer-runs",
+   "title": "Simulator for longer runs",
+   "ask": "The simulator plays 8 and 12 arenas and values melee and running dry",
+   "source": "You, 2026-12-10, Next Improvements workshop: later",
+   "area": "tools",
+   "priority": "later",
+   "rank": 35,
+   "stage": "decided",
+   "created": "2026-12-10T12:16:26+01:00",
+   "updated": "2026-12-10T12:16:26+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:26+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:26+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Later"
+    }
+   ],
+   "progress": "Later",
+   "decisions": [
+    "When late-game money and longer runs are tuned"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "a-test-room",
+   "title": "A test room",
+   "ask": "A developer config that loads an empty arena and runs a list of checks, logging what happened",
+   "source": "You, 2026-12-10, Next Improvements workshop: later",
+   "area": "tools",
+   "priority": "later",
+   "rank": 36,
+   "stage": "decided",
+   "created": "2026-12-10T12:16:26+01:00",
+   "updated": "2026-12-10T12:16:26+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T12:16:26+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T12:16:26+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Later"
+    }
+   ],
+   "progress": "Later",
+   "decisions": [
+    "After the crash reader"
+   ],
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/TiXH6gDsg72PpVeKSAKAdG",
+   "title": "Uroboros Wesker Oomph",
+   "date": "2026-12-10",
+   "state": "open",
+   "about": "The workshop is about your Wesker's Uroboros form (the character), with one question on the final boss: how a hit feels (shake, flash, slow motion, thrown or torn apart, his voice) with a playable demo; three new moves from the boss's own animations (arm dance, leap, drill grab), each do/later/leave, and their buttons; how long the form lasts and how hard it hits"
+  },
+  {
+   "url": "https://claude.ai/artifact/GZ9D5zdSXnpHkf1536z2xs",
+   "title": "Character Skills",
+   "date": "2026-12-10",
+   "state": "open",
+   "about": "Five parts on one page: what the game can build today (the four sources of a skill, each body's own moves, paired moves and the hold), the eight ways a skill can charge (time, kills, long with kills, stock, style kills, streak, hurt, once an arena: use or not), eight rules (R1 one skill or two, R2 skins with a special, R3 co-op kills, R4 between arenas, R5 bosses, R6 when you have it, R7 upgrades, R8 the HUD), three skill options for each of the fifteen characters with a charge menu each, and your ideas. A live roster at the top shows each character's ring in its charge colour"
+  },
   {
    "url": "https://claude.ai/artifact/W49xGDjuTX3zYnP9LY94dC",
    "title": "Ammo on Bosses",
@@ -5885,7 +6649,7 @@
    "url": "https://claude.ai/artifact/T2pK4pXhSwLMVtARMZnFfu",
    "title": "Next Improvements",
    "date": "2026-12-10",
-   "state": "open",
+   "state": "answered",
    "about": "Five parts on one page: gameplay (G1 how an arena plays out, G2 skills for every character, G3 late-game money, 5 quick picks), moves (A1 which animation work first, A2 how you see a move before it's built, A3 a loader for your own animation edits, 3 quick picks), tools and skills for me (T1 the first tool, T2 desk chats changing the same code, 7 quick picks), the big view (the roadmap as a run map; V1 what 1.0 is, V2 the next content after the stops, V3 how a version is put together), and eight new \"?\" stops one at a time (Chela's Dream first: 60 s of Reapers in the Mines; then the Executioner's Promise, the Signal Flare, Irving's Loan, the Quartermaster's Bet, Wesker's Test, the Chainsaw Lullaby, Crossfire), each Keep/Change/Cut with its own dials. Ideas card for your own."
   },
   {
