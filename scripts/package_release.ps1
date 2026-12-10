@@ -182,6 +182,16 @@ foreach ($letter in 'D', 'C', 'B', 'A', 'S') {
     if (-not (Test-Path -LiteralPath $clip)) { throw "build\style_calls\$letter.wav is missing: make them with scripts\wesker_calls\make_calls.py" }
     Copy-Item -LiteralPath $clip -Destination (Join-Path $modFiles 'sounds\style')
 }
+# His Uroboros form's two lines (style_voice.cpp; the Uroboros Wesker Oomph workshop, 2026-12-10, "his voice"), cut the same
+# way: sounds\uroboros\transform.wav and end.wav.
+New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'sounds\uroboros') | Out-Null
+foreach ($line in 'transform', 'end') {
+    $clip = Join-Path $calls "uroboros_$line.wav"
+    if (-not (Test-Path -LiteralPath $clip)) {
+        throw "build\style_calls\uroboros_$line.wav is missing: make it with scripts\wesker_calls\make_calls.py (uroboros_$line)"
+    }
+    Copy-Item -LiteralPath $clip -Destination (Join-Path (Join-Path $modFiles 'sounds\uroboros') "$line.wav")
+}
 # The Rogue soundtracks (configs\music.json, rm/albums.h; the user, 2026-12-07): each album's songs and cover, made from the
 # composer's masters by scripts\music_pack.py into build\music\<album>\ (the masters are not in the public repository). A
 # closed beta (a lettered version, 0.3.7a) has every album; a public release only those whose composer said yes to public

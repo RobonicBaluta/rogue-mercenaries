@@ -360,6 +360,10 @@ bool WriteCode(std::uintptr_t address, const char* expectedHex, const unsigned c
 /// and movement positions) gets `pos`; writing +0x30 alone is undone by its movement. Returns
 /// the copies written (0: not moved). Verified on the player (s304: stays, walks on the floor).
 int WarpUnit(std::uintptr_t unit, const float pos[3]);
+/// WarpUnit in two halves, for a unit moved every tick (a thrown body, the Uroboros Wesker Oomph workshop, 2026-12-10): the
+/// offsets of its position's copies (none: not placed yet, or implausibly many), then `pos` written to them.
+std::vector<std::size_t> PositionCopies(std::uintptr_t unit);
+int WritePositionCopies(std::uintptr_t unit, const std::vector<std::size_t>& copies, const float pos[3]);
 
 struct PlayerInfo {
     std::uintptr_t object = 0;

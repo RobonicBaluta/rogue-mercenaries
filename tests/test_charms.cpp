@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <string_view>
+#include <vector>
 
 #include <catch_amalgamated.hpp>
 
@@ -395,14 +396,23 @@ TEST_CASE("the shipped picks: the charms, the pouches, Scavenger's rounds and th
     CHECK(virus->transform.cinematic_seconds > 0.0);
     CHECK_FALSE(virus->transform.attack.Any());
     REQUIRE(virus->transform.moves.size() == 7);
-    const char* const kinds[kFormSlots] = {"surge", "eruption", "end", "lash", "javelin", "slam", "tornado"};
+    // The Uroboros Wesker Oomph workshop (2026-12-10): the leap on RB where the surge was, the arm dance on Y where the
+    // tornado was, a finisher at CHAIN x3; his kills add half a second each, up to 40 s from its start; his hits grow from
+    // arena 5 and do half again on the big ones.
+    const char* const kinds[kFormSlots] = {"leap", "eruption", "end", "lash", "javelin", "slam", "arm_dance"};
     for (int b = 0; b < kFormSlots; ++b) {
         const FormMove* m = virus->transform.MoveOn(b);
         REQUIRE(m != nullptr);
         CHECK(m->move.kind == kinds[b]);
         CHECK(IconShips(m->move.icon));
+        CHECK(m->move.needs_chain == (b == 6 ? 3 : 0));
     }
     CHECK(virus->transform.MoveOn(2)->move.duration_seconds > 0.0);  // the end's own length
+    CHECK(virus->transform.EndingSeconds() == Catch::Approx(virus->transform.MoveOn(2)->move.duration_seconds));
+    CHECK(virus->transform.kill_seconds == Catch::Approx(0.5));
+    CHECK(virus->transform.longest_seconds == Catch::Approx(40.0));
+    CHECK(virus->transform.damage_grows);
+    CHECK(virus->transform.big_damage == Catch::Approx(0.5));
     const SkinDef* midnight = FindSkin(*r.content->FindCharacter("wesker"), "wesker_midnight");
     REQUIRE(midnight != nullptr);
     CHECK(midnight->build.special_2.kind == "burst");
@@ -535,6 +545,35 @@ TEST_CASE("a charm's transformation is checked when loaded", "[charms]") {
     json slotted = TransformBuild(kVirus);
     slotted["special"]["slot"] = 1;
     CHECK(HasError(LoadErrors(slotted), "belongs to a transformation's moves"));
+    // The Uroboros Wesker Oomph workshop's (2026-12-10): the arm dance and the leap, a finisher's chain on a form move only,
+    // kills' seconds, its longest (not under its own length), its growth and its big hits.
+    json oomph = VirusWithForm();
+    oomph["transform"]["moves"][0]["kind"] = "arm_dance";
+    oomph["transform"]["moves"][0]["needs_chain"] = 3;
+    oomph["transform"]["moves"][2]["kind"] = "leap";
+    oomph["transform"]["kill_seconds"] = 0.5;
+    oomph["transform"]["longest_seconds"] = 40.0;
+    oomph["transform"]["damage_grows"] = true;
+    oomph["transform"]["big_damage"] = 0.5;
+    CHECK(LoadErrors(TransformBuild(oomph)).empty());
+    json chainedEnd = oomph;
+    chainedEnd["transform"]["moves"][3]["needs_chain"] = 2;
+    CHECK(HasError(LoadErrors(TransformBuild(chainedEnd)), "an end move needs no chain"));
+    json chainedDash = TransformBuild(kVirus);
+    chainedDash["special"]["needs_chain"] = 3;
+    CHECK(HasError(LoadErrors(chainedDash), "'needs_chain' belongs to a transformation's moves"));
+    json longChain = oomph;
+    longChain["transform"]["moves"][0]["needs_chain"] = 11;
+    CHECK_FALSE(LoadErrors(TransformBuild(longChain)).empty());
+    json shortest = oomph;
+    shortest["transform"]["longest_seconds"] = 5.0;  // under its own 10 s
+    CHECK(HasError(LoadErrors(TransformBuild(shortest)), "longest_seconds must be at least"));
+    json greedy = oomph;
+    greedy["transform"]["kill_seconds"] = 11.0;
+    CHECK(HasError(LoadErrors(TransformBuild(greedy)), "kill_seconds"));
+    json huge = oomph;
+    huge["transform"]["big_damage"] = 6.0;
+    CHECK(HasError(LoadErrors(TransformBuild(huge)), "big_damage"));
 }
 
 TEST_CASE("a recharge starts when its move ends: the whole of it while the move plays, a fallback without the end", "[charms]") {
@@ -648,6 +687,173 @@ TEST_CASE("an online guest's transformation held on the host's seat: its stacks 
     CHECK(h.rc.CharmStacks() == 2);
     h.rc.OnEnemyKilled(Kill("after", 12.5));
     CHECK(h.rc.CharmStacks() == 3);
+}
+
+// The Uroboros Wesker Oomph workshop (2026-12-10, "kills feed it"): each kill in the form adds kill_seconds, up to
+// longest_seconds from its start; none once its end has begun; an online guest's mirrored form the same on the host.
+TEST_CASE("his kills add to the form's time, up to its longest, never during its end", "[charms]") {
+    json virus = VirusWithForm();  // 10 s from its start, its end 1 s long
+    virus["transform"]["kill_seconds"] = 0.5;
+    virus["transform"]["longest_seconds"] = 12.0;
+    test::Harness h(test::Load(Sources(TransformBuild(virus))));
+    REQUIRE(h.rc.StartRun("alpha", 3, "alpha_build").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    h.rc.SetCarriedCharms({"uroboros_virus"});
+    for (int i = 0; i < 3; ++i) h.rc.OnEnemyKilled(Kill(("k" + std::to_string(i)).c_str(), 1.0 + i * 0.1));
+    REQUIRE(h.rc.UseSpecial(2.0, 1.0, 2).ok());  // over at 12.0, at most 14.0
+    REQUIRE(h.rc.TransformedLeft(3.0) == Catch::Approx(9.0));
+    h.rc.OnEnemyKilled(Kill("first", 3.0));
+    CHECK(h.rc.TransformedLeft(3.0) == Catch::Approx(9.5));
+    CHECK(h.rc.Invulnerable(12.3));  // untouchable to its new end
+    for (int i = 0; i < 6; ++i) h.rc.OnEnemyKilled(Kill(("more" + std::to_string(i)).c_str(), 4.0 + i * 0.1));
+    CHECK(h.rc.TransformedLeft(5.0) == Catch::Approx(9.0));  // 14.0: its longest
+    CHECK(h.rc.FeedTransformation(5.0, 1) == Catch::Approx(0.0));
+    CHECK(h.rc.Transformed(13.9));
+    CHECK(h.rc.Invulnerable(13.9));
+    CHECK(h.rc.CharmStacks() == 0);  // no stacks while it lasts, as before
+    // END IT at 6.0: over at 7.0; a kill in its end adds nothing.
+    REQUIRE(h.rc.UseSpecial(6.0, 1.0, 2).ok());
+    h.rc.OnEnemyKilled(Kill("ending", 6.5));
+    CHECK(h.rc.TransformedLeft(6.5) == Catch::Approx(0.5));
+    CHECK_FALSE(h.rc.Transformed(7.1));
+    // Himself again: kills are stacks, not seconds.
+    CHECK(h.rc.FeedTransformation(7.5, 1) == Catch::Approx(0.0));
+}
+
+// The second read (2026-12-10): a pause keeps the form's longest (its start moves with it); END IT gives back only the
+// form's own seconds as virus, not those its kills added; and the form ends with its arena (kill seconds can outlast it).
+TEST_CASE("a fed form: a pause keeps its longest, END IT gives back only its own seconds, it ends with its arena", "[charms]") {
+    json virus = VirusWithForm();  // 10 s from its start, its end 1 s long
+    virus["transform"]["kill_seconds"] = 0.5;
+    virus["transform"]["longest_seconds"] = 12.0;
+    const auto turned = [&](test::Harness& h) {
+        REQUIRE(h.rc.StartRun("alpha", 3, "alpha_build").ok());
+        REQUIRE(h.rc.BeginArena(0.0).ok());
+        h.rc.SetCarriedCharms({"uroboros_virus"});
+        for (int i = 0; i < 3; ++i) h.rc.OnEnemyKilled(Kill(("k" + std::to_string(i)).c_str(), 1.0 + i * 0.1));
+        REQUIRE(h.rc.UseSpecial(2.0, 1.0, 2).ok());  // over at 12.0, at most 14.0
+    };
+    {
+        // Paused 5 s at 8.0: over at 17.0, and its kills still stretch it 2 s more, to 19.0.
+        test::Harness h(test::Load(Sources(TransformBuild(virus))));
+        turned(h);
+        h.rc.PauseClocks(8.0, 5.0);
+        CHECK(h.rc.TransformedLeft(8.5) == Catch::Approx(8.5));
+        for (int i = 0; i < 6; ++i) h.rc.OnEnemyKilled(Kill(("p" + std::to_string(i)).c_str(), 9.0 + i * 0.01));
+        CHECK(h.rc.TransformedLeft(9.5) == Catch::Approx(9.5));
+    }
+    {
+        // Fed to 14.0, END IT at 10.0: 4 s left, but only 2 its own (to 12.0): 1 whole second before its 1 s end comes back.
+        test::Harness h(test::Load(Sources(TransformBuild(virus))));
+        turned(h);
+        for (int i = 0; i < 4; ++i) h.rc.OnEnemyKilled(Kill(("f" + std::to_string(i)).c_str(), 4.0 + i * 0.1));
+        REQUIRE(h.rc.TransformedLeft(10.0) == Catch::Approx(4.0));
+        REQUIRE(h.rc.CharmStacks() == 0);
+        REQUIRE(h.rc.UseSpecial(10.0, 1.0, 2).ok());
+        CHECK(h.rc.CharmStacks() == 1);
+    }
+    {
+        // Fed past the arena's last kill: the arena's end ends it; the next arena begins without it.
+        test::Harness h(test::Load(Sources(TransformBuild(virus))));
+        turned(h);
+        test::KillN(h.rc, h.rc.RemainingEnemies(), 4.0);
+        REQUIRE(h.rc.IsArenaComplete());
+        REQUIRE(h.rc.CompleteArena(5.0).ok());
+        REQUIRE(h.rc.ContinueToRewards().ok());
+        REQUIRE(h.rc.ChooseReward(0).ok());
+        REQUIRE(h.rc.LeaveShop().ok());
+        REQUIRE(h.rc.ChooseRoute(0).ok());
+        REQUIRE(h.rc.BeginArena(6.0).ok());
+        h.rc.SetCarriedCharms({"uroboros_virus"});
+        CHECK_FALSE(h.rc.Transformed(6.5));
+        CHECK_FALSE(h.rc.Invulnerable(6.5));
+        CHECK(h.rc.FeedTransformation(6.5, 1) == Catch::Approx(0.0));
+    }
+    {
+        // An online guest's shadow: its arena over at 5.0, the next one on at 6.0: the form is over too.
+        test::Harness h(test::Load(Sources(TransformBuild(virus))));
+        turned(h);
+        REQUIRE(h.rc.MirrorOnlineArena(1, false, 5.0).ok());
+        REQUIRE(h.rc.MirrorOnlineArena(2, true, 6.0).ok());
+        CHECK_FALSE(h.rc.Transformed(6.5));
+        CHECK(h.rc.FeedTransformation(6.5, 1) == Catch::Approx(0.0));
+    }
+}
+
+TEST_CASE("a form without kill_seconds keeps its length; a mirrored one is fed on the host's seat", "[charms]") {
+    {
+        test::Harness h(test::Load(Sources(TransformBuild(VirusWithForm()))));
+        REQUIRE(h.rc.StartRun("alpha", 3, "alpha_build").ok());
+        REQUIRE(h.rc.BeginArena(0.0).ok());
+        h.rc.SetCarriedCharms({"uroboros_virus"});
+        for (int i = 0; i < 3; ++i) h.rc.OnEnemyKilled(Kill(("k" + std::to_string(i)).c_str(), 1.0 + i * 0.1));
+        REQUIRE(h.rc.UseSpecial(2.0, 1.0, 2).ok());
+        h.rc.OnEnemyKilled(Kill("first", 3.0));
+        CHECK(h.rc.TransformedLeft(3.0) == Catch::Approx(9.0));
+    }
+    json virus = VirusWithForm();
+    virus["transform"]["kill_seconds"] = 0.5;
+    virus["transform"]["longest_seconds"] = 12.0;
+    test::Harness h(test::Load(Sources(TransformBuild(virus))));
+    REQUIRE(h.rc.StartRun("alpha", 3, "alpha_build").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    h.rc.SetCarriedCharms({"uroboros_virus"});
+    // The guest turned at 20.0 (over at 30.0): the host holds its stacks to then, and its kills feed it to 32.0.
+    h.rc.MirrorTransformation(0, 30.0, 20.0);
+    CHECK(h.rc.FeedTransformation(21.0, 1) == Catch::Approx(0.5));
+    CHECK(h.rc.state().stacks_held_until == Catch::Approx(30.5));
+    CHECK(h.rc.FeedTransformation(21.5, 10) == Catch::Approx(1.5));
+    CHECK(h.rc.state().stacks_held_until == Catch::Approx(32.0));
+    // Its END IT (over at 25.0, its start kept): nothing in its end, nothing after it.
+    h.rc.MirrorTransformation(2, 25.0);
+    CHECK(h.rc.FeedTransformation(24.5, 1) == Catch::Approx(0.0));
+    CHECK(h.rc.FeedTransformation(26.0, 1) == Catch::Approx(0.0));
+    CHECK_FALSE(h.rc.Transformed(21.0));  // the guest's, not the host's own
+}
+
+// "Damage grows" (the same workshop): his form's hits grow as the enemies get tougher, from the ladder's growth arena.
+TEST_CASE("the form's hits grow with the ladder's arenas when damage_grows says so", "[charms]") {
+    const auto sources = [](bool grows) {
+        json virus = VirusWithForm();
+        if (grows) virus["transform"]["damage_grows"] = true;
+        ContentSources src = Sources(TransformBuild(virus));
+        src.maps = R"({"schema_version": 1, "maps": [
+          {"id": "a1", "name": "Arena One", "stage": 1, "points": [[0, 0, 0]], "roster": [{"class": "uEm10"}]},
+          {"id": "lair", "name": "Lair", "stage": 200, "points": [[0, 0, 0]], "boss": {"class": "uEm40", "name": "Beast", "hp": 5000}}]})";
+        json eco = json::parse(src.economy);
+        eco["ladder"] = {{"enabled", true},
+                         {"lengths", {{{"id", "long"}, {"name", "Long"}, {"arenas", 6}, {"easy_boss", 200}}}},
+                         {"growth_from_arena", 3},
+                         {"toughness_per_arena", 0.05}};
+        src.economy = eco.dump();
+        return src;
+    };
+    for (const bool grows : {true, false}) {
+        INFO("damage_grows " << grows);
+        test::Harness h(test::Load(sources(grows)));
+        REQUIRE(h.rc.StartRun("alpha", 3, "alpha_build").ok());
+        double t = 0.0;
+        std::vector<double> scales;
+        for (int arena = 1; arena <= 4; ++arena) {
+            h.rc.SetMapStage(-1);
+            REQUIRE(h.rc.BeginArena(t).ok());
+            h.rc.SetCarriedCharms({"uroboros_virus"});
+            REQUIRE(h.rc.state().arena_index == arena);
+            scales.push_back(h.rc.FormDamageScale());
+            if (arena == 4) break;
+            test::KillN(h.rc, h.rc.RemainingEnemies(), t + 1.0);
+            REQUIRE(h.rc.IsArenaComplete());
+            REQUIRE(h.rc.CompleteArena(t + 30.0).ok());
+            REQUIRE(h.rc.ContinueToRewards().ok());
+            REQUIRE(h.rc.ChooseReward(0).ok());
+            REQUIRE(h.rc.LeaveShop().ok());
+            REQUIRE(h.rc.ChooseRoute(0).ok());
+            t += 100.0;
+        }
+        const std::vector<double> expected = grows ? std::vector<double>{1.0, 1.0, 1.05, 1.10} : std::vector<double>{1.0, 1.0, 1.0, 1.0};
+        REQUIRE(scales.size() == expected.size());
+        for (std::size_t i = 0; i < scales.size(); ++i) CHECK(scales[i] == Catch::Approx(expected[i]));
+    }
 }
 
 TEST_CASE("at its stacks the burst button transforms: untouchable, no reaction, grabs broken, the other button strikes", "[charms]") {

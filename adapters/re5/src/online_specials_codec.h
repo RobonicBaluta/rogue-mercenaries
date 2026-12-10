@@ -18,7 +18,9 @@ namespace rmre5::online_specials {
 
 constexpr std::size_t kActions = 4;   // uses not yet acknowledged
 constexpr std::size_t kHits = 12;     // per use (a burst or Uroboros's blast reaches a crowd)
-constexpr std::uint16_t kMaxDamage = 5000;
+// A hit's most: Uroboros Wesker's chop on a boss at CHAIN x4 is 1600 x 1.5 x 1.5 x 1.5 = 5400 at arena 1, and his form's
+// hits grow with the arenas (CharmTransform::damage_grows; the Uroboros Wesker Oomph workshop, 2026-12-10): 5000 cut them.
+constexpr std::uint16_t kMaxDamage = 30000;
 constexpr std::size_t kHeader = 48, kActionSize = 12 + kHits * 6;
 constexpr std::size_t kPacketSize = kHeader + kActions * kActionSize;  // 384
 constexpr std::uint8_t kMaxCrits = 20;
@@ -30,8 +32,15 @@ using online_inventory::Binding;
 // 2026-11-30 (Midnight Wesker's rework): the form's own moves, and End (END IT: the stacks its seconds gave back in `stacks`).
 // ArmSweep (Krauser's Mutated Arm, 2026-11-30): its kills are melee kills (his arrows back). Vampire (M11b B6, 2026-11-30):
 // a vampiric mini-boss's hit on the guest, its one hit the mini-boss and the health it took: the host heals it with that.
+// ArmDance and Leap (the Uroboros Wesker Oomph workshop, 2026-12-10): the form's finisher and its leap.
 enum class Move : std::uint8_t { Other, Dash, Lunge, Burst, Flip, Dodge, Transform, Strike, Smg, Cover, Heal, End, Lash, Javelin, Slam,
-                                 Tornado, Surge, Eruption, ArmSweep, Vampire };
+                                 Tornado, Surge, Eruption, ArmSweep, Vampire, ArmDance, Leap };
+constexpr Move kLastMove = Move::Leap;
+// The form's moves that hit (the host throws the bodies they kill, and knocks down the big ones that live).
+constexpr bool FormMove(Move m) {
+    return m == Move::Lash || m == Move::Javelin || m == Move::Slam || m == Move::Tornado || m == Move::Surge || m == Move::Eruption ||
+           m == Move::ArmDance || m == Move::Leap;
+}
 constexpr std::uint8_t kHoldAll = 1;   // flags: every arena enemy is held for `holdTenths` (Uroboros's scene)
 constexpr std::uint8_t kHoldHits = 2;  // flags: the hits' enemies are held for `holdTenths` (a perfect dodge; damage may be 0)
 
@@ -73,7 +82,7 @@ inline bool Valid(const Action& a) {
     if (a.move == Move::Heal ? (!a.heal || a.count || a.flags || a.holdTenths || a.crits) : a.heal != 0) return false;
     if (a.stacks && a.move != Move::Transform && a.move != Move::End) return false;
     if (a.move == Move::Vampire && (a.count != 1 || a.flags || a.crits)) return false;  // one hit: the mini-boss, the health
-    if (!a.revision || a.move > Move::Vampire || a.flags > (kHoldAll | kHoldHits) ||
+    if (!a.revision || a.move > kLastMove || a.flags > (kHoldAll | kHoldHits) ||
         (!(a.flags & (kHoldAll | kHoldHits)) && a.holdTenths) || a.count > kHits || a.crits > kMaxCrits) return false;
     for (std::size_t i = 0; i < kHits; ++i) {
         const Hit& h = a.hits[i];

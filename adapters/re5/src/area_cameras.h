@@ -39,5 +39,10 @@ void SetSceneCamera(std::uintptr_t camera, const float eye[3], const float targe
 void ClearSceneCamera();
 /// The scene camera's views built since it was set (0 while none: the hook is not reached).
 int SceneCameraViews();
+/// A shake of the view (the Uroboros Wesker Oomph workshop, 2026-12-10, "shake and flash": the camera shakes on his big
+/// hits, harder the more they reach): for `seconds` (up to 1) the camera `camera`'s eye and target move together by up to
+/// `strength` engine units (up to 60), fading out, and are put back once each view is built. A weaker shake does not cut a
+/// stronger one still going. Any thread; nothing without the view hook (InstallSceneCamera).
+void Shake(std::uintptr_t camera, float strength, double seconds);
 
 }  // namespace rmre5::areacams

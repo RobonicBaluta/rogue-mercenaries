@@ -755,11 +755,20 @@ public:
     /// M11b B6 (2026-11-29): a shadow of an online guest's own seat, a run with no profile store that is never ticked:
     /// the arena the host runs is on (`active`, its number `arena`) or over, so the seat's specials can be used; and its
     /// charm stacks are the host's count for that seat (kills and hits count there). NotEligible for a run with a store.
-    Status MirrorOnlineArena(int arena, bool active);
+    /// `now` (>= 0): when its arena ends or another begins, a transformation ends then (as CompleteArena's does).
+    Status MirrorOnlineArena(int arena, bool active, double now = -1.0);
     void MirrorCharmStacks(int stacks);
     /// M11b B6: the active seat's player (an online guest) transformed, or ended it, on its own machine: its stacks are
-    /// `stacks` now and none are gained until `until`.
-    void MirrorTransformation(int stacks, double until);
+    /// `stacks` now and none are gained until `until`. `started` (>= 0): it began then (a transformation, not its end):
+    /// the seat's kills feed the held window as they feed the guest's form (FeedTransformation).
+    void MirrorTransformation(int stacks, double until, double started = -1.0);
+    /// Kills feed the transformation (CharmTransform::kill_seconds, the Uroboros Wesker Oomph workshop, 2026-12-10): `kills`
+    /// more while it lasts and before its end begins add their seconds, up to its longest from its start; a mirrored one
+    /// (an online guest's, on the host) holds the seat's stacks that much longer. The seconds added (0: none).
+    double FeedTransformation(double now, int kills);
+    /// What the transformation's hits are worth this arena (CharmTransform::damage_grows): 1 + the ladder's toughness a step
+    /// from its growth_from_arena on, as the enemies grow; 1 without.
+    [[nodiscard]] double FormDamageScale() const;
     /// A grab is broken at once: the build's own rule, or a carried charm's (at `now`: a transformation's too).
     [[nodiscard]] bool BreaksGrabs() const;
     [[nodiscard]] bool BreaksGrabs(double now) const { return BreaksGrabs() || Transformed(now); }
@@ -1027,6 +1036,9 @@ private:
     std::vector<std::string> ApplyCharacterUnlocks(std::vector<Event>& events);
     /// The active seat's carried charms, as the build defines them.
     [[nodiscard]] std::vector<const CharmDef*> CarriedCharmDefs() const;
+    /// The active seat's transformation (its own, or a mirrored one's held window) over at `now`: its arena ended. Kills
+    /// can stretch it past the arena's last enemy (CharmTransform::kill_seconds), and the next arena must not begin with it.
+    void EndTransformation(double now);
     /// The cooldown record the special button `slot` uses now (ActiveSpecial's).
     [[nodiscard]] const RunState::SpecialUse& UseOf(double now, int slot) const;
     /// A supply perk's gun of the starting gun's kind takes its place, better (StartingGunReplacedBy); the build's own gun of

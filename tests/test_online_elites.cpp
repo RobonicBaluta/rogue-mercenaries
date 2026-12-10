@@ -149,7 +149,7 @@ TEST_CASE("A vampiric mini-boss's hit on the guest crosses as its own use", "[on
     bad.actions[0].holdTenths = 5;
     CHECK_FALSE(sp::Encode(guest, bad, packet));
     bad = m;
-    bad.actions[0].move = static_cast<sp::Move>(static_cast<int>(sp::Move::Vampire) + 1);
+    bad.actions[0].move = static_cast<sp::Move>(static_cast<int>(sp::kLastMove) + 1);
     CHECK_FALSE(sp::Encode(guest, bad, packet));
 }
 

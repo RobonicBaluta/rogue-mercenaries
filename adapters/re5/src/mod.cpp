@@ -6369,7 +6369,7 @@ private:
     }
 
     // MOD SETTINGS' value rows (value_rows.h): `step` -1 (left) or +1 (right, A), each going round. SNIPER AIM 0, MENU TEXT
-    // 1, LEADERBOARDS 2 (the unlocked package never sends: it stays), TOP RIGHT TEXT 5; any other row: Stay.
+    // 1, LEADERBOARDS 2 (the unlocked package never sends: it stays), TOP RIGHT TEXT 5, HIT SHAKE 6; any other row: Stay.
     nativemenu::Decision StepModSetting(int index, int step) {
         nativemenu::Decision d;
         if (index == 2) {
@@ -6394,6 +6394,9 @@ private:
         } else if (index == 5) {
             g->settings.topRightText = valuerows::Step(toprighttext::Clamp(g->settings.topRightText), step, 3);
             RM_LOGI("top right text: %s (MOD SETTINGS)", toprighttext::Key(g->settings.topRightText));
+        } else if (index == 6) {
+            g->settings.hitShake = !g->settings.hitShake;
+            RM_LOGI("hit shake: %s (MOD SETTINGS)", g->settings.hitShake ? "on" : "off");
         } else {
             return d;
         }
@@ -7215,6 +7218,11 @@ private:
                                                 {toprighttext::Value(toprighttext::kAlways), toprighttext::Value(toprighttext::kMenusOnly),
                                                  toprighttext::Value(toprighttext::kHidden)},
                                                 toprighttext::Clamp(g->settings.topRightText), "badge", false));
+                // His Uroboros form's big hits (the Uroboros Wesker Oomph workshop, 2026-12-10, "an off switch in MOD SETTINGS").
+                screen.items.push_back(valueRow("HIT SHAKE",
+                                                g->settings.hitShake ? "Uroboros Wesker's big hits shake the camera\nand flash where they land."
+                                                                     : "No camera shake or flash on Uroboros Wesker's hits.",
+                                                {"ON", "OFF"}, g->settings.hitShake ? 0 : 1, "explosion", false));
                 // Enhanced Movement, when something of it is there (plugin_mods.h): whether it runs, or the one thing to do.
                 if (const pluginmods::Status em = EmStatus(); em.show) {
                     Item item{"ENHANCED MOVEMENT   " + em.value, em.help, false, 0, "boot"};
@@ -8940,10 +8948,10 @@ private:
                 break;
             }
             case ScreenId::ModSettings: {
-                // After MUSIC and TOP RIGHT TEXT: ENHANCED MOVEMENT's line when it shows (it only tells), MAKE A BUG
-                // REPORT, then BACK.
-                const int emRow = EmStatus().show ? 6 : -1;
-                const int reportRow = emRow >= 0 ? 7 : 6;
+                // After MUSIC, TOP RIGHT TEXT and HIT SHAKE: ENHANCED MOVEMENT's line when it shows (it only tells), MAKE A
+                // BUG REPORT, then BACK.
+                const int emRow = EmStatus().show ? 7 : -1;
+                const int reportRow = emRow >= 0 ? 8 : 7;
                 if (index < 0 || index == reportRow + 1) {
                     d.outcome = Outcome::Back;
                     break;
@@ -14897,6 +14905,7 @@ struct OnlineGuestSpecials {
     int lastStacks = -1;
     bool warned = false;
     wesker::Look lastLook{};  // the look last sent (2026-11-30)
+    std::int64_t lastKills = -1;  // the host's count of this seat's kills this arena, as last heard (its form fed by the new ones)
 };
 OnlineGuestSpecials g_onlineGuest;
 online_specials::Move g_specialsMove = online_specials::Move::Other;  // the use being played (StartSpecial)
@@ -17943,6 +17952,26 @@ void AddFloorRing(const float at[3], double now, float radius, ImU32 colour) {
     r.colour = colour;
     g_floorRings.push_back(r);
 }
+// A flash where one of his Uroboros form's hits lands (the Uroboros Wesker Oomph workshop, 2026-12-10, "shake and flash": "a
+// white-orange flash where it lands"): a white core in an orange glow at the enemy's chest, its size the world's (`radius`
+// engine units), gone in kHitFlashSeconds; drawn in every view as the rings are (DrawFloorRings). Off with MOD SETTINGS' HIT
+// SHAKE.
+constexpr double kHitFlashSeconds = 0.16;
+constexpr std::size_t kHitFlashMost = 12;
+struct HitFlash {
+    float at[3] = {};
+    double born = 0.0;
+    float radius = 90.0f;
+};
+std::vector<HitFlash> g_hitFlashes;
+void AddHitFlash(const float at[3], double now, float radius) {
+    if (g_hitFlashes.size() >= kHitFlashMost) g_hitFlashes.erase(g_hitFlashes.begin());
+    HitFlash f;
+    for (int k = 0; k < 3; ++k) f.at[k] = at[k];
+    f.born = now;
+    f.radius = radius;
+    g_hitFlashes.push_back(f);
+}
 
 constexpr double kSmgPulse = 0.15;
 constexpr double kTwinShotEvery = 0.08;  // the twin guns' fire rate (the boss's: every 3 frames)
@@ -19576,6 +19605,8 @@ online_specials::Move SpecialsMoveOf(const std::string& kind) {
     if (kind == "tornado") return Move::Tornado;
     if (kind == "surge") return Move::Surge;
     if (kind == "eruption") return Move::Eruption;
+    if (kind == "arm_dance") return Move::ArmDance;
+    if (kind == "leap") return Move::Leap;
     if (kind == "dual_smg") return Move::Smg;
     if (kind == "backup") return Move::Cover;
     if (kind == "arm_sweep") return Move::ArmSweep;
@@ -19584,7 +19615,7 @@ online_specials::Move SpecialsMoveOf(const std::string& kind) {
 const char* SpecialsMoveName(online_specials::Move move) {
     static const char* const kNames[] = {"special", "dash", "lunge", "burst", "flip", "dodge", "transformation", "strike", "smg", "cover",
                                          "big heal", "end it", "lash", "javelin", "slam", "tornado", "surge", "eruption", "arm sweep",
-                                         "vampiric heal"};
+                                         "vampiric heal", "arm dance", "leap"};
     const auto i = static_cast<std::size_t>(move);
     return i < std::size(kNames) ? kNames[i] : "special";
 }
@@ -19641,6 +19672,18 @@ std::string QueueOnlineSpecialHit(std::uintptr_t enemy, int damage, int reaction
 }
 
 void VampiricHit(std::uintptr_t attacker, double taken);  // with the elites, below
+
+// Thrown (the Uroboros Wesker Oomph workshop, 2026-12-10, "thrown": "every move throws the enemies it kills: 5 to 10 m from a
+// slam or eruption, along the line from a javelin, and 20 m and more from the arm dance"): a body his form's hit killed flies
+// away from him (ThrowBody, with his moves below), and a big one it did not kill is knocked down (a Majini's blow-away;
+// another class, which has no tested reaction, held kUroKnockdownHold).
+struct ThrowReach {
+    float least, most;  // metres
+};
+constexpr ThrowReach kThrowNear{5.0f, 10.0f}, kThrowDance{20.0f, 26.0f};
+constexpr double kUroKnockdownHold = 0.7;
+void ThrowBody(std::uintptr_t enemy, const float from[3], ThrowReach reach, double now);  // below
+bool BigFormTarget(std::uintptr_t enemy);                                                // below
 
 // The host's: the charms in the guest's grid that the online run plays (seat 1's kill stacks), then the guest's next
 // uses, each once: its hits on the host's own enemies (a killing one blown away first), seat 1's credit for the kills.
@@ -19706,7 +19749,19 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
                 continue;
             }
             const int reaction = OnlineSpecialReaction(hit.reaction);
-            if (!lethal && reaction >= 0 && engine::StartAction(*unit, reaction, ReactionClass(reaction))) ++reacted;
+            const bool reacts = !lethal && reaction >= 0 && engine::StartAction(*unit, reaction, ReactionClass(reaction));
+            if (reacts) ++reacted;
+            // His Uroboros form's (the Uroboros Wesker Oomph workshop, 2026-12-10): its kills thrown from where the guest stands
+            // (the arm dance's 20 m and more), its big ones that live and have no reaction knocked down (held).
+            if (online_specials::FormMove(use.move)) {
+                if (lethal) {
+                    float from[3] = {};
+                    if (const auto guest = combat.context.actors[1].object) UnitPosition(guest, from);
+                    ThrowBody(*unit, from, use.move == online_specials::Move::ArmDance ? kThrowDance : kThrowNear, now);
+                } else if (!reacts && BigFormTarget(*unit)) {
+                    HoldStill(*unit, now + kUroKnockdownHold, "the guest's Uroboros knockdown");
+                }
+            }
             g_onlineSpecialCredit[*unit] = {1, now};
             if (use.move == online_specials::Move::ArmSweep) g_meleeSpecialVictims[*unit] = now;  // Krauser's arrows back
             combat.personal[1].Damage(std::min(damage, hp->hp), now);
@@ -19728,9 +19783,10 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             session.WithSeatRun(1, [&](rm::RunController& run) {
                 const rm::CharmDef* c = run.TransformCharm();
                 const rm::FormMove* end = c ? c->transform.MoveOn(2) : nullptr;
-                const double length = use.move == online_specials::Move::End ? (end ? end->move.duration_seconds : 0.0)
-                                                                             : (c ? c->transform.special.duration_seconds : 0.0);
-                run.MirrorTransformation(use.stacks, now + length);
+                const bool starts = use.move == online_specials::Move::Transform;
+                const double length = !starts ? (end ? end->move.duration_seconds : 0.0) : (c ? c->transform.special.duration_seconds : 0.0);
+                // A transformation's start: the seat's kills feed its held window as they feed the guest's form (2026-12-10).
+                run.MirrorTransformation(use.stacks, now + length, starts ? now : -1.0);
             });
             results += " stacks " + std::to_string(use.stacks);
         }
@@ -19777,7 +19833,7 @@ void DriveOnlineSpecials(double now) {
     const bool was = shadow->phase() == rm::Phase::ArenaActive;
     const int number = std::max(1, g->onlineWave.arenaNumber);
     if (active != was || shadow->state().arena_index != number) {
-        const auto mirrored = shadow->MirrorOnlineArena(number, active);
+        const auto mirrored = shadow->MirrorOnlineArena(number, active, now);  // a form ends with its arena
         if (active != was) {
             RM_LOGI("online specials: the guest's arena %d %s%s", number, active ? "on: its specials ready" : "over",
                     mirrored.ok() ? "" : (" (" + mirrored.message + ")").c_str());
@@ -19788,6 +19844,20 @@ void DriveOnlineSpecials(double now) {
         gs.out.Reset(arena.snapshot.epoch);
         gs.waitingSince = -1.0;
         gs.warned = false;
+    }
+    // Kills feed his form (the Uroboros Wesker Oomph workshop, 2026-12-10, "kills feed it"): the kills the host credits this
+    // seat (its count for the arena), each new one half a second more on the shadow's transformation.
+    {
+        const auto kills = static_cast<std::int64_t>(hud->seats[1].creditedKills);
+        if (gs.lastKills >= 0 && kills > gs.lastKills) {
+            const double added = shadow->FeedTransformation(now, static_cast<int>(std::min<std::int64_t>(kills - gs.lastKills, 50)));
+            static int told = 0;
+            if (added > 0.0 && told++ < 20) {
+                RM_LOGI("online specials: %lld new kills of this seat feed Uroboros %.1f s (%.1f s left)", static_cast<long long>(kills - gs.lastKills),
+                        added, shadow->TransformedLeft(now));
+            }
+        }
+        gs.lastKills = kills;
     }
     if (hud->specials) {
         const int stacks = hud->specials->stacks[1];
@@ -23276,6 +23346,7 @@ struct BossStep {
     int fx = -1;                 // Uroboros: the boss's own effect for the action (effect\efl\em\em82\em82NN) as it begins
     int fx2 = -1;                // ... and a second one
     float until = 1.0f;          // the share of the motion at which the step ends (the lash cut once the mass is back)
+    bool armNml = false;         // Uroboros: `arm` is in the arm's own list em8c_nml (kUroArmNml), not em8c_atk (the leap's)
 };
 // Uroboros Wesker's own parts (uEm82.arc, uEm8c.arc; research/re5-engine-map.md "Uroboros Wesker on the player"): his
 // body (em8200: Wesker's rig without the right arm, its bone 237 at that shoulder), his arm (em8c00, the mass the boss
@@ -23289,6 +23360,7 @@ constexpr const char* kUroArchiveArm = "uEm8c";
 constexpr const char* kUroBodyModel = "pawn\\em\\em82\\model\\em8200";
 constexpr const char* kUroArmModel = "pawn\\em\\em8c\\model\\em8c00";
 constexpr const char* kUroBodyAtk = "pawn\\em\\em82\\motion\\em82atk";
+constexpr const char* kUroBodyNml = "pawn\\em\\em82\\motion\\em82nml";  // his own moves: the jump and its landing (the leap)
 constexpr const char* kUroArmAtk = "pawn\\em\\em8c\\motion\\em8c_atk";
 constexpr const char* kUroArmNml = "pawn\\em\\em8c\\motion\\em8c_nml";
 constexpr int kUroArmWait = 0x00;
@@ -23350,6 +23422,20 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     static const std::vector<BossStep> eruption = {{0x01, 1.8f, kUroBodyAtk, 0x01, 0, 0.0f, 0x0A},
                                                    {0x07, 1.8f, kUroBodyAtk, 0x0B, 0, 0.45f, 0x33}};
     static const std::vector<BossStep> javelin = {{0x00, 2.2f, kUroBodyAtk, 0x00, 0, 0.55f, 0x26, 0x3D}};
+    // The Uroboros Wesker Oomph workshop (2026-12-10). The arm dance (the boss's ArmDancing, research/re5-engine-map.md
+    // "Uroboros Wesker's other attacks"; its stick figures): the opening, the mass reared back and whipped down far ahead
+    // (0x11 + 0x3D, the floor reached about 72 percent in, cut at 85), the full circular swing (0x14 + 0x40, behind him at
+    // 60 percent), the overhead chop (0x15 + 0x41, down ahead at 78 percent); three hits, about 2.6 s. Its finish (0x17, the
+    // mass pulled back in) is left to his stance.
+    static const std::vector<BossStep> armDance = {{0x11, 2.4f, kUroBodyAtk, 0x3D, 0, 0.72f, -1, -1, 0.85f},
+                                                   {0x14, 2.0f, kUroBodyAtk, 0x40, 0, 0.60f},
+                                                   {0x15, 1.4f, kUroBodyAtk, 0x41, 0, 0.78f}};
+    // The leap: the boss's long jump (em82nml 0x14, its root carrying him 12 m ahead and 1.7 m up, then down past his floor:
+    // cut at 58 percent, about 9.5 m on, back at his height) with the arm's jump (em8c_nml 0x02), then his landing (0x09 with
+    // the arm's 0x04; the boss's landing dust em8241 at his feet), where it lands. The game carries him along the root as it
+    // did the lash's 0.8 m (his logs, 2026-12-09); the mod stops him at the first wall (StepLeap).
+    static const std::vector<BossStep> leap = {{0x14, 1.3f, kUroBodyNml, 0x02, 0, 0.0f, -1, -1, 0.58f, true},
+                                               {0x09, 1.5f, kUroBodyNml, 0x04, 0, 0.08f, 0x41, -1, 0.80f, true}};
     static const std::vector<BossStep> transformPlain = {{0x72, 1.4f}, {0x73, 1.5f}, {0x75, 1.3f}};
     static const std::vector<BossStep> revertPlain = {{0x77, 1.6f}, {0x75, 1.4f}};
     static const std::vector<BossStep> strike = {{0xC8, 1.8f}};
@@ -23364,6 +23450,8 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     if (move == "uroboros_tornado") return &tornado;
     if (move == "uroboros_surge") return &surge;
     if (move == "uroboros_eruption") return &eruption;
+    if (move == "uroboros_arm_dance") return &armDance;
+    if (move == "uroboros_leap") return &leap;
     if (move == "transform_plain") return &transformPlain;
     if (move == "uroboros_revert_plain") return &revertPlain;
     if (move == "uroboros_strike") return &strike;
@@ -23990,8 +24078,13 @@ constexpr float kUroJavelinReach = 1500.0f;  // the javelin: a line far ahead (w
 constexpr float kUroJavelinCos = 0.9f;       // 26 degrees either side
 // Weight when a hit lands (the user, 2026-11-24: "some attacks feel like it lacks oomph"): every enemy it reaches held
 // in its pose a moment (HoldStill) and his own motion and the arm's nearly stopped a shorter one (a hit-stop), the hand
-// grenade's blast look on the first ones a slam, javelin or blast reaches, and the pad's rumble.
-constexpr double kUroEnemyStop = 0.14, kUroSelfStop = 0.08;
+// grenade's blast look on the first ones a slam, javelin or blast reaches, and the pad's rumble. The Uroboros Wesker Oomph
+// workshop (2026-12-10, "shake and flash"): the freeze 0.2 s, the blast look on everyone reached, a flash where each hit
+// lands and the camera shaken on the big ones, harder the more they reach (UroborosImpact).
+constexpr double kUroEnemyStop = 0.2, kUroSelfStop = 0.08;
+constexpr float kUroShakeBase = 7.0f, kUroShakeEach = 2.5f, kUroShakeMost = 26.0f;  // engine units (cm) of the view's shake
+constexpr double kUroShakeSeconds = 0.33;
+
 constexpr float kUroSelfStopSpeed = 0.05f;
 constexpr const char* kUroBlastLook = "effect\\efl\\wp\\wp0a\\wp0a01|effect\\efl\\wp\\wp0a\\wp0a00|effect\\efl\\core\\cr0012";
 
@@ -24061,12 +24154,144 @@ void UroborosBurst(std::uintptr_t enemy, float scale) {
         if (engine::StartEffect(path.c_str(), enemy, -1, scale) != 0) break;
     }
 }
+// The view of the active seat's player shaken (areacams::Shake): its own half of a split screen.
+void ShakeView(float strength) {
+    const auto views = engine::ReadCameraViews();
+    if (views.empty()) return;
+    const auto seat = static_cast<std::size_t>(std::max(0, SpecialsRun().ActiveSeat()));
+    areacams::Shake(views[std::min(seat, views.size() - 1)].camera, strength, kUroShakeSeconds);
+}
+
+// `big` (the slam, the javelin, the eruption, the arm dance, the leap's landing, his blast): the camera shakes, harder the
+// more it reached; every hit flashes where it lands on each enemy (MOD SETTINGS' HIT SHAKE turns both off).
 void UroborosImpact(const std::vector<std::uintptr_t>& struck, bool blast, double now, float burst = 0.5f) {
     for (const std::uintptr_t enemy : struck) HoldStill(enemy, now + kUroEnemyStop, "Uroboros's hit");
     if (!struck.empty()) g_uroStop.until = std::max(g_uroStop.until, now + kUroSelfStop);
-    // A burst on every enemy it reached: full size on the first three of a big hit, smaller on the rest.
-    for (std::size_t k = 0; k < struck.size(); ++k) UroborosBurst(struck[k], blast && k < 3 ? 1.0f : burst);
+    // The blast look on everyone it reached: full size on a big hit's, smaller on a small one's.
+    for (const std::uintptr_t enemy : struck) UroborosBurst(enemy, blast ? 1.0f : burst);
+    if (g->settings.hitShake) {
+        for (std::size_t k = 0; k < struck.size() && k < kHitFlashMost; ++k) {
+            float at[3];
+            UnitPosition(struck[k], at);
+            at[1] += 110.0f;  // its chest
+            AddHitFlash(at, now, blast ? 130.0f : 90.0f);
+        }
+        if (blast) ShakeView(std::min(kUroShakeMost, kUroShakeBase + kUroShakeEach * static_cast<float>(struck.size())));
+    }
     Rumble(PadUserOfSeat(g->run->ActiveSeat()), blast ? 1.0f : (struck.empty() ? 0.35f : 0.7f), blast ? 0.35 : 0.2, now);
+}
+
+// ---- Thrown bodies (the Uroboros Wesker Oomph workshop, 2026-12-10, "thrown") ------------------------------------------------
+// A body his form's hit killed flies from him along the floor's clear line (ClearDistance from where it stood: a wall ends
+// it short, a floor must be under its end) on an arc, its position written every tick to the copies the unit keeps of it
+// (engine::PositionCopies, found once), while the game plays its death. A unit gone from the enemy list is never written
+// again. The host's (and solo's) alone: online the host owns the enemies, and a guest's kills are thrown there
+// (ApplyGuestSpecials).
+struct ThrownBody {
+    std::uintptr_t unit = 0;
+    std::vector<std::size_t> copies;
+    float from[3] = {}, to[3] = {};
+    double start = 0.0, seconds = 0.5;
+    float height = 100.0f;
+    int generation = -1;
+};
+std::vector<ThrownBody> g_thrown;
+
+void ThrowBody(std::uintptr_t enemy, const float from[3], ThrowReach reach, double now) {
+    // Never a boss: its death is the arena's end (its scene, the run's end), not a body to move.
+    if (g_specialsSide == SpecialsSide::OnlineGuest || !enemy || enemy == g->boss.unit) return;
+    float at[3];
+    UnitPosition(enemy, at);
+    float dx = at[0] - from[0], dz = at[2] - from[2];
+    float len = std::sqrt(dx * dx + dz * dz);
+    if (len < 1.0f) {
+        dx = 0.0f;
+        dz = 1.0f;
+        len = 1.0f;
+    }
+    dx /= len;
+    dz /= len;
+    static std::minstd_rand rng(static_cast<unsigned>(GetTickCount()));
+    const float share = static_cast<float>(rng() % 1000) / 1000.0f;
+    const float want = (reach.least + (reach.most - reach.least) * share) * 100.0f;
+    float end[3];
+    std::string why;
+    const float d = ClearDistance(at, dx, dz, want, end, why);
+    static int told = 0;
+    if (d < 100.0f) {
+        if (told++ < 20) RM_LOGI("uroboros: %s not thrown (%s)", engine::ClassName(enemy).c_str(), why.c_str());
+        return;
+    }
+    ThrownBody b;
+    b.copies = engine::PositionCopies(enemy);
+    if (b.copies.empty()) {
+        if (told++ < 20) RM_LOGI("uroboros: %s not thrown (no copies of its position)", engine::ClassName(enemy).c_str());
+        return;
+    }
+    b.unit = enemy;
+    for (int k = 0; k < 3; ++k) {
+        b.from[k] = at[k];
+        b.to[k] = end[k];
+    }
+    b.start = now;
+    b.seconds = 0.3 + d / 4000.0;  // 40 m a second, a little hang first
+    b.height = 80.0f + d * 0.06f;
+    b.generation = g->matchGeneration;
+    std::erase_if(g_thrown, [enemy](const ThrownBody& t) { return t.unit == enemy; });
+    g_thrown.push_back(std::move(b));
+    if (told++ < 20) RM_LOGI("uroboros: %s thrown %.1f m of %.1f (%s)", engine::ClassName(enemy).c_str(), d / 100.0f, want / 100.0f, why.c_str());
+}
+
+void StepThrownBodies(double now) {
+    if (g_thrown.empty()) return;
+    if (!g->match.inMatch) {
+        g_thrown.clear();
+        return;
+    }
+    std::set<std::uintptr_t> present;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) present.insert(e.object);
+    for (auto it = g_thrown.begin(); it != g_thrown.end();) {
+        if (it->generation != g->matchGeneration || !present.count(it->unit)) {
+            it = g_thrown.erase(it);
+            continue;
+        }
+        const float t = static_cast<float>(std::clamp((now - it->start) / it->seconds, 0.0, 1.0));
+        float pos[3];
+        for (int k = 0; k < 3; ++k) pos[k] = it->from[k] + (it->to[k] - it->from[k]) * t;
+        pos[1] += 4.0f * it->height * t * (1.0f - t);
+        engine::WritePositionCopies(it->unit, it->copies, pos);
+        if (t >= 1.0f) it = g_thrown.erase(it);
+        else ++it;
+    }
+}
+
+// A big one (the form's hits on it are worth CharmTransform::big_damage more): a boss or champion, an elite, or a heavy
+// (as much health as the style's big_hp: a Big Man, a Chainsaw, an Executioner, a Giant).
+bool BigFormTarget(std::uintptr_t enemy) {
+    if (enemy == g->boss.unit || IsEliteUnit(enemy)) return true;
+    const auto hp = engine::ReadHp(enemy);
+    return hp && hp->max >= g->content->economy().style.big_hp;
+}
+
+// One of his form's hits on `enemy`, struck from `from`: worth more on a big one (CharmTransform::big_damage), its body thrown
+// `reach` away from him if it kills, a big one that lives knocked down (a Majini blown away by the reaction, another class
+// held). StrikeEnemy's result.
+std::string FormHit(std::uintptr_t enemy, int damage, double now, const float from[3], ThrowReach reach) {
+    const rm::CharmDef* charm = SpecialsRun().TransformCharm();
+    const bool big = BigFormTarget(enemy);
+    if (big && charm != nullptr && charm->transform.big_damage > 0.0) {
+        damage = static_cast<int>(std::lround(damage * (1.0 + charm->transform.big_damage)));
+    }
+    // A killing blow blows it away first, as the host's does (StrikeEnemy): its death flies with the throw, not a second on.
+    if (g_specialsSide == SpecialsSide::Local) {
+        if (const auto before = engine::ReadHp(enemy); before && before->hp > 0 && damage >= before->hp) {
+            engine::StartAction(enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
+        }
+    }
+    const std::string result = StrikeEnemy(enemy, damage, re5::off::kEm10DmgFlyoff, now);
+    if (result == "killed") ThrowBody(enemy, from, reach, now);
+    else if (big && result == "hit (no reaction)") HoldStill(enemy, now + kUroKnockdownHold, "Uroboros's knockdown");
+    return big ? result + " (big " + std::to_string(damage) + ")" : result;
 }
 
 // The javelin travels: it reaches each enemy in its line kUroJavelinSpeed after it is thrown, hitting it then with a burst,
@@ -24077,6 +24302,7 @@ struct UroDelayedHit {
     std::uintptr_t enemy = 0;
     int damage = 0;
     int generation = -1;
+    float from[3] = {};  // where he threw it (its kills are thrown on along the line)
 };
 std::vector<UroDelayedHit> g_uroDelayed;
 void StepUroborosDelayed(double now) {
@@ -24094,13 +24320,14 @@ void StepUroborosDelayed(double now) {
         }
         const auto hp = engine::ReadHp(it->enemy);
         if (hp && hp->hp > 0) {
-            results += " " + StrikeEnemy(it->enemy, it->damage, re5::off::kEm10DmgFlyoff, now);
+            g_specialsMove = online_specials::Move::Javelin;  // an online guest's hits are the javelin's
+            results += " " + FormHit(it->enemy, it->damage, now, it->from, kThrowNear);
             struck.push_back(it->enemy);
         }
         it = g_uroDelayed.erase(it);
     }
     if (!struck.empty()) {
-        UroborosImpact(struck, false, now, 0.8f);
+        UroborosImpact(struck, true, now, 0.8f);
         RM_LOGI("uroboros: the javelin reaches%s", results.c_str());
     }
 }
@@ -24449,16 +24676,20 @@ void BossStepBegins(std::uintptr_t local, const BossStep& s, double now) {
     if (s.form < 0) ShedUroboros(local, "its end");
     UroborosEffect(s.fx);
     UroborosEffect(s.fx2);
-    if (s.arm >= 0 && g_uro.worn && g_uro.armAtk >= 0 && engine::PropAttachedTo(g_uro.arm, local)) {
+    const int armList = s.armNml ? g_uro.armNml : g_uro.armAtk;
+    if (s.arm >= 0 && g_uro.worn && armList >= 0 && engine::PropAttachedTo(g_uro.arm, local)) {
         static int refused = 0;
-        if (!engine::PlayLayerMotion(g_uro.arm, g_uro.armAtk, s.arm, kUroArmBlend, s.speed, false) && refused++ < 3) {
-            RM_LOGW("uroboros: the arm's motion %02X was refused", s.arm);
+        if (!engine::PlayLayerMotion(g_uro.arm, armList, s.arm, kUroArmBlend, s.speed, false) && refused++ < 3) {
+            RM_LOGW("uroboros: the arm's motion %02X (%s) was refused", s.arm, s.armNml ? "em8c_nml" : "em8c_atk");
         }
     }
 }
 
 // Its blast: everyone within `radius` on his floor is thrown, `power` each (-1: the transformation's own).
 void UroborosBlast(std::uintptr_t local, double now, int power = -1, float radius = kUroBlastRadius) {
+    // An online guest's blast hits go to the host as an eruption's (its kills thrown, its big ones knocked down there), never
+    // as a second transformation: the scene's blast comes seconds after the transformation's use was sent.
+    g_specialsMove = online_specials::Move::Eruption;
     float at[3];
     UnitPosition(local, at);
     const int hit = power > 0 ? power : g_uro.power;
@@ -24467,7 +24698,7 @@ void UroborosBlast(std::uintptr_t local, double now, int power = -1, float radiu
     for (const auto& [enemy, d] : EnemiesAround(local, radius, -1.0f, 0.0f, 1.0f)) {
         (void)d;
         if (std::fabs(ReadOr<float>(enemy + re5::off::kUnitPosition + 4, 0.0f) - at[1]) > kMaxStep) continue;
-        results += " " + StrikeEnemy(enemy, hit, re5::off::kEm10DmgFlyoff, now);
+        results += " " + FormHit(enemy, hit, now, at, kThrowNear);
         struck.push_back(enemy);
     }
     UroborosImpact(struck, true, now);
@@ -24498,10 +24729,10 @@ void UroborosStrikeLands(std::uintptr_t local, const std::string& what, double n
         const float dx = e[0] - at[0], dz = e[2] - at[2];
         if (!around && d > kUroStrikeAround && (d < 1.0f || (dx * fx + dz * fz) / d < cone)) continue;
         if (javelin) {
-            g_uroDelayed.push_back({now + d / kUroJavelinSpeed, enemy, damage, g->matchGeneration});
+            g_uroDelayed.push_back({now + d / kUroJavelinSpeed, enemy, damage, g->matchGeneration, {at[0], at[1], at[2]}});
             results += " " + engine::ClassName(enemy) + " in " + std::to_string(static_cast<int>(d / 100.0f)) + " m";
         } else {
-            results += " " + StrikeEnemy(enemy, damage, re5::off::kEm10DmgFlyoff, now);
+            results += " " + FormHit(enemy, damage, now, at, kThrowNear);
             hit.push_back(enemy);
         }
         if (++struck >= kUroStrikeMost) break;
@@ -24511,6 +24742,97 @@ void UroborosStrikeLands(std::uintptr_t local, const std::string& what, double n
     RM_LOGI("uroboros: the %s lands (%d):%s", what.c_str(), damage, results.empty() ? " nobody in reach" : results.c_str());
 }
 
+// The arm dance's hits (the Uroboros Wesker Oomph workshop, 2026-12-10), one a step: the whip far ahead (10 m, 41 degrees
+// either side, and anyone within 2.5 m), the swing all around (7 m, 0.8 of its power), the chop ahead (9 m, 60 degrees, 1.5
+// times). Each throws what it kills 20 m and more, a big hit's weight (the shake), the boss's floor hit (em823E) on the arm.
+struct ArmDanceHit {
+    float reach, cone, around;
+    double share;
+    const char* name;
+};
+constexpr ArmDanceHit kArmDanceHits[] = {{1000.0f, 0.75f, 250.0f, 1.0, "whip"}, {700.0f, -1.0f, 700.0f, 0.8, "swing"},
+                                         {900.0f, 0.5f, 300.0f, 1.5, "chop"}};
+constexpr int kArmDanceMost = 10;
+void ArmDanceLands(std::uintptr_t local, std::size_t step, double now) {
+    if (step >= std::size(kArmDanceHits)) return;
+    const ArmDanceHit& h = kArmDanceHits[step];
+    float at[3];
+    UnitPosition(local, at);
+    float fx = 0.0f, fz = 1.0f;
+    PlayerFacing(local, fx, fz);
+    const int damage = static_cast<int>(std::lround((g_uro.strikePower > 0 ? g_uro.strikePower : 1600) * h.share));
+    std::string results;
+    std::vector<std::uintptr_t> struck;
+    for (const auto& [enemy, d] : EnemiesAround(local, h.reach, -1.0f, 0.0f, 1.0f)) {
+        float e[3];
+        UnitPosition(enemy, e);
+        if (std::fabs(e[1] - at[1]) > kMaxStep) continue;
+        const float dx = e[0] - at[0], dz = e[2] - at[2];
+        if (h.cone > -1.0f && d > h.around && (d < 1.0f || (dx * fx + dz * fz) / d < h.cone)) continue;
+        results += " " + FormHit(enemy, damage, now, at, kThrowDance);
+        struck.push_back(enemy);
+        if (static_cast<int>(struck.size()) >= kArmDanceMost) break;
+    }
+    UroborosEffect(0x3E);
+    UroborosImpact(struck, true, now, 0.8f);
+    RM_LOGI("uroboros: the arm dance's %s (%d):%s", h.name, damage, results.empty() ? " nobody in reach" : results.c_str());
+}
+
+// The leap (the same workshop): its line from where it began, which way and how far is clear (ClearDistance at his chest,
+// with a floor at its end); the game carries him along the jump's root, and StepLeap holds him at its end should it carry
+// him further (a wall, a ledge). It lands on everyone within kUroLeapRadius of where he comes down, thrown.
+constexpr float kUroLeapReach = 950.0f;   // the jump's own carry at its cut (em82nml 0x14's root at 58 percent)
+constexpr float kUroLeapLeast = 200.0f;   // less room than this ahead: no leap
+constexpr float kUroLeapRadius = 450.0f;
+struct LeapLine {
+    bool on = false;
+    float from[3] = {};
+    float dx = 0.0f, dz = 1.0f;
+    float reach = 0.0f;
+    double until = 0.0;
+    int held = 0;  // ticks it held him at its end
+};
+LeapLine g_leap;
+void StepLeap(std::uintptr_t local, double now) {
+    if (!g_leap.on) return;
+    if (g_boss.move != "uroboros_leap" || now > g_leap.until) {
+        if (g_leap.held) RM_LOGI("uroboros: the leap held at its clear end %d ticks", g_leap.held);
+        g_leap = {};
+        return;
+    }
+    float p[3];
+    UnitPosition(local, p);
+    const float along = (p[0] - g_leap.from[0]) * g_leap.dx + (p[2] - g_leap.from[2]) * g_leap.dz;
+    if (along <= g_leap.reach) return;
+    const float to[3] = {g_leap.from[0] + g_leap.dx * g_leap.reach, p[1], g_leap.from[2] + g_leap.dz * g_leap.reach};
+    engine::WarpUnit(local, to);
+    ++g_leap.held;
+}
+void LeapLands(std::uintptr_t local, double now) {
+    float at[3];
+    UnitPosition(local, at);
+    // Down on the floor where he lands (the jump's root ends a little under his height).
+    float floorY = 0.0f;
+    if (FloorAt(at[0], at[1], at[2], floorY) && std::fabs(floorY - at[1]) > 10.0f) {
+        const float to[3] = {at[0], floorY, at[2]};
+        engine::WarpUnit(local, to);
+        at[1] = floorY;
+    }
+    const float travelled = Horizontal(g_leap.from, at);
+    const int damage = g_uro.strikePower > 0 ? g_uro.strikePower : 1500;
+    std::string results;
+    std::vector<std::uintptr_t> struck;
+    for (const auto& [enemy, d] : EnemiesAround(local, kUroLeapRadius, -1.0f, 0.0f, 1.0f)) {
+        (void)d;
+        if (std::fabs(ReadOr<float>(enemy + re5::off::kUnitPosition + 4, 0.0f) - at[1]) > kMaxStep) continue;
+        results += " " + FormHit(enemy, damage, now, at, kThrowNear);
+        struck.push_back(enemy);
+        if (static_cast<int>(struck.size()) >= kUroStrikeMost) break;
+    }
+    UroborosImpact(struck, true, now, 0.8f);
+    RM_LOGI("uroboros: the leap lands %.1f m on (%d):%s", travelled / 100.0f, damage, results.empty() ? " nobody in reach" : results.c_str());
+}
+
 void BossStepLands(std::uintptr_t local, const BossStep& s, double now) {
     (void)s;
     if (local != 0 && g_boss.move == kMutatedArmMove) {
@@ -24518,8 +24840,18 @@ void BossStepLands(std::uintptr_t local, const BossStep& s, double now) {
         return;
     }
     if (local == 0 || local != g_uro.player || g_uro.landing.empty()) return;
+    // The arm dance lands once a step; its landing stays until its last.
+    if (g_uro.landing == "arm_dance") {
+        ArmDanceLands(local, g_boss.step, now);
+        if (g_boss.step + 1 >= g_boss.steps.size()) g_uro.landing.clear();
+        return;
+    }
     const std::string what = g_uro.landing;
     g_uro.landing.clear();
+    if (what == "leap") {
+        LeapLands(local, now);
+        return;
+    }
     if (what == "blast") {
         if (!g_uro.blasted) {
             g_uro.blasted = true;
@@ -24537,12 +24869,19 @@ void BossStepLands(std::uintptr_t local, const BossStep& s, double now) {
 // ---- Midnight Wesker's rework: his Uroboros moves (2026-11-30) --------------------------------------------------------------
 // The user: "while wesker is in uroboros form the buttons don't change names and you don't have stuff to do ... the LB combo
 // option with the face buttons when he's in uroboros form for extra attacks well made and refined", then "A and end it early
-// stays". Hold LB: A the lash, X the javelin, B the ground slam, Y the tornado; RB the surge, R3 the eruption, L3 END IT.
+// stays". Hold LB: A the lash, X the javelin, B the ground slam, Y the tornado; RB the surge, R3 the eruption, L3 END IT. The
+// Uroboros Wesker Oomph workshop (2026-12-10): Y the arm dance once a chain reaches x3, RB the leap; the tornado and the
+// surge no longer in the configs (their code stays for a config that has them).
 bool IsFormMoveKind(const std::string& kind) {
-    return kind == "lash" || kind == "javelin" || kind == "slam" || kind == "tornado" || kind == "surge" || kind == "eruption" || kind == "end";
+    return kind == "lash" || kind == "javelin" || kind == "slam" || kind == "tornado" || kind == "surge" || kind == "eruption" ||
+           kind == "arm_dance" || kind == "leap" || kind == "end";
 }
 // How long each plays: its motions' frames at the rates BossSteps plays them (the recharge waits for the end).
 double FormMoveSeconds(const std::string& kind) {
+    if (kind == "arm_dance") {
+        return wesker::MotionSeconds(194, 2.4, 0.85) + wesker::MotionSeconds(92, 2.0) + wesker::MotionSeconds(57, 1.4);
+    }
+    if (kind == "leap") return wesker::MotionSeconds(76, 1.3, 0.58) + wesker::MotionSeconds(68, 1.5, 0.80);
     if (kind == "lash") return wesker::MotionSeconds(319, 2.2, 0.70);
     if (kind == "javelin") return wesker::MotionSeconds(296, 2.2);
     if (kind == "slam") return wesker::MotionSeconds(340, 3.3) + wesker::MotionSeconds(231, 3.0);
@@ -24664,6 +25003,31 @@ void StartFormMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
     }
     // Not during his scene or his end.
     if (local == g_uro.player && (g_uro.scene || g_uro.revertAt > 0.0 || g_boss.move == "transform" || g_boss.move == "transform_plain")) return;
+    // A finisher waits for its chain (the arm dance at x3, the Uroboros Wesker Oomph workshop, 2026-12-10): no use spent.
+    if (sp.needs_chain > 0 && !g_chain.Ready(now, sp.needs_chain)) {
+        g->notice = Upper(Plain(sp.name)) + "   CHAIN x" + std::to_string(sp.needs_chain) + " FIRST";
+        g->noticeUntil = now + 1.2;
+        static int told = 0;
+        if (told++ < 10) RM_LOGI("uroboros: the %s waits for a chain of %d (now %d) [%s]", sp.kind.c_str(), sp.needs_chain, g_chain.Live(now), source);
+        return;
+    }
+    // The leap needs room ahead where he aims (no use spent without it).
+    const float aim = AimYaw(local);
+    float leapEnd[3] = {};
+    float leapReach = 0.0f;
+    std::string leapWhy;
+    if (sp.kind == "leap") {
+        float from[3];
+        UnitPosition(local, from);
+        leapReach = ClearDistance(from, std::sin(aim), std::cos(aim), kUroLeapReach, leapEnd, leapWhy);
+        if (leapReach < kUroLeapLeast) {
+            g->notice = "LEAP   NO ROOM";
+            g->noticeUntil = now + 1.0;
+            static int told = 0;
+            if (told++ < 10) RM_LOGI("uroboros: no leap, %.1f m clear ahead (%s) [%s]", leapReach / 100.0f, leapWhy.c_str(), source);
+            return;
+        }
+    }
     const double busy = FormMoveSeconds(sp.kind);
     const rm::Status used = run.UseSpecial(now, 1.0, slot, busy);
     if (!used.ok()) {
@@ -24674,8 +25038,10 @@ void StartFormMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
     const double mult = g_chain.Start(now, surge);
     const int chain = g_chain.Shown(now);
     BeginBusy(slot, true, sp.kind, now, busy, true);
-    g_uro.strikePower = static_cast<int>(std::lround((sp.power > 0.0 ? sp.power : 700.0) * mult));
-    g_uro.strikeYaw = AimYaw(local);
+    // Its power, the chain's share in it, grown with the arena (the same workshop: "grows 5% an arena from arena 5").
+    const double grown = run.FormDamageScale();
+    g_uro.strikePower = static_cast<int>(std::lround((sp.power > 0.0 ? sp.power : 700.0) * mult * grown));
+    g_uro.strikeYaw = aim;
     g_uro.strikeStart = now;
     g_uro.sweeps = 0;
     engine::TurnTo(local, g_uro.strikeYaw, 0);
@@ -24689,17 +25055,32 @@ void StartFormMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
     }
     const std::string move = "uroboros_" + sp.kind;
     const bool worn = g_uro.worn && local == g_uro.player;
+    if (sp.kind == "leap") {
+        g_leap = {};
+        UnitPosition(local, g_leap.from);
+        g_leap.dx = std::sin(aim);
+        g_leap.dz = std::cos(aim);
+        g_leap.reach = leapReach;
+        g_leap.until = now + busy + 0.5;
+    }
     if (worn && StartBossMove(local, move, now)) {
         g_uro.strike = move;
         g_uro.landing = sp.kind == "tornado" ? "" : sp.kind;
         g_uro.strikeUntil = now + busy + 0.6;
-        RM_LOGI("uroboros: the %s (%d, chain %d, x%.2f) [%s]", sp.kind.c_str(), g_uro.strikePower, std::max(chain, 1), mult, source);
+        g_leap.on = sp.kind == "leap";
+        RM_LOGI("uroboros: the %s (%d, chain %d, x%.2f, the arena's x%.2f%s%s) [%s]", sp.kind.c_str(), g_uro.strikePower, std::max(chain, 1),
+                mult, grown, sp.kind == "leap" ? ", clear " : "", sp.kind == "leap" ? (Fmt("%.1f m: ", leapReach / 100.0f) + leapWhy).c_str() : "",
+                source);
         return;
     }
-    // Without his body (its parts not in memory) or the move refused: it lands at once.
+    // Without his body (its parts not in memory) or the move refused: it lands at once (the leap where he stands, the arm
+    // dance's three hits together).
     if (sp.kind == "eruption") UroborosBlast(local, now, g_uro.strikePower, kUroBlastRadius);
     else if (sp.kind == "tornado") TornadoSweep(local, now, true);
-    else UroborosStrikeLands(local, sp.kind, now);
+    else if (sp.kind == "leap") LeapLands(local, now);
+    else if (sp.kind == "arm_dance") {
+        for (std::size_t step = 0; step < std::size(kArmDanceHits); ++step) ArmDanceLands(local, step, now);
+    } else UroborosStrikeLands(local, sp.kind, now);
     RM_LOGI("uroboros: the %s lands at once (%s) [%s]", sp.kind.c_str(), worn ? "its move was refused" : "not in his body", source);
 }
 
@@ -24721,7 +25102,9 @@ void StartTransformation(double now, const rm::SkinSpecial& sp, std::uintptr_t l
     g_uro.start = now;
     g_uro.sceneUntil = now + scene;
     g_uro.scene = scene > 0.0;
-    g_uro.power = static_cast<int>(sp.power > 0.0 ? sp.power : 600.0);
+    g_uro.power = static_cast<int>(std::lround((sp.power > 0.0 ? sp.power : 600.0) * run.FormDamageScale()));
+    // His line as he turns (the Uroboros Wesker Oomph workshop, 2026-12-10, "his voice").
+    const bool voiced = stylevoice::UroborosLine(false);
     g_chain = {};
     g_kept = {};
     // M11b B6: an online guest's scene holds the host's enemies too (its own hold below only stills what it sees); the
@@ -24751,10 +25134,10 @@ void StartTransformation(double now, const rm::SkinSpecial& sp, std::uintptr_t l
     const bool moved = StartBossMove(local, parts ? "transform" : "transform_plain", now);
     g->notice = "UROBOROS";
     g->noticeUntil = now + 2.5;
-    RM_LOGI("uroboros: %s transforms at %d stacks for %.1f s [%s]: its scene %.1f s, %d enemies held, %s, %s, the camera %s",
+    RM_LOGI("uroboros: %s transforms at %d stacks for %.1f s [%s]: its scene %.1f s, %d enemies held, %s, %s, the camera %s, %s",
             engine::ClassName(local).c_str(), stacks, run.TransformedLeft(now), source, scene, held,
             parts ? "his Uroboros body and arm ready" : "no Uroboros parts in memory", moved ? "the kneel" : "no boss move",
-            engine::Caps().sceneCamera ? "turns around him" : "the game's (no view hook)");
+            engine::Caps().sceneCamera ? "turns around him" : "the game's (no view hook)", voiced ? "his line" : "no line (its sound not loaded)");
 }
 
 void StepTransformation(double now) {
@@ -24798,6 +25181,7 @@ void StepTransformation(double now) {
     }
     StepSelfStop(now);
     StepFormSweeps(local, now);
+    StepLeap(local, now);
     // Its end, still untouchable: the mass folds in and he is himself again as he rises.
     if (g_uro.revertAt <= 0.0 && !g_uro.scene && run.TransformedLeft(now) <= kUroRevertSeconds) {
         g_uro.revertAt = now;
@@ -24808,7 +25192,9 @@ void StepTransformation(double now) {
         if (!moved && worn) ShedUroboros(local, "its end, no boss move");
         g->notice = "UROBOROS ENDS";
         g->noticeUntil = now + 1.5;
-        RM_LOGI("uroboros: the virus leaves him (%s)", moved ? (worn ? "the mass folds in, he rises" : "his stagger and recovery") : "no boss move");
+        const bool voiced = stylevoice::UroborosLine(true);  // his line as it ends (its own end, or END IT's)
+        RM_LOGI("uroboros: the virus leaves him (%s)%s", moved ? (worn ? "the mass folds in, he rises" : "his stagger and recovery") : "no boss move",
+                voiced ? ", his line" : "");
     }
     if (g_uro.revertAt > 0.0 && now - g_uro.revertAt > kUroRevertLongest && g_boss.move.rfind("uroboros_revert", 0) == 0) {
         EndBossMove(local, "its time");
@@ -24932,8 +25318,9 @@ void BeginPartnerStep(PartnerLookState& p, double now) {
     const BossStep& s = p.steps[p.step];
     UroborosEffect(p.form, s.fx);
     UroborosEffect(p.form, s.fx2);
-    if (s.arm >= 0 && p.form.worn && p.form.armAtk >= 0 && engine::PropAttachedTo(p.form.arm, p.unit)) {
-        engine::PlayLayerMotion(p.form.arm, p.form.armAtk, s.arm, kUroArmBlend, s.speed, false);
+    const int armList = s.armNml ? p.form.armNml : p.form.armAtk;
+    if (s.arm >= 0 && p.form.worn && armList >= 0 && engine::PropAttachedTo(p.form.arm, p.unit)) {
+        engine::PlayLayerMotion(p.form.arm, armList, s.arm, kUroArmBlend, s.speed, false);
     }
     if (!engine::PlayMotion(p.unit, p.slots[p.step], s.index, kBossMotionBlend, s.speed)) {
         static int told = 0;
@@ -25021,7 +25408,11 @@ void StepPartnerLook(double now) {
             p.form.player = unit;
             const bool on = WearUroboros(p.form, unit, now);
             RM_LOGI("partner look: Uroboros on the copy %s", on ? "(its body and arm)" : "REFUSED (see the line before)");
+            if (p.seen) stylevoice::UroborosLine(false);  // his line as he turns, on this screen too
         }
+        // His line as it ends (the Uroboros Wesker Oomph workshop, 2026-12-10, "his voice"), heard here as there.
+        stylevoice::EnsureLoaded(g->paths.modDir);
+        if (p.seen && (heard->form & wesker::kFormEnding) && !(p.last.form & wesker::kFormEnding)) stylevoice::UroborosLine(true);
         if (c.shed && p.form.worn) {
             ShedUroboros(p.form, unit, "the partner is himself again");
             p.form = UroborosForm{};
@@ -25944,6 +26335,7 @@ void DriveSpecial(double now) {
     StepBossMove(now);
     StepTransformation(now);
     StepUroborosDelayed(now);
+    StepThrownBodies(now);
     StepRumble(now);
     WatchU8();
     DriveU8Grenade(now);
@@ -26496,6 +26888,8 @@ void HoldSpecialsThroughPause(double now, double seconds) {
     }
     if (g_uroStop.on) p.Since(g_uroStop.until);
     for (UroDelayedHit& d : g_uroDelayed) p.Since(d.at);
+    if (g_leap.on) p.Ahead(g_leap.until);           // his leap keeps its stop at the wall
+    for (ThrownBody& b : g_thrown) p.Since(b.start);  // a body in the air waits in it
     for (auto& [unit, held] : g_held) p.Ahead(held.until);
     for (auto& [enemy, st] : g_elementStatus) {
         p.Ahead(st.burnUntil);
@@ -26798,8 +27192,11 @@ bool DrawRogueMenus() {
 
 // His Uroboros form's own HUD (2026-11-30, the user: "while wesker is in uroboros form the buttons don't change names"): the
 // time it has left; its four attacks laid out as the face buttons sit (Y on top, X left, B right, A below), each named, its
-// glyph on its rim, its recharge on it; the surge, eruption and END IT on RB, R3 and L3 beside; the chain over them. With LB
+// glyph on its rim, its recharge on it; the leap, eruption and END IT on RB, R3 and L3 beside; the chain over them. With LB
 // held they rise.
+// Slimmer (the Uroboros Wesker Oomph workshop, 2026-12-10, "the form's HUD shows less"): the time alone (out of the 40 s his
+// kills can stretch it to, each kill's half second popping beside it) and the chain; the moves only while LB is held. The
+// arm dance (Y) is locked until CHAIN x3, and once the chain reaches it its prompt shows without LB.
 void DrawFormHud(double now) {
     rm::RunController& run = SpecialsRun();
     const rm::CharmDef* charm = run.TransformCharm();
@@ -26828,6 +27225,8 @@ void DrawFormHud(double now) {
     const int seat = run.ActiveSeat();
     const unsigned short pad = seat == 0 ? RawXInputButtons() : RawXInputButtonsOf(PadUserOfSeat(seat));
     const bool lb = (pad & XInputBit("LB")) != 0;
+    // A player on the keyboard alone (no pad of theirs connected) has no LB to hold: the moves always show for them.
+    const bool showMoves = lb || (seat == KeyboardSeat() && !XInputConnected(PadUserOfSeat(seat)));
     const float rise = lb ? 1.08f : 1.0f;
     const float pulse = 0.6f + 0.4f * static_cast<float>(std::sin(now * 4.0));
     const ImU32 red = arenalook::kRed, grey = arenalook::Fade(arenalook::kMuted, 0.8f), green = arenalook::kGreen;
@@ -26854,10 +27253,27 @@ void DrawFormHud(double now) {
         list->AddRect(a, b, HudFade(arenalook::kRowLine, op), 0.0f, 0, std::max(1.0f, 1.2f * k));
         text(key, size, centre, arenalook::kMuted);
     };
-    // The time it has left.
+    // The time it has left, out of the most his kills can stretch it to; a kill's seconds pop beside it.
     {
-        const double total = std::max(0.1, charm->transform.special.duration_seconds);
+        const rm::CharmTransform& t = charm->transform;
         const double left = run.TransformedLeft(now);
+        const double total = std::max({0.1, t.special.duration_seconds, t.longest_seconds, left});
+        // Each seat's own (couch co-op draws two), begun again with each transformation (its start), so a new form's
+        // seconds never pop as kills'.
+        struct Pop {
+            double started = -2.0, lastLeft = 0.0, gained = 0.0, gainedAt = -10.0;
+        };
+        static std::array<Pop, 4> pops;
+        Pop& pop = pops[static_cast<std::size_t>(std::clamp(seat, 0, 3))];
+        if (const double started = run.state().transform_started_at; started != pop.started) {
+            pop = Pop{};
+            pop.started = started;
+        } else if (left > pop.lastLeft + 0.2) {  // grew: kills
+            pop.gained = (now - pop.gainedAt < 0.8 ? pop.gained : 0.0) + (left - pop.lastLeft);
+            pop.gainedAt = now;
+        }
+        pop.lastLeft = left;
+        const double gained = pop.gained, gainedAt = pop.gainedAt;
         const ImVec2 c = P(56.0f, 92.0f);
         const float r = 46.0f * k;
         list->AddCircleFilled(c, r, HudFade(panel, op), 48);
@@ -26871,13 +27287,24 @@ void DrawFormHud(double now) {
         text(std::to_string(static_cast<int>(std::ceil(left))), 32.0f * k, ImVec2(c.x, c.y - 5.0f * k), cream, true);
         text("SECONDS", 10.0f * k, ImVec2(c.x, c.y + 18.0f * k), red);
         text("UROBOROS", 16.0f * k, ImVec2(c.x, c.y + r + 11.0f * k), cream, true);
+        if (const double since = now - gainedAt; since >= 0.0 && since < 0.8 && gained > 0.0) {
+            char add[16];
+            std::snprintf(add, sizeof(add), "+%.1f", gained);
+            const float lift = static_cast<float>(since / 0.8) * 14.0f;
+            text(add, 18.0f * k, ImVec2(c.x + r * 0.95f, c.y - r * 0.75f - lift * k), green, true);
+        }
     }
+    // The arm dance's chain (its needs_chain): locked on its ring below, its prompt shown once the chain is there.
+    const rm::SkinSpecial& finisher = run.ActiveSpecial(now, 6);
+    const bool finisherLocked = finisher.needs_chain > 0 && !g_chain.Ready(now, finisher.needs_chain);
+    const bool finisherReady = finisher.needs_chain > 0 && !finisherLocked && run.Special(now, 6).ready && g_busy.slot < 0;
     // A move's ring: its icon, its recharge, its state's colour, its button (a face glyph on its rim, or its combo under it).
     const auto ringOf = [&](int slot, ImVec2 c, float r, float iconHalf, const std::string& button, int labelSide) {
         const rm::SpecialState st = run.Special(now, slot);
         if (st.kind.empty()) return;
         const bool acting = st.active;
-        const bool ready = st.ready && g_busy.slot < 0;
+        const bool locked = slot == 6 && finisherLocked;
+        const bool ready = st.ready && g_busy.slot < 0 && !locked;
         r *= rise;
         list->AddCircleFilled(c, r, HudFade(panel, op), 40);
         if (device) {
@@ -26898,7 +27325,7 @@ void DrawFormHud(double now) {
         }
         const ImU32 edge = acting ? green : ready ? ((red & 0x00FFFFFFu) | (static_cast<ImU32>(255.0f * pulse) << 24)) : grey;
         list->AddCircle(c, r, HudFade(edge, op), 40, (ready || acting ? 3.0f : 2.0f) * k);
-        const std::string name = Upper(Plain(st.name));
+        const std::string name = locked ? "CHAIN x" + std::to_string(finisher.needs_chain) : Upper(Plain(st.name));
         if (labelSide >= 0) {
             const float glyph = (lb ? 20.0f : 16.0f) * k;
             DrawPadButton(list, font, ImVec2(c.x + r * 0.45f, c.y + r * 0.45f), glyph, button);
@@ -26915,16 +27342,41 @@ void DrawFormHud(double now) {
             keyCap(slot, ImVec2(c.x, c.y + r + 17.0f * k + glyph + 9.0f * k), 11.0f * k);  // its key under the combo
         }
     };
-    ringOf(6, P(238.0f, 36.0f), 26.0f * k, 17.0f, "Y", 0);
-    ringOf(4, P(182.0f, 92.0f), 26.0f * k, 17.0f, "X", 1);
-    ringOf(5, P(294.0f, 92.0f), 26.0f * k, 17.0f, "B", 1);
-    ringOf(3, P(238.0f, 148.0f), 26.0f * k, 17.0f, "A", 1);
-    ringOf(0, P(362.0f, 80.0f), 18.0f * k, 12.0f, "RB", -1);
-    ringOf(1, P(410.0f, 80.0f), 18.0f * k, 12.0f, "R3", -1);
-    ringOf(2, P(458.0f, 80.0f), 18.0f * k, 12.0f, "L3", -1);
+    if (showMoves) {
+        ringOf(6, P(238.0f, 36.0f), 26.0f * k, 17.0f, "Y", 0);
+        ringOf(4, P(182.0f, 92.0f), 26.0f * k, 17.0f, "X", 1);
+        ringOf(5, P(294.0f, 92.0f), 26.0f * k, 17.0f, "B", 1);
+        ringOf(3, P(238.0f, 148.0f), 26.0f * k, 17.0f, "A", 1);
+        ringOf(0, P(362.0f, 80.0f), 18.0f * k, 12.0f, "RB", -1);
+        ringOf(1, P(410.0f, 80.0f), 18.0f * k, 12.0f, "R3", -1);
+        ringOf(2, P(458.0f, 80.0f), 18.0f * k, 12.0f, "L3", -1);
+    } else {
+        // Without LB: where the moves are (LB, or the keys 1-4 and Q, X, C on the keyboard).
+        const float glyph = 16.0f * k;
+        const ImVec2 at = P(126.0f, 140.0f);
+        const float w = DrawPadButton(list, font, at, glyph, "LB");
+        text("MOVES", 13.0f * k, ImVec2(at.x + w + 26.0f * k, at.y + glyph * 0.5f), arenalook::kMuted);
+    }
+    // The finisher's prompt once the chain reaches it, LB held or not.
+    if (finisherReady) {
+        const std::vector<std::string>& pads = SpecialPad(6);
+        const float glyph = 18.0f * k;
+        const std::string what = Upper(Plain(finisher.name));
+        ImFont* name = arenalook::Display(22.0f * k);
+        const float tw = name->CalcTextSizeA(22.0f * k, FLT_MAX, 0.0f, what.c_str()).x;
+        const float pw = DrawPadCombo(list, font, ImVec2(0.0f, 0.0f), glyph, pads, false);
+        const float gap = 10.0f * k, total = pw + gap + tw;
+        const ImVec2 mid = showMoves ? P(238.0f, -46.0f) : P(220.0f, 92.0f);
+        const ImVec2 a(mid.x - total * 0.5f - 10.0f * k, mid.y - 17.0f * k), b(mid.x + total * 0.5f + 10.0f * k, mid.y + 17.0f * k);
+        list->AddRectFilled(a, b, HudFade(panel, op));
+        list->AddRect(a, b, HudFade((red & 0x00FFFFFFu) | (static_cast<ImU32>(255.0f * pulse) << 24), op), 0.0f, 0, 2.5f * k);
+        DrawPadCombo(list, font, ImVec2(mid.x - total * 0.5f, mid.y - glyph * 0.5f), glyph, pads, true);
+        text(what, 22.0f * k, ImVec2(mid.x - total * 0.5f + pw + gap + tw * 0.5f, mid.y), red, true);
+    }
     if (const int chain = g_chain.Shown(now); chain >= 2) {
         const int extra = static_cast<int>(std::lround((wesker::Chain::Multiplier(chain) - 1.0) * 100.0));
-        text("CHAIN x" + std::to_string(chain) + "   +" + std::to_string(extra) + "%", 22.0f * k, P(238.0f, -16.0f), red, true);
+        text("CHAIN x" + std::to_string(chain) + "   +" + std::to_string(extra) + "%", 22.0f * k,
+             showMoves ? P(238.0f, -16.0f) : P(220.0f, finisherReady ? 56.0f : 92.0f), red, true);
     }
 }
 
@@ -26947,8 +27399,10 @@ void DrawMovesCard() {
                                  {1, "BURST", "Knocks down everyone close."},
                                  {2, "UROBOROS", "At 30 virus. Kills fill it, a hit clears it."}};
     static const Row kForm[] = {{3, "LASH", "7.5 m ahead, and anyone close."}, {4, "JAVELIN", "15 m in a line."},
-                                {5, "GROUND SLAM", "6.5 m all around."},           {6, "TORNADO", "Five sweeps all around."},
-                                {0, "SURGE", "Dragged 6 m through them."},        {1, "ERUPTION", "Everyone within 6 m thrown."},
+                                {5, "GROUND SLAM", "6.5 m all around."},
+                                {6, "ARM DANCE", "At CHAIN x3. Throws them 20 m."},
+                                {0, "LEAP", "9 m where he aims, onto them."},
+                                {1, "ERUPTION", "Everyone within 6 m thrown."},
                                 {2, "END IT", "Himself now, seconds back as virus."}};
     const Row* rows = g_movesCard.form ? kForm : kHuman;
     const std::size_t count = g_movesCard.form ? std::size(kForm) : std::size(kHuman);
@@ -27017,9 +27471,11 @@ void DrawMovesCard() {
 }
 
 void TickMovesCard(rm::RunController& run, double now, bool arena) {
-    if (!arena || run.ActiveSeat() != 0) return;
+    if (!arena) return;
     const rm::CharmDef* c = run.TransformCharm();
     if (c == nullptr || c->transform.moves.empty()) return;
+    stylevoice::EnsureLoaded(g->paths.modDir);  // his form's lines ready before he first turns (couch player 2's too)
+    if (run.ActiveSeat() != 0) return;
     const std::uint64_t id = run.state().seed + 1;
     if (g_movesCard.run != id) g_movesCard = MovesCard{id};
     if (!g_movesCard.shownRun) {
@@ -32396,6 +32852,49 @@ void DrawLastEnemyMarkers() {
     }
 }
 
+// The hits' flashes (AddHitFlash): each a white core in an orange glow, swelling a little as it fades, sized as the world
+// shows its radius at that distance; in every view.
+void DrawHitFlashes() {
+    if (g_hitFlashes.empty()) return;
+    const double now = Now();
+    std::erase_if(g_hitFlashes, [now](const HitFlash& f) { return now >= f.born + kHitFlashSeconds; });
+    if (g_hitFlashes.empty() || !g->match.inMatch || !g->settings.hitShake) {
+        g_hitFlashes.clear();
+        return;
+    }
+    const auto views = engine::ReadCameraViews();
+    if (views.empty()) return;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    for (const engine::CameraView& cam : views) {
+        const bool region = cam.region[2] > cam.region[0] && cam.region[3] > cam.region[1];
+        const float x0 = region ? static_cast<float>(cam.region[0]) : 0.0f;
+        const float y0 = region ? static_cast<float>(cam.region[1]) : 0.0f;
+        const float w = region ? static_cast<float>(cam.region[2] - cam.region[0]) : display.x;
+        const float h = region ? static_cast<float>(cam.region[3] - cam.region[1]) : display.y;
+        if (views.size() > 1 && !region) continue;
+        const rm::screenfx::Mat4 viewProj =
+            rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
+                                   rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
+        list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
+        for (const HitFlash& f : g_hitFlashes) {
+            const float t = static_cast<float>((now - f.born) / kHitFlashSeconds);
+            const auto centre = rm::screenfx::Project(viewProj, f.at, w, h);
+            const float edge[3] = {f.at[0], f.at[1] + f.radius, f.at[2]};
+            const auto top = rm::screenfx::Project(viewProj, edge, w, h);
+            if (!centre || !top) continue;
+            const float r = std::clamp(std::fabs(centre->y - top->y), 6.0f, h * 0.35f) * (0.8f + 0.5f * t);
+            const float fade = 1.0f - t;
+            const ImVec2 c(centre->x + x0, centre->y + y0);
+            const auto alpha = [](float a) { return static_cast<ImU32>(std::clamp(a, 0.0f, 1.0f) * 255.0f); };
+            list->AddCircleFilled(c, r, IM_COL32(255, 120, 30, alpha(0.30f * fade)), 32);
+            list->AddCircleFilled(c, r * 0.62f, IM_COL32(255, 170, 70, alpha(0.55f * fade)), 28);
+            list->AddCircleFilled(c, r * 0.30f, IM_COL32(255, 245, 225, alpha(0.95f * fade)), 20);
+        }
+        list->PopClipRect();
+    }
+}
+
 // The floor's rings (AddFloorRing: his burst's, 2026-11-30): each grows from his feet to its radius in 0.35 s and fades,
 // drawn in every view as the arcs are.
 void DrawFloorRings() {
@@ -33018,6 +33517,7 @@ void DrawUnguarded() {
     std::lock_guard lock(g->mutex);
     { ProfileScope p("draw:DrawElementArcs"); DrawElementArcs(); }
     { ProfileScope p("draw:DrawFloorRings"); DrawFloorRings(); }
+    { ProfileScope p("draw:DrawHitFlashes"); DrawHitFlashes(); }
     { ProfileScope p("draw:DrawLastEnemyMarkers"); DrawLastEnemyMarkers(); }
     { ProfileScope p("draw:DrawSupplyCrates"); DrawSupplyCrates(); }
     { ProfileScope p("draw:DrawMiniBossTags"); DrawMiniBossTags(); }

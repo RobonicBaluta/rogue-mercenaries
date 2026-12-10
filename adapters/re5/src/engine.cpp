@@ -1669,8 +1669,9 @@ std::string PlayerClassName(int character, int costume) {
     return name ? ReadCString(name, 64) : std::string();
 }
 
-int WarpUnit(std::uintptr_t unit, const float pos[3]) {
-    if (!unit) return 0;
+std::vector<std::size_t> PositionCopies(std::uintptr_t unit) {
+    std::vector<std::size_t> copies;
+    if (!unit) return copies;
     const float x = ReadOr<float>(unit + re5::off::kUnitPosition, 0.0f);
     const float y = ReadOr<float>(unit + re5::off::kUnitPosition + 4, 0.0f);
     const float z = ReadOr<float>(unit + re5::off::kUnitPosition + 8, 0.0f);
@@ -1678,10 +1679,9 @@ int WarpUnit(std::uintptr_t unit, const float pos[3]) {
     // counters) would pass for a copy of its position: writing them ended the game on a match's
     // first frame (Steel Docks, 1189 "copies", a coordinate read as a pointer). Wait until it is.
     constexpr float kUnplaced = 50.0f;  // engine units (half a metre) from the origin
-    if (std::fabs(x) < kUnplaced && std::fabs(y) < kUnplaced && std::fabs(z) < kUnplaced) return 0;
-    // The copies first, then the writes, and none when there are implausibly many (2 to 12 seen).
-    constexpr int kMaxCopies = 24;
-    std::vector<std::size_t> copies;
+    if (std::fabs(x) < kUnplaced && std::fabs(y) < kUnplaced && std::fabs(z) < kUnplaced) return copies;
+    // None when there are implausibly many (2 to 12 seen).
+    constexpr std::size_t kMaxCopies = 24;
     for (std::size_t off = 0; off < 0x4000; off += 4) {
         const float cx = ReadOr<float>(unit + off, 0.0f), cy = ReadOr<float>(unit + off + 4, 0.0f), cz = ReadOr<float>(unit + off + 8, 0.0f);
         if (std::fabs(cx - x) < 1.0f && std::fabs(cy - y) < 1.0f && std::fabs(cz - z) < 1.0f) {
@@ -1689,14 +1689,24 @@ int WarpUnit(std::uintptr_t unit, const float pos[3]) {
             off += 8;
         }
     }
-    if (copies.size() > static_cast<std::size_t>(kMaxCopies)) {
+    if (copies.size() > kMaxCopies) {
         RM_LOGW("warp: %zu places hold the unit's position %.0f %.0f %.0f, more than a unit has; not moved", copies.size(), x, y, z);
-        return 0;
+        copies.clear();
     }
+    return copies;
+}
+
+int WritePositionCopies(std::uintptr_t unit, const std::vector<std::size_t>& copies, const float pos[3]) {
+    if (!unit) return 0;
     for (const std::size_t off : copies) {
         for (int i = 0; i < 3; ++i) SafeStore(unit + off + static_cast<std::size_t>(i) * 4, pos[i]);
     }
     return static_cast<int>(copies.size());
+}
+
+int WarpUnit(std::uintptr_t unit, const float pos[3]) {
+    // The copies first, then the writes.
+    return WritePositionCopies(unit, PositionCopies(unit), pos);
 }
 
 bool SetHealth(std::uintptr_t character, int hp) {

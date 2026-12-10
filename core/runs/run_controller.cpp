@@ -213,6 +213,7 @@ void RunController::PauseClocks(double now, double seconds) {
         p.Ahead(run_.damage_buff_until);
         p.Ahead(run_.transformed_until);
         p.Ahead(run_.stacks_held_until);
+        if (run_.transform_started_at >= 0.0) p.Since(run_.transform_started_at);  // its longest counts play, not the pause
         p.Ahead(run_.no_reaction_until);
         for (SpecialUse& u : run_.specials) p.Use(u);
         p.Use(run_.transform_use);
@@ -2693,6 +2694,9 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                     out.refill_rounds = named->reload_on_kill;
                 }
             }
+            // Kills feed the transformation (the Uroboros Wesker Oomph workshop, 2026-12-10): its seconds, or a mirrored one's
+            // held window (an online guest's form, on the host).
+            FeedTransformation(kill.now, 1);
             // A carried charm's kill stacks (the Uroboros Virus): one more, up to its most; none while a transformation
             // that spends them lasts (the virus is in use, 2026-11-30).
             int most = 0;
@@ -3362,6 +3366,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     ArenaMetrics& a = *CurrentArena();
     const RouteDef& route = *Route();
     const EconomyConfig& eco = content_->economy();
+    ForEachSeat([&](int) { EndTransformation(now); });  // a form ends with its arena, its seconds with it
     a.end_time = now;
     a.completed = true;
     const double elapsed = std::max(0.0, now - a.start_time);
@@ -3984,7 +3989,13 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
         const double left = run_.transformed_until - now;
         const double ending = std::max(0.0, sp.duration_seconds);
         if (!Transformed(now) || left <= ending) return Fail(op, ErrorCode::NotEligible, "the transformation is already ending");
-        const int back = static_cast<int>(std::floor(left - ending));
+        // Only its own seconds come back, not those its kills added (CharmTransform::kill_seconds): kill seconds were never
+        // virus, and with them a fed form could give back every stack and turn again at once.
+        double own = left;
+        if (charm != nullptr && run_.transform_started_at >= 0.0) {
+            own = std::min(left, run_.transform_started_at + charm->transform.special.duration_seconds - now);
+        }
+        const int back = static_cast<int>(std::floor(std::max(0.0, own - ending)));
         const int most = charm != nullptr ? std::max(charm->kill_stack_max, charm->TransformStacks()) : 0;
         const int before = run_.charm_stacks;
         run_.charm_stacks = std::clamp(run_.charm_stacks + back, 0, std::max(most, run_.charm_stacks));
@@ -4008,6 +4019,7 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
         // Untouchable while it lasts; its moves once its scene is over; its cooldown from its end. A transformation that
         // spends its stacks takes them now (the virus is its price).
         run_.transformed_until = now + sp.duration_seconds;
+        run_.transform_started_at = now;
         use.active_until = 0.0;
         use.ready_at = run_.transformed_until + use.cooldown;
         run_.invulnerable_until = std::max(run_.invulnerable_until, run_.transformed_until);
@@ -5096,20 +5108,69 @@ void RunController::SetCarriedCharms(std::vector<std::string> ids) {
     run_.carried_charms = std::move(ids);
 }
 
-Status RunController::MirrorOnlineArena(int arena, bool active) {
+Status RunController::MirrorOnlineArena(int arena, bool active, double now) {
     constexpr std::string_view op = "mirror_online_arena";
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
     if (store_ != nullptr) return Fail(op, ErrorCode::NotEligible, "only an online shadow run mirrors the host's arena");
     if (arena < 1) return Fail(op, ErrorCode::InvalidArgument, "arena " + std::to_string(arena));
+    // Its arena over (or another begun): a transformation ends with it, as CompleteArena's does.
+    if (now >= 0.0 && std::isfinite(now) && (!active || arena != run_.arena_index)) EndTransformation(now);
     run_.arena_index = arena;
     run_.phase = active ? Phase::ArenaActive : Phase::RouteSelection;
     return Status::Success();
 }
 
-void RunController::MirrorTransformation(int stacks, double until) {
+void RunController::EndTransformation(double now) {
+    if (run_.transformed_until > now) {
+        // Its own untouchability goes with it; its cooldown runs from now.
+        if (run_.invulnerable_until <= run_.transformed_until + 1e-9) run_.invulnerable_until = std::min(run_.invulnerable_until, now);
+        run_.transform_use.ready_at = std::min(run_.transform_use.ready_at, now + run_.transform_use.cooldown);
+        run_.transformed_until = now;
+    }
+    run_.stacks_held_until = std::min(run_.stacks_held_until, now);
+    run_.transform_started_at = -1.0;
+}
+
+void RunController::MirrorTransformation(int stacks, double until, double started) {
     if (!run_.active) return;
     run_.charm_stacks = std::clamp(stacks, 0, 1000);
     run_.stacks_held_until = until;
+    if (started >= 0.0) run_.transform_started_at = started;
+}
+
+double RunController::FeedTransformation(double now, int kills) {
+    const CharmDef* c = TransformCharm();
+    if (c == nullptr || kills <= 0 || !(c->transform.kill_seconds > 0.0) || run_.transform_started_at < 0.0) return 0.0;
+    const CharmTransform& t = c->transform;
+    const bool own = Transformed(now);
+    const bool mirrored = !own && run_.active && now < run_.stacks_held_until;
+    if (!own && !mirrored) return 0.0;
+    double& until = own ? run_.transformed_until : run_.stacks_held_until;
+    // Nothing once its end has begun (END IT's, or its last seconds: the adapter plays the mass folding in then).
+    if (until - now <= t.EndingSeconds() + 1e-9) return 0.0;
+    const double longest = std::max(t.longest_seconds, t.special.duration_seconds);
+    const double room = run_.transform_started_at + longest - until;
+    const double added = std::clamp(kills * t.kill_seconds, 0.0, std::max(0.0, room));
+    if (added <= 0.0) return 0.0;
+    const double before = until;
+    until += added;
+    if (own) {
+        // Still untouchable to its new end, its cooldown from it.
+        if (run_.invulnerable_until >= before - 1e-9) run_.invulnerable_until = std::max(run_.invulnerable_until, until);
+        run_.transform_use.ready_at = until + run_.transform_use.cooldown;
+    }
+    Event e = MakeEvent(EventType::PerkTriggered, EventLevel::Debug);
+    e.Add("source", "charm").Add("trigger", "transform_fed").Add("kills", kills).Add("added", added).Add("left", until - now)
+        .Add("mirrored", mirrored).Add("now", now);
+    Emit(std::move(e));
+    return added;
+}
+
+double RunController::FormDamageScale() const {
+    const CharmDef* c = TransformCharm();
+    if (c == nullptr || !c->transform.damage_grows) return 1.0;
+    const EconomyConfig& eco = content_->economy();
+    return 1.0 + eco.ladder.toughness_per_arena * eco.ladder.Steps(run_.arena_index);
 }
 
 void RunController::MirrorCharmStacks(int stacks) {

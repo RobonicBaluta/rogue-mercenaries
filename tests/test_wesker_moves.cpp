@@ -34,6 +34,28 @@ TEST_CASE("a chain of the form's attacks: each within 0.6 s of the last one's en
     CHECK(c.count == 1);
 }
 
+// The Uroboros Wesker Oomph workshop (2026-12-10, "chain finishers"): the arm dance waits for CHAIN x3, still going.
+TEST_CASE("a finisher goes once the chain reaches it, while the chain still goes", "[wesker]") {
+    wk::Chain c;
+    CHECK(c.Ready(1.0, 0));  // a move without a chain to wait for
+    CHECK_FALSE(c.Ready(1.0, 3));
+    CHECK(c.Live(1.0) == 0);
+    c.Start(1.0, false);
+    c.Ended(2.0);
+    c.Start(2.3, false);
+    CHECK_FALSE(c.Ready(2.5, 3));  // two
+    CHECK(c.Live(2.5) == 2);
+    c.Ended(3.5);
+    c.Start(3.9, false);
+    CHECK(c.Ready(4.0, 3));  // the third playing
+    c.Ended(5.0);
+    CHECK(c.Ready(5.5, 3));  // within the window after it
+    CHECK(c.Live(5.5) == 3);
+    CHECK_FALSE(c.Ready(5.7, 3));  // past it: the chain is gone
+    CHECK(c.Live(5.7) == 0);
+    CHECK(c.Ready(5.7, 0));
+}
+
 TEST_CASE("a press during a move is kept only in its last half second, and taken once", "[wesker]") {
     wk::Kept k;
     CHECK_FALSE(k.Keep(3, 1.0, 0.8));
@@ -51,6 +73,10 @@ TEST_CASE("his moves' lengths come from their motions' frames and rates", "[wesk
     CHECK(wk::MotionSeconds(296, 2.2) == Catch::Approx(2.24).margin(0.01));        // the javelin
     CHECK(wk::MotionSeconds(340, 3.3) + wk::MotionSeconds(231, 3.0) == Catch::Approx(3.0).margin(0.05));  // the slam
     CHECK(wk::MotionSeconds(750, 3.0) == Catch::Approx(4.17).margin(0.01));        // the tornado
+    // The arm dance (the boss's whip, swing and chop) and the leap (its jump, cut in the air, then its landing).
+    CHECK(wk::MotionSeconds(194, 2.4, 0.85) + wk::MotionSeconds(92, 2.0) + wk::MotionSeconds(57, 1.4) ==
+          Catch::Approx(2.59).margin(0.02));
+    CHECK(wk::MotionSeconds(76, 1.3, 0.58) + wk::MotionSeconds(68, 1.5, 0.80) == Catch::Approx(1.17).margin(0.02));
     CHECK(wk::MotionSeconds(100, 0.0) == 0.0);
     CHECK(wk::ShownButton("LS") == "L3");
     CHECK(wk::ShownButton("RS") == "R3");
@@ -64,6 +90,11 @@ TEST_CASE("his look: the borrowed moves by name, and what a new look asks of the
     }
     CHECK(wk::MoveOf("dual_smg") == wk::Move::None);
     CHECK(wk::MoveOf("uroboros_tornado") == wk::Move::Tornado);
+    CHECK(wk::MoveOf("uroboros_arm_dance") == wk::Move::ArmDance);
+    CHECK(wk::MoveOf("uroboros_leap") == wk::Move::Leap);
+    CHECK(wk::kLastMove == static_cast<std::uint8_t>(wk::Move::Leap));
+    CHECK(wk::Valid(wk::Look{wk::kFormAll, wk::Move::ArmDance, 3, 9}));
+    CHECK(wk::Valid(wk::Look{wk::kFormAll, wk::Move::Leap, 3, 9}));
     CHECK(wk::Valid(wk::Look{wk::kFormAll, wk::Move::Eruption, 3, 9}));
     CHECK_FALSE(wk::Valid(wk::Look{8, wk::Move::None, 0, 0}));
     CHECK_FALSE(wk::Valid(wk::Look{0, static_cast<wk::Move>(wk::kLastMove + 1), 0, 0}));
@@ -129,7 +160,9 @@ TEST_CASE("the guest's look and its transformation's stacks cross in its special
     stray[39] = wk::kLastMove + 1;
     CHECK_FALSE(sp::Decode(kHost, stray, back));
     // The form's moves are moves the host knows.
-    for (const sp::Move move : {sp::Move::Lash, sp::Move::Javelin, sp::Move::Slam, sp::Move::Tornado, sp::Move::Surge, sp::Move::Eruption}) {
+    for (const sp::Move move : {sp::Move::Lash, sp::Move::Javelin, sp::Move::Slam, sp::Move::Tornado, sp::Move::Surge, sp::Move::Eruption,
+                                sp::Move::ArmDance, sp::Move::Leap}) {
+        CHECK(sp::FormMove(move));
         sp::Message one;
         one.epoch = 77;
         one.revision = 1;
@@ -137,9 +170,16 @@ TEST_CASE("the guest's look and its transformation's stacks cross in its special
         one.actions[0].revision = 1;
         one.actions[0].move = move;
         one.actions[0].count = 1;
-        one.actions[0].hits[0] = {5, 1400, -1};
+        one.actions[0].hits[0] = {5, 7560, -1};  // the chop on a boss at CHAIN x4 by arena 12 (over the old 5000)
         CHECK(sp::Encode(kGuest, one, packet));
+        sp::Message heard;
+        REQUIRE(sp::Decode(kHost, packet, heard));
+        CHECK(heard.actions[0].move == move);
+        CHECK(heard.actions[0].hits[0].damage == 7560);
     }
+    CHECK(sp::kLastMove == sp::Move::Leap);
+    CHECK_FALSE(sp::FormMove(sp::Move::Dash));
+    CHECK_FALSE(sp::FormMove(sp::Move::End));
 }
 
 TEST_CASE("the host's look crosses in the heartbeat's last block", "[wesker][online][combat_hud]") {
@@ -290,6 +330,6 @@ TEST_CASE("Krauser's arm crosses as its own move", "[wesker][online]") {
     REQUIRE(sp::Decode(kHost, packet, back));
     CHECK(back.actions[0].move == sp::Move::ArmSweep);
     auto past = one;
-    past.actions[0].move = static_cast<sp::Move>(static_cast<int>(sp::Move::Vampire) + 1);  // past the last the host knows
+    past.actions[0].move = static_cast<sp::Move>(static_cast<int>(sp::kLastMove) + 1);  // past the last the host knows
     CHECK_FALSE(sp::Encode(kGuest, past, packet));
 }

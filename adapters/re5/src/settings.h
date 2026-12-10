@@ -198,6 +198,9 @@ struct Settings {
     bool musicOnSaved = false;
     // MOD SETTINGS > TOP RIGHT TEXT (top_right_text.h): toprighttext::kAlways, kMenusOnly (the default) or kHidden.
     int topRightText = toprighttext::kDefault;
+    // MOD SETTINGS > HIT SHAKE (the Uroboros Wesker Oomph workshop, 2026-12-10, "an off switch in MOD SETTINGS"): his Uroboros
+    // form's big hits shake the camera and flash where they land; off, neither.
+    bool hitShake = true;
     // The mod's own effects (rm/effects.h, effects_pack.h): <data>\\generated\\rmEffects.arc built from
     // the game's archives at start and loaded with a run's. Off: the game's own looks only.
     bool customEffects = true;

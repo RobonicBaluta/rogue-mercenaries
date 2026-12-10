@@ -1236,16 +1236,22 @@ std::int64_t ItemIdValue(const json& v) {
 // A transformation's own moves' kinds (FormMove).
 bool KnownFormMove(const std::string& kind) {
     return kind == "lash" || kind == "javelin" || kind == "slam" || kind == "tornado" || kind == "surge" || kind == "eruption" ||
-           kind == "end";
+           kind == "arm_dance" || kind == "leap" || kind == "end";
 }
 
 // `only`: the one kind allowed (a charm's transformation's "transform" and "uroboros_strike"); `form`: a transformation's
 // own move (KnownFormMove); else a build's kinds.
 void ParseSpecial(const Diag& d, const json& sp, SkinSpecial& out, std::string_view only = {}, bool form = false) {
-    CheckKeys(d, sp, {"kind", "name", "icon", "cooldown_seconds", "every_arenas", "power", "duration_seconds", "slot", "text"});
+    CheckKeys(d, sp, {"kind", "name", "icon", "cooldown_seconds", "every_arenas", "power", "duration_seconds", "slot", "text", "needs_chain"});
     GetString(d, sp, "kind", out.kind, true);
     if (form) {
-        if (!KnownFormMove(out.kind)) d.Error("unknown move kind " + Q(out.kind) + " (lash, javelin, slam, tornado, surge, eruption, end)");
+        if (!KnownFormMove(out.kind)) {
+            d.Error("unknown move kind " + Q(out.kind) + " (lash, javelin, slam, tornado, surge, eruption, arm_dance, leap, end)");
+        }
+        GetIntRange(d, sp, "needs_chain", out.needs_chain, false, 0, 10);
+        if (out.needs_chain > 0 && out.kind == "end") d.Error("an end move needs no chain");
+    } else if (Get(sp, "needs_chain") != nullptr) {
+        d.Error("field 'needs_chain' belongs to a transformation's moves");
     } else if (Get(sp, "slot") != nullptr) {
         d.Error("field 'slot' belongs to a transformation's moves");
     } else if (!only.empty()) {
@@ -1277,17 +1283,26 @@ bool KnownRunStat(const std::string& stat) {
 constexpr const char* kRunStatNames = "damage, defense, max_health, crit, move_speed, heal, supplies";
 
 void ParseTransform(const Diag& d, const json& t, CharmTransform& out) {
-    CheckKeys(d, t, {"skin", "stacks", "slot", "special", "cinematic_seconds", "attack", "moves", "spends_stacks"});
+    CheckKeys(d, t, {"skin", "stacks", "slot", "special", "cinematic_seconds", "attack", "moves", "spends_stacks", "kill_seconds",
+                     "longest_seconds", "damage_grows", "big_damage"});
     if (GetString(d, t, "skin", out.skin, true) && !IsValidId(out.skin)) d.Error("transform skin " + Q(out.skin) + " is not a valid id");
     GetIntRange(d, t, "stacks", out.stacks, false, 1, 100);
     GetIntRange(d, t, "slot", out.slot, false, 0, kSpecialSlots - 1);
     GetBool(d, t, "spends_stacks", out.spends_stacks, false);
     if (GetNumber(d, t, "cinematic_seconds", out.cinematic_seconds, false)) CheckRange(d, "cinematic_seconds", out.cinematic_seconds, 0.0, 6.0);
+    // Kills feed it, its hits grow (the Uroboros Wesker Oomph workshop, 2026-12-10).
+    if (GetNumber(d, t, "kill_seconds", out.kill_seconds, false)) CheckRange(d, "kill_seconds", out.kill_seconds, 0.0, 10.0);
+    if (GetNumber(d, t, "longest_seconds", out.longest_seconds, false)) CheckRange(d, "longest_seconds", out.longest_seconds, 0.0, 120.0);
+    GetBool(d, t, "damage_grows", out.damage_grows, false);
+    if (GetNumber(d, t, "big_damage", out.big_damage, false)) CheckRange(d, "big_damage", out.big_damage, 0.0, 5.0);
     if (const json* sp = Get(t, "special"); sp != nullptr && sp->is_object()) {
         ParseSpecial(d.Sub(" special"), *sp, out.special, "transform");
         if (out.special.duration_seconds <= 0.0) d.Error("a transformation needs duration_seconds");
         if (out.cinematic_seconds >= out.special.duration_seconds && out.special.duration_seconds > 0.0) {
             d.Error("cinematic_seconds must be shorter than the transformation");
+        }
+        if (out.longest_seconds > 0.0 && out.longest_seconds < out.special.duration_seconds) {
+            d.Error("longest_seconds must be at least the transformation's own duration_seconds");
         }
     } else {
         d.Error("transform needs a 'special' object");

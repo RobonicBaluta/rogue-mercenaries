@@ -13,6 +13,10 @@ namespace rmre5::stylevoice {
 void EnsureLoaded(const std::filesystem::path& modDir);
 /// Plays letter `letter`'s clip (0 D .. 4 S), cutting the one playing.
 void Call(int letter);
+/// His Uroboros form's lines (the Uroboros Wesker Oomph workshop, 2026-12-10, "his voice"), from the same player (a line
+/// cuts what plays): sounds\uroboros\transform.wav as he transforms, end.wav as it ends. False when its file is missing
+/// or not a 16-bit PCM WAV (nothing plays).
+bool UroborosLine(bool ending);
 /// Its timing for the slab (a default when its file is missing).
 stylecall::Clip ClipFor(int letter);
 

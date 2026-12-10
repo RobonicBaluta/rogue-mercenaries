@@ -19,7 +19,9 @@
 namespace rmre5::stylevoice {
 namespace {
 
-constexpr const wchar_t* kFiles[5] = {L"D.wav", L"C.wav", L"B.wav", L"A.wav", L"S.wav"};
+// The five letters (sounds\style), then his Uroboros form's two lines (sounds\uroboros).
+constexpr int kLetters = 5, kClips = 7;
+constexpr const wchar_t* kFiles[kClips] = {L"D.wav", L"C.wav", L"B.wav", L"A.wav", L"S.wav", L"transform.wav", L"end.wav"};
 constexpr double kVolume = 0.85;  // the clips peak at -1 dBFS; a little under the game's voices
 
 struct Loaded {
@@ -30,7 +32,7 @@ struct Loaded {
 
 std::mutex g_mutex;
 std::condition_variable g_wake;
-std::array<Loaded, 5> g_clips;
+std::array<Loaded, kClips> g_clips;
 int g_pending = -1;  // the letter to play next, -1 none
 bool g_started = false;
 
@@ -64,10 +66,11 @@ bool Parse(std::vector<char>& bytes, stylecall::Clip& clip) {
     return false;
 }
 
-void Worker(std::filesystem::path folder) {
-    int found = 0;
-    for (int i = 0; i < 5; ++i) {
-        std::ifstream in(folder / kFiles[i], std::ios::binary);
+void Worker(std::filesystem::path sounds) {
+    const std::filesystem::path folder = sounds / L"style";
+    int found = 0, lines = 0;
+    for (int i = 0; i < kClips; ++i) {
+        std::ifstream in((i < kLetters ? folder : sounds / L"uroboros") / kFiles[i], std::ios::binary);
         if (!in) continue;
         std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         stylecall::Clip clip;
@@ -77,9 +80,9 @@ void Worker(std::filesystem::path folder) {
         }
         std::lock_guard lock(g_mutex);
         g_clips[static_cast<std::size_t>(i)] = {std::move(bytes), clip, true};
-        ++found;
+        ++(i < kLetters ? found : lines);
     }
-    RM_LOGI("style calls: %d of 5 sounds in %ls", found, folder.c_str());
+    RM_LOGI("style calls: %d of 5 sounds in %ls; Uroboros: %d of 2 lines", found, folder.c_str(), lines);
     for (;;) {
         int letter = -1;
         {
@@ -99,16 +102,26 @@ void EnsureLoaded(const std::filesystem::path& modDir) {
     std::lock_guard lock(g_mutex);
     if (g_started) return;
     g_started = true;
-    std::thread(Worker, modDir / L"sounds" / L"style").detach();
+    std::thread(Worker, modDir / L"sounds").detach();
 }
 
 void Call(int letter) {
-    if (letter < 0 || letter > 4) return;
+    if (letter < 0 || letter >= kClips) return;
     {
         std::lock_guard lock(g_mutex);
         g_pending = letter;
     }
     g_wake.notify_one();
+}
+
+bool UroborosLine(bool ending) {
+    const int clip = ending ? kLetters + 1 : kLetters;
+    {
+        std::lock_guard lock(g_mutex);
+        if (!g_clips[static_cast<std::size_t>(clip)].ok) return false;
+    }
+    Call(clip);
+    return true;
 }
 
 stylecall::Clip ClipFor(int letter) {

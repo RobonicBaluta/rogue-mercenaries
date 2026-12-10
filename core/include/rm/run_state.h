@@ -358,6 +358,7 @@ struct PlayerSeat {
     SpecialUse transform_attack_use{};
     std::array<SpecialUse, kFormSlots> form_uses{};
     double transformed_until = -1.0;
+    double transform_started_at = -1.0;
     double stacks_held_until = -1.0;
     int sure_crits = 0;
     double no_reaction_until = -1.0;
@@ -475,6 +476,9 @@ struct RunState {
     // Its own moves' recharges (CharmTransform::moves), by button.
     std::array<SpecialUse, kFormSlots> form_uses{};
     double transformed_until = -1.0;
+    // When it began (kills feed it up to its longest from then: CharmTransform::longest_seconds); online, a guest's as the
+    // host mirrors it (MirrorTransformation).
+    double transform_started_at = -1.0;
     // No kill stacks until then: the seat's player (an online guest) is transformed on its own machine
     // (RunController::MirrorTransformation).
     double stacks_held_until = -1.0;
@@ -551,6 +555,7 @@ inline void SwapSeat(RunState& run, PlayerSeat& seat) {
     swap(run.transform_attack_use, seat.transform_attack_use);
     swap(run.form_uses, seat.form_uses);
     swap(run.transformed_until, seat.transformed_until);
+    swap(run.transform_started_at, seat.transform_started_at);
     swap(run.stacks_held_until, seat.stacks_held_until);
     swap(run.sure_crits, seat.sure_crits);
     swap(run.no_reaction_until, seat.no_reaction_until);

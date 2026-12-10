@@ -68,14 +68,18 @@ struct SkinSpecial {
     double power = 0.0;            // dash: metres; dual_smg, burst: damage per enemy (per pulse)
     double duration_seconds = 0.0; // dash, burst: invulnerability; dual_smg: burst length
     std::string text;              // what it does, one line: the SKINS screen's moves (2026-11-30); empty: none shown
+    /// A transformation's move: the chain of the form's attacks it needs first (the arm dance, a finisher at CHAIN x3: the
+    /// Uroboros Wesker Oomph workshop, 2026-12-10, "chain finishers"); 0 none. The adapter keeps the chain.
+    int needs_chain = 0;
     [[nodiscard]] bool Any() const { return !kind.empty(); }
 };
 
 /// One of a transformation's own moves (the user, 2026-11-30: "while wesker is in uroboros form the buttons don't change
 /// names and you don't have stuff to do ... the LB combo option with the face buttons when he's in uroboros form for
 /// extra attacks"): on the special button `slot` (0..kFormSlots-1) while transformed, with its own recharge. Kinds:
-/// "lash", "javelin", "slam", "tornado", "surge", "eruption", and "end" (the transformation ends now: its
-/// duration_seconds the end's own length, each whole second left before it back as a kill stack).
+/// "lash", "javelin", "slam", "tornado", "surge", "eruption", "arm_dance" and "leap" (the boss's own, the Uroboros Wesker
+/// Oomph workshop, 2026-12-10), and "end" (the transformation ends now: its duration_seconds the end's own length, each
+/// whole second left before it back as a kill stack).
 struct FormMove {
     int slot = 0;
     SkinSpecial move;
@@ -102,12 +106,28 @@ struct CharmTransform {
     /// The transformation spends the stacks it needs (the virus is its price; 2026-11-30), and none are gained while it
     /// lasts.
     bool spends_stacks = false;
+    /// Kills feed it (the Uroboros Wesker Oomph workshop, 2026-12-10, "kills feed it"): each kill while it lasts adds
+    /// kill_seconds, until its end begins, up to longest_seconds from its start (0: no longest but its own length).
+    double kill_seconds = 0.0;
+    double longest_seconds = 0.0;
+    /// Its hits grow with the arena as the enemies' toughness does (the economy ladder's toughness_per_arena from its
+    /// growth_from_arena: RunController::FormDamageScale), and hit big ones (bosses, champions, elites, heavies) this
+    /// much more (0.5: half as hard again). The same workshop, "both".
+    bool damage_grows = false;
+    double big_damage = 0.0;
     [[nodiscard]] bool Any() const { return special.Any(); }
     [[nodiscard]] const FormMove* MoveOn(int button) const {
         for (const FormMove& m : moves) {
             if (m.slot == button) return &m;
         }
         return nullptr;
+    }
+    /// Its end's own length (the "end" move's duration_seconds; 0 without one): kills add nothing once it has begun.
+    [[nodiscard]] double EndingSeconds() const {
+        for (const FormMove& m : moves) {
+            if (m.move.kind == "end") return m.move.duration_seconds;
+        }
+        return 0.0;
     }
 };
 

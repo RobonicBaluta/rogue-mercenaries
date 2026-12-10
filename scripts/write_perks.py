@@ -23,13 +23,19 @@ UROBOROS_VIRUS = {
     'id': 'uroboros_virus', 'name': 'Uroboros Virus', 'game_item': '0x0422', 'picture': 'uroboros_virus.png',
     'description': 'While it is in his grid, every kill adds a stack, up to 30: 1 percent more damage, 0.7 percent less '
                    'damage taken, 0.3 percent more critical chance and 0.5 percent more speed each. A hit he takes clears '
-                   'them. Midnight Wesker at 30: hold LB and press L3 to turn into Uroboros for 25 seconds, which spends them.',
+                   'them. Midnight Wesker at 30: hold LB and press L3 to turn into Uroboros for 25 seconds, which spends them; '
+                   'his kills add half a second each, up to 40.',
     'kill_stack_stats': {'damage': 0.01, 'defense': 0.007, 'crit': 0.003, 'move_speed': 0.005},
     'kill_stack_max': 30, 'stacks_end_on_hit': True,
     # The user, 2026-11-30 ("A and end it early stays"): its own button (hold LB + L3), the virus spent on turning, and
-    # its own moves: hold LB + A, X, B, Y the lash, javelin, ground slam and tornado; RB, R3, L3 surge, erupt, end it.
+    # its own moves: hold LB + A, X, B the lash, javelin and ground slam; R3, L3 erupt, end it. The Uroboros Wesker Oomph
+    # workshop (2026-12-10): the tornado and the surge gone ("select a few animations that actually look good and take back
+    # the ones that don't"), the boss's arm dance on Y once a chain reaches x3 ("chain finishers"), his leap on RB; kills
+    # add half a second each up to 40 s ("kills feed it"); its hits grow 5 percent an arena from arena 5 as the enemies do
+    # and hit bosses, champions, elites and heavies half as hard again ("both").
     'transform': {
         'skin': 'wesker_midnight', 'slot': 2, 'cinematic_seconds': 4.0, 'spends_stacks': True,
+        'kill_seconds': 0.5, 'longest_seconds': 40, 'damage_grows': True, 'big_damage': 0.5,
         'special': {'kind': 'transform', 'name': 'Uroboros', 'icon': 'syringe', 'cooldown_seconds': 0,
                     'duration_seconds': 25, 'power': 1500, 'text': 'Needs 30 virus. Kills fill it, a hit clears it.'},
         'moves': [
@@ -39,10 +45,10 @@ UROBOROS_VIRUS = {
              'text': 'Strikes 15 m in a line.'},
             {'slot': 5, 'kind': 'slam', 'name': 'Ground Slam', 'icon': 'explosion', 'cooldown_seconds': 3, 'power': 1680,
              'text': 'Strikes 6.5 m all around.'},
-            {'slot': 6, 'kind': 'tornado', 'name': 'Tornado', 'icon': 'tornado', 'cooldown_seconds': 10, 'power': 600,
-             'text': 'Five sweeps all around.'},
-            {'slot': 0, 'kind': 'surge', 'name': 'Surge', 'icon': 'dash', 'cooldown_seconds': 2, 'power': 600,
-             'text': 'Drags him 6 m through enemies.'},
+            {'slot': 6, 'kind': 'arm_dance', 'name': 'Arm Dance', 'icon': 'tornado', 'cooldown_seconds': 4, 'power': 1600,
+             'needs_chain': 3, 'text': 'At CHAIN x3: whips, sweeps and chops. Throws them far.'},
+            {'slot': 0, 'kind': 'leap', 'name': 'Leap', 'icon': 'dash', 'cooldown_seconds': 3, 'power': 1500,
+             'text': 'Leaps about 9 m where he aims and lands on them.'},
             {'slot': 1, 'kind': 'eruption', 'name': 'Eruption', 'icon': 'shockwave', 'cooldown_seconds': 8, 'power': 1500,
              'text': 'Throws everyone within 6 m.'},
             {'slot': 2, 'kind': 'end', 'name': 'End It', 'icon': 'syringe', 'duration_seconds': 2.2,
