@@ -11,12 +11,14 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "net_probe.h"
 #include "online_arena_pool.h"
 #include "online_inventory_plan.h"
 #include "online_run_session.h"
 #include "online_stage_coordinator.h"
+#include "online_start_repair.h"
 
 namespace rmre5::online_startup {
 enum class Phase { Idle, Selection, PreparingInventory, Inventory, HostPrepared, HostReady, GuestWaiting, Aborted };
@@ -102,6 +104,11 @@ struct Callbacks {
                                          const std::optional<online_run::GrantBatch>& hostGrants,
                                          const std::optional<online_run::GrantBatch>& guestGrants)> makeTargets;
     std::function<Apply(const online_inventory::Inventory&, std::uint64_t epoch, std::uint32_t revision)> applyOwn;
+    // The start's repair (the Online: The Next Level workshop, N4 "repair", 2026-12-10): the bag closest to `wanted` that this
+    // machine's game can take from what it holds now (`held`), written once more after it refused the agreed copy. Empty, or
+    // returning nothing: no second write, and what the bag holds becomes the agreed copy.
+    std::function<std::optional<online_inventory::Inventory>(const online_inventory::Inventory& held,
+                                                             const online_inventory::Inventory& wanted)> settleOwn;
     // The enemy classes the host's online director may spawn (M11b B7): the Town Majini, verified on two machines, unless
     // the adapter widens it.
     std::vector<std::string> enemyClasses{"uEm10"};
@@ -231,6 +238,8 @@ public:
         grants0_.reset();
         grants1_.reset();
         commandStarted_ = postApplySnapshotStarted_ = peerGridVerified_ = false;
+        setBackTried_ = false;
+        setBackNotes_ = {};
         carrying_ = true;
         phase_ = Phase::PreparingInventory;
         return true;
@@ -238,15 +247,11 @@ public:
 
     // Check again immediately before the host publishes Active. A successful
     // remote acknowledgement is not a live remote-grid check; the guest also
-    // checks its own acknowledged grid on each Preparing tick below.
+    // checks its own acknowledged grid on each Preparing tick below. A
+    // difference is repaired (KeepOwnBag); false only when the start stopped.
     bool VerifyPreparedInventory() {
         if ((phase_ != Phase::HostPrepared && phase_ != Phase::GuestWaiting) || !expectedOwn_) return false;
-        const auto current = callbacks_.readOwnGrid();
-        if (!current || *current != *expectedOwn_) {
-            Abort("Acknowledged starting inventory changed or could not be verified.");
-            return false;
-        }
-        return true;
+        return KeepOwnBag();
     }
 
     // Read-only final check for the guest after it observes Active, when the
@@ -256,6 +261,16 @@ public:
         return !host_ && phase_ == Phase::GuestWaiting && postApplySnapshotStarted_ &&
                expectedOwn_ && *expectedOwn_ == actual;
     }
+    // The same last check, repairing (N4 "repair", 2026-12-10): no write can be made now, so a bag that differs from the
+    // acknowledged copy becomes the agreed copy, and the difference is said. False only before the guest's readback began.
+    bool KeepGuestBagAtActivation(const online_inventory::Inventory& actual) {
+        if (host_ || phase_ != Phase::GuestWaiting || !postApplySnapshotStarted_ || !expectedOwn_) return false;
+        Report(online_start_repair::Kind::Kept, *expectedOwn_, actual);
+        expectedOwn_ = actual;
+        return true;
+    }
+    // The start's repairs since the last call (N4 "repair"), for the adapter's log and the player's line.
+    std::vector<online_start_repair::Repair> TakeRepairs() { return std::exchange(repairs_, {}); }
 
     void Tick(double now) {
         if (phase_ == Phase::Idle || phase_ == Phase::Aborted) return;
@@ -277,13 +292,7 @@ public:
         }
         // Host applies its grid before the guest acknowledges. Guard it during
         // that interval as well as after both peers reach their ready phases.
-        if (wirePreparing && phase_ == Phase::Inventory && expectedOwn_) {
-            const auto current = callbacks_.readOwnGrid();
-            if (!current || *current != *expectedOwn_) {
-                Abort("Acknowledged starting inventory changed or could not be verified.");
-                return;
-            }
-        }
+        if (wirePreparing && phase_ == Phase::Inventory && expectedOwn_ && !KeepOwnBag()) return;
         if (wirePreparing && (phase_ == Phase::HostPrepared || phase_ == Phase::GuestWaiting) &&
             !VerifyPreparedInventory()) return;
         if (phase_ == Phase::HostPrepared) {
@@ -302,8 +311,9 @@ public:
             // A second, fresh owner readback confirms that the guest's applied
             // grid still matched after its original command ACK. Wait for the
             // initial snapshot ACK before beginning the next revision.
+            // It carries what this guest set back before it (setBackNotes_), so the host's log keeps the difference too.
             if (wirePreparing && !postApplySnapshotStarted_ && inventory.snapshotAcknowledged == 1) {
-                if (!expectedOwn_ || !wire_.BeginSnapshot(*expectedOwn_)) {
+                if (!expectedOwn_ || !wire_.BeginSnapshot(*expectedOwn_, setBackNotes_)) {
                     Abort("Guest inventory verification could not be sent."); return;
                 }
                 postApplySnapshotStarted_ = true;
@@ -397,13 +407,19 @@ public:
                     }
                     targets_ = *targets;
                 } else {
-                    const bool matches = commandStarted_ && snapshot->revision == 2 &&
-                                         snapshot->inventory == targets_->guest;
-                    if (!wire_.ResolveSnapshot(snapshot->revision, matches)) {
+                    // The guest's readback (N4 "repair", 2026-12-10): the guest set its bag back to the host's copy first,
+                    // so a difference here is what its game took, and the host's copy of the guest's bag follows it. Its
+                    // notes and the difference go to this log too.
+                    const bool readback = commandStarted_ && snapshot->revision == 2;
+                    if (!wire_.ResolveSnapshot(snapshot->revision, readback)) {
                         Abort("Guest inventory verification response failed."); return;
                     }
                     wire_.SendSnapshotAck();
-                    if (!matches) { Abort("Guest starting inventory changed after it was applied."); return; }
+                    if (!readback) { Abort("Guest starting inventory changed after it was applied."); return; }
+                    if (auto setBack = online_start_repair::FromNotes(snapshot->inventory, snapshot->notes); !setBack.empty())
+                        repairs_.push_back({online_start_repair::Kind::PartnerSetBack, std::move(setBack)});
+                    Report(online_start_repair::Kind::PartnerKept, targets_->guest, snapshot->inventory);
+                    targets_->guest = snapshot->inventory;
                     peerGridVerified_ = true;
                 }
             }
@@ -413,9 +429,8 @@ public:
                     coordinator_->Control({epoch_, 3, ControlKind::LoadoutIssued, 1, 1}, localSlot_) != Result::Applied) {
                     Abort("Loadout barrier could not be established."); return;
                 }
-                const auto applied = ApplyOrVerify(targets_->host, 1);
-                if (applied != Apply::Applied && applied != Apply::AlreadyApplied) { Abort("Host inventory could not be applied; the match may be partial."); return; }
-                expectedOwn_ = targets_->host;
+                if (!TakeStartingBag(targets_->host, 1)) return;
+                targets_->host = *expectedOwn_;
                 if (coordinator_->Peer({epoch_, 2, PeerKind::LoadoutResult, 0, 1, true}, localSlot_) != Result::Applied ||
                     !wire_.BeginCommand(targets_->guest)) { Abort("Guest inventory command could not be sent."); return; }
                 if (grants0_ && !session_->AcknowledgeGrants(0, grants0_->revision)) { Abort("Host starting grants could not be acknowledged."); return; }
@@ -432,12 +447,14 @@ public:
                 return;
             }
         } else if (const auto command = wire_.PendingCommand()) {
-            const auto applied = ApplyOrVerify(command->inventory, command->revision);
-            const bool ok = applied == Apply::Applied || applied == Apply::AlreadyApplied;
-            if (ok) expectedOwn_ = command->inventory;
-            if (!wire_.ResolveCommand(command->revision, ok)) { Abort("Inventory response could not be recorded."); return; }
+            // N4 "repair": the host's copy, or the closest this game takes (its readback then tells the host).
+            const bool ok = TakeStartingBag(command->inventory, command->revision);
+            if (!wire_.ResolveCommand(command->revision, ok)) {
+                if (ok) Abort("Inventory response could not be recorded.");
+                return;
+            }
             wire_.SendCommandAck();
-            if (!ok) { Abort("Guest inventory refused or partially applied."); return; }
+            if (!ok) return;  // stopped, and said why
             phase_ = Phase::GuestWaiting;
             return;
         }
@@ -526,10 +543,84 @@ private:
             return host_ ? "The guest stopped the start (the guest's log says why)." : "The host stopped the start (the host's log says why).";
         return "Online startup timed out or the session changed.";
     }
-    Apply ApplyOrVerify(const online_inventory::Inventory& target, std::uint32_t revision) {
-        if (!carrying_ && !callbacks_.continued) return callbacks_.applyOwn(target, epoch_, revision);
-        const auto actual = callbacks_.readOwnGrid();
-        return revision == 1 && actual && *actual == target ? Apply::AlreadyApplied : Apply::Refused;
+    // The start's repair (the Online: The Next Level workshop, N4 "repair", 2026-12-10: "The host's copy of each bag wins: a
+    // difference sets the guest's bag to the agreed one (or the agreed copy to what's really there), arena 1 starts, and a
+    // small line says what changed"). On 9 Dec any difference stopped arena 1 two seconds in: 5 of the testers' 8 runs.
+    // A start stops now only when the session is gone or when this game took no write at all, and says which side.
+    static constexpr std::uint32_t kRepairRevision = 0x10000;  // the repair writes' own journal revisions, never on the wire
+    const char* Unreadable() const {
+        return host_ ? "The host's inventory could not be read; the session changed."
+                     : "The guest's inventory could not be read; the session changed.";
+    }
+    void Report(online_start_repair::Kind kind, const online_inventory::Inventory& agreed, const online_inventory::Inventory& found) {
+        if (auto changes = online_start_repair::Differences(agreed, found); !changes.empty()) repairs_.push_back({kind, std::move(changes)});
+    }
+    // The agreed copy of this machine's bag put on it: the host's own, or the command the host sent. A refused write is
+    // tried once more with the bag settled to what this game can hold (callbacks_.settleOwn), and what the bag then holds is
+    // the agreed copy, said as a repair. A carried or restored bag is never written here: what it holds is the agreed copy.
+    bool TakeStartingBag(const online_inventory::Inventory& target, std::uint32_t revision) {
+        using online_start_repair::Kind;
+        if (carrying_ || callbacks_.continued) {
+            if (revision != 1) { Abort("Guest inventory refused or partially applied."); return false; }
+            const auto actual = callbacks_.readOwnGrid();
+            if (!actual) { Abort(Unreadable()); return false; }
+            Report(Kind::Kept, target, *actual);
+            expectedOwn_ = *actual;
+            return true;
+        }
+        const auto before = callbacks_.readOwnGrid();
+        const auto applied = callbacks_.applyOwn(target, epoch_, revision);
+        if (applied == Apply::Applied || applied == Apply::AlreadyApplied) {
+            expectedOwn_ = target;
+            return true;
+        }
+        auto held = callbacks_.readOwnGrid();
+        if (held && callbacks_.settleOwn) {
+            if (const auto settled = callbacks_.settleOwn(*held, target); settled && *settled != *held) {
+                callbacks_.applyOwn(*settled, epoch_, kRepairRevision + ++repairWrites_);
+                held = callbacks_.readOwnGrid();
+            }
+        }
+        if (!held) { Abort(Unreadable()); return false; }
+        if (before && *held == *before && *held != target) {
+            Abort(host_ ? "The host's game refused every write of its starting inventory (the host's log says why)."
+                        : "The guest's game refused every write of its starting inventory (the guest's log says why).");
+            return false;
+        }
+        Report(Kind::Kept, target, *held);
+        expectedOwn_ = *held;
+        return true;
+    }
+    // This machine's bag against the agreed copy, each Preparing tick once it holds one and before Active (2026-12-09,
+    // lobby 243748783644814: Krauser's bow took its 35 arrows during this check and the start stopped). A difference is set
+    // back to the agreed copy once a start, and what still differs becomes the agreed copy; both are said, and a guest's
+    // set-back also goes to the host in its readback's notes while that is not sent yet. Only an unreadable bag stops.
+    bool KeepOwnBag() {
+        using online_start_repair::Kind;
+        auto current = callbacks_.readOwnGrid();
+        if (current && *current == *expectedOwn_) return true;
+        const auto found = current;
+        if (current && !carrying_ && !callbacks_.continued && !setBackTried_) {
+            setBackTried_ = true;
+            callbacks_.applyOwn(*expectedOwn_, epoch_, kRepairRevision + ++repairWrites_);
+            current = callbacks_.readOwnGrid();
+        }
+        if (!current) { Abort(Unreadable()); return false; }
+        std::vector<online_start_repair::Change> setBack;
+        for (std::size_t i = 0; i < online_inventory::kCells; ++i) {
+            if ((*found)[i] != (*expectedOwn_)[i] && (*current)[i] == (*expectedOwn_)[i])
+                setBack.push_back({static_cast<std::uint8_t>(i), (*expectedOwn_)[i], (*found)[i], true});
+        }
+        if (!setBack.empty()) {
+            if (!host_ && !postApplySnapshotStarted_) setBackNotes_ = online_start_repair::NotesFor(setBack, setBackNotes_);
+            repairs_.push_back({Kind::SetBack, std::move(setBack)});
+        }
+        if (*current != *expectedOwn_) {
+            Report(Kind::Kept, *expectedOwn_, *current);
+            expectedOwn_ = *current;
+            if (host_ && targets_) targets_->host = *current;
+        }
+        return true;
     }
     static std::uint16_t CapabilityMask(const rm::Capabilities& caps) {
         std::uint16_t mask = 0;
@@ -570,5 +661,11 @@ private:
     int loadedStage_ = -1;
     bool host_ = false, carrying_ = false, selectionStarted_ = false, commandStarted_ = false, nativeRematch_ = false;
     bool postApplySnapshotStarted_ = false, peerGridVerified_ = false;
+    // N4 "repair": what was repaired and not yet taken, what this guest set back before its readback, whether this start's
+    // set-back write was made, and the repair writes so far (each its own journal revision).
+    std::vector<online_start_repair::Repair> repairs_;
+    online_inventory::CellNotes setBackNotes_{};
+    bool setBackTried_ = false;
+    std::uint32_t repairWrites_ = 0;
 };
 } // namespace rmre5::online_startup

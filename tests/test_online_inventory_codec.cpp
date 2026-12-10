@@ -48,7 +48,9 @@ TEST_CASE("Online inventory rejects malformed and noncanonical packets", "[onlin
     SECTION("wrong kind") { packet[2] = 6; }
     SECTION("wrong magic") { packet[7] = '2'; }
     SECTION("header reserved byte") { packet[39] = 1; }
-    SECTION("cell reserved byte") { packet[kHeaderSize + 13] = 1; }
+    // A cell's last three bytes are its repair note since N4 "repair" (2026-12-10): a kind and a value, nothing else.
+    SECTION("cell note of an unknown kind") { packet[kHeaderSize + 13] = 3; }
+    SECTION("cell note value with no kind") { packet[kHeaderSize + 14] = 1; }
     SECTION("unknown type") { packet[36] = 9; }
     SECTION("invalid sender") { packet[1] = 16; }
     SECTION("invalid owner") { packet[37] = 16; }
@@ -68,6 +70,35 @@ TEST_CASE("Online inventory rejects malformed and noncanonical packets", "[onlin
     SECTION("equipped nonweapon") { packet[kHeaderSize + 3 * kCellSize + 12] = 1; }
     SECTION("ack carries snapshot") { packet[36] = static_cast<std::uint8_t>(Type::Accepted); packet[1] = 1; }
     CHECK_FALSE(Decode(packet.data(), packet.size(), out));
+}
+
+// The start's repair (the Online: The Next Level workshop, N4 "repair", 2026-12-10): a guest's readback says what it set back
+// (the bow's 35 arrows found where the host's copy has 1), so both logs keep the difference. Only a snapshot carries notes.
+TEST_CASE("Online inventory snapshots carry repair notes and nothing else does", "[online][online_inventory]") {
+    Message original = Snapshot();
+    original.notes[3] = {CellNote::kCount, 35};
+    original.notes[6] = {CellNote::kItem, 0x0106};
+    Packet packet{};
+    REQUIRE(Encode(original, packet));
+    CHECK(packet[kHeaderSize + 3 * kCellSize + 13] == CellNote::kCount);
+    Message decoded;
+    REQUIRE(Decode(packet.data(), packet.size(), decoded));
+    CHECK(decoded.notes == original.notes);
+    CHECK(decoded.inventory == Sample());
+
+    Sender sender(Owner());
+    REQUIRE(sender.Begin(Sample(), original.notes));
+    REQUIRE(sender.Pending());
+    CHECK(sender.Pending()->notes == original.notes);
+
+    Message command{1, 0, Type::Command, 20, 10, 30, 1, Sample()};
+    REQUIRE(Valid(command));
+    command.notes[0] = {CellNote::kCount, 1};
+    CHECK_FALSE(Valid(command));
+    CHECK_FALSE(Encode(command, packet));
+    Message note{0, 0, Type::Snapshot, 10, 20, 30, 1, Sample()};
+    note.notes[0] = {CellNote::kNone, 4};
+    CHECK_FALSE(Valid(note));
 }
 
 TEST_CASE("Inventory receipt is committed once and retries get the same reply", "[online][online_inventory]") {

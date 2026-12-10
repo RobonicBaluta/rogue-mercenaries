@@ -276,11 +276,24 @@ struct OnlineExperimentalStartup {
             nextHeartbeat = now + 1.0;
         }
         bridge->Tick(now);
+        ReportRepairs();
         if (bridge->phase() == online_startup::Phase::Aborted) AnnounceAbort(bridge->error().c_str());
         else if (bridge->phase() == online_startup::Phase::HostPrepared)
             message = "Both players' inventories are ready.";
         else if (bridge->phase() == online_startup::Phase::GuestWaiting)
             message = "Inventory acknowledged; waiting for the host.";
+    }
+
+    // The start's repairs (the Online: The Next Level workshop, N4 "repair", 2026-12-10): each in this log with its cells, items
+    // and both counts ("Both logs keep the difference, so I still fix its cause"), and a short line for the player whose own
+    // bag changed ("your arrows: 35 -> 30, as the host has them").
+    void ReportRepairs() {
+        if (!bridge || !g) return;
+        for (const auto& repair : bridge->TakeRepairs()) {
+            RM_LOGW("online start repair: %s %s", host ? "host:" : "guest:", online_start_repair::LogText(repair).c_str());
+            const auto line = online_start_repair::PlayerLine(repair, host, [](std::uint16_t id) { return Plain(GridItemName(id)); });
+            if (!line.empty()) g->toasts.Push(line, 8.0);
+        }
     }
 
     // OnlineStageCombat publishes Active after the starting inventories are verified.

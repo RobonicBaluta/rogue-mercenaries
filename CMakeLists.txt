@@ -214,6 +214,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_starting_layout.cpp
         tests/test_online_stage_coordinator.cpp
         tests/test_online_stage_startup.cpp
+        tests/test_online_start_repair.cpp
         tests/test_ui_rework.cpp
         tests/test_score.cpp
         tests/test_online_upgrades.cpp

@@ -1383,13 +1383,13 @@ SelectionExchangeStatus GetSelectionExchangeStatus() {
     return result;
 }
 
-bool BeginInventorySnapshot(const online_inventory::Inventory& inventory) {
+bool BeginInventorySnapshot(const online_inventory::Inventory& inventory, const online_inventory::CellNotes& notes) {
     LiveSession live;
     bool localHost = false;
     if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || localHost) return false;
     std::lock_guard lock(g_statusMutex);
     return InventoryBoundLocked(live, localHost, GetTickCount()) && g_inventory.snapshotSender &&
-           g_inventory.snapshotSender->Begin(inventory);
+           g_inventory.snapshotSender->Begin(inventory, notes);
 }
 
 bool SendInventorySnapshot() {

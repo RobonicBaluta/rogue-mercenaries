@@ -95,6 +95,9 @@
 #include "online_identity.h"
 #include "online_inventory_journal.h"
 #include "online_inventory_plan.h"
+#include "online_inventory_apply.h"
+#include "online_start_items.h"
+#include "online_start_repair.h"
 #include "online_stage_startup.h"
 #include "online_stage_netprobe.h"
 #include "online_enemy_list.h"
@@ -649,13 +652,15 @@ struct GridCell {
 // Jill). A run loads only 0x0125's model archive, not one for 0x010C, so the next stage could not
 // make "010C" and left the gun in the storage. Records are compared by their record id and the gun
 // is made again as 0x0125.
-constexpr std::uint32_t kItemGrenadeLauncher = 0x010C;
-constexpr std::uint32_t kItemLauncherExplosive = 0x0125;
-bool IsLauncherRoundsItem(std::uint32_t id) { return (id >= 0x0125 && id <= 0x0127) || (id >= 0x0139 && id <= 0x013B); }
+// The rules live in online_start_items.h, where the online start's tests read them too (N4 "repair", 2026-12-10).
+constexpr std::uint32_t kItemGrenadeLauncher = start_items::kGrenadeLauncher;
+constexpr std::uint32_t kItemLauncherExplosive = start_items::kLauncherExplosive;
+static_assert(start_items::kKnife == re5::addr::kItemKnife && start_items::kUnarmed == re5::addr::kItemUnarmed);
+bool IsLauncherRoundsItem(std::uint32_t id) { return start_items::IsLauncherRounds(id); }
 // The id an inventory record of this item carries.
-std::uint32_t RecordItemId(std::uint32_t id) { return IsLauncherRoundsItem(id) ? kItemGrenadeLauncher : id; }
+std::uint32_t RecordItemId(std::uint32_t id) { return start_items::RecordItemId(id); }
 // The item to create for a record id.
-std::uint32_t MakeItemId(std::uint32_t id) { return id == kItemGrenadeLauncher ? kItemLauncherExplosive : id; }
+std::uint32_t MakeItemId(std::uint32_t id) { return start_items::MakeItemId(id); }
 // A slot record's item, as RecordItemId.
 std::uint32_t SlotItemId(std::uintptr_t slot) { return RecordItemId(ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0)); }
 
@@ -1198,7 +1203,7 @@ void DriveWeaponLevels(double now) {
 }
 
 // Every character's knife: 0x0101, Excella's 0x010E, Wesker's 0x0123, the others' 0x0124.
-bool IsKnifeItem(std::uint32_t id) { return id == re5::addr::kItemKnife || id == 0x010E || id == 0x0123 || id == 0x0124; }
+bool IsKnifeItem(std::uint32_t id) { return start_items::IsKnife(id); }
 
 // The last item that went to the run's storage, for the shop's and rewards' header line.
 std::string g_stashNote;
@@ -1236,12 +1241,7 @@ bool GridFull() {
 
 // The weapon (weapons.json) an item or inventory record is: by record id, so the grenade
 // launcher's 0x010C record is the "grenade_launcher" of game item 0x0125.
-const rm::WeaponBaseDef* WeaponForItem(std::uint32_t id) {
-    for (const rm::WeaponBaseDef& w : g->content->weapons()) {
-        if (w.game_item >= 0 && RecordItemId(static_cast<std::uint32_t>(w.game_item)) == RecordItemId(id)) return &w;
-    }
-    return nullptr;
-}
+const rm::WeaponBaseDef* WeaponForItem(std::uint32_t id) { return start_items::WeaponFor(*g->content, id); }
 
 // Name of an inventory item for the game font: the run's weapons and catalog first.
 const rm::CharmDef* GridCharm(std::uint32_t id) {
@@ -10518,20 +10518,8 @@ int GiveItem(const char* source, std::int64_t gameItem, int count, bool second =
 
 // Ammo item for a weapon category (dev itemnames: 0x0201 handgun, 0x0202 machine gun and SMG,
 // 0x0203 shells, 0x0204 rifle, 0x0209 magnum).
-std::uint32_t AmmoItemFor(rm::WeaponCategory category) {
-    switch (category) {
-        case rm::WeaponCategory::Shotgun: return 0x0203;
-        case rm::WeaponCategory::Smg:
-        case rm::WeaponCategory::MachineGun: return 0x0202;
-        case rm::WeaponCategory::Rifle: return 0x0204;
-        case rm::WeaponCategory::Magnum: return 0x0209;
-        case rm::WeaponCategory::Launcher: return 0x0206;  // the grenade launcher's explosive rounds
-        case rm::WeaponCategory::Bow:  // no ammo item (the game's item table: WP0F BOW +0x1C 0x0200)
-        case rm::WeaponCategory::Melee:
-        case rm::WeaponCategory::Flamethrower: return 0;  // none
-        default: return re5::addr::kItemHandgunAmmo;
-    }
-}
+std::uint32_t AmmoItemFor(rm::WeaponCategory category) { return start_items::AmmoFor(category); }
+static_assert(re5::addr::kItemHandgunAmmo == 0x0201);  // start_items::AmmoFor's handgun ammo
 
 std::uint32_t PartnerAmmoSwap(std::uint32_t id);  // with the partner, below
 
@@ -10607,7 +10595,7 @@ void ClearSlot(std::uintptr_t slot) {
 bool TakeOutOfHand(std::uintptr_t player, std::uintptr_t slot, int cell);
 
 bool KeepStartingInventoryItem(std::uint32_t item, bool equipped, std::uint32_t weapon, std::uint32_t ammo) {
-    return equipped || item == re5::addr::kItemUnarmed || IsKnifeItem(item) || item == ammo || item == weapon;
+    return start_items::KeepStarting(item, equipped, weapon, ammo);
 }
 
 // Every run starts with the pistol only: the character's own Mercenaries loadout is cut down

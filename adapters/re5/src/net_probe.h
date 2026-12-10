@@ -163,7 +163,8 @@ struct InventoryExchangeStatus {
 bool ArmInventoryExchange(std::uint64_t epoch);
 // First the guest sends its own observed inventory. The host validates it on
 // its game thread before resolving; ACKs and payloads are retransmittable.
-bool BeginInventorySnapshot(const online_inventory::Inventory& inventory); // guest
+// `notes`: what the guest set back before its readback (the start's repair, online_start_repair.h).
+bool BeginInventorySnapshot(const online_inventory::Inventory& inventory, const online_inventory::CellNotes& notes = {}); // guest
 bool SendInventorySnapshot(); // guest retries until snapshot acknowledged
 std::optional<online_inventory::Message> PendingInventorySnapshot(); // host peek
 bool ResolveInventorySnapshot(std::uint32_t revision, bool accepted); // host

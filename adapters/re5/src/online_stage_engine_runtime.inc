@@ -304,9 +304,12 @@ bool OnlineGuestActiveGridMatches(OnlineExperimentalStartup& startup) {
             arena.snapshot.stage == startup.stage && host::OnlineStageKey() == startup.stage &&
             netprobe::GetHandshakeStatus().compatibility == netprobe::Compatibility::Compatible;
     };
+    // N4 "repair" (2026-12-10): a bag that differs now becomes the agreed copy and is said; only an unreadable one stops.
     OnlineInventoryLocalView view;
-    return valid() && OnlineRemoteCachesDisjoint(player) && ReadOnlineInventoryLocal(player, view) &&
-           valid() && startup.bridge->MatchesGuestInventoryAtActivation(view.cells);
+    const bool kept = valid() && OnlineRemoteCachesDisjoint(player) && ReadOnlineInventoryLocal(player, view) &&
+                      valid() && startup.bridge->KeepGuestBagAtActivation(view.cells);
+    startup.ReportRepairs();
+    return kept;
 }
 
 // M11b B9, CONTINUE ONLINE RUN: this player's saved grid and health (its own part of the checkpoint, SaveOnlineContinuation)
@@ -814,7 +817,7 @@ void DriveOnlineStage(double now) {
                 StopOnlineStage("The host started before the guest inventory was ready."); return;
             }
             if (!OnlineGuestActiveGridMatches(startup)) {
-                StopOnlineStage("The guest inventory changed before the arena started."); return;
+                StopOnlineStage("The guest's inventory could not be read as the arena started; the session changed."); return;
             }
             g_onlineStartupHoldDeadline = 0;
             wave.displayPhase = 1;
@@ -823,8 +826,13 @@ void DriveOnlineStage(double now) {
             startup.Tick(now);
             if (startup.bridge->phase() == online_startup::Phase::Aborted) { StopOnlineStage(startup.message.c_str()); return; }
             if (wave.isHost && startup.bridge->phase() == online_startup::Phase::HostPrepared) {
-                if (!startup.bridge->VerifyPreparedInventory() || !g_onlineStageCombat.Begin(startup, now)) {
-                    StopOnlineStage("The prepared inventory or arena could not be verified."); return;
+                const bool kept = startup.bridge->VerifyPreparedInventory();  // a difference is repaired (N4 "repair")
+                startup.ReportRepairs();
+                if (!kept || !g_onlineStageCombat.Begin(startup, now)) {
+                    StopOnlineStage(startup.bridge->phase() == online_startup::Phase::Aborted
+                                        ? startup.bridge->error().c_str()
+                                        : "The prepared inventory or arena could not be verified.");
+                    return;
                 }
                 g_onlineStartupHoldDeadline = 0;
                 g->toasts.Push("Online Rogue arena started.");

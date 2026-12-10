@@ -35,6 +35,17 @@ struct Cell {
 };
 using Inventory = std::array<Cell, kCells>;
 
+// What an owner found in a cell of its bag before it set the cell back to the agreed copy (the Online: The Next Level
+// workshop, N4 "repair", 2026-12-10: "Both logs keep the difference"): the count of the agreed item there, or the item
+// found instead (0: nothing). Only a snapshot carries notes, in each cell's last three bytes.
+struct CellNote {
+    static constexpr std::uint8_t kNone = 0, kCount = 1, kItem = 2;
+    std::uint8_t kind = kNone;
+    std::uint16_t value = 0;
+    bool operator==(const CellNote&) const = default;
+};
+using CellNotes = std::array<CellNote, kCells>;
+
 enum class Type : std::uint8_t { Snapshot = 1, Accepted = 2, Rejected = 3, Command = 4 };
 struct Message {
     std::uint8_t senderSlot = 0xFF;
@@ -46,6 +57,7 @@ struct Message {
     std::uint32_t revision = 0;  // one monotonic revision per owner and epoch
     Inventory inventory{};       // payload on Snapshot or Command
     bool commandAck = false;     // acceptance/rejection of Command, not Snapshot
+    CellNotes notes{};           // a snapshot's repair notes (CellNote); none elsewhere
 };
 
 inline bool Empty(const Cell& c) {
@@ -59,6 +71,10 @@ inline bool Valid(const Message& m) {
     if (payload && m.commandAck) return false;
     const bool senderIsOwner = m.type == Type::Snapshot || (!payload && m.commandAck);
     if (senderIsOwner != (m.senderSlot == m.ownerSlot)) return false;
+    for (const CellNote& note : m.notes) {
+        if (note.kind > CellNote::kItem || (note.kind == CellNote::kNone && note.value) ||
+            (note.kind != CellNote::kNone && m.type != Type::Snapshot)) return false;
+    }
     int equipped = 0;
     for (const Cell& c : m.inventory) {
         if (!payload || !c.item) {
@@ -112,6 +128,8 @@ inline bool Encode(const Message& m, Packet& p) {
         Write32(q + 4, m.inventory[i].levels0);
         Write32(q + 8, m.inventory[i].levels1);
         q[12] = m.inventory[i].equipped ? 1 : 0;
+        q[13] = m.notes[i].kind;
+        Write16(q + 14, m.notes[i].value);
     }
     return true;
 }
@@ -131,8 +149,9 @@ inline bool Decode(const std::uint8_t* p, std::size_t size, Message& out) {
     m.commandAck = p[38] != 0;
     for (std::size_t i = 0; i < kCells; ++i) {
         const auto* q = p + kHeaderSize + i * kCellSize;
-        if (q[12] > 1 || q[13] || q[14] || q[15]) return false;
+        if (q[12] > 1) return false;
         m.inventory[i] = {Read16(q), Read16(q + 2), Read32(q + 4), Read32(q + 8), q[12] != 0};
+        m.notes[i] = {q[13], Read16(q + 14)};  // Valid refuses a note anywhere but on a snapshot
     }
     if (!Valid(m)) return false;
     out = m;
@@ -222,12 +241,12 @@ class Sender {
 public:
     explicit Sender(Binding binding, Type payloadType = Type::Snapshot, std::uint8_t hostSlot = 0xFF)
         : binding_(binding), payloadType_(payloadType), hostSlot_(hostSlot) {}
-    bool Begin(const Inventory& inventory) {
+    bool Begin(const Inventory& inventory, const CellNotes& notes = {}) {
         if (!Valid(binding_) || (payloadType_ != Type::Snapshot && payloadType_ != Type::Command) ||
             (payloadType_ == Type::Command && (hostSlot_ != binding_.localSlot || hostSlot_ == binding_.peerSlot)) ||
             pending_ || rejected_ || settled_ == UINT32_MAX) return false;
         Message candidate{binding_.localSlot, payloadType_ == Type::Command ? binding_.peerSlot : binding_.localSlot, payloadType_,
-                          binding_.localChallenge, binding_.peerChallenge, binding_.epoch, settled_ + 1, inventory};
+                          binding_.localChallenge, binding_.peerChallenge, binding_.epoch, settled_ + 1, inventory, false, notes};
         if (!Valid(candidate)) return false;
         pendingMessage_ = candidate;
         pending_ = true;

@@ -1,13 +1,13 @@
 // Included inside rmre5, after MakeStackRecord and FindRecord. The translation
-// unit must include online_inventory_plan.h and online_inventory_journal.h at
-// file scope. All entry points run on the game thread under the mod state lock.
-// Nothing here initiates a command or reads network packets.
+// unit must include online_inventory_plan.h, online_inventory_journal.h,
+// online_inventory_apply.h and online_start_items.h at file scope. All entry
+// points run on the game thread under the mod state lock. Nothing here
+// initiates a command or reads network packets.
 
-enum class OnlineInventoryApplyStatus { Applied, AlreadyApplied, Rejected, ChangedBeforeApply, PartialOrInterrupted };
-struct OnlineInventoryApplyResult {
-    OnlineInventoryApplyStatus status = OnlineInventoryApplyStatus::Rejected;
-    const char* reason = "Inventory command refused.";
-};
+// The apply's steps live in online_inventory_apply.h since the start's repair (N4 "repair", 2026-12-10), so the tests run
+// the same apply; this file is its port to the game.
+using OnlineInventoryApplyStatus = online_inventory::ApplyStatus;
+using OnlineInventoryApplyResult = online_inventory::ApplyResult;
 using OnlineInventoryGuard = bool (*)(void*, std::uint64_t, std::uint32_t, int, std::uintptr_t);
 
 struct OnlineInventoryLocalView {
@@ -111,61 +111,24 @@ bool OnlineRemoteCachesDisjoint(std::uintptr_t player) {
     return localSeen && remoteSeen;
 }
 
+// The game's item table as the start's rules read it (online_start_items.h): a gun's record and its magazine (dword 2),
+// what a slot the game makes now holds (NewSlotStackMax, not the mod's +0x20), and whether a gun's model is loaded.
+const start_items::Facts& OnlineStartItemFacts() {
+    static const start_items::Facts facts{
+        [](std::uint32_t make) -> std::optional<start_items::Record> {
+            const auto record = ItemRecord(make);
+            if (!record) return std::nullopt;
+            return start_items::Record{IsWeaponRecord(record, make), ReadOr<std::int32_t>(record + 8, 0)};
+        },
+        [](std::uint32_t make) { return NewSlotStackMax(make); },
+        [](std::uint32_t id) { return WeaponModelLoaded(id); }};
+    return facts;
+}
+
 std::optional<online_inventory::ItemRule> OnlineInventoryLocalRule(void* opaque, std::uint16_t id) {
     const auto* ctx = static_cast<const OnlineInventoryRulesContext*>(opaque);
     if (!ctx || !ctx->current || !g || !g->content) return std::nullopt;
-    const auto make = MakeItemId(id);
-    const auto table = ItemRecord(make);
-    if (!table) return std::nullopt;
-    bool owned = false;
-    int maximum = 0;
-    online_inventory::Cell existing{};
-    for (std::size_t i = 0; i < online_inventory::kCells; ++i) {
-        if (ctx->current->cells[i].item != id) continue;
-        owned = true;
-        existing = ctx->current->cells[i];
-        maximum = std::max(maximum, ctx->current->maxima[i]);
-    }
-    bool known = owned || WeaponForItem(id) != nullptr || IsKnifeItem(id) || id == re5::addr::kItemUnarmed;
-    for (const auto& item : g->content->loadouts().equipment)
-        if (item.game_item >= 0 && RecordItemId(static_cast<std::uint32_t>(item.game_item)) == id) known = true;
-    // The team box's consumables come back out even when none is held (the 9 Dec tester logs: Flash Rounds refused as "no room").
-    if (online_intermission::TeamBoxGivesBack(g->content->loadouts(), id)) known = true;
-    for (const auto& character : g->content->characters()) {
-        for (const auto& skin : character.skins)
-            for (const auto& charm : skin.build.charms)
-                if (charm.game_item >= 0 && static_cast<std::uint64_t>(charm.game_item) == id) known = true;
-    }
-    for (const auto& perk : g->content->perks()) {
-        if (!perk.build) continue;
-        for (const auto& charm : perk.build->charms)
-            if (charm.game_item >= 0 && static_cast<std::uint64_t>(charm.game_item) == id) known = true;
-    }
-    const bool weapon = IsWeaponRecord(table, make);
-    if (!owned) {
-        if (weapon) {
-            std::int32_t magazine = 0;
-            if (!SafeRead(table + 8, magazine)) return std::nullopt;
-            maximum = magazine;
-        } else maximum = NewSlotStackMax(make);  // what a slot the game makes now holds (not the mod's +0x20)
-    }
-    if (!known || maximum < 1 || maximum > online_inventory::kMaxCount) return std::nullopt;
-    online_inventory::ItemRule rule;
-    rule.id = id;
-    rule.allowed = true;
-    rule.maxCount = static_cast<std::uint16_t>(maximum);
-    rule.modelAvailable = !weapon || owned || WeaponModelLoaded(id);
-    rule.allowEmptyCount = weapon;
-    // Existing levels may be kept exactly, but this initial adapter does not
-    // accept remote requests to upgrade a gun or enable infinite ammunition.
-    if (weapon && owned) {
-        for (std::size_t i = 0; i < 8; ++i) {
-            auto value = static_cast<std::uint8_t>((i < 4 ? existing.levels0 : existing.levels1) >> (8 * (i % 4)));
-            if (i == 3 && (value & 0x80u)) { rule.allowInfinite = true; value &= 0x7Fu; }
-            rule.maxLevels[i] = value;
-        }
-    }
-    return rule;
+    return start_items::Rule(*g->content, OnlineStartItemFacts(), ctx->current->cells, ctx->current->maxima, id);
 }
 
 // The items of this player's records outside the nine cells (the knife's and the hands' cells, the game's own).
@@ -201,6 +164,74 @@ std::string OnlineMergeRiskText(const online_inventory::CreateMergeRisk& risk) {
     return text;
 }
 
+// The apply's port to the game (online_inventory_apply.h): this player's records, the game's create and clear, and the
+// log lines the apply has always written.
+struct OnlineInventoryGamePort {
+    using View = OnlineInventoryLocalView;
+    std::uintptr_t player = 0;
+    std::uint64_t epoch = 0;
+    std::uint32_t revision = 0;
+    int generation = 0;
+    OnlineInventoryGuard guard = nullptr;
+    void* guardContext = nullptr;
+
+    bool Valid() const {
+        return guard && g && g->match.inMatch && IsOnlineMercenaries() && g->matchGeneration == generation &&
+               player && engine::LocalPlayer() == player && engine::HumanPlayerSlot(player) >= 0 &&
+               ReadOr<std::int32_t>(player + re5::off::kPlayerControl, -1) == 0 &&
+               guard(guardContext, epoch, revision, generation, player);
+    }
+    bool Recent() const { return ReadMercTimer().recent; }
+    bool Read(View& view) const { return ReadOnlineInventoryLocal(player, view); }
+    bool CachesDisjoint() const { return OnlineRemoteCachesDisjoint(player); }
+    std::uint32_t Canonical(std::uint32_t item) const { return RecordItemId(item); }
+    std::optional<online_inventory::ItemRule> Rule(const View& view, std::uint16_t id) const {
+        OnlineInventoryRulesContext rules{&view};
+        return OnlineInventoryLocalRule(&rules, id);
+    }
+    std::vector<std::uint16_t> Hidden(const View& view) const { return OnlineHiddenItems(view); }
+    bool ClearAvailable() const { return engine::Caps().slotClear; }
+    bool Owns(std::uintptr_t record) const { return OnlineOwnsRecord(player, record); }
+    bool ForgetBackGun(std::uintptr_t record) const { return OnlineForgetLocalBackGun(player, record); }
+    bool Clear(std::uintptr_t record) const { return ClearSlotNative(record); }
+    bool CreateCount(std::uint16_t item, int& count) const {
+        const auto make = MakeItemId(item);
+        if (!IsWeaponRecord(ItemRecord(make), make)) return true;
+        return WeaponModelLoaded(item) && SafeRead(ItemRecord(make) + 8, count) && count > 0;
+    }
+    std::uintptr_t Create(std::uint16_t item, int count) const { return OnlineCreateLocalRecord(player, MakeItemId(item), count); }
+    std::uint32_t RecordItem(std::uintptr_t record) const { return SlotItemId(record); }
+    std::int32_t RecordEquipped(std::uintptr_t record) const { return ReadOr<std::int32_t>(record + re5::off::kSlotEquipped, 0); }
+    int RecordMax(std::uintptr_t record) const { return ReadOr<std::int32_t>(record + re5::off::kSlotMax, -1); }
+    bool SetCell(std::uintptr_t record, int cell) const { return SafeStore<std::int32_t>(record + kSlotCell, cell); }
+    bool SetCount(std::uintptr_t record, int count) const { return SafeStore<std::int32_t>(record + re5::off::kSlotCount, count); }
+    void MergeRisk(const online_inventory::CreateMergeRisk& risk, const online_inventory::InventoryPlan& plan) const {
+        static int told = 0;
+        if (told++ < 6)
+            RM_LOGW("online inventory: %04X would not get cell %d of its own: %s; plan:%s", static_cast<unsigned>(risk.item),
+                    risk.createCell + 1, OnlineMergeRiskText(risk).c_str(), OnlinePlanText(plan).c_str());
+    }
+    // Which one (the Rebecca STARS host, 2026-12-01 14:51, refused with nothing more said): the step, the cell's record, the
+    // item's own record and its cell, the plan (C clear, U update, N new: cell:from>to x count).
+    void CreateBlocked(const online_inventory::Operation& op, std::size_t step, std::uintptr_t record,
+                       const std::optional<online_inventory::CreateMergeRisk>& risk, const online_inventory::InventoryPlan& plan) const {
+        static int told = 0;
+        if (told++ >= 6) return;
+        const std::uintptr_t same = FindRecord(player, op.desired.item);
+        RM_LOGW("online inventory: %04X could not be made in cell %d (step %zu): the cell's record %08X holds %04X; the item's own "
+                "record %08X sits in cell %d; %s; plan:%s",
+                static_cast<unsigned>(op.desired.item), op.cell + 1, step + 1, static_cast<unsigned>(record),
+                record ? static_cast<unsigned>(SlotItemId(record)) : 0u, static_cast<unsigned>(same),
+                same ? ReadOr<std::int32_t>(same + kSlotCell, -2) + 1 : 0,
+                risk ? OnlineMergeRiskText(*risk).c_str() : "no record of it would take it", OnlinePlanText(plan).c_str());
+    }
+    void MergedOntoHeld(const online_inventory::Operation& op, std::uintptr_t record) const {
+        RM_LOGW("online inventory: %04X for cell %d went onto record %08X (cell %d) the player held already",
+                static_cast<unsigned>(op.desired.item), op.cell + 1, static_cast<unsigned>(record),
+                ReadOr<std::int32_t>(record + kSlotCell, -2) + 1);
+    }
+};
+
 // The caller must first validate the host command against its live handshake,
 // epoch, local owner slot, expected stage and revision. `guard` rechecks those
 // conditions and the same match/player before every engine mutation.
@@ -210,143 +241,20 @@ OnlineInventoryApplyResult ApplyOnlineInventoryCommand(const online_inventory::I
                                                        OnlineInventoryGuard guard, void* guardContext,
                                                        const online_inventory::Inventory* expectedBefore = nullptr,
                                                        online_inventory::Journal* arenaJournal = nullptr) {
-    using online_inventory::JournalStatus;
     static online_inventory::Journal inventoryJournal;
     auto& journal = arenaJournal ? *arenaJournal : inventoryJournal;
+    OnlineInventoryGamePort port{engine::LocalPlayer(), epoch, revision, generation, guard, guardContext};
+    return online_inventory::ApplyInventory(port, target, epoch, revision, settled, journal, expectedBefore);
+}
+
+// The start's repair (N4 "repair", 2026-12-10): the bag closest to `wanted` this player's game takes from what it holds now
+// (online_start_repair.h's SettleBag, by this game's rules, record sizes and hidden records); empty when it cannot be read.
+std::optional<online_inventory::Inventory> SettleOnlineStartingBag(const online_inventory::Inventory& held,
+                                                                   const online_inventory::Inventory& wanted) {
     const auto player = engine::LocalPlayer();
-    const auto valid = [&]() {
-        return guard && g && g->match.inMatch && IsOnlineMercenaries() && g->matchGeneration == generation &&
-               player && engine::LocalPlayer() == player && engine::HumanPlayerSlot(player) >= 0 &&
-               ReadOr<std::int32_t>(player + re5::off::kPlayerControl, -1) == 0 &&
-               guard(guardContext, epoch, revision, generation, player);
-    };
-    if (!valid() || !settled || !ReadMercTimer().recent) return {OnlineInventoryApplyStatus::Rejected, "Local player or online session is not ready."};
-    const auto previous = journal.Find(epoch, revision);
-    if (previous != JournalStatus::Missing) {
-        if (!journal.Matches(epoch, revision, target)) return {OnlineInventoryApplyStatus::Rejected, "Command revision was reused with different contents."};
-        if (previous == JournalStatus::Applied) {
-            OnlineInventoryLocalView current;
-            if (!valid() || !ReadOnlineInventoryLocal(player, current) || current.cells != target)
-                return {OnlineInventoryApplyStatus::PartialOrInterrupted, "Previously applied inventory has changed."};
-            return {OnlineInventoryApplyStatus::AlreadyApplied, "Command was already applied and verified."};
-        }
-        return {OnlineInventoryApplyStatus::PartialOrInterrupted, "Command was already attempted and cannot be repeated."};
-    }
-    OnlineInventoryLocalView before;
-    if (!ReadOnlineInventoryLocal(player, before) || !OnlineRemoteCachesDisjoint(player))
-        return {OnlineInventoryApplyStatus::Rejected, "Local inventory or remote caches could not be checked safely."};
-    if (expectedBefore && before.cells != *expectedBefore)
-        return {OnlineInventoryApplyStatus::ChangedBeforeApply, "Inventory changed before reward application."};
-    // Never change an equipped item's fields while the game may be using it,
-    // and keep existing weapon upgrade bytes exactly as the game supplied them.
-    for (std::size_t i = 0; i < online_inventory::kCells; ++i) {
-        if (target[i].item && RecordItemId(target[i].item) != target[i].item)
-            return {OnlineInventoryApplyStatus::Rejected, "Inventory item ID must be the canonical record ID."};
-        if (before.cells[i].equipped && before.cells[i] != target[i])
-            return {OnlineInventoryApplyStatus::Rejected, "Changing the equipped item is not supported."};
-        if (before.cells[i].item == target[i].item && before.cells[i].item &&
-            (before.cells[i].levels0 != target[i].levels0 || before.cells[i].levels1 != target[i].levels1))
-            return {OnlineInventoryApplyStatus::Rejected, "Changing weapon upgrades is not supported."};
-    }
-    OnlineInventoryRulesContext rules{&before};
-    const auto plan = online_inventory::PlanInventory(before.cells, target, true, settled, OnlineInventoryLocalRule, &rules);
-    if (!plan.ok()) return {OnlineInventoryApplyStatus::Rejected, "Inventory preflight refused the requested layout."};
-    for (std::size_t i = 0; i < plan.count; ++i) {
-        const auto& op = plan.operations[i];
-        if (op.kind == online_inventory::OperationKind::Clear && !engine::Caps().slotClear)
-            return {OnlineInventoryApplyStatus::Rejected, "The native inventory clear is unavailable."};
-        if (op.kind == online_inventory::OperationKind::Update &&
-            (before.maxima[op.cell] < 0 || op.desired.count > before.maxima[op.cell]))
-            return {OnlineInventoryApplyStatus::Rejected, "A requested count exceeds its current slot capacity."};
-    }
-    // The game's create adds to a record of its item with room, hidden ones outside the grid included: refuse a create one
-    // the plan keeps could take, never one beside a stack the plan fills to its slot's size first (FindCreateMergeRisk).
-    if (const auto risk = online_inventory::FindCreateMergeRisk(plan, before.cells, before.maxima, OnlineHiddenItems(before))) {
-        static int told = 0;
-        if (told++ < 6)
-            RM_LOGW("online inventory: %04X would not get cell %d of its own: %s; plan:%s", static_cast<unsigned>(risk->item),
-                    risk->createCell + 1, OnlineMergeRiskText(*risk).c_str(), OnlinePlanText(plan).c_str());
-        return {OnlineInventoryApplyStatus::Rejected, "A hidden or retained item would merge with the new item."};
-    }
-    if (!valid() || !journal.Begin(epoch, revision, target)) return {OnlineInventoryApplyStatus::Rejected, "Inventory journal or session is unavailable."};
-    auto fail = [&](const char* reason) {
-        journal.Finish(epoch, revision, false);
-        return OnlineInventoryApplyResult{OnlineInventoryApplyStatus::PartialOrInterrupted, reason};
-    };
-    auto expected = before.cells;
-    for (std::size_t i = 0; i < plan.count; ++i) {
-        const auto& op = plan.operations[i];
-        OnlineInventoryLocalView view;
-        if (!valid() || !OnlineRemoteCachesDisjoint(player) || !ReadOnlineInventoryLocal(player, view) ||
-            view.cells != expected || view.cells[op.cell] != op.expected)
-            return fail("Session or inventory changed during application.");
-        if (op.kind == online_inventory::OperationKind::Clear) {
-            if (!view.records[op.cell] || view.cells[op.cell].equipped || !engine::Caps().slotClear)
-                return fail("An equipped record or unavailable native clear cannot be used.");
-            if (!valid()) return fail("Session changed before clearing an item.");
-            if (!OnlineOwnsRecord(player, view.records[op.cell]) || !OnlineForgetLocalBackGun(player, view.records[op.cell]))
-                return fail("Local back-gun cache could not be checked.");
-            if (!valid() || !ClearSlotNative(view.records[op.cell])) return fail("The native inventory clear failed.");
-            expected[op.cell] = {};
-        } else {
-            std::uintptr_t record = view.records[op.cell];
-            if (op.kind == online_inventory::OperationKind::Create) {
-                // Its other records as they are now (the updates ran): each a grid cell at its slot's size, none outside.
-                online_inventory::InventoryPlan step;
-                step.operations[0] = op;
-                step.count = 1;
-                const auto risk = online_inventory::FindCreateMergeRisk(step, view.cells, view.maxima, OnlineHiddenItems(view));
-                if (record || risk || !valid()) {
-                    // Which one (the Rebecca STARS host, 2026-12-01 14:51, refused with nothing more said): the step, the cell's
-                    // record, the item's own record and its cell, the plan (C clear, U update, N new: cell:from>to x count).
-                    static int told = 0;
-                    if (told++ < 6) {
-                        const std::uintptr_t same = FindRecord(player, op.desired.item);
-                        RM_LOGW("online inventory: %04X could not be made in cell %d (step %zu): the cell's record %08X holds %04X; the item's own "
-                                "record %08X sits in cell %d; %s; plan:%s",
-                                static_cast<unsigned>(op.desired.item), op.cell + 1, i + 1, static_cast<unsigned>(record),
-                                record ? static_cast<unsigned>(SlotItemId(record)) : 0u, static_cast<unsigned>(same),
-                                same ? ReadOr<std::int32_t>(same + kSlotCell, -2) + 1 : 0,
-                                risk ? OnlineMergeRiskText(*risk).c_str() : "no record of it would take it", OnlinePlanText(plan).c_str());
-                    }
-                    return fail("The destination item or cell is no longer free.");
-                }
-                const auto make = MakeItemId(op.desired.item);
-                const bool weapon = IsWeaponRecord(ItemRecord(make), make);
-                int createCount = 1;
-                if (weapon && (!WeaponModelLoaded(op.desired.item) ||
-                    !SafeRead(ItemRecord(make) + 8, createCount) || createCount <= 0))
-                    return fail("Weapon model or magazine is unavailable.");
-                if (!valid()) return fail("Session changed before creating an item.");
-                record = OnlineCreateLocalRecord(player, make, createCount);
-                // A record held before this step: the game added to it instead of making one (its count is not this cell's).
-                if (record && std::find(view.allRecords.begin(), view.allRecords.end(), record) != view.allRecords.end()) {
-                    RM_LOGW("online inventory: %04X for cell %d went onto record %08X (cell %d) the player held already",
-                            static_cast<unsigned>(op.desired.item), op.cell + 1, static_cast<unsigned>(record),
-                            ReadOr<std::int32_t>(record + kSlotCell, -2) + 1);
-                    return fail("The game added the new item to a record held already.");
-                }
-                if (!record || !valid() || !OnlineOwnsRecord(player, record) || !OnlineRemoteCachesDisjoint(player) ||
-                    !OnlineForgetLocalBackGun(player, record) || SlotItemId(record) != op.desired.item ||
-                    ReadOr<std::int32_t>(record + re5::off::kSlotEquipped, 0) != 0)
-                    return fail("Created inventory record could not be verified.");
-                if (!SafeStore<std::int32_t>(record + kSlotCell, op.cell)) return fail("Inventory cell could not be assigned.");
-            }
-            if (!record || !valid() || SlotItemId(record) != op.desired.item) return fail("Inventory record changed.");
-            const int maximum = ReadOr<std::int32_t>(record + re5::off::kSlotMax, -1);
-            if (maximum < 0 || op.desired.count > maximum) return fail("Inventory count exceeds the actual slot capacity.");
-            if (!SafeStore<std::int32_t>(record + re5::off::kSlotCount, op.desired.count)) return fail("Inventory count could not be set.");
-            // Upgrade levels were checked unchanged above, and newly created
-            // items must start at zero. Never write untrusted level bytes here.
-            expected[op.cell] = op.desired;
-        }
-        OnlineInventoryLocalView after;
-        if (!valid() || !ReadOnlineInventoryLocal(player, after) || after.cells != expected)
-            return fail("Inventory readback did not match the requested operation.");
-    }
-    OnlineInventoryLocalView final;
-    if (!valid() || !ReadOnlineInventoryLocal(player, final) || final.cells != target)
-        return fail("Final inventory readback failed.");
-    if (!journal.Finish(epoch, revision, true)) return fail("Inventory journal could not commit.");
-    return {OnlineInventoryApplyStatus::Applied, "Local inventory applied and verified."};
+    OnlineInventoryLocalView view;
+    if (!player || !ReadOnlineInventoryLocal(player, view) || view.cells != held) return std::nullopt;
+    OnlineInventoryRulesContext rules{&view};
+    return online_start_repair::SettleBag(view.cells, wanted, OnlineInventoryLocalRule, &rules, view.maxima, OnlineHiddenItems(view),
+                                          engine::Caps().slotClear);
 }
