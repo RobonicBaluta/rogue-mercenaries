@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T15:21:10+01:00",
+ "updated": "2026-12-10T15:41:46+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7082,9 +7082,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 44,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T13:41:45+01:00",
-   "updated": "2026-12-10T14:54:52+01:00",
+   "updated": "2026-12-10T15:41:46+01:00",
    "history": [
     {
      "at": "2026-12-10T13:41:45+01:00",
@@ -7133,14 +7133,27 @@
      "by": "claude",
      "stage": "building",
      "text": "The game's side: looks on the boards, lobby, Browse Hosts, HUD and run end; the SHOP's SEASON and WARDROBE tabs; MOD SETTINGS' SEASON TAG and STEAM LINK; CREDITS' supporters. Building it now."
+    },
+    {
+     "at": "2026-12-10T15:41:35+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built, landed (e0fc225) and installed on the PC (test DLL E261E1CE over Character Skills; new configs\\season.json; backup build/backups/pc-test-7C33C8C6-20261210-154008). BOUNTY paid for runs on the boards, the SHOP's SEASON and WARDROBE tabs (try-on, gift), name looks on the boards, lobby, Browse Hosts, HUD and run end, MOD SETTINGS' SEASON TAG and STEAM LINK, CREDITS' SUPPORTERS. The checks need the season server live first (see Needs you).",
+     "commit": "e0fc225"
+    },
+    {
+     "at": "2026-12-10T15:41:46+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Needs you: The season server is not live, so none of the checks can pass yet: Supabase's prompts to apply migrations and deploy functions are cancelled automatically in a desk chat. Open Claude Code in VS Code or a terminal on this PC, say: roll out the season server for online-shop (memory season-shop-vip-board has the order), and approve each Supabase prompt: the two migrations season and season_catalogue, the functions season, steam-link, kofi and season-desk, the new submit, then versions.bounty on for 0.3.7e."
     }
    ],
-   "progress": "The game's side: looks on the boards, lobby, Browse Hosts, HUD and run end; the SHOP's SEASON and WARDROBE tabs; MOD SETTINGS' SEASON TAG and STEAM LINK; CREDITS' supporters. Building it now.",
+   "progress": "Built, landed (e0fc225) and installed on the PC (test DLL E261E1CE over Character Skills; new configs\\season.json; backup build/backups/pc-test-7C33C8C6-20261210-154008). BOUNTY paid for runs on the boards, the SHOP's SEASON and WARDROBE tabs (try-on, gift), name looks on the boards, lobby, Browse Hosts, HUD and run end, MOD SETTINGS' SEASON TAG and STEAM LINK, CREDITS' SUPPORTERS. The checks need the season server live first (see Needs you).",
    "workshop": {
     "url": "https://claude.ai/artifact/RkMDGXrCAe7ELgMxb55ebY",
     "title": "Season Shop and VIP"
    },
-   "waiting": "",
+   "waiting": "The season server is not live, so none of the checks can pass yet: Supabase's prompts to apply migrations and deploy functions are cancelled automatically in a desk chat. Open Claude Code in VS Code or a terminal on this PC, say: roll out the season server for online-shop (memory season-shop-vip-board has the order), and approve each Supabase prompt: the two migrations season and season_catalogue, the functions season, steam-link, kofi and season-desk, the new submit, then versions.bounty on for 0.3.7e.",
    "decisions": [
     "Currency: BOUNTY, held only on the server (never Credits; Credits stay for unlocks)",
     "A run pays its board score 1 to 1 (Ascension's raise included)",
@@ -7163,6 +7176,51 @@
     "Payments: Ko-fi; the player's tag (shown in MOD SETTINGS) in the donation's message finds the wallet; a payment without one shows on the desk to assign by hand",
     "Quick picks, all now: try an item on before buying; a season board (season earners and LIFETIME); past seasons on the profile; gift an item to your partner",
     "Your idea: hats on the models, kept on the back burner (nothing for now because of Nexus)"
+   ],
+   "checks": [
+    {
+     "text": "MOD SETTINGS, STEAM LINK: a QR code and OPEN; OPEN takes you to Steam's sign-in, and within a few seconds of signing in the screen says LINKED (adapter.log: season: Steam link code made (200)).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS, SEASON TAG: A copies your RM- tag to the clipboard and a toast says so (log: season: the tag copied).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Finish a run that goes on the boards (a daily or a normal run): the run end's card shows +N BOUNTY (log: season: run <id> paid N BOUNTY (paid)).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SHOP, SEASON tab: Season 1 Winter's contracts and its items with BOUNTY prices; Y on an item tries it on your name and Y again takes it off; buy one you can afford and it shows as owned (log: season: buy ...).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SHOP, WARDROBE: wear a plate, title, badge or colour, then take it off; your name on LEADERBOARDS, the lobby card and the run end changes with it.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "LEADERBOARDS: names show in their looks; the SEASON and LIFETIME tabs list BOUNTY earned, your row in your colour.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (the Deck on this build too): both lobby cards and Browse Hosts show each name's look, the partner's name sits bottom right of the HUD in the arena, and SHOP's X on an item pressed twice within 5 s gifts it to the partner (log: season: the partner's look p=...;i=...).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "CREDITS: a SUPPORTERS section (empty until someone supports on Ko-fi).",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e0fc225"
    ]
   }
  ],
