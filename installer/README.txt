@@ -65,8 +65,9 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
 
 TEST BUILDS (CLOSED BETAS)
   A test build sends each online session's logs, and a crash's, to the mod's makers by
-  itself (the logs only: no Windows user name, no leaderboard key), says so the first
-  time, and shows LOGS SENT with a short code: give that code with your report. MOD
+  itself (the logs only, and after a crash its small dump: where each of the game's
+  threads stood, no Windows user name, no leaderboard key), says so the first time,
+  and shows LOGS SENT with a short code: give that code with your report. MOD
   SETTINGS > SEND LOGS turns it off; SEND LOGS NOW sends them by hand. ONLINE CO-OP >
   TESTS lists the version's online checks: mark each WORKED, DIDN'T or NOT TRIED, and
   your marks go with your logs.

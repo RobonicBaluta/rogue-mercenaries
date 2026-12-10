@@ -12,6 +12,10 @@ enable_testing()
 # use the same runtime flavour.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+# Full debug information in every configuration (/Zi; the code is the same): the DLL's PDB names every function, anonymous
+# ones too, with its file and line, for scripts/crash_read.py (a tester's crash dump) and scripts/stack_frames.py.
+set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "ProgramDatabase")
+
 # Warning policy for project-owned targets (third-party code is compiled separately).
 function(rm_project_warnings target)
     if(MSVC)

@@ -259,7 +259,8 @@ json StopModsToJson(const StopArenaMods& m) {
             {"break_in_start", m.break_in_start}, {"break_in_class", m.break_in_class}, {"easier", m.easier}, {"partner", m.partner}, {"supply_drop", std::move(drop)},
             {"contract", m.contract}, {"contract_target", m.contract_target}, {"contract_naira", m.contract_naira},
             {"contract_reward", m.contract_reward}, {"fight", m.fight}, {"time_limit", Fin(m.time_limit)},
-            {"fight_stop", m.fight_stop}, {"fight_choice", m.fight_choice}};
+            {"fight_stop", m.fight_stop}, {"fight_choice", m.fight_choice}, {"swarm_class", m.swarm_class},
+            {"swarm_alive", m.swarm_alive}, {"map", m.map}};
 }
 
 StopArenaMods StopModsFromJson(const json& j) {
@@ -284,6 +285,9 @@ StopArenaMods StopModsFromJson(const json& j) {
     m.time_limit = Get(j, "time_limit", 0.0);
     m.fight_stop = Get(j, "fight_stop", std::string());
     m.fight_choice = Get(j, "fight_choice", -1);
+    m.swarm_class = Get(j, "swarm_class", std::string());
+    m.swarm_alive = Get(j, "swarm_alive", 0);
+    m.map = Get(j, "map", -1);
     return m;
 }
 

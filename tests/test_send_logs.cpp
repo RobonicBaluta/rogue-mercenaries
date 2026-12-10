@@ -67,6 +67,69 @@ TEST_CASE("The leaderboards' secret is never sent", "[send-logs]") {
     CHECK_FALSE(Forbidden("menu_settings.json"));
 }
 
+// ---- a crash dump (the Next Improvements workshop, 2026-12-10, T1: "the crash reader first") --------------------------------
+
+namespace {
+std::string Utf16(const std::string& text) {
+    std::string out;
+    for (char c : text) {
+        out.push_back(c);
+        out.push_back('\0');
+    }
+    return out;
+}
+}  // namespace
+
+TEST_CASE("A crash dump's names are overwritten in place, as text and as UTF-16", "[send-logs]") {
+    const std::string secret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    std::string dump = std::string("MDMP\x93\xA7\0\0", 8) + Utf16("C:\\Users\\Rober\\AppData\\Local\\RogueMercenaries\\x.dll") +
+                       std::string("\x01\x02", 2) + "G:\\rober\\games" + std::string(3, '\0') + "key=" + secret + ";" +
+                       Utf16("0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF") + "robert C:\\Users\\roberta\\y";
+    const std::size_t size = dump.size();
+    const int hits = ScrubBytes(dump, {"rober"}, {secret});
+    CHECK(dump.size() == size);  // offsets in a minidump still point where they did
+    CHECK(hits == 4);
+    CHECK(dump.find(Utf16("C:\\Users\\XXXXX\\AppData")) != std::string::npos);
+    CHECK(dump.find("G:\\XXXXX\\games") != std::string::npos);
+    CHECK(dump.find(secret) == std::string::npos);
+    CHECK(dump.find("key=" + std::string(64, 'X') + ";") != std::string::npos);
+    CHECK(dump.find(Utf16(std::string(64, 'X'))) != std::string::npos);  // the secret as UTF-16, in capitals
+    // Not inside other words, nor a longer folder name that starts with it.
+    CHECK(dump.find("robert C:\\Users\\roberta\\y") != std::string::npos);
+    CHECK(dump.substr(0, 8) == std::string("MDMP\x93\xA7\0\0", 8));
+    // A short name only right after Users; a short secret is never looked for.
+    std::string shortName = Utf16("C:\\Users\\al\\x") + "D:\\al\\x";
+    CHECK(ScrubBytes(shortName, {"al"}, {"abc"}) == 1);
+    CHECK(shortName == Utf16("C:\\Users\\XX\\x") + "D:\\al\\x");
+}
+
+TEST_CASE("An upload carries the previous start's crash dump, once", "[send-logs]") {
+    const std::string previous = "2026-12-10 14:00:01.120 [INFO ] [t1] Rogue Mercenaries 0.3.7e starting";
+    const std::string now = "2026-12-10 14:20:30.004 [INFO ] [t9] Rogue Mercenaries 0.3.7e starting";
+    const std::vector<std::string> files = {"crash-20261209-220000.dmp", "crash-20261210-141500.dmp", "crash-20261210-140500.dmp",
+                                            "notes.dmp"};
+    CHECK(PickCrashDump(files, previous, now) == "crash-20261210-141500.dmp");  // the newest of the previous start
+    // The previous start made none: nothing (the one before it went with its own crash).
+    CHECK(PickCrashDump({"crash-20261209-220000.dmp"}, previous, now).empty());
+    // A dump after this start began can't be the previous start's.
+    CHECK(PickCrashDump({"crash-20261210-143000.dmp"}, previous, now).empty());
+    // No previous log: nothing; no log of this start yet: from the previous start on.
+    CHECK(PickCrashDump(files, "", now).empty());
+    CHECK(PickCrashDump({"crash-20261210-143000.dmp"}, previous, "") == "crash-20261210-143000.dmp");
+    // Only the crash report and the button carry it, never a session's own uploads in the start after the crash.
+    CHECK(CarriesCrashDump(kCrash));
+    CHECK(CarriesCrashDump(kButton));
+    CHECK_FALSE(CarriesCrashDump(kSession));
+    CHECK_FALSE(CarriesCrashDump(kPrevious));
+}
+
+TEST_CASE("A crash dump stays home when a Windows user name is not plain ASCII", "[send-logs]") {
+    CHECK(ScrubbableNames({"rober", "JOHNSM~1"}));
+    CHECK(ScrubbableNames({}));
+    CHECK_FALSE(ScrubbableNames({"rober", "Jos\xC3\xA9"}));        // José, as UTF-8
+    CHECK_FALSE(ScrubbableNames({"\xD0\x98\xD0\xB2\xD0\xB0\xD0\xBD"}));  // Иван
+}
+
 // ---- 10 MB at most ------------------------------------------------------------------------------------------------------------
 
 TEST_CASE("Under the cap nothing is cut", "[send-logs]") {

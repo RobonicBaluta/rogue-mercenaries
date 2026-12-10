@@ -31,7 +31,7 @@ using online_start_repair::Kind;
 
 namespace {
 
-constexpr std::uint32_t kBudget = 40;  // the first arena's co-op budget (FirstCoopBudget, test_online_stage_startup.cpp)
+constexpr std::uint32_t kBudget = 50;  // the first arena's co-op budget (FirstCoopBudget, test_online_stage_startup.cpp)
 constexpr std::uint64_t kEpoch = 55;
 
 // The game's item records as the memory dump holds them (build/dump/re5dx9_mem.exe, the table at 0x010EACF0): dword 2 (+8,

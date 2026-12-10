@@ -142,7 +142,8 @@ TEST_CASE("Online stops: the pool is the stops whose every choice works between 
         CHECK_FALSE(why.empty());
     }
     CHECK(in == std::set<std::string>{"cache", "merchant", "stranger", "soldier", "dice", "bench", "case", "nest"});
-    CHECK(left == std::set<std::string>{"sample", "ambush", "champion", "ruins", "bounty", "radio", "hunted"});
+    // Chela's Dream (2026-12-10) is a fight: solo only.
+    CHECK(left == std::set<std::string>{"sample", "ambush", "champion", "ruins", "bounty", "radio", "hunted", "chela"});
     CHECK(in.size() + left.size() == content->stops().stops.size());
     // Perks the solo adapter's run alone applies are left out online (max health, endless ammo, a hit's own health or Naira,
     // break-ins, a melee kill online).

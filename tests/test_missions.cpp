@@ -483,7 +483,7 @@ TEST_CASE("the content folder's one file list reads the stops and the missions, 
     const ContentLoadResult r = Content::LoadFromStrings(src);
     REQUIRE(r.ok());
     CHECK(r.content->stops().enabled);
-    CHECK(r.content->stops().stops.size() == 15);
+    CHECK(r.content->stops().stops.size() == 16);
     CHECK(r.content->missions().enabled);
     CHECK(r.content->missions().missions.size() == 17);
     // A required file missing is named.

@@ -2045,7 +2045,8 @@ bool ReadItemPairs(const Diag& d, const json& obj, std::string_view key, std::ve
 
 void ParseStopMods(const Diag& d, const json& obj, StopArenaMods& m) {
     CheckKeys(d, obj, {"enemy_mult", "kill_naira_mult", "reward_mult", "break_in_start", "easier", "partner", "supply_drop", "contract",
-                       "contract_target", "contract_naira", "contract_reward", "fight", "time_limit"});
+                       "contract_target", "contract_naira", "contract_reward", "fight", "time_limit", "swarm_class", "swarm_alive",
+                       "map"});
     if (GetNumber(d, obj, "enemy_mult", m.enemy_mult, false)) CheckRange(d, "enemy_mult", m.enemy_mult, 0.25, 4.0, false);
     if (GetNumber(d, obj, "kill_naira_mult", m.kill_naira_mult, false)) CheckRange(d, "kill_naira_mult", m.kill_naira_mult, 0.0, 10.0, false);
     if (GetNumber(d, obj, "reward_mult", m.reward_mult, false)) CheckRange(d, "reward_mult", m.reward_mult, 0.5, 5.0, false);
@@ -2061,10 +2062,18 @@ void ParseStopMods(const Diag& d, const json& obj, StopArenaMods& m) {
     if (GetString(d, obj, "contract_reward", m.contract_reward, false) && !ParseRarity(m.contract_reward)) {
         d.Error("field 'contract_reward' must name a rarity");
     }
-    if (GetString(d, obj, "fight", m.fight, false) && m.fight != "ambush" && m.fight != "champion") {
-        d.Error("field 'fight' must be 'ambush' or 'champion'");
+    if (GetString(d, obj, "fight", m.fight, false) && m.fight != "ambush" && m.fight != "champion" && m.fight != "swarm") {
+        d.Error("field 'fight' must be 'ambush', 'champion' or 'swarm'");
     }
     if (GetNumber(d, obj, "time_limit", m.time_limit, false)) CheckRange(d, "time_limit", m.time_limit, 10.0, 600.0, false);
+    GetString(d, obj, "swarm_class", m.swarm_class, false);
+    GetIntRange(d, obj, "swarm_alive", m.swarm_alive, false, 1, 8);
+    GetIntRange(d, obj, "map", m.map, false, 0, 100000);
+    if (m.fight == "swarm" && (m.swarm_class.empty() || m.swarm_alive <= 0 || m.time_limit <= 0.0)) {
+        d.Error("a swarm fight needs 'swarm_class', 'swarm_alive' and 'time_limit'");
+    }
+    if (m.fight != "swarm" && (!m.swarm_class.empty() || m.swarm_alive > 0)) d.Error("'swarm_class' and 'swarm_alive' go with a swarm fight");
+    if (m.map >= 0 && m.fight.empty()) d.Error("field 'map' goes with a fight (the map it is fought on)");
     if (m.contract == "melee" && m.contract_target <= 0) d.Error("a melee contract needs 'contract_target'");
 }
 
@@ -2137,11 +2146,12 @@ void ParseStops(const Diag& file, const json& doc, StopsConfig& out) {
         StopDef s;
         if (!ReadId(file, e, s.id)) continue;
         const Diag d = file.Sub(": stop " + Q(s.id));
-        CheckKeys(d, e, {"id", "kind", "title", "scene", "weight", "choices"});
+        CheckKeys(d, e, {"id", "kind", "title", "scene", "weight", "after_bosses", "choices"});
         GetString(d, e, "kind", s.kind, true);
         GetString(d, e, "title", s.title, true);
         GetString(d, e, "scene", s.scene, true);
         if (GetNumber(d, e, "weight", s.weight, false)) CheckRange(d, "weight", s.weight, 0.0, 100.0, true);
+        GetIntRange(d, e, "after_bosses", s.after_bosses, false, 0, 3);
         const json* choices = Get(e, "choices");
         if (choices == nullptr || !choices->is_array() || choices->empty() || choices->size() > 3) {
             d.Error("field 'choices' must list one to three choices");
@@ -3901,6 +3911,20 @@ private:
                         perkOk(d, o->perk, false);
                         perkOk(d, o->curse, true);
                         if (o->curse == "random" && c.stops_.curses.empty()) d.Error("a random curse needs stops.json's 'curses'");
+                        // A fight on a named map: a map of maps.json; a swarm's class in that map's own roster (it loads with
+                        // the stage), or, on the stop's own map, in some map's.
+                        const StopArenaMods& n = o->next;
+                        const MapDef* on = n.map >= 0 ? c.FindMapByStage(n.map) : nullptr;
+                        if (n.map >= 0 && on == nullptr) d.Error("names unknown map (stage " + std::to_string(n.map) + ")");
+                        if (on != nullptr && on->boss) d.Error("names a boss's map (stage " + std::to_string(n.map) + "): a fight is never a boss arena");
+                        if (n.fight == "swarm") {
+                            const auto has = [&](const MapDef& m) {
+                                return std::any_of(m.roster.begin(), m.roster.end(), [&](const MapEnemy& e) { return e.unit_class == n.swarm_class; });
+                            };
+                            if (on != nullptr ? !has(*on) : std::none_of(c.maps_.begin(), c.maps_.end(), has)) {
+                                d.Error("swarm class " + Q(n.swarm_class) + " is in no roster of " + (on ? Q(on->name) : std::string("any map")));
+                            }
+                        }
                     }
                 }
             }

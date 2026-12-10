@@ -34,9 +34,16 @@ struct StopArenaMods {
     int contract_target = 0;
     std::int64_t contract_naira = 0;
     std::string contract_reward;
-    // A fight on the stop's own map: "ambush" (elites only, `time_limit` seconds) or "champion" (the map's heavyweight).
+    // A fight on the stop's own map: "ambush" (elites only, `time_limit` seconds), "champion" (the map's heavyweight) or
+    // "swarm" (only `swarm_class`, `swarm_alive` at once with its one-an-arena cap lifted, for `time_limit` seconds: Chela's
+    // Dream, the Next Improvements workshop, 2026-12-10).
     std::string fight;
     double time_limit = 0.0;
+    std::string swarm_class;
+    int swarm_alive = 0;
+    // > -1: the fight is on this map (its stage key) instead of the stop's own (Chela's Dream: The Mines, where the Reapers
+    // load with the stage). Its node takes that map when the choice is made.
+    int map = -1;
     std::string fight_stop;  // the stop and choice whose prize the fight pays (StopChoice::fight_win)
     int fight_choice = -1;
 
@@ -92,6 +99,7 @@ struct StopDef {
     std::string title;
     std::string scene;
     double weight = 1.0;
+    int after_bosses = 0;  // met only once the run has passed this many boss layers (Chela's Dream: 1, "after the first boss")
     std::vector<StopChoice> choices;
 };
 
@@ -147,8 +155,10 @@ StopsConfig OnlineStops(const Content& content, const StopsConfig& config,
                         std::vector<std::pair<std::string, std::string>>* left_out = nullptr);
 
 /// The stop met at `layer`: drawn by weight from its own stream (`seed`, "stop_<layer>"), one not yet met this run when
-/// there is one. Null without stops.
-const StopDef* DrawStop(const StopsConfig& config, std::uint64_t seed, int layer, const std::vector<std::string>& met);
+/// there is one, among those whose `after_bosses` the run has passed (`bosses_passed` boss layers behind it). Null without
+/// stops.
+const StopDef* DrawStop(const StopsConfig& config, std::uint64_t seed, int layer, const std::vector<std::string>& met,
+                        int bosses_passed = 0);
 
 /// Whether `choice`'s win comes up: its own stream (`seed`, "stop_roll_<layer>"), sure at chance 1.
 bool RollStopChoice(const StopChoice& choice, std::uint64_t seed, int layer);

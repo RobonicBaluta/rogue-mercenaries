@@ -53,15 +53,17 @@ void MarkStops(const Content& content, const StopsConfig& config, std::uint64_t 
     }
 }
 
-const StopDef* DrawStop(const StopsConfig& config, std::uint64_t seed, int layer, const std::vector<std::string>& met) {
+const StopDef* DrawStop(const StopsConfig& config, std::uint64_t seed, int layer, const std::vector<std::string>& met,
+                        int bosses_passed) {
     if (config.stops.empty()) return nullptr;
+    const auto open = [&](const StopDef& s) { return s.weight > 0.0 && s.after_bosses <= bosses_passed; };
     std::vector<const StopDef*> pool;
     for (const StopDef& s : config.stops) {
-        if (s.weight > 0.0 && std::find(met.begin(), met.end(), s.id) == met.end()) pool.push_back(&s);
+        if (open(s) && std::find(met.begin(), met.end(), s.id) == met.end()) pool.push_back(&s);
     }
     if (pool.empty()) {
         for (const StopDef& s : config.stops) {
-            if (s.weight > 0.0) pool.push_back(&s);
+            if (open(s)) pool.push_back(&s);
         }
     }
     if (pool.empty()) return nullptr;

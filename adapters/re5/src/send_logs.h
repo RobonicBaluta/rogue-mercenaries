@@ -37,6 +37,10 @@ inline constexpr std::size_t kOutboxKeep = 5;                      // failed upl
 namespace detail {
 inline char Lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 inline bool Separator(char c) { return c == '\\' || c == '/'; }
+inline std::string_view FileName(std::string_view name) {
+    const std::size_t slash = name.find_last_of("\\/");
+    return slash == std::string_view::npos ? name : name.substr(slash + 1);
+}
 inline bool SameAt(std::string_view text, std::size_t at, std::string_view word) {
     if (at + word.size() > text.size()) return false;
     for (std::size_t i = 0; i < word.size(); ++i) {
@@ -114,11 +118,91 @@ inline bool Forbidden(std::string_view fileName) {
     return lower == "leaderboard.json";
 }
 
+// ---- a crash dump (crash.cpp writes crash-<time>.dmp beside the logs; the Next Improvements workshop, 2026-12-10, T1) -------
 namespace detail {
-inline std::string_view FileName(std::string_view name) {
-    const std::size_t slash = name.find_last_of("\\/");
-    return slash == std::string_view::npos ? name : name.substr(slash + 1);
+// `word` at `at`: a byte a letter (`step` 1) or two (UTF-16LE, `step` 2, each high byte 0), any case.
+inline bool BytesAt(std::string_view data, std::size_t at, std::string_view word, std::size_t step) {
+    if (word.empty() || at + word.size() * step > data.size()) return false;
+    for (std::size_t i = 0; i < word.size(); ++i) {
+        if (Lower(data[at + i * step]) != Lower(word[i])) return false;
+        if (step == 2 && data[at + i * step + 1] != '\0') return false;
+    }
+    return true;
 }
+// "2026-12-10 14:03:09..." (a log's first line) or "crash-20261210-140309.dmp" as "20261210140309"; "" neither.
+inline std::string Digits14(std::string_view text) {
+    std::string out;
+    for (char c : text) {
+        if (c >= '0' && c <= '9') out.push_back(c);
+        if (out.size() == 14) return out;
+    }
+    return {};
+}
+}  // namespace detail
+
+/// A binary file can't lose bytes (a minidump's offsets point into it), so names are overwritten in place, letter for letter,
+/// as X: the Windows user name where a path has it as a folder (after a separator, as Scrub finds it; a name under three
+/// letters only right after "Users"), and each secret (the leaderboards', which must never be sent) wherever it is. Both as
+/// text and as UTF-16 (a minidump's module paths), any case. Returns how many were overwritten.
+inline int ScrubBytes(std::string& data, const std::vector<std::string>& users, const std::vector<std::string>& secrets) {
+    int count = 0;
+    const auto blank = [&](std::size_t at, std::size_t letters, std::size_t step) {
+        for (std::size_t i = 0; i < letters; ++i) data[at + i * step] = 'X';
+        ++count;
+    };
+    for (const std::size_t step : {std::size_t{1}, std::size_t{2}}) {
+        for (const std::string& secret : secrets) {
+            if (secret.size() < 8) continue;  // a short one would match by chance
+            for (std::size_t at = 0; at + secret.size() * step <= data.size(); ++at) {
+                if (detail::BytesAt(data, at, secret, step)) blank(at, secret.size(), step);
+            }
+        }
+        for (const std::string& user : users) {
+            if (user.empty() || (user.size() == 4 && detail::SameAt(user, 0, "user"))) continue;
+            for (std::size_t at = step; at + user.size() * step <= data.size(); ++at) {
+                if (!detail::Separator(data[at - step]) || (step == 2 && data[at - 1] != '\0')) continue;
+                if (!detail::BytesAt(data, at, user, step)) continue;
+                const std::size_t end = at + user.size() * step;  // the folder's name ends there (not "roberta", "rober.old")
+                if (!detail::EndsName(data, end) || (step == 2 && end + 1 < data.size() && data[end + 1] != '\0')) continue;
+                if (user.size() < 3 && !(at >= 6 * step && detail::BytesAt(data, at - 6 * step, "users", step))) continue;
+                blank(at, user.size(), step);
+            }
+        }
+    }
+    return count;
+}
+
+/// Whether an upload of this kind carries the previous start's crash dump: the crash report (the start's check after a crash)
+/// and SEND LOGS NOW, never a session's own uploads (they'd send the same dump again, in the 10 MB of their own logs).
+inline bool CarriesCrashDump(std::string_view kind) { return kind == kCrash || kind == kButton; }
+
+/// Whether ScrubBytes can take these names out of a dump: plain ASCII only. A name with other letters is UTF-8 here, but
+/// a dump holds it as UTF-16 or in the ANSI code page, which no letter-for-letter match finds: such a dump stays home.
+inline bool ScrubbableNames(const std::vector<std::string>& users) {
+    return std::all_of(users.begin(), users.end(), [](const std::string& u) {
+        return std::all_of(u.begin(), u.end(), [](char c) { return static_cast<unsigned char>(c) < 0x80; });
+    });
+}
+
+/// The crash dump an upload carries: the newest crash-<time>.dmp written during the previous start (its time at or after the
+/// previous log's first line, and before this start's), so a dump goes with the crash it belongs to. "" none.
+inline std::string PickCrashDump(const std::vector<std::string>& files, std::string_view previousLogHead, std::string_view logHead) {
+    const std::string from = detail::Digits14(previousLogHead);
+    const std::string until = detail::Digits14(logHead);
+    if (from.empty()) return {};
+    std::string best, bestStamp;
+    for (const std::string& file : files) {
+        const std::string_view name = detail::FileName(file);
+        if (name.size() < 10 || name.substr(0, 6) != "crash-" || name.substr(name.size() - 4) != ".dmp") continue;
+        const std::string stamp = detail::Digits14(name);
+        if (stamp.empty() || stamp < from || (!until.empty() && stamp > until) || stamp <= bestStamp) continue;
+        best = std::string(name);
+        bestStamp = stamp;
+    }
+    return best;
+}
+
+namespace detail {
 // "rm_events.<n>.jsonl": n (older the higher); -1 not one.
 inline long long EventsNumber(std::string_view name) {
     const std::string_view file = FileName(name);

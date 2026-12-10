@@ -91,6 +91,16 @@ std::vector<std::string> WindowsUserNames() {
     if (std::string user = sendlogs::UserFromProfile(env(L"USERPROFILE")); !user.empty()) names.push_back(std::move(user));
     if (std::string user = env(L"USERNAME"); !user.empty() && std::find(names.begin(), names.end(), user) == names.end())
         names.push_back(std::move(user));
+    // The profile folder's 8.3 name too (C:\Users\JOHNSM~1\AppData\Local\Temp in some paths).
+    wchar_t profile[512], shortPath[512];
+    const DWORD n = GetEnvironmentVariableW(L"USERPROFILE", profile, static_cast<DWORD>(std::size(profile)));
+    if (n > 0 && n < std::size(profile)) {
+        const DWORD s = GetShortPathNameW(profile, shortPath, static_cast<DWORD>(std::size(shortPath)));
+        if (s > 0 && s < std::size(shortPath)) {
+            std::string user = sendlogs::UserFromProfile(rm::PathText(std::filesystem::path(std::wstring(shortPath, s))));
+            if (!user.empty() && std::find(names.begin(), names.end(), user) == names.end()) names.push_back(std::move(user));
+        }
+    }
     return names;
 }
 
@@ -134,6 +144,7 @@ sendlogs::PackRequest PackRequestFor(const char* kind) {
     r.extra = {g->paths.dataDir / std::string(rm::ProfileFileName(g->settings.everythingUnlocked)), g->paths.dataDir / L"menu_settings.json",
                SendLogsFile(L"test_marks.json")};
     r.users = WindowsUserNames();
+    if (!g_boards.who.secret.empty()) r.secrets.push_back(g_boards.who.secret);  // overwritten in a crash dump, never sent
     r.summary = std::string("mod ") + kModVersion + " adapter " + kAdapterVersion + "\ncapabilities " + g->run->capabilities().ToString() +
                 "\nonline more enemies " + (g->settings.onlineMoreEnemies ? "on" : "off") + ", bosses " +
                 (g->settings.onlineBosses ? "on" : "off") + " (TEST BUILD row " + (g->settings.testBuildOnline ? "ON" : "OFF") + ")\n";

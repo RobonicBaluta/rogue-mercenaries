@@ -68,9 +68,10 @@ TEST_CASE("The first online wave can use an enemy manager with no allocated list
 }
 
 namespace {
-// The shipped first arena's co-op budget: its route's 20 enemies times economy.json coop.enemy_mult (2.0 since 2026-12-01,
-// the user's Halfway on the Next Plan page; 1.5 before), as FirstCoopBudget reads it (checked below).
-constexpr std::uint32_t kCoopBudget = 40;
+// The shipped first arena's co-op budget: its route's 20 enemies times economy.json coop.enemy_mult (2.5 since 2026-12-10,
+// the Next Improvements workshop's "co-op the rest of the way"; 2.0 from 2026-12-01, 1.5 before), as FirstCoopBudget reads
+// it (checked below).
+constexpr std::uint32_t kCoopBudget = 50;
 
 online_selection::Selection Sel(const char* character, const char* skin) {
     online_selection::Selection s;

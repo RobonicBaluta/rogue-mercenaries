@@ -23,6 +23,7 @@ struct PackRequest {
     std::filesystem::path configDir;  // configs/: *.json
     std::vector<std::filesystem::path> extra;  // extra/: the run's save, the menu settings, adapter.json
     std::vector<std::string> users;   // the Windows user names to take out of the paths
+    std::vector<std::string> secrets;  // never sent: overwritten in a crash dump (the leaderboards' secret)
     std::string summary;              // summary.txt's first lines
     // The start's check (T3: a crash's logs, or a session the game closed on, at the next start): the previous start's log
     // decides; `session` is the one the game closed on (its marker), if any. Nothing to send: an Event of What::Nothing.

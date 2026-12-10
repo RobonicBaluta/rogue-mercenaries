@@ -44,3 +44,39 @@ check `git diff configs/` shows only what you meant.
 - New engine addresses go in `adapters/re5/src/re5_layout.h` (`addr::`) with a byte signature in the signature table,
   and a capability in `engine.cpp` (`g_caps.<name> = SignatureOk(...)`) that the code checks before calling.
 - Game calls are wrapped in `__try/__except` (SEH) and turn their capability off on a fault, logging once.
+
+## A second read before a test build (changes bigger than one file)
+
+The user's pick (the Next Improvements workshop, 2026-12-10: "a second read before a test build"): when a change touches
+more than one file (source, config or test), a fresh reviewer reads it cold before the build is installed for the user.
+
+1. Start an agent (Agent tool, `general-purpose`) with the diff (`git diff` of exactly the change, or the commit), the
+   user's words for what it should do, and the files it touches. Give it the code, not your reasoning about why the
+   change is right: a reviewer handed your conclusion tends to return it confirmed.
+2. Ask it for bugs only, each with the input that breaks it: wrong behaviour, the partner's PC online (re5-online-check),
+   callers the change missed, a save made by the last version, a path no test reaches, the game thread's stack and
+   Photo Mode's hooks for adapter code.
+3. Check each finding yourself against the code before acting on it; fix what holds, and add a test where it can be
+   pinned. Say in the desk report what the second read caught.
+
+One-file changes, config-only tunings and text fixes skip it.
+
+Never edit a source while a build of this checkout runs. MSBuild rebuilds by file time: a file compiled while you edit it
+leaves an object of the old text that looks newer than your edit, and it is never rebuilt. Built against an old header,
+such objects crash at run time (2026-12-10: four Win32 online tests segfaulted that way). If it happened, delete that
+tree's objects (`build/win32/rm_core.dir/Release/*.obj`, `rm_tests.dir`, `rm_sim.dir`, `adapters/re5/rm_re5.dir`) and
+build again.
+
+## Landing a change: the merge gate
+
+Desk chats share this checkout, so a build here can pass only because another chat's unfinished edit sits beside yours.
+Land through the gate (the user's pick, T2 "merge with a gate"): it builds and tests your change on main's HEAD alone, in
+its own worktree (`.claude/worktrees/gate`, incremental), and commits only if everything passes.
+
+    python tools/bugdesk/gate.py land -m "message" PATH...   your changed files (committed alone; other chats' edits stay)
+    python tools/bugdesk/gate.py land --from REV             a worktree's commits, put on main's HEAD, then main moves to them
+    python tools/bugdesk/gate.py status                      who holds it; one landing at a time (the others wait)
+
+A failure prints the build's errors and failing checks and lands nothing: fix and land again. The message is the whole
+commit message (its Co-Authored-By line included). `desk/roadmap.json` goes in the same landing as the work it describes.
+The gate's full log is `.claude/worktrees/gate/build/gate.log`.

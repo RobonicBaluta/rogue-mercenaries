@@ -71,6 +71,15 @@ bool ReadBytes(const fs::path& p, std::string& out, std::uint64_t limit) {
     return true;
 }
 
+// A file's first line (its first 64 bytes): a log's start time.
+std::string ReadHead(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    char buf[64] = {};
+    if (!in) return {};
+    in.read(buf, sizeof(buf));
+    return std::string(buf, static_cast<std::size_t>(in.gcount()));
+}
+
 bool WriteBytes(const fs::path& p, const std::string& data) {
     std::ofstream out(p, std::ios::binary | std::ios::trunc);
     if (!out) return false;
@@ -183,6 +192,22 @@ Event DoPack(PackRequest& r) {
         parts.push_back(Part{folder + file, std::move(data)});
     };
     for (const fs::path& p : Files(r.logDir, {".jsonl", ".log", ".txt"})) add(p, "logs/");
+    if (CarriesCrashDump(r.meta.kind)) {
+        // The previous start's crash dump (crash.cpp), with the crash report or the button: binary, so the names are
+        // overwritten in place (ScrubBytes), which only works for plain ASCII names.
+        std::vector<std::string> dumps;
+        for (const fs::path& p : Files(r.logDir, {".dmp"})) dumps.push_back(rm::PathText(p.filename()));
+        const std::string pick = PickCrashDump(dumps, ReadHead(r.logDir / L"adapter.prev.log"), ReadHead(r.logDir / L"adapter.log"));
+        std::string data;
+        if (!pick.empty() && !ScrubbableNames(r.users)) {
+            notes.push_back("logs/" + pick + ": left out (the Windows user name is not plain ASCII)");
+        } else if (!pick.empty() && ReadBytes(r.logDir / pick, data, 32ull * 1024 * 1024)) {
+            ScrubBytes(data, r.users, r.secrets);
+            parts.push_back(Part{"logs/" + pick, std::move(data)});
+        } else if (!pick.empty()) {
+            notes.push_back("logs/" + pick + ": unreadable or over 32 MB");
+        }
+    }
     for (const fs::path& p : Files(r.configDir, {".json"})) add(p, "configs/");
     for (const fs::path& p : r.extra) {
         if (fs::is_regular_file(p, ec)) add(p, "extra/");

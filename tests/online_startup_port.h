@@ -3,7 +3,7 @@
 // The paired startup transport the online start's tests share (test_online_stage_startup.cpp, test_online_start_repair.cpp):
 // two Bridge transports joined in memory through the real selection and inventory codecs (the start's repair, N4
 // "repair", 2026-12-10, runs every character and skin through it). `budget`: the first arena's co-op budget the arena
-// snapshot advertises (40, the shipped one).
+// snapshot advertises (50, the shipped one: 20 x 2.5).
 #include <cstdint>
 #include <optional>
 
@@ -31,7 +31,7 @@ struct PairedStartupPort {
     bool dropFirstSnapshotAck = false;
     int droppedSnapshotAcks = 0;
 
-    explicit PairedStartupPort(bool isHost, std::uint32_t budget = 40) : host(isHost),
+    explicit PairedStartupPort(bool isHost, std::uint32_t budget = 50) : host(isHost),
         binding{static_cast<std::uint8_t>(isHost ? 0 : 1), static_cast<std::uint8_t>(isHost ? 1 : 0),
                 static_cast<std::uint64_t>(isHost ? 101 : 202), static_cast<std::uint64_t>(isHost ? 202 : 101), 55} {
         arena.armed = arena.localReady = arena.peerReady = arena.hasSnapshot = true;

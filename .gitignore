@@ -29,6 +29,10 @@ re5_nexus_api_key.txt
 /tools/bugdesk/__pycache__/
 /tools/bugdesk/checks.local.*
 /tools/bugdesk/roadmap.lock
+# The desk's merge gate (tools/bugdesk/gate.py): who holds it, and the last landing
+/tools/bugdesk/gate.lock
+/tools/bugdesk/gate.lock.*
+/tools/bugdesk/gate.last.json
 # The page's Claude chats (tools/bugdesk/chats.py) and the desk's log when the logon task runs it without a console
 /tools/bugdesk/chats/
 /tools/bugdesk/bugdesk.log

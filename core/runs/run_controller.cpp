@@ -1883,13 +1883,14 @@ Status RunController::BeginArena(double now) {
     // What a "?" stop put on this arena (rm/stops.h): taken now, kept on its metrics.
     StopArenaMods stopMods = std::exchange(run_.stop_next, StopArenaMods{});
     const bool ambush = stopMods.fight == "ambush";
+    const bool swarm = stopMods.fight == "swarm";  // only its class, so many at once, on its time (Chela's Dream)
     int budget = route->enemy_budget + ladder.budget_per_arena * ladder.Steps(run_.arena_index);
     if (together) budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * coop.enemy_mult)));
     budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * stopMods.enemy_mult * (stopMods.easier ? 0.75 : 1.0))));
     // Ascension's Crowded: more enemies an arena.
     const AscensionMods& asc = Ascension();
     budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * asc.budget_mult)));
-    if (ambush) budget = 100000;  // the ambush ends on its time, whatever is left (as a style stage)
+    if (ambush || swarm) budget = 100000;  // the ambush and the swarm end on their time, whatever is left (as a style stage)
     // A style stage (EconomyConfig::Style) ends on its time: its budget only has to outlast it (the director's spawns go on
     // until then), its par by its length and its threat level.
     const EconomyConfig::Style& styleRules = content_->economy().style;
@@ -1908,7 +1909,9 @@ Status RunController::BeginArena(double now) {
         m.style_gauge_at = now;
     }
     if (ambush) m.time_limit = stopMods.time_limit > 0.0 ? stopMods.time_limit : 90.0;
+    if (swarm) m.time_limit = stopMods.time_limit > 0.0 ? stopMods.time_limit : 60.0;
     m.stop = stopMods;
+    bool swarmSet = false;  // the director took the swarm (its class is on this map)
     run_.arenas.push_back(std::move(m));
     // Its supply drop, and a boss's gift from a choice remembered (the soldier you helped).
     const MapDef* arenaMap = content_->FindMapByStage(map_stage_);
@@ -2019,9 +2022,9 @@ Status RunController::BeginArena(double now) {
             const auto layer = static_cast<std::size_t>(run_.map_layer);
             const auto nodeIndex = static_cast<std::size_t>(run_.map_node);
             // Online where a boss would be (MarkChampions); offline a route champion (MarkRouteChampions).
-            const bool championNode = stopMods.fight == "champion" ||
+            const bool championNode = !swarm && (stopMods.fight == "champion" ||
                                       ((champions_ || (bosses_ && content_->economy().champions.route_chance > 0.0)) &&
-                                       layer < layers.size() && nodeIndex < layers[layer].size() && layers[layer][nodeIndex].champion);
+                                       layer < layers.size() && nodeIndex < layers[layer].size() && layers[layer][nodeIndex].champion));
             if (championNode && !arena.boss) {
                 if (const auto* champion = ChampionFor(arena)) {
                     MapBoss boss;
@@ -2048,7 +2051,7 @@ Status RunController::BeginArena(double now) {
             // A stop's hunter (Hunted) into a boss arena: it comes with the boss, an elite, as one of his adds (the arena still
             // clears on the boss; the user, 2026-12-04: "the threat should also spawn with the boss and I'd say, make him an elite").
             std::optional<Director::AddSpec> hunter;
-            if (const std::optional<MapEnemy> big = map_stage_ == PlannedMapKey() ? PlannedBreakIn() : std::nullopt;
+            if (const std::optional<MapEnemy> big = map_stage_ == PlannedMapKey() && !swarm ? PlannedBreakIn() : std::nullopt;
                 big && (!arena.boss || (stopMods.break_in_start && stopMods.break_in_class == big->unit_class))) {
                 const auto& classes = content_->economy().champions.classes;
                 const auto named = std::find_if(classes.begin(), classes.end(), [&](const auto& c) { return c.unit_class == big->unit_class; });
@@ -2081,12 +2084,44 @@ Status RunController::BeginArena(double now) {
                 }
             }
             if (run_.style) threat.timed_seconds = styleRules.seconds;  // specials and the big one by its time
+            // A swarm (Chela's Dream): its class alone, as a regular enemy (not a special waiting its turn), `swarm_alive` at
+            // once (two players: more, as every arena), its one-an-arena cap lifted, no threat level holding it back, no
+            // elites; a dead one is replaced until the time is up. Not a boss map's (the loader names a map for it).
+            if (swarm && !arena.boss) {
+                std::vector<MapEnemy> only;
+                for (MapEnemy e : arena.roster) {
+                    if (e.unit_class != stopMods.swarm_class) continue;
+                    e.special = false;
+                    e.weight = std::max(1.0, e.weight);
+                    e.max_alive = 0;
+                    e.home = -1;
+                    only.push_back(std::move(e));
+                    break;
+                }
+                if (!only.empty()) {
+                    swarmSet = true;
+                    arena.roster = std::move(only);
+                    const int alive = together ? std::clamp(static_cast<int>(std::lround(stopMods.swarm_alive * coop.alive_mult)), 1, 40)
+                                               : stopMods.swarm_alive;
+                    arena.max_alive = alive;
+                    threat.max_alive = alive;
+                    threat.level = 0;
+                    threat.table.max_per_arena.erase(stopMods.swarm_class);
+                    threat.elite_chance = 0.0;
+                    threat.break_in.reset();
+                    threat.timed_seconds = run_.arenas.back().time_limit;
+                }
+            }
             director_.emplace(arena, budget, route->difficulty_tier, streams_->director.Next(), threat);
             if (hunter) director_->AddWave({*hunter}, now);
             director_->PickChests(content_->economy().chests.per_arena + run_.character.build.extra_chests);
             run_.arenas.back().budget = director_->budget();  // a boss arena: the boss alone
         }
     }
+
+    // A swarm whose class this map doesn't have (its stage never loaded, a boss's map): a timed fight of the map's own roster,
+    // its prize kept, but no swarm's kill pay for the map's plain enemies.
+    if (swarm && !swarmSet) run_.arenas.back().stop.kill_naira_mult = 1.0;
 
     Event e = MakeEvent(EventType::ArenaStarted);
     e.Add("route", route->id).Add("tier", route->difficulty_tier).Add("budget", run_.arenas.back().budget)
@@ -2103,6 +2138,8 @@ Status RunController::BeginArena(double now) {
         e.Add("stop_enemy_mult", stopMods.enemy_mult).Add("stop_naira_mult", stopMods.kill_naira_mult).Add("stop_easier", stopMods.easier)
             .Add("stop_partner", stopMods.partner).Add("stop_contract", stopMods.contract).Add("stop_fight", stopMods.fight)
             .Add("stop_time_limit", run_.arenas.back().time_limit);
+        if (swarmSet) e.Add("stop_swarm", stopMods.swarm_class).Add("stop_swarm_alive", director_->map().max_alive);
+        if (swarm && !swarmSet) e.Add("stop_swarm_missing", stopMods.swarm_class);
     }
     Emit(std::move(e));
     return Status::Success();
@@ -4289,7 +4326,17 @@ Status RunController::ChooseRoute(std::size_t index, double now) {
     }
     if (node != nullptr && node->stop) {
         // A "?" stop: its scene and choices now, no arena yet (a fight's arena comes with its choice).
-        const StopDef* stop = DrawStop(Stops(), run_.seed, run_.map_layer, run_.stops_met);
+        // Boss layers behind this one (a stop's after_bosses: Chela's Dream comes after the first boss).
+        int bossesPassed = 0;
+        for (int l = 0; l < run_.map_layer && static_cast<std::size_t>(l) < run_.run_map.layers.size(); ++l) {
+            const auto& nodes = run_.run_map.layers[static_cast<std::size_t>(l)];
+            if (std::any_of(nodes.begin(), nodes.end(), [&](const RunMapNode& n) {
+                    const MapDef* m = content_->FindMapByStage(n.map_key);
+                    return m != nullptr && m->boss.has_value();
+                }))
+                ++bossesPassed;
+        }
+        const StopDef* stop = DrawStop(Stops(), run_.seed, run_.map_layer, run_.stops_met, bossesPassed);
         if (stop != nullptr) {
             run_.stop_id = stop->id;
             run_.stops_met.push_back(stop->id);
@@ -4375,6 +4422,17 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
         ApplyStopOutcome(outcome, "stop");
         run_.stop_next.fight_stop = stop->id;
         run_.stop_next.fight_choice = static_cast<int>(index);
+        // A fight on a named map (Chela's Dream: The Mines): the node takes it, with its own roster (no guests) and no big one
+        // breaking in; the adapter loads the node's map (PlannedMapKey).
+        if (outcome.next.map >= 0 && static_cast<std::size_t>(run_.map_layer) < run_.run_map.layers.size()) {
+            auto& nodes = run_.run_map.layers[static_cast<std::size_t>(run_.map_layer)];
+            if (static_cast<std::size_t>(run_.map_node) < nodes.size()) {
+                RunMapNode& node = nodes[static_cast<std::size_t>(run_.map_node)];
+                node.map_key = outcome.next.map;
+                node.guests.clear();
+                node.break_in.clear();
+            }
+        }
         run_.stop_id.clear();
         run_.route_chosen = true;
         run_.phase = Phase::RouteSelection;
@@ -4474,6 +4532,9 @@ void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view sour
     if (!o.next.fight.empty()) {
         n.fight = o.next.fight;
         n.time_limit = o.next.time_limit;
+        n.swarm_class = o.next.swarm_class;
+        n.swarm_alive = o.next.swarm_alive;
+        n.map = o.next.map;
     }
     ForEachSeat([&](int) {
         if (o.heal > 0.0) run_.heal_requests.push_back(HealRequest{o.heal, std::string(source)});
